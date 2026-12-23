@@ -14,6 +14,7 @@ use crate::derived::Rendition;
 use crate::error::Error;
 use crate::extract::{Path, Query};
 use crate::faces::CutError;
+use crate::jobs::{Derive, Job};
 use crate::state::AppState;
 
 #[derive(Debug, Deserialize, IntoParams)]
@@ -160,13 +161,13 @@ pub(super) async fn face_thumbnail(
         let found = state.store().read(move |conn| Ok::<_, Error>(db::faces::place(conn, user, id)?));
         async { found.await?.ok_or_else(|| Error::not_found("face_not_found")) }
     };
-    let (asset, area) = place().await?;
-    let path = state.derived().face_path(asset, id);
+    let (asset, area, turn) = place().await?;
+    let path = state.derived().face_path(asset, id, turn);
     if !tokio::fs::try_exists(&path).await.map_err(Error::internal)? {
         let preview = state.derived().path(asset, Rendition::Preview);
-        match state.faces().cut_out(preview, area, path.clone()).await {
+        match state.faces().cut_out(preview, area, turn, path.clone()).await {
             Ok(()) => {}
-            Err(CutError::Missing) => return Err(render(&state, asset).await?),
+            Err(CutError::Missing) => return Err(render(&state, Job::Derive(Derive { asset })).await?),
             Err(error) => {
                 tracing::warn!(%asset, face = %id, %error, "cannot cut out a face");
                 return Err(Error::not_found("rendition_unavailable"));
@@ -196,6 +197,7 @@ pub(crate) mod tests {
     use crate::api::timeline::tests::{MAY, add, ids_in, stack};
     use crate::api::{command, move_to, shared_with};
     use crate::error::Error;
+    use crate::faces::Turn;
     use crate::jobs::faces::tests::{people_of, photo, recognised};
     use crate::jobs::search::tests::indexed;
     use crate::jobs::{Job, run_now};
@@ -769,8 +771,10 @@ pub(crate) mod tests {
         let red = photos(&app, &anna, dir.path(), &["red"], 2).await;
         let (face, other) = (faces_in(&app, &anna, red[0]).await[0], faces_in(&app, &anna, red[1]).await[0]);
         let (uri, other_uri) = (format!("/api/faces/{face}/thumbnail"), format!("/api/faces/{other}/thumbnail"));
-        let (cut, other_cut) =
-            (app.state().derived().face_path(red[0], face), app.state().derived().face_path(red[1], other));
+        let (cut, other_cut) = (
+            app.state().derived().face_path(red[0], face, Turn::default()),
+            app.state().derived().face_path(red[1], other, Turn::default()),
+        );
         assert!(!cut.exists());
 
         let response = get(&app, &anna, &uri).await;

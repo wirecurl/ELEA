@@ -2591,13 +2591,32 @@
               "type": "string",
               "format": "uuid"
             }
+          },
+          {
+            "name": "unedited",
+            "in": "query",
+            "description": "Give an edited photo as its file is.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
           "200": {
-            "description": "A JPEG that fits 2048 x 2048 pixels; revalidate with `If-Modified-Since`",
+            "description": "A JPEG that fits 2048 x 2048 pixels, of an edited photo as edited once that is drawn. Revalidate with `If-Modified-Since`, or ask with the thumbhash in a parameter of its own, such as `v`, which is ignored: it changes with the picture",
             "content": {
               "image/jpeg": {}
+            }
+          },
+          "400": {
+            "description": "`invalid_request`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
             }
           },
           "401": {
@@ -2651,7 +2670,7 @@
           {
             "name": "resourceId",
             "in": "path",
-            "description": "One of its resources",
+            "description": "One of its resources, or the rendering of its edit",
             "required": true,
             "schema": {
               "type": "string",
@@ -2661,7 +2680,7 @@
         ],
         "responses": {
           "200": {
-            "description": "The file as it arrived; it never changes. Photos, videos and audio come with their media type, anything else as `application/octet-stream`. `Range` and conditional requests are supported",
+            "description": "The file as it arrived, or an edited photo in full size as a JPEG, whose name ends in `-edited`; neither changes under its id. Photos, videos and audio come with their media type, anything else as `application/octet-stream`. `Range` and conditional requests are supported",
             "content": {
               "application/octet-stream": {}
             }
@@ -2690,7 +2709,7 @@
             }
           },
           "404": {
-            "description": "`asset_not_found` or `resource_not_found`",
+            "description": "`asset_not_found` or `resource_not_found`; `not_ready` or `rendition_unavailable` when the picture of an edit has to be drawn again",
             "content": {
               "application/json": {
                 "schema": {
@@ -2729,13 +2748,32 @@
               "type": "string",
               "format": "uuid"
             }
+          },
+          {
+            "name": "unedited",
+            "in": "query",
+            "description": "Give an edited photo as its file is.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
           "200": {
-            "description": "A JPEG that fits 512 x 512 pixels; revalidate with `If-Modified-Since`",
+            "description": "A JPEG that fits 512 x 512 pixels, of an edited photo as edited once that is drawn. Revalidate with `If-Modified-Since`, or ask with the thumbhash in a parameter of its own, such as `v`, which is ignored: it changes with the picture",
             "content": {
               "image/jpeg": {}
+            }
+          },
+          "400": {
+            "description": "`invalid_request`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
             }
           },
           "401": {
@@ -3633,7 +3671,7 @@
             }
           },
           "400": {
-            "description": "`invalid_request`, `invalid_caption`, `invalid_album_name`, `invalid_person_name`, `invalid_capture_offset` or `invalid_location`; `invalid_capture_time` lists in `assetIds` the assets that would be shifted out of range. Nothing changed",
+            "description": "`invalid_request`, `invalid_caption`, `invalid_album_name`, `invalid_person_name`, `invalid_capture_offset`, `invalid_location`, or `invalid_edit` when an edit's numbers are out of range or its crop reaches outside the photo; `invalid_capture_time` lists in `assetIds` the assets that would be shifted out of range. Nothing changed",
             "content": {
               "application/json": {
                 "schema": {
@@ -3663,7 +3701,7 @@
             }
           },
           "404": {
-            "description": "`assets_not_found` lists in `assetIds` the assets the user does not see; `album_not_found` when the album is not one of the user's; `duplicate_group_not_found` when the group is not open or not shown to the user; `person_not_found`, `faces_not_found`, and `face_not_found` when the cover is not a face of the person; `edit_not_found` when there is nothing of the user's to undo; `correction_not_found` when the user made no such correction or it can no longer be undone. Nothing changed",
+            "description": "`assets_not_found` lists in `assetIds` the assets the user does not see; `album_not_found` when the album is not one of the user's; `duplicate_group_not_found` when the group is not open or not shown to the user; `person_not_found`, `faces_not_found`, and `face_not_found` when the cover is not a face of the person; `edit_not_found` when there is nothing of the user's to undo; `correction_not_found` when the user made no such correction or it can no longer be undone, and `photo_edit_not_found` likewise. Nothing changed",
             "content": {
               "application/json": {
                 "schema": {
@@ -3673,7 +3711,7 @@
             }
           },
           "409": {
-            "description": "`command_conflict`: another command has this id. `asset_trashed` lists in `assetIds` the assets in the trash, `asset_not_trashed` those not in it, `no_raw` those without a RAW to show, `no_capture_time` those without a capture time to change; `album_exists` when an album has the id; `duplicates_changed` when the group shows other assets than the merge names, `caption_conflict` or `capture_conflict` when captions or capture times differ and the merge picks none; `asset_not_stacked` when the asset is in no stack; `another_library` when faces and people are of different libraries, `person_exists` when a person has or had the id. Nothing changed",
+            "description": "`command_conflict`: another command has this id. `asset_trashed` lists in `assetIds` the assets in the trash, `asset_not_trashed` those not in it, `no_raw` those without a RAW to show, `no_capture_time` those without a capture time to change, `not_a_photo` the videos an edit names; `album_exists` when an album has the id; `duplicates_changed` when the group shows other assets than the merge names, `caption_conflict` or `capture_conflict` when captions or capture times differ and the merge picks none; `asset_not_stacked` when the asset is in no stack; `another_library` when faces and people are of different libraries, `person_exists` when a person has or had the id. Nothing changed",
             "content": {
               "application/json": {
                 "schema": {
@@ -7479,7 +7517,7 @@
         ],
         "responses": {
           "200": {
-            "description": "The original of the file the asset shows, unchanged with all its metadata, as a download named after the asset",
+            "description": "The original of the file the asset shows, unchanged with all its metadata, or an edited photo in full size as a JPEG without them, as a download named after the asset",
             "content": {
               "application/octet-stream": {}
             }
@@ -7518,7 +7556,7 @@
             }
           },
           "404": {
-            "description": "`link_not_found` or `asset_not_found`",
+            "description": "`link_not_found` or `asset_not_found`; `not_ready` or `rendition_unavailable` when an edit is not drawn",
             "content": {
               "application/json": {
                 "schema": {
@@ -9870,6 +9908,17 @@
             "format": "int64",
             "minimum": 0
           },
+          "edit": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AssetEdit",
+                "description": "Set while a photo is shown another way than its file, or will be. In the shared library an edit is the same for\nevery member."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "faces": {
             "type": "array",
             "items": {
@@ -9908,7 +9957,7 @@
           },
           "livePhoto": {
             "type": "boolean",
-            "description": "A photo with a motion video, in a file of its own or inside the photo, which plays from the video address."
+            "description": "A photo with a motion video, in a file of its own or inside the photo, which plays from the video address. An\nedited photo stands still: its motion would show what a crop took away."
           },
           "location": {
             "oneOf": [
@@ -9975,6 +10024,7 @@
               "null"
             ],
             "format": "int32",
+            "description": "Of what the asset shows, as is `height`.",
             "minimum": 0
           }
         }
@@ -9987,9 +10037,36 @@
           "raw"
         ]
       },
+      "AssetEdit": {
+        "type": "object",
+        "description": "The edit of an asset and the picture made of it.",
+        "required": [
+          "settings",
+          "state"
+        ],
+        "properties": {
+          "rendering": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/EditRendering",
+                "description": "The picture the asset shows now. While `state` is not `ready` it is of the settings before, and missing when\nthere were none: then the asset shows its file as it is."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "settings": {
+            "$ref": "#/components/schemas/PhotoEdit"
+          },
+          "state": {
+            "$ref": "#/components/schemas/EditState"
+          }
+        }
+      },
       "AssetFace": {
         "type": "object",
-        "description": "A face in a photo. The box is in fractions of the photo's width and height as displayed.",
+        "description": "A face in a photo. The box is in fractions of the photo's width and height as displayed. In an edited photo it is\nwhere the edit moved it; of a face that was cut away it is empty.",
         "required": [
           "id",
           "left",
@@ -10274,6 +10351,17 @@
             "format": "int64",
             "minimum": 0
           },
+          "edit": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AssetEdit",
+                "description": "Set while a photo is shown another way than its file, or will be."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "favourite": {
             "type": "boolean"
           },
@@ -10298,7 +10386,7 @@
           },
           "livePhoto": {
             "type": "boolean",
-            "description": "A photo with a motion video, in a file of its own or inside the photo, which plays from the video address."
+            "description": "A photo with a motion video, in a file of its own or inside the photo, which plays from the video address. An\nedited photo stands still."
           },
           "place": {
             "oneOf": [
@@ -10357,6 +10445,7 @@
               "null"
             ],
             "format": "int32",
+            "description": "Of what the asset shows, as is `height`.",
             "minimum": 0
           }
         }
@@ -11305,6 +11394,98 @@
               }
             ],
             "description": "Undo one of the user's corrections of capture times or locations while its command is kept, for 30 days. An\nasset corrected again since keeps the later correction."
+          },
+          {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PhotoEditChange",
+                "description": "Edit a photo, instead of any edit it has. The file stays as it is, and an edit that changes nothing is none.\nThe photo shows what it did until the server has drawn the edit. Videos are refused with `not_a_photo`."
+              },
+              {
+                "type": "object",
+                "required": [
+                  "type"
+                ],
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "enum": [
+                      "setPhotoEdit"
+                    ]
+                  }
+                }
+              }
+            ],
+            "description": "Edit a photo, instead of any edit it has. The file stays as it is, and an edit that changes nothing is none.\nThe photo shows what it did until the server has drawn the edit. Videos are refused with `not_a_photo`."
+          },
+          {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PhotoTurn",
+                "description": "Turn photos as they are shown, on top of the edits they have."
+              },
+              {
+                "type": "object",
+                "required": [
+                  "type"
+                ],
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "enum": [
+                      "turnPhotos"
+                    ]
+                  }
+                }
+              }
+            ],
+            "description": "Turn photos as they are shown, on top of the edits they have."
+          },
+          {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/AssetSelection",
+                "description": "Show photos as their files are again."
+              },
+              {
+                "type": "object",
+                "required": [
+                  "type"
+                ],
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "enum": [
+                      "resetPhotoEdit"
+                    ]
+                  }
+                }
+              }
+            ],
+            "description": "Show photos as their files are again."
+          },
+          {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PhotoEditUndo",
+                "description": "Undo one of the user's edits of photos while its command is kept, for 30 days. A photo edited again since keeps\nthe later edit."
+              },
+              {
+                "type": "object",
+                "required": [
+                  "type"
+                ],
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "enum": [
+                      "undoPhotoEdit"
+                    ]
+                  }
+                }
+              }
+            ],
+            "description": "Undo one of the user's edits of photos while its command is kept, for 30 days. A photo edited again since keeps\nthe later edit."
           }
         ],
         "description": "What a command changes. Lists of assets hold 1 to 1000 ids, repeated ids count once, and a command applies to all\nof them or to none. Fields are last-writer-wins. Edits of an asset in the trash are refused with `asset_trashed`:\na deletion wins over an edit made at the same time."
@@ -11423,6 +11604,34 @@
           }
         },
         "additionalProperties": false
+      },
+      "CropArea": {
+        "type": "object",
+        "description": "A part of a picture in fractions of its width and height, 0 to 1.",
+        "required": [
+          "left",
+          "top",
+          "width",
+          "height"
+        ],
+        "properties": {
+          "height": {
+            "type": "number",
+            "format": "double"
+          },
+          "left": {
+            "type": "number",
+            "format": "double"
+          },
+          "top": {
+            "type": "number",
+            "format": "double"
+          },
+          "width": {
+            "type": "number",
+            "format": "double"
+          }
+        }
       },
       "DeletedFiles": {
         "type": "object",
@@ -11976,6 +12185,47 @@
             "minimum": 0
           }
         }
+      },
+      "EditRendering": {
+        "type": "object",
+        "description": "An edited photo in full size, a JPEG with the colour profile of the file it is made from and no other metadata.\n\nIt is fetched like the original of a resource under its id, which is new whenever the picture is. In a sync it is\nalso among the asset's `resources`, in the place of the file it is made from, so that clients that know nothing of\nedits show and save it; the asset's size and thumbhash are those of the edited photo, too.",
+        "required": [
+          "id",
+          "width",
+          "height",
+          "size"
+        ],
+        "properties": {
+          "height": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "size": {
+            "type": "integer",
+            "format": "int64",
+            "description": "In bytes.",
+            "minimum": 0
+          },
+          "width": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          }
+        }
+      },
+      "EditState": {
+        "type": "string",
+        "description": "Whether an asset shows its edit.",
+        "enum": [
+          "pending",
+          "ready",
+          "failed"
+        ]
       },
       "ErrorBody": {
         "type": "object",
@@ -14052,6 +14302,92 @@
           }
         }
       },
+      "PhotoEdit": {
+        "type": "object",
+        "description": "How a photo is shown instead of the file it is made from. The file never changes.\n\nThe picture starts as the file is displayed: after its EXIF orientation, `W` x `H` pixels. These steps follow, in\nthis order:\n\n1. `mirrored` flips it left to right.\n2. `quarterTurns` turns it clockwise by that many quarters. It is now `w` x `h` pixels: `H` x `W` after an odd\n   number of quarters, `W` x `H` otherwise.\n3. `straighten` turns it clockwise by that many degrees around its centre, inside a frame that stays `w` x `h`: with\n   `t` the angle, the point `(x, y)` of the result shows the point `(w/2 + X cos t + Y sin t, h/2 - X sin t + Y cos t)`\n   of the picture before, where `X = x - w/2`, `Y = y - h/2`, `x` goes right and `y` down.\n4. `crop` cuts out a part, in fractions of `w` and `h`.\n\nThe result is `max(1, round(crop.width w))` x `max(1, round(crop.height h))` pixels and starts at the pixel\n`round(crop.left w)`, `round(crop.top h)`, moved left or up as far as it would end outside the frame; halves round\nup. Without `straighten` the pixels are copied as they are. With it, each is sampled at its centre with a bicubic\nfilter, and where rounding reaches over the edge of the photo, its outermost pixels are repeated.\n\n`edit-cases.json` beside this crate's manifest holds edits with what single pixels of them show, to test a client's\ndrawing against.\n\nLater versions add further settings. A client that finds one it does not know cannot draw the photo itself and\nshows the server's rendering.",
+        "required": [
+          "mirrored",
+          "quarterTurns",
+          "straighten",
+          "crop"
+        ],
+        "properties": {
+          "crop": {
+            "$ref": "#/components/schemas/CropArea",
+            "description": "Lies within the photo as turned and straightened, corners included, and keeps at least 64 pixels per side."
+          },
+          "mirrored": {
+            "type": "boolean"
+          },
+          "quarterTurns": {
+            "type": "integer",
+            "format": "int32",
+            "description": "0 to 3, clockwise.",
+            "maximum": 3,
+            "minimum": 0
+          },
+          "straighten": {
+            "type": "number",
+            "format": "double",
+            "description": "-45 to 45 degrees, clockwise."
+          }
+        }
+      },
+      "PhotoEditChange": {
+        "type": "object",
+        "required": [
+          "assetId",
+          "edit"
+        ],
+        "properties": {
+          "assetId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "edit": {
+            "$ref": "#/components/schemas/PhotoEdit"
+          }
+        },
+        "additionalProperties": false
+      },
+      "PhotoEditUndo": {
+        "type": "object",
+        "required": [
+          "commandId"
+        ],
+        "properties": {
+          "commandId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The command that edited them."
+          }
+        },
+        "additionalProperties": false
+      },
+      "PhotoTurn": {
+        "type": "object",
+        "required": [
+          "assetIds",
+          "quarterTurns"
+        ],
+        "properties": {
+          "assetIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "quarterTurns": {
+            "type": "integer",
+            "format": "int32",
+            "description": "1 to 3, clockwise.",
+            "maximum": 3,
+            "minimum": 1
+          }
+        },
+        "additionalProperties": false
+      },
       "Place": {
         "type": "object",
         "description": "The populated place nearest to where an asset was taken, as the server's offline extract of GeoNames names it.",
@@ -14131,7 +14467,7 @@
         "properties": {
           "allowDownloads": {
             "type": "boolean",
-            "description": "The originals may be downloaded."
+            "description": "The originals may be downloaded, of edited photos the edited pictures."
           },
           "assetCount": {
             "type": "integer",
@@ -14145,7 +14481,7 @@
       },
       "PublicAsset": {
         "type": "object",
-        "description": "An asset as a link shows it: no place, camera, caption, people or file names.",
+        "description": "An asset as a link shows it: no place, camera, caption, people or file names. Of an edited photo a visitor gets the\nedited picture alone; that it is one is not told.",
         "required": [
           "id",
           "kind",

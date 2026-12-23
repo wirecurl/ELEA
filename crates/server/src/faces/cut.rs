@@ -8,7 +8,7 @@ use image::codecs::jpeg::{JpegDecoder, JpegEncoder};
 use image::imageops::FilterType;
 use image::{DynamicImage, GenericImageView, ImageError};
 
-use super::Area;
+use super::{Area, Turn};
 
 /// The side of a cut-out in pixels: twice the largest size the apps show a face at.
 const SIDE: u32 = 256;
@@ -42,8 +42,9 @@ impl From<io::Error> for CutError {
     }
 }
 
-/// Writes the face at `area` of the JPEG at `preview` to `target`, whose directory is created. Blocks.
-pub fn cut_out(preview: &Path, area: Area, target: &Path) -> Result<(), CutError> {
+/// Writes the face at `area` of the JPEG at `preview`, turned by `turn`, to `target`, whose directory is created.
+/// Blocks.
+pub fn cut_out(preview: &Path, area: Area, turn: Turn, target: &Path) -> Result<(), CutError> {
     let file = match File::open(preview) {
         Ok(file) => file,
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Err(CutError::Missing),
@@ -52,7 +53,15 @@ pub fn cut_out(preview: &Path, area: Area, target: &Path) -> Result<(), CutError
     let decoder = JpegDecoder::new(BufReader::new(file)).map_err(CutError::Image)?;
     let photo = DynamicImage::from_decoder(decoder).map_err(CutError::Image)?;
     let (left, top, side) = square(area, photo.dimensions());
-    let face = photo.crop_imm(left, top, side, side).resize_exact(SIDE, SIDE, FilterType::CatmullRom).into_rgb8();
+    let face = photo.crop_imm(left, top, side, side).resize_exact(SIDE, SIDE, FilterType::CatmullRom);
+    let face = if turn.mirrored { face.fliph() } else { face };
+    let face = match turn.quarters {
+        1 => face.rotate90(),
+        2 => face.rotate180(),
+        3 => face.rotate270(),
+        _ => face,
+    }
+    .into_rgb8();
     let dir = target.parent().ok_or_else(|| io::Error::other("the target has no directory"))?;
     std::fs::create_dir_all(dir)?;
     let mut staged = tempfile::NamedTempFile::new_in(dir)?;
@@ -82,7 +91,7 @@ fn square(area: Area, (width, height): (u32, u32)) -> (u32, u32, u32) {
 
 #[cfg(test)]
 mod tests {
-    use super::{Area, CutError, SIDE, cut_out, square};
+    use super::{Area, CutError, SIDE, Turn, cut_out, square};
     use crate::testing::fixtures;
 
     #[test]
@@ -102,7 +111,7 @@ mod tests {
         let target = dir.path().join("faces/face.jpg");
         let area = Area { left: 32.0 / 480.0, top: 64.0 / 240.0, width: 64.0 / 480.0, height: 64.0 / 240.0 };
 
-        cut_out(&photo, area, &target).expect("cut out");
+        cut_out(&photo, area, Turn::default(), &target).expect("cut out");
 
         let face = image::open(&target).expect("a picture").into_rgb8();
         assert_eq!(face.dimensions(), (SIDE, SIDE));
@@ -113,13 +122,40 @@ mod tests {
     }
 
     #[test]
+    fn a_face_is_turned_as_the_edit_of_its_photo_turns_it() {
+        let dir = tempfile::tempdir().expect("directory");
+        let (photo, target) = (dir.path().join("photo.jpg"), dir.path().join("face.jpg"));
+        // Red in the top left quarter alone.
+        let picture =
+            image::RgbImage::from_fn(64, 64, |x, y| image::Rgb([if x < 32 && y < 32 { 255 } else { 0 }, 0, 0]));
+        picture.save(&photo).expect("a photo");
+        let area = Area { left: 0.0, top: 0.0, width: 1.0, height: 1.0 };
+        for (mirrored, quarters, red) in [
+            (false, 0, (0, 0)),
+            (false, 1, (1, 0)),
+            (false, 2, (1, 1)),
+            (false, 3, (0, 1)),
+            (true, 0, (1, 0)),
+            (true, 1, (1, 1)),
+        ] {
+            cut_out(&photo, area, Turn { mirrored, quarters }, &target).expect("cut out");
+
+            let face = image::open(&target).expect("a picture").into_rgb8();
+            for (x, y) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
+                let level = face.get_pixel(SIDE / 4 + x * SIDE / 2, SIDE / 4 + y * SIDE / 2)[0];
+                assert_eq!(level > 128, (x, y) == red, "{mirrored} {quarters} {x} {y}: {level}");
+            }
+        }
+    }
+
+    #[test]
     fn a_missing_or_broken_photo_makes_no_face() {
         let dir = tempfile::tempdir().expect("directory");
         let (photo, target) = (dir.path().join("photo.jpg"), dir.path().join("face.jpg"));
         let area = Area { left: 0.1, top: 0.1, width: 0.1, height: 0.1 };
-        assert!(matches!(cut_out(&photo, area, &target), Err(CutError::Missing)));
+        assert!(matches!(cut_out(&photo, area, Turn::default(), &target), Err(CutError::Missing)));
         std::fs::write(&photo, b"not a jpeg").expect("written");
-        assert!(matches!(cut_out(&photo, area, &target), Err(CutError::Image(_))));
+        assert!(matches!(cut_out(&photo, area, Turn::default(), &target), Err(CutError::Image(_))));
         assert!(!target.exists());
     }
 }

@@ -1,0 +1,575 @@
+//! Edits of photos through the API, drawn with the real media tools.
+
+use std::path::Path;
+
+use axum::http::{Method, StatusCode, header};
+use image::GenericImageView;
+use serde_json::{Value, json};
+use uuid::Uuid;
+
+use super::tests::{command, command_with, shown};
+use crate::api::album_links::tests::{album, link};
+use crate::api::assets::tests::move_to;
+use crate::api::libraries::tests::{leave, shared_with};
+use crate::derived::Rendition;
+use crate::jobs::{Derive, DrawEdit, Job, run_now};
+use crate::testing::{Session, TestApp, TestResponse, fixtures, request};
+
+/// The colours of a photo's quarters: top left, top right, bottom left, bottom right.
+const PHOTO: [&str; 4] = ["red", "green", "blue", "white"];
+const PHOTO_SIZE: (u32, u32) = (320, 240);
+const TURNED: [&str; 4] = ["blue", "red", "white", "green"];
+
+/// A photo whose quarters are [`PHOTO`]; `seed` makes its file another one.
+fn quarters(dir: &Path, seed: u32) -> std::path::PathBuf {
+    let path = dir.join(format!("quarters-{seed}.jpg"));
+    let picture = image::RgbImage::from_fn(PHOTO_SIZE.0, PHOTO_SIZE.1, |x, y| match (x < 160, y < 120) {
+        (true, true) => image::Rgb([255, 0, 0]),
+        (false, true) => image::Rgb([0, 255, 0]),
+        (true, false) => image::Rgb([0, 0, 255]),
+        (false, false) => image::Rgb([255, 255, 255]),
+    });
+    picture.save(&path).expect("a photo");
+    if seed > 0 {
+        fixtures::tag(&path, &[&format!("-Comment={seed}")]);
+    }
+    path
+}
+
+/// A photo of the user with its renditions made.
+async fn photo(app: &TestApp, session: &Session, seed: u32) -> Uuid {
+    let dir = tempfile::tempdir().expect("temporary directory");
+    let asset = app.upload(session, "photo", &quarters(dir.path(), seed)).await;
+    derive(app, asset).await;
+    asset
+}
+
+async fn derive(app: &TestApp, asset: Uuid) {
+    run_now(app.state(), Job::Derive(Derive { asset })).await.expect("derived");
+}
+
+async fn draw(app: &TestApp, asset: Uuid) {
+    run_now(app.state(), Job::DrawEdit(DrawEdit { asset })).await.expect("drawn");
+}
+
+async fn queued(app: &TestApp) -> i64 {
+    app.query_i64("SELECT count(*) FROM jobs WHERE kind = 'draw_edit' AND state = 'queued'", []).await
+}
+
+fn edit(quarter_turns: u8, crop: (f64, f64, f64, f64)) -> Value {
+    let (left, top, width, height) = crop;
+    json!({
+        "mirrored": false, "quarterTurns": quarter_turns, "straighten": 0.0,
+        "crop": { "left": left, "top": top, "width": width, "height": height },
+    })
+}
+
+fn turned(quarter_turns: u8) -> Value {
+    edit(quarter_turns, (0.0, 0.0, 1.0, 1.0))
+}
+
+fn set(asset: Uuid, edit: &Value) -> Value {
+    json!({ "type": "setPhotoEdit", "assetId": asset, "edit": edit })
+}
+
+async fn applied(app: &TestApp, session: &Session, change: &Value) -> Uuid {
+    let id = Uuid::now_v7();
+    let response = command_with(app, session, id, change).await;
+    assert_eq!(response.status, StatusCode::OK, "{change}: {:?}", response.body);
+    id
+}
+
+async fn undo(app: &TestApp, session: &Session, id: Uuid) -> TestResponse {
+    command(app, session, &json!({ "type": "undoPhotoEdit", "commandId": id })).await
+}
+
+async fn get(app: &TestApp, session: &Session, uri: &str) -> TestResponse {
+    app.send(request(Method::GET, uri).session(session).empty()).await
+}
+
+fn error(response: &TestResponse) -> (StatusCode, String) {
+    (response.status, response.error())
+}
+
+/// The size of a picture and the colours of its quarters.
+fn picture(response: &TestResponse) -> ((u32, u32), [&'static str; 4]) {
+    assert_eq!(response.status, StatusCode::OK, "{:?}", response.body);
+    let picture = image::load_from_memory(&response.body).expect("a picture");
+    let (width, height) = picture.dimensions();
+    let colour = |x: u32, y: u32| match picture.get_pixel(x, y).0.map(|level| level > 128) {
+        [true, true, true, _] => "white",
+        [true, false, false, _] => "red",
+        [false, true, false, _] => "green",
+        [false, false, true, _] => "blue",
+        _ => "other",
+    };
+    let ((left, right), (top, bottom)) = ((width / 4, width * 3 / 4), (height / 4, height * 3 / 4));
+    ((width, height), [colour(left, top), colour(right, top), colour(left, bottom), colour(right, bottom)])
+}
+
+async fn thumbnail(app: &TestApp, session: &Session, asset: Uuid) -> ((u32, u32), [&'static str; 4]) {
+    picture(&get(app, session, &format!("/api/assets/{asset}/thumbnail")).await)
+}
+
+/// What sync says of the asset.
+async fn synced(app: &TestApp, session: &Session, asset: Uuid) -> Value {
+    let page = get(app, session, "/api/sync").await.json();
+    let assets = page["assets"].as_array().expect("assets");
+    assets.iter().find(|found| found["id"] == json!(asset)).expect("the asset").clone()
+}
+
+#[tokio::test]
+async fn an_edit_is_shown_once_it_is_drawn_and_a_reset_brings_back_what_was_there() {
+    let app = TestApp::new();
+    let anna = app.sign_up("anna", false).await;
+    let asset = photo(&app, &anna, 0).await;
+    let (before, before_synced) = (shown(&app, &anna, asset).await, synced(&app, &anna, asset).await);
+    let cursor = get(&app, &anna, "/api/sync").await.json()["cursor"].as_str().expect("a cursor").to_owned();
+    let settings = edit(1, (0.0, 0.0, 0.5, 1.0));
+
+    applied(&app, &anna, &set(asset, &settings)).await;
+
+    let waiting = shown(&app, &anna, asset).await;
+    assert_eq!(waiting["edit"], json!({ "settings": settings, "state": "pending", "rendering": null }));
+    assert_eq!((&waiting["width"], &waiting["resources"]), (&before["width"], &before["resources"]));
+    assert_eq!(thumbnail(&app, &anna, asset).await, (PHOTO_SIZE, PHOTO), "the photo stays until the edit is drawn");
+    assert_eq!(queued(&app).await, 1);
+
+    draw(&app, asset).await;
+
+    let edited = shown(&app, &anna, asset).await;
+    let rendering = &edited["edit"]["rendering"];
+    let id = rendering["id"].as_str().expect("an id");
+    assert_eq!(
+        (&edited["edit"]["state"], &rendering["width"], &rendering["height"]),
+        (&json!("ready"), &json!(120), &json!(320))
+    );
+    assert_eq!((&edited["width"], &edited["height"]), (&json!(120), &json!(320)));
+    assert_eq!(edited["resources"], before["resources"], "the files are the same");
+    let changes = get(&app, &anna, &format!("/api/sync?after={cursor}")).await.json();
+    let row = &changes["assets"][0];
+    assert_eq!((&row["width"], &row["height"], &row["edit"]), (&json!(120), &json!(320), &edited["edit"]));
+    assert_ne!(row["thumbhash"], before_synced["thumbhash"]);
+    assert_eq!(row["primaryResourceId"], before["primaryResourceId"]);
+    let bucket = get(&app, &anna, "/api/timeline/buckets?scope=all").await.json()[0].clone();
+    assert_eq!(bucket["aspects"], "J");
+    let month = bucket["month"].as_str().expect("a month");
+    let listed = get(&app, &anna, &format!("/api/timeline?scope=all&month={month}")).await.json()[0].clone();
+    assert_eq!((&listed["aspectRatio"], &listed["thumbhash"]), (&json!(120.0 / 320.0), &row["thumbhash"]));
+
+    let half = ["blue", "blue", "white", "white"];
+    assert_eq!(thumbnail(&app, &anna, asset).await, ((120, 320), half));
+    assert_eq!(picture(&get(&app, &anna, &format!("/api/assets/{asset}/preview?v=1")).await), ((120, 320), half));
+    let unedited = get(&app, &anna, &format!("/api/assets/{asset}/thumbnail?unedited=true")).await;
+    assert_eq!(picture(&unedited), (PHOTO_SIZE, PHOTO));
+    let full = get(&app, &anna, &format!("/api/assets/{asset}/resources/{id}/original")).await;
+    assert_eq!(picture(&full), ((120, 320), half));
+    assert_eq!(rendering["size"], json!(full.body.len()));
+    assert_eq!(full.headers[header::CONTENT_TYPE], "image/jpeg");
+    assert!(full.headers[header::CONTENT_DISPOSITION].to_str().expect("text").contains("-edited.jpg"));
+    let original = before["primaryResourceId"].as_str().expect("an id");
+    let file = get(&app, &anna, &format!("/api/assets/{asset}/resources/{original}/original")).await;
+    assert_eq!(picture(&file), (PHOTO_SIZE, PHOTO));
+
+    applied(&app, &anna, &json!({ "type": "resetPhotoEdit", "assetIds": [asset] })).await;
+
+    assert_eq!(shown(&app, &anna, asset).await, before, "at once, without any drawing");
+    assert_eq!(synced(&app, &anna, asset).await, before_synced);
+    assert_eq!(thumbnail(&app, &anna, asset).await, (PHOTO_SIZE, PHOTO));
+    draw(&app, asset).await;
+    let gone = get(&app, &anna, &format!("/api/assets/{asset}/resources/{id}/original")).await;
+    assert_eq!(error(&gone), (StatusCode::NOT_FOUND, "resource_not_found".to_owned()));
+    let files = std::fs::read_dir(app.state().derived().asset_dir(asset)).expect("a directory").count();
+    assert_eq!(files, 2, "the drawn files went");
+}
+
+#[tokio::test]
+async fn an_older_picture_is_sent_again_after_a_reset() {
+    let app = TestApp::new();
+    let anna = app.sign_up("anna", false).await;
+    let asset = photo(&app, &anna, 0).await;
+    let base = app.state().derived().path(asset, Rendition::Thumbnail);
+    let hour_ago = std::time::SystemTime::now() - std::time::Duration::from_secs(3600);
+    std::fs::File::options()
+        .write(true)
+        .open(base)
+        .and_then(|file| file.set_modified(hour_ago))
+        .expect("an older file");
+    applied(&app, &anna, &set(asset, &turned(1))).await;
+    draw(&app, asset).await;
+    let uri = format!("/api/assets/{asset}/thumbnail");
+    let edited = get(&app, &anna, &uri).await.headers[header::LAST_MODIFIED].to_str().expect("a date").to_owned();
+    let again = async || {
+        let asked = request(Method::GET, &uri).session(&anna).header(header::IF_MODIFIED_SINCE, &edited).empty();
+        app.send(asked).await
+    };
+    assert_eq!(again().await.status, StatusCode::NOT_MODIFIED);
+
+    applied(&app, &anna, &json!({ "type": "resetPhotoEdit", "assetIds": [asset] })).await;
+
+    assert_eq!(picture(&again().await), (PHOTO_SIZE, PHOTO));
+}
+
+#[tokio::test]
+async fn apps_from_before_edits_find_the_edited_picture_among_the_files() {
+    let app = TestApp::new();
+    let anna = app.sign_up("anna", false).await;
+    let asset = photo(&app, &anna, 0).await;
+    let original = synced(&app, &anna, asset).await["resources"][0]["id"].clone();
+    applied(&app, &anna, &set(asset, &turned(1))).await;
+    assert_eq!(synced(&app, &anna, asset).await["resources"].as_array().map(Vec::len), Some(1));
+    draw(&app, asset).await;
+
+    let row = synced(&app, &anna, asset).await;
+    let (files, rendering) = (row["resources"].as_array().expect("files"), &row["edit"]["rendering"]);
+    assert_eq!(files.len(), 2);
+    assert_eq!(files[0]["id"], original);
+    assert_eq!((&files[1]["id"], &files[1]["role"]), (&rendering["id"], &json!("fullSizePhoto")));
+    assert_eq!(
+        (&files[1]["width"], &files[1]["height"], &files[1]["size"]),
+        (&json!(240), &json!(320), &rendering["size"])
+    );
+    assert_ne!(files[1]["sha256"], files[0]["sha256"], "a phone must not take its own file for it");
+
+    app.sql("UPDATE assets SET display = 'raw'", []).await;
+    let file = synced(&app, &anna, asset).await["resources"][1].clone();
+    assert_eq!((&file["role"], &file["cameraRaw"]), (&json!("alternatePhoto"), &json!(true)), "in the RAW's place");
+
+    let hashes = json!({ "sha256": [files[0]["sha256"], files[1]["sha256"]] });
+    let confirmed = app.send(request(Method::POST, "/api/uploads/confirm").session(&anna).json(&hashes)).await;
+    assert_eq!(confirmed.status, StatusCode::OK, "{:?}", confirmed.body);
+    let text = String::from_utf8_lossy(&confirmed.body).into_owned();
+    assert!(text.contains(files[0]["sha256"].as_str().expect("a hash")), "{text}");
+    assert!(!text.contains(files[1]["sha256"].as_str().expect("a hash")), "no phone may delete a file for it: {text}");
+}
+
+#[tokio::test]
+async fn numbers_that_make_no_sense_are_refused() {
+    let app = TestApp::new();
+    let anna = app.sign_up("anna", false).await;
+    let asset = photo(&app, &anna, 0).await;
+    let with = |field: &str, value: Value| {
+        let mut edit = turned(0);
+        edit[field] = value;
+        edit
+    };
+    for wrong in [
+        turned(4),
+        with("straighten", json!(45.1)),
+        with("straighten", json!(-46)),
+        edit(0, (-0.1, 0.0, 0.5, 0.5)),
+        edit(0, (0.6, 0.0, 0.5, 1.0)),
+        edit(0, (0.0, 0.0, 1.0, 0.0)),
+        edit(0, (0.0, 0.0, 0.1, 0.1)),
+        edit(0, (0.0, 0.0, 1.0, -1.0)),
+    ] {
+        let response = command(&app, &anna, &set(asset, &wrong)).await;
+        assert_eq!(error(&response), (StatusCode::BAD_REQUEST, "invalid_edit".to_owned()), "{wrong}");
+    }
+    for malformed in [
+        with("exposure", json!(1)),
+        with("quarterTurns", json!(-1)),
+        with("quarterTurns", json!(1.5)),
+        with("straighten", json!(null)),
+        with("crop", json!({ "left": 0, "top": 0, "width": 1 })),
+        with("crop", json!({ "left": 0, "top": 0, "width": 1, "height": 1, "right": 1 })),
+    ] {
+        let response = command(&app, &anna, &set(asset, &malformed)).await;
+        assert_eq!(error(&response), (StatusCode::BAD_REQUEST, "invalid_request".to_owned()), "{malformed}");
+    }
+    for quarters in [0, 4] {
+        let response =
+            command(&app, &anna, &json!({ "type": "turnPhotos", "assetIds": [asset], "quarterTurns": quarters })).await;
+        assert_eq!(error(&response), (StatusCode::BAD_REQUEST, "invalid_edit".to_owned()));
+    }
+    assert_eq!(app.query_i64("SELECT count(*) FROM edits", []).await, 0);
+    assert_eq!(app.query_i64("SELECT count(*) FROM replaced_edits", []).await, 0);
+}
+
+#[tokio::test]
+async fn videos_trashed_photos_and_those_of_others_are_not_edited() {
+    let app = TestApp::new();
+    let (anna, ben) = (app.sign_up("anna", false).await, app.sign_up("ben", false).await);
+    let (asset, trashed) = (photo(&app, &anna, 0).await, photo(&app, &anna, 1).await);
+    let dir = tempfile::tempdir().expect("temporary directory");
+    let video = app.upload(&anna, "video", &fixtures::video(dir.path(), "a.mp4")).await;
+    command(&app, &anna, &json!({ "type": "trash", "assetIds": [trashed] })).await;
+    let turn = |assets: &[Uuid]| json!({ "type": "turnPhotos", "assetIds": assets, "quarterTurns": 1 });
+
+    for (session, change, status, code) in [
+        (&anna, set(video, &turned(1)), StatusCode::CONFLICT, "not_a_photo"),
+        (&anna, turn(&[asset, video]), StatusCode::CONFLICT, "not_a_photo"),
+        (&anna, set(trashed, &turned(1)), StatusCode::CONFLICT, "asset_trashed"),
+        (&anna, turn(&[asset, trashed]), StatusCode::CONFLICT, "asset_trashed"),
+        (&anna, json!({ "type": "resetPhotoEdit", "assetIds": [trashed] }), StatusCode::CONFLICT, "asset_trashed"),
+        (&ben, set(asset, &turned(1)), StatusCode::NOT_FOUND, "assets_not_found"),
+        (&ben, turn(&[asset]), StatusCode::NOT_FOUND, "assets_not_found"),
+    ] {
+        assert_eq!(error(&command(&app, session, &change).await), (status, code.to_owned()), "{change}");
+    }
+    let refused = command(&app, &anna, &turn(&[asset, video])).await.json();
+    assert_eq!(refused["assetIds"], json!([video]));
+    assert_eq!(app.query_i64("SELECT count(*) FROM edits", []).await, 0, "all or none");
+}
+
+#[tokio::test]
+async fn photos_are_turned_on_top_of_their_edits_and_an_undo_gives_each_its_own_back() {
+    let app = TestApp::new();
+    let anna = app.sign_up("anna", false).await;
+    let (plain, cropped) = (photo(&app, &anna, 0).await, photo(&app, &anna, 1).await);
+    let crop = edit(0, (0.5, 0.0, 0.5, 0.5));
+    applied(&app, &anna, &set(cropped, &crop)).await;
+    let turn = json!({ "type": "turnPhotos", "assetIds": [plain, cropped], "quarterTurns": 1 });
+
+    let id = applied(&app, &anna, &turn).await;
+
+    for asset in [plain, cropped] {
+        draw(&app, asset).await;
+    }
+    assert_eq!(thumbnail(&app, &anna, plain).await, ((240, 320), TURNED));
+    assert_eq!(thumbnail(&app, &anna, cropped).await, ((120, 160), ["green"; 4]), "the part it showed, turned");
+    for _ in 0..3 {
+        applied(&app, &anna, &json!({ "type": "turnPhotos", "assetIds": [plain], "quarterTurns": 1 })).await;
+    }
+    assert_eq!(shown(&app, &anna, plain).await["edit"], Value::Null, "four quarters are none");
+
+    let response = undo(&app, &anna, id).await;
+
+    assert_eq!(response.status, StatusCode::OK);
+    assert_eq!(shown(&app, &anna, cropped).await["edit"]["settings"], crop);
+    assert_eq!(error(&undo(&app, &anna, id).await), (StatusCode::NOT_FOUND, "photo_edit_not_found".to_owned()));
+}
+
+#[tokio::test]
+async fn an_undo_leaves_the_later_edit_of_another_member_alone() {
+    let app = TestApp::new();
+    let (anna, ben) = (app.sign_up("anna", false).await, app.sign_up("ben", false).await);
+    shared_with(&app, &anna, &[&ben]).await;
+    let asset = photo(&app, &anna, 0).await;
+    move_to(&app, &anna, &[asset], "shared").await;
+    let settings = async || shown(&app, &ben, asset).await["edit"]["settings"].clone();
+    let annas = applied(&app, &anna, &set(asset, &turned(1))).await;
+    let bens = applied(&app, &ben, &set(asset, &turned(2))).await;
+    assert_eq!(settings().await, turned(2), "the last writer wins, for everyone");
+    assert_eq!(error(&undo(&app, &ben, annas).await), (StatusCode::NOT_FOUND, "photo_edit_not_found".to_owned()));
+
+    assert_eq!(undo(&app, &anna, annas).await.status, StatusCode::OK);
+    assert_eq!(settings().await, turned(2), "the later edit stays");
+
+    assert_eq!(undo(&app, &ben, bens).await.status, StatusCode::OK);
+    assert_eq!(settings().await, Value::Null, "and its undo leads back to before both");
+}
+
+#[tokio::test]
+async fn an_undo_of_the_same_picture_shows_it_without_drawing_it_again() {
+    let app = TestApp::new();
+    let anna = app.sign_up("anna", false).await;
+    let asset = photo(&app, &anna, 0).await;
+    applied(&app, &anna, &set(asset, &turned(1))).await;
+    draw(&app, asset).await;
+    let drawn = shown(&app, &anna, asset).await["edit"].clone();
+    let id = applied(&app, &anna, &set(asset, &turned(2))).await;
+    let between = shown(&app, &anna, asset).await["edit"].clone();
+    assert_eq!((&between["state"], &between["rendering"]), (&json!("pending"), &drawn["rendering"]));
+
+    undo(&app, &anna, id).await;
+
+    assert_eq!(shown(&app, &anna, asset).await["edit"], drawn);
+    draw(&app, asset).await;
+    assert_eq!(shown(&app, &anna, asset).await["edit"], drawn);
+}
+
+#[tokio::test]
+async fn an_edit_that_cannot_be_drawn_says_so_keeps_the_picture_and_can_be_tried_again() {
+    let app = TestApp::new();
+    let anna = app.sign_up("anna", false).await;
+    let asset = photo(&app, &anna, 0).await;
+    applied(&app, &anna, &set(asset, &turned(1))).await;
+    draw(&app, asset).await;
+    let drawn = shown(&app, &anna, asset).await["edit"]["rendering"].clone();
+    let sha256 = app.query_text("SELECT sha256 FROM blobs").await.parse().expect("a hash");
+    let original = app.state().storage().original_path(sha256);
+    let bytes = std::fs::read(&original).expect("the original");
+    std::fs::remove_file(&original).expect("removed");
+    applied(&app, &anna, &set(asset, &turned(2))).await;
+    app.sql("DELETE FROM jobs", []).await;
+
+    assert!(run_now(app.state(), Job::DrawEdit(DrawEdit { asset })).await.is_err());
+
+    let edit = shown(&app, &anna, asset).await["edit"].clone();
+    assert_eq!((&edit["state"], &edit["rendering"]), (&json!("failed"), &drawn));
+    assert_eq!(synced(&app, &anna, asset).await["edit"]["state"], "failed", "every client hears of it");
+    assert_eq!(thumbnail(&app, &anna, asset).await, ((240, 320), TURNED));
+    let files = std::fs::read_dir(app.state().derived().asset_dir(asset)).expect("a directory").count();
+    assert_eq!(files, 5, "nothing is left of the attempt");
+
+    std::fs::write(&original, bytes).expect("the original is back");
+    applied(&app, &anna, &set(asset, &turned(2))).await;
+    assert_eq!((shown(&app, &anna, asset).await["edit"]["state"].clone(), queued(&app).await), (json!("pending"), 1));
+    draw(&app, asset).await;
+    assert_eq!(shown(&app, &anna, asset).await["edit"]["state"], "ready");
+}
+
+#[tokio::test]
+async fn lost_pictures_are_drawn_again_when_somebody_asks_for_them() {
+    let app = TestApp::new();
+    let anna = app.sign_up("anna", false).await;
+    let asset = photo(&app, &anna, 0).await;
+    applied(&app, &anna, &set(asset, &turned(1))).await;
+    draw(&app, asset).await;
+    app.sql("DELETE FROM jobs", []).await;
+    let first = shown(&app, &anna, asset).await["edit"]["rendering"]["id"].as_str().expect("an id").to_owned();
+    std::fs::remove_dir_all(app.state().derived().asset_dir(asset)).expect("lost");
+
+    for uri in [format!("/api/assets/{asset}/thumbnail"), format!("/api/assets/{asset}/resources/{first}/original")] {
+        assert_eq!(error(&get(&app, &anna, &uri).await), (StatusCode::NOT_FOUND, "not_ready".to_owned()));
+    }
+
+    assert_eq!(queued(&app).await, 1);
+    draw(&app, asset).await;
+    assert_eq!(thumbnail(&app, &anna, asset).await, ((240, 320), TURNED));
+    app.sql("DELETE FROM jobs", []).await;
+    derive(&app, asset).await;
+    assert_eq!(queued(&app).await, 1, "a photo that shows another file has its edit drawn from that");
+}
+
+#[tokio::test]
+async fn a_visitor_of_a_link_never_gets_what_an_edit_took_away() {
+    let app = TestApp::new();
+    let anna = app.sign_up("anna", false).await;
+    let (_, token) = app.device("anna").await;
+    let asset = app.live_photo(&token).await;
+    derive(&app, asset).await;
+    let album = album(&app, &anna, &[asset]).await;
+    let (_, link) = link(&app, &anna, album, &json!({ "allowDownloads": true })).await;
+    let visit = async |what: &str| {
+        let uri = format!("/api/public/links/{link}/assets{what}");
+        app.send(request(Method::GET, &uri).empty()).await
+    };
+    let of_asset = |what: &str| format!("/{asset}/{what}");
+    let files = ["thumbnail", "preview", "original"];
+    assert_eq!(visit("").await.json()["assets"][0]["livePhoto"], true);
+    assert_eq!(visit(&of_asset("video?codecs=h264")).await.status, StatusCode::OK);
+
+    let crop = edit(0, (0.0, 0.0, 0.5, 1.0));
+    applied(&app, &anna, &set(asset, &crop)).await;
+
+    let listed = visit("").await.json()["assets"][0].clone();
+    assert_eq!((&listed["livePhoto"], &listed["thumbhash"]), (&json!(false), &Value::Null));
+    for file in files {
+        assert_eq!(error(&visit(&of_asset(file)).await), (StatusCode::NOT_FOUND, "not_ready".to_owned()), "{file}");
+    }
+    assert_eq!(visit(&of_asset("video?codecs=")).await.error(), "video_not_found");
+
+    draw(&app, asset).await;
+
+    let listed = visit("").await.json()["assets"][0].clone();
+    assert_eq!((&listed["width"], &listed["livePhoto"]), (&json!(160), &json!(false)));
+    assert_ne!(listed["thumbhash"], Value::Null);
+    for file in files {
+        for query in ["", "?unedited=true"] {
+            assert_eq!(picture(&visit(&of_asset(&format!("{file}{query}"))).await).0, (160, 240), "{file}{query}");
+        }
+    }
+    let saved = visit(&of_asset("original")).await;
+    assert_eq!(saved.headers[header::CONTENT_TYPE], "image/jpeg");
+    assert_eq!(saved.headers[header::CONTENT_DISPOSITION], format!("attachment; filename=\"{asset}.jpg\""));
+    assert_eq!(visit(&of_asset("video?codecs=")).await.error(), "video_not_found");
+
+    applied(&app, &anna, &set(asset, &edit(0, (0.0, 0.0, 0.3, 1.0)))).await;
+    assert_eq!(visit("").await.json()["assets"][0]["thumbhash"], Value::Null);
+    for file in files {
+        assert_eq!(visit(&of_asset(file)).await.error(), "not_ready", "not the wider picture from before: {file}");
+    }
+}
+
+#[tokio::test]
+async fn an_edited_live_photo_stands_still_until_it_is_reset() {
+    let app = TestApp::new();
+    let anna = app.sign_up("anna", false).await;
+    let (_, token) = app.device("anna").await;
+    let asset = app.live_photo(&token).await;
+    derive(&app, asset).await;
+    let moves = async || {
+        let (detail, row) = (shown(&app, &anna, asset).await, synced(&app, &anna, asset).await);
+        assert_eq!(detail["livePhoto"], row["livePhoto"]);
+        detail["livePhoto"] == true
+    };
+    assert!(moves().await);
+    applied(&app, &anna, &set(asset, &turned(1))).await;
+    assert!(moves().await, "until the edit is drawn");
+    draw(&app, asset).await;
+    assert!(!moves().await);
+    applied(&app, &anna, &json!({ "type": "resetPhotoEdit", "assetIds": [asset] })).await;
+    assert!(moves().await);
+}
+
+#[tokio::test]
+async fn faces_move_with_the_photo_and_none_is_lost() {
+    let app = TestApp::new();
+    let anna = app.sign_up("anna", false).await;
+    let asset = photo(&app, &anna, 0).await;
+    for (id, left) in [("left", 0.125), ("right", 0.75)] {
+        app.sql(
+            "INSERT INTO faces (id, asset_id, library_id, \"left\", top, width, height, pixels, score, clarity, model, \
+               created_at, seq) \
+             SELECT ?1, id, library_id, ?2, 0.25, 0.125, 0.25, 40, 1, 1, 'm', 0, seq FROM assets",
+            (if id == "left" { Uuid::from_u128(1) } else { Uuid::from_u128(2) }.to_string(), left),
+        )
+        .await;
+    }
+    let boxes = async || {
+        let faces = shown(&app, &anna, asset).await["faces"].clone();
+        let number = |face: &Value, field: &str| face[field].as_f64().expect("a number");
+        let faces = faces.as_array().expect("faces").iter().map(|face| {
+            let box_of =
+                ["left", "top", "width", "height"].map(|field| (number(face, field) * 1000.0).round() / 1000.0);
+            (face["id"].as_str().and_then(|id| id.parse::<Uuid>().ok()).expect("an id").as_u128(), box_of)
+        });
+        faces.collect::<Vec<_>>()
+    };
+    let before = boxes().await;
+    assert_eq!(before, [(1, [0.125, 0.25, 0.125, 0.25]), (2, [0.75, 0.25, 0.125, 0.25])]);
+    let cursor = get(&app, &anna, "/api/sync").await.json()["cursor"].as_str().expect("a cursor").to_owned();
+
+    let mut mirrored = edit(0, (0.0, 0.0, 0.5, 1.0));
+    mirrored["mirrored"] = json!(true);
+    applied(&app, &anna, &set(asset, &mirrored)).await;
+    assert_eq!(boxes().await, before);
+    draw(&app, asset).await;
+
+    assert_eq!(boxes().await, [(2, [0.25, 0.25, 0.25, 0.25]), (1, [1.0, 0.25, 0.0, 0.25])], "one is cut away");
+    let page = get(&app, &anna, &format!("/api/sync?after={cursor}")).await.json();
+    let synced: Vec<_> = page["faces"].as_array().expect("faces").iter().map(|face| face["left"].clone()).collect();
+    assert_eq!(synced.len(), 2, "every client hears of the new places");
+    assert!(synced.contains(&json!(1.0)) && synced.contains(&json!(0.25)), "{synced:?}");
+
+    applied(&app, &anna, &json!({ "type": "resetPhotoEdit", "assetIds": [asset] })).await;
+    assert_eq!(boxes().await, before);
+}
+
+#[tokio::test]
+async fn moves_keep_the_edit_and_copies_get_it_drawn_from_their_own_file() {
+    let app = TestApp::new();
+    let (anna, ben) = (app.sign_up("anna", false).await, app.sign_up("ben", false).await);
+    shared_with(&app, &anna, &[&ben]).await;
+    let asset = photo(&app, &anna, 0).await;
+    applied(&app, &anna, &set(asset, &turned(1))).await;
+    draw(&app, asset).await;
+    move_to(&app, &anna, &[asset], "shared").await;
+    assert_eq!(thumbnail(&app, &ben, asset).await, ((240, 320), TURNED));
+
+    assert_eq!(leave(&app, &ben, "everything").await.status, StatusCode::NO_CONTENT);
+
+    let copies = get(&app, &ben, "/api/sync").await.json()["assets"].clone();
+    let copy = copies[0]["id"].as_str().and_then(|id| id.parse::<Uuid>().ok()).expect("a copy");
+    assert_ne!(copy, asset);
+    assert_eq!((&copies[0]["edit"]["settings"], &copies[0]["edit"]["state"]), (&turned(1), &json!("pending")));
+    app.sql("DELETE FROM jobs", []).await;
+    derive(&app, copy).await;
+    assert_eq!(queued(&app).await, 1);
+    draw(&app, copy).await;
+    assert_eq!(thumbnail(&app, &ben, copy).await, ((240, 320), TURNED));
+    applied(&app, &ben, &json!({ "type": "resetPhotoEdit", "assetIds": [copy] })).await;
+    assert_eq!(shown(&app, &anna, asset).await["edit"]["state"], "ready", "the two are edited apart");
+}

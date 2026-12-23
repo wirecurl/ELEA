@@ -3,7 +3,7 @@
 use elea_media::{MediaKind, Metadata, Rendered, Renditions};
 use uuid::Uuid;
 
-use super::{Job, JobError, Priority, trash};
+use super::{DrawEdit, Job, JobError, Priority, trash};
 use crate::db;
 use crate::derived::Rendition;
 use crate::error::Error;
@@ -50,6 +50,9 @@ async fn record(state: &AppState, asset: Uuid, rendered: Rendered) -> Result<(),
                 super::enqueue(tx, &Job::Embed, Priority::Upload)?;
                 db::faces::rescan(tx, asset)?;
                 super::enqueue(tx, &Job::FindFaces, Priority::Backlog)?;
+                if db::edits::settings(tx, asset)?.is_some() {
+                    super::enqueue(tx, &Job::DrawEdit(DrawEdit { asset }), Priority::Upload)?;
+                }
             }
             Ok::<_, Error>(())
         })

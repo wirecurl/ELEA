@@ -13,6 +13,7 @@ use uuid::Uuid;
 
 use time::{OffsetDateTime, PrimitiveDateTime};
 
+use super::edits::{shown, shows_edit};
 use super::{next_seq, time, unsigned, uuid};
 use crate::error::Error;
 use crate::storage::Sha256;
@@ -60,6 +61,13 @@ macro_rules! live_photo {
             shown_first!(),
             " LIMIT 1), 0)))"
         )
+    };
+}
+
+/// Whether asset `a` moves as it is shown: an edited photo stands still.
+macro_rules! shown_live_photo {
+    () => {
+        concat!("(", live_photo!(), " AND NOT ", shows_edit!(), ")")
     };
 }
 
@@ -317,8 +325,8 @@ pub fn move_into(conn: &Connection, assets: &[Uuid], library: Uuid, now: i64) ->
     Ok(())
 }
 
-/// Copies an asset with its resources into `library` for `contributor`: the copy shares the blobs and duplicates the
-/// metadata, but not the keys, the stack or the trash.
+/// Copies an asset with its resources and edit into `library` for `contributor`: the copy shares the blobs and
+/// duplicates the metadata, but not the keys, the stack or the trash.
 pub fn copy(conn: &Connection, asset: Uuid, library: Uuid, contributor: Uuid, now: i64) -> rusqlite::Result<Uuid> {
     let copy = Uuid::now_v7();
     conn.execute(
@@ -356,6 +364,7 @@ pub fn copy(conn: &Connection, asset: Uuid, library: Uuid, contributor: Uuid, no
             conn.execute("UPDATE assets SET primary_resource_id = ?1 WHERE id = ?2", (&id, copy.to_string()))?;
         }
     }
+    super::edits::copy(conn, asset, copy)?;
     Ok(copy)
 }
 
@@ -402,6 +411,7 @@ pub fn display_source(conn: &Connection, asset: Uuid) -> rusqlite::Result<Option
 
 pub(super) const SHOWN_FIRST: &str = shown_first!();
 pub(super) const LIVE_PHOTO: &str = live_photo!();
+pub(super) const SHOWN_LIVE_PHOTO: &str = shown_live_photo!();
 pub(super) const FILE_CAPTURE: &str = file_capture!();
 
 /// The original file behind what an asset shows, to hand out as it is.
@@ -554,7 +564,11 @@ pub fn detail(conn: &Connection, user: Uuid, asset: Uuid) -> rusqlite::Result<Op
         .query_row(
             concat!(
                 "SELECT a.library_id, a.contributor_id, u.name, a.kind, a.captured_local, a.captured_nanos, \
-                   a.captured_offset, a.capture_source, a.width, a.height, a.duration_ms, a.camera_photo, \
+                   a.captured_offset, a.capture_source, ",
+                shown!("width"),
+                ", ",
+                shown!("height"),
+                ", a.duration_ms, a.camera_photo, \
                    a.favourite, a.archived, a.caption, a.trashed_at, a.display, a.primary_resource_id, a.stack_id, \
                    a.created_at, p.metadata, a.latitude, a.longitude, a.altitude, a.location_fixed, \
                    a.capture_fixed, ",
@@ -562,7 +576,7 @@ pub fn detail(conn: &Connection, user: Uuid, asset: Uuid) -> rusqlite::Result<Op
                 ", ",
                 place_columns!(),
                 ", ",
-                live_photo!(),
+                shown_live_photo!(),
                 " FROM assets a JOIN users u ON u.id = a.contributor_id \
                  JOIN resources p ON p.id = a.primary_resource_id \
                  JOIN library_members m ON m.library_id = a.library_id AND m.user_id = ?2 \
@@ -587,6 +601,7 @@ pub fn detail(conn: &Connection, user: Uuid, asset: Uuid) -> rusqlite::Result<Op
                     camera,
                     location: location_of(row, 21, in_file)?,
                     location_correction: location_fixed.then_some(LocationCorrection { original: in_file }),
+                    edit: None,
                     place: place(row, 30)?,
                     width: row.get(8)?,
                     height: row.get(9)?,
@@ -611,6 +626,7 @@ pub fn detail(conn: &Connection, user: Uuid, asset: Uuid) -> rusqlite::Result<Op
     let Some(mut found) = found else {
         return Ok(None);
     };
+    found.edit = super::edits::of_asset(conn, asset)?;
     found.resources = resources_of(conn, asset)?;
     found.keys = super::keys::own(conn, user, asset)?;
     found.faces = super::faces::of_asset(conn, asset)?;
@@ -620,11 +636,17 @@ pub fn detail(conn: &Connection, user: Uuid, asset: Uuid) -> rusqlite::Result<Op
 /// The columns of `assets a` that [`summary`] reads, in its order.
 pub const SUMMARY: &str = concat!(
     "a.id, a.library_id, a.contributor_id, a.kind, a.captured_local, a.captured_nanos, a.captured_offset, \
-     a.capture_source, a.width, a.height, a.duration_ms, a.camera_photo, a.favourite, a.archived, a.caption, \
-     a.trashed_at, a.trashed_by, a.display, a.primary_resource_id, a.stack_id, a.thumbhash, a.created_at, ",
+     a.capture_source, ",
+    shown!("width"),
+    ", ",
+    shown!("height"),
+    ", a.duration_ms, a.camera_photo, a.favourite, a.archived, a.caption, a.trashed_at, a.trashed_by, a.display, \
+     a.primary_resource_id, a.stack_id, ",
+    shown!("thumbhash"),
+    ", a.created_at, ",
     place_columns!(),
     ", ",
-    live_photo!(),
+    shown_live_photo!(),
 );
 /// How many columns [`SUMMARY`] names; a query's further columns follow them.
 pub const SUMMARY_COLUMNS: usize = 29;
@@ -644,7 +666,7 @@ pub(crate) fn place(row: &Row<'_>, index: usize) -> rusqlite::Result<Option<Plac
     }))
 }
 
-/// An asset from the columns of [`SUMMARY`], without its resources; [`add_resources`] adds them.
+/// An asset from the columns of [`SUMMARY`], without its edit and resources; [`add_resources`] adds them.
 pub fn summary(row: &Row<'_>) -> rusqlite::Result<AssetSummary> {
     Ok(AssetSummary {
         id: uuid(row, 0)?,
@@ -668,11 +690,13 @@ pub fn summary(row: &Row<'_>) -> rusqlite::Result<AssetSummary> {
         thumbhash: row.get::<_, Option<Vec<u8>>>(20)?.map(|bytes| Base64::encode_string(&bytes)),
         created_at: time(row, 21)?,
         place: place(row, 22)?,
+        edit: None,
         resources: Vec::new(),
     })
 }
 
 pub fn add_resources(conn: &Connection, asset: &mut AssetSummary) -> rusqlite::Result<()> {
+    asset.edit = super::edits::of_asset(conn, asset.id)?;
     asset.resources = resources_of(conn, asset.id)?;
     Ok(())
 }

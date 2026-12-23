@@ -8,6 +8,7 @@ use uuid::Uuid;
 
 use super::albums::shown;
 use super::assets::{LIVE_PHOTO, asset_kind, capture, optional_unsigned};
+use super::edits::shown;
 use super::{next_seq, time, uuid};
 use crate::auth::token::TokenHash;
 
@@ -228,15 +229,19 @@ pub fn album(conn: &Connection, link: &Live) -> rusqlite::Result<PublicAlbum> {
     )
 }
 
-/// Up to `limit` of the assets the link shows after skipping `offset`, in the album's order, and whether more follow.
+/// Up to `limit` of the assets the link shows, a photo whose edit is not drawn yet without a thumbhash, after skipping `offset`, in the album's order, and whether more follow.
 pub fn assets(conn: &Connection, link: &Live, offset: u32, limit: u16) -> rusqlite::Result<(Vec<PublicAsset>, bool)> {
     let mut statement = conn.prepare(&format!(
-        "SELECT a.id, a.kind, a.captured_local, a.captured_nanos, a.captured_offset, a.capture_source, a.width, \
-           a.height, a.duration_ms, a.thumbhash, \
-           {LIVE_PHOTO} \
+        "SELECT a.id, a.kind, a.captured_local, a.captured_nanos, a.captured_offset, a.capture_source, {width}, \
+           {height}, a.duration_ms, \
+           iif(EXISTS (SELECT 1 FROM edits e WHERE e.asset_id = a.id AND e.state <> 'ready'), NULL, {thumbhash}), \
+           {LIVE_PHOTO} AND NOT EXISTS (SELECT 1 FROM edits e WHERE e.asset_id = a.id) \
          FROM {} \
          ORDER BY a.captured_local IS NULL, a.captured_local, a.captured_nanos, a.id LIMIT ?3 OFFSET ?4",
-        shown("?2")
+        shown("?2"),
+        width = shown!("width"),
+        height = shown!("height"),
+        thumbhash = shown!("thumbhash"),
     ))?;
     let mut assets = statement
         .query_map((link.owner.to_string(), link.album.to_string(), i64::from(limit) + 1, offset), public_asset)?

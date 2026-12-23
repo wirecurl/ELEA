@@ -11,8 +11,8 @@ use std::fmt;
 use std::str::FromStr;
 
 use elea_protocol::{
-    AlbumEntry, AlbumEntryGone, AssetSummary, Gone, Library, LibraryMember, Stack, StackKind, SyncAlbum, SyncFace,
-    SyncPage, SyncPerson, Tombstone,
+    AlbumEntry, AlbumEntryGone, AssetSummary, CropArea, Gone, Library, LibraryMember, Stack, StackKind, SyncAlbum,
+    SyncFace, SyncPage, SyncPerson, Tombstone,
 };
 use rusqlite::{Connection, OptionalExtension, Row};
 use uuid::Uuid;
@@ -206,12 +206,20 @@ pub fn page(conn: &Connection, user: Uuid, after: Option<&Cursor>, limit: u16) -
             Item::Stack(stack) => page.stacks.push(stack),
             Item::Asset(mut asset) => {
                 add_resources(&tx, &mut asset)?;
+                asset.resources.extend(super::edits::resource(&tx, asset.id)?);
                 page.assets.push(*asset);
             }
             Item::Album(album) => page.albums.push(album),
             Item::AlbumAsset(entry) => page.album_assets.push(entry),
             Item::Person(person) => page.people.push(person),
-            Item::Face(face) => page.faces.push(face),
+            Item::Face(mut face) => {
+                if let Some(edited) = super::edits::rendering(&tx, face.asset_id)? {
+                    let area = CropArea { left: face.left, top: face.top, width: face.width, height: face.height };
+                    CropArea { left: face.left, top: face.top, width: face.width, height: face.height } =
+                        edited.place(area);
+                }
+                page.faces.push(face);
+            }
         }
     }
     Ok(page)

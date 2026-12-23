@@ -104,6 +104,26 @@ pub struct EditRendering {
     pub size: u64,
 }
 
+/// Refuses fields it does not know, which responses may have.
+#[derive(Serialize, Deserialize)]
+#[serde(remote = "PhotoEdit", rename_all = "camelCase", deny_unknown_fields)]
+pub(crate) struct StrictEdit {
+    mirrored: bool,
+    quarter_turns: u8,
+    straighten: f64,
+    #[serde(with = "StrictCrop")]
+    crop: CropArea,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(remote = "CropArea", rename_all = "camelCase", deny_unknown_fields)]
+struct StrictCrop {
+    left: f64,
+    top: f64,
+    width: f64,
+    height: f64,
+}
+
 impl CropArea {
     pub const WHOLE: Self = Self { left: 0.0, top: 0.0, width: 1.0, height: 1.0 };
 }
@@ -211,6 +231,8 @@ fn pixels(start: f64, length: f64, side: u32) -> (u32, u32) {
 
 #[cfg(test)]
 mod tests {
+    use serde_json::json;
+
     use super::*;
 
     fn cropped(left: f64, top: f64, width: f64, height: f64) -> PhotoEdit {
@@ -329,5 +351,20 @@ mod tests {
         assert_near(placed, CropArea { left: 0.45 + shift, top: 0.45 - shift, width: 0.1, height: 0.1 });
         let (x, y) = edit.source_of(500.0 + 1000.0 * shift, 500.0 - 1000.0 * shift, (1000.0, 1000.0));
         assert!((x - 500.0).abs() < 1e-9 && (y - 250.0).abs() < 1e-9, "the two are the inverse of each other");
+    }
+
+    #[test]
+    fn a_response_may_hold_settings_of_a_later_version_and_a_command_may_not() {
+        let later = json!({
+            "mirrored": false, "quarterTurns": 1, "straighten": 0.0, "exposure": 0.5,
+            "crop": { "left": 0.0, "top": 0.0, "width": 1.0, "height": 1.0 },
+        });
+        assert_eq!(serde_json::from_value::<PhotoEdit>(later.clone()).ok(), Some(PhotoEdit::NONE.turned_by(1)));
+        assert!(StrictEdit::deserialize(later).is_err());
+        let bent = json!({
+            "mirrored": false, "quarterTurns": 1, "straighten": 0.0,
+            "crop": { "left": 0.0, "top": 0.0, "width": 1.0, "height": 1.0, "angle": 1 },
+        });
+        assert!(StrictEdit::deserialize(bent).is_err());
     }
 }

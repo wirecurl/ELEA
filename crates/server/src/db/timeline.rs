@@ -17,7 +17,7 @@ use rusqlite::{Connection, OptionalExtension, Row, named_params};
 use time::{Date, Month};
 use uuid::Uuid;
 
-use super::{unsigned, uuid};
+use super::{edits, unsigned, uuid};
 
 /// The libraries a timeline draws from; `None` where the scope leaves one out or the user has none.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -149,8 +149,10 @@ pub(super) fn shown(filter: &Filter) -> String {
 /// The months with assets, newest first.
 pub fn buckets(conn: &Connection, libraries: Libraries, filter: &Filter) -> rusqlite::Result<Vec<TimelineBucket>> {
     let sql = format!(
-        "SELECT strftime('%Y-%m', {PLACED}, 'unixepoch'), a.width, a.height, pl.city FROM assets a \
+        "SELECT strftime('%Y-%m', {PLACED}, 'unixepoch'), {width}, {height}, pl.city FROM assets a \
          LEFT JOIN places pl ON pl.id = a.place_id WHERE {shown} ORDER BY {MONTH_ORDER}",
+        width = edits::shown!("width"),
+        height = edits::shown!("height"),
         shown = shown(filter),
     );
     let mut statement = conn.prepare(&sql)?;
@@ -398,14 +400,17 @@ pub fn matching(
 /// The columns [`timeline_asset`] reads, for asset `a` with `filter`.
 pub(super) fn columns(filter: &Filter) -> String {
     format!(
-        "a.id, a.library_id, a.contributor_id, a.kind, a.width, a.height, a.thumbhash, a.captured_local, \
+        "a.id, a.library_id, a.contributor_id, a.kind, {width}, {height}, {thumbhash}, a.captured_local, \
          a.captured_nanos, a.captured_offset, a.capture_source, a.duration_ms, a.favourite, \
          EXISTS (SELECT 1 FROM resources r WHERE r.asset_id = a.id AND r.camera_raw = 1 \
            AND r.role IN ('photo', 'alternate_photo')), \
          a.stack_id, CASE WHEN a.stack_id IS NOT NULL THEN \
            (SELECT count(*) FROM assets o WHERE o.stack_id = a.stack_id AND {o}) END, {live_photo}",
         o = eligible("o", filter),
-        live_photo = super::assets::LIVE_PHOTO,
+        width = edits::shown!("width"),
+        height = edits::shown!("height"),
+        thumbhash = edits::shown!("thumbhash"),
+        live_photo = super::assets::SHOWN_LIVE_PHOTO,
     )
 }
 

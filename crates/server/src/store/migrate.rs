@@ -50,6 +50,7 @@ pub(super) const MIGRATIONS: &[Migration] = &[
     migration!("0024_corrections"),
     migration!("0025_upload_library"),
     migration!("0026_backups"),
+    migration!("0027_edits"),
 ];
 
 /// Brings the schema to `target` (at most `migrations.len()`), up or down one migration at a time.
@@ -323,6 +324,45 @@ mod tests {
             "plain",
             "looked up from its file again"
         );
+    }
+
+    #[test]
+    fn edits_go_on_the_way_down_and_clients_hear_of_the_photos_that_had_one() {
+        let after = MIGRATIONS.iter().position(|migration| migration.name.ends_with("_edits")).expect("listed") + 1;
+        let mut conn = database_at(after - 1);
+        conn.execute_batch(
+            "INSERT INTO users (id, username, name, password_hash, is_admin, created_at, seq) \
+             VALUES ('u', 'u', 'U', 'hash', 0, 0, 1); \
+             INSERT INTO libraries (id, kind, owner_id, created_at, seq) VALUES ('l', 'personal', 'u', 0, 1); \
+             INSERT INTO assets (id, library_id, contributor_id, kind, camera_photo, created_at, seq, width, height) \
+             VALUES ('edited', 'l', 'u', 'image', 0, 0, 1, 40, 30), ('plain', 'l', 'u', 'image', 0, 0, 1, 40, 30); \
+             UPDATE sequence SET value = 7;",
+        )
+        .expect("rows");
+        let before = rows(&conn, after - 1);
+
+        migrate_to(&mut conn, MIGRATIONS, after).expect("up");
+        assert_eq!(rows(&conn, after - 1), before, "nothing changes on the way up");
+        let refused = [
+            "INSERT INTO edits (asset_id, settings, state) VALUES ('edited', '{', 'pending')",
+            "INSERT INTO edits (asset_id, settings, state) VALUES ('edited', '{}', 'done')",
+            "INSERT INTO edits (asset_id, settings, state) VALUES ('edited', '{}', 'ready')",
+            "INSERT INTO edits (asset_id, settings, state, rendering_id) VALUES ('edited', '{}', 'pending', 'r')",
+            "INSERT INTO edits (asset_id, settings, state, width) VALUES ('edited', '{}', 'pending', 4)",
+        ];
+        for sql in refused {
+            assert!(conn.execute(sql, []).is_err(), "{sql}");
+        }
+        conn.execute("INSERT INTO edits (asset_id, settings, state) VALUES ('edited', '{}', 'pending')", [])
+            .expect("an edit");
+
+        migrate_to(&mut conn, MIGRATIONS, after - 1).expect("down");
+        let seqs: String = conn
+            .query_row("SELECT group_concat(id || seq) FROM (SELECT id, seq FROM assets ORDER BY id)", [], |row| {
+                row.get(0)
+            })
+            .expect("text");
+        assert_eq!(seqs, "edited8,plain1");
     }
 
     #[test]

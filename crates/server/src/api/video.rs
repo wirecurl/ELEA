@@ -51,23 +51,24 @@ pub(super) async fn video(
     Path(asset): Path<Uuid>,
     request: Request,
 ) -> Result<Response, Error> {
-    play(&state, asset, request, move |conn| db::assets::is_visible(conn, auth.user, asset)).await
+    play(&state, asset, request, move |conn| {
+        if db::assets::is_visible(conn, auth.user, asset)? { Ok(()) } else { Err(Error::not_found("asset_not_found")) }
+    })
+    .await
 }
 
-/// Plays the video of an asset the requester may see by `visible`.
+/// Plays the video of an asset unless `check` refuses.
 pub(super) async fn play(
     state: &AppState,
     asset: Uuid,
     request: Request,
-    visible: impl FnOnce(&Connection) -> rusqlite::Result<bool> + Send + 'static,
+    check: impl FnOnce(&Connection) -> Result<(), Error> + Send + 'static,
 ) -> Result<Response, Error> {
     let playback = playback(request.uri().query())?;
     let source = state
         .store()
         .read(move |conn| {
-            if !visible(conn)? {
-                return Err(Error::not_found("asset_not_found"));
-            }
+            check(conn)?;
             db::assets::video_source(conn, asset)?.ok_or_else(|| Error::not_found("video_not_found"))
         })
         .await?;

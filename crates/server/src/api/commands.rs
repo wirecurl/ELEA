@@ -9,7 +9,7 @@ use elea_protocol::{
     CaptureOffsetChange, CaptureTimeChange, CaptureTimeShift, Command, CommandRequest, CommandResult, CorrectionUndo,
     DisplayChange, DuplicateMerge, ErrorBody, FaceIds, FaceSelection, FacesOfPerson, FavouriteChange, LocationChange,
     PeopleEdit, PeopleMerge, PeoplePair, PersonCover, PersonCreate, PersonHiding, PersonName, PersonPhotos,
-    StackKeyChange,
+    PhotoEditChange, PhotoEditUndo, PhotoTurn, StackKeyChange,
 };
 use rusqlite::Transaction;
 use time::OffsetDateTime;
@@ -19,7 +19,7 @@ use crate::auth::Auth;
 use crate::db::corrections::{Field, Moment};
 use crate::error::Error;
 use crate::extract::Json;
-use crate::jobs::{self, Derive, Job, Priority};
+use crate::jobs::{self, Derive, DrawEdit, Job, Priority};
 use crate::state::AppState;
 use crate::storage::Sha256;
 use crate::{db, validate};
@@ -42,11 +42,11 @@ const MAX_OFFSET: i32 = 14 * 60 * 60;
     request_body = CommandRequest,
     responses(
         (status = OK, description = "The command is applied, by this request or an earlier one with the same id", body = CommandResult),
-        (status = BAD_REQUEST, description = "`invalid_request`, `invalid_caption`, `invalid_album_name`, `invalid_person_name`, `invalid_capture_offset` or `invalid_location`; `invalid_capture_time` lists in `assetIds` the assets that would be shifted out of range. Nothing changed", body = ErrorBody),
+        (status = BAD_REQUEST, description = "`invalid_request`, `invalid_caption`, `invalid_album_name`, `invalid_person_name`, `invalid_capture_offset`, `invalid_location`, or `invalid_edit` when an edit's numbers are out of range or its crop reaches outside the photo; `invalid_capture_time` lists in `assetIds` the assets that would be shifted out of range. Nothing changed", body = ErrorBody),
         (status = UNAUTHORIZED, description = "`unauthenticated`", body = ErrorBody),
         (status = FORBIDDEN, description = "`delete_forbidden` lists in `assetIds` the assets of the shared library someone else contributed; also `origin_not_allowed`. Nothing changed", body = ErrorBody),
-        (status = NOT_FOUND, description = "`assets_not_found` lists in `assetIds` the assets the user does not see; `album_not_found` when the album is not one of the user's; `duplicate_group_not_found` when the group is not open or not shown to the user; `person_not_found`, `faces_not_found`, and `face_not_found` when the cover is not a face of the person; `edit_not_found` when there is nothing of the user's to undo; `correction_not_found` when the user made no such correction or it can no longer be undone. Nothing changed", body = ErrorBody),
-        (status = CONFLICT, description = "`command_conflict`: another command has this id. `asset_trashed` lists in `assetIds` the assets in the trash, `asset_not_trashed` those not in it, `no_raw` those without a RAW to show, `no_capture_time` those without a capture time to change; `album_exists` when an album has the id; `duplicates_changed` when the group shows other assets than the merge names, `caption_conflict` or `capture_conflict` when captions or capture times differ and the merge picks none; `asset_not_stacked` when the asset is in no stack; `another_library` when faces and people are of different libraries, `person_exists` when a person has or had the id. Nothing changed", body = ErrorBody),
+        (status = NOT_FOUND, description = "`assets_not_found` lists in `assetIds` the assets the user does not see; `album_not_found` when the album is not one of the user's; `duplicate_group_not_found` when the group is not open or not shown to the user; `person_not_found`, `faces_not_found`, and `face_not_found` when the cover is not a face of the person; `edit_not_found` when there is nothing of the user's to undo; `correction_not_found` when the user made no such correction or it can no longer be undone, and `photo_edit_not_found` likewise. Nothing changed", body = ErrorBody),
+        (status = CONFLICT, description = "`command_conflict`: another command has this id. `asset_trashed` lists in `assetIds` the assets in the trash, `asset_not_trashed` those not in it, `no_raw` those without a RAW to show, `no_capture_time` those without a capture time to change, `not_a_photo` the videos an edit names; `album_exists` when an album has the id; `duplicates_changed` when the group shows other assets than the merge names, `caption_conflict` or `capture_conflict` when captions or capture times differ and the merge picks none; `asset_not_stacked` when the asset is in no stack; `another_library` when faces and people are of different libraries, `person_exists` when a person has or had the id. Nothing changed", body = ErrorBody),
     )
 )]
 pub(super) async fn apply(
@@ -119,6 +119,10 @@ fn kind(command: &Command) -> &'static str {
         Command::RemoveLocation(_) => "removeLocation",
         Command::ResetLocation(_) => "resetLocation",
         Command::UndoCorrection(_) => "undoCorrection",
+        Command::SetPhotoEdit(_) => "setPhotoEdit",
+        Command::TurnPhotos(_) => "turnPhotos",
+        Command::ResetPhotoEdit(_) => "resetPhotoEdit",
+        Command::UndoPhotoEdit(_) => "undoPhotoEdit",
     }
 }
 
@@ -198,6 +202,15 @@ fn normalize(command: Command) -> Result<Command, Error> {
         Command::ResetLocation(AssetSelection { asset_ids }) => {
             Command::ResetLocation(AssetSelection { asset_ids: asset_ids_of(asset_ids)? })
         }
+        Command::TurnPhotos(PhotoTurn { asset_ids, quarter_turns }) => {
+            if !(1..=3).contains(&quarter_turns) {
+                return Err(Error::bad_request("invalid_edit", "photos are turned by 1 to 3 quarters"));
+            }
+            Command::TurnPhotos(PhotoTurn { asset_ids: asset_ids_of(asset_ids)?, quarter_turns })
+        }
+        Command::ResetPhotoEdit(AssetSelection { asset_ids }) => {
+            Command::ResetPhotoEdit(AssetSelection { asset_ids: asset_ids_of(asset_ids)? })
+        }
         Command::RenamePerson(PersonName { person_id, name }) => {
             Command::RenamePerson(PersonName { person_id, name: person_name_of(name.as_deref())? })
         }
@@ -229,7 +242,9 @@ fn normalize(command: Command) -> Result<Command, Error> {
         | Command::SetPersonCover(_)
         | Command::KeepPeopleApart(_)
         | Command::UndoPeopleEdit(_)
-        | Command::UndoCorrection(_)) => unchecked,
+        | Command::UndoCorrection(_)
+        | Command::SetPhotoEdit(_)
+        | Command::UndoPhotoEdit(_)) => unchecked,
     })
 }
 
@@ -427,8 +442,34 @@ fn execute(tx: &Transaction<'_>, user: Uuid, id: Uuid, command: &Command, now: i
                 return find_places(tx);
             }
         }
+        Command::SetPhotoEdit(PhotoEditChange { asset_id, edit }) => {
+            db::assets::check_editable(tx, user, &[*asset_id])?;
+            let changed = db::edits::set(tx, id, *asset_id, *edit)?;
+            return draw_edits(tx, changed.then_some(*asset_id));
+        }
+        Command::TurnPhotos(PhotoTurn { asset_ids, quarter_turns }) => {
+            db::assets::check_editable(tx, user, asset_ids)?;
+            return draw_edits(tx, db::edits::turn(tx, id, asset_ids, *quarter_turns)?);
+        }
+        Command::ResetPhotoEdit(AssetSelection { asset_ids }) => {
+            db::assets::check_editable(tx, user, asset_ids)?;
+            return draw_edits(tx, db::edits::reset(tx, id, asset_ids)?);
+        }
+        Command::UndoPhotoEdit(PhotoEditUndo { command_id }) => {
+            return draw_edits(tx, db::edits::undo(tx, user, *command_id)?);
+        }
     }
     Ok(false)
+}
+
+/// Queues the drawing of the photos whose edits changed and returns whether there are any.
+fn draw_edits(tx: &Transaction<'_>, assets: impl IntoIterator<Item = Uuid>) -> Result<bool, Error> {
+    let mut queued = false;
+    for asset in assets {
+        jobs::enqueue(tx, &Job::DrawEdit(DrawEdit { asset }), Priority::Upload)?;
+        queued = true;
+    }
+    Ok(queued)
 }
 
 fn find_places(tx: &Transaction<'_>) -> Result<bool, Error> {
@@ -473,6 +514,9 @@ fn execute_people(tx: &Transaction<'_>, user: Uuid, id: Uuid, command: &Command,
 
 #[cfg(test)]
 mod correction_tests;
+
+#[cfg(test)]
+mod edit_tests;
 
 #[cfg(test)]
 pub(crate) mod tests {

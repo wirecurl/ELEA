@@ -1117,12 +1117,17 @@ pub struct Asset {
     pub location: Option<Coordinates>,
     /// Set when someone corrected or removed the location or a merge of duplicates took over another.
     pub location_correction: Option<LocationCorrection>,
+    /// Set while a photo is shown another way than its file, or will be. In the shared library an edit is the same for
+    /// every member.
+    pub edit: Option<AssetEdit>,
     /// The place nearest to the location; missing while it is looked up and far from any place.
     pub place: Option<Place>,
+    /// Of what the asset shows, as is `height`.
     pub width: Option<u32>,
     pub height: Option<u32>,
     pub duration_ms: Option<u64>,
-    /// A photo with a motion video, in a file of its own or inside the photo, which plays from the video address.
+    /// A photo with a motion video, in a file of its own or inside the photo, which plays from the video address. An
+    /// edited photo stands still: its motion would show what a crop took away.
     pub live_photo: bool,
     /// Taken with a camera, as opposed to a screenshot or a saved image.
     pub camera_photo: bool,
@@ -1145,7 +1150,8 @@ pub struct Asset {
     pub faces: Vec<AssetFace>,
 }
 
-/// A face in a photo. The box is in fractions of the photo's width and height as displayed.
+/// A face in a photo. The box is in fractions of the photo's width and height as displayed. In an edited photo it is
+/// where the edit moved it; of a face that was cut away it is empty.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct AssetFace {
@@ -1760,10 +1766,14 @@ pub struct AssetSummary {
     pub capture: Option<Capture>,
     /// The place nearest to where it was taken; missing while it is looked up and far from any place.
     pub place: Option<Place>,
+    /// Set while a photo is shown another way than its file, or will be.
+    pub edit: Option<AssetEdit>,
+    /// Of what the asset shows, as is `height`.
     pub width: Option<u32>,
     pub height: Option<u32>,
     pub duration_ms: Option<u64>,
-    /// A photo with a motion video, in a file of its own or inside the photo, which plays from the video address.
+    /// A photo with a motion video, in a file of its own or inside the photo, which plays from the video address. An
+    /// edited photo stands still.
     pub live_photo: bool,
     pub camera_photo: bool,
     pub favourite: bool,
@@ -2148,6 +2158,16 @@ pub enum Command {
     /// Undo one of the user's corrections of capture times or locations while its command is kept, for 30 days. An
     /// asset corrected again since keeps the later correction.
     UndoCorrection(CorrectionUndo),
+    /// Edit a photo, instead of any edit it has. The file stays as it is, and an edit that changes nothing is none.
+    /// The photo shows what it did until the server has drawn the edit. Videos are refused with `not_a_photo`.
+    SetPhotoEdit(PhotoEditChange),
+    /// Turn photos as they are shown, on top of the edits they have.
+    TurnPhotos(PhotoTurn),
+    /// Show photos as their files are again.
+    ResetPhotoEdit(AssetSelection),
+    /// Undo one of the user's edits of photos while its command is kept, for 30 days. A photo edited again since keeps
+    /// the later edit.
+    UndoPhotoEdit(PhotoEditUndo),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
@@ -2322,6 +2342,30 @@ pub struct LocationChange {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct CorrectionUndo {
     /// The command that corrected them.
+    pub command_id: Uuid,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PhotoEditChange {
+    pub asset_id: Uuid,
+    #[serde(with = "edit::StrictEdit")]
+    pub edit: PhotoEdit,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PhotoTurn {
+    pub asset_ids: Vec<Uuid>,
+    /// 1 to 3, clockwise.
+    #[schema(minimum = 1, maximum = 3)]
+    pub quarter_turns: u8,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PhotoEditUndo {
+    /// The command that edited them.
     pub command_id: Uuid,
 }
 
@@ -2685,11 +2729,12 @@ impl fmt::Debug for LinkUnlock {
 pub struct PublicAlbum {
     pub title: String,
     pub asset_count: u32,
-    /// The originals may be downloaded.
+    /// The originals may be downloaded, of edited photos the edited pictures.
     pub allow_downloads: bool,
 }
 
-/// An asset as a link shows it: no place, camera, caption, people or file names.
+/// An asset as a link shows it: no place, camera, caption, people or file names. Of an edited photo a visitor gets the
+/// edited picture alone; that it is one is not told.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct PublicAsset {

@@ -1,6 +1,9 @@
 //! Album links as their visitors use them, without an account. Every route takes the link's token, and a link with a
 //! password also wants the cookie that entering it set. Unknown, expired and revoked links answer alike, and every
 //! asset is checked against the album, so no other asset can be reached through a link.
+//!
+//! Of an edited photo a visitor gets the edited picture and nothing else: what was cut away may have been cut away on
+//! purpose.
 
 use std::net::IpAddr;
 use std::time::Instant;
@@ -9,6 +12,7 @@ use axum::extract::{Request, State};
 use axum::http::{HeaderMap, HeaderName, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use elea_protocol::{ErrorBody, LinkUnlock, Paging, PublicAlbum, PublicAssetPage};
+use rusqlite::Connection;
 use tower_http::set_header::SetResponseHeaderLayer;
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
@@ -16,7 +20,7 @@ use uuid::Uuid;
 
 use super::Window;
 use super::album_links::link_not_found;
-use super::assets::{media_type, rendition, serve};
+use super::assets::{Picture, edited, media_type, render, rendition, serve};
 use super::video::play;
 use crate::auth::throttle::Key;
 use crate::auth::token::{Token, TokenHash};
@@ -177,8 +181,8 @@ pub(super) async fn thumbnail(
     request: Request,
 ) -> Result<Response, Error> {
     let link = open(&state, &token, &headers, client).await?;
-    rendition(&state, asset, Rendition::Thumbnail, request, move |conn| db::album_links::shows(conn, &link, asset))
-        .await
+    let visible = move |conn: &Connection| db::album_links::shows(conn, &link, asset);
+    rendition(&state, asset, Rendition::Thumbnail, Picture::EditedOnly, request, visible).await
 }
 
 #[utoipa::path(
@@ -203,7 +207,8 @@ pub(super) async fn preview(
     request: Request,
 ) -> Result<Response, Error> {
     let link = open(&state, &token, &headers, client).await?;
-    rendition(&state, asset, Rendition::Preview, request, move |conn| db::album_links::shows(conn, &link, asset)).await
+    let visible = move |conn: &Connection| db::album_links::shows(conn, &link, asset);
+    rendition(&state, asset, Rendition::Preview, Picture::EditedOnly, request, visible).await
 }
 
 #[utoipa::path(
@@ -237,7 +242,16 @@ pub(super) async fn video(
     request: Request,
 ) -> Result<Response, Error> {
     let link = open(&state, &token, &headers, client).await?;
-    play(&state, asset, request, move |conn| db::album_links::shows(conn, &link, asset)).await
+    play(&state, asset, request, move |conn| {
+        if !db::album_links::shows(conn, &link, asset)? {
+            return Err(Error::not_found("asset_not_found"));
+        }
+        if db::edits::settings(conn, asset)?.is_some() {
+            return Err(Error::not_found("video_not_found"));
+        }
+        Ok(())
+    })
+    .await
 }
 
 #[utoipa::path(
@@ -248,12 +262,12 @@ pub(super) async fn video(
     security((), ("link" = [])),
     params(("token" = String, Path, description = "The link's token"), ("id" = Uuid, Path, description = "An asset the link shows")),
     responses(
-        (status = OK, description = "The original of the file the asset shows, unchanged with all its metadata, as a download named after the asset", content_type = "application/octet-stream"),
+        (status = OK, description = "The original of the file the asset shows, unchanged with all its metadata, or an edited photo in full size as a JPEG without them, as a download named after the asset", content_type = "application/octet-stream"),
         (status = PARTIAL_CONTENT, description = "The requested range"),
         (status = BAD_REQUEST, description = "`invalid_request`", body = ErrorBody),
         (status = UNAUTHORIZED, description = "`link_password_required`", body = ErrorBody),
         (status = FORBIDDEN, description = "`downloads_not_allowed`", body = ErrorBody),
-        (status = NOT_FOUND, description = "`link_not_found` or `asset_not_found`", body = ErrorBody),
+        (status = NOT_FOUND, description = "`link_not_found` or `asset_not_found`; `not_ready` or `rendition_unavailable` when an edit is not drawn", body = ErrorBody),
         (status = RANGE_NOT_SATISFIABLE, description = "The range lies outside the file"),
         (status = TOO_MANY_REQUESTS, description = "`too_many_attempts`", body = ErrorBody),
     )
@@ -269,7 +283,8 @@ pub(super) async fn original(
     if !link.allow_downloads {
         return Err(Error::client(StatusCode::FORBIDDEN, "downloads_not_allowed", "this link allows no downloads"));
     }
-    let source = state
+    let derived = state.derived().clone();
+    let (source, edited) = state
         .store()
         .read(move |conn| {
             let shown = if db::album_links::shows(conn, &link, asset)? {
@@ -277,15 +292,28 @@ pub(super) async fn original(
             } else {
                 None
             };
-            shown.ok_or_else(|| Error::not_found("asset_not_found"))
+            let shown = shown.ok_or_else(|| Error::not_found("asset_not_found"))?;
+            Ok::<_, Error>((shown, edited(conn, &derived, asset, None, Picture::EditedOnly)?))
         })
         .await?;
-    let Some(mut response) = serve(&state.storage().original_path(source.sha256), request).await else {
-        return Err(Error::internal(format!("the original {} is missing", source.sha256)));
+    let (mut response, mime_type, filename) = if let Some((path, job)) = edited {
+        let served = match path {
+            Some(path) => serve(&path, request).await,
+            None => None,
+        };
+        let Some(served) = served else {
+            return Err(render(&state, job).await?);
+        };
+        (served, Some(db::edits::MIME_TYPE.to_owned()), Some(db::edits::filename(None)))
+    } else {
+        let Some(served) = serve(&state.storage().original_path(source.sha256), request).await else {
+            return Err(Error::internal(format!("the original {} is missing", source.sha256)));
+        };
+        (served, source.mime_type, source.filename)
     };
     let headers = response.headers_mut();
-    headers.insert(header::CONTENT_TYPE, media_type(source.mime_type.as_deref()));
-    headers.insert(header::CONTENT_DISPOSITION, attachment(asset, source.filename.as_deref()));
+    headers.insert(header::CONTENT_TYPE, media_type(mime_type.as_deref()));
+    headers.insert(header::CONTENT_DISPOSITION, attachment(asset, filename.as_deref()));
     // The asset may come to show another file, a RAW or an edit, under the same address.
     headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("private, no-cache"));
     headers.insert(header::X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"));

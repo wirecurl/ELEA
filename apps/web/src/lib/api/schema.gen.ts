@@ -1874,6 +1874,7 @@ export interface components {
             display: components["schemas"]["AssetDisplay"];
             /** Format: int64 */
             durationMs?: number | null;
+            edit?: components["schemas"]["AssetEdit"] | null;
             /** @description The faces found in it, from left to right. */
             faces: components["schemas"]["AssetFace"][];
             favourite: boolean;
@@ -1886,7 +1887,10 @@ export interface components {
             kind: components["schemas"]["AssetKind"];
             /** Format: uuid */
             libraryId: string;
-            /** @description A photo with a motion video, in a file of its own or inside the photo, which plays from the video address. */
+            /**
+             * @description A photo with a motion video, in a file of its own or inside the photo, which plays from the video address. An
+             *     edited photo stands still: its motion would show what a crop took away.
+             */
             livePhoto: boolean;
             location?: components["schemas"]["Coordinates"] | null;
             locationCorrection?: components["schemas"]["LocationCorrection"] | null;
@@ -1902,7 +1906,10 @@ export interface components {
             stackId?: string | null;
             /** Format: date-time */
             trashedAt?: string | null;
-            /** Format: int32 */
+            /**
+             * Format: int32
+             * @description Of what the asset shows, as is `height`.
+             */
             width?: number | null;
         };
         /**
@@ -1910,7 +1917,16 @@ export interface components {
          * @enum {string}
          */
         AssetDisplay: "processed" | "raw";
-        /** @description A face in a photo. The box is in fractions of the photo's width and height as displayed. */
+        /** @description The edit of an asset and the picture made of it. */
+        AssetEdit: {
+            rendering?: components["schemas"]["EditRendering"] | null;
+            settings: components["schemas"]["PhotoEdit"];
+            state: components["schemas"]["EditState"];
+        };
+        /**
+         * @description A face in a photo. The box is in fractions of the photo's width and height as displayed. In an edited photo it is
+         *     where the edit moved it; of a face that was cut away it is empty.
+         */
         AssetFace: {
             /** Format: double */
             height: number;
@@ -1996,6 +2012,7 @@ export interface components {
             display: components["schemas"]["AssetDisplay"];
             /** Format: int64 */
             durationMs?: number | null;
+            edit?: components["schemas"]["AssetEdit"] | null;
             favourite: boolean;
             /** Format: int32 */
             height?: number | null;
@@ -2004,7 +2021,10 @@ export interface components {
             kind: components["schemas"]["AssetKind"];
             /** Format: uuid */
             libraryId: string;
-            /** @description A photo with a motion video, in a file of its own or inside the photo, which plays from the video address. */
+            /**
+             * @description A photo with a motion video, in a file of its own or inside the photo, which plays from the video address. An
+             *     edited photo stands still.
+             */
             livePhoto: boolean;
             place?: components["schemas"]["Place"] | null;
             /** Format: uuid */
@@ -2022,7 +2042,10 @@ export interface components {
              * @description Who moved it to the trash.
              */
             trashedBy?: string | null;
-            /** Format: int32 */
+            /**
+             * Format: int32
+             * @description Of what the asset shows, as is `height`.
+             */
             width?: number | null;
         };
         /** @description The state of a device's backup, as the device sees it. */
@@ -2227,6 +2250,18 @@ export interface components {
         }) | (components["schemas"]["CorrectionUndo"] & {
             /** @enum {string} */
             type: "undoCorrection";
+        }) | (components["schemas"]["PhotoEditChange"] & {
+            /** @enum {string} */
+            type: "setPhotoEdit";
+        }) | (components["schemas"]["PhotoTurn"] & {
+            /** @enum {string} */
+            type: "turnPhotos";
+        }) | (components["schemas"]["AssetSelection"] & {
+            /** @enum {string} */
+            type: "resetPhotoEdit";
+        }) | (components["schemas"]["PhotoEditUndo"] & {
+            /** @enum {string} */
+            type: "undoPhotoEdit";
         });
         /**
          * @description A change a client asks for, under an id the client made (a UUIDv7) so that a retry is safe. Sent again with the
@@ -2278,6 +2313,17 @@ export interface components {
              * @description The command that corrected them.
              */
             commandId: string;
+        };
+        /** @description A part of a picture in fractions of its width and height, 0 to 1. */
+        CropArea: {
+            /** Format: double */
+            height: number;
+            /** Format: double */
+            left: number;
+            /** Format: double */
+            top: number;
+            /** Format: double */
+            width: number;
         };
         /** @description The files the user deleted for good, which their devices do not back up again. */
         DeletedFiles: {
@@ -2475,6 +2521,31 @@ export interface components {
              */
             trashDays: number;
         };
+        /**
+         * @description An edited photo in full size, a JPEG with the colour profile of the file it is made from and no other metadata.
+         *
+         *     It is fetched like the original of a resource under its id, which is new whenever the picture is. In a sync it is
+         *     also among the asset's `resources`, in the place of the file it is made from, so that clients that know nothing of
+         *     edits show and save it; the asset's size and thumbhash are those of the edited photo, too.
+         */
+        EditRendering: {
+            /** Format: int32 */
+            height: number;
+            /** Format: uuid */
+            id: string;
+            /**
+             * Format: int64
+             * @description In bytes.
+             */
+            size: number;
+            /** Format: int32 */
+            width: number;
+        };
+        /**
+         * @description Whether an asset shows its edit.
+         * @enum {string}
+         */
+        EditState: "pending" | "ready" | "failed";
         /** @description The body of every error response. Clients map `error` to translated text; `message` is for logs. */
         ErrorBody: {
             /** @description For errors about some of the assets a request names: those assets. */
@@ -3269,6 +3340,66 @@ export interface components {
              */
             photoCount: number;
         };
+        /**
+         * @description How a photo is shown instead of the file it is made from. The file never changes.
+         *
+         *     The picture starts as the file is displayed: after its EXIF orientation, `W` x `H` pixels. These steps follow, in
+         *     this order:
+         *
+         *     1. `mirrored` flips it left to right.
+         *     2. `quarterTurns` turns it clockwise by that many quarters. It is now `w` x `h` pixels: `H` x `W` after an odd
+         *        number of quarters, `W` x `H` otherwise.
+         *     3. `straighten` turns it clockwise by that many degrees around its centre, inside a frame that stays `w` x `h`: with
+         *        `t` the angle, the point `(x, y)` of the result shows the point `(w/2 + X cos t + Y sin t, h/2 - X sin t + Y cos t)`
+         *        of the picture before, where `X = x - w/2`, `Y = y - h/2`, `x` goes right and `y` down.
+         *     4. `crop` cuts out a part, in fractions of `w` and `h`.
+         *
+         *     The result is `max(1, round(crop.width w))` x `max(1, round(crop.height h))` pixels and starts at the pixel
+         *     `round(crop.left w)`, `round(crop.top h)`, moved left or up as far as it would end outside the frame; halves round
+         *     up. Without `straighten` the pixels are copied as they are. With it, each is sampled at its centre with a bicubic
+         *     filter, and where rounding reaches over the edge of the photo, its outermost pixels are repeated.
+         *
+         *     `edit-cases.json` beside this crate's manifest holds edits with what single pixels of them show, to test a client's
+         *     drawing against.
+         *
+         *     Later versions add further settings. A client that finds one it does not know cannot draw the photo itself and
+         *     shows the server's rendering.
+         */
+        PhotoEdit: {
+            /** @description Lies within the photo as turned and straightened, corners included, and keeps at least 64 pixels per side. */
+            crop: components["schemas"]["CropArea"];
+            mirrored: boolean;
+            /**
+             * Format: int32
+             * @description 0 to 3, clockwise.
+             */
+            quarterTurns: number;
+            /**
+             * Format: double
+             * @description -45 to 45 degrees, clockwise.
+             */
+            straighten: number;
+        };
+        PhotoEditChange: {
+            /** Format: uuid */
+            assetId: string;
+            edit: components["schemas"]["PhotoEdit"];
+        };
+        PhotoEditUndo: {
+            /**
+             * Format: uuid
+             * @description The command that edited them.
+             */
+            commandId: string;
+        };
+        PhotoTurn: {
+            assetIds: string[];
+            /**
+             * Format: int32
+             * @description 1 to 3, clockwise.
+             */
+            quarterTurns: number;
+        };
         /** @description The populated place nearest to where an asset was taken, as the server's offline extract of GeoNames names it. */
         Place: {
             /** @description The city, town or village. */
@@ -3306,13 +3437,16 @@ export interface components {
         };
         /** @description The album a link shows. */
         PublicAlbum: {
-            /** @description The originals may be downloaded. */
+            /** @description The originals may be downloaded, of edited photos the edited pictures. */
             allowDownloads: boolean;
             /** Format: int32 */
             assetCount: number;
             title: string;
         };
-        /** @description An asset as a link shows it: no place, camera, caption, people or file names. */
+        /**
+         * @description An asset as a link shows it: no place, camera, caption, people or file names. Of an edited photo a visitor gets the
+         *     edited picture alone; that it is one is not told.
+         */
         PublicAsset: {
             /** @description The wall-clock time where it was taken, such as `2024-05-01T12:34:56.500000000`. */
             capturedLocal?: string | null;
@@ -3964,6 +4098,7 @@ export type AppSignInStarted = components['schemas']['AppSignInStarted'];
 export type ArchiveChange = components['schemas']['ArchiveChange'];
 export type Asset = components['schemas']['Asset'];
 export type AssetDisplay = components['schemas']['AssetDisplay'];
+export type AssetEdit = components['schemas']['AssetEdit'];
 export type AssetFace = components['schemas']['AssetFace'];
 export type AssetKey = components['schemas']['AssetKey'];
 export type AssetKeyKind = components['schemas']['AssetKeyKind'];
@@ -3991,6 +4126,7 @@ export type ContributionRule = components['schemas']['ContributionRule'];
 export type ContributionRules = components['schemas']['ContributionRules'];
 export type Coordinates = components['schemas']['Coordinates'];
 export type CorrectionUndo = components['schemas']['CorrectionUndo'];
+export type CropArea = components['schemas']['CropArea'];
 export type DeletedFiles = components['schemas']['DeletedFiles'];
 export type Device = components['schemas']['Device'];
 export type DeviceBackup = components['schemas']['DeviceBackup'];
@@ -4007,6 +4143,8 @@ export type DuplicateGroup = components['schemas']['DuplicateGroup'];
 export type DuplicateKind = components['schemas']['DuplicateKind'];
 export type DuplicateMerge = components['schemas']['DuplicateMerge'];
 export type DuplicatePage = components['schemas']['DuplicatePage'];
+export type EditRendering = components['schemas']['EditRendering'];
+export type EditState = components['schemas']['EditState'];
 export type ErrorBody = components['schemas']['ErrorBody'];
 export type Exposure = components['schemas']['Exposure'];
 export type FaceIds = components['schemas']['FaceIds'];
@@ -4095,6 +4233,10 @@ export type PersonHiding = components['schemas']['PersonHiding'];
 export type PersonName = components['schemas']['PersonName'];
 export type PersonPhotos = components['schemas']['PersonPhotos'];
 export type PersonSummary = components['schemas']['PersonSummary'];
+export type PhotoEdit = components['schemas']['PhotoEdit'];
+export type PhotoEditChange = components['schemas']['PhotoEditChange'];
+export type PhotoEditUndo = components['schemas']['PhotoEditUndo'];
+export type PhotoTurn = components['schemas']['PhotoTurn'];
 export type Place = components['schemas']['Place'];
 export type PlaceSummary = components['schemas']['PlaceSummary'];
 export type PublicAlbum = components['schemas']['PublicAlbum'];
@@ -6093,7 +6235,10 @@ export interface operations {
     };
     asset_preview: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Give an edited photo as its file is. */
+                unedited?: boolean;
+            };
             header?: never;
             path: {
                 /** @description The asset */
@@ -6103,13 +6248,22 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description A JPEG that fits 2048 x 2048 pixels; revalidate with `If-Modified-Since` */
+            /** @description A JPEG that fits 2048 x 2048 pixels, of an edited photo as edited once that is drawn. Revalidate with `If-Modified-Since`, or ask with the thumbhash in a parameter of its own, such as `v`, which is ignored: it changes with the picture */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
                     "image/jpeg": unknown;
+                };
+            };
+            /** @description `invalid_request` */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
                 };
             };
             /** @description `unauthenticated` */
@@ -6139,14 +6293,14 @@ export interface operations {
             path: {
                 /** @description The asset */
                 id: string;
-                /** @description One of its resources */
+                /** @description One of its resources, or the rendering of its edit */
                 resourceId: string;
             };
             cookie?: never;
         };
         requestBody?: never;
         responses: {
-            /** @description The file as it arrived; it never changes. Photos, videos and audio come with their media type, anything else as `application/octet-stream`. `Range` and conditional requests are supported */
+            /** @description The file as it arrived, or an edited photo in full size as a JPEG, whose name ends in `-edited`; neither changes under its id. Photos, videos and audio come with their media type, anything else as `application/octet-stream`. `Range` and conditional requests are supported */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -6180,7 +6334,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description `asset_not_found` or `resource_not_found` */
+            /** @description `asset_not_found` or `resource_not_found`; `not_ready` or `rendition_unavailable` when the picture of an edit has to be drawn again */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -6200,7 +6354,10 @@ export interface operations {
     };
     asset_thumbnail: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Give an edited photo as its file is. */
+                unedited?: boolean;
+            };
             header?: never;
             path: {
                 /** @description The asset */
@@ -6210,13 +6367,22 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description A JPEG that fits 512 x 512 pixels; revalidate with `If-Modified-Since` */
+            /** @description A JPEG that fits 512 x 512 pixels, of an edited photo as edited once that is drawn. Revalidate with `If-Modified-Since`, or ask with the thumbhash in a parameter of its own, such as `v`, which is ignored: it changes with the picture */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
                     "image/jpeg": unknown;
+                };
+            };
+            /** @description `invalid_request` */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
                 };
             };
             /** @description `unauthenticated` */
@@ -6963,7 +7129,7 @@ export interface operations {
                     "application/json": components["schemas"]["CommandResult"];
                 };
             };
-            /** @description `invalid_request`, `invalid_caption`, `invalid_album_name`, `invalid_person_name`, `invalid_capture_offset` or `invalid_location`; `invalid_capture_time` lists in `assetIds` the assets that would be shifted out of range. Nothing changed */
+            /** @description `invalid_request`, `invalid_caption`, `invalid_album_name`, `invalid_person_name`, `invalid_capture_offset`, `invalid_location`, or `invalid_edit` when an edit's numbers are out of range or its crop reaches outside the photo; `invalid_capture_time` lists in `assetIds` the assets that would be shifted out of range. Nothing changed */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -6990,7 +7156,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description `assets_not_found` lists in `assetIds` the assets the user does not see; `album_not_found` when the album is not one of the user's; `duplicate_group_not_found` when the group is not open or not shown to the user; `person_not_found`, `faces_not_found`, and `face_not_found` when the cover is not a face of the person; `edit_not_found` when there is nothing of the user's to undo; `correction_not_found` when the user made no such correction or it can no longer be undone. Nothing changed */
+            /** @description `assets_not_found` lists in `assetIds` the assets the user does not see; `album_not_found` when the album is not one of the user's; `duplicate_group_not_found` when the group is not open or not shown to the user; `person_not_found`, `faces_not_found`, and `face_not_found` when the cover is not a face of the person; `edit_not_found` when there is nothing of the user's to undo; `correction_not_found` when the user made no such correction or it can no longer be undone, and `photo_edit_not_found` likewise. Nothing changed */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -6999,7 +7165,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description `command_conflict`: another command has this id. `asset_trashed` lists in `assetIds` the assets in the trash, `asset_not_trashed` those not in it, `no_raw` those without a RAW to show, `no_capture_time` those without a capture time to change; `album_exists` when an album has the id; `duplicates_changed` when the group shows other assets than the merge names, `caption_conflict` or `capture_conflict` when captions or capture times differ and the merge picks none; `asset_not_stacked` when the asset is in no stack; `another_library` when faces and people are of different libraries, `person_exists` when a person has or had the id. Nothing changed */
+            /** @description `command_conflict`: another command has this id. `asset_trashed` lists in `assetIds` the assets in the trash, `asset_not_trashed` those not in it, `no_raw` those without a RAW to show, `no_capture_time` those without a capture time to change, `not_a_photo` the videos an edit names; `album_exists` when an album has the id; `duplicates_changed` when the group shows other assets than the merge names, `caption_conflict` or `capture_conflict` when captions or capture times differ and the merge picks none; `asset_not_stacked` when the asset is in no stack; `another_library` when faces and people are of different libraries, `person_exists` when a person has or had the id. Nothing changed */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -9822,7 +9988,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The original of the file the asset shows, unchanged with all its metadata, as a download named after the asset */
+            /** @description The original of the file the asset shows, unchanged with all its metadata, or an edited photo in full size as a JPEG without them, as a download named after the asset */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -9865,7 +10031,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description `link_not_found` or `asset_not_found` */
+            /** @description `link_not_found` or `asset_not_found`; `not_ready` or `rendition_unavailable` when an edit is not drawn */
             404: {
                 headers: {
                     [name: string]: unknown;

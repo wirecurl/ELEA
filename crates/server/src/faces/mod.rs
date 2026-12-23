@@ -65,6 +65,13 @@ pub struct FaceSet {
     pub dimensions: usize,
 }
 
+/// How an edited photo is shown: mirrored if so, then turned clockwise by quarters.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Turn {
+    pub mirrored: bool,
+    pub quarters: u8,
+}
+
 /// The place of a face in its photo, in fractions of the photo's width and height.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Area {
@@ -144,10 +151,13 @@ impl Faces {
         self.grouping.lock().await
     }
 
-    /// Writes the face at `area` of the JPEG at `preview` to `target`, as a square JPEG with some room around it.
-    pub async fn cut_out(&self, preview: PathBuf, area: Area, target: PathBuf) -> Result<(), CutError> {
+    /// Writes the face at `area` of the JPEG at `preview`, turned by `turn`, to `target`, as a square JPEG with some room
+    /// around it.
+    pub async fn cut_out(&self, preview: PathBuf, area: Area, turn: Turn, target: PathBuf) -> Result<(), CutError> {
         let _permit = self.cutting.acquire().await.map_err(io::Error::other)?;
-        tokio::task::spawn_blocking(move || cut::cut_out(&preview, area, &target)).await.map_err(io::Error::other)?
+        tokio::task::spawn_blocking(move || cut::cut_out(&preview, area, turn, &target))
+            .await
+            .map_err(io::Error::other)?
     }
 
     /// Why `elea-ml` last failed, until it works again.

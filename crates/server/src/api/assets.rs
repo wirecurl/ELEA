@@ -1,23 +1,25 @@
 use std::collections::HashSet;
-use std::path::Path as FilePath;
+use std::path::{Path as FilePath, PathBuf};
 
 use axum::body::Body;
 use axum::extract::{Request, State};
 use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::Response;
-use elea_protocol::{Asset, AssetMove, ErrorBody, LibraryKind};
+use elea_protocol::{Asset, AssetMove, AssetResource, ErrorBody, LibraryKind};
 use rusqlite::Connection;
+use serde::Deserialize;
 use tower::ServiceExt;
 use tower_http::services::ServeFile;
+use utoipa::IntoParams;
 use uuid::Uuid;
 
 use crate::auth::Auth;
 use crate::db;
 use crate::db::jobs::Status;
-use crate::derived::Rendition;
+use crate::derived::{Derived, Rendition};
 use crate::error::Error;
-use crate::extract::{Json, Path};
-use crate::jobs::{self, Derive, Job, Priority};
+use crate::extract::{Json, Path, Query};
+use crate::jobs::{self, Derive, DrawEdit, Job, Priority};
 use crate::state::AppState;
 
 #[utoipa::path(
@@ -49,9 +51,10 @@ pub(super) async fn show(
     path = "/api/assets/{id}/thumbnail",
     tag = "assets",
     security(("session" = []), ("device" = [])),
-    params(("id" = Uuid, Path, description = "The asset")),
+    params(("id" = Uuid, Path, description = "The asset"), RenditionQuery),
     responses(
-        (status = OK, description = "A JPEG that fits 512 x 512 pixels; revalidate with `If-Modified-Since`", content_type = "image/jpeg"),
+        (status = OK, description = "A JPEG that fits 512 x 512 pixels, of an edited photo as edited once that is drawn. Revalidate with `If-Modified-Since`, or ask with the thumbhash in a parameter of its own, such as `v`, which is ignored: it changes with the picture", content_type = "image/jpeg"),
+        (status = BAD_REQUEST, description = "`invalid_request`", body = ErrorBody),
         (status = UNAUTHORIZED, description = "`unauthenticated`", body = ErrorBody),
         (status = NOT_FOUND, description = "`asset_not_found`; `not_ready` while it is being made, show a placeholder and ask again later; `rendition_unavailable` when it cannot be made", body = ErrorBody),
     )
@@ -60,9 +63,11 @@ pub(super) async fn thumbnail(
     State(state): State<AppState>,
     auth: Auth,
     Path(id): Path<Uuid>,
+    Query(asked): Query<RenditionQuery>,
     request: Request,
 ) -> Result<Response, Error> {
-    rendition(&state, id, Rendition::Thumbnail, request, move |conn| db::assets::is_visible(conn, auth.user, id)).await
+    let visible = move |conn: &Connection| db::assets::is_visible(conn, auth.user, id);
+    rendition(&state, id, Rendition::Thumbnail, asked.picture(), request, visible).await
 }
 
 #[utoipa::path(
@@ -71,9 +76,10 @@ pub(super) async fn thumbnail(
     path = "/api/assets/{id}/preview",
     tag = "assets",
     security(("session" = []), ("device" = [])),
-    params(("id" = Uuid, Path, description = "The asset")),
+    params(("id" = Uuid, Path, description = "The asset"), RenditionQuery),
     responses(
-        (status = OK, description = "A JPEG that fits 2048 x 2048 pixels; revalidate with `If-Modified-Since`", content_type = "image/jpeg"),
+        (status = OK, description = "A JPEG that fits 2048 x 2048 pixels, of an edited photo as edited once that is drawn. Revalidate with `If-Modified-Since`, or ask with the thumbhash in a parameter of its own, such as `v`, which is ignored: it changes with the picture", content_type = "image/jpeg"),
+        (status = BAD_REQUEST, description = "`invalid_request`", body = ErrorBody),
         (status = UNAUTHORIZED, description = "`unauthenticated`", body = ErrorBody),
         (status = NOT_FOUND, description = "`asset_not_found`; `not_ready` while it is being made, show a placeholder and ask again later; `rendition_unavailable` when it cannot be made", body = ErrorBody),
     )
@@ -82,9 +88,58 @@ pub(super) async fn preview(
     State(state): State<AppState>,
     auth: Auth,
     Path(id): Path<Uuid>,
+    Query(asked): Query<RenditionQuery>,
     request: Request,
 ) -> Result<Response, Error> {
-    rendition(&state, id, Rendition::Preview, request, move |conn| db::assets::is_visible(conn, auth.user, id)).await
+    let visible = move |conn: &Connection| db::assets::is_visible(conn, auth.user, id);
+    rendition(&state, id, Rendition::Preview, asked.picture(), request, visible).await
+}
+
+/// What to serve of a photo that may be edited.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Picture {
+    /// The edit once it is drawn, until then what the photo showed before.
+    Shown,
+    /// The photo as its file is.
+    Unedited,
+    /// For somebody who may not see what an edit took away: the edit alone, however long it takes.
+    EditedOnly,
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub(super) struct RenditionQuery {
+    /// Give an edited photo as its file is.
+    #[serde(default)]
+    #[param(required = false)]
+    unedited: bool,
+}
+
+impl RenditionQuery {
+    fn picture(&self) -> Picture {
+        if self.unedited { Picture::Unedited } else { Picture::Shown }
+    }
+}
+
+/// The path of a photo's drawn edit, or of its full-size picture without a `rendition`, and the job that draws it;
+/// `None` where `picture` is the photo as its file is. Without a path there is nothing to give until the job is done.
+pub(super) fn edited(
+    conn: &Connection,
+    derived: &Derived,
+    asset: Uuid,
+    rendition: Option<Rendition>,
+    picture: Picture,
+) -> rusqlite::Result<Option<(Option<PathBuf>, Job)>> {
+    if picture == Picture::Unedited {
+        return Ok(None);
+    }
+    let path = db::edits::rendering(conn, asset)?.map(|drawn| derived.edited_path(asset, drawn.id, rendition));
+    let job = Job::DrawEdit(DrawEdit { asset });
+    if picture == Picture::EditedOnly && db::edits::settings(conn, asset)?.is_some() {
+        let drawn = db::edits::is_drawn(conn, asset)?;
+        return Ok(Some((path.filter(|_| drawn), job)));
+    }
+    Ok(path.map(|path| (Some(path), job)))
 }
 
 /// Serves a derived image of an asset the requester may see by `visible`. A missing one is queued, so deleted derived
@@ -93,28 +148,50 @@ pub(super) async fn rendition(
     state: &AppState,
     asset: Uuid,
     rendition: Rendition,
+    picture: Picture,
     request: Request,
     visible: impl FnOnce(&Connection) -> rusqlite::Result<bool> + Send + 'static,
 ) -> Result<Response, Error> {
-    if !state.store().read(move |conn| Ok::<_, Error>(visible(conn)?)).await? {
-        return Err(Error::not_found("asset_not_found"));
-    }
-    if let Some(response) = serve_derived(&state.derived().path(asset, rendition), request).await {
+    let derived = state.derived().clone();
+    let (path, job) = state
+        .store()
+        .read(move |conn| {
+            if !visible(conn)? {
+                return Err(Error::not_found("asset_not_found"));
+            }
+            Ok(edited(conn, &derived, asset, Some(rendition), picture)?
+                .unwrap_or_else(|| (Some(derived.path(asset, rendition)), Job::Derive(Derive { asset }))))
+        })
+        .await?;
+    if let Some(path) = path
+        && let Some(response) = serve_derived(&path, request).await
+    {
         return Ok(response);
     }
-    Err(render(state, asset).await?)
+    Err(render(state, job).await?)
 }
 
 /// Serves a derived file, which clients keep and ask about again, as it may be made anew.
-pub(super) async fn serve_derived(path: &FilePath, request: Request) -> Option<Response> {
+///
+/// An asset goes back to an older file when its edit is removed, so only the very time of the file means that the
+/// client has it.
+pub(super) async fn serve_derived(path: &FilePath, mut request: Request) -> Option<Response> {
+    let had = request.headers_mut().remove(header::IF_MODIFIED_SINCE);
     let mut response = serve(path, request).await?;
+    if response.status() == StatusCode::OK
+        && had.is_some()
+        && response.headers().get(header::LAST_MODIFIED) == had.as_ref()
+    {
+        *response.status_mut() = StatusCode::NOT_MODIFIED;
+        *response.body_mut() = Body::empty();
+        response.headers_mut().remove(header::CONTENT_LENGTH);
+    }
     response.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("private, no-cache"));
     Some(response)
 }
 
-/// Has the missing renditions of `asset` made and returns what to answer meanwhile.
-pub(super) async fn render(state: &AppState, asset: Uuid) -> Result<Error, Error> {
-    let job = Job::Derive(Derive { asset });
+/// Has the missing files made that `job` makes and returns what to answer meanwhile.
+pub(super) async fn render(state: &AppState, job: Job) -> Result<Error, Error> {
     let checked = job.clone();
     let status = state.store().read(move |conn| jobs::status(conn, &checked)).await?;
     Ok(match status {
@@ -154,14 +231,14 @@ pub(super) async fn serve(path: &FilePath, request: Request) -> Option<Response>
     security(("session" = []), ("device" = [])),
     params(
         ("id" = Uuid, Path, description = "The asset"),
-        ("resourceId" = Uuid, Path, description = "One of its resources"),
+        ("resourceId" = Uuid, Path, description = "One of its resources, or the rendering of its edit"),
     ),
     responses(
-        (status = OK, description = "The file as it arrived; it never changes. Photos, videos and audio come with their media type, anything else as `application/octet-stream`. `Range` and conditional requests are supported", content_type = "application/octet-stream"),
+        (status = OK, description = "The file as it arrived, or an edited photo in full size as a JPEG, whose name ends in `-edited`; neither changes under its id. Photos, videos and audio come with their media type, anything else as `application/octet-stream`. `Range` and conditional requests are supported", content_type = "application/octet-stream"),
         (status = PARTIAL_CONTENT, description = "The requested range"),
         (status = BAD_REQUEST, description = "`invalid_request`", body = ErrorBody),
         (status = UNAUTHORIZED, description = "`unauthenticated`", body = ErrorBody),
-        (status = NOT_FOUND, description = "`asset_not_found` or `resource_not_found`", body = ErrorBody),
+        (status = NOT_FOUND, description = "`asset_not_found` or `resource_not_found`; `not_ready` or `rendition_unavailable` when the picture of an edit has to be drawn again", body = ErrorBody),
         (status = RANGE_NOT_SATISFIABLE, description = "The range lies outside the file"),
     )
 )]
@@ -172,26 +249,49 @@ pub(super) async fn original(
     request: Request,
 ) -> Result<Response, Error> {
     let user = auth.user;
-    let original = state
+    let full = state
         .store()
         .read(move |conn| {
             if !db::assets::is_visible(conn, user, asset)? {
                 return Err(Error::not_found("asset_not_found"));
             }
-            db::resources::original(conn, asset, resource)?.ok_or_else(|| Error::not_found("resource_not_found"))
+            if let Some(original) = db::resources::original(conn, asset, resource)? {
+                return Ok(Full::Original(original));
+            }
+            let edited = db::edits::resource(conn, asset)?.filter(|edited| edited.id == resource);
+            edited.map(Full::Edited).ok_or_else(|| Error::not_found("resource_not_found"))
         })
         .await?;
-    let Some(mut response) = serve(&state.storage().original_path(original.sha256), request).await else {
-        return Err(Error::internal(format!("the original {} is missing", original.sha256)));
+    let (served, mime_type, filename) = match full {
+        Full::Original(original) => {
+            let Some(served) = serve(&state.storage().original_path(original.sha256), request).await else {
+                return Err(Error::internal(format!("the original {} is missing", original.sha256)));
+            };
+            (served, original.mime_type, original.filename)
+        }
+        Full::Edited(edited) => {
+            let Some(served) = serve(&state.derived().edited_path(asset, edited.id, None), request).await else {
+                return Err(render(&state, Job::DrawEdit(DrawEdit { asset })).await?);
+            };
+            (served, edited.mime_type, edited.original_filename)
+        }
     };
+    let mut response = served;
     let headers = response.headers_mut();
-    headers.insert(header::CONTENT_TYPE, media_type(original.mime_type.as_deref()));
-    headers.insert(header::CONTENT_DISPOSITION, content_disposition(original.filename.as_deref())?);
+    headers.insert(header::CONTENT_TYPE, media_type(mime_type.as_deref()));
+    headers.insert(header::CONTENT_DISPOSITION, content_disposition(filename.as_deref())?);
     headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("private, max-age=31536000, immutable"));
     headers.insert(header::X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"));
     // An original opened in the browser must not run as a page of this origin, whatever it holds.
     headers.insert(header::CONTENT_SECURITY_POLICY, HeaderValue::from_static("default-src 'none'; sandbox"));
     Ok(response)
+}
+
+/// What a file id of an asset names.
+enum Full {
+    Original(db::resources::Original),
+    /// The full-size picture drawn of an edit, whose id is another one each time it is drawn.
+    Edited(AssetResource),
 }
 
 /// The stored media type of photos, videos and audio; anything else goes out as plain bytes.
@@ -651,6 +751,7 @@ pub(crate) mod tests {
                 "capture": { "local": "2024-05-01T12:34:56.500000000", "offsetSeconds": 7200, "source": "offset" },
                 "camera": null,
                 "location": null,
+                "edit": null,
                 "place": null,
                 "width": 4032,
                 "height": 3024,

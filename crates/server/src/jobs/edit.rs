@@ -1,0 +1,147 @@
+//! Drawing edited photos, always from the file as it arrived.
+
+use elea_media::{EditedFiles, Metadata, Renditions};
+use uuid::Uuid;
+
+use super::{JobError, trash};
+use crate::db;
+use crate::db::edits::{Order, Rendering};
+use crate::derived::Rendition;
+use crate::error::Error;
+use crate::state::AppState;
+use crate::storage::Storage;
+
+/// Draws the edit of `asset` unless what it shows is that already. Until then, and when that fails, the asset shows
+/// what it did before.
+pub(super) async fn run(state: &AppState, asset: Uuid) -> Result<(), JobError> {
+    // Ids grow with time, so this one is above those of all pictures drawn before what is read next.
+    let id = Uuid::now_v7();
+    let order = state.store().read(move |conn| Ok::<_, Error>(db::edits::order(conn, asset)?)).await?;
+    let Some(order) = order else {
+        state.derived().remove_edited(asset, |drawn| drawn < id).await?;
+        return Ok(());
+    };
+    if let Some(last) = &order.last
+        && last.settings == order.settings
+        && last.source == order.source.sha256
+        && state.derived().has_edited(asset, last.id).await?
+    {
+        return Ok(());
+    }
+    match draw(state, asset, id, &order).await {
+        Ok(rendering) => record(state, asset, order, rendering).await,
+        Err(error) => {
+            state.derived().remove_edited(asset, |drawn| drawn == id).await?;
+            state.change(move |tx| Ok(db::edits::fail(tx, asset, &order.settings)?)).await?;
+            Err(error)
+        }
+    }
+}
+
+async fn draw(state: &AppState, asset: Uuid, id: Uuid, order: &Order) -> Result<Rendering, JobError> {
+    let Order { settings, source, .. } = order;
+    let raw = serde_json::from_str(&source.metadata)?;
+    let parsed = elea_media::parse(&raw)?;
+    let derived = state.derived();
+    tokio::fs::create_dir_all(derived.asset_dir(asset)).await?;
+    let full = derived.edited_path(asset, id, None);
+    let (thumbnail, preview) = (
+        derived.edited_path(asset, id, Some(Rendition::Thumbnail)),
+        derived.edited_path(asset, id, Some(Rendition::Preview)),
+    );
+    let files = EditedFiles { full: &full, renditions: Renditions { thumbnail: &thumbnail, preview: &preview } };
+    let original = state.storage().original_path(source.sha256);
+    let drawn = state.media().render_edit(&original, &Metadata { raw, parsed }, settings, files).await?;
+    let size = tokio::fs::metadata(&full).await?.len();
+    let sha256 = tokio::task::spawn_blocking(move || Storage::hash_file(&full)).await??;
+    Ok(Rendering {
+        id,
+        settings: *settings,
+        source: source.sha256,
+        source_width: drawn.source_width,
+        source_height: drawn.source_height,
+        sha256,
+        size,
+        width: drawn.width,
+        height: drawn.height,
+        thumbhash: versioned(drawn.thumbhash, id),
+    })
+}
+
+/// Apps keep the pictures of an asset for as long as its thumbhash stays the same, which it may when little was cut
+/// off. Decoders ignore what follows the hash, so a few bytes of the rendering's id make it another one.
+fn versioned(mut thumbhash: Vec<u8>, id: Uuid) -> Vec<u8> {
+    thumbhash.extend_from_slice(&id.as_bytes()[12..]);
+    thumbhash
+}
+
+/// Shows the picture drawn and removes those before it. One that is out of date goes itself: a later job draws or drew
+/// the asset anew.
+async fn record(state: &AppState, asset: Uuid, order: Order, rendering: Rendering) -> Result<(), JobError> {
+    let id = rendering.id;
+    let shown = state
+        .change(move |tx| {
+            trash::remove_derived_if_gone(tx, asset)?;
+            Ok::<_, Error>(db::edits::record(tx, asset, &order, &rendering, db::now())?)
+        })
+        .await?;
+    state.derived().remove_edited(asset, |drawn| if shown { drawn < id } else { drawn == id }).await?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use elea_protocol::PhotoEdit;
+    use uuid::Uuid;
+
+    use super::{draw, record};
+    use crate::api::command;
+    use crate::db;
+    use crate::error::Error;
+    use crate::testing::{TestApp, fixtures};
+
+    #[tokio::test]
+    async fn a_picture_drawn_too_late_is_not_shown_and_one_drawn_meanwhile_stays() {
+        let app = TestApp::new();
+        let anna = app.sign_up("anna", false).await;
+        let dir = tempfile::tempdir().expect("temporary directory");
+        let asset = app.upload(&anna, "photo", &fixtures::picture(dir.path(), "a.jpg", 0)).await;
+        let state = app.state();
+        let turn = async || {
+            let turn = serde_json::json!({ "type": "turnPhotos", "assetIds": [asset], "quarterTurns": 1 });
+            assert!(command(&app, &anna, &turn).await.status.is_success());
+        };
+        let order = async || {
+            state
+                .store()
+                .read(move |conn| Ok::<_, Error>(db::edits::order(conn, asset)?))
+                .await
+                .expect("read")
+                .expect("an order")
+        };
+        let shown = async || {
+            let shown = state.store().read(move |conn| Ok::<_, Error>(db::edits::rendering(conn, asset)?)).await;
+            shown.expect("read").map(|shown| (shown.id, shown.settings))
+        };
+        let (first, second, third) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
+        turn().await;
+        let early = order().await;
+        let early_picture = draw(state, asset, first, &early).await.expect("drawn");
+        turn().await;
+        let late = order().await;
+        let late_picture = draw(state, asset, second, &late).await.expect("drawn");
+        let again_picture = draw(state, asset, third, &late).await.expect("drawn");
+
+        record(state, asset, early, early_picture).await.expect("recorded");
+        assert_eq!(shown().await, None);
+        assert!(!state.derived().has_edited(asset, first).await.expect("read"), "its files go");
+        assert!(state.derived().has_edited(asset, second).await.expect("read"), "those of others stay");
+
+        record(state, asset, late.clone(), again_picture).await.expect("recorded");
+        assert_eq!(shown().await, Some((third, PhotoEdit::NONE.turned_by(2))));
+        record(state, asset, late, late_picture).await.expect("recorded");
+        assert_eq!(shown().await.map(|(id, _)| id), Some(third));
+        assert!(state.derived().has_edited(asset, third).await.expect("read"));
+        assert!(!state.derived().has_edited(asset, second).await.expect("read"));
+    }
+}

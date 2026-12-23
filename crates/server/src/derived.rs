@@ -11,11 +11,14 @@ use std::sync::{Arc, Mutex, PoisonError};
 use elea_media::{Clip, Media, Probe};
 use uuid::Uuid;
 
+use crate::faces::Turn;
 use crate::storage::Sha256;
 
 const THUMBNAIL: &str = "thumbnail.jpg";
 const PREVIEW: &str = "preview.jpg";
+const FULL: &str = "full.jpg";
 const TRANSCODE_PREFIX: &str = "transcode-";
+const EDITED_PREFIX: &str = "edited-";
 /// Probes are small; this many cover the videos a household watches at once.
 const MAX_PROBES: usize = 1024;
 
@@ -74,6 +77,38 @@ impl Derived {
         })
     }
 
+    /// The picture drawn of the asset's edit under the id `rendering`, in full size without a rendition.
+    #[must_use]
+    pub fn edited_path(&self, asset: Uuid, rendering: Uuid, rendition: Option<Rendition>) -> PathBuf {
+        let name = match rendition {
+            Some(Rendition::Thumbnail) => THUMBNAIL,
+            Some(Rendition::Preview) => PREVIEW,
+            None => FULL,
+        };
+        self.asset_dir(asset).join(format!("{EDITED_PREFIX}{rendering}-{name}"))
+    }
+
+    /// Whether the pictures of the rendering are all there.
+    pub async fn has_edited(&self, asset: Uuid, rendering: Uuid) -> io::Result<bool> {
+        for rendition in [None, Some(Rendition::Thumbnail), Some(Rendition::Preview)] {
+            if !tokio::fs::try_exists(self.edited_path(asset, rendering, rendition)).await? {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+
+    /// Removes the pictures of the asset's edits under the ids that `which` picks.
+    pub async fn remove_edited(&self, asset: Uuid, which: impl Fn(Uuid) -> bool) -> io::Result<()> {
+        self.remove(asset, |name| {
+            name.strip_prefix(EDITED_PREFIX)
+                .and_then(|rest| rest.rsplit_once('-'))
+                .and_then(|(id, _)| id.parse().ok())
+                .is_some_and(&which)
+        })
+        .await
+    }
+
     /// The cut-outs of the faces of every asset, made as clients ask for them.
     #[must_use]
     pub fn all_faces_dir(&self) -> PathBuf {
@@ -88,8 +123,12 @@ impl Derived {
     }
 
     #[must_use]
-    pub fn face_path(&self, asset: Uuid, face: Uuid) -> PathBuf {
-        self.faces_dir(asset).join(format!("{face}.jpg"))
+    pub fn face_path(&self, asset: Uuid, face: Uuid, turn: Turn) -> PathBuf {
+        let turned = match turn {
+            Turn { mirrored: false, quarters: 0 } => String::new(),
+            Turn { mirrored, quarters } => format!("-{}{quarters}", if mirrored { "m" } else { "" }),
+        };
+        self.faces_dir(asset).join(format!("{face}{turned}.jpg"))
     }
 
     /// The cached tiles of the map.
@@ -107,12 +146,21 @@ impl Derived {
 
     /// Removes the asset's transcodes other than `keep`.
     pub async fn remove_other_transcodes(&self, asset: Uuid, keep: &Path) -> io::Result<()> {
-        let mut entries = tokio::fs::read_dir(self.asset_dir(asset)).await?;
+        self.remove(asset, |name| name.starts_with(TRANSCODE_PREFIX) && keep.file_name() != Some(name.as_ref())).await
+    }
+
+    /// Removes the asset's derived files whose names `which` picks.
+    async fn remove(&self, asset: Uuid, which: impl Fn(&str) -> bool) -> io::Result<()> {
+        let mut entries = match tokio::fs::read_dir(self.asset_dir(asset)).await {
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
+            entries => entries?,
+        };
         while let Some(entry) = entries.next_entry().await? {
-            let path = entry.path();
-            let transcode = entry.file_name().to_str().is_some_and(|name| name.starts_with(TRANSCODE_PREFIX));
-            if transcode && path != keep {
-                tokio::fs::remove_file(path).await?;
+            if entry.file_name().to_str().is_some_and(&which) {
+                match tokio::fs::remove_file(entry.path()).await {
+                    Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error),
+                    _ => {}
+                }
             }
         }
         Ok(())

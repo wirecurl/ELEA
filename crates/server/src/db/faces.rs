@@ -2,14 +2,14 @@
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 
-use elea_protocol::{AssetFace, FacePerson};
+use elea_protocol::{AssetFace, CropArea, FacePerson};
 use rusqlite::{Connection, OptionalExtension, Row};
 use uuid::Uuid;
 
 use super::assets::optional_uuid;
 use super::{next_seq, people, unsigned, uuid};
 use crate::faces::group::{self, Found, Moment, Rules};
-use crate::faces::{Area, Detected, same_place};
+use crate::faces::{Area, Detected, Turn, same_place};
 
 /// How many of a person's faces the grouping compares others with, spread over the years the person was photographed.
 const SPOKESMEN: u32 = 64;
@@ -325,39 +325,51 @@ pub fn delete_derived(conn: &Connection, now: i64) -> rusqlite::Result<()> {
     people::settle(conn, everyone, now)
 }
 
-/// The asset of a face `user` may see, and the face's place in it.
-pub fn place(conn: &Connection, user: Uuid, face: Uuid) -> rusqlite::Result<Option<(Uuid, Area)>> {
-    conn.query_row(
-        "SELECT f.asset_id, f.\"left\", f.top, f.width, f.height FROM faces f JOIN assets a ON a.id = f.asset_id \
+/// The asset of a face `user` may see, the face's place in the photo as its file is, and how the photo is shown turned.
+pub fn place(conn: &Connection, user: Uuid, face: Uuid) -> rusqlite::Result<Option<(Uuid, Area, Turn)>> {
+    let place = conn
+        .query_row(
+            "SELECT f.asset_id, f.\"left\", f.top, f.width, f.height FROM faces f JOIN assets a ON a.id = f.asset_id \
          JOIN library_members m ON m.library_id = f.library_id AND m.user_id = ?2 \
          WHERE f.id = ?1 AND a.primary_resource_id IS NOT NULL",
-        (face.to_string(), user.to_string()),
-        |row| Ok((uuid(row, 0)?, area(row, 1)?)),
-    )
-    .optional()
+            (face.to_string(), user.to_string()),
+            |row| Ok((uuid(row, 0)?, area(row, 1)?)),
+        )
+        .optional()?;
+    let Some((asset, area)) = place else { return Ok(None) };
+    let turn = super::edits::rendering(conn, asset)?.map_or_else(Turn::default, |edited| Turn {
+        mirrored: edited.settings.mirrored,
+        quarters: edited.settings.quarter_turns,
+    });
+    Ok(Some((asset, area, turn)))
 }
 
 /// The faces in an asset from left to right, with who they are and may be.
 pub(super) fn of_asset(conn: &Connection, asset: Uuid) -> rusqlite::Result<Vec<AssetFace>> {
+    let edited = super::edits::rendering(conn, asset)?;
     let mut statement = conn.prepare(
         "SELECT f.id, f.\"left\", f.top, f.width, f.height, p.id, p.name, p.hidden, s.id, s.name, s.hidden \
          FROM faces f LEFT JOIN people p ON p.id = f.person_id \
          LEFT JOIN people s ON s.id = f.suggested_person_id AND s.name IS NOT NULL AND s.hidden = 0 \
          WHERE f.asset_id = ?1 ORDER BY f.\"left\", f.id",
     )?;
-    statement
+    let mut faces = statement
         .query_map([asset.to_string()], |row| {
+            let area = CropArea { left: row.get(1)?, top: row.get(2)?, width: row.get(3)?, height: row.get(4)? };
+            let CropArea { left, top, width, height } = edited.as_ref().map_or(area, |edited| edited.place(area));
             Ok(AssetFace {
                 id: uuid(row, 0)?,
-                left: row.get(1)?,
-                top: row.get(2)?,
-                width: row.get(3)?,
-                height: row.get(4)?,
+                left,
+                top,
+                width,
+                height,
                 person: person(row, 5)?,
                 suggestion: person(row, 8)?,
             })
         })?
-        .collect()
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    faces.sort_by(|a, b| a.left.total_cmp(&b.left));
+    Ok(faces)
 }
 
 fn person(row: &Row<'_>, index: usize) -> rusqlite::Result<Option<FacePerson>> {

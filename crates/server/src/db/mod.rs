@@ -17,6 +17,7 @@ pub mod deleted_files;
 pub mod device_backups;
 pub mod devices;
 pub mod duplicates;
+pub mod edits;
 pub mod embeddings;
 pub mod faces;
 pub mod immich;

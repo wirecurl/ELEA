@@ -116,6 +116,12 @@ function affected(command: Command): QueryKey[] {
     case 'removeLocation':
     case 'resetLocation':
       return [['timeline'], ['albums'], ['duplicates'], ...command.assetIds.map((id) => ['assets', id])]
+    case 'setPhotoEdit':
+      return [['timeline'], ['albums'], ['duplicates'], ['assets', command.assetId]]
+    case 'turnPhotos':
+    case 'resetPhotoEdit':
+      return [['timeline'], ['albums'], ['duplicates'], ...command.assetIds.map((id) => ['assets', id])]
+    case 'undoPhotoEdit':
     case 'undoCorrection':
       return [['timeline'], ['albums'], ['duplicates'], ['assets']]
     case 'createAlbum':

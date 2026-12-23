@@ -24,6 +24,7 @@ use crate::{scrub, snapshots};
 mod clips;
 mod derive;
 mod duplicates;
+mod edit;
 mod expire_upload;
 pub mod faces;
 mod places;
@@ -63,8 +64,8 @@ const SPACE_RECHECK: Duration = Duration::from_secs(60);
 /// How long a job waits that found too little space for itself.
 const POSTPONED: i64 = 10 * 60;
 /// Jobs that write derived files or what is made from them, which can wait for space.
-const DERIVED_KINDS: [&str; 6] =
-    ["derive", "transcode", "download_models", "embed", "download_face_models", "find_faces"];
+const DERIVED_KINDS: [&str; 7] =
+    ["derive", "draw_edit", "transcode", "download_models", "embed", "download_face_models", "find_faces"];
 /// Jobs that bring in originals, which wait once uploads are refused.
 const ORIGINAL_KINDS: [&str; 1] = ["immich_import"];
 /// How often the maintenance jobs are queued.
@@ -75,6 +76,8 @@ const MAINTENANCE_INTERVAL: Duration = Duration::from_secs(60 * 60);
 pub enum Job {
     /// Render an asset's thumbnail and preview and compute its thumbhash and perceptual hash.
     Derive(Derive),
+    /// Draw the edit of a photo, or remove what was drawn once it has none.
+    DrawEdit(DrawEdit),
     /// Import what is new or changed in the Immich account of a source.
     ImmichImport(ImmichImport),
     /// Remove a resumable upload once it expired, or look again when it was used meanwhile.
@@ -119,6 +122,12 @@ pub struct Derive {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct DrawEdit {
+    pub asset: Uuid,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ImmichImport {
     pub source: Uuid,
 }
@@ -156,6 +165,7 @@ impl Job {
     pub(crate) fn kind(&self) -> &'static str {
         match self {
             Self::Derive(_) => "derive",
+            Self::DrawEdit(_) => "draw_edit",
             Self::ImmichImport(_) => "immich_import",
             Self::ExpireUpload(_) => "expire_upload",
             Self::Transcode(_) => "transcode",
@@ -179,6 +189,7 @@ impl Job {
     fn payload(&self) -> serde_json::Result<String> {
         match self {
             Self::Derive(payload) => serde_json::to_string(payload),
+            Self::DrawEdit(payload) => serde_json::to_string(payload),
             Self::ImmichImport(payload) => serde_json::to_string(payload),
             Self::ExpireUpload(payload) => serde_json::to_string(payload),
             Self::Transcode(payload) => serde_json::to_string(payload),
@@ -203,6 +214,7 @@ impl Job {
         let unit = |job| serde_json::from_str::<Empty>(payload).map(|Empty {}| job).map_err(JobError::from);
         match kind {
             "derive" => Ok(Self::Derive(serde_json::from_str(payload)?)),
+            "draw_edit" => Ok(Self::DrawEdit(serde_json::from_str(payload)?)),
             "immich_import" => Ok(Self::ImmichImport(serde_json::from_str(payload)?)),
             "expire_upload" => Ok(Self::ExpireUpload(serde_json::from_str(payload)?)),
             "transcode" => Ok(Self::Transcode(serde_json::from_str(payload)?)),
@@ -302,6 +314,7 @@ pub(crate) async fn run_now(state: &AppState, job: Job) -> Result<(), JobError> 
 async fn handle(state: AppState, job: Job) -> Result<(), JobError> {
     match job {
         Job::Derive(Derive { asset }) => derive::run(&state, asset).await,
+        Job::DrawEdit(DrawEdit { asset }) => edit::run(&state, asset).await,
         Job::ImmichImport(ImmichImport { source }) => crate::immich::import::run(&state, source).await,
         Job::ExpireUpload(ExpireUpload { upload }) => expire_upload::run(&state, upload).await,
         Job::Transcode(Transcode { asset }) => transcode::run(&state, asset).await,
@@ -507,7 +520,7 @@ mod tests {
     use tokio::sync::{Semaphore, mpsc, oneshot};
     use uuid::Uuid;
 
-    use super::{Derive, Job, JobError, Priority, Runner, enqueue, handle};
+    use super::{Derive, DrawEdit, Job, JobError, Priority, Runner, enqueue, handle};
     use crate::error::Error;
     use crate::state::AppState;
     use crate::testing::TestApp;
@@ -559,7 +572,7 @@ mod tests {
 
     fn asset_of(job: &Job) -> Uuid {
         match job {
-            Job::Derive(Derive { asset }) => *asset,
+            Job::Derive(Derive { asset }) | Job::DrawEdit(DrawEdit { asset }) => *asset,
             Job::ImmichImport(_)
             | Job::ExpireUpload(_)
             | Job::Transcode(_)
