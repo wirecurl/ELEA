@@ -78,8 +78,9 @@ from it.
   downloads off unless allowed. A link shows the album's title and what the owner sees in it now,
   outside the trash and in its order: photos and videos with their capture time, nothing of place,
   camera, captions, people or file names. A downloaded original is the unchanged file, metadata
-  included, which the owner is told. A link stops working when it expires, is revoked, its album is
-  deleted or its owner disabled, and its visitors cannot tell these apart.
+  included, which the owner is told. Of a photo edited in Elea a link gives only the edited picture, as what a
+  crop took away may have been taken away on purpose; the link dialog says so. A link stops working when it
+  expires, is revoked, its album is deleted or its owner disabled, and its visitors cannot tell these apart.
 
 These rules follow Apple's Shared Library where its behaviour is documented. Where it is not, the
 choice above is ours.
@@ -89,8 +90,8 @@ choice above is ours.
 - An **asset** is what the user sees as one item. Its **resources** are the files behind it: the
   original photo or video, the paired video of a Live Photo, an edited rendition, the RAW of a
   RAW+JPEG pair. This matches `PHAssetResource` on iOS and the probe's `asset#resource` keys.
-- Originals are never modified. Edits made on a device arrive as an additional resource; the
-  server's own edits, when they come, are stored as adjustments plus a rendered resource.
+- Originals are never modified. Edits made on a device arrive as an additional resource; those made in
+  Elea are settings kept with the asset (see [Editing](#editing)).
 - Every resource is identified by its SHA-256, computed while it streams in. The same bytes are
   stored once, however many assets or libraries refer to them.
 - **Capture time** is stored as local wall-clock time plus the UTC offset when the file has one.
@@ -113,7 +114,8 @@ choice above is ours.
 - The **primary resource** is the asset's photo, else its video; a processed photo comes before a
   RAW, else the earliest. An asset is visible once its primary resource is there.
 - An asset **shows** its RAW when the user chose so, else its newest edit, else its newest
-  processed original, else its primary resource. Thumbnails and previews are made from that file.
+  processed original, else its primary resource. Thumbnails and previews are made from that file, and an
+  edit made in Elea applies to it.
 - Metadata read from the files (EXIF, QuickTime, XMP) is kept raw next to the parsed fields, so a
   better parser later can rerun without the originals leaving the disk.
 - A photo **with motion** is one with a paired video, or one whose shown file holds a video itself. Android
@@ -267,10 +269,10 @@ Clients keep a full local store and read only from it; the server is the source 
 - A server may be newer than its clients: they skip fields and kinds of tombstones they do not know.
 - Changes from clients are **commands** (`POST /api/commands`) under a client-generated UUIDv7:
   favourite, archive, caption, which file of a RAW pair to show, the key photo of a stack, trash,
-  restore, delete for good, correct, reset and undo a correction of capture times and locations, and
-  create, rename, delete, fill and empty an album. A command over several assets applies to all or
-  none. Applied commands are kept for 30 days: the same id with the same content answers with the
-  first result, with other content `409 command_conflict`. A refused command changed nothing and may
+  restore, delete for good, correct, reset and undo a correction of capture times and locations, set,
+  turn, reset and undo the edit of a photo, and create, rename, delete, fill and empty an album. A command over
+  several assets applies to all or none. Applied commands are kept for 30 days: the same id with the same content
+  answers with the first result, with other content `409 command_conflict`. A refused command changed nothing and may
   be sent again. This fits the persistent change queue the desktop client already has.
 - **Conflicts:** fields are last-writer-wins in the order commands arrive. A delete wins over an
   edit: an asset in the trash refuses edits with `409 asset_trashed` until it is restored, while
@@ -296,18 +298,39 @@ Clients keep a full local store and read only from it; the server is the source 
 
 ## Editing
 
-Planned for stage 5: simple, non-destructive editing with looks.
+Photos can be turned by quarters, mirrored, straightened and cropped, freely or to a ratio. Tone, looks and presets
+follow in stage 5.
 
-- An edit never touches the original. It is a list of settings kept with the asset and mirrored like its other
-  fields: crop and rotation, exposure, contrast, white balance, saturation and a look. Changing or removing it is
-  always possible.
-- The server renders the edited version as derived files, and every client shows it. A download offers the original
-  or the edited version. In the shared library an edit is the same for every member, like favourites and captions.
-- Looks are 3D LUTs in the open `.cube` format: a curated built-in set, and LUTs users import. Lightroom presets
-  (`.xmp`) are imported as far as their settings map (basic tone, tone curve, HSL, colour grading); Adobe's profiles
-  and processing are not open, so the result comes close but is not identical.
-- The web app previews an edit live in the browser. The server's rendering is the reference, and a test keeps both
-  within a set tolerance.
+- **An edit is settings** kept with the asset, never a changed or an additional original, and mirrored like its other
+  fields. `PhotoEdit` in `crates/protocol` defines what the numbers mean, down to the rounding, and `edit-cases.json`
+  beside it holds examples that every client's drawing is tested against. Later settings are further fields; a client
+  that finds one it does not know shows the server's picture.
+- An edit always starts from the file, so quality is lost once however often it changes, and removing it brings back
+  exactly what was there. In the shared library any member edits, for all; the last one wins. An undo takes back only
+  what is still in place.
+- **The server draws it** in the media processes: thumbnail, preview and a JPEG in full size (quality 92 without colour
+  subsampling, with the colour profile of the file and no other metadata). Until it is drawn, and when that fails, the
+  photo shows as before, and clients say so. Saving the edit again tries again.
+- **The asset shows the edited picture everywhere:** its width, height and thumbhash are those of the edited picture,
+  and the thumbhash is new with every drawing, so nothing stays in a cache. In the sync the picture also stands among
+  the resources in the place of the file it is made from, so that apps that know nothing of edits show and save it. A
+  thumbnail or preview with `?unedited=true` is that of the file.
+- **What goes by the photo as taken:** faces and their boxes, which only move along for display, search vectors, the
+  finder of duplicates and everything about originals, such as the check before a phone frees space. No crop loses a
+  face or has one detected anew. When duplicates are merged, the kept photo takes over an edit if it has none and is
+  of the same shape.
+- An edited Live Photo is a still: its video would show what the crop took away. Without the edit it plays again. Videos
+  cannot be edited.
+- **Copies and files:** an edit goes along when an asset moves or is copied into another library. A ZIP holds the edited
+  picture as `NAME-edited.jpg`. An export holds the originals, with the settings in the sidecar. Snapshots hold the
+  settings, and a restored server draws the pictures again. The Immich import takes originals only.
+- **The web app** edits from the viewer and the context menu (E), and turns a selection without the editor (R and
+  Shift+R). It draws the edit itself while it is made; the server's picture is the reference. Holding a button shows the
+  photo without its edit.
+- **Planned:** exposure, contrast, white balance, saturation and looks. Looks are 3D LUTs in the open `.cube` format: a
+  curated built-in set, and LUTs users import. Lightroom presets (`.xmp`) are imported as far as their settings map
+  (basic tone, tone curve, HSL, colour grading); Adobe's profiles and processing are not open, so the result comes
+  close but is not identical.
 
 ## Import from Immich
 
@@ -572,14 +595,15 @@ Choices made when building stage 1, with the reason for each.
   built under emulation.
 - **Derived files:** thumbnails fit 512 px, previews 2048 px, both JPEG, which every client decodes
   fastest. Transcodes are H.264 and AAC in MP4, at most 1080p, named by the hash of the video
-  they come from, so an edit gets its own. They live at
+  they come from, so an edit gets its own. The pictures of an edit made in Elea carry an id that is new with every
+  drawing, and the old ones go once it is done. They live at
   `assets/<last two hex digits of the asset id>/<asset id>/`. A missing one is queued again when a
   client asks for it.
 - **Video playback:** a client names the codecs it decodes in the URL, since `<video src>` sends
   no headers. It gets the original when it can play it, otherwise the transcode, or `202` with
   `Retry-After` while the transcode is made: on a Raspberry Pi that takes minutes, longer than a
   request should wait. Probes are kept in memory by hash, so range requests do not rerun ffprobe. An asset
-  that shows a photo plays the motion video of its Live Photo, an edited one before the original.
+  that shows a photo plays the motion video of its Live Photo, one edited on the device before the original.
 - **Motion photos:** the server keeps only where the clip lies, its offset and length, and serves that range of
   the original: a second copy of a clip of several megabytes per photo would buy nothing, and the original never
   changes. ffmpeg reads the same range through its `subfile` protocol for probes and transcodes. No offset is
@@ -624,18 +648,19 @@ Choices made when building stage 1, with the reason for each.
   its original name, made safe for every common file system (no path, control or reserved characters, no leading dot,
   no device names, at most 200 bytes); a second file of an asset with the same name gets its role after the stem, and
   an asset whose names are taken gets ` (n)` on all of them, so its files stay together. The sidecar `<file>.json`
-  holds capture time with offset and source, caption, favourite, archive state, location, camera, contributor and each
-  file's role and SHA-256; the export of a personal library also names the owner's albums that hold the asset; albums
-  are private, so the shared library's export names none. A manifest in the target makes reruns copy only what is new
-  and move what changed month; the export never overwrites or deletes a file it did not write, and leaves the files of
-  assets that left the library or went to the trash. `--link` hard-links instead of copying when the target is on the
-  same file system and makes the originals read-only, since a linked file is the original.
+  holds capture time with offset and source, caption, favourite, archive state, location, camera, contributor, the
+  settings of an edit and each file's role and SHA-256; the export of a personal library also names the owner's albums
+  that hold the asset; albums are private, so the shared library's export names none. A manifest in the target makes
+  reruns copy only what is new and move what changed month; the export never overwrites or deletes a file it did not
+  write, and leaves the files of assets that left the library or went to the trash. `--link` hard-links instead of
+  copying when the target is on the same file system and makes the originals read-only, since a linked file is the
+  original.
 - **Download:** `POST /api/downloads` checks that the user sees every asset and keeps the list for 10 minutes under
   an id, at most 16 per user; `GET /api/downloads/{id}` streams a stored ZIP (ZIP64 where needed, CRC in data
   descriptors) with a known length, no copy on disk, at most 4 at a time per user. Each file is the original of the
-  resource the asset shows, named after the file the asset arrived with and the extension of the one it shows, made
-  safe as in the export; names that clash regardless of case get ` (n)`. Assets the user no longer sees are left out,
-  and the response breaks off when its session or device is signed out or the server stops.
+  resource the asset shows, or the edited picture, named after the file the asset arrived with and the extension of
+  the one it shows, made safe as in the export; names that clash regardless of case get ` (n)`. Assets the user no
+  longer sees are left out, and the response breaks off when its session or device is signed out or the server stops.
 - **Scrub:** a nightly job reads the originals read longest ago, never read ones first, up to a thirtieth of all
   bytes and at least 1 GiB, so each original is read about once a month. Per original it records when it was read,
   when its bytes last matched, and what is wrong: missing, wrong size, wrong hash or unreadable. Admins see the
@@ -1032,4 +1057,5 @@ crates stay GPL-3.0 like the clients, so linking them does not put the clients u
 4. **Search and faces:** smart search with SigLIP 2 through ONNX Runtime, and places from an offline geocoding
    dataset, are done, as are memories in the web app, on Android and on the desktop. So are faces on the server and
    people in the web app, on Android and on the desktop, off unless an admin turns them on. Faces in videos follow.
-5. **Editing:** non-destructive adjustments and looks from LUTs and Lightroom presets (see Editing).
+5. **Editing:** turning, mirroring, straightening and cropping photos is done on the server and in the web app. Tone,
+   looks from LUTs and Lightroom presets, and editing in the other apps follow (see Editing).
