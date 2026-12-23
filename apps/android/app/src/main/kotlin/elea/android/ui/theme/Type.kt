@@ -47,7 +47,7 @@ internal val EleaTypography =
         headlineMedium = style(28, 34, FontWeight.Bold, -0.02),
         headlineSmall = style(20, 26, FontWeight.SemiBold, -0.015),
         titleLarge = style(20, 26, FontWeight.SemiBold, -0.015),
-        titleMedium = style(16, 22, FontWeight.Medium),
+        titleMedium = style(16, 22, FontWeight.Medium).copy(hyphens = Hyphens.Auto),
         titleSmall = style(14, 20, FontWeight.Medium),
         bodyLarge = style(16, 24),
         bodyMedium = style(14, 20),
