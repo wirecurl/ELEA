@@ -222,7 +222,9 @@ function LinkList({
     <>
       <DialogHeader>
         <DialogTitle>{m.links_title({ album: album.name })}</DialogTitle>
-        <DialogDescription>{m.links_description()}</DialogDescription>
+        <DialogDescription>
+          {m.links_description()} {m.links_edited()}
+        </DialogDescription>
       </DialogHeader>
       {content}
       <DialogFooter>

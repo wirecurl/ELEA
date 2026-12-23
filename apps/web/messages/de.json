@@ -1668,5 +1668,6 @@
   "info_edit_pending": "Der Server berechnet die Bearbeitung. Bis dahin erscheint das Foto wie zuvor.",
   "info_edit_failed": "Der Server konnte die Bearbeitung nicht berechnen, darum erscheint das Foto wie zuvor. Speichere sie erneut, um es noch einmal zu versuchen.",
   "info_edit_reset": "Zurück zum Original",
-  "duplicates_edited": "Bearbeitet, hier als Original gezeigt"
+  "duplicates_edited": "Bearbeitet, hier als Original gezeigt",
+  "links_edited": "Bearbeitete Fotos erscheinen bearbeitet. Ihre Originale sind über einen Link nicht zu erreichen."
 }

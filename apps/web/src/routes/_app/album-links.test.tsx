@@ -74,6 +74,7 @@ describe('album links', () => {
     linksApi(() => [grandma, open])
     const { dialog } = await openLinks()
 
+    expect(within(dialog).getByText(new RegExp(m.links_edited()))).toBeTruthy()
     const [first, second] = await within(dialog).findAllByRole('listitem')
     if (!first || !second) throw new Error('two links expected')
     expect(within(first).getByText('Grandma')).toBeTruthy()
