@@ -836,6 +836,54 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/exports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["list_exports"];
+        put?: never;
+        post: operations["create_export"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/exports/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete: operations["delete_export"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/exports/{id}/parts/{number}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["fetch_export_part"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/faces/{id}/thumbnail": {
         parameters: {
             query?: never;
@@ -2653,6 +2701,71 @@ export interface components {
             /** @description An English description for logs, not shown to users. */
             message: string;
         };
+        /** @description Everything of one library as it was when the export was prepared, in ZIP archives the user downloads. */
+        Export: {
+            /** Format: date-time */
+            createdAt: string;
+            /** @description Why it failed, as the `error` of an error body. */
+            error?: string | null;
+            /**
+             * Format: date-time
+             * @description Until when it can be downloaded, once ready.
+             */
+            expiresAt?: string | null;
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            libraryId: string;
+            /**
+             * Format: int64
+             * @description Files that are left out since they are missing on the server's disk.
+             */
+            missing: number;
+            parts: components["schemas"]["ExportPart"][];
+            /**
+             * Format: int64
+             * @description How many photos and videos it holds.
+             */
+            photos: number;
+            /**
+             * Format: int64
+             * @description The bytes of all parts together.
+             */
+            size: number;
+            state: components["schemas"]["ExportState"];
+        };
+        /** @description Prepares an export of one library. */
+        ExportCreate: {
+            /**
+             * Format: uuid
+             * @description One of the user's libraries.
+             */
+            libraryId: string;
+            /**
+             * Format: int64
+             * @description About how many bytes a part has, 100 MB to 100 GB. A single larger photo or video makes a larger part.
+             */
+            partBytes: number;
+        };
+        /** @description One ZIP archive of an export. */
+        ExportPart: {
+            /** @description Whether it was downloaded to its end once. */
+            downloaded: boolean;
+            /** @description The first and last day its photos and videos were taken, as `YYYY-MM-DD`; empty when none has a time. */
+            from?: string | null;
+            /**
+             * Format: int32
+             * @description 1 for the first.
+             */
+            number: number;
+            /** Format: int64 */
+            photos: number;
+            /** Format: int64 */
+            size: number;
+            to?: string | null;
+        };
+        /** @enum {string} */
+        ExportState: "preparing" | "ready" | "failed";
         /** @description How a photo was exposed, as its camera wrote it; settings it did not write are empty. */
         Exposure: {
             /**
@@ -4393,6 +4506,10 @@ export type DuplicatePage = components['schemas']['DuplicatePage'];
 export type EditRendering = components['schemas']['EditRendering'];
 export type EditState = components['schemas']['EditState'];
 export type ErrorBody = components['schemas']['ErrorBody'];
+export type Export = components['schemas']['Export'];
+export type ExportCreate = components['schemas']['ExportCreate'];
+export type ExportPart = components['schemas']['ExportPart'];
+export type ExportState = components['schemas']['ExportState'];
 export type Exposure = components['schemas']['Exposure'];
 export type FaceAddition = components['schemas']['FaceAddition'];
 export type FaceDismissal = components['schemas']['FaceDismissal'];
@@ -8055,6 +8172,236 @@ export interface operations {
                 };
             };
             /** @description `too_many_streams`: the user has 8 streams open */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    list_exports: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The user's exports, the newest first */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Export"][];
+                };
+            };
+            /** @description `unauthenticated` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    create_export: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ExportCreate"];
+            };
+        };
+        responses: {
+            /** @description The export is being prepared. It is kept for 30 days and takes the place of the user's earlier one of that library */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Export"];
+                };
+            };
+            /** @description `invalid_request`, or `invalid_part_size`: 100 MB to 100 GB */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `unauthenticated` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `origin_not_allowed` */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `library_not_found`: the user is not a member */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `export_running`: another export of the user is being prepared */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `insufficient_storage`: too little space is left for the server's notes */
+            507: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    delete_export: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The export */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The export is gone; no photo is deleted */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description `unauthenticated` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `origin_not_allowed` */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `export_not_found`: unknown, of another user, or still being prepared */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    fetch_export_part: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The export */
+                id: string;
+                /** @description The part, 1 for the first */
+                number: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A ZIP archive with the unchanged originals in folders by year and month, a JSON file with what is known beside each photo, and a list of SHA-256 checksums that `sha256sum --check` reads. The same part always has the same bytes, for which `ETag` stands, so a download that broke off can go on with `Range` and `If-Range`. Photos the user no longer sees are left out. The response ends early with an error when the session or device is signed out or the server stops */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/zip": unknown;
+                };
+            };
+            /** @description The range that was asked for */
+            206: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/zip": unknown;
+                };
+            };
+            /** @description The archive is the one `If-None-Match` names */
+            304: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description `unauthenticated` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `export_not_found`: unknown, of another user, run out, or none of its photos is still visible */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The range lies outside the archive */
+            416: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description `too_many_downloads`: the user is fetching 4 archives already */
             429: {
                 headers: {
                     [name: string]: unknown;

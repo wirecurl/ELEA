@@ -31,6 +31,7 @@ mod devices;
 mod downloads;
 mod duplicates;
 mod events;
+mod exports;
 mod invitations;
 mod libraries;
 mod log;
@@ -177,6 +178,7 @@ fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(assets::original))
         .routes(routes!(downloads::create))
         .routes(routes!(downloads::fetch))
+        .merge(exports::routes())
         .routes(routes!(assets::thumbnail))
         .routes(routes!(assets::preview))
         .routes(routes!(timeline::buckets))

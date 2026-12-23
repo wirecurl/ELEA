@@ -9,7 +9,7 @@ use uuid::Uuid;
 
 use crate::DISPLAY_NAME;
 use crate::auth::Auth;
-use crate::downloads;
+use crate::downloads::{self, Contents};
 use crate::error::Error;
 use crate::extract::{Json, Path};
 use crate::state::AppState;
@@ -98,7 +98,9 @@ pub(super) async fn fetch(State(state): State<AppState>, auth: Auth, Path(id): P
     if files.is_empty() {
         return Err(not_found());
     }
-    let (body, length) = downloads::archive(&state, user, auth.credential, files)?;
+    let contents = Contents { files, ..Contents::default() };
+    let length = contents.length();
+    let body = downloads::archive(&state, user, auth.credential, contents)?;
     let name = format!("{DISPLAY_NAME}-{}.zip", Timestamp::now().strftime("%Y-%m-%d"));
     let disposition = HeaderValue::from_str(&format!("attachment; filename=\"{name}\"")).map_err(Error::internal)?;
     let mut response = Response::new(body);

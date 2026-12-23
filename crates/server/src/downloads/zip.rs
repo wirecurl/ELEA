@@ -21,6 +21,8 @@ const MADE_BY: u16 = 3 << 8 | VERSION_ZIP64;
 const FLAGS: u16 = 1 << 3 | 1 << 11;
 /// A regular file readable by everyone, writable by its owner.
 const FILE_ATTRIBUTES: u32 = 0o100_644 << 16;
+/// The most bytes that follow the data of a file.
+pub const MAX_DESCRIPTOR: u64 = 24;
 /// 1980-01-01 00:00, the earliest time a ZIP can hold.
 const EARLIEST: DosTime = DosTime { date: 1 << 5 | 1, time: 0 };
 

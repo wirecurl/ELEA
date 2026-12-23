@@ -1,9 +1,10 @@
 //! Forgetting what is kept only for a while: applied commands and how to undo them after 30 days, tombstones of sync after 90, notices once
-//! the trash period passed after they were seen.
+//! the trash period passed after they were seen, exports after 30.
 
 use super::JobError;
 use crate::db;
 use crate::error::Error;
+use crate::export::parts;
 use crate::state::AppState;
 
 /// How long a retry of a command is recognised.
@@ -23,6 +24,7 @@ pub(super) async fn run(state: &AppState) -> Result<(), JobError> {
             Ok::<_, Error>(())
         })
         .await?;
+    parts::clean(state).await?;
     Ok(())
 }
 

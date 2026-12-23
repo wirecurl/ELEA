@@ -28,6 +28,7 @@ use crate::storage::{Sha256, Storage};
 use crate::store::{self, Store};
 
 pub(crate) mod names;
+pub(crate) mod parts;
 #[cfg(test)]
 mod tests;
 
@@ -226,6 +227,8 @@ struct Asset {
 
 #[derive(Debug, Clone)]
 struct Capture {
+    /// The local time as seconds, as if it were UTC.
+    seconds: i64,
     local: DateTime,
     offset: Option<i32>,
     source: String,
@@ -313,7 +316,7 @@ fn asset(row: &Row<'_>) -> rusqlite::Result<Asset> {
             let local = Timestamp::new(seconds, nanos).map(|time| Offset::UTC.to_datetime(time)).map_err(|error| {
                 rusqlite::Error::FromSqlConversionFailure(2, rusqlite::types::Type::Integer, error.into())
             })?;
-            Some(Capture { local, offset: row.get(4)?, source })
+            Some(Capture { seconds, local, offset: row.get(4)?, source })
         }
         _ => None,
     };

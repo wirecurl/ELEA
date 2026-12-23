@@ -52,16 +52,16 @@ pub(super) fn matches(request: &HeaderMap, name: &HeaderName, etag: &str) -> boo
         .any(|tag| matches!(tag.trim(), "*") || tag.trim().trim_start_matches("W/") == etag)
 }
 
-fn content_range(mut response: Response, range: &str) -> Option<Response> {
+pub(super) fn content_range(mut response: Response, range: &str) -> Option<Response> {
     response.headers_mut().insert(header::CONTENT_RANGE, value(range)?);
     Some(response)
 }
 
-struct Unsatisfiable;
+pub(super) struct Unsatisfiable;
 
-/// The first and last byte the request asks for, or `None` when it asks for the whole video. Several ranges at once
+/// The first and last byte the request asks for, or `None` when it asks for the whole file. Several ranges at once
 /// are refused, as for whole files.
-fn range(request: &HeaderMap, length: u64, etag: &str) -> Result<Option<(u64, u64)>, Unsatisfiable> {
+pub(super) fn range(request: &HeaderMap, length: u64, etag: &str) -> Result<Option<(u64, u64)>, Unsatisfiable> {
     let Some(range) = request.get(header::RANGE) else { return Ok(None) };
     if request.get(header::IF_RANGE).is_some_and(|tag| tag != etag) {
         return Ok(None);

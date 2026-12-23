@@ -1,0 +1,586 @@
+//! Exports a user downloads: everything of one library in ZIP archives of a chosen size.
+//!
+//! Preparing an export writes down which files each part holds and what is known about their photos, below
+//! `exports/<id>/` in the derived directory. The parts themselves are never stored: each is put together from the
+//! originals while it is downloaded, always the same way, so a download that broke off goes on where it stopped.
+//!
+//! An export is a picture of the library at the time it was prepared. What arrived later is not in it; what its user
+//! no longer sees, or what is gone from the disk, is left out of a part that is downloaded afterwards.
+
+use std::collections::{HashMap, HashSet};
+use std::fs::{self, File};
+use std::io::{self, BufWriter, Write};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, PoisonError};
+
+use elea_protocol::{Export, ExportPart, ExportState};
+use serde::{Deserialize, Serialize};
+use time::OffsetDateTime;
+use uuid::Uuid;
+
+use super::{Asset, PAGE, Placed, file_names, month, sidecar};
+use crate::DISPLAY_NAME;
+use crate::db;
+use crate::downloads::zip::{self, DosTime, Entry};
+use crate::downloads::{Checksums, Contents, File as Member, Source};
+use crate::error::Error;
+use crate::state::AppState;
+use crate::storage::{Sha256, Storage};
+
+/// How long an export can be downloaded.
+pub const KEPT_DAYS: i64 = 30;
+/// The smallest and largest size of a part in bytes.
+pub const PART_SIZES: std::ops::RangeInclusive<u64> = 100_000_000..=100_000_000_000;
+
+const SUMMARY: &str = "export.json";
+const TEMP_PREFIX: &str = ".preparing-";
+/// The bytes a file takes in the list of checksums beside its path: the SHA-256, two spaces and the end of the line.
+const CHECKSUM_LINE: usize = 64 + 2 + 1;
+/// What the server writes down for a photo takes less than this.
+const NOTES_PER_ASSET: u64 = 4096;
+
+/// The exports being prepared, and those that could not be.
+#[derive(Debug, Clone, Default)]
+pub struct Exports {
+    /// By user and library.
+    preparing: Arc<Mutex<HashMap<(Uuid, Uuid), Preparing>>>,
+    /// Reading a whole library keeps the disk busy, so one export is prepared at a time.
+    turn: Arc<tokio::sync::Mutex<()>>,
+}
+
+#[derive(Debug, Clone)]
+struct Preparing {
+    id: Uuid,
+    started_at: OffsetDateTime,
+    photos: u64,
+    error: Option<&'static str>,
+}
+
+/// An export that is ready, as it is stored.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct Ready {
+    id: Uuid,
+    user: Uuid,
+    library: Uuid,
+    /// The folder every file is in, and how the archives are called.
+    name: String,
+    created_at: i64,
+    missing: u64,
+    parts: Vec<Part>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+struct Part {
+    photos: u64,
+    size: u64,
+    /// The first and last day its photos were taken, as `YYYY-MM-DD`.
+    from: Option<String>,
+    to: Option<String>,
+}
+
+/// An asset in a part.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct Planned {
+    id: Uuid,
+    /// Seconds of the local capture time, as if it were UTC.
+    captured: Option<i64>,
+    files: Vec<PlannedFile>,
+    sidecar: PlannedText,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct PlannedFile {
+    path: String,
+    sha256: String,
+    size: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct PlannedText {
+    path: String,
+    text: String,
+}
+
+impl Ready {
+    fn expires_at(&self) -> i64 {
+        self.created_at + KEPT_DAYS * 24 * 60 * 60
+    }
+
+    fn describe(&self, dir: &Path) -> Result<Export, Error> {
+        let parts = (1u32..).zip(&self.parts);
+        Ok(Export {
+            id: self.id,
+            library_id: self.library,
+            state: ExportState::Ready,
+            created_at: at(self.created_at)?,
+            expires_at: Some(at(self.expires_at())?),
+            photos: self.parts.iter().map(|part| part.photos).sum(),
+            size: self.parts.iter().map(|part| part.size).sum(),
+            missing: self.missing,
+            parts: parts
+                .map(|(number, part)| ExportPart {
+                    number,
+                    photos: part.photos,
+                    size: part.size,
+                    from: part.from.clone(),
+                    to: part.to.clone(),
+                    downloaded: fetched_mark(dir, number).exists(),
+                })
+                .collect(),
+            error: None,
+        })
+    }
+}
+
+fn at(seconds: i64) -> Result<OffsetDateTime, Error> {
+    OffsetDateTime::from_unix_timestamp(seconds).map_err(Error::internal)
+}
+
+fn plan_path(dir: &Path, number: u32) -> PathBuf {
+    dir.join(format!("part-{number}.json"))
+}
+
+fn checksums_path(dir: &Path, number: u32) -> PathBuf {
+    dir.join(format!("part-{number}.crc32"))
+}
+
+fn fetched_mark(dir: &Path, number: u32) -> PathBuf {
+    dir.join(format!("part-{number}.downloaded"))
+}
+
+async fn blocking<T: Send + 'static>(f: impl FnOnce() -> Result<T, Error> + Send + 'static) -> Result<T, Error> {
+    tokio::task::spawn_blocking(f).await.map_err(Error::internal)?
+}
+
+/// The exports of `user`, the newest first.
+pub async fn list(state: &AppState, user: Uuid) -> Result<Vec<Export>, Error> {
+    let dir = state.derived().exports_dir();
+    let preparing: Vec<Export> = {
+        let preparing = state.exports().preparing.lock().unwrap_or_else(PoisonError::into_inner);
+        let of_user = preparing.iter().filter(|((of, _), _)| *of == user);
+        of_user.map(|((_, library), export)| export.describe(*library)).collect()
+    };
+    let ready = blocking(move || {
+        let mut found = Vec::new();
+        for (dir, ready) in stored(&dir)? {
+            if ready.user == user && ready.expires_at() > db::now() {
+                found.push(ready.describe(&dir)?);
+            }
+        }
+        Ok(found)
+    })
+    .await?;
+    let mut exports = [preparing, ready].concat();
+    exports.sort_by_key(|export| std::cmp::Reverse(export.created_at));
+    Ok(exports)
+}
+
+impl Preparing {
+    fn describe(&self, library: Uuid) -> Export {
+        Export {
+            id: self.id,
+            library_id: library,
+            state: if self.error.is_some() { ExportState::Failed } else { ExportState::Preparing },
+            created_at: self.started_at,
+            expires_at: None,
+            photos: self.photos,
+            size: 0,
+            missing: 0,
+            parts: Vec::new(),
+            error: self.error.map(str::to_owned),
+        }
+    }
+}
+
+fn is_temporary(dir: &Path) -> bool {
+    dir.file_name().is_some_and(|name| name.to_string_lossy().starts_with(TEMP_PREFIX))
+}
+
+/// Every complete export in `root` with its directory. One that cannot be read is skipped.
+fn stored(root: &Path) -> Result<Vec<(PathBuf, Ready)>, Error> {
+    let entries = match fs::read_dir(root) {
+        Ok(entries) => entries,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(error) => return Err(Error::internal(error)),
+    };
+    let mut found = Vec::new();
+    for entry in entries {
+        let dir = entry.map_err(Error::internal)?.path();
+        if !is_temporary(&dir)
+            && let Ok(Some(ready)) = read_json(&dir.join(SUMMARY))
+        {
+            found.push((dir, ready));
+        }
+    }
+    Ok(found)
+}
+
+/// Starts preparing an export of `library` for `user`, who must be a member, in parts of about `part_bytes`. It takes
+/// the place of an earlier one of that library once it is ready.
+pub async fn prepare(state: &AppState, user: Uuid, library: Uuid, part_bytes: u64) -> Result<Export, Error> {
+    let photos = state
+        .store()
+        .read(move |conn| {
+            if !db::libraries::is_member(conn, library, user)? {
+                return Err(Error::not_found("library_not_found"));
+            }
+            // A `usize` always fits in a `u64` on the platforms the server builds for.
+            Ok(super::assets(conn, library)?.len() as u64)
+        })
+        .await?;
+    if !state.space().fits_derived(photos.saturating_mul(NOTES_PER_ASSET)).await {
+        return Err(Error::InsufficientStorage);
+    }
+    let export = Preparing { id: Uuid::now_v7(), started_at: OffsetDateTime::now_utc(), photos, error: None };
+    {
+        let mut preparing = state.exports().preparing.lock().unwrap_or_else(PoisonError::into_inner);
+        if preparing.iter().any(|((of, _), export)| *of == user && export.error.is_none()) {
+            return Err(Error::conflict("export_running", "another export is being prepared for the user"));
+        }
+        preparing.insert((user, library), export.clone());
+    }
+    let running = state.clone();
+    let id = export.id;
+    tokio::spawn(async move {
+        let written = {
+            let _turn = running.exports().turn.lock().await;
+            write(&running, id, user, library, part_bytes).await
+        };
+        let mut preparing = running.exports().preparing.lock().unwrap_or_else(PoisonError::into_inner);
+        match written {
+            Ok(()) => {
+                preparing.remove(&(user, library));
+            }
+            Err(error) => {
+                tracing::error!(%error, "an export could not be prepared");
+                if let Some(export) = preparing.get_mut(&(user, library)) {
+                    export.error = Some(if matches!(error, Error::InsufficientStorage) {
+                        "insufficient_storage"
+                    } else {
+                        "internal"
+                    });
+                }
+            }
+        }
+    });
+    Ok(export.describe(library))
+}
+
+async fn write(state: &AppState, id: Uuid, user: Uuid, library: Uuid, part_bytes: u64) -> Result<(), Error> {
+    let (assets, name) =
+        state.store().read(move |conn| Ok::<_, Error>((super::assets(conn, library)?, folder(conn, library)?))).await?;
+    let root = state.derived().exports_dir();
+    let storage = state.storage().clone();
+    let mut planner = blocking({
+        let root = root.clone();
+        move || {
+            fs::create_dir_all(&root).map_err(Error::internal)?;
+            let dir = tempfile::Builder::new().prefix(TEMP_PREFIX).tempdir_in(&root).map_err(Error::internal)?;
+            let ready = Ready { id, user, library, name, created_at: db::now(), missing: 0, parts: Vec::new() };
+            Ok(Planner {
+                dir,
+                storage,
+                part_bytes,
+                ready,
+                taken: HashSet::new(),
+                part: Vec::new(),
+                current: Part::default(),
+            })
+        }
+    })
+    .await?;
+    for ids in assets.chunks(PAGE) {
+        let ids = ids.to_vec();
+        let page =
+            state.store().read(move |conn| Ok::<_, Error>(super::page(conn, library, Some(user), &ids)?)).await?;
+        planner = blocking(move || {
+            page.iter().try_for_each(|asset| planner.add(asset))?;
+            Ok(planner)
+        })
+        .await?;
+    }
+    blocking(move || planner.finish(&root)).await
+}
+
+/// The folder everything is in, which a member's two exports never share. Usernames are safe in file names.
+fn folder(conn: &rusqlite::Connection, library: Uuid) -> rusqlite::Result<String> {
+    let owner: Option<String> = conn.query_row(
+        "SELECT u.username FROM libraries l LEFT JOIN users u ON u.id = l.owner_id WHERE l.id = ?1",
+        [library.to_string()],
+        |row| row.get(0),
+    )?;
+    Ok(owner.map_or_else(
+        || format!("{DISPLAY_NAME}-shared-library"),
+        |username| format!("{DISPLAY_NAME}-library-of-{username}"),
+    ))
+}
+
+/// Spreads the assets of an export over its parts.
+struct Planner {
+    dir: tempfile::TempDir,
+    storage: Storage,
+    part_bytes: u64,
+    ready: Ready,
+    /// Paths in the export, lower-cased, so that no two differ only in case.
+    taken: HashSet<String>,
+    part: Vec<Planned>,
+    current: Part,
+}
+
+impl Planner {
+    fn add(&mut self, asset: &Asset) -> Result<(), Error> {
+        let planned = self.plan(asset)?;
+        let entries: Vec<Entry> =
+            members(&planned, |_| Ok(true))?.into_iter().map(|(_, member)| member.entry).collect();
+        let listed: usize = entries.iter().map(|entry| CHECKSUM_LINE + entry.name.len()).sum();
+        // A `usize` always fits in a `u64` on the platforms the server builds for.
+        let size = zip::length(&entries) - zip::length(&[]) + listed as u64;
+        // The files of one asset stay together, so a part grows past its size only for a single large one.
+        if !self.part.is_empty() && self.current.size + size > self.part_bytes {
+            self.close()?;
+        }
+        self.current.photos += 1;
+        self.current.size += size;
+        // The assets come in the order they were taken.
+        if let Some(capture) = &asset.capture {
+            let day = capture.local.date().to_string();
+            self.current.from.get_or_insert_with(|| day.clone());
+            self.current.to = Some(day);
+        }
+        self.part.push(planned);
+        Ok(())
+    }
+
+    fn plan(&mut self, asset: &Asset) -> Result<Planned, Error> {
+        let names = file_names(asset);
+        let dir = format!("{}/{}", self.ready.name, month(asset.capture.as_ref()));
+        let mut n = 1;
+        let placed = loop {
+            let placed = Placed::numbered(&names, n);
+            if placed.all().all(|name| !self.taken.contains(&format!("{dir}/{name}").to_lowercase())) {
+                break placed;
+            }
+            n += 1;
+        };
+        self.taken.extend(placed.all().map(|name| format!("{dir}/{name}").to_lowercase()));
+        let mut files = Vec::new();
+        for (resource, name) in asset.resources.iter().zip(&placed.files) {
+            if self.storage.holds(resource.sha256, resource.size).map_err(Error::internal)? {
+                let path = format!("{dir}/{name}");
+                files.push(PlannedFile { path, sha256: resource.sha256.to_string(), size: resource.size });
+            } else {
+                self.ready.missing += 1;
+            }
+        }
+        let text = sidecar(asset, &placed.files).map_err(Error::internal)?;
+        Ok(Planned {
+            id: asset.id,
+            captured: asset.capture.as_ref().map(|capture| capture.seconds),
+            files,
+            sidecar: PlannedText { path: format!("{dir}/{}", placed.sidecar), text },
+        })
+    }
+
+    fn close(&mut self) -> Result<(), Error> {
+        self.ready.parts.push(std::mem::take(&mut self.current));
+        let number = u32::try_from(self.ready.parts.len()).map_err(Error::internal)?;
+        write_json(&plan_path(self.dir.path(), number), &std::mem::take(&mut self.part))
+    }
+
+    /// Puts the finished export in place of an earlier one.
+    fn finish(mut self, root: &Path) -> Result<(), Error> {
+        if !self.part.is_empty() {
+            self.close()?;
+        }
+        // The names in an archive say how many there are, which is known only now, and so is its exact size.
+        for index in 0..self.ready.parts.len() {
+            let number = u32::try_from(index + 1).map_err(Error::internal)?;
+            let planned = read_json::<Vec<Planned>>(&plan_path(self.dir.path(), number))?.unwrap_or_default();
+            let (contents, _) = lay_out(&self.ready, number, &planned, |_| Ok(true))?;
+            self.ready.parts[index].size = contents.length();
+        }
+        write_json(&self.dir.path().join(SUMMARY), &self.ready)?;
+        let earlier: Vec<PathBuf> = stored(root)?
+            .into_iter()
+            .filter(|(_, other)| (other.user, other.library) == (self.ready.user, self.ready.library))
+            .map(|(dir, _)| dir)
+            .collect();
+        fs::rename(self.dir.keep(), root.join(self.ready.id.to_string())).map_err(Error::internal)?;
+        for dir in earlier {
+            fs::remove_dir_all(dir).map_err(Error::internal)?;
+        }
+        Ok(())
+    }
+}
+
+fn write_json(path: &Path, value: &impl Serialize) -> Result<(), Error> {
+    let mut file = BufWriter::new(File::create(path).map_err(Error::internal)?);
+    serde_json::to_writer(&mut file, value).map_err(|error| Error::internal(io::Error::from(error)))?;
+    file.flush().map_err(Error::internal)
+}
+
+/// What an archive holds of `asset`, with the hash of each: its files that are whole, in their order, and the sidecar.
+fn members(
+    asset: &Planned,
+    is_whole: impl Fn(&PlannedFile) -> Result<bool, Error>,
+) -> Result<Vec<(Sha256, Member)>, Error> {
+    let modified = DosTime::from_local(asset.captured);
+    let mut members = Vec::with_capacity(asset.files.len() + 1);
+    for file in &asset.files {
+        if is_whole(file)? {
+            let sha256: Sha256 = file.sha256.parse().map_err(Error::internal)?;
+            let entry = Entry { name: file.path.clone(), size: file.size, modified };
+            members.push((sha256, Member { source: Source::Original(sha256), entry }));
+        }
+    }
+    let PlannedText { path, text } = asset.sidecar.clone();
+    members.push((Sha256::of(text.as_bytes()), Member::text(path, text, modified)));
+    Ok(members)
+}
+
+/// How part `number` of `ready` is called.
+fn part_name(ready: &Ready, number: u32) -> String {
+    let total = ready.parts.len();
+    let width = total.to_string().len();
+    format!("part-{number:0width$}-of-{total}")
+}
+
+/// The archive of `planned`, ending with the checksums of its files, and what stands for its exact bytes.
+fn lay_out(
+    ready: &Ready,
+    number: u32,
+    planned: &[Planned],
+    is_whole: impl Fn(&PlannedFile) -> Result<bool, Error>,
+) -> Result<(Contents, String), Error> {
+    let part = part_name(ready, number);
+    let mut files = Vec::new();
+    // The format `sha256sum --check` reads, run in the folder.
+    let mut hashes = String::new();
+    for asset in planned {
+        for (sha256, member) in members(asset, &is_whole)? {
+            let path = member.entry.name.strip_prefix(&ready.name).unwrap_or(&member.entry.name);
+            hashes.extend([&sha256.to_string(), "  ", path.trim_start_matches('/'), "\n"]);
+            files.push(member);
+        }
+    }
+    let etag = format!("\"{}\"", Sha256::of([&part, "\n", &hashes].concat().as_bytes()));
+    let made = DosTime::from_local(Some(ready.created_at));
+    files.push(Member::text(format!("{}/checksums/{part}.sha256", ready.name), hashes, made));
+    Ok((Contents { files, ..Contents::default() }, etag))
+}
+
+/// A part as it can be downloaded now.
+#[derive(Debug)]
+pub struct Archive {
+    pub contents: Contents,
+    /// What the archive is called.
+    pub name: String,
+    /// Stands for its exact bytes.
+    pub etag: String,
+}
+
+/// Part `number` of the export `id` of `user`, without what they no longer see and files that are gone.
+pub async fn part(state: &AppState, user: Uuid, id: Uuid, number: u32) -> Result<Archive, Error> {
+    let not_found = || Error::not_found("export_not_found");
+    let dir = state.derived().exports_dir().join(id.to_string());
+    let (dir, ready, planned) = blocking(move || {
+        let ready: Ready = read_json(&dir.join(SUMMARY))?.ok_or_else(not_found)?;
+        if ready.user != user || ready.expires_at() <= db::now() {
+            return Err(not_found());
+        }
+        let planned: Vec<Planned> = read_json(&plan_path(&dir, number))?.ok_or_else(not_found)?;
+        Ok((dir, ready, planned))
+    })
+    .await?;
+    let planned = state
+        .store()
+        .read(move |conn| {
+            let mut visible = Vec::with_capacity(planned.len());
+            for asset in planned {
+                if db::assets::is_visible(conn, user, asset.id)? {
+                    visible.push(asset);
+                }
+            }
+            Ok::<_, Error>(visible)
+        })
+        .await?;
+    if planned.is_empty() {
+        return Err(not_found());
+    }
+    let storage = state.storage().clone();
+    blocking(move || {
+        let (contents, etag) = lay_out(&ready, number, &planned, |file| {
+            let sha256 = file.sha256.parse().map_err(Error::internal)?;
+            storage.holds(sha256, file.size).map_err(Error::internal)
+        })?;
+        Ok(Archive {
+            contents: Contents {
+                checksums: Checksums::kept_in(checksums_path(&dir, number)).map_err(Error::internal)?,
+                mark: Some(fetched_mark(&dir, number)),
+                ..contents
+            },
+            name: format!("{}-{}.zip", ready.name, part_name(&ready, number)),
+            etag,
+        })
+    })
+    .await
+}
+
+/// `None` when there is no such file.
+fn read_json<T: serde::de::DeserializeOwned>(path: &Path) -> Result<Option<T>, Error> {
+    match fs::read(path) {
+        Ok(text) => Ok(Some(serde_json::from_slice(&text).map_err(Error::internal)?)),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(Error::internal(error)),
+    }
+}
+
+/// Deletes the export `id` of `user`, or forgets that it could not be prepared.
+pub async fn delete(state: &AppState, user: Uuid, id: Uuid) -> Result<(), Error> {
+    {
+        let mut preparing = state.exports().preparing.lock().unwrap_or_else(PoisonError::into_inner);
+        let failed =
+            preparing.iter().find(|((of, _), export)| *of == user && export.id == id && export.error.is_some());
+        if let Some(key) = failed.map(|(key, _)| *key) {
+            preparing.remove(&key);
+            return Ok(());
+        }
+    }
+    let dir = state.derived().exports_dir().join(id.to_string());
+    blocking(move || {
+        let not_found = || Error::not_found("export_not_found");
+        let ready: Ready = read_json(&dir.join(SUMMARY))?.ok_or_else(not_found)?;
+        if ready.user != user {
+            return Err(not_found());
+        }
+        fs::remove_dir_all(&dir).map_err(Error::internal)
+    })
+    .await
+}
+
+/// Deletes exports that ran out and what preparing one left behind when the server stopped.
+pub(crate) async fn clean(state: &AppState) -> Result<(), Error> {
+    let root = state.derived().exports_dir();
+    // Whoever prepares an export holds the turn, so nobody works in a temporary directory now.
+    let Ok(_turn) = state.exports().turn.try_lock() else { return Ok(()) };
+    blocking(move || {
+        let entries = match fs::read_dir(&root) {
+            Ok(entries) => entries,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
+            Err(error) => return Err(Error::internal(error)),
+        };
+        for entry in entries {
+            let dir = entry.map_err(Error::internal)?.path();
+            let kept = !is_temporary(&dir)
+                && read_json::<Ready>(&dir.join(SUMMARY))?.is_some_and(|ready| ready.expires_at() > db::now());
+            if !kept {
+                fs::remove_dir_all(dir).map_err(Error::internal)?;
+            }
+        }
+        Ok(())
+    })
+    .await
+}
+
+#[cfg(test)]
+mod tests;

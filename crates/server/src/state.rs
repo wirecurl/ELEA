@@ -17,6 +17,7 @@ use crate::db;
 use crate::derived::{Derived, Probes};
 use crate::downloads::Downloads;
 use crate::error::Error;
+use crate::export::parts::Exports;
 use crate::faces::Faces;
 use crate::oidc::Oidc;
 use crate::restore::Restores;
@@ -58,6 +59,7 @@ struct Inner {
     oidc: Oidc,
     uploads: Slots,
     downloads: Downloads,
+    exports: Exports,
     tiles: Tiles,
     probes: Probes,
     jobs_queued: Notify,
@@ -109,6 +111,7 @@ impl AppState {
                 oidc: Oidc::default(),
                 uploads: Slots::default(),
                 downloads: Downloads::default(),
+                exports: Exports::default(),
                 tiles,
                 probes: Probes::default(),
                 jobs_queued: Notify::new(),
@@ -284,6 +287,11 @@ impl AppState {
     /// The restore of a snapshot that runs, or ran last.
     pub(crate) fn restores(&self) -> &Restores {
         &self.inner.restores
+    }
+
+    /// The exports users are preparing.
+    pub(crate) fn exports(&self) -> &Exports {
+        &self.inner.exports
     }
 
     /// Wakes the job runner after jobs were queued.

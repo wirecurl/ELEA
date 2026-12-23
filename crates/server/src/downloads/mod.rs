@@ -2,8 +2,8 @@
 //! them for a while under an id; fetching that id streams the archive as it is written, without a copy on disk.
 
 use std::collections::{HashMap, HashSet};
-use std::io;
-use std::path::PathBuf;
+use std::io::{self, SeekFrom};
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
@@ -11,7 +11,7 @@ use axum::body::{Body, Bytes};
 use axum::http::StatusCode;
 use futures_util::stream;
 use rusqlite::Connection;
-use tokio::io::AsyncReadExt;
+use tokio::io::{AsyncReadExt, AsyncSeekExt, AsyncWriteExt};
 use tokio::sync::mpsc;
 use tokio::time::Instant;
 use uuid::Uuid;
@@ -109,15 +109,84 @@ impl Drop for Streaming {
 /// A file of an archive and where its bytes are.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct File {
-    source: Source,
-    entry: Entry,
+    pub source: Source,
+    pub entry: Entry,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-enum Source {
+pub enum Source {
     Original(Sha256),
     /// An edited photo in full size.
     Edited(PathBuf),
+    Text(Bytes),
+}
+
+impl File {
+    pub fn text(name: String, text: String, modified: DosTime) -> Self {
+        // A `usize` always fits in a `u64` on the platforms the server builds for.
+        let entry = Entry { name, size: text.len() as u64, modified };
+        Self { source: Source::Text(Bytes::from(text)), entry }
+    }
+}
+
+/// An archive to stream.
+#[derive(Debug, Default)]
+pub struct Contents {
+    pub files: Vec<File>,
+    /// The first and last byte to send; all of them without.
+    pub range: Option<(u64, u64)>,
+    pub checksums: Checksums,
+    /// An empty file that is created once the last byte was sent.
+    pub mark: Option<PathBuf>,
+}
+
+impl Contents {
+    /// The length of the whole archive.
+    pub fn length(&self) -> u64 {
+        let entries: Vec<Entry> = self.files.iter().map(|file| file.entry.clone()).collect();
+        zip::length(&entries)
+    }
+}
+
+/// The CRC-32 checksums of originals that were read before. With them a download that broke off goes on without reading
+/// everything before that point again.
+#[derive(Debug, Default)]
+pub struct Checksums {
+    known: HashMap<Sha256, u32>,
+    /// Where they are kept, one a line.
+    kept_in: Option<PathBuf>,
+}
+
+impl Checksums {
+    /// Those kept in the file at `path`, which gets new ones added. Blocks.
+    pub fn kept_in(path: PathBuf) -> io::Result<Self> {
+        let text = match std::fs::read_to_string(&path) {
+            Ok(text) => text,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => String::new(),
+            Err(error) => return Err(error),
+        };
+        // A line that a crash cut short is no checksum.
+        let line = |line: &str| {
+            let (sha256, crc) = line.split_once(' ')?;
+            (crc.len() == 8).then_some((sha256.parse().ok()?, u32::from_str_radix(crc, 16).ok()?))
+        };
+        Ok(Self { known: text.lines().filter_map(line).collect(), kept_in: Some(path) })
+    }
+
+    async fn add(&mut self, sha256: Sha256, crc: u32) {
+        self.known.insert(sha256, crc);
+        let Some(path) = &self.kept_in else { return };
+        let line = format!("{sha256} {crc:08x}\n");
+        let added = async {
+            let mut file = tokio::fs::OpenOptions::new().create(true).append(true).open(path).await?;
+            file.write_all(line.as_bytes()).await?;
+            file.flush().await
+        };
+        // The export may have been deleted meanwhile; the checksum only saves time.
+        if let Err(error) = added.await {
+            tracing::debug!(%error, "a checksum was not kept");
+        }
+    }
 }
 
 /// The files for `assets` that `user` sees, in that order, with names unique regardless of case, and the assets the
@@ -183,19 +252,17 @@ pub fn check_size(files: &[File]) -> Result<(), Error> {
     Ok(())
 }
 
-/// The archive of `files` as a body of known length, streamed for as long as `credential` stays signed in.
-pub fn archive(state: &AppState, user: Uuid, credential: Credential, files: Vec<File>) -> Result<(Body, u64), Error> {
+/// The bytes of an archive that `contents` asks for, streamed for as long as `credential` stays signed in.
+pub fn archive(state: &AppState, user: Uuid, credential: Credential, contents: Contents) -> Result<Body, Error> {
     let streaming = state.downloads().stream(user).ok_or_else(|| {
         Error::client(StatusCode::TOO_MANY_REQUESTS, "too_many_downloads", "too many downloads are running")
     })?;
-    let entries: Vec<Entry> = files.iter().map(|file| file.entry.clone()).collect();
-    let length = zip::length(&entries);
     let (sender, receiver) = mpsc::channel(4);
     let state = state.clone();
     tokio::spawn(async move {
         let _streaming = streaming;
         let ended = tokio::select! {
-            written = write(&state, &files, &sender) => written,
+            written = write(&state, contents, &sender) => written,
             () = state.stopped() => Err(Stop::Failed(io::Error::other("the server stops"))),
             () = signed_out(&state, credential) => Err(Stop::Failed(io::Error::other("signed out"))),
         };
@@ -206,7 +273,7 @@ pub fn archive(state: &AppState, user: Uuid, credential: Credential, files: Vec<
         }
     });
     let chunks = stream::unfold(receiver, |mut receiver| async move { Some((receiver.recv().await?, receiver)) });
-    Ok((Body::from_stream(chunks), length))
+    Ok(Body::from_stream(chunks))
 }
 
 enum Stop {
@@ -217,42 +284,157 @@ enum Stop {
 
 type Sender = mpsc::Sender<io::Result<Bytes>>;
 
-async fn write(state: &AppState, files: &[File], sender: &Sender) -> Result<(), Stop> {
+async fn write(state: &AppState, contents: Contents, sender: &Sender) -> Result<(), Stop> {
+    let length = contents.length();
+    let Contents { files, range, mut checksums, mark } = contents;
+    let (first, last) = range.unwrap_or((0, u64::MAX));
+    let mut out = Output { sender, at: 0, first, last };
+    let mut archive = Archive::default();
+    let mut unread = false;
+    for file in &files {
+        out.put(archive.begin(&file.entry)).await?;
+        let crc = match &file.source {
+            Source::Text(text) => {
+                out.put(text.clone()).await?;
+                crc32fast::hash(text)
+            }
+            Source::Edited(path) => match copy(file, path, false, &mut out).await? {
+                Some(crc) => crc,
+                None => return Ok(()),
+            },
+            Source::Original(sha256) => {
+                let known = checksums.known.get(sha256).copied();
+                if known.is_none() && out.at + file.entry.size + zip::MAX_DESCRIPTOR <= first {
+                    // The client has it already. Its checksum comes at the very end, which does not keep it waiting now.
+                    unread = true;
+                    out.at += file.entry.size;
+                    0
+                } else {
+                    let path = state.storage().original_path(*sha256);
+                    match (known, copy(file, &path, known.is_some(), &mut out).await?) {
+                        (Some(crc), _) => crc,
+                        (None, Some(crc)) => {
+                            checksums.add(*sha256, crc).await;
+                            crc
+                        }
+                        (None, None) => return Ok(()),
+                    }
+                }
+            }
+        };
+        out.put(archive.finish(&file.entry, crc)).await?;
+        if out.is_done() {
+            return Ok(());
+        }
+    }
+    let end = if unread { end(state, &files, &mut checksums).await? } else { archive.end() };
+    out.put(end).await?;
+    if last >= length - 1
+        && let Some(mark) = mark
+        && let Err(error) = tokio::fs::write(mark, b"").await
+    {
+        tracing::debug!(%error, "a download was not marked");
+    }
+    Ok(())
+}
+
+/// Sends what the output wants of the file at `path` and returns its CRC-32, `None` when it stopped before the end. With
+/// `skip`, what comes before the wanted bytes is not read, and the checksum means nothing.
+async fn copy(file: &File, path: &Path, skip: bool, out: &mut Output<'_>) -> Result<Option<u32>, Stop> {
+    let mut stored = tokio::fs::File::open(path).await.map_err(Stop::Failed)?;
+    let mut left = file.entry.size;
+    if skip {
+        let before = out.first.saturating_sub(out.at).min(left);
+        stored.seek(SeekFrom::Start(before)).await.map_err(Stop::Failed)?;
+        out.at += before;
+        left -= before;
+    }
+    let mut crc = crc32fast::Hasher::new();
+    loop {
+        let mut chunk = vec![0; CHUNK];
+        let read = stored.read(&mut chunk).await.map_err(Stop::Failed)?;
+        if read == 0 {
+            break;
+        }
+        chunk.truncate(read);
+        left = u64::try_from(read).ok().and_then(|read| left.checked_sub(read)).ok_or_else(|| changed(file))?;
+        crc.update(&chunk);
+        out.put(chunk).await?;
+        if out.is_done() && left > 0 {
+            return Ok(None);
+        }
+    }
+    if left > 0 {
+        return Err(changed(file));
+    }
+    Ok(Some(crc.finalize()))
+}
+
+/// The end of the archive of `files`, for which the originals whose checksum is not known yet are read.
+async fn end(state: &AppState, files: &[File], checksums: &mut Checksums) -> Result<Vec<u8>, Stop> {
     let mut archive = Archive::default();
     for file in files {
-        send(sender, archive.begin(&file.entry)).await?;
-        let path = match &file.source {
-            Source::Original(sha256) => state.storage().original_path(*sha256),
-            Source::Edited(path) => path.clone(),
-        };
-        let mut original = tokio::fs::File::open(&path).await.map_err(Stop::Failed)?;
-        let mut crc = crc32fast::Hasher::new();
-        let mut left = file.entry.size;
-        loop {
-            let mut chunk = vec![0; CHUNK];
-            let read = original.read(&mut chunk).await.map_err(Stop::Failed)?;
-            if read == 0 {
-                break;
+        archive.begin(&file.entry);
+        let crc = match &file.source {
+            Source::Text(text) => crc32fast::hash(text),
+            Source::Edited(path) => checksum(file, path).await?,
+            Source::Original(sha256) => {
+                if let Some(crc) = checksums.known.get(sha256) {
+                    *crc
+                } else {
+                    let crc = checksum(file, &state.storage().original_path(*sha256)).await?;
+                    checksums.add(*sha256, crc).await;
+                    crc
+                }
             }
-            chunk.truncate(read);
-            left = u64::try_from(read).ok().and_then(|read| left.checked_sub(read)).ok_or_else(|| changed(file))?;
-            crc.update(&chunk);
-            send(sender, chunk).await?;
-        }
-        if left > 0 {
-            return Err(changed(file));
-        }
-        send(sender, archive.finish(&file.entry, crc.finalize())).await?;
+        };
+        archive.finish(&file.entry, crc);
     }
-    send(sender, archive.end()).await
+    Ok(archive.end())
+}
+
+/// The CRC-32 of the file at `path`.
+async fn checksum(file: &File, path: &Path) -> Result<u32, Stop> {
+    let (sender, _) = mpsc::channel(1);
+    let mut nowhere = Output { sender: &sender, at: 0, first: u64::MAX, last: u64::MAX };
+    copy(file, path, false, &mut nowhere).await?.ok_or_else(|| changed(file))
+}
+
+/// Sends the bytes of an archive from `first` to `last` and drops the others.
+struct Output<'a> {
+    sender: &'a Sender,
+    /// Where in the archive the next bytes belong.
+    at: u64,
+    first: u64,
+    last: u64,
+}
+
+impl Output<'_> {
+    async fn put(&mut self, bytes: impl Into<Bytes>) -> Result<(), Stop> {
+        let mut bytes = bytes.into();
+        let start = self.at;
+        // A `usize` always fits in a `u64` on the platforms the server builds for.
+        self.at += bytes.len() as u64;
+        if self.at <= self.first || start > self.last {
+            return Ok(());
+        }
+        let within = |position: u64| usize::try_from(position - start).unwrap_or(usize::MAX);
+        if self.at - 1 > self.last {
+            bytes.truncate(within(self.last + 1));
+        }
+        if start < self.first {
+            bytes = bytes.split_off(within(self.first));
+        }
+        self.sender.send(Ok(bytes)).await.map_err(|_| Stop::Gone)
+    }
+
+    fn is_done(&self) -> bool {
+        self.at > self.last
+    }
 }
 
 fn changed(file: &File) -> Stop {
-    Stop::Failed(io::Error::other(format!("{:?} does not have its recorded size", file.source)))
-}
-
-async fn send(sender: &Sender, bytes: Vec<u8>) -> Result<(), Stop> {
-    sender.send(Ok(Bytes::from(bytes))).await.map_err(|_| Stop::Gone)
+    Stop::Failed(io::Error::other(format!("a file does not have its recorded size: {}", file.entry.name)))
 }
 
 /// Completes once `credential` is signed out or its user disabled.

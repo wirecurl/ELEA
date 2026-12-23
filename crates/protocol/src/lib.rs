@@ -1046,6 +1046,65 @@ pub struct AssetMove {
     pub target: LibraryKind,
 }
 
+/// Prepares an export of one library.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ExportCreate {
+    /// One of the user's libraries.
+    pub library_id: Uuid,
+    /// About how many bytes a part has, 100 MB to 100 GB. A single larger photo or video makes a larger part.
+    pub part_bytes: u64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub enum ExportState {
+    /// The server is working out what each part holds.
+    Preparing,
+    /// The parts can be downloaded.
+    Ready,
+    /// It could not be prepared; `error` says why.
+    Failed,
+}
+
+/// Everything of one library as it was when the export was prepared, in ZIP archives the user downloads.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct Export {
+    pub id: Uuid,
+    pub library_id: Uuid,
+    pub state: ExportState,
+    #[serde(with = "time::serde::rfc3339")]
+    pub created_at: OffsetDateTime,
+    /// Until when it can be downloaded, once ready.
+    #[serde(with = "time::serde::rfc3339::option")]
+    pub expires_at: Option<OffsetDateTime>,
+    /// How many photos and videos it holds.
+    pub photos: u64,
+    /// The bytes of all parts together.
+    pub size: u64,
+    /// Files that are left out since they are missing on the server's disk.
+    pub missing: u64,
+    pub parts: Vec<ExportPart>,
+    /// Why it failed, as the `error` of an error body.
+    pub error: Option<String>,
+}
+
+/// One ZIP archive of an export.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ExportPart {
+    /// 1 for the first.
+    pub number: u32,
+    pub photos: u64,
+    pub size: u64,
+    /// The first and last day its photos and videos were taken, as `YYYY-MM-DD`; empty when none has a time.
+    pub from: Option<String>,
+    pub to: Option<String>,
+    /// Whether it was downloaded to its end once.
+    pub downloaded: bool,
+}
+
 /// Assets to download together as one ZIP archive.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
