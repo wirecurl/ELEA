@@ -10,9 +10,9 @@ use std::time::{Duration, Instant};
 
 use elea_media::{Limits, Media, Tools};
 use elea_server::{
-    AppState, BUFFALO_L, BUFFALO_L_SOURCE, Config, DISPLAY_NAME, Derived, Faces, Library, ModelFailure, Passwords,
-    Progress, PublicUrl, RestoreError, SIGLIP2, Search, Space, Storage, Store, Worker, lock_data_dir, router,
-    run_alerts, run_jobs, run_nightly,
+    AppState, BUFFALO_L, Config, DISPLAY_NAME, Derived, Faces, Library, ModelFailure, Passwords, Progress, PublicUrl,
+    RestoreError, SIGLIP2, Search, Space, Storage, Store, Worker, lock_data_dir, router, run_alerts, run_jobs,
+    run_nightly,
 };
 use jiff::tz::TimeZone;
 use tokio::net::TcpListener;
@@ -292,7 +292,8 @@ async fn serve(config: Config) -> Result<(), Box<dyn std::error::Error>> {
     // It is installed beside the server.
     let ml = Worker::new(std::env::current_exe()?.with_file_name("elea-ml"), threads);
     let search = Search::new(&SIGLIP2, config.models_url.clone(), derived.models_dir(), ml.clone());
-    let faces = Faces::new(&BUFFALO_L, BUFFALO_L_SOURCE.parse()?, derived.models_dir(), ml);
+    // Only their publisher may pass these on, so no mirror serves them.
+    let faces = Faces::new(&BUFFALO_L, None, derived.models_dir(), ml);
     let listener = TcpListener::bind(config.addr).await?;
     let version = env!("CARGO_PKG_VERSION");
     tracing::info!(app = DISPLAY_NAME, addr = %config.addr, version, "listening");

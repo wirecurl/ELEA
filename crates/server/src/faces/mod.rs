@@ -27,26 +27,27 @@ pub const BUFFALO_L: FaceSet = FaceSet {
         files: &[
             Spec {
                 name: "det_10g.onnx",
+                path: None,
                 size: 16_923_827,
                 sha256: "5838f7fe053675b1c7a08b633df49e7af5495cee0493c7dcf6697200b85b5b91",
             },
             Spec {
                 name: "w600k_r50.onnx",
+                path: None,
                 size: 174_383_860,
                 sha256: "4c06341c33c2ca1f86781dab0e829f88ad5b64be9fba56e56bc9ebdefc619e43",
             },
         ],
+        publisher: "https://github.com/deepinsight/insightface/releases/download/v0.7/",
         archive: Some(Spec {
             name: "buffalo_l.zip",
+            path: None,
             size: 288_621_354,
             sha256: "80ffe37d8a5940d59a7384c201a2a38d4741f2f3c51eef46ebb28218a7b0ca2f",
         }),
     },
     dimensions: 512,
 };
-
-/// Where `InsightFace` publishes [`BUFFALO_L`], ending in a slash.
-pub const BUFFALO_L_SOURCE: &str = "https://github.com/deepinsight/insightface/releases/download/v0.7/";
 
 /// How long looking for the faces of a photo may take, loading the models included.
 const TIMEOUT: Duration = Duration::from_secs(180);
@@ -138,12 +139,12 @@ pub struct Faces {
 }
 
 impl Faces {
-    /// The models `set` with their files in `dir`, downloaded from `source`, run by `worker`.
+    /// The models `set` with their files in `dir`, downloaded from `mirror` if there is one, run by `worker`.
     #[must_use]
-    pub fn new(set: &'static FaceSet, source: Url, dir: PathBuf, worker: Worker) -> Self {
+    pub fn new(set: &'static FaceSet, mirror: Option<Url>, dir: PathBuf, worker: Worker) -> Self {
         Self {
             set,
-            models: ModelFiles::new(&set.package, dir, source),
+            models: ModelFiles::new(&set.package, dir, mirror),
             worker,
             grouping: tokio::sync::Mutex::new(()),
             cutting: tokio::sync::Semaphore::new(CUT_AT_ONCE),
@@ -212,15 +213,18 @@ pub const TINY: FaceSet = FaceSet {
         files: &[
             Spec {
                 name: "detector.onnx",
+                path: None,
                 size: 1747,
                 sha256: "79c80676713d0840de608dfd264afcd6ab20df07d4b5d8b36ef45232a980bf57",
             },
             Spec {
                 name: "recogniser.onnx",
+                path: None,
                 size: 332,
                 sha256: "4fa31f8bdb447874269d4f7bee6f2113d641dc47cecd06a763350a28f6a2f318",
             },
         ],
+        publisher: "https://localhost/",
         archive: None,
     },
     dimensions: 8,
@@ -228,17 +232,10 @@ pub const TINY: FaceSet = FaceSet {
 
 #[cfg(test)]
 mod tests {
-    use super::{Area, BUFFALO_L_SOURCE, same_place};
+    use super::{Area, same_place};
 
     fn area(left: f64, top: f64, side: f64) -> Area {
         Area { left, top, width: side, height: side }
-    }
-
-    #[test]
-    fn the_release_address_is_a_directory() {
-        let source: url::Url = BUFFALO_L_SOURCE.parse().expect("a URL");
-        assert_eq!(source.scheme(), "https");
-        assert!(source.path().ends_with('/'), "file names are joined to it");
     }
 
     #[test]

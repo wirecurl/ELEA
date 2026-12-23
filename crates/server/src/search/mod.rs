@@ -24,29 +24,30 @@ pub const SIGLIP2: ModelSet = ModelSet {
         files: &[
             Spec {
                 name: "siglip2-b16-224-visual-int8.onnx",
+                path: None,
                 size: 188_941_669,
                 sha256: "a920a0269e5be919540a3e5c606ff0859bb24301c0222c2b9983f607c3ecb32f",
             },
             Spec {
                 name: "siglip2-b16-224-textual-int8.onnx",
+                path: None,
                 size: 369_177_956,
                 sha256: "e1b8f5a9784776d5dba89a2d32a382d71947869773afb40a7fd98bf43cf1bc46",
             },
             Spec {
                 name: "siglip2-tokenizer.json",
+                path: None,
                 size: 34_362_885,
                 sha256: "220c63d496e0c14e63eb656c91e0215e926202e4c74b1f089e09f1920d779b04",
             },
         ],
+        publisher: "https://github.com/wirecurl/elea/releases/download/models-siglip2-b16-v1/",
         archive: None,
     },
     dimensions: 768,
     // On 80 test photos the subject scored 0.07 to 0.15 and unrelated photos up to 0.06 (`mise run test:ml`).
     threshold: 0.05,
 };
-
-/// Where the files of [`SIGLIP2`] are published, ending in a slash.
-pub const SIGLIP2_SOURCE: &str = "https://github.com/wirecurl/elea/releases/download/models-siglip2-b16-v1/";
 
 /// How long embedding a photo may take, loading the image tower included.
 const IMAGE_TIMEOUT: Duration = Duration::from_secs(120);
@@ -78,12 +79,12 @@ pub struct Search {
 }
 
 impl Search {
-    /// The model `set` with its files in `dir`, downloaded from `source`, run by `worker`.
+    /// The model `set` with its files in `dir`, downloaded from `mirror` if there is one, run by `worker`.
     #[must_use]
-    pub fn new(set: &'static ModelSet, source: Url, dir: PathBuf, worker: Worker) -> Self {
+    pub fn new(set: &'static ModelSet, mirror: Option<Url>, dir: PathBuf, worker: Worker) -> Self {
         Self {
             set,
-            models: ModelFiles::new(&set.package, dir, source),
+            models: ModelFiles::new(&set.package, dir, mirror),
             worker,
             index: Arc::new(Index::new(set.id, set.dimensions)),
             texts: Mutex::new(VecDeque::new()),
@@ -167,20 +168,24 @@ pub const TINY: ModelSet = ModelSet {
         files: &[
             Spec {
                 name: "visual.onnx",
+                path: None,
                 size: 432,
                 sha256: "7b315d50024aba967e6b07e3d427166fe99371bfac8416e171b2a7c226ce3da1",
             },
             Spec {
                 name: "textual.onnx",
+                path: None,
                 size: 2168,
                 sha256: "82fd0ff1aeb51d4521df8ea172a34d54dab03c9c3f93750edb9eb61e75dac65b",
             },
             Spec {
                 name: "tokenizer.json",
+                path: None,
                 size: 4680,
                 sha256: "d2164da6be3bd0bead9809dbe4b8a11851a41635ad361481cb1a2ec176619df2",
             },
         ],
+        publisher: "https://localhost/",
         archive: None,
     },
     dimensions: 8,
@@ -193,7 +198,7 @@ mod tests {
     use std::path::{Path, PathBuf};
     use std::time::Duration;
 
-    use super::{SIGLIP2_SOURCE, Search, TINY};
+    use super::{Search, TINY};
     use crate::ml::{Failure, Worker};
     use crate::testing::{elea_ml, fixtures, test_model};
 
@@ -206,19 +211,12 @@ mod tests {
         }
         let search = Search::new(
             &TINY,
-            "http://127.0.0.1:9/m/".parse().expect("URL"),
+            Some("http://127.0.0.1:9/m/".parse().expect("URL")),
             models,
             Worker::new(program, NonZeroUsize::MIN),
         );
         search.models().check().expect("check");
         search
-    }
-
-    #[test]
-    fn the_release_address_is_a_directory() {
-        let source: url::Url = SIGLIP2_SOURCE.parse().expect("a URL");
-        assert_eq!(source.scheme(), "https");
-        assert!(source.path().ends_with('/'), "file names are joined to it");
     }
 
     fn cosine(a: &[f32], b: &[f32]) -> f32 {

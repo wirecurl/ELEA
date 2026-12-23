@@ -52,7 +52,7 @@ pub use auth::password::Passwords;
 pub use config::{Config, PublicUrl};
 pub use derived::Derived;
 pub use export::{ExportError, Library, Summary, export};
-pub use faces::{BUFFALO_L, BUFFALO_L_SOURCE, Faces};
+pub use faces::{BUFFALO_L, Faces};
 pub use ingest::{ClientFacts, ImmichKey, Ingested, Outcome, Uploader, ingest};
 pub use jobs::{Priority, run as run_jobs};
 pub use lock::{DataLock, LockError, lock as lock_data_dir};

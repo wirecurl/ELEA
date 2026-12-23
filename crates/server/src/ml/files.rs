@@ -27,6 +27,8 @@ const PARTIAL: &str = ".partial";
 #[derive(Debug)]
 pub struct Package {
     pub files: &'static [Spec],
+    /// The address its publisher serves the files below, ending in a slash.
+    pub publisher: &'static str,
     /// The zip archive that holds them, when they are not published one by one.
     pub archive: Option<Spec>,
 }
@@ -34,7 +36,10 @@ pub struct Package {
 /// A file of a model as published.
 #[derive(Debug)]
 pub struct Spec {
+    /// What it is called in the models directory, on a mirror and in a directory to import from.
     pub name: &'static str,
+    /// Where it is below the publisher's address, unless it is there under its name.
+    pub path: Option<&'static str>,
     pub size: u64,
     /// Lower-case hex.
     pub sha256: &'static str,
@@ -58,7 +63,8 @@ pub enum State {
 pub struct ModelFiles {
     package: &'static Package,
     dir: PathBuf,
-    source: Url,
+    /// Serves the files under their names in place of the publisher.
+    mirror: Option<Url>,
     state: Mutex<State>,
 }
 
@@ -150,10 +156,10 @@ impl Package {
 }
 
 impl ModelFiles {
-    /// The files of `package` in `dir`, downloaded from `source`. The state is [`State::Missing`] until
-    /// [`ModelFiles::check`] looked.
-    pub fn new(package: &'static Package, dir: PathBuf, source: Url) -> Self {
-        Self { package, dir, source, state: Mutex::new(State::Missing) }
+    /// The files of `package` in `dir`, downloaded from `mirror` if there is one and else from their publisher. The
+    /// state is [`State::Missing`] until [`ModelFiles::check`] looked.
+    pub fn new(package: &'static Package, dir: PathBuf, mirror: Option<Url>) -> Self {
+        Self { package, dir, mirror, state: Mutex::new(State::Missing) }
     }
 
     pub fn state(&self) -> State {
@@ -263,7 +269,7 @@ impl ModelFiles {
         let mut done = 0;
         *self.lock() = State::Downloading { done, total };
         let client = reqwest::Client::builder()
-            .https_only(self.source.scheme() == "https")
+            .https_only(self.mirror.as_ref().is_none_or(|mirror| mirror.scheme() == "https"))
             .connect_timeout(TIMEOUT)
             .read_timeout(TIMEOUT)
             .user_agent(concat!("elea/", env!("CARGO_PKG_VERSION")))
@@ -282,6 +288,14 @@ impl ModelFiles {
         Ok(())
     }
 
+    fn address(&self, spec: &Spec) -> Result<Url, url::ParseError> {
+        // Names and paths are constants of plain characters, so joining them cannot leave the address.
+        match &self.mirror {
+            Some(mirror) => mirror.join(spec.name),
+            None => Url::parse(self.package.publisher)?.join(spec.path.unwrap_or(spec.name)),
+        }
+    }
+
     async fn fetch(
         &self,
         client: &reqwest::Client,
@@ -289,8 +303,7 @@ impl ModelFiles {
         done: &mut u64,
         total: u64,
     ) -> Result<(), Failure> {
-        // The name is a constant of plain characters, so joining it cannot leave the release.
-        let url = self.source.join(spec.name).map_err(|error| Failure::Io(io::Error::other(error)))?;
+        let url = self.address(spec).map_err(|error| Failure::Io(io::Error::other(error)))?;
         let mut response = client.get(url).send().await.map_err(Failure::Network)?;
         if !response.status().is_success() {
             return Err(Failure::Status { name: spec.name, status: response.status() });
@@ -420,15 +433,33 @@ mod tests {
     use wiremock::matchers::{method, path};
     use wiremock::{Mock, MockServer, ResponseTemplate};
 
-    use super::{Failure, ModelFiles, Package, Spec, State};
-    use crate::search::TINY;
+    use super::{Failure, ModelFiles, Package, Spec, State, Url};
+    use crate::faces::BUFFALO_L;
+    use crate::search::{SIGLIP2, TINY};
     use crate::storage::Sha256;
     use crate::testing::test_model;
 
     const NAMES: [&str; 3] = ["visual.onnx", "textual.onnx", "tokenizer.json"];
 
     fn models(dir: &Path, source: &str) -> ModelFiles {
-        ModelFiles::new(&TINY.package, dir.join("models"), source.parse().expect("a URL"))
+        ModelFiles::new(&TINY.package, dir.join("models"), Some(source.parse().expect("a URL")))
+    }
+
+    #[test]
+    fn every_file_has_an_address_at_its_publisher_and_on_a_mirror() {
+        let mirror: Url = "http://mirror.lan/elea/".parse().expect("a URL");
+        for package in [&SIGLIP2.package, &BUFFALO_L.package] {
+            let published = ModelFiles::new(package, "models".into(), None);
+            let mirrored = ModelFiles::new(package, "models".into(), Some(mirror.clone()));
+            for spec in package.published() {
+                let address = published.address(spec).expect("a URL").to_string();
+                let name = spec.path.unwrap_or(spec.name);
+                assert!(address.starts_with("https://") && address.ends_with(&format!("/{name}")), "{address}");
+                assert!(address.starts_with(package.publisher), "{address}");
+                let address = mirrored.address(spec).expect("a URL").to_string();
+                assert_eq!(address, format!("http://mirror.lan/elea/{}", spec.name));
+            }
+        }
     }
 
     /// Serves the tiny model under `/models/`, with `visual.onnx` replaced by `visual` when given.
@@ -580,7 +611,8 @@ mod tests {
     fn archived(size: u64, sha256: &'static str) -> &'static Package {
         Box::leak(Box::new(Package {
             files: &TINY.package.files[..2],
-            archive: Some(Spec { name: "pack.zip", size, sha256 }),
+            publisher: "https://localhost/",
+            archive: Some(Spec { name: "pack.zip", path: None, size, sha256 }),
         }))
     }
 
@@ -608,7 +640,7 @@ mod tests {
         Mock::given(path("/pack.zip")).respond_with(response).expect(1).mount(&server).await;
         let dir = tempfile::tempdir().expect("directory");
         let source = format!("{}/", server.uri()).parse().expect("a URL");
-        let models = ModelFiles::new(archived(size, sha256), dir.path().join("models"), source);
+        let models = ModelFiles::new(archived(size, sha256), dir.path().join("models"), Some(source));
 
         models.download().await.expect("downloaded");
         assert_eq!(models.state(), State::Ready);
@@ -642,7 +674,7 @@ mod tests {
                 .await;
             let dir = tempfile::tempdir().expect("directory");
             let source = format!("{}/", server.uri()).parse().expect("a URL");
-            let models = ModelFiles::new(archived(size, sha256), dir.path().join("models"), source);
+            let models = ModelFiles::new(archived(size, sha256), dir.path().join("models"), Some(source));
 
             assert_eq!(models.download().await.expect_err("refused").to_string(), reason);
             assert_eq!(models.state(), State::Failed(reason.to_owned()));

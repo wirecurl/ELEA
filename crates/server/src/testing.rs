@@ -138,7 +138,7 @@ impl TestApp {
             nightly_at: jiff::civil::Time::constant(3, 0, 0, 0),
             trusted_proxies: TrustedProxies::default(),
             // Nothing listens there: a test that needs the model puts it in place.
-            models_url: "http://127.0.0.1:9/models/".parse().expect("a URL"),
+            models_url: Some("http://127.0.0.1:9/models/".parse().expect("a URL")),
         };
         configure(&mut config);
         config.prepare().expect("a valid configuration");

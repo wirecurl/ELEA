@@ -188,7 +188,7 @@ mod tests {
     #[tokio::test]
     async fn a_download_that_waits_counts_as_begun_and_drops_the_last_failure() {
         // Nothing listens on the discard port.
-        let app = TestApp::with(|config| config.models_url = "http://127.0.0.1:9/m/".parse().expect("a URL"));
+        let app = TestApp::with(|config| config.models_url = Some("http://127.0.0.1:9/m/".parse().expect("a URL")));
         let admin = app.sign_up("admin", true).await;
         app.state().search().models().download().await.expect_err("no network");
         assert_eq!(show(&app, &admin).await.json()["model"]["state"], "failed");
