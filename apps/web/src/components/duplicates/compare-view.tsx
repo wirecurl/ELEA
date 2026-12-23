@@ -20,6 +20,7 @@ import { Media } from '@/components/viewer/media'
 import { Stage } from '@/components/viewer/stage'
 import { ToolbarButton } from '@/components/viewer/toolbar-button'
 import { MediaBadge } from '@/components/media-badge'
+import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
@@ -27,7 +28,7 @@ import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from '@/componen
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { useIsMobile } from '@/hooks/use-mobile'
-import { librariesQuery, thumbnailUrl } from '@/lib/api/endpoints'
+import { librariesQuery, uneditedThumbnailUrl } from '@/lib/api/endpoints'
 import type { DuplicateAsset, DuplicateGroup } from '@/lib/api/schema.gen'
 import { facts, formatName } from '@/lib/duplicates/facts'
 import { type Action, actionOf, stepCompared } from '@/lib/duplicates/keys'
@@ -342,6 +343,7 @@ export function CompareView({
                           .filter(Boolean)
                           .join(' · ')}
                       </span>
+                      {asset.edited && <Badge variant="secondary">{m.duplicates_edited()}</Badge>}
                       <span className="flex-1" />
                       {asset.id === suggested.id && (
                         <span className="text-xs whitespace-nowrap text-muted-foreground">
@@ -507,7 +509,7 @@ function Choice({
         onClick={onCompare}
         className="relative size-10 overflow-hidden rounded-lg bg-muted outline-none focus-visible:ring-3 focus-visible:ring-ring/30 aria-pressed:ring-2 aria-pressed:ring-foreground/40"
       >
-        <img src={thumbnailUrl(asset.id)} alt="" draggable={false} className="size-full object-cover" />
+        <img src={uneditedThumbnailUrl(asset.id)} alt="" draggable={false} className="size-full object-cover" />
         <span className="absolute right-0.5 bottom-0.5 rounded-sm bg-scrim px-1 text-[0.625rem] leading-4 font-semibold text-scrim-foreground">
           {number}
         </span>

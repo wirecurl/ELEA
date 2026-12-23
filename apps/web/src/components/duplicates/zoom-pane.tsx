@@ -9,7 +9,7 @@ import {
 } from 'react'
 
 import { Spinner } from '@/components/ui/spinner'
-import { originalUrl, previewUrl, thumbnailUrl } from '@/lib/api/endpoints'
+import { originalUrl, uneditedPreviewUrl, uneditedThumbnailUrl } from '@/lib/api/endpoints'
 import type { DuplicateAsset } from '@/lib/api/schema.gen'
 import {
   DECODED,
@@ -167,7 +167,7 @@ export function ZoomPane({
       >
         {thumbnail !== 'failed' && preview !== 'loaded' && (
           <img
-            src={thumbnailUrl(asset.id)}
+            src={uneditedThumbnailUrl(asset.id)}
             alt=""
             draggable={false}
             onLoad={() => setThumbnail('loaded')}
@@ -177,7 +177,7 @@ export function ZoomPane({
         )}
         {preview !== 'failed' && original !== 'loaded' && (
           <img
-            src={previewUrl(asset.id)}
+            src={uneditedPreviewUrl(asset.id)}
             alt=""
             draggable={false}
             onLoad={() => setPreview('loaded')}

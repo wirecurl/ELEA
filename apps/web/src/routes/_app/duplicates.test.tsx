@@ -112,6 +112,20 @@ describe('duplicates', () => {
     expect(screen.getByRole('button', { name: m.duplicates_more() })).toBeTruthy()
   })
 
+  it('compares photos without their edits, and says which are edited', async () => {
+    await openDuplicates([{ ...similar, assets: [heic, { ...jpeg, edited: true }] }])
+
+    const card = await group(m.duplicates_similar_photo({ count: 2 }))
+
+    expect(within(card).getAllByText(m.duplicates_edited())).toHaveLength(1)
+    await waitFor(() =>
+      expect([...card.querySelectorAll('img')].map((image) => image.getAttribute('src'))).toEqual([
+        `/api/assets/${heic.id}/thumbnail?unedited=true`,
+        `/api/assets/${jpeg.id}/thumbnail?unedited=true`,
+      ]),
+    )
+  })
+
   it('merges into the asset the user chose and shows what is left', async () => {
     const rendered = await openDuplicates([similar], {
       'POST /api/commands': () => {

@@ -9,7 +9,7 @@ import { Button } from '@/components/ui/button'
 import { Card, CardAction, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card'
 import { Field, FieldLabel, FieldLegend, FieldSet } from '@/components/ui/field'
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
-import { librariesQuery, thumbnailUrl } from '@/lib/api/endpoints'
+import { librariesQuery, uneditedThumbnailUrl } from '@/lib/api/endpoints'
 import type { DuplicateAsset, DuplicateGroup as Group } from '@/lib/api/schema.gen'
 import { type Standout, formatName, standouts } from '@/lib/duplicates/facts'
 import { formatBytes, formatDuration, formatWallClock } from '@/lib/format'
@@ -168,7 +168,7 @@ function AssetChoice({
       >
         {loaded && (
           <img
-            src={thumbnailUrl(asset.id)}
+            src={uneditedThumbnailUrl(asset.id)}
             alt=""
             decoding="async"
             draggable={false}
@@ -205,6 +205,7 @@ function AssetChoice({
         <span className="text-muted-foreground">
           {asset.capture ? formatWallClock(asset.capture.local) : m.info_no_capture_time()}
         </span>
+        {asset.edited && <span className="text-muted-foreground">{m.duplicates_edited()}</span>}
         {asset.caption && <span className="line-clamp-2 break-words">{asset.caption}</span>}
         {libraryName && <span className="text-muted-foreground">{libraryName}</span>}
       </label>

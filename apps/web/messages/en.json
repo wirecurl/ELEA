@@ -1658,5 +1658,6 @@
   "info_edit_ready": "The photo shows as edited. The original stays as it is.",
   "info_edit_pending": "The server is drawing the edit. Until it is done, the photo shows as before.",
   "info_edit_failed": "The server could not draw the edit, so the photo shows as before. Save the edit again to retry.",
-  "info_edit_reset": "Back to the original"
+  "info_edit_reset": "Back to the original",
+  "duplicates_edited": "Edited, shown here as the original"
 }
