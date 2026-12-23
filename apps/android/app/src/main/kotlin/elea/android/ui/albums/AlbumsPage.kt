@@ -46,6 +46,7 @@ import elea.android.ui.AlbumRoute
 import elea.android.ui.AlbumsRoute
 import elea.android.ui.Nav
 import elea.android.ui.components.EleaIcon
+import elea.android.ui.components.NameDialog
 import elea.android.ui.components.Page
 import elea.android.ui.components.PageScroll
 import elea.android.ui.components.pageScroll

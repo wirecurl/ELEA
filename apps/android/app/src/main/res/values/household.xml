@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="invitation">Invitation</string>
+    <string name="invitation_from">%1$s invited you into the shared library.</string>
+    <string name="invitation_text">Sent on %1$s. Once you join, you see everything in it and can add to it.</string>
+    <string name="invitation_accept">Join</string>
+    <string name="invitation_decline">Decline</string>
+    <string name="household">Household</string>
+    <string name="household_offline">This needs the server, which can’t be reached right now.</string>
+    <string name="household_exists">This server has a shared library already. Ask a member to invite you.</string>
+    <string name="household_no_member">You are not in the shared library any more.</string>
+    <string name="household_already_member">This person is already a member.</string>
+    <string name="household_already_invited">This person is already invited.</string>
+    <string name="household_no_such_person">This account no longer exists.</string>
+    <string name="household_no_invitation">This invitation is no longer open.</string>
+    <string name="shared_none_title">You are not in a shared library</string>
+    <string name="shared_none_text">One library for the household: every member sees, edits and adds to it. Create it and invite the others, or ask a member to invite you. Your personal library stays yours.</string>
+    <string name="shared_none_summary">One library for the household</string>
+    <string name="shared_create">Create shared library</string>
+    <string name="shared_create_submit">Create</string>
+    <string name="shared_created">%1$s is created. Invite the others now.</string>
+    <string name="shared_members">Members</string>
+    <string name="shared_you">You</string>
+    <string name="shared_invited_by">Invited by %1$s on %2$s. Joins once they accept.</string>
+    <string name="shared_rename">Rename</string>
+    <string name="shared_rename_title">Rename the shared library</string>
+    <string name="shared_invite_someone">Invite someone</string>
+    <string name="shared_invite_hint">They join once they accept the invitation.</string>
+    <string name="shared_invite">Invite</string>
+    <string name="shared_invite_nobody">Everyone on this server is a member or invited.</string>
+    <string name="shared_invite_sent">%1$s is invited.</string>
+    <string name="shared_joined">You are a member of the shared library.</string>
+    <string name="shared_declined">Invitation declined.</string>
+    <string name="shared_leave">Leave</string>
+    <string name="shared_dissolve">Dissolve</string>
+    <string name="shared_leave_title">Leave %1$s?</string>
+    <string name="shared_dissolve_title">Dissolve %1$s?</string>
+    <string name="shared_leave_text">Everything in it stays for the other members, and your rules for sharing automatically end. Your personal library keeps copies of what you choose; they share the stored files, so they take hardly any space. Nothing in the trash is copied.</string>
+    <string name="shared_leave_last">You are its last member. Everything in it, the trash included, moves into your personal library, and the shared library is gone.</string>
+    <string name="shared_keep">Keep a copy of</string>
+    <string name="shared_keep_everything">Everything</string>
+    <string name="shared_keep_everything_text">Every photo and video in the shared library, whoever added it.</string>
+    <string name="shared_keep_mine">Only what I added</string>
+    <string name="shared_keep_mine_text">The photos and videos you brought into the shared library.</string>
+    <string name="shared_left">You left the shared library.</string>
+    <string name="shared_dissolved">The shared library is dissolved; everything is in your personal library.</string>
+
+    <plurals name="shared_member_count">
+        <item quantity="one">%1$d member</item>
+        <item quantity="other">%1$d members</item>
+    </plurals>
+    <plurals name="news">
+        <item quantity="one">%1$d new</item>
+        <item quantity="other">%1$d new</item>
+    </plurals>
+</resources>

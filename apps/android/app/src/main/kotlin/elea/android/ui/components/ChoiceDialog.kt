@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -26,6 +27,8 @@ import elea.android.R
 data class Choice<T>(
     val value: T,
     val label: String,
+    /** What it means, where the label alone does not say it. */
+    val detail: String? = null,
 )
 
 /** Asks for one of [choices]; choosing one closes the dialog. */
@@ -42,29 +45,50 @@ fun <T> ChoiceDialog(
         confirmButton = { TextButton(onDismiss) { Text(stringResource(R.string.cancel)) } },
         title = { Text(title) },
         text = {
-            Column(Modifier.selectableGroup().verticalScroll(rememberScrollState())) {
-                choices.forEach { choice ->
-                    val choose = {
-                        onChoose(choice.value)
-                        onDismiss()
-                    }
-                    Row(
-                        Modifier
-                            .selectable(choice.value == current, role = Role.RadioButton, onClick = choose)
-                            .fillMaxWidth()
-                            .heightIn(min = 48.dp),
-                        Arrangement.spacedBy(16.dp),
-                        Alignment.CenterVertically,
-                    ) {
-                        RadioButton(choice.value == current, onClick = null)
+            ChoiceRows(choices, current, Modifier.verticalScroll(rememberScrollState())) {
+                onChoose(it)
+                onDismiss()
+            }
+        },
+    )
+}
+
+/** The [choices] one below the other, of which one can be the [current] one. */
+@Composable
+fun <T> ChoiceRows(
+    choices: List<Choice<T>>,
+    current: T?,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    onChoose: (T) -> Unit,
+) {
+    Column(modifier.selectableGroup()) {
+        choices.forEach { choice ->
+            Row(
+                Modifier
+                    .selectable(choice.value == current, enabled, Role.RadioButton) { onChoose(choice.value) }
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .padding(vertical = if (choice.detail == null) 0.dp else 8.dp),
+                Arrangement.spacedBy(16.dp),
+                Alignment.CenterVertically,
+            ) {
+                RadioButton(choice.value == current, onClick = null, enabled = enabled)
+                Column {
+                    Text(
+                        choice.label,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        style = MaterialTheme.typography.bodyLarge,
+                    )
+                    choice.detail?.let {
                         Text(
-                            choice.label,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            style = MaterialTheme.typography.bodyLarge,
+                            it,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            style = MaterialTheme.typography.bodyMedium,
                         )
                     }
                 }
             }
-        },
-    )
+        }
+    }
 }

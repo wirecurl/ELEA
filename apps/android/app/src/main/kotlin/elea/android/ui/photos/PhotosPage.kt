@@ -14,14 +14,17 @@ import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
@@ -54,10 +57,13 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import elea.android.R
 import elea.android.ui.Nav
 import elea.android.ui.PhotosRoute
+import elea.android.ui.SharedLibraryRoute
 import elea.android.ui.albums.AddToAlbum
 import elea.android.ui.components.Page
 import elea.android.ui.components.PageScroll
 import elea.android.ui.components.pageBarBottom
+import elea.android.ui.household.InvitationRow
+import elea.android.ui.household.rememberReceived
 import elea.android.ui.photos.viewer.Viewer
 import elea.android.ui.photos.viewer.ViewerState
 import elea.android.ui.theme.Motion
@@ -191,13 +197,20 @@ internal fun PhotosTab(
     LaunchedEffect(state) { snapshotFlow { state.coversTabBar }.collect { cover(it) } }
     DisposableEffect(state) { onDispose { cover(false) } }
     val shared by photos.library.hasSharedLibrary.collectAsStateWithLifecycle(null)
+    val invitations by rememberReceived(photos.library)
     // Without a shared library there is nothing to choose, and what was chosen would hide photos for good.
     LaunchedEffect(photos, shared) { if (shared == false) photos.scope = Scope.ALL }
+    val sides = WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)
     PhotosPage(
         photos,
         stringResource(R.string.photos),
         state,
         actions = { if (shared == true) LibraryFilter(photos.scope) { photos.scope = it } },
+        header = {
+            InvitationRow(invitations, Modifier.windowInsetsPadding(sides).padding(bottom = 16.dp)) {
+                nav.open(SharedLibraryRoute)
+            }
+        },
     )
 }
 

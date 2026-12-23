@@ -3,12 +3,17 @@ package elea.android.ui.library
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import elea.android.R
 import elea.android.ui.ArchiveRoute
 import elea.android.ui.FavouritesRoute
@@ -17,13 +22,17 @@ import elea.android.ui.Nav
 import elea.android.ui.PlacesRoute
 import elea.android.ui.Route
 import elea.android.ui.SettingsRoute
+import elea.android.ui.SharedLibraryRoute
 import elea.android.ui.TrashRoute
 import elea.android.ui.components.GroupRow
 import elea.android.ui.components.Initials
 import elea.android.ui.components.Page
 import elea.android.ui.components.RowGroup
 import elea.android.ui.components.pageScroll
+import elea.android.ui.household.InvitationRow
+import elea.android.ui.household.rememberReceived
 import elea.core.SessionState
+import elea.store.Library
 import kotlinx.coroutines.flow.filter
 
 private enum class Collection(
@@ -40,20 +49,43 @@ private enum class Collection(
 /** What lies beside the photos and albums, and the way to the account and the settings. */
 @Composable
 fun LibraryPage(
+    library: Library,
     account: SessionState.SignedIn,
     nav: Nav,
 ) {
     val list = rememberLazyListState()
+    val shared by library.household.sharedLibrary.collectAsStateWithLifecycle(null)
+    val invitations by rememberReceived(library)
     LaunchedEffect(nav, list) {
         nav.reselected.filter { it == LibraryRoute }.collect { list.animateScrollToItem(0) }
     }
     Page(stringResource(R.string.library), list.pageScroll()) { covered ->
         LazyColumn(Modifier.fillMaxSize(), list, covered) {
+            if (invitations.isNotEmpty()) {
+                item {
+                    InvitationRow(invitations, Modifier.padding(bottom = 16.dp)) { nav.open(SharedLibraryRoute) }
+                }
+            }
             item {
                 RowGroup {
                     Collection.entries.forEach {
                         GroupRow(stringResource(it.label), icon = it.icon) { nav.open(it.route) }
                     }
+                }
+            }
+            item {
+                RowGroup(label = stringResource(R.string.household)) {
+                    val members = shared?.members?.size ?: 0
+                    GroupRow(
+                        shared?.name ?: stringResource(R.string.library_shared),
+                        icon = R.drawable.lucide_users,
+                        summary =
+                            if (members == 0) {
+                                stringResource(R.string.shared_none_summary)
+                            } else {
+                                pluralStringResource(R.plurals.shared_member_count, members, members)
+                            },
+                    ) { nav.open(SharedLibraryRoute) }
                 }
             }
             item {

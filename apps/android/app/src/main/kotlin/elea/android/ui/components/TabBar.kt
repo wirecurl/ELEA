@@ -17,6 +17,8 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.TextAutoSize
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -35,15 +37,22 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInParent
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import elea.android.R
 import elea.android.ui.theme.Motion
 import kotlin.math.abs
 
 data class TabItem(
     val label: String,
     @DrawableRes val icon: Int,
+    /** How much there is behind it that the user has not seen yet. */
+    val news: Int = 0,
 )
 
 private val BarPadding = 6.dp
@@ -157,7 +166,9 @@ private fun RowScope.Tab(
         Arrangement.Center,
         Alignment.CenterVertically,
     ) {
-        EleaIcon(tab.icon, tab.label.takeUnless { shown }, tint = content)
+        BadgedBox({ if (tab.news > 0) NewsBadge(tab.news) }) {
+            EleaIcon(tab.icon, tab.label.takeUnless { shown }, tint = content)
+        }
         if (shown) {
             Spacer(Modifier.width(8.dp))
             Text(
@@ -168,6 +179,15 @@ private fun RowScope.Tab(
                 style = MaterialTheme.typography.labelLarge,
             )
         }
+    }
+}
+
+/** Counts what is [news], which is more than none. */
+@Composable
+internal fun NewsBadge(news: Int) {
+    val text = pluralStringResource(R.plurals.news, news, news)
+    Badge(Modifier.semantics { contentDescription = text }) {
+        Text(if (news > 99) "99+" else "$news", Modifier.clearAndSetSemantics {})
     }
 }
 

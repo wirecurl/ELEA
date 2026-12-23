@@ -2,6 +2,8 @@ package elea.android.ui.albums
 
 import androidx.annotation.StringRes
 import elea.android.R
+import elea.android.ui.components.fits
+import elea.android.ui.components.nameOf
 import elea.store.NewAlbumLink
 import java.time.LocalDate
 import java.time.ZoneId

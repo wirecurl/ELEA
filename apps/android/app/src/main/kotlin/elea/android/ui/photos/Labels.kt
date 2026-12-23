@@ -22,6 +22,7 @@ import java.text.Collator
 import java.time.Instant
 import java.time.LocalDate
 import java.time.YearMonth
+import java.time.ZoneId
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
@@ -48,6 +49,9 @@ internal class Labels(
     fun moment(at: Long): String = moments.format(clock(at))
 
     fun day(at: Long): String = days.format(clock(at))
+
+    /** The day of an instant where the user is now. */
+    fun dayHere(instant: Long): String = days.format(Instant.ofEpochMilli(instant).atZone(ZoneId.systemDefault()))
 
     fun time(at: Long): String = times.format(clock(at))
 

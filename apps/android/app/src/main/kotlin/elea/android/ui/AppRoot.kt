@@ -47,6 +47,8 @@ import elea.android.ui.backup.BackupSetup
 import elea.android.ui.components.GlassGround
 import elea.android.ui.components.LocalTabBarHeight
 import elea.android.ui.components.TabItem
+import elea.android.ui.household.SharedLibraryPage
+import elea.android.ui.household.rememberReceived
 import elea.android.ui.library.LibraryPage
 import elea.android.ui.photos.CollectionPage
 import elea.android.ui.photos.PhotosTab
@@ -157,6 +159,7 @@ private fun SignedInApp(
     val photos = rememberPhotos(library, TimelineView.LIBRARY)
     val albums = rememberAlbums(library)
     val search = rememberSearch(library)
+    val invitations by rememberReceived(library)
     var covered by remember { mutableStateOf(false) }
 
     // The bar floats over the pages and takes no room from them, so nothing moves when it comes or goes.
@@ -173,7 +176,7 @@ private fun SignedInApp(
                     NewAlbumLinkPage(library, it.toRoute<NewAlbumLinkRoute>().album, nav)
                 }
                 composable<SearchRoute> { SearchTab(search, nav, onCover = { covered = it }) }
-                composable<LibraryRoute> { LibraryPage(account, nav) }
+                composable<LibraryRoute> { LibraryPage(library, account, nav) }
                 composable<FavouritesRoute> {
                     CollectionPage(library, TimelineView.FAVOURITES, stringResource(R.string.favourites), nav::back)
                 }
@@ -185,6 +188,7 @@ private fun SignedInApp(
                 }
                 composable<PlacesRoute> { PlacesPage(library, nav) }
                 composable<PlaceRoute> { PlacePage(library, it.toRoute<PlaceRoute>(), nav::back) }
+                composable<SharedLibraryRoute> { SharedLibraryPage(library, nav) }
                 composable<SettingsRoute> { SettingsPage(app, account, nav) }
                 composable<BackupRoute> { BackupPage(app.backup, account, nav) }
                 composable<BackupSetupRoute> { BackupSetup(app.backup, nav) }
@@ -195,7 +199,9 @@ private fun SignedInApp(
             }
         }
         FloatingTabBar(
-            Tab.entries.map { TabItem(stringResource(it.label), it.icon) },
+            Tab.entries.map {
+                TabItem(stringResource(it.label), it.icon, news = if (it == Tab.Library) invitations.size else 0)
+            },
             selected = current?.ordinal?.takeUnless { covered },
             onSelect = { nav.tab(Tab.entries[it].route, isOpen = it == current?.ordinal) },
             Modifier

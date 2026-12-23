@@ -2,6 +2,7 @@ package elea.store
 
 import androidx.sqlite.SQLiteConnection
 import elea.core.ApiClient
+import elea.core.ApiException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -118,7 +119,7 @@ public class Household internal constructor(
                 database.scan { readTimeline(it, TimelineView.TRASH, among = ids) }
             }.flowOn(Dispatchers.IO)
 
-    /** Makes the shared library; fails with an [elea.core.ApiException], as all that follows. */
+    /** Makes the shared library; fails with an [ApiException], as all that follows. */
     public suspend fun create(name: String): Unit = change { name("POST", name) }
 
     public suspend fun rename(name: String): Unit = change { name("PATCH", name) }
@@ -197,7 +198,13 @@ public class Household internal constructor(
 
     /** Has the server make a change and waits, but not for long, until the phone knows what came of it. */
     private suspend fun change(ask: suspend () -> Unit) {
-        requests.answered(ask)
+        try {
+            requests.answered(ask)
+        } catch (e: ApiException.Refused) {
+            // Things are not as the user saw them.
+            scope.launch { requests.refresh() }
+            throw e
+        }
         withTimeoutOrNull(LONGEST_REFRESH) { scope.launch { requests.refresh() }.join() }
     }
 

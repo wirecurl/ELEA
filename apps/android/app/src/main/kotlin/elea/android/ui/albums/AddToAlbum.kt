@@ -44,6 +44,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import elea.android.R
 import elea.android.ui.components.EleaIcon
+import elea.android.ui.components.NameDialog
 import elea.android.ui.photos.rememberLabels
 import elea.store.Album
 import elea.store.AlbumChange

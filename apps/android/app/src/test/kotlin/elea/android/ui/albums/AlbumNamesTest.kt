@@ -1,6 +1,8 @@
 package elea.android.ui.albums
 
 import elea.android.R
+import elea.android.ui.components.nameOf
+import elea.android.ui.components.nameProblem
 import elea.store.Album
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull

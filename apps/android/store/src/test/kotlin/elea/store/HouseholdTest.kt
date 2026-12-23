@@ -311,6 +311,16 @@ class HouseholdTest {
         }
 
     @Test
+    fun `what the server refuses because it is out of date brings the phone up to date`() =
+        test { library ->
+            on("GET /api/libraries/shared/invitations", "[${invitation(7)}]")
+            library.refresh()
+            on("GET /api/libraries/shared/invitations", "[]")
+            assertThrows(ApiException.Refused::class.java) { runBlocking { library.household.accept(id(7)) } }
+            library.household.invitations.first { it?.isEmpty() == true }
+        }
+
+    @Test
     fun `an invited person is shown as such even when the sync after it fails`() =
         test { library ->
             library.refresh()

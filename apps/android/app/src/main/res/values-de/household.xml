@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="invitation">Einladung</string>
+    <string name="invitation_from">%1$s hat dich in die geteilte Mediathek eingeladen.</string>
+    <string name="invitation_text">Gesendet am %1$s. Sobald du beitrittst, siehst du alles darin und kannst hinzufügen.</string>
+    <string name="invitation_accept">Beitreten</string>
+    <string name="invitation_decline">Ablehnen</string>
+    <string name="household">Haushalt</string>
+    <string name="household_offline">Dafür braucht es den Server, der gerade nicht erreichbar ist.</string>
+    <string name="household_exists">Auf diesem Server gibt es schon eine geteilte Mediathek. Bitte ein Mitglied, dich einzuladen.</string>
+    <string name="household_no_member">Du bist nicht mehr in der geteilten Mediathek.</string>
+    <string name="household_already_member">Diese Person ist schon Mitglied.</string>
+    <string name="household_already_invited">Diese Person ist schon eingeladen.</string>
+    <string name="household_no_such_person">Dieses Konto gibt es nicht mehr.</string>
+    <string name="household_no_invitation">Diese Einladung ist nicht mehr offen.</string>
+    <string name="shared_none_title">Du bist in keiner geteilten Mediathek</string>
+    <string name="shared_none_text">Eine Mediathek für den Haushalt: Alle Mitglieder sehen sie, bearbeiten sie und fügen hinzu. Lege sie an und lade die anderen ein, oder bitte ein Mitglied, dich einzuladen. Deine persönliche Mediathek bleibt deine.</string>
+    <string name="shared_none_summary">Eine Mediathek für den Haushalt</string>
+    <string name="shared_create">Geteilte Mediathek anlegen</string>
+    <string name="shared_create_submit">Anlegen</string>
+    <string name="shared_created">%1$s ist angelegt. Lade jetzt die anderen ein.</string>
+    <string name="shared_members">Mitglieder</string>
+    <string name="shared_you">Du</string>
+    <string name="shared_invited_by">Am %2$s von %1$s eingeladen. Wird Mitglied, sobald die Einladung angenommen ist.</string>
+    <string name="shared_rename">Umbenennen</string>
+    <string name="shared_rename_title">Geteilte Mediathek umbenennen</string>
+    <string name="shared_invite_someone">Jemanden einladen</string>
+    <string name="shared_invite_hint">Sie treten bei, sobald sie die Einladung annehmen.</string>
+    <string name="shared_invite">Einladen</string>
+    <string name="shared_invite_nobody">Alle auf diesem Server sind Mitglied oder eingeladen.</string>
+    <string name="shared_invite_sent">%1$s ist eingeladen.</string>
+    <string name="shared_joined">Du bist jetzt Mitglied der geteilten Mediathek.</string>
+    <string name="shared_declined">Einladung abgelehnt.</string>
+    <string name="shared_leave">Verlassen</string>
+    <string name="shared_dissolve">Auflösen</string>
+    <string name="shared_leave_title">%1$s verlassen?</string>
+    <string name="shared_dissolve_title">%1$s auflösen?</string>
+    <string name="shared_leave_text">Alles darin bleibt für die anderen Mitglieder, und deine Regeln fürs automatische Teilen enden. Deine persönliche Mediathek behält Kopien dessen, was du wählst; sie teilen sich die gespeicherten Dateien und brauchen kaum Platz. Was im Papierkorb liegt, wird nicht kopiert.</string>
+    <string name="shared_leave_last">Du bist das letzte Mitglied. Alles darin, auch der Papierkorb, wandert in deine persönliche Mediathek, und die geteilte Mediathek ist danach aufgelöst.</string>
+    <string name="shared_keep">Eine Kopie behalten von</string>
+    <string name="shared_keep_everything">Allem</string>
+    <string name="shared_keep_everything_text">Jedem Foto und Video der geteilten Mediathek, egal wer es hinzugefügt hat.</string>
+    <string name="shared_keep_mine">Nur dem, was ich hinzugefügt habe</string>
+    <string name="shared_keep_mine_text">Den Fotos und Videos, die du in die geteilte Mediathek gebracht hast.</string>
+    <string name="shared_left">Du hast die geteilte Mediathek verlassen.</string>
+    <string name="shared_dissolved">Die geteilte Mediathek ist aufgelöst; alles liegt in deiner persönlichen Mediathek.</string>
+
+    <plurals name="shared_member_count">
+        <item quantity="one">%1$d Mitglied</item>
+        <item quantity="other">%1$d Mitglieder</item>
+    </plurals>
+    <plurals name="news">
+        <item quantity="one">%1$d neu</item>
+        <item quantity="other">%1$d neu</item>
+    </plurals>
+</resources>
