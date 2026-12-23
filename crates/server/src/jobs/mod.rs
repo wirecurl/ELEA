@@ -504,7 +504,7 @@ mod tests {
     use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
     use std::time::Duration;
 
-    use tokio::sync::{mpsc, oneshot};
+    use tokio::sync::{Semaphore, mpsc, oneshot};
     use uuid::Uuid;
 
     use super::{Derive, Job, JobError, Priority, Runner, enqueue, handle};
@@ -841,6 +841,40 @@ mod tests {
         task.await.expect("runner");
 
         assert_eq!(seen.into_iter().max(), Some(2));
+    }
+
+    #[tokio::test]
+    async fn the_same_work_waits_for_its_run_while_others_go_on() {
+        let app = TestApp::new();
+        let (again, other) = (Uuid::now_v7(), Uuid::now_v7());
+        let (started, mut starts) = mpsc::unbounded_channel();
+        let release = Arc::new(Semaphore::new(0));
+        queue(&app, derive(again), 0).await;
+        let (stop, task) = start(&app, 4, {
+            let release = release.clone();
+            move |_, job| {
+                let (started, release) = (started.clone(), release.clone());
+                async move {
+                    started.send(asset_of(&job)).expect("send");
+                    release.acquire().await.expect("open").forget();
+                    Ok(())
+                }
+            }
+        });
+        let mut next = async || tokio::time::timeout(Duration::from_secs(5), starts.recv()).await.ok().flatten();
+        assert_eq!(next().await, Some(again));
+
+        queue(&app, derive(again), 0).await;
+        queue(&app, derive(other), 5).await;
+        app.state().jobs_queued();
+        assert_eq!(next().await, Some(other), "the more urgent one is running already");
+        assert_eq!(app.query_i64("SELECT count(*) FROM jobs WHERE state = 'queued'", []).await, 1);
+
+        release.add_permits(3);
+        assert_eq!(next().await, Some(again), "its turn comes when the first run is over");
+        until(&app, "SELECT count(*) = 0 FROM jobs").await;
+        stop.send(()).expect("stop");
+        task.await.expect("runner");
     }
 
     #[tokio::test]

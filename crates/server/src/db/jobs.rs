@@ -34,23 +34,33 @@ pub fn enqueue(
     Ok(())
 }
 
+/// Whether the work of the queued job `q` is running already. It waits for that run, so no two do the same at once.
+const RUNS_ALREADY: &str =
+    "EXISTS (SELECT 1 FROM jobs r WHERE (r.kind, r.payload) = (q.kind, q.payload) AND r.state = 'running')";
+
 /// Marks the most urgent job that may run now as running and returns it. Jobs of the `waiting` kinds stay.
 pub fn claim(conn: &Connection, waiting: &[&str], now: i64) -> rusqlite::Result<Option<Claimed>> {
     conn.query_row(
-        "UPDATE jobs SET state = 'running', attempts = attempts + 1, updated_at = ?1 WHERE id = ( \
-         SELECT id FROM jobs WHERE state = 'queued' AND run_after <= ?1 \
-           AND kind NOT IN (SELECT value FROM json_each(?2)) ORDER BY priority, run_after, id LIMIT 1) \
-         RETURNING id, kind, payload, attempts",
+        &format!(
+            "UPDATE jobs SET state = 'running', attempts = attempts + 1, updated_at = ?1 WHERE id = ( \
+             SELECT id FROM jobs q WHERE state = 'queued' AND run_after <= ?1 AND NOT {RUNS_ALREADY} \
+               AND kind NOT IN (SELECT value FROM json_each(?2)) ORDER BY priority, run_after, id LIMIT 1) \
+             RETURNING id, kind, payload, attempts"
+        ),
         (now, json(waiting)?),
         |row| Ok(Claimed { id: uuid(row, 0)?, kind: row.get(1)?, payload: row.get(2)?, attempts: row.get(3)? }),
     )
     .optional()
 }
 
-/// When the next queued job may run, if any is queued that is not of the `waiting` kinds.
+/// When the next queued job may run, if any is queued that neither is of the `waiting` kinds nor waits for a run of the
+/// same work.
 pub fn next_run_after(conn: &Connection, waiting: &[&str]) -> rusqlite::Result<Option<i64>> {
     conn.query_row(
-        "SELECT min(run_after) FROM jobs WHERE state = 'queued' AND kind NOT IN (SELECT value FROM json_each(?1))",
+        &format!(
+            "SELECT min(run_after) FROM jobs q WHERE state = 'queued' AND NOT {RUNS_ALREADY} \
+             AND kind NOT IN (SELECT value FROM json_each(?1))"
+        ),
         [json(waiting)?],
         |row| row.get(0),
     )
