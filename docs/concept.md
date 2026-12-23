@@ -213,10 +213,11 @@ positives first: bursts, brackets, near-identical shots and edits must never be 
 - **Integrity:** a scrub job rehashes originals in the background and reports any mismatch or
   missing file. The Integrity page of administration lists what it found, with each checksum, or says that all
   is well.
-- **Export:** a readable copy of a library in folders by year and month, with original filenames
-  and a metadata sidecar per asset, so the photos stay reachable without the server. The command line writes it to a
-  directory; every user downloads it in parts of a chosen size on the account page, for the personal library and as a
-  member for the shared one.
+- **Export:** a readable copy of a library in folders by year and month, with original filenames,
+  edited photos also as they are shown, and a metadata sidecar per asset, so the photos stay
+  reachable without the server. The command line writes it to a directory; every user downloads it
+  in parts of a chosen size on the account page, for the personal library and as a member for the
+  shared one.
 - **Download:** a selection of up to 1,000 assets and 32 GiB as one ZIP archive of the originals
   they show, streamed while it is written.
 
@@ -329,9 +330,9 @@ be changed by hand, with built-in looks and with presets, those of Lightroom inc
 - An edited Live Photo is a still: its video would show what the crop took away. Without the edit it plays again. Videos
   cannot be edited.
 - **Copies and files:** an edit and its history go along when an asset moves or is copied into another library. A ZIP
-  holds the edited picture as `NAME-edited.jpg`. An export holds the originals, with the settings and the history in
-  the sidecar and the tables of imported looks beside them. Snapshots hold all of it, and a restored server draws the
-  pictures again. The Immich import takes originals only.
+  holds the edited picture as `NAME-edited.jpg`. An export holds the original and the edited picture, with the settings
+  and the history in the sidecar and the tables of imported looks. Snapshots hold all of it, and a restored server
+  draws the pictures again. The Immich import takes originals only.
 - **The web app** edits from the viewer and the context menu (E), in the parts Crop, Light, Colour and Looks, and turns
   a selection without the editor (R and Shift+R). Over a selection it also lays a look or preset, and the light and
   colour copied from one photo. It draws the edit itself while it is made; the server's picture is the reference.
@@ -782,31 +783,39 @@ Choices made when building stage 1, with the reason for each.
   snapshot was made go to the trash. Assets none of whose files is left are left out, and the devices that sent them
   are revoked, so that they ask again. Every sync cursor from before is answered with `410 resync_required`: clients
   read everything anew and never trust what they knew to be stored.
-- **Export:** `elea-server export --library <personal:username|shared> [--link] <target>` reads the database a page at
-  a time beside a running server. Folders are `YYYY/MM` by local capture time, `undated` without one. Each file keeps
-  its original name, made safe for every common file system (no path, control or reserved characters, no leading dot,
-  no device names, at most 200 bytes); a second file of an asset with the same name gets its role after the stem, and
-  an asset whose names are taken gets ` (n)` on all of them, so its files stay together. The sidecar `<file>.json`
-  holds capture time with offset and source, caption, favourite, archive state, location, camera, contributor, the
-  settings of an edit with its history and each file's role and SHA-256; the tables of imported looks these name are in
-  `looks/<sha256>.cube`; the export of a personal library also names the owner's albums that hold the asset; albums are private, so the shared library's export names none. A manifest in the target makes
-  reruns copy only what is new and move what changed month; the export never overwrites or deletes a file it did not
-  write, and leaves the files of assets that left the library or went to the trash. `--link` hard-links instead of
-  copying when the target is on the same file system and makes the originals read-only, since a linked file is the
-  original.
-  The sidecars also say whether time and place were corrected and name the people in the photo, without where their
-  faces are and without embeddings.
+- **Export:** `elea-server export --library <personal:username|shared> [--link] <target>` reads the database a page
+  at a time beside a running server. Folders are `YYYY/MM` by local capture time, `undated` without one. Each file
+  keeps its original name, made safe for every common file system (no path, control or reserved characters, no
+  leading dot, no device names, at most 200 bytes); a second file of an asset with the same name gets its role after
+  the stem, and an asset whose names are taken gets ` (n)` on all of them, so its files stay together. The sidecar
+  `<file>.json` holds capture time with offset and source, caption, favourite, archive state, location, camera,
+  contributor, the settings of an edit with its history, whether time and place were corrected, the names of the
+  people in the photo, without where their faces are and without embeddings, and each file's role and SHA-256; the
+  tables of imported looks the edits use are in `looks/<sha256>.cube`; the export of a personal library also names
+  the owner's albums that hold the asset; albums are private, so the shared library's export names none. The
+  full-size picture of an edit, light and colour included, is copied beside the original as `<stem>.edited.jpg` and
+  named in the sidecar with its SHA-256; the sidecar says `pending` or `failed` instead when it is not drawn. The
+  copy gets capture time with offset, position and camera as the library shows them, corrected ones included, and
+  nothing else of the original; the server's own picture has none of it, since album links hand it out. Where they
+  cannot be written the picture goes out without, and the sidecar says `metadataFailed`. A rerun replaces it when the
+  edit or one of these changed and removes it with the edit, unless somebody changed the file. A manifest in the
+  target makes reruns copy only what is new and move what changed month; the export never overwrites or deletes a
+  file it did not write, and leaves the files of assets that left the library or went to the trash. `--link`
+  hard-links instead of copying when the target is on the same file system and makes the originals read-only, since a
+  linked file is the original.
 - **Export in parts:** `POST /api/exports` prepares one library of the user in parts of 100 MB to 100 GB. Preparing
   writes down below `exports/` in the derived directory which files and sidecars each part holds; the parts are never
   stored, as that would take the space of the library a second time. Each is a stored ZIP put together from the
   originals while it is downloaded, always the same bytes, with a known length, a strong `ETag` and ranges, so a
-  download that broke off goes on. An asset is never split, one larger than a part has its own, and each part lists the
-  SHA-256 of its files below `checksums/`. The table of an imported look is in the first part with a photo that uses
-  it; it is written down when preparing. The parts are the library at the moment of preparing: what arrives later is
-  not in them, moves change nothing, and what the user no longer sees or the disk no longer has is left out, which
-  changes the `ETag`. One export per user and library is kept, for 30 days, and one prepared at a time. Only its user
-  fetches it (`404` for others), at most 4 parts at a time, and a download ends when the session or device is signed
-  out.
+  download that broke off goes on. An asset is never split, one larger than a part has its own, and each part lists
+  the SHA-256 of its files below `checksums/`. The table of an imported look is in the first part with a photo that
+  uses it; it is written down when preparing. The parts are the library at the moment of preparing: what arrives
+  later is not in them, moves change nothing, and what the user no longer sees or the disk no longer has is left out,
+  which changes the `ETag`. The pictures of edits stay too: an export has copies of them for as long as it is kept,
+  with time, position and camera in them as above, so later edits change nothing. Their size counts when the free
+  space is checked before preparing. One export per user and library is kept, for 30 days, and one prepared at a
+  time. Only its user fetches it (`404` for others), at most 4 parts at a time, and a download ends when the session
+  or device is signed out.
 - **Download:** `POST /api/downloads` checks that the user sees every asset and keeps the list for 10 minutes under
   an id, at most 16 per user; `GET /api/downloads/{id}` streams a stored ZIP (ZIP64 where needed, CRC in data
   descriptors) with a known length, no copy on disk, at most 4 at a time per user. Each file is the original of the

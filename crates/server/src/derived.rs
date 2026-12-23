@@ -50,6 +50,12 @@ impl Derived {
         Ok(Self { root: dir.canonicalize()? })
     }
 
+    /// The directory at `dir`, without creating anything, for reading it beside a running server.
+    #[must_use]
+    pub fn at(dir: &Path) -> Self {
+        Self { root: dir.to_owned() }
+    }
+
     /// The directory that holds the files of the search model.
     #[must_use]
     pub fn models_dir(&self) -> PathBuf {

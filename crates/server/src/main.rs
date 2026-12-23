@@ -121,7 +121,8 @@ async fn export(config: &Config, library: Library, target: &std::path::Path, lin
     let summary = match open_store(config).await {
         Ok(store) => {
             let space = Space::new(config.data_dir.clone(), config.derived_dir.clone(), config.database_path());
-            elea_server::export(&store, &config.data_dir, library, target, link, space).await.map_err(Into::into)
+            let (data_dir, derived_dir) = (&config.data_dir, &config.derived_dir);
+            elea_server::export(&store, data_dir, derived_dir, library, target, link, space).await.map_err(Into::into)
         }
         Err(error) => Err(error),
     };

@@ -1,6 +1,7 @@
 //! File names in an export: taken from the original names, safe on every common file system.
 
-/// The longest name the export writes, in bytes, leaving room for a ` (n)` and `.json` within the usual 255.
+/// The longest name the export writes, in bytes, leaving room for a ` (n)` and `.edited.jpg` or `.json` within the usual
+/// 255.
 const MAX_NAME: usize = 200;
 /// The longest extension that is kept as one.
 const MAX_EXTENSION: usize = 16;
@@ -53,20 +54,30 @@ pub fn sanitize(name: &str) -> Option<Name> {
     if cleaned.is_empty() {
         return None;
     }
-    let (stem, extension) = match cleaned.rsplit_once('.') {
+    let (stem, extension) = split(&cleaned);
+    let base = stem.split('.').next().unwrap_or(stem).to_ascii_lowercase();
+    let stem = if RESERVED.contains(&base.as_str()) { format!("_{stem}") } else { stem.to_owned() };
+    Some(Name { stem: cut(&stem, extension), extension: extension.map(str::to_owned) })
+}
+
+/// The stem and the extension of a file name.
+fn split(name: &str) -> (&str, Option<&str>) {
+    match name.rsplit_once('.') {
         Some((stem, extension))
             if !stem.is_empty()
                 && !extension.is_empty()
                 && extension.len() <= MAX_EXTENSION
                 && extension.bytes().all(|b| b.is_ascii_alphanumeric()) =>
         {
-            (stem.to_owned(), Some(extension.to_owned()))
+            (stem, Some(extension))
         }
-        _ => (cleaned, None),
-    };
-    let base = stem.split('.').next().unwrap_or(&stem).to_ascii_lowercase();
-    let stem = if RESERVED.contains(&base.as_str()) { format!("_{stem}") } else { stem };
-    Some(Name { stem: cut(&stem, extension.as_deref()), extension })
+        _ => (name, None),
+    }
+}
+
+/// What the picture of an edit is called beside the file `name`: `IMG_0001.edited.jpg` beside `IMG_0001.HEIC`.
+pub fn edited(name: &str) -> String {
+    format!("{}.edited.jpg", split(name).0)
 }
 
 /// The extension for a media type the file has no name for.
@@ -118,7 +129,7 @@ fn cut(stem: &str, extension: Option<&str>) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{MAX_NAME, Name, extension_for, is_safe, sanitize};
+    use super::{MAX_NAME, Name, edited, extension_for, is_safe, sanitize};
 
     fn safe(name: &str) -> Option<String> {
         sanitize(name).map(|name| name.numbered(1))
@@ -131,6 +142,21 @@ mod tests {
         assert_eq!(safe("Größe ✓.mov").as_deref(), Some("Größe ✓.mov"));
         assert_eq!(safe("archive.tar.gz").as_deref(), Some("archive.tar.gz"));
         assert_eq!(safe("README").as_deref(), Some("README"));
+    }
+
+    #[test]
+    fn the_picture_of_an_edit_is_called_like_its_photo() {
+        for (name, expected) in [
+            ("IMG_0001.HEIC", "IMG_0001.edited.jpg"),
+            ("IMG_0001 (2).JPG", "IMG_0001 (2).edited.jpg"),
+            ("archive.tar.gz", "archive.tar.edited.jpg"),
+            ("README", "README.edited.jpg"),
+            ("Mr. and Mrs. Smith", "Mr. and Mrs. Smith.edited.jpg"),
+        ] {
+            assert_eq!(edited(name), expected);
+        }
+        let longest = sanitize(&"ö".repeat(300)).expect("a name").numbered(u32::MAX);
+        assert!(is_safe(&edited(&longest)));
     }
 
     #[test]

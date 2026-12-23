@@ -151,14 +151,19 @@ docker compose exec elea elea-server verify
 ## Taking a library along
 
 Under *Take everything with me* on the account page everybody downloads their own library, and the shared one as a
-member: the unchanged originals in folders by year and month, with a small JSON file beside each photo. Photos edited
-in Elea come as their originals: that file holds the crop, the turn, light and colour with their history, and imported
-looks are in the folder `looks` as `.cube` files. It is made for moving elsewhere or keeping
-a copy that needs no Elea, and does not replace a backup: accounts and the trash are not in it, and it cannot be
-restored. An admin with a terminal gets the same with `elea-server export`.
+member: the unchanged originals in folders by year and month, with a small JSON file beside each photo. A photo
+edited in Elea comes as its original and as Elea shows it, with crop, light and colour: `IMG_1234.edited.jpg` beside
+`IMG_1234.HEIC`. The JSON file holds the settings of the edit with their history, and imported looks are in the
+folder `looks` as `.cube` files. The JSON file also says when there is no edited picture, because it is still to be
+drawn (`pending`) or could not be (`failed`). The edited picture carries the time, place and camera that Elea shows,
+corrections included; if they could not be written into it, the JSON file says `metadataFailed`. The download is made
+for moving elsewhere or keeping a copy that needs no Elea, and does not replace a backup: accounts and the trash are
+not in it, and it cannot be restored. An admin with a terminal gets the same with `elea-server export`.
 
-The download comes in ZIP files of a chosen size, which can be continued or repeated one by one. Unpack them all into
-the same folder and check them there, in the folder that holds `checksums/`:
+The download comes in ZIP files of a chosen size, which can be continued or repeated one by one. They hold the
+library as it was when they were prepared: photos edited since are as they were, photos deleted since are left out.
+Until the download is deleted, prepared anew or 30 days old, the server keeps a copy of each edited picture for it.
+Unpack them all into the same folder and check them there, in the folder that holds `checksums/`:
 
 ```sh
 sha256sum --check --quiet checksums/*.sha256

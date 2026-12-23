@@ -44,11 +44,11 @@ pub(super) async fn create(
         return Err(Error::invalid_request("assetIds holds 1 to 1000 assets"));
     }
     let user = auth.user;
-    let derived = state.derived().clone();
+    let (storage, derived) = (state.storage().clone(), state.derived().clone());
     let assets = state
         .store()
         .read(move |conn| {
-            let (files, hidden) = downloads::files(conn, &derived, user, &assets)?;
+            let (files, hidden) = downloads::files(conn, &storage, &derived, user, &assets)?;
             if !hidden.is_empty() {
                 return Err(Error::Assets {
                     status: StatusCode::NOT_FOUND,
@@ -86,11 +86,11 @@ pub(super) async fn fetch(State(state): State<AppState>, auth: Auth, Path(id): P
     let not_found = || Error::not_found("download_not_found");
     let user = auth.user;
     let assets = state.downloads().assets(user, id).ok_or_else(not_found)?;
-    let derived = state.derived().clone();
+    let (storage, derived) = (state.storage().clone(), state.derived().clone());
     let files = state
         .store()
         .read(move |conn| {
-            let (files, _) = downloads::files(conn, &derived, user, &assets)?;
+            let (files, _) = downloads::files(conn, &storage, &derived, user, &assets)?;
             downloads::check_size(&files)?;
             Ok::<_, Error>(files)
         })

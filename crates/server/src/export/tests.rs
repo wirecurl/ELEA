@@ -1,11 +1,14 @@
 //! Exports of libraries with real files: names, folders, sidecars, reruns and the files the export must not touch.
 
+use std::collections::BTreeSet;
 use std::io;
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 
 use axum::http::{Method, StatusCode};
+use elea_media::{Gps, Metadata};
 use elea_protocol::ResourceRole;
+use jiff::tz::Offset;
 use serde_json::{Value, json};
 use tempfile::TempDir;
 use uuid::Uuid;
@@ -15,6 +18,7 @@ use crate::api::command;
 use crate::db;
 use crate::db::resources::ResourceFacts;
 use crate::error::Error;
+use crate::jobs::{DrawEdit, Job, run_now};
 use crate::space::{Room, Space};
 use crate::storage::{Sha256, Storage};
 use crate::testing::{Session, TestApp, fixtures, request};
@@ -51,10 +55,11 @@ impl Household {
     }
 
     async fn export_with(&self, library: &str, link: bool) -> Result<Summary, ExportError> {
-        let data_dir = self.app.state().config().data_dir.clone();
+        let config = self.app.state().config();
         export(
             self.app.store(),
-            &data_dir,
+            &config.data_dir,
+            &config.derived_dir,
             library.parse().expect("a library"),
             self.target.path(),
             link,
@@ -86,6 +91,28 @@ impl Household {
             .await
             .expect("hash");
         std::fs::read(self.app.state().storage().original_path(sha.parse().expect("hash"))).expect("original")
+    }
+
+    fn read(&self, relative: &str) -> Vec<u8> {
+        std::fs::read(self.path(relative)).expect("a file")
+    }
+
+    /// Turns Anna's photo once more, without drawing it.
+    async fn turn(&self, asset: Uuid) {
+        let turn = json!({ "type": "turnPhotos", "assetIds": [asset], "quarterTurns": 1 });
+        assert_eq!(command(&self.app, &self.anna, &turn).await.status, StatusCode::OK);
+    }
+
+    /// Draws the edit of the photo and returns the picture.
+    async fn draw(&self, asset: Uuid) -> Vec<u8> {
+        run_now(self.app.state(), Job::DrawEdit(DrawEdit { asset })).await.expect("drawn");
+        std::fs::read(self.drawn(asset).await).expect("a picture")
+    }
+
+    /// Where the picture of the photo's edit is.
+    async fn drawn(&self, asset: Uuid) -> PathBuf {
+        let read = self.app.store().read(move |conn| Ok::<_, Error>(db::edits::rendering(conn, asset)?)).await;
+        self.app.state().derived().edited_path(asset, read.expect("read").expect("drawn").id, None)
     }
 
     /// An album of `user` holding `assets`.
@@ -151,6 +178,12 @@ fn walk(root: &Path, dir: &Path, found: &mut Vec<String>) {
             found.push(path.strip_prefix(root).expect("below the root").to_string_lossy().into_owned());
         }
     }
+}
+
+/// Whether `exported` is the drawn picture `drawn`, with more metadata or without.
+fn is_picture(exported: &[u8], drawn: &[u8]) -> bool {
+    const START: [u8; 2] = [0xff, 0xd8];
+    exported.starts_with(&START) && drawn.strip_prefix(&START).is_some_and(|rest| exported.ends_with(rest))
 }
 
 fn modified(path: &Path) -> std::time::SystemTime {
@@ -345,7 +378,9 @@ async fn without_its_manifest_an_export_takes_over_the_files_in_place() {
     house.export("personal:anna").await.expect("export");
     let before = files(house.target.path());
     std::fs::remove_file(house.path(".elea-export.json")).expect("lose the manifest");
-    std::fs::write(house.path("2024/06/.elea-export-crashed.tmp"), "half a copy").expect("leftover");
+    for leftover in [".elea-export-crashed", ".elea-export-picture_exiftool_tmp"] {
+        std::fs::write(house.path("2024/06").join(leftover), "half a copy").expect("leftover");
+    }
 
     let again = house.export("personal:anna").await.expect("again");
 
@@ -451,16 +486,21 @@ async fn a_trashed_asset_is_not_exported() {
 async fn links_to_the_originals_and_makes_them_read_only() {
     let house = household().await;
     let asset = house.photo(&house.anna, 1, "IMG_0001.JPG", Some("2024:06:10 08:00:00")).await;
+    house.turn(asset).await;
+    house.draw(asset).await;
     // Hard links need the same file system: the target goes inside the test's own directory.
-    let target = house.app.state().config().data_dir.join("../export");
-    let data_dir = house.app.state().config().data_dir.clone();
+    let config = house.app.state().config();
+    let target = config.data_dir.join("../export");
+    let space = house.app.state().space().clone();
 
     let library = "personal:anna".parse().expect("library");
-    let summary = export(house.app.store(), &data_dir, library, &target, true, house.app.state().space().clone())
+    let summary = export(house.app.store(), &config.data_dir, &config.derived_dir, library, &target, true, space)
         .await
         .expect("export");
 
-    assert_eq!((summary.linked, summary.copied, summary.copied_instead_of_linked), (1, 0, false));
+    assert_eq!((summary.linked, summary.copied, summary.copied_instead_of_linked), (1, 1, false));
+    let picture = std::fs::metadata(target.join("2024/06/IMG_0001.edited.jpg")).expect("picture");
+    assert_eq!(picture.nlink(), 1, "the server removes its own once the edit changes");
     let sha = Sha256::of(&house.original(asset).await);
     let original = std::fs::metadata(house.app.state().storage().original_path(sha)).expect("original");
     let linked = std::fs::metadata(target.join("2024/06/IMG_0001.JPG")).expect("link");
@@ -592,7 +632,7 @@ async fn copies_beside_the_library_leave_the_space_the_server_needs() {
     let export_to = |target: PathBuf, link| {
         let (space, library) = (space.clone(), "personal:anna".parse().expect("library"));
         let store = house.app.store();
-        async move { export(store, &config.data_dir, library, &target, link, space).await }
+        async move { export(store, &config.data_dir, &config.derived_dir, library, &target, link, space).await }
     };
 
     let copied = export_to(config.data_dir.join("../export"), false).await;
@@ -603,31 +643,53 @@ async fn copies_beside_the_library_leave_the_space_the_server_needs() {
 }
 
 #[tokio::test]
-async fn an_edited_photo_goes_out_as_its_original_with_the_edit_in_the_sidecar() {
+async fn an_edited_photo_goes_out_as_its_original_with_the_edited_picture_beside_it() {
     let house = household().await;
     let asset = house.photo(&house.anna, 1, "IMG_0001.JPG", None).await;
     house.export("personal:anna").await.expect("export");
-    let unedited = house.sidecar("undated/IMG_0001.JPG.json");
-    assert_eq!((unedited.get("edit"), unedited.get("editHistory")), (None, None));
-    let turn = json!({ "type": "turnPhotos", "assetIds": [asset], "quarterTurns": 1 });
-    assert_eq!(command(&house.app, &house.anna, &turn).await.status, StatusCode::OK);
+    let plain = house.sidecar("undated/IMG_0001.JPG.json");
+    assert_eq!((plain.get("edit"), plain.get("editedPicture"), plain.get("editHistory")), (None, None, None));
 
+    house.turn(asset).await;
+    let pending = house.export("personal:anna").await.expect("export");
+    assert_eq!((pending.copied, pending.unchanged), (0, 1));
+    assert_eq!(house.sidecar("undated/IMG_0001.JPG.json")["editedPicture"], json!({ "state": "pending" }));
+
+    let picture = house.draw(asset).await;
     let summary = house.export("personal:anna").await.expect("export");
 
-    assert_eq!((summary.copied, summary.unchanged), (0, 1));
-    assert_eq!(std::fs::read(house.path("undated/IMG_0001.JPG")).expect("copy"), house.original(asset).await);
+    assert_eq!((summary.copied, summary.unchanged), (1, 1));
+    let names = ["undated/IMG_0001.JPG", "undated/IMG_0001.JPG.json", "undated/IMG_0001.edited.jpg"];
+    assert_eq!(files(house.target.path()), names);
+    assert_eq!(house.read("undated/IMG_0001.JPG"), house.original(asset).await);
+    assert_eq!(house.read("undated/IMG_0001.edited.jpg"), picture);
+    let sidecar = house.sidecar("undated/IMG_0001.JPG.json");
     assert_eq!(
-        house.sidecar("undated/IMG_0001.JPG.json")["edit"],
+        sidecar["edit"],
         json!({
             "mirrored": false, "quarterTurns": 1, "straighten": 0.0,
             "crop": { "left": 0.0, "top": 0.0, "width": 1.0, "height": 1.0 },
         })
     );
+    let sha256 = Sha256::of(&picture).to_string();
+    let ready = json!({
+        "state": "ready", "file": "IMG_0001.edited.jpg", "size": picture.len(), "sha256": sha256,
+    });
+    assert_eq!(sidecar["editedPicture"], ready);
+
+    let times = names.map(|name| modified(&house.path(name)));
+    let again = house.export("personal:anna").await.expect("again");
+    assert_eq!((again.copied, again.unchanged), (0, 2));
+    std::fs::remove_file(house.path(".elea-export.json")).expect("lose the manifest");
+    let without_manifest = house.export("personal:anna").await.expect("again");
+    assert_eq!((without_manifest.copied, without_manifest.unchanged), (0, 2));
+    assert_eq!(names.map(|name| modified(&house.path(name))), times);
+
     let reset = json!({ "type": "resetPhotoEdit", "assetIds": [asset] });
     assert_eq!(command(&house.app, &house.anna, &reset).await.status, StatusCode::OK);
     house.export("personal:anna").await.expect("export");
     let sidecar = house.sidecar("undated/IMG_0001.JPG.json");
-    assert_eq!(sidecar.get("edit"), None);
+    assert_eq!((sidecar.get("edit"), sidecar.get("editedPicture")), (None, None));
     let history: Vec<Value> = sidecar["editHistory"]
         .as_array()
         .expect("a history")
@@ -665,4 +727,257 @@ async fn the_tables_of_imported_looks_go_out_with_the_photos_that_have_or_had_th
     let written = std::fs::metadata(&table).expect("metadata").ino();
     house.export("personal:anna").await.expect("export");
     assert_eq!(std::fs::metadata(&table).expect("metadata").ino(), written);
+}
+
+#[tokio::test]
+async fn the_edited_picture_changes_moves_and_goes_with_the_edit() {
+    let house = household().await;
+    let asset = house.photo(&house.anna, 1, "IMG_0001.JPG", Some("2024:06:10 08:00:00")).await;
+    let run = async || house.export("personal:anna").await.expect("export");
+    let listed = || files(house.target.path());
+    house.turn(asset).await;
+    let first = house.draw(asset).await;
+    run().await;
+
+    house.turn(asset).await;
+    let second = house.draw(asset).await;
+    assert_ne!(first, second);
+    let replaced = run().await;
+    assert_eq!((replaced.copied, replaced.unchanged), (1, 1));
+    assert!(is_picture(&house.read("2024/06/IMG_0001.edited.jpg"), &second));
+
+    let shift = "UPDATE assets SET captured_local = captured_local + 40 * 86400 WHERE id = ?1";
+    house.app.sql(shift, [asset.to_string()]).await;
+    let moved = run().await;
+    assert_eq!((moved.moved, moved.copied), (1, 1), "the picture says another time now");
+    assert_eq!(listed(), ["2024/07/IMG_0001.JPG", "2024/07/IMG_0001.JPG.json", "2024/07/IMG_0001.edited.jpg"]);
+
+    // Both at once: it is drawn anew and belongs elsewhere.
+    house.app.sql(shift, [asset.to_string()]).await;
+    house.turn(asset).await;
+    let third = house.draw(asset).await;
+    let both = run().await;
+    assert_eq!((both.moved, both.copied), (1, 1));
+    assert_eq!(listed(), ["2024/08/IMG_0001.JPG", "2024/08/IMG_0001.JPG.json", "2024/08/IMG_0001.edited.jpg"]);
+    assert!(is_picture(&house.read("2024/08/IMG_0001.edited.jpg"), &third));
+
+    let reset = json!({ "type": "resetPhotoEdit", "assetIds": [asset] });
+    assert_eq!(command(&house.app, &house.anna, &reset).await.status, StatusCode::OK);
+    run().await;
+    assert_eq!(listed(), ["2024/08/IMG_0001.JPG", "2024/08/IMG_0001.JPG.json"]);
+    assert_eq!(house.sidecar("2024/08/IMG_0001.JPG.json").get("editedPicture"), None);
+}
+
+#[tokio::test]
+async fn an_edited_picture_says_when_where_and_with_what_it_was_taken_and_nothing_else() {
+    let house = household().await;
+    let file = fixtures::picture(house.media.path(), "a.jpg", 1);
+    fixtures::tag(
+        &file,
+        &[
+            "-DateTimeOriginal=2024:06:10 08:15:30",
+            "-SubSecTimeOriginal=25",
+            "-OffsetTimeOriginal=+05:45",
+            "-GPSLatitude=27.5",
+            "-GPSLatitudeRef=N",
+            "-GPSLongitude=85.25",
+            "-GPSLongitudeRef=E",
+            "-GPSAltitude=1400",
+            "-Make=Maker",
+            "-Model=Modell Ö",
+            "-LensModel=50 mm",
+            "-Artist=Somebody",
+            "-SerialNumber=123",
+            "-ImageDescription=Secret",
+            "-GPSImgDirection=12",
+        ],
+    );
+    let asset = house.app.ingest(&house.anna.id, &file, ResourceRole::Photo, "IMG_1.JPG").await;
+    house.turn(asset).await;
+    let drawn = house.draw(asset).await;
+    let original = house.original(asset).await;
+    let run = async |month: &str| {
+        house.export("personal:anna").await.expect("export");
+        let path = house.path(&format!("{month}/IMG_1.edited.jpg"));
+        let bytes = std::fs::read(&path).expect("a picture");
+        assert!(is_picture(&bytes, &drawn));
+        let sidecar = house.sidecar(&format!("{month}/IMG_1.JPG.json"))["editedPicture"].clone();
+        assert_eq!(sidecar["sha256"], Sha256::of(&bytes).to_string(), "the file is listed as it goes out");
+        assert_eq!((&sidecar["size"], sidecar.get("metadataFailed")), (&json!(bytes.len()), None));
+        house.app.state().media().read(&path).await.expect("metadata")
+    };
+    let tags = |metadata: &Metadata| {
+        let in_groups = |key: &&String| ["IFD0:", "ExifIFD:", "GPS:", "XMP", "IPTC"].iter().any(|g| key.starts_with(g));
+        metadata.raw.keys().filter(in_groups).cloned().collect::<BTreeSet<_>>()
+    };
+
+    let first = run("2024/06").await;
+    let taken = first.parsed.capture_time.expect("a time");
+    assert_eq!(taken.local.to_string(), "2024-06-10T08:15:30.25");
+    assert_eq!(taken.offset.map(Offset::seconds), Some(20_700));
+    assert_eq!(first.parsed.gps, Some(Gps { latitude: 27.5, longitude: 85.25, altitude: Some(1400.0) }));
+    let camera = (first.parsed.make.as_deref(), first.parsed.model.as_deref(), first.parsed.lens.as_deref());
+    assert_eq!(camera, (Some("Maker"), Some("Modell Ö"), Some("50 mm")));
+    let expected = [
+        "ExifIFD:ColorSpace",
+        "ExifIFD:ComponentsConfiguration",
+        "ExifIFD:DateTimeOriginal",
+        "ExifIFD:ExifVersion",
+        "ExifIFD:LensModel",
+        "ExifIFD:OffsetTimeOriginal",
+        "ExifIFD:SubSecTimeOriginal",
+        "GPS:GPSAltitude",
+        "GPS:GPSAltitudeRef",
+        "GPS:GPSLatitude",
+        "GPS:GPSLatitudeRef",
+        "GPS:GPSLongitude",
+        "GPS:GPSLongitudeRef",
+        "GPS:GPSVersionID",
+        "IFD0:Make",
+        "IFD0:Model",
+        "IFD0:YCbCrPositioning",
+    ];
+    assert_eq!(tags(&first), expected.map(str::to_owned).into());
+
+    for change in [
+        json!({ "type": "setCaptureTime", "assetIds": [asset], "local": "1984-02-29T18:30:00.000000000",
+                "offsetSeconds": -12_600 }),
+        json!({ "type": "setLocation", "assetIds": [asset], "latitude": -33.5, "longitude": -70.25 }),
+    ] {
+        assert_eq!(command(&house.app, &house.anna, &change).await.status, StatusCode::OK, "{change}");
+    }
+    let corrected = run("1984/02").await;
+    let taken = corrected.parsed.capture_time.expect("a time");
+    assert_eq!(taken.local.to_string(), "1984-02-29T18:30:00");
+    assert_eq!(taken.offset.map(Offset::seconds), Some(-12_600));
+    assert_eq!(corrected.parsed.gps, Some(Gps { latitude: -33.5, longitude: -70.25, altitude: None }));
+
+    command(&house.app, &house.anna, &json!({ "type": "removeLocation", "assetIds": [asset] })).await;
+    let nowhere = run("1984/02").await;
+    assert_eq!(nowhere.parsed.gps, None, "the photo itself still says where it was taken");
+    assert!(tags(&nowhere).iter().all(|tag| !tag.starts_with("GPS")));
+
+    assert_eq!(std::fs::read(house.drawn(asset).await).expect("a picture"), drawn, "that of the server says nothing");
+    assert_eq!(house.original(asset).await, original);
+    assert_eq!(house.read("1984/02/IMG_1.JPG"), original);
+}
+
+#[tokio::test]
+async fn an_edited_picture_of_which_nothing_is_known_goes_out_as_drawn() {
+    let house = household().await;
+    let asset = house.photo(&house.anna, 1, "IMG_1.JPG", None).await;
+    house.turn(asset).await;
+    let drawn = house.draw(asset).await;
+    house.export("personal:anna").await.expect("export");
+    assert_eq!(house.read("undated/IMG_1.edited.jpg"), drawn);
+    assert_eq!(house.sidecar("undated/IMG_1.JPG.json")["editedPicture"].get("metadataFailed"), None);
+}
+
+#[tokio::test]
+async fn an_edited_picture_goes_out_as_drawn_when_its_metadata_cannot_be_written() {
+    let house = household().await;
+    let asset = house.photo(&house.anna, 1, "IMG_1.JPG", Some("2024:06:10 08:00:00")).await;
+    house.turn(asset).await;
+    let drawn = house.draw(asset).await;
+    let broken = vec![b'x'; drawn.len()];
+    std::fs::write(house.drawn(asset).await, &broken).expect("broken");
+    let run = async || {
+        let summary = house.export("personal:anna").await.expect("export");
+        (summary.copied, summary.unchanged, house.sidecar("2024/06/IMG_1.JPG.json")["editedPicture"].clone())
+    };
+
+    let (copied, _, sidecar) = run().await;
+    assert_eq!(copied, 2);
+    assert_eq!(house.read("2024/06/IMG_1.edited.jpg"), broken);
+    let sha256 = Sha256::of(&broken).to_string();
+    assert_eq!(
+        sidecar,
+        json!({ "state": "ready", "file": "IMG_1.edited.jpg", "size": broken.len(), "sha256": sha256,
+                "metadataFailed": true })
+    );
+    assert_eq!(run().await, (0, 2, sidecar));
+
+    std::fs::write(house.drawn(asset).await, &drawn).expect("whole again");
+    let (copied, unchanged, sidecar) = run().await;
+    assert_eq!((copied, unchanged, sidecar.get("metadataFailed")), (1, 1, None), "the next run tries again");
+    assert!(is_picture(&house.read("2024/06/IMG_1.edited.jpg"), &drawn));
+    assert_eq!(files(house.target.path()).len(), 3, "nothing half-written is left");
+}
+
+#[tokio::test]
+async fn an_edited_picture_somebody_changed_in_the_export_stays() {
+    let house = household().await;
+    let asset = house.photo(&house.anna, 1, "IMG_0001.JPG", None).await;
+    house.turn(asset).await;
+    house.draw(asset).await;
+    house.export("personal:anna").await.expect("export");
+    std::fs::write(house.path("undated/IMG_0001.edited.jpg"), "retouched").expect("a file of the user's");
+
+    house.turn(asset).await;
+    let second = house.draw(asset).await;
+    house.export("personal:anna").await.expect("export");
+
+    assert_eq!(house.read("undated/IMG_0001.edited.jpg"), b"retouched");
+    assert_eq!(house.read("undated/IMG_0001 (2).edited.jpg"), second);
+    assert_eq!(house.read("undated/IMG_0001 (2).JPG"), house.original(asset).await);
+    let before = files(house.target.path());
+    let again = house.export("personal:anna").await.expect("again");
+    assert_eq!((again.copied, again.moved, again.unchanged), (0, 0, 2));
+    assert_eq!(files(house.target.path()), before);
+}
+
+#[tokio::test]
+async fn an_edit_without_a_picture_is_said_in_the_sidecar() {
+    let house = household().await;
+    let failed = house.photo(&house.anna, 1, "FAILED.JPG", None).await;
+    let gone = house.photo(&house.anna, 2, "GONE.JPG", None).await;
+    let cut_short = house.photo(&house.anna, 3, "SHORT.JPG", None).await;
+    for asset in [failed, gone, cut_short] {
+        house.turn(asset).await;
+        house.draw(asset).await;
+    }
+    house.app.sql("UPDATE edits SET state = 'failed' WHERE asset_id = ?1", [failed.to_string()]).await;
+    std::fs::remove_file(house.drawn(gone).await).expect("gone");
+    std::fs::write(house.drawn(cut_short).await, "half").expect("cut short");
+
+    house.export("personal:anna").await.expect("export");
+
+    let state = |name: &str| house.sidecar(&format!("undated/{name}.JPG.json"))["editedPicture"].clone();
+    assert_eq!(state("FAILED"), json!({ "state": "failed" }), "the picture of an earlier edit is not that of this one");
+    assert_eq!((state("GONE"), state("SHORT")), (json!({ "state": "pending" }), json!({ "state": "pending" })));
+    assert!(files(house.target.path()).iter().all(|name| !name.contains("edited")));
+}
+
+#[tokio::test]
+async fn an_edited_picture_and_a_sidecar_never_take_the_name_of_another_file() {
+    let house = household().await;
+    let other = house.photo(&house.anna, 1, "IMG_0001.edited.jpg", None).await;
+    let edited = house.photo(&house.anna, 2, "IMG_0001.JPG", None).await;
+    let odd = house.photo(&house.anna, 3, "A", None).await;
+    house.add_resource(odd, b"called like the sidecar", ResourceRole::AlternatePhoto, "A.json").await;
+    house.add_resource(odd, b"called like the picture", ResourceRole::AlternatePhoto, "a.edited.jpg").await;
+    for asset in [edited, odd] {
+        house.turn(asset).await;
+        house.draw(asset).await;
+    }
+
+    house.export("personal:anna").await.expect("export");
+
+    assert_eq!(
+        files(house.target.path()),
+        [
+            "undated/A",
+            "undated/A-alternate_photo.json",
+            "undated/A.edited.jpg",
+            "undated/A.json",
+            "undated/IMG_0001 (2).JPG",
+            "undated/IMG_0001 (2).JPG.json",
+            "undated/IMG_0001 (2).edited.jpg",
+            "undated/IMG_0001.edited.jpg",
+            "undated/IMG_0001.edited.jpg.json",
+            "undated/a.edited-alternate_photo.jpg",
+        ]
+    );
+    assert_eq!(house.read("undated/IMG_0001.edited.jpg"), house.original(other).await);
+    assert_eq!(house.sidecar("undated/A.json")["editedPicture"]["file"], "A.edited.jpg");
 }

@@ -525,7 +525,7 @@
   "export_title": "Take everything with me",
   "export_description": "Download a whole library, to keep it elsewhere or move to another program. Nothing here is changed or deleted.",
   "export_holds_originals": "Every photo and video in its original file, with RAW, Live Photo video and the edits that came with it, in folders by year and month",
-  "export_holds_edits": "Photos edited here as their originals; the text file says how they are turned, cropped and changed in light and colour",
+  "export_holds_edits": "Photos edited here twice: as the original, and beside it as you see them, with crop, light and colour, for example as IMG_1234.edited.jpg; the text file says what was changed, and if a picture is still missing",
   "export_holds_details": "A small text file beside each with your albums, captions, favourites, corrected times and places and the names of people",
   "export_holds_not": "Not the trash, and nothing about what faces look like",
   "export_part_size": "Size of a part",
@@ -556,7 +556,7 @@
     }
   ],
   "export_how": "Unpack all parts into the same folder. If a download breaks off, continue it in the browser or load that part again. The folder “checksums” in each part lists the fingerprint (SHA-256) of every file, so programs such as sha256sum can check that all arrived whole.",
-  "export_moment": "The parts hold the library as it was on {date}. Photos that arrived later are not in them, and photos deleted since are left out. Prepare it again to get everything that is new.",
+  "export_moment": "The parts hold the library as it was on {date}. Photos that arrived later are not in them, photos deleted since are left out, and photos edited since are as they were. Prepare it again to get everything that is new.",
   "export_until": "You can download them until {date}, only you, and only while you are signed in.",
   "export_delete": "Remove these parts",
   "export_delete_title": "Remove these parts?",

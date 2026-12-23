@@ -18,7 +18,9 @@ use zip::ZipArchive;
 
 use super::{KEPT_DAYS, clean, prepare};
 use crate::api::{command, move_to, shared_with};
-use crate::jobs::{Job, run_now};
+use crate::db;
+use crate::error::Error;
+use crate::jobs::{DrawEdit, Job, run_now};
 use crate::storage::Sha256;
 use crate::testing::{Session, TestApp, TestResponse, fixtures, request};
 
@@ -46,6 +48,20 @@ impl Household {
         fixtures::tag(&file, &[&format!("-DateTimeOriginal={taken}")]);
         let asset = self.app.ingest(&user.id, &file, ResourceRole::Photo, name).await;
         (asset, std::fs::read(file).expect("photo"))
+    }
+
+    /// Turns a photo once more and draws it; returns the picture.
+    async fn turned(&self, user: &Session, asset: Uuid) -> Vec<u8> {
+        let turn = json!({ "type": "turnPhotos", "assetIds": [asset], "quarterTurns": 1 });
+        assert_eq!(command(&self.app, user, &turn).await.status, StatusCode::OK);
+        run_now(self.app.state(), Job::DrawEdit(DrawEdit { asset })).await.expect("drawn");
+        std::fs::read(self.drawn(asset).await).expect("a picture")
+    }
+
+    /// Where the picture of the photo's edit is.
+    async fn drawn(&self, asset: Uuid) -> PathBuf {
+        let read = self.app.store().read(move |conn| Ok::<_, Error>(db::edits::rendering(conn, asset)?)).await;
+        self.app.state().derived().edited_path(asset, read.expect("read").expect("drawn").id, None)
     }
 
     async fn library(&self, user: &Session) -> Uuid {
@@ -344,7 +360,10 @@ async fn a_broken_download_goes_on_from_every_position() {
     let house = household().await;
     let anna = &house.anna;
     for seed in 1..=3 {
-        house.photo(anna, seed, "IMG.JPG", &format!("2024:01:0{seed} 08:00:00")).await;
+        let (asset, _) = house.photo(anna, seed, "IMG.JPG", &format!("2024:01:0{seed} 08:00:00")).await;
+        if seed == 2 {
+            house.turned(anna, asset).await;
+        }
     }
     let export = house.export(anna, 1 << 30).await;
     assert!(!export.parts[0].downloaded);
@@ -353,6 +372,7 @@ async fn a_broken_download_goes_on_from_every_position() {
     let part = house.fetch(anna, export.id, 1).await;
     let etag = part.headers[header::ETAG].to_str().expect("ASCII").to_owned();
     let all = std::fs::read_to_string(&kept).expect("checksums");
+    assert_eq!(all.lines().count(), 4, "three originals and a picture");
     let some = all.lines().next().expect("a line").to_owned() + "\nbroken line";
     assert!(house.exports(anna).await[0].parts[0].downloaded);
     let length = part.body.len();
@@ -437,6 +457,137 @@ async fn an_export_stays_whole_while_photos_arrive_move_and_go() {
     let next = house.export(anna, 1 << 30).await;
     assert_eq!((next.photos, house.exports(anna).await.len()), (4, 1), "a new export takes the place of the old one");
     assert!(!house.dir(export.id).exists());
+}
+
+#[tokio::test]
+async fn the_picture_of_an_edit_is_that_of_the_day_the_export_was_prepared() {
+    let house = household().await;
+    let (app, anna) = (&house.app, &house.anna);
+    let (asset, original) = house.photo(anna, 1, "IMG_1.JPG", "2024:01:01 08:00:00").await;
+    let picture = house.turned(anna, asset).await;
+    let export = house.export(anna, 1 << 30).await;
+    let before = house.fetch(anna, export.id, 1).await;
+    let etag = before.headers[header::ETAG].to_str().expect("ASCII").to_owned();
+    let files = checked(&before.body);
+    let folder = "Elea-library-of-anna/2024/01";
+    assert_eq!(names(&files), [format!("{folder}/IMG_1.JPG"), format!("{folder}/IMG_1.edited.jpg")]);
+    assert_eq!(files[&format!("{folder}/IMG_1.JPG")], original);
+    let exported = &files[&format!("{folder}/IMG_1.edited.jpg")];
+    assert!(exported.ends_with(&picture[2..]) && exported.len() > picture.len(), "it says when it was taken");
+    let sidecar: Value = serde_json::from_slice(&files[&format!("{folder}/IMG_1.JPG.json")]).expect("a sidecar");
+    let ready = json!({
+        "state": "ready", "file": "IMG_1.edited.jpg", "size": exported.len(), "sha256": Sha256::of(exported).to_string(),
+    });
+    assert_eq!(sidecar["editedPicture"], ready);
+    assert_eq!(export.parts[0].size, u64::try_from(before.body.len()).expect("small"));
+
+    let old = house.drawn(asset).await;
+    assert_eq!(std::fs::read(&old).expect("a picture"), picture, "that of the server says nothing");
+    assert_ne!(house.turned(anna, asset).await, picture);
+    assert!(!old.exists(), "the server keeps the newest picture only");
+    let edited_anew = house.resume(anna, export.id, 1, "bytes=9000-", &etag).await;
+    assert_eq!(edited_anew.status, StatusCode::PARTIAL_CONTENT);
+    assert!(edited_anew.body == before.body[9000..], "other bytes");
+
+    command(app, anna, &json!({ "type": "resetPhotoEdit", "assetIds": [asset] })).await;
+    run_now(app.state(), Job::DrawEdit(DrawEdit { asset })).await.expect("removed");
+    assert!(house.fetch(anna, export.id, 1).await.body == before.body, "other bytes");
+
+    let next = house.export(anna, 1 << 30).await;
+    let files = checked(&house.fetch(anna, next.id, 1).await.body);
+    assert_eq!(names(&files), [format!("{folder}/IMG_1.JPG")], "a new export knows of no edit");
+    assert!(!house.dir(export.id).exists());
+}
+
+#[tokio::test]
+async fn a_picture_that_is_gone_from_an_export_is_left_out_and_one_goes_with_its_photo() {
+    let house = household().await;
+    let anna = &house.anna;
+    let mut photos = Vec::new();
+    for seed in 1..=2 {
+        let photo = house.photo(anna, seed, &format!("IMG_{seed}.JPG"), &format!("2024:01:0{seed} 08:00:00")).await;
+        house.turned(anna, photo.0).await;
+        photos.push(photo);
+    }
+    let export = house.export(anna, 1 << 30).await;
+    let whole = house.fetch(anna, export.id, 1).await;
+    let etag = whole.headers[header::ETAG].to_str().expect("ASCII").to_owned();
+    assert_eq!(names(&checked(&whole.body)).len(), 4);
+
+    std::fs::write(house.dir(export.id).join(format!("pictures/{}.jpg", photos[0].0)), "cut").expect("damaged");
+    let without = house.resume(anna, export.id, 1, "bytes=5000-", &etag).await;
+    assert_eq!(without.status, StatusCode::OK, "all of it, not the rest of another archive");
+    let files = checked(&without.body);
+    let folder = "Elea-library-of-anna/2024/01";
+    let left = ["IMG_1.JPG", "IMG_2.JPG", "IMG_2.edited.jpg"].map(|name| format!("{folder}/{name}"));
+    assert_eq!(names(&files), left);
+
+    for kind in ["trash", "deletePermanently"] {
+        command(&house.app, anna, &json!({ "type": kind, "assetIds": [photos[1].0] })).await;
+    }
+    let files = checked(&house.fetch(anna, export.id, 1).await.body);
+    assert_eq!(names(&files), [format!("{folder}/IMG_1.JPG")]);
+}
+
+#[tokio::test]
+async fn an_export_has_copies_of_edited_pictures_until_it_goes() {
+    let house = household().await;
+    let anna = &house.anna;
+    let (whole, _) = house.photo(anna, 1, "IMG_1.JPG", "2024:01:02 08:00:00").await;
+    let (broken, _) = house.photo(anna, 2, "IMG_2.JPG", "2024:01:03 08:00:00").await;
+    house.turned(anna, whole).await;
+    let size = house.turned(anna, broken).await.len();
+    std::fs::write(house.drawn(broken).await, vec![b'x'; size]).expect("broken");
+
+    let export = house.export(anna, 1_000_000_000).await;
+    let pictures = house.dir(export.id).join("pictures");
+    let kept: BTreeSet<_> = std::fs::read_dir(&pictures)
+        .expect("copies")
+        .map(|entry| entry.expect("a copy").file_name().into_string().expect("a name"))
+        .collect();
+    assert_eq!(kept, [format!("{whole}.jpg"), format!("{broken}.jpg")].into(), "nothing half-written is left");
+
+    let files = house.unpacked(anna, &export).await;
+    let folder = "Elea-library-of-anna/2024/01";
+    assert_eq!(files[&format!("{folder}/IMG_2.edited.jpg")], vec![b'x'; size]);
+    let failed = |name: &str| {
+        let sidecar: Value = serde_json::from_slice(&files[&format!("{folder}/{name}.json")]).expect("a sidecar");
+        sidecar["editedPicture"].get("metadataFailed").cloned()
+    };
+    assert_eq!((failed("IMG_1.JPG"), failed("IMG_2.JPG")), (None, Some(json!(true))));
+
+    let deleted =
+        house.app.send(request(Method::DELETE, &format!("/api/exports/{}", export.id)).session(anna).empty()).await;
+    assert_eq!(deleted.status, StatusCode::NO_CONTENT);
+    assert!(!house.dir(export.id).exists());
+    assert!(house.drawn(whole).await.exists(), "the picture of the server stays");
+}
+
+#[tokio::test]
+async fn an_edit_that_is_not_drawn_is_said_in_the_text_file() {
+    let house = household().await;
+    let anna = &house.anna;
+    let mut photos = Vec::new();
+    for (seed, name) in (1..).zip(["PENDING.JPG", "FAILED.JPG", "GONE.JPG"]) {
+        let (asset, _) = house.photo(anna, seed, name, "2024:01:01 08:00:00").await;
+        house.turned(anna, asset).await;
+        photos.push(asset);
+    }
+    for (state, asset) in [("pending", photos[0]), ("failed", photos[1])] {
+        house.app.sql("UPDATE edits SET state = ?1 WHERE asset_id = ?2", [state.to_owned(), asset.to_string()]).await;
+    }
+    std::fs::remove_file(house.drawn(photos[2]).await).expect("gone");
+
+    let export = house.export(anna, 1 << 30).await;
+    let files = checked(&house.fetch(anna, export.id, 1).await.body);
+
+    assert_eq!(names(&files).len(), 3, "the originals only");
+    for (name, state) in [("PENDING", "pending"), ("FAILED", "failed"), ("GONE", "pending")] {
+        let sidecar = &files[&format!("Elea-library-of-anna/2024/01/{name}.JPG.json")];
+        let sidecar: Value = serde_json::from_slice(sidecar).expect("a sidecar");
+        assert_eq!(sidecar["editedPicture"], json!({ "state": state }), "{name}");
+        assert_eq!(sidecar["edit"]["quarterTurns"], 1);
+    }
 }
 
 #[tokio::test]
@@ -659,6 +810,13 @@ async fn a_full_disk_refuses_an_export_and_a_failed_one_leaves_the_earlier() {
     let refused = house.create(anna, library, 1_000_000_000).await;
     assert_eq!(refusal(&refused), (StatusCode::INSUFFICIENT_STORAGE, "insufficient_storage".to_owned()));
     free.store(1 << 39, Ordering::SeqCst);
+
+    let edited = house.photo(anna, 2, "B.JPG", "2024:01:02 08:00:00").await.0;
+    house.turned(anna, edited).await;
+    house.app.sql("UPDATE edits SET size = ?1", [(1_i64 << 39).to_string()]).await;
+    let refused = house.create(anna, library, 1_000_000_000).await;
+    assert_eq!(refused.status, StatusCode::INSUFFICIENT_STORAGE, "the export gets copies of edited pictures");
+    command(&house.app, anna, &json!({ "type": "resetPhotoEdit", "assetIds": [edited] })).await;
 
     let root = house.app.state().derived().exports_dir();
     std::fs::set_permissions(&root, std::fs::Permissions::from_mode(0o500)).expect("read-only");

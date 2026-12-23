@@ -23,7 +23,7 @@ use crate::derived::Derived;
 use crate::error::Error;
 use crate::export::names::{self, Name};
 use crate::state::AppState;
-use crate::storage::Sha256;
+use crate::storage::{Sha256, Storage};
 use zip::{Archive, DosTime, Entry};
 
 pub mod zip;
@@ -115,9 +115,11 @@ pub struct File {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Source {
-    Original(Sha256),
-    /// A file the server made, such as an edited photo in full size.
-    Derived(PathBuf),
+    /// An original, or a file the server made, such as an edited photo in full size.
+    Stored {
+        path: PathBuf,
+        sha256: Sha256,
+    },
     Text(Bytes),
 }
 
@@ -148,8 +150,8 @@ impl Contents {
     }
 }
 
-/// The CRC-32 checksums of originals that were read before. With them a download that broke off goes on without reading
-/// everything before that point again.
+/// The CRC-32 checksums of stored files that were read before. With them a download that broke off goes on without
+/// reading everything before that point again.
 #[derive(Debug, Default)]
 pub struct Checksums {
     known: HashMap<Sha256, u32>,
@@ -193,6 +195,7 @@ impl Checksums {
 /// user does not see. An edited photo is given as edited, or as its file is when that picture is not drawn.
 pub fn files(
     conn: &Connection,
+    storage: &Storage,
     derived: &Derived,
     user: Uuid,
     assets: &[Uuid],
@@ -208,15 +211,14 @@ pub fn files(
             continue;
         };
         let edited = db::edits::rendering(conn, asset)?
-            .map(|drawn| (derived.edited_path(asset, drawn.id, None), drawn.size))
-            .filter(|(path, _)| path.is_file());
+            .map(|drawn| (derived.edited_path(asset, drawn.id, None), drawn.sha256, drawn.size))
+            .filter(|(path, ..)| path.is_file());
         let mut name = name(asset, &shown);
-        let (source, size) = match edited {
-            Some((path, size)) => {
-                name = Name { extension: Some("jpg".to_owned()), ..name }.tagged("edited");
-                (Source::Derived(path), size)
-            }
-            None => (Source::Original(shown.sha256), shown.size),
+        let (path, sha256, size) = if let Some(edited) = edited {
+            name = Name { extension: Some("jpg".to_owned()), ..name }.tagged("edited");
+            edited
+        } else {
+            (storage.original_path(shown.sha256), shown.sha256, shown.size)
         };
         let mut n = 1;
         let name = loop {
@@ -227,7 +229,7 @@ pub fn files(
             n += 1;
         };
         let entry = Entry { name, size, modified: DosTime::from_local(shown.captured_local) };
-        files.push(File { source, entry });
+        files.push(File { source: Source::Stored { path, sha256 }, entry });
     }
     Ok((files, hidden))
 }
@@ -262,7 +264,7 @@ pub fn archive(state: &AppState, user: Uuid, credential: Credential, contents: C
     tokio::spawn(async move {
         let _streaming = streaming;
         let ended = tokio::select! {
-            written = write(&state, contents, &sender) => written,
+            written = write(contents, &sender) => written,
             () = state.stopped() => Err(Stop::Failed(io::Error::other("the server stops"))),
             () = signed_out(&state, credential) => Err(Stop::Failed(io::Error::other("signed out"))),
         };
@@ -284,7 +286,7 @@ enum Stop {
 
 type Sender = mpsc::Sender<io::Result<Bytes>>;
 
-async fn write(state: &AppState, contents: Contents, sender: &Sender) -> Result<(), Stop> {
+async fn write(contents: Contents, sender: &Sender) -> Result<(), Stop> {
     let length = contents.length();
     let Contents { files, range, mut checksums, mark } = contents;
     let (first, last) = range.unwrap_or((0, u64::MAX));
@@ -298,11 +300,7 @@ async fn write(state: &AppState, contents: Contents, sender: &Sender) -> Result<
                 out.put(text.clone()).await?;
                 crc32fast::hash(text)
             }
-            Source::Derived(path) => match copy(file, path, false, &mut out).await? {
-                Some(crc) => crc,
-                None => return Ok(()),
-            },
-            Source::Original(sha256) => {
+            Source::Stored { path, sha256 } => {
                 let known = checksums.known.get(sha256).copied();
                 if known.is_none() && out.at + file.entry.size + zip::MAX_DESCRIPTOR <= first {
                     // The client has it already. Its checksum comes at the very end, which does not keep it waiting now.
@@ -310,8 +308,7 @@ async fn write(state: &AppState, contents: Contents, sender: &Sender) -> Result<
                     out.at += file.entry.size;
                     0
                 } else {
-                    let path = state.storage().original_path(*sha256);
-                    match (known, copy(file, &path, known.is_some(), &mut out).await?) {
+                    match (known, copy(file, path, known.is_some(), &mut out).await?) {
                         (Some(crc), _) => crc,
                         (None, Some(crc)) => {
                             checksums.add(*sha256, crc).await;
@@ -327,7 +324,7 @@ async fn write(state: &AppState, contents: Contents, sender: &Sender) -> Result<
             return Ok(());
         }
     }
-    let end = if unread { end(state, &files, &mut checksums).await? } else { archive.end() };
+    let end = if unread { end(&files, &mut checksums).await? } else { archive.end() };
     out.put(end).await?;
     if last >= length - 1
         && let Some(mark) = mark
@@ -370,19 +367,18 @@ async fn copy(file: &File, path: &Path, skip: bool, out: &mut Output<'_>) -> Res
     Ok(Some(crc.finalize()))
 }
 
-/// The end of the archive of `files`, for which the originals whose checksum is not known yet are read.
-async fn end(state: &AppState, files: &[File], checksums: &mut Checksums) -> Result<Vec<u8>, Stop> {
+/// The end of the archive of `files`, for which those whose checksum is not known yet are read.
+async fn end(files: &[File], checksums: &mut Checksums) -> Result<Vec<u8>, Stop> {
     let mut archive = Archive::default();
     for file in files {
         archive.begin(&file.entry);
         let crc = match &file.source {
             Source::Text(text) => crc32fast::hash(text),
-            Source::Derived(path) => checksum(file, path).await?,
-            Source::Original(sha256) => {
+            Source::Stored { path, sha256 } => {
                 if let Some(crc) = checksums.known.get(sha256) {
                     *crc
                 } else {
-                    let crc = checksum(file, &state.storage().original_path(*sha256)).await?;
+                    let crc = checksum(file, path).await?;
                     checksums.add(*sha256, crc).await;
                     crc
                 }

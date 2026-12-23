@@ -1,11 +1,14 @@
 //! A readable copy of one library: `<target>/<YYYY>/<MM>/` by local capture time (`undated/` without one), each
-//! asset's files under their original names next to each other, and a JSON sidecar per asset (`<file>.json`).
+//! asset's files under their original names next to each other, and a JSON sidecar per asset (`<file>.json`). A photo
+//! edited here also comes as it is shown, `IMG_0001.edited.jpg` beside `IMG_0001.HEIC`, with the time, place and camera
+//! the library shows.
 //!
-//! The export never overwrites or deletes a file it did not write. A manifest, `.elea-export.json` in the target,
-//! records what it wrote, so a rerun copies only what is new, keeps every name it gave and moves the files of an asset
-//! whose capture month changed. Without the manifest, a file already in place with the same bytes is taken over
-//! instead of copied again. The tables of imported looks that edits use are in `looks/`, named by the hash the sidecars
-//! give. Files of assets that left the library or went to the trash stay where they are.
+//! The export never overwrites or deletes a file it did not write, or one that somebody changed since. A manifest,
+//! `.elea-export.json` in the target, records what it wrote, so a rerun copies only what is new, keeps every name it
+//! gave and moves the files of an asset whose capture month changed. The picture of an edit goes or is replaced with
+//! the edit. Without the manifest, a file already in place with the same bytes is taken over instead of copied again.
+//! The tables of imported looks that edits use are in `looks/`, named by the hash the sidecars give. Files of assets
+//! that left the library or went to the trash stay where they are.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fmt;
@@ -16,32 +19,37 @@ use std::path::{Path, PathBuf};
 use std::str::FromStr;
 
 use elea_color::Cube;
-use elea_protocol::{Camera, Coordinates, EditHistoryEntry, PhotoEdit, ResourceRole};
+use elea_media::{Limits, Media, Tools};
+use elea_protocol::{Camera, Coordinates, EditHistoryEntry, EditState, PhotoEdit, ResourceRole};
 use jiff::Timestamp;
 use jiff::civil::DateTime;
 use jiff::tz::Offset;
 use rusqlite::{Connection, OptionalExtension, Row};
 use serde::{Deserialize, Serialize};
+use tempfile::TempPath;
 use uuid::Uuid;
 
 use crate::db;
+use crate::db::edits::Rendering;
+use crate::derived::Derived;
 use crate::space::Space;
 use crate::storage::{Sha256, Storage};
 use crate::store::{self, Store};
 
 pub(crate) mod names;
 pub(crate) mod parts;
+mod picture;
 #[cfg(test)]
 mod tests;
 
 use names::Name;
+use picture::Picture;
 
 const MANIFEST: &str = ".elea-export.json";
 const MANIFEST_VERSION: u32 = 1;
 const UNDATED: &str = "undated";
 const LOOKS: &str = "looks";
 const TEMP_PREFIX: &str = ".elea-export-";
-const TEMP_SUFFIX: &str = ".tmp";
 /// Assets read from the database at a time.
 const PAGE: usize = 500;
 
@@ -147,6 +155,7 @@ impl<T> AtPath<T> for io::Result<T> {
 pub async fn export(
     store: &Store,
     data_dir: &Path,
+    derived_dir: &Path,
     library: Library,
     target: &Path,
     link: bool,
@@ -159,8 +168,8 @@ pub async fn export(
         })
         .await?
         .ok_or(ExportError::UnknownLibrary(library))?;
-    let (target, storage) = (target.to_owned(), Storage::at(data_dir));
-    let mut writer = blocking(move || Writer::open(target, storage, library_id, link, space)).await??;
+    let (target, storage, derived) = (target.to_owned(), Storage::at(data_dir), Derived::at(derived_dir));
+    let mut writer = blocking(move || Writer::open(&target, storage, derived, library_id, link, space)).await??;
     let assets = store.read(move |conn| Ok::<_, ExportError>(assets(conn, library_id)?)).await?;
     for ids in assets.chunks(PAGE) {
         let ids = ids.to_vec();
@@ -230,8 +239,7 @@ struct Asset {
     contributor_name: String,
     camera: Option<Camera>,
     location: Option<Coordinates>,
-    /// The files are the originals; this is how the library shows them.
-    edit: Option<PhotoEdit>,
+    edit: Option<Edit>,
     history: Vec<EditHistoryEntry>,
     /// The hashes of the tables that looks in the history use.
     tables: Vec<String>,
@@ -244,6 +252,22 @@ struct Asset {
     people: Vec<String>,
     /// The primary resource first.
     resources: Vec<Resource>,
+}
+
+impl Asset {
+    /// The picture of its edit, when it was drawn.
+    fn drawn(&self) -> Option<&Rendering> {
+        self.edit.as_ref()?.drawn.as_ref()
+    }
+}
+
+/// How the library shows a photo, whose file is the original.
+#[derive(Debug, Clone)]
+struct Edit {
+    settings: PhotoEdit,
+    state: EditState,
+    /// The picture of these very settings, not one drawn before they changed.
+    drawn: Option<Rendering>,
 }
 
 #[derive(Debug, Clone)]
@@ -306,7 +330,7 @@ fn page(conn: &Connection, library: Uuid, album_owner: Option<Uuid>, assets: &[U
     )?;
     let mut found = Vec::with_capacity(rows.len());
     for (mut asset, primary) in rows {
-        asset.edit = db::edits::settings(conn, asset.id)?;
+        asset.edit = edit(conn, asset.id)?;
         asset.history = db::edits::history::of_asset(conn, asset.id)?.entries;
         asset.tables = db::luts::of_asset(conn, asset.id)?;
         if let Some(owner) = album_owner {
@@ -335,6 +359,12 @@ fn page(conn: &Connection, library: Uuid, album_owner: Option<Uuid>, assets: &[U
 /// The hashes of the tables that `assets` use, each once.
 fn tables_of(assets: &[Asset]) -> BTreeSet<String> {
     assets.iter().flat_map(|asset| &asset.tables).cloned().collect()
+}
+
+fn edit(conn: &Connection, asset: Uuid) -> rusqlite::Result<Option<Edit>> {
+    let Some(edit) = db::edits::of_asset(conn, asset)? else { return Ok(None) };
+    let drawn = if edit.state == EditState::Ready { db::edits::rendering(conn, asset)? } else { None };
+    Ok(Some(Edit { settings: edit.settings, state: edit.state, drawn }))
 }
 
 /// The asset of a row of [`page`], without its edit, albums, people and files.
@@ -385,6 +415,15 @@ struct Entry {
     dir: String,
     sidecar: String,
     files: BTreeMap<Uuid, Written>,
+    /// The picture of the asset's edit.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    picture: Option<Written>,
+}
+
+impl Entry {
+    fn names(&self) -> impl Iterator<Item = &String> {
+        self.files.values().chain(&self.picture).map(|written| &written.name).chain([&self.sidecar])
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -393,6 +432,16 @@ struct Written {
     name: String,
     sha256: String,
     size: u64,
+    /// The [`picture::recipe`] of a picture that got all it should.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    made_from: Option<String>,
+}
+
+impl Written {
+    /// Whether the file at `path` is still as it was written.
+    fn is_at(&self, path: &Path) -> io::Result<bool> {
+        Ok(size_of(path)? == Some(self.size) && Storage::hash_file(path)?.to_string() == self.sha256)
+    }
 }
 
 /// The names in one directory of the target, lower-cased so that no two differ only in case.
@@ -408,6 +457,9 @@ struct Dir {
 struct Writer {
     target: PathBuf,
     storage: Storage,
+    derived: Derived,
+    /// One for the whole export, so exiftool starts once.
+    media: Media,
     link: bool,
     space: Space,
     manifest: Manifest,
@@ -417,8 +469,18 @@ struct Writer {
 }
 
 impl Writer {
-    fn open(target: PathBuf, storage: Storage, library: Uuid, link: bool, space: Space) -> Result<Self, ExportError> {
-        std::fs::create_dir_all(&target).at(&target)?;
+    fn open(
+        target: &Path,
+        storage: Storage,
+        derived: Derived,
+        library: Uuid,
+        link: bool,
+        space: Space,
+    ) -> Result<Self, ExportError> {
+        std::fs::create_dir_all(target).at(target)?;
+        // The media tools need absolute paths.
+        let target = target.canonicalize().at(target)?;
+        let media = Media::new(Tools::default(), Limits::detect());
         let path = target.join(MANIFEST);
         let manifest = match std::fs::read(&path) {
             Ok(bytes) => serde_json::from_slice(&bytes).map_err(|error| ExportError::Manifest(error.to_string()))?,
@@ -434,11 +496,12 @@ impl Writer {
         let mut dirs: HashMap<String, Dir> = HashMap::new();
         for (asset, entry) in &manifest.assets {
             let dir = dirs.entry(entry.dir.clone()).or_default();
-            for name in entry.files.values().map(|written| &written.name).chain([&entry.sidecar]) {
+            for name in entry.names() {
                 dir.reserved.insert(name.to_lowercase(), *asset);
             }
         }
-        Ok(Self { target, storage, link, space, manifest, dirs, seen: HashSet::new(), summary: Summary::default() })
+        let (seen, summary) = (HashSet::new(), Summary::default());
+        Ok(Self { target, storage, derived, media, link, space, manifest, dirs, seen, summary })
     }
 
     fn write(&mut self, asset: &Asset) -> Result<(), ExportError> {
@@ -449,28 +512,58 @@ impl Writer {
         std::fs::create_dir_all(&dir_path).at(&dir_path)?;
         self.list(&dir_name)?;
         let previous = self.manifest.assets.get(&asset.id).cloned();
-        let names = match &previous {
-            Some(entry) if entry.dir == dir_name && asset.resources.iter().all(|r| entry.files.contains_key(&r.id)) => {
-                Placed {
-                    files: asset.resources.iter().map(|r| entry.files[&r.id].name.clone()).collect(),
-                    sidecar: entry.sidecar.clone(),
-                }
-            }
-            _ => self.place(&dir_name, asset)?,
+        let earlier_picture = previous.as_ref().and_then(|entry| Some((entry, entry.picture.as_ref()?)));
+        let made_from = picture::recipe(asset).at(&dir_path)?;
+        let (picture, copy) = self.make_picture(&dir_path, asset, made_from.as_deref(), earlier_picture)?.unzip();
+        let in_dir = earlier_picture.filter(|(entry, _)| entry.dir == dir_name).map(|(_, written)| written);
+        let kept = previous
+            .as_ref()
+            .filter(|entry| entry.dir == dir_name && asset.resources.iter().all(|r| entry.files.contains_key(&r.id)))
+            .map(|entry| {
+                let files: Vec<_> = asset.resources.iter().map(|r| entry.files[&r.id].name.clone()).collect();
+                Placed { picture: picture.map(|_| names::edited(&files[0])), files, sidecar: entry.sidecar.clone() }
+            });
+        let names = match kept {
+            Some(kept) if self.picture_fits(&dir_name, asset, &kept, picture.as_ref(), in_dir)? => kept,
+            _ => place(asset, picture.is_some(), |placed| {
+                Ok::<_, ExportError>(
+                    self.is_free(&dir_name, asset, placed)?
+                        && self.picture_fits(&dir_name, asset, placed, picture.as_ref(), in_dir)?,
+                )
+            })?,
         };
 
         let mut files = BTreeMap::new();
         for (resource, name) in asset.resources.iter().zip(&names.files) {
             let earlier = previous.as_ref().and_then(|entry| Some((entry, entry.files.get(&resource.id)?)));
             if self.put(&dir_name, resource, name, earlier)? {
-                let written = Written { name: name.clone(), sha256: resource.sha256.to_string(), size: resource.size };
+                let (name, sha256) = (name.clone(), resource.sha256.to_string());
+                let written = Written { name, sha256, size: resource.size, made_from: None };
                 files.insert(resource.id, written);
             } else {
                 self.summary.missing.push((asset.id, resource.sha256));
             }
         }
+        let written_picture = match (&names.picture, &picture) {
+            (Some(name), Some(picture)) => {
+                self.put_picture(&dir_name, name, picture, copy.flatten(), earlier_picture)?;
+                Some(Written {
+                    name: name.clone(),
+                    sha256: picture.sha256.to_string(),
+                    size: picture.size,
+                    made_from: made_from.filter(|_| !picture.is_bare),
+                })
+            }
+            _ => None,
+        };
+        if let Some((entry, written)) = earlier_picture {
+            let kept = written_picture.as_ref().filter(|now| entry.dir == dir_name && now.name == written.name);
+            if kept.is_none() {
+                self.remove_picture(entry, written)?;
+            }
+        }
         let earlier_sidecar = previous.as_ref().map(|entry| self.target.join(&entry.dir).join(&entry.sidecar));
-        self.put_sidecar(&dir_name, &names, asset, earlier_sidecar)?;
+        self.put_sidecar(&dir_name, &names, asset, picture.as_ref(), earlier_sidecar)?;
 
         if let Some(entry) = &previous
             && entry.dir != dir_name
@@ -482,8 +575,42 @@ impl Writer {
         for name in names.all() {
             dir.reserved.insert(name.to_lowercase(), asset.id);
         }
-        self.manifest.assets.insert(asset.id, Entry { dir: dir_name, sidecar: names.sidecar, files });
+        let entry = Entry { dir: dir_name, sidecar: names.sidecar, files, picture: written_picture };
+        self.manifest.assets.insert(asset.id, entry);
         Ok(())
+    }
+
+    /// The picture of the asset's edit, with a new copy of it unless the one of the last export, made of the same, is
+    /// still there. `None` when it was not drawn or is gone.
+    fn make_picture(
+        &self,
+        dir: &Path,
+        asset: &Asset,
+        made_from: Option<&str>,
+        earlier: Option<(&Entry, &Written)>,
+    ) -> Result<Option<(Picture, Option<TempPath>)>, ExportError> {
+        let Some(drawn) = asset.drawn() else { return Ok(None) };
+        if let Some((entry, written)) = earlier
+            && written.made_from.as_deref() == made_from
+            && let Ok(sha256) = written.sha256.parse()
+        {
+            let path = self.target.join(&entry.dir).join(&written.name);
+            if size_of(&path).at(&path)? == Some(written.size) {
+                return Ok(Some((Picture { sha256, size: written.size, is_bare: false }, None)));
+            }
+        }
+        self.check_space(dir, drawn.size)?;
+        let copy = temp_in(dir)?.into_temp_path();
+        let picture = picture::copy(&self.media, &self.derived, asset, &copy).at(&copy)?;
+        Ok(picture.map(|picture| (picture, Some(copy))))
+    }
+
+    /// Refuses to write `size` bytes to `path` that the server needs.
+    fn check_space(&self, path: &Path, size: u64) -> Result<(), ExportError> {
+        if self.space.fits_beside(&self.target, size) {
+            return Ok(());
+        }
+        Err(ExportError::Io { path: path.to_owned(), error: io::ErrorKind::StorageFull.into() })
     }
 
     /// Lists a directory of the target once, removing temporary files an interrupted export left.
@@ -496,7 +623,7 @@ impl Writer {
         for entry in std::fs::read_dir(&path).at(&path)? {
             let entry = entry.at(&path)?;
             let name = entry.file_name().to_string_lossy().into_owned();
-            if name.starts_with(TEMP_PREFIX) && name.ends_with(TEMP_SUFFIX) {
+            if name.starts_with(TEMP_PREFIX) {
                 std::fs::remove_file(entry.path()).at(&entry.path())?;
             } else {
                 dir.on_disk.insert(name.to_lowercase(), name);
@@ -506,20 +633,9 @@ impl Writer {
         Ok(())
     }
 
-    /// Picks names for all files of an asset that are free in the directory, numbering them together when needed.
-    fn place(&self, dir_name: &str, asset: &Asset) -> Result<Placed, ExportError> {
-        let names = file_names(asset);
+    /// Whether the asset's originals and its sidecar can have their names in the directory.
+    fn is_free(&self, dir_name: &str, asset: &Asset, placed: &Placed) -> Result<bool, ExportError> {
         let dir = &self.dirs[dir_name];
-        for n in 1.. {
-            let placed = Placed::numbered(&names, n);
-            if self.is_free(dir_name, dir, asset, &placed)? {
-                return Ok(placed);
-            }
-        }
-        unreachable!("some number is always free")
-    }
-
-    fn is_free(&self, dir_name: &str, dir: &Dir, asset: &Asset, placed: &Placed) -> Result<bool, ExportError> {
         let taken = |name: &str| dir.reserved.get(&name.to_lowercase()).is_some_and(|owner| *owner != asset.id);
         for (resource, name) in asset.resources.iter().zip(&placed.files) {
             if taken(name) {
@@ -527,7 +643,7 @@ impl Writer {
             }
             if let Some(on_disk) = dir.on_disk.get(&name.to_lowercase()) {
                 let path = self.target.join(dir_name).join(on_disk);
-                if on_disk != name || !holds(&path, resource).at(&path)? {
+                if on_disk != name || !holds(&path, resource.sha256, resource.size).at(&path)? {
                     return Ok(false);
                 }
             }
@@ -543,6 +659,37 @@ impl Writer {
         })
     }
 
+    /// Whether the `picture`, if any, can have its name in the directory: nobody else has it, and a file there is
+    /// that picture or `earlier`, which the last export put there and nobody changed since.
+    fn picture_fits(
+        &self,
+        dir_name: &str,
+        asset: &Asset,
+        placed: &Placed,
+        picture: Option<&Picture>,
+        earlier: Option<&Written>,
+    ) -> Result<bool, ExportError> {
+        let (Some(name), Some(picture)) = (&placed.picture, picture) else { return Ok(true) };
+        let (dir, key) = (&self.dirs[dir_name], name.to_lowercase());
+        if dir.reserved.get(&key).is_some_and(|owner| *owner != asset.id)
+            || placed.files.iter().any(|file| file.to_lowercase() == key)
+        {
+            return Ok(false);
+        }
+        let Some(on_disk) = dir.on_disk.get(&key) else { return Ok(true) };
+        let path = self.target.join(dir_name).join(on_disk);
+        if on_disk != name {
+            return Ok(false);
+        }
+        if let Some(earlier) = earlier.filter(|earlier| earlier.name == *name) {
+            let is_same = earlier.sha256 == picture.sha256.to_string();
+            if (is_same && size_of(&path).at(&path)? == Some(earlier.size)) || earlier.is_at(&path).at(&path)? {
+                return Ok(true);
+            }
+        }
+        holds(&path, picture.sha256, picture.size).at(&path)
+    }
+
     /// Puts a resource's file in place: kept, moved from where the last export put it, linked or copied. `false` when
     /// its original cannot be found.
     fn put(
@@ -552,31 +699,14 @@ impl Writer {
         name: &str,
         earlier: Option<(&Entry, &Written)>,
     ) -> Result<bool, ExportError> {
-        let path = self.target.join(dir_name).join(name);
-        if let Some((entry, written)) = earlier {
-            let old = self.target.join(&entry.dir).join(&written.name);
-            if size_of(&old).at(&old)? == Some(written.size) {
-                if old == path {
-                    self.summary.unchanged += 1;
-                    return Ok(true);
-                }
-                if !path.exists() {
-                    std::fs::rename(&old, &path).at(&path)?;
-                    self.record(dir_name, name);
-                    self.summary.moved += 1;
-                    return Ok(true);
-                }
-            }
-        }
-        if holds(&path, resource).at(&path)? {
-            self.summary.unchanged += 1;
+        if self.is_in_place(dir_name, name, resource.sha256, resource.size, earlier)? {
             return Ok(true);
         }
+        let path = self.target.join(dir_name).join(name);
         let original = self.storage.original_path(resource.sha256);
         if !original.is_file() {
             return Ok(false);
         }
-        let dir = self.target.join(dir_name);
         if self.link && !self.summary.copied_instead_of_linked {
             std::fs::set_permissions(&original, Permissions::from_mode(0o444)).at(&original)?;
             match std::fs::hard_link(&original, &path) {
@@ -591,10 +721,8 @@ impl Writer {
                 Err(error) => return Err(ExportError::Io { path, error }),
             }
         }
-        if !self.space.fits_beside(&self.target, resource.size) {
-            return Err(ExportError::Io { path, error: io::ErrorKind::StorageFull.into() });
-        }
-        let mut temp = temp_in(&dir)?;
+        self.check_space(&path, resource.size)?;
+        let mut temp = temp_in(&self.target.join(dir_name))?;
         let mut source = File::open(&original).at(&original)?;
         io::copy(&mut source, temp.as_file_mut()).at(&path)?;
         temp.persist_noclobber(&path).map_err(|error| ExportError::Io { path: path.clone(), error: error.error })?;
@@ -603,12 +731,79 @@ impl Writer {
         Ok(true)
     }
 
+    /// Whether the file is in place already, moved from where the last export put it if need be.
+    fn is_in_place(
+        &mut self,
+        dir_name: &str,
+        name: &str,
+        sha256: Sha256,
+        size: u64,
+        earlier: Option<(&Entry, &Written)>,
+    ) -> Result<bool, ExportError> {
+        let path = self.target.join(dir_name).join(name);
+        if let Some((entry, written)) = earlier
+            && written.sha256 == sha256.to_string()
+        {
+            let old = self.target.join(&entry.dir).join(&written.name);
+            if size_of(&old).at(&old)? == Some(written.size) {
+                if old == path {
+                    self.summary.unchanged += 1;
+                    return Ok(true);
+                }
+                if !path.exists() {
+                    std::fs::rename(&old, &path).at(&path)?;
+                    self.record(dir_name, name);
+                    self.summary.moved += 1;
+                    return Ok(true);
+                }
+            }
+        }
+        if holds(&path, sha256, size).at(&path)? {
+            self.summary.unchanged += 1;
+            return Ok(true);
+        }
+        Ok(false)
+    }
+
+    /// Puts the picture of an edit in place, whose new `copy` replaces the one of the last export.
+    fn put_picture(
+        &mut self,
+        dir_name: &str,
+        name: &str,
+        picture: &Picture,
+        copy: Option<TempPath>,
+        earlier: Option<(&Entry, &Written)>,
+    ) -> Result<(), ExportError> {
+        if self.is_in_place(dir_name, name, picture.sha256, picture.size, earlier)? {
+            return Ok(());
+        }
+        let path = self.target.join(dir_name).join(name);
+        let Some(copy) = copy else { return Err(io::Error::from(io::ErrorKind::AlreadyExists)).at(&path) };
+        let replaces = earlier.is_some_and(|(entry, written)| entry.dir == dir_name && written.name == name);
+        let placed = if replaces { copy.persist(&path) } else { copy.persist_noclobber(&path) };
+        placed.map_err(|error| ExportError::Io { path: path.clone(), error: error.error })?;
+        self.record(dir_name, name);
+        self.summary.copied += 1;
+        Ok(())
+    }
+
+    /// Removes the picture the last export wrote, unless somebody changed it since.
+    fn remove_picture(&mut self, entry: &Entry, written: &Written) -> Result<(), ExportError> {
+        let path = self.target.join(&entry.dir).join(&written.name);
+        if written.is_at(&path).at(&path)? {
+            std::fs::remove_file(&path).at(&path)?;
+            self.dirs.entry(entry.dir.clone()).or_default().on_disk.remove(&written.name.to_lowercase());
+        }
+        Ok(())
+    }
+
     /// Writes the asset's sidecar unless it holds the same text already; moves the last export's sidecar first.
     fn put_sidecar(
         &mut self,
         dir_name: &str,
         placed: &Placed,
         asset: &Asset,
+        picture: Option<&Picture>,
         earlier: Option<PathBuf>,
     ) -> Result<(), ExportError> {
         let path = self.target.join(dir_name).join(&placed.sidecar);
@@ -620,7 +815,7 @@ impl Writer {
             std::fs::rename(&earlier, &path).at(&path)?;
             self.record(dir_name, &placed.sidecar);
         }
-        let text = sidecar(asset, &placed.files).at(&path)?.into_bytes();
+        let text = sidecar(asset, placed, picture).at(&path)?.into_bytes();
         match std::fs::read(&path) {
             Ok(existing) if existing == text => return Ok(()),
             Ok(_) | Err(_) => {}
@@ -645,9 +840,7 @@ impl Writer {
         let (dir, path) = (self.target.join(LOOKS), self.table_path(sha256));
         std::fs::create_dir_all(&dir).at(&dir)?;
         let text = cube.to_text(sha256);
-        if !self.space.fits_beside(&self.target, text.len() as u64) {
-            return Err(ExportError::Io { path, error: io::ErrorKind::StorageFull.into() });
-        }
+        self.check_space(&path, text.len() as u64)?;
         let mut temp = temp_in(&dir)?;
         io::Write::write_all(temp.as_file_mut(), text.as_bytes()).at(&path)?;
         temp.persist_noclobber(&path).map_err(|error| ExportError::Io { path, error: error.error })?;
@@ -672,24 +865,36 @@ impl Writer {
     }
 }
 
-/// The names of an asset's files and its sidecar in one directory.
+/// The names of an asset's files, the picture of its edit and its sidecar in one directory.
 struct Placed {
     files: Vec<String>,
+    picture: Option<String>,
     sidecar: String,
 }
 
 impl Placed {
-    /// `names`, with the number `n` when it is above 1.
-    fn numbered(names: &[Name], n: u32) -> Self {
-        Self {
-            files: names.iter().map(|name| name.numbered(n)).collect(),
-            sidecar: format!("{}.json", names[0].numbered(n)),
-        }
-    }
-
     fn all(&self) -> impl Iterator<Item = &String> {
-        self.files.iter().chain([&self.sidecar])
+        self.files.iter().chain(&self.picture).chain([&self.sidecar])
     }
+}
+
+/// The first names for the files of an asset that are free, all with the same number when they need one.
+fn place<E>(asset: &Asset, with_picture: bool, is_free: impl Fn(&Placed) -> Result<bool, E>) -> Result<Placed, E> {
+    let names = file_names(asset);
+    let mut n = 1;
+    loop {
+        let files: Vec<_> = names.iter().map(|name| name.numbered(n)).collect();
+        let picture = with_picture.then(|| names::edited(&files[0]));
+        let placed = Placed { sidecar: sidecar_name(&files[0]), picture, files };
+        if is_free(&placed)? {
+            return Ok(placed);
+        }
+        n += 1;
+    }
+}
+
+fn sidecar_name(file: &str) -> String {
+    format!("{file}.json")
 }
 
 /// A manifest's directories and names must be ones the export writes, since they become paths.
@@ -702,12 +907,7 @@ fn check(manifest: &Manifest) -> Result<(), ExportError> {
             || entry.dir.split_once('/').is_some_and(|(year, month)| {
                 year.len() == 4 && month.len() == 2 && year.bytes().chain(month.bytes()).all(|b| b.is_ascii_digit())
             });
-        let names_ok = entry
-            .files
-            .values()
-            .map(|written| written.name.as_str())
-            .chain([entry.sidecar.as_str()])
-            .all(names::is_safe);
+        let names_ok = entry.names().all(|name| names::is_safe(name));
         if !dir_ok || !names_ok {
             return Err(ExportError::Manifest(format!("an entry points outside the export: {}", entry.dir)));
         }
@@ -726,7 +926,8 @@ fn month(capture: Option<&Capture>) -> String {
 }
 
 /// The names of an asset's files, distinct within the asset: each original name, or the primary's stem with an
-/// extension from the media type; a second file of the same name gets its role after the stem.
+/// extension from the media type; a second file of the same name, or one that is called like the sidecar or the picture
+/// of an edit, gets its role after the stem.
 fn file_names(asset: &Asset) -> Vec<Name> {
     let primary = asset.resources.first();
     let fallback_stem =
@@ -752,17 +953,18 @@ fn file_names(asset: &Asset) -> Vec<Name> {
             let tag = if n == 2 { role.to_owned() } else { format!("{role}-{n}") };
             candidate = name.tagged(&tag);
         }
+        if names.is_empty() {
+            let first = candidate.numbered(1);
+            taken.extend([names::edited(&first).to_lowercase(), sidecar_name(&first).to_lowercase()]);
+        }
         names.push(candidate);
     }
     names
 }
 
-/// Whether `path` is a file with exactly the resource's bytes.
-fn holds(path: &Path, resource: &Resource) -> io::Result<bool> {
-    if size_of(path)? != Some(resource.size) {
-        return Ok(false);
-    }
-    Ok(Storage::hash_file(path)? == resource.sha256)
+/// Whether `path` is a file with exactly these bytes.
+fn holds(path: &Path, sha256: Sha256, size: u64) -> io::Result<bool> {
+    Ok(size_of(path)? == Some(size) && Storage::hash_file(path)? == sha256)
 }
 
 /// The size of the file at `path`; `None` when there is no file.
@@ -783,7 +985,7 @@ fn is_sidecar_of(path: &Path, asset: Uuid) -> bool {
 }
 
 fn temp_in(dir: &Path) -> Result<tempfile::NamedTempFile, ExportError> {
-    tempfile::Builder::new().prefix(TEMP_PREFIX).suffix(TEMP_SUFFIX).tempfile_in(dir).at(dir)
+    tempfile::Builder::new().prefix(TEMP_PREFIX).tempfile_in(dir).at(dir)
 }
 
 #[derive(Debug, Serialize)]
@@ -801,6 +1003,8 @@ struct Sidecar<'a> {
     camera: Option<&'a Camera>,
     #[serde(skip_serializing_if = "Option::is_none")]
     edit: Option<&'a PhotoEdit>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    edited_picture: Option<SidecarPicture>,
     #[serde(skip_serializing_if = "<[_]>::is_empty")]
     edit_history: &'a [EditHistoryEntry],
     /// Whether a user corrected what the file says about the time and the place.
@@ -809,6 +1013,25 @@ struct Sidecar<'a> {
     people: &'a [String],
     contributor: Contributor<'a>,
     resources: Vec<SidecarResource<'a>>,
+}
+
+/// The photo as the library shows it.
+#[derive(Debug, Serialize)]
+#[serde(tag = "state", rename_all = "camelCase")]
+enum SidecarPicture {
+    #[serde(rename_all = "camelCase")]
+    Ready {
+        file: String,
+        size: u64,
+        sha256: String,
+        /// The picture itself says nothing of time, place and camera, since they could not be written into it.
+        #[serde(skip_serializing_if = "std::ops::Not::not")]
+        metadata_failed: bool,
+    },
+    /// The server has yet to draw it, so the export has none.
+    Pending,
+    /// It could not be drawn, so the export has none.
+    Failed,
 }
 
 #[derive(Debug, Serialize)]
@@ -844,8 +1067,18 @@ fn offset_text(seconds: i32) -> String {
     format!("{sign}{:02}:{:02}", minutes / 60, minutes % 60)
 }
 
-/// The text of the sidecar of `asset`, whose files are called `files`.
-fn sidecar(asset: &Asset, files: &[String]) -> io::Result<String> {
+/// The text of the sidecar of `asset`, whose files have the names `placed`.
+fn sidecar(asset: &Asset, placed: &Placed, picture: Option<&Picture>) -> io::Result<String> {
+    let edited_picture = |edit: &Edit| match (&placed.picture, picture) {
+        (Some(file), Some(picture)) => SidecarPicture::Ready {
+            file: file.clone(),
+            size: picture.size,
+            sha256: picture.sha256.to_string(),
+            metadata_failed: picture.is_bare,
+        },
+        _ if edit.state == EditState::Failed => SidecarPicture::Failed,
+        _ => SidecarPicture::Pending,
+    };
     let sidecar = Sidecar {
         asset_id: asset.id,
         kind: &asset.kind,
@@ -860,7 +1093,8 @@ fn sidecar(asset: &Asset, files: &[String]) -> io::Result<String> {
         albums: &asset.albums,
         location: asset.location.as_ref(),
         camera: asset.camera.as_ref(),
-        edit: asset.edit.as_ref(),
+        edit: asset.edit.as_ref().map(|edit| &edit.settings),
+        edited_picture: asset.edit.as_ref().map(edited_picture),
         edit_history: &asset.history,
         capture_corrected: asset.capture_corrected,
         location_corrected: asset.location_corrected,
@@ -869,7 +1103,7 @@ fn sidecar(asset: &Asset, files: &[String]) -> io::Result<String> {
         resources: asset
             .resources
             .iter()
-            .zip(files)
+            .zip(&placed.files)
             .map(|(resource, file)| SidecarResource {
                 file,
                 role: resource.role,

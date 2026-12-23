@@ -52,9 +52,17 @@ impl ExifTool {
 
     /// Sets the EXIF orientation of a file Elea wrote itself.
     pub async fn write_orientation(&self, path: &Path, orientation: u8) -> Result<(), Error> {
+        self.write(path, &[format!("-IFD0:Orientation={orientation}")]).await
+    }
+
+    /// Runs the assignments `tags`, with numeric values and without line breaks, on a file Elea wrote itself. exiftool
+    /// writes another file and puts it in place, so an error leaves the file as it was.
+    pub async fn write(&self, path: &Path, tags: &[String]) -> Result<(), Error> {
         let path = argument(path)?;
-        let tag = format!("-IFD0:Orientation={orientation}");
-        let response = self.execute(&["-n", "-overwrite_original", &tag, path]).await?;
+        let mut args = vec!["-n", "-overwrite_original"];
+        args.extend(tags.iter().map(String::as_str));
+        args.push(path);
+        let response = self.execute(&args).await?;
         if String::from_utf8_lossy(&response.stdout).contains("1 image files updated") {
             Ok(())
         } else {

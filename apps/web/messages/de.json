@@ -525,7 +525,7 @@
   "export_title": "Alles mitnehmen",
   "export_description": "Lade eine ganze Mediathek herunter, um sie woanders aufzubewahren oder in ein anderes Programm umzuziehen. Hier wird nichts geändert oder gelöscht.",
   "export_holds_originals": "Jedes Foto und Video in seiner Originaldatei, mit RAW, Live-Photo-Video und mitgelieferten Bearbeitungen, in Ordnern nach Jahr und Monat",
-  "export_holds_edits": "Hier bearbeitete Fotos als Original; wie sie gedreht, zugeschnitten und in Licht und Farbe verändert sind, steht in der Textdatei",
+  "export_holds_edits": "Hier bearbeitete Fotos doppelt: als Original und daneben so, wie du sie siehst, mit Zuschnitt, Licht und Farbe, zum Beispiel als IMG_1234.edited.jpg; in der Textdatei steht, was geändert wurde und ob ein Bild noch fehlt",
   "export_holds_details": "Daneben je eine kleine Textdatei mit deinen Alben, Beschreibungen, Favoriten, korrigierten Zeiten und Orten und den Namen der Personen",
   "export_holds_not": "Nicht der Papierkorb und nichts darüber, wie Gesichter aussehen",
   "export_part_size": "Größe eines Teils",
@@ -556,7 +556,7 @@
     }
   ],
   "export_how": "Entpacke alle Teile in denselben Ordner. Bricht ein Download ab, setze ihn im Browser fort oder lade den Teil noch einmal. Der Ordner „checksums“ in jedem Teil nennt den Fingerabdruck (SHA-256) jeder Datei, so können Programme wie sha256sum prüfen, ob alles heil angekommen ist.",
-  "export_moment": "Die Teile enthalten die Mediathek vom {date}. Später hinzugekommene Fotos fehlen darin, und seitdem gelöschte werden ausgelassen. Bereite sie neu vor, um auch alles Neue zu bekommen.",
+  "export_moment": "Die Teile enthalten die Mediathek vom {date}. Später hinzugekommene Fotos fehlen darin, seitdem gelöschte werden ausgelassen, und seitdem bearbeitete sind noch wie vorher. Bereite sie neu vor, um auch alles Neue zu bekommen.",
   "export_until": "Du kannst sie bis zum {date} laden, nur du und nur, solange du angemeldet bist.",
   "export_delete": "Diese Teile entfernen",
   "export_delete_title": "Diese Teile entfernen?",
