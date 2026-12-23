@@ -3717,9 +3717,14 @@ export interface components {
             failed: number;
             /**
              * Format: int64
-             * @description Those that were there already, or are in the import more than once.
+             * @description Those that were there already.
              */
             present: number;
+            /**
+             * Format: int64
+             * @description Further copies of photos and videos in the import, such as those in the folders of a Takeout's albums.
+             */
+            repeated: number;
             /**
              * Format: int64
              * @description Those left out on purpose; the report says why.

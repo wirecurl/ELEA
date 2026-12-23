@@ -561,7 +561,7 @@ async fn a_takeout_comes_in_with_everything_google_knew() {
     let done = brought(&app, &anna, id_of(&ready), ALL).await;
 
     assert_eq!((done["state"].as_str(), &done["problem"]), (Some("done"), &Value::Null));
-    assert_eq!(progress(&done), json!({ "total": 8, "created": 3, "extended": 2, "present": 2, "failed": 1 }));
+    assert_eq!(progress(&done), json!({ "total": 8, "created": 3, "extended": 2, "repeated": 2, "failed": 1 }));
     assert_eq!(
         rows(&app, ASSETS).await,
         [
@@ -604,7 +604,7 @@ async fn another_import_of_the_same_adds_nothing_and_keeps_what_the_user_changed
     assert_eq!(found(&ready), expected);
     let done = brought(&app, &anna, id_of(&ready), ALL).await;
 
-    assert_eq!(progress(&done), json!({ "total": 8, "present": 7, "failed": 1 }));
+    assert_eq!(progress(&done), json!({ "total": 8, "present": 5, "repeated": 2, "failed": 1 }));
     assert_eq!(rows(&app, ASSETS).await, assets);
     assert_eq!(app.query_i64("SELECT count(*) FROM resources", []).await, resources);
     assert_eq!(app.query_i64("SELECT count(*) FROM albums", []).await, 2);
@@ -625,10 +625,8 @@ async fn a_part_that_comes_later_completes_what_the_first_ones_brought() {
     let ready = scanned(&app, &anna, vec![("takeout-002.zip", zipped(&both))]).await;
     let done = brought(&app, &anna, id_of(&ready), ALL).await;
 
-    assert_eq!(
-        progress(&done),
-        json!({ "total": 8, "present": 6, "extended": 1, "failed": 1 }).to_string().parse::<Value>().expect("JSON")
-    );
+    let expected = json!({ "total": 8, "present": 4, "repeated": 2, "extended": 1, "failed": 1 });
+    assert_eq!(progress(&done), expected);
     let assets = rows(&app, ASSETS).await;
     assert_eq!(assets.len(), 4);
     assert_eq!(assets[1], "Live.HEIC||00|2019-07-01T01:013600|51.5|paired_video photo");
@@ -776,7 +774,7 @@ async fn an_import_that_stopped_in_the_middle_brings_the_rest_once() {
     let done = work(&app, &anna, id_of(&ready)).await;
 
     assert_eq!(done["state"], "done");
-    assert_eq!(progress(&done), json!({ "total": 8, "created": 3, "extended": 2, "present": 2, "failed": 1 }));
+    assert_eq!(progress(&done), json!({ "total": 8, "created": 3, "extended": 2, "repeated": 2, "failed": 1 }));
     assert_eq!(app.query_i64("SELECT count(*) FROM assets", []).await, 3);
     assert_eq!(rows(&app, ALBUMS).await, ["Urlaub am Meer: Live.HEIC", "Urlaub am Meer: Strand.jpg"]);
 }
@@ -797,7 +795,7 @@ async fn a_full_disk_pauses_the_import_and_nothing_is_lost() {
     step(&app, &anna, id_of(&ready), "resume").await;
     let done = work(&app, &anna, id_of(&ready)).await;
     assert_eq!((done["state"].as_str(), &done["problem"]), (Some("done"), &Value::Null));
-    assert_eq!(progress(&done), json!({ "total": 8, "created": 3, "extended": 2, "present": 2, "failed": 1 }));
+    assert_eq!(progress(&done), json!({ "total": 8, "created": 3, "extended": 2, "repeated": 2, "failed": 1 }));
 }
 
 #[tokio::test]
@@ -950,7 +948,8 @@ async fn what_was_taken_back_comes_in_again() {
     let ready = preview_family(&app, &anna, &family).await;
     brought(&app, &anna, id_of(&ready), ALL).await;
     let (assets, albums) = (rows(&app, ASSETS).await, rows(&app, ALBUMS).await);
-    undone(&app, &anna, id_of(&ready)).await;
+    let back = undone(&app, &anna, id_of(&ready)).await;
+    assert_eq!(progress(&back), json!({ "total": 8, "undone": 5, "repeated": 2, "failed": 1 }));
     assert_eq!((rows(&app, NOT_TRASHED).await.len(), rows(&app, ALBUMS).await.len()), (0, 0));
 
     // From the trash.

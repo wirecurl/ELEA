@@ -16882,6 +16882,7 @@
           "created",
           "extended",
           "present",
+          "repeated",
           "skipped",
           "failed",
           "undone"
@@ -16907,7 +16908,13 @@
           "present": {
             "type": "integer",
             "format": "int64",
-            "description": "Those that were there already, or are in the import more than once.",
+            "description": "Those that were there already.",
+            "minimum": 0
+          },
+          "repeated": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Further copies of photos and videos in the import, such as those in the folders of a Takeout's albums.",
             "minimum": 0
           },
           "skipped": {

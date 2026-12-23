@@ -1627,8 +1627,10 @@ pub struct ImportProgress {
     pub created: u64,
     /// Files that joined a photo, such as its edited version or the video of a Live Photo.
     pub extended: u64,
-    /// Those that were there already, or are in the import more than once.
+    /// Those that were there already.
     pub present: u64,
+    /// Further copies of photos and videos in the import, such as those in the folders of a Takeout's albums.
+    pub repeated: u64,
     /// Those left out on purpose; the report says why.
     pub skipped: u64,
     pub failed: u64,

@@ -483,8 +483,8 @@ fn files(conn: &Connection, id: Uuid) -> rusqlite::Result<ImportFiles> {
 fn progress(conn: &Connection, id: Uuid) -> rusqlite::Result<ImportProgress> {
     let mut progress = ImportProgress::default();
     let mut statement = conn.prepare(
-        "SELECT outcome, count(*) FROM import_entries WHERE import_id = ?1 AND kind IN ('photo', 'video') \
-         GROUP BY outcome",
+        "SELECT iif(outcome IN ('present', 'undone') AND same_as IS NOT NULL, 'repeated', outcome) AS came, count(*) \
+         FROM import_entries WHERE import_id = ?1 AND kind IN ('photo', 'video') GROUP BY came",
     )?;
     let mut rows = statement.query([id.to_string()])?;
     while let Some(row) = rows.next()? {
@@ -494,6 +494,7 @@ fn progress(conn: &Connection, id: Uuid) -> rusqlite::Result<ImportProgress> {
             Some("created") => progress.created = count,
             Some("extended") => progress.extended = count,
             Some("present") => progress.present = count,
+            Some("repeated") => progress.repeated = count,
             Some("skipped") => progress.skipped = count,
             Some("failed") => progress.failed = count,
             Some("undone") => progress.undone = count,
