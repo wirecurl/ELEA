@@ -7,10 +7,15 @@ import Elea
 Menu {
     id: root
 
+    // As a submenu: whether the menu above shows a row for it.
+    property bool offered: true
+
     padding: 6
     margins: 8
     // Rows of submenus.
-    delegate: AppMenuItem {}
+    delegate: AppMenuItem {
+        visible: (subMenu as AppMenu)?.offered ?? true
+    }
     transformOrigin: Item.TopRight
 
     enter: Transition {

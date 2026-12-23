@@ -283,69 +283,108 @@ FocusScope {
         }
     }
 
-    // A change the server refused is undone, and one this account may not make is not made; this
-    // says so.
+    // What was done, with a way to take it back, and what the server or this account refused.
     Frost {
-        id: failure
-        property string message
+        id: message
+        property string text
         property string details
+        property string action
+        property var act: null
+        readonly property bool shown: messageTimer.running
+
+        function show(text: string, details: string, action = "", act = null) {
+            message.text = text
+            message.details = details
+            message.action = action
+            message.act = act
+            messageTimer.restart()
+        }
+
+        function fail(text: string, problem: int, details: string) {
+            // What the server said, when nothing more specific explains it.
+            show(text + " " + Library.describe(problem), problem === Library.Problem.Other ? details : "")
+        }
+
+        function takeAction() {
+            messageTimer.stop()
+            act()
+        }
+
         anchors.horizontalCenter: parent.horizontalCenter
         y: Theme.headerHeight + 12
-        width: Math.min(Math.max(failureText.implicitWidth, failureDetails.implicitWidth) + 48, parent.width - 2 * Theme.margin)
-        height: failureColumn.implicitHeight + 28
+        width: Math.min(Math.max(messageText.implicitWidth, messageDetails.implicitWidth) + messageRow.actionRoom + 48,
+                        parent.width - 2 * Theme.margin)
+        height: Math.max(48, messageColumn.implicitHeight + 28)
         radius: 22
         source: blurredScene
         backdrop: scene
         tint: root.frostTint
-        opacity: failureTimer.running ? 1 : 0
+        opacity: message.shown ? 1 : 0
         visible: opacity > 0
         Behavior on opacity { NumberAnimation { duration: Theme.slow } }
 
-        Column {
-            id: failureColumn
+        Row {
+            id: messageRow
+            readonly property real actionRoom: messageAction.visible ? messageAction.width + spacing : 0
             anchors.centerIn: parent
-            width: parent.width - 48
-            spacing: 2
+            spacing: 14
 
-            Label {
-                id: failureText
-                width: parent.width
-                text: failure.message
-                wrapMode: Text.Wrap
-                horizontalAlignment: Text.AlignHCenter
-                color: Theme.text
-                font.pixelSize: 14
-                font.weight: Font.Medium
+            Column {
+                id: messageColumn
+                anchors.verticalCenter: parent.verticalCenter
+                width: message.width - messageRow.actionRoom - 48
+                spacing: 2
+
+                Label {
+                    id: messageText
+                    width: parent.width
+                    text: message.text
+                    wrapMode: Text.Wrap
+                    horizontalAlignment: Text.AlignHCenter
+                    color: Theme.text
+                    font.pixelSize: 14
+                    font.weight: Font.Medium
+                }
+                Label {
+                    id: messageDetails
+                    width: parent.width
+                    visible: text !== ""
+                    text: message.details
+                    wrapMode: Text.Wrap
+                    horizontalAlignment: Text.AlignHCenter
+                    color: Theme.secondaryText
+                    font.pixelSize: 12
+                }
             }
-            Label {
-                id: failureDetails
-                width: parent.width
-                visible: text !== ""
-                text: failure.details
-                wrapMode: Text.Wrap
-                horizontalAlignment: Text.AlignHCenter
-                color: Theme.secondaryText
-                font.pixelSize: 12
+
+            IconButton {
+                id: messageAction
+                anchors.verticalCenter: parent.verticalCenter
+                height: 36
+                visible: message.action !== ""
+                text: message.action
+                fill: Theme.control
+                onClicked: message.takeAction()
             }
         }
 
         Timer {
-            id: failureTimer
+            id: messageTimer
             interval: 8000
         }
 
         Connections {
             target: Library
+            function onMoved(keys, shared, reversible) {
+                message.show(shared ? qsTr("%Ln item(s) moved to the shared library.", "", keys.length)
+                                    : qsTr("%Ln item(s) moved to your personal library.", "", keys.length),
+                             "", reversible ? qsTr("Undo") : "", () => Library.moveToLibrary(keys, !shared))
+            }
             function onChangeFailed(problem, details) {
-                failure.message = qsTr("The change was not saved.") + " " + Library.describe(problem)
-                // What the server said, when nothing more specific explains it.
-                failure.details = problem === Library.Problem.Other ? details : ""
-                failureTimer.restart()
+                message.fail(qsTr("The change was not saved."), problem, details)
             }
             function onSignOutFailed(problem, details) {
-                failure.message = qsTr("Could not sign out.") + " " + Library.describe(problem)
-                failure.details = problem === Library.Problem.Other ? details : ""
-                failureTimer.restart()
+                message.fail(qsTr("Could not sign out."), problem, details)
             }
         }
     }
@@ -407,6 +446,7 @@ FocusScope {
 
     Shortcut { sequences: [StandardKey.Back]; onActivated: root.goBack() }
     Shortcut { sequences: [StandardKey.Refresh]; onActivated: Library.refresh() }
+    Shortcut { sequences: [StandardKey.Undo]; enabled: message.shown && message.action !== ""; onActivated: message.takeAction() }
     Instantiator {
         id: sectionKeys
         model: root.destinations.length

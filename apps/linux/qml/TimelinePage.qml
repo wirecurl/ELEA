@@ -51,6 +51,8 @@ LibraryPage {
     readonly property bool inTrash: root.scope === Assets.Trash || root.inNotice
     // The trash, narrowed to what one notice names.
     readonly property bool inNotice: root.scope === Assets.Notice
+    // From the trash nothing moves.
+    readonly property bool canMove: Library.hasSharedLibrary && root.canChange && !root.inTrash
     readonly property bool inArchive: root.scope === Assets.Archive
     readonly property bool inAlbum: root.scope === Assets.Album
     // Albums, people, memories and searches show what they hold, whichever library it is in.
@@ -130,6 +132,11 @@ LibraryPage {
 
     function removeFromAlbum(target = root.target()) {
         Library.removeFromAlbum(root.scopeId, target.keys)
+        root.finish(target)
+    }
+
+    function move(shared: bool, target = root.target()) {
+        Library.moveToLibrary(target.keys, shared)
         root.finish(target)
     }
 
@@ -541,7 +548,7 @@ LibraryPage {
         width: parent.width
         height: Theme.headerHeight
         // Only the viewer hides its chrome; a timer left over from it must not hide the header.
-        opacity: !viewer.active || root.chromeVisible ? 1 : 0
+        opacity: !viewer.active || root.chromeVisible || viewerMoveMenu.visible ? 1 : 0
         visible: opacity > 0
         Behavior on opacity { NumberAnimation { duration: Theme.slow } }
 
@@ -653,6 +660,23 @@ LibraryPage {
                 tip: root.viewedFavorite ? qsTr("Unfavorite") : qsTr("Favorite")
                 Accessible.checked: root.viewedFavorite
                 onClicked: root.toggleFavorite()
+            }
+            IconButton {
+                id: moveButton
+                height: 44
+                visible: root.canMove
+                iconName: "people"
+                tip: qsTr("Move to Library (%1)").arg(moveKey.nativeText)
+                ToolTip.visible: hovered && !viewerMoveMenu.visible
+                onClicked: viewerMoveMenu.open()
+
+                MoveMenu {
+                    id: viewerMoveMenu
+                    x: moveButton.width - width
+                    y: moveButton.height + 6
+                    keys: () => root.target().keys
+                    onChosen: shared => root.move(shared)
+                }
             }
             IconButton {
                 height: 44
@@ -902,6 +926,20 @@ LibraryPage {
                 onClicked: root.toggleArchived()
             }
             Action {
+                visible: root.canMove
+                iconName: "people"
+                label: qsTr("Move to Library")
+                onClicked: pickedMoveMenu.open()
+
+                MoveMenu {
+                    id: pickedMoveMenu
+                    y: -height - 12
+                    transformOrigin: Item.Bottom
+                    keys: () => root.target().keys
+                    onChosen: shared => root.move(shared)
+                }
+            }
+            Action {
                 visible: root.inTrash
                 iconName: "back"
                 label: qsTr("Restore")
@@ -975,6 +1013,11 @@ LibraryPage {
             enabled: root.canChange
             text: root.inArchive ? qsTr("Unarchive") : qsTr("Archive")
             onTriggered: root.toggleArchived(photoMenu.target)
+        }
+        MoveMenu {
+            offered: root.canMove
+            keys: () => photoMenu.target.keys
+            onChosen: shared => root.move(shared, photoMenu.target)
         }
         AppMenuItem {
             visible: photoMenu.single
@@ -1069,6 +1112,7 @@ LibraryPage {
     Shortcut { id: deleteKey; sequences: [StandardKey.Delete, "Backspace"]; enabled: root.current && root.canChange && (viewer.active || picked.count > 0); onActivated: root.remove() }
     // As in Apple Photos.
     Shortcut { id: favoriteKey; sequence: "."; enabled: root.current && root.canChange && !root.inTrash && (viewer.active || picked.count > 0); onActivated: root.toggleFavorite() }
+    Shortcut { id: moveKey; sequence: "M"; enabled: root.current && root.canMove && (viewer.active || picked.count > 0); onActivated: viewer.active ? viewerMoveMenu.open() : pickedMoveMenu.open() }
     // As in the grid, the space bar opens and closes a photo; a video it plays and pauses.
     Shortcut { sequence: "Space"; enabled: root.current && viewer.active; onActivated: viewer.video ? viewer.togglePlayback() : viewer.close() }
     Shortcut { sequences: ["I", "Ctrl+I"]; enabled: root.current && viewer.active; onActivated: root.infoShown = !root.infoShown }

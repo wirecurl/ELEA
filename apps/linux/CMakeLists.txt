@@ -86,6 +86,7 @@ qt_add_qml_module(eleaui
         qml/SignInView.qml
         qml/Theme.qml
         qml/MonthHeading.qml
+        qml/MoveMenu.qml
         qml/AccountButton.qml
         qml/ConfirmDialog.qml
         qml/SegmentedControl.qml

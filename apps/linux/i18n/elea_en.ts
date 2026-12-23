@@ -183,6 +183,23 @@
     </message>
 </context>
 <context>
+    <name>Shell</name>
+    <message numerus="yes">
+        <source>%Ln item(s) moved to the shared library.</source>
+        <translation>
+            <numerusform>%Ln item moved to the shared library.</numerusform>
+            <numerusform>%Ln items moved to the shared library.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%Ln item(s) moved to your personal library.</source>
+        <translation>
+            <numerusform>%Ln item moved to your personal library.</numerusform>
+            <numerusform>%Ln items moved to your personal library.</numerusform>
+        </translation>
+    </message>
+</context>
+<context>
     <name>SignOutDialog</name>
     <message numerus="yes">
         <source>%Ln change(s) not yet sent to the server will be lost.</source>

@@ -248,6 +248,25 @@
     </message>
 </context>
 <context>
+    <name>MoveMenu</name>
+    <message>
+        <source>Move to Library</source>
+        <translation>In Mediathek verschieben</translation>
+    </message>
+    <message>
+        <source>Shared Library</source>
+        <translation>Geteilte Mediathek</translation>
+    </message>
+    <message>
+        <source>Personal Library</source>
+        <translation>Persönliche Mediathek</translation>
+    </message>
+    <message>
+        <source>Only the person who added a photo to the shared library can move it back.</source>
+        <translation>Nur wer ein Foto zur geteilten Mediathek beigetragen hat, kann es zurückholen.</translation>
+    </message>
+</context>
+<context>
     <name>NoticesButton</name>
     <message numerus="yes">
         <source>Notifications, %Ln new</source>
@@ -597,6 +616,24 @@
         <source>Zoom in (%1)</source>
         <translation>Vergrößern (%1)</translation>
     </message>
+    <message numerus="yes">
+        <source>%Ln item(s) moved to the shared library.</source>
+        <translation>
+            <numerusform>%Ln Objekt in die geteilte Mediathek verschoben.</numerusform>
+            <numerusform>%Ln Objekte in die geteilte Mediathek verschoben.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%Ln item(s) moved to your personal library.</source>
+        <translation>
+            <numerusform>%Ln Objekt in deine persönliche Mediathek verschoben.</numerusform>
+            <numerusform>%Ln Objekte in deine persönliche Mediathek verschoben.</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Undo</source>
+        <translation>Rückgängig</translation>
+    </message>
     <message>
         <source>The change was not saved.</source>
         <translation>Die Änderung wurde nicht gespeichert.</translation>
@@ -879,6 +916,10 @@
         <translation>Favorisieren</translation>
     </message>
     <message>
+        <source>Move to Library (%1)</source>
+        <translation>In Mediathek verschieben (%1)</translation>
+    </message>
+    <message>
         <source>Restore</source>
         <translation>Wiederherstellen</translation>
     </message>
@@ -961,6 +1002,10 @@
     <message>
         <source>Archive</source>
         <translation>Archivieren</translation>
+    </message>
+    <message>
+        <source>Move to Library</source>
+        <translation>In Mediathek verschieben</translation>
     </message>
     <message numerus="yes">
         <source>%Ln item(s) selected</source>

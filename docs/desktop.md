@@ -97,9 +97,9 @@ The store holds assets with their metadata, albums and their assets, people, mem
 ## Changes
 
 - Every change (favourite, archive, trash, restore, delete for good, album edits, description, moves between the
-  libraries) is written to a persistent queue and applied to the store optimistically in the same transaction. The queue is sent in order with retries; a
-  permanent failure reverts the local change and shows an error. A refresh applies the changes the server did
-  not have when it began again on top, so the store never jumps back.
+  libraries) is written to a persistent queue and applied to the store optimistically in the same transaction. The
+  queue is sent in order with retries; a permanent failure reverts the local change and shows an error. A refresh
+  applies the changes the server did not have when it began again on top, so the store never jumps back.
 - **Elea commands.** A change goes to `POST /api/commands` under a UUIDv7 that is stored with the queued change
   before it is first sent, so a retry after a crash or a lost answer is applied once. A change of more than 1,000
   assets is queued as several commands. The server applies a command to all its assets or none: a refusal
@@ -140,6 +140,8 @@ On an Elea server the user has a personal library and may be a member of the sha
 - Both together show a personal asset once: it is left out while an asset of the shared library that is not
   archived or in the trash holds a file with the same SHA-256 as the personal asset's primary resource.
 - The info panel names the library and, in the shared library, who added the asset.
+- **Move to Library** in the selection bar, the context menu and the viewer (key `M`) moves assets to the shared
+  library and back; the message that follows takes it back. What someone else added stays, and the menu says why.
 
 ## Notices
 
