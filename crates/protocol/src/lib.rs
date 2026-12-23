@@ -20,7 +20,7 @@ pub use adjustments::{
 };
 pub use edit::{
     AssetEdit, CropArea, EditAction, EditAuthor, EditHistory, EditHistoryEntry, EditRendering, EditState, EditStep,
-    MAX_STRAIGHTEN, MIN_CROP, PhotoEdit, PixelArea,
+    EditStyle, MAX_STRAIGHTEN, MIN_CROP, PhotoEdit, PixelArea,
 };
 pub use presets::{
     Preset, PresetCreate, PresetFailure, PresetFailureReason, PresetImport, PresetMove, PresetNote, PresetNoteKind,
@@ -2924,6 +2924,10 @@ pub struct PhotoEditChange {
     pub asset_id: Uuid,
     #[serde(with = "edit::StrictEdit")]
     pub edit: PhotoEdit,
+    /// The style that is in the light and colour of `edit`. Left out, the one the photo has stays for as long as
+    /// `edit` does not change them.
+    #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "edit::strict_style")]
+    pub style: Option<EditStyle>,
     /// What the photo went through in the editor since the edit it had, at most 200 steps, the last of them `edit`.
     #[serde(default, skip_serializing_if = "Vec::is_empty", deserialize_with = "edit::strict_steps")]
     pub steps: Vec<EditStep>,
@@ -2958,8 +2962,8 @@ pub struct PhotosAdjustment {
 pub enum AdjustmentMode {
     /// All of it: the photos look like the one the settings are from.
     Replace,
-    /// All but what is right for that one photo: exposure and white balance stay where the new settings have none, and
-    /// settings that are nothing but a look replace only the look.
+    /// A style laid on what the user made of the photo, in the place of the style it has: exposure and white balance
+    /// stay where the new settings have none, and settings that are nothing but a look replace only the look.
     Style,
 }
 

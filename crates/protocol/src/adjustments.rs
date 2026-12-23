@@ -272,6 +272,29 @@ impl Adjustments {
         is_neutral(self)
     }
 
+    /// Whether both are the same but for what rounding does.
+    #[must_use]
+    pub fn is_nearly(&self, other: &Self) -> bool {
+        const ROUNDING: f64 = 1e-6;
+        let look = |settings: &Self| settings.look.as_ref().map(|look| (look.name.clone(), look.lut.clone()));
+        let points = |settings: &Self| settings.curves.all().map(Vec::len);
+        let (numbers, others) = (self.numbers(), other.numbers());
+        look(self) == look(other)
+            && points(self) == points(other)
+            && numbers.iter().zip(&others).all(|(a, b)| (a - b).abs() <= ROUNDING)
+    }
+
+    /// Everything that is a number, those of curves and a look last.
+    fn numbers(&self) -> Vec<f64> {
+        let mut numbers = vec![self.exposure, self.grading.balance, self.grading.blending];
+        numbers.extend(self.clone().amounts_mut().map(|amount| *amount));
+        numbers.extend(self.ranges.all().iter().flat_map(|range| [range.hue, range.saturation, range.luminance]));
+        numbers.extend(self.grading.all().iter().flat_map(|tone| [tone.hue, tone.saturation, tone.luminance]));
+        numbers.extend(self.curves.all().into_iter().flatten().flat_map(|point| [point.x, point.y]));
+        numbers.extend(self.look.as_ref().map(|look| look.strength));
+        numbers
+    }
+
     /// Whether all numbers are in their ranges. That a look exists is not checked.
     #[must_use]
     pub fn is_valid(&self) -> bool {
@@ -359,6 +382,8 @@ impl Adjustments {
     /// The settings `strength` percent of the way to `fitted`, which are these with a style and what the photo needs for
     /// it. At 0 they are these. Curves, grading and a look that take the place of others do so at once and only then
     /// grow, since there is nothing between two of them.
+    ///
+    /// `towards-cases.json` beside this crate's manifest holds examples.
     #[must_use]
     pub fn towards(&self, fitted: &Self, strength: f64) -> Self {
         let part = (strength / 100.0).clamp(0.0, 1.0);
@@ -698,6 +723,57 @@ mod tests {
             serde_json::from_str(include_str!("../style-cases.json")).expect("the cases are readable");
         for Case { name, settings, strength, current, result } in cases {
             assert_eq!(settings.styled(strength, &current), result, "{name}");
+        }
+    }
+
+    /// The file is for the tests of other clients.
+    #[test]
+    fn the_shared_cases_of_the_way_to_fitted_settings_hold() {
+        #[derive(Deserialize)]
+        struct Case {
+            name: String,
+            own: Adjustments,
+            fitted: Adjustments,
+            strength: f64,
+            result: Adjustments,
+        }
+        let cases: Vec<Case> =
+            serde_json::from_str(include_str!("../towards-cases.json")).expect("the cases are readable");
+        for Case { name, own, fitted, strength, result } in cases {
+            assert_eq!(own.towards(&fitted, strength), result, "{name}");
+        }
+    }
+
+    #[test]
+    fn only_rounding_makes_no_difference() {
+        let all = adjustments(everything());
+        for path in [
+            "/exposure",
+            "/tint",
+            "/curves/blue/1/y",
+            "/ranges/purple/luminance",
+            "/grading/global/saturation",
+            "/grading/blending",
+            "/look/strength",
+        ] {
+            let moved = |by: f64| {
+                let mut value = everything();
+                let number = value.pointer_mut(path).expect("there");
+                *number = json!(number.as_f64().expect("a number") - by);
+                adjustments(value)
+            };
+            assert!(all.is_nearly(&moved(1e-9)), "{path}");
+            assert!(!all.is_nearly(&moved(0.01)), "{path}");
+        }
+        for (path, other) in [
+            ("/look/name", json!("Another film")),
+            ("/look/lut", json!("1".repeat(64))),
+            ("/curves/red", json!([])),
+            ("/look", json!(null)),
+        ] {
+            let mut value = everything();
+            *value.pointer_mut(path).expect("there") = other;
+            assert!(!all.is_nearly(&adjustments(value)), "{path}");
         }
     }
 }

@@ -56,6 +56,7 @@ pub(super) const MIGRATIONS: &[Migration] = &[
     migration!("0030_imports"),
     migration!("0031_shared_albums"),
     migration!("0032_smart_albums"),
+    migration!("0033_edit_styles"),
 ];
 
 /// Brings the schema to `target` (at most `migrations.len()`), up or down one migration at a time.
@@ -567,6 +568,38 @@ mod tests {
 
         migrate_to(&mut conn, MIGRATIONS, after - 1).expect("down");
         assert_eq!(replaced(&conn), before);
+    }
+
+    #[test]
+    fn edits_keep_their_settings_when_styles_come_and_go() {
+        let after =
+            MIGRATIONS.iter().position(|migration| migration.name.ends_with("_edit_styles")).expect("listed") + 1;
+        let mut conn = database_at(after - 1);
+        conn.execute_batch(
+            r#"INSERT INTO users (id, username, name, password_hash, is_admin, created_at, seq)
+                 VALUES ('u', 'u', 'U', 'hash', 0, 0, 1);
+               INSERT INTO libraries (id, kind, owner_id, created_at, seq) VALUES ('l', 'personal', 'u', 0, 1);
+               INSERT INTO assets (id, library_id, contributor_id, kind, camera_photo, created_at, seq)
+                 VALUES ('a', 'l', 'u', 'image', 0, 0, 1);
+               INSERT INTO edits (asset_id, settings, state) VALUES ('a', '{"t":4}', 'pending');
+               INSERT INTO edit_history (asset_id, created_at, action, settings, steps)
+                 VALUES ('a', 5, 'edited', '{"t":4}', '[]');"#,
+        )
+        .expect("rows");
+        let before = rows(&conn, after - 1);
+
+        migrate_to(&mut conn, MIGRATIONS, after).expect("up");
+
+        for table in ["edits", "edit_history"] {
+            let styles: i64 = conn
+                .query_row(&format!("SELECT count(*) FROM {table} WHERE style IS NOT NULL"), [], |row| row.get(0))
+                .expect("a number");
+            assert_eq!(styles, 0, "{table}");
+            assert!(conn.execute(&format!("UPDATE {table} SET style = '{{'"), []).is_err(), "{table}");
+            conn.execute(&format!("UPDATE {table} SET style = '{{}}'"), []).expect("a style");
+        }
+        migrate_to(&mut conn, MIGRATIONS, after - 1).expect("down");
+        assert_eq!(rows(&conn, after - 1), before);
     }
 
     #[test]

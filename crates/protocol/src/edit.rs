@@ -81,10 +81,67 @@ pub struct PixelArea {
 #[serde(rename_all = "camelCase")]
 pub struct AssetEdit {
     pub settings: PhotoEdit,
+    /// Missing when nobody laid one on the photo, or it was exchanged for other light and colour since.
+    pub style: Option<EditStyle>,
     pub state: EditState,
     /// The picture the asset shows now. While `state` is not `ready` it is of the settings before, and missing when
     /// there were none: then the asset shows its file as it is.
     pub rendering: Option<EditRendering>,
+}
+
+/// A look or preset that was laid on a photo, or the correction of its light and colour without one.
+///
+/// The photo has the adjustments `strength` percent of the way from `own` to `fitted`, where the server defines what
+/// that is (`towards-cases.json` beside this crate's manifest holds examples). So the strength can still be changed, and
+/// another style takes the place of this one instead of adding to it. What a user changes by hand under a style changes
+/// in both `own` and `fitted`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct EditStyle {
+    /// The look or preset itself, left out for the correction alone.
+    #[serde(default, skip_serializing_if = "Adjustments::is_neutral")]
+    #[schema(required = false)]
+    pub adjustments: Adjustments,
+    /// The name of the preset, if it is one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    /// Whether it was laid on the photo exactly as it is instead of fitted to it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[schema(required = false)]
+    pub exact: bool,
+    /// 0 to 100 percent.
+    pub strength: f64,
+    /// Light and colour of the photo without the style.
+    #[serde(default, skip_serializing_if = "Adjustments::is_neutral")]
+    #[schema(required = false)]
+    pub own: Adjustments,
+    /// Light and colour with all of the style.
+    #[serde(default, skip_serializing_if = "Adjustments::is_neutral")]
+    #[schema(required = false)]
+    pub fitted: Adjustments,
+}
+
+impl EditStyle {
+    /// Light and colour of the photo with the style.
+    #[must_use]
+    pub fn result(&self) -> Adjustments {
+        self.own.towards(&self.fitted, self.strength)
+    }
+
+    /// Whether all numbers are in their ranges and `result` is what comes out, as far as another client's arithmetic
+    /// tells. That looks exist is not checked.
+    #[must_use]
+    pub fn is_valid(&self, result: &Adjustments) -> bool {
+        (0.0..=100.0).contains(&self.strength)
+            && self.all().into_iter().all(Adjustments::is_valid)
+            && self.result().is_nearly(result)
+    }
+
+    /// All settings it holds.
+    #[must_use]
+    pub fn all(&self) -> [&Adjustments; 3] {
+        [&self.adjustments, &self.own, &self.fitted]
+    }
 }
 
 /// Whether an asset shows its edit.
@@ -121,6 +178,9 @@ pub struct EditRendering {
 #[serde(rename_all = "camelCase")]
 pub struct EditStep {
     pub edit: PhotoEdit,
+    /// The style that is in the edit's light and colour.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub style: Option<EditStyle>,
     /// The preset the step applied, if it did.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
@@ -147,6 +207,8 @@ pub struct EditHistoryEntry {
     pub created_at: OffsetDateTime,
     /// What the photo showed from then on; missing when that was its file.
     pub edit: Option<PhotoEdit>,
+    /// The style that is in its light and colour.
+    pub style: Option<EditStyle>,
     /// What it went through in the editor before, the last of them `edit`. A few in between are left out when there
     /// were many. Empty when there was only the one.
     pub steps: Vec<EditStep>,
@@ -202,10 +264,39 @@ pub(crate) fn strict_steps<'de, D: Deserializer<'de>>(deserializer: D) -> Result
     struct StrictStep {
         #[serde(with = "StrictEdit")]
         edit: PhotoEdit,
+        #[serde(default, deserialize_with = "strict_style")]
+        style: Option<EditStyle>,
         name: Option<String>,
     }
     let steps = Vec::<StrictStep>::deserialize(deserializer)?;
-    Ok(steps.into_iter().map(|StrictStep { edit, name }| EditStep { edit, name }).collect())
+    Ok(steps.into_iter().map(|StrictStep { edit, style, name }| EditStep { edit, style, name }).collect())
+}
+
+/// A style that refuses fields it does not know, too.
+pub(crate) fn strict_style<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<EditStyle>, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase", deny_unknown_fields)]
+    struct StrictStyle {
+        #[serde(default, deserialize_with = "strict::adjustments")]
+        adjustments: Adjustments,
+        name: Option<String>,
+        #[serde(default)]
+        exact: bool,
+        strength: f64,
+        #[serde(default, deserialize_with = "strict::adjustments")]
+        own: Adjustments,
+        #[serde(default, deserialize_with = "strict::adjustments")]
+        fitted: Adjustments,
+    }
+    let style = Option::<StrictStyle>::deserialize(deserializer)?;
+    Ok(style.map(|StrictStyle { adjustments, name, exact, strength, own, fitted }| EditStyle {
+        adjustments,
+        name,
+        exact,
+        strength,
+        own,
+        fitted,
+    }))
 }
 
 #[derive(Serialize, Deserialize)]
@@ -375,6 +466,45 @@ mod tests {
         let sides = |area: CropArea| [area.left, area.top, area.width, area.height];
         let near = sides(actual).iter().zip(sides(expected)).all(|(a, b)| (a - b).abs() < 1e-9);
         assert!(near, "{actual:?} is not {expected:?}");
+    }
+
+    #[test]
+    fn a_style_is_valid_only_with_the_light_and_colour_it_leads_to() {
+        let exposure = |exposure: f64| Adjustments { exposure, ..Adjustments::default() };
+        let style = EditStyle {
+            adjustments: Adjustments::default(),
+            name: None,
+            exact: false,
+            strength: 50.0,
+            own: exposure(1.0),
+            fitted: exposure(2.0),
+        };
+        assert_eq!(style.result(), exposure(1.5));
+        assert!(style.is_valid(&exposure(1.5 + 1e-12)), "other clients round differently");
+        assert!(!style.is_valid(&exposure(1.6)));
+        assert!(!EditStyle { strength: 101.0, ..style.clone() }.is_valid(&exposure(2.0)));
+        assert!(!EditStyle { strength: f64::NAN, ..style.clone() }.is_valid(&exposure(1.0)));
+        assert!(!EditStyle { fitted: exposure(9.0), ..style.clone() }.is_valid(&exposure(5.0)));
+        assert!(!EditStyle { adjustments: exposure(9.0), ..style }.is_valid(&exposure(1.5)));
+    }
+
+    #[test]
+    fn a_style_refuses_fields_it_does_not_know_only_in_requests() {
+        #[derive(Debug, Deserialize)]
+        struct Request {
+            #[serde(default, deserialize_with = "strict_style")]
+            style: Option<EditStyle>,
+        }
+        let known = json!({ "strength": 50.0, "own": { "exposure": 1.0 } });
+        let style: EditStyle = serde_json::from_value(known.clone()).expect("a style");
+        assert_eq!(serde_json::to_value(&style).expect("JSON"), known, "what is neutral is left out");
+        let read = |style: &serde_json::Value| serde_json::from_value::<Request>(json!({ "style": style }));
+        assert_eq!(read(&known).expect("known fields only").style, Some(style));
+        assert_eq!(serde_json::from_value::<Request>(json!({})).expect("no style").style, None);
+        for unknown in [json!({ "strength": 50.0, "a": 1 }), json!({ "strength": 50.0, "fitted": { "clarity": 5 } })] {
+            assert!(serde_json::from_value::<EditStyle>(unknown.clone()).is_ok(), "{unknown}");
+            assert!(read(&unknown).is_err(), "{unknown}");
+        }
     }
 
     #[test]

@@ -2766,6 +2766,7 @@ export interface components {
             rendering?: components["schemas"]["EditRendering"] | null;
             settings: components["schemas"]["PhotoEdit"];
             state: components["schemas"]["EditState"];
+            style?: components["schemas"]["EditStyle"] | null;
         };
         /**
          * @description A face in a photo. The box is in fractions of the photo's width and height as displayed. In an edited photo it is
@@ -3498,6 +3499,7 @@ export interface components {
              *     were many. Empty when there was only the one.
              */
             steps: components["schemas"]["EditStep"][];
+            style?: components["schemas"]["EditStyle"] | null;
             /** @description Whether it was undone since. The undo has an entry of its own unless a later edit stayed. */
             undone: boolean;
         };
@@ -3537,6 +3539,32 @@ export interface components {
             edit: components["schemas"]["PhotoEdit"];
             /** @description The preset the step applied, if it did. */
             name?: string | null;
+            style?: components["schemas"]["EditStyle"] | null;
+        };
+        /**
+         * @description A look or preset that was laid on a photo, or the correction of its light and colour without one.
+         *
+         *     The photo has the adjustments `strength` percent of the way from `own` to `fitted`, where the server defines what
+         *     that is (`towards-cases.json` beside this crate's manifest holds examples). So the strength can still be changed, and
+         *     another style takes the place of this one instead of adding to it. What a user changes by hand under a style changes
+         *     in both `own` and `fitted`.
+         */
+        EditStyle: {
+            /** @description The look or preset itself, left out for the correction alone. */
+            adjustments?: components["schemas"]["Adjustments"];
+            /** @description Whether it was laid on the photo exactly as it is instead of fitted to it. */
+            exact?: boolean;
+            /** @description Light and colour with all of the style. */
+            fitted?: components["schemas"]["Adjustments"];
+            /** @description The name of the preset, if it is one. */
+            name?: string | null;
+            /** @description Light and colour of the photo without the style. */
+            own?: components["schemas"]["Adjustments"];
+            /**
+             * Format: double
+             * @description 0 to 100 percent.
+             */
+            strength: number;
         };
         /** @description The body of every error response. Clients map `error` to translated text; `message` is for logs. */
         ErrorBody: {
@@ -4805,6 +4833,7 @@ export interface components {
             edit: components["schemas"]["PhotoEdit"];
             /** @description What the photo went through in the editor since the edit it had, at most 200 steps, the last of them `edit`. */
             steps?: components["schemas"]["EditStep"][];
+            style?: components["schemas"]["EditStyle"] | null;
         };
         PhotoEditUndo: {
             /**
@@ -5874,6 +5903,7 @@ export type EditHistoryEntry = components['schemas']['EditHistoryEntry'];
 export type EditRendering = components['schemas']['EditRendering'];
 export type EditState = components['schemas']['EditState'];
 export type EditStep = components['schemas']['EditStep'];
+export type EditStyle = components['schemas']['EditStyle'];
 export type ErrorBody = components['schemas']['ErrorBody'];
 export type Export = components['schemas']['Export'];
 export type ExportCreate = components['schemas']['ExportCreate'];
@@ -9933,7 +9963,7 @@ export interface operations {
                     "application/json": components["schemas"]["CommandResult"];
                 };
             };
-            /** @description `invalid_request`, `invalid_caption`, `invalid_album_name`, `invalid_album_rule`, `invalid_person_name`, `invalid_face_place`, `invalid_preset_name`, `invalid_capture_offset`, `invalid_location`, or `invalid_edit` when an edit's numbers are out of range or its crop reaches outside the photo, `unknown_look` when the server does not have its look; `invalid_capture_time` lists in `assetIds` the assets that would be shifted out of range. Nothing changed */
+            /** @description `invalid_request`, `invalid_caption`, `invalid_album_name`, `invalid_album_rule`, `invalid_person_name`, `invalid_face_place`, `invalid_preset_name`, `invalid_capture_offset`, `invalid_location`, or `invalid_edit` when an edit's numbers are out of range, its crop reaches outside the photo or its style does not lead to it, `unknown_look` when the server does not have its look; `invalid_capture_time` lists in `assetIds` the assets that would be shifted out of range. Nothing changed */
             400: {
                 headers: {
                     [name: string]: unknown;

@@ -482,7 +482,7 @@ fn edits(conn: &Connection) -> rusqlite::Result<Vec<Uuid>> {
         conn,
         "SELECT a.id FROM snapshot.assets a JOIN main.assets m ON m.id = a.id \
            LEFT JOIN snapshot.edits s ON s.asset_id = a.id LEFT JOIN main.edits e ON e.asset_id = a.id \
-         WHERE s.settings IS NOT e.settings",
+         WHERE s.settings IS NOT e.settings OR s.style IS NOT e.style",
     )?;
     conn.execute(
         "DELETE FROM main.edits WHERE asset_id IN (SELECT id FROM snapshot.assets) \
@@ -490,10 +490,12 @@ fn edits(conn: &Connection) -> rusqlite::Result<Vec<Uuid>> {
         [],
     )?;
     conn.execute(
-        "INSERT INTO main.edits (asset_id, settings, state) SELECT asset_id, settings, 'pending' FROM snapshot.edits \
+        "INSERT INTO main.edits (asset_id, settings, style, state) \
+           SELECT asset_id, settings, style, 'pending' FROM snapshot.edits \
            WHERE asset_id IN (SELECT id FROM main.assets) \
-         ON CONFLICT (asset_id) DO UPDATE SET settings = excluded.settings, \
-           state = iif(rendered_settings IS excluded.settings, 'ready', 'pending') WHERE settings <> excluded.settings",
+         ON CONFLICT (asset_id) DO UPDATE SET settings = excluded.settings, style = excluded.style, \
+           state = iif(rendered_settings IS excluded.settings, 'ready', 'pending') \
+         WHERE settings <> excluded.settings OR style IS NOT excluded.style",
         [],
     )?;
     Ok(changed)

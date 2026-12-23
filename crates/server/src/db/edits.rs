@@ -7,10 +7,12 @@
 use axum::http::StatusCode;
 use elea_protocol::{
     AdjustmentMode, Adjustments, AssetEdit, AssetResource, CropArea, EditAction, EditRendering, EditState, EditStep,
-    Look, PhotoEdit, PhotosAdjustment, ResourceRole,
+    EditStyle, Look, PhotoEdit, PhotosAdjustment, ResourceRole,
 };
 use rusqlite::types::Type;
 use rusqlite::{Connection, OptionalExtension, Row};
+use serde::Serialize;
+use serde::de::DeserializeOwned;
 use uuid::Uuid;
 
 use super::assets::{DisplaySource, SHOWN_FIRST, display_source, optional_uuid, sha256};
@@ -43,9 +45,68 @@ macro_rules! shows_edit {
 }
 pub(super) use shows_edit;
 
+/// The settings a photo is shown by, and the style that is in them.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Shown {
+    pub settings: PhotoEdit,
+    pub style: Option<EditStyle>,
+}
+
+impl Shown {
+    fn as_its_file() -> Self {
+        Self { settings: PhotoEdit::none(), style: None }
+    }
+
+    /// Light and colour without the style.
+    pub fn own(&self) -> &Adjustments {
+        self.style.as_ref().map_or(&self.settings.adjustments, |style| &style.own)
+    }
+}
+
 /// Sets the edit of a photo, which went through `steps`, and returns whether that changed it.
-pub fn set(conn: &Connection, by: &Author, asset: Uuid, edit: PhotoEdit, steps: &[EditStep]) -> Result<bool, Error> {
+pub fn set(conn: &Connection, by: &Author, asset: Uuid, edit: Shown, steps: &[EditStep]) -> Result<bool, Error> {
     check_photos(conn, &[asset])?;
+    check_edits(conn, by.user, asset, steps.iter().map(|step| &step.edit).chain([&edit.settings]))?;
+    for (style, edit) in steps.iter().map(|step| (&step.style, &step.edit)).chain([(&edit.style, &edit.settings)]) {
+        let Some(style) = style else { continue };
+        if !style.is_valid(&edit.adjustments) {
+            return Err(Error::bad_request("invalid_edit", "the style does not lead to the light and colour"));
+        }
+        for adjustments in style.all() {
+            check_look(conn, by.user, adjustments)?;
+        }
+    }
+    let action = if edit.settings == PhotoEdit::none() { EditAction::Reset } else { EditAction::Edited };
+    let style = match edit.style {
+        Some(style) => Some(style),
+        // An app that does not know of styles turns and crops without losing them.
+        None => current(conn, asset)?
+            .filter(|before| before.settings.adjustments == edit.settings.adjustments)
+            .and_then(|before| before.style),
+    };
+    let edit = Shown { style, ..edit };
+    Ok(change(conn, by, asset, Change { action, name: None, steps }, Some(edit), next_seq(conn)?)?)
+}
+
+/// Refuses with `invalid_edit` when an edit does not fit the photo, and as [`check_look`] does.
+pub fn check_edits<'a>(
+    conn: &Connection,
+    user: Uuid,
+    asset: Uuid,
+    edits: impl IntoIterator<Item = &'a PhotoEdit>,
+) -> Result<(), Error> {
+    let size = size(conn, asset)?;
+    for edit in edits {
+        if !size.is_some_and(|(width, height)| edit.is_valid(width, height)) {
+            return Err(Error::bad_request("invalid_edit", "the edit does not fit the photo"));
+        }
+        check_look(conn, user, &edit.adjustments)?;
+    }
+    Ok(())
+}
+
+/// The size of the photo as its file is displayed.
+pub fn size(conn: &Connection, asset: Uuid) -> rusqlite::Result<Option<(u32, u32)>> {
     let size: Option<(Option<u32>, Option<u32>)> = conn
         .query_row(
             &format!(
@@ -56,15 +117,7 @@ pub fn set(conn: &Connection, by: &Author, asset: Uuid, edit: PhotoEdit, steps: 
             |row| Ok((row.get(0)?, row.get(1)?)),
         )
         .optional()?;
-    for edit in steps.iter().map(|step| &step.edit).chain([&edit]) {
-        let valid = matches!(size, Some((Some(width), Some(height))) if edit.is_valid(width, height));
-        if !valid {
-            return Err(Error::bad_request("invalid_edit", "the edit does not fit the photo"));
-        }
-        check_look(conn, by.user, &edit.adjustments)?;
-    }
-    let action = if edit == PhotoEdit::none() { EditAction::Reset } else { EditAction::Edited };
-    Ok(change(conn, by, asset, Change { action, name: None, steps }, Some(edit), next_seq(conn)?)?)
+    Ok(size.and_then(|(width, height)| width.zip(height)))
 }
 
 /// Changes light and colour of photos and returns those it changed.
@@ -76,13 +129,23 @@ pub fn adjust(conn: &Connection, by: &Author, wanted: &PhotosAdjustment) -> Resu
         AdjustmentMode::Replace => EditAction::Copied,
         AdjustmentMode::Style => EditAction::Styled,
     };
-    Ok(change_each(conn, by, asset_ids, Change { action, name: name.as_deref(), steps: &[] }, |edit| {
-        let adjustments = match mode {
-            AdjustmentMode::Replace => adjustments.clone().at_strength(*strength),
-            AdjustmentMode::Style => adjustments.clone().styled(*strength, &edit.adjustments),
+    change_each(conn, by, asset_ids, Change { action, name: name.as_deref(), steps: &[] }, |shown| {
+        let own = shown.own();
+        if *mode == AdjustmentMode::Replace {
+            let adjustments = adjustments.clone().at_strength(*strength);
+            return Ok(Some(Shown { settings: PhotoEdit { adjustments, ..shown.settings }, style: None }));
+        }
+        let style = EditStyle {
+            adjustments: adjustments.clone(),
+            name: name.clone(),
+            exact: true,
+            strength: *strength,
+            own: own.clone(),
+            fitted: adjustments.clone().styled(100.0, own),
         };
-        Some(PhotoEdit { adjustments, ..edit })
-    })?)
+        let settings = PhotoEdit { adjustments: style.result(), ..shown.settings };
+        Ok(Some(Shown { settings, style: Some(style) }))
+    })
 }
 
 /// Refuses with `unknown_look` when there is no such look, or none that `user` may see.
@@ -98,12 +161,14 @@ pub fn check_look(conn: &Connection, user: Uuid, adjustments: &Adjustments) -> R
 /// Turns photos as they are shown clockwise by quarters, on top of their edits, and returns those it changed.
 pub fn turn(conn: &Connection, by: &Author, assets: &[Uuid], quarters: u8) -> Result<Vec<Uuid>, Error> {
     check_photos(conn, assets)?;
-    Ok(change_each(conn, by, assets, EditAction::Turned.into(), |edit| Some(edit.turned_by(quarters)))?)
+    change_each(conn, by, assets, EditAction::Turned.into(), |shown| {
+        Ok(Some(Shown { settings: shown.settings.turned_by(quarters), ..shown }))
+    })
 }
 
 /// Shows the photos as their files are again and returns those it changed.
-pub fn reset(conn: &Connection, by: &Author, assets: &[Uuid]) -> rusqlite::Result<Vec<Uuid>> {
-    change_each(conn, by, assets, EditAction::Reset.into(), |_| None)
+pub fn reset(conn: &Connection, by: &Author, assets: &[Uuid]) -> Result<Vec<Uuid>, Error> {
+    change_each(conn, by, assets, EditAction::Reset.into(), |_| Ok(None))
 }
 
 /// Undoes what the user did with `command` and returns the photos it changed. A photo edited again since keeps that;
@@ -131,12 +196,12 @@ fn change_each(
     by: &Author,
     assets: &[Uuid],
     what: Change<'_>,
-    make: impl Fn(PhotoEdit) -> Option<PhotoEdit>,
-) -> rusqlite::Result<Vec<Uuid>> {
+    make: impl Fn(Shown) -> Result<Option<Shown>, Error>,
+) -> Result<Vec<Uuid>, Error> {
     let seq = next_seq(conn)?;
     let mut changed = Vec::new();
     for &asset in assets {
-        let edit = make(settings(conn, asset)?.unwrap_or_else(PhotoEdit::none));
+        let edit = make(current(conn, asset)?.unwrap_or_else(Shown::as_its_file))?;
         if change(conn, by, asset, what, edit, seq)? {
             changed.push(asset);
         }
@@ -150,11 +215,11 @@ fn change(
     by: &Author,
     asset: Uuid,
     what: Change<'_>,
-    edit: Option<PhotoEdit>,
+    edit: Option<Shown>,
     seq: i64,
 ) -> rusqlite::Result<bool> {
-    let edit = edit.filter(|edit| *edit != PhotoEdit::none());
-    if edit != settings(conn, asset)? {
+    let edit = edit.filter(|edit| edit.settings != PhotoEdit::none());
+    if edit != current(conn, asset)? {
         history::append(conn, by, asset, what, edit.as_ref())?;
     }
     store(conn, asset, edit.as_ref(), seq)
@@ -163,7 +228,8 @@ fn change(
 /// Gives `copy` the edit of `asset`, to be drawn from its own files, and its history.
 pub fn copy(conn: &Connection, asset: Uuid, copy: Uuid) -> rusqlite::Result<()> {
     conn.execute(
-        "INSERT INTO edits (asset_id, settings, state) SELECT ?2, settings, 'pending' FROM edits WHERE asset_id = ?1",
+        "INSERT INTO edits (asset_id, settings, style, state) \
+         SELECT ?2, settings, style, 'pending' FROM edits WHERE asset_id = ?1",
         (asset.to_string(), copy.to_string()),
     )?;
     history::copy(conn, asset, copy)
@@ -189,7 +255,7 @@ pub fn take_over(conn: &Connection, by: &Author, kept: Uuid, others: &[Uuid]) ->
     };
     let Some(own) = ratio(kept)? else { return Ok(false) };
     for &other in others {
-        if let Some(edit) = settings(conn, other)?
+        if let Some(edit) = current(conn, other)?
             && ratio(other)?.is_some_and(|other| (other / own - 1.0).abs() <= SAME_SHAPE)
         {
             if history::is_empty(conn, kept)? {
@@ -223,15 +289,15 @@ pub(super) fn check_photos(conn: &Connection, assets: &[Uuid]) -> Result<(), Err
 
 /// Stores the edit and returns whether it is another one, or one to try again. The photo shows what it did until the
 /// edit is drawn; without one it shows its file at once.
-fn store(conn: &Connection, asset: Uuid, edit: Option<&PhotoEdit>, seq: i64) -> rusqlite::Result<bool> {
+fn store(conn: &Connection, asset: Uuid, edit: Option<&Shown>, seq: i64) -> rusqlite::Result<bool> {
     let id = asset.to_string();
     let changed = if let Some(edit) = edit {
         conn.execute(
-            "INSERT INTO edits (asset_id, settings, state) VALUES (?1, ?2, 'pending') \
-             ON CONFLICT (asset_id) DO UPDATE SET settings = excluded.settings, \
+            "INSERT INTO edits (asset_id, settings, style, state) VALUES (?1, ?2, ?3, 'pending') \
+             ON CONFLICT (asset_id) DO UPDATE SET settings = excluded.settings, style = excluded.style, \
                state = iif(rendered_settings IS excluded.settings, 'ready', 'pending') \
-             WHERE settings <> excluded.settings OR state = 'failed'",
-            (&id, json(edit)?),
+             WHERE settings <> excluded.settings OR style IS NOT excluded.style OR state = 'failed'",
+            (&id, json(&edit.settings)?, edit.style.as_ref().map(json).transpose()?),
         )? > 0
     } else {
         let was_turned = rendering(conn, asset)?.is_some_and(|shown| shown.geometry.is_some());
@@ -254,7 +320,14 @@ fn faces_moved(conn: &Connection, asset: Uuid, seq: i64) -> rusqlite::Result<()>
 }
 
 pub fn settings(conn: &Connection, asset: Uuid) -> rusqlite::Result<Option<PhotoEdit>> {
-    conn.query_row("SELECT settings FROM edits WHERE asset_id = ?1", [asset.to_string()], |row| edit(row, 0)).optional()
+    Ok(current(conn, asset)?.map(|shown| shown.settings))
+}
+
+pub fn current(conn: &Connection, asset: Uuid) -> rusqlite::Result<Option<Shown>> {
+    conn.query_row("SELECT settings, style FROM edits WHERE asset_id = ?1", [asset.to_string()], |row| {
+        Ok(Shown { settings: parsed(row, 0)?, style: optional(row, 1)? })
+    })
+    .optional()
 }
 
 /// A picture that was drawn of an edit.
@@ -327,7 +400,7 @@ pub fn rendering(conn: &Connection, asset: Uuid) -> rusqlite::Result<Option<Rend
     .query_row([asset.to_string()], |row| {
         Ok(Rendering {
             id: uuid(row, 0)?,
-            settings: edit(row, 1)?,
+            settings: parsed(row, 1)?,
             source: sha256(row, 2)?,
             source_width: row.get(3)?,
             source_height: row.get(4)?,
@@ -433,7 +506,7 @@ pub fn is_drawn(conn: &Connection, asset: Uuid) -> rusqlite::Result<bool> {
 /// The edit as clients see it.
 pub fn of_asset(conn: &Connection, asset: Uuid) -> rusqlite::Result<Option<AssetEdit>> {
     conn.prepare(
-        "SELECT settings, state, rendering_id, width, height, size, geometry_id FROM edits WHERE asset_id = ?1",
+        "SELECT settings, state, rendering_id, width, height, size, geometry_id, style FROM edits WHERE asset_id = ?1",
     )?
     .query_row([asset.to_string()], |row| {
         let state: String = row.get(1)?;
@@ -453,7 +526,7 @@ pub fn of_asset(conn: &Connection, asset: Uuid) -> rusqlite::Result<Option<Asset
             }),
             None => None,
         };
-        Ok(AssetEdit { settings: edit(row, 0)?, state, rendering })
+        Ok(AssetEdit { settings: parsed(row, 0)?, style: optional(row, 7)?, state, rendering })
     })
     .optional()
 }
@@ -491,19 +564,19 @@ pub fn filename(original: Option<&str>) -> String {
     names::Name { stem, extension: Some("jpg".to_owned()) }.tagged("edited").numbered(1)
 }
 
-fn json(edit: &PhotoEdit) -> rusqlite::Result<String> {
-    serde_json::to_string(edit).map_err(|error| rusqlite::Error::ToSqlConversionFailure(error.into()))
+fn json(value: &impl Serialize) -> rusqlite::Result<String> {
+    serde_json::to_string(value).map_err(|error| rusqlite::Error::ToSqlConversionFailure(error.into()))
 }
 
-fn edit(row: &Row<'_>, index: usize) -> rusqlite::Result<PhotoEdit> {
+fn parsed<T: DeserializeOwned>(row: &Row<'_>, index: usize) -> rusqlite::Result<T> {
     parse(index, row.get_ref(index)?.as_str()?)
 }
 
-fn optional_edit(row: &Row<'_>, index: usize) -> rusqlite::Result<Option<PhotoEdit>> {
+fn optional<T: DeserializeOwned>(row: &Row<'_>, index: usize) -> rusqlite::Result<Option<T>> {
     row.get::<_, Option<String>>(index)?.map(|text| parse(index, &text)).transpose()
 }
 
-fn parse(index: usize, text: &str) -> rusqlite::Result<PhotoEdit> {
+fn parse<T: DeserializeOwned>(index: usize, text: &str) -> rusqlite::Result<T> {
     serde_json::from_str(text)
         .map_err(|error| rusqlite::Error::FromSqlConversionFailure(index, Type::Text, error.into()))
 }

@@ -45,6 +45,25 @@ pub(in crate::api) async fn photo(app: &TestApp, session: &Session, seed: u32) -
     asset
 }
 
+/// A photo with its renditions made whose colours are a usual mix, darker to the left. The brighter, the higher
+/// `light`, 0 to 1.
+pub(in crate::api) async fn scene(app: &TestApp, session: &Session, light: f32) -> Uuid {
+    let dir = tempfile::tempdir().expect("temporary directory");
+    let path = dir.path().join("scene.jpg");
+    let picture = image::Rgb32FImage::from_fn(PHOTO_SIZE.0, PHOTO_SIZE.1, |x, y| {
+        let part = |place: u32, side: u32| f32::from(u16::try_from(place * 100 / side).expect("a percentage")) / 100.0;
+        let (across, down) = (part(x, PHOTO_SIZE.0), part(y, PHOTO_SIZE.1));
+        let grey = light * (0.15 + 0.85 * across);
+        let tint = if (x / 40 + y / 40) % 3 == 0 { [1.0, 0.8, 0.55] } else { [0.75, 0.95, 1.0 - 0.3 * down] };
+        image::Rgb(tint.map(|channel| grey * channel))
+    });
+    image::DynamicImage::from(picture).into_rgb8().save(&path).expect("a photo");
+    fixtures::tag(&path, &[&format!("-Comment={}", Uuid::now_v7())]);
+    let asset = app.upload(session, "photo", &path).await;
+    derive(app, asset).await;
+    asset
+}
+
 async fn derive(app: &TestApp, asset: Uuid) {
     run_now(app.state(), Job::Derive(Derive { asset })).await.expect("derived");
 }
@@ -131,7 +150,7 @@ async fn an_edit_is_shown_once_it_is_drawn_and_a_reset_brings_back_what_was_ther
     applied(&app, &anna, &set(asset, &settings)).await;
 
     let waiting = shown(&app, &anna, asset).await;
-    assert_eq!(waiting["edit"], json!({ "settings": settings, "state": "pending", "rendering": null }));
+    assert_eq!(waiting["edit"], json!({ "settings": settings, "style": null, "state": "pending", "rendering": null }));
     assert_eq!((&waiting["width"], &waiting["resources"]), (&before["width"], &before["resources"]));
     assert_eq!(thumbnail(&app, &anna, asset).await, (PHOTO_SIZE, PHOTO), "the photo stays until the edit is drawn");
     assert_eq!(queued(&app).await, 1);
@@ -963,7 +982,7 @@ async fn a_style_keeps_the_exposure_and_a_copy_does_not() {
     let mut style = adjust(&[asset], &json!({ "saturation": 40.0 }), "style");
     style["strength"] = json!(50);
     let styled = applied(&app, &anna, &style).await;
-    assert_eq!(adjusted(&app, &anna, asset).await, json!({ "exposure": 1.0, "saturation": 20.0 }));
+    assert_eq!(adjusted(&app, &anna, asset).await, json!({ "exposure": 1.0, "contrast": 15.0, "saturation": 20.0 }));
     let look = json!({ "look": { "name": "ember", "strength": 60.0 } });
     applied(&app, &anna, &adjust(&[asset], &look, "style")).await;
     assert_eq!(adjusted(&app, &anna, asset).await["exposure"], json!(1.0));

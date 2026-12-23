@@ -5063,7 +5063,7 @@
             }
           },
           "400": {
-            "description": "`invalid_request`, `invalid_caption`, `invalid_album_name`, `invalid_album_rule`, `invalid_person_name`, `invalid_face_place`, `invalid_preset_name`, `invalid_capture_offset`, `invalid_location`, or `invalid_edit` when an edit's numbers are out of range or its crop reaches outside the photo, `unknown_look` when the server does not have its look; `invalid_capture_time` lists in `assetIds` the assets that would be shifted out of range. Nothing changed",
+            "description": "`invalid_request`, `invalid_caption`, `invalid_album_name`, `invalid_album_rule`, `invalid_person_name`, `invalid_face_place`, `invalid_preset_name`, `invalid_capture_offset`, `invalid_location`, or `invalid_edit` when an edit's numbers are out of range, its crop reaches outside the photo or its style does not lead to it, `unknown_look` when the server does not have its look; `invalid_capture_time` lists in `assetIds` the assets that would be shifted out of range. Nothing changed",
             "content": {
               "application/json": {
                 "schema": {
@@ -14583,6 +14583,17 @@
           },
           "state": {
             "$ref": "#/components/schemas/EditState"
+          },
+          "style": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/EditStyle",
+                "description": "Missing when nobody laid one on the photo, or it was exchanged for other light and colour since."
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },
@@ -17134,6 +17145,17 @@
             },
             "description": "What it went through in the editor before, the last of them `edit`. A few in between are left out when there\nwere many. Empty when there was only the one."
           },
+          "style": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/EditStyle",
+                "description": "The style that is in its light and colour."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "undone": {
             "type": "boolean",
             "description": "Whether it was undone since. The undo has an entry of its own unless a later edit stayed."
@@ -17205,6 +17227,54 @@
               "null"
             ],
             "description": "The preset the step applied, if it did."
+          },
+          "style": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/EditStyle",
+                "description": "The style that is in the edit's light and colour."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "EditStyle": {
+        "type": "object",
+        "description": "A look or preset that was laid on a photo, or the correction of its light and colour without one.\n\nThe photo has the adjustments `strength` percent of the way from `own` to `fitted`, where the server defines what\nthat is (`towards-cases.json` beside this crate's manifest holds examples). So the strength can still be changed, and\nanother style takes the place of this one instead of adding to it. What a user changes by hand under a style changes\nin both `own` and `fitted`.",
+        "required": [
+          "strength"
+        ],
+        "properties": {
+          "adjustments": {
+            "$ref": "#/components/schemas/Adjustments",
+            "description": "The look or preset itself, left out for the correction alone."
+          },
+          "exact": {
+            "type": "boolean",
+            "description": "Whether it was laid on the photo exactly as it is instead of fitted to it."
+          },
+          "fitted": {
+            "$ref": "#/components/schemas/Adjustments",
+            "description": "Light and colour with all of the style."
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The name of the preset, if it is one."
+          },
+          "own": {
+            "$ref": "#/components/schemas/Adjustments",
+            "description": "Light and colour of the photo without the style."
+          },
+          "strength": {
+            "type": "number",
+            "format": "double",
+            "description": "0 to 100 percent."
           }
         }
       },
@@ -20297,6 +20367,17 @@
               "$ref": "#/components/schemas/EditStep"
             },
             "description": "What the photo went through in the editor since the edit it had, at most 200 steps, the last of them `edit`."
+          },
+          "style": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/EditStyle",
+                "description": "The style that is in the light and colour of `edit`. Left out, the one the photo has stays for as long as\n`edit` does not change them."
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "additionalProperties": false

@@ -1553,7 +1553,7 @@ fn an_edit_made_offline_shows_as_the_server_draws_it_and_keeps_light_and_colour(
     let asset = server.upload_quarters(&anna);
     let light = Adjustments { exposure: -0.7, ..Adjustments::default() };
     let edit = PhotoEdit { adjustments: light.clone(), ..PhotoEdit::none() };
-    let change = PhotoEditChange { asset_id: asset, edit, steps: Vec::new() };
+    let change = PhotoEditChange { asset_id: asset, edit, style: None, steps: Vec::new() };
     assert_eq!(server.command(&anna, Command::SetPhotoEdit(Box::new(change))), 200);
     drawn(&server, &anna, asset);
     let (library, events, directory, secrets) = signed_in(&server, &anna, 1);

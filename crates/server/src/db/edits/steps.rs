@@ -1,7 +1,7 @@
 //! The states a photo went through in the editor, as they are kept with a saved edit: each as a JSON merge patch
 //! (RFC 7386) of the one before, as a slider changes one number among many.
 
-use elea_protocol::{EditStep, PhotoEdit};
+use elea_protocol::{EditStep, EditStyle, PhotoEdit};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
@@ -11,27 +11,51 @@ struct Stored {
     edit: Value,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     name: Option<String>,
+    /// The style as `style`, null once there is none any more; nothing where it stays.
+    #[serde(flatten)]
+    style: Map<String, Value>,
+}
+
+/// The style of a step in a map of its own, so that taking it away is a difference, too.
+fn with_style(step: &EditStep) -> serde_json::Result<Value> {
+    let mut map = Map::new();
+    if let Some(style) = &step.style {
+        map.insert("style".to_owned(), serde_json::to_value(style)?);
+    }
+    Ok(Value::Object(map))
 }
 
 pub fn pack(steps: &[EditStep]) -> serde_json::Result<String> {
-    let mut before = Value::Null;
+    let mut before = (Value::Null, Value::Object(Map::new()));
     let mut stored = Vec::with_capacity(steps.len());
     for step in steps {
-        let edit = serde_json::to_value(&step.edit)?;
-        stored.push(Stored { edit: difference(&before, &edit), name: step.name.clone() });
-        before = edit;
+        let now = (serde_json::to_value(&step.edit)?, with_style(step)?);
+        let style = match difference(&before.1, &now.1) {
+            Value::Object(patch) => patch,
+            _ => Map::new(),
+        };
+        stored.push(Stored { edit: difference(&before.0, &now.0), name: step.name.clone(), style });
+        before = now;
     }
     serde_json::to_string(&stored)
 }
 
 pub fn unpack(text: &str) -> serde_json::Result<Vec<EditStep>> {
-    let mut state = Value::Null;
+    let (mut state, mut style) = (Value::Null, Value::Null);
     let stored: Vec<Stored> = serde_json::from_str(text)?;
     stored
         .into_iter()
-        .map(|Stored { edit, name }| {
+        .map(|Stored { edit, name, style: patch }| {
             state = patched(std::mem::take(&mut state), edit);
-            Ok(EditStep { edit: serde_json::from_value::<PhotoEdit>(state.clone())?, name })
+            style = patched(std::mem::take(&mut style), Value::Object(patch));
+            Ok(EditStep {
+                edit: serde_json::from_value::<PhotoEdit>(state.clone())?,
+                style: style
+                    .get("style")
+                    .map(|style| serde_json::from_value::<EditStyle>(style.clone()))
+                    .transpose()?,
+                name,
+            })
         })
         .collect()
 }
@@ -85,13 +109,49 @@ fn patched(target: Value, patch: Value) -> Value {
 
 #[cfg(test)]
 mod tests {
+    use elea_protocol::Adjustments;
     use serde_json::json;
 
     use super::*;
 
     fn step(adjustments: Value, name: Option<&str>) -> EditStep {
         let adjustments = serde_json::from_value(adjustments).expect("adjustments");
-        EditStep { edit: PhotoEdit { adjustments, ..PhotoEdit::none() }, name: name.map(str::to_owned) }
+        EditStep { edit: PhotoEdit { adjustments, ..PhotoEdit::none() }, style: None, name: name.map(str::to_owned) }
+    }
+
+    #[test]
+    fn a_style_is_kept_as_what_it_changes_and_so_is_its_end() {
+        let styled = |strength: f64, name: Option<&str>| EditStep {
+            style: Some(EditStyle {
+                adjustments: Adjustments::default(),
+                name: name.map(str::to_owned),
+                exact: false,
+                strength,
+                own: Adjustments { exposure: 1.0, ..Adjustments::default() },
+                fitted: Adjustments { exposure: 2.0, ..Adjustments::default() },
+            }),
+            ..step(json!({ "exposure": 1.0 + strength / 100.0 }), name)
+        };
+        let steps = [
+            step(json!({ "exposure": 1.0 }), None),
+            styled(100.0, Some("Warm")),
+            styled(50.0, Some("Warm")),
+            styled(50.0, None),
+            step(json!({ "exposure": 1.0 }), None),
+        ];
+
+        let packed = pack(&steps).expect("packed");
+
+        assert_eq!(unpack(&packed).expect("unpacked"), steps);
+        let stored: Value = serde_json::from_str(&packed).expect("JSON");
+        assert_eq!(
+            stored[2],
+            json!({ "edit": { "adjustments": { "exposure": 1.5 } }, "name": "Warm", "style": { "strength": 50.0 } })
+        );
+        assert_eq!(stored[3], json!({ "edit": {}, "style": { "name": null } }));
+        assert_eq!(stored[4]["style"], Value::Null);
+        let before_styles = r#"[{"edit": {"quarterTurns": 1, "mirrored": false, "straighten": 0.0, "crop": {"left": 0.0, "top": 0.0, "width": 1.0, "height": 1.0}}}, {"edit": {"quarterTurns": 2}, "name": "x"}]"#;
+        assert!(unpack(before_styles).expect("unpacked").iter().all(|step| step.style.is_none()));
     }
 
     #[test]

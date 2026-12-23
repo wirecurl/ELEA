@@ -19,6 +19,7 @@ use uuid::Uuid;
 use super::album_rules::album_rule;
 use crate::auth::Auth;
 use crate::db::corrections::{Field, Moment};
+use crate::db::edits::Shown;
 use crate::db::edits::history::Author;
 use crate::db::people::Frame;
 use crate::error::Error;
@@ -54,7 +55,7 @@ const MAX_OFFSET: i32 = 14 * 60 * 60;
     request_body = CommandRequest,
     responses(
         (status = OK, description = "The command is applied, by this request or an earlier one with the same id", body = CommandResult),
-        (status = BAD_REQUEST, description = "`invalid_request`, `invalid_caption`, `invalid_album_name`, `invalid_album_rule`, `invalid_person_name`, `invalid_face_place`, `invalid_preset_name`, `invalid_capture_offset`, `invalid_location`, or `invalid_edit` when an edit's numbers are out of range or its crop reaches outside the photo, `unknown_look` when the server does not have its look; `invalid_capture_time` lists in `assetIds` the assets that would be shifted out of range. Nothing changed", body = ErrorBody),
+        (status = BAD_REQUEST, description = "`invalid_request`, `invalid_caption`, `invalid_album_name`, `invalid_album_rule`, `invalid_person_name`, `invalid_face_place`, `invalid_preset_name`, `invalid_capture_offset`, `invalid_location`, or `invalid_edit` when an edit's numbers are out of range, its crop reaches outside the photo or its style does not lead to it, `unknown_look` when the server does not have its look; `invalid_capture_time` lists in `assetIds` the assets that would be shifted out of range. Nothing changed", body = ErrorBody),
         (status = UNAUTHORIZED, description = "`unauthenticated`", body = ErrorBody),
         (status = FORBIDDEN, description = "`delete_forbidden` lists in `assetIds` the assets of the shared library someone else contributed, `album_entry_forbidden` those others added to an album shared with the user; `album_forbidden` when the user's role in the album does not allow it; also `origin_not_allowed`. Nothing changed", body = ErrorBody),
         (status = NOT_FOUND, description = "`assets_not_found` lists in `assetIds` the assets the user does not see; `album_not_found` when the album is neither the user's nor shared with them; `album_change_not_found` when the user made no such change to an album or it can no longer be undone; `duplicate_group_not_found` when the group is not open or not shown to the user; `person_not_found`, `faces_not_found`, `user_not_found` when criteria name an unknown user, and `face_not_found` when the cover is not a face of the person; `edit_not_found` when there is nothing of the user's to undo; `correction_not_found` when the user made no such correction or it can no longer be undone, and `photo_edit_not_found` likewise. Nothing changed", body = ErrorBody),
@@ -244,11 +245,16 @@ fn normalize(command: Command) -> Result<Command, Error> {
             Command::AdjustPhotos(change)
         }
         Command::SetPhotoEdit(mut change) => {
-            if change.steps.len() > MAX_STEPS || change.steps.last().is_some_and(|step| step.edit != change.edit) {
+            if change.steps.len() > MAX_STEPS
+                || change.steps.last().is_some_and(|step| (&step.edit, &step.style) != (&change.edit, &change.style))
+            {
                 return Err(Error::invalid_request("steps holds at most 200 steps, the last of them the edit"));
             }
             for step in &mut change.steps {
                 step.name = preset_name_of(step.name.as_deref())?;
+            }
+            for style in change.steps.iter_mut().map(|step| &mut step.style).chain([&mut change.style]).flatten() {
+                style.name = preset_name_of(style.name.as_deref())?;
             }
             Command::SetPhotoEdit(change)
         }
@@ -543,9 +549,10 @@ fn execute(tx: &Transaction<'_>, user: Uuid, id: Uuid, command: &Command, now: i
             }
         }
         Command::SetPhotoEdit(change) => {
-            let PhotoEditChange { asset_id, edit, steps } = change.as_ref();
+            let PhotoEditChange { asset_id, edit, style, steps } = change.as_ref();
             db::assets::check_editable(tx, user, &[*asset_id])?;
-            let changed = db::edits::set(tx, &by, *asset_id, edit.clone(), steps)?;
+            let changed =
+                db::edits::set(tx, &by, *asset_id, Shown { settings: edit.clone(), style: style.clone() }, steps)?;
             return draw_edits(tx, changed.then_some(*asset_id));
         }
         Command::AdjustPhotos(change) => {
@@ -633,6 +640,9 @@ mod correction_tests;
 
 #[cfg(test)]
 pub(super) mod edit_tests;
+
+#[cfg(test)]
+mod style_tests;
 
 #[cfg(test)]
 pub(crate) mod tests {
