@@ -92,12 +92,14 @@ fn in_view(x: &str, filter: Filter) -> String {
 
 /// Whether the timeline would show asset `x` if it were not in a stack. Takes `:personal`, `:shared` and `:place`.
 fn eligible(x: &str, filter: Filter) -> String {
+    // CROSS JOIN keeps SQLite to this order: file, its other uses, their assets. Left to choose, it goes through the
+    // whole shared library for every personal asset.
     format!(
         "{x}.library_id IN (:personal, :shared) AND {x}.primary_resource_id IS NOT NULL \
          AND {x}.trashed_at IS NULL AND {x_view} \
          AND NOT ({x}.library_id IS :personal AND EXISTS (\
-           SELECT 1 FROM resources p JOIN resources r ON r.blob_sha256 = p.blob_sha256 \
-           JOIN assets s ON s.id = r.asset_id \
+           SELECT 1 FROM resources p CROSS JOIN resources r ON r.blob_sha256 = p.blob_sha256 \
+           CROSS JOIN assets s ON s.id = r.asset_id \
            WHERE p.id = {x}.primary_resource_id AND s.library_id IS :shared AND s.primary_resource_id IS NOT NULL \
              AND s.trashed_at IS NULL AND {s_view}))",
         x_view = in_view(x, filter),
@@ -390,7 +392,21 @@ fn timeline_asset(row: &Row<'_>) -> rusqlite::Result<TimelineAsset> {
 
 #[cfg(test)]
 mod tests {
-    use super::{aspect_code, aspect_ratio};
+    use elea_protocol::TimelineView;
+
+    use super::{Filter, aspect_code, aspect_ratio, shown};
+    use crate::testing::TestApp;
+
+    #[tokio::test]
+    async fn looks_for_a_file_in_the_shared_library_by_its_hash_not_through_the_whole_library() {
+        let filter = Filter::view(TimelineView::Library, None);
+
+        let plan = TestApp::new().query_plan(format!("SELECT a.id FROM assets a WHERE {}", shown(filter))).await;
+
+        let of = |table: &str| plan.iter().filter(|step| step.starts_with(table)).collect::<Vec<_>>();
+        assert_eq!(of("SEARCH r "), ["SEARCH r USING INDEX resources_blob (blob_sha256=?)"; 2], "{plan:#?}");
+        assert_eq!(of("SEARCH s "), ["SEARCH s USING INDEX sqlite_autoindex_assets_1 (id=?)"; 2], "{plan:#?}");
+    }
 
     #[test]
     fn an_aspect_ratio_gets_the_character_nearest_it() {

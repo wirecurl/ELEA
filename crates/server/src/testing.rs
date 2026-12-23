@@ -240,6 +240,17 @@ impl TestApp {
         self.store().write(move |tx| Ok::<_, Error>(tx.execute(sql, params)?)).await.expect("SQL");
     }
 
+    /// The steps SQLite takes to run `sql`, whose parameters stay unbound.
+    pub async fn query_plan(&self, sql: String) -> Vec<String> {
+        self.store()
+            .read(move |conn| {
+                let mut statement = conn.prepare(&format!("EXPLAIN QUERY PLAN {sql}"))?;
+                Ok::<_, Error>(statement.raw_query().mapped(|row| row.get(3)).collect::<rusqlite::Result<_>>()?)
+            })
+            .await
+            .expect("a query plan")
+    }
+
     pub async fn query_text(&self, sql: &'static str) -> String {
         self.store().read(move |conn| Ok::<_, Error>(conn.query_row(sql, [], |row| row.get(0))?)).await.expect("SQL")
     }
