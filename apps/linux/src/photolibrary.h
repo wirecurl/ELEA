@@ -209,8 +209,9 @@ public:
     // signOutFailed.
     Q_INVOKABLE void signOut();
     Q_INVOKABLE void refresh();
-    // Where an Image shows an asset from, in size small, regular, large or full; empty for the key -1. It changes with
-    // the picture, as when the photo is edited, but only once it is asked for again.
+    // Where an Image shows an asset from, in size small, regular, large or full, or from before it was edited: unedited
+    // or untouched, as AssetImageProvider has them; empty for the key -1. It changes with the picture, as when the photo
+    // is edited, but only once it is asked for again.
     Q_INVOKABLE QString imageSource(qint64 key, const QString &size) const;
     // The same for the picture of a face, or of a person on Immich; empty for none.
     Q_INVOKABLE QString faceSource(const QString &id) const;
@@ -238,6 +239,11 @@ public:
     Q_INVOKABLE void addToAlbum(const QString &albumId, const QList<qint64> &keys);
     Q_INVOKABLE void removeFromAlbum(const QString &albumId, const QList<qint64> &keys);
     Q_INVOKABLE void setDescription(qint64 key, const QString &description);
+    // What there is of a photo from before it was edited, as {sizes, isOriginal, map}: the sizes imageSource() takes for
+    // it, the best first and none when it is not edited, whether the first is the photo as it was taken, and where a
+    // point of the picture shown lies in these, both in parts of the picture. A file that came with its edit and cannot
+    // be decoded here is not among them, so isOriginal is false then.
+    Q_INVOKABLE QVariantMap originals(qint64 key) const;
     // Shows the stack of the asset as this one, for everyone who sees the library.
     Q_INVOKABLE void setKeyPhoto(qint64 key);
     // Into the shared library, or back into the user's personal one: all of them, which moved() reports, or none.

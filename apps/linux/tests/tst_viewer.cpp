@@ -1,3 +1,4 @@
+#include "assetinfo.h"
 #include "photolibrary.h"
 #include "stackassets.h"
 
@@ -81,8 +82,10 @@ public:
     {
     }
 
-    QImage requestImage(const QString &, QSize *, const QSize &) override
+    QImage requestImage(const QString &id, QSize *, const QSize &) override
     {
+        if (id.contains(u"untouched"))
+            return {};
         QImage image(8, 8, QImage::Format_RGB32);
         image.fill(Qt::gray);
         return image;
@@ -116,6 +119,8 @@ private slots:
                 required property Assets photos
                 property alias viewer: viewer
                 property alias strip: strip
+                property alias info: known
+                property alias badge: badge
                 width: 1000
                 height: 700
                 Timeline { id: grid; anchors.fill: parent; assets: page.photos }
@@ -129,6 +134,8 @@ private slots:
                     canChange: true
                     onChosen: index => viewer.showMember(index)
                 }
+                AssetInfo { id: known }
+                EditBadge { id: badge; info: known; original: viewer.original }
             })",
                           {});
         m_root.reset(qobject_cast<QQuickItem *>(component.createWithInitialProperties(
@@ -223,8 +230,126 @@ private slots:
         QCOMPARE(m_viewer->property("zoom").toReal(), 3.0);
         m_view->show({single(5), {{photo(20, 0, 0.5F)}, -1}});
         QCOMPARE(shown(), 20);
-        QCOMPARE(m_viewer->property("aspect").toReal(), 0.5);
+        QTRY_COMPARE(m_viewer->property("aspect").toReal(), 0.5);
         QCOMPARE(m_viewer->property("zoom").toReal(), 1.0);
+    }
+
+    void switchesToTheOriginalAndBack()
+    {
+        m_view->show({single(5), single(20)});
+        openEdited(0, {u"unedited"_s});
+        press();
+        QTRY_VERIFY(m_viewer->property("originalShown").toBool());
+        QCOMPARE(note(), u"Original"_s);
+        // As the picture of the test is.
+        QCOMPARE(m_viewer->property("aspect").toReal(), 1.0);
+        QVERIFY(!m_viewer->property("settled").toBool());
+        press();
+        QVERIFY(!m_viewer->property("originalShown").toBool());
+        QCOMPARE(m_viewer->property("aspect").toReal(), 1.5);
+        QCOMPARE(note(), QString());
+
+        press();
+        QTRY_VERIFY(m_viewer->property("originalShown").toBool());
+        call("step", 1);
+        QVERIFY(!m_viewer->property("originalShown").toBool());
+    }
+
+    void holdingShowsTheOriginalForAGlance()
+    {
+        m_view->show({single(5)});
+        openEdited(0, {u"unedited"_s});
+        QVERIFY(QMetaObject::invokeMethod(peek(), "press"));
+        QTRY_VERIFY(m_viewer->property("originalShown").toBool());
+        QTest::qWait(400);
+        QVERIFY(QMetaObject::invokeMethod(peek(), "release"));
+        QVERIFY(!m_viewer->property("originalShown").toBool());
+    }
+
+    void theOriginalShowsTheSamePartOfAZoomedPhoto()
+    {
+        m_view->show({single(5)});
+        // The right half of the original, from top to bottom.
+        QMatrix4x4 map;
+        map.translate(0.5F, 0);
+        map.scale(0.5F, 1);
+        openEdited(0, {u"unedited"_s}, map);
+        QTRY_COMPARE(m_viewer->property("photoRect").toRectF().height(), 700 / 1.05);
+        QVERIFY(QMetaObject::invokeMethod(m_viewer, "zoomAt", Q_ARG(QVariant, 6), Q_ARG(QVariant, 100), Q_ARG(QVariant, 100)));
+        const QRectF edited = m_viewer->property("photoRect").toRectF();
+        press();
+        QTRY_VERIFY(m_viewer->property("originalShown").toBool());
+        const QRectF original = m_viewer->property("photoRect").toRectF();
+        QVERIFY(qAbs(original.width() - 2 * edited.width()) < 0.5);
+        QVERIFY(qAbs(original.center().x() - edited.left()) < 0.5);
+        press();
+        const QRectF back = m_viewer->property("photoRect").toRectF();
+        QVERIFY(qAbs(back.width() - edited.width()) < 0.5);
+        QVERIFY(qAbs(back.x() - edited.x()) < 0.5 && qAbs(back.y() - edited.y()) < 0.5);
+    }
+
+    void saysThatAnUneditedPhotoIsTheOriginal()
+    {
+        m_view->show({single(5)});
+        openEdited(0, {});
+        press();
+        QCOMPARE(note(), u"This is the original, nothing is edited."_s);
+        QVERIFY(!m_viewer->property("originalShown").toBool());
+        // It is there to be read, however short the press was, and goes by itself.
+        press();
+        QVERIFY(!note().isEmpty());
+        QTRY_VERIFY(note().isEmpty());
+    }
+
+    void aBadgeTellsOfTheEditAndSwitchesToTheOriginal()
+    {
+        using elea::bridge::EditStatus;
+        auto *info = m_root->property("info").value<AssetInfo *>();
+        auto *badge = m_root->property("badge").value<QQuickItem *>();
+        QVERIFY(info && badge);
+        const auto states = [badge] {
+            QStringList found;
+            for (const char *state : {"needed", "edited", "pending", "failed"}) {
+                if (badge->property(state).toBool())
+                    found.append(QString::fromLatin1(state));
+            }
+            return found;
+        };
+        m_view->show({single(5)});
+        openEdited(0, {});
+        QCOMPARE(states(), QStringList());
+
+        openEdited(0, {u"unedited"_s});
+        // It came edited already.
+        QCOMPARE(states(), (QStringList{u"needed"_s, u"edited"_s}));
+        info->setEdit({EditStatus::Pending, false, true});
+        QCOMPARE(states(), (QStringList{u"needed"_s, u"edited"_s}));
+        info->setEdit({EditStatus::Pending, false, false});
+        QCOMPARE(states(), (QStringList{u"needed"_s, u"pending"_s}));
+        info->setEdit({EditStatus::Failed, false, false});
+        QCOMPARE(states(), (QStringList{u"needed"_s, u"failed"_s}));
+        info->setEdit({EditStatus::Ready, false, true});
+        QCOMPARE(states(), (QStringList{u"needed"_s, u"edited"_s}));
+
+        badge->setZ(1);
+        click(badge);
+        QTRY_VERIFY(m_viewer->property("originalShown").toBool());
+        click(badge);
+        QTRY_VERIFY(!m_viewer->property("originalShown").toBool());
+    }
+
+    void triesTheNextPictureOfTheOriginal()
+    {
+        m_view->show({single(5)});
+        openEdited(0, {u"untouched"_s, u"unedited"_s});
+        press();
+        QTRY_VERIFY(m_viewer->property("originalShown").toBool());
+        QCOMPARE(note(), u"Without the edit"_s);
+        press();
+        openEdited(0, {u"untouched"_s});
+        press();
+        QTRY_COMPARE(note(), u"The original can’t be loaded right now."_s);
+        QVERIFY(!m_viewer->property("originalShown").toBool());
     }
 
     void keepsThePhotoWhenTheStackShowsAsAnother()
@@ -334,6 +459,35 @@ private:
     void call(const char *function, int argument) const
     {
         QVERIFY(QMetaObject::invokeMethod(m_viewer, function, Q_ARG(QVariant, argument)));
+    }
+
+    // Opens a photo as one whose original is in these sizes.
+    void openEdited(int index, const QStringList &sizes, const QMatrix4x4 &map = {}) const
+    {
+        m_viewer->setProperty("onElea", true);
+        open(index);
+        original()->setProperty("known", QVariantMap{{u"sizes"_s, sizes}, {u"isOriginal"_s, true}, {u"map"_s, map}});
+    }
+
+    QObject *original() const
+    {
+        return m_viewer->property("original").value<QObject *>();
+    }
+
+    QObject *peek() const
+    {
+        return original()->property("peek").value<QObject *>();
+    }
+
+    void press() const
+    {
+        QVERIFY(QMetaObject::invokeMethod(peek(), "press"));
+        QVERIFY(QMetaObject::invokeMethod(peek(), "release"));
+    }
+
+    QString note() const
+    {
+        return original()->property("note").toString();
     }
 
     int shown() const

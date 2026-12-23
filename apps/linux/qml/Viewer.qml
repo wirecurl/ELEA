@@ -25,9 +25,11 @@ Item {
     readonly property real maxZoom: 6
     // A reload is when the count changes, so reading it ties the shape and the pictures to one: the photo may have been
     // turned or cropped elsewhere.
-    readonly property real aspect: shown.count > 0 && shownIndex >= 0 ? shown.aspectRatio(shownIndex) : 1.5
-    // The aspect once the photo took its place; in a reload the other one changes before the photo is placed again.
+    readonly property real photoAspect: shown.count > 0 && shownIndex >= 0 ? shown.aspectRatio(shownIndex) : 1.5
+    readonly property real aspect: originalShown ? before.aspect : shape
+    // The aspect of the picture that is seen: after a reload the one before stays until the new one is there.
     property real shape: 1.5
+    property bool reshaping: false
     readonly property bool video: shown.isVideo(shownIndex)
     readonly property bool live: shown.isLivePhoto(shownIndex) && !video
     // The motion of a Live Photo is fetched only once it is asked for.
@@ -36,13 +38,20 @@ Item {
     // timeline. Untyped: QML has no list of 64-bit keys.
     property var successors: []
     readonly property MediaPlayer player: mediaPlayer
+    // The photo as it was before it was edited. Immich does not tell.
+    property bool onElea: Library.backend === Library.Backend.Elea
+    readonly property alias original: before
+    // It takes the place of the photo.
+    property bool originalShown: false
     // Where the photo is, reaching beyond the viewer while it is zoomed in.
     readonly property rect photoRect: Qt.rect(frame.x + photo.x, frame.y + photo.y, photo.width, photo.height)
-    // Whether the photo itself is seen, in its place: not on its way there or back, nor its motion.
-    readonly property bool settled: visible && !openAnimation.running && !closeAnimation.running
+    // Whether the photo itself is seen, in its place: not on its way there or back, nor its motion or its original.
+    readonly property bool settled: visible && !openAnimation.running && !closeAnimation.running && !originalShown
                                     && motionPlayer.playbackState !== MediaPlayer.PlayingState
     // Room kept free on the right, for the info panel.
     property real rightInset: 0
+    // What the page shows over the photo reaches this far from the left and the top; badges keep clear of it.
+    property point covered: Qt.point(0, 0)
     readonly property rect target: {
         const w = width - rightInset, h = height
         let fw = w, fh = w / aspect
@@ -76,7 +85,22 @@ Item {
         timeline.hiddenIndex = tile
         timeline.selectedIndex = tile
         key = String(photo)
-        shape = aspect
+    }
+
+    function takeShape() {
+        reshaping = false
+        if (shape === photoAspect)
+            return
+        shape = photoAspect
+        if (originalShown)
+            return
+        resetZoom()
+        snap()
+    }
+
+    function reshape() {
+        if (reshaping && preview.status !== Image.Loading)
+            takeShape()
     }
 
     // The tile a photo is behind: its own, or that of its stack; -1 when it is not shown any more.
@@ -95,6 +119,7 @@ Item {
 
     function show(i) {
         place(i, assets.assetKey(i))
+        takeShape()
         resetZoom()
         const from = tileRect(i)
         frame.x = from.x
@@ -109,6 +134,7 @@ Item {
     function close() {
         if (!visible || closeAnimation.running)
             return
+        before.peek.end()
         mediaPlayer.stop()
         motionPlayer.stop()
         resetZoom()
@@ -127,6 +153,7 @@ Item {
         if (next === index)
             return
         place(next, assets.assetKey(next))
+        takeShape()
         resetZoom()
         openAnimation.stop()
         snap()
@@ -139,7 +166,7 @@ Item {
         member = i
         rememberSuccessors()
         key = String(stack.assetKey(i))
-        shape = aspect
+        takeShape()
         resetZoom()
         openAnimation.stop()
         snap()
@@ -184,9 +211,33 @@ Item {
         photo.y = 0
     }
 
+    // Shows the original in place of the edited photo or the other way round: the same part of it, as large, as far as
+    // that has it. One that fits the window stays so.
+    function switchPicture(toOriginal: bool) {
+        if (toOriginal === originalShown)
+            return
+        const middle = Qt.point(target.x + target.width / 2, target.y + target.height / 2)
+        const spot = Qt.point((middle.x - photoRect.x) / photoRect.width, (middle.y - photoRect.y) / photoRect.height)
+        const there = toOriginal ? before.inOriginal(spot) : before.inEdited(spot)
+        const wide = photoRect.width * (toOriginal ? 1 / before.share : before.share)
+        const wasZoomed = zoomed
+        originalShown = toOriginal
+        if (openAnimation.running)
+            openAnimation.complete()
+        resetZoom()
+        snap()
+        if (!wasZoomed)
+            return
+        zoom = Math.max(1, wide / frame.width)
+        photo.x = middle.x - frame.x - there.x * photo.width
+        photo.y = middle.y - frame.y - there.y * photo.height
+        clampPan()
+    }
+
     // Zooms by factor keeping the point under (x, y) of the frame in place.
     function zoomAt(factor, x, y) {
-        const next = Math.max(1, Math.min(maxZoom, zoom * factor))
+        // The original of a small crop may be larger already.
+        const next = Math.max(1, Math.min(Math.max(maxZoom, zoom), zoom * factor))
         const applied = next / zoom
         photo.x = x - (x - photo.x) * applied
         photo.y = y - (y - photo.y) * applied
@@ -216,15 +267,19 @@ Item {
             if (!root.visible)
                 return
             const before = root.key
-            const shape = root.shape
             for (const photo of [Number(before), ...root.successors]) {
                 const tile = root.tileOf(photo)
                 if (tile < 0)
                     continue
                 root.place(tile, photo)
-                if (root.key !== before || root.shape !== shape) {
+                if (root.key !== before) {
+                    root.takeShape()
                     root.resetZoom()
                     root.snap()
+                } else {
+                    root.reshaping = true
+                    // Only by then the picture has its new address.
+                    Qt.callLater(root.reshape)
                 }
                 return
             }
@@ -247,13 +302,14 @@ Item {
             id: ambientSource
             visible: false
             source: root.sourceOf("small")
+            retainWhileLoading: true
             sourceSize: Qt.size(24, 24)
             smooth: true
         }
 
         ShaderEffect {
             anchors.fill: parent
-            visible: ambientSource.status === Image.Ready
+            visible: ambientSource.paintedWidth > 0
             property Item source: ambientSource
             property size itemSize: Qt.size(width, height)
             property real brightness: 0.42
@@ -287,9 +343,13 @@ Item {
             height: frame.height * root.zoom
 
             Image {
+                id: preview
                 anchors.fill: parent
                 source: root.sourceOf("regular")
+                // An edited photo changes without a gap; another photo clears this first.
+                retainWhileLoading: true
                 fillMode: Image.PreserveAspectCrop
+                onStatusChanged: root.reshape()
             }
 
             Image {
@@ -299,6 +359,17 @@ Item {
                 fillMode: Image.PreserveAspectCrop
                 opacity: status === Image.Ready ? 1 : 0
                 Behavior on opacity { NumberAnimation { duration: 160 } }
+            }
+
+            OriginalPicture {
+                id: before
+                objectName: "original"
+                anchors.fill: parent
+                visible: root.originalShown
+                photo: root.visible && root.onElea && !root.video ? root.key : ""
+                picture: before.photo !== "" ? root.sourceOf("full") : ""
+                known: before.photo !== "" && root.shown.count > 0 ? Library.originals(Number(before.photo)) : undefined
+                onReadyChanged: root.switchPicture(ready)
             }
 
             VideoOutput {
@@ -323,9 +394,9 @@ Item {
 
         AbstractButton {
             id: liveBadge
-            x: 14
-            y: 14
-            visible: root.live && !root.zoomed && !openAnimation.running
+            x: Math.max(14, root.covered.x - frame.x)
+            y: Math.max(14, root.covered.y - frame.y)
+            visible: root.live && !root.zoomed && !openAnimation.running && !root.originalShown
             hoverEnabled: true
             padding: 5
             leftPadding: 7

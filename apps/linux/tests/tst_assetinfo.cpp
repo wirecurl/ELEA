@@ -55,6 +55,23 @@ private slots:
         QLocale::setDefault(QLocale(QLocale::English, QLocale::UnitedKingdom));
     }
 
+    void tellsHowAnEditStands()
+    {
+        AssetInfo info;
+        QCOMPARE(info.edit(), AssetInfo::Edit::NoEdit);
+        QSignalSpy changed(&info, &AssetInfo::changed);
+        info.setEdit({elea::bridge::EditStatus::Pending, false, true});
+        QCOMPARE(changed.count(), 1);
+        QCOMPARE(info.edit(), AssetInfo::Edit::Pending);
+        QVERIFY(info.isEditShown() && !info.isEditedLater());
+        info.setEdit({elea::bridge::EditStatus::Ready, true, true});
+        QCOMPARE(info.edit(), AssetInfo::Edit::Drawn);
+        QVERIFY(info.isEditedLater());
+        info.setEdit({elea::bridge::EditStatus::Failed, false, false});
+        QCOMPARE(info.edit(), AssetInfo::Edit::NotDrawn);
+        QVERIFY(!info.isEditShown());
+    }
+
     void formatsWhatTheServerKnows()
     {
         AssetInfo info;

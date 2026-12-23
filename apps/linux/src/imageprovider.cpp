@@ -2,12 +2,36 @@
 
 #include "photolibrary.h"
 
+#include <QBuffer>
+#include <QColorSpace>
+#include <QImageReader>
 #include <QQuickTextureFactory>
 #include <QRunnable>
+
+#include <algorithm>
+#include <stdexcept>
 
 using namespace Qt::StringLiterals;
 
 namespace {
+
+// About as many pixels as a screen has; the file of a photo may have many times that.
+constexpr int kLongestSide = 3840;
+
+QImage decoded(const elea::bridge::File &file)
+{
+    QByteArray bytes = QByteArray::fromRawData(reinterpret_cast<const char *>(file.bytes.data()), qsizetype(file.bytes.size()));
+    QBuffer buffer(&bytes);
+    buffer.open(QIODevice::ReadOnly);
+    QImageReader reader(&buffer);
+    reader.setAutoTransform(true);
+    if (const QSize size = reader.size(); std::max(size.width(), size.height()) > kLongestSide)
+        reader.setScaledSize(size.scaled(kLongestSide, kLongestSide, Qt::KeepAspectRatio));
+    QImage image = reader.read();
+    if (image.colorSpace().isValid())
+        image.convertToColorSpace(QColorSpace::SRgb);
+    return image;
+}
 
 class Response final : public QQuickImageResponse
 {
@@ -55,11 +79,13 @@ QQuickImageResponse *AssetImageProvider::requestImageResponse(const QString &id,
     const auto serve = [this, response, requestedSize](auto load) {
         m_pool.start([response, requestedSize, load = std::move(load)] {
             try {
-                QImage image = toQImage(load());
-                if (requestedSize.isValid() && !image.isNull())
+                QImage image = load();
+                if (image.isNull())
+                    throw std::runtime_error("The image cannot be decoded");
+                if (requestedSize.isValid())
                     image = image.scaled(requestedSize, Qt::KeepAspectRatio, Qt::SmoothTransformation);
                 response->finish(std::move(image), {});
-            } catch (const rust::Error &error) {
+            } catch (const std::exception &error) {
                 response->finish({}, QString::fromUtf8(error.what()));
             }
         });
@@ -69,17 +95,21 @@ QQuickImageResponse *AssetImageProvider::requestImageResponse(const QString &id,
     const auto &bridge = m_library.bridge();
     if (parts.size() == 3 && parts[0] == u"face"_s) {
         return serve([&bridge, face = parts[1].toUtf8()] {
-            return bridge.face({face.constData(), size_t(face.size())});
+            return toQImage(bridge.face({face.constData(), size_t(face.size())}));
         });
     }
     if (parts.size() == 2 && parts[0] == u"picture"_s)
-        return serve([&bridge] { return bridge.picture(); });
+        return serve([&bridge] { return toQImage(bridge.picture()); });
     bool valid = parts.size() == 3;
     const qint64 key = valid ? parts[0].toLongLong(&valid) : 0;
     static const QHash<QString, elea::bridge::ImageSize> kSizes{{u"small"_s, elea::bridge::ImageSize::Small},
                                                                   {u"regular"_s, elea::bridge::ImageSize::Regular},
                                                                   {u"large"_s, elea::bridge::ImageSize::Large},
                                                                   {u"full"_s, elea::bridge::ImageSize::Full}};
+    if (valid && parts[1] == u"unedited"_s)
+        return serve([&bridge, key] { return toQImage(bridge.original(key)); });
+    if (valid && parts[1] == u"untouched"_s)
+        return serve([&bridge, key] { return decoded(bridge.untouched(key)); });
     const auto size = valid ? kSizes.constFind(parts[1]) : kSizes.cend();
     if (size == kSizes.cend()) {
         // Queued, because the engine connects to finished() only after this returns.
@@ -87,5 +117,5 @@ QQuickImageResponse *AssetImageProvider::requestImageResponse(const QString &id,
                                   Qt::QueuedConnection);
         return response;
     }
-    return serve([&bridge, key, size = *size] { return bridge.image(key, size).image; });
+    return serve([&bridge, key, size = *size] { return toQImage(bridge.image(key, size).image); });
 }

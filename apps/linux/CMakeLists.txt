@@ -94,6 +94,11 @@ qt_add_qml_module(eleaui
         qml/CaptureTimeDialog.qml
         qml/LocationDialog.qml
         qml/BeforeAfter.qml
+        qml/Peek.qml
+        qml/PeekButton.qml
+        qml/OriginalPicture.qml
+        qml/PictureNote.qml
+        qml/EditBadge.qml
         qml/PersonActions.qml
         qml/PersonDelegate.qml
         qml/PersonDialog.qml
@@ -139,6 +144,7 @@ qt_add_qml_module(eleaui
         icons/sound.svg icons/sparkle.svg icons/stack.svg icons/trash.svg icons/video.svg
         icons/muted.svg icons/search.svg icons/export.svg icons/live.svg icons/bell.svg
         icons/check.svg icons/close.svg icons/more.svg icons/names.svg icons/person-add.svg
+        icons/edit.svg icons/warning.svg
         fonts/FiraSans-Regular.ttf fonts/FiraSans-Italic.ttf fonts/FiraSans-Medium.ttf fonts/FiraSans-SemiBold.ttf
         fonts/FiraSans-Bold.ttf fonts/FiraSans-ExtraBold.ttf fonts/OFL.txt
 )

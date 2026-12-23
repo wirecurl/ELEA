@@ -132,12 +132,15 @@ void AssetInfo::setDetailed(bool detailed)
 void AssetInfo::readLocal()
 {
     try {
-        setOrigin(m_library->bridge().origin(m_key));
-        setFaces(m_library->bridge().faces(m_key));
+        const elea::bridge::Library &bridge = m_library->bridge();
+        setOrigin(bridge.origin(m_key));
+        setFaces(bridge.faces(m_key));
+        setEdit(bridge.edit_summary(m_key));
     } catch (const rust::Error &) {
         // The asset went away; the next change clears the key.
         setOrigin({});
         setFaces({});
+        setEdit({});
     }
 }
 
@@ -154,6 +157,12 @@ void AssetInfo::setFaces(const elea::bridge::PhotoFaces &faces)
     updateFaces();
     if (geometry() != before)
         emit geometryChanged();
+}
+
+void AssetInfo::setEdit(const elea::bridge::EditSummary &edit)
+{
+    m_edit = edit;
+    emit changed();
 }
 
 void AssetInfo::fetch()
@@ -190,6 +199,7 @@ void AssetInfo::clear(Status status)
 {
     m_details = {};
     m_origin = {};
+    m_edit = {};
     m_problem = PhotoLibrary::Problem::None;
     m_status = status;
     emit changed();
@@ -376,6 +386,30 @@ QVariantList AssetInfo::faces() const
 QString AssetInfo::geometry() const
 {
     return toQString(m_found.geometry);
+}
+
+AssetInfo::Edit AssetInfo::edit() const
+{
+    switch (m_edit.status) {
+    case elea::bridge::EditStatus::Ready:
+        return Edit::Drawn;
+    case elea::bridge::EditStatus::Pending:
+        return Edit::Pending;
+    case elea::bridge::EditStatus::Failed:
+        return Edit::NotDrawn;
+    default:
+        return Edit::NoEdit;
+    }
+}
+
+bool AssetInfo::isEditShown() const
+{
+    return m_edit.shown;
+}
+
+bool AssetInfo::isEditedLater() const
+{
+    return m_edit.later;
 }
 
 void AssetInfo::updateFaces()

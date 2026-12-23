@@ -63,10 +63,17 @@ class AssetInfo : public QObject
     Q_PROPERTY(QVariantList faces READ faces NOTIFY facesChanged)
     // Which picture the places are in, to be handed back with a frame; empty for the photo as its file is.
     Q_PROPERTY(QString geometry READ geometry NOTIFY geometryChanged)
+    // Of an edit made on Elea; whether what it shows is drawn already, and whether only a later version can edit it on.
+    Q_PROPERTY(Edit edit READ edit NOTIFY changed)
+    Q_PROPERTY(bool editShown READ isEditShown NOTIFY changed)
+    Q_PROPERTY(bool editedLater READ isEditedLater NOTIFY changed)
 
 public:
     enum class Status { None, Loading, Ready, Failed };
     Q_ENUM(Status)
+
+    enum class Edit { NoEdit, Drawn, Pending, NotDrawn };
+    Q_ENUM(Edit)
 
     explicit AssetInfo(QObject *parent = nullptr);
 
@@ -101,6 +108,9 @@ public:
     QVariantList people() const;
     QVariantList faces() const;
     QString geometry() const;
+    Edit edit() const;
+    bool isEditShown() const;
+    bool isEditedLater() const;
 
     // Such as "48,7758° N, 9,1829° O"; empty when it is not valid.
     Q_INVOKABLE static QString coordinatesText(const QGeoCoordinate &coordinate);
@@ -111,6 +121,7 @@ public:
     void setResult(const elea::bridge::DetailsResult &result);
     void setOrigin(const elea::bridge::Origin &origin);
     void setFaces(const elea::bridge::PhotoFaces &faces);
+    void setEdit(const elea::bridge::EditSummary &edit);
 
 signals:
     void libraryChanged();
@@ -138,5 +149,6 @@ private:
     elea::bridge::Details m_details;
     elea::bridge::Origin m_origin;
     elea::bridge::PhotoFaces m_found;
+    elea::bridge::EditSummary m_edit;
     QVariantList m_faces;
 };

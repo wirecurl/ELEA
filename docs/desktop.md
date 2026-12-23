@@ -240,6 +240,15 @@ with T and L. A tile stands for its whole stack; in the viewer only the photo sh
 - **The map** of the places also takes the pin, by a click, by dragging it or with the keyboard. Places are searched on
   the server; nothing goes to anybody else.
 
+## Editing
+
+In the viewer `O` or the badge of an edited photo switches to its original and back, or shows it while held, as on the
+web (see [Concept](concept.md#editing)).
+
+- **The original** is the untouched file where the photo arrived with an edit and Qt can decode it, otherwise the
+  picture without the edit made here, labelled "Without the edit" when that is not the original. The file itself is
+  fetched only when asked for and shown with at most 3,840 pixels on its longer side.
+
 ## Notices
 
 On an Elea account the app shows the user's notices (see [Concept](concept.md#libraries)) and what needs their

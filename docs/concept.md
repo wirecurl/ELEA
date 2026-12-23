@@ -382,6 +382,7 @@ be changed by hand, with built-in looks and with presets, those of Lightroom inc
   the untouched file where a photo arrived with an edit of a phone, otherwise the file the photo shows without the edit
   made here: of a RAW pair the one that is chosen, of a Live Photo the still. A browser that cannot decode the untouched
   file, such as HEIC outside Safari, says so. Guests of a link have no such key.
+- **The desktop app** has the same key for the original; see [Editing](desktop.md#editing).
 - **The Android app** crops, straightens, turns and mirrors with touch, and offline; see
   [Editing on Android](#editing-on-android). Light, colour and the history follow there.
 
@@ -738,8 +739,8 @@ info, and pointing at somebody in that list shows where they are. N shows all of
 menu on the web and a button on the desktop. A tag goes next to its face, clear of the other faces and tags; in a crowd
 the faces without room for one are buttons themselves on the web and show their name when pointed at on the desktop.
 Album links show neither names nor frames. Whoever the crop of an edited photo leaves out has no frame, but stays in the
-photo for the People pages and in the info, which says so. On the web, holding the photo to compare it with its original
-hides the frames, as the faces are elsewhere in that picture.
+photo for the People pages and in the info, which says so. While the original shows there are no frames, as the faces are
+elsewhere in that picture.
 
 The other apps get marked faces through the sync as they are and need no change to show who is in a photo. To offer the
 same they need:

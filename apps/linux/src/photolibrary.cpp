@@ -8,8 +8,10 @@
 #include <QDateTime>
 #include <QDesktopServices>
 #include <QGuiApplication>
+#include <QImageReader>
 #include <QJSEngine>
 #include <QLocale>
+#include <QMatrix4x4>
 #include <QMediaFormat>
 #include <QPointer>
 #include <QSysInfo>
@@ -666,6 +668,30 @@ void PhotoLibrary::removeFromAlbum(const QString &albumId, const QList<qint64> &
 void PhotoLibrary::setDescription(qint64 key, const QString &description)
 {
     report(m_bridge->set_description(key, toRust(description.toUtf8())));
+}
+
+QVariantMap PhotoLibrary::originals(qint64 key) const
+{
+    elea::bridge::Originals found{};
+    try {
+        found = m_bridge->originals(key);
+    } catch (const rust::Error &) {
+        // The photo went away, and with it what shows it.
+        return {};
+    }
+    QStringList sizes;
+    const QByteArray untouched = toQString(found.untouched).toUtf8();
+    if (!untouched.isEmpty() && QImageReader::supportedMimeTypes().contains(untouched))
+        sizes << u"untouched"_s;
+    const bool isOriginal = !sizes.isEmpty() || untouched.isEmpty();
+    if (found.unedited)
+        sizes << u"unedited"_s;
+    const auto &[left, top] = found.top_left;
+    const QMatrix4x4 map(float(found.top_right.x - left), float(found.bottom_left.x - left), 0, float(left), //
+                         float(found.top_right.y - top), float(found.bottom_left.y - top), 0, float(top),   //
+                         0, 0, 1, 0,                                                                          //
+                         0, 0, 0, 1);
+    return {{u"sizes"_s, sizes}, {u"isOriginal"_s, isOriginal}, {u"map"_s, map}};
 }
 
 void PhotoLibrary::setKeyPhoto(qint64 key)

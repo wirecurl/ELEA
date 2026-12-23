@@ -46,6 +46,7 @@ Item {
     function draw(face: var) {
         if (!root.canDraw)
             return
+        root.photoViewer.original.peek.end()
         root.moving = face
         editor.active = true
     }

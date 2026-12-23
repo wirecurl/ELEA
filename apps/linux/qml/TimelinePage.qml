@@ -221,6 +221,13 @@ LibraryPage {
     onScopeIdChanged: root.readPerson()
     Component.onCompleted: root.readPerson()
 
+    // The end of holding the key for the original, which may come up over another window.
+    Keys.onReleased: event => {
+        if (event.key === Qt.Key_O && !event.isAutoRepeat)
+            viewer.original.peek.release()
+    }
+    Window.onActiveChanged: if (!Window.active) viewer.original.peek.release()
+
     Connections {
         target: Library
         enabled: root.ofPerson
@@ -377,6 +384,7 @@ LibraryPage {
             objectName: "viewer"
             anchors.fill: parent
             timeline: timelineView
+            covered: Qt.point(editBadge.needed ? editBadge.x + editBadge.width + 8 : 0, editBadge.y + 3)
             rightInset: root.infoShown && viewer.active ? infoPanel.width + 2 * infoPanel.anchors.rightMargin : 0
             onActiveChanged: {
                 root.chromeVisible = true
@@ -949,6 +957,30 @@ LibraryPage {
         }
     }
 
+    EditBadge {
+        id: editBadge
+        objectName: "editBadge"
+        x: 20
+        y: Theme.headerHeight + 2
+        info: viewedInfo
+        original: viewer.original
+        key: originalKey.nativeText
+        opacity: viewer.active && needed && root.controlsShown ? 1 : 0
+        visible: opacity > 0
+        Behavior on opacity { NumberAnimation { duration: Theme.slow } }
+    }
+
+    PictureNote {
+        objectName: "originalNote"
+        anchors.horizontalCenter: parent.horizontalCenter
+        anchors.horizontalCenterOffset: -viewer.rightInset / 2
+        anchors.bottom: parent.bottom
+        anchors.bottomMargin: 28 + (stackStrip.visible ? 76 : 0) + (exportNotice.visible ? 60 : 0)
+        maximumWidth: parent.width - viewer.rightInset - 160
+        text: viewer.active ? viewer.original.note : ""
+        busy: viewer.original.loading
+    }
+
     StackStrip {
         id: stackStrip
         objectName: "stackStrip"
@@ -1385,6 +1417,7 @@ LibraryPage {
     Shortcut { id: moveKey; sequence: "M"; enabled: root.takesKeys && root.canMove && (viewer.active || picked.count > 0); onActivated: viewer.active ? viewerMoveMenu.open() : pickedMoveMenu.open() }
     Shortcut { id: timeKey; sequence: "T"; enabled: root.takesKeys && root.canCorrect && (viewer.active || picked.count > 0); onActivated: root.correctTime() }
     Shortcut { id: locationKey; sequence: "L"; enabled: root.takesKeys && root.canCorrect && (viewer.active || picked.count > 0); onActivated: root.correctLocation() }
+    Shortcut { id: originalKey; sequence: "O"; autoRepeat: false; enabled: root.takesKeys && viewer.active && viewer.onElea && !viewer.video; onActivated: viewer.original.peek.press() }
     Shortcut { id: namesKey; sequence: "N"; enabled: root.takesKeys && faceLayer.offered; onActivated: faceLayer.toggleNames() }
     Shortcut { id: personKey; sequence: "P"; enabled: root.takesKeys && faceLayer.canDraw; onActivated: faceLayer.draw(null) }
     // As in the grid, the space bar opens and closes a photo; a video it plays and pauses.

@@ -441,6 +441,29 @@
     </message>
 </context>
 <context>
+    <name>EditBadge</name>
+    <message>
+        <source>Show the original</source>
+        <translation>Original zeigen</translation>
+    </message>
+    <message>
+        <source>Edited</source>
+        <translation>Bearbeitet</translation>
+    </message>
+    <message>
+        <source>Edited: show the original</source>
+        <translation>Bearbeitet: Original zeigen</translation>
+    </message>
+    <message>
+        <source>Edit could not be drawn</source>
+        <translation>Bearbeitung fehlgeschlagen</translation>
+    </message>
+    <message>
+        <source>Edit is being drawn</source>
+        <translation>Bearbeitung wird berechnet</translation>
+    </message>
+</context>
+<context>
     <name>FaceButton</name>
     <message>
         <source>Face %L1</source>
@@ -1068,6 +1091,40 @@
     <message>
         <source>Mark as Seen</source>
         <translation>Als gesehen markieren</translation>
+    </message>
+</context>
+<context>
+    <name>OriginalPicture</name>
+    <message>
+        <source>Original</source>
+        <translation>Original</translation>
+    </message>
+    <message>
+        <source>Without the edit</source>
+        <translation>Ohne die Bearbeitung</translation>
+    </message>
+    <message>
+        <source>Loading the original…</source>
+        <translation>Original wird geladen …</translation>
+    </message>
+    <message>
+        <source>The original can’t be loaded right now.</source>
+        <translation>Das Original lässt sich gerade nicht laden.</translation>
+    </message>
+    <message>
+        <source>The original is in a format that can’t be shown on this computer.</source>
+        <translation>Das Original liegt in einem Format vor, das sich auf diesem Computer nicht zeigen lässt.</translation>
+    </message>
+    <message>
+        <source>This is the original, nothing is edited.</source>
+        <translation>Das ist das Original, nichts ist bearbeitet.</translation>
+    </message>
+</context>
+<context>
+    <name>PeekButton</name>
+    <message>
+        <source>%1 (%2, hold for a glance)</source>
+        <translation>%1 (%2, halten für einen kurzen Blick)</translation>
     </message>
 </context>
 <context>
