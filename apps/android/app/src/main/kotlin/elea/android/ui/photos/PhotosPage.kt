@@ -245,6 +245,7 @@ internal fun PhotosTab(
         state,
         actions = { if (shared == true) LibraryFilter(photos.scope) { photos.scope = it } },
         header = {
+            PhoneOffer()
             InvitationRow(invitations, Modifier.windowInsetsPadding(sides).padding(bottom = 16.dp)) {
                 nav.open(SharedLibraryRoute)
             }

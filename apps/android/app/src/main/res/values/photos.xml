@@ -103,6 +103,13 @@
     <string name="unsaved_gone">Your server had this, but it isn’t in your library</string>
     <string name="info_duration">Length</string>
     <string name="info_file">File on this phone</string>
+    <string name="phone_photos">Photos on this phone</string>
+    <string name="phone_photos_all">Shown among those of your server</string>
+    <string name="phone_photos_selected">Only the ones you selected are shown</string>
+    <string name="phone_photos_none">Not shown: the app has no access</string>
+    <string name="phone_offer_title">See the photos on this phone too</string>
+    <string name="phone_offer_text">New photos then appear here at once, even before they are backed up.</string>
+    <string name="phone_offer_all">Choose “Allow all” so that new ones are among them.</string>
     <plurals name="timeline_count">
         <item quantity="one">%1$s item</item>
         <item quantity="other">%1$s items</item>

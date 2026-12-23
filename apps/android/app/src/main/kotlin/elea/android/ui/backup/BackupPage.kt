@@ -318,13 +318,13 @@ private fun MediaCard(
 }
 
 @Composable
-private fun AllowButton(
+internal fun AllowButton(
     text: Int = R.string.backup_allow,
     onClick: () -> Unit,
 ) = FilledTonalButton(onClick) { Text(stringResource(text)) }
 
 @Composable
-private fun AttentionCard(
+internal fun AttentionCard(
     @DrawableRes icon: Int,
     title: String,
     text: String,

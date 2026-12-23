@@ -43,6 +43,7 @@ import elea.android.ui.components.Initials
 import elea.android.ui.components.Page
 import elea.android.ui.components.RowGroup
 import elea.android.ui.components.pageScroll
+import elea.android.ui.photos.PhonePhotosRow
 import elea.android.ui.problemText
 import elea.core.ApiClient
 import elea.core.ApiException
@@ -89,6 +90,7 @@ fun SettingsPage(
                         icon = R.drawable.lucide_smartphone,
                         summary = stringResource(R.string.this_device_summary),
                     )
+                    PhonePhotosRow()
                     GroupRow(
                         stringResource(R.string.sign_out),
                         icon = R.drawable.lucide_log_out,

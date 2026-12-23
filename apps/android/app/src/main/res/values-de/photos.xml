@@ -103,6 +103,13 @@
     <string name="unsaved_gone">Dein Server hatte das, aber es ist nicht in deiner Mediathek</string>
     <string name="info_duration">Länge</string>
     <string name="info_file">Datei auf diesem Gerät</string>
+    <string name="phone_photos">Fotos auf diesem Gerät</string>
+    <string name="phone_photos_all">Werden zwischen denen deines Servers angezeigt</string>
+    <string name="phone_photos_selected">Nur die ausgewählten werden angezeigt</string>
+    <string name="phone_photos_none">Nicht angezeigt: Die App hat keinen Zugriff</string>
+    <string name="phone_offer_title">Auch die Fotos auf diesem Gerät sehen</string>
+    <string name="phone_offer_text">Neue Fotos erscheinen dann sofort hier, auch bevor sie gesichert sind.</string>
+    <string name="phone_offer_all">Wähle „Alle zulassen“, damit auch neue dabei sind.</string>
     <plurals name="timeline_count">
         <item quantity="one">%1$s Objekt</item>
         <item quantity="other">%1$s Objekte</item>
