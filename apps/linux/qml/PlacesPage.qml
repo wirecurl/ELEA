@@ -17,15 +17,18 @@ CollectionPage {
     underHeader: root.showsMap ? map : null
     emptyText: qsTr("Photos with a location appear here by city.")
 
-    tools: SegmentedControl {
-        visible: map.located
-        options: [
-            { value: 0, label: qsTr("Map") },
-            { value: 1, label: qsTr("Grid") }
-        ]
-        current: settings.map ? 0 : 1
-        onChosen: value => settings.map = value === 0
-    }
+    tools: [
+        SegmentedControl {
+            visible: map.located
+            options: [
+                { value: 0, label: qsTr("Map") },
+                { value: 1, label: qsTr("Grid") }
+            ]
+            current: settings.map ? 0 : 1
+            onChosen: value => settings.map = value === 0
+        },
+        LibraryFilterButton { visible: Library.hasSharedLibrary }
+    ]
 
     AppSettings {
         id: settings
