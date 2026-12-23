@@ -1,4 +1,4 @@
-//! The timeline: the assets a user sees, by month of their local capture date.
+//! The timeline: the assets a user sees, by month of their local capture date or of when they were added.
 //!
 //! It leaves out what is in the trash or still missing its primary resource, and shows the library outside the
 //! archive, its favourites outside the archive, or the archive, of all places or one, and of everyone or some people. A stack shows as its key asset,
@@ -10,11 +10,11 @@ use std::collections::{HashMap, HashSet};
 use base64ct::{Base64, Encoding};
 use elea_media::MediaKind;
 use elea_protocol::{
-    AssetKind, Place, PlaceSummary, StackAssets, TimelineAsset, TimelineBucket, TimelineScope, TimelineStack,
-    TimelineView,
+    AssetKind, Place, PlaceSummary, StackAssets, TimelineAsset, TimelineBucket, TimelineOrder, TimelineScope,
+    TimelineStack, TimelineView,
 };
 use rusqlite::{Connection, OptionalExtension, Row, named_params};
-use time::{Date, Month};
+use time::{Date, Month, OffsetDateTime, PrimitiveDateTime};
 use uuid::Uuid;
 
 use super::{edits, unsigned, uuid};
@@ -94,6 +94,16 @@ pub(super) fn json(ids: &[Uuid]) -> rusqlite::Result<String> {
 /// `assets_timeline` is on this expression.
 pub(super) const PLACED: &str = "coalesce(a.captured_local, a.created_at)";
 
+/// The local time at `index`, in seconds as [`PLACED`] gives them.
+pub(super) fn local(row: &Row<'_>, index: usize) -> rusqlite::Result<Option<PrimitiveDateTime>> {
+    let Some(seconds) = row.get::<_, Option<i64>>(index)? else {
+        return Ok(None);
+    };
+    let local = OffsetDateTime::from_unix_timestamp(seconds)
+        .map_err(|_| rusqlite::Error::IntegralValueOutOfRange(index, seconds))?;
+    Ok(Some(PrimitiveDateTime::new(local.date(), local.time())))
+}
+
 /// The assets that show all of `:people`.
 const SHOWING: &str = "SELECT f.asset_id FROM json_each(:people) j JOIN faces f ON f.person_id = j.value \
     GROUP BY f.asset_id HAVING count(DISTINCT f.person_id) = json_array_length(:people)";
@@ -156,11 +166,25 @@ pub(super) fn shown(view: &impl View) -> String {
     )
 }
 
+/// The time that places an asset `a` in a timeline, in seconds, and the order by it, newest first.
+fn placing(order: TimelineOrder) -> (&'static str, &'static str) {
+    match order {
+        TimelineOrder::Captured => (PLACED, MONTH_ORDER),
+        TimelineOrder::Added => ("a.created_at", "a.created_at DESC, a.id DESC"),
+    }
+}
+
 /// The months with assets, newest first.
-pub fn buckets(conn: &Connection, libraries: Libraries, filter: &Filter) -> rusqlite::Result<Vec<TimelineBucket>> {
+pub fn buckets(
+    conn: &Connection,
+    libraries: Libraries,
+    filter: &Filter,
+    order: TimelineOrder,
+) -> rusqlite::Result<Vec<TimelineBucket>> {
+    let (placed, newest_first) = placing(order);
     let sql = format!(
-        "SELECT strftime('%Y-%m', {PLACED}, 'unixepoch'), {width}, {height}, pl.city FROM assets a \
-         LEFT JOIN places pl ON pl.id = a.place_id WHERE {shown} ORDER BY {MONTH_ORDER}",
+        "SELECT strftime('%Y-%m', {placed}, 'unixepoch'), {width}, {height}, pl.city FROM assets a \
+         LEFT JOIN places pl ON pl.id = a.place_id WHERE {shown} ORDER BY {newest_first}",
         width = edits::shown!("width"),
         height = edits::shown!("height"),
         shown = shown(filter),
@@ -295,8 +319,8 @@ pub fn month(
     conn: &Connection,
     libraries: Libraries,
     filter: &Filter,
-    year: i32,
-    month: Month,
+    order: TimelineOrder,
+    (year, month): (i32, Month),
 ) -> rusqlite::Result<Vec<TimelineAsset>> {
     let from = Date::from_calendar_date(year, month, 1)
         .map_err(|error| rusqlite::Error::ToSqlConversionFailure(error.into()))?
@@ -304,9 +328,10 @@ pub fn month(
         .assume_utc()
         .unix_timestamp();
     let to = from + i64::from(month.length(year)) * 86_400;
+    let (placed, newest_first) = placing(order);
     let sql = format!(
-        "SELECT {columns} FROM assets a WHERE {PLACED} >= :from AND {PLACED} < :to AND {shown} \
-         ORDER BY {MONTH_ORDER}",
+        "SELECT {columns} FROM assets a WHERE {placed} >= :from AND {placed} < :to AND {shown} \
+         ORDER BY {newest_first}",
         columns = columns(filter),
         shown = shown(filter),
     );

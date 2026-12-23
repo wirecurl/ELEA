@@ -2436,6 +2436,15 @@
             }
           },
           {
+            "name": "order",
+            "in": "query",
+            "description": "`oldest` when left out.",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/AlbumOrder"
+            }
+          },
+          {
             "name": "offset",
             "in": "query",
             "description": "How many items to skip; none when left out.",
@@ -2460,7 +2469,7 @@
         ],
         "responses": {
           "200": {
-            "description": "What the album shows the user by capture time, oldest first, without assets in the trash",
+            "description": "What the album shows the user, without assets in the trash",
             "content": {
               "application/json": {
                 "schema": {
@@ -12230,6 +12239,15 @@
             }
           },
           {
+            "name": "order",
+            "in": "query",
+            "description": "`captured` when left out.",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/TimelineOrder"
+            }
+          },
+          {
             "name": "month",
             "in": "query",
             "description": "`YYYY-MM`.",
@@ -12327,6 +12345,15 @@
             "schema": {
               "type": "string",
               "format": "uuid"
+            }
+          },
+          {
+            "name": "order",
+            "in": "query",
+            "description": "`captured` when left out.",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/TimelineOrder"
             }
           }
         ],
@@ -13510,6 +13537,13 @@
           "name": {
             "type": "string"
           },
+          "newestLocal": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The local time its newest asset was taken, or when that arrived if nobody knows; missing without assets."
+          },
           "owner": {
             "$ref": "#/components/schemas/LibraryMember"
           },
@@ -13958,6 +13992,15 @@
             "description": "When the user marked it as seen."
           }
         }
+      },
+      "AlbumOrder": {
+        "type": "string",
+        "description": "The order of what an album holds.",
+        "enum": [
+          "oldest",
+          "newest",
+          "added"
+        ]
       },
       "AlbumPreview": {
         "type": "object",
@@ -22470,7 +22513,7 @@
           },
           "month": {
             "type": "string",
-            "description": "`YYYY-MM`, by local capture date."
+            "description": "`YYYY-MM`, by local capture date or, in the order by it, by when the assets were added."
           },
           "morePlaces": {
             "type": "integer",
@@ -22486,6 +22529,14 @@
             "description": "The cities the month's assets were taken in, the one with the most first; at most two."
           }
         }
+      },
+      "TimelineOrder": {
+        "type": "string",
+        "description": "What the timeline goes by.",
+        "enum": [
+          "captured",
+          "added"
+        ]
       },
       "TimelineScope": {
         "type": "string",

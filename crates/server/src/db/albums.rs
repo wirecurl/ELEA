@@ -6,7 +6,7 @@ use std::collections::{BTreeSet, HashMap};
 
 use axum::http::StatusCode;
 use base64ct::{Base64, Encoding};
-use elea_protocol::{Album, AlbumAsset, AlbumItem, AlbumRole, LibraryMember, RuleGone, SharedAsset};
+use elea_protocol::{Album, AlbumAsset, AlbumItem, AlbumOrder, AlbumRole, LibraryMember, RuleGone, SharedAsset};
 use rusqlite::types::Value;
 use rusqlite::{Connection, OptionalExtension};
 use uuid::Uuid;
@@ -15,9 +15,10 @@ use super::album_access::{
     self, ALBUMS, BELONGS, DOWNLOADABLE, IN_LIBRARY, PICTURE_COLUMNS, Source, album_role, edited_thumbhash, picture,
     picture_columns, selection, shown, source,
 };
-use super::album_rules::Counts;
+use super::album_rules::{Counts, Summary};
 use super::assets::{SUMMARY, SUMMARY_COLUMNS};
 use super::edits;
+use super::timeline::{PLACED, local};
 use super::{next_seq, time, uuid};
 use crate::error::Error;
 
@@ -329,13 +330,11 @@ pub fn list(conn: &Connection, user: Uuid, counts: &Counts) -> rusqlite::Result<
     let id = user.to_string();
     let mut statement = tx.prepare(&format!(
         "SELECT al.id, al.name, al.created_at, o.id, o.name, iif(p.role IS NULL, 'owner', p.role), \
-           (SELECT count(*) FROM album_members c WHERE c.album_id = al.id), (SELECT count(*) FROM {shown}), \
-           al.rule IS NOT NULL \
+           (SELECT count(*) FROM album_members c WHERE c.album_id = al.id), al.rule IS NOT NULL \
          FROM albums al JOIN users o ON o.id = al.user_id \
          LEFT JOIN album_members p ON p.album_id = al.id AND p.user_id = ?1 \
          WHERE al.id IN ({ALBUMS}) AND (al.user_id = ?1 OR o.disabled_at IS NULL) \
-         ORDER BY al.created_at DESC, al.id DESC",
-        shown = shown("al.id"),
+         ORDER BY al.created_at DESC, al.id DESC"
     ))?;
     let mut albums = statement
         .query_map([&id], |row| {
@@ -343,20 +342,22 @@ pub fn list(conn: &Connection, user: Uuid, counts: &Counts) -> rusqlite::Result<
                 id: uuid(row, 0)?,
                 name: row.get(1)?,
                 created_at: time(row, 2)?,
-                asset_count: row.get(7)?,
+                asset_count: 0,
                 cover_asset_id: None,
                 cover_thumbhash: None,
                 cover_in_library: false,
                 owner: LibraryMember { id: uuid(row, 3)?, name: row.get(4)? },
                 role: album_role(row, 5)?,
                 member_count: row.get(6)?,
-                smart: row.get(8)?,
+                smart: row.get(7)?,
                 criteria_gone: false,
+                newest_local: None,
             })
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
     let mut added_last =
         tx.prepare(&format!("SELECT a.id FROM {} ORDER BY e.added_at DESC, e.asset_id DESC LIMIT 1", shown("?2")))?;
+    let mut summary = tx.prepare(&format!("SELECT count(*), max({PLACED}) FROM {}", shown("?2")))?;
     let mut cover = tx.prepare(&format!(
         "SELECT {IN_LIBRARY}, iif({IN_LIBRARY}, {own}, {shared}) FROM assets a WHERE a.id = ?2",
         own = edits::shown!("thumbhash"),
@@ -366,6 +367,8 @@ pub fn list(conn: &Connection, user: Uuid, counts: &Counts) -> rusqlite::Result<
         let asset = if album.smart {
             fill(&tx, album, counts)?
         } else {
+            (album.asset_count, album.newest_local) =
+                summary.query_row((&id, album.id.to_string()), |row| Ok((row.get(0)?, local(row, 1)?)))?;
             added_last.query_row((&id, album.id.to_string()), |row| uuid(row, 0)).optional()?
         };
         if let Some(asset) = asset {
@@ -385,8 +388,9 @@ fn fill(conn: &Connection, album: &mut Album, counts: &Counts) -> rusqlite::Resu
     let Some(selection) = selection(conn, album.id)? else {
         return Ok(None);
     };
-    let (count, newest) = counts.summary(conn, album.id, &selection)?;
+    let Summary { count, newest, newest_local } = counts.summary(conn, album.id, &selection)?;
     album.asset_count = count;
+    album.newest_local = newest_local;
     album.criteria_gone = album.role == AlbumRole::Owner && selection.gone != RuleGone::default();
     Ok(newest)
 }
@@ -423,29 +427,41 @@ pub fn names_holding(
     Ok(names)
 }
 
-/// The order of the assets `a` in an album.
+/// The order of the assets `a` in an album unless another is asked for.
 pub(super) const BY_CAPTURE: &str = "a.captured_local IS NULL, a.captured_local, a.captured_nanos, a.id";
+const NEWEST_FIRST: &str = "a.captured_local IS NULL, a.captured_local DESC, a.captured_nanos DESC, a.id DESC";
 
-/// Up to `limit` of what the album shows `user` after skipping `offset`, by capture time, and whether more follow.
+/// Up to `limit` of what the album shows `user` after skipping `offset`, and whether more follow.
 pub fn items(
     conn: &Connection,
     user: Uuid,
     album: Uuid,
+    order: AlbumOrder,
     offset: u32,
     limit: u16,
 ) -> rusqlite::Result<(Vec<AlbumItem>, bool)> {
     const REST: usize = SUMMARY_COLUMNS + PICTURE_COLUMNS;
     let Source { from, mut params } = source(conn, user, album)?;
+    let order = match order {
+        AlbumOrder::Oldest => BY_CAPTURE.to_owned(),
+        AlbumOrder::Newest => NEWEST_FIRST.to_owned(),
+        // A smart album has no entries.
+        AlbumOrder::Added => format!(
+            "ifnull((SELECT t.added_at FROM album_assets t WHERE t.album_id = ?2 AND t.asset_id = a.id), a.created_at) DESC, \
+               {NEWEST_FIRST}"
+        ),
+    };
     params.extend([(":limit", Value::Integer(i64::from(limit) + 1)), (":offset", Value::Integer(i64::from(offset)))]);
     // The page is picked by id first: sorting whole rows would work out every column of the album. The owner of a smart
     // album counts as who added what it holds, and nobody takes that out.
     let mut statement = conn.prepare(&format!(
         "SELECT {SUMMARY}, {picture}, {IN_LIBRARY}, {DOWNLOADABLE}, u.id, u.name, \
            s.rule IS NULL AND (s.user_id = ?1 OR e.added_by = ?1) \
-         FROM (SELECT a.id FROM {from} ORDER BY {BY_CAPTURE} LIMIT :limit OFFSET :offset) page \
+         FROM (SELECT a.id, row_number() OVER (ORDER BY {order}) AS place FROM {from} \
+           ORDER BY place LIMIT :limit OFFSET :offset) page \
          JOIN assets a ON a.id = page.id JOIN albums s ON s.id = ?2 \
          LEFT JOIN album_assets e ON e.album_id = s.id AND e.asset_id = a.id \
-         JOIN users u ON u.id = ifnull(e.added_by, s.user_id) ORDER BY {BY_CAPTURE}",
+         JOIN users u ON u.id = ifnull(e.added_by, s.user_id) ORDER BY page.place",
         picture = picture_columns(),
     ))?;
     let mut items = statement

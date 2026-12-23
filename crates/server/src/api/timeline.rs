@@ -1,5 +1,7 @@
 use axum::extract::State;
-use elea_protocol::{ErrorBody, StackAssets, TimelineAsset, TimelineBucket, TimelineScope, TimelineView};
+use elea_protocol::{
+    ErrorBody, StackAssets, TimelineAsset, TimelineBucket, TimelineOrder, TimelineScope, TimelineView,
+};
 use serde::Deserialize;
 use time::Month;
 use utoipa::IntoParams;
@@ -27,12 +29,27 @@ pub(super) struct BucketsQuery {
     /// Only the assets that show the person with this id.
     #[serde(default)]
     person: Option<Uuid>,
+    /// `captured` when left out.
+    #[serde(default)]
+    #[param(required = false)]
+    order: TimelineOrder,
 }
 
-impl BucketsQuery {
-    fn filter(&self) -> Filter {
-        Filter::view(self.view, self.place, self.person)
-    }
+#[derive(Debug, Deserialize, IntoParams)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[into_params(parameter_in = Query)]
+pub(super) struct StackQuery {
+    scope: TimelineScope,
+    /// `library` when left out.
+    #[serde(default)]
+    #[param(required = false)]
+    view: TimelineView,
+    /// Only the assets taken at the place with this id.
+    #[serde(default)]
+    place: Option<u32>,
+    /// Only the assets that show the person with this id.
+    #[serde(default)]
+    person: Option<Uuid>,
 }
 
 #[derive(Debug, Deserialize, IntoParams)]
@@ -50,6 +67,10 @@ pub(super) struct MonthQuery {
     /// Only the assets that show the person with this id.
     #[serde(default)]
     person: Option<Uuid>,
+    /// `captured` when left out.
+    #[serde(default)]
+    #[param(required = false)]
+    order: TimelineOrder,
     /// `YYYY-MM`.
     month: String,
 }
@@ -76,7 +97,8 @@ pub(super) async fn buckets(
         .store()
         .read(move |conn| {
             let libraries = Libraries::of(conn, auth.user, query.scope)?;
-            Ok::<_, Error>(db::timeline::buckets(conn, libraries, &query.filter())?)
+            let filter = Filter::view(query.view, query.place, query.person);
+            Ok::<_, Error>(db::timeline::buckets(conn, libraries, &filter, query.order)?)
         })
         .await?;
     Ok(axum::Json(buckets))
@@ -100,13 +122,13 @@ pub(super) async fn month(
     auth: Auth,
     Query(query): Query<MonthQuery>,
 ) -> Result<axum::Json<Vec<TimelineAsset>>, Error> {
-    let (year, month) = parse_month(&query.month).ok_or_else(|| Error::invalid_request("month is YYYY-MM"))?;
+    let month = parse_month(&query.month).ok_or_else(|| Error::invalid_request("month is YYYY-MM"))?;
     let assets = state
         .store()
         .read(move |conn| {
             let libraries = Libraries::of(conn, auth.user, query.scope)?;
             let filter = Filter::view(query.view, query.place, query.person);
-            Ok::<_, Error>(db::timeline::month(conn, libraries, &filter, year, month)?)
+            Ok::<_, Error>(db::timeline::month(conn, libraries, &filter, query.order, month)?)
         })
         .await?;
     Ok(axum::Json(assets))
@@ -118,7 +140,7 @@ pub(super) async fn month(
     path = "/api/timeline/stacks/{id}",
     tag = "timeline",
     security(("session" = []), ("device" = [])),
-    params(("id" = Uuid, Path, description = "The stack"), BucketsQuery),
+    params(("id" = Uuid, Path, description = "The stack"), StackQuery),
     responses(
         (status = OK, description = "The stack's assets the timeline shows in the scope and view, earliest first", body = StackAssets),
         (status = BAD_REQUEST, description = "`invalid_request`", body = ErrorBody),
@@ -130,13 +152,14 @@ pub(super) async fn stack(
     State(state): State<AppState>,
     auth: Auth,
     Path(id): Path<Uuid>,
-    Query(query): Query<BucketsQuery>,
+    Query(query): Query<StackQuery>,
 ) -> Result<axum::Json<StackAssets>, Error> {
     let stack = state
         .store()
         .read(move |conn| {
             let libraries = Libraries::of(conn, auth.user, query.scope)?;
-            Ok::<_, Error>(db::timeline::stack(conn, libraries, &query.filter(), id)?)
+            let filter = Filter::view(query.view, query.place, query.person);
+            Ok::<_, Error>(db::timeline::stack(conn, libraries, &filter, id)?)
         })
         .await?;
     stack.map(axum::Json).ok_or_else(|| Error::not_found("stack_not_found"))
@@ -265,6 +288,49 @@ pub(super) mod tests {
                 { "month": "2024-05", "count": 2, "aspects": "gg", "places": [], "morePlaces": 0 },
                 { "month": "1969-12", "count": 1, "aspects": "g", "places": [], "morePlaces": 0 },
             ])
+        );
+    }
+
+    /// Has an asset arrive at `time` in UTC, such as `2024-05-31 23:30:00`.
+    async fn arrived(app: &TestApp, asset: Uuid, time: &'static str) {
+        app.sql("UPDATE assets SET created_at = unixepoch(?1) WHERE id = ?2", (time, asset.to_string())).await;
+    }
+
+    #[tokio::test]
+    async fn goes_by_when_assets_were_added_instead() {
+        let app = TestApp::new();
+        let anna = app.sign_up("anna", false).await;
+        let ben = app.sign_up("ben", false).await;
+        let old = add(&app, &anna, "personal", 1, Some(-DAY)).await;
+        let new = add(&app, &anna, "personal", 2, Some(MAY)).await;
+        let undated = add(&app, &anna, "personal", 3, None).await;
+        let together = add(&app, &anna, "personal", 4, Some(MAY + DAY)).await;
+        let bens = add(&app, &ben, "personal", 5, Some(MAY)).await;
+        for (asset, time) in [
+            (new, "2024-05-31 23:59:59"),
+            (old, "2024-06-01 00:00:00"),
+            (undated, "2024-06-30 23:59:59"),
+            (together, "2024-06-30 23:59:59"),
+            (bens, "2024-06-02 00:00:00"),
+        ] {
+            arrived(&app, asset, time).await;
+        }
+
+        let buckets = get(&app, &anna, "/api/timeline/buckets?scope=all&order=added").await;
+        assert_eq!(
+            buckets,
+            json!([
+                { "month": "2024-06", "count": 3, "aspects": "ggg", "places": [], "morePlaces": 0 },
+                { "month": "2024-05", "count": 1, "aspects": "g", "places": [], "morePlaces": 0 },
+            ])
+        );
+        let month = |month: &str| format!("/api/timeline?scope=all&order=added&month={month}");
+        assert_eq!(ids_in(&app, &anna, &month("2024-06")).await, [together, undated, old]);
+        assert_eq!(ids_in(&app, &anna, &month("2024-05")).await, [new]);
+        assert_eq!(get(&app, &anna, &month("1969-12")).await, json!([]));
+        assert_eq!(
+            get(&app, &anna, "/api/timeline/buckets?scope=all&order=captured").await,
+            get(&app, &anna, "/api/timeline/buckets?scope=all").await
         );
     }
 
@@ -570,6 +636,8 @@ pub(super) mod tests {
             "/api/timeline/buckets",
             "/api/timeline/buckets?scope=everything",
             "/api/timeline/buckets?scope=all&extra=1",
+            "/api/timeline/buckets?scope=all&order=name",
+            "/api/timeline?scope=all&month=2024-05&order=newest",
             "/api/timeline/buckets?scope=all&view=trash",
             "/api/timeline?scope=all&month=2024-05&view=Favourites",
             "/api/timeline?scope=all",

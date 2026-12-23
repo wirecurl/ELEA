@@ -1,8 +1,10 @@
 use axum::extract::{Request, State};
 use axum::http::StatusCode;
 use axum::response::Response;
-use elea_protocol::{Album, AlbumItemPage, ErrorBody, Paging};
+use elea_protocol::{Album, AlbumItemPage, AlbumOrder, ErrorBody, Paging};
 use rusqlite::Connection;
+use serde::Deserialize;
+use utoipa::IntoParams;
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 use uuid::Uuid;
@@ -51,15 +53,31 @@ async fn list(State(state): State<AppState>, auth: Auth) -> Result<axum::Json<Ve
     Ok(axum::Json(albums))
 }
 
+#[derive(Debug, Deserialize, IntoParams)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[into_params(parameter_in = Query)]
+struct ItemsQuery {
+    /// `oldest` when left out.
+    #[serde(default)]
+    #[param(required = false)]
+    order: AlbumOrder,
+    /// How many items to skip; none when left out.
+    #[serde(default)]
+    offset: Option<u32>,
+    /// 1 to 500; 100 when left out.
+    #[serde(default)]
+    limit: Option<u32>,
+}
+
 #[utoipa::path(
     get,
     operation_id = "list_album_assets",
     path = "/api/albums/{id}/assets",
     tag = "albums",
     security(("session" = []), ("device" = [])),
-    params(("id" = Uuid, Path, description = "An album of the user's or shared with them"), Paging),
+    params(("id" = Uuid, Path, description = "An album of the user's or shared with them"), ItemsQuery),
     responses(
-        (status = OK, description = "What the album shows the user by capture time, oldest first, without assets in the trash", body = AlbumItemPage),
+        (status = OK, description = "What the album shows the user, without assets in the trash", body = AlbumItemPage),
         (status = BAD_REQUEST, description = "`invalid_request`", body = ErrorBody),
         (status = UNAUTHORIZED, description = "`unauthenticated`", body = ErrorBody),
         (status = NOT_FOUND, description = "`album_not_found`", body = ErrorBody),
@@ -69,14 +87,14 @@ async fn items(
     State(state): State<AppState>,
     auth: Auth,
     Path(id): Path<Uuid>,
-    Query(paging): Query<Paging>,
+    Query(ItemsQuery { order, offset, limit }): Query<ItemsQuery>,
 ) -> Result<axum::Json<AlbumItemPage>, Error> {
-    let Window { offset, limit } = Window::of(paging)?;
+    let Window { offset, limit } = Window::of(Paging { offset, limit })?;
     let (items, has_more) = state
         .store()
         .read(move |conn| {
             db::album_access::role(conn, auth.user, id)?;
-            Ok::<_, Error>(db::albums::items(conn, auth.user, id, offset, limit)?)
+            Ok::<_, Error>(db::albums::items(conn, auth.user, id, order, offset, limit)?)
         })
         .await?;
     Ok(axum::Json(AlbumItemPage { items, has_more }))
@@ -266,6 +284,7 @@ pub(crate) mod tests {
         assert_eq!(listed[0]["assetCount"], 2);
         assert_eq!(listed[0]["coverAssetId"], json!(second), "the asset added last");
         assert_eq!(listed[0]["coverThumbhash"], "AQI=");
+        assert_eq!(listed[0]["newestLocal"], "1970-01-01T00:00:02.000000000");
         let page = album_assets(&app, &anna, album, "").await.json();
         assert_eq!(ids(&page), [json!(second), json!(first)], "by capture time");
         assert_eq!(page["items"][0]["asset"]["resources"].as_array().map(Vec::len), Some(1));
@@ -304,6 +323,7 @@ pub(crate) mod tests {
         move_to(&app, &anna, &[shared], "personal").await;
         assert_eq!(albums(&app, &ben).await[0]["assetCount"], 0);
         assert_eq!(albums(&app, &ben).await[0]["coverAssetId"], Value::Null);
+        assert_eq!(albums(&app, &ben).await[0]["newestLocal"], Value::Null);
 
         move_to(&app, &anna, &[shared], "shared").await;
         assert_eq!(albums(&app, &ben).await[0]["assetCount"], 1, "back in the album once it is visible again");
@@ -397,6 +417,54 @@ pub(crate) mod tests {
 
         assert_eq!((ids(&first), &first["hasMore"]), (vec![json!(assets[0]), json!(assets[1])], &json!(true)));
         assert_eq!((ids(&rest), &rest["hasMore"]), (vec![json!(assets[2])], &json!(false)));
+    }
+
+    #[tokio::test]
+    async fn an_album_goes_by_capture_time_either_way_or_by_what_was_added_last() {
+        let app = TestApp::new();
+        let anna = app.sign_up("anna", false).await;
+        let mut assets = Vec::new();
+        for captured in [Some(20), Some(10), None, Some(30)] {
+            let id = asset(&app, &anna).await;
+            app.sql(
+                "UPDATE assets SET captured_local = ?1, captured_nanos = iif(?1 IS NULL, NULL, 0), \
+                   capture_source = iif(?1 IS NULL, NULL, 'local'), created_at = 100 - ifnull(?1, 0) WHERE id = ?2",
+                (captured, id.to_string()),
+            )
+            .await;
+            assets.push(id);
+        }
+        let [twenty, ten, undated, thirty] = assets[..] else { panic!("four assets") };
+        let by_hand = create(&app, &anna, "By hand").await;
+        for (at, ids) in [(1, vec![thirty]), (2, vec![twenty, undated]), (3, vec![ten])] {
+            command(&app, &anna, &json!({ "type": "addToAlbum", "albumId": by_hand, "assetIds": ids })).await;
+            app.sql("UPDATE album_assets SET added_at = ?1 WHERE added_at > 9", [at]).await;
+        }
+        let smart = Uuid::now_v7();
+        let rule = json!({ "version": 1, "scope": "personal" });
+        let created = command(
+            &app,
+            &anna,
+            &json!({ "type": "createSmartAlbum", "albumId": smart, "name": "Smart", "rule": rule }),
+        )
+        .await;
+        assert_eq!(created.status, StatusCode::OK, "{:?}", created.body);
+
+        for (album, order, expected) in [
+            (by_hand, "", [ten, twenty, thirty, undated]),
+            (by_hand, "?order=oldest", [ten, twenty, thirty, undated]),
+            (by_hand, "?order=newest", [thirty, twenty, ten, undated]),
+            (by_hand, "?order=added", [ten, twenty, undated, thirty]),
+            (smart, "?order=newest", [thirty, twenty, ten, undated]),
+            (smart, "?order=added", [undated, ten, twenty, thirty]),
+        ] {
+            let page = album_assets(&app, &anna, album, order).await.json();
+            assert_eq!(ids(&page), expected.map(|id| json!(id)), "{order}");
+        }
+        let second = album_assets(&app, &anna, by_hand, "?order=newest&offset=1&limit=2").await.json();
+        assert_eq!((ids(&second), &second["hasMore"]), (vec![json!(twenty), json!(ten)], &json!(true)));
+        let unknown = album_assets(&app, &anna, by_hand, "?order=name").await;
+        assert_eq!((unknown.status, unknown.error()), (StatusCode::BAD_REQUEST, "invalid_request".to_owned()));
     }
 
     #[tokio::test]

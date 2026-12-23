@@ -1993,11 +1993,35 @@ pub enum TimelineView {
     Archive,
 }
 
+/// What the timeline goes by.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum TimelineOrder {
+    /// When an asset was taken, by the local time there; one without a capture time by when it arrived.
+    #[default]
+    Captured,
+    /// When an asset arrived, in UTC.
+    Added,
+}
+
+/// The order of what an album holds.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum AlbumOrder {
+    /// By capture time, the earliest first, those without one last.
+    #[default]
+    Oldest,
+    /// By capture time, the latest first, those without one last.
+    Newest,
+    /// What was added to the album last comes first; of a smart album what arrived last in the library.
+    Added,
+}
+
 /// A month of the timeline.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct TimelineBucket {
-    /// `YYYY-MM`, by local capture date.
+    /// `YYYY-MM`, by local capture date or, in the order by it, by when the assets were added.
     pub month: String,
     /// The assets the month shows; a stack counts once.
     pub count: u32,
@@ -3120,6 +3144,10 @@ pub struct Album {
     pub smart: bool,
     /// The user's own smart album names something in its criteria that is gone.
     pub criteria_gone: bool,
+    /// The local time its newest asset was taken, or when that arrived if nobody knows; missing without assets.
+    #[serde(with = "local_date_time::option")]
+    #[schema(value_type = Option<String>)]
+    pub newest_local: Option<PrimitiveDateTime>,
 }
 
 /// The version of [`AlbumRule`] this server writes and takes. A client that meets a higher one shows the album without

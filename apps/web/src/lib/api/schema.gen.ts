@@ -2383,6 +2383,8 @@ export interface components {
              */
             memberCount: number;
             name: string;
+            /** @description The local time its newest asset was taken, or when that arrived if nobody knows; missing without assets. */
+            newestLocal?: string | null;
             owner: components["schemas"]["LibraryMember"];
             /** @description What the user is in it. */
             role: components["schemas"]["AlbumRole"];
@@ -2549,6 +2551,11 @@ export interface components {
              */
             seenAt?: string | null;
         };
+        /**
+         * @description The order of what an album holds.
+         * @enum {string}
+         */
+        AlbumOrder: "oldest" | "newest" | "added";
         AlbumPreview: {
             /** Format: int32 */
             assetCount: number;
@@ -5617,7 +5624,7 @@ export interface components {
              * @description The assets the month shows; a stack counts once.
              */
             count: number;
-            /** @description `YYYY-MM`, by local capture date. */
+            /** @description `YYYY-MM`, by local capture date or, in the order by it, by when the assets were added. */
             month: string;
             /**
              * Format: int32
@@ -5627,6 +5634,11 @@ export interface components {
             /** @description The cities the month's assets were taken in, the one with the most first; at most two. */
             places: string[];
         };
+        /**
+         * @description What the timeline goes by.
+         * @enum {string}
+         */
+        TimelineOrder: "captured" | "added";
         /**
          * @description Which of the user's libraries a timeline shows.
          * @enum {string}
@@ -5870,6 +5882,7 @@ export type AlbumMemberRole = components['schemas']['AlbumMemberRole'];
 export type AlbumMemberUpdate = components['schemas']['AlbumMemberUpdate'];
 export type AlbumName = components['schemas']['AlbumName'];
 export type AlbumNotice = components['schemas']['AlbumNotice'];
+export type AlbumOrder = components['schemas']['AlbumOrder'];
 export type AlbumPreview = components['schemas']['AlbumPreview'];
 export type AlbumPreviewRequest = components['schemas']['AlbumPreviewRequest'];
 export type AlbumRole = components['schemas']['AlbumRole'];
@@ -6131,6 +6144,7 @@ export type SyncPage = components['schemas']['SyncPage'];
 export type SyncPerson = components['schemas']['SyncPerson'];
 export type TimelineAsset = components['schemas']['TimelineAsset'];
 export type TimelineBucket = components['schemas']['TimelineBucket'];
+export type TimelineOrder = components['schemas']['TimelineOrder'];
 export type TimelineScope = components['schemas']['TimelineScope'];
 export type TimelineStack = components['schemas']['TimelineStack'];
 export type TimelineView = components['schemas']['TimelineView'];
@@ -8013,6 +8027,8 @@ export interface operations {
     list_album_assets: {
         parameters: {
             query?: {
+                /** @description `oldest` when left out. */
+                order?: components["schemas"]["AlbumOrder"];
                 /** @description How many items to skip; none when left out. */
                 offset?: number;
                 /** @description 1 to 500; 100 when left out. */
@@ -8027,7 +8043,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description What the album shows the user by capture time, oldest first, without assets in the trash */
+            /** @description What the album shows the user, without assets in the trash */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -15309,6 +15325,8 @@ export interface operations {
                 place?: number;
                 /** @description Only the assets that show the person with this id. */
                 person?: string;
+                /** @description `captured` when left out. */
+                order?: components["schemas"]["TimelineOrder"];
                 /** @description `YYYY-MM`. */
                 month: string;
             };
@@ -15357,6 +15375,8 @@ export interface operations {
                 place?: number;
                 /** @description Only the assets that show the person with this id. */
                 person?: string;
+                /** @description `captured` when left out. */
+                order?: components["schemas"]["TimelineOrder"];
             };
             header?: never;
             path?: never;

@@ -18,6 +18,7 @@ use jiff::{Timestamp, ToSpan};
 use rusqlite::types::Value;
 use rusqlite::{Connection, OptionalExtension};
 use serde::Serialize;
+use time::PrimitiveDateTime;
 use uuid::Uuid;
 
 use super::album_access::BELONGS;
@@ -377,12 +378,17 @@ impl Selection {
         params
     }
 
-    /// How many assets it shows, and the one placed last.
-    fn summary(&self, conn: &Connection) -> rusqlite::Result<(u32, Option<Uuid>)> {
+    fn summary(&self, conn: &Connection) -> rusqlite::Result<Summary> {
         conn.query_row(
             &format!("SELECT count(*), a.id, max({PLACED}) FROM assets a WHERE {}", self.shown()),
             &*self.params(),
-            |row| Ok((row.get(0)?, super::assets::optional_uuid(row, 1)?)),
+            |row| {
+                Ok(Summary {
+                    count: row.get(0)?,
+                    newest: super::assets::optional_uuid(row, 1)?,
+                    newest_local: timeline::local(row, 2)?,
+                })
+            },
         )
     }
 
@@ -405,6 +411,16 @@ impl Selection {
     }
 }
 
+/// What a smart album shows in short.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct Summary {
+    pub count: u32,
+    /// The asset placed last.
+    pub newest: Option<Uuid>,
+    /// The local time it is placed at.
+    pub newest_local: Option<PrimitiveDateTime>,
+}
+
 /// What the smart albums show as last counted, to answer a list of them without a pass through the library for each. It
 /// holds until anything in the server changes or the day does, which moves a time up to today.
 #[derive(Debug, Default)]
@@ -414,17 +430,12 @@ pub struct Counts(Mutex<Counted>);
 struct Counted {
     /// The sequence number of the latest change and the day it was counted at.
     at: (i64, Date),
-    albums: HashMap<Uuid, (u32, Option<Uuid>)>,
+    albums: HashMap<Uuid, Summary>,
 }
 
 impl Counts {
     /// [`Selection::summary`] of a smart album.
-    pub(super) fn summary(
-        &self,
-        conn: &Connection,
-        album: Uuid,
-        selection: &Selection,
-    ) -> rusqlite::Result<(u32, Option<Uuid>)> {
+    pub(super) fn summary(&self, conn: &Connection, album: Uuid, selection: &Selection) -> rusqlite::Result<Summary> {
         let at = (super::current_seq(conn)?, selection.today);
         let known = {
             let counted = self.0.lock().unwrap_or_else(PoisonError::into_inner);
@@ -540,7 +551,7 @@ mod tests {
         .expect("a rule");
         let count = move |conn: &Connection| {
             let selection = Selection::on(conn, owner, rule, today)?;
-            Ok::<_, Error>(counts.summary(conn, Uuid::nil(), &selection)?.0)
+            Ok::<_, Error>(counts.summary(conn, Uuid::nil(), &selection)?.count)
         };
         app.store().read(count).await.expect("a count")
     }
