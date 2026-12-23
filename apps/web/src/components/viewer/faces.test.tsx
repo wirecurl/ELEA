@@ -5,7 +5,7 @@ import type { AssetFace } from '@/lib/api/schema.gen'
 import { m } from '@/paraglide/messages'
 import { applied, commandsIn, json, mockApi } from '@/test/api'
 import { me, renderApp, shellApi } from '@/test/app'
-import { face, faceId, person } from '@/test/people'
+import { cutAway, face, faceId, person } from '@/test/people'
 import { bucket, detail, entry, personal } from '@/test/timeline'
 
 afterEach(() => {
@@ -113,5 +113,26 @@ describe('the people in a photo', () => {
     expect(within(rows()[0] ?? document.body).getByRole('link', { name: 'Anna' })).toBeTruthy()
     await user.click(info.getByRole('button', { name: m.faces_more({ count: 9, shown: '9' }) }))
     expect(rows()).toHaveLength(13)
+  })
+
+  it('come last where the edit cut them away, and only with a name', async () => {
+    const { user, info } = await openInfo([
+      face(1, { ...cutAway, person: refTo(anna), drawn: true }),
+      face(2, { ...cutAway }),
+      face(3, { ...cutAway, suggestion: refTo(ben) }),
+      face(4, { person: refTo(ben), drawn: true }),
+    ])
+    const rows = info.getAllByRole('listitem').filter((row) => row.querySelector('img[src*="/faces/"]'))
+    expect(rows.map((row) => within(row).getByRole('link').textContent)).toEqual(['Ben', 'Anna'])
+    expect(rows.map((row) => within(row).queryByText(m.face_cut_away()) !== null)).toEqual([false, true])
+
+    await user.click(info.getByRole('button', { name: m.person_actions({ name: 'Anna' }) }))
+    expect(await screen.findByRole('menuitem', { name: m.face_frame_remove() })).toBeTruthy()
+    expect(screen.queryByRole('menuitem', { name: m.face_frame_move() })).toBeNull()
+  })
+
+  it('are nobody where the edit cut away only faces without a name', async () => {
+    const { info } = await openInfo([face(1, { ...cutAway })])
+    expect(info.getByText(m.info_people_none())).toBeTruthy()
   })
 })

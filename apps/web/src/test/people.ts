@@ -16,6 +16,9 @@ export const person = (n: number, name: string | null, extra: Partial<PersonSumm
   ...extra,
 })
 
+/** The place of a face the edit of its photo cut off the picture. */
+export const cutAway = { left: 1, top: 0.2, width: 0, height: 0.1 }
+
 /** A face the server found near the top left corner. */
 export const face = (n: number, extra: Partial<AssetFace> = {}): AssetFace => ({
   id: faceId(n),

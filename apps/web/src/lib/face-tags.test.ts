@@ -1,6 +1,16 @@
 import { describe, expect, it } from 'vitest'
 
-import { type Box, inReadingOrder, onPhoto, placeTags, shared, tagBeside, type Tagged, within } from './face-tags'
+import {
+  type Box,
+  inReadingOrder,
+  isCutAway,
+  onPhoto,
+  placeTags,
+  shared,
+  tagBeside,
+  type Tagged,
+  within,
+} from './face-tags'
 
 const box = (left: number, top: number, width: number, height: number): Box => ({ left, top, width, height })
 const bounds = box(0, 0, 1000, 800)
@@ -25,6 +35,12 @@ describe('boxes', () => {
 
   it('are placed on the photo as it is shown', () => {
     expect(onPhoto(box(0.5, 0.25, 0.1, 0.2), box(-100, 50, 2000, 1000))).toEqual(box(900, 300, 200, 200))
+  })
+
+  it('are cut away where nothing of them is left', () => {
+    expect(isCutAway(box(1, 0.2, 0, 0.1))).toBe(true)
+    expect(isCutAway(box(0.2, 0, 0.1, 0))).toBe(true)
+    expect(isCutAway(box(0.99, 0.2, 0.01, 0.1))).toBe(false)
   })
 
   it('read from left to right, and from the top where they are above one another', () => {

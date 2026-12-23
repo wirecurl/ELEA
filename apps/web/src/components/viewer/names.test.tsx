@@ -1,12 +1,13 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import type { Asset, AssetFace } from '@/lib/api/schema.gen'
+import type { Asset, AssetEdit, AssetFace } from '@/lib/api/schema.gen'
+import { UNEDITED } from '@/lib/photo-edit'
 import { m } from '@/paraglide/messages'
 import { type ApiCall, apiError, applied, commandOf, commandsIn, json, mockApi } from '@/test/api'
 import { me, renderApp, shellApi } from '@/test/app'
 import { withResizeObserver, withWindowLayout } from '@/test/layout'
-import { face, faceId, person } from '@/test/people'
+import { cutAway, face, faceId, person } from '@/test/people'
 import { bucket, detail, entry, personal } from '@/test/timeline'
 
 let laidOut: () => void
@@ -26,6 +27,11 @@ afterEach(() => {
 
 const [anna, ben] = [person(1, 'Anna'), person(2, 'Ben')]
 const refTo = ({ id, name, hidden }: typeof anna) => ({ id, name, hidden })
+const edited = (id: string): AssetEdit => ({
+  settings: { ...UNEDITED, mirrored: true },
+  state: 'ready',
+  rendering: { id, width: 3000, height: 2000, size: 1_234_000 },
+})
 const place = (left: number, top: number, width = 0.1, height = 0.15) => ({ left, top, width, height })
 
 /** Opens photo a, which fits 1000 by 667 in the 1000 by 800 stage, 67 from the top. */
@@ -46,14 +52,16 @@ async function open(faces: AssetFace[], extra: Partial<Asset> = {}, answer = app
   })
   const { user, router } = renderApp('/photos/a')
   const viewer = await screen.findByRole('dialog')
-  await within(viewer).findByRole('link', { name: m.viewer_download() })
+  await (extra.edit
+    ? within(viewer).findByRole('button', { name: m.viewer_download_menu() })
+    : within(viewer).findByRole('link', { name: m.viewer_download() }))
   return {
     calls,
     user,
     router,
     viewer,
-    show: (next: AssetFace[]) => {
-      shown = detail(photo, { faces: next, ...extra })
+    show: (next: AssetFace[], change: Partial<Asset> = {}) => {
+      shown = detail(photo, { faces: next, ...extra, ...change })
     },
   }
 }
@@ -181,6 +189,37 @@ describe('names on a photo', () => {
     const hints = [...viewer.querySelectorAll('[data-face-hint]')]
     expect(hints.map((hint) => hint.textContent)).toEqual(['Anna', ''])
     expect(hints.every((hint) => hint.getAttribute('aria-hidden') === 'true')).toBe(true)
+  })
+
+  it('leave out faces the edit cut away', async () => {
+    const { user, viewer } = await open([
+      face(1, { ...place(0.1, 0.3), person: refTo(anna) }),
+      face(2, { ...cutAway, person: refTo(ben) }),
+    ])
+    expect(viewer.querySelectorAll('[data-face-hint]')).toHaveLength(1)
+    await user.keyboard('n')
+    expect(
+      tags()
+        .getAllByRole('button')
+        .map((tag) => tag.getAttribute('aria-label')),
+    ).toEqual(['Anna'])
+  })
+
+  it('are gone while the photo is shown without its edit, in which the faces are elsewhere', async () => {
+    const { user, viewer } = await open([face(1, { ...place(0.1, 0.3), person: refTo(anna) })], {
+      edit: edited('a-1'),
+    })
+    const badge = within(viewer).getByRole('button', { name: `${m.viewer_edited()}: ${m.edit_compare()}` })
+    const hold = async (during: () => void) => {
+      await user.pointer({ keys: '[MouseLeft>]', target: badge })
+      during()
+      await user.pointer({ keys: '[/MouseLeft]', target: badge })
+    }
+    await hold(() => expect(viewer.querySelector('[data-face-hint]')).toBeNull())
+    expect(viewer.querySelector('[data-face-hint]')).not.toBeNull()
+    await user.keyboard('n')
+    await hold(() => expect(screen.queryByRole('toolbar', { name: m.face_tags() })).toBeNull())
+    expect(tags().getByRole('button', { name: 'Anna' })).toBeTruthy()
   })
 
   it('make way for the motion of a Live Photo', async () => {
@@ -316,6 +355,17 @@ describe('adding a person', () => {
     expect(screen.getByRole('button', { name: m.face_add() })).toBeTruthy()
   })
 
+  it('says which picture the frame is in', async () => {
+    const { calls, user } = await open([], { edit: edited('a-1') })
+    await user.keyboard('p')
+    await editor()
+    await user.keyboard('{Enter}{Enter}')
+    const dialog = await screen.findByRole('dialog', { name: m.person_name_title() })
+    await user.type(within(dialog).getByRole('combobox'), 'Carla{Enter}')
+    await waitFor(() => expect(sent(calls)).toHaveLength(2))
+    expect(sent(calls)[0]).toMatchObject({ type: 'addFace', renderingId: 'a-1' })
+  })
+
   it('takes back what one finger drew once a second one zooms', async () => {
     const { user, viewer } = await open([])
     await user.keyboard('p')
@@ -390,5 +440,37 @@ describe('a frame somebody drew', () => {
     expect(moved.place.left).toBeCloseTo(0.408)
     expect(moved.place.top).toBeCloseTo(0.4)
     expect(removed).toEqual({ type: 'dismissFace', faceId: faceId(1) })
+  })
+
+  it('stays as it is, without a command, when it is saved where it was', async () => {
+    const { calls, user } = await open([face(1, { ...place(0.4, 0.4), person: refTo(anna), drawn: true })])
+    await user.keyboard('n')
+    await user.click(tags().getByRole('button', { name: 'Anna' }))
+    await user.click(await screen.findByRole('menuitem', { name: m.face_frame_move() }))
+    const area = await editor()
+    await waitFor(() => expect(document.activeElement).toBe(area))
+    await user.keyboard('{Enter}')
+    await waitFor(() => expect(screen.queryByRole('application')).toBeNull())
+    expect(sent(calls)).toEqual([])
+  })
+
+  it('is not moved on a photo that looks different by now, and starts anew on the new picture', async () => {
+    const [before, after] = [place(0.4, 0.4), place(0.5, 0.4)]
+    const drawn = { person: refTo(anna), drawn: true }
+    const { calls, user, show } = await open([face(1, { ...before, ...drawn })], { edit: edited('a-1') }, () => {
+      show([face(1, { ...after, ...drawn })], { edit: edited('a-2') })
+      return apiError(409, 'picture_changed')
+    })
+    await user.keyboard('n')
+    await user.click(tags().getByRole('button', { name: 'Anna' }))
+    await user.click(await screen.findByRole('menuitem', { name: m.face_frame_move() }))
+    const area = await editor()
+    await waitFor(() => expect(document.activeElement).toBe(area))
+    await user.keyboard('{ArrowRight}{Enter}')
+    expect(await screen.findByText(m.error_picture_changed())).toBeTruthy()
+    expect(sent(calls)).toEqual([expect.objectContaining({ type: 'moveFace', renderingId: 'a-1' })])
+    await waitFor(async () =>
+      expect((await editor()).querySelector<HTMLElement>('[data-face-frame]')?.style.left).toBe('500px'),
+    )
   })
 })

@@ -83,10 +83,15 @@ export function ViewerFrame({
   const listed = current ?? stacked.current
   const live = useLivePhoto(assetId, asset.data?.livePhoto ?? false)
 
+  const edit = asset.data?.edit
+  const [compared, setCompared] = useState<{ assetId: string; aspect?: number }>()
+  const unedited = compared?.assetId === assetId && edit ? compared : undefined
+
   const faces = useFaceTools(asset.data, {
     image: (asset.data?.kind ?? listed?.kind) === 'image',
     // Its motion covers the still once its video is there, not while it is prepared or when it fails.
     still: !live || live.motion === 'still' || live.state.status !== 'ready',
+    compared: unedited !== undefined,
   })
 
   // The neighbours while the asset was in the grid: an archived asset leaves it before the change is confirmed.
@@ -120,9 +125,6 @@ export function ViewerFrame({
     ? m.viewer_title_dated({ kind, date: formatWallClock(asset.data.capture.local) })
     : kind
   const full = asset.data && zoomOriginal(asset.data)
-  const edit = asset.data?.edit
-  const [compared, setCompared] = useState<{ assetId: string; aspect?: number }>()
-  const unedited = compared?.assetId === assetId && edit ? compared : undefined
   const raw = listed?.raw ?? asset.data?.resources.some((resource) => resource.cameraRaw)
 
   return (

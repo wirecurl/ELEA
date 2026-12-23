@@ -1487,6 +1487,7 @@
   "face_editor_place": "Frame {left} % from the left, {top} % from the top, {width} % wide and {height} % high",
   "face_editor_continue": "Continue",
   "info_people_none": "Nobody yet",
+  "face_cut_away": "Not in the crop",
   "person_photos": [
     {
       "declarations": ["input count", "input shown", "local category = count: plural"],

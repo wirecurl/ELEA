@@ -16,6 +16,7 @@ import { PersonDialog } from '@/components/people/person-dialog'
 import { DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator } from '@/components/ui/dropdown-menu'
 import type { AssetFace, Command } from '@/lib/api/schema.gen'
 import { usePeopleEdit } from '@/lib/commands/use-people-edit'
+import { isCutAway } from '@/lib/face-tags'
 import { personName } from '@/lib/people'
 import { uuidv7 } from '@/lib/uuid'
 import { m } from '@/paraglide/messages'
@@ -72,7 +73,7 @@ export function FaceMenu({
         </>
       )}
       <DropdownMenuSeparator />
-      {face.drawn && (
+      {face.drawn && !isCutAway(face) && (
         <DropdownMenuItem onClick={() => onMove(face.id)}>
           <SquareDashedIcon />
           {m.face_frame_move()}

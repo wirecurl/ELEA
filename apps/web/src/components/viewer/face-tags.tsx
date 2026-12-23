@@ -4,7 +4,7 @@ import { type CSSProperties, type RefCallback, useCallback, useMemo, useState } 
 
 import { DropdownMenu, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import type { Asset, AssetFace } from '@/lib/api/schema.gen'
-import { type Box, inReadingOrder, onPhoto, placeTags, type Size, tagBeside, within } from '@/lib/face-tags'
+import { type Box, inReadingOrder, isCutAway, onPhoto, placeTags, type Size, tagBeside, within } from '@/lib/face-tags'
 import { formatCount } from '@/lib/format'
 import { personName } from '@/lib/people'
 import { m } from '@/paraglide/messages'
@@ -110,7 +110,7 @@ export function FaceTags({
 }) {
   const { sizes, onSize } = useTagSizes()
   const [asked, setAsked] = useState<{ id: string; open: boolean }>()
-  const faces = useMemo(() => inReadingOrder(asset.faces), [asset.faces])
+  const faces = useMemo(() => inReadingOrder(asset.faces.filter((face) => !isCutAway(face))), [asset.faces])
   const bounds = boundsOf(shown)
   const framed = faces.flatMap((face, index) => {
     const frame = frameOf(face, shown)

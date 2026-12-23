@@ -115,11 +115,7 @@ function Details({
               )
             }
           >
-            {asset.faces.length > 0 ? (
-              <Faces key={asset.id} asset={asset} onMove={(faceId) => onPlaceFace?.(faceId)} />
-            ) : (
-              <Detail>{m.info_people_none()}</Detail>
-            )}
+            <Faces key={asset.id} asset={asset} onMove={(faceId) => onPlaceFace?.(faceId)} />
           </Entry>
         )}
         <Entry

@@ -3,11 +3,15 @@ import { useState } from 'react'
 import { PersonDialog } from '@/components/people/person-dialog'
 import type { Asset, AssetFace, Command, FacePlace } from '@/lib/api/schema.gen'
 import { usePeopleEdit } from '@/lib/commands/use-people-edit'
+import { isCutAway } from '@/lib/face-tags'
 import { uuidv7 } from '@/lib/uuid'
 import { m } from '@/paraglide/messages'
 
 import { FaceEditor } from './face-editor'
 import type { ShownPhoto } from './face-tags'
+
+/** The picture the asset shows, which the places in it are in. */
+const pictureOf = (asset: Asset) => asset.edit?.rendering?.id
 
 /** Puts a frame around somebody and then asks who it is. */
 export function AddPerson({ asset, shown, onDone }: { asset: Asset; shown: ShownPhoto; onDone: () => void }) {
@@ -20,7 +24,7 @@ export function AddPerson({ asset, shown, onDone }: { asset: Asset; shown: Shown
 
   const name = async (command: Command) => {
     if (!place) return false
-    const frame: Command = { type: 'addFace', assetId: asset.id, faceId, place }
+    const frame: Command = { type: 'addFace', assetId: asset.id, faceId, place, renderingId: pictureOf(asset) }
     const done = await edit.run(added ? [command] : [frame, command], m.face_added())
     if (done) onDone()
     return done
@@ -30,7 +34,7 @@ export function AddPerson({ asset, shown, onDone }: { asset: Asset; shown: Shown
     <>
       <FaceEditor
         shown={shown}
-        faces={asset.faces}
+        faces={asset.faces.filter((face) => !isCutAway(face))}
         submit={m.face_editor_continue()}
         onSubmit={(next) => {
           setPlace(next)
@@ -67,15 +71,19 @@ export function MoveFrame({
   onDone: () => void
 }) {
   const edit = usePeopleEdit()
-  const { left, top, width, height } = face
+  const [start] = useState<FacePlace>(() => {
+    const { left, top, width, height } = face
+    return { left, top, width, height }
+  })
   const save = async (place: FacePlace) => {
-    if (await edit.run([{ type: 'moveFace', faceId: face.id, place }], m.face_frame_moved())) onDone()
+    const move: Command = { type: 'moveFace', faceId: face.id, place, renderingId: pictureOf(asset) }
+    if (place === start || (await edit.run([move], m.face_frame_moved()))) onDone()
   }
   return (
     <FaceEditor
       shown={shown}
-      faces={asset.faces.filter((other) => other.id !== face.id)}
-      start={{ left, top, width, height }}
+      faces={asset.faces.filter((other) => other.id !== face.id && !isCutAway(other))}
+      start={start}
       submit={m.ui_save()}
       pending={edit.pending}
       onSubmit={(place) => void save(place)}

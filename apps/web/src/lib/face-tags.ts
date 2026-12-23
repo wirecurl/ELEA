@@ -11,6 +11,9 @@ export interface Size {
   height: number
 }
 
+/** Whether the edit of a photo cut the face off the picture altogether; its place in it is empty then. */
+export const isCutAway = ({ width, height }: Size): boolean => width <= 0 || height <= 0
+
 /** Faces as they are read: from left to right, and from the top where they are above one another. */
 export const inReadingOrder = <T extends { left: number; top: number }>(faces: readonly T[]): T[] =>
   faces.toSorted((one, other) => one.left - other.left || one.top - other.top)

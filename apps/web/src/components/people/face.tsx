@@ -3,23 +3,22 @@ import { UserIcon } from 'lucide-react'
 import { useState } from 'react'
 
 import { faceUrl } from '@/lib/api/endpoints'
-import type { FacePlace } from '@/lib/api/schema.gen'
 
 /**
- * A face cut out of its photo, round, or a silhouette while there is none to show. `className` sets its size; with
- * its `place` it is cut out anew once its frame is moved.
+ * A face cut out of its photo, round, or a silhouette while there is none to show. `className` sets its size;
+ * another `version` asks for it again.
  */
 export function Face({
   id,
-  place,
+  version,
   className,
 }: {
   id: string | null | undefined
-  place?: FacePlace
+  version?: string
   className: string
 }) {
   const [failed, setFailed] = useState<string>()
-  const url = id == null ? undefined : faceUrl(id, place)
+  const url = id == null ? undefined : faceUrl(id, version)
   return (
     <span
       className={cn(

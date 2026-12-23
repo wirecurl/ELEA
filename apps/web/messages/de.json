@@ -1496,6 +1496,7 @@
   "face_editor_place": "Rahmen {left} % von links, {top} % von oben, {width} % breit und {height} % hoch",
   "face_editor_continue": "Weiter",
   "info_people_none": "Noch niemand",
+  "face_cut_away": "Nicht im Zuschnitt",
   "person_photos": [
     {
       "declarations": ["input count", "input shown", "local category = count: plural"],

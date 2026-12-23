@@ -6,7 +6,7 @@ import { Face } from '@/components/people/face'
 import { Button } from '@/components/ui/button'
 import { DropdownMenu, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import type { Asset, AssetFace } from '@/lib/api/schema.gen'
-import { inReadingOrder } from '@/lib/face-tags'
+import { inReadingOrder, isCutAway } from '@/lib/face-tags'
 import { formatCount } from '@/lib/format'
 import { personName } from '@/lib/people'
 import { m } from '@/paraglide/messages'
@@ -17,21 +17,27 @@ import { faceActionsLabel, useFaceActions } from './use-face-actions'
 /** A photo of a crowd has more faces than anybody wants to name; those nobody knows wait behind a button. */
 const UNKNOWN_SHOWN = 3
 
-/** The people an asset shows, for naming, correcting and answering who somebody may be. */
+/**
+ * The people an asset shows, for naming, correcting and answering who somebody may be. Those with a name whom an edit
+ * cut away are still in the photo and come last; nobody can say who the others were.
+ */
 export function Faces({ asset, onMove }: { asset: Asset; onMove: (faceId: string) => void }) {
   const [all, setAll] = useState(false)
-  const positions = inReadingOrder(asset.faces)
-  const known = asset.faces.filter((face) => face.person?.name != null || face.suggestion != null)
-  const unknown = asset.faces.filter((face) => !known.includes(face))
+  const seen = asset.faces.filter((face) => !isCutAway(face))
+  const positions = inReadingOrder(seen)
+  const known = seen.filter((face) => face.person?.name != null || face.suggestion != null)
+  const unknown = seen.filter((face) => !known.includes(face))
+  const away = asset.faces.filter((face) => isCutAway(face) && face.person?.name != null)
   const shown = all ? unknown : unknown.slice(0, UNKNOWN_SHOWN)
+  if (seen.length + away.length === 0) return <span className="text-muted-foreground">{m.info_people_none()}</span>
   return (
     <>
       <ul className="flex flex-col gap-2 pt-1">
-        {[...known, ...shown].map((face) => (
+        {[...known, ...shown, ...away].map((face) => (
           <FaceRow
             key={face.id}
             face={face}
-            libraryId={asset.libraryId}
+            asset={asset}
             position={{
               position: formatCount(positions.indexOf(face) + 1),
               count: formatCount(positions.length),
@@ -54,21 +60,23 @@ export function Faces({ asset, onMove }: { asset: Asset; onMove: (faceId: string
 
 function FaceRow({
   face,
-  libraryId,
+  asset,
   position,
   onMove,
 }: {
   face: AssetFace
-  libraryId: string
+  asset: Asset
   position: { position: string; count: string }
   onMove: (faceId: string) => void
 }) {
   const actions = useFaceActions(face)
   const { name, suggestion, pending, assign, reject } = actions
   const [asking, setAsking] = useState(false)
+  // What it is cut out by: its place, and which way round the picture is.
+  const cutOut = [asset.edit?.rendering?.id, face.left, face.top, face.width, face.height].join()
   return (
     <li className="flex items-center gap-3">
-      <Face id={face.id} place={face} className="size-10" />
+      <Face id={face.id} version={cutOut} className="size-10" />
       <div className="min-w-0 flex-1">
         {face.person && name !== undefined ? (
           <Link
@@ -86,6 +94,7 @@ function FaceRow({
             {m.person_add_name()}
           </Button>
         )}
+        {isCutAway(face) && <p className="text-muted-foreground">{m.face_cut_away()}</p>}
       </div>
       {suggestion && (
         <>
@@ -117,7 +126,7 @@ function FaceRow({
         </DropdownMenuTrigger>
         <FaceMenu actions={actions} onAsk={() => setAsking(true)} onMove={onMove} align="end" />
       </DropdownMenu>
-      <FaceDialog face={face} libraryId={libraryId} open={asking} onOpenChange={setAsking} />
+      <FaceDialog face={face} libraryId={asset.libraryId} open={asking} onOpenChange={setAsking} />
     </li>
   )
 }

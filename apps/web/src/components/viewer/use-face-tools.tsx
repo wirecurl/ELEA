@@ -12,13 +12,17 @@ import { GLASS, ToolbarButton } from './toolbar-button'
 
 /**
  * Who is who on the photo in the viewer: names on it once asked for, which stays for the next photos, and frames
- * drawn around those the server did not find. `still` is off while something else plays over the photo.
+ * drawn around those the server did not find. `still` is off while something else is over the photo, and `compared`
+ * while that is the photo without its edit, in which the faces are elsewhere.
  */
-export function useFaceTools(asset: Asset | undefined, { image, still }: { image: boolean; still: boolean }) {
+export function useFaceTools(
+  asset: Asset | undefined,
+  { image, still, compared }: { image: boolean; still: boolean; compared: boolean },
+) {
   const [named, setNamed] = useState(loadNamesShown)
   const [begun, setBegun] = useState<{ assetId: string; moving?: string }>()
   const photo = asset?.kind === 'image' ? asset : undefined
-  const editable = photo && photo.trashedAt == null ? photo : undefined
+  const editable = photo && photo.trashedAt == null && !compared ? photo : undefined
   const begin = (moving?: string) => editable && setBegun({ assetId: editable.id, moving })
   const end = () => setBegun(undefined)
   const toggle = () => {
@@ -29,14 +33,17 @@ export function useFaceTools(asset: Asset | undefined, { image, still }: { image
   const current = begun && editable?.id === begun.assetId ? { asset: editable, moving: begun.moving } : undefined
   const moving = current?.asset.faces.find((face) => face.id === current.moving)
   let tool: ((shown: ShownPhoto) => ReactNode) | undefined
-  if (current && moving) tool = (shown) => <MoveFrame asset={current.asset} face={moving} shown={shown} onDone={end} />
+  // Another picture under it, such as somebody else's edit, starts it anew.
+  const picture = asset?.edit?.rendering?.id
+  if (current && moving)
+    tool = (shown) => <MoveFrame key={picture} asset={current.asset} face={moving} shown={shown} onDone={end} />
   else if (current && current.moving === undefined)
-    tool = (shown) => <AddPerson asset={current.asset} shown={shown} onDone={end} />
+    tool = (shown) => <AddPerson key={picture} asset={current.asset} shown={shown} onDone={end} />
 
   return {
     /** What goes over the photo and moves with it. */
     marks:
-      photo && still && !tool
+      photo && still && !compared && !tool
         ? (shown: ShownPhoto) =>
             named ? (
               <FaceTags key={photo.id} asset={photo} shown={shown} onMove={begin} />
