@@ -3,8 +3,10 @@ package elea.store
 import androidx.sqlite.SQLiteConnection
 import androidx.sqlite.SQLiteException
 import androidx.sqlite.SQLiteStatement
+import elea.media.Clip
 import elea.media.FileHash
 import elea.media.Hashed
+import elea.media.MediaFacts
 import elea.media.MediaIndex
 import elea.media.MediaItem
 import elea.media.MediaKey
@@ -56,6 +58,8 @@ public data class PhoneFile(
     val width: Int?,
     val height: Int?,
     val durationMs: Long?,
+    /** The video inside a motion photo. */
+    val clip: Clip? = null,
 )
 
 /**
@@ -131,7 +135,7 @@ public class Phone internal constructor(
                     }
                     learn(early.values.toList())
                     settle(index)
-                    read(UNREAD_TIMES) { times(index, it, access.locations) }
+                    read(UNREAD_TIMES) { facts(index, it, access.locations) }
                 } catch (_: SQLiteException) {
                     // The phone is full, which the sync tells; the next look tries again.
                 }
@@ -205,15 +209,32 @@ public class Phone internal constructor(
                 if (asset == null) {
                     connection.files("f.key = ? AND f.asset_key IS NULL", key).firstOrNull()
                 } else {
-                    connection
-                        .files(
-                            "f.asset_key = ? AND f.sha256 = (SELECT sha256 FROM resources WHERE id = ?)",
-                            key,
-                            asset.shown.id,
-                        ).firstOrNull()
+                    connection.files(WITH_RESOURCE, key, asset.shown.id).firstOrNull()
                 }
             }
         }
+
+    /**
+     * The phone's own file with what the entry [key] plays, be it only on the phone or on the server too: its video, or
+     * for a photo with motion the [clip][PhoneFile.clip] in it or the file next to it. Null when the phone has none.
+     */
+    public suspend fun video(key: Long): PhoneFile? =
+        withContext(Dispatchers.IO) {
+            database.look { connection ->
+                val asset = readAsset(connection, key)
+                val file =
+                    if (asset == null) {
+                        connection.files("f.key = ? AND f.asset_key IS NULL", key).firstOrNull()?.let {
+                            if (it.plays) it else connection.files(CLIP_NEXT_TO, key).firstOrNull()
+                        }
+                    } else {
+                        connection.files(WITH_RESOURCE, key, (asset.pairedVideo ?: asset.shown).id).firstOrNull()
+                    }
+                file?.takeIf { it.plays }
+            }
+        }
+
+    private val PhoneFile.plays get() = kind == MediaKind.VIDEO || clip != null
 
     /**
      * The entry that stands for the file of the entry [key], which is gone from the timeline: the asset that had it
@@ -372,9 +393,9 @@ public class Phone internal constructor(
         return seen(volume)
     }
 
-    /** What a file itself says. */
+    /** What a file itself says; no [facts] when it cannot be read. */
     private class Read(
-        val takenAt: Long?,
+        val facts: MediaFacts?,
         val hash: ByteArray?,
         val hashedAt: Long?,
     )
@@ -398,17 +419,17 @@ public class Phone internal constructor(
         item: MediaItem,
         locations: Boolean,
     ): Read {
-        val time = timeOf(index, item, locations)
+        val facts = factsOf(index, item, locations)
         val heard = early[item.key]?.takeIf { it.size == item.size && it.modifiedSeconds == item.modifiedSeconds }
-        if (heard != null) return Read(time, heard.sha256.hexToByteArray(), heard.readAtMillis)
+        if (heard != null) return Read(facts, heard.sha256.hexToByteArray(), heard.readAtMillis)
         val sameSize =
             """
             SELECT 1 WHERE EXISTS (SELECT 1 FROM resources WHERE size = ?1)
                 OR EXISTS (SELECT 1 FROM phone_files WHERE size = ?1)
             """
-        if (database.look { it.query(sameSize, item.size) {} }.isEmpty()) return Read(time, null, null)
+        if (database.look { it.query(sameSize, item.size) {} }.isEmpty()) return Read(facts, null, null)
         val started = now()
-        return Read(time, hashOf(index, item.key, item.kind, locations), started)
+        return Read(facts, hashOf(index, item.key, item.kind, locations), started)
     }
 
     /** Reads what [which] names, the newest first, and has it written, a batch at a time. */
@@ -434,24 +455,35 @@ public class Phone internal constructor(
         if (untold) changed()
     }
 
-    private suspend fun times(
+    private suspend fun facts(
         index: MediaIndex,
         items: List<MediaItem>,
         locations: Boolean,
     ): Boolean {
-        val times = items.parallel { it to timeOf(index, it, locations) }
+        val facts = items.parallel { it to factsOf(index, it, locations) }
         return database.write { connection ->
             connection
                 .prepare(
                     """
-                    UPDATE phone_files SET taken_at = ifnull(?, taken_at), time_read = 1
+                    UPDATE phone_files SET taken_at = ifnull(?, taken_at), clip_offset = ?, clip_length = ?,
+                        time_read = 1
                     WHERE volume = ? AND media_id = ? AND size = ? AND modified = ?
                     """,
                 ).use { update ->
-                    times.count { (item, time) ->
-                        update.again(time, item.key.volume, item.key.id, item.size, item.modifiedSeconds)
-                        // What it was before is what was guessed.
-                        time != null && time != guess(item)
+                    facts.count { (item, facts) ->
+                        val time = facts?.takenAt
+                        val clip = facts?.clip
+                        update.again(
+                            time,
+                            clip?.offset,
+                            clip?.length,
+                            item.key.volume,
+                            item.key.id,
+                            item.size,
+                            item.modifiedSeconds,
+                        )
+                        // What it was before is what was guessed, and no clip.
+                        (time != null && time != guess(item)) || clip != null
                     }
                 }
         } > 0
@@ -459,14 +491,14 @@ public class Phone internal constructor(
 
     private fun guess(item: MediaItem) = item.guessed(zone())
 
-    /** When the file says it was taken, or what the server takes without that; null when it cannot be read. */
-    private fun timeOf(
+    /** What the file says, with the time the server takes when it does not name one; null when it cannot be read. */
+    private fun factsOf(
         index: MediaIndex,
         item: MediaItem,
         locations: Boolean,
-    ): Long? =
+    ): MediaFacts? =
         try {
-            index.facts(item.key, item.kind, locations).takenAt ?: item.withoutTags
+            index.facts(item.key, item.kind, locations).let { it.copy(takenAt = it.takenAt ?: item.withoutTags) }
         } catch (_: IOException) {
             null
         }
@@ -519,8 +551,9 @@ public class Phone internal constructor(
             connection.prepare(
                 """
                 INSERT INTO phone_files (key, volume, media_id, is_video, mime_type, folder, name, stem, companion, size,
-                    modified, media_taken, generation, width, height, duration_ms, taken_at, time_read, sha256, hashed_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    modified, media_taken, generation, width, height, duration_ms, taken_at, time_read, clip_offset,
+                    clip_length, sha256, hashed_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
             )
         private val update =
@@ -557,8 +590,10 @@ public class Phone internal constructor(
                     item.width,
                     item.height,
                     item.durationMs,
-                    read?.takenAt ?: guess(item),
+                    read?.facts?.takenAt ?: guess(item),
                     read != null,
+                    read?.facts?.clip?.offset,
+                    read?.facts?.clip?.length,
                     read?.hash,
                     read?.hashedAt,
                 )
@@ -582,10 +617,14 @@ public class Phone internal constructor(
             if (!edited(item, seen)) return
             connection.run(
                 """
-                UPDATE phone_files SET taken_at = ?, time_read = ?, sha256 = ?, hashed_at = ? WHERE key = ?
+                UPDATE phone_files SET taken_at = ?, time_read = ?, clip_offset = ?, clip_length = ?, sha256 = ?,
+                    hashed_at = ?
+                WHERE key = ?
                 """,
-                read?.takenAt ?: guess(item),
+                read?.facts?.takenAt ?: guess(item),
                 read != null,
+                read?.facts?.clip?.offset,
+                read?.facts?.clip?.length,
                 read?.hash,
                 read?.hashedAt,
                 seen.key,
@@ -697,6 +736,15 @@ public class Phone internal constructor(
                     WHERE e.key = ?1 AND e.companion = 0 AND e.is_video = 0)
             """
 
+        const val WITH_RESOURCE = "f.asset_key = ? AND f.sha256 = (SELECT sha256 FROM resources WHERE id = ?)"
+
+        const val CLIP_NEXT_TO =
+            """
+            f.companion = 1 AND f.is_video = 1 AND EXISTS (
+                SELECT 1 FROM phone_files p WHERE p.key = ? AND p.companion = 0 AND p.stem = f.stem
+                    AND p.folder = f.folder AND p.volume = f.volume)
+            """
+
         fun SQLiteConnection.files(
             condition: String,
             vararg values: Any?,
@@ -704,7 +752,7 @@ public class Phone internal constructor(
             query(
                 """
                 SELECT f.volume, f.media_id, f.is_video, f.mime_type, f.folder, f.name, f.size, f.modified, f.taken_at,
-                    f.width, f.height, f.duration_ms
+                    f.width, f.height, f.duration_ms, f.clip_offset, f.clip_length
                 FROM phone_files f JOIN phone_volumes v ON v.name = f.volume AND v.mounted = 1 WHERE $condition
                 """,
                 *values,
@@ -721,6 +769,7 @@ public class Phone internal constructor(
                     width = row.intOrNull(9),
                     height = row.intOrNull(10),
                     durationMs = row.longOrNull(11),
+                    clip = row.longOrNull(12)?.let { Clip(it, row.getLong(13)) },
                 )
             }
     }

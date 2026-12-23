@@ -4,12 +4,14 @@ import androidx.sqlite.SQLiteConnection
 import androidx.sqlite.SQLiteException
 import androidx.sqlite.execSQL
 import elea.media.CAMERA_FOLDER
+import elea.media.Clip
 import elea.media.Clock
 import elea.media.FakePhone
 import elea.media.FileHash
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -144,6 +146,65 @@ class DatabaseTest {
             changes.refused(checkNotNull(changes.next()), "x")
             changes.refused(checkNotNull(changes.next()), "move_forbidden")
             assertEquals("back where the server has it", listOf(PERSONAL, SHARED), libraries())
+        }
+    }
+
+    @Test
+    fun `a store from before motion photos finds them, on the phone and on the server`() {
+        val media = FakePhone(Clock())
+        val clip = Clip(700, 300)
+        media.add("motion.jpg", clip = clip)
+        Database(file, MIGRATIONS.take(5)).use { old ->
+            old.write {
+                it.insertAsset(1, PERSONAL)
+                it.insertAsset(2, PERSONAL)
+                it.run(
+                    "INSERT INTO resources (id, asset_key, role, sha256, size, camera_raw) VALUES ('r', 1, 'pairedVideo', ?, 10, 0)",
+                    "%064x".format(1).hexToByteArray(),
+                )
+                it.execSQL("UPDATE sync_state SET cursor = 'end', complete = 1, generation = 4")
+                val volume = media.volumes().single()
+                it.run(
+                    "INSERT INTO phone_volumes VALUES (?, ?, ?, ?, 1)",
+                    volume.name,
+                    volume.version,
+                    volume.generation,
+                    "${media.access} $CAMERA_FOLDER",
+                )
+                val item = media.items(volume, setOf(CAMERA_FOLDER)).single()
+                it.run(
+                    """
+                    INSERT INTO phone_files (key, volume, media_id, is_video, folder, name, stem, companion, size, modified,
+                        generation, taken_at, time_read)
+                    VALUES (-1, ?, ?, 0, ?, ?, 'motion', 0, ?, ?, ?, 5, 1)
+                    """,
+                    item.key.volume,
+                    item.key.id,
+                    item.folder,
+                    item.name,
+                    item.size,
+                    item.modifiedSeconds,
+                    item.generation,
+                )
+            }
+        }
+
+        Database(file).use { database ->
+            fun live(): List<Long> {
+                val timeline = database.scan { readTimeline(it, TimelineView.LIBRARY) }
+                return (0 until timeline.size).filter(timeline::isLive).map(timeline::key).sorted()
+            }
+            assertEquals("those with a file of their own at once", listOf(1L), live())
+            val phone = Phone(database, MutableStateFlow(0L), {})
+            runBlocking { phone.update(media, setOf(CAMERA_FOLDER)) }
+            assertEquals(listOf(-1L, 1L), live())
+            assertEquals(clip, runBlocking { phone.video(-1) }?.clip)
+
+            val mirror = Mirror(database)
+            assertNull("reads everything of the server again", mirror.cursor())
+            assertTrue("and shows what it has meanwhile", mirror.isComplete())
+            mirror.apply(parsed(page(assets = listOf(asset(2, live = true)))), sync = 1)
+            assertEquals(listOf(-1L, 2L), live())
         }
     }
 

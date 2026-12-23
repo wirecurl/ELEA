@@ -2,6 +2,7 @@ package elea.store
 
 import elea.media.Access
 import elea.media.CAMERA_FOLDER
+import elea.media.Clip
 import elea.media.Clock
 import elea.media.FakePhone
 import elea.media.FileHash
@@ -98,12 +99,14 @@ class PhoneTest {
         archived: Boolean = false,
         trashedAt: String? = null,
         roles: List<String> = contents.map { "photo" },
+        live: Boolean? = null,
     ) = asset(
         number,
         taken = taken,
         library = library,
         archived = archived,
         trashedAt = trashedAt,
+        live = live,
         resources =
             contents.mapIndexed { index, text ->
                 resource(
@@ -425,6 +428,95 @@ class PhoneTest {
         learn(media.key("a.dng"), "a.dng")
         arrives(assetOf(1, "a.dng", "a"))
         assertEquals(setOf(id(1), "b.dng", "a.mp4"), shown().toSet())
+    }
+
+    private fun live(): Set<String> {
+        val timeline = timeline()
+        return (0 until timeline.size).filter(timeline::isLive).map { name(timeline.key(it)) }.toSet()
+    }
+
+    private fun video(key: Long) = runBlocking { phone.video(key) }
+
+    @Test
+    fun `a photo with motion plays its clip, from inside of it or next to it`() {
+        val clip = Clip(700, 300)
+        media.add("motion.jpg", clip = clip)
+        media.add("pair.heic", mimeType = "image/heic")
+        media.add("pair.mov", kind = MediaKind.VIDEO, mimeType = "video/quicktime")
+        media.add("raw.jpg", mimeType = "image/jpeg")
+        media.add("raw.dng", mimeType = "image/x-adobe-dng")
+        media.add("film.mp4", kind = MediaKind.VIDEO, mimeType = "video/mp4")
+        media.add("alone.mov", kind = MediaKind.VIDEO, mimeType = "video/quicktime")
+        media.add("still.jpg")
+        update()
+
+        assertEquals(setOf("motion.jpg", "pair.heic"), live())
+        val inside = checkNotNull(video(keyOf("motion.jpg")))
+        assertEquals(media.key("motion.jpg") to clip, inside.media to inside.clip)
+        val next = checkNotNull(video(keyOf("pair.heic")))
+        assertEquals(Triple(media.key("pair.mov"), MediaKind.VIDEO, null), Triple(next.media, next.kind, next.clip))
+        assertEquals("film.mp4", video(keyOf("film.mp4"))?.name)
+        assertEquals("alone.mov", video(keyOf("alone.mov"))?.name)
+        assertNull(video(keyOf("raw.jpg")))
+        assertNull(video(keyOf("still.jpg")))
+        assertNull(video(4711))
+    }
+
+    @Test
+    fun `an edit in place takes or brings a clip`() {
+        val file = media.add("a.jpg", clip = Clip(700, 300))
+        update()
+        assertEquals(setOf("a.jpg"), live())
+
+        media.change(file, "cropped".toByteArray(), clip = null)
+        update()
+        assertEquals(emptySet<String>(), live())
+        assertNull(video(keyOf("a.jpg")))
+
+        media.change(file, "restored, all".toByteArray(), clip = Clip(5, 8))
+        update()
+        assertEquals(Clip(5, 8), video(keyOf("a.jpg"))?.clip)
+    }
+
+    @Test
+    fun `clips of many files are found after the files are there`() {
+        repeat(40) { media.add("$it.jpg", clip = if (it % 2 == 0) Clip(10, 20) else null) }
+        update()
+        assertEquals(20, live().size)
+    }
+
+    @Test
+    fun `what the server has plays from the phone while the phone has the same file`() {
+        val motion = media.add("motion.jpg", "motion".toByteArray(), clip = Clip(700, 300))
+        media.add("pair.mov", "pair.mov".toByteArray(), kind = MediaKind.VIDEO, mimeType = "video/quicktime")
+        media.add("old.mov", "old.mov".toByteArray(), kind = MediaKind.VIDEO, mimeType = "video/quicktime")
+        val film = media.add("film.mp4", "film.mp4".toByteArray(), kind = MediaKind.VIDEO, mimeType = "video/mp4")
+        arrives(
+            assetOf(1, "motion", live = true),
+            assetOf(
+                2,
+                "pair.heic",
+                "old.mov",
+                "pair.mov",
+                roles = listOf("photo", "pairedVideo", "fullSizePairedVideo"),
+            ),
+            assetOf(3, "elsewhere", live = true),
+        )
+        update()
+
+        fun key(number: Int) =
+            database
+                .look { it.query("SELECT key FROM assets WHERE id = ?", id(number)) { row -> row.getLong(0) } }
+                .single()
+        assertEquals(setOf(id(1), id(2), id(3)), live())
+        assertEquals(motion to Clip(700, 300), video(key(1))?.let { it.media to it.clip })
+        assertEquals("of the edit", "pair.mov", video(key(2))?.name)
+        assertNull("which only the server can play", video(key(3)))
+        assertEquals(film, video(keyOf("film.mp4"))?.media)
+
+        media.change(motion, "motion, cropped".toByteArray(), clip = Clip(1, 2))
+        update()
+        assertNull("the edit is another photo", video(key(1)))
     }
 
     @Test

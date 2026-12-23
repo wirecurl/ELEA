@@ -91,7 +91,10 @@ private const val SAME_SIZE = "EXISTS (SELECT 1 FROM resources r WHERE r.size = 
  */
 internal const val PHONE_TIMELINE =
     """
-    SELECT f.key, f.taken_at, f.width, f.height, f.is_video * ${Timeline.VIDEO} + ${Timeline.PHONE},
+    SELECT f.key, f.taken_at, f.width, f.height, f.is_video * ${Timeline.VIDEO} + ${Timeline.PHONE}
+            + (f.clip_offset IS NOT NULL OR f.companion = 0 AND f.is_video = 0 AND EXISTS (
+                SELECT 1 FROM phone_files c WHERE c.stem = f.stem AND c.folder = f.folder AND c.volume = f.volume
+                    AND c.companion = 1 AND c.is_video = 1)) * ${Timeline.LIVE},
         ifnull(f.duration_ms, -1), CAST(f.modified || ' ' || f.size AS BLOB), -1
     FROM phone_files f
     WHERE f.asset_key IS NULL AND $MOUNTED
@@ -113,5 +116,5 @@ internal const val UNREAD_TWINS =
         AND ($SAME_SIZE OR EXISTS (SELECT 1 FROM phone_files c WHERE c.size = f.size AND c.key != f.key))
     """
 
-/** Files whose own date has not been read. */
+/** Files whose own date and clip have not been read. */
 internal const val UNREAD_TIMES = "FROM phone_files f WHERE f.time_read = 0 AND $MOUNTED"

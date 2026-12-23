@@ -78,7 +78,14 @@ public data class Asset(
     /** What the asset shows. */
     val shown: Resource,
     val resources: List<Resource>,
-)
+) {
+    /** The motion of a Live Photo, chosen as the server chooses it: of its edit if it has one, the newest. */
+    internal val pairedVideo: Resource?
+        get() =
+            listOf(Role.FULL_SIZE_PAIRED_VIDEO, Role.PAIRED_VIDEO).firstNotNullOfOrNull { role ->
+                resources.filter { it.role == role && !isVideo }.maxByOrNull { it.id }
+            }
+}
 
 /** What only the server knows of an asset, from the metadata of its file. */
 @Serializable

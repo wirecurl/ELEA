@@ -10,7 +10,7 @@ package elea.store
  * resync brought from those it left out. An album entry may arrive before its asset, so it refers to it by id only. Of
  * the fields a user changes, among them the library, assets keep what the server said (`server_…`) and what is shown:
  * that with the queued changes on top. Albums and their entries are only what the server said; whoever reads them puts
- * the changes on top.
+ * the changes on top. `time_read` says whether what only the file of a photo or video says was read.
  */
 internal val MIGRATIONS =
     listOf(
@@ -189,5 +189,15 @@ internal val MIGRATIONS =
         CREATE INDEX phone_files_by_size ON phone_files (size);
         CREATE INDEX phone_files_by_stem ON phone_files (stem, folder, volume);
         CREATE INDEX resources_by_size ON resources (size)
+        """,
+        // Which photos have motion comes with a resync and, for those on the phone, with reading them once more.
+        """
+        ALTER TABLE assets ADD COLUMN live INTEGER NOT NULL DEFAULT 0;
+        UPDATE assets SET live = 1 WHERE is_video = 0
+            AND key IN (SELECT asset_key FROM resources WHERE role IN ('pairedVideo', 'fullSizePairedVideo'));
+        ALTER TABLE phone_files ADD COLUMN clip_offset INTEGER;
+        ALTER TABLE phone_files ADD COLUMN clip_length INTEGER;
+        UPDATE phone_files SET time_read = 0 WHERE is_video = 0;
+        UPDATE sync_state SET cursor = NULL, resyncing = 1, generation = generation + 1 WHERE cursor IS NOT NULL
         """,
     )

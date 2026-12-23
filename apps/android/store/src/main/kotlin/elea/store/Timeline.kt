@@ -54,7 +54,7 @@ public class Timeline(
     private val keys: LongArray,
     private val takenAt: LongArray,
     private val ratios: FloatArray,
-    /** [VIDEO], [FAVOURITE], [SHARED], [ARCHIVED], [FOREIGN] and [PHONE], added up. */
+    /** [VIDEO], [FAVOURITE], [SHARED], [ARCHIVED], [FOREIGN], [PHONE] and [LIVE], added up. */
     private val flags: ByteArray,
     /** Milliseconds; less than none where unknown. */
     private val durations: IntArray,
@@ -103,6 +103,9 @@ public class Timeline(
     /** Whether it is a file of the phone that the server does not have. */
     public fun isOnlyOnPhone(index: Int): Boolean = flags[index].toInt() and PHONE != 0
 
+    /** Whether it is a photo with motion. */
+    public fun isLive(index: Int): Boolean = flags[index].toInt() and LIVE != 0
+
     /** How long a video plays, when the server knows. */
     public fun durationMs(index: Int): Int? = durations[index].takeIf { it >= 0 }
 
@@ -126,6 +129,7 @@ public class Timeline(
         public const val ARCHIVED: Int = 8
         public const val FOREIGN: Int = 16
         public const val PHONE: Int = 32
+        public const val LIVE: Int = 64
     }
 }
 
@@ -180,7 +184,7 @@ internal const val TIMELINE_COLUMNS =
     a.key, a.taken_at, a.width, a.height,
     a.is_video * ${Timeline.VIDEO} + a.favourite * ${Timeline.FAVOURITE}
         + (a.library_id IS ?1) * ${Timeline.SHARED} + a.archived * ${Timeline.ARCHIVED}
-        + (a.contributor_id IS NOT ($OWNER)) * ${Timeline.FOREIGN},
+        + (a.contributor_id IS NOT ($OWNER)) * ${Timeline.FOREIGN} + a.live * ${Timeline.LIVE},
     ifnull(a.duration_ms, -1), a.thumbhash, ifnull(a.place_id, -1)
     """
 

@@ -51,6 +51,29 @@ class MirrorTest {
     }
 
     @Test
+    fun `knows photos with motion by what the server says, or an older one by their files`() {
+        val pair = listOf(resource(21), resource(22, role = "pairedVideo"))
+        val clip = listOf(resource(31, role = "video"), resource(32, role = "pairedVideo"))
+        apply(
+            page(
+                assets =
+                    listOf(
+                        asset(1, live = true),
+                        asset(2, resources = pair),
+                        asset(3, kind = "video", resources = clip),
+                        asset(4, live = false, resources = listOf(resource(41), resource(42, role = "pairedVideo"))),
+                        asset(5),
+                    ),
+            ),
+        )
+        val live = "SELECT id FROM assets WHERE live = 1 ORDER BY id"
+        assertEquals(listOf(id(1), id(2)), rows(live))
+
+        apply(page(assets = listOf(asset(1, live = false), asset(5, live = true))))
+        assertEquals("an edit may lose its motion", listOf(id(2), id(5)), rows(live))
+    }
+
+    @Test
     fun `is complete after the last page, not before`() {
         assertNull(mirror.cursor())
         apply(page(cursor = "1", hasMore = true))

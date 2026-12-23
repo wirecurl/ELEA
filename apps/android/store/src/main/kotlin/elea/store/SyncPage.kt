@@ -64,6 +64,8 @@ internal class SyncPage(
         val width: Int? = null,
         val height: Int? = null,
         val durationMs: Long? = null,
+        /** Null from a server that only knows motion in a file of its own. */
+        val livePhoto: Boolean? = null,
         val caption: String? = null,
         val display: String,
         @Serializable(Base64Text::class) val thumbhash: ByteArray? = null,

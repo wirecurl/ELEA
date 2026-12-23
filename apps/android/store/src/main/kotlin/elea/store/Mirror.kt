@@ -99,6 +99,8 @@ internal class Mirror(
     }
 }
 
+private val PAIRED_VIDEOS = setOf(Role.PAIRED_VIDEO.text, Role.FULL_SIZE_PAIRED_VIDEO.text)
+
 /** Writes the rows of a page, each replacing what the store has under its id. */
 private class Rows(
     private val connection: SQLiteConnection,
@@ -110,8 +112,8 @@ private class Rows(
             INSERT INTO assets (key, id, library_id, contributor_id, is_video, taken_at, offset_seconds, capture_source,
                 created_at, width, height, duration_ms, caption, display, thumbhash, stack_id, primary_resource_id,
                 place_id, city, region, country_code, latitude, longitude, server_library_id, server_favourite,
-                server_archived, server_trashed, trashed_at, trashed_by, generation)
-            VALUES (?1, ?2, ?3, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?3, ?, ?, ?, ?, ?, ?)
+                server_archived, server_trashed, trashed_at, trashed_by, live, generation)
+            VALUES (?1, ?2, ?3, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?3, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT (id) DO UPDATE SET library_id = excluded.library_id, contributor_id = excluded.contributor_id,
                 is_video = excluded.is_video, taken_at = excluded.taken_at, offset_seconds = excluded.offset_seconds,
                 capture_source = excluded.capture_source, created_at = excluded.created_at, width = excluded.width,
@@ -123,7 +125,7 @@ private class Rows(
                 server_library_id = excluded.server_library_id,
                 server_favourite = excluded.server_favourite, server_archived = excluded.server_archived,
                 server_trashed = excluded.server_trashed, trashed_at = excluded.trashed_at,
-                trashed_by = excluded.trashed_by, generation = excluded.generation
+                trashed_by = excluded.trashed_by, live = excluded.live, generation = excluded.generation
             RETURNING key
             """,
         )
@@ -246,6 +248,7 @@ private class Rows(
             row.trashedAt != null,
             row.trashedAt,
             row.trashedBy,
+            row.livePhoto ?: (row.kind == "image" && row.resources.any { it.role in PAIRED_VIDEOS }),
             generation,
         )
         val key = asset.getLong(0)
