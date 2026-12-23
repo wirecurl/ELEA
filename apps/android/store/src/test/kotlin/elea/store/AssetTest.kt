@@ -77,6 +77,21 @@ class AssetTest {
     }
 
     @Test
+    fun `shows the server's picture of an edit it knows nothing of`() {
+        val edit =
+            """
+            "edit":{"settings":{"mirrored":false,"quarterTurns":1,"straighten":0,
+             "crop":{"left":0,"top":0,"width":1,"height":1},"tone":{"exposure":1}},"state":"ready",
+             "rendering":{"id":"${id(2)}","width":3,"height":4,"size":10}},
+            """
+        val files = listOf(resource(1), resource(2, "fullSizePhoto"))
+        val asset = checkNotNull(stored(asset(1, size = 3 to 4, resources = files).replaceFirst("{", "{$edit")))
+
+        assertEquals(id(2), asset.shown.id)
+        assertEquals(3 to 4, asset.width to asset.height)
+    }
+
+    @Test
     fun `shows a RAW only when asked to`() {
         val files = arrayOf(resource(1), resource(2, "alternatePhoto", raw = true), resource(3, "fullSizePhoto"))
 
