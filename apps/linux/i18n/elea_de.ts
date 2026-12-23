@@ -733,6 +733,22 @@
         <translation>Diese Einladung ist nicht mehr offen.</translation>
     </message>
     <message>
+        <source>This person no longer exists. They were merged with somebody, or no photo shows them any more.</source>
+        <translation>Diese Person gibt es nicht mehr. Sie wurde mit jemandem zusammengeführt, oder kein Foto zeigt sie mehr.</translation>
+    </message>
+    <message>
+        <source>These faces are no longer in the photos, or already belong to somebody else.</source>
+        <translation>Diese Gesichter sind nicht mehr auf den Fotos oder gehören schon zu jemand anderem.</translation>
+    </message>
+    <message>
+        <source>People of the shared and of your personal library are kept apart.</source>
+        <translation>Personen der geteilten und deiner persönlichen Mediathek bleiben getrennt.</translation>
+    </message>
+    <message>
+        <source>This can no longer be undone.</source>
+        <translation>Das lässt sich nicht mehr rückgängig machen.</translation>
+    </message>
+    <message>
         <source>This server doesn’t offer that.</source>
         <translation>Dieser Server bietet das nicht an.</translation>
     </message>

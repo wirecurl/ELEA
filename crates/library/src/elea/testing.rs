@@ -216,9 +216,7 @@ impl TestServer {
         let libraries = self.call(user, reqwest::Method::GET, "libraries", None);
         let library = libraries.as_array().expect("libraries").iter().find(|library| library["kind"] == kind);
         let library = library.expect("the library")["id"].as_str().expect("an id").to_owned();
-        let mut database =
-            rusqlite::Connection::open(self.directory.path().join("data/elea.sqlite")).expect("database");
-        database.busy_timeout(Duration::from_secs(10)).expect("timeout");
+        let mut database = self.database();
         // At once, as the server does: a sync in between would not come back for the rest.
         let connection = database.transaction().expect("a transaction");
         let found: Vec<Uuid> = people
@@ -255,6 +253,25 @@ impl TestServer {
             .collect();
         connection.commit().expect("commit");
         found
+    }
+
+    /// Has the server ask whether the faces in `asset` nobody knows are `person`, and whether `person` is `other`.
+    pub fn suggest(&self, person: Uuid, asset: Uuid, other: Uuid) {
+        let (one, two) = (person.min(other).to_string(), person.max(other).to_string());
+        let connection = self.database();
+        connection
+            .execute(
+                "UPDATE faces SET suggested_person_id = ?1, person_id = NULL WHERE asset_id = ?2",
+                (person.to_string(), asset.to_string()),
+            )
+            .and_then(|_| connection.execute("INSERT INTO people_alike VALUES (?1, ?2, 0.6)", (one, two)))
+            .expect("suggestions");
+    }
+
+    fn database(&self) -> rusqlite::Connection {
+        let connection = rusqlite::Connection::open(self.directory.path().join("data/elea.sqlite")).expect("database");
+        connection.busy_timeout(Duration::from_secs(10)).expect("timeout");
+        connection
     }
 
     /// Sends a command with a new id and returns the answer's status.

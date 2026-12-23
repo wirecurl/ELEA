@@ -4,7 +4,8 @@
 use elea_protocol::{SyncFace, SyncPerson};
 use rusqlite::{Transaction, params};
 
-use super::{Store, lock, visible};
+use super::{Store, insert_change, lock, visible};
+use crate::changes::{Answered, Change, PeopleChange};
 use crate::error::Result;
 use crate::model::{Face, FacePerson, LibraryFilter, PersonSummary};
 
@@ -61,6 +62,51 @@ impl Store {
             Ok(Face { id: row.get(0)?, person })
         })?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// The faces of a person outside the trash, the largest in their photo first.
+    pub fn faces_of(&self, person: &str) -> Result<Vec<String>> {
+        let connection = lock(&self.reader);
+        let mut statement = connection.prepare_cached(&format!(
+            "SELECT f.id FROM faces f JOIN assets a ON a.id = f.asset_id AND a.is_trashed = 0
+             WHERE f.person_id = ?1 {LARGEST_FIRST}"
+        ))?;
+        let rows = statement.query_map([person], |row| row.get(0))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Queues decisions about people like [`Store::enqueue`] and returns what undoes them, in order; nothing for those
+    /// the opposite change undoes.
+    pub fn enqueue_people(&self, changes: Vec<PeopleChange>) -> Result<Vec<PeopleChange>> {
+        let mut connection = lock(&self.writer);
+        let transaction = connection.transaction()?;
+        let mut undo = Vec::new();
+        for change in changes {
+            let command = uuid::Uuid::now_v7();
+            let before = change.before(&transaction)?;
+            insert_change(&transaction, &Change::People(change), Some(command))?;
+            undo.extend(before.map(|before| PeopleChange::Undo { command, before }));
+        }
+        transaction.commit()?;
+        undo.reverse();
+        Ok(undo)
+    }
+
+    /// What the user decided that the server's suggestions may not reflect yet.
+    pub fn answered(&self) -> Result<Answered> {
+        let connection = lock(&self.reader);
+        let mut statement = connection.prepare_cached(
+            "SELECT change FROM changes c WHERE change ->> '$.kind' = 'people' AND NOT EXISTS (
+                SELECT 1 FROM changes u
+                WHERE u.change ->> '$.edit' = 'undo' AND u.change ->> '$.command' = c.command_id)",
+        )?;
+        let mut answered = Answered::default();
+        for change in statement.query_map([], |row| row.get(0))? {
+            if let Change::People(change) = change? {
+                answered.note(change);
+            }
+        }
+        Ok(answered)
     }
 }
 
@@ -121,9 +167,11 @@ pub(super) fn show_as_on_the_server(transaction: &Transaction<'_>) -> rusqlite::
 
 #[cfg(test)]
 mod tests {
+    use elea_protocol::{Command, FaceIds, FaceSelection};
     use serde_json::{Value, json};
     use uuid::Uuid;
 
+    use crate::changes::{Faces, PeopleChange};
     use crate::model::{Face, FacePerson, LibraryFilter, PersonSummary, Scope};
     use crate::store::mirror::tests::Household;
 
@@ -383,5 +431,314 @@ mod tests {
         assert_eq!(home.people(LibraryFilter::All), []);
         home.sync(&json!({ "assets": [home.asset(photo, false, home.anna)] }));
         assert_eq!(home.who(photo), Vec::<Option<String>>::new());
+    }
+
+    /// Ada and Bea with two photos each, and somebody without a name in one.
+    struct Known {
+        home: Household,
+        ada: Uuid,
+        bea: Uuid,
+        unnamed: Uuid,
+        /// Ada's two, Bea's two and the one of who has no name.
+        photos: [(Uuid, Uuid); 5],
+    }
+
+    impl Known {
+        fn new() -> Self {
+            let home = Household::new();
+            let [ada, bea, unnamed] = std::array::from_fn(|_| Uuid::now_v7());
+            home.sync(&json!({ "people": [
+                person(ada, home.personal, Some("Ada"), None), person(bea, home.personal, Some("Bea"), None),
+                person(unnamed, home.personal, None, None),
+            ] }));
+            let photos = [ada, ada, bea, bea, unnamed].map(|person| {
+                let (photo, faces) = home.photo_of(false, &[person]);
+                (photo, faces[0])
+            });
+            Self { home, ada, bea, unnamed, photos }
+        }
+
+        /// Queues a change and returns what undoes it.
+        fn decide(&self, change: PeopleChange) -> Vec<PeopleChange> {
+            self.home.store.enqueue_people(vec![change]).expect("queue")
+        }
+
+        fn names(&self) -> Vec<(String, u32)> {
+            self.home.names(LibraryFilter::All)
+        }
+
+        fn server_people(&self) -> Value {
+            json!([
+                person(self.ada, self.home.personal, Some("Ada"), None),
+                person(self.bea, self.home.personal, Some("Bea"), None),
+                person(self.unnamed, self.home.personal, None, None),
+            ])
+        }
+    }
+
+    fn named(people: &[(&str, u32)]) -> Vec<(String, u32)> {
+        people.iter().map(|&(name, count)| (name.to_owned(), count)).collect()
+    }
+
+    fn ids(faces: &[Uuid]) -> Faces {
+        Faces::Ids { faces: faces.iter().map(Uuid::to_string).collect() }
+    }
+
+    #[test]
+    fn a_refused_decision_about_a_person_shows_what_another_device_did_meanwhile() {
+        let known = Known::new();
+        let ada = known.ada.to_string();
+        let faces = known.home.store.faces_of(&ada).expect("faces");
+        known.decide(PeopleChange::Rename { person: ada.clone(), name: " Adele ".to_owned() });
+        known.decide(PeopleChange::Hide { person: ada.clone(), hidden: true });
+        known.decide(PeopleChange::Cover { person: ada.clone(), face: faces[1].clone() });
+        let shown = || {
+            let people = known.home.people(LibraryFilter::All);
+            people.into_iter().find(|person| person.id == ada).expect("ada")
+        };
+        let (now, before) = (shown(), &faces[0]);
+        assert_eq!((now.name.as_str(), now.hidden, now.cover.as_ref()), ("Adele", true, Some(&faces[1])));
+
+        // Another device renames her too; what waits stays on top.
+        known.home.sync(&json!({ "people": [person(known.ada, known.home.personal, Some("Ada L."), None)] }));
+        assert_eq!((shown().name.as_str(), shown().hidden), ("Adele", true));
+        known.home.refuse();
+        assert_eq!((shown().name.as_str(), shown().hidden), ("Ada L.", true), "the others still wait");
+        known.home.refuse();
+        known.home.refuse();
+        assert_eq!((shown().hidden, shown().cover.as_ref()), (false, Some(before)));
+    }
+
+    #[test]
+    fn one_person_takes_over_the_faces_and_the_name_of_another() {
+        let known = Known::new();
+        known.decide(PeopleChange::Merge { person: known.unnamed.to_string(), others: vec![known.bea.to_string()] });
+        assert_eq!(known.names(), named(&[("Bea", 3), ("Ada", 2)]));
+        assert_eq!(known.home.people(LibraryFilter::All)[0].id, known.unnamed.to_string());
+
+        // A sync that began before the server had it does not take it back.
+        let epoch = known.home.store.begin_refresh();
+        known.home.send();
+        known.home.sync_since(epoch, &json!({ "people": known.server_people() }));
+        assert_eq!(known.names(), named(&[("Bea", 3), ("Ada", 2)]));
+
+        let faces: Vec<Value> =
+            known.photos[2..4].iter().map(|&(photo, id)| face(id, photo, Some(known.unnamed), 0.1, 0.2)).collect();
+        known.home.sync(&json!({
+            "tombstones": [{ "kind": "person", "id": known.bea }],
+            "people": [person(known.unnamed, known.home.personal, Some("Bea"), None)], "faces": faces,
+        }));
+        assert_eq!(known.names(), named(&[("Bea", 3), ("Ada", 2)]), "as the server has it now");
+    }
+
+    #[test]
+    fn what_names_a_person_who_is_gone_changes_nothing() {
+        let known = Known::new();
+        // Merged into Ada elsewhere, before this change reaches the server.
+        known.decide(PeopleChange::Assign { person: known.bea.to_string(), faces: ids(&[known.photos[4].1]) });
+        assert_eq!(known.names(), named(&[("Bea", 3), ("Ada", 2)]));
+        let faces: Vec<Value> =
+            known.photos[2..4].iter().map(|&(photo, id)| face(id, photo, Some(known.ada), 0.1, 0.2)).collect();
+        known.home.sync(&json!({ "tombstones": [{ "kind": "person", "id": known.bea }], "faces": faces }));
+        assert_eq!(known.names(), named(&[("Ada", 4), ("", 1)]));
+        known.decide(PeopleChange::Merge { person: known.bea.to_string(), others: vec![known.ada.to_string()] });
+        assert_eq!(known.names(), named(&[("Ada", 4), ("", 1)]));
+        known.home.refuse();
+        known.home.refuse();
+        assert_eq!(known.names(), named(&[("Ada", 4), ("", 1)]));
+    }
+
+    #[test]
+    fn a_new_person_can_be_named_before_the_server_knows_them() {
+        let known = Known::new();
+        let new = Uuid::now_v7().to_string();
+        known.decide(PeopleChange::Create {
+            person: new.clone(),
+            faces: ids(&[known.photos[0].1]),
+            name: "Cleo".to_owned(),
+        });
+        known.decide(PeopleChange::Rename { person: new.clone(), name: "Clea".to_owned() });
+        assert_eq!(known.names(), named(&[("Bea", 2), ("Ada", 1), ("Clea", 1), ("", 1)]));
+
+        known.home.sync(&json!({ "people": known.server_people() }));
+        assert_eq!(known.names()[2], ("Clea".to_owned(), 1), "still queued");
+        known.home.refuse();
+        assert_eq!(known.names(), named(&[("Ada", 2), ("Bea", 2), ("", 1)]));
+        known.home.refuse();
+        assert_eq!(known.home.store.pending_changes().expect("pending"), 0);
+    }
+
+    #[test]
+    fn photos_given_to_someone_take_the_rest_of_their_stacks_along() {
+        let known = Known::new();
+        let (home, stack) = (&known.home, Uuid::now_v7());
+        let assets = [known.photos[0].0, known.photos[1].0, known.photos[2].0].map(|id| {
+            let mut asset = home.asset(id, false, home.anna);
+            asset["stackId"] = json!(stack);
+            asset
+        });
+        home.sync(&json!({ "stacks": [home.stack(stack, false, known.photos[0].0)], "assets": assets }));
+        let first = |of: Uuid| Faces::Photos { of: of.to_string(), assets: vec![known.photos[0].0.to_string()] };
+
+        known.decide(PeopleChange::Reject { person: known.ada.to_string(), faces: first(known.ada) });
+        assert_eq!(
+            known.photos.map(|(photo, _)| home.who(photo)[0].clone())[..3],
+            [None, None, Some("Bea".to_owned())]
+        );
+        known.home.refuse();
+
+        known.decide(PeopleChange::Assign { person: known.bea.to_string(), faces: first(known.ada) });
+        assert_eq!(known.names(), named(&[("Bea", 2), ("Ada", 0), ("", 1)]), "the stack and the other photo of Bea");
+    }
+
+    #[test]
+    fn an_undo_shows_everything_as_it_was() {
+        let known = Known::new();
+        let (ada, bea, unnamed) = (known.ada.to_string(), known.bea.to_string(), known.unnamed.to_string());
+        let before = known.names();
+        let decisions = [
+            PeopleChange::Merge { person: ada.clone(), others: vec![bea.clone(), unnamed.clone()] },
+            PeopleChange::Merge { person: unnamed, others: vec![bea.clone()] },
+            PeopleChange::Assign { person: bea.clone(), faces: ids(&[known.photos[0].1, known.photos[4].1]) },
+            PeopleChange::Reject { person: bea.clone(), faces: ids(&[known.photos[2].1, known.photos[3].1]) },
+            PeopleChange::Create {
+                person: Uuid::now_v7().to_string(),
+                faces: ids(&[known.photos[0].1, known.photos[1].1]),
+                name: "Cleo".to_owned(),
+            },
+            PeopleChange::KeepApart { person: ada, other: bea },
+        ];
+        for change in decisions {
+            let undo = known.decide(change.clone());
+            assert_eq!(undo.len(), 1);
+            known.home.store.enqueue_people(undo).expect("undo");
+            assert_eq!(known.names(), before, "{change:?}");
+
+            // The server has the change, and only then the undo: what it sends in between ends the people for good.
+            known.home.send();
+            known.home.sync(&json!({}));
+            assert_eq!(known.names(), before, "{change:?}");
+            known.home.send();
+            known.home.sync(&json!({}));
+            assert_eq!(known.home.store.pending_changes().expect("pending"), 0);
+        }
+    }
+
+    #[test]
+    fn an_undo_brings_back_who_the_server_removed() {
+        let known = Known::new();
+        let before = known.names();
+        let undo =
+            known.decide(PeopleChange::Merge { person: known.ada.to_string(), others: vec![known.bea.to_string()] });
+        known.home.send();
+        let faces: Vec<Value> =
+            known.photos[2..4].iter().map(|&(photo, id)| face(id, photo, Some(known.ada), 0.1, 0.2)).collect();
+        known.home.sync(&json!({ "tombstones": [{ "kind": "person", "id": known.bea }], "faces": faces }));
+        assert_eq!(known.names(), named(&[("Ada", 4), ("", 1)]));
+
+        // Meanwhile another device gave one of the faces to the one without a name.
+        known.home.sync(&json!({
+            "faces": [face(known.photos[3].1, known.photos[3].0, Some(known.unnamed), 0.1, 0.2)],
+        }));
+        known.home.store.enqueue_people(undo).expect("undo");
+        assert_eq!(known.names(), named(&[("Ada", 2), ("Bea", 1), ("", 2)]), "that one stays there");
+        known.home.refuse();
+        assert_ne!(known.names(), before);
+        assert_eq!(known.names(), named(&[("Ada", 3), ("", 2)]), "as the server has it");
+    }
+
+    #[test]
+    fn a_refused_decision_takes_its_undo_along() {
+        let known = Known::new();
+        let before = known.names();
+        let undo =
+            known.decide(PeopleChange::Merge { person: known.ada.to_string(), others: vec![known.bea.to_string()] });
+        known.home.store.enqueue_people(undo).expect("undo");
+        known.decide(PeopleChange::Rename { person: known.ada.to_string(), name: "Adele".to_owned() });
+        known.home.refuse();
+        assert_eq!(known.home.store.pending_changes().expect("pending"), 1, "the other change stays");
+        known.home.refuse();
+        assert_eq!(known.names(), before);
+    }
+
+    #[test]
+    fn a_photo_leaves_its_people_behind_and_finds_them_again() {
+        let known = Known::new();
+        let (photo, id) = known.photos[0];
+        let key = known.home.key(photo);
+        known.home.move_to(true, &[key]).expect("move");
+        assert_eq!(known.home.who(photo), [None]);
+        assert_eq!(known.names()[1], ("Ada".to_owned(), 1));
+        known.home.move_to(false, &[key]).expect("back");
+        assert_eq!(known.home.who(photo), [Some("Ada".to_owned())]);
+
+        // Someone else in the other library: the server knows better than what waits.
+        known.home.refuse();
+        known.home.refuse();
+        let family = Uuid::now_v7();
+        known.home.sync(&json!({
+            "people": [person(family, known.home.shared, Some("Cleo"), None)],
+            "assets": [known.home.asset(photo, true, known.home.anna)],
+            "faces": [face(id, photo, Some(family), 0.1, 0.2)],
+        }));
+        assert_eq!(known.home.who(photo), [Some("Cleo".to_owned())]);
+    }
+
+    #[test]
+    fn decisions_go_out_in_parts_the_server_takes() {
+        let known = Known::new();
+        let new = Uuid::now_v7();
+        let create = PeopleChange::Create {
+            person: new.to_string(),
+            faces: ids(&known.photos.map(|(_, face)| face)),
+            name: " Cleo ".to_owned(),
+        };
+        let parts = create.split(2);
+        let commands: Vec<Command> = parts.iter().map(|part| part.command().expect("a command")).collect();
+        let of = |command: &Command| match command {
+            Command::CreatePerson(create) => (create.person_id, create.name.clone(), create.faces.clone()),
+            Command::AssignFaces(assign) => (assign.person_id, None, assign.faces.clone()),
+            other => panic!("{other:?}"),
+        };
+        let faces = |range: std::ops::Range<usize>| {
+            FaceSelection::Ids(FaceIds { face_ids: known.photos[range].iter().map(|(_, face)| *face).collect() })
+        };
+        assert_eq!(
+            commands.iter().map(of).collect::<Vec<_>>(),
+            [(new, Some("Cleo".to_owned()), faces(0..2)), (new, None, faces(2..4)), (new, None, faces(4..5))]
+        );
+
+        let undo = known.home.store.enqueue_people(parts).expect("queue");
+        assert_eq!(undo.len(), 3);
+        known.home.store.enqueue_people(undo).expect("undo");
+        assert_eq!(known.names(), named(&[("Ada", 2), ("Bea", 2), ("", 1)]));
+
+        let many = |count: usize| (0..count).map(|_| Uuid::now_v7().to_string()).collect();
+        assert_eq!(PeopleChange::Merge { person: new.to_string(), others: many(101) }.split(1000).len(), 2);
+        assert_eq!(PeopleChange::Rename { person: "of Immich".to_owned(), name: String::new() }.command(), None);
+    }
+
+    #[test]
+    fn a_question_is_answered_until_the_answer_is_undone() {
+        let known = Known::new();
+        let (ada, bea) = (known.ada.to_string(), known.bea.to_string());
+        let (first, second) = (known.photos[2].1, known.photos[4].1);
+        let answered = || known.home.store.answered().expect("answers");
+        let undo = known.decide(PeopleChange::Reject { person: ada.clone(), faces: ids(&[first]) });
+        assert!(answered().has_face(&ada, &first.to_string()));
+        assert!(!answered().has_face(&bea, &first.to_string()), "she may still be Bea");
+        assert!(!answered().has_face(&ada, &second.to_string()));
+        known.home.send();
+        assert!(answered().has_face(&ada, &first.to_string()), "until a sync shows that the server has it");
+        known.home.store.enqueue_people(undo).expect("undo");
+        assert!(!answered().has_face(&ada, &first.to_string()));
+
+        known.decide(PeopleChange::Assign { person: bea.clone(), faces: ids(&[second]) });
+        assert!(answered().has_face(&ada, &second.to_string()));
+        assert!(!answered().has_pair(&ada, &bea));
+        known.decide(PeopleChange::KeepApart { person: bea.clone(), other: ada.clone() });
+        assert!(answered().has_pair(&ada, &bea) && answered().has_pair(&bea, &ada));
+        known.decide(PeopleChange::Merge { person: ada.clone(), others: vec![known.unnamed.to_string()] });
+        assert!(answered().has_pair(&known.unnamed.to_string(), &bea), "there is no such person any more");
     }
 }

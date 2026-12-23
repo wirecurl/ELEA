@@ -275,6 +275,10 @@ mod ffi {
         AlreadyInvited,
         UnknownUser,
         InvitationGone,
+        PersonGone,
+        FacesGone,
+        AnotherLibrary,
+        UndoGone,
         Unsupported,
         Cancelled,
         TimedOut,
@@ -1030,7 +1034,8 @@ fn account(account: Option<elea_library::Account>) -> ffi::Account {
     }
 }
 
-fn details(details: elea_library::AssetDetails) -> ffi::Details {
+fn details(details: elea_library::Details) -> ffi::Details {
+    let details = details.asset;
     ffi::Details {
         file_name: details.file_name,
         mime_type: details.mime_type.unwrap_or_default(),
@@ -1100,6 +1105,10 @@ fn error_kind(kind: elea_library::ErrorKind) -> ffi::ErrorKind {
         elea_library::ErrorKind::AlreadyInvited => ffi::ErrorKind::AlreadyInvited,
         elea_library::ErrorKind::UnknownUser => ffi::ErrorKind::UnknownUser,
         elea_library::ErrorKind::InvitationGone => ffi::ErrorKind::InvitationGone,
+        elea_library::ErrorKind::PersonGone => ffi::ErrorKind::PersonGone,
+        elea_library::ErrorKind::FacesGone => ffi::ErrorKind::FacesGone,
+        elea_library::ErrorKind::AnotherLibrary => ffi::ErrorKind::AnotherLibrary,
+        elea_library::ErrorKind::UndoGone => ffi::ErrorKind::UndoGone,
         elea_library::ErrorKind::Unsupported => ffi::ErrorKind::Unsupported,
         elea_library::ErrorKind::Cancelled => ffi::ErrorKind::Cancelled,
         elea_library::ErrorKind::TimedOut => ffi::ErrorKind::TimedOut,

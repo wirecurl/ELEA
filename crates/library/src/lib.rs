@@ -14,6 +14,7 @@ mod household;
 mod map;
 mod media;
 mod model;
+mod people;
 mod proxy;
 mod runtime;
 mod stay;
@@ -36,14 +37,17 @@ pub use elea::browser::BrowserPages;
 pub use elea_immich::AssetDetails;
 pub use error::{Error, ErrorKind, Result};
 pub use model::{
-    Account, AlbumSummary, AssetOrigin, AssetRow, Face, FacePerson, Household, Image, ImageSize, Invitation,
-    LibraryFilter, Member, MemoryKind, MemorySummary, Moved, Notice, Notices, Person, PersonSummary, PlaceSummary,
-    Queue, Rendition, Scope, ServerKind, SharedLibrary, SharingRule, StackMember, Whereabouts, flags,
+    Account, AlbumSummary, AlikePeople, AssetOrigin, AssetRow, Details, Face, FaceChoice, FacePerson, FaceSuggestion,
+    Household, Image, ImageSize, Invitation, LibraryFilter, Member, MemoryKind, MemorySummary, Moved, Notice, Notices,
+    PeopleStatus, PeopleSuggestions, Person, PersonSummary, PlaceSummary, Queue, Rendition, Scope, ServerKind,
+    SharedLibrary, SharingRule, StackMember, SuggestedFaces, Whereabouts, flags,
 };
+
+pub use people::PeopleUndo;
 
 use account::AccountFile;
 use backend::{Backend, Download, elea_id};
-use changes::{Change, Request};
+use changes::{Answered, Change, Request};
 use media::{MediaCache, MediaKind};
 use proxy::Proxy;
 use runtime::Runtime;
@@ -633,17 +637,19 @@ impl Library {
     /// What the server knows about an asset beyond the timeline: camera, exposure, file and the
     /// people in it, with a description that has not reached the server yet. Blocks; call it from
     /// a worker thread.
-    pub fn details(&self, key: i64) -> Result<AssetDetails> {
+    pub fn details(&self, key: i64) -> Result<Details> {
         let id = self.asset_id(key)?;
         let mut details = match self.backend()? {
-            Backend::Immich(client) => self.inner.runtime.block_on(client.asset(&id))?,
+            Backend::Immich(client) => {
+                Details { asset: self.inner.runtime.block_on(client.asset(&id))?, suggestions: Vec::new() }
+            }
             Backend::Elea(client) => {
                 let asset = self.inner.runtime.block_on(client.asset(elea_id(&id)?));
-                elea_details(self.inner.noting(&client, asset)?)
+                elea_details(self.inner.noting(&client, asset)?, &self.inner.store.answered()?)
             }
         };
         if let Some(description) = self.inner.store.pending_description(&id)? {
-            details.description = Some(description).filter(|text| !text.trim().is_empty());
+            details.asset.description = Some(description).filter(|text| !text.trim().is_empty());
         }
         Ok(details)
     }
@@ -927,9 +933,16 @@ impl Inner {
 }
 
 /// What the Elea server knows about an asset, in the form the info panel shows.
-fn elea_details(asset: elea_protocol::Asset) -> AssetDetails {
+fn elea_details(asset: elea_protocol::Asset, answered: &Answered) -> Details {
+    let suggestions = asset.faces.iter().filter_map(|face| {
+        let suggested = face.suggestion.as_ref()?;
+        let (id, person) = (face.id.to_string(), suggested.id.to_string());
+        let open = face.person.as_ref().is_none_or(|person| person.name.is_none()) && !answered.has_face(&person, &id);
+        open.then(|| FaceSuggestion { face: id, person, name: suggested.name.clone().unwrap_or_default() })
+    });
+    let suggestions = suggestions.collect();
     let primary = asset.resources.iter().find(|resource| resource.id == asset.primary_resource_id);
-    AssetDetails {
+    let asset = AssetDetails {
         id: asset.id.to_string(),
         file_name: primary.and_then(|resource| resource.original_filename.clone()).unwrap_or_default(),
         mime_type: primary.and_then(|resource| resource.mime_type.clone()),
@@ -954,7 +967,8 @@ fn elea_details(asset: elea_protocol::Asset) -> AssetDetails {
             .map(|location| elea_immich::Location { latitude: location.latitude, longitude: location.longitude }),
         time_zone: None,
         people: Vec::new(),
-    }
+    };
+    Details { asset, suggestions }
 }
 
 /// Reads the library from the server in the background, unless nobody is signed in or the server signed the install

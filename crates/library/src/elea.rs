@@ -6,8 +6,9 @@ use std::time::Duration;
 use elea_protocol::{
     AppSignInStart, AppSignInStarted, Asset, AssetMove, CommandRequest, CommandResult, ContributionRule,
     ContributionRules, DeviceCodeExchange, DeviceCreate, DeviceCreated, DevicePlatform, ErrorBody, LeaveKeep, Library,
-    LibraryMember, Me, NoticePage, NoticeSettings, NoticesSeen, SearchQuery, SearchResults, SharedLibraryInvitation,
-    SharedLibraryInvitationCreate, SharedLibraryLeave, SharedLibraryName, SyncPage, TimelineScope,
+    LibraryMember, Me, NoticePage, NoticeSettings, NoticesSeen, PeopleList, PeopleSuggestions, SearchQuery,
+    SearchResults, SharedLibraryInvitation, SharedLibraryInvitationCreate, SharedLibraryLeave, SharedLibraryName,
+    SyncPage, TimelineScope,
 };
 use reqwest::header::{AUTHORIZATION, CONTENT_TYPE, RANGE};
 use reqwest::{Method, RequestBuilder, Response, StatusCode, Url, redirect};
@@ -42,6 +43,11 @@ pub(crate) mod code {
     pub const ALREADY_INVITED: &str = "already_invited";
     pub const USER_NOT_FOUND: &str = "user_not_found";
     pub const LIBRARY_INVITATION_NOT_FOUND: &str = "library_invitation_not_found";
+    pub const PERSON_NOT_FOUND: &str = "person_not_found";
+    pub const FACES_NOT_FOUND: &str = "faces_not_found";
+    pub const FACE_NOT_FOUND: &str = "face_not_found";
+    pub const ANOTHER_LIBRARY: &str = "another_library";
+    pub const EDIT_NOT_FOUND: &str = "edit_not_found";
     pub const SEARCH_DISABLED: &str = "search_disabled";
     pub const SEARCH_NOT_READY: &str = "search_not_ready";
     pub const SEARCH_UNAVAILABLE: &str = "search_unavailable";
@@ -262,6 +268,16 @@ impl Client {
             limit: Some(limit),
         };
         json(self.send(self.request(Method::POST, "search").json(&body)).await?).await
+    }
+
+    /// The people of the libraries in `scope`, and whether the server looks for more.
+    pub async fn people(&self, scope: TimelineScope) -> Result<PeopleList> {
+        json(self.send(self.request(Method::GET, "people").query(&[("scope", scope)])).await?).await
+    }
+
+    /// What the server is not sure about.
+    pub async fn people_suggestions(&self, scope: TimelineScope) -> Result<PeopleSuggestions> {
+        json(self.send(self.request(Method::GET, "people/suggestions").query(&[("scope", scope)])).await?).await
     }
 
     pub async fn asset(&self, id: Uuid) -> Result<Asset> {

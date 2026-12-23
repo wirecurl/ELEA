@@ -108,7 +108,7 @@ fn signs_in_reads_the_library_and_caches_images() {
     assert_eq!(library.asset_id(rows[0].key).expect("id"), ASSET);
     assert_eq!(library.place(rows[0].key).expect("place").as_deref(), Some("Esslingen"));
 
-    let details = library.details(rows[0].key).expect("details");
+    let details = library.details(rows[0].key).expect("details").asset;
     assert_eq!(details.file_name, "IMG_0001.HEIC");
     assert_eq!(details.camera_model.as_deref(), Some("iPhone 15 Pro"));
     assert_eq!(details.people.len(), 1);
@@ -739,9 +739,9 @@ fn details_show_a_description_on_its_way_to_the_server() {
 
     library.set_description(key, "Snow on the hills").expect("describe");
     wait_for_queue(&library, &events, |queue| queue.held_up.is_some());
-    assert_eq!(library.details(key).expect("details").description.as_deref(), Some("Snow on the hills"));
+    assert_eq!(library.details(key).expect("details").asset.description.as_deref(), Some("Snow on the hills"));
     library.set_description(key, " ").expect("clear");
-    assert_eq!(library.details(key).expect("details").description, None);
+    assert_eq!(library.details(key).expect("details").asset.description, None);
 }
 
 #[test]

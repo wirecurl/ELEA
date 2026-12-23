@@ -507,6 +507,12 @@ impl Store {
             transaction.query_row("SELECT undo FROM changes WHERE id = ?1", [id], |row| row.get(0)).optional()?;
         if let Some(undo) = rejected {
             undo.restore(&transaction)?;
+            // There is nothing left to undo.
+            transaction.execute(
+                "DELETE FROM changes WHERE change ->> '$.edit' = 'undo'
+                    AND change ->> '$.command' = (SELECT command_id FROM changes WHERE id = ?1)",
+                [id],
+            )?;
             drop_changes(&transaction, "id = ?1", id)?;
             replay(&transaction)?;
         }
@@ -564,6 +570,14 @@ impl Store {
     pub fn has_shared_library(&self) -> Result<bool> {
         let connection = lock(&self.reader);
         shared_library_exists(&connection)
+    }
+
+    pub fn shared_library_id(&self) -> Result<Option<String>> {
+        let connection = lock(&self.reader);
+        Ok(connection
+            .prepare_cached("SELECT id FROM libraries WHERE kind = 'shared'")?
+            .query_row([], |row| row.get(0))
+            .optional()?)
     }
 
     /// The shared library `user` is a member of.
@@ -974,10 +988,16 @@ fn shared_library_exists(connection: &Connection) -> Result<bool> {
 }
 
 fn insert_changes(transaction: &Transaction<'_>, changes: &[Change]) -> Result<()> {
-    for change in changes {
-        let undo = change.apply(transaction)?;
-        transaction.execute("INSERT INTO changes (change, undo) VALUES (?1, ?2)", params![change, undo])?;
-    }
+    changes.iter().try_for_each(|change| insert_change(transaction, change, None))
+}
+
+/// Applies a change and queues it, to be sent under the id `command` or one made then.
+fn insert_change(transaction: &Transaction<'_>, change: &Change, command: Option<Uuid>) -> Result<()> {
+    let undo = change.apply(transaction)?;
+    transaction.execute(
+        "INSERT INTO changes (change, undo, command_id) VALUES (?1, ?2, ?3)",
+        params![change, undo, command.map(|command| command.to_string())],
+    )?;
     Ok(())
 }
 

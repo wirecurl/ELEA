@@ -14,6 +14,10 @@ use uuid::Uuid;
 use crate::error::Error;
 use crate::store::Collection;
 
+mod people;
+
+pub(crate) use people::{Answered, Faces, PeopleChange};
+
 /// One change to the library, naming assets by their server id.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
@@ -57,6 +61,7 @@ pub(crate) enum Change {
     KeyPhoto {
         id: String,
     },
+    People(PeopleChange),
 }
 
 /// What a change asks an Elea server for.
@@ -220,7 +225,7 @@ impl Change {
             | Self::AddToAlbum { ids, .. }
             | Self::RemoveFromAlbum { ids, .. }
             | Self::Move { ids, .. } => ids.is_empty(),
-            Self::Describe { .. } | Self::KeyPhoto { .. } => false,
+            Self::Describe { .. } | Self::KeyPhoto { .. } | Self::People(_) => false,
         }
     }
 
@@ -243,6 +248,7 @@ impl Change {
                 parts(ids, &|ids| Self::RemoveFromAlbum { album: album.clone(), ids })
             }
             Self::Move { ids, shared } => parts(ids, &|ids| Self::Move { ids, shared }),
+            Self::People(change) => change.split(most).into_iter().map(Self::People).collect(),
             single @ (Self::Describe { .. } | Self::KeyPhoto { .. }) => vec![single],
         }
     }
@@ -277,6 +283,7 @@ impl Change {
                 return Some(Request::Move(AssetMove { asset_ids: assets(ids)?, target }));
             }
             Self::KeyPhoto { id } => Command::SetStackKey(StackKeyChange { asset_id: Uuid::parse_str(id).ok()? }),
+            Self::People(change) => change.command()?,
         };
         Some(Request::Command(CommandRequest { id, command }))
     }
@@ -304,8 +311,8 @@ impl Change {
                 let changes = AssetChanges { description: Some(description.clone()), ..AssetChanges::default() };
                 client.update_assets(std::slice::from_ref(id), &changes).await
             }
-            // Immich has one library per user, and its stacks are not synced.
-            Self::Move { .. } | Self::KeyPhoto { .. } => return Err(Error::Unsupported),
+            // Immich has one library per user, and neither its stacks nor its faces are synced.
+            Self::Move { .. } | Self::KeyPhoto { .. } | Self::People(_) => return Err(Error::Unsupported),
         };
         Ok(sent?)
     }
@@ -365,6 +372,14 @@ impl Change {
                 if let Some(library) = library {
                     let sql = "UPDATE assets SET library_id = ?2 WHERE id = ?1 AND library_id != ?2";
                     each(transaction, sql, ids, |run, id| run.execute([id, &library]))?;
+                    // Who its faces are stays with the people of the library it leaves, and is back when it is.
+                    let sql = "UPDATE faces SET person_id = NULL
+                        WHERE asset_id = ?1 AND person_id IN (SELECT id FROM people WHERE library_id != ?2)";
+                    each(transaction, sql, ids, |run, id| run.execute([id, &library]))?;
+                    let sql = "UPDATE faces SET person_id = server_person_id
+                        WHERE asset_id = ?1 AND person_id IS NULL
+                            AND server_person_id IN (SELECT id FROM people WHERE library_id = ?2)";
+                    each(transaction, sql, ids, |run, id| run.execute([id, &library]))?;
                 }
             }
             Self::KeyPhoto { id } => {
@@ -372,6 +387,7 @@ impl Change {
                     WHERE id = (SELECT stack_id FROM assets WHERE id = ?1) AND key_asset_id != ?1";
                 transaction.prepare_cached(sql)?.execute([id])?;
             }
+            Self::People(change) => change.apply(transaction)?,
         }
         Ok(undo)
     }

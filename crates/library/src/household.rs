@@ -108,7 +108,7 @@ impl Library {
     }
 
     /// The Elea server of the account.
-    fn elea(&self) -> Result<elea::Client> {
+    pub(crate) fn elea(&self) -> Result<elea::Client> {
         let session = self.session().ok_or(Error::SignedOut)?;
         match session.backend {
             Backend::Immich(_) => Err(Error::Unsupported),

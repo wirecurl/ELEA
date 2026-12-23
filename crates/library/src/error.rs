@@ -77,6 +77,14 @@ pub enum ErrorKind {
     UnknownUser,
     /// The invitation was answered or its library is gone.
     InvitationGone,
+    /// The person was merged with someone or has no faces left.
+    PersonGone,
+    /// The faces are gone or show someone else.
+    FacesGone,
+    /// People and faces of two libraries do not mix.
+    AnotherLibrary,
+    /// What was to be undone is too old or gone.
+    UndoGone,
     /// The server does not offer this.
     Unsupported,
     /// The sign-in through the browser was cancelled there or in the app.
@@ -115,6 +123,10 @@ impl Error {
                 Some(code::ALREADY_INVITED) => ErrorKind::AlreadyInvited,
                 Some(code::USER_NOT_FOUND) => ErrorKind::UnknownUser,
                 Some(code::LIBRARY_INVITATION_NOT_FOUND) => ErrorKind::InvitationGone,
+                Some(code::PERSON_NOT_FOUND) => ErrorKind::PersonGone,
+                Some(code::FACES_NOT_FOUND | code::FACE_NOT_FOUND) => ErrorKind::FacesGone,
+                Some(code::ANOTHER_LIBRARY) => ErrorKind::AnotherLibrary,
+                Some(code::EDIT_NOT_FOUND) => ErrorKind::UndoGone,
                 Some(code::SEARCH_DISABLED | code::SEARCH_NOT_READY | code::SEARCH_UNAVAILABLE) => {
                     ErrorKind::SearchUnavailable
                 }
@@ -197,6 +209,11 @@ mod tests {
         assert_eq!(api(409, code::ALREADY_INVITED).kind(), ErrorKind::AlreadyInvited);
         assert_eq!(api(404, code::USER_NOT_FOUND).kind(), ErrorKind::UnknownUser);
         assert_eq!(api(404, code::LIBRARY_INVITATION_NOT_FOUND).kind(), ErrorKind::InvitationGone);
+        assert_eq!(api(404, code::PERSON_NOT_FOUND).kind(), ErrorKind::PersonGone);
+        assert_eq!(api(404, code::FACES_NOT_FOUND).kind(), ErrorKind::FacesGone);
+        assert_eq!(api(404, code::FACE_NOT_FOUND).kind(), ErrorKind::FacesGone);
+        assert_eq!(api(409, code::ANOTHER_LIBRARY).kind(), ErrorKind::AnotherLibrary);
+        assert_eq!(api(404, code::EDIT_NOT_FOUND).kind(), ErrorKind::UndoGone);
         assert_eq!(api(409, code::SEARCH_DISABLED).kind(), ErrorKind::SearchUnavailable);
         assert_eq!(api(409, code::SEARCH_NOT_READY).kind(), ErrorKind::SearchUnavailable);
         // Not offline: the server is there, its model is not.

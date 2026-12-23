@@ -6,7 +6,7 @@ use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime};
 
-use elea_protocol::{AlbumAssets, AlbumName, AssetSelection, Command, LeaveKeep, LibraryKind};
+use elea_protocol::{AlbumAssets, AlbumName, AssetSelection, Command, LeaveKeep, LibraryKind, PeopleMerge};
 use serde_json::json;
 use uuid::Uuid;
 use wiremock::matchers::path;
@@ -18,7 +18,9 @@ use crate::backend::Backend;
 use crate::map::Tile;
 use crate::stay::Stay;
 use crate::store::{Store, rendition_version};
-use crate::{BrowserPages, Error, ErrorKind, Event, ImageSize, Library, LibraryFilter, Scope, ServerKind, flags};
+use crate::{
+    BrowserPages, Error, ErrorKind, Event, FaceChoice, ImageSize, Library, LibraryFilter, Scope, ServerKind, flags,
+};
 
 const DEVICE: &str = "test-host";
 const ASSET: &str = "0b6c9a3e-8f2d-4a71-9c55-1e2f3a4b5c6d";
@@ -402,14 +404,14 @@ fn names_the_place_an_asset_was_taken_as_the_server_found_it() {
     assert_eq!(place.cover, key_of(&library, &Scope::Library, munich));
     assert_eq!(shown(&library, &Scope::Place("Munich".to_owned())), set(&[munich]), "the place finds its assets");
 
-    let details = library.details(key_of(&library, &Scope::Library, munich)).expect("details");
+    let details = library.details(key_of(&library, &Scope::Library, munich)).expect("details").asset;
     assert_eq!(
         (details.city.as_deref(), details.state.as_deref(), details.country.as_deref()),
         (Some("Munich"), Some("Bavaria"), None)
     );
     assert_eq!(details.country_code.as_deref(), Some("DE"));
     assert_eq!(library.place(key_of(&library, &Scope::Library, nowhere)).expect("place"), None);
-    let details = library.details(key_of(&library, &Scope::Library, nowhere)).expect("details");
+    let details = library.details(key_of(&library, &Scope::Library, nowhere)).expect("details").asset;
     assert_eq!((details.city, details.country_code), (None, None));
 }
 
@@ -1199,4 +1201,122 @@ fn shows_the_people_the_server_found_also_without_it() {
     assert_eq!(library.face(&cover).expect("kept for offline").width, 256);
     assert!(matches!(library.face(&faces[0].id), Ok(_) | Err(Error::Elea(EleaError::Network(_)))));
     assert!(library.face("not an id").is_err());
+}
+
+/// The people as they are listed, by name with the number of their photos.
+fn named(library: &Library) -> Vec<(String, u32)> {
+    library.people().expect("people").into_iter().map(|person| (person.name, person.count)).collect()
+}
+
+#[test]
+fn decisions_about_people_made_offline_reach_the_server_in_order() {
+    let mut server = TestServer::start();
+    let anna = server.admin().clone();
+    let assets: Vec<Uuid> = (1..=4).map(|seed| server.upload(&anna, seed)).collect();
+    let found = [(Some("Ada"), &assets[..2]), (Some("Bea"), &assets[2..3]), (None, &assets[3..])];
+    let people: Vec<String> = server.find_people(&anna, false, &found).iter().map(Uuid::to_string).collect();
+    let [ada, bea, unnamed] = &people[..] else { panic!("three people") };
+    let (library, events, directory, secrets) = signed_in(&server, &anna, 4);
+    let keys: Vec<i64> = assets.iter().map(|id| key_of(&library, &Scope::Library, *id)).collect();
+    assert_eq!(named(&library).len(), 3);
+    drop((library, events));
+    server.stop();
+
+    let (library, events) = open(&paths(&directory), &secrets);
+    let photos = |person: &str, keys: &[i64]| FaceChoice::Photos { person: person.to_owned(), keys: keys.to_vec() };
+    library.create_person(&photos(ada, &keys[..1]), "Cleo").expect("somebody else");
+    let undo = library.merge_people(bea, std::slice::from_ref(unnamed)).expect("the same");
+    let apart = library.keep_people_apart(ada, bea).expect("two people");
+    assert_ne!(apart, "");
+    library.rename_person(ada, "Adele").expect("rename");
+    library.hide_person(ada, true).expect("hide");
+    library.reject_faces(bea, &photos(bea, &keys[3..])).expect("not her");
+    let shown = [("Bea".to_owned(), 1), ("Cleo".to_owned(), 1), ("Adele".to_owned(), 1)];
+    let mut listed = named(&library);
+    listed.sort();
+    let mut expected = shown.to_vec();
+    expected.sort();
+    assert_eq!(listed, expected);
+
+    server.restart();
+    library.refresh();
+    wait_until(&events, || queue(&library).pending == 0);
+    settle(&events);
+    let (client, store, _elsewhere) = mirror(&server, &anna);
+    sync_all(&server, &client, &store, 100);
+    let summary = |people: Vec<crate::PersonSummary>| -> HashSet<_> {
+        people.into_iter().map(|person| (person.id, person.name, person.count, person.hidden)).collect()
+    };
+    assert_eq!(summary(library.people().expect("people")), summary(store.people(LibraryFilter::All).expect("people")));
+
+    // The rejection came later and stays; the merge is taken back.
+    library.undo_people_edit(&undo).expect("undo");
+    wait_until(&events, || queue(&library).pending == 0);
+    settle(&events);
+    sync_all(&server, &client, &store, 100);
+    assert_eq!(summary(library.people().expect("people")), summary(store.people(LibraryFilter::All).expect("people")));
+    assert!(matches!(library.undo_people_edit("[1]"), Err(Error::Unsupported)));
+}
+
+#[test]
+fn a_decision_about_a_person_merged_elsewhere_is_undone_and_reported() {
+    let mut server = TestServer::start();
+    let anna = server.admin().clone();
+    let (first, second) = (server.upload(&anna, 1), server.upload(&anna, 2));
+    let people = server.find_people(&anna, false, &[(Some("Ada"), &[first]), (Some("Bea"), &[second])]);
+    let (library, events, directory, secrets) = signed_in(&server, &anna, 2);
+    drop((library, events));
+    let merge = Command::MergePeople(PeopleMerge { person_id: people[0], other_ids: vec![people[1]] });
+    assert_eq!(server.command(&anna, merge), 200);
+    server.stop();
+
+    let (library, events) = open(&paths(&directory), &secrets);
+    library.rename_person(&people[1].to_string(), "Beate").expect("rename");
+    assert!(named(&library).contains(&("Beate".to_owned(), 1)));
+    server.restart();
+    library.refresh();
+    let failed = wait_for(&events, |event| matches!(event, Event::ChangeFailed(..)));
+    assert!(matches!(failed, Event::ChangeFailed(ErrorKind::PersonGone, _)), "{failed:?}");
+    settle(&events);
+    assert_eq!(named(&library), [("Ada".to_owned(), 2)]);
+}
+
+#[test]
+fn the_server_asks_only_what_was_not_answered() {
+    let mut server = TestServer::start();
+    let anna = server.admin().clone();
+    let (first, second) = (server.upload(&anna, 1), server.upload(&anna, 2));
+    let people = server.find_people(&anna, false, &[(Some("Ada"), &[first]), (None, &[second]), (None, &[first])]);
+    server.suggest(people[0], second, people[2]);
+    let (library, events, _directory, _secrets) = signed_in(&server, &anna, 2);
+
+    let status = library.people_status().expect("status");
+    assert_eq!((status.enabled, status.admin, status.suggestions), (false, true, 2));
+    let asked = library.people_suggestions().expect("suggestions");
+    let ([faces], [pair]) = (&asked.faces[..], &asked.alike[..]) else { panic!("{asked:?}") };
+    assert_eq!((faces.person.name.as_str(), faces.person.count, faces.count), ("Ada", 1, 1));
+    let ids: HashSet<&str> = [pair.one.id.as_str(), pair.other.id.as_str()].into();
+    assert_eq!(ids, [people[0].to_string().as_str(), people[2].to_string().as_str()].into());
+    let key = key_of(&library, &Scope::Library, second);
+    let [suggestion] = &library.details(key).expect("details").suggestions[..] else { panic!("one suggestion") };
+    assert_eq!((suggestion.name.as_str(), &suggestion.face), ("Ada", &faces.faces[0]));
+
+    // While a command waits for the server, what it answers is not asked again.
+    server.stop();
+    library.reject_faces(&people[0].to_string(), &FaceChoice::Faces(faces.faces.clone())).expect("no");
+    library.keep_people_apart(&pair.one.id, &pair.other.id).expect("no");
+    assert_eq!(library.people_suggestions().expect_err("offline").kind(), ErrorKind::Offline);
+    server.restart();
+    let asked = library.people_suggestions().expect("suggestions");
+    assert_eq!((asked.faces.len(), asked.alike.len()), (0, 0));
+    assert_eq!(library.details(key).expect("details").suggestions, []);
+    library.refresh();
+    wait_until(&events, || queue(&library).pending == 0);
+    assert_eq!(library.people_status().expect("status").suggestions, 0);
+
+    // Someone else's libraries are none of the others' business.
+    let bob = server.add_user("bob");
+    let (theirs, _events, _directory, _secrets) = signed_in(&server, &bob, 0);
+    let status = theirs.people_status().expect("status");
+    assert_eq!((status.admin, theirs.people().expect("people").len()), (false, 0));
 }

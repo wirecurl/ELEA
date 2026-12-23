@@ -132,6 +132,12 @@ The store holds assets with their metadata, albums and their assets, people, mem
 - **Stacks.** From the timeline, archiving, trashing and moving a stack take every photo of it that is shown there;
   a favourite, an album or an export takes only the photo the stack shows as. In the viewer every action takes the one
   photo shown.
+- **People.** Who is who is queued as well: names, hidden people, covers, merges, faces given to someone or taken
+  away, and two people kept apart. A new person gets its id here, so what follows can name it before the server
+  knows it. Undoing a merge or an assignment is a change of its own that names the command it takes back and carries
+  what the store showed before, so it also works before the server saw either. When the server refuses the first, its
+  undo goes with it. Whether the server looks for faces, and what it suggests, is asked of the server and needs it;
+  suggestions a queued change answers are left out.
 - "Empty Trash" deletes the assets the user saw in the trash, not what lands there before the change is sent. On
   Elea that is what the user may delete: their own, and in the shared library what they added.
 - "Delete" always asks before it puts anything in the trash, as on the web. The question counts every photo that

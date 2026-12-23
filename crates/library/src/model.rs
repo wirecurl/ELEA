@@ -184,6 +184,70 @@ pub struct Face {
     pub person: Option<FacePerson>,
 }
 
+/// Which faces a decision is about.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum FaceChoice {
+    Faces(Vec<String>),
+    /// Those of a person in the photos with these keys and in the rest of their stacks.
+    Photos {
+        person: String,
+        keys: Vec<i64>,
+    },
+}
+
+/// How an Elea server finds people.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PeopleStatus {
+    /// Whether it looks for faces. People found before it stopped stay.
+    pub enabled: bool,
+    /// Whether the user may change that.
+    pub admin: bool,
+    /// How many suggestions wait for an answer.
+    pub suggestions: u32,
+}
+
+/// What an Elea server is not sure about.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct PeopleSuggestions {
+    /// Those with the most faces first.
+    pub faces: Vec<SuggestedFaces>,
+    /// The most alike first.
+    pub alike: Vec<AlikePeople>,
+}
+
+/// Faces that may be a person's.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SuggestedFaces {
+    pub person: PersonSummary,
+    /// The best looking; the next come once these are answered.
+    pub faces: Vec<String>,
+    /// How many there are in all.
+    pub count: u32,
+}
+
+/// Two people who may be one.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AlikePeople {
+    pub one: PersonSummary,
+    pub other: PersonSummary,
+}
+
+/// What the server knows about an asset beyond the timeline.
+#[derive(Debug, Clone)]
+pub struct Details {
+    pub asset: elea_immich::AssetDetails,
+    /// Of an Elea asset.
+    pub suggestions: Vec<FaceSuggestion>,
+}
+
+/// Who a face may be, for the user to say.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FaceSuggestion {
+    pub face: String,
+    pub person: String,
+    pub name: String,
+}
+
 /// A person a face shows.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FacePerson {

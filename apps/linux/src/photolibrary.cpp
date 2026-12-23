@@ -144,6 +144,14 @@ PhotoLibrary::Problem toProblem(elea::bridge::ErrorKind kind)
         return PhotoLibrary::Problem::UnknownUser;
     case ErrorKind::InvitationGone:
         return PhotoLibrary::Problem::InvitationGone;
+    case elea::bridge::ErrorKind::PersonGone:
+        return PhotoLibrary::Problem::PersonGone;
+    case elea::bridge::ErrorKind::FacesGone:
+        return PhotoLibrary::Problem::FacesGone;
+    case elea::bridge::ErrorKind::AnotherLibrary:
+        return PhotoLibrary::Problem::AnotherLibrary;
+    case elea::bridge::ErrorKind::UndoGone:
+        return PhotoLibrary::Problem::UndoGone;
     case ErrorKind::Unsupported:
         return PhotoLibrary::Problem::Unsupported;
     case elea::bridge::ErrorKind::Cancelled:
@@ -843,6 +851,14 @@ QString PhotoLibrary::describe(Problem problem)
         return tr("This account no longer exists.");
     case Problem::InvitationGone:
         return tr("This invitation is no longer open.");
+    case Problem::PersonGone:
+        return tr("This person no longer exists. They were merged with somebody, or no photo shows them any more.");
+    case Problem::FacesGone:
+        return tr("These faces are no longer in the photos, or already belong to somebody else.");
+    case Problem::AnotherLibrary:
+        return tr("People of the shared and of your personal library are kept apart.");
+    case Problem::UndoGone:
+        return tr("This can no longer be undone.");
     case Problem::Unsupported:
         return tr("This server doesn’t offer that.");
     case Problem::Cancelled:
