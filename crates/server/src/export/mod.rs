@@ -14,7 +14,7 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::str::FromStr;
 
-use elea_protocol::{Camera, Coordinates, ResourceRole};
+use elea_protocol::{Camera, Coordinates, PhotoEdit, ResourceRole};
 use jiff::Timestamp;
 use jiff::civil::DateTime;
 use jiff::tz::Offset;
@@ -212,6 +212,8 @@ struct Asset {
     contributor_name: String,
     camera: Option<Camera>,
     location: Option<Coordinates>,
+    /// The files are the originals; this is how the library shows them.
+    edit: Option<PhotoEdit>,
     /// The names of the owner's albums that hold it.
     albums: Vec<String>,
     /// The primary resource first.
@@ -269,6 +271,7 @@ fn page(conn: &Connection, library: Uuid, album_owner: Option<Uuid>, after: &str
             contributor_name: row.get(10)?,
             camera,
             location,
+            edit: None,
             albums: Vec::new(),
             resources: Vec::new(),
         };
@@ -286,6 +289,7 @@ fn page(conn: &Connection, library: Uuid, album_owner: Option<Uuid>, after: &str
     let mut assets = Vec::new();
     for row in rows {
         let (mut asset, primary) = row?;
+        asset.edit = db::edits::settings(conn, asset.id)?;
         if let Some(owner) = album_owner {
             asset.albums = albums
                 .query_map((asset.id.to_string(), owner.to_string()), |row| row.get(0))?
@@ -705,6 +709,8 @@ struct Sidecar<'a> {
     albums: &'a [String],
     location: Option<&'a Coordinates>,
     camera: Option<&'a Camera>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    edit: Option<PhotoEdit>,
     contributor: Contributor<'a>,
     resources: Vec<SidecarResource<'a>>,
 }
@@ -757,6 +763,7 @@ fn sidecar<'a>(asset: &'a Asset, files: &'a [String]) -> Sidecar<'a> {
         albums: &asset.albums,
         location: asset.location.as_ref(),
         camera: asset.camera.as_ref(),
+        edit: asset.edit,
         contributor: Contributor { username: &asset.contributor_username, name: &asset.contributor_name },
         resources: asset
             .resources

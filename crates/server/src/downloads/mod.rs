@@ -3,6 +3,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::io;
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
@@ -18,6 +19,7 @@ use uuid::Uuid;
 use crate::auth::Credential;
 use crate::db;
 use crate::db::assets::ShownOriginal;
+use crate::derived::Derived;
 use crate::error::Error;
 use crate::export::names::{self, Name};
 use crate::state::AppState;
@@ -107,13 +109,25 @@ impl Drop for Streaming {
 /// A file of an archive and where its bytes are.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct File {
-    pub sha256: Sha256,
-    pub entry: Entry,
+    source: Source,
+    entry: Entry,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Source {
+    Original(Sha256),
+    /// An edited photo in full size.
+    Edited(PathBuf),
 }
 
 /// The files for `assets` that `user` sees, in that order, with names unique regardless of case, and the assets the
-/// user does not see.
-pub fn files(conn: &Connection, user: Uuid, assets: &[Uuid]) -> rusqlite::Result<(Vec<File>, Vec<Uuid>)> {
+/// user does not see. An edited photo is given as edited, or as its file is when that picture is not drawn.
+pub fn files(
+    conn: &Connection,
+    derived: &Derived,
+    user: Uuid,
+    assets: &[Uuid],
+) -> rusqlite::Result<(Vec<File>, Vec<Uuid>)> {
     let mut files = Vec::with_capacity(assets.len());
     let mut hidden = Vec::new();
     let mut taken = HashSet::new();
@@ -124,7 +138,17 @@ pub fn files(conn: &Connection, user: Uuid, assets: &[Uuid]) -> rusqlite::Result
             hidden.push(asset);
             continue;
         };
-        let name = name(asset, &shown);
+        let edited = db::edits::rendering(conn, asset)?
+            .map(|drawn| (derived.edited_path(asset, drawn.id, None), drawn.size))
+            .filter(|(path, _)| path.is_file());
+        let mut name = name(asset, &shown);
+        let (source, size) = match edited {
+            Some((path, size)) => {
+                name = Name { extension: Some("jpg".to_owned()), ..name }.tagged("edited");
+                (Source::Edited(path), size)
+            }
+            None => (Source::Original(shown.sha256), shown.size),
+        };
         let mut n = 1;
         let name = loop {
             let candidate = name.numbered(n);
@@ -133,8 +157,8 @@ pub fn files(conn: &Connection, user: Uuid, assets: &[Uuid]) -> rusqlite::Result
             }
             n += 1;
         };
-        let entry = Entry { name, size: shown.size, modified: DosTime::from_local(shown.captured_local) };
-        files.push(File { sha256: shown.sha256, entry });
+        let entry = Entry { name, size, modified: DosTime::from_local(shown.captured_local) };
+        files.push(File { source, entry });
     }
     Ok((files, hidden))
 }
@@ -197,7 +221,10 @@ async fn write(state: &AppState, files: &[File], sender: &Sender) -> Result<(), 
     let mut archive = Archive::default();
     for file in files {
         send(sender, archive.begin(&file.entry)).await?;
-        let path = state.storage().original_path(file.sha256);
+        let path = match &file.source {
+            Source::Original(sha256) => state.storage().original_path(*sha256),
+            Source::Edited(path) => path.clone(),
+        };
         let mut original = tokio::fs::File::open(&path).await.map_err(Stop::Failed)?;
         let mut crc = crc32fast::Hasher::new();
         let mut left = file.entry.size;
@@ -221,7 +248,7 @@ async fn write(state: &AppState, files: &[File], sender: &Sender) -> Result<(), 
 }
 
 fn changed(file: &File) -> Stop {
-    Stop::Failed(io::Error::other(format!("the original {} does not have its recorded size", file.sha256)))
+    Stop::Failed(io::Error::other(format!("{:?} does not have its recorded size", file.source)))
 }
 
 async fn send(sender: &Sender, bytes: Vec<u8>) -> Result<(), Stop> {

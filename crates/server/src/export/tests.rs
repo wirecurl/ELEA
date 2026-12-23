@@ -598,3 +598,25 @@ async fn copies_beside_the_library_leave_the_space_the_server_needs() {
     assert!(matches!(copied, Err(ExportError::Io { error, .. }) if error.kind() == io::ErrorKind::StorageFull));
     assert_eq!(linked.expect("links take no space").linked, 1);
 }
+
+#[tokio::test]
+async fn an_edited_photo_goes_out_as_its_original_with_the_edit_in_the_sidecar() {
+    let house = household().await;
+    let asset = house.photo(&house.anna, 1, "IMG_0001.JPG", None).await;
+    house.export("personal:anna").await.expect("export");
+    assert_eq!(house.sidecar("undated/IMG_0001.JPG.json").get("edit"), None);
+    let turn = json!({ "type": "turnPhotos", "assetIds": [asset], "quarterTurns": 1 });
+    assert_eq!(command(&house.app, &house.anna, &turn).await.status, StatusCode::OK);
+
+    let summary = house.export("personal:anna").await.expect("export");
+
+    assert_eq!((summary.copied, summary.unchanged), (0, 1));
+    assert_eq!(std::fs::read(house.path("undated/IMG_0001.JPG")).expect("copy"), house.original(asset).await);
+    assert_eq!(
+        house.sidecar("undated/IMG_0001.JPG.json")["edit"],
+        json!({
+            "mirrored": false, "quarterTurns": 1, "straighten": 0.0,
+            "crop": { "left": 0.0, "top": 0.0, "width": 1.0, "height": 1.0 },
+        })
+    );
+}

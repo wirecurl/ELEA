@@ -7446,7 +7446,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description A ZIP archive of the originals the assets show, stored as they are, under the names they arrived with; names that would clash get a number. Assets the user no longer sees are left out. The response ends early with an error when the session or device is signed out or the server stops */
+            /** @description A ZIP archive of the originals the assets show, stored as they are, under the names they arrived with; names that would clash get a number. An edited photo is a JPEG in full size instead, and its name ends in `-edited`. Assets the user no longer sees are left out. The response ends early with an error when the session or device is signed out or the server stops */
             200: {
                 headers: {
                     [name: string]: unknown;

@@ -44,10 +44,11 @@ pub(super) async fn create(
         return Err(Error::invalid_request("assetIds holds 1 to 1000 assets"));
     }
     let user = auth.user;
+    let derived = state.derived().clone();
     let assets = state
         .store()
         .read(move |conn| {
-            let (files, hidden) = downloads::files(conn, user, &assets)?;
+            let (files, hidden) = downloads::files(conn, &derived, user, &assets)?;
             if !hidden.is_empty() {
                 return Err(Error::Assets {
                     status: StatusCode::NOT_FOUND,
@@ -74,7 +75,7 @@ pub(super) async fn create(
     security(("session" = []), ("device" = [])),
     params(("id" = Uuid, Path, description = "The download")),
     responses(
-        (status = OK, description = "A ZIP archive of the originals the assets show, stored as they are, under the names they arrived with; names that would clash get a number. Assets the user no longer sees are left out. The response ends early with an error when the session or device is signed out or the server stops", content_type = "application/zip"),
+        (status = OK, description = "A ZIP archive of the originals the assets show, stored as they are, under the names they arrived with; names that would clash get a number. An edited photo is a JPEG in full size instead, and its name ends in `-edited`. Assets the user no longer sees are left out. The response ends early with an error when the session or device is signed out or the server stops", content_type = "application/zip"),
         (status = BAD_REQUEST, description = "`invalid_request`, or `download_too_large` when the originals grew past 32 GiB", body = ErrorBody),
         (status = UNAUTHORIZED, description = "`unauthenticated`", body = ErrorBody),
         (status = NOT_FOUND, description = "`download_not_found`: unknown, of another user, run out, or none of its assets is still visible", body = ErrorBody),
@@ -85,10 +86,11 @@ pub(super) async fn fetch(State(state): State<AppState>, auth: Auth, Path(id): P
     let not_found = || Error::not_found("download_not_found");
     let user = auth.user;
     let assets = state.downloads().assets(user, id).ok_or_else(not_found)?;
+    let derived = state.derived().clone();
     let files = state
         .store()
         .read(move |conn| {
-            let (files, _) = downloads::files(conn, user, &assets)?;
+            let (files, _) = downloads::files(conn, &derived, user, &assets)?;
             downloads::check_size(&files)?;
             Ok::<_, Error>(files)
         })
@@ -114,6 +116,7 @@ mod tests {
     use std::io::{Cursor, Read};
 
     use axum::http::{Method, StatusCode, header};
+    use elea_protocol::PhotoEdit;
     use http_body_util::BodyExt;
     use serde_json::json;
     use uuid::Uuid;
@@ -183,6 +186,40 @@ mod tests {
                 (file.name().expect("a name").into_owned(), bytes)
             })
             .collect()
+    }
+
+    #[tokio::test]
+    async fn an_edited_photo_comes_as_edited_and_its_name_says_so() {
+        let app = TestApp::new();
+        let anna = app.sign_up("anna", false).await;
+        let asset = photo(&app, &anna, b"heic original", Some("IMG_0001.HEIC")).await;
+        let other = photo(&app, &anna, b"already named so", Some("IMG_0001-edited.jpg")).await;
+        let fetched = async || {
+            let id = download(&app, &anna, &[other, asset]).await;
+            unzip(&fetch(&app, &anna, &id).await.body).swap_remove(1)
+        };
+        app.sql(
+            "INSERT INTO edits (asset_id, settings, state) VALUES (?1, ?2, 'pending')",
+            (asset.to_string(), serde_json::to_string(&PhotoEdit::NONE.turned_by(1)).expect("settings")),
+        )
+        .await;
+        let original = ("IMG_0001.HEIC".to_owned(), b"heic original".to_vec());
+        assert_eq!(fetched().await, original, "until the edit is drawn");
+
+        let rendering = Uuid::now_v7();
+        app.sql(
+            "UPDATE edits SET state = 'ready', rendering_id = ?1, rendered_settings = settings, rendered_at = 0, \
+               source_sha256 = ?2, source_width = 4, source_height = 3, sha256 = ?2, size = 6, width = 3, height = 4, \
+               thumbhash = x'00'",
+            (rendering.to_string(), "a".repeat(64)),
+        )
+        .await;
+        assert_eq!(fetched().await, original, "a picture that is not there does not break the download");
+        let path = app.state().derived().edited_path(asset, rendering, None);
+        std::fs::create_dir_all(path.parent().expect("parent")).expect("directory");
+        std::fs::write(path, b"edited").expect("picture");
+
+        assert_eq!(fetched().await, ("IMG_0001-edited (2).jpg".to_owned(), b"edited".to_vec()));
     }
 
     #[tokio::test]
