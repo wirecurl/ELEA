@@ -211,6 +211,22 @@ async fn turning_and_cropping_keep_a_style_and_other_light_and_colour_end_it() {
 }
 
 #[tokio::test]
+async fn a_look_from_before_styles_were_kept_gives_way_to_another() {
+    let app = TestApp::new();
+    let anna = app.sign_up("anna", false).await;
+    let asset = scene(&app, &anna, 0.5).await;
+    let mut edit = turned(0);
+    edit["adjustments"] = json!({ "contrast": 12.0, "look": { "name": "silver", "strength": 40.0 } });
+    applied(&app, &anna, &set(asset, &edit)).await;
+
+    applied(&app, &anna, &lay(&[asset], &look("ember"), 100.0)).await;
+
+    let style = style(&app, &anna, asset).await;
+    assert_eq!(serde_json::to_value(style.own).expect("JSON"), json!({ "contrast": 12.0 }));
+    assert_eq!(style.fitted.look.map(|look| look.name).as_deref(), Some("ember"));
+}
+
+#[tokio::test]
 async fn light_and_colour_are_copied_with_the_style_in_them() {
     let app = TestApp::new();
     let anna = app.sign_up("anna", false).await;

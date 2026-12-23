@@ -127,7 +127,7 @@ pub async fn fit_each(state: &AppState, user: Uuid, change: &PhotosAdjustment) -
             let subject = |asset: Uuid| {
                 let shown = db::edits::current(conn, asset)?;
                 let (own, edit) = match shown {
-                    Some(shown) => (shown.own().clone(), shown.settings),
+                    Some(shown) => (shown.own(), shown.settings),
                     None => (Adjustments::default(), PhotoEdit::none()),
                 };
                 Ok::<_, Error>((asset, own, Subject::new(conn, &derived, asset, &edit)?))

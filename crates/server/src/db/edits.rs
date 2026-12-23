@@ -59,9 +59,12 @@ impl Shown {
         Self { settings: PhotoEdit::none(), style: None }
     }
 
-    /// Light and colour without the style.
-    pub fn own(&self) -> &Adjustments {
-        self.style.as_ref().map_or(&self.settings.adjustments, |style| &style.own)
+    /// Light and colour without the style. The look of an edit that keeps none beside it is one, too.
+    pub fn own(&self) -> Adjustments {
+        match &self.style {
+            Some(style) => style.own.clone(),
+            None => Adjustments { look: None, ..self.settings.adjustments.clone() },
+        }
     }
 }
 
@@ -156,9 +159,9 @@ pub fn adjust(
                     style: copied.clone(),
                 }));
             }
-            AdjustmentMode::Style if *exact => adjustments.clone().styled(100.0, own),
+            AdjustmentMode::Style if *exact => adjustments.clone().styled(100.0, &own),
             AdjustmentMode::Style => match fitted.get(&asset) {
-                Some(found) if found.own == *own => found.fitted.clone(),
+                Some(found) if found.own == own => found.fitted.clone(),
                 _ => {
                     return Err(Error::Assets {
                         status: StatusCode::CONFLICT,
@@ -174,7 +177,7 @@ pub fn adjust(
             name: name.clone(),
             exact: *exact,
             strength: *strength,
-            own: own.clone(),
+            own,
             fitted,
         };
         let settings = PhotoEdit { adjustments: style.result(), ..shown.settings };
