@@ -272,6 +272,31 @@ pub(super) async fn cancel(
     Ok(import)
 }
 
+#[utoipa::path(
+    post,
+    operation_id = "undo_import",
+    path = "/api/imports/{id}/undo",
+    tag = "imports",
+    security(("session" = []), ("device" = [])),
+    params(("id" = Uuid, Path, description = "The import")),
+    responses(
+        (status = OK, description = "The import, whose photos and videos go to the trash and whose albums go. Those a device or Immich has brought as well stay, and so does everything that was there before, with what the import added to it", body = Import),
+        (status = BAD_REQUEST, description = "`invalid_request`", body = ErrorBody),
+        (status = UNAUTHORIZED, description = "`unauthenticated`", body = ErrorBody),
+        (status = FORBIDDEN, description = "`origin_not_allowed`", body = ErrorBody),
+        (status = NOT_FOUND, description = "`import_not_found`", body = ErrorBody),
+        (status = CONFLICT, description = "`import_busy` unless it is over and not taken back yet, or `import_open` while the user has another import", body = ErrorBody),
+    )
+)]
+pub(super) async fn undo(
+    State(state): State<AppState>,
+    auth: Auth,
+    Path(id): Path<Uuid>,
+) -> Result<axum::Json<Import>, Error> {
+    let over = |current, _| matches!(current, ImportState::Done | ImportState::Cancelled);
+    advance(&state, auth, id, over, move |tx, now| db::imports::undo(tx, auth.user, id, now)).await
+}
+
 /// Whether a started import waits for its user.
 fn rests(state: ImportState, started: bool) -> bool {
     started && matches!(state, ImportState::Paused | ImportState::Failed)
@@ -345,7 +370,7 @@ fn busy() -> Error {
 
 /// Whether the server has something to do for an import in this state.
 fn works(state: ImportState) -> bool {
-    matches!(state, ImportState::Scanning | ImportState::Running)
+    matches!(state, ImportState::Scanning | ImportState::Running | ImportState::Undoing)
 }
 
 /// The import with whether it waits for its turn.

@@ -52,6 +52,13 @@ pub fn own(conn: &Connection, user: Uuid, asset: Uuid) -> rusqlite::Result<Vec<A
         .collect()
 }
 
+/// Whether a device, a cloud or an Immich source knows the asset.
+pub fn has_any(conn: &Connection, asset: Uuid) -> rusqlite::Result<bool> {
+    conn.query_row("SELECT EXISTS (SELECT 1 FROM asset_keys WHERE asset_id = ?1)", [asset.to_string()], |row| {
+        row.get(0)
+    })
+}
+
 /// The asset a key names, and whether `user` may see it.
 pub fn find(conn: &Connection, user: Uuid, key: &Key) -> rusqlite::Result<Option<(Uuid, bool)>> {
     conn.query_row(

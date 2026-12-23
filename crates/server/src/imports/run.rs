@@ -12,7 +12,7 @@ use std::path::PathBuf;
 use std::pin::Pin;
 use std::task::{Context, Poll};
 
-use elea_protocol::{ImportOptions, ImportReason, ImportState, ResourceRole};
+use elea_protocol::{ImportOptions, ImportReason, ImportState, LibraryKind, ResourceRole};
 use rusqlite::Connection;
 use time::OffsetDateTime;
 use tokio::io::{AsyncRead, ReadBuf};
@@ -115,7 +115,7 @@ impl Run<'_> {
 
     /// Deals with the files whose bytes Elea knows, which need not be read again.
     async fn settle_known(&self) -> Result<(), Stop> {
-        let bringing = self.bringing();
+        let (bringing, options) = (self.bringing(), self.options);
         let mut after = 0;
         loop {
             let last = self
@@ -125,6 +125,10 @@ impl Run<'_> {
                         match db::import_entries::known(tx, bringing.user, sha256)? {
                             Some(Known::Present(asset)) => {
                                 bringing.arrived(tx, &db::import_entries::entry(tx, *id)?, asset, Outcome::Present)?;
+                            }
+                            Some(Known::TakenBack(asset)) => {
+                                restore(tx, bringing.user, asset, options.library)?;
+                                bringing.arrived(tx, &db::import_entries::entry(tx, *id)?, asset, Outcome::Created)?;
                             }
                             Some(Known::Trashed) => skip(tx, *id, ImportReason::InTrash)?,
                             Some(Known::Deleted) => skip(tx, *id, ImportReason::DeletedBefore)?,
@@ -430,6 +434,21 @@ fn plan(conn: &Connection, user: Uuid, entry: &Entry) -> Result<Plan, Error> {
             Ok(if joins { Plan::Place { role, to: Some(asset) } } else { alone })
         }
     }
+}
+
+/// Takes an asset that went with an earlier import out of the trash, and into the library it is to go to now.
+fn restore(conn: &Connection, user: Uuid, asset: Uuid, library: Option<LibraryKind>) -> Result<(), Error> {
+    let now = db::now();
+    db::trash::restore(conn, user, &[asset], now)?;
+    let target = match library {
+        Some(LibraryKind::Personal) => db::libraries::personal(conn, user)?,
+        Some(LibraryKind::Shared) => db::libraries::shared_of_member(conn, user)?,
+        None => return Ok(()),
+    };
+    if db::assets::location(conn, user, asset)?.is_some_and(|location| location.contributor == user) {
+        db::assets::move_into(conn, &[asset], target, now)?;
+    }
+    Ok(())
 }
 
 fn skip(conn: &Connection, entry: i64, reason: ImportReason) -> Result<(), Error> {

@@ -127,6 +127,18 @@ pub fn record_album(conn: &Connection, user: Uuid, directory: &str, title: &str,
     Ok(())
 }
 
+/// The albums the import made that hold nothing but what it put in them, apart from the trash.
+pub fn own_albums(conn: &Connection, import: Uuid) -> rusqlite::Result<Vec<Uuid>> {
+    let mut statement = conn.prepare(
+        "SELECT i.album_id FROM import_albums i JOIN albums l ON l.id = i.album_id \
+         WHERE i.import_id = ?1 AND i.created = 1 AND NOT EXISTS (\
+           SELECT 1 FROM album_assets c JOIN assets a ON a.id = c.asset_id AND a.trashed_at IS NULL \
+           WHERE c.album_id = i.album_id AND NOT EXISTS (\
+             SELECT 1 FROM import_entries e WHERE e.asset_id = c.asset_id AND e.import_id = ?1))",
+    )?;
+    statement.query_map([import.to_string()], |row| uuid(row, 0))?.collect()
+}
+
 /// Whether the asset is to go into the album: only the first time, as the user may have taken it out since.
 pub fn take_into_album(conn: &Connection, album: Uuid, asset: Uuid) -> rusqlite::Result<bool> {
     let taken = conn.execute(

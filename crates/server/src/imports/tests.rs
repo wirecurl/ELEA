@@ -880,3 +880,149 @@ async fn an_import_whose_job_was_given_up_can_go_on() {
     step(&app, &anna, id_of(&ready), "resume").await;
     assert_eq!(work(&app, &anna, id_of(&ready)).await["state"], "done");
 }
+
+/// Takes the import back and returns it afterwards.
+async fn undone(app: &TestApp, session: &Session, import: &str) -> Value {
+    let undoing = step(app, session, import, "undo").await;
+    assert_eq!((undoing.status, undoing.json()["state"].as_str()), (StatusCode::OK, Some("undoing")));
+    work(app, session, import).await
+}
+
+const NOT_TRASHED: &str = "SELECT coalesce(p.original_filename, 'uploaded') FROM assets a JOIN resources p ON p.id = a.primary_resource_id \
+     WHERE a.trashed_at IS NULL ORDER BY 1";
+
+#[tokio::test]
+async fn an_import_is_taken_back_but_for_what_was_there_before() {
+    let app = TestApp::new();
+    let anna = app.sign_up("anna", false).await;
+    let dir = tempfile::tempdir().expect("a directory");
+    let before = fixtures::picture(dir.path(), "before.jpg", 40);
+    app.upload(&anna, "photo", &before).await;
+    let before = std::fs::read(&before).expect("the picture");
+    let ready = scanned(
+        &app,
+        &anna,
+        vec![
+            ("Alt/before.jpg", before),
+            ("Alt/new.jpg", picture(41, &[])),
+            ("Neu/phone.jpg", picture(42, &[])),
+            ("Neu/other.jpg", picture(43, &[])),
+        ],
+    )
+    .await;
+    let id = id_of(&ready);
+    assert_eq!(
+        (&ready["undoable"], step(&app, &anna, id, "undo").await.error()),
+        (&json!(false), "import_busy".into())
+    );
+    let done = brought(&app, &anna, id, ALL).await;
+    assert_eq!(done["undoable"], true);
+    // A phone has one of them as well, and the user puts one into an album of the import by hand.
+    app.sql(
+        "INSERT INTO asset_keys (kind, scope, key, asset_id, created_at) SELECT 'cloud', a.contributor_id, 'k', a.id, 1 \
+         FROM assets a JOIN resources p ON p.id = a.primary_resource_id WHERE p.original_filename = 'phone.jpg'",
+        [],
+    )
+    .await;
+    let own = app.upload(&anna, "photo", &fixtures::picture(dir.path(), "own.jpg", 44)).await;
+    app.sql(
+        "INSERT INTO album_assets (album_id, asset_id, added_at, seq) SELECT id, ?1, 1, 1 FROM albums WHERE name = 'Neu'",
+        [own.to_string()],
+    )
+    .await;
+
+    let undone = undone(&app, &anna, id).await;
+
+    assert_eq!((undone["state"].as_str(), &undone["undoable"]), (Some("undone"), &json!(false)));
+    assert_eq!(progress(&undone), json!({ "total": 4, "created": 1, "present": 1, "undone": 2 }));
+    assert_eq!(rows(&app, NOT_TRASHED).await, ["phone.jpg", "uploaded", "uploaded"]);
+    assert_eq!(rows(&app, "SELECT name FROM albums").await, ["Neu"]);
+    assert_eq!(step(&app, &anna, id, "undo").await.error(), "import_busy");
+}
+
+#[tokio::test]
+async fn what_was_taken_back_comes_in_again() {
+    let app = TestApp::new();
+    let anna = app.sign_up("anna", false).await;
+    let family = family();
+    let ready = preview_family(&app, &anna, &family).await;
+    brought(&app, &anna, id_of(&ready), ALL).await;
+    let (assets, albums) = (rows(&app, ASSETS).await, rows(&app, ALBUMS).await);
+    undone(&app, &anna, id_of(&ready)).await;
+    assert_eq!((rows(&app, NOT_TRASHED).await.len(), rows(&app, ALBUMS).await.len()), (0, 0));
+
+    // From the trash.
+    let ready = preview_family(&app, &anna, &family).await;
+    assert_eq!((&ready["preview"]["deletedBefore"], &ready["preview"]["alreadyThere"]), (&json!(0), &json!(0)));
+    let done = brought(&app, &anna, id_of(&ready), ALL).await;
+    assert_eq!((done["state"].as_str(), &done["progress"]["skipped"]), (Some("done"), &json!(0)));
+    assert_eq!((rows(&app, ASSETS).await, rows(&app, ALBUMS).await), (assets.clone(), albums.clone()));
+    assert_eq!(rows(&app, NOT_TRASHED).await.len(), 3);
+
+    // After the trash was emptied, which is no decision against the photos.
+    undone(&app, &anna, id_of(&ready)).await;
+    app.store()
+        .write(|tx| Ok::<_, crate::error::Error>(db::trash::purge_expired(tx, db::now() + 400 * 86_400, 100)?))
+        .await
+        .expect("purged");
+    assert_eq!(
+        app.query_i64("SELECT (SELECT count(*) FROM assets) + (SELECT count(*) FROM deleted_files)", []).await,
+        0
+    );
+    let ready = preview_family(&app, &anna, &family).await;
+    brought(&app, &anna, id_of(&ready), ALL).await;
+    assert_eq!((rows(&app, ASSETS).await, rows(&app, ALBUMS).await), (assets, albums));
+}
+
+#[tokio::test]
+async fn what_the_user_trashed_after_an_undo_stays_there() {
+    let app = TestApp::new();
+    let anna = app.sign_up("anna", false).await;
+    let ready = scanned(&app, &anna, vec![("a.jpg", picture(1, &[]))]).await;
+    brought(&app, &anna, id_of(&ready), ALL).await;
+    undone(&app, &anna, id_of(&ready)).await;
+    app.sql("UPDATE assets SET trashed_at = trashed_at + 60", []).await;
+
+    let ready = scanned(&app, &anna, vec![("a.jpg", picture(1, &[]))]).await;
+    assert_eq!(ready["preview"]["deletedBefore"], 1);
+}
+
+#[tokio::test]
+async fn an_undo_waits_for_the_open_import_and_can_fail() {
+    let app = TestApp::new();
+    let anna = app.sign_up("anna", false).await;
+    let ready = scanned(&app, &anna, vec![("a.jpg", picture(1, &[]))]).await;
+    let id = id_of(&ready);
+    brought(&app, &anna, id, ALL).await;
+    let other = import(&app, &anna).await;
+    assert_eq!(step(&app, &anna, id, "undo").await.error(), "import_open");
+    app.send(request(Method::DELETE, &format!("/api/imports/{other}")).session(&anna).empty()).await;
+
+    step(&app, &anna, id, "undo").await;
+    app.sql("DELETE FROM jobs", []).await;
+    super::tidy(app.state()).await.expect("tidy");
+    let failed = show(&app, &anna, id).await.json();
+    assert_eq!((failed["state"].as_str(), failed["problem"].as_str()), (Some("cancelled"), Some("internal")));
+    undone(&app, &anna, id).await;
+    assert_eq!(rows(&app, NOT_TRASHED).await.len(), 0);
+}
+
+#[tokio::test]
+async fn what_was_taken_back_goes_where_the_next_import_puts_it() {
+    let app = TestApp::new();
+    let anna = app.sign_up("anna", false).await;
+    let ready = scanned(&app, &anna, vec![("a.jpg", picture(1, &[]))]).await;
+    brought(&app, &anna, id_of(&ready), ALL).await;
+    undone(&app, &anna, id_of(&ready)).await;
+    let user = app.query_text("SELECT id FROM users").await.parse().expect("an id");
+    app.store()
+        .write(move |tx| db::libraries::create_shared(tx, user, "Familie", db::now()))
+        .await
+        .expect("the shared library");
+
+    let ready = scanned(&app, &anna, vec![("a.jpg", picture(1, &[]))]).await;
+    brought(&app, &anna, id_of(&ready), &ALL.replace("null", r#""shared""#)).await;
+
+    let kinds = rows(&app, "SELECT l.kind FROM assets a JOIN libraries l ON l.id = a.library_id").await;
+    assert_eq!(kinds, ["shared"]);
+}

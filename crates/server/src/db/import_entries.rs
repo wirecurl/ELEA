@@ -304,6 +304,8 @@ pub fn skip_hidden(conn: &Connection, import: Uuid) -> rusqlite::Result<()> {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Known {
     Present(Uuid),
+    /// In the trash since an import was taken back, and not by the user's own choice.
+    TakenBack(Uuid),
     /// The user deleted them for good.
     Deleted,
     Trashed,
@@ -324,14 +326,13 @@ pub fn recognise(conn: &Connection, import: Uuid, user: Uuid, after: i64, limit:
     let mut mark = conn.prepare("UPDATE import_entries SET known = ?2 WHERE id = ?1")?;
     let leaders = leaders(conn, import, after, limit)?;
     for (id, sha256) in &leaders {
-        if let Some(known) = known(conn, user, sha256)? {
-            let known = match known {
-                Known::Present(_) => "present",
-                Known::Deleted => "deleted",
-                Known::Trashed => "trashed",
-            };
-            mark.execute((id, known))?;
-        }
+        let known = match known(conn, user, sha256)? {
+            Some(Known::Present(_)) => "present",
+            Some(Known::Deleted) => "deleted",
+            Some(Known::Trashed) => "trashed",
+            Some(Known::TakenBack(_)) | None => continue,
+        };
+        mark.execute((id, known))?;
     }
     Ok(leaders.last().map(|(id, _)| *id))
 }
@@ -346,7 +347,9 @@ pub fn known(conn: &Connection, user: Uuid, sha256: &str) -> rusqlite::Result<Op
         .query_row((user.to_string(), sha256), |row| Ok((uuid(row, 0)?, row.get(1)?)))
         .optional()?;
     match found {
-        Some((_, true)) => Ok(Some(Known::Trashed)),
+        Some((asset, true)) => {
+            Ok(Some(if is_taken_back(conn, user, asset)? { Known::TakenBack(asset) } else { Known::Trashed }))
+        }
         Some((asset, false)) => Ok(Some(Known::Present(asset))),
         None => Ok(conn
             .prepare("SELECT EXISTS (SELECT 1 FROM deleted_files WHERE user_id = ?1 AND sha256 = ?2)")?
@@ -600,6 +603,37 @@ pub fn brought(conn: &Connection, user: Uuid, asset: Uuid) -> rusqlite::Result<b
     conn.query_row(
         "SELECT EXISTS (SELECT 1 FROM import_entries e JOIN imports i ON i.id = e.import_id \
            WHERE e.asset_id = ?1 AND e.outcome = 'created' AND i.user_id = ?2)",
+        (asset.to_string(), user.to_string()),
+        |row| row.get(0),
+    )
+}
+
+/// Up to `limit` assets the import made, after the entry `after`, with the entry of each.
+pub fn created(conn: &Connection, import: Uuid, after: i64, limit: u32) -> rusqlite::Result<Vec<(i64, Uuid)>> {
+    let mut statement = conn.prepare(
+        "SELECT id, asset_id FROM import_entries WHERE import_id = ?1 AND outcome = 'created' AND id > ?2 \
+         ORDER BY id LIMIT ?3",
+    )?;
+    statement.query_map((import.to_string(), after, limit), |row| Ok((row.get(0)?, uuid(row, 1)?)))?.collect()
+}
+
+/// Records that the assets went to the trash with the import.
+pub fn take_back(conn: &Connection, import: Uuid, assets: &[Uuid]) -> rusqlite::Result<()> {
+    let mut statement = conn.prepare(
+        "UPDATE import_entries SET outcome = 'undone', reason = NULL WHERE asset_id = ?1 AND import_id = ?2",
+    )?;
+    for asset in assets {
+        statement.execute((asset.to_string(), import.to_string()))?;
+    }
+    Ok(())
+}
+
+/// Whether the asset is in the trash because `user` took an import back, and not put there again since.
+pub fn is_taken_back(conn: &Connection, user: Uuid, asset: Uuid) -> rusqlite::Result<bool> {
+    conn.query_row(
+        "SELECT EXISTS (SELECT 1 FROM import_entries e JOIN imports i ON i.id = e.import_id \
+           JOIN assets a ON a.id = e.asset_id \
+           WHERE e.asset_id = ?1 AND e.outcome = 'undone' AND i.user_id = ?2 AND a.trashed_at <= i.changed_at)",
         (asset.to_string(), user.to_string()),
         |row| row.get(0),
     )

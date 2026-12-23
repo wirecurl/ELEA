@@ -11,8 +11,12 @@ use uuid::Uuid;
 use super::assets::optional_time;
 use crate::storage::Sha256;
 
-/// Records every file of `asset`, which `user` deletes for good.
+/// Records every file of `asset`, which `user` deletes for good. One that went with an import they took back was not
+/// their decision against the photo.
 pub fn record(conn: &Connection, user: Uuid, asset: Uuid, now: i64) -> rusqlite::Result<()> {
+    if super::import_entries::is_taken_back(conn, user, asset)? {
+        return Ok(());
+    }
     conn.execute(
         "INSERT OR IGNORE INTO deleted_files (user_id, sha256, deleted_at) \
          SELECT DISTINCT ?1, blob_sha256, ?3 FROM resources WHERE asset_id = ?2",

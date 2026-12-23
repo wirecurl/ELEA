@@ -2,7 +2,7 @@
 //!
 //! Uploaded files wait in a directory of their import, which only the server reads. It goes once the import is over
 //! or was left alone for too long. [`scan`] looks through them and [`matching`] brings together what it found, which
-//! the user sees as a preview. Once they start it, [`run`] brings the photos and videos in.
+//! the user sees as a preview. Once they start it, [`run`] brings the photos and videos in; [`undo`] takes them back.
 
 use std::io;
 use std::sync::{Mutex, PoisonError};
@@ -29,6 +29,7 @@ mod sniff;
 mod tar;
 #[cfg(test)]
 pub mod tests;
+mod undo;
 
 pub use place::is_takeout;
 
@@ -96,6 +97,7 @@ pub async fn work(state: &AppState, import: Uuid) -> Result<(), JobError> {
     let worked = match current {
         Some((user, ImportState::Scanning)) => look_through(state, import, user).await,
         Some((user, ImportState::Running)) => bring_in(state, import, user).await,
+        Some((user, ImportState::Undoing)) => undo::run(state, import, user).await,
         _ => return Ok(()),
     };
     let error = match worked {

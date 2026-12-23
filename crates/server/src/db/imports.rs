@@ -68,8 +68,7 @@ fn waits_for_user(state: ImportState) -> bool {
     matches!(state, ImportState::Collecting | ImportState::Ready | ImportState::Paused | ImportState::Failed)
 }
 
-/// Creates an import for `user`, who has at most one open.
-pub fn create(conn: &Connection, user: Uuid, id: Uuid, now: i64) -> Result<(), Error> {
+fn check_none_open(conn: &Connection, user: Uuid) -> Result<(), Error> {
     let open: bool = conn.query_row(
         "SELECT EXISTS (SELECT 1 FROM imports WHERE user_id = ?1 AND state NOT IN ('done', 'cancelled', 'undone'))",
         [user.to_string()],
@@ -78,6 +77,12 @@ pub fn create(conn: &Connection, user: Uuid, id: Uuid, now: i64) -> Result<(), E
     if open {
         return Err(Error::conflict("import_open", "another import of the user is not over yet"));
     }
+    Ok(())
+}
+
+/// Creates an import for `user`, who has at most one open.
+pub fn create(conn: &Connection, user: Uuid, id: Uuid, now: i64) -> Result<(), Error> {
+    check_none_open(conn, user)?;
     conn.execute(
         "INSERT INTO imports (id, user_id, state, created_at, changed_at) VALUES (?1, ?2, 'collecting', ?3, ?3)",
         (id.to_string(), user.to_string(), now),
@@ -199,11 +204,12 @@ pub fn preview(conn: &Connection, id: Uuid, preview: &ImportPreview, now: i64) -
     Ok(())
 }
 
-/// Ends the work on the import with an error code; the user may have it tried again.
+/// Ends the work on the import with an error code; the user may have it tried again. One that was being taken back is
+/// over as before.
 pub fn fail(conn: &Connection, id: Uuid, problem: &str, now: i64) -> rusqlite::Result<()> {
     conn.execute(
-        "UPDATE imports SET state = 'failed', problem = ?2, changed_at = ?3 \
-         WHERE id = ?1 AND state IN ('scanning', 'running')",
+        "UPDATE imports SET state = iif(state = 'undoing', 'cancelled', 'failed'), problem = ?2, changed_at = ?3 \
+         WHERE id = ?1 AND state IN ('scanning', 'running', 'undoing')",
         (id.to_string(), problem, now),
     )?;
     Ok(())
@@ -261,14 +267,37 @@ pub fn resume(conn: &Connection, id: Uuid, now: i64) -> rusqlite::Result<()> {
     Ok(())
 }
 
-/// Ends the import, as through or cancelled, and counts its uploaded files as removed.
+/// Whether an import that is over made something that can be taken back.
+fn is_undoable(conn: &Connection, id: Uuid, state: ImportState) -> rusqlite::Result<bool> {
+    if !matches!(state, ImportState::Done | ImportState::Cancelled) {
+        return Ok(false);
+    }
+    conn.query_row(
+        "SELECT EXISTS (SELECT 1 FROM import_entries WHERE import_id = ?1 AND outcome = 'created')",
+        [id.to_string()],
+        |row| row.get(0),
+    )
+}
+
+/// Starts taking back what the import brought.
+pub fn undo(conn: &Connection, user: Uuid, id: Uuid, now: i64) -> Result<(), Error> {
+    check_none_open(conn, user)?;
+    conn.execute(
+        "UPDATE imports SET state = 'undoing', problem = NULL, changed_at = ?2 WHERE id = ?1",
+        (id.to_string(), now),
+    )?;
+    Ok(())
+}
+
+/// Ends the import and counts its uploaded files as removed.
 pub fn finish(conn: &Connection, id: Uuid, state: Over, now: i64) -> rusqlite::Result<()> {
     let state = match state {
         Over::Done => "done",
         Over::Cancelled => "cancelled",
+        Over::Undone => "undone",
     };
     conn.execute(
-        "UPDATE imports SET state = ?2, problem = NULL, changed_at = ?3, finished_at = ?3, \
+        "UPDATE imports SET state = ?2, problem = NULL, changed_at = ?3, finished_at = coalesce(finished_at, ?3), \
            freed = freed + (SELECT coalesce(sum(received), 0) FROM import_files \
              WHERE import_id = imports.id AND kind <> 'folder' AND state <> 'removed') WHERE id = ?1",
         (id.to_string(), state, now),
@@ -285,6 +314,7 @@ pub fn finish(conn: &Connection, id: Uuid, state: Over, now: i64) -> rusqlite::R
 pub enum Over {
     Done,
     Cancelled,
+    Undone,
 }
 
 /// The uploaded archives that have something left to bring in.
@@ -322,7 +352,7 @@ pub fn record_removed(conn: &Connection, import: Uuid, files: &[Uuid]) -> rusqli
 
 /// The imports at work according to their state.
 pub fn working(conn: &Connection) -> rusqlite::Result<Vec<Uuid>> {
-    let mut statement = conn.prepare("SELECT id FROM imports WHERE state IN ('scanning', 'running')")?;
+    let mut statement = conn.prepare("SELECT id FROM imports WHERE state IN ('scanning', 'running', 'undoing')")?;
     statement.query_map([], |row| uuid(row, 0))?.collect()
 }
 
@@ -346,6 +376,10 @@ pub fn list(conn: &Connection, user: Uuid) -> rusqlite::Result<Vec<Import>> {
 pub fn get(conn: &Connection, id: Uuid) -> rusqlite::Result<Import> {
     let files = files(conn, id)?;
     let progress = progress(conn, id)?;
+    let undoable = match current(conn, id)? {
+        Some((_, state)) => is_undoable(conn, id, state)?,
+        None => false,
+    };
     conn.query_row(
         "SELECT folder, state, problem, created_at, started_at, finished_at, changed_at, albums, archived, others, \
            library, preview, freed FROM imports WHERE id = ?1",
@@ -373,7 +407,7 @@ pub fn get(conn: &Connection, id: Uuid) -> rusqlite::Result<Import> {
                     .map_err(|error| rusqlite::Error::FromSqlConversionFailure(11, Type::Text, error.into()))?,
                 progress,
                 freed_bytes: unsigned(12, row.get(12)?)?,
-                undoable: false,
+                undoable,
             })
         },
     )
