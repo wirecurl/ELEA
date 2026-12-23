@@ -1,7 +1,7 @@
 import { Link } from '@tanstack/react-router'
 import { cn } from 'cn'
 import { CheckIcon, CircleDotDashedIcon, HeartIcon, Layers2Icon, UsersIcon } from 'lucide-react'
-import { type KeyboardEvent, type MouseEvent } from 'react'
+import type { KeyboardEvent, MouseEvent, ReactNode } from 'react'
 
 import { MediaBadge } from '@/components/media-badge'
 import { formatDuration } from '@/lib/format'
@@ -27,6 +27,9 @@ export interface TilePick {
   /** `range` extends the selection to this tile, as Shift does. */
   onPick: (range: boolean) => void
 }
+
+/** A line at the foot of a tile: a text, or how it is `shown` and what it says to who cannot see it. */
+export type TileNote = string | { label: string; shown: ReactNode }
 
 /** Where a tile opens its asset: the viewer over a timeline, an album, a link, a search or a memory. */
 export type TileOpen =
@@ -56,7 +59,7 @@ export function Tile({
   onFocus: () => void
   onKeyDown: (event: KeyboardEvent) => void
   /** A line at the foot of the tile, such as the days an asset has left in the trash; it replaces the badges there. */
-  note?: string
+  note?: TileNote
 }) {
   const placeholder = asset.thumbhash ? thumbhashUrl(asset.thumbhash) : undefined
   const selected = pick?.selected ?? false
@@ -68,7 +71,7 @@ export function Tile({
   const shared = {
     'data-asset-id': asset.id,
     tabIndex: focusable ? 0 : -1,
-    'aria-label': assetLabel(asset, selected, note),
+    'aria-label': assetLabel(asset, selected, typeof note === 'object' ? note.label : note),
     onFocus,
     onKeyDown,
     onClick,
@@ -128,7 +131,7 @@ export function Tile({
  * The badges over a tile: the shared library, stack size and RAW, favourite, video length and motion, or a note in place
  * of those at the foot. `shared` marks an asset of the shared library where the user's own are beside it.
  */
-export function TileMarks({ asset, shared = false, note }: { asset: GridAsset; shared?: boolean; note?: string }) {
+export function TileMarks({ asset, shared = false, note }: { asset: GridAsset; shared?: boolean; note?: TileNote }) {
   return (
     <>
       {/* From the right as far as there is room: what does not fit wraps below the height of the row. */}
@@ -143,8 +146,16 @@ export function TileMarks({ asset, shared = false, note }: { asset: GridAsset; s
         {asset.raw && <MediaBadge className="h-4 gap-0.5 px-1">{m.tile_raw()}</MediaBadge>}
       </span>
       {note ? (
-        <span className="pointer-events-none absolute inset-x-0 bottom-0 truncate bg-linear-to-t text-left from-scrim/80 to-transparent px-2 pt-6 pb-1.5 text-xs font-medium text-scrim-foreground">
-          {note}
+        <span
+          className={cn(
+            'pointer-events-none absolute inset-x-0 bottom-0 truncate px-2 text-left text-xs font-medium text-scrim-foreground',
+            typeof note === 'object'
+              ? // Over a photo of text, only a ground of its own keeps it legible.
+                'bg-scrim py-1.5 backdrop-blur-md'
+              : 'bg-linear-to-t from-scrim/80 to-transparent pt-6 pb-1.5',
+          )}
+        >
+          {typeof note === 'object' ? note.shown : note}
         </span>
       ) : (
         <span className="pointer-events-none absolute inset-x-1.5 bottom-1.5 flex items-end justify-between gap-1">

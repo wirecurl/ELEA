@@ -33,6 +33,7 @@
   --color-frosted: var(--frosted);
   --color-scrim: var(--scrim);
   --color-scrim-foreground: var(--scrim-foreground);
+  --color-found: var(--found);
   --color-glass: var(--glass);
   --color-glass-border: var(--glass-border);
   --color-viewer: var(--viewer);
@@ -101,6 +102,8 @@
   /* Labels over photos; the same in light and dark, since the photo is the ground. */
   --scrim: oklch(0 0 0 / 55%);
   --scrim-foreground: oklch(1 0 0);
+  /* A marker pen over words found in a photo. */
+  --found: oklch(0.86 0.18 95);
   /* Controls floating over a photo. */
   --glass: oklch(1 0 0 / 72%);
   --glass-border: oklch(0 0 0 / 8%);

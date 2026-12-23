@@ -5,7 +5,7 @@ import { useCallback } from 'react'
 import { AssetMenu } from '@/components/selection/asset-menu'
 import { GridSelectionBar } from '@/components/selection/grid-selection-bar'
 import type { RevealRequest } from '@/components/timeline/reveal'
-import type { TileOpen } from '@/components/timeline/tile'
+import type { TileNote, TileOpen } from '@/components/timeline/tile'
 import { tileLink } from '@/components/timeline/tile-link'
 import type { TimelineAsset } from '@/lib/api/schema.gen'
 import type { TimelineOf } from '@/lib/timeline/views'
@@ -21,6 +21,7 @@ export function TimelineAssetGrid({
   pages: { hasNextPage, isFetchingNextPage, fetchNextPage },
   open,
   timeline,
+  note,
   reveal,
 }: {
   assets: readonly TimelineAsset[]
@@ -28,6 +29,8 @@ export function TimelineAssetGrid({
   open: TileOpen
   /** The timeline whose stacks the assets stand for. */
   timeline: TimelineOf
+  /** A line at the foot of a tile. */
+  note?: (asset: TimelineAsset) => TileNote | undefined
   reveal?: RevealRequest
 }) {
   const navigate = useNavigate()
@@ -46,6 +49,7 @@ export function TimelineAssetGrid({
       open={open}
       hasMore={hasNextPage}
       onMore={more}
+      note={note}
       reveal={reveal}
       selectionBar={(ids, clear) => (
         <GridSelectionBar assets={actionAssets(ids)} stacks={timeline} place={open} onClear={clear} />

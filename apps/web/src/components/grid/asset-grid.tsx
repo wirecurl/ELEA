@@ -3,7 +3,7 @@ import { type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRe
 
 import { GridSlideshow } from '@/components/slideshow/grid-slideshow'
 import type { RevealRequest } from '@/components/timeline/reveal'
-import { Tile, type TileOpen } from '@/components/timeline/tile'
+import { Tile, type TileNote, type TileOpen } from '@/components/timeline/tile'
 import { useSelection } from '@/hooks/use-selection'
 import { useShortcutsOf } from '@/hooks/use-shortcuts'
 import { inDrawnShape, useDrawnEdits } from '@/lib/drawn-edits'
@@ -37,7 +37,7 @@ export function AssetGrid<A extends GridAsset>({
   hasMore: boolean
   onMore: () => void
   /** A line at the foot of a tile. */
-  note?: (asset: A) => string | undefined
+  note?: (asset: A) => TileNote | undefined
   selectionBar?: (ids: readonly string[], clear: () => void) => ReactNode
   menu?: (target: MenuTarget, clear: () => void) => ReactNode
   draggable?: boolean | ((id: string) => boolean)

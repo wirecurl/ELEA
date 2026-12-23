@@ -1,7 +1,14 @@
 import { screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import type { PeopleList, PersonSummary, PlaceSummary, SearchQuery } from '@/lib/api/schema.gen'
+import type {
+  PeopleList,
+  PersonSummary,
+  PictureSearch,
+  PlaceSummary,
+  SearchQuery,
+  SearchResults,
+} from '@/lib/api/schema.gen'
 import { formatDay, formatPlace } from '@/lib/format'
 import { m } from '@/paraglide/messages'
 import { type ApiCall, apiError, json, mockApi } from '@/test/api'
@@ -104,6 +111,48 @@ describe('search', () => {
     await user.type(field(), '   {Enter}')
     expect(router.state.location.search).toEqual({})
     expect(searches(calls)).toEqual([])
+  })
+
+  it('says what a photo was found by, with the words that were found', async () => {
+    const answer: SearchResults = {
+      assets: found,
+      total: 3,
+      texts: [
+        {
+          assetId: 'a',
+          rows: [
+            {
+              parts: [
+                { text: 'Summe ', found: false },
+                { text: '12,99', found: true },
+                { text: ' EUR', found: false },
+              ],
+            },
+            { parts: [{ text: '12,99', found: true }] },
+          ],
+        },
+      ],
+      pictures: 'searched',
+    }
+    searchApi({}, () => json(200, answer))
+    renderApp('/search?q=%2212%2C99%22')
+
+    const first = await tile('a')
+    expect(first.getAttribute('aria-label')).toContain(m.search_found_text({ text: 'Summe 12,99 EUR · 12,99' }))
+    expect(first.textContent).toBe(m.search_found_text({ text: 'Summe 12,99 EUR · 12,99' }))
+    expect([...first.querySelectorAll('mark')].map((mark) => mark.textContent)).toEqual(['12,99', '12,99'])
+    expect((await tile('b')).querySelector('mark')).toBeNull()
+  })
+
+  it.each<[PictureSearch, string]>([
+    ['disabled', m.search_only_text_disabled()],
+    ['notReady', m.search_only_text_not_ready()],
+    ['unavailable', m.search_only_text_unavailable()],
+  ])('says that only text was searched while pictures are %s', async (pictures, note) => {
+    searchApi({}, () => json(200, { assets: found, total: 3, texts: [], pictures }))
+    renderApp('/search?q=%22cake%22')
+    expect(await screen.findByText(note)).toBeTruthy()
+    expect(shownIds()).toEqual(['a', 'b', 'c'])
   })
 
   it('narrows a search with filters shown and cleared each on its own', async () => {
