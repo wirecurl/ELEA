@@ -29,6 +29,7 @@
     <string name="tile_live_photo">Live Photo</string>
     <string name="tile_video">Video</string>
     <string name="tile_favourite">favourite</string>
+    <string name="tile_shared">in the shared library</string>
     <string name="tile_select">Select</string>
     <string name="tile_deselect">Deselect</string>
     <string name="tile_open">Open</string>

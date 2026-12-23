@@ -159,6 +159,9 @@ internal interface PhotoSource {
     /** Null until it is known. */
     val timeline: Timeline?
 
+    /** Whether to mark those in the shared library, which says nothing where all are. */
+    val marksShared: Boolean get() = true
+
     /** What to say when there are none. */
     val absence: Absence get() = view.absence
 }
@@ -183,6 +186,8 @@ internal class Photos(
 
     /** The libraries they are from. */
     var scope: Scope by mutableStateOf(scope)
+
+    override val marksShared: Boolean get() = scope != Scope.SHARED
 
     override val absence: Absence
         get() = if (view == TimelineView.LIBRARY && scope == Scope.SHARED) NothingShared else view.absence
@@ -459,6 +464,7 @@ private fun Timeline(
                     state.selection,
                     labels,
                     absent = { state.viewer.key },
+                    photos.marksShared,
                     onOpen,
                     Modifier.fillMaxSize(),
                     contentPadding,

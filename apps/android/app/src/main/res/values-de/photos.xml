@@ -29,6 +29,7 @@
     <string name="tile_live_photo">Live Photo</string>
     <string name="tile_video">Video</string>
     <string name="tile_favourite">Favorit</string>
+    <string name="tile_shared">in der geteilten Mediathek</string>
     <string name="tile_select">Auswählen</string>
     <string name="tile_deselect">Nicht mehr auswählen</string>
     <string name="tile_open">Öffnen</string>

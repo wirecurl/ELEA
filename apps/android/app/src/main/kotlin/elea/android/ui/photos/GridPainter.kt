@@ -64,6 +64,8 @@ internal class GridPainter(
     private val localShadow = icon(context, R.drawable.lucide_cloud_off, 16, Scrim)
     private val live = icon(context, R.drawable.lucide_circle_dot_dashed, 16, OnScrim)
     private val liveShadow = icon(context, R.drawable.lucide_circle_dot_dashed, 16, Scrim)
+    private val shared = icon(context, R.drawable.lucide_users, 16, OnScrim)
+    private val sharedShadow = icon(context, R.drawable.lucide_users, 16, Scrim)
     private val check = icon(context, R.drawable.lucide_check, 16, colours.onPrimary)
 
     private val smooth = Paint(Paint.FILTER_BITMAP_FLAG)
@@ -107,6 +109,7 @@ internal class GridPainter(
         images: ImageLoader<Bitmap>,
         selection: Selection,
         absent: Long?,
+        marksShared: Boolean,
     ) {
         val cell = stage.cell()
         val selecting = !selection.isEmpty
@@ -119,8 +122,12 @@ internal class GridPainter(
             val selected = selecting && selection.contains(timeline, index)
             if (selected) selected(rect)
             if (cell < MARKED_FROM.toPx()) continue
-            if (selecting) circle(Offset(rect.left + 6.dp.toPx(), rect.top + 6.dp.toPx()), selected, over = true)
+            if (selecting) circle(Offset(rect.left + INSET.toPx(), rect.top + INSET.toPx()), selected, over = true)
             badges(rect, timeline, index)
+            if (marksShared && timeline.isShared(index)) {
+                val inset = INSET.toPx()
+                mark(rect.right - inset - shared.width, rect.top + inset + shared.height, shared, sharedShadow)
+            }
         }
         headings(stage, timeline, selection, selecting)
     }
@@ -185,7 +192,7 @@ internal class GridPainter(
         timeline: Timeline,
         index: Int,
     ) {
-        val inset = 6.dp.toPx()
+        val inset = INSET.toPx()
         // What is only on the phone is nobody's favourite yet, so one corner serves both.
         if (timeline.isFavourite(index)) mark(rect.left + inset, rect.bottom - inset, heart, heartShadow)
         if (timeline.isOnlyOnPhone(index)) mark(rect.left + inset, rect.bottom - inset, local, localShadow)
@@ -243,6 +250,7 @@ internal class GridPainter(
 
     private companion object {
         val CIRCLE = 24.dp
+        val INSET = 6.dp
         val HEADING_INSET = 20.dp
     }
 }

@@ -36,6 +36,7 @@ import kotlinx.coroutines.flow.collectLatest
 /**
  * The timeline's photos by month, from edge to edge; [contentPadding] is what floats over them, of which only
  * the [bar] is left at the top once they are scrolled. [absent] is the one that is out in the viewer.
+ * [marksShared] tells those in the shared library from the user's own.
  */
 @Composable
 internal fun PhotoGrid(
@@ -44,6 +45,7 @@ internal fun PhotoGrid(
     selection: Selection,
     labels: Labels,
     absent: () -> Long?,
+    marksShared: Boolean,
     onOpen: (Long) -> Unit,
     modifier: Modifier = Modifier,
     contentPadding: PaddingValues = PaddingValues(),
@@ -83,7 +85,7 @@ internal fun PhotoGrid(
                     val stage = state.stage() ?: return@drawBehind
                     // Draws again when an image arrives.
                     images.arrivals
-                    with(painter) { draw(stage, timeline, images, selection, absent()) }
+                    with(painter) { draw(stage, timeline, images, selection, absent(), marksShared) }
                 },
         )
         GridNodes(state, selection, labels, onOpen = { open(it) })

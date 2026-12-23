@@ -131,6 +131,7 @@ internal class FoundPhotos(
     override val view: TimelineView get() = search.query.view
     override val images: ImageLoader<Bitmap> = thumbnails(context, library, work)
     override val timeline: Timeline? get() = search.results.found?.timeline
+    override val marksShared: Boolean get() = search.query.scope != Scope.SHARED
 
     override fun onRetained() = Unit
 
