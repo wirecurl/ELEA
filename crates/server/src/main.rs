@@ -2,6 +2,7 @@
 
 use std::io::IsTerminal;
 use std::net::SocketAddr;
+use std::num::NonZeroUsize;
 use std::path::PathBuf;
 use std::process::ExitCode;
 use std::time::{Duration, Instant};
@@ -274,8 +275,12 @@ async fn serve(config: Config) -> Result<(), Box<dyn std::error::Error>> {
     let media = Media::new(Tools::default(), Limits::detect());
     media.check().await?;
     let passwords = tokio::task::spawn_blocking(Passwords::recommended).await??;
-    // `elea-ml` is installed beside the server.
-    let ml = Worker::new(std::env::current_exe()?.with_file_name("elea-ml"), media.limits().threads_per_job);
+    // One photo at a time goes to `elea-ml`, so unlike the media tools it can take half of the processors. More than
+    // four threads make it no faster.
+    let processors = std::thread::available_parallelism().map_or(1, NonZeroUsize::get);
+    let threads = NonZeroUsize::new((processors / 2).min(4)).unwrap_or(NonZeroUsize::MIN);
+    // It is installed beside the server.
+    let ml = Worker::new(std::env::current_exe()?.with_file_name("elea-ml"), threads);
     let search = Search::new(&SIGLIP2, config.models_url.clone(), derived.models_dir(), ml.clone());
     let faces = Faces::new(&BUFFALO_L, BUFFALO_L_SOURCE.parse()?, derived.models_dir(), ml);
     let listener = TcpListener::bind(config.addr).await?;
