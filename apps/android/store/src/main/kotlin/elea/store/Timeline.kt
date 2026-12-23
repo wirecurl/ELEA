@@ -8,22 +8,34 @@ import java.time.ZoneOffset
 
 /** What a timeline shows of the libraries the user sees. */
 public sealed class TimelineView(
-    internal val shown: String,
     /** Whether a photo that is in both libraries is shown once. */
-    internal val once: Boolean = false,
+    internal val once: Boolean,
 ) {
-    public data object LIBRARY : TimelineView("a.archived = 0 AND a.trashed = 0", once = true)
+    /** The condition for an asset, by its [alias] in SQL. */
+    internal abstract fun shown(alias: String): String
 
-    public data object FAVOURITES : TimelineView("a.favourite = 1 AND a.archived = 0 AND a.trashed = 0", once = true)
+    public data object LIBRARY : TimelineView(once = true) {
+        override fun shown(alias: String): String = "$alias.archived = 0 AND $alias.trashed = 0"
+    }
 
-    public data object ARCHIVE : TimelineView("a.archived = 1 AND a.trashed = 0")
+    public data object FAVOURITES : TimelineView(once = true) {
+        override fun shown(alias: String): String = "$alias.favourite = 1 AND ${LIBRARY.shown(alias)}"
+    }
 
-    public data object TRASH : TimelineView("a.trashed = 1")
+    public data object ARCHIVE : TimelineView(once = true) {
+        override fun shown(alias: String): String = "$alias.archived = 1 AND $alias.trashed = 0"
+    }
+
+    public data object TRASH : TimelineView(once = false) {
+        override fun shown(alias: String): String = "$alias.trashed = 1"
+    }
 
     /** The album with this id, the oldest first. */
     public data class Album(
         val id: String,
-    ) : TimelineView("a.trashed = 0 AND a.id IN (${entryIds("?2")})")
+    ) : TimelineView(once = false) {
+        override fun shown(alias: String): String = "$alias.trashed = 0 AND $alias.id IN (${entryIds("?2")})"
+    }
 }
 
 /** A month of a timeline: [count] assets from index [first] on, with the places most of them were taken at. */
@@ -168,14 +180,14 @@ internal fun within(scope: Scope): String =
 internal fun shownIn(
     view: TimelineView,
     scope: Scope,
-): String = "${view.shown} ${if (scope == Scope.ALL && view.once) ONCE else within(scope)}"
+): String = "${view.shown("a")} ${if (scope == Scope.ALL && view.once) once(view) else within(scope)}"
 
-/** Shown once: a personal asset steps back while the shared library shows its file. */
-private const val ONCE =
+/** Shown once: a personal asset steps back while [view] shows its file from the shared library. */
+private fun once(view: TimelineView) =
     """
     AND (?1 IS NULL OR a.library_id = ?1 OR NOT EXISTS (
         SELECT 1 FROM resources p JOIN resources r ON r.sha256 = p.sha256 JOIN assets s ON s.key = r.asset_key
-        WHERE p.id = a.primary_resource_id AND s.library_id = ?1 AND s.archived = 0 AND s.trashed = 0))
+        WHERE p.id = a.primary_resource_id AND s.library_id = ?1 AND ${view.shown("s")}))
     """
 
 /** What [TimelineRows] reads of an asset `a`; `?1` is the shared library. */

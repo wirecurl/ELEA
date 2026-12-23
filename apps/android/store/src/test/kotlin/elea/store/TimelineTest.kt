@@ -138,6 +138,28 @@ class TimelineTest {
     }
 
     @Test
+    fun `a photo in both libraries is shown by each view that has either, and once by one that has both`() {
+        val file = "ab".repeat(32)
+
+        fun both(
+            favourite: Boolean = false,
+            sharedFavourite: Boolean = false,
+            archived: Boolean = false,
+        ) = apply(
+            asset(1, sha256 = file, favourite = favourite, archived = archived),
+            asset(2, sha256 = file, library = SHARED, favourite = sharedFavourite, archived = archived),
+        )
+        both(favourite = true)
+        assertEquals("the shared one is no favourite", listOf(id(1)), shown(TimelineView.FAVOURITES))
+        both(sharedFavourite = true)
+        assertEquals(listOf(id(2)), shown(TimelineView.FAVOURITES))
+        both(favourite = true, sharedFavourite = true)
+        assertEquals(listOf(id(2)), shown(TimelineView.FAVOURITES))
+        both(archived = true)
+        assertEquals(listOf(id(2)), shown(TimelineView.ARCHIVE))
+    }
+
+    @Test
     fun `the same file twice in one library is two photos`() {
         val file = "ab".repeat(32)
         apply(asset(1, sha256 = file), asset(2, sha256 = file))
