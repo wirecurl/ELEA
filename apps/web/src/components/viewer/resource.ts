@@ -95,14 +95,14 @@ export interface OriginalPicture {
 /**
  * The pictures to show as the original of a photo, best first, as a browser may not decode the first: the untouched
  * photo, then the one without the edit made here. Empty when the photo shows as it was taken, which for a RAW pair is
- * the file it shows and for a Live Photo its still.
+ * the file it shows and for a Live Photo its still. `edited` says whether the picture shown has an edit made here.
  */
-export function originalPictures(asset: Asset): OriginalPicture[] {
+export function originalPictures(asset: Asset, edited: boolean): OriginalPicture[] {
   const shown = shownResource(asset)
   const untouched = untouchedResource(asset)
   return [
     ...(untouched ? [{ url: originalUrl(asset.id, untouched.id), editedBefore: false }] : []),
-    ...(asset.edit?.rendering
+    ...(edited
       ? [
           {
             url: uneditedPreviewUrl(asset.id, shown?.id),

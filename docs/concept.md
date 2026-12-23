@@ -386,8 +386,10 @@ be changed by hand, with built-in looks and with presets, those of Lightroom inc
 - An edit always starts from the file, so quality is lost once however often it changes, and removing it brings back
   exactly what was there. In the shared library any member edits, for all; the last one wins.
 - **The server draws it** in the media processes: thumbnail, preview and a JPEG in full size (quality 92 without colour
-  subsampling, with the colour profile of the file and no other metadata). Until it is drawn, and when that fails, the
-  photo shows as before, and clients say so. Saving the edit again tries again.
+  subsampling, with the colour profile of the file and no other metadata). Edits come before all other jobs, and one
+  starts even while as many run as may, unless the memory takes no more. Until an edit is drawn, and when that fails,
+  the photo shows as before, which is the edit drawn last if there is one, and clients say so. Saving the edit again
+  tries again.
 - **The asset shows the edited picture everywhere:** its width, height and thumbhash are those of the edited picture,
   and the thumbhash is new with every drawing, so nothing stays in a cache. In the sync the picture also stands among
   the resources in the place of the file it is made from, so that apps that know nothing of edits show and save it. A
@@ -405,7 +407,9 @@ be changed by hand, with built-in looks and with presets, those of Lightroom inc
 - **The web app** edits from the viewer and the context menu (E), in the parts Crop, Light, Colour and Looks, and turns
   a selection without the editor (R and Shift+R). Over a selection it also lays a look or preset, and the light and
   colour copied from one photo (C and V). It draws the edit itself while it is made; the server's picture is the
-  reference.
+  reference. What it has drawn goes on showing after saving, in the viewer and on the tiles, until the server's picture
+  has loaded. The same holds for turning, for the way back to the original and for undo; over a selection it draws the
+  tiles on screen.
 - **The original is a key away:** O, or the badge of an edited photo, switches the viewer to the original and back, and
   shows it for as long as it is held, at the same spot as large as before. The editor has the same key. The original is
   the untouched file where a photo arrived with an edit of a phone, otherwise the file the photo shows without the edit

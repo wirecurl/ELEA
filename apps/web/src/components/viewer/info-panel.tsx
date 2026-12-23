@@ -26,6 +26,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { librariesQuery, originalUrl } from '@/lib/api/endpoints'
 import type { Asset, CaptureSource, EditState as EditStateName } from '@/lib/api/schema.gen'
+import { useDrawnEdit } from '@/lib/drawn-edits'
 import { cameraName, formatName } from '@/lib/duplicates/facts'
 import {
   formatBytes,
@@ -344,9 +345,11 @@ const EDIT_STATES: Record<EditStateName, () => string> = {
 
 function EditState({ asset, state, onHistory }: { asset: Asset; state: EditStateName; onHistory: () => void }) {
   const edits = usePhotoEdits()
+  // The photo shows as edited once this browser has drawn it.
+  const drawn = useDrawnEdit(asset.id)
   return (
     <>
-      <span>{EDIT_STATES[state]()}</span>
+      <span>{EDIT_STATES[drawn ? 'ready' : state]()}</span>
       <div className="mt-1 flex flex-wrap gap-1.5">
         <Button variant="outline" size="sm" onClick={onHistory}>
           <HistoryIcon data-icon="inline-start" />

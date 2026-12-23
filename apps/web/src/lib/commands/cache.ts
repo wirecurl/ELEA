@@ -75,6 +75,9 @@ export async function applyOptimistic(queryClient: QueryClient, command: Command
   }
 }
 
+/** The lists that show photos with their shape and the version of their pictures. */
+const PICTURES: QueryKey[] = [['timeline'], ['albums'], ['duplicates']]
+
 /** The queries whose answers a command can change. */
 function affected(command: Command): QueryKey[] {
   switch (command.type) {
@@ -115,16 +118,16 @@ function affected(command: Command): QueryKey[] {
     case 'setLocation':
     case 'removeLocation':
     case 'resetLocation':
-      return [['timeline'], ['albums'], ['duplicates'], ...command.assetIds.map((id) => ['assets', id])]
+      return [...PICTURES, ...command.assetIds.map((id) => ['assets', id])]
     case 'setPhotoEdit':
-      return [['timeline'], ['albums'], ['duplicates'], ['assets', command.assetId]]
+      return [...PICTURES, ['assets', command.assetId]]
     case 'adjustPhotos':
     case 'turnPhotos':
     case 'resetPhotoEdit':
-      return [['timeline'], ['albums'], ['duplicates'], ...command.assetIds.map((id) => ['assets', id])]
+      return [...PICTURES, ...command.assetIds.map((id) => ['assets', id])]
     case 'undoPhotoEdit':
     case 'undoCorrection':
-      return [['timeline'], ['albums'], ['duplicates'], ['assets']]
+      return [...PICTURES, ['assets']]
     case 'createAlbum':
     case 'createSmartAlbum':
     case 'setAlbumRule':
@@ -153,4 +156,9 @@ function affected(command: Command): QueryKey[] {
 /** Fetches again what a command changed, or would have changed when it failed. */
 export async function invalidateAfter(queryClient: QueryClient, command: Command): Promise<void> {
   await Promise.all(affected(command).map((queryKey) => queryClient.invalidateQueries({ queryKey })))
+}
+
+/** Fetches the lists again that show photos whose pictures have changed. */
+export async function refreshPictures(queryClient: QueryClient): Promise<void> {
+  await Promise.all(PICTURES.map((queryKey) => queryClient.invalidateQueries({ queryKey })))
 }

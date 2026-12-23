@@ -103,13 +103,15 @@ describe('the pictures of the original', () => {
   const rendering = { id: 'p-drawn', width: 2000, height: 3000, size: 1 }
 
   it('go back before an edit made here once it is drawn', () => {
-    expect(originalPictures({ ...photo, edit: { settings: UNEDITED, state: 'ready', rendering } })).toEqual([
+    expect(originalPictures({ ...photo, edit: { settings: UNEDITED, state: 'ready', rendering } }, true)).toEqual([
       {
         url: '/api/assets/p/preview?unedited=true&v=p-r',
         full: { url: '/api/assets/p/resources/p-r/original', width: 3000, height: 2000 },
         editedBefore: false,
       },
     ])
-    expect(originalPictures({ ...photo, edit: { settings: UNEDITED, state: 'pending', rendering: null } })).toEqual([])
+    expect(
+      originalPictures({ ...photo, edit: { settings: UNEDITED, state: 'pending', rendering: null } }, false),
+    ).toEqual([])
   })
 })

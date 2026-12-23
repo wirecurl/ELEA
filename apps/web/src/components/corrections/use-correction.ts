@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { toast } from 'sonner'
 
 import type { Command, CommandResult } from '@/lib/api/schema.gen'
@@ -15,22 +16,30 @@ export type Correct = (
 /** Long enough to look at the result before taking it back. */
 const UNDO_MS = 12_000
 
-/** Changes assets and offers to undo it with the command `undoing` makes; what fails shows as a toast. */
-export function useUndoable(undoing: (commandId: string) => Command): { pending: boolean; correct: Correct } {
+/**
+ * Changes assets and offers to undo it with the command `undoing` makes; what fails shows as a toast. `follow` is what
+ * else there is to do for the assets after either, which a change waits for.
+ */
+export function useUndoable(
+  undoing: (commandId: string) => Command,
+  follow?: (ids: readonly string[]) => Promise<void>,
+): { pending: boolean; correct: Correct } {
   const command = useBatchedCommand()
   const { mutateAsync } = useCommand()
+  const [following, setFollowing] = useState(false)
 
-  const undo = async (changes: readonly CommandResult[]) => {
+  const undo = async (ids: readonly string[], changes: readonly CommandResult[]) => {
     try {
       for (const { id } of changes) await mutateAsync(undoing(id))
       toast.success(m.correction_undone())
+      await follow?.(ids)
     } catch {
       // The command has shown why.
     }
   }
 
   return {
-    pending: command.pending,
+    pending: command.pending || following,
     correct: async (ids, make, message) => {
       const { done, answers } = await command.send(ids, make)
       if (done.length === 0) return false
@@ -42,10 +51,14 @@ export function useUndoable(undoing: (commandId: string) => Command): { pending:
             // The button goes with its message. Leaving it first gives the focus back to where it was, so the keys of
             // the viewer go on working.
             event.currentTarget.blur()
-            void undo(answers)
+            void undo(done, answers)
           },
         },
       })
+      if (follow) {
+        setFollowing(true)
+        await follow(done).finally(() => setFollowing(false))
+      }
       return true
     },
   }

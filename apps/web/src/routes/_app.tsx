@@ -7,6 +7,7 @@ import { useMemo, useState } from 'react'
 import { AppSidebar } from '@/components/app-sidebar'
 import { HeaderSlotsContext } from '@/components/header-slots'
 import { NoticesMenu } from '@/components/notices/notices-menu'
+import { DrawnHandover } from '@/components/photo-edit/drawn-handover'
 import { SearchField } from '@/components/search/search-field'
 import { InvitationNotice } from '@/components/shared-library/invitation-notice'
 import { ShortcutsProvider } from '@/components/shortcuts'
@@ -67,6 +68,7 @@ function AppShell() {
         </a>
         <UploadSync user={me.id} />
         <AlbumUploads />
+        <DrawnHandover />
         <AppSidebar isAdmin={me.isAdmin} />
         <SidebarInset id="main" tabIndex={-1} className="outline-none">
           <header

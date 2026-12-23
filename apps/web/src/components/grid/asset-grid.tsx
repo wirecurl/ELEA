@@ -5,6 +5,7 @@ import type { RevealRequest } from '@/components/timeline/reveal'
 import { Tile, type TileOpen } from '@/components/timeline/tile'
 import { useSelection } from '@/hooks/use-selection'
 import { useShortcutsOf } from '@/hooks/use-shortcuts'
+import { inDrawnShape, useDrawnEdits } from '@/lib/drawn-edits'
 import { flatLayout, type GridAsset, metricsFor } from '@/lib/timeline/layout'
 
 import { assetGridShortcuts, tileShortcuts } from './grid-shortcuts'
@@ -19,7 +20,7 @@ import { useGridKeys } from './use-grid-keys'
  * `draggable` lets tiles be dragged onto albums, all of them or those it says.
  */
 export function AssetGrid<A extends GridAsset>({
-  assets,
+  assets: listed,
   open,
   hasMore,
   onMore,
@@ -57,6 +58,8 @@ export function AssetGrid<A extends GridAsset>({
     return () => observer.disconnect()
   }, [])
 
+  const drawn = useDrawnEdits()
+  const assets = useMemo(() => inDrawnShape(listed, drawn), [listed, drawn])
   const metrics = useMemo(() => metricsFor(geometry.width), [geometry.width])
   const grid = useMemo(() => flatLayout(geometry.width > 0 ? assets : [], metrics), [assets, metrics, geometry.width])
   const order = useMemo(() => assets.map((asset) => asset.id), [assets])

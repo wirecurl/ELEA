@@ -2074,6 +2074,7 @@
   "edit_side_bottom": "Untere Seite des Zuschnitts",
   "edit_saved": "Bearbeitung gespeichert. Das Original bleibt, wie es ist.",
   "edit_reset_done": "Es gilt wieder das Original.",
+  "edit_not_drawn": "Die Bearbeitung konnte nicht berechnet werden, darum erscheint das Foto wie zuvor.",
   "action_style": "Look darüberlegen …",
   "action_colour_copy": "Licht und Farbe kopieren",
   "action_colour_paste": "Licht und Farbe einsetzen",

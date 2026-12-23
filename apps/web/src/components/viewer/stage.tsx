@@ -4,16 +4,21 @@ import { useMediaUrls } from '@/components/media-urls'
 import { Spinner } from '@/components/ui/spinner'
 import { m } from '@/paraglide/messages'
 
-/** The thumbnail at once, then the preview over it once it has loaded; `version` is the asset's thumbhash. */
+/** A photo in the viewer; `version` is the asset's thumbhash. */
 export function Stage({ assetId, version }: { assetId: string; version?: string | null }) {
   const urls = useMediaUrls()
+  return <StagePictures thumbnail={urls.thumbnail(assetId, version)} preview={urls.preview(assetId, version)} />
+}
+
+/** The thumbnail at once, then the preview over it once it has loaded. */
+export function StagePictures({ thumbnail: small, preview: large }: { thumbnail: string; preview: string }) {
   const [thumbnail, setThumbnail] = useState<'loading' | 'loaded' | 'failed'>('loading')
   const [preview, setPreview] = useState<'loading' | 'loaded' | 'failed'>('loading')
   return (
     <div className="relative size-full">
       {thumbnail !== 'failed' && (
         <img
-          src={urls.thumbnail(assetId, version)}
+          src={small}
           alt=""
           draggable={false}
           onLoad={() => setThumbnail('loaded')}
@@ -23,7 +28,7 @@ export function Stage({ assetId, version }: { assetId: string; version?: string 
       )}
       {preview !== 'failed' && (
         <img
-          src={urls.preview(assetId, version)}
+          src={large}
           alt=""
           draggable={false}
           onLoad={() => setPreview('loaded')}

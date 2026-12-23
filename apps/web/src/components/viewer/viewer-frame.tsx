@@ -17,6 +17,7 @@ import { isApiError } from '@/lib/api/client'
 import { assetQuery } from '@/lib/api/endpoints'
 import { errorMessage } from '@/lib/api/errors'
 import type { Asset, TimelineAsset } from '@/lib/api/schema.gen'
+import { useDrawnEdit } from '@/lib/drawn-edits'
 import { type EntryGroups, runShortcut } from '@/lib/entries'
 import { formatWallClock } from '@/lib/format'
 import { asksForShortcuts, HELP_KEY, isShortcut } from '@/lib/shortcuts'
@@ -26,7 +27,7 @@ import { m } from '@/paraglide/messages'
 import { InfoPanel } from './info-panel'
 import { LiveBadge, Media } from './media'
 import { downloadOf, zoomOriginal } from './resource'
-import { Stage } from './stage'
+import { StagePictures } from './stage'
 import { StackStrip } from './stack-strip'
 import { type Neighbour, ViewerSurface } from './surface'
 import { GLASS } from './toolbar-button'
@@ -35,6 +36,7 @@ import { useFaceTools } from './use-face-tools'
 import { useLivePhoto } from './use-live-photo'
 import { useOriginal } from './use-original'
 import { type StackOf, useStack } from './use-stack'
+import { useSteadyPicture } from './use-steady-picture'
 import { INFO_KEY, viewerShortcuts } from './viewer-shortcuts'
 
 const actionAsset = (asset: Asset) => ({
@@ -84,15 +86,32 @@ export function ViewerFrame({
   const urls = useMediaUrls()
   const stacked = useStack(stack, assetId)
   const listed = current ?? stacked.current
-  const live = useLivePhoto(assetId, asset.data?.livePhoto ?? false)
+  const drawn = useDrawnEdit(assetId)
+  // An edited photo stands still.
+  const live = useLivePhoto(assetId, !drawn && (asset.data?.livePhoto ?? false))
 
-  const original = useOriginal(assetId, asset.data)
+  const version = listed ? listed.thumbhash : asset.data?.thumbhash
+  const picture = useSteadyPicture(
+    {
+      assetId,
+      thumbnail: urls.thumbnail(assetId, version),
+      preview: urls.preview(assetId, version),
+      aspect:
+        drawn?.aspect ??
+        listed?.aspectRatio ??
+        (asset.data?.width && asset.data.height ? asset.data.width / asset.data.height : undefined),
+    },
+    drawn !== undefined,
+  )
+
+  const original = useOriginal(assetId, asset.data, drawn?.edit)
 
   const faces = useFaceTools(asset.data, {
     image: (asset.data?.kind ?? listed?.kind) === 'image',
     // Its motion covers the still once its video is there, not while it is prepared or when it fails.
     still: !live || live.motion === 'still' || live.state.status !== 'ready',
-    compared: original.shown,
+    // The server moves the faces along with its own picture.
+    elsewhere: original.shown || drawn !== undefined,
   })
 
   const display = useDisplaySwitch(asset.data)
@@ -160,7 +179,7 @@ export function ViewerFrame({
     return true
   }
 
-  const ground = (listed?.thumbhash && thumbhashUrl(listed.thumbhash)) || urls.thumbnail(assetId)
+  const ground = drawn?.url ?? ((version && thumbhashUrl(version)) || urls.thumbnail(assetId))
   const kind = (asset.data?.kind ?? listed?.kind) === 'video' ? m.tile_video() : m.tile_photo()
   const label = asset.data?.capture
     ? m.viewer_title_dated({ kind, date: formatWallClock(asset.data.capture.local) })
@@ -172,13 +191,10 @@ export function ViewerFrame({
     <ViewerSurface
       label={label}
       assetId={assetId}
-      aspect={
-        listed?.aspectRatio ??
-        (asset.data?.width && asset.data.height ? asset.data.width / asset.data.height : undefined)
-      }
+      aspect={picture.aspect}
       zoomable={(asset.data?.kind ?? listed?.kind) === 'image'}
       mediaControls={(asset.data?.kind ?? listed?.kind) === 'video'}
-      original={asset.data && zoomOriginal(asset.data)}
+      original={asset.data && !drawn ? zoomOriginal(asset.data) : undefined}
       comparison={original.comparison}
       note={original.note}
       tileId={gridId}
@@ -191,7 +207,7 @@ export function ViewerFrame({
       badges={
         (live || raw || edited) && (
           <>
-            {edited && <EditBadge state={asset.data?.edit?.state} button={original.peek.button} />}
+            {edited && <EditBadge state={drawn ? 'ready' : asset.data?.edit?.state} button={original.peek.button} />}
             {live && <LiveBadge live={live} />}
             {raw && (
               <Badge className={`${GLASS} h-10 rounded-full px-3 font-semibold text-foreground`}>{m.tile_raw()}</Badge>
@@ -261,13 +277,13 @@ export function ViewerFrame({
         <Media
           key={assetId}
           assetId={assetId}
-          version={listed?.thumbhash}
+          version={version}
           kind={asset.data?.kind ?? listed?.kind}
           live={live}
           still={
             <>
               <div className={cn('size-full', original.shown && 'invisible')}>
-                <Stage assetId={assetId} version={listed?.thumbhash} />
+                <StagePictures thumbnail={picture.thumbnail} preview={picture.preview} />
               </div>
               {original.image}
             </>

@@ -2,8 +2,8 @@ import { cn } from 'cn'
 import { useEffect, useMemo, useState } from 'react'
 
 import { usePeek } from '@/components/photo-edit/use-peek'
-import type { Asset } from '@/lib/api/schema.gen'
-import type { Size } from '@/lib/photo-edit'
+import type { Asset, PhotoEdit } from '@/lib/api/schema.gen'
+import { sameEdit, type Size, UNEDITED } from '@/lib/photo-edit'
 import { cutOf, wholeOf } from '@/lib/picture-cut'
 import { m } from '@/paraglide/messages'
 
@@ -16,19 +16,22 @@ export const NOTE_MS = 3000
 /**
  * The original of a photo in place of its edit, for a glance or until switched back: with a button by `peek.button`
  * or with the key O. It is loaded ahead, and what shows stays until it is there. A photo that is its own original
- * answers with a note.
+ * answers with a note. `drawn` is the edit this browser shows of it before the server does.
  */
-export function useOriginal(assetId: string, asset: Asset | undefined) {
-  const [asked, setAsked] = useState<{ assetId: string; edit?: string; on: boolean }>()
+export function useOriginal(assetId: string, asset: Asset | undefined, drawn: PhotoEdit | undefined) {
+  const [asked, setAsked] = useState<{ assetId: string; shows?: string; on: boolean }>()
   const [loads, setLoads] = useState<ReadonlyMap<string, Size | 'failed'>>(new Map())
   const photo = asset?.kind === 'image' ? asset : undefined
-  const pictures = useMemo(() => (photo ? originalPictures(photo) : []), [photo])
+  // The edit in the picture that shows; that of a drawing still to come is not in the one before.
+  const edit = drawn ?? (photo?.edit?.state === 'ready' ? photo.edit.settings : undefined)
+  const edited = drawn ? !sameEdit(drawn, UNEDITED) : photo?.edit?.rendering != null
+  const pictures = useMemo(() => (photo ? originalPictures(photo, edited) : []), [photo, edited])
   const picture = pictures.find(({ url }) => loads.get(url) !== 'failed')
   const loaded = picture && loads.get(picture.url)
   const size = loaded === 'failed' ? undefined : loaded
-  const edit = photo?.edit?.rendering?.id
+  const shows = JSON.stringify(edit)
   // Another photo, or another edit of it, is there to be seen itself.
-  if (asked && (asked.assetId !== assetId || (photo && asked.edit !== edit))) setAsked(undefined)
+  if (asked && (asked.assetId !== assetId || (photo && asked.shows !== shows))) setAsked(undefined)
   const on = photo !== undefined && asked !== undefined && asked.on
   const noting = on && !picture
 
@@ -43,13 +46,12 @@ export function useOriginal(assetId: string, asset: Asset | undefined) {
     if (!photo || noting) return
     // One that failed gets another try.
     if (next && !picture && pictures.length > 0) setLoads(new Map())
-    setAsked({ assetId, edit, on: next })
+    setAsked({ assetId, shows, on: next })
   }
   const peek = usePeek(on, setOn)
   const settle = (url: string, load: Size | 'failed') => setLoads((current) => new Map(current).set(url, load))
 
   const shown = on && picture && size ? { picture, size } : undefined
-  const settings = photo?.edit?.rendering ? photo.edit.settings : undefined
   return {
     /** Whether the photo shows other than as it was taken. */
     exists: pictures.length > 0,
@@ -68,7 +70,7 @@ export function useOriginal(assetId: string, asset: Asset | undefined) {
             aspect: size.width / size.height,
             full: picture.full,
             cut: wholeOf(size),
-            editedCut: settings ? cutOf(settings, size) : wholeOf(size),
+            editedCut: edit ? cutOf(edit, size) : wholeOf(size),
           }
         : undefined,
     image: picture && (

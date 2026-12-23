@@ -78,8 +78,7 @@ export function Tile({
   }
   const content = (
     <>
-      {/* A new thumbhash, of a new or an edited asset, arrives with its thumbnail, which is then asked for afresh. */}
-      <Thumbnail key={asset.thumbhash} id={asset.id} version={asset.thumbhash} />
+      <Thumbnail id={asset.id} version={asset.thumbhash} />
       <TileMarks asset={asset} note={note} />
       {selected && (
         <span

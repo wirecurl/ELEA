@@ -2065,6 +2065,7 @@
   "edit_side_bottom": "Bottom side of the crop",
   "edit_saved": "Edit saved. The original stays as it is.",
   "edit_reset_done": "Back to the original.",
+  "edit_not_drawn": "The edit could not be drawn, so the photo shows as before.",
   "action_style": "Lay a look over it…",
   "action_colour_copy": "Copy light and colour",
   "action_colour_paste": "Paste light and colour",

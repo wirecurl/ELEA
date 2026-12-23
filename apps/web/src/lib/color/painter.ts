@@ -146,19 +146,31 @@ const pixelsOfCanvas = (canvas: HTMLCanvasElement) =>
   canvas.getContext('2d')?.getImageData(0, 0, canvas.width, canvas.height)
 
 /** What the crop of `draft` leaves of the photo in `source`, its longer side `side` pixels long. */
-export function cutPicture(source: HTMLCanvasElement, draft: Draft, size: Size, side: number): ImageData | undefined {
+export function cut(
+  source: CanvasImageSource,
+  draft: Draft,
+  size: Size,
+  side: number,
+  settings: CanvasRenderingContext2DSettings = {},
+): HTMLCanvasElement | undefined {
   const crop = cropOf(draft, size)
   const scale = side / Math.max(crop.width, crop.height)
   const canvas = document.createElement('canvas')
   canvas.width = Math.max(1, Math.round(crop.width * scale))
   canvas.height = Math.max(1, Math.round(crop.height * scale))
-  const context = canvas.getContext('2d', { willReadFrequently: true })
+  const context = canvas.getContext('2d', settings)
   if (!context) return undefined
   context.imageSmoothingQuality = 'high'
   context.translate(-crop.left * scale, -crop.top * scale)
   context.transform(...photoMatrix(draft, size, scale))
   context.drawImage(source, 0, 0, size.width * scale, size.height * scale)
-  return pixelsOfCanvas(canvas)
+  return canvas
+}
+
+/** The same as pixels. */
+export function cutPicture(source: HTMLCanvasElement, draft: Draft, size: Size, side: number): ImageData | undefined {
+  const canvas = cut(source, draft, size, side, { willReadFrequently: true })
+  return canvas && pixelsOfCanvas(canvas)
 }
 
 /** Draws a picture into a canvas, which takes the picture's size, through a table if there is one. */

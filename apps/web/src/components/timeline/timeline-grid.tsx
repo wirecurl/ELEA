@@ -33,6 +33,7 @@ import { useSelection } from '@/hooks/use-selection'
 import { timelineMonthQuery } from '@/lib/api/endpoints'
 import type { TimelineAsset, TimelineBucket } from '@/lib/api/schema.gen'
 import { inPopup } from '@/lib/context-menu'
+import { type DrawnEdits, inDrawnShape, useDrawnEdits } from '@/lib/drawn-edits'
 import { formatMonth } from '@/lib/format'
 import { decodeThumbhashes } from '@/lib/thumbhash'
 import { aspectCode } from '@/lib/timeline/aspects'
@@ -66,7 +67,16 @@ import { tileLink, timelineAssetLink } from './tile-link'
 import { HeaderTitle, type Placement, ZoomControls } from './timeline-header'
 
 type MonthState =
-  { status: 'loaded'; assets: TimelineAsset[]; aspects: string } | { status: 'pending' } | { status: 'error' }
+  | {
+      status: 'loaded'
+      /** As the server lists them. */
+      listed: TimelineAsset[]
+      /** In the shape they show in. */
+      assets: readonly TimelineAsset[]
+      aspects: string
+    }
+  | { status: 'pending' }
+  | { status: 'error' }
 
 const PENDING: MonthState = { status: 'pending' }
 const THUMBNAIL_POLL_MS = 3_000
@@ -98,17 +108,18 @@ const polledMonthQuery = (of: TimelineOf, month: string) =>
         : false,
   })
 
-const aspectsOfMonth = new WeakMap<TimelineAsset[], string>()
+const aspectsOfMonth = new WeakMap<readonly TimelineAsset[], string>()
 
-function monthState(result: QueryObserverResult<TimelineAsset[]>): MonthState {
-  const assets = result.data
-  if (assets) {
+function monthState(result: QueryObserverResult<TimelineAsset[]>, drawn: DrawnEdits): MonthState {
+  const listed = result.data
+  if (listed) {
+    const assets = inDrawnShape(listed, drawn)
     let aspects = aspectsOfMonth.get(assets)
     if (aspects === undefined) {
       aspects = assets.map((asset) => aspectCode(asset.aspectRatio)).join('')
       aspectsOfMonth.set(assets, aspects)
     }
-    return { status: 'loaded', assets, aspects }
+    return { status: 'loaded', listed, assets, aspects }
   }
   return result.isError ? { status: 'error' } : PENDING
 }
@@ -211,10 +222,11 @@ export function TimelineGrid({
   }, [slots.header])
 
   const [wanted, setWanted] = useState<readonly string[]>([])
+  const drawn = useDrawnEdits()
   const combine = useCallback(
     (results: QueryObserverResult<TimelineAsset[]>[]) =>
-      new Map(wanted.map((month, index) => [month, results[index] ? monthState(results[index]) : PENDING])),
-    [wanted],
+      new Map(wanted.map((month, index) => [month, results[index] ? monthState(results[index], drawn) : PENDING])),
+    [wanted, drawn],
   )
   const months = useQueries({ queries: wanted.map((month) => polledMonthQuery(of, month)), combine })
 
@@ -309,11 +321,11 @@ export function TimelineGrid({
   useEffect(() => {
     if (!blurred) return
     for (const [month, state] of months) {
-      if (state.status !== 'loaded' || decoding.current.has(state.assets)) continue
-      const assets = state.assets
-      decoding.current.add(assets)
-      const hashes = assets.flatMap((asset) => (asset.thumbhash ? [asset.thumbhash] : []))
-      void decodeThumbhashes(hashes).then(() => setDecoded((current) => new Map(current).set(month, assets)))
+      if (state.status !== 'loaded' || decoding.current.has(state.listed)) continue
+      const { listed } = state
+      decoding.current.add(listed)
+      const hashes = listed.flatMap((asset) => (asset.thumbhash ? [asset.thumbhash] : []))
+      void decodeThumbhashes(hashes).then(() => setDecoded((current) => new Map(current).set(month, listed)))
     }
   }, [months, blurred])
 
@@ -338,9 +350,9 @@ export function TimelineGrid({
     return found
   }, [grid, range, rangeFrom, rangeTo])
 
-  const assetsOf = (month: number) => {
+  const loadedMonth = (month: number) => {
     const state = months.get(buckets[month]?.month ?? '')
-    return state?.status === 'loaded' ? state.assets : undefined
+    return state?.status === 'loaded' ? state : undefined
   }
 
   // Every loaded asset with its place in the grid, for the selection and the keyboard.
@@ -361,7 +373,7 @@ export function TimelineGrid({
   }, [grid, months])
   const idAt = (index: number) => {
     const month = monthOfIndex(grid, index)
-    return assetsOf(month)?.[index - (grid.months[month]?.first ?? 0)]?.id
+    return loadedMonth(month)?.assets[index - (grid.months[month]?.first ?? 0)]?.id
   }
 
   const { selection, pick, pickAll, clear: clearSelection } = useSelection(loaded.ids)
@@ -573,7 +585,7 @@ export function TimelineGrid({
     if (event.shiftKey) pick(targetId, true, tile.id)
   }
 
-  const firstLoaded = blocks.find((block) => assetsOf(block.month))?.from
+  const firstLoaded = blocks.find((block) => loadedMonth(block.month))?.from
   const tabbable =
     focusIndex !== undefined && blocks.some((block) => block.from <= focusIndex && focusIndex < block.to)
       ? focusIndex
@@ -617,7 +629,7 @@ export function TimelineGrid({
         </div>
         <MonthPick
           month={section.month}
-          assets={assetsOf(index)}
+          assets={loadedMonth(index)?.assets}
           picked={selection.ids}
           active={selection.ids.size > 0}
           onPick={pickAll}
@@ -712,8 +724,8 @@ export function TimelineGrid({
             {headings}
             {blocks.map((block) => {
               const section = grid.months[block.month]
-              const assets = assetsOf(block.month)
-              const placeholders = blurred && assets !== undefined && decoded.get(section?.month ?? '') === assets
+              const month = loadedMonth(block.month)
+              const placeholders = blurred && month !== undefined && decoded.get(section?.month ?? '') === month.listed
               return (
                 <GridBlock
                   key={block.key}
@@ -721,7 +733,7 @@ export function TimelineGrid({
                   from={block.from}
                   to={block.to}
                   first={section?.first ?? 0}
-                  assets={assets}
+                  assets={month?.assets}
                   placeholders={placeholders}
                   picked={selection.ids}
                   picking={selection.ids.size > 0}

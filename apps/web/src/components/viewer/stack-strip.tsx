@@ -1,8 +1,8 @@
 import { PinIcon } from 'lucide-react'
 import { toast } from 'sonner'
 
-import { useMediaUrls } from '@/components/media-urls'
 import { ActionButton } from '@/components/selection/action-button'
+import { Thumbnail } from '@/components/timeline/thumbnail'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import type { StackAssets } from '@/lib/api/schema.gen'
 import { useCommand } from '@/lib/commands/use-command'
@@ -23,7 +23,6 @@ export function StackStrip({
   onShow: (id: string) => void
 }) {
   const command = useCommand()
-  const urls = useMediaUrls()
   const count = stack.assets.length
   return (
     <div className={`${GLASS} flex max-w-full min-w-0 items-center gap-1 rounded-2xl p-1`}>
@@ -51,13 +50,7 @@ export function StackStrip({
               className="relative size-11 min-w-11 overflow-hidden rounded-lg bg-muted bg-cover bg-center p-0 opacity-70 aria-pressed:opacity-100 aria-pressed:ring-2 aria-pressed:ring-primary sm:size-12"
               style={{ backgroundImage: asset.thumbhash ? `url(${thumbhashUrl(asset.thumbhash)})` : undefined }}
             >
-              <img
-                src={urls.thumbnail(asset.id, asset.thumbhash)}
-                alt=""
-                loading="lazy"
-                draggable={false}
-                className="size-full object-cover"
-              />
+              <Thumbnail id={asset.id} version={asset.thumbhash} lazy />
               {key && (
                 <span
                   aria-hidden

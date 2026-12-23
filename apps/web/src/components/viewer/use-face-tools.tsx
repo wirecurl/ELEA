@@ -14,18 +14,18 @@ export const FACE_KEYS = { names: 'N', add: 'P' }
 
 /**
  * Who is who on the photo in the viewer: names on it once asked for, until the viewer closes, and frames drawn
- * around those the server did not find. `still` is off while something else is over the photo, and `compared`
- * while that is the photo without its edit, in which the faces are elsewhere.
+ * around those the server did not find. `still` is off while something else is over the photo, and `elsewhere`
+ * while another picture of it shows than the one the faces were found in, such as that without its edit.
  */
 export function useFaceTools(
   asset: Asset | undefined,
-  { image, still, compared }: { image: boolean; still: boolean; compared: boolean },
+  { image, still, elsewhere }: { image: boolean; still: boolean; elsewhere: boolean },
 ) {
   const [named, setNamed] = useState(false)
   const [marked, setMarked] = useState<string>()
   const [begun, setBegun] = useState<{ assetId: string; moving?: string }>()
   const photo = asset?.kind === 'image' ? asset : undefined
-  const editable = photo && photo.trashedAt == null && !compared ? photo : undefined
+  const editable = photo && photo.trashedAt == null && !elsewhere ? photo : undefined
   const begin = (moving?: string) => editable && setBegun({ assetId: editable.id, moving })
   const end = () => setBegun(undefined)
 
@@ -42,7 +42,7 @@ export function useFaceTools(
   return {
     /** What goes over the photo and moves with it. */
     marks:
-      photo && still && !compared && !tool
+      photo && still && !elsewhere && !tool
         ? (shown: ShownPhoto) =>
             named ? (
               <FaceTags key={photo.id} asset={photo} shown={shown} onMove={begin} />

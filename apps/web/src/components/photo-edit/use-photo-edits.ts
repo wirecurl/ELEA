@@ -1,3 +1,5 @@
+import { useQueryClient } from '@tanstack/react-query'
+
 import { useUndoable } from '@/components/corrections/use-correction'
 import type { Adjustments, EditStep, PhotoEdit } from '@/lib/api/schema.gen'
 import type { AppliedStyle } from '@/lib/edit-steps'
@@ -5,9 +7,15 @@ import { formatCount } from '@/lib/format'
 import { sameEdit, UNEDITED } from '@/lib/photo-edit'
 import { m } from '@/paraglide/messages'
 
-/** Edits photos and offers to undo it; what fails shows as a toast. */
+import { showEdits } from './show-edits'
+
+/** Edits photos, shows them as edited at once and offers to undo it; what fails shows as a toast. */
 export function usePhotoEdits() {
-  const { pending, correct } = useUndoable((commandId) => ({ type: 'undoPhotoEdit', commandId }))
+  const queryClient = useQueryClient()
+  const { pending, correct } = useUndoable(
+    (commandId) => ({ type: 'undoPhotoEdit', commandId }),
+    (ids) => showEdits(queryClient, ids),
+  )
   return {
     pending,
     /** Saves an edit with the steps that led to it. */
