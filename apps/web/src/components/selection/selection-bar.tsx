@@ -42,7 +42,10 @@ export function SelectionBar({
   }, [onClear, onKey])
 
   return (
-    <div className="pointer-events-none fixed inset-x-0 bottom-0 z-40 flex justify-center px-3 pb-[max(--spacing(3),env(safe-area-inset-bottom))] md:pb-6">
+    <div
+      data-selection-bar
+      className="pointer-events-none fixed inset-x-0 bottom-0 z-40 flex justify-center px-3 pb-[max(--spacing(3),env(safe-area-inset-bottom))] md:pb-6"
+    >
       <div
         role="toolbar"
         aria-label={m.selection_label()}

@@ -9,7 +9,8 @@ const Toaster = ({ ...props }: ToasterProps) => {
   return (
     <Sonner
       theme={theme}
-      className="toaster group"
+      // Above the selection bar, which lies at the same edge.
+      className="toaster group in-[body:has([data-selection-bar])]:[--mobile-offset-bottom:--spacing(22)]! in-[body:has([data-selection-bar])]:[--offset-bottom:--spacing(22)]!"
       icons={{
         success: <CircleCheckIcon className="size-4" />,
         info: <InfoIcon className="size-4" />,
