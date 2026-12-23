@@ -215,6 +215,36 @@ class ChangesTest {
         assertEquals(emptyList<Int>(), shown("favourite"))
     }
 
+    private fun seen(number: Int) = checkNotNull(database.look { readAsset(it, keys(number).single()) })
+
+    @Test
+    fun `a caption shows at once, the latest one, and goes back to the server's when refused`() {
+        sync(asset(1, caption = "Sea"), asset(2))
+        val key = keys(1).single()
+        assertFalse("it is that already", changes.caption(key, "Sea"))
+        assertFalse(changes.caption(4711, "Nobody"))
+        assertNull(changes.next())
+
+        assertTrue(changes.caption(key, "Mountains"))
+        assertTrue(changes.caption(key, null))
+        assertNull(seen(1).caption)
+        assertTrue(changes.caption(key, "Lake\nat noon"))
+        assertEquals("Lake\nat noon", seen(1).caption)
+        assertNull(seen(2).caption)
+
+        val under = changes.beginSync()
+        changes.sent(next().id)
+        sync(asset(1, caption = "Someone else's"), asset(2), number = under)
+        assertEquals("what waits stays on top", "Lake\nat noon", seen(1).caption)
+
+        changes.refused(next(), "asset_trashed")
+        changes.refused(next(), "asset_trashed")
+        assertEquals("the one before them was taken", "Mountains", seen(1).caption)
+        sync(asset(1, caption = "Mountains"), asset(2))
+        sync(asset(1, caption = "Hills"), asset(2))
+        assertEquals("Hills", seen(1).caption)
+    }
+
     @Test
     fun `an asset that comes back with a resync still shows the queued change`() {
         sync(asset(1))
@@ -473,26 +503,32 @@ class SendingTest {
     private suspend fun Library.favourites() = timeline(TimelineView.FAVOURITES).first().size
 
     @Test
-    fun `sends each change as the command the server knows`() =
+    fun `sends each change as the command the server knows`() {
+        assets = listOf(asset(1), asset(2, caption = "Old"))
         test { library ->
             library.refresh()
             val keys = library.all().copyOf(1)
             Change.entries.filter { it.field != Field.SHARED }.forEach { library.change(it, keys) }
+            library.setCaption(keys.single(), " The \"sea\" ")
+            library.setCaption(keys.single(), " ")
             library.sent()
-
-            val commands = received.map { it.getValue("command").jsonObject }
-            assertEquals(
-                listOf("setFavourite", "setFavourite", "setArchived", "setArchived", "trash", "restore"),
-                commands.map { it.getValue("type").jsonPrimitive.content },
-            )
-            assertEquals(listOf("true", "false"), commands.mapNotNull { it["favourite"]?.jsonPrimitive?.content })
-            assertEquals(listOf("true", "false"), commands.mapNotNull { it["archived"]?.jsonPrimitive?.content })
-            assertTrue(
-                commands.all {
-                    it.getValue("assetIds").jsonArray.map { id -> id.jsonPrimitive.content } == listOf(id(2))
-                },
-            )
         }
+        val many = "\"assetIds\":[\"${id(2)}\"]"
+        val one = "\"assetId\":\"${id(2)}\""
+        assertEquals(
+            listOf(
+                """{"type":"setFavourite","favourite":true,$many}""",
+                """{"type":"setFavourite","favourite":false,$many}""",
+                """{"type":"setArchived","archived":true,$many}""",
+                """{"type":"setArchived","archived":false,$many}""",
+                """{"type":"trash",$many}""",
+                """{"type":"restore",$many}""",
+                """{"type":"setCaption","caption":"The \"sea\"",$one}""",
+                """{"type":"setCaption","caption":null,$one}""",
+            ),
+            received.map { it.getValue("command").toString() },
+        )
+    }
 
     @Test
     fun `a change made offline is sent under the same id once the server is back, also by the next process`() {

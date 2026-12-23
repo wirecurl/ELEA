@@ -2,6 +2,7 @@ package elea.android.ui.photos.viewer
 
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -11,10 +12,13 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -48,22 +52,27 @@ internal fun InfoSheet(
     subject: Subject,
     library: Library,
     labels: Labels,
+    messages: SnackbarHostState,
     onDismiss: () -> Unit,
 ) {
     ModalBottomSheet(onDismiss, containerColor = MaterialTheme.colorScheme.surfaceContainer) {
-        Column(
-            Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 24.dp).padding(bottom = 24.dp),
-            Arrangement.spacedBy(16.dp),
-        ) {
-            Text(
-                stringResource(R.string.viewer_info),
-                Modifier.semantics { heading() },
-                style = MaterialTheme.typography.titleLarge,
-            )
-            when (subject) {
-                is Subject.OnServer -> AssetInfo(subject.asset, library, labels)
-                is Subject.OnPhone -> FileInfo(subject.file, labels)
+        Box {
+            Column(
+                Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 24.dp).padding(bottom = 24.dp),
+                Arrangement.spacedBy(16.dp),
+            ) {
+                Text(
+                    stringResource(R.string.viewer_info),
+                    Modifier.semantics { heading() },
+                    style = MaterialTheme.typography.titleLarge,
+                )
+                when (subject) {
+                    is Subject.OnServer -> AssetInfo(subject.asset, library, labels)
+                    is Subject.OnPhone -> FileInfo(subject.file, labels)
+                }
             }
+            // The sheet covers those of the page, and with them that a caption was refused. Its own foot may be out of view.
+            SnackbarHost(messages, Modifier.align(Alignment.TopCenter))
         }
     }
 }
@@ -84,7 +93,7 @@ private fun AssetInfo(
                 null
             }
     }
-    asset.caption?.let { Text(it, style = MaterialTheme.typography.bodyLarge) }
+    Caption(asset, library, labels)
     Taken(asset, labels)
     metadata?.camera?.let { CameraEntry(it) }
     Dimensions(asset.width, asset.height)

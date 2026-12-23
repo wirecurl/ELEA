@@ -59,13 +59,14 @@ internal fun asset(
     display: String = "processed",
     contributor: String = ME,
     live: Boolean? = null,
+    caption: String? = null,
     trashedBy: String? = null,
     resources: List<String> = listOf(resource(number + 0x1000, sha256 = sha256)),
 ) = """
     {"id":"${id(number)}","libraryId":"$library","contributorId":"$contributor","kind":"$kind","cameraPhoto":true,
      "favourite":$favourite,"archived":$archived,"display":"$display","primaryResourceId":"${id(number + 0x1000)}",
      "createdAt":"$createdAt","trashedAt":${quoted(trashedAt)},"trashedBy":${quoted(trashedBy)},
-     "thumbhash":${quoted(thumbhash)},
+     "caption":${quoted(caption)},"thumbhash":${quoted(thumbhash)},
      "width":${size?.first},"height":${size?.second},"durationMs":$durationMs,${live?.let { """"livePhoto":$it,""" }.orEmpty()}
      "stackId":${quoted(stack?.let(::id))},
      "capture":${taken?.let { """{"local":"$it","offsetSeconds":7200,"source":"offset"}""" }},

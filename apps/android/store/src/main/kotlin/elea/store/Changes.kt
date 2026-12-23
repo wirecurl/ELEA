@@ -24,6 +24,9 @@ internal enum class Field(
     /** Whether it is in the shared library instead of the personal one. */
     SHARED("shared", "(library_id = (SELECT id FROM libraries WHERE kind = 'shared'))"),
 
+    /** Whether it has a caption, which is the change's name. */
+    CAPTION("caption"),
+
     /** Whether there is an album at all. */
     ALBUM("album"),
     ALBUM_NAME("album_name"),
@@ -136,8 +139,12 @@ internal class QueuedChange(
             put("type", type)
             if (field == Field.FAVOURITE || field == Field.ARCHIVED) put(field.text, value)
             album?.let { put("albumId", it) }
-            name?.let { put("name", it) }
-            if (assetIds.isNotEmpty()) putJsonArray("assetIds") { assetIds.forEach { add(it) } }
+            if (field == Field.CAPTION) put("caption", name) else name?.let { put("name", it) }
+            if (field == Field.CAPTION) {
+                put("assetId", assetIds.single())
+            } else if (assetIds.isNotEmpty()) {
+                putJsonArray("assetIds") { assetIds.forEach { add(it) } }
+            }
         }
 
     private val type: String
@@ -149,6 +156,7 @@ internal class QueuedChange(
                 Field.ALBUM -> if (value) "createAlbum" else "deleteAlbum"
                 Field.ALBUM_NAME -> "renameAlbum"
                 Field.ALBUM_ENTRY -> if (value) "addToAlbum" else "removeFromAlbum"
+                Field.CAPTION -> "setCaption"
                 Field.SHARED -> error("a move is not a command")
             }
 }
@@ -191,6 +199,21 @@ internal class Changes(
                 }
             ids.chunked(MAX_COMMAND_ASSETS).forEach { insert(connection, change.field, change.value, assetIds = it) }
             apply(connection, ids)
+            ids.isNotEmpty()
+        }
+
+    /**
+     * Gives the asset with this [key] another [caption], or none if that is null, and queues that for the server. Says
+     * whether it changed anything.
+     */
+    fun caption(
+        key: Long,
+        caption: String?,
+    ): Boolean =
+        database.write { connection ->
+            val sql = "SELECT assets.id FROM assets $WITH_CAPTION WHERE assets.key = ? AND $CAPTION IS NOT ?"
+            val ids = connection.query(sql, key, caption) { it.getText(0) }
+            if (ids.isNotEmpty()) insert(connection, Field.CAPTION, caption != null, name = caption, assetIds = ids)
             ids.isNotEmpty()
         }
 
@@ -439,7 +462,18 @@ private fun apply(
     assets: Collection<String>,
 ) = Overlay(connection).use { overlay -> assets.forEach(overlay::apply) }
 
-/** Shows an asset as the server has it with the queued changes on top, the latest of each field. */
+/** Joins `assets` with the last queued change of its caption, as `captioned`. */
+internal const val WITH_CAPTION =
+    """
+    LEFT JOIN changes captioned ON captioned.id = (
+        SELECT max(c.id) FROM change_assets a JOIN changes c ON c.id = a.change_id
+        WHERE a.asset_id = assets.id AND c.field = 'caption')
+    """
+
+/** The caption of an asset [WITH_CAPTION]. */
+internal const val CAPTION = "iif(captioned.id IS NULL, assets.caption, captioned.name)"
+
+/** Shows an asset as the server has it with the queued changes on top, the latest of each field kept in a column. */
 internal class Overlay(
     connection: SQLiteConnection,
 ) : AutoCloseable {

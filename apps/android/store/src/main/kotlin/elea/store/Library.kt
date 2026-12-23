@@ -469,6 +469,15 @@ public class Library private constructor(
         keys: LongArray,
     ): Boolean = enqueue { changes.enqueue(change, keys) }
 
+    /**
+     * Gives the asset with this [key] another caption, as [change] does; none if nothing is left of [caption] without
+     * what is around it.
+     */
+    public suspend fun setCaption(
+        key: Long,
+        caption: String,
+    ): Boolean = enqueue { changes.caption(key, captionOf(caption).ifEmpty { null }) }
+
     /** Changes albums, all or none, as [change] does assets. */
     public suspend fun change(albumChanges: List<AlbumChange>): Boolean = enqueue { changes.enqueue(albumChanges) }
 

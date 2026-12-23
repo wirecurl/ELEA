@@ -132,6 +132,11 @@
     <string name="trash_note">Fotos und Videos hier werden endgültig gelöscht, wenn ihre Tage abgelaufen sind.</string>
     <string name="trash_due">Wird bald gelöscht</string>
     <string name="trash_deleted_by">Gelöscht von %1$s</string>
+    <string name="caption">Bildunterschrift</string>
+    <string name="caption_add">Bildunterschrift hinzufügen</string>
+    <string name="caption_edit">Bildunterschrift bearbeiten</string>
+    <string name="caption_length">%1$s / %2$s</string>
+    <string name="caption_too_long">Eine Bildunterschrift hat höchstens %1$s Zeichen.</string>
     <plurals name="memory_years_ago">
         <item quantity="one">Vor %1$s Jahr</item>
         <item quantity="other">Vor %1$s Jahren</item>

@@ -217,7 +217,7 @@ class DatabaseTest {
                 (1..4).forEach { store.insertAsset(it, PERSONAL) }
                 store.run(raw, "r1", 1, "alternatePhoto", "%064x".format(1).hexToByteArray())
                 store.run(raw, "r2", 2, "adjustmentBasePhoto", "%064x".format(2).hexToByteArray())
-                store.execSQL("UPDATE assets SET trashed_at = 5 WHERE key <= 3")
+                store.execSQL("UPDATE assets SET caption = 'Sea', trashed_at = 5 WHERE key <= 3")
                 store.execSQL("UPDATE sync_state SET cursor = 'end', complete = 1, generation = 4")
                 store
                     .execSQL("INSERT INTO changes (command_id, field, value, made_at) VALUES ('c1', 'favourite', 1, 9)")
@@ -233,6 +233,7 @@ class DatabaseTest {
             assertEquals(listOf(4L, 2L, 1L), (0..2).map(timeline::key))
             assertEquals(listOf(false, false, true), (0..2).map(timeline::isRaw))
             assertEquals(listOf(false, false, true), (0..2).map(timeline::isFavourite))
+            assertEquals("Sea", database.look { readAsset(it, 1) }?.caption)
 
             val mirror = Mirror(database)
             assertEquals("goes on from where it was", "end", mirror.cursor())

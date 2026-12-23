@@ -11,6 +11,7 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
@@ -60,6 +61,7 @@ internal fun Viewer(
     library: Library,
     thumbnails: ImageLoader<Bitmap>,
     labels: Labels,
+    messages: SnackbarHostState,
     online: Boolean,
     onAction: (Action, Long) -> Unit,
     modifier: Modifier = Modifier,
@@ -151,7 +153,7 @@ internal fun Viewer(
                 )
             }
         }
-        ViewerBars(state, timeline, index, view, library, labels, playback, live, onAction)
+        ViewerBars(state, timeline, index, view, library, labels, messages, playback, live, onAction)
     }
 }
 

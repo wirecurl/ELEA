@@ -441,6 +441,7 @@ internal fun PhotosPage(
                 library,
                 photos.images,
                 labels,
+                messages,
                 online = status.problem == null,
                 onAction = { action, key -> act(action, longArrayOf(key)) },
             )
