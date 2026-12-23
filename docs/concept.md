@@ -255,6 +255,7 @@ Clients keep a full local store and read only from it; the server is the source 
   removes what the client holds in that library, an asset tombstone the asset's album entries.
   Tombstones are kept for 90 days; a cursor that needs pruned ones, or is ahead of the server, gets
   `410 resync_required` and the client syncs from the start.
+- A server may be newer than its clients: they skip fields and kinds of tombstones they do not know.
 - Changes from clients are **commands** (`POST /api/commands`) under a client-generated UUIDv7:
   favourite, archive, caption, which file of a RAW pair to show, the key photo of a stack, trash,
   restore, delete for good, and create, rename, delete, fill and empty an album. A command over several assets applies to all
