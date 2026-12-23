@@ -127,7 +127,7 @@ class SelectionTest {
         view: TimelineView,
         picked: Picked,
         isMember: Boolean = false,
-    ) = actionsFor(view, picked, isMember).map { it.action }
+    ) = actionsFor(view, picked, isMember, corrects = false).map { it.action }
 
     @Test
     fun `offers what each view allows`() {
@@ -174,6 +174,8 @@ class SelectionTest {
                 Action.ARCHIVE,
                 Action.TRASH,
                 Action.SOMEBODY_ELSE,
+                Action.CORRECT_TIME,
+                Action.CORRECT_LOCATION,
             ),
             offers.map { it.action },
         )
@@ -186,7 +188,8 @@ class SelectionTest {
     @Test
     fun `a member moves photos to where they are not yet`() {
         fun moves(picked: Picked) =
-            actionsFor(TimelineView.LIBRARY, picked, isMember = true).filter { it.action.onlyInMenu }
+            actionsFor(TimelineView.LIBRARY, picked, isMember = true, corrects = false)
+                .filter { it.action.onlyInMenu }
         assertEquals(listOf(Offer(Action.SHARE)), moves(picked(1)))
         assertEquals(listOf(Offer(Action.UNSHARE)), moves(picked(1, anyShared = true, allShared = true)))
         assertEquals(
@@ -209,11 +212,13 @@ class SelectionTest {
     }
 
     @Test
-    fun `what hides or moves a photo takes all of its stack, anything else only what is seen`() {
+    fun `what hides, moves or corrects a photo takes all of its stack, anything else only what is seen`() {
         assertEquals(
             setOf(
                 Action.NOT_THIS_PERSON,
                 Action.SOMEBODY_ELSE,
+                Action.CORRECT_TIME,
+                Action.CORRECT_LOCATION,
                 Action.ARCHIVE,
                 Action.UNARCHIVE,
                 Action.TRASH,
@@ -269,7 +274,13 @@ class SelectionTest {
             onlyOnPhone: Int,
             deletes: Boolean = true,
             isMember: Boolean = false,
-        ) = actionsFor(TimelineView.LIBRARY, picked(3, onlyOnPhone = onlyOnPhone), isMember, deletes)
+        ) = actionsFor(
+            TimelineView.LIBRARY,
+            picked(3, onlyOnPhone = onlyOnPhone),
+            isMember,
+            deletes,
+            corrects = false,
+        )
         assertEquals(listOf(Offer(Action.SEND)), offered(onlyOnPhone = 1))
         assertEquals(listOf(Offer(Action.SEND), Offer(Action.DELETE_FROM_PHONE)), offered(onlyOnPhone = 3))
         assertEquals("Android 10 cannot", listOf(Offer(Action.SEND)), offered(onlyOnPhone = 3, deletes = false))
@@ -278,6 +289,29 @@ class SelectionTest {
             listOf(Offer(Action.SEND), Offer(Action.SHARE, R.string.move_not_backed_up)),
             offered(onlyOnPhone = 1, isMember = true),
         )
+    }
+
+    @Test
+    fun `when and where photos were taken is corrected in every view but the trash, once they are backed up`() {
+        val corrections = setOf(Action.CORRECT_TIME, Action.CORRECT_LOCATION)
+
+        fun offered(
+            view: TimelineView,
+            onlyOnPhone: Int = 0,
+            corrects: Boolean = true,
+        ) = actionsFor(view, picked(3, onlyOnPhone = onlyOnPhone), isMember = false, corrects = corrects)
+            .filter { it.action in corrections }
+        for (view in listOf(TimelineView.LIBRARY, TimelineView.ARCHIVE, TimelineView.Album("a"))) {
+            assertEquals(listOf(Offer(Action.CORRECT_TIME), Offer(Action.CORRECT_LOCATION)), offered(view))
+        }
+        assertEquals(emptyList<Offer>(), offered(TimelineView.TRASH))
+        assertEquals(
+            "one of them",
+            List(2) { R.string.correct_not_backed_up },
+            offered(TimelineView.LIBRARY, 1).map { it.obstacle },
+        )
+        assertEquals("the viewer", emptyList<Offer>(), offered(TimelineView.LIBRARY, corrects = false))
+        assertEquals("the viewer", emptyList<Offer>(), offered(TimelineView.LIBRARY, 1, corrects = false))
     }
 
     @Test

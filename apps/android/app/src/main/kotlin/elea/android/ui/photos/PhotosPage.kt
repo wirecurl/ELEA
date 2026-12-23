@@ -72,6 +72,7 @@ import elea.android.ui.components.Page
 import elea.android.ui.components.PageScroll
 import elea.android.ui.components.pageBarBottom
 import elea.android.ui.corrections.CorrectionOutcomes
+import elea.android.ui.corrections.CorrectionQuestion
 import elea.android.ui.corrections.CorrectionQuestions
 import elea.android.ui.corrections.rememberCorrectionEdits
 import elea.android.ui.household.InvitationRow
@@ -476,6 +477,14 @@ internal fun PhotosPage(
                     scope.launch { edits.correct(photos, action, keys, alone = state.views, labels) }
                 }
 
+                action == Action.CORRECT_TIME -> {
+                    corrections.ask(CorrectionQuestion.Time(keys))
+                }
+
+                action == Action.CORRECT_LOCATION -> {
+                    corrections.ask(CorrectionQuestion.Location(keys))
+                }
+
                 action == Action.DELETE_FROM_PHONE -> {
                     deletion.asked = keys
                 }
@@ -663,7 +672,15 @@ internal fun Refreshing(
 }
 
 /** What may not come to pass after all, so that the photos stay picked. */
-private val CanBeCalledOff = setOf(Action.ADD_TO_ALBUM, Action.SEND, Action.DELETE_FROM_PHONE, Action.SOMEBODY_ELSE)
+private val CanBeCalledOff =
+    setOf(
+        Action.ADD_TO_ALBUM,
+        Action.SEND,
+        Action.DELETE_FROM_PHONE,
+        Action.SOMEBODY_ELSE,
+        Action.CORRECT_TIME,
+        Action.CORRECT_LOCATION,
+    )
 
 /** The bar for picked photos, and the question before they go to the trash. */
 @Composable

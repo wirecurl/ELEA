@@ -183,7 +183,15 @@ internal fun BoxScope.ViewerBars(
             above()
             if (live == null && playback?.phase == Playback.Phase.READY) PlaybackBar(playback)
             FloatingBar {
-                val offers = actionsFor(photos.view, picked, isMember, ofPerson = photos.person != null)
+                val offers =
+                    actionsFor(
+                        photos.view,
+                        picked,
+                        isMember,
+                        ofPerson = photos.person != null,
+                        // The information has them.
+                        corrects = false,
+                    )
                 ActionButtons(offers, MOST_BUTTONS) { action ->
                     if (action == Action.TRASH) trashes = true else onAction(action)
                 }
