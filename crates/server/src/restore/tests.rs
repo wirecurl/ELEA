@@ -1,5 +1,6 @@
 //! Restores of real snapshots into fresh data directories, and every way a restore is refused.
 
+use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
 
 use axum::http::{Method, StatusCode};
@@ -70,7 +71,7 @@ fn copy_dir(from: &Path, to: &Path) {
 }
 
 fn run(snapshot: &Path, data: &Path) -> Result<Restored, RestoreError> {
-    restore(snapshot, data, &mut |_| {})
+    restore(snapshot, data, &mut |_| ControlFlow::Continue(()))
 }
 
 /// The files in the data directory besides the originals.
@@ -94,7 +95,11 @@ async fn a_restored_snapshot_serves_the_same_assets() {
     let (_root, data) = target(&source);
     let mut reported = Vec::new();
 
-    let restored = restore(&source.snapshot, &data, &mut |progress| reported.push(progress)).expect("restore");
+    let restored = restore(&source.snapshot, &data, &mut |progress| {
+        reported.push(progress);
+        ControlFlow::Continue(())
+    })
+    .expect("restore");
 
     let bytes = u64::try_from(source.photo_bytes.len() + source.video_bytes.len()).expect("size");
     assert_eq!(restored, Restored { originals: 2, bytes });
@@ -142,6 +147,22 @@ async fn missing_and_damaged_originals_are_listed_and_nothing_is_restored() {
     expected.sort();
     assert_eq!(listed, expected);
     assert_eq!(files(&data), ["elea.lock"], "no database and no temporary copy");
+}
+
+#[tokio::test]
+async fn stops_between_two_originals_when_told_to() {
+    let source = source().await;
+    let (_root, data) = target(&source);
+    let mut read = 0;
+
+    let result = restore(&source.snapshot, &data, &mut |_| {
+        read += 1;
+        ControlFlow::Break(())
+    });
+
+    assert!(matches!(result, Err(RestoreError::Stopped)), "{result:?}");
+    assert_eq!(read, 1);
+    assert_eq!(files(&data), ["elea.lock"]);
 }
 
 #[tokio::test]

@@ -696,6 +696,93 @@ pub struct Snapshot {
     pub created_at: OffsetDateTime,
     /// In bytes.
     pub size: u64,
+    /// What it holds; empty when this server cannot read it.
+    pub contents: Option<SnapshotContents>,
+}
+
+/// What a snapshot holds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct SnapshotContents {
+    /// Photos and videos outside the trash.
+    pub photos: u64,
+    pub albums: u64,
+    pub users: u64,
+}
+
+/// What going back to a snapshot changes, compared with the library now. Photos stands for photos and videos.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct SnapshotChanges {
+    /// Photos that are in the trash or deleted now and come back.
+    pub photos_back: u64,
+    /// Photos that arrived after the snapshot. They stay.
+    pub photos_since: u64,
+    /// Photos that get back their caption, favourite, time, place or library.
+    pub photos_changed: u64,
+    /// Photos that go to the trash, since they were in it then or deleted by then.
+    pub photos_trashed: u64,
+    /// Photos the snapshot lists whose originals were deleted for good since, so they cannot come back.
+    pub photos_lost: u64,
+    /// Albums that were deleted since and come back.
+    pub albums_back: u64,
+    /// Albums that were made since and go.
+    pub albums_undone: u64,
+    /// Album links that end, since their album goes or would show more than it does now.
+    pub links_ended: u64,
+    /// Phones and computers that have to sign in again, so they send lost photos again.
+    pub devices_signed_out: u64,
+}
+
+/// Where going back to a snapshot, or restoring one on a fresh server, stands.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub enum RestoreState {
+    /// None ran since the server started.
+    Idle,
+    /// Reading and checking the snapshot. Nothing is changed yet.
+    Reading,
+    /// Checking the originals the snapshot needs. Nothing is changed yet.
+    Checking,
+    /// Making a snapshot of the library as it is now.
+    Saving,
+    /// Putting the snapshot's state in place, in one step that happens completely or not at all.
+    Switching,
+    Done,
+    /// It failed, and the library is as it was.
+    Failed,
+}
+
+/// Going back to a snapshot, or restoring one on a fresh server.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct Restore {
+    pub state: RestoreState,
+    /// The file name of the snapshot; empty while idle.
+    pub snapshot: Option<String>,
+    /// How many originals were checked, of how many.
+    pub checked: u64,
+    pub to_check: u64,
+    /// The snapshot of the library as it was before; going back to it undoes this. Empty on a fresh server.
+    pub saved_as: Option<String>,
+    /// What changed, once done.
+    pub changes: Option<SnapshotChanges>,
+    /// Originals the snapshot needs that are missing or damaged: why it failed, or what it was restored without.
+    pub missing: u64,
+    /// Whether stored secrets, such as the key of an Immich account, cannot be opened with the secret key.
+    pub secrets_sealed: bool,
+    /// Why it failed, as the `error` of an error body.
+    pub error: Option<String>,
+    #[serde(with = "time::serde::rfc3339::option")]
+    pub finished_at: Option<OffsetDateTime>,
+}
+
+/// Goes back to a snapshot.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct RestoreRequest {
+    /// The name of the album each contributor gets with their photos that arrived after the snapshot.
+    pub album_name: String,
 }
 
 /// What the scrub found wrong with a stored original.

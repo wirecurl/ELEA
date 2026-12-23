@@ -1357,6 +1357,54 @@
         ]
       }
     },
+    "/api/admin/restore": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "operationId": "show_restore",
+        "responses": {
+          "200": {
+            "description": "The restore that runs, or ran last since the server started",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Restore"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`forbidden`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "device": []
+          }
+        ]
+      }
+    },
     "/api/admin/settings": {
       "get": {
         "tags": [
@@ -1741,6 +1789,194 @@
           },
           "507": {
             "description": "`insufficient_storage`: too little space is left for a copy of the database",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "device": []
+          }
+        ]
+      }
+    },
+    "/api/admin/snapshots/{name}/changes": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "operationId": "show_snapshot_changes",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "description": "The file name of the snapshot",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "What going back to the snapshot would change now",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SnapshotChanges"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`forbidden`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`snapshot_not_found`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`snapshot_unreadable`; `snapshot_too_new`: a newer version of the server made it; or `snapshot_of_other_library`: it holds other accounts",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "507": {
+            "description": "`insufficient_storage`: too little space is left for a copy of the snapshot",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "device": []
+          }
+        ]
+      }
+    },
+    "/api/admin/snapshots/{name}/restore": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "operationId": "restore_snapshot",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "description": "The file name of the snapshot",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RestoreRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "description": "Going back started; `GET /api/admin/restore` says how far it is",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Restore"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_request` or `invalid_album_name`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`forbidden`; `confirmation_required`: confirm with the password, a passkey or at a linked provider first; or `origin_not_allowed`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`snapshot_not_found`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`restore_running`",
             "content": {
               "application/json": {
                 "schema": {
@@ -14769,6 +15005,109 @@
           "sidecar"
         ]
       },
+      "Restore": {
+        "type": "object",
+        "description": "Going back to a snapshot, or restoring one on a fresh server.",
+        "required": [
+          "state",
+          "checked",
+          "toCheck",
+          "missing",
+          "secretsSealed"
+        ],
+        "properties": {
+          "changes": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SnapshotChanges",
+                "description": "What changed, once done."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "checked": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How many originals were checked, of how many.",
+            "minimum": 0
+          },
+          "error": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why it failed, as the `error` of an error body."
+          },
+          "finishedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "missing": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Originals the snapshot needs that are missing or damaged: why it failed, or what it was restored without.",
+            "minimum": 0
+          },
+          "savedAs": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The snapshot of the library as it was before; going back to it undoes this. Empty on a fresh server."
+          },
+          "secretsSealed": {
+            "type": "boolean",
+            "description": "Whether stored secrets, such as the key of an Immich account, cannot be opened with the secret key."
+          },
+          "snapshot": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The file name of the snapshot; empty while idle."
+          },
+          "state": {
+            "$ref": "#/components/schemas/RestoreState"
+          },
+          "toCheck": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          }
+        }
+      },
+      "RestoreRequest": {
+        "type": "object",
+        "description": "Goes back to a snapshot.",
+        "required": [
+          "albumName"
+        ],
+        "properties": {
+          "albumName": {
+            "type": "string",
+            "description": "The name of the album each contributor gets with their photos that arrived after the snapshot."
+          }
+        },
+        "additionalProperties": false
+      },
+      "RestoreState": {
+        "type": "string",
+        "description": "Where going back to a snapshot, or restoring one on a fresh server, stands.",
+        "enum": [
+          "idle",
+          "reading",
+          "checking",
+          "saving",
+          "switching",
+          "done",
+          "failed"
+        ]
+      },
       "SearchQuery": {
         "type": "object",
         "description": "A search of the assets a user sees by what they show. The filters narrow it like the timeline's.",
@@ -15143,6 +15482,17 @@
           "size"
         ],
         "properties": {
+          "contents": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SnapshotContents",
+                "description": "What it holds; empty when this server cannot read it."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "createdAt": {
             "type": "string",
             "format": "date-time",
@@ -15156,6 +15506,104 @@
             "type": "integer",
             "format": "int64",
             "description": "In bytes.",
+            "minimum": 0
+          }
+        }
+      },
+      "SnapshotChanges": {
+        "type": "object",
+        "description": "What going back to a snapshot changes, compared with the library now. Photos stands for photos and videos.",
+        "required": [
+          "photosBack",
+          "photosSince",
+          "photosChanged",
+          "photosTrashed",
+          "photosLost",
+          "albumsBack",
+          "albumsUndone",
+          "linksEnded",
+          "devicesSignedOut"
+        ],
+        "properties": {
+          "albumsBack": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Albums that were deleted since and come back.",
+            "minimum": 0
+          },
+          "albumsUndone": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Albums that were made since and go.",
+            "minimum": 0
+          },
+          "devicesSignedOut": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Phones and computers that have to sign in again, so they send lost photos again.",
+            "minimum": 0
+          },
+          "linksEnded": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Album links that end, since their album goes or would show more than it does now.",
+            "minimum": 0
+          },
+          "photosBack": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Photos that are in the trash or deleted now and come back.",
+            "minimum": 0
+          },
+          "photosChanged": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Photos that get back their caption, favourite, time, place or library.",
+            "minimum": 0
+          },
+          "photosLost": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Photos the snapshot lists whose originals were deleted for good since, so they cannot come back.",
+            "minimum": 0
+          },
+          "photosSince": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Photos that arrived after the snapshot. They stay.",
+            "minimum": 0
+          },
+          "photosTrashed": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Photos that go to the trash, since they were in it then or deleted by then.",
+            "minimum": 0
+          }
+        }
+      },
+      "SnapshotContents": {
+        "type": "object",
+        "description": "What a snapshot holds.",
+        "required": [
+          "photos",
+          "albums",
+          "users"
+        ],
+        "properties": {
+          "albums": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "photos": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Photos and videos outside the trash.",
+            "minimum": 0
+          },
+          "users": {
+            "type": "integer",
+            "format": "int64",
             "minimum": 0
           }
         }

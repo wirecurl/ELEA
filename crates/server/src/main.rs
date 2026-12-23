@@ -3,6 +3,7 @@
 use std::io::IsTerminal;
 use std::net::SocketAddr;
 use std::num::NonZeroUsize;
+use std::ops::ControlFlow;
 use std::path::PathBuf;
 use std::process::ExitCode;
 use std::time::{Duration, Instant};
@@ -156,7 +157,11 @@ async fn export(config: &Config, library: Library, target: &std::path::Path, lin
 
 async fn restore(snapshot: PathBuf, config: Config) -> ExitCode {
     let data_dir = config.data_dir.clone();
-    let mut progress = progress_printer();
+    let mut print = progress_printer();
+    let mut progress = move |progress| {
+        print(progress);
+        ControlFlow::Continue(())
+    };
     let restored = tokio::task::spawn_blocking(move || elea_server::restore(&snapshot, &data_dir, &mut progress)).await;
     match restored {
         Ok(Ok(restored)) => {
@@ -271,6 +276,7 @@ fn size(bytes: u64) -> String {
 
 async fn serve(config: Config) -> Result<(), Box<dyn std::error::Error>> {
     let _lock = lock_data_dir(&config.data_dir)?;
+    elea_server::remove_restore_leftovers(&config.data_dir)?;
     let store = open_store(&config).await?;
     let (data_dir, derived_dir) = (config.data_dir.clone(), config.derived_dir.clone());
     let storage = tokio::task::spawn_blocking(move || Storage::open(&data_dir)).await??;

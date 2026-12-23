@@ -1,0 +1,1075 @@
+//! Going back to a snapshot on a running server.
+
+use std::collections::BTreeSet;
+use std::path::Path;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{Duration, Instant};
+
+use axum::http::{Method, StatusCode};
+use elea_protocol::{Restore, RestoreState, SnapshotChanges};
+use rusqlite::{Connection, TransactionBehavior};
+use serde_json::{Value, json};
+use tempfile::TempDir;
+use uuid::Uuid;
+
+use super::{Input, beside, go};
+use crate::api::{command, command_with, first, move_to, photos, shared_with, shown};
+use crate::db;
+use crate::jobs::faces::tests::recognised;
+use crate::jobs::search::tests::indexed;
+use crate::jobs::{Derive, DrawEdit, Job, run_now};
+use crate::restore::{Copy, RestoreError};
+use crate::storage::Sha256;
+use crate::store::Store;
+use crate::testing::{PASSWORD, Session, TestApp, TestResponse, fixtures, request};
+
+const ALBUM: &str = "New since then";
+
+/// Pictures, each with bytes of its own.
+struct Camera {
+    dir: TempDir,
+    taken: u32,
+}
+
+impl Camera {
+    fn new() -> Self {
+        Self { dir: tempfile::tempdir().expect("temporary directory"), taken: 0 }
+    }
+
+    fn shoot(&mut self) -> std::path::PathBuf {
+        self.taken += 1;
+        fixtures::picture(self.dir.path(), &format!("{}.jpg", self.taken), self.taken)
+    }
+}
+
+fn hash_of(file: &Path) -> Sha256 {
+    Sha256::of(&std::fs::read(file).expect("photo"))
+}
+
+async fn snapshot(app: &TestApp) -> String {
+    crate::snapshots::make(app.state()).await.expect("snapshot").name
+}
+
+async fn compare(app: &TestApp, admin: &Session, name: &str) -> TestResponse {
+    app.send(request(Method::GET, &format!("/api/admin/snapshots/{name}/changes")).session(admin).empty()).await
+}
+
+async fn start(app: &TestApp, admin: &Session, name: &str) -> TestResponse {
+    let body = json!({ "albumName": ALBUM });
+    app.send(request(Method::POST, &format!("/api/admin/snapshots/{name}/restore")).session(admin).json(&body)).await
+}
+
+async fn confirm(app: &TestApp, session: &Session) {
+    let body = json!({ "password": PASSWORD });
+    let response = app.send(request(Method::POST, "/api/me/confirmation").session(session).json(&body)).await;
+    assert!(response.status.is_success(), "{:?}", response.body);
+}
+
+async fn finished(app: &TestApp) -> Restore {
+    let started = Instant::now();
+    loop {
+        let restore = app.state().restores().last();
+        if matches!(restore.state, RestoreState::Done | RestoreState::Failed) {
+            return restore;
+        }
+        assert!(started.elapsed() < Duration::from_secs(60), "going back does not end: {restore:?}");
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+}
+
+/// Goes back and checks that it changed what the comparison said before.
+async fn go_back(app: &TestApp, admin: &Session, name: &str) -> Restore {
+    let compared = compare(app, admin, name).await;
+    assert_eq!(compared.status, StatusCode::OK, "{:?}", compared.body);
+    let compared: SnapshotChanges = serde_json::from_value(compared.json()).expect("changes");
+    confirm(app, admin).await;
+    let started = start(app, admin, name).await;
+    assert_eq!(started.status, StatusCode::ACCEPTED, "{:?}", started.body);
+    let restore = finished(app).await;
+    assert_eq!((restore.state, restore.error.as_deref()), (RestoreState::Done, None));
+    assert_eq!(restore.changes, Some(compared));
+    sound(app).await;
+    restore
+}
+
+/// The database is whole, and every file it refers to is stored with its bytes.
+async fn sound(app: &TestApp) {
+    let storage = app.state().storage().clone();
+    app.store()
+        .read(move |conn| {
+            let broken = conn.prepare("PRAGMA foreign_key_check")?.query_map([], |_| Ok(()))?.count();
+            assert_eq!(broken, 0, "references that lead nowhere");
+            let check: String = conn.query_row("PRAGMA integrity_check", [], |row| row.get(0))?;
+            assert_eq!(check, "ok");
+            for blob in crate::restore::blobs(conn)? {
+                storage.check(blob.sha256, blob.size).expect("a whole original");
+            }
+            Ok::<_, crate::store::Error>(())
+        })
+        .await
+        .expect("read");
+}
+
+async fn run(app: &TestApp, session: &Session, body: Value) -> TestResponse {
+    let response = command(app, session, &body).await;
+    assert_eq!(response.status, StatusCode::OK, "{body}: {:?}", response.body);
+    response
+}
+
+/// The names of the user's albums and how many photos each has.
+async fn albums(app: &TestApp, session: &Session) -> BTreeSet<(String, i64)> {
+    let user = session.id.clone();
+    app.store()
+        .read(move |conn| {
+            let mut statement = conn.prepare(
+                "SELECT al.name, (SELECT count(*) FROM album_assets e WHERE e.album_id = al.id) FROM albums al \
+                 WHERE al.user_id = ?1",
+            )?;
+            let found = statement.query_map([user], |row| Ok((row.get(0)?, row.get(1)?)))?.collect::<Result<_, _>>()?;
+            Ok::<_, crate::store::Error>(found)
+        })
+        .await
+        .expect("albums")
+}
+
+/// Deletes assets for good, with their files, as when the day they are kept after that is over.
+async fn delete_for_good(app: &TestApp, session: &Session, assets: &[Uuid]) {
+    run(app, session, json!({ "type": "trash", "assetIds": assets })).await;
+    run(app, session, json!({ "type": "deletePermanently", "assetIds": assets })).await;
+    app.sql("UPDATE file_removals SET created_at = 0", []).await;
+    run_now(app.state(), Job::RemoveFiles).await.expect("files removed");
+}
+
+async fn sees(app: &TestApp, session: &Session, asset: Uuid) -> bool {
+    let response = app.send(request(Method::GET, &format!("/api/assets/{asset}")).session(session).empty()).await;
+    response.status == StatusCode::OK
+}
+
+#[tokio::test]
+async fn what_was_deleted_and_changed_comes_back_and_what_arrived_since_stays() {
+    let app = TestApp::new();
+    let anna = app.sign_up("anna", true).await;
+    let mut camera = Camera::new();
+    let (deleted, trashed, changed) = (
+        app.upload(&anna, "photo", &camera.shoot()).await,
+        app.upload(&anna, "photo", &camera.shoot()).await,
+        app.upload(&anna, "photo", &camera.shoot()).await,
+    );
+    let trip = Uuid::now_v7();
+    run(&app, &anna, json!({ "type": "createAlbum", "albumId": trip, "name": "Trip" })).await;
+    run(&app, &anna, json!({ "type": "addToAlbum", "albumId": trip, "assetIds": [deleted, trashed] })).await;
+    run(&app, &anna, json!({ "type": "setCaption", "assetId": changed, "caption": "The lake" })).await;
+    let before = snapshot(&app).await;
+
+    run(&app, &anna, json!({ "type": "trash", "assetIds": [deleted, trashed] })).await;
+    run(&app, &anna, json!({ "type": "deletePermanently", "assetIds": [deleted] })).await;
+    run(&app, &anna, json!({ "type": "setCaption", "assetId": changed, "caption": "Oops" })).await;
+    run(&app, &anna, json!({ "type": "deleteAlbum", "albumId": trip })).await;
+    let mistake = Uuid::now_v7();
+    run(&app, &anna, json!({ "type": "createAlbum", "albumId": mistake, "name": "Mistake" })).await;
+    let since = app.upload(&anna, "photo", &camera.shoot()).await;
+    run(&app, &anna, json!({ "type": "addToAlbum", "albumId": mistake, "assetIds": [since] })).await;
+
+    let restore = go_back(&app, &anna, &before).await;
+
+    assert_eq!(
+        restore.changes,
+        Some(SnapshotChanges {
+            photos_back: 2,
+            photos_since: 1,
+            photos_changed: 1,
+            albums_back: 1,
+            albums_undone: 1,
+            ..SnapshotChanges::default()
+        })
+    );
+    for asset in [deleted, trashed, changed, since] {
+        assert_eq!(shown(&app, &anna, asset).await["trashedAt"], Value::Null, "{asset}");
+    }
+    assert_eq!(shown(&app, &anna, changed).await["caption"], "The lake");
+    assert_eq!(albums(&app, &anna).await, BTreeSet::from([("Trip".to_owned(), 2), (ALBUM.to_owned(), 1)]));
+    let saved = restore.saved_as.expect("the present was saved first");
+    assert_ne!(saved, before);
+    assert!(app.state().config().data_dir.join("snapshots").join(saved).is_file());
+}
+
+#[tokio::test]
+async fn going_back_can_be_undone() {
+    let app = TestApp::new();
+    let anna = app.sign_up("anna", true).await;
+    let mut camera = Camera::new();
+    let old = app.upload(&anna, "photo", &camera.shoot()).await;
+    let gone = app.upload(&anna, "photo", &camera.shoot()).await;
+    let before = snapshot(&app).await;
+    run(&app, &anna, json!({ "type": "setCaption", "assetId": old, "caption": "Later" })).await;
+    run(&app, &anna, json!({ "type": "trash", "assetIds": [gone] })).await;
+    run(&app, &anna, json!({ "type": "deletePermanently", "assetIds": [gone] })).await;
+    let since = app.upload(&anna, "photo", &camera.shoot()).await;
+    let album = Uuid::now_v7();
+    run(&app, &anna, json!({ "type": "createAlbum", "albumId": album, "name": "Later" })).await;
+    run(&app, &anna, json!({ "type": "addToAlbum", "albumId": album, "assetIds": [since] })).await;
+    app.sql("UPDATE assets SET created_at = created_at - 100", []).await;
+
+    let saved = go_back(&app, &anna, &before).await.saved_as.expect("saved");
+    assert!(sees(&app, &anna, gone).await && sees(&app, &anna, since).await);
+    let undone = go_back(&app, &anna, &saved).await;
+
+    assert_eq!(shown(&app, &anna, old).await["caption"], "Later");
+    assert_eq!(shown(&app, &anna, since).await["trashedAt"], Value::Null);
+    assert_eq!(undone.changes.map(|changes| changes.photos_trashed), Some(1));
+    assert_ne!(shown(&app, &anna, gone).await["trashedAt"], Value::Null, "it was deleted, and may still be wanted");
+    assert_eq!(albums(&app, &anna).await, BTreeSet::from([("Later".to_owned(), 1)]));
+}
+
+#[tokio::test]
+async fn photos_deleted_for_good_since_are_left_out_and_their_phones_send_them_again() {
+    let app = TestApp::new();
+    let anna = app.sign_up("anna", true).await;
+    let (phone_id, phone) = app.device("anna").await;
+    let (_, tablet) = app.device("anna").await;
+    let mut camera = Camera::new();
+    let (lost_file, kept_file) = (camera.shoot(), camera.shoot());
+    let lost = app.upload_from_app(&phone, "photo", "L1/001", &lost_file).await;
+    let kept = app.upload_from_app(&tablet, "photo", "T1/001", &kept_file).await;
+    let before = snapshot(&app).await;
+    delete_for_good(&app, &anna, &[lost]).await;
+    assert!(!app.state().storage().original_path(hash_of(&lost_file)).exists());
+
+    let restore = go_back(&app, &anna, &before).await;
+
+    let changes = restore.changes.expect("changes");
+    assert_eq!((changes.photos_lost, changes.photos_back, changes.devices_signed_out), (1, 0, 1));
+    assert!(!sees(&app, &anna, lost).await && sees(&app, &anna, kept).await);
+    let me = async |token: &str| app.send(request(Method::GET, "/api/me").bearer(token).empty()).await.status;
+    assert_eq!((me(&phone).await, me(&tablet).await), (StatusCode::UNAUTHORIZED, StatusCode::OK));
+    assert_eq!(app.query_i64("SELECT revoked_at IS NOT NULL FROM devices WHERE id = ?1", [phone_id]).await, 1);
+    let (_, phone) = app.device("anna").await;
+    let body =
+        json!({ "items": [{ "localId": "L1/001", "role": "photo", "sha256": hash_of(&lost_file).to_string() }] });
+    let checked = app.send(request(Method::POST, "/api/uploads/check").bearer(&phone).json(&body)).await.json();
+    assert_eq!((&checked["items"][0]["found"], &checked["items"][0]["deleted"]), (&Value::Null, &json!(false)));
+    let again = app.upload_from_app(&phone, "photo", "L1/001", &lost_file).await;
+    assert!(sees(&app, &anna, again).await);
+}
+
+#[tokio::test]
+async fn an_original_damaged_since_is_not_taken_for_whole() {
+    let app = TestApp::new();
+    let anna = app.sign_up("anna", true).await;
+    let mut camera = Camera::new();
+    let file = camera.shoot();
+    let photo = app.upload(&anna, "photo", &file).await;
+    let before = snapshot(&app).await;
+    run(&app, &anna, json!({ "type": "trash", "assetIds": [photo] })).await;
+    run(&app, &anna, json!({ "type": "deletePermanently", "assetIds": [photo] })).await;
+    let path = app.state().storage().original_path(hash_of(&file));
+    let mut bytes = std::fs::read(&path).expect("original");
+    bytes[200] ^= 0xff;
+    std::fs::write(&path, bytes).expect("damage");
+    confirm(&app, &anna).await;
+
+    start(&app, &anna, &before).await;
+    let restore = finished(&app).await;
+
+    assert_eq!(restore.state, RestoreState::Done);
+    assert_eq!((restore.checked, restore.to_check), (1, 1));
+    assert_eq!(restore.changes.map(|changes| (changes.photos_lost, changes.photos_back)), Some((1, 0)));
+    sound(&app).await;
+    let again = app.upload(&anna, "photo", &file).await;
+    assert!(sees(&app, &anna, again).await);
+    sound(&app).await;
+}
+
+#[tokio::test]
+async fn the_shared_library_and_its_members_are_as_they_were() {
+    let app = TestApp::new();
+    let anna = app.sign_up("anna", true).await;
+    let ben = app.sign_up("ben", false).await;
+    let cleo = app.sign_up("cleo", false).await;
+    shared_with(&app, &anna, &[&ben]).await;
+    let mut camera = Camera::new();
+    let annas = app.upload(&anna, "photo", &camera.shoot()).await;
+    move_to(&app, &anna, &[annas], "shared").await;
+    let before = snapshot(&app).await;
+    // Cleo joins, and everybody puts something in.
+    let library = app.query_text("SELECT id FROM libraries WHERE kind = 'shared'").await;
+    let member = cleo.id.clone();
+    app.store()
+        .write(move |tx| {
+            Ok::<_, crate::error::Error>(db::libraries::add_member(
+                tx,
+                library.parse().expect("id"),
+                member.parse().expect("id"),
+                0,
+            )?)
+        })
+        .await
+        .expect("a member");
+    let bens = app.upload(&ben, "photo", &camera.shoot()).await;
+    let cleos = app.upload(&cleo, "photo", &camera.shoot()).await;
+    move_to(&app, &ben, &[bens], "shared").await;
+    move_to(&app, &cleo, &[cleos], "shared").await;
+    assert!(sees(&app, &anna, cleos).await && sees(&app, &cleo, annas).await);
+
+    go_back(&app, &anna, &before).await;
+
+    assert!(sees(&app, &anna, bens).await && sees(&app, &ben, bens).await, "Ben was a member then and is one now");
+    assert!(sees(&app, &cleo, cleos).await, "Cleo's photo goes along with Cleo");
+    for (who, asset) in [(&anna, cleos), (&ben, cleos), (&cleo, annas), (&cleo, bens)] {
+        assert!(!sees(&app, who, asset).await);
+    }
+    assert_eq!(albums(&app, &ben).await, BTreeSet::from([(ALBUM.to_owned(), 1)]));
+    assert_eq!(albums(&app, &cleo).await, BTreeSet::from([(ALBUM.to_owned(), 1)]));
+    assert_eq!(albums(&app, &anna).await, BTreeSet::new());
+}
+
+#[tokio::test]
+async fn what_arrived_since_is_not_shown_to_somebody_who_left_since() {
+    let app = TestApp::new();
+    let anna = app.sign_up("anna", true).await;
+    let ben = app.sign_up("ben", false).await;
+    shared_with(&app, &anna, &[&ben]).await;
+    let mut camera = Camera::new();
+    let bens = app.upload(&ben, "photo", &camera.shoot()).await;
+    move_to(&app, &ben, &[bens], "shared").await;
+    let before = snapshot(&app).await;
+    let left = app
+        .send(request(Method::POST, "/api/libraries/shared/leave").session(&ben).json(&json!({ "keep": "mine" })))
+        .await;
+    assert!(left.status.is_success(), "{:?}", left.body);
+    let private = app.upload(&anna, "photo", &camera.shoot()).await;
+    move_to(&app, &anna, &[private], "shared").await;
+
+    go_back(&app, &anna, &before).await;
+
+    assert!(sees(&app, &anna, private).await);
+    assert!(!sees(&app, &ben, private).await, "Ben is a member again, but was none when this arrived");
+    assert!(sees(&app, &ben, bens).await && sees(&app, &anna, bens).await);
+    assert_eq!(app.query_i64("SELECT count(*) FROM assets", []).await, 2, "nobody has a photo twice");
+}
+
+#[tokio::test]
+async fn accounts_sessions_devices_and_settings_stay_as_they_are_now() {
+    let app = TestApp::new();
+    let anna = app.sign_up("anna", true).await;
+    let ben = app.sign_up("ben", false).await;
+    let old_session = app.sign_in("ben", PASSWORD).await.session_cookie().expect("cookie");
+    let (_, stolen) = app.device("ben").await;
+    let mut camera = Camera::new();
+    app.upload(&ben, "photo", &camera.shoot()).await;
+    let before = snapshot(&app).await;
+    app.sql("UPDATE devices SET revoked_at = unixepoch()", []).await;
+    app.sql("DELETE FROM sessions WHERE user_id = ?1", [ben.id.clone()]).await;
+    app.sql("UPDATE users SET disabled_at = 1 WHERE username = 'ben'", []).await;
+    app.sql("UPDATE settings SET trash_days = 90", []).await;
+    let cleo = app.sign_up("cleo", false).await;
+    let (cleos_phone, token) = app.device("cleo").await;
+    let cleos = app.upload_from_app(&token, "photo", "C1/001", &camera.shoot()).await;
+    let invitation = app.invite(false).await;
+
+    go_back(&app, &anna, &before).await;
+
+    let me = async |request: crate::testing::TestRequest| app.send(request.empty()).await.status;
+    assert_eq!(me(request(Method::GET, "/api/me").bearer(&stolen)).await, StatusCode::UNAUTHORIZED);
+    assert_eq!(me(request(Method::GET, "/api/me").header("cookie", &old_session)).await, StatusCode::UNAUTHORIZED);
+    assert_eq!(app.sign_in("ben", PASSWORD).await.status, StatusCode::UNAUTHORIZED, "still disabled");
+    assert_eq!(app.query_i64("SELECT trash_days FROM settings", []).await, 90);
+    assert_eq!(me(request(Method::GET, "/api/me").session(&anna)).await, StatusCode::OK);
+    // Cleo is not in the snapshot at all.
+    assert_eq!(me(request(Method::GET, "/api/me").bearer(&token)).await, StatusCode::OK);
+    assert!(sees(&app, &cleo, cleos).await);
+    assert_eq!(
+        app.query_i64(
+            "SELECT count(*) FROM asset_keys WHERE scope = ?1 AND asset_id = ?2",
+            [cleos_phone, cleos.to_string()]
+        )
+        .await,
+        1,
+        "the phone does not send it again"
+    );
+    assert_eq!(me(request(Method::GET, &format!("/api/invitations/{invitation}"))).await, StatusCode::OK);
+}
+
+#[tokio::test]
+async fn every_client_syncs_from_the_start() {
+    let app = TestApp::new();
+    let anna = app.sign_up("anna", true).await;
+    let mut camera = Camera::new();
+    let photo = app.upload(&anna, "photo", &camera.shoot()).await;
+    let before = snapshot(&app).await;
+    run(&app, &anna, json!({ "type": "setFavourite", "assetIds": [photo], "favourite": true })).await;
+    let page =
+        async |query: &str| app.send(request(Method::GET, &format!("/api/sync{query}")).session(&anna).empty()).await;
+    let first = page("").await.json();
+    let cursor = first["cursor"].as_str().expect("a cursor");
+    assert_eq!(page(&format!("?after={cursor}")).await.status, StatusCode::OK);
+    let latest = app.latest(&anna).await;
+    let mut changes = app.state().changes();
+    changes.mark_unchanged();
+
+    go_back(&app, &anna, &before).await;
+
+    let stale = page(&format!("?after={cursor}")).await;
+    assert_eq!((stale.status, stale.error()), (StatusCode::GONE, "resync_required".to_owned()));
+    assert_eq!(page("").await.status, StatusCode::OK);
+    assert!(app.latest(&anna).await > latest);
+    assert!(changes.has_changed().expect("a sender"), "open apps hear of it");
+}
+
+#[tokio::test]
+async fn a_command_sent_twice_across_going_back_applies_once() {
+    let app = TestApp::new();
+    let anna = app.sign_up("anna", true).await;
+    let mut camera = Camera::new();
+    let photo = app.upload(&anna, "photo", &camera.shoot()).await;
+    let before = snapshot(&app).await;
+    let id = Uuid::now_v7();
+    let favour = json!({ "type": "setFavourite", "assetIds": [photo], "favourite": true });
+    command_with(&app, &anna, id, &favour).await;
+
+    go_back(&app, &anna, &before).await;
+    let again = command_with(&app, &anna, id, &favour).await;
+
+    assert_eq!(again.status, StatusCode::OK);
+    assert_eq!(shown(&app, &anna, photo).await["favourite"], false, "a repeated command is no new one");
+}
+
+#[tokio::test]
+async fn the_time_in_the_trash_starts_anew() {
+    let app = TestApp::new();
+    let anna = app.sign_up("anna", true).await;
+    let mut camera = Camera::new();
+    let photo = app.upload(&anna, "photo", &camera.shoot()).await;
+    run(&app, &anna, json!({ "type": "trash", "assetIds": [photo] })).await;
+    app.sql("UPDATE assets SET trashed_at = 1000", []).await;
+    let before = snapshot(&app).await;
+    run(&app, &anna, json!({ "type": "restore", "assetIds": [photo] })).await;
+
+    let restore = go_back(&app, &anna, &before).await;
+    run_now(app.state(), Job::PurgeTrash).await.expect("purged");
+
+    assert_eq!(restore.changes.map(|changes| changes.photos_trashed), Some(1));
+    assert!(sees(&app, &anna, photo).await, "it is not deleted for good right away");
+}
+
+/// Makes the pictures of the assets and draws their edits.
+async fn drawn(app: &TestApp, assets: &[Uuid]) {
+    for &asset in assets {
+        run_now(app.state(), Job::Derive(Derive { asset })).await.expect("derived");
+        run_now(app.state(), Job::DrawEdit(DrawEdit { asset })).await.expect("drawn");
+    }
+}
+
+#[tokio::test]
+async fn edits_are_as_they_were_and_drawn_anew() {
+    let app = TestApp::new();
+    let anna = app.sign_up("anna", true).await;
+    let dir = tempfile::tempdir().expect("temporary directory");
+    let mut photos = Vec::new();
+    for shade in [0, 60, 120, 180] {
+        let file = fixtures::picture(dir.path(), &format!("{shade}.jpg"), shade);
+        photos.push(app.upload(&anna, "photo", &file).await);
+    }
+    let [turned_then, turned_since, turned_again, gone] = photos[..] else { panic!("four photos") };
+    let turn = async |asset: Uuid| {
+        run(&app, &anna, json!({ "type": "turnPhotos", "assetIds": [asset], "quarterTurns": 1 })).await;
+    };
+    for asset in [turned_then, turned_again, gone] {
+        turn(asset).await;
+    }
+    drawn(&app, &photos).await;
+    let before = snapshot(&app).await;
+    turn(turned_since).await;
+    turn(turned_again).await;
+    run(&app, &anna, json!({ "type": "trash", "assetIds": [gone] })).await;
+    run(&app, &anna, json!({ "type": "deletePermanently", "assetIds": [gone] })).await;
+    drawn(&app, &photos[..3]).await;
+
+    let restore = go_back(&app, &anna, &before).await;
+
+    assert_eq!(restore.changes.map(|changes| (changes.photos_changed, changes.photos_back)), Some((2, 1)));
+    assert_eq!(shown(&app, &anna, turned_then).await["edit"]["state"], "ready", "its picture is still there");
+    assert_eq!(shown(&app, &anna, turned_since).await["edit"], Value::Null);
+    let waiting =
+        "SELECT count(*) FROM jobs WHERE kind = 'draw_edit' AND state = 'queued' AND payload LIKE '%' || ?1 || '%'";
+    for asset in [turned_since, turned_again, gone] {
+        assert_eq!(app.query_i64(waiting, [asset.to_string()]).await, 1, "{asset}");
+    }
+    drawn(&app, &photos).await;
+    for asset in [turned_then, turned_again, gone] {
+        let edit = shown(&app, &anna, asset).await["edit"].take();
+        assert_eq!((&edit["state"], &edit["settings"]["quarterTurns"]), (&json!("ready"), &json!(1)), "{asset}");
+        let uri = format!("/api/assets/{asset}/thumbnail");
+        assert_eq!(app.send(request(Method::GET, &uri).session(&anna).empty()).await.status, StatusCode::OK);
+    }
+}
+
+#[tokio::test]
+async fn an_album_link_does_not_show_again_what_was_cut_off_since() {
+    let app = TestApp::new();
+    let anna = app.sign_up("anna", true).await;
+    let dir = tempfile::tempdir().expect("temporary directory");
+    let mut links = Vec::new();
+    for shade in [0, 90] {
+        let photo = app.upload(&anna, "photo", &fixtures::picture(dir.path(), &format!("{shade}.jpg"), shade)).await;
+        let album = Uuid::now_v7();
+        run(&app, &anna, json!({ "type": "createAlbum", "albumId": album, "name": "Party" })).await;
+        run(&app, &anna, json!({ "type": "addToAlbum", "albumId": album, "assetIds": [photo] })).await;
+        let link = request(Method::POST, &format!("/api/albums/{album}/links")).session(&anna).json(&json!({}));
+        assert_eq!(app.send(link).await.status, StatusCode::CREATED);
+        links.push((album, photo));
+    }
+    let before = snapshot(&app).await;
+    let edit = json!({
+        "mirrored": false, "quarterTurns": 0, "straighten": 0.0,
+        "crop": { "left": 0.0, "top": 0.0, "width": 0.5, "height": 1.0 },
+    });
+    run(&app, &anna, json!({ "type": "setPhotoEdit", "assetId": links[1].1, "edit": edit })).await;
+
+    let restore = go_back(&app, &anna, &before).await;
+
+    assert_eq!(restore.changes.map(|changes| changes.links_ended), Some(1));
+    assert_eq!(app.query_text("SELECT group_concat(album_id) FROM album_links").await, links[0].0.to_string());
+}
+
+#[tokio::test]
+async fn an_album_link_never_shows_more_than_it_does_now() {
+    let app = TestApp::new();
+    let anna = app.sign_up("anna", true).await;
+    let mut camera = Camera::new();
+    let (shown_photo, hidden) =
+        (app.upload(&anna, "photo", &camera.shoot()).await, app.upload(&anna, "photo", &camera.shoot()).await);
+    let mut links = Vec::new();
+    for assets in [vec![shown_photo], vec![shown_photo, hidden]] {
+        let album = Uuid::now_v7();
+        run(&app, &anna, json!({ "type": "createAlbum", "albumId": album, "name": "Party" })).await;
+        run(&app, &anna, json!({ "type": "addToAlbum", "albumId": album, "assetIds": assets })).await;
+        links.push(album);
+    }
+    let before = snapshot(&app).await;
+    run(&app, &anna, json!({ "type": "removeFromAlbum", "albumId": links[1], "assetIds": [hidden] })).await;
+    for album in &links {
+        let uri = format!("/api/albums/{album}/links");
+        let link = app.send(request(Method::POST, &uri).session(&anna).json(&json!({}))).await;
+        assert_eq!(link.status, StatusCode::CREATED, "{:?}", link.body);
+    }
+
+    let restore = go_back(&app, &anna, &before).await;
+
+    assert_eq!(restore.changes.map(|changes| changes.links_ended), Some(1));
+    assert_eq!(app.query_text("SELECT group_concat(album_id) FROM album_links").await, links[0].to_string());
+}
+
+#[tokio::test]
+async fn a_confirmation_an_admin_and_a_known_snapshot_are_required() {
+    let app = TestApp::new();
+    let anna = app.sign_up("anna", true).await;
+    let ben = app.sign_up("ben", false).await;
+    let name = snapshot(&app).await;
+
+    let unconfirmed = start(&app, &anna, &name).await;
+    let not_admin = (start(&app, &ben, &name).await, compare(&app, &ben, &name).await);
+    confirm(&app, &anna).await;
+    let unknown = start(&app, &anna, "elea-20200101T000000Z.sqlite").await;
+    let outside = compare(&app, &anna, "..%2Felea.sqlite").await;
+    let body = json!({ "albumName": " " });
+    let nameless = app
+        .send(request(Method::POST, &format!("/api/admin/snapshots/{name}/restore")).session(&anna).json(&body))
+        .await;
+
+    assert_eq!((unconfirmed.status, unconfirmed.error()), (StatusCode::FORBIDDEN, "confirmation_required".to_owned()));
+    assert_eq!((not_admin.0.error(), not_admin.1.error()), ("forbidden".to_owned(), "forbidden".to_owned()));
+    for missing in [unknown, outside] {
+        assert_eq!((missing.status, missing.error()), (StatusCode::NOT_FOUND, "snapshot_not_found".to_owned()));
+    }
+    assert_eq!(nameless.error(), "invalid_album_name");
+    let state = app.send(request(Method::GET, "/api/admin/restore").session(&ben).empty()).await;
+    assert_eq!(state.status, StatusCode::FORBIDDEN);
+    assert_eq!(app.state().restores().last().state, RestoreState::Idle);
+}
+
+#[tokio::test]
+async fn of_two_admins_at_once_one_is_told_to_wait() {
+    let app = TestApp::new();
+    let anna = app.sign_up("anna", true).await;
+    let ben = app.sign_up("ben", true).await;
+    let name = snapshot(&app).await;
+    confirm(&app, &anna).await;
+    confirm(&app, &ben).await;
+
+    let (first, second) = tokio::join!(start(&app, &anna, &name), start(&app, &ben, &name));
+
+    let mut answers = [(first.status, first), (second.status, second)];
+    answers.sort_by_key(|(status, _)| *status);
+    assert_eq!((answers[0].0, answers[1].0), (StatusCode::ACCEPTED, StatusCode::CONFLICT));
+    assert_eq!(answers[1].1.error(), "restore_running");
+    assert_eq!(finished(&app).await.state, RestoreState::Done);
+}
+
+#[tokio::test]
+async fn a_disk_without_room_changes_nothing() {
+    let free = Arc::new(AtomicU64::new(1 << 40));
+    let app = TestApp::with_free_space(Arc::clone(&free));
+    let anna = app.sign_up("anna", true).await;
+    let mut camera = Camera::new();
+    let photo = app.upload(&anna, "photo", &camera.shoot()).await;
+    let name = snapshot(&app).await;
+    run(&app, &anna, json!({ "type": "setFavourite", "assetIds": [photo], "favourite": true })).await;
+    free.store(1 << 20, Ordering::SeqCst);
+    confirm(&app, &anna).await;
+
+    let compared = compare(&app, &anna, &name).await;
+    start(&app, &anna, &name).await;
+    let restore = finished(&app).await;
+
+    assert_eq!(compared.error(), "insufficient_storage");
+    assert_eq!((restore.state, restore.error.as_deref()), (RestoreState::Failed, Some("insufficient_storage")));
+    assert_eq!(shown(&app, &anna, photo).await["favourite"], true);
+}
+
+#[tokio::test]
+async fn a_disk_that_fills_up_while_it_switches_changes_nothing() {
+    let app = TestApp::new();
+    let anna = app.sign_up("anna", true).await;
+    let mut camera = Camera::new();
+    let photo = app.upload(&anna, "photo", &camera.shoot()).await;
+    // Enough text that bringing it back needs pages the database does not have.
+    app.sql("UPDATE assets SET caption = hex(randomblob(400000))", []).await;
+    let name = snapshot(&app).await;
+    app.sql("UPDATE assets SET caption = 'short'", []).await;
+    app.store().exclusively(|conn| {
+        conn.execute_batch("VACUUM; PRAGMA wal_checkpoint(TRUNCATE);").expect("small");
+        let pages: i64 = conn.query_row("PRAGMA page_count", [], |row| row.get(0)).expect("pages");
+        conn.query_row(&format!("PRAGMA max_page_count = {}", pages + 4), [], |_| Ok(())).expect("a limit");
+    });
+    confirm(&app, &anna).await;
+
+    start(&app, &anna, &name).await;
+    let restore = finished(&app).await;
+
+    assert_eq!((restore.state, restore.error.as_deref()), (RestoreState::Failed, Some("insufficient_storage")));
+    assert_eq!(shown(&app, &anna, photo).await["caption"], "short");
+    app.store().exclusively(|conn| {
+        conn.query_row("PRAGMA max_page_count = 1000000", [], |_| Ok(())).expect("room again");
+    });
+    go_back(&app, &anna, &name).await;
+}
+
+#[tokio::test]
+async fn snapshots_that_do_not_fit_are_refused() {
+    let app = TestApp::new();
+    let anna = app.sign_up("anna", true).await;
+    let name = snapshot(&app).await;
+    let dir = app.state().config().data_dir.join("snapshots");
+    let copy = |second: u32| {
+        let name = format!("elea-20260101T0000{second:02}Z.sqlite");
+        std::fs::copy(dir.join(name_of(&dir)), dir.join(&name)).expect("copy");
+        name
+    };
+    let newer = copy(1);
+    let conn = Connection::open(dir.join(&newer)).expect("open");
+    let version = crate::store::latest_version() + 1;
+    conn.execute_batch(&format!("PRAGMA user_version = {version}")).expect("newer");
+    let foreign = copy(2);
+    let conn = Connection::open(dir.join(&foreign)).expect("open");
+    conn.execute_batch("PRAGMA foreign_keys = OFF; UPDATE users SET id = '01900000-0000-7000-8000-000000000000'")
+        .expect("somebody else");
+    let broken = copy(3);
+    std::fs::write(dir.join(&broken), b"SQLite format 3\0 and then nothing").expect("broken");
+    confirm(&app, &anna).await;
+
+    for (name, code) in
+        [(newer, "snapshot_too_new"), (foreign, "snapshot_of_other_library"), (broken, "snapshot_unreadable")]
+    {
+        let compared = compare(&app, &anna, &name).await;
+        assert_eq!((compared.status, compared.error()), (StatusCode::CONFLICT, code.to_owned()));
+        assert_eq!(start(&app, &anna, &name).await.status, StatusCode::ACCEPTED);
+        let restore = finished(&app).await;
+        assert_eq!((restore.state, restore.error.as_deref()), (RestoreState::Failed, Some(code)));
+    }
+    let listed = app.send(request(Method::GET, "/api/admin/snapshots").session(&anna).empty()).await.json();
+    let contents = |name: &str| {
+        let listed = listed.as_array().expect("snapshots").iter().find(|snapshot| snapshot["name"] == name);
+        listed.expect("listed")["contents"].clone()
+    };
+    assert_eq!(contents(&name), json!({ "photos": 0, "albums": 0, "users": 1 }));
+    assert_eq!(contents("elea-20260101T000001Z.sqlite"), Value::Null);
+    assert_eq!(contents("elea-20260101T000003Z.sqlite"), Value::Null);
+}
+
+/// The snapshot the server itself made.
+fn name_of(dir: &Path) -> String {
+    let newest = crate::snapshots::list(dir).expect("list").into_iter().next();
+    newest.expect("a snapshot").name
+}
+
+#[tokio::test]
+async fn a_snapshot_of_an_older_version_is_brought_up_to_date_first() {
+    let app = TestApp::new();
+    let anna = app.sign_up("anna", true).await;
+    let mut camera = Camera::new();
+    let photo = app.upload(&anna, "photo", &camera.shoot()).await;
+    let name = snapshot(&app).await;
+    let path = app.state().config().data_dir.join("snapshots").join(&name);
+    let mut conn = Connection::open(&path).expect("open");
+    crate::store::migrate_to(&mut conn, crate::store::latest_version() - 1).expect("an older version");
+    drop(conn);
+    run(&app, &anna, json!({ "type": "setFavourite", "assetIds": [photo], "favourite": true })).await;
+
+    go_back(&app, &anna, &name).await;
+
+    assert_eq!(shown(&app, &anna, photo).await["favourite"], false);
+}
+
+#[tokio::test]
+async fn an_upload_that_runs_meanwhile_is_kept() {
+    let app = TestApp::new();
+    let anna = app.sign_up("anna", true).await;
+    let mut camera = Camera::new();
+    app.upload(&anna, "photo", &camera.shoot()).await;
+    let name = snapshot(&app).await;
+    let files: Vec<_> = (0..8).map(|_| camera.shoot()).collect();
+    confirm(&app, &anna).await;
+
+    let uploads = async {
+        let mut assets = Vec::new();
+        for file in &files {
+            assets.push(app.upload(&anna, "photo", file).await);
+        }
+        assets
+    };
+    let (_, assets) = tokio::join!(start(&app, &anna, &name), uploads);
+    assert_eq!(finished(&app).await.state, RestoreState::Done);
+
+    for asset in assets {
+        assert!(sees(&app, &anna, asset).await);
+    }
+    sound(&app).await;
+}
+
+#[tokio::test]
+async fn people_are_who_they_were_and_deleted_faces_stay_deleted() {
+    let app = TestApp::new();
+    app.turn_faces_on().await;
+    let anna = app.sign_up("anna", true).await;
+    let dir = tempfile::tempdir().expect("directory");
+    let red = photos(&app, &anna, dir.path(), &["red"], 4).await;
+    let person = first(&app, red[0]).await.expect("a person");
+    run(&app, &anna, json!({ "type": "renamePerson", "personId": person, "name": "Zoé" })).await;
+    let before = snapshot(&app).await;
+    run(&app, &anna, json!({ "type": "renamePerson", "personId": person, "name": "Somebody" })).await;
+    let blue = photos(&app, &anna, dir.path(), &["blue"], 4).await;
+    let since = first(&app, blue[0]).await.expect("a person");
+    run(&app, &anna, json!({ "type": "renamePerson", "personId": since, "name": "New" })).await;
+
+    go_back(&app, &anna, &before).await;
+
+    let names = "SELECT coalesce(group_concat(name), '') FROM people WHERE name IS NOT NULL";
+    assert_eq!(app.query_text(names).await, "Zoé");
+    assert_eq!(first(&app, red[0]).await, Some(person));
+    recognised(&app).await;
+    assert!(first(&app, blue[0]).await.is_some(), "faces of what arrived since are looked for again");
+
+    let deleted = app.send(request(Method::DELETE, "/api/admin/faces").session(&anna).empty()).await;
+    assert!(deleted.status.is_success(), "{:?}", deleted.body);
+    go_back(&app, &anna, &before).await;
+
+    assert_eq!(app.query_i64("SELECT count(*) FROM faces WHERE vector IS NOT NULL", []).await, 0);
+    assert_eq!(app.query_i64("SELECT count(*) FROM face_scans", []).await, 0);
+}
+
+#[tokio::test]
+async fn what_users_said_is_no_face_is_not_found_again() {
+    let app = TestApp::new();
+    app.turn_faces_on().await;
+    let anna = app.sign_up("anna", true).await;
+    let dir = tempfile::tempdir().expect("directory");
+    let red = photos(&app, &anna, dir.path(), &["red"], 4).await;
+    let dismiss = async |asset: Uuid| {
+        let face = shown(&app, &anna, asset).await["faces"][0]["id"].take();
+        run(&app, &anna, json!({ "type": "dismissFace", "faceId": face })).await;
+    };
+    let add = async |face: Uuid, asset: Uuid| {
+        let drawn = json!({ "left": 0.7, "top": 0.7, "width": 0.1, "height": 0.2 });
+        run(&app, &anna, json!({ "type": "addFace", "faceId": face, "assetId": asset, "place": drawn })).await;
+    };
+    let (kept, dropped) = (Uuid::now_v7(), Uuid::now_v7());
+    dismiss(red[0]).await;
+    add(kept, red[3]).await;
+    let before = snapshot(&app).await;
+    dismiss(red[1]).await;
+    add(dropped, red[1]).await;
+    run(&app, &anna, json!({ "type": "dismissFace", "faceId": dropped })).await;
+    let blue = photos(&app, &anna, dir.path(), &["blue"], 4).await;
+    dismiss(blue[0]).await;
+    run(&app, &anna, json!({ "type": "trash", "assetIds": [red[2]] })).await;
+    run(&app, &anna, json!({ "type": "deletePermanently", "assetIds": [red[2]] })).await;
+
+    go_back(&app, &anna, &before).await;
+    app.sql("DELETE FROM face_scans", []).await;
+    recognised(&app).await;
+
+    let found = async |asset: Uuid| {
+        app.query_i64("SELECT count(*) FROM faces WHERE asset_id = ?1 AND NOT drawn", [asset.to_string()]).await
+    };
+    for (asset, faces) in [(red[0], 0), (red[1], 1), (red[2], 1), (blue[0], 0), (blue[1], 1)] {
+        assert_eq!(found(asset).await, faces, "{asset}");
+    }
+    assert_eq!(app.query_text("SELECT group_concat(id) FROM faces WHERE drawn").await, kept.to_string());
+    assert_eq!(app.query_i64("SELECT count(*) FROM dismissed_faces WHERE edit_id IS NOT NULL", []).await, 0);
+}
+
+#[tokio::test]
+async fn search_finds_what_came_back_and_nothing_that_went() {
+    let app = TestApp::new();
+    app.install_models();
+    let anna = app.sign_up("anna", true).await;
+    let dir = tempfile::tempdir().expect("directory");
+    let back = indexed(&app, &anna, dir.path(), "red").await;
+    let before = snapshot(&app).await;
+    run(&app, &anna, json!({ "type": "trash", "assetIds": [back] })).await;
+    run(&app, &anna, json!({ "type": "deletePermanently", "assetIds": [back] })).await;
+    let found = async || {
+        let body = json!({ "text": "red", "scope": "all" });
+        let response = app.send(request(Method::POST, "/api/search").session(&anna).json(&body)).await;
+        assert_eq!(response.status, StatusCode::OK, "{:?}", response.body);
+        response.json()["assets"]
+            .as_array()
+            .expect("assets")
+            .iter()
+            .map(|asset| asset["id"].clone())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(found().await, Vec::<Value>::new());
+
+    let saved = go_back(&app, &anna, &before).await.saved_as.expect("saved");
+    assert_eq!(found().await, [json!(back)]);
+    go_back(&app, &anna, &saved).await;
+
+    assert_eq!(found().await, Vec::<Value>::new());
+}
+
+#[tokio::test]
+async fn bursts_lose_what_is_lost_and_take_in_what_arrived() {
+    let app = TestApp::new();
+    let anna = app.sign_up("anna", true).await;
+    let mut camera = Camera::new();
+    let mut burst = Vec::new();
+    for _ in 0..3 {
+        burst.push(app.upload(&anna, "photo", &camera.shoot()).await);
+    }
+    let stacked = async |frames: &[Uuid]| {
+        for frame in frames {
+            app.sql("UPDATE assets SET burst_id = 'b' WHERE id = ?1", [frame.to_string()]).await;
+        }
+        app.store()
+            .write(|tx| {
+                let library = tx.query_row("SELECT id FROM libraries", [], |row| db::uuid(row, 0))?;
+                Ok::<_, crate::error::Error>(db::stacks::restack_burst(tx, library, "b", 0)?)
+            })
+            .await
+            .expect("stacked");
+    };
+    stacked(&burst).await;
+    let before = snapshot(&app).await;
+    delete_for_good(&app, &anna, &burst[..1]).await;
+    let fourth = app.upload(&anna, "photo", &camera.shoot()).await;
+    stacked(&[fourth]).await;
+
+    go_back(&app, &anna, &before).await;
+
+    assert_eq!(app.query_i64("SELECT count(*) FROM stacks", []).await, 1);
+    assert_eq!(app.query_i64("SELECT count(*) FROM assets WHERE stack_id IS NOT NULL", []).await, 3);
+    assert_ne!(app.query_text("SELECT key_asset_id FROM stacks").await, burst[0].to_string());
+}
+
+#[tokio::test]
+async fn an_import_from_immich_fetches_lost_photos_again() {
+    let app = TestApp::new();
+    let anna = app.sign_up("anna", true).await;
+    let mut camera = Camera::new();
+    let (lost, kept) =
+        (app.upload(&anna, "photo", &camera.shoot()).await, app.upload(&anna, "photo", &camera.shoot()).await);
+    app.sql(
+        "INSERT INTO immich_sources (id, user_id, base_url, api_key, immich_user_id, immich_user_name, created_at, \
+         updated_at) VALUES ('s', ?1, 'http://nas:2283', x'00', 'i', 'Anna', 0, 0)",
+        [anna.id.clone()],
+    )
+    .await;
+    for (immich, asset) in [("i1", lost), ("i2", kept)] {
+        app.sql(
+            "INSERT INTO immich_assets (source_id, immich_id, favourite, archived) VALUES ('s', ?1, 0, 0)",
+            [immich],
+        )
+        .await;
+        app.sql(
+            "INSERT INTO asset_keys (kind, scope, key, asset_id, created_at) VALUES ('immich', 's', ?1, ?2, 0)",
+            [immich.to_owned(), asset.to_string()],
+        )
+        .await;
+        app.sql(
+            "INSERT INTO immich_applied (source_id, asset_id, favourite, archived) VALUES ('s', ?1, 0, 0)",
+            [asset.to_string()],
+        )
+        .await;
+    }
+    let before = snapshot(&app).await;
+    delete_for_good(&app, &anna, &[lost]).await;
+
+    go_back(&app, &anna, &before).await;
+
+    assert_eq!(app.query_text("SELECT group_concat(immich_id) FROM immich_assets").await, "i2");
+    assert_eq!(app.query_text("SELECT group_concat(asset_id) FROM immich_applied").await, kept.to_string());
+}
+
+/// The files of the database as a power cut leaves them.
+fn power_cut(database: &Path) -> (TempDir, Store) {
+    let dir = tempfile::tempdir().expect("temporary directory");
+    for end in ["", "-wal"] {
+        let from = format!("{}{end}", database.display());
+        if Path::new(&from).exists() {
+            std::fs::copy(from, dir.path().join(format!("elea.sqlite{end}"))).expect("copy");
+        }
+    }
+    let store = Store::open(&dir.path().join("elea.sqlite")).expect("the database opens");
+    (dir, store)
+}
+
+#[tokio::test]
+async fn a_power_cut_leaves_the_old_state_or_the_new_one() {
+    let app = TestApp::new();
+    let anna = app.sign_up("anna", true).await;
+    let mut camera = Camera::new();
+    let photo = app.upload(&anna, "photo", &camera.shoot()).await;
+    run(&app, &anna, json!({ "type": "setCaption", "assetId": photo, "caption": "then" })).await;
+    let name = snapshot(&app).await;
+    run(&app, &anna, json!({ "type": "setCaption", "assetId": photo, "caption": "now" })).await;
+    let data = app.state().config().data_dir.clone();
+    let (database, storage) = (app.state().config().database_path(), app.state().storage().clone());
+    let copy = Copy::of(&data.join("snapshots").join(&name), &data).expect("a copy");
+    let caption = |store: &Store| {
+        store.exclusively(|conn| {
+            conn.query_row("SELECT caption FROM assets", [], |row| row.get::<_, String>(0)).expect("caption")
+        })
+    };
+
+    let (before, after) = app.store().exclusively(|conn| {
+        beside(conn, &copy.path, |conn| {
+            // Pages go to the disk before the commit, as in a large library.
+            conn.execute_batch("PRAGMA cache_size = 1; PRAGMA cache_spill = 1")?;
+            let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+            let input = Input { made_at: db::now(), damaged: Vec::new(), now: db::now() };
+            go(&tx, &storage, &input, ALBUM)?;
+            let before = power_cut(&database);
+            tx.commit()?;
+            Ok::<_, RestoreError>((before, power_cut(&database)))
+        })
+        .expect("went back")
+    });
+
+    assert_eq!((caption(&before.1), caption(&after.1)), ("now".to_owned(), "then".to_owned()));
+}
+
+/// Going back has to say for every table whose word counts. Whoever adds one decides that here and in the module.
+#[tokio::test]
+async fn every_table_is_decided_about() {
+    /// Rows come from the snapshot, some with exceptions the module explains.
+    const FROM_THE_SNAPSHOT: &[&str] = &[
+        "album_assets",
+        "albums",
+        "asset_keys",
+        "assets",
+        "blobs",
+        "dismissed_faces",
+        "duplicate_checks",
+        "duplicate_groups",
+        "duplicate_members",
+        "edits",
+        "embeddings",
+        "face_former_people",
+        "face_rejections",
+        "face_scans",
+        "faces",
+        "immich_album_assets",
+        "immich_albums",
+        "immich_applied",
+        "immich_assets",
+        "libraries",
+        "library_members",
+        "people",
+        "people_alike",
+        "people_apart",
+        "replaced_corrections",
+        "replaced_edits",
+        "resources",
+        "stacks",
+        "trash_notice_assets",
+        "trash_notices",
+    ];
+    /// Rows stay as they are, except those that lead nowhere afterwards.
+    const FROM_THE_PRESENT: &[&str] = &[
+        "album_link_grants",
+        "album_links",
+        "alerts",
+        "alerts_seen",
+        "blob_checks",
+        "commands",
+        "contribution_rules",
+        "deleted_files",
+        "device_backups",
+        "devices",
+        "file_removals",
+        "immich_sources",
+        "invitations",
+        "jobs",
+        "library_invitations",
+        "nightly",
+        "notices_off",
+        "oidc_identities",
+        "oidc_providers",
+        "passkeys",
+        "place_dataset",
+        "places",
+        "sequence",
+        "sessions",
+        "settings",
+        "sync_horizon",
+        "uploads",
+        "users",
+    ];
+    /// Emptied: they tell what became of rows since, to clients that now start over and to people who undo.
+    const EMPTIED: &[&str] = &[
+        "album_deletions",
+        "album_departures",
+        "asset_departures",
+        "face_departures",
+        "member_departures",
+        "people_edit_apart",
+        "people_edit_faces",
+        "people_edit_former_people",
+        "people_edit_people",
+        "people_edit_places",
+        "people_edit_rejections",
+        "people_edits",
+        "person_departures",
+        "stack_deletions",
+    ];
+    let app = TestApp::new();
+    let tables: Vec<String> = app
+        .store()
+        .read(|conn| {
+            let mut statement = conn.prepare(
+                "SELECT name FROM pragma_table_list WHERE schema = 'main' AND type = 'table' AND name NOT LIKE 'sqlite_%' \
+                 ORDER BY name",
+            )?;
+            let names = statement.query_map([], |row| row.get(0))?.collect::<Result<_, _>>()?;
+            Ok::<_, crate::store::Error>(names)
+        })
+        .await
+        .expect("tables");
+
+    let mut decided = [FROM_THE_SNAPSHOT, FROM_THE_PRESENT, EMPTIED].concat();
+    decided.sort_unstable();
+    assert_eq!(decided, tables);
+}

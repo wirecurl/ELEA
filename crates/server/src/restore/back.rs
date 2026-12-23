@@ -1,0 +1,586 @@
+//! Going back to a snapshot: the library takes the state it had then, in one transaction on the running database.
+//!
+//! The snapshot decides about the library: which assets there are and in which library, their captions, favourites,
+//! corrections, edits, stacks, albums and people, the shared library with its members, and the trash. The present decides
+//! about everything that lets somebody in or belongs to the running server: accounts, passwords, sessions, devices,
+//! invitations, sign-in providers, settings, import sources, uploads in progress and jobs. So going back never lets
+//! anybody in who was locked out since.
+//!
+//! No original is deleted. Assets that arrived after the snapshot stay; those the snapshot lists whose files were
+//! deleted for good since are left out, and their owners' devices sign in again and send them if they still can.
+
+use std::collections::BTreeSet;
+use std::path::Path;
+
+use elea_protocol::SnapshotChanges;
+use rusqlite::{Connection, OptionalExtension, params};
+use uuid::Uuid;
+
+use super::RestoreError;
+use crate::db;
+use crate::db::removals::Removal;
+use crate::jobs::{self, Derive, DrawEdit, Job, Priority};
+use crate::storage::{Sha256, Storage};
+
+/// The name the snapshot is attached under, beside the running database, which is `main`.
+pub(super) const ATTACHED: &str = "snapshot";
+
+/// What going back needs to know besides the two databases.
+#[derive(Debug, Clone)]
+pub(super) struct Input {
+    /// When the snapshot was made.
+    pub made_at: i64,
+    /// Originals the present no longer refers to and that were read and found damaged.
+    pub damaged: Vec<Sha256>,
+    pub now: i64,
+}
+
+/// The originals the snapshot refers to and the present does not.
+pub(super) fn dropped_since(conn: &Connection) -> rusqlite::Result<Vec<(Sha256, u64)>> {
+    let mut statement = conn.prepare(
+        "SELECT sha256, size FROM snapshot.blobs WHERE sha256 NOT IN (SELECT sha256 FROM main.blobs) ORDER BY sha256",
+    )?;
+    statement.query_map([], |row| Ok((db::assets::sha256(row, 0)?, db::unsigned(1, row.get(1)?)?)))?.collect()
+}
+
+/// Works out in temporary tables what becomes of every asset, and counts it. Changes nothing.
+///
+/// - `back_gone`: assets of the snapshot none of whose files is left.
+/// - `back_since`: assets the snapshot does not have, with the library they go to. `deleted` marks those that were
+///   there before the snapshot was made and deleted by then, which only going back brought to the present.
+/// - `back_links`: album links that end.
+/// - `back_devices`: devices that sent files of `back_gone`.
+pub(super) fn plan(conn: &Connection, storage: &Storage, input: &Input) -> Result<SnapshotChanges, RestoreError> {
+    check_related(conn)?;
+    conn.execute_batch(
+        "CREATE TEMP TABLE back_lost (sha256 TEXT PRIMARY KEY) WITHOUT ROWID; \
+         CREATE TEMP TABLE back_gone (id TEXT PRIMARY KEY) WITHOUT ROWID; \
+         CREATE TEMP TABLE back_since (id TEXT PRIMARY KEY, library_id TEXT NOT NULL, holder TEXT NOT NULL, \
+           deleted INTEGER NOT NULL) WITHOUT ROWID; \
+         CREATE TEMP TABLE back_links (id TEXT PRIMARY KEY) WITHOUT ROWID; \
+         CREATE TEMP TABLE back_devices (id TEXT PRIMARY KEY) WITHOUT ROWID;",
+    )?;
+    let mut lost = conn.prepare("INSERT INTO back_lost (sha256) VALUES (?1)")?;
+    for (sha256, size) in dropped_since(conn)? {
+        if input.damaged.contains(&sha256) || !storage.holds(sha256, size)? {
+            lost.execute([sha256.to_string()])?;
+        }
+    }
+    drop(lost);
+    conn.execute(
+        "INSERT INTO back_gone SELECT asset_id FROM snapshot.resources \
+         WHERE asset_id NOT IN (SELECT id FROM main.assets) GROUP BY asset_id \
+         HAVING sum(blob_sha256 NOT IN (SELECT sha256 FROM back_lost)) = 0",
+        [],
+    )?;
+    // What came into the shared library since stays there only if nobody sees it who does not see it now.
+    let shared: Option<String> = conn
+        .query_row(
+            "SELECT s.id FROM snapshot.libraries s JOIN main.libraries l ON l.id = s.id WHERE s.kind = 'shared' \
+             AND NOT EXISTS (SELECT 1 FROM snapshot.library_members m WHERE m.library_id = s.id AND m.user_id NOT IN \
+               (SELECT user_id FROM main.library_members WHERE library_id = s.id))",
+            [],
+            |row| row.get(0),
+        )
+        .optional()?;
+    conn.execute(
+        "INSERT INTO back_since \
+         SELECT a.id, \
+           CASE WHEN l.kind = 'personal' THEN l.id \
+             WHEN l.id = ?1 AND EXISTS (SELECT 1 FROM snapshot.library_members m \
+               WHERE m.library_id = ?1 AND m.user_id = a.contributor_id) THEN l.id \
+             ELSE (SELECT p.id FROM main.libraries p WHERE p.kind = 'personal' AND p.owner_id = a.contributor_id) END, \
+           coalesce(l.owner_id, a.contributor_id), a.created_at < ?2 \
+         FROM main.assets a JOIN main.libraries l ON l.id = a.library_id \
+         WHERE a.id NOT IN (SELECT id FROM snapshot.assets)",
+        params![shared, input.made_at],
+    )?;
+    // The same files in another asset the holder gets back, such as what they took along when they left the shared
+    // library, or a photo sent again after it was deleted.
+    conn.execute(
+        "DELETE FROM back_since WHERE id IN (SELECT n.id FROM back_since n JOIN main.assets a ON a.id = n.id \
+         WHERE NOT EXISTS (SELECT 1 FROM main.resources r WHERE r.asset_id = n.id AND NOT EXISTS ( \
+           SELECT 1 FROM snapshot.resources s JOIN snapshot.assets o ON o.id = s.asset_id \
+             JOIN snapshot.library_members m ON m.library_id = o.library_id AND m.user_id = n.holder \
+           WHERE s.blob_sha256 = r.blob_sha256 AND o.id NOT IN (SELECT id FROM back_gone) \
+             AND (o.trashed_at IS NULL OR a.trashed_at IS NOT NULL))))",
+        [],
+    )?;
+    conn.execute(
+        "INSERT INTO back_links SELECT l.id FROM main.album_links l JOIN main.albums al ON al.id = l.album_id \
+         WHERE al.id NOT IN (SELECT id FROM snapshot.albums) OR EXISTS ( \
+           SELECT 1 FROM snapshot.album_assets e JOIN snapshot.assets a ON a.id = e.asset_id \
+             JOIN snapshot.library_members m ON m.library_id = a.library_id AND m.user_id = al.user_id \
+           WHERE e.album_id = al.id AND a.trashed_at IS NULL AND a.id NOT IN (SELECT id FROM back_gone) \
+             AND NOT EXISTS (SELECT 1 FROM main.album_assets e2 JOIN main.assets a2 ON a2.id = e2.asset_id \
+               JOIN main.library_members m2 ON m2.library_id = a2.library_id AND m2.user_id = al.user_id \
+               WHERE e2.album_id = al.id AND e2.asset_id = a.id AND a2.trashed_at IS NULL)) \
+         OR EXISTS (SELECT 1 FROM main.album_assets e JOIN main.edits d ON d.asset_id = e.asset_id \
+           JOIN snapshot.assets a ON a.id = e.asset_id \
+           WHERE e.album_id = al.id AND d.settings IS NOT \
+             (SELECT s.settings FROM snapshot.edits s WHERE s.asset_id = e.asset_id))",
+        [],
+    )?;
+    conn.execute(
+        "INSERT INTO back_devices SELECT DISTINCT k.scope FROM snapshot.asset_keys k JOIN main.devices d ON d.id = k.scope \
+         WHERE k.kind = 'device_local' AND d.revoked_at IS NULL AND k.asset_id IN (SELECT id FROM back_gone)",
+        [],
+    )?;
+    count(conn)
+}
+
+/// Refuses a snapshot of another library, whose accounts are other people's.
+fn check_related(conn: &Connection) -> Result<(), RestoreError> {
+    let related: bool = conn.query_row(
+        "SELECT EXISTS (SELECT 1 FROM snapshot.users WHERE id IN (SELECT id FROM main.users)) \
+         AND NOT EXISTS (SELECT 1 FROM snapshot.users s JOIN main.users u ON u.username = s.username WHERE u.id <> s.id)",
+        [],
+        |row| row.get(0),
+    )?;
+    if related { Ok(()) } else { Err(RestoreError::OtherLibrary) }
+}
+
+fn count(conn: &Connection) -> Result<SnapshotChanges, RestoreError> {
+    let one = |sql: &str| conn.query_row(sql, [], |row| db::unsigned(0, row.get(0)?));
+    Ok(SnapshotChanges {
+        photos_back: one("SELECT count(*) FROM snapshot.assets s LEFT JOIN main.assets a ON a.id = s.id \
+             WHERE s.trashed_at IS NULL AND s.primary_resource_id IS NOT NULL AND s.id NOT IN (SELECT id FROM back_gone) \
+               AND (a.id IS NULL OR a.trashed_at IS NOT NULL)")?,
+        photos_since: one("SELECT count(*) FROM back_since n JOIN main.assets a ON a.id = n.id \
+             WHERE NOT n.deleted AND a.trashed_at IS NULL AND a.primary_resource_id IS NOT NULL")?,
+        photos_changed: one("SELECT count(*) FROM snapshot.assets s JOIN main.assets a ON a.id = s.id \
+             WHERE s.trashed_at IS NULL AND a.trashed_at IS NULL AND s.primary_resource_id IS NOT NULL AND \
+               (s.library_id, s.caption, s.favourite, s.archived, s.captured_local, s.captured_offset, s.latitude, \
+                s.longitude, s.display, (SELECT settings FROM snapshot.edits WHERE asset_id = s.id)) IS NOT \
+               (a.library_id, a.caption, a.favourite, a.archived, a.captured_local, a.captured_offset, a.latitude, \
+                a.longitude, a.display, (SELECT settings FROM main.edits WHERE asset_id = a.id))")?,
+        photos_trashed: one("SELECT (SELECT count(*) FROM snapshot.assets s JOIN main.assets a ON a.id = s.id \
+               WHERE s.trashed_at IS NOT NULL AND a.trashed_at IS NULL AND a.primary_resource_id IS NOT NULL) \
+             + (SELECT count(*) FROM back_since n JOIN main.assets a ON a.id = n.id \
+               WHERE n.deleted AND a.trashed_at IS NULL AND a.primary_resource_id IS NOT NULL)")?,
+        photos_lost: one(
+            "SELECT count(*) FROM snapshot.assets WHERE id IN (SELECT id FROM back_gone) AND trashed_at IS NULL",
+        )?,
+        albums_back: one("SELECT count(*) FROM snapshot.albums WHERE id NOT IN (SELECT id FROM main.albums)")?,
+        albums_undone: one("SELECT count(*) FROM main.albums WHERE id NOT IN (SELECT id FROM snapshot.albums)")?,
+        links_ended: one("SELECT count(*) FROM back_links")?,
+        devices_signed_out: one("SELECT count(*) FROM back_devices")?,
+    })
+}
+
+/// Goes back, in the caller's transaction on the running database. Each contributor gets an album called
+/// `album_name` with what arrived from them since.
+pub(super) fn go(
+    conn: &Connection,
+    storage: &Storage,
+    input: &Input,
+    album_name: &str,
+) -> Result<SnapshotChanges, RestoreError> {
+    // Rows go in in any order; the commit checks that every reference holds.
+    conn.execute_batch("PRAGMA defer_foreign_keys = ON")?;
+    let changes = plan(conn, storage, input)?;
+    let now = input.now;
+    users(conn)?;
+    let to_render = to_render(conn)?;
+    let to_refresh = ids(
+        conn,
+        "SELECT DISTINCT r.asset_id FROM main.resources r JOIN snapshot.assets s ON s.id = r.asset_id \
+         WHERE NOT EXISTS (SELECT 1 FROM snapshot.resources o WHERE o.asset_id = r.asset_id \
+           AND o.blob_sha256 = r.blob_sha256)",
+    )?;
+    let faces_deleted: bool = conn.query_row(
+        "SELECT NOT faces_enabled AND NOT EXISTS (SELECT 1 FROM main.faces WHERE vector IS NOT NULL) \
+           AND NOT EXISTS (SELECT 1 FROM main.face_scans) FROM main.settings",
+        [],
+        |row| row.get(0),
+    )?;
+    forget_replaced(conn)?;
+    libraries(conn)?;
+    assets(conn, now)?;
+    let to_draw = edits(conn)?;
+    albums(conn)?;
+    imports(conn)?;
+    people(conn)?;
+    said_about_photos(conn)?;
+    sent_again(conn, now)?;
+    let mut bursts = bursts(conn)?;
+    for asset in &to_refresh {
+        let refreshed = db::assets::refresh(conn, *asset)?;
+        let of_asset = [refreshed.old_burst, refreshed.new_burst];
+        bursts.extend(of_asset.into_iter().flatten().map(|burst| (refreshed.library, burst)));
+    }
+    for (library, burst) in bursts {
+        db::stacks::restack_burst(conn, library, &burst, now)?;
+    }
+    if faces_deleted {
+        db::faces::delete_derived(conn, now)?;
+    }
+    let people = ids(conn, "SELECT id FROM main.people")?;
+    db::people::settle(conn, people, now)?;
+    since_albums(conn, album_name, now)?;
+    files(conn, now)?;
+    for asset in to_render.iter().chain(&to_refresh) {
+        jobs::enqueue(conn, &Job::Derive(Derive { asset: *asset }), Priority::Backlog).map_err(internal)?;
+    }
+    for asset in to_draw {
+        jobs::enqueue(conn, &Job::DrawEdit(DrawEdit { asset }), Priority::Backlog).map_err(internal)?;
+    }
+    for job in [Job::RemoveFiles, Job::FindPlaces, Job::FindDuplicates, Job::Embed, Job::FindFaces] {
+        jobs::enqueue(conn, &job, Priority::Backlog).map_err(internal)?;
+    }
+    let ahead: i64 = conn.query_row("SELECT value FROM snapshot.sequence", [], |row| row.get(0))?;
+    db::sync::start_over(conn, ahead)?;
+    conn.execute_batch(
+        "DROP TABLE temp.back_lost; DROP TABLE temp.back_gone; DROP TABLE temp.back_since; \
+         DROP TABLE temp.back_links; DROP TABLE temp.back_devices;",
+    )?;
+    Ok(changes)
+}
+
+fn internal(error: crate::error::Error) -> RestoreError {
+    RestoreError::Other(error.into())
+}
+
+fn ids(conn: &Connection, sql: &str) -> rusqlite::Result<Vec<Uuid>> {
+    conn.prepare(sql)?.query_map([], |row| db::uuid(row, 0))?.collect()
+}
+
+/// The columns of `table`, quoted.
+fn columns(conn: &Connection, table: &str) -> rusqlite::Result<Vec<String>> {
+    let mut statement = conn.prepare("SELECT name FROM pragma_table_info(?1, 'main')")?;
+    statement.query_map([table], |row| Ok(format!("\"{}\"", row.get::<_, String>(0)?)))?.collect()
+}
+
+/// Copies the rows `s` of the snapshot's `table` that meet `condition`; one that is there already stays as it is.
+fn copy(conn: &Connection, table: &str, condition: &str) -> rusqlite::Result<()> {
+    let columns = columns(conn, table)?.join(", ");
+    conn.execute(
+        &format!(
+            "INSERT INTO main.{table} ({columns}) SELECT {columns} FROM snapshot.{table} AS s WHERE {condition} \
+             ON CONFLICT DO NOTHING"
+        ),
+        [],
+    )?;
+    Ok(())
+}
+
+/// Like [`copy`] for a table with an `id`, giving a row that is there already the values of the snapshot.
+fn copy_over(conn: &Connection, table: &str, condition: &str) -> rusqlite::Result<()> {
+    let columns = columns(conn, table)?;
+    let set: Vec<String> = columns
+        .iter()
+        .filter(|column| *column != "\"id\"")
+        .map(|column| format!("{column} = excluded.{column}"))
+        .collect();
+    let (columns, set) = (columns.join(", "), set.join(", "));
+    conn.execute(
+        &format!(
+            "INSERT INTO main.{table} ({columns}) SELECT {columns} FROM snapshot.{table} AS s WHERE {condition} \
+             ON CONFLICT (id) DO UPDATE SET {set}"
+        ),
+        [],
+    )?;
+    Ok(())
+}
+
+/// Accounts are never deleted, so the snapshot knows one the present does not only when the present comes from an
+/// older backup. Such an account comes back with its ways to sign in.
+fn users(conn: &Connection) -> rusqlite::Result<()> {
+    conn.execute_batch(
+        "CREATE TEMP TABLE back_users AS SELECT id FROM snapshot.users WHERE id NOT IN (SELECT id FROM main.users)",
+    )?;
+    copy(conn, "users", "s.id IN (SELECT id FROM back_users)")?;
+    copy(conn, "libraries", "s.kind = 'personal' AND s.owner_id IN (SELECT id FROM back_users)")?;
+    copy(
+        conn,
+        "library_members",
+        "s.user_id IN (SELECT id FROM back_users) AND s.library_id IN (SELECT id FROM main.libraries WHERE kind = 'personal')",
+    )?;
+    copy(conn, "passkeys", "s.user_id IN (SELECT id FROM back_users)")?;
+    copy(
+        conn,
+        "oidc_identities",
+        "s.user_id IN (SELECT id FROM back_users) AND s.provider_id IN (SELECT id FROM main.oidc_providers)",
+    )?;
+    conn.execute_batch("DROP TABLE temp.back_users")
+}
+
+/// Assets whose thumbnail and preview are missing or show something else, once the snapshot's rows are in place.
+fn to_render(conn: &Connection) -> rusqlite::Result<Vec<Uuid>> {
+    ids(
+        conn,
+        "SELECT s.id FROM snapshot.assets s LEFT JOIN main.assets a ON a.id = s.id \
+         WHERE s.primary_resource_id IS NOT NULL AND s.id NOT IN (SELECT id FROM back_gone) \
+           AND (a.id IS NULL OR a.thumbhash IS NULL OR a.display <> s.display)",
+    )
+}
+
+/// Empties the tables whose rows all come from the snapshot, and the notes how to undo changes made since.
+fn forget_replaced(conn: &Connection) -> rusqlite::Result<()> {
+    conn.execute_batch(
+        "DELETE FROM main.trash_notice_assets; DELETE FROM main.trash_notices; \
+         DELETE FROM main.duplicate_members; DELETE FROM main.duplicate_groups; DELETE FROM main.duplicate_checks; \
+         DELETE FROM main.people_alike; DELETE FROM main.people_apart; \
+         DELETE FROM main.face_rejections; DELETE FROM main.face_former_people; DELETE FROM main.face_scans; \
+         DELETE FROM main.faces; DELETE FROM main.people; \
+         DELETE FROM main.people_edit_faces; DELETE FROM main.people_edit_people; \
+         DELETE FROM main.people_edit_places; DELETE FROM main.people_edit_former_people; \
+         DELETE FROM main.dismissed_faces WHERE asset_id NOT IN (SELECT id FROM back_since); \
+         DELETE FROM main.people_edit_rejections; DELETE FROM main.people_edit_apart; DELETE FROM main.people_edits; \
+         DELETE FROM main.replaced_corrections; DELETE FROM main.replaced_edits; \
+         UPDATE main.assets SET stack_id = NULL WHERE stack_id IS NOT NULL; DELETE FROM main.stacks;",
+    )
+}
+
+/// The shared library and its members as they were. Pending invitations and rules stay for those they still fit.
+fn libraries(conn: &Connection) -> rusqlite::Result<()> {
+    conn.execute_batch(
+        "DELETE FROM main.library_members WHERE library_id IN (SELECT id FROM main.libraries WHERE kind = 'shared'); \
+         DELETE FROM main.libraries \
+           WHERE kind = 'shared' AND id NOT IN (SELECT id FROM snapshot.libraries WHERE kind = 'shared');",
+    )?;
+    copy_over(conn, "libraries", "s.kind = 'shared'")?;
+    copy(conn, "library_members", "s.library_id IN (SELECT id FROM main.libraries WHERE kind = 'shared')")?;
+    conn.execute_batch(
+        "DELETE FROM main.library_invitations AS i WHERE library_id NOT IN (SELECT id FROM main.libraries) OR EXISTS \
+           (SELECT 1 FROM main.library_members m WHERE m.library_id = i.library_id AND m.user_id = i.user_id); \
+         DELETE FROM main.contribution_rules WHERE user_id NOT IN (SELECT m.user_id FROM main.library_members m \
+           JOIN main.libraries l ON l.id = m.library_id WHERE l.kind = 'shared');",
+    )
+}
+
+fn assets(conn: &Connection, now: i64) -> rusqlite::Result<()> {
+    conn.execute_batch(
+        "CREATE TEMP TABLE back_shown AS SELECT a.id, a.thumbhash, a.phash FROM main.assets a \
+           JOIN snapshot.assets s ON s.id = a.id WHERE a.display = s.display AND a.thumbhash IS NOT NULL; \
+         CREATE TEMP TABLE back_dropped AS SELECT id FROM main.assets \
+           WHERE id NOT IN (SELECT id FROM snapshot.assets) AND id NOT IN (SELECT id FROM back_since); \
+         DELETE FROM main.album_assets WHERE asset_id NOT IN (SELECT id FROM back_since); \
+         DELETE FROM main.asset_keys WHERE asset_id IN (SELECT id FROM back_dropped); \
+         DELETE FROM main.immich_applied WHERE asset_id NOT IN (SELECT id FROM back_since); \
+         DELETE FROM main.embeddings WHERE asset_id IN (SELECT id FROM back_dropped); \
+         DELETE FROM main.resources WHERE asset_id IN (SELECT id FROM back_dropped); \
+         DELETE FROM main.assets WHERE id IN (SELECT id FROM back_dropped);",
+    )?;
+    copy(
+        conn,
+        "blobs",
+        "EXISTS (SELECT 1 FROM snapshot.resources r WHERE r.blob_sha256 = s.sha256 \
+           AND r.asset_id NOT IN (SELECT id FROM back_gone))",
+    )?;
+    copy_over(conn, "assets", "s.id NOT IN (SELECT id FROM back_gone)")?;
+    // What the server knows about a file only grew since, so rows that are there stay.
+    copy(conn, "resources", "s.asset_id NOT IN (SELECT id FROM back_gone)")?;
+    conn.execute_batch(
+        "UPDATE main.assets SET primary_resource_id = (SELECT r.id FROM snapshot.resources s \
+             JOIN main.resources r ON r.asset_id = s.asset_id AND r.blob_sha256 = s.blob_sha256 \
+             WHERE s.id = main.assets.primary_resource_id) \
+           WHERE primary_resource_id IS NOT NULL AND primary_resource_id NOT IN (SELECT id FROM main.resources); \
+         UPDATE main.assets SET thumbhash = b.thumbhash, phash = b.phash FROM temp.back_shown b \
+           WHERE main.assets.id = b.id; \
+         UPDATE main.assets SET library_id = n.library_id FROM temp.back_since n WHERE main.assets.id = n.id; \
+         DROP TABLE temp.back_shown;",
+    )?;
+    // The time in the trash starts anew, so going back never leads straight to deleting for good.
+    conn.execute(
+        "UPDATE main.assets SET trashed_at = ?1, trashed_by = coalesce(trashed_by, contributor_id) \
+         WHERE trashed_at IS NOT NULL OR id IN (SELECT id FROM back_since WHERE deleted)",
+        [now],
+    )?;
+    // The numbers of places are those of one version of their list.
+    let same_places: bool = conn.query_row(
+        "SELECT (SELECT version FROM main.place_dataset) IS (SELECT version FROM snapshot.place_dataset)",
+        [],
+        |row| row.get(0),
+    )?;
+    let outdated = if same_places { "NOT IN (SELECT id FROM main.places)" } else { "IS NOT NULL" };
+    conn.execute(
+        &format!(
+            "UPDATE main.assets SET place_id = NULL, place_checked = 0 \
+             WHERE id IN (SELECT id FROM snapshot.assets) AND place_id {outdated}"
+        ),
+        [],
+    )?;
+    copy(conn, "embeddings", "s.asset_id IN (SELECT id FROM main.assets)")
+}
+
+/// The edits of photos the snapshot has, and those of which there is something to draw or to remove. A photo shows what
+/// it did until its edit is drawn anew, since the pictures the snapshot knows may be gone.
+fn edits(conn: &Connection) -> rusqlite::Result<Vec<Uuid>> {
+    let changed = ids(
+        conn,
+        "SELECT a.id FROM snapshot.assets a JOIN main.assets m ON m.id = a.id \
+           LEFT JOIN snapshot.edits s ON s.asset_id = a.id LEFT JOIN main.edits e ON e.asset_id = a.id \
+         WHERE s.settings IS NOT e.settings",
+    )?;
+    conn.execute(
+        "DELETE FROM main.edits WHERE asset_id IN (SELECT id FROM snapshot.assets) \
+           AND asset_id NOT IN (SELECT asset_id FROM snapshot.edits)",
+        [],
+    )?;
+    conn.execute(
+        "INSERT INTO main.edits (asset_id, settings, state) SELECT asset_id, settings, 'pending' FROM snapshot.edits \
+           WHERE asset_id IN (SELECT id FROM main.assets) \
+         ON CONFLICT (asset_id) DO UPDATE SET settings = excluded.settings, \
+           state = iif(rendered_settings IS excluded.settings, 'ready', 'pending') WHERE settings <> excluded.settings",
+        [],
+    )?;
+    Ok(changed)
+}
+
+/// Keys of the present win: a phone that signed in again since knows its photos by them.
+fn albums(conn: &Connection) -> rusqlite::Result<()> {
+    copy(
+        conn,
+        "asset_keys",
+        "s.asset_id IN (SELECT id FROM main.assets) AND CASE s.kind \
+           WHEN 'device_local' THEN s.scope IN (SELECT id FROM main.devices) \
+           WHEN 'immich' THEN s.scope IN (SELECT id FROM main.immich_sources) ELSE 1 END",
+    )?;
+    conn.execute_batch(
+        "DELETE FROM main.album_links WHERE id IN (SELECT id FROM back_links); \
+         DELETE FROM main.immich_album_assets; DELETE FROM main.immich_albums; \
+         DELETE FROM main.album_assets WHERE album_id NOT IN (SELECT id FROM snapshot.albums); \
+         DELETE FROM main.albums WHERE id NOT IN (SELECT id FROM snapshot.albums);",
+    )?;
+    copy_over(conn, "albums", "1")?;
+    copy(conn, "album_assets", "s.asset_id IN (SELECT id FROM main.assets)")?;
+    conn.execute(
+        "DELETE FROM main.album_assets WHERE asset_id IN (SELECT id FROM back_since) AND NOT EXISTS ( \
+           SELECT 1 FROM main.albums al JOIN main.assets a ON a.id = album_assets.asset_id \
+             JOIN main.library_members m ON m.library_id = a.library_id AND m.user_id = al.user_id \
+           WHERE al.id = album_assets.album_id)",
+        [],
+    )?;
+    Ok(())
+}
+
+/// What the import took from Immich. What it took of assets that are lost is forgotten, so it takes them again.
+fn imports(conn: &Connection) -> rusqlite::Result<()> {
+    let source = "s.source_id IN (SELECT id FROM main.immich_sources)";
+    copy(conn, "immich_assets", source)?;
+    conn.execute(
+        "DELETE FROM main.immich_assets WHERE (source_id, immich_id) IN (SELECT scope, key FROM snapshot.asset_keys \
+           WHERE kind = 'immich' AND asset_id IN (SELECT id FROM back_gone))",
+        [],
+    )?;
+    copy(conn, "immich_applied", &format!("{source} AND s.asset_id IN (SELECT id FROM main.assets)"))?;
+    copy(conn, "immich_albums", source)?;
+    copy(conn, "immich_album_assets", source)
+}
+
+/// Faces of assets that arrived since are looked for again: the people they were given to may not exist any more. What
+/// is not a face stays that, but there is no command left to undo it.
+fn people(conn: &Connection) -> rusqlite::Result<()> {
+    let asset = "s.asset_id IN (SELECT id FROM main.assets)";
+    let face = "s.face_id IN (SELECT id FROM main.faces)";
+    copy(conn, "people", "1")?;
+    copy(conn, "faces", asset)?;
+    copy(conn, "dismissed_faces", asset)?;
+    conn.execute_batch(
+        "DELETE FROM main.dismissed_faces WHERE model = ''; UPDATE main.dismissed_faces SET edit_id = NULL",
+    )?;
+    copy(conn, "face_scans", asset)?;
+    copy(conn, "face_rejections", face)?;
+    copy(conn, "face_former_people", face)?;
+    copy(conn, "people_apart", "1")?;
+    copy(conn, "people_alike", "1")
+}
+
+/// Stacks, duplicates, notices about the trash and how to undo corrections and edits.
+fn said_about_photos(conn: &Connection) -> rusqlite::Result<()> {
+    let asset = "s.asset_id IN (SELECT id FROM main.assets)";
+    copy(conn, "stacks", "s.key_asset_id IN (SELECT id FROM main.assets)")?;
+    conn.execute(
+        "UPDATE main.assets SET stack_id = NULL WHERE stack_id IS NOT NULL \
+         AND stack_id NOT IN (SELECT id FROM main.stacks)",
+        [],
+    )?;
+    copy(conn, "duplicate_groups", "1")?;
+    copy(conn, "duplicate_members", asset)?;
+    copy(conn, "duplicate_checks", asset)?;
+    conn.execute_batch(
+        "CREATE TEMP TABLE back_single AS SELECT id FROM main.duplicate_groups \
+           WHERE (SELECT count(*) FROM main.duplicate_members m WHERE m.group_id = duplicate_groups.id) < 2 \
+             AND id IN (SELECT m.group_id FROM snapshot.duplicate_members m WHERE m.asset_id IN (SELECT id FROM back_gone)); \
+         DELETE FROM main.duplicate_members WHERE group_id IN (SELECT id FROM back_single); \
+         DELETE FROM main.duplicate_groups WHERE id IN (SELECT id FROM back_single); \
+         DROP TABLE temp.back_single;",
+    )?;
+    copy(conn, "trash_notices", "1")?;
+    copy(conn, "trash_notice_assets", "s.asset_id IS NULL OR s.asset_id IN (SELECT id FROM main.assets)")?;
+    let undoable = format!("{asset} AND s.command_id IN (SELECT id FROM main.commands)");
+    copy(conn, "replaced_corrections", &undoable)?;
+    copy(conn, "replaced_edits", &undoable)
+}
+
+/// Lets what is lost come back from where it once came: its records as deleted for good go, and the devices that sent
+/// it have to sign in again, since they count it as sent for as long as they are signed in.
+fn sent_again(conn: &Connection, now: i64) -> rusqlite::Result<()> {
+    let since = "sha256 IN (SELECT sha256 FROM snapshot.blobs) AND NOT EXISTS (SELECT 1 FROM snapshot.deleted_files s \
+                 WHERE s.user_id = d.user_id AND s.sha256 = d.sha256)";
+    conn.execute(
+        &format!(
+            "UPDATE main.users SET deleted_files_forgotten_at = ?1 \
+             WHERE id IN (SELECT d.user_id FROM main.deleted_files d WHERE {since})"
+        ),
+        [now],
+    )?;
+    conn.execute(&format!("DELETE FROM main.deleted_files AS d WHERE {since}"), [])?;
+    conn.execute("UPDATE main.devices SET revoked_at = ?1 WHERE id IN (SELECT id FROM back_devices)", [now])?;
+    Ok(())
+}
+
+/// The bursts that photos which arrived since belong to or lost photos belonged to.
+fn bursts(conn: &Connection) -> rusqlite::Result<BTreeSet<(Uuid, String)>> {
+    let mut statement = conn.prepare(
+        "SELECT a.library_id, a.burst_id FROM main.assets a JOIN back_since n ON n.id = a.id WHERE a.burst_id IS NOT NULL \
+         UNION SELECT s.library_id, s.burst_id FROM snapshot.assets s JOIN back_gone g ON g.id = s.id \
+           WHERE s.burst_id IS NOT NULL",
+    )?;
+    statement.query_map([], |row| Ok((db::uuid(row, 0)?, row.get(1)?)))?.collect()
+}
+
+fn since_albums(conn: &Connection, name: &str, now: i64) -> Result<(), RestoreError> {
+    let mut statement = conn.prepare(
+        "SELECT n.holder, n.id FROM back_since n JOIN main.assets a ON a.id = n.id \
+         WHERE a.trashed_at IS NULL AND a.primary_resource_id IS NOT NULL ORDER BY n.holder, n.id",
+    )?;
+    let since: Vec<(Uuid, Uuid)> =
+        statement.query_map([], |row| Ok((db::uuid(row, 0)?, db::uuid(row, 1)?)))?.collect::<Result<_, _>>()?;
+    for of_one in since.chunk_by(|a, b| a.0 == b.0) {
+        let album = Uuid::now_v7();
+        let assets: Vec<Uuid> = of_one.iter().map(|(_, asset)| *asset).collect();
+        db::albums::create(conn, of_one[0].0, album, name, now).map_err(internal)?;
+        db::albums::add(conn, album, &assets, now)?;
+    }
+    Ok(())
+}
+
+/// Files nothing refers to any more go the usual way, a day after this; files that are in use again stay.
+fn files(conn: &Connection, now: i64) -> rusqlite::Result<()> {
+    for asset in ids(conn, "SELECT id FROM back_dropped")? {
+        db::removals::queue(conn, Removal::Derived(asset), now)?;
+    }
+    conn.execute_batch(
+        "DROP TABLE temp.back_dropped; \
+         DELETE FROM main.file_removals WHERE (kind = 'original' AND key IN (SELECT sha256 FROM main.blobs)) \
+           OR (kind = 'derived' AND key IN (SELECT id FROM main.assets));",
+    )
+}
+
+/// Attaches the snapshot at `path` to `conn` for as long as `f` runs.
+pub(super) fn beside<T>(
+    conn: &mut Connection,
+    path: &Path,
+    f: impl FnOnce(&mut Connection) -> Result<T, RestoreError>,
+) -> Result<T, RestoreError> {
+    let path = path.to_str().ok_or_else(|| RestoreError::Unreadable("its path is not UTF-8".to_owned()))?;
+    conn.execute(&format!("ATTACH DATABASE ?1 AS {ATTACHED}"), [path])?;
+    let result = f(conn);
+    conn.execute_batch(&format!("DETACH DATABASE {ATTACHED}"))?;
+    result
+}
+
+#[cfg(test)]
+mod tests;

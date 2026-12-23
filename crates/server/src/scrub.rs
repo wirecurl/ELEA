@@ -61,7 +61,7 @@ async fn save(state: &AppState, found: Vec<(Sha256, Option<OriginalProblem>)>) -
         .await
 }
 
-fn kind(problem: &Problem) -> OriginalProblem {
+pub(crate) fn kind(problem: &Problem) -> OriginalProblem {
     match problem {
         Problem::Missing => OriginalProblem::Missing,
         Problem::Size { .. } => OriginalProblem::WrongSize,

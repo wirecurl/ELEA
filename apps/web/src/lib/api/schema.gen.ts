@@ -180,6 +180,22 @@ export interface paths {
         patch: operations["update_oidc_provider"];
         trace?: never;
     };
+    "/api/admin/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["show_restore"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/settings": {
         parameters: {
             query?: never;
@@ -238,6 +254,38 @@ export interface paths {
         get: operations["list_snapshots"];
         put?: never;
         post: operations["create_snapshot"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/snapshots/{name}/changes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["show_snapshot_changes"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/snapshots/{name}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["restore_snapshot"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3541,6 +3589,43 @@ export interface components {
          * @enum {string}
          */
         ResourceRole: "photo" | "video" | "audio" | "alternatePhoto" | "fullSizePhoto" | "fullSizeVideo" | "pairedVideo" | "fullSizePairedVideo" | "adjustmentData" | "adjustmentBasePhoto" | "adjustmentBaseVideo" | "adjustmentBasePairedVideo" | "photoProxy" | "sidecar";
+        /** @description Going back to a snapshot, or restoring one on a fresh server. */
+        Restore: {
+            changes?: components["schemas"]["SnapshotChanges"] | null;
+            /**
+             * Format: int64
+             * @description How many originals were checked, of how many.
+             */
+            checked: number;
+            /** @description Why it failed, as the `error` of an error body. */
+            error?: string | null;
+            /** Format: date-time */
+            finishedAt?: string | null;
+            /**
+             * Format: int64
+             * @description Originals the snapshot needs that are missing or damaged: why it failed, or what it was restored without.
+             */
+            missing: number;
+            /** @description The snapshot of the library as it was before; going back to it undoes this. Empty on a fresh server. */
+            savedAs?: string | null;
+            /** @description Whether stored secrets, such as the key of an Immich account, cannot be opened with the secret key. */
+            secretsSealed: boolean;
+            /** @description The file name of the snapshot; empty while idle. */
+            snapshot?: string | null;
+            state: components["schemas"]["RestoreState"];
+            /** Format: int64 */
+            toCheck: number;
+        };
+        /** @description Goes back to a snapshot. */
+        RestoreRequest: {
+            /** @description The name of the album each contributor gets with their photos that arrived after the snapshot. */
+            albumName: string;
+        };
+        /**
+         * @description Where going back to a snapshot, or restoring one on a fresh server, stands.
+         * @enum {string}
+         */
+        RestoreState: "idle" | "reading" | "checking" | "saving" | "switching" | "done" | "failed";
         /** @description A search of the assets a user sees by what they show. The filters narrow it like the timeline's. */
         SearchQuery: {
             /** @description The archive instead of the library. */
@@ -3686,6 +3771,7 @@ export interface components {
         };
         /** @description A snapshot of the database in the data directory's `snapshots` folder. */
         Snapshot: {
+            contents?: components["schemas"]["SnapshotContents"] | null;
             /**
              * Format: date-time
              * @description When it was started.
@@ -3698,6 +3784,66 @@ export interface components {
              * @description In bytes.
              */
             size: number;
+        };
+        /** @description What going back to a snapshot changes, compared with the library now. Photos stands for photos and videos. */
+        SnapshotChanges: {
+            /**
+             * Format: int64
+             * @description Albums that were deleted since and come back.
+             */
+            albumsBack: number;
+            /**
+             * Format: int64
+             * @description Albums that were made since and go.
+             */
+            albumsUndone: number;
+            /**
+             * Format: int64
+             * @description Phones and computers that have to sign in again, so they send lost photos again.
+             */
+            devicesSignedOut: number;
+            /**
+             * Format: int64
+             * @description Album links that end, since their album goes or would show more than it does now.
+             */
+            linksEnded: number;
+            /**
+             * Format: int64
+             * @description Photos that are in the trash or deleted now and come back.
+             */
+            photosBack: number;
+            /**
+             * Format: int64
+             * @description Photos that get back their caption, favourite, time, place or library.
+             */
+            photosChanged: number;
+            /**
+             * Format: int64
+             * @description Photos the snapshot lists whose originals were deleted for good since, so they cannot come back.
+             */
+            photosLost: number;
+            /**
+             * Format: int64
+             * @description Photos that arrived after the snapshot. They stay.
+             */
+            photosSince: number;
+            /**
+             * Format: int64
+             * @description Photos that go to the trash, since they were in it then or deleted by then.
+             */
+            photosTrashed: number;
+        };
+        /** @description What a snapshot holds. */
+        SnapshotContents: {
+            /** Format: int64 */
+            albums: number;
+            /**
+             * Format: int64
+             * @description Photos and videos outside the trash.
+             */
+            photos: number;
+            /** Format: int64 */
+            users: number;
         };
         /**
          * @description How far the space on a disk has run out. Work stops in this order, before the disk is full.
@@ -4312,6 +4458,9 @@ export type PublicAlbum = components['schemas']['PublicAlbum'];
 export type PublicAsset = components['schemas']['PublicAsset'];
 export type PublicAssetPage = components['schemas']['PublicAssetPage'];
 export type ResourceRole = components['schemas']['ResourceRole'];
+export type Restore = components['schemas']['Restore'];
+export type RestoreRequest = components['schemas']['RestoreRequest'];
+export type RestoreState = components['schemas']['RestoreState'];
 export type SearchQuery = components['schemas']['SearchQuery'];
 export type SearchResults = components['schemas']['SearchResults'];
 export type ServerInfo = components['schemas']['ServerInfo'];
@@ -4327,6 +4476,8 @@ export type SignInMethods = components['schemas']['SignInMethods'];
 export type SmartSearch = components['schemas']['SmartSearch'];
 export type SmartSearchUpdate = components['schemas']['SmartSearchUpdate'];
 export type Snapshot = components['schemas']['Snapshot'];
+export type SnapshotChanges = components['schemas']['SnapshotChanges'];
+export type SnapshotContents = components['schemas']['SnapshotContents'];
 export type SpaceLevel = components['schemas']['SpaceLevel'];
 export type Stack = components['schemas']['Stack'];
 export type StackAssets = components['schemas']['StackAssets'];
@@ -5406,6 +5557,44 @@ export interface operations {
             };
         };
     };
+    show_restore: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The restore that runs, or ran last since the server started */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Restore"];
+                };
+            };
+            /** @description `unauthenticated` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `forbidden` */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     show_settings: {
         parameters: {
             query?: never;
@@ -5716,6 +5905,146 @@ export interface operations {
             };
             /** @description `insufficient_storage`: too little space is left for a copy of the database */
             507: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    show_snapshot_changes: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The file name of the snapshot */
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description What going back to the snapshot would change now */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SnapshotChanges"];
+                };
+            };
+            /** @description `unauthenticated` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `forbidden` */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `snapshot_not_found` */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `snapshot_unreadable`; `snapshot_too_new`: a newer version of the server made it; or `snapshot_of_other_library`: it holds other accounts */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `insufficient_storage`: too little space is left for a copy of the snapshot */
+            507: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    restore_snapshot: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The file name of the snapshot */
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RestoreRequest"];
+            };
+        };
+        responses: {
+            /** @description Going back started; `GET /api/admin/restore` says how far it is */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Restore"];
+                };
+            };
+            /** @description `invalid_request` or `invalid_album_name` */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `unauthenticated` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `forbidden`; `confirmation_required`: confirm with the password, a passkey or at a linked provider first; or `origin_not_allowed` */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `snapshot_not_found` */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `restore_running` */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

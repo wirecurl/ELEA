@@ -71,6 +71,10 @@ impl Index {
         let mut inner = self.inner.write().unwrap_or_else(PoisonError::into_inner);
         // Read first: whatever commits later has a higher number and is taken in by the next refresh.
         let seq = db::current_seq(conn)?;
+        if inner.seq < db::sync::horizon(conn)? {
+            // What disappeared since is no longer known, as after going back to a snapshot.
+            *inner = Inner::default();
+        }
         db::embeddings::changes_since(conn, self.model, inner.seq, |change| match change {
             Change::Gone(asset) => inner.remove(asset, self.dimensions),
             Change::Embedded { asset, facets, vector } if vector.len() == self.dimensions => {

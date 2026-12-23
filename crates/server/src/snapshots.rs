@@ -53,6 +53,11 @@ fn parse_name(name: &str) -> Option<i64> {
 
 /// Writes a snapshot of the server's database now, once any snapshot being written is done.
 pub async fn make(state: &AppState) -> Result<Snapshot, crate::error::Error> {
+    make_beside(state, None).await
+}
+
+/// Like [`make`], never deleting the snapshot named `kept` to make room for the new one.
+pub async fn make_beside(state: &AppState, kept: Option<String>) -> Result<Snapshot, crate::error::Error> {
     let _one_at_a_time = state.snapshot_lock().await;
     let dir = dir(&state.config().data_dir);
     // Names have whole seconds; a second snapshot within one waits for the next.
@@ -68,7 +73,7 @@ pub async fn make(state: &AppState) -> Result<Snapshot, crate::error::Error> {
         if !space.fits_snapshot() {
             return Err(crate::error::Error::InsufficientStorage);
         }
-        Ok(write(&store, &dir, time)?)
+        Ok(write(&store, &dir, time, kept.as_deref())?)
     })
     .await
     .map_err(crate::error::Error::internal)??;
@@ -76,10 +81,11 @@ pub async fn make(state: &AppState) -> Result<Snapshot, crate::error::Error> {
     Ok(snapshot)
 }
 
-/// Writes a snapshot of `store` named after `time` into `dir`, then deletes all but the newest [`KEEP`]. Blocks.
+/// Writes a snapshot of `store` named after `time` into `dir`, then deletes all but the newest [`KEEP`] and `kept`.
+/// Blocks.
 ///
 /// The caller makes sure only one snapshot is written at a time.
-pub fn write(store: &Store, dir: &Path, time: Timestamp) -> Result<Snapshot, Error> {
+pub fn write(store: &Store, dir: &Path, time: Timestamp, kept: Option<&str>) -> Result<Snapshot, Error> {
     std::fs::create_dir_all(dir).map_err(Error::Io)?;
     remove_leftovers(dir).map_err(Error::Io)?;
     let name = name(time);
@@ -94,8 +100,13 @@ pub fn write(store: &Store, dir: &Path, time: Timestamp) -> Result<Snapshot, Err
     temp.persist_noclobber(&path).map_err(|error| Error::Io(error.error))?;
     File::open(dir).and_then(|dir| dir.sync_all()).map_err(Error::Io)?;
     let size = std::fs::metadata(&path).map_err(Error::Io)?.len();
-    prune(dir).map_err(Error::Io)?;
+    prune(dir, kept).map_err(Error::Io)?;
     Ok(Snapshot { name, created_at: time.as_second(), size })
+}
+
+/// The snapshot called `name` in `dir` and its file. Blocks.
+pub fn find(dir: &Path, name: &str) -> io::Result<Option<(Snapshot, PathBuf)>> {
+    Ok(list(dir)?.into_iter().find(|snapshot| snapshot.name == name).map(|found| (found, dir.join(name))))
 }
 
 /// The snapshots in `dir`, newest first; none when the directory does not exist.
@@ -119,8 +130,8 @@ pub fn list(dir: &Path) -> io::Result<Vec<Snapshot>> {
     Ok(snapshots)
 }
 
-fn prune(dir: &Path) -> io::Result<()> {
-    for old in list(dir)?.iter().skip(KEEP) {
+fn prune(dir: &Path, kept: Option<&str>) -> io::Result<()> {
+    for old in list(dir)?.iter().skip(KEEP).filter(|old| Some(old.name.as_str()) != kept) {
         std::fs::remove_file(dir.join(&old.name))?;
     }
     Ok(())
@@ -178,7 +189,7 @@ mod tests {
         store.write(|tx| Ok::<_, Error>(tx.execute("UPDATE settings SET trash_days = 7", [])?)).await.expect("change");
         let dir = root.path().join("snapshots");
 
-        let snapshot = write(&store, &dir, at(1_766_372_400)).expect("snapshot");
+        let snapshot = write(&store, &dir, at(1_766_372_400), None).expect("snapshot");
 
         assert_eq!(snapshot.name, "elea-20251222T030000Z.sqlite");
         assert_eq!(list(&dir).expect("list"), std::slice::from_ref(&snapshot));
@@ -198,7 +209,7 @@ mod tests {
         std::fs::write(dir.join(".elea-crashed.tmp"), "half a snapshot").expect("a leftover");
 
         let written: Vec<Snapshot> =
-            (0..16).map(|day| write(&store, &dir, at(1_766_372_400 + day * 86_400)).expect("snapshot")).collect();
+            (0..16).map(|day| write(&store, &dir, at(1_766_372_400 + day * 86_400), None).expect("snapshot")).collect();
 
         let kept = list(&dir).expect("list");
         assert_eq!(kept.len(), KEEP);
@@ -216,7 +227,7 @@ mod tests {
         let dir = root.path().join("snapshots");
 
         for day in 0..3 {
-            write(&store, &dir, at(1_766_372_400 + day * 86_400)).expect("snapshot");
+            write(&store, &dir, at(1_766_372_400 + day * 86_400), None).expect("snapshot");
         }
 
         assert_eq!(list(&dir).expect("list").len(), 3);
@@ -228,7 +239,7 @@ mod tests {
         let dir = root.path().join("snapshots");
 
         assert_eq!(list(&dir).expect("list"), []);
-        write(&store(&root), &dir, at(0)).expect("snapshot");
+        write(&store(&root), &dir, at(0), None).expect("snapshot");
         assert_eq!(list(&dir).expect("list").len(), 1);
     }
 
@@ -238,7 +249,7 @@ mod tests {
         let dir = root.path().join("snapshots");
         std::fs::write(&dir, "a file in the way").expect("file");
 
-        assert!(matches!(write(&store(&root), &dir, at(0)), Err(Error::Io(_))));
+        assert!(matches!(write(&store(&root), &dir, at(0), None), Err(Error::Io(_))));
         assert!(list(&dir).is_err());
     }
 
@@ -247,9 +258,9 @@ mod tests {
         let root = tempfile::tempdir().expect("temporary directory");
         let store = store(&root);
         let dir = root.path().join("snapshots");
-        let first = write(&store, &dir, at(0)).expect("snapshot");
+        let first = write(&store, &dir, at(0), None).expect("snapshot");
 
-        let second = write(&store, &dir, at(0));
+        let second = write(&store, &dir, at(0), None);
 
         assert!(matches!(second, Err(Error::Io(error)) if error.kind() == std::io::ErrorKind::AlreadyExists));
         assert_eq!(list(&dir).expect("list"), [first]);

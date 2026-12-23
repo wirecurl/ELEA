@@ -140,6 +140,14 @@ impl Space {
         self.inner.data().is_none_or(|volume| volume.room.free >= needed)
     }
 
+    /// Whether going back to a snapshot of `bytes` fits: a copy of it, a snapshot of the present, and the journal while
+    /// one takes the place of the other. Blocks.
+    #[must_use]
+    pub fn fits_restore(&self, bytes: u64) -> bool {
+        let needed = self.inner.database_size().saturating_add(bytes).saturating_mul(2).saturating_add(AFTER_SNAPSHOT);
+        self.inner.data().is_none_or(|volume| volume.room.free >= needed)
+    }
+
     /// Whether `bytes` more fit in `dir` without going into the reserve, should it share the volume of the data; how
     /// full any other disk gets is up to its user. Blocks.
     #[must_use]

@@ -57,11 +57,13 @@ mod web;
 #[cfg(test)]
 pub(crate) use assets::tests::{asset, move_to};
 #[cfg(test)]
-pub(crate) use commands::tests::command;
+pub(crate) use commands::tests::{command, command_with, shown};
 #[cfg(test)]
 pub(crate) use libraries::tests::{answer, invite, shared_with};
 #[cfg(test)]
 pub(crate) use notices::tests::{notices, shared_assets};
+#[cfg(test)]
+pub(crate) use people::tests::{first, photos};
 
 /// The largest JSON body the API accepts. Uploads take the raw body, which this limit does not touch, and stream it
 /// with their own limit.
@@ -160,7 +162,7 @@ fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(admin::immich_sources::show, admin::immich_sources::update, admin::immich_sources::delete))
         .routes(routes!(admin::immich_sources::run))
         .routes(routes!(admin::immich_sources::stop))
-        .routes(routes!(admin::snapshots::list, admin::snapshots::create))
+        .merge(admin::snapshots::routes())
         .routes(routes!(admin::integrity::show))
         .routes(routes!(admin::storage::show))
         .routes(routes!(invitations::show))

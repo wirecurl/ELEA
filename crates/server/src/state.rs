@@ -19,6 +19,7 @@ use crate::downloads::Downloads;
 use crate::error::Error;
 use crate::faces::Faces;
 use crate::oidc::Oidc;
+use crate::restore::Restores;
 use crate::search::Search;
 use crate::secrets::Secrets;
 #[cfg(test)]
@@ -65,6 +66,7 @@ struct Inner {
     streams: Streams,
     stopping: watch::Sender<bool>,
     snapshot: Mutex<()>,
+    restores: Restores,
 }
 
 impl AppState {
@@ -115,6 +117,7 @@ impl AppState {
                 streams: Streams::default(),
                 stopping: watch::Sender::new(false),
                 snapshot: Mutex::new(()),
+                restores: Restores::default(),
             }),
         }
     }
@@ -147,6 +150,11 @@ impl AppState {
         let mut stopping = self.inner.stopping.subscribe();
         // The sender lives as long as `self`, so waiting cannot fail.
         let _ = stopping.wait_for(|stopping| *stopping).await;
+    }
+
+    /// Whether [`AppState::stop`] was called.
+    pub(crate) fn is_stopping(&self) -> bool {
+        *self.inner.stopping.borrow()
     }
 
     pub(crate) fn version(&self) -> &'static str {
@@ -271,6 +279,11 @@ impl AppState {
     /// Held while a snapshot of the database is written, so only one is written at a time.
     pub(crate) async fn snapshot_lock(&self) -> MutexGuard<'_, ()> {
         self.inner.snapshot.lock().await
+    }
+
+    /// The restore of a snapshot that runs, or ran last.
+    pub(crate) fn restores(&self) -> &Restores {
+        &self.inner.restores
     }
 
     /// Wakes the job runner after jobs were queued.

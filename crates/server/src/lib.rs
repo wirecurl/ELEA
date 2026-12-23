@@ -55,7 +55,10 @@ pub use jobs::{Priority, run as run_jobs};
 pub use lock::{DataLock, LockError, lock as lock_data_dir};
 pub use ml::{FilesFailure as ModelFailure, Worker};
 pub use nightly::run as run_nightly;
-pub use restore::{Damaged, Progress, RestoreError, Restored, SealedKey, check_secret_key, restore, verify};
+pub use restore::{
+    Damaged, Progress, RestoreError, Restored, SealedKey, check_secret_key,
+    remove_leftovers as remove_restore_leftovers, restore, verify,
+};
 pub use search::{SIGLIP2, Search};
 pub use space::Space;
 pub use state::AppState;

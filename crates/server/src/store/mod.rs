@@ -95,6 +95,16 @@ impl Store {
         .map_err(|_| Error::Panicked)?
     }
 
+    /// Runs `f` on the writing connection outside a transaction, which nobody else writes on meanwhile. Blocks.
+    pub fn exclusively<T>(&self, f: impl FnOnce(&mut Connection) -> T) -> T {
+        f(&mut self.inner.writer.lock().unwrap_or_else(PoisonError::into_inner))
+    }
+
+    /// A read-only connection of the caller's own. Blocks.
+    pub fn reader(&self) -> Result<Connection, Error> {
+        open_reader(&self.inner.path)
+    }
+
     /// Copies the database into a new file at `destination` with SQLite's online backup and `fsync`s it. Blocks.
     ///
     /// The copy reads in one transaction on a connection of its own, so it is one consistent state and, in WAL mode,
@@ -118,6 +128,18 @@ impl Store {
     }
 }
 
+/// Gives the database of `conn` the content of the one of `source`, in one step that a crash undoes or leaves complete:
+/// SQLite writes the whole copy in a single transaction. Blocks.
+pub fn replace(conn: &mut Connection, source: &Connection) -> Result<(), Error> {
+    match Backup::new(source, conn)?.step(-1)? {
+        StepResult::Done => Ok(()),
+        _ => Err(Error::Sqlite(rusqlite::Error::SqliteFailure(
+            rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_BUSY),
+            None,
+        ))),
+    }
+}
+
 /// Brings the database of `conn` to the latest schema, as opening a [`Store`] does.
 pub fn migrate(conn: &mut Connection) -> Result<(), Error> {
     configure(conn)?;
@@ -133,6 +155,11 @@ pub fn migrate_to(conn: &mut Connection, target: usize) -> Result<(), Error> {
 /// The schema version of the database of `conn`; 0 for a database the server never migrated.
 pub fn schema_version(conn: &Connection) -> Result<usize, Error> {
     migrate::version(conn)
+}
+
+/// The schema version this server brings databases to.
+pub fn latest_version() -> usize {
+    migrate::MIGRATIONS.len()
 }
 
 fn open_reader(path: &Path) -> Result<Connection, Error> {

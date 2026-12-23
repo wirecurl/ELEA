@@ -484,6 +484,28 @@ const TOMBSTONES: [&str; 7] = [
     "face_departures",
 ];
 
+/// Has every client sync from the start, as after the library went back to an earlier state. Every sequence number from
+/// here on is above `ahead` and any in use, so no cursor out there is taken for a current one.
+pub fn start_over(conn: &Connection, ahead: i64) -> rusqlite::Result<()> {
+    for table in TOMBSTONES {
+        conn.execute(&format!("DELETE FROM {table}"), [])?;
+    }
+    let seq: i64 =
+        conn.query_row("UPDATE sequence SET value = max(value, ?1) + 1 RETURNING value", [ahead], |row| row.get(0))?;
+    conn.execute("UPDATE sync_horizon SET seq = ?1", [seq])?;
+    conn.execute(
+        "UPDATE users SET invitations_seq = ?1, rules_seq = ?1, album_links_seq = ?1, notices_seq = ?1",
+        [seq],
+    )?;
+    conn.execute("UPDATE libraries SET invitations_seq = ?1, duplicates_seq = ?1, people_seq = ?1", [seq])?;
+    Ok(())
+}
+
+/// The sequence number up to which what disappeared is no longer known.
+pub fn horizon(conn: &Connection) -> rusqlite::Result<i64> {
+    conn.query_row("SELECT seq FROM sync_horizon", [], |row| row.get(0))
+}
+
 /// Forgets tombstones recorded before `before` and moves the horizon past them, so a cursor that still needs them is
 /// told to sync from the start.
 pub fn prune(conn: &Connection, before: i64) -> rusqlite::Result<()> {

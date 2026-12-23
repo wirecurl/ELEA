@@ -297,12 +297,17 @@ pub fn waits_behind(status: db::jobs::Status, priority: Priority) -> bool {
 /// Runs jobs until `shutdown` completes, as many at once as the media tools allow, and queues the maintenance jobs at
 /// start and every hour.
 pub async fn run(state: AppState, shutdown: impl Future<Output = ()>) {
-    search::prepare(&state).await;
-    faces::prepare(&state).await;
+    prepare(&state).await;
     let runner = Runner { concurrency: state.media().limits().jobs, grace: GRACE };
     let maintenance = tokio::spawn(schedule_maintenance(state.clone()));
     runner.run(state, handle, shutdown).await;
     maintenance.abort();
+}
+
+/// Looks at the models of what is turned on, and downloads those that are missing.
+pub(crate) async fn prepare(state: &AppState) {
+    search::prepare(state).await;
+    faces::prepare(state).await;
 }
 
 /// Runs `job` at once, outside the queue.
