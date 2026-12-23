@@ -65,9 +65,12 @@ pub(super) fn white(cast: Cast) -> [f64; 2] {
         1.0 - smooth((((hue - middle + 180.0).rem_euclid(360.0) - 180.0).abs() - width / 2.0) / (width / 2.0))
     };
     // Lamps and evenings are warm, shade and dusk are blue, and leaves are green. What is left has no excuse.
-    let (warm, leaves, blue) = (around(75.0, 55.0), around(125.0, 30.0), around(245.0, 60.0));
+    let (warm, leaves, blue) = (around(75.0, 55.0), around(125.0, 30.0), around(255.0, 60.0));
+    let tube = around(140.0, 60.0);
+    // No common light is strongly teal or magenta, but skies, water and stages are.
+    let strange = (1.0 - warm.max(tube).max(blue)) * smooth((size - 0.04) / 0.04);
     let allowed = 0.018 + 0.03 * warm + 0.012 * blue;
-    let part = (0.8 - 0.55 * warm - 0.15 * blue - 0.6 * leaves).max(0.1) * cast.sure;
+    let part = (0.8 - 0.55 * warm - 0.15 * blue - 0.6 * leaves).max(0.1) * (1.0 - 0.95 * strange) * cast.sure;
     let left = 1.0 - part * (1.0 - allowed / size.max(allowed));
     whitened([a, b], [a * left, b * left])
 }

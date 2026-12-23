@@ -123,6 +123,23 @@ fn hue_and_saturation([red, green, blue]: [f64; 3]) -> [f64; 2] {
     [b.atan2(a).to_degrees(), (most - least) / most]
 }
 
+/// Lightness and the two axes of colour.
+fn lab(pixel: [f64; 3]) -> [f64; 3] {
+    let light = pixel.map(|channel| (channel / 255.0).powf(2.2));
+    let sum = |by: [f64; 3], of: [f64; 3]| by[0] * of[0] + by[1] * of[1] + by[2] * of[2];
+    let cones =
+        [[0.4122, 0.5363, 0.0515], [0.2119, 0.6807, 0.1074], [0.0883, 0.2817, 0.63]].map(|by| sum(by, light).cbrt());
+    [[0.2105, 0.7936, -0.0041], [1.978, -2.4286, 0.4506], [0.0259, 0.7828, -0.8087]].map(|by| sum(by, cones))
+}
+
+/// Lightness, hue in degrees and chroma over lightness of what becomes of `color`.
+fn seen(color: [u8; 3], settings: &Adjustments) -> [f64; 3] {
+    let develop = Develop::new(settings, None).expect("a known look");
+    let done = develop.in_space(Space::Srgb)(color.map(|channel| f64::from(channel) / 255.0));
+    let [lightness, a, b] = lab(done.map(|channel| channel * 255.0));
+    [lightness, b.atan2(a).to_degrees(), a.hypot(b) / lightness]
+}
+
 /// What becomes of [`SKIN`].
 fn skin(settings: &Adjustments) -> [f64; 3] {
     let develop = Develop::new(settings, None).expect("a known look");
@@ -329,6 +346,95 @@ fn skin_keeps_its_hue_and_does_not_glow() {
     let (fixed, adaptive) = (off(&loud), off(&laid(&portrait, &loud)));
     assert!(fixed[0] > 14.0 && fixed[1] > 0.25, "the style is too tame to show anything: {fixed:?}");
     assert!(adaptive[0] < 0.7 * fixed[0] && adaptive[1] < 0.7 * fixed[1], "{adaptive:?} instead of {fixed:?}");
+}
+
+/// Protected are skin, and colours that would glow.
+#[test]
+fn a_look_stays_recognisable_on_every_kind_of_photo() {
+    let as_is = |light| light;
+    let photos = [
+        ("people", people(as_is)),
+        ("a dark one", people(brighter(-1.5))),
+        (
+            "a meadow",
+            photo(&[[60, 88, 34], [84, 116, 50], [112, 140, 70], [38, 56, 24], [140, 166, 92], [30, 34, 28]], as_is),
+        ),
+        (
+            "a beach",
+            photo(
+                &[[92, 144, 206], [120, 168, 220], [150, 186, 226], [214, 196, 168], [226, 210, 186], [70, 62, 54]],
+                as_is,
+            ),
+        ),
+        ("snow", photo(&[[84, 130, 184], [64, 110, 168], [206, 206, 214], [226, 226, 232], [190, 190, 200]], as_is)),
+        (
+            "a pale room",
+            photo(&[[226, 220, 214], [204, 198, 192], [180, 174, 168], [120, 112, 104], [52, 62, 58]], as_is),
+        ),
+        (
+            "an evening",
+            photo(&[[250, 170, 70], [236, 140, 60], [200, 110, 64], [120, 66, 44], [60, 38, 34], [30, 22, 24]], as_is),
+        ),
+    ];
+    for (name, pixels) in photos {
+        let corrected = finished(&pixels, &auto(&pixels));
+        let labs = |pixels: &[u8]| -> Vec<[f64; 3]> {
+            pixels.as_chunks::<3>().0.iter().map(|pixel| lab(pixel.map(f64::from))).collect()
+        };
+        for (style_name, style) in styles() {
+            let pictures =
+                [&pixels, &finished(&pixels, &style), &corrected, &finished(&pixels, &laid(&pixels, &style))];
+            let [plain, exact, before, after] = pictures.map(|pixels| labs(pixels));
+            let (mut kept, mut whole) = (0.0, 0.0);
+            for at in 0..plain.len() {
+                let hue = plain[at][2].atan2(plain[at][1]).to_degrees();
+                let chroma = |lab: [f64; 3]| lab[1].hypot(lab[2]);
+                let is_skin = name == "people" && (20.0..75.0).contains(&hue) && chroma(plain[at]) > 0.03;
+                if is_skin || chroma(exact[at]) > 0.15 {
+                    continue;
+                }
+                for axis in [1, 2] {
+                    let way = exact[at][axis] - plain[at][axis];
+                    kept += way * (after[at][axis] - before[at][axis]);
+                    whole += way * way;
+                }
+            }
+            // What a hard style does to the colours of a dark photo is mostly drowning them.
+            let least = if style_name == "film" { 0.55 } else { 0.75 };
+            #[expect(clippy::cast_precision_loss, reason = "a small picture")]
+            let visible = whole > 0.008_f64.powi(2) * plain.len() as f64;
+            assert!(!visible || kept > least * whole, "{style_name} on {name}: {:.2}", kept / whole);
+        }
+    }
+}
+
+#[test]
+fn a_teal_sky_is_no_cast_but_lamp_light_is() {
+    let sky =
+        photo(&[[110, 226, 222], [130, 220, 210], [90, 200, 206], [20, 34, 36], [12, 20, 22], [40, 60, 62]], |light| {
+            light
+        });
+    let settings = auto(&sky);
+    assert!(settings.temperature.abs() < 6.0 && settings.tint.abs() < 10.0, "{settings:?}");
+    let lamp = people(in_light([1.25, 0.95, 0.55]));
+    let good = people(|light| light);
+    let settings = auto(&lamp);
+    assert!(settings.temperature <= -4.0, "{settings:?}");
+    assert!(difference(&good, &finished(&lamp, &settings)) < 0.95 * difference(&good, &lamp));
+}
+
+#[test]
+fn dark_faces_do_not_drown_in_a_dark_style() {
+    let face = [84, 52, 40];
+    let group = photo(
+        &[[222, 220, 214], [200, 198, 194], [150, 148, 146], [90, 90, 92], [40, 40, 44], [196, 150, 112], face],
+        |light| light,
+    );
+    let dark = adjustments(json!({"exposure": -0.6, "contrast": 28, "shadows": -14, "blacks": -16}));
+    let lightness = |settings: &Adjustments| seen(face, settings)[0];
+    let before = lightness(&Adjustments::default());
+    let (fixed, adaptive) = (lightness(&dark), lightness(&laid(&group, &dark)));
+    assert!(before - adaptive < 0.45 * (before - fixed), "{before} became {adaptive} instead of {fixed}");
 }
 
 #[test]

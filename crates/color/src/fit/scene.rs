@@ -33,10 +33,18 @@ impl Tone {
 
     /// How much this looks like skin, of whatever tone, 0 to 1. Sand, wood and brick do as well.
     pub fn skin(&self) -> f64 {
-        let hue = 1.0 - smooth(((self.hue() - 55.0).abs() - 14.0) / 14.0);
-        let chroma = smooth((self.chroma() - 0.025) / 0.02) * (1.0 - smooth((self.chroma() - 0.13) / 0.04));
-        let light = smooth((self.lab[0] - 0.25) / 0.12) * (1.0 - smooth((self.lab[0] - 0.9) / 0.06));
+        let from_middle = (self.hue() - 46.0 + 180.0).rem_euclid(360.0) - 180.0;
+        // Faces are often too pink, but what is pink and vivid is cloth.
+        let pink = smooth((-from_middle - 12.0) / 20.0);
+        let hue = 1.0 - smooth((from_middle.abs() - 18.0) / if from_middle < 0.0 { 20.0 } else { 14.0 });
+        let most = 0.13 - 0.04 * pink;
+        let chroma = smooth((self.chroma() - 0.025) / 0.02) * (1.0 - smooth((self.chroma() - most) / 0.04));
+        let light = smooth((self.lab[0] - 0.2) / 0.12) * (1.0 - smooth((self.lab[0] - 0.9) / 0.06));
         hue * chroma * light
+    }
+
+    fn warm(&self) -> f64 {
+        (1.0 - smooth(((self.hue() - 60.0).abs() - 25.0) / 15.0)) * smooth((self.chroma() - 0.02) / 0.02)
     }
 }
 
@@ -188,6 +196,38 @@ fn cast(tones: &[Tone]) -> Cast {
     let white = mean(&|_, light| if light >= bright { 1.0 } else { 0.0 }).unwrap_or(common);
     let agree = 1.0 - smooth((distance(white, common) - 0.02) / 0.06);
     Cast { color: common, sure: smooth((gathered - 0.2) / 0.4) * agree * (1.0 - smooth((grey - 0.04) / 0.16)) }
+}
+
+/// The skin in a photo, on average.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct Skin {
+    /// 0 to 1.
+    pub sure: f64,
+    pub light: f64,
+    pub hue: f64,
+    pub chroma: f64,
+}
+
+impl Skin {
+    /// `is_skin` says how much each of the tones is skin, before what was done to them since.
+    pub fn new(tones: &[Tone], is_skin: &[f64]) -> Option<Self> {
+        let sum = |of: &dyn Fn(&Tone) -> f64| -> f64 {
+            tones.iter().zip(is_skin).map(|(tone, skin)| of(tone) * tone.weight * skin).sum()
+        };
+        let whole = sum(&|_| 1.0);
+        if whole < 0.005 {
+            return None;
+        }
+        // Where nearly all is warm it is wood, sand or the light of an evening.
+        let warm: f64 = tones.iter().map(|tone| tone.warm() * tone.weight).sum();
+        let (a, b) = (sum(&|tone| tone.lab[1]) / whole, sum(&|tone| tone.lab[2]) / whole);
+        Some(Self {
+            sure: smooth(whole / 0.08) * (1.0 - smooth((warm - 0.52) / 0.16)),
+            light: sum(&|tone| tone.lab[0]) / whole,
+            hue: b.atan2(a).to_degrees(),
+            chroma: a.hypot(b),
+        })
+    }
 }
 
 /// How far a brightest channel is into being cut off, 0 to 1.

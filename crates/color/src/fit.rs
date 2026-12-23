@@ -25,11 +25,17 @@ mod scene;
 mod solve;
 
 pub use picture::Picture;
-use scene::{Scene, Tone, cut, sunk};
+use scene::{Scene, Skin, Tone, cut, sunk};
 use solve::{Unknown, solve};
 
 /// How much darker white may become before it looks grey.
 const GREYED: f64 = 0.08;
+/// The part of a style's own colours that is to be left of it, and the least it eases off where a photo is already on the
+/// way it goes.
+const RECOGNISED: f64 = 0.9;
+const EASED: f64 = 0.7;
+/// The encoded grey that shows how far a style lifts black.
+const NEAR_BLACK: Rgb = [0.02; 3];
 /// Lightnesses at which greys are followed through the settings.
 const GREYS: [f64; 3] = [0.35, 0.6, 0.85];
 
@@ -77,13 +83,14 @@ pub fn fitted(
         let Adjustments { exposure, temperature, tint, .. } = *own;
         Adjustments { exposure, temperature, tint, ..Adjustments::default() }
     };
+    // Refuses an unknown look before anything counts on it.
+    let effect = Effect::new(style, imported)?;
     let base = corrected(picture, &kept, None)?;
     let laid = Laid { kept: &kept, base: &base, style, only_a_look };
     let before = picture.tones(Develop::new(&base, None)?.in_space(Space::Srgb));
-    // Refuses an unknown look before anything counts on it.
-    let effect = Effect::new(style, imported)?;
     let Some(scene) = Scene::new(&before) else { return Ok(laid.with(&[], &[])) };
-    let goal = Goal::new(before, &scene, &effect);
+    let whole = Develop::new(&laid.with(&[], &[]), imported.cloned())?;
+    let goal = Goal::new(before, &picture.tones(whole.in_space(Space::Srgb)), &scene, &effect);
     let knobs = laid.free_knobs(&effect, &scene);
     let unknowns: Vec<Unknown> = knobs.iter().map(|knob| knob.unknown()).collect();
     let found = solve(&unknowns, |values| {
@@ -112,6 +119,8 @@ struct Effect {
     moved: f64,
     /// The colour of each of [`GREYS`].
     greys: [Rgb; 3],
+    /// The lightness of [`NEAR_BLACK`].
+    black: f64,
 }
 
 /// Numbers about a finished picture.
@@ -139,19 +148,22 @@ struct Goal {
     /// The photo before the style, and how far its colours may move.
     before: Vec<Tone>,
     moved: f64,
+    character: Character,
+    black: f64,
     skin: Option<Skin>,
     /// How much each sample looks like skin.
     is_skin: Vec<f64>,
+    /// Dark skin and faces in the shade, and which samples they are. They drown long before the average of all skin.
+    dark_skin: Option<(Skin, Vec<f64>)>,
     /// The lightness of white things, such as snow.
     white: Option<f64>,
 }
 
-#[derive(Debug, Clone, Copy)]
-struct Skin {
-    sure: f64,
-    light: f64,
-    hue: f64,
-    chroma: f64,
+/// Which way the whole style takes each colour of the photo, but for colours that are protected from it.
+#[derive(Debug)]
+struct Character {
+    ways: Vec<[f64; 2]>,
+    size: f64,
 }
 
 impl Finish {
@@ -177,7 +189,8 @@ impl Effect {
         let model = model::picture();
         let (plain, styled) = (model.tones(|color| color), model.tones(develop.in_space(Space::Srgb)));
         let (before, after) = (Finish::new(&plain), Finish::new(&styled));
-        let greys = GREYS.map(|lightness| picture::lab(develop.in_space(Space::Srgb)([encode(lightness.powi(3)); 3])));
+        let of = |color| picture::lab(develop.in_space(Space::Srgb)(color));
+        let greys = GREYS.map(|lightness| of([encode(lightness.powi(3)); 3]));
         Ok(Self {
             lighter: after.light - before.light,
             spread: after.spread / before.spread,
@@ -187,6 +200,7 @@ impl Effect {
             vivid: (after.vivid - before.vivid).max(0.0),
             moved: moved(&plain, &styled),
             greys,
+            black: of(NEAR_BLACK)[0],
             usual: before,
         })
     }
@@ -223,8 +237,39 @@ fn remaining(change: f64, here: f64, usual: f64, room: f64) -> f64 {
     (1.0 - ahead / room).clamp(0.0, 1.0)
 }
 
+impl Character {
+    fn new(before: &[Tone], whole: &[Tone], is_skin: &[f64], sure: f64) -> Self {
+        let ways: Vec<[f64; 2]> = before
+            .iter()
+            .zip(whole)
+            .zip(is_skin)
+            .map(|((before, whole), skin)| {
+                // Skin has rules of its own, and what glows is not to glow more.
+                let glows = smooth((whole.chroma() - 0.15) / 0.08) * smooth((whole.chroma() - before.chroma()) / 0.02);
+                let free = whole.weight * (1.0 - skin * sure) * (1.0 - glows);
+                [1, 2].map(|axis| (whole.lab[axis] - before.lab[axis]) * free)
+            })
+            .collect();
+        let size =
+            ways.iter().zip(before.iter().zip(whole)).map(|(way, (before, whole))| along(*way, before, whole)).sum();
+        Self { ways, size }
+    }
+
+    /// The part of the style that is left in `now`; `None` when it does next to nothing to these colours.
+    fn left(&self, before: &[Tone], now: &[Tone]) -> Option<f64> {
+        let sum: f64 =
+            self.ways.iter().zip(before.iter().zip(now)).map(|(way, (before, now))| along(*way, before, now)).sum();
+        (self.size > 1e-5).then(|| sum / self.size)
+    }
+}
+
+/// How far a colour went along `way`.
+fn along(way: [f64; 2], before: &Tone, now: &Tone) -> f64 {
+    way[0] * (now.lab[1] - before.lab[1]) + way[1] * (now.lab[2] - before.lab[2])
+}
+
 impl Goal {
-    fn new(before: Vec<Tone>, scene: &Scene, effect: &Effect) -> Self {
+    fn new(before: Vec<Tone>, whole: &[Tone], scene: &Scene, effect: &Effect) -> Self {
         let now = Finish::new(&before);
         let lighter = effect.lighter * remaining(effect.lighter, now.light, effect.usual.light, 0.3);
         let wider = effect.spread - 1.0;
@@ -236,24 +281,33 @@ impl Goal {
             let size = tint[0].hypot(tint[1]);
             let direction = tint.map(|axis| if size > 0.0 { axis / size } else { 0.0 });
             let along = (color[0] * direction[0] + color[1] * direction[1]).max(0.0) * lightness;
-            (grey(lightness, color), direction, size.max(along) + 0.3 * size.min(along))
+            (grey(lightness, color), direction, (size.max(along) + 0.3 * size.min(along)).max(along + EASED * size))
         });
         let is_skin: Vec<f64> = before.iter().map(Tone::skin).collect();
         let skin = (!monochrome && !scene.toned).then(|| Skin::new(&before, &is_skin)).flatten();
+        let sure = skin.map_or(0.0, |skin| skin.sure);
+        let dark = |(tone, skin): (&Tone, &f64)| skin * (1.0 - smooth((tone.lab[0] - 0.42) / 0.16));
+        let is_dark_skin: Vec<f64> = before.iter().zip(&is_skin).map(dark).collect();
+        let dark_skin = skin.and_then(|_| Skin::new(&before, &is_dark_skin)).map(|skin| (skin, is_dark_skin));
+        let character = Character::new(&before, whole, &is_skin, sure);
         let white = white(&before, &before);
         Self {
             light: now.light + lighter,
-            spread: now.spread * (1.0 + wider * remaining(wider, now.spread, effect.usual.spread, 0.1)),
-            chroma: now.chroma * (1.0 + stronger * remaining(stronger, now.chroma, effect.usual.chroma, 0.08)),
+            spread: now.spread * (1.0 + wider * remaining(wider, now.spread, effect.usual.spread, 0.1).max(EASED)),
+            chroma: now.chroma
+                * (1.0 + stronger * remaining(stronger, now.chroma, effect.usual.chroma, 0.08).max(EASED)),
             // Which colours of a photo turn black is what makes a style in grey.
             sunk: now.sunk + effect.sunk + if monochrome { 0.08 } else { 0.01 },
             cut: now.cut + effect.cut + 0.005,
             vivid: now.vivid + effect.vivid,
             greys: if monochrome { Vec::new() } else { greys.collect() },
-            moved: if monochrome { f64::INFINITY } else { effect.moved },
+            moved: if monochrome { f64::INFINITY } else { effect.moved.max(RECOGNISED * moved(&before, whole)) },
+            character,
+            black: effect.black,
             before,
             skin,
             is_skin,
+            dark_skin,
             white,
         }
     }
@@ -278,6 +332,10 @@ impl Goal {
             // More than on a common photo when it consists of just the colours the style changes.
             above(moved(&self.before, &tones), self.moved, 0.006),
         ];
+        if let Some(left) = self.character.left(&self.before, &tones) {
+            misses.push(above(RECOGNISED, left, 0.05));
+        }
+        misses.push(above(self.black, picture::lab(develop(NEAR_BLACK))[0] + 0.02, 0.015));
         for (color, direction, most) in &self.greys {
             let [_, a, b] = picture::lab(develop(*color));
             misses.push(above(a * direction[0] + b * direction[1], *most, 0.008));
@@ -296,26 +354,12 @@ impl Goal {
                 before.sure * above(before.light - 0.03, skin.light, 0.02),
             ]);
         }
-        misses
-    }
-}
-
-impl Skin {
-    fn new(tones: &[Tone], is_skin: &[f64]) -> Option<Self> {
-        let sum = |of: &dyn Fn(&Tone) -> f64| -> f64 {
-            tones.iter().zip(is_skin).map(|(tone, skin)| of(tone) * tone.weight * skin).sum()
-        };
-        let whole = sum(&|_| 1.0);
-        if whole < 0.005 {
-            return None;
+        if let Some((before, is_dark_skin)) = &self.dark_skin
+            && let Some(skin) = Skin::new(&tones, is_dark_skin)
+        {
+            misses.push(before.sure * above(before.light - 0.02, skin.light, 0.012));
         }
-        let (a, b) = (sum(&|tone| tone.lab[1]) / whole, sum(&|tone| tone.lab[2]) / whole);
-        Some(Self {
-            sure: smooth(whole / 0.08),
-            light: sum(&|tone| tone.lab[0]) / whole,
-            hue: b.atan2(a).to_degrees(),
-            chroma: a.hypot(b),
-        })
+        misses
     }
 }
 
@@ -394,7 +438,7 @@ impl Laid<'_> {
         };
         let kept = self.kept;
         let own_white = kept.temperature != 0.0 || kept.tint != 0.0;
-        let own_skin = kept.ranges.orange != ColorRange::default();
+        let own_skin = kept.ranges.orange != ColorRange::default() || kept.ranges.red != ColorRange::default();
         let grey = effect.is_monochrome();
         [
             Strength,
