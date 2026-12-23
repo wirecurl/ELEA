@@ -393,8 +393,8 @@ Planned for stage 5: simple, non-destructive editing with looks.
   second and the extension ran about 4 s.
 - **Android:** a native Kotlin and Compose app, also a full gallery, in `apps/android`; `core` is its API client and
   session, without Android, `media` reads the media store of the phone, `store` holds the library, with the files of
-  the phone in it (see [Photos on the phone](#photos-on-the-phone)), and `backup` is the backup (see [Backup on
-  Android](#backup-on-android)).
+  the phone in it (see [Photos on the phone](#photos-on-the-phone)) and the people (see [People on
+  Android](#people-on-android)), and `backup` is the backup (see [Backup on Android](#backup-on-android)).
   - Signing in works as on the desktop, with the password or in the browser with an address of the device itself, so
     it needs no link that belongs to a domain. The browser opens within the app's own task, from where the app may
     bring itself back to the front. A short foreground service keeps the app from being frozen meanwhile; should its
@@ -531,6 +531,22 @@ the personal or the shared library and, if they like, to which albums, also a ne
   file it does not know is recognised by the server.
 - **Places:** Android leaves the position out of photos of its media store unless the app may read it. The page says so
   and asks for that access. What other apps strip themselves is gone.
+
+### People on Android
+
+The app keeps the people and faces the sync carries, so who is in a photo and which photos show somebody are there
+offline. An app that skipped them before syncs from the start once; until that is through, what it had stays in place
+and changes that wait for the server are kept.
+
+- **Offline:** names, hiding, the cover, and which face is whose wait for the server like other changes, and so does
+  undoing them. So does a new person, whose id the phone makes: what is said about them next can refer to it. What the
+  server refuses is taken back and said.
+- **Only with the server:** merging two people and saying that they are not the same. The server alone knows who both
+  are by now, and a merge it refused later would have to be taken apart along with everything said since. Its
+  suggestions are not synced either. The app says so where it matters.
+- **Pictures of faces** are in the app's cache of images, which the server's cut-outs fill, and in no backup of the
+  phone. Each goes with its face, all of them when the server deletes the faces of a library or the user signs out.
+  Nothing about people is written to the log or a notification.
 
 ## Implementation
 
@@ -1013,5 +1029,6 @@ crates stay GPL-3.0 like the clients, so linking them does not put the clients u
    longer needed for backups.
 4. **Search and faces:** smart search with SigLIP 2 through ONNX Runtime, and places from an offline geocoding
    dataset, are done, as are memories in the web app, on Android and on the desktop. So are faces on the server and in
-   the web app, off unless an admin turns them on; people in the phone and desktop apps and faces in videos follow.
+   the web app, off unless an admin turns them on, and people on Android. People in the desktop app and faces in
+   videos follow.
 5. **Editing:** non-destructive adjustments and looks from LUTs and Lightroom presets (see Editing).
