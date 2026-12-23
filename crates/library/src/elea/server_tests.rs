@@ -426,6 +426,12 @@ fn settle(events: &std::sync::mpsc::Receiver<Event>) -> Vec<Event> {
     seen
 }
 
+/// Drops the library once no refresh runs, which would end in its store after the drop and see what happens then.
+fn quit(library: Library, events: &std::sync::mpsc::Receiver<Event>) {
+    settle(events);
+    drop(library);
+}
+
 #[test]
 fn an_event_for_something_the_sync_does_not_deliver_leaves_the_library_as_it_is() {
     let server = TestServer::start();
@@ -1122,7 +1128,7 @@ fn a_move_the_server_refuses_is_undone_as_a_whole() {
     assert_eq!((refused.kind(), queue(&library).pending), (ErrorKind::Unmovable, 0));
 
     // Bob puts one in the trash before the move arrives.
-    drop((library, events));
+    quit(library, &events);
     trash(&server, &bob, &annas[..1]);
     server.stop();
     let (library, events) = open(&paths(&directory), &secrets);
@@ -1148,7 +1154,7 @@ fn a_move_into_a_library_the_user_left_is_undone() {
     let mine = server.upload(&bob, 1);
     let (library, events, directory, secrets) = signed_in(&server, &bob, 1);
     let key = key_of(&library, &Scope::Library, mine);
-    drop((library, events));
+    quit(library, &events);
     server.leave(&bob, LeaveKeep::Mine);
     server.stop();
 
@@ -1265,7 +1271,7 @@ fn a_decision_about_a_person_merged_elsewhere_is_undone_and_reported() {
     let (first, second) = (server.upload(&anna, 1), server.upload(&anna, 2));
     let people = server.find_people(&anna, false, &[(Some("Ada"), &[first]), (Some("Bea"), &[second])]);
     let (library, events, directory, secrets) = signed_in(&server, &anna, 2);
-    drop((library, events));
+    quit(library, &events);
     let merge = Command::MergePeople(PeopleMerge { person_id: people[0], other_ids: vec![people[1]] });
     assert_eq!(server.command(&anna, merge), 200);
     server.stop();
