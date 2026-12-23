@@ -159,6 +159,27 @@ class MirrorTest {
     }
 
     @Test
+    fun `a frame somebody drew comes, moves, goes and comes back like any face`() {
+        val drawn = face(30, asset = 1, person = 20)
+
+        fun left() = rows("""SELECT "left" || ' ' || person_id FROM faces""")
+
+        // It may come before the person it is given to.
+        apply(page(assets = listOf(asset(1)), faces = listOf(drawn), hasMore = true))
+        apply(page(people = listOf(person(20, name = "Ada"))))
+        assertEquals(listOf("0.25 ${id(20)}"), left())
+
+        apply(page(faces = listOf(face(30, asset = 1, person = 20, left = 0.5))))
+        assertEquals("moved", listOf("0.5 ${id(20)}"), left())
+
+        apply(page(tombstones = listOf(gone("face", id(30)))))
+        assertEquals("not a face", emptyList<String?>(), faces())
+
+        apply(page(faces = listOf(drawn), tombstones = listOf(gone("face", id(30)))))
+        assertEquals("undone", listOf("0.25 ${id(20)}"), left())
+    }
+
+    @Test
     fun `a resync removes the people and faces it does not bring`() {
         apply(
             page(
