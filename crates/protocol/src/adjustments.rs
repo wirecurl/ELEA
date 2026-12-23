@@ -380,8 +380,8 @@ impl Adjustments {
     }
 
     /// The settings `strength` percent of the way to `fitted`, which are these with a style and what the photo needs for
-    /// it. At 0 they are these. Curves, grading and a look that take the place of others do so at once and only then
-    /// grow, since there is nothing between two of them.
+    /// it. At 0 they are these. What is the same in both stays at every strength. A curve, a tone of the grading or a
+    /// look that takes the place of another does so at once and only then grows, since there is nothing between the two.
     ///
     /// `towards-cases.json` beside this crate's manifest holds examples.
     #[must_use]
@@ -404,11 +404,13 @@ impl Adjustments {
             };
         }
         let grown = fitted.clone().at_strength(strength);
-        if self.curves != fitted.curves {
-            result.curves = grown.curves;
+        let curves = result.curves.all_mut().into_iter().zip(self.curves.all()).zip(grown.curves.all());
+        for ((curve, _), grown) in curves.filter(|((curve, own), _)| *curve != *own) {
+            curve.clone_from(grown);
         }
-        if self.grading != fitted.grading {
-            result.grading = grown.grading;
+        let tones = result.grading.all_mut().into_iter().zip(self.grading.all()).zip(grown.grading.all());
+        for ((tone, _), grown) in tones.filter(|((tone, own), _)| *tone != *own) {
+            *tone = *grown;
         }
         result.look = match (&self.look, grown.look) {
             (Some(from), Some(to)) if from.name == to.name && from.lut == to.lut => {
