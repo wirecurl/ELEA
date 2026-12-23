@@ -377,8 +377,8 @@ fn an_event_for_something_the_sync_does_not_deliver_leaves_the_library_as_it_is(
 
     // An invitation moves bob's latest change, but a sync brings him no rows.
     server.invite(&anna, &bob);
+    wait_for(&events, |event| *event == Event::RefreshFinished);
     let seen = settle(&events);
-    assert!(seen.contains(&Event::RefreshFinished), "{seen:?}");
     assert!(!seen.iter().any(|event| matches!(event, Event::RefreshFailed(..))), "{seen:?}");
     assert_eq!(shown(&library, &Scope::Library), set(&[asset]));
     assert!(!library.has_shared_library().expect("libraries"));

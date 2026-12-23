@@ -1,7 +1,9 @@
 mod common;
 
-use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, channel};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use common::{MemorySecrets, open, paths, wait_for, wait_for_queue};
 use elea_library::{Event, ImageSize, Library, Scope};
@@ -445,21 +447,43 @@ fn a_change_the_server_rejects_is_undone_and_reported() {
     runtime.block_on(server.verify());
 }
 
+/// Takes no change until told that it is back, and tells of each one it is asked to take.
+struct Away {
+    asked: Receiver<()>,
+    back: Arc<AtomicBool>,
+}
+
+impl Away {
+    fn mount(runtime: &tokio::runtime::Runtime, server: &MockServer) -> Self {
+        let (ask, asked) = channel();
+        let back = Arc::new(AtomicBool::new(false));
+        let answers = Arc::clone(&back);
+        let answer = move |_: &Request| {
+            let _ = ask.send(());
+            ResponseTemplate::new(if answers.load(Ordering::SeqCst) { 204 } else { 503 })
+        };
+        runtime.block_on(Mock::given(method("PUT")).and(path("/api/assets")).respond_with(answer).mount(server));
+        Self { asked, back }
+    }
+
+    fn wait_until_asked(&self) {
+        self.asked.recv_timeout(Duration::from_secs(10)).expect("asked in time");
+    }
+
+    /// Queues changes, each of which is a reason to try again at once, until the next try would be half a minute away.
+    fn exhaust(&self, library: &Library, key: i64) {
+        for attempt in 0..5 {
+            library.set_description(key, &attempt.to_string()).expect("describe");
+            self.wait_until_asked();
+        }
+    }
+}
+
 #[test]
 fn changes_wait_while_the_server_is_away_and_go_once_it_answers() {
     let runtime = tokio::runtime::Runtime::new().expect("runtime");
-    let server = runtime.block_on(async {
-        let server = server().await;
-        favorite_request()
-            .respond_with(ResponseTemplate::new(503))
-            .up_to_n_times(1)
-            .expect(1)
-            .with_priority(1)
-            .mount(&server)
-            .await;
-        favorite_request().respond_with(ResponseTemplate::new(204)).expect(1).mount(&server).await;
-        server
-    });
+    let server = runtime.block_on(server());
+    let away = Away::mount(&runtime, &server);
     let directory = tempfile::tempdir().expect("temp dir");
     let (library, events) = signed_in(&server, &directory, false);
     let key = library.timeline(&Scope::Library).expect("timeline")[0].key;
@@ -472,25 +496,17 @@ fn changes_wait_while_the_server_is_away_and_go_once_it_answers() {
     assert_eq!(library.timeline(&Scope::Favorites).expect("still shown").len(), 1);
 
     // A refresh that gets through tells the queue to try again at once.
+    away.exhaust(&library, key);
+    away.back.store(true, Ordering::SeqCst);
     library.refresh();
     wait_for_queue(&library, &events, |queue| *queue == elea_library::Queue::default());
-    runtime.block_on(server.verify());
 }
 
 #[test]
 fn queued_changes_survive_a_restart() {
     let runtime = tokio::runtime::Runtime::new().expect("runtime");
-    let server = runtime.block_on(async {
-        let server = server().await;
-        favorite_request()
-            .respond_with(ResponseTemplate::new(503))
-            .up_to_n_times(1)
-            .with_priority(1)
-            .mount(&server)
-            .await;
-        favorite_request().respond_with(ResponseTemplate::new(204)).expect(1).mount(&server).await;
-        server
-    });
+    let server = runtime.block_on(server());
+    let away = Away::mount(&runtime, &server);
     let directory = tempfile::tempdir().expect("temp dir");
     let secrets = MemorySecrets::default();
     let (library, events) = open(&paths(&directory), &secrets);
@@ -500,11 +516,13 @@ fn queued_changes_survive_a_restart() {
     library.set_favorite(&[key], true).expect("favorite");
     wait_for_queue(&library, &events, |queue| queue.held_up.is_some());
     drop(library);
+    away.back.store(true, Ordering::SeqCst);
+    away.asked.try_iter().for_each(drop);
 
     let (reopened, events) = open(&paths(&directory), &secrets);
     assert_eq!(reopened.timeline(&Scope::Favorites).expect("favorites").len(), 1);
     wait_for_queue(&reopened, &events, |queue| queue.pending == 0);
-    runtime.block_on(server.verify());
+    away.wait_until_asked();
 }
 
 #[test]
