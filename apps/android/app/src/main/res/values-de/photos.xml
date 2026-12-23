@@ -11,12 +11,12 @@
     <string name="trash_empty_title">Der Papierkorb ist leer</string>
     <string name="trash_empty_text">Gelöschte Fotos bleiben eine Zeit lang hier, damit du sie wiederherstellen kannst.</string>
     <string name="sync_first">Deine Mediathek wird geladen</string>
-    <string name="sync_first_text">Das dauert beim ersten Mal einen Moment. Danach ist sie auf diesem Telefon, auch ohne Verbindung.</string>
+    <string name="sync_first_text">Das dauert beim ersten Mal einen Moment. Danach ist sie auf diesem Gerät, auch ohne Verbindung.</string>
     <string name="sync_offline">Offline</string>
     <string name="sync_offline_text">Der Server ist nicht erreichbar. Prüfe die Verbindung.</string>
     <string name="sync_server">Der Server meldet einen Fehler</string>
     <string name="sync_server_text">Auf dem Server ist etwas schiefgelaufen. Versuche es später noch einmal.</string>
-    <string name="sync_storage">Kein Platz auf diesem Telefon</string>
+    <string name="sync_storage">Kein Platz auf diesem Gerät</string>
     <string name="sync_storage_text">Gib etwas Speicher frei, damit deine Mediathek aktuell werden kann.</string>
     <string name="try_again">Erneut versuchen</string>
     <string name="timeline">Zeitleiste</string>
@@ -48,7 +48,7 @@
     <string name="refused_gone">Nicht geändert: Das gibt es nicht mehr, oder du siehst es nicht mehr.</string>
     <string name="refused_move">Nichts wurde verschoben: Manches liegt im Papierkorb, gibt es nicht mehr oder hat jemand anderes zur geteilten Mediathek beigetragen.</string>
     <string name="refused_no_shared_library">Nichts wurde verschoben: Du bist in keiner geteilten Mediathek mehr.</string>
-    <string name="refused_storage">Nicht geändert: Auf diesem Telefon ist kein Platz mehr.</string>
+    <string name="refused_storage">Nicht geändert: Auf diesem Gerät ist kein Platz mehr.</string>
     <string name="refused_other">Der Server hat die Änderung abgelehnt, sie wurde zurückgenommen.</string>
     <string name="viewer_close">Schließen</string>
     <string name="viewer_info">Informationen</string>
