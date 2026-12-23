@@ -197,14 +197,6 @@ void Household::removeRule(int index)
     saveRules(std::move(rules));
 }
 
-QString Household::describe(PhotoLibrary::Problem problem)
-{
-    // Nothing here is kept for later, unlike a change to the photos.
-    if (problem == PhotoLibrary::Problem::Offline)
-        return tr("This needs the server, which can’t be reached right now.");
-    return PhotoLibrary::describe(problem);
-}
-
 void Household::saveRules(std::vector<elea::bridge::SharingRule> rules)
 {
     start(Change::SetRules, {}, [rules = std::move(rules)](const elea::bridge::Library &library) {

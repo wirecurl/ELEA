@@ -53,6 +53,16 @@
     </message>
 </context>
 <context>
+    <name>InfoPanel</name>
+    <message numerus="yes">
+        <source>%Ln more face(s)</source>
+        <translation>
+            <numerusform>%Ln more face</numerusform>
+            <numerusform>%Ln more faces</numerusform>
+        </translation>
+    </message>
+</context>
+<context>
     <name>MemoriesPage</name>
     <message numerus="yes">
         <source>%Ln year(s) ago</source>
@@ -135,6 +145,20 @@
         </translation>
     </message>
     <message numerus="yes">
+        <source>%Ln suggestion(s)</source>
+        <translation>
+            <numerusform>%Ln suggestion</numerusform>
+            <numerusform>%Ln suggestions</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%Ln photo(s), shared</source>
+        <translation>
+            <numerusform>%Ln photo, shared</numerusform>
+            <numerusform>%Ln photos, shared</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
         <source>%Ln photo(s)</source>
         <translation>
             <numerusform>%Ln photo</numerusform>
@@ -167,6 +191,40 @@
     </message>
 </context>
 <context>
+    <name>PersonActions</name>
+    <message numerus="yes">
+        <source>%Ln photo(s) removed from this person</source>
+        <translation>
+            <numerusform>%Ln photo removed from this person</numerusform>
+            <numerusform>%Ln photos removed from this person</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%Ln photo(s) given to %1</source>
+        <translation>
+            <numerusform>%Ln photo given to %1</numerusform>
+            <numerusform>%Ln photos given to %1</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>Who is in these %Ln photo(s) instead?</source>
+        <translation>
+            <numerusform>Who is in this photo instead?</numerusform>
+            <numerusform>Who is in these %Ln photos instead?</numerusform>
+        </translation>
+    </message>
+</context>
+<context>
+    <name>PersonDelegate</name>
+    <message numerus="yes">
+        <source>%Ln photo(s)</source>
+        <translation>
+            <numerusform>%Ln photo</numerusform>
+            <numerusform>%Ln photos</numerusform>
+        </translation>
+    </message>
+</context>
+<context>
     <name>PlacesMap</name>
     <message numerus="yes">
         <source>%1 and %Ln more</source>
@@ -190,6 +248,65 @@
         <translation>
             <numerusform>%Ln item</numerusform>
             <numerusform>%Ln items</numerusform>
+        </translation>
+    </message>
+</context>
+<context>
+    <name>ReviewPage</name>
+    <message numerus="yes">
+        <source>%Ln photo(s)</source>
+        <translation>
+            <numerusform>%Ln photo</numerusform>
+            <numerusform>%Ln photos</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%Ln similar face(s)</source>
+        <translation>
+            <numerusform>%Ln similar face</numerusform>
+            <numerusform>%Ln similar faces</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>Yes, the %Ln chosen</source>
+        <translation>
+            <numerusform>Yes, the chosen one</numerusform>
+            <numerusform>Yes, the %Ln chosen</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>Yes, all %Ln</source>
+        <translation>
+            <numerusform>Yes</numerusform>
+            <numerusform>Yes, all %Ln</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>No, not the %Ln chosen</source>
+        <translation>
+            <numerusform>No, not the chosen one</numerusform>
+            <numerusform>No, not the %Ln chosen</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>No, none of the %Ln</source>
+        <translation>
+            <numerusform>No</numerusform>
+            <numerusform>No, none of the %Ln</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%Ln face(s) given to %1</source>
+        <translation>
+            <numerusform>%Ln face given to %1</numerusform>
+            <numerusform>%Ln faces given to %1</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%Ln face(s) are not %1</source>
+        <translation>
+            <numerusform>%Ln face is not %1</numerusform>
+            <numerusform>%Ln faces are not %1</numerusform>
         </translation>
     </message>
 </context>

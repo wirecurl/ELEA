@@ -51,12 +51,12 @@ impl Store {
     pub fn faces_in(&self, key: i64) -> Result<Vec<Face>> {
         let connection = lock(&self.reader);
         let mut statement = connection.prepare_cached(
-            "SELECT f.id, p.id, p.name, p.is_hidden FROM assets a JOIN faces f ON f.asset_id = a.id
+            "SELECT f.id, p.id, p.name FROM assets a JOIN faces f ON f.asset_id = a.id
              LEFT JOIN people p ON p.id = f.person_id WHERE a.key = ?1 ORDER BY f.left, f.id",
         )?;
         let rows = statement.query_map([key], |row| {
             let person = match row.get(1)? {
-                Some(id) => Some(FacePerson { id, name: row.get(2)?, hidden: row.get(3)? }),
+                Some(id) => Some(FacePerson { id, name: row.get(2)? }),
                 None => None,
             };
             Ok(Face { id: row.get(0)?, person })
@@ -76,16 +76,15 @@ impl Store {
     }
 
     /// Queues decisions about people like [`Store::enqueue`] and returns what undoes them, in order; nothing for those
-    /// the opposite change undoes.
+    /// that change nothing or cannot be undone.
     pub fn enqueue_people(&self, changes: Vec<PeopleChange>) -> Result<Vec<PeopleChange>> {
         let mut connection = lock(&self.writer);
         let transaction = connection.transaction()?;
         let mut undo = Vec::new();
         for change in changes {
             let command = uuid::Uuid::now_v7();
-            let before = change.before(&transaction)?;
+            undo.extend(change.undo(&transaction, command)?);
             insert_change(&transaction, &Change::People(change), Some(command))?;
-            undo.extend(before.map(|before| PeopleChange::Undo { command, before }));
         }
         transaction.commit()?;
         undo.reverse();
@@ -331,7 +330,7 @@ mod tests {
             "people": [hidden],
             "faces": [face(right, photo, None, 0.6, 0.1), face(left, photo, Some(ada), 0.2, 0.1)],
         }));
-        let ada = FacePerson { id: ada.to_string(), name: "Ada".to_owned(), hidden: true };
+        let ada = FacePerson { id: ada.to_string(), name: "Ada".to_owned() };
         assert_eq!(
             home.store.faces_in(home.key(photo)).expect("faces"),
             [Face { id: left.to_string(), person: Some(ada) }, Face { id: right.to_string(), person: None }]
@@ -622,6 +621,26 @@ mod tests {
             known.home.sync(&json!({}));
             assert_eq!(known.home.store.pending_changes().expect("pending"), 0);
         }
+    }
+
+    #[test]
+    fn the_opposite_undoes_a_name_and_hiding() {
+        let known = Known::new();
+        let ada = known.ada.to_string();
+        let rename = |name: &str| PeopleChange::Rename { person: ada.clone(), name: name.to_owned() };
+        let hide = |hidden| PeopleChange::Hide { person: ada.clone(), hidden };
+        assert_eq!(known.decide(rename(" Adele ")), [rename("Ada")]);
+        assert_eq!(known.decide(rename("Adele")), [], "nothing changed");
+        assert_eq!(known.decide(rename("")), [rename("Adele")]);
+        assert_eq!(known.decide(rename("Ada")), [rename("")]);
+        assert_eq!(known.decide(hide(false)), []);
+        assert_eq!(known.decide(hide(true)), [hide(false)]);
+
+        let gone = Uuid::now_v7().to_string();
+        assert_eq!(known.decide(PeopleChange::Rename { person: gone.clone(), name: "Cleo".to_owned() }), []);
+        assert_eq!(known.decide(PeopleChange::Hide { person: gone, hidden: true }), []);
+        let face = known.photos[1].1.to_string();
+        assert_eq!(known.decide(PeopleChange::Cover { person: ada.clone(), face }), []);
     }
 
     #[test]

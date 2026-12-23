@@ -47,6 +47,10 @@ LibraryPage {
     // The photo whose year or month the cards show, and where all photos open again.
     property int periodFocus: 0
 
+    // The person an Elea library shows the photos of, as in Library.people; null once they are gone and on other pages.
+    property var person: null
+    readonly property bool ofPerson: root.scope === Assets.Person && Library.backend === Library.Backend.Elea
+
     readonly property bool canChange: !Library.readOnly
     property bool keepsTrash: Library.keepsTrash
     readonly property bool inTrash: root.scope === Assets.Trash || root.inNotice
@@ -151,6 +155,22 @@ LibraryPage {
         root.finish(target)
     }
 
+    function readPerson() {
+        root.person = root.ofPerson ? personActions.people.find(root.scopeId) ?? null : null
+        if (root.person !== null)
+            root.title = personActions.nameOf(root.person)
+    }
+
+    // The photos show somebody else than the person of the page.
+    function rejectPerson(target = root.target()) {
+        if (personActions.rejectPhotos(root.person, root.whole(target).keys))
+            root.finish(target)
+    }
+
+    function askWhoElse(target = root.target()) {
+        personActions.askPhotos(root.person, root.whole(target).keys, () => root.finish(target))
+    }
+
     function exportOriginal(key = Number(viewer.key)) {
         exportDialog.key = key
         exportDialog.open()
@@ -176,6 +196,27 @@ LibraryPage {
     picking: picked.active
     onPeriodChanged: picked.active = false
     ground: Theme.ground(timelineView.ambientColor)
+    onOfPersonChanged: root.readPerson()
+    onScopeIdChanged: root.readPerson()
+    Component.onCompleted: root.readPerson()
+
+    Connections {
+        target: Library
+        enabled: root.ofPerson
+        function onChanged() {
+            root.readPerson()
+        }
+    }
+
+    PersonActions {
+        id: personActions
+        onTold: (text, undo) => root.told(text, undo)
+        // The page follows its person into whom they became one with.
+        onMerged: (id, into) => {
+            if (root.ofPerson && root.scopeId === id)
+                root.scopeId = into
+        }
+    }
 
     Assets {
         id: libraryAssets
@@ -397,6 +438,7 @@ LibraryPage {
             text: Library.refreshing ? qsTr("Loading your library…")
                   : root.scope === Assets.Library ? qsTr("No photos yet")
                   : root.inNotice ? qsTr("None of these are in the trash any more")
+                  : root.ofPerson && root.person === null ? qsTr("This person is not here")
                   : qsTr("Nothing here")
             color: Theme.text
             font.pixelSize: 20
@@ -410,6 +452,8 @@ LibraryPage {
             text: Library.problem !== Library.Problem.None
                   ? Library.describe(Library.problem)
                   : root.inNotice ? qsTr("They were restored or deleted permanently.")
+                  : root.ofPerson && root.person === null ? qsTr("They were merged with somebody, or no photo shows them any more.")
+                  : root.ofPerson ? qsTr("Photos in the trash or the archive are not shown here.")
                   : root.scope !== Assets.Library ? ""
                   : Library.backend === Library.Backend.Elea ? qsTr("Photos and videos uploaded to %1 appear here.").arg(Application.displayName)
                   : qsTr("Photos and videos uploaded to Immich appear here.")
@@ -603,7 +647,8 @@ LibraryPage {
                 // Out of date order, no month stands for what is in view.
                 if (!libraryAssets.chronological)
                     return qsTr("%Ln item(s)", "", libraryAssets.count)
-                return root.monthInHeader ? libraryAssets.dateText(root.topMonth, Assets.Month) : ""
+                return root.monthInHeader ? libraryAssets.dateText(root.topMonth, Assets.Month)
+                       : root.person?.hidden ? qsTr("Hidden") : ""
             }
             detailColor: failed ? Theme.danger : Theme.secondaryText
         }
@@ -723,9 +768,34 @@ LibraryPage {
             anchors.verticalCenter: parent.verticalCenter
             spacing: 8
             opacity: viewer.active ? 0 : 1
-            visible: opacity > 0 && root.period === TimelinePage.AllPhotos && libraryAssets.count > 0
+            visible: opacity > 0 && root.period === TimelinePage.AllPhotos && (libraryAssets.count > 0 || root.person !== null)
             Behavior on opacity { NumberAnimation { duration: Theme.fast } }
 
+            IconButton {
+                height: 36
+                visible: root.person?.name === "" && !picked.active
+                text: qsTr("Add name…")
+                fill: Theme.control
+                onClicked: personActions.askName(root.person)
+            }
+            IconButton {
+                id: personButton
+                height: 36
+                visible: root.person !== null && !picked.active
+                iconName: "more"
+                tip: qsTr("Actions for %1").arg(root.title)
+                ToolTip.visible: hovered && !personMenu.visible
+                fill: Theme.control
+                onClicked: personMenu.open()
+
+                PersonMenu {
+                    id: personMenu
+                    x: personButton.width - width
+                    y: personButton.height + 6
+                    actions: personActions
+                    person: root.person
+                }
+            }
             Label {
                 anchors.verticalCenter: parent.verticalCenter
                 visible: root.inTrash && Library.readOnly && !picked.active
@@ -751,6 +821,7 @@ LibraryPage {
             }
             IconButton {
                 height: 36
+                visible: libraryAssets.count > 0
                 text: picked.active ? qsTr("Done") : qsTr("Select")
                 fill: picked.active ? Theme.accent : Theme.control
                 hoverFill: picked.active ? Qt.lighter(Theme.accent, 1.15) : Theme.controlHover
@@ -952,6 +1023,18 @@ LibraryPage {
                 onClicked: root.removeFromAlbum()
             }
             Action {
+                visible: root.person !== null
+                iconName: "close"
+                label: photoMenu.notThem
+                onClicked: root.rejectPerson()
+            }
+            Action {
+                visible: root.person !== null
+                iconName: "people"
+                label: qsTr("Somebody else…")
+                onClicked: root.askWhoElse()
+            }
+            Action {
                 visible: !root.inTrash
                 iconName: "archive"
                 label: root.inArchive ? qsTr("Unarchive") : qsTr("Archive")
@@ -994,6 +1077,8 @@ LibraryPage {
         property int index: -1
         readonly property bool single: !target.picked
         readonly property bool favorite: root.allFavorite(target.keys)
+        readonly property string notThem: (root.person?.name ?? "") !== "" ? qsTr("Not %1").arg(root.person.name)
+                                                                           : qsTr("Not this person")
 
         function show(index: int, position: point) {
             const key = libraryAssets.assetKey(index)
@@ -1039,6 +1124,16 @@ LibraryPage {
             enabled: root.canChange
             text: qsTr("Remove from Album")
             onTriggered: root.removeFromAlbum(photoMenu.target)
+        }
+        AppMenuItem {
+            visible: root.person !== null
+            text: photoMenu.notThem
+            onTriggered: root.rejectPerson(photoMenu.target)
+        }
+        AppMenuItem {
+            visible: root.person !== null
+            text: qsTr("Somebody else…")
+            onTriggered: root.askWhoElse(photoMenu.target)
         }
         AppMenuItem {
             visible: !root.inTrash
@@ -1101,6 +1196,7 @@ LibraryPage {
         tint: root.frostTint
         assets: viewer.shown
         index: viewer.shownIndex
+        actions: personActions
         opacity: root.infoShown && viewer.active ? 1 : 0
         visible: opacity > 0
         transform: Translate { x: (1 - infoPanel.opacity) * 40 }

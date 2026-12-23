@@ -73,6 +73,16 @@ FocusScope {
             pages.push(householdPage, { backTitle: page.title })
     }
 
+    // Something decided about people, which can be taken back also once its page is gone.
+    function tell(text, undo) {
+        message.show(text, "", undo !== "" ? qsTr("Undo") : "", () => people.undo(undo))
+    }
+
+    People {
+        id: people
+        library: Library
+    }
+
     MouseBackButton {
         onPressed: root.goBack()
     }
@@ -91,7 +101,7 @@ FocusScope {
                              qsTr("Show"), () => root.openHousehold())
         }
         onDone: (change, subject) => message.show(root.changeText(change, subject), "")
-        onFailed: (problem, details) => message.show(describe(problem), problem === Library.Problem.Other ? details : "")
+        onFailed: (problem, details) => message.show(Library.describeLive(problem), problem === Library.Problem.Other ? details : "")
     }
 
     function changeText(change: int, subject: string): string {
@@ -435,6 +445,7 @@ FocusScope {
             blurSource: blurredScene
             backdrop: scene
             onOpened: (scope, id, title) => root.open(scope, id, title)
+            onTold: (text, undo) => root.tell(text, undo)
         }
     }
 
@@ -445,6 +456,7 @@ FocusScope {
             backdrop: scene
             onBack: pages.pop()
             onOpened: (scope, id, title) => root.open(scope, id, title)
+            onTold: (text, undo) => root.tell(text, undo)
         }
     }
 
@@ -467,6 +479,17 @@ FocusScope {
         id: peoplePage
         PeoplePage {
             onOpened: (scope, id, title) => root.open(scope, id, title)
+            onTold: (text, undo) => root.tell(text, undo)
+            onReviewRequested: pages.push(reviewPage, { backTitle: title })
+        }
+    }
+
+    Component {
+        id: reviewPage
+        ReviewPage {
+            onBack: pages.pop()
+            onOpened: (scope, id, title) => root.open(scope, id, title)
+            onTold: (text, undo) => root.tell(text, undo)
         }
     }
 

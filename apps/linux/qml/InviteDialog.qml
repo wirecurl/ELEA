@@ -42,7 +42,7 @@ AppDialog {
             visible: text !== ""
             text: {
                 if (root.household.peopleLoading === Household.Loading.Failed)
-                    return root.household.describe(root.household.peopleProblem)
+                    return Library.describeLive(root.household.peopleProblem)
                 return root.household.peopleLoading === Household.Loading.Done && people.count === 0
                         ? qsTr("Everyone on this server is a member or invited.") : ""
             }

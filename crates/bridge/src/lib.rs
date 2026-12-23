@@ -178,7 +178,60 @@ mod ffi {
         id: String,
         person_id: String,
         name: String,
-        hidden: bool,
+    }
+
+    /// The faces a decision is about: those with these ids or, when there are none, those of `person` in the photos
+    /// with these keys and in the rest of their stacks.
+    struct FaceChoice {
+        faces: Vec<String>,
+        person: String,
+        keys: Vec<i64>,
+    }
+
+    /// `undo` takes the decision back when it is handed to `undo_people_edit`; empty when there is nothing to undo.
+    struct PeopleEdit {
+        error: ErrorKind,
+        message: String,
+        undo: String,
+    }
+
+    /// Whether the server looks for faces, whether the user may change that, and how many suggestions wait for an
+    /// answer. Meaningful only when `error` is `None`.
+    struct PeopleStatus {
+        error: ErrorKind,
+        message: String,
+        enabled: bool,
+        admin: bool,
+        suggestions: u32,
+    }
+
+    /// Faces that may be a person's: the best looking, and how many there are in all.
+    struct SuggestedFaces {
+        person: PersonSummary,
+        faces: Vec<String>,
+        count: u32,
+    }
+
+    /// Two people who may be one.
+    struct AlikePeople {
+        one: PersonSummary,
+        other: PersonSummary,
+    }
+
+    /// What the server is not sure about; meaningful only when `error` is `None`.
+    struct PeopleSuggestions {
+        error: ErrorKind,
+        message: String,
+        faces: Vec<SuggestedFaces>,
+        alike: Vec<AlikePeople>,
+    }
+
+    /// Who a face may be, for the user to say.
+    #[derive(Default)]
+    struct FaceSuggestion {
+        face: String,
+        person: String,
+        name: String,
     }
 
     struct PlaceSummary {
@@ -324,7 +377,9 @@ mod ffi {
         has_location: bool,
         latitude: f64,
         longitude: f64,
+        /// On Immich; an Elea library knows them by `faces`.
         people: Vec<PersonRef>,
+        suggestions: Vec<FaceSuggestion>,
     }
 
     /// `details` is meaningful only when `error` is `None`.
@@ -432,6 +487,26 @@ mod ffi {
         fn set_video_codecs(self: &Library, codecs: &str);
         fn albums(self: &Library) -> Result<Vec<AlbumSummary>>;
         fn people(self: &Library) -> Result<Vec<PersonSummary>>;
+        /// Those of every library, whichever the timelines show.
+        fn all_people(self: &Library) -> Result<Vec<PersonSummary>>;
+        /// The faces of a person outside the trash, the largest first.
+        fn faces_of(self: &Library, person: &str) -> Result<Vec<String>>;
+        /// Blocks on the network.
+        fn people_status(self: &Library) -> PeopleStatus;
+        /// Without what the user answered already. Blocks on the network.
+        fn people_suggestions(self: &Library) -> PeopleSuggestions;
+        // Decisions about people are queued as the changes below.
+        /// An empty name takes it away.
+        fn rename_person(self: &Library, person: &str, name: &str) -> PeopleEdit;
+        fn hide_person(self: &Library, person: &str, hidden: bool) -> PeopleEdit;
+        fn set_person_cover(self: &Library, person: &str, face: &str) -> Outcome;
+        /// Only for an action the user confirmed.
+        fn merge_people(self: &Library, person: &str, other: &str) -> PeopleEdit;
+        fn create_person(self: &Library, faces: &FaceChoice, name: &str) -> PeopleEdit;
+        fn assign_faces(self: &Library, person: &str, faces: &FaceChoice) -> PeopleEdit;
+        fn reject_faces(self: &Library, person: &str, faces: &FaceChoice) -> PeopleEdit;
+        fn keep_people_apart(self: &Library, person: &str, other: &str) -> PeopleEdit;
+        fn undo_people_edit(self: &Library, undo: &str) -> Outcome;
         fn places(self: &Library) -> Result<Vec<PlaceSummary>>;
         fn memories(self: &Library) -> Result<Vec<MemorySummary>>;
         /// From left to right; none on Immich, whose details name the people.
@@ -643,20 +718,85 @@ impl Library {
     }
 
     fn people(&self) -> elea_library::Result<Vec<ffi::PersonSummary>> {
-        Ok(self
-            .0
-            .people()?
-            .into_iter()
-            .map(|person| ffi::PersonSummary {
-                id: person.id,
-                name: person.name,
-                favorite: person.favorite,
-                hidden: person.hidden,
-                shared: person.shared,
-                count: person.count,
-                cover: person.cover.unwrap_or_default(),
-            })
-            .collect())
+        Ok(self.0.people()?.into_iter().map(Into::into).collect())
+    }
+
+    fn all_people(&self) -> elea_library::Result<Vec<ffi::PersonSummary>> {
+        Ok(self.0.all_people()?.into_iter().map(Into::into).collect())
+    }
+
+    fn faces_of(&self, person: &str) -> elea_library::Result<Vec<String>> {
+        self.0.faces_of(person)
+    }
+
+    fn people_status(&self) -> ffi::PeopleStatus {
+        let (error, message, status) = match self.0.people_status() {
+            Ok(status) => (ffi::ErrorKind::None, String::new(), Some(status)),
+            Err(error) => (error_kind(error.kind()), error.to_string(), None),
+        };
+        ffi::PeopleStatus {
+            error,
+            message,
+            enabled: status.is_some_and(|status| status.enabled),
+            admin: status.is_some_and(|status| status.admin),
+            suggestions: status.map_or(0, |status| status.suggestions),
+        }
+    }
+
+    fn people_suggestions(&self) -> ffi::PeopleSuggestions {
+        let (error, message, suggestions) = match self.0.people_suggestions() {
+            Ok(suggestions) => (ffi::ErrorKind::None, String::new(), suggestions),
+            Err(error) => (error_kind(error.kind()), error.to_string(), elea_library::PeopleSuggestions::default()),
+        };
+        let faces = |suggested: elea_library::SuggestedFaces| ffi::SuggestedFaces {
+            person: suggested.person.into(),
+            faces: suggested.faces,
+            count: suggested.count,
+        };
+        let alike =
+            |pair: elea_library::AlikePeople| ffi::AlikePeople { one: pair.one.into(), other: pair.other.into() };
+        ffi::PeopleSuggestions {
+            error,
+            message,
+            faces: suggestions.faces.into_iter().map(faces).collect(),
+            alike: suggestions.alike.into_iter().map(alike).collect(),
+        }
+    }
+
+    fn rename_person(&self, person: &str, name: &str) -> ffi::PeopleEdit {
+        people_edit(self.0.rename_person(person, name))
+    }
+
+    fn hide_person(&self, person: &str, hidden: bool) -> ffi::PeopleEdit {
+        people_edit(self.0.hide_person(person, hidden))
+    }
+
+    fn set_person_cover(&self, person: &str, face: &str) -> ffi::Outcome {
+        outcome(self.0.set_person_cover(person, face))
+    }
+
+    fn merge_people(&self, person: &str, other: &str) -> ffi::PeopleEdit {
+        people_edit(self.0.merge_people(person, &[other.to_owned()]))
+    }
+
+    fn create_person(&self, faces: &ffi::FaceChoice, name: &str) -> ffi::PeopleEdit {
+        people_edit(self.0.create_person(&faces.into(), name))
+    }
+
+    fn assign_faces(&self, person: &str, faces: &ffi::FaceChoice) -> ffi::PeopleEdit {
+        people_edit(self.0.assign_faces(person, &faces.into()))
+    }
+
+    fn reject_faces(&self, person: &str, faces: &ffi::FaceChoice) -> ffi::PeopleEdit {
+        people_edit(self.0.reject_faces(person, &faces.into()))
+    }
+
+    fn keep_people_apart(&self, person: &str, other: &str) -> ffi::PeopleEdit {
+        people_edit(self.0.keep_people_apart(person, other))
+    }
+
+    fn undo_people_edit(&self, undo: &str) -> ffi::Outcome {
+        outcome(self.0.undo_people_edit(undo))
     }
 
     fn faces(&self, key: i64) -> elea_library::Result<Vec<ffi::Face>> {
@@ -665,9 +805,8 @@ impl Library {
             .faces(key)?
             .into_iter()
             .map(|face| {
-                let (person_id, name, hidden) =
-                    face.person.map(|person| (person.id, person.name, person.hidden)).unwrap_or_default();
-                ffi::Face { id: face.id, person_id, name, hidden }
+                let (person_id, name) = face.person.map(|person| (person.id, person.name)).unwrap_or_default();
+                ffi::Face { id: face.id, person_id, name }
             })
             .collect())
     }
@@ -956,6 +1095,30 @@ impl From<elea_library::AssetRow> for ffi::AssetRow {
     }
 }
 
+impl From<elea_library::PersonSummary> for ffi::PersonSummary {
+    fn from(person: elea_library::PersonSummary) -> Self {
+        Self {
+            id: person.id,
+            name: person.name,
+            favorite: person.favorite,
+            hidden: person.hidden,
+            shared: person.shared,
+            count: person.count,
+            cover: person.cover.unwrap_or_default(),
+        }
+    }
+}
+
+impl From<&ffi::FaceChoice> for elea_library::FaceChoice {
+    fn from(choice: &ffi::FaceChoice) -> Self {
+        if choice.faces.is_empty() {
+            Self::Photos { person: choice.person.clone(), keys: choice.keys.clone() }
+        } else {
+            Self::Faces(choice.faces.clone())
+        }
+    }
+}
+
 impl From<elea_library::Invitation> for ffi::Invitation {
     fn from(invitation: elea_library::Invitation) -> Self {
         Self {
@@ -1035,6 +1198,11 @@ fn account(account: Option<elea_library::Account>) -> ffi::Account {
 }
 
 fn details(details: elea_library::Details) -> ffi::Details {
+    let suggestions = details.suggestions.into_iter().map(|suggestion| ffi::FaceSuggestion {
+        face: suggestion.face,
+        person: suggestion.person,
+        name: suggestion.name,
+    });
     let details = details.asset;
     ffi::Details {
         file_name: details.file_name,
@@ -1058,6 +1226,16 @@ fn details(details: elea_library::Details) -> ffi::Details {
         latitude: details.location.map_or(0.0, |location| location.latitude),
         longitude: details.location.map_or(0.0, |location| location.longitude),
         people: details.people.into_iter().map(|person| ffi::PersonRef { id: person.id, name: person.name }).collect(),
+        suggestions: suggestions.collect(),
+    }
+}
+
+fn people_edit(undo: elea_library::Result<elea_library::PeopleUndo>) -> ffi::PeopleEdit {
+    match undo {
+        Ok(undo) => ffi::PeopleEdit { error: ffi::ErrorKind::None, message: String::new(), undo },
+        Err(error) => {
+            ffi::PeopleEdit { error: error_kind(error.kind()), message: error.to_string(), undo: String::new() }
+        }
     }
 }
 

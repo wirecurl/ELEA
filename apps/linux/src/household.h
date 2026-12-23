@@ -76,8 +76,6 @@ public:
     // The rule at index, or a new one at the end; start is an ISO date or empty.
     Q_INVOKABLE void setRule(int index, const QString &start, bool cameraOnly);
     Q_INVOKABLE void removeRule(int index);
-    // Why something here did not work, for the user.
-    Q_INVOKABLE static QString describe(PhotoLibrary::Problem problem);
 
     // What the library answered.
     void setHousehold(const elea::bridge::Household &household);

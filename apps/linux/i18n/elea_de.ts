@@ -166,6 +166,21 @@
     </message>
 </context>
 <context>
+    <name>CoverDialog</name>
+    <message>
+        <source>Choose cover photo</source>
+        <translation>Titelbild wählen</translation>
+    </message>
+    <message>
+        <source>Choose</source>
+        <translation>Wählen</translation>
+    </message>
+    <message>
+        <source>The face %1 is shown by.</source>
+        <translation>Das Gesicht, mit dem %1 gezeigt wird.</translation>
+    </message>
+</context>
+<context>
     <name>DayPicker</name>
     <message>
         <source>Month</source>
@@ -177,10 +192,10 @@
     </message>
 </context>
 <context>
-    <name>Household</name>
+    <name>FaceButton</name>
     <message>
-        <source>This needs the server, which can’t be reached right now.</source>
-        <translation>Dafür braucht es den Server, der gerade nicht erreichbar ist.</translation>
+        <source>Face %L1</source>
+        <translation>Gesicht %L1</translation>
     </message>
 </context>
 <context>
@@ -313,6 +328,34 @@
 <context>
     <name>InfoPanel</name>
     <message>
+        <source>This is not %1</source>
+        <translation>Das ist nicht %1</translation>
+    </message>
+    <message>
+        <source>Face removed from this person</source>
+        <translation>Gesicht von dieser Person entfernt</translation>
+    </message>
+    <message>
+        <source>Somebody else…</source>
+        <translation>Jemand anderes …</translation>
+    </message>
+    <message>
+        <source>Add name…</source>
+        <translation>Namen hinzufügen …</translation>
+    </message>
+    <message>
+        <source>Not %1</source>
+        <translation>Nicht %1</translation>
+    </message>
+    <message>
+        <source>Not this person</source>
+        <translation>Nicht diese Person</translation>
+    </message>
+    <message>
+        <source>Use as cover photo</source>
+        <translation>Als Titelbild verwenden</translation>
+    </message>
+    <message>
         <source>Add a description</source>
         <translation>Beschreibung hinzufügen</translation>
     </message>
@@ -327,6 +370,33 @@
     <message>
         <source>People</source>
         <translation>Personen</translation>
+    </message>
+    <message>
+        <source>Is this %1?</source>
+        <translation>Ist das %1?</translation>
+    </message>
+    <message>
+        <source>Yes, %1</source>
+        <translation>Ja, %1</translation>
+    </message>
+    <message>
+        <source>Given to %1</source>
+        <translation>%1 zugeordnet</translation>
+    </message>
+    <message>
+        <source>Actions for %1</source>
+        <translation>Aktionen für %1</translation>
+    </message>
+    <message>
+        <source>Actions for this face</source>
+        <translation>Aktionen für dieses Gesicht</translation>
+    </message>
+    <message numerus="yes">
+        <source>%Ln more face(s)</source>
+        <translation>
+            <numerusform>%Ln weiteres Gesicht</numerusform>
+            <numerusform>%Ln weitere Gesichter</numerusform>
+        </translation>
     </message>
     <message>
         <source>Place</source>
@@ -591,16 +661,42 @@
         </translation>
     </message>
     <message>
-        <source>Here you find the people the server recognises in your photos.</source>
-        <translation>Hier findest du die Personen, die der Server auf deinen Fotos erkennt.</translation>
-    </message>
-    <message>
         <source>Name people in Immich to find them here.</source>
         <translation>Benenne Personen in Immich, um sie hier zu finden.</translation>
     </message>
     <message>
+        <source>Everybody here is hidden.</source>
+        <translation>Alle Personen sind ausgeblendet.</translation>
+    </message>
+    <message>
+        <source>Here you find the people the server recognises in your photos, once a few show them.</source>
+        <translation>Hier findest du die Personen, die der Server auf deinen Fotos erkennt, sobald mehrere sie zeigen.</translation>
+    </message>
+    <message>
+        <source>The server doesn’t look for the people in the photos. You can have it do so in the web app, under Administration.</source>
+        <translation>Der Server sucht nicht nach den Personen auf den Fotos. In der Web-App kannst du ihn das unter Verwaltung tun lassen.</translation>
+    </message>
+    <message>
+        <source>The server doesn’t look for the people in the photos. An administrator can have it do so.</source>
+        <translation>Der Server sucht nicht nach den Personen auf den Fotos. Ein Administrator kann ihn das tun lassen.</translation>
+    </message>
+    <message numerus="yes">
+        <source>%Ln suggestion(s)</source>
+        <translation>
+            <numerusform>%Ln Vorschlag</numerusform>
+            <numerusform>%Ln Vorschläge</numerusform>
+        </translation>
+    </message>
+    <message>
         <source>Unnamed</source>
         <translation>Ohne Namen</translation>
+    </message>
+    <message numerus="yes">
+        <source>%Ln photo(s), shared</source>
+        <translation>
+            <numerusform>%Ln Foto, geteilt</numerusform>
+            <numerusform>%Ln Fotos, geteilt</numerusform>
+        </translation>
     </message>
     <message numerus="yes">
         <source>%Ln photo(s)</source>
@@ -643,6 +739,150 @@
     </message>
 </context>
 <context>
+    <name>PersonActions</name>
+    <message>
+        <source>Unnamed</source>
+        <translation>Ohne Namen</translation>
+    </message>
+    <message>
+        <source>Named %1</source>
+        <translation>%1 benannt</translation>
+    </message>
+    <message>
+        <source>Name removed</source>
+        <translation>Name entfernt</translation>
+    </message>
+    <message>
+        <source>Person shown again</source>
+        <translation>Person wieder eingeblendet</translation>
+    </message>
+    <message>
+        <source>Person hidden</source>
+        <translation>Person ausgeblendet</translation>
+    </message>
+    <message>
+        <source>Merged with %1</source>
+        <translation>Mit %1 zusammengeführt</translation>
+    </message>
+    <message>
+        <source>Cover photo changed</source>
+        <translation>Titelbild geändert</translation>
+    </message>
+    <message>
+        <source>Who is this?</source>
+        <translation>Wer ist das?</translation>
+    </message>
+    <message>
+        <source>Rename person</source>
+        <translation>Person umbenennen</translation>
+    </message>
+    <message>
+        <source>Who is the same person?</source>
+        <translation>Wer ist dieselbe Person?</translation>
+    </message>
+    <message>
+        <source>The photos of both are shown under the name of the person you choose. You can undo this.</source>
+        <translation>Die Fotos beider werden unter dem Namen der gewählten Person gezeigt. Du kannst das rückgängig machen.</translation>
+    </message>
+    <message numerus="yes">
+        <source>%Ln photo(s) removed from this person</source>
+        <translation>
+            <numerusform>%Ln Foto von dieser Person entfernt</numerusform>
+            <numerusform>%Ln Fotos von dieser Person entfernt</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%Ln photo(s) given to %1</source>
+        <translation>
+            <numerusform>%Ln Foto %1 zugeordnet</numerusform>
+            <numerusform>%Ln Fotos %1 zugeordnet</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Who is it?</source>
+        <translation>Wer ist es?</translation>
+    </message>
+    <message numerus="yes">
+        <source>Who is in these %Ln photo(s) instead?</source>
+        <translation>
+            <numerusform>Wer ist stattdessen auf diesem Foto?</numerusform>
+            <numerusform>Wer ist stattdessen auf diesen %Ln Fotos?</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>They stay two people</source>
+        <translation>Es bleiben zwei Personen</translation>
+    </message>
+    <message>
+        <source>Given to %1</source>
+        <translation>%1 zugeordnet</translation>
+    </message>
+</context>
+<context>
+    <name>PersonDelegate</name>
+    <message numerus="yes">
+        <source>%Ln photo(s)</source>
+        <translation>
+            <numerusform>%Ln Foto</numerusform>
+            <numerusform>%Ln Fotos</numerusform>
+        </translation>
+    </message>
+</context>
+<context>
+    <name>PersonDialog</name>
+    <message>
+        <source>Save</source>
+        <translation>Speichern</translation>
+    </message>
+    <message>
+        <source>Continue</source>
+        <translation>Weiter</translation>
+    </message>
+    <message>
+        <source>Name or person</source>
+        <translation>Name oder Person</translation>
+    </message>
+    <message>
+        <source>Find a person</source>
+        <translation>Person suchen</translation>
+    </message>
+    <message>
+        <source>Nobody with this name</source>
+        <translation>Niemand mit diesem Namen</translation>
+    </message>
+</context>
+<context>
+    <name>PersonMenu</name>
+    <message>
+        <source>Add name…</source>
+        <translation>Namen hinzufügen …</translation>
+    </message>
+    <message>
+        <source>Rename…</source>
+        <translation>Umbenennen …</translation>
+    </message>
+    <message>
+        <source>Merge with…</source>
+        <translation>Zusammenführen mit …</translation>
+    </message>
+    <message>
+        <source>Choose cover photo…</source>
+        <translation>Titelbild wählen …</translation>
+    </message>
+    <message>
+        <source>Remove name</source>
+        <translation>Namen entfernen</translation>
+    </message>
+    <message>
+        <source>Show</source>
+        <translation>Anzeigen</translation>
+    </message>
+    <message>
+        <source>Hide</source>
+        <translation>Ausblenden</translation>
+    </message>
+</context>
+<context>
     <name>PhotoLibrary</name>
     <message>
         <source>You can close this tab and return to %1.</source>
@@ -651,6 +891,10 @@
     <message>
         <source>%1 isn’t waiting for this sign-in.</source>
         <translation>%1 wartet nicht auf diese Anmeldung.</translation>
+    </message>
+    <message>
+        <source>This needs the server, which can’t be reached right now.</source>
+        <translation>Dafür braucht es den Server, der gerade nicht erreichbar ist.</translation>
     </message>
     <message>
         <source>The server can’t be reached right now. The library shows what was saved last time.</source>
@@ -824,6 +1068,97 @@
     </message>
 </context>
 <context>
+    <name>ReviewPage</name>
+    <message>
+        <source>Is this the same person?</source>
+        <translation>Ist das dieselbe Person?</translation>
+    </message>
+    <message>
+        <source>The server is not sure about these. It changes nothing without your answer.</source>
+        <translation>Hier ist sich der Server nicht sicher. Ohne deine Antwort ändert er nichts.</translation>
+    </message>
+    <message>
+        <source>One and the same?</source>
+        <translation>Ein und dieselbe Person?</translation>
+    </message>
+    <message numerus="yes">
+        <source>%Ln photo(s)</source>
+        <translation>
+            <numerusform>%Ln Foto</numerusform>
+            <numerusform>%Ln Fotos</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Yes, merge</source>
+        <translation>Ja, zusammenführen</translation>
+    </message>
+    <message>
+        <source>No, two people</source>
+        <translation>Nein, zwei Personen</translation>
+    </message>
+    <message>
+        <source>Is this %1?</source>
+        <translation>Ist das %1?</translation>
+    </message>
+    <message numerus="yes">
+        <source>%Ln similar face(s)</source>
+        <translation>
+            <numerusform>%Ln ähnliches Gesicht</numerusform>
+            <numerusform>%Ln ähnliche Gesichter</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>Yes, the %Ln chosen</source>
+        <translation>
+            <numerusform>Ja, das gewählte</numerusform>
+            <numerusform>Ja, die %Ln gewählten</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>Yes, all %Ln</source>
+        <translation>
+            <numerusform>Ja</numerusform>
+            <numerusform>Ja, alle %Ln</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>No, not the %Ln chosen</source>
+        <translation>
+            <numerusform>Nein, das gewählte nicht</numerusform>
+            <numerusform>Nein, die %Ln gewählten nicht</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>No, none of the %Ln</source>
+        <translation>
+            <numerusform>Nein</numerusform>
+            <numerusform>Nein, keines der %Ln</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%Ln face(s) given to %1</source>
+        <translation>
+            <numerusform>%Ln Gesicht %1 zugeordnet</numerusform>
+            <numerusform>%Ln Gesichter %1 zugeordnet</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%Ln face(s) are not %1</source>
+        <translation>
+            <numerusform>%Ln Gesicht ist nicht %1</numerusform>
+            <numerusform>%Ln Gesichter sind nicht %1</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Nothing to review</source>
+        <translation>Nichts zu prüfen</translation>
+    </message>
+    <message>
+        <source>New suggestions show up here when faces look like somebody you know.</source>
+        <translation>Neue Vorschläge erscheinen hier, wenn Gesichter jemandem ähneln, den du kennst.</translation>
+    </message>
+</context>
+<context>
     <name>RuleDialog</name>
     <message>
         <source>Edit rule</source>
@@ -848,6 +1183,25 @@
     <message>
         <source>Only camera photos</source>
         <translation>Nur Kamerafotos</translation>
+    </message>
+</context>
+<context>
+    <name>SamePersonDialog</name>
+    <message>
+        <source>Is it the same %1?</source>
+        <translation>Ist das %1?</translation>
+    </message>
+    <message>
+        <source>Same person</source>
+        <translation>Dieselbe Person</translation>
+    </message>
+    <message>
+        <source>If it is, their photos are shown together from now on. You can undo this.</source>
+        <translation>Wenn ja, werden die Fotos ab jetzt zusammen gezeigt. Du kannst das rückgängig machen.</translation>
+    </message>
+    <message>
+        <source>Somebody else with this name</source>
+        <translation>Jemand anderes mit diesem Namen</translation>
     </message>
 </context>
 <context>
@@ -1222,12 +1576,24 @@
         <translation>Nichts davon liegt noch im Papierkorb</translation>
     </message>
     <message>
+        <source>This person is not here</source>
+        <translation>Diese Person gibt es hier nicht</translation>
+    </message>
+    <message>
         <source>Nothing here</source>
         <translation>Hier ist nichts</translation>
     </message>
     <message>
         <source>They were restored or deleted permanently.</source>
         <translation>Es wurde wiederhergestellt oder endgültig gelöscht.</translation>
+    </message>
+    <message>
+        <source>They were merged with somebody, or no photo shows them any more.</source>
+        <translation>Sie wurde mit jemandem zusammengeführt, oder kein Foto zeigt sie mehr.</translation>
+    </message>
+    <message>
+        <source>Photos in the trash or the archive are not shown here.</source>
+        <translation>Fotos im Papierkorb oder im Archiv werden hier nicht gezeigt.</translation>
     </message>
     <message>
         <source>Photos and videos uploaded to %1 appear here.</source>
@@ -1277,6 +1643,10 @@
         </translation>
     </message>
     <message>
+        <source>Hidden</source>
+        <translation>Ausgeblendet</translation>
+    </message>
+    <message>
         <source>Read-only</source>
         <translation>Nur lesend</translation>
     </message>
@@ -1307,6 +1677,14 @@
     <message>
         <source>Export Original…</source>
         <translation>Original exportieren …</translation>
+    </message>
+    <message>
+        <source>Add name…</source>
+        <translation>Namen hinzufügen …</translation>
+    </message>
+    <message>
+        <source>Actions for %1</source>
+        <translation>Aktionen für %1</translation>
     </message>
     <message>
         <source>Empty Trash…</source>
@@ -1369,6 +1747,10 @@
         <translation>Aus Album entfernen</translation>
     </message>
     <message>
+        <source>Somebody else…</source>
+        <translation>Jemand anderes …</translation>
+    </message>
+    <message>
         <source>Unarchive</source>
         <translation>Aus dem Archiv holen</translation>
     </message>
@@ -1379,6 +1761,14 @@
     <message>
         <source>Move to Library</source>
         <translation>In Mediathek verschieben</translation>
+    </message>
+    <message>
+        <source>Not %1</source>
+        <translation>Nicht %1</translation>
+    </message>
+    <message>
+        <source>Not this person</source>
+        <translation>Nicht diese Person</translation>
     </message>
     <message numerus="yes">
         <source>%Ln item(s) selected</source>

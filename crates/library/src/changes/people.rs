@@ -97,6 +97,27 @@ struct FormerPerson {
 }
 
 impl PeopleChange {
+    /// The change that takes this one back once it was sent as `command`; `None` when it changes nothing or cannot be
+    /// taken back. To be asked before it is applied.
+    pub fn undo(&self, transaction: &Transaction<'_>, command: Uuid) -> rusqlite::Result<Option<Self>> {
+        let shown = "SELECT name, is_hidden FROM people WHERE id = ?1";
+        Ok(match self {
+            Self::Rename { person, name } => {
+                let before: Option<String> =
+                    transaction.prepare_cached(shown)?.query_row([person], |row| row.get(0)).optional()?;
+                let other = before.filter(|before| before != name.trim());
+                other.map(|name| Self::Rename { person: person.clone(), name })
+            }
+            Self::Hide { person, hidden } => {
+                let before: Option<bool> =
+                    transaction.prepare_cached(shown)?.query_row([person], |row| row.get(1)).optional()?;
+                let other = before.filter(|before| before != hidden);
+                other.map(|hidden| Self::Hide { person: person.clone(), hidden })
+            }
+            _ => self.before(transaction)?.map(|before| Self::Undo { command, before }),
+        })
+    }
+
     /// The change in parts naming at most `most` photos or faces each, in order.
     pub fn split(self, most: usize) -> Vec<Self> {
         match self {
@@ -154,8 +175,8 @@ impl PeopleChange {
         })
     }
 
-    /// What the store shows that the change is about to end, for its undo; `None` when the server knows no undo for it.
-    pub fn before(&self, transaction: &Transaction<'_>) -> rusqlite::Result<Option<Before>> {
+    /// What the store shows that the change is about to end; `None` when the server knows no undo for it.
+    fn before(&self, transaction: &Transaction<'_>) -> rusqlite::Result<Option<Before>> {
         let (person, faces) = match self {
             Self::Rename { .. } | Self::Hide { .. } | Self::Cover { .. } | Self::Undo { .. } => return Ok(None),
             Self::KeepApart { person, .. } => (person, Vec::new()),

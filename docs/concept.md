@@ -1030,7 +1030,6 @@ crates stay GPL-3.0 like the clients, so linking them does not put the clients u
 3. **Mobile apps:** iOS and Android, gallery and background upload (see Clients). From here on Immich is no
    longer needed for backups.
 4. **Search and faces:** smart search with SigLIP 2 through ONNX Runtime, and places from an offline geocoding
-   dataset, are done, as are memories in the web app, on Android and on the desktop. So are faces on the server and in
-   the web app, off unless an admin turns them on, and people on Android. Naming people on the desktop and faces in
-   videos follow.
+   dataset, are done, as are memories in the web app, on Android and on the desktop. So are faces on the server and
+   people in the web app, on Android and on the desktop, off unless an admin turns them on. Faces in videos follow.
 5. **Editing:** non-destructive adjustments and looks from LUTs and Lightroom presets (see Editing).

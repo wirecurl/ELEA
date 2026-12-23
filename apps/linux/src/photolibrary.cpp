@@ -191,6 +191,13 @@ QImage toQImage(const elea::bridge::Image &image)
     return result;
 }
 
+QVariantMap toVariant(const elea::bridge::PersonSummary &person)
+{
+    return {{u"id"_s, toQString(person.id)},   {u"name"_s, toQString(person.name)}, {u"favorite"_s, person.favorite},
+            {u"hidden"_s, person.hidden},      {u"shared"_s, person.shared},        {u"count"_s, person.count},
+            {u"cover"_s, toQString(person.cover)}};
+}
+
 // Hands events from the library's threads to the GUI thread.
 class PhotoLibrary::Events final : public elea::bridge::EventSink
 {
@@ -459,15 +466,8 @@ QVariantList PhotoLibrary::people() const
 {
     QVariantList result;
     try {
-        for (const auto &person : m_bridge->people()) {
-            result.append(QVariantMap{{u"id"_s, toQString(person.id)},
-                                      {u"name"_s, toQString(person.name)},
-                                      {u"favorite"_s, person.favorite},
-                                      {u"hidden"_s, person.hidden},
-                                      {u"shared"_s, person.shared},
-                                      {u"count"_s, person.count},
-                                      {u"cover"_s, toQString(person.cover)}});
-        }
+        for (const auto &person : m_bridge->people())
+            result.append(toVariant(person));
     } catch (const rust::Error &) {
         // As in albums().
     }
@@ -686,10 +686,12 @@ void PhotoLibrary::readNotices()
     emit noticesChanged();
 }
 
-void PhotoLibrary::report(const elea::bridge::Outcome &outcome)
+bool PhotoLibrary::report(const elea::bridge::Outcome &outcome)
 {
-    if (outcome.error != elea::bridge::ErrorKind::None)
-        emit changeFailed(toProblem(outcome.error), toQString(outcome.message));
+    if (outcome.error == elea::bridge::ErrorKind::None)
+        return true;
+    emit changeFailed(toProblem(outcome.error), toQString(outcome.message));
+    return false;
 }
 
 void PhotoLibrary::readQueue()
@@ -804,6 +806,13 @@ void PhotoLibrary::signOut()
 void PhotoLibrary::refresh()
 {
     m_bridge->refresh();
+}
+
+QString PhotoLibrary::describeLive(Problem problem)
+{
+    if (problem == Problem::Offline)
+        return tr("This needs the server, which can’t be reached right now.");
+    return describe(problem);
 }
 
 QString PhotoLibrary::describe(Problem problem)

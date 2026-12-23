@@ -21,6 +21,8 @@ rust::Str toRust(const QByteArray &utf8);
 QString toQString(const rust::String &text);
 // Copies the pixels; a null image when the bridge returned none.
 QImage toQImage(const elea::bridge::Image &image);
+// As PhotoLibrary::people lists them.
+QVariantMap toVariant(const elea::bridge::PersonSummary &person);
 
 // The signed-in account and its local library. The only owner of the Rust library; everything
 // else reaches it through bridge().
@@ -141,6 +143,8 @@ public:
     const elea::bridge::Library &bridge() const;
     // Runs blocking calls into the bridge; ends before the bridge does.
     QThreadPool &workers();
+    // Whether a change was made; when not, changeFailed() says why.
+    bool report(const elea::bridge::Outcome &outcome);
 
     bool signedIn() const;
     Backend backend() const;
@@ -195,6 +199,8 @@ public:
     Q_INVOKABLE QString mapTiles() const;
     // A sentence for the user explaining the problem.
     Q_INVOKABLE static QString describe(Problem problem);
+    // The same for what is not kept until the server is back, unlike a change to the photos.
+    Q_INVOKABLE static QString describeLive(Problem problem);
 
     // Each change shows at once and reaches the server in the background. One that cannot be made
     // ends in changeFailed, at once or once the server refused it.
@@ -259,7 +265,6 @@ private:
     void readNotices();
     // Runs a call about notices on the workers, then reads them again.
     void saveNotices(std::function<elea::bridge::Outcome()> call);
-    void report(const elea::bridge::Outcome &outcome);
     void startSignIn(std::function<elea::bridge::SignInResult()> call);
     void setBrowserPage(const QUrl &page);
 

@@ -196,6 +196,23 @@ everything or of what the user added. The last member dissolves it and keeps eve
 - **An open invitation** shows as a message with a way to the page, once per start of the app, and as a badge on the
   account button until it is answered.
 
+## People
+
+The people of an Elea account can be named, merged, hidden and corrected, by anyone who sees their library (see
+[Concept](concept.md#libraries)). On Immich that is done in Immich.
+
+- **Names.** A name somebody of the same library has already leads to the question whether it is the same person,
+  compared without case and accents. Nobody is merged without that question, not even when picked from the list.
+- **A person's photos** can be taken from them or given to somebody else. That goes for the faces of the person in
+  every photo of a stack, whichever of them is shown.
+- **The info panel** lists the faces of the photo from left to right, those with a name first. It asks about
+  a face the server has a suggestion for, which comes with the details of the photo, and shows three unknown faces of
+  a crowd until asked for more.
+- **Suggestions** wait behind a button on the page, which is there only while the server has some.
+- **Undo** follows every decision but a cover, for as long as the message shows.
+- **No faces looked for.** An empty page then says so. Administrators read where the web app turns it on; the app
+  does not, since that takes accepting the licence of the models.
+
 ## Notices
 
 On an Elea account the app shows the user's notices (see [Concept](concept.md#libraries)); Immich has none.

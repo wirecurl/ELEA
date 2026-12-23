@@ -88,22 +88,36 @@ private slots:
         QCOMPARE(people[0].toMap()[u"id"_s].toString(), u"2f1c"_s);
     }
 
-    void namesWhoTheFacesShowWithoutTheServer()
+    void listsTheFacesWithTheNamedAndSuggestedOnesFirst()
     {
         AssetInfo info;
-        const auto face = [](const char *id, const char *person, const char *name, bool hidden = false) {
-            return elea::bridge::Face{text(id), text(person), text(name), hidden};
+        const auto face = [](const char *id, const char *person, const char *name) {
+            return elea::bridge::Face{text(id), text(person), text(name)};
+        };
+        const auto shown = [&info] {
+            QStringList faces;
+            for (const QVariant &entry : info.faces()) {
+                const QVariantMap map = entry.toMap();
+                faces.append(QStringList{map[u"id"_s].toString(), map[u"person"_s].toString(), map[u"name"_s].toString(),
+                                         map[u"suggested"_s].toString(), map[u"suggestedName"_s].toString()}
+                                 .join(u'/'));
+            }
+            return faces;
         };
         rust::Vec<elea::bridge::Face> faces;
-        faces.push_back(face("f1", "ada", "Ada"));
-        faces.push_back(face("f2", "", ""));
-        faces.push_back(face("f3", "unnamed", ""));
-        faces.push_back(face("f4", "carl", "Carl", true));
-        // A mirror shows her twice.
-        faces.push_back(face("f5", "ada", "Ada"));
+        faces.push_back(face("f1", "", ""));
+        faces.push_back(face("f2", "group", ""));
+        faces.push_back(face("f3", "ada", "Ada"));
         info.setFaces(faces);
-        QCOMPARE(info.people(),
-                 QVariantList({QVariantMap{{u"id"_s, u"ada"_s}, {u"name"_s, u"Ada"_s}, {u"face"_s, u"f1"_s}}}));
+        QCOMPARE(shown(), QStringList({u"f3/ada/Ada//"_s, u"f1////"_s, u"f2/group///"_s}));
+
+        // The server is not sure about two, one of whom the user named meanwhile.
+        elea::bridge::DetailsResult result{};
+        result.details.suggestions.push_back({text("f2"), text("bea"), text("Bea")});
+        result.details.suggestions.push_back({text("f3"), text("bea"), text("Bea")});
+        info.setResult(result);
+        QCOMPARE(shown(), QStringList({u"f2/group//bea/Bea"_s, u"f3/ada/Ada//"_s, u"f1////"_s}));
+        QVERIFY(info.people().isEmpty());
     }
 
     void followsTheLocale()

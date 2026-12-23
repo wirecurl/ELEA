@@ -24,13 +24,13 @@ impl Library {
     }
 
     /// Gives a person another name; an empty one takes it away.
-    pub fn rename_person(&self, person: &str, name: &str) -> Result<()> {
-        self.decide(|| Ok(PeopleChange::Rename { person: person.to_owned(), name: name.to_owned() })).map(drop)
+    pub fn rename_person(&self, person: &str, name: &str) -> Result<PeopleUndo> {
+        self.decide(|| Ok(PeopleChange::Rename { person: person.to_owned(), name: name.to_owned() }))
     }
 
     /// Leaves a person out of lists, or no longer.
-    pub fn hide_person(&self, person: &str, hidden: bool) -> Result<()> {
-        self.decide(|| Ok(PeopleChange::Hide { person: person.to_owned(), hidden })).map(drop)
+    pub fn hide_person(&self, person: &str, hidden: bool) -> Result<PeopleUndo> {
+        self.decide(|| Ok(PeopleChange::Hide { person: person.to_owned(), hidden }))
     }
 
     /// Shows a person by one of their faces.

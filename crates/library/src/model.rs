@@ -254,7 +254,6 @@ pub struct FacePerson {
     pub id: String,
     /// Empty until someone names the person.
     pub name: String,
-    pub hidden: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]

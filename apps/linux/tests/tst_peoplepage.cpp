@@ -1,4 +1,4 @@
-#include "photolibrary.h"
+#include "people.h"
 
 #include <QQmlComponent>
 #include <QQmlEngine>
@@ -91,12 +91,69 @@ private slots:
         QCOMPARE(opened[0].mid(1), QVariantList({u"ada"_s, u"Ada"_s}));
     }
 
-    void saysWhatAnEmptyPageIsFor()
+    void saysWhyThePageIsEmpty()
     {
-        QTRY_VERIFY(texts().contains(u"Here you find the people the server recognises in your photos."_s));
+        const QString expected = u"Here you find the people the server recognises in your photos, once a few show them."_s;
+        QTRY_VERIFY(texts().contains(expected));
+        answer(false, false);
+        QTRY_VERIFY(texts().contains(u"The server doesn’t look for the people in the photos. An administrator can have it do so."_s));
+        answer(false, true);
+        QTRY_VERIFY(texts().contains(u"The server doesn’t look for the people in the photos. You can have it do so in the web app, "
+                                     "under Administration."_s));
+        answer(true, true);
+        QTRY_VERIFY(texts().contains(expected));
+
+        m_page->setProperty("people", QVariantList{person(u"carl"_s, u"Carl"_s, 2, true)});
+        answer(false, false);
+        QTRY_VERIFY(texts().contains(u"Everybody here is hidden."_s));
+    }
+
+    void offersTheSuggestionsWhileThereAreSome()
+    {
+        QVERIFY(!texts().contains(u"2 suggestion(s)"_s));
+        answer(true, false, 2);
+        QTRY_VERIFY(texts().contains(u"2 suggestion(s)"_s));
+        // The buttons of the header make room for it.
+        QTest::qWait(50);
+        QSignalSpy review(m_page.get(), SIGNAL(reviewRequested()));
+        press(u"2 suggestion(s)"_s);
+        QCOMPARE(review.count(), 1);
+        answer(true, false, 0);
+        QTRY_VERIFY(std::ranges::none_of(texts(), [](const QString &text) { return text.contains(u"suggestion"_s); }));
+    }
+
+    void offersWhatCanBeDoneWithAPersonByKeyboard()
+    {
+        m_page->setProperty("people", QVariantList{person(u"ada"_s, u"Ada"_s, 7), person(u"someone"_s, {}, 1)});
+        QTRY_COMPARE(captions(), QStringList({u"Ada"_s, u"Unnamed"_s}));
+        m_page->forceActiveFocus();
+        QTest::keyClick(m_window.get(), Qt::Key_Right);
+        QTest::keyClick(m_window.get(), Qt::Key_F10, Qt::ShiftModifier);
+        QTRY_VERIFY(texts().contains(u"Add name…"_s) && texts().contains(u"Hide"_s));
+        QVERIFY2(!texts().contains(u"Remove name"_s), "there is none");
+        QTest::keyClick(m_window.get(), Qt::Key_Escape);
+        QTRY_VERIFY(!texts().contains(u"Hide"_s));
+
+        // Who is who in an Immich library is up to Immich.
+        m_page->setProperty("onElea", false);
+        m_page->setProperty("showUnnamed", true);
+        QTRY_COMPARE(captions(), QStringList({u"Ada"_s, u"Unnamed"_s}));
+        QTest::keyClick(m_window.get(), Qt::Key_F10, Qt::ShiftModifier);
+        QVERIFY(!texts().contains(u"Hide"_s));
     }
 
 private:
+    void answer(bool enabled, bool admin, std::uint32_t suggestions = 0)
+    {
+        auto *people = m_page->findChild<People *>();
+        QVERIFY(people);
+        elea::bridge::PeopleStatus status{};
+        status.enabled = enabled;
+        status.admin = admin;
+        status.suggestions = suggestions;
+        people->setSearch(status);
+    }
+
     QList<QQuickItem *> visibleItems() const
     {
         QList<QQuickItem *> found;

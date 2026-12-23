@@ -309,16 +309,27 @@ QUrl AssetInfo::mapUrl() const
 QVariantList AssetInfo::people() const
 {
     QVariantList people;
-    const auto add = [&people](const QString &id, const QString &name, const QString &face) {
-        const auto known = [&id](const QVariant &person) { return person.toMap().value(u"id"_s) == id; };
-        if (!name.isEmpty() && std::ranges::none_of(people, known))
-            people.append(QVariantMap{{u"id"_s, id}, {u"name"_s, name}, {u"face"_s, face}});
-    };
-    for (const elea::bridge::PersonRef &person : m_details.people)
-        add(toQString(person.id), toQString(person.name), toQString(person.id));
-    for (const elea::bridge::Face &face : m_faces) {
-        if (!face.hidden)
-            add(toQString(face.person_id), toQString(face.name), toQString(face.id));
+    for (const elea::bridge::PersonRef &person : m_details.people) {
+        if (!person.name.empty())
+            people.append(QVariantMap{{u"id"_s, toQString(person.id)}, {u"name"_s, toQString(person.name)}});
     }
     return people;
+}
+
+QVariantList AssetInfo::faces() const
+{
+    QVariantList known;
+    QVariantList unknown;
+    for (const elea::bridge::Face &face : m_faces) {
+        const auto suggestion = std::ranges::find(m_details.suggestions, face.id, &elea::bridge::FaceSuggestion::face);
+        // One the user named meanwhile needs no suggestion.
+        const bool suggested = face.name.empty() && suggestion != m_details.suggestions.end();
+        const QVariantMap entry{{u"id"_s, toQString(face.id)},
+                                {u"person"_s, toQString(face.person_id)},
+                                {u"name"_s, toQString(face.name)},
+                                {u"suggested"_s, suggested ? toQString(suggestion->person) : QString()},
+                                {u"suggestedName"_s, suggested ? toQString(suggestion->name) : QString()}};
+        (suggested || !face.name.empty() ? known : unknown).append(entry);
+    }
+    return known + unknown;
 }

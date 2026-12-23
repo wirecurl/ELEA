@@ -11,6 +11,13 @@ Frost {
 
     required property Assets assets
     property int index: -1
+    required property PersonActions actions
+    // Those nobody knows wait behind a button: a photo of a crowd has more than anybody wants to name.
+    property bool allFaces: false
+    readonly property var faces: {
+        const unknown = info.faces.findIndex(face => face.name === "" && face.suggested === "")
+        return root.allFaces || unknown < 0 ? info.faces : info.faces.slice(0, unknown + 3)
+    }
     readonly property bool hasPhoto: index >= 0 && index < assets.count
     readonly property string storedPlace: hasPhoto ? assets.place(index) : ""
     // The height that shows everything without scrolling.
@@ -21,10 +28,41 @@ Frost {
 
     radius: 22
 
+    function askFace(face: var) {
+        root.actions.askFace(face, Library.whereabouts([info.key]).shared)
+    }
+
+    function rejectFace(face: var, person: string, name: string) {
+        root.actions.rejectFaces({ id: person }, [face.id], name !== "" ? qsTr("This is not %1").arg(name)
+                                                                       : qsTr("Face removed from this person"))
+    }
+
     AssetInfo {
         id: info
         library: Library
         key: root.visible && root.hasPhoto ? root.assets.assetKey(root.index) : -1
+    }
+
+    AppMenu {
+        id: faceMenu
+        property var face: null
+        readonly property bool named: (face?.name ?? "") !== ""
+        readonly property bool known: (face?.person ?? "") !== ""
+
+        AppMenuItem {
+            text: faceMenu.named ? qsTr("Somebody else…") : qsTr("Add name…")
+            onTriggered: root.askFace(faceMenu.face)
+        }
+        AppMenuItem {
+            visible: faceMenu.known
+            text: faceMenu.named ? qsTr("Not %1").arg(faceMenu.face.name) : qsTr("Not this person")
+            onTriggered: root.rejectFace(faceMenu.face, faceMenu.face.person, faceMenu.face.name)
+        }
+        AppMenuItem {
+            visible: faceMenu.known
+            text: qsTr("Use as cover photo")
+            onTriggered: root.actions.setCover(faceMenu.face.person, faceMenu.face.id)
+        }
     }
 
     component Heading: Label {
@@ -250,11 +288,99 @@ Frost {
             }
 
             Group {
-                visible: info.people.length > 0
+                visible: info.people.length > 0 || info.faces.length > 0
 
                 Heading { text: qsTr("People") }
 
+                Repeater {
+                    model: root.faces
+
+                    RowLayout {
+                        id: row
+                        required property var modelData
+                        readonly property bool named: modelData.name !== ""
+                        readonly property bool suggested: modelData.suggested !== ""
+
+                        Layout.fillWidth: true
+                        Layout.topMargin: 6
+                        spacing: 4
+
+                        Face {
+                            Layout.preferredWidth: 36
+                            Layout.preferredHeight: 36
+                            Layout.rightMargin: 4
+                            face: row.modelData.id
+                        }
+                        Item {
+                            Layout.fillWidth: true
+                            implicitHeight: name.implicitHeight
+                            visible: !row.suggested
+
+                            IconButton {
+                                id: name
+                                width: Math.min(implicitWidth, parent.width)
+                                implicitHeight: 32
+                                leftPadding: 8
+                                rightPadding: 8
+                                text: row.named ? row.modelData.name : qsTr("Add name…")
+                                color: row.named ? Theme.text : Theme.secondaryText
+                                onClicked: {
+                                    if (row.named)
+                                        root.opened(Assets.Person, row.modelData.person, row.modelData.name)
+                                    else
+                                        root.askFace(row.modelData)
+                                }
+                            }
+                        }
+                        Label {
+                            Layout.fillWidth: true
+                            visible: row.suggested
+                            leftPadding: 8
+                            text: qsTr("Is this %1?").arg(row.modelData.suggestedName)
+                            wrapMode: Text.Wrap
+                            color: Theme.text
+                            font.pixelSize: 14
+                        }
+                        IconButton {
+                            visible: row.suggested
+                            implicitHeight: 32
+                            iconName: "check"
+                            fill: Theme.control
+                            tip: qsTr("Yes, %1").arg(row.modelData.suggestedName)
+                            onClicked: root.actions.assignFaces({ id: row.modelData.suggested }, [row.modelData.id],
+                                                                qsTr("Given to %1").arg(row.modelData.suggestedName))
+                        }
+                        IconButton {
+                            visible: row.suggested
+                            implicitHeight: 32
+                            iconName: "close"
+                            fill: Theme.control
+                            tip: qsTr("Not %1").arg(row.modelData.suggestedName)
+                            onClicked: root.rejectFace(row.modelData, row.modelData.suggested, row.modelData.suggestedName)
+                        }
+                        IconButton {
+                            id: more
+                            visible: row.modelData.person !== "" || row.suggested
+                            implicitHeight: 32
+                            iconName: "more"
+                            tip: row.named ? qsTr("Actions for %1").arg(row.modelData.name) : qsTr("Actions for this face")
+                            ToolTip.visible: hovered && !faceMenu.visible
+                            onClicked: {
+                                faceMenu.face = row.modelData
+                                faceMenu.popup(more, more.width - faceMenu.width, more.height + 4)
+                            }
+                        }
+                    }
+                }
+                Button {
+                    visible: root.faces.length < info.faces.length
+                    flat: true
+                    text: qsTr("%Ln more face(s)", "", info.faces.length - root.faces.length)
+                    onClicked: root.allFaces = true
+                }
+
                 Flow {
+                    visible: info.people.length > 0
                     Layout.fillWidth: true
                     Layout.topMargin: 6
                     spacing: 6
@@ -280,7 +406,8 @@ Frost {
                                     width: 28
                                     height: 28
                                     anchors.verticalCenter: parent.verticalCenter
-                                    face: person.modelData.face
+                                    // Immich has a face of the person instead of each in the photo.
+                                    face: person.modelData.id
                                 }
                                 Label {
                                     anchors.verticalCenter: parent.verticalCenter

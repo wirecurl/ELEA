@@ -13,6 +13,11 @@ AbstractButton {
     // A round picture, for faces.
     property bool round: false
 
+    readonly property point centre: Qt.point(width / 2, height / 2)
+
+    // Asks for the menu of the card, with a right click or the menu key.
+    signal menuRequested(point position)
+
     hoverEnabled: true
     padding: 8
     Accessible.name: caption
@@ -66,4 +71,13 @@ AbstractButton {
     }
 
     background: null
+
+    // Qt asks for the menu key itself, at a place outside the card.
+    Keys.onPressed: event => {
+        event.accepted = event.key === Qt.Key_F10 && (event.modifiers & Qt.ShiftModifier)
+        if (event.accepted)
+            root.menuRequested(root.centre)
+    }
+
+    ContextMenu.onRequested: position => root.menuRequested(root.contains(position) ? position : root.centre)
 }

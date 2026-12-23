@@ -43,8 +43,12 @@ class AssetInfo : public QObject
     Q_PROPERTY(QString libraryName READ libraryName NOTIFY changed)
     // Who added the asset to the shared library; empty for a personal one or when unknown.
     Q_PROPERTY(QString contributor READ contributor NOTIFY changed)
-    // [{id, name, face}] of the named people in the photo who are not hidden; known on Elea without the server.
+    // [{id, name}] of the named people in the photo; empty on Elea, whose library knows the faces.
     Q_PROPERTY(QVariantList people READ people NOTIFY changed)
+    // [{id, person, name, suggested, suggestedName}], from left to right, those with a name or a suggestion first:
+    // whose face it is, with an empty name for somebody nobody named, and who else the server thinks it may be, which
+    // comes with the details. Empty on Immich.
+    Q_PROPERTY(QVariantList faces READ faces NOTIFY changed)
 
 public:
     enum class Status { None, Loading, Ready, Failed };
@@ -76,6 +80,7 @@ public:
     QString libraryName() const;
     QString contributor() const;
     QVariantList people() const;
+    QVariantList faces() const;
 
     // Shows what the library returned; fetching ends here.
     void setResult(const elea::bridge::DetailsResult &result);

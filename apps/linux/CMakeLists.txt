@@ -44,6 +44,7 @@ qt_add_qml_module(eleaui
         src/mapflight.cpp src/mapflight.h
         src/memorydays.cpp src/memorydays.h
         src/mousebackbutton.cpp src/mousebackbutton.h
+        src/people.cpp src/people.h
         src/photolibrary.cpp src/photolibrary.h
         src/placeclusters.cpp src/placeclusters.h
         src/scrollmotion.cpp src/scrollmotion.h
@@ -75,6 +76,14 @@ qt_add_qml_module(eleaui
         qml/Viewer.qml
         qml/InfoPanel.qml
         qml/Face.qml
+        qml/FaceButton.qml
+        qml/PersonActions.qml
+        qml/PersonDelegate.qml
+        qml/PersonDialog.qml
+        qml/SamePersonDialog.qml
+        qml/CoverDialog.qml
+        qml/PersonMenu.qml
+        qml/ReviewPage.qml
         qml/VideoControls.qml
         qml/Scrubber.qml
         qml/Frost.qml
@@ -112,6 +121,7 @@ qt_add_qml_module(eleaui
         icons/minus.svg icons/next.svg icons/pause.svg icons/people.svg icons/photos.svg icons/pin.svg icons/play.svg icons/plus.svg icons/previous.svg
         icons/sound.svg icons/sparkle.svg icons/stack.svg icons/trash.svg icons/video.svg
         icons/muted.svg icons/search.svg icons/export.svg icons/live.svg icons/bell.svg
+        icons/check.svg icons/close.svg icons/more.svg
         fonts/FiraSans-Regular.ttf fonts/FiraSans-Italic.ttf fonts/FiraSans-Medium.ttf fonts/FiraSans-SemiBold.ttf
         fonts/FiraSans-Bold.ttf fonts/FiraSans-ExtraBold.ttf fonts/OFL.txt
 )
