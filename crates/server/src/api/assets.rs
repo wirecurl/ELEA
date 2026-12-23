@@ -792,7 +792,8 @@ pub(crate) mod tests {
         .await;
         app.sql(
             "UPDATE assets SET captured_local = 1714566896, captured_nanos = 500000000, captured_offset = 7200, \
-             capture_source = 'offset', width = 4032, height = 3024, caption = 'Lake', favourite = 1 WHERE id = ?1",
+             capture_source = 'offset', width = 4032, height = 3024, thumbhash = x'0102', caption = 'Lake', \
+             favourite = 1 WHERE id = ?1",
             [id.to_string()],
         )
         .await;
@@ -822,6 +823,7 @@ pub(crate) mod tests {
                 "place": null,
                 "width": 4032,
                 "height": 3024,
+                "thumbhash": "AQI=",
                 "durationMs": null,
                 "livePhoto": false,
                 "cameraPhoto": true,

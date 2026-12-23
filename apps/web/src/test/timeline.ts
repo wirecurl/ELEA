@@ -59,6 +59,7 @@ export function detail(timeline: TimelineAsset, extra: Partial<Asset> = {}): Ass
     location: null,
     width: 3000,
     height: 2000,
+    thumbhash: timeline.thumbhash,
     durationMs: timeline.durationMs,
     livePhoto: timeline.livePhoto,
     cameraPhoto: true,

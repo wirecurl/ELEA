@@ -394,6 +394,36 @@ async fn an_undo_leaves_the_later_edit_of_another_member_alone() {
 }
 
 #[tokio::test]
+async fn the_picture_drawn_last_is_shown_whole_until_the_next_one_is_drawn() {
+    let app = TestApp::new();
+    let anna = app.sign_up("anna", false).await;
+    let asset = photo(&app, &anna, 0).await;
+    let of = |shown: &Value| ["width", "height", "thumbhash"].map(|field| shown[field].clone());
+    let taken = shown(&app, &anna, asset).await;
+    applied(&app, &anna, &set(asset, &turned(1))).await;
+    draw(&app, asset).await;
+    let first = shown(&app, &anna, asset).await;
+    assert_ne!(first["thumbhash"], taken["thumbhash"]);
+
+    applied(&app, &anna, &set(asset, &edit(0, (0.0, 0.0, 0.5, 1.0)))).await;
+
+    let waiting = shown(&app, &anna, asset).await;
+    assert_eq!(waiting["edit"]["state"], "pending");
+    assert_eq!(of(&waiting), of(&first), "size and thumbhash are those of the picture that is served");
+    assert_eq!(of(&synced(&app, &anna, asset).await), of(&first));
+    assert_eq!(thumbnail(&app, &anna, asset).await, ((240, 320), TURNED));
+    let job = "SELECT count(*) FROM jobs WHERE kind = 'draw_edit' AND priority < 0";
+    assert_eq!(app.query_i64(job, []).await, 1, "somebody waits for it");
+
+    draw(&app, asset).await;
+
+    let second = shown(&app, &anna, asset).await;
+    assert_eq!((&second["width"], &second["height"]), (&json!(160), &json!(240)));
+    assert_ne!(second["thumbhash"], first["thumbhash"]);
+    assert_eq!(of(&synced(&app, &anna, asset).await), of(&second));
+}
+
+#[tokio::test]
 async fn an_undo_of_the_same_picture_shows_it_without_drawing_it_again() {
     let app = TestApp::new();
     let anna = app.sign_up("anna", false).await;

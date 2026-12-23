@@ -14450,6 +14450,13 @@
             ],
             "format": "uuid"
           },
+          "thumbhash": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "That of the thumbnail in base64, once it is made: another one with every picture the asset shows."
+          },
           "trashedAt": {
             "type": [
               "string",

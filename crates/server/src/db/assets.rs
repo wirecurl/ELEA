@@ -582,6 +582,8 @@ pub fn detail(conn: &Connection, user: Uuid, asset: Uuid) -> rusqlite::Result<Op
                 place_columns!(),
                 ", ",
                 shown_live_photo!(),
+                ", ",
+                shown!("thumbhash"),
                 " FROM assets a JOIN users u ON u.id = a.contributor_id \
                  JOIN resources p ON p.id = a.primary_resource_id \
                  JOIN library_members m ON m.library_id = a.library_id AND m.user_id = ?2 \
@@ -610,6 +612,7 @@ pub fn detail(conn: &Connection, user: Uuid, asset: Uuid) -> rusqlite::Result<Op
                     place: place(row, 30)?,
                     width: row.get(8)?,
                     height: row.get(9)?,
+                    thumbhash: thumbhash(row, 37)?,
                     duration_ms: optional_unsigned(row, 10)?,
                     live_photo: row.get(36)?,
                     camera_photo: row.get(11)?,
@@ -656,6 +659,10 @@ pub const SUMMARY: &str = concat!(
 /// How many columns [`SUMMARY`] names; a query's further columns follow them.
 pub const SUMMARY_COLUMNS: usize = 29;
 
+fn thumbhash(row: &Row<'_>, index: usize) -> rusqlite::Result<Option<String>> {
+    Ok(row.get::<_, Option<Vec<u8>>>(index)?.map(|bytes| Base64::encode_string(&bytes)))
+}
+
 /// The place from the six columns of `place_columns!` starting at `index`.
 pub(crate) fn place(row: &Row<'_>, index: usize) -> rusqlite::Result<Option<Place>> {
     let Some(id) = row.get::<_, Option<u32>>(index)? else {
@@ -692,7 +699,7 @@ pub fn summary(row: &Row<'_>) -> rusqlite::Result<AssetSummary> {
         display: display(row, 17)?,
         primary_resource_id: uuid(row, 18)?,
         stack_id: optional_uuid(row, 19)?,
-        thumbhash: row.get::<_, Option<Vec<u8>>>(20)?.map(|bytes| Base64::encode_string(&bytes)),
+        thumbhash: thumbhash(row, 20)?,
         created_at: time(row, 21)?,
         place: place(row, 22)?,
         edit: None,

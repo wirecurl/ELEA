@@ -1317,6 +1317,8 @@ pub struct Asset {
     /// Of what the asset shows, as is `height`.
     pub width: Option<u32>,
     pub height: Option<u32>,
+    /// That of the thumbnail in base64, once it is made: another one with every picture the asset shows.
+    pub thumbhash: Option<String>,
     pub duration_ms: Option<u64>,
     /// A photo with a motion video, in a file of its own or inside the photo, which plays from the video address. An
     /// edited photo stands still: its motion would show what a crop took away.

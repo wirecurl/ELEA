@@ -2730,6 +2730,8 @@ export interface components {
             resources: components["schemas"]["AssetResource"][];
             /** Format: uuid */
             stackId?: string | null;
+            /** @description That of the thumbnail in base64, once it is made: another one with every picture the asset shows. */
+            thumbhash?: string | null;
             /** Format: date-time */
             trashedAt?: string | null;
             /**
