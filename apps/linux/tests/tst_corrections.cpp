@@ -214,9 +214,10 @@ private slots:
         QCOMPARE(search->text(), QString());
         QTRY_VERIFY(button(u"Save"_s)->isEnabled());
         QTRY_VERIFY(std::ranges::any_of(texts(), [](const QString &text) { return text.contains(u"Basel, Basel-City, Switzerland · 47.5584° N"_s); }));
+        // The library may answer before the key is up again.
+        QSignalSpy busy(m_corrections, &Corrections::busyChanged);
         QTest::keyClick(m_window.get(), Qt::Key_Return);
-        QVERIFY(m_corrections->busy());
-        QTRY_VERIFY(!m_corrections->busy());
+        QTRY_COMPARE(busy.count(), 2);
     }
 
     void forgetsPlacesOfANameThatIsGone()
