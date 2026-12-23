@@ -1145,6 +1145,45 @@ describe('viewer actions', () => {
     await waitFor(() => expect(commandsIn(calls)).toEqual([{ type: 'setFavourite', assetIds: ['b'], favourite: true }]))
   })
 
+  it.each([
+    ['the editor', 'e'],
+    ['the question to trash', '{Delete}'],
+    ['the keys', '?'],
+    ['the capture time', 't'],
+    ['the location', 'l'],
+    ['the menu', '{Shift>}{F10}{/Shift}'],
+  ])('gets the keys back itself from %s', async (_, key) => {
+    viewerApi()
+    const { user } = renderApp('/photos/a')
+    const viewer = await dialog()
+    await within(viewer).findByRole('button', { name: m.action_trash() })
+
+    await user.keyboard(key)
+    await waitFor(() => expect(viewer.contains(document.activeElement)).toBe(false))
+    const over = document.activeElement?.closest('[role$="dialog"], [role="menu"]')
+    expect(over).toBeTruthy()
+    await user.keyboard('{Escape}')
+
+    await waitFor(() => expect(over?.isConnected).toBe(false))
+    await waitFor(() => expect(document.activeElement).toBe(viewer))
+    expect(screen.queryByRole('tooltip')).toBeNull()
+    await user.keyboard('{Escape}')
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+  })
+
+  it('gives the focus back to the button that opened a dialog', async () => {
+    viewerApi()
+    const { user } = renderApp('/photos/a')
+    const trash = await within(await dialog()).findByRole('button', { name: m.action_trash() })
+
+    act(() => trash.focus())
+    await user.keyboard('{Enter}')
+    await screen.findByRole('alertdialog')
+    await user.keyboard('{Escape}')
+
+    await waitFor(() => expect(document.activeElement).toBe(trash))
+  })
+
   it('trashes with Delete after asking, then shows the next asset', async () => {
     const calls = viewerApi({ 'POST /api/commands': applied })
     const { router, user } = renderApp('/photos/b')

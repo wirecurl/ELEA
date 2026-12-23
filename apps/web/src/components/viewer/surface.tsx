@@ -3,6 +3,7 @@ import { cn } from 'cn'
 import { ChevronLeftIcon, ChevronRightIcon, XIcon } from 'lucide-react'
 import {
   type ComponentProps,
+  type FocusEvent,
   type KeyboardEvent,
   type ReactNode,
   type RefObject,
@@ -189,6 +190,17 @@ export function ViewerSurface({
   useEffect(() => {
     if (document.activeElement === document.body) popup.current?.focus()
   })
+  // What had the focus as it went to a dialog or menu over the viewer.
+  const left = useRef<Element>(undefined)
+  const onBlur = ({ currentTarget, target, relatedTarget }: FocusEvent) => {
+    if (currentTarget.contains(target) && !currentTarget.contains(relatedTarget)) left.current = target
+  }
+  const onFocus = ({ currentTarget, target, relatedTarget }: FocusEvent) => {
+    if (!currentTarget.contains(target) || currentTarget.contains(relatedTarget)) return
+    // Back to the viewer itself, for its keys: Base UI gives it to the first button in it.
+    if (left.current === popup.current) popup.current?.focus()
+    left.current = undefined
+  }
   const isDetailed = (full: FullSize | undefined) =>
     full !== undefined &&
     zoomFrame !== undefined &&
@@ -332,6 +344,8 @@ export function ViewerSurface({
           initialFocus={popup}
           finalFocus={false}
           onKeyDown={onKeyDown}
+          onBlur={onBlur}
+          onFocus={onFocus}
           onPointerMove={(event) => event.pointerType !== 'touch' && controls.report('move')}
           data-controls={controls.shown ? 'shown' : 'hidden'}
           data-panel={panelOpen ? 'open' : undefined}
@@ -344,7 +358,6 @@ export function ViewerSurface({
               ref={stage}
               menu={menu}
               menuDisabled={working}
-              viewer={popup}
               onMenuOpen={swipe.cancel}
               data-viewer-stage
               data-zoomed={zoom.zoomed ? '' : undefined}
@@ -504,26 +517,17 @@ function StageArea({
   menu,
   menuDisabled,
   onMenuOpen,
-  viewer,
   ...props
 }: ComponentProps<'div'> & {
   menu: EntryGroups | undefined
   menuDisabled: boolean
   onMenuOpen: () => void
-  /** Takes the focus back once the menu closes, so the keys go on. */
-  viewer: RefObject<HTMLElement | null>
 }) {
   if (menu === undefined) return <div {...props} />
-  // To the viewer itself, for its keys: Base UI would take the first button in it. A dialog the menu opened keeps it.
-  const returnFocus = () => {
-    const focused = document.activeElement
-    if (!focused || focused === document.body || focused.closest('[role="menu"]')) viewer.current?.focus()
-    return false
-  }
   return (
     <ContextMenu disabled={menuDisabled} onOpenChange={(open) => open && onMenuOpen()}>
       <ContextMenuTrigger render={<div {...props} />} />
-      <ContextMenuContent className={MENU_WIDTH} finalFocus={returnFocus}>
+      <ContextMenuContent className={MENU_WIDTH}>
         <MenuEntries kind="context" groups={menu} />
       </ContextMenuContent>
     </ContextMenu>
