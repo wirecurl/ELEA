@@ -257,6 +257,9 @@ impl Job {
 /// How urgent a job is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Priority {
+    /// For the edits of photos, whose user looks on. One of them starts even while as many jobs run as
+    /// may, where the memory takes it.
+    Edit,
     /// For what a user just added or is looking at.
     Upload,
     /// For work nobody waits for, such as the copies a member keeps when leaving the shared library, or an import.
@@ -266,6 +269,7 @@ pub enum Priority {
 impl Priority {
     fn value(self) -> i64 {
         match self {
+            Self::Edit => -10,
             Self::Upload => 0,
             Self::Backlog => 10,
         }
@@ -315,7 +319,8 @@ pub fn waits_behind(status: db::jobs::Status, priority: Priority) -> bool {
 /// start and every hour.
 pub async fn run(state: AppState, shutdown: impl Future<Output = ()>) {
     prepare(&state).await;
-    let runner = Runner { concurrency: state.media().limits().jobs, grace: GRACE };
+    let limits = state.media().limits();
+    let runner = Runner { concurrency: limits.jobs, place_for_edit: limits.room_for_another, grace: GRACE };
     let maintenance = tokio::spawn(schedule_maintenance(state.clone()));
     runner.run(state, handle, shutdown).await;
     maintenance.abort();
@@ -381,6 +386,8 @@ async fn snapshot(state: &AppState) -> Result<(), JobError> {
 
 struct Runner {
     concurrency: NonZeroUsize,
+    /// Whether one edit may run beside `concurrency` jobs.
+    place_for_edit: bool,
     grace: Duration,
 }
 
@@ -396,15 +403,21 @@ impl Runner {
         }
         let mut running = JoinSet::new();
         let mut claimed = HashMap::new();
+        let places = self.concurrency.get() + usize::from(self.place_for_edit);
         tokio::pin!(shutdown);
         loop {
             let mut store_failed = false;
             let mut waiting = Vec::new();
-            while running.len() < self.concurrency.get() {
+            while running.len() < places {
                 let now = db::now();
+                let least = if running.len() < self.concurrency.get() { Priority::Backlog } else { Priority::Edit };
                 waiting = waiting_for_space(&state).await;
                 let held = waiting.clone();
-                match state.store().write(move |tx| Ok::<_, Error>(db::jobs::claim(tx, &held, now)?)).await {
+                match state
+                    .store()
+                    .write(move |tx| Ok::<_, Error>(db::jobs::claim(tx, &held, least.value(), now)?))
+                    .await
+                {
                     Ok(Some(job)) => match Job::parse(&job.kind, &job.payload) {
                         Ok(parsed) => {
                             let task = running.spawn(handler(state.clone(), parsed));
@@ -573,10 +586,23 @@ mod tests {
         H: Fn(AppState, Job) -> F + Send + 'static,
         F: std::future::Future<Output = Result<(), JobError>> + Send + 'static,
     {
+        start_with(app, concurrency, false, handler)
+    }
+
+    fn start_with<H, F>(
+        app: &TestApp,
+        concurrency: usize,
+        place_for_edit: bool,
+        handler: H,
+    ) -> (oneshot::Sender<()>, tokio::task::JoinHandle<()>)
+    where
+        H: Fn(AppState, Job) -> F + Send + 'static,
+        F: std::future::Future<Output = Result<(), JobError>> + Send + 'static,
+    {
         let (stop, stopped) = oneshot::channel::<()>();
         let state = app.state().clone();
-        let runner =
-            Runner { concurrency: NonZeroUsize::new(concurrency).expect("non-zero"), grace: Duration::from_millis(50) };
+        let concurrency = NonZeroUsize::new(concurrency).expect("non-zero");
+        let runner = Runner { concurrency, place_for_edit, grace: Duration::from_millis(50) };
         let task = tokio::spawn(async move {
             runner.run(state, handler, async move { stopped.await.unwrap_or(()) }).await;
         });
@@ -780,7 +806,9 @@ mod tests {
             let next = super::next_due(app.state(), waiting.clone()).await;
             let claimed = app
                 .store()
-                .write(move |tx| Ok::<_, Error>(crate::db::jobs::claim(tx, &waiting, crate::db::now())?))
+                .write(move |tx| {
+                    Ok::<_, Error>(crate::db::jobs::claim(tx, &waiting, Priority::Backlog.value(), crate::db::now())?)
+                })
                 .await
                 .expect("claim");
             (claimed.map(|job| job.kind), next)
@@ -882,6 +910,69 @@ mod tests {
         task.await.expect("runner");
 
         assert_eq!(seen.into_iter().max(), Some(2));
+    }
+
+    /// Two uploads run and a third waits, all that may at once, when two edits are queued. Returns the kinds of the jobs
+    /// that start with the edits, then those that follow when `ended` jobs end.
+    async fn starts_with_edits(place_for_edit: bool, ended: usize) -> (Vec<&'static str>, Vec<&'static str>) {
+        let app = TestApp::new();
+        for _ in 0..3 {
+            queue(&app, derive(Uuid::now_v7()), 0).await;
+        }
+        let release = Arc::new(Semaphore::new(0));
+        let (sender, mut started) = mpsc::unbounded_channel();
+        let (stop, task) = start_with(&app, 2, place_for_edit, {
+            let release = Arc::clone(&release);
+            move |_, job| {
+                let (release, sender) = (Arc::clone(&release), sender.clone());
+                async move {
+                    sender.send(job.kind()).expect("send");
+                    release.acquire().await.expect("open").forget();
+                    Ok(())
+                }
+            }
+        });
+        assert_eq!([started.recv().await, started.recv().await], [Some("derive"), Some("derive")]);
+
+        app.store()
+            .write(|tx| {
+                [Uuid::now_v7(), Uuid::now_v7()]
+                    .into_iter()
+                    .try_for_each(|asset| enqueue(tx, &Job::DrawEdit(DrawEdit { asset }), Priority::Edit))
+            })
+            .await
+            .expect("queued");
+        app.state().jobs_queued();
+
+        let at_once = until_quiet(&mut started).await;
+        release.add_permits(ended);
+        let next = until_quiet(&mut started).await;
+        release.add_permits(5);
+        stop.send(()).expect("stop");
+        task.await.expect("runner");
+        (at_once, next)
+    }
+
+    async fn until_quiet(started: &mut mpsc::UnboundedReceiver<&'static str>) -> Vec<&'static str> {
+        let mut kinds = Vec::new();
+        while let Ok(Some(kind)) = tokio::time::timeout(Duration::from_millis(200), started.recv()).await {
+            kinds.push(kind);
+        }
+        kinds
+    }
+
+    #[tokio::test]
+    async fn one_edit_starts_beside_as_many_jobs_as_may_run() {
+        let (at_once, next) = starts_with_edits(true, 2).await;
+        assert_eq!(at_once, ["draw_edit"], "one more than may run, not two");
+        assert_eq!(next, ["draw_edit"], "before the upload that waited longer");
+    }
+
+    #[tokio::test]
+    async fn an_edit_takes_the_next_place_where_there_is_no_room_for_another() {
+        let (at_once, next) = starts_with_edits(false, 1).await;
+        assert!(at_once.is_empty(), "{at_once:?}");
+        assert_eq!(next, ["draw_edit"], "before the upload that waited longer");
     }
 
     #[tokio::test]

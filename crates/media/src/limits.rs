@@ -7,6 +7,8 @@ const GIB: u64 = 1024 * 1024 * 1024;
 const RESERVED: u64 = 3 * GIB / 2;
 /// What one job may take at its peak: a full-size RAW or HEIC decode, or a transcode.
 const PER_JOB: u64 = 768 * 1024 * 1024;
+/// Further threads hardly make changing the colours of a photo faster.
+const AWAITED_THREADS: NonZeroUsize = NonZeroUsize::new(4).unwrap();
 /// Assumed when the limit cannot be read: the smallest machine Elea supports.
 const FLOOR: u64 = 4 * GIB;
 
@@ -15,8 +17,12 @@ const FLOOR: u64 = 4 * GIB;
 pub struct Limits {
     /// How many media jobs (a metadata read, a rendering, a transcode) to run in parallel.
     pub jobs: NonZeroUsize,
+    /// Whether the memory takes one job more than `jobs`, because the processors are the limit.
+    pub room_for_another: bool,
     /// Threads each tool may use, so that all jobs together keep to the processors.
     pub threads_per_job: NonZeroUsize,
+    /// Threads to change the colours of a photo with, for which somebody waits.
+    pub threads_awaited: NonZeroUsize,
 }
 
 impl Limits {
@@ -41,7 +47,8 @@ impl Limits {
         let by_memory = usize::try_from(memory.saturating_sub(RESERVED) / PER_JOB).unwrap_or(usize::MAX);
         let jobs = NonZeroUsize::new(by_memory.min(cpus.get())).unwrap_or(NonZeroUsize::MIN);
         let threads_per_job = NonZeroUsize::new(cpus.get() / jobs).unwrap_or(NonZeroUsize::MIN);
-        Self { jobs, threads_per_job }
+        let threads_awaited = cpus.min(AWAITED_THREADS).max(threads_per_job);
+        Self { jobs, room_for_another: by_memory > jobs.get(), threads_per_job, threads_awaited }
     }
 }
 
@@ -76,16 +83,18 @@ mod tests {
     fn jobs_follow_memory_and_processors() {
         let limits = |memory, count| {
             let limits = Limits::for_resources(memory, cpus(count));
-            (limits.jobs.get(), limits.threads_per_job.get())
+            (limits.jobs.get(), limits.room_for_another, limits.threads_per_job.get(), limits.threads_awaited.get())
         };
-        assert_eq!(limits(Some(4 * GIB), 4), (3, 1), "a Raspberry Pi 5 with 4 GB");
-        assert_eq!(limits(Some(8 * GIB), 4), (4, 1));
-        assert_eq!(limits(Some(32 * GIB), 16), (16, 1));
-        assert_eq!(limits(Some(4 * GIB), 12), (3, 4));
-        assert_eq!(limits(Some(2 * GIB), 8), (1, 8), "below the floor one job still runs");
-        assert_eq!(limits(Some(0), 1), (1, 1));
-        assert_eq!(limits(None, 8), (3, 2), "unknown memory counts as the floor");
-        assert_eq!(limits(Some(u64::MAX), 2), (2, 1));
+        assert_eq!(limits(Some(4 * GIB), 4), (3, false, 1, 4), "a Raspberry Pi 5 with 4 GB");
+        assert_eq!(limits(Some(4 * GIB), 3), (3, false, 1, 3), "the memory takes these three and no more");
+        assert_eq!(limits(Some(4 * GIB), 2), (2, true, 1, 2), "the processors are the limit");
+        assert_eq!(limits(Some(8 * GIB), 4), (4, true, 1, 4));
+        assert_eq!(limits(Some(32 * GIB), 16), (16, true, 1, 4));
+        assert_eq!(limits(Some(4 * GIB), 12), (3, false, 4, 4));
+        assert_eq!(limits(Some(2 * GIB), 8), (1, false, 8, 8), "below the floor one job still runs");
+        assert_eq!(limits(Some(0), 1), (1, false, 1, 1));
+        assert_eq!(limits(None, 8), (3, false, 2, 4), "unknown memory counts as the floor");
+        assert_eq!(limits(Some(u64::MAX), 2), (2, true, 1, 2));
     }
 
     #[test]

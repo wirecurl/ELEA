@@ -38,16 +38,17 @@ pub fn enqueue(
 const RUNS_ALREADY: &str =
     "EXISTS (SELECT 1 FROM jobs r WHERE (r.kind, r.payload) = (q.kind, q.payload) AND r.state = 'running')";
 
-/// Marks the most urgent job that may run now as running and returns it. Jobs of the `waiting` kinds stay.
-pub fn claim(conn: &Connection, waiting: &[&str], now: i64) -> rusqlite::Result<Option<Claimed>> {
+/// Marks the most urgent job that may run now as running and returns it. Jobs of the `waiting` kinds and those less
+/// urgent than the priority `least` stay.
+pub fn claim(conn: &Connection, waiting: &[&str], least: i64, now: i64) -> rusqlite::Result<Option<Claimed>> {
     conn.query_row(
         &format!(
             "UPDATE jobs SET state = 'running', attempts = attempts + 1, updated_at = ?1 WHERE id = ( \
-             SELECT id FROM jobs q WHERE state = 'queued' AND run_after <= ?1 AND NOT {RUNS_ALREADY} \
+             SELECT id FROM jobs q WHERE state = 'queued' AND priority <= ?3 AND run_after <= ?1 AND NOT {RUNS_ALREADY} \
                AND kind NOT IN (SELECT value FROM json_each(?2)) ORDER BY priority, run_after, id LIMIT 1) \
              RETURNING id, kind, payload, attempts"
         ),
-        (now, json(waiting)?),
+        (now, json(waiting)?, least),
         |row| Ok(Claimed { id: uuid(row, 0)?, kind: row.get(1)?, payload: row.get(2)?, attempts: row.get(3)? }),
     )
     .optional()

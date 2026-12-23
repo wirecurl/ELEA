@@ -571,7 +571,7 @@ fn execute(tx: &Transaction<'_>, user: Uuid, id: Uuid, command: &Command, now: i
 fn draw_edits(tx: &Transaction<'_>, assets: impl IntoIterator<Item = Uuid>) -> Result<bool, Error> {
     let mut queued = false;
     for asset in assets {
-        jobs::enqueue(tx, &Job::DrawEdit(DrawEdit { asset }), Priority::Upload)?;
+        jobs::enqueue(tx, &Job::DrawEdit(DrawEdit { asset }), Priority::Edit)?;
         queued = true;
     }
     Ok(queued)

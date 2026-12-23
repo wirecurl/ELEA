@@ -197,7 +197,7 @@ impl Steps<'_> {
     /// Changes light and colour of the picture, which is a file of the steps' own.
     async fn develop(&self, develop: Develop, space: Space) -> Result<(), Error> {
         let picture = self.picture.clone();
-        let threads = self.media.limits.threads_per_job.get();
+        let threads = self.media.limits.threads_awaited.get();
         blocking(move || {
             let lut = Lut::new(&develop, space, Lut::SIZE);
             Raster::read(&picture)?.change(&picture, &lut, threads)
