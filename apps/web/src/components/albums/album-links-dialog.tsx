@@ -1,15 +1,14 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { CalendarIcon, CheckIcon, CircleAlertIcon, CopyIcon, InfoIcon, LinkIcon, PlusIcon } from 'lucide-react'
-import { type FormEvent, type ReactNode, useId, useRef, useState } from 'react'
-import { de, enUS } from 'react-day-picker/locale'
+import { CheckIcon, CircleAlertIcon, CopyIcon, InfoIcon, LinkIcon, PlusIcon } from 'lucide-react'
+import { type FormEvent, type ReactNode, useId, useState } from 'react'
 import { toast } from 'sonner'
 
 import { ConfirmDialog } from '@/components/confirm-dialog'
+import { DatePicker } from '@/components/date-picker'
 import { LoadError } from '@/components/load-error'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { Calendar } from '@/components/ui/calendar'
 import {
   Dialog,
   DialogClose,
@@ -23,13 +22,11 @@ import { Empty, EmptyHeader, EmptyTitle } from '@/components/ui/empty'
 import { Field, FieldContent, FieldDescription, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { Item, ItemActions, ItemContent, ItemDescription, ItemGroup, ItemMedia, ItemTitle } from '@/components/ui/item'
-import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Spinner } from '@/components/ui/spinner'
 import { Switch } from '@/components/ui/switch'
 import {
   createRequest,
-  dateOfDay,
   draftOf,
   type LinkDraft,
   type LinkErrors,
@@ -41,10 +38,9 @@ import { isApiError } from '@/lib/api/client'
 import { albumLinksQuery, createAlbumLink, revokeAlbumLink, updateAlbumLink } from '@/lib/api/endpoints'
 import { errorMessage } from '@/lib/api/errors'
 import type { Album, AlbumLink, AlbumLinkCreate, AlbumLinkCreated, AlbumLinkUpdate } from '@/lib/api/schema.gen'
-import { formatDate, formatDay } from '@/lib/format'
+import { formatDate } from '@/lib/format'
 import { toastError } from '@/lib/toast-error'
 import { m } from '@/paraglide/messages'
-import { getLocale } from '@/paraglide/runtime'
 
 type View = { name: 'list' } | { name: 'form'; link?: AlbumLink } | { name: 'created'; created: AlbumLinkCreated }
 
@@ -427,54 +423,22 @@ function ExpiryPicker({
   error: string | undefined
   onChange: (day: string) => void
 }) {
-  const [picking, setPicking] = useState(false)
   const [today] = useState(() => new Date())
-  const calendar = useRef<HTMLDivElement>(null)
   return (
     <Field data-invalid={error !== undefined}>
-      <FieldLabel htmlFor={id} className="sr-only">
+      <FieldLabel id={`${id}-label`} htmlFor={id} className="sr-only">
         {m.link_expiry()}
       </FieldLabel>
-      <Popover open={picking} onOpenChange={setPicking}>
-        <PopoverTrigger
-          render={
-            <Button
-              id={id}
-              variant="outline"
-              aria-invalid={error !== undefined}
-              aria-describedby={`${id}-hint`}
-              className="w-60 justify-start font-normal"
-            />
-          }
-        >
-          <CalendarIcon data-icon="inline-start" />
-          {day ? formatDay(day) : <span className="text-muted-foreground">{m.rules_pick_date()}</span>}
-        </PopoverTrigger>
-        <PopoverContent
-          ref={calendar}
-          className="w-auto p-0"
-          align="start"
-          // The chosen day, else today, so the arrow keys start where the user expects.
-          initialFocus={() =>
-            calendar.current?.querySelector<HTMLElement>('[data-selected=true] button') ??
-            calendar.current?.querySelector<HTMLElement>('[data-today=true] button') ??
-            true
-          }
-        >
-          <Calendar
-            mode="single"
-            locale={getLocale() === 'de' ? de : enUS}
-            selected={day ? dateOfDay(day) : undefined}
-            defaultMonth={day ? dateOfDay(day) : undefined}
-            disabled={{ before: today }}
-            onSelect={(date) => {
-              if (!date) return
-              onChange(localDay(date))
-              setPicking(false)
-            }}
-          />
-        </PopoverContent>
-      </Popover>
+      <DatePicker
+        id={id}
+        labelId={`${id}-label`}
+        day={day}
+        earliest={today}
+        invalid={error !== undefined}
+        describedBy={`${id}-hint`}
+        className="w-60 justify-start font-normal"
+        onChange={onChange}
+      />
       {error === undefined ? (
         <FieldDescription id={`${id}-hint`}>{m.link_expiry_description()}</FieldDescription>
       ) : (

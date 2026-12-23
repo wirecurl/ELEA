@@ -10,9 +10,14 @@ const ids = (count: number) => Array.from({ length: count }, (_, index) => `id-$
 describe('sendInBatches', () => {
   it('sends batches the server takes, one after another, in order', async () => {
     const all = ids(MAX_COMMAND_ASSETS * 2 + 1)
-    const send = vi.fn(async (_batch: string[]) => undefined)
+    const send = vi.fn(async (batch: string[]) => batch[0])
 
-    expect(await sendInBatches(all, send)).toEqual({ done: all, failed: [], trashed: [] })
+    expect(await sendInBatches(all, send)).toEqual({
+      done: all,
+      answers: ['id-0', `id-${MAX_COMMAND_ASSETS}`, `id-${MAX_COMMAND_ASSETS * 2}`],
+      failed: [],
+      trashed: [],
+    })
     expect(send.mock.calls.map(([batch]) => batch.length)).toEqual([MAX_COMMAND_ASSETS, MAX_COMMAND_ASSETS, 1])
   })
 
@@ -37,6 +42,7 @@ describe('sendInBatches', () => {
 
     expect(await sendInBatches(['a', 'trashed-1', 'b', 'trashed-2'], send, { skipTrashed: true })).toEqual({
       done: ['a', 'b'],
+      answers: [undefined],
       failed: [],
       trashed: ['trashed-1', 'trashed-2'],
     })
@@ -47,11 +53,13 @@ describe('sendInBatches', () => {
     const refusal = new ApiError(409, 'asset_trashed', 'in the trash', ['a'])
     expect(await sendInBatches(['a'], async () => Promise.reject(refusal), { skipTrashed: true })).toEqual({
       done: [],
+      answers: [],
       failed: [],
       trashed: ['a'],
     })
     expect(await sendInBatches(['a', 'b'], async () => Promise.reject(refusal))).toEqual({
       done: [],
+      answers: [],
       failed: ['a', 'b'],
       trashed: [],
     })
@@ -60,7 +68,7 @@ describe('sendInBatches', () => {
   it('sends nothing for no ids', async () => {
     const send = vi.fn(async () => undefined)
 
-    expect(await sendInBatches([], send)).toEqual({ done: [], failed: [], trashed: [] })
+    expect(await sendInBatches([], send)).toEqual({ done: [], answers: [], failed: [], trashed: [] })
     expect(send).not.toHaveBeenCalled()
   })
 })

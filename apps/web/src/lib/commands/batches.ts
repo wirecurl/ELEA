@@ -3,9 +3,11 @@ import { isApiError } from '@/lib/api/client'
 import { inBatches } from './send'
 
 /** How a change sent in batches went. */
-export interface BatchResult {
+export interface BatchResult<Answer = unknown> {
   /** The ids of the batches the server applied. */
   done: string[]
+  /** What the server answered to each of these batches. */
+  answers: Answer[]
   /** The ids of the batches it refused or never answered. */
   failed: string[]
   /** Assets in the trash that `skipTrashed` left out. */
@@ -20,16 +22,16 @@ export const isTrashedRefusal = (error: unknown) => isApiError(error, 'asset_tra
  * does not keep the later ones back. With `skipTrashed`, a batch refused for assets in the trash goes again without
  * them, so the others still get the change.
  */
-export async function sendInBatches(
+export async function sendInBatches<Answer>(
   ids: readonly string[],
-  send: (batch: string[]) => Promise<unknown>,
+  send: (batch: string[]) => Promise<Answer>,
   { skipTrashed = false }: { skipTrashed?: boolean } = {},
-): Promise<BatchResult> {
-  const result: BatchResult = { done: [], failed: [], trashed: [] }
+): Promise<BatchResult<Answer>> {
+  const result: BatchResult<Answer> = { done: [], answers: [], failed: [], trashed: [] }
   for (let batch of inBatches(ids)) {
     while (batch.length > 0) {
       try {
-        await send(batch)
+        result.answers.push(await send(batch))
         result.done.push(...batch)
         break
       } catch (error) {

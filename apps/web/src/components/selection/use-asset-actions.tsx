@@ -5,9 +5,11 @@ import { toast } from 'sonner'
 import { AddToAlbumDialog } from '@/components/albums/add-to-album-dialog'
 import { useAddToAlbum } from '@/components/albums/use-add-to-album'
 import { ConfirmDialog } from '@/components/confirm-dialog'
+import { CaptureTimeDialog } from '@/components/corrections/capture-time-dialog'
 import { useAccess } from '@/hooks/use-access'
 import { moveAssets } from '@/lib/api/endpoints'
 import type { Album, LibraryKind } from '@/lib/api/schema.gen'
+import type { Dated } from '@/lib/capture-time'
 import { sendInBatches } from '@/lib/commands/batches'
 import { reportPartial, useBatchedCommand } from '@/lib/commands/use-batched-command'
 import { formatCount } from '@/lib/format'
@@ -25,12 +27,14 @@ const BLOCKS: Record<MoveBlock, () => string> = {
   not_contributor: m.move_not_contributor,
 }
 
+const idsOf = (assets: readonly { id: string }[]) => assets.map((asset) => asset.id)
+
 /**
- * Favourite, add to an album, archive, move between the libraries and trash, for one asset or a selection, with the
+ * Favourite, add to an album, archive, correct, move between the libraries and trash, for one asset or a selection, with the
  * dialogs that ask first; `dialogs` must stay rendered while they are open. `onDone` follows a change that may take
  * the assets out of where they are shown.
  *
- * With `stacks`, an asset that stands for a stack in that timeline is archived, moved and trashed with every
+ * With `stacks`, an asset that stands for a stack in that timeline is archived, corrected, moved and trashed with every
  * asset of the stack the timeline shows, so the stack goes as one; favourites and albums take only the asset shown.
  */
 export function useAssetActions({
@@ -49,11 +53,15 @@ export function useAssetActions({
   const [album, setAlbum] = useState<{ open: boolean; create: boolean }>({ open: false, create: false })
   // The assets the trash dialog asks about, kept while it is open even if a live update takes them from the view.
   const [trash, setTrash] = useState<{ open: boolean; assets: readonly ActionAsset[] }>({ open: false, assets: [] })
-  const ids = assets.map((asset) => asset.id)
+  const [captureTime, setCaptureTime] = useState<{ open: boolean; assets: readonly Dated[] }>({
+    open: false,
+    assets: [],
+  })
+  const ids = idsOf(assets)
   const count = assets.length
   const isStack = (asset: ActionAsset) => stacks !== undefined && standsForStack(asset)
-  const expand = async (list: readonly ActionAsset[]) =>
-    stacks ? withStacks(queryClient, stacks, list) : list.map((asset) => asset.id)
+  const expand = async (list: readonly ActionAsset[]): Promise<Dated[]> =>
+    stacks ? withStacks(queryClient, stacks, list) : [...list]
   const trashConfirmation = (list: readonly ActionAsset[]) => {
     const total = list.reduce((sum, asset) => sum + (isStack(asset) ? (asset.stack?.size ?? 1) : 1), 0)
     const inShared =
@@ -75,7 +83,7 @@ export function useAssetActions({
 
   const move = useMutation({
     mutationFn: async (target: LibraryKind) => {
-      const assetIds = await expand(assets)
+      const assetIds = idsOf(await expand(assets))
       const result = await sendInBatches(assetIds, (batch) =>
         moveAssets({ assetIds: batch, target }).catch((error: unknown) => {
           toastError(error)
@@ -102,12 +110,12 @@ export function useAssetActions({
         [['timeline'], ['albums'], ['assets']].map((queryKey) => queryClient.invalidateQueries({ queryKey })),
       ),
   })
-  /** Sends a command for the selection with its stacks, once their assets are known. */
+  /** Goes on with the selection and its stacks, once their assets are known. */
   const [expanding, setExpanding] = useState(false)
-  const forStacks = (list: readonly ActionAsset[], send: (assetIds: string[]) => Promise<unknown>) => {
+  const forStacks = (list: readonly ActionAsset[], next: (assets: Dated[]) => unknown) => {
     setExpanding(true)
     expand(list)
-      .then(send, toastError)
+      .then(next, toastError)
       .finally(() => setExpanding(false))
   }
 
@@ -121,8 +129,12 @@ export function useAssetActions({
     },
     toggleArchived: () => {
       const archived = !allArchived
-      forStacks(assets, async (assetIds) => {
-        const { failed } = await command.send(assetIds, (batch) => ({ type: 'setArchived', assetIds: batch, archived }))
+      forStacks(assets, async (list) => {
+        const { failed } = await command.send(idsOf(list), (batch) => ({
+          type: 'setArchived',
+          assetIds: batch,
+          archived,
+        }))
         if (failed.length === 0) onDone('archived')
       })
     },
@@ -134,6 +146,9 @@ export function useAssetActions({
     },
     askTrash: () => {
       if (count > 0) setTrash({ open: true, assets })
+    },
+    askCaptureTime: () => {
+      if (count > 0) forStacks(assets, (list) => setCaptureTime({ open: true, assets: list }))
     },
     /** Moving between the libraries, when the user has a shared one. */
     move:
@@ -156,13 +171,19 @@ export function useAssetActions({
           assetIds={ids}
           onAdded={() => onDone('added')}
         />
+        <CaptureTimeDialog
+          open={captureTime.open}
+          onOpenChange={(open) => setCaptureTime((current) => ({ ...current, open }))}
+          assets={captureTime.assets}
+          onDone={() => onDone('redated')}
+        />
         <ConfirmDialog
           open={trash.open}
           onOpenChange={(open) => setTrash((current) => ({ ...current, open }))}
           pending={command.pending || expanding}
           onConfirm={() =>
-            forStacks(trash.assets, async (assetIds) => {
-              const { done, failed } = await command.send(assetIds, (batch) => ({ type: 'trash', assetIds: batch }))
+            forStacks(trash.assets, async (list) => {
+              const { done, failed } = await command.send(idsOf(list), (batch) => ({ type: 'trash', assetIds: batch }))
               if (done.length > 0) setTrash((current) => ({ ...current, open: false }))
               if (failed.length === 0) onDone('trashed')
             })

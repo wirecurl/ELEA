@@ -1073,6 +1073,74 @@
       }
     }
   ],
+  "action_correct_time": "Datum und Uhrzeit anpassen",
+  "action_undo": "Rückgängig",
+  "date_month": "Monat",
+  "date_year": "Jahr",
+  "correction_undone": "Rückgängig gemacht.",
+  "correction_becomes": "wird zu",
+  "correction_preview": "Vorher und nachher",
+  "correction_file": "In der Datei: {value}",
+  "correction_reset": "Wert der Datei verwenden",
+  "correct_time_title": "Datum und Uhrzeit anpassen",
+  "correct_time_description": "Lege fest, wann das aufgenommen wurde, nach der Uhr vor Ort. Die Datei selbst bleibt, wie sie ist.",
+  "correct_time_description_many": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "Ändere, wann {shown} Objekt aufgenommen wurde. Die Datei selbst bleibt, wie sie ist.",
+        "category=*": "Ändere, wann {shown} Objekte aufgenommen wurden. Die Dateien selbst bleiben, wie sie sind."
+      }
+    }
+  ],
+  "correct_time_shift": "Verschieben",
+  "correct_time_set": "Festlegen",
+  "correct_time_offset": "Zeitzone",
+  "correct_time_shift_hint": "Für eine Kamera, deren Uhr falsch ging. Die Abstände zwischen den Objekten bleiben gleich.",
+  "correct_time_set_hint": "Alle Objekte bekommen diese eine Zeit; ihre Reihenfolge geht dabei verloren.",
+  "correct_time_offset_hint": "Für eine Kamera, die im Ausland war. Die Uhrzeiten bleiben, nur die Zeitzone ändert sich.",
+  "correct_time_undated": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "{shown} Objekt ohne Aufnahmezeit bleibt außen vor. Du kannst ihm eine festlegen.",
+        "category=*": "{shown} Objekte ohne Aufnahmezeit bleiben außen vor. Du kannst ihnen eine festlegen."
+      }
+    }
+  ],
+  "correct_time_direction": "Richtung",
+  "correct_time_later": "Später",
+  "correct_time_earlier": "Früher",
+  "correct_time_days": "Tage",
+  "correct_time_hours": "Stunden",
+  "correct_time_minutes": "Minuten",
+  "correct_time_day": "Datum",
+  "correct_time_day_missing": "Wähle ein Datum.",
+  "correct_time_time": "Uhrzeit",
+  "correct_time_time_invalid": "Gib eine Uhrzeit wie 14:05 ein.",
+  "correct_time_zone": "Zeitzone",
+  "correct_time_zone_unknown": "Unbekannt",
+  "correct_time_zone_empty": "Keine Zeitzone gefunden",
+  "correct_time_none": "Keine Aufnahmezeit",
+  "correct_time_first": "Erstes",
+  "correct_time_last": "Letztes",
+  "correct_time_file_none": "Die Datei hat keine Aufnahmezeit.",
+  "correct_time_reset_many": "Zeiten der Dateien verwenden",
+  "correct_time_reset_done": "Es gilt wieder die Zeit der Datei.",
+  "info_corrected": "Korrigiert. In der Datei: {value}",
+  "info_corrected_time_none": "Korrigiert. Die Datei hat keine Aufnahmezeit.",
+  "correct_time_done": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "Zeit von {shown} Objekt geändert.",
+        "category=*": "Zeit von {shown} Objekten geändert."
+      }
+    }
+  ],
   "memory_years_ago": [
     {
       "declarations": ["input count", "input shown", "local category = count: plural"],

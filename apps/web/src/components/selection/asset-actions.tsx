@@ -15,6 +15,7 @@ import { Button } from '@/components/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import type { TimelineStack } from '@/lib/api/schema.gen'
+import type { Dated } from '@/lib/capture-time'
 import { LIBRARY_KINDS, type Placed } from '@/lib/permissions'
 import type { TimelineOf } from '@/lib/timeline/views'
 import { m } from '@/paraglide/messages'
@@ -23,8 +24,7 @@ import { ActionButton } from './action-button'
 import { useAssetActions } from './use-asset-actions'
 
 /** What the actions need to know of an asset. */
-export interface ActionAsset extends Placed {
-  id: string
+export interface ActionAsset extends Placed, Dated {
   favourite: boolean
   archived: boolean
   /** The stack a grid shows it for. */
@@ -32,12 +32,13 @@ export interface ActionAsset extends Placed {
 }
 
 /** A change after which the assets may no longer belong where they are shown. */
-export type AssetChange = 'archived' | 'moved' | 'trashed' | 'added'
+export type AssetChange = 'archived' | 'moved' | 'trashed' | 'added' | 'redated'
 
 /** Actions a keyboard shortcut starts, outside the buttons. */
 export interface AssetActionsHandle {
   toggleFavourite: () => void
   askTrash: () => void
+  askCaptureTime: () => void
 }
 
 /** The actions of `useAssetActions` as the buttons of a toolbar. */
@@ -55,7 +56,11 @@ export function AssetActions({
   ref?: Ref<AssetActionsHandle>
 }) {
   const actions = useAssetActions({ assets, stacks, onDone })
-  useImperativeHandle(ref, () => ({ toggleFavourite: actions.toggleFavourite, askTrash: actions.askTrash }))
+  useImperativeHandle(ref, () => ({
+    toggleFavourite: actions.toggleFavourite,
+    askTrash: actions.askTrash,
+    askCaptureTime: actions.askCaptureTime,
+  }))
   const { move } = actions
 
   return (

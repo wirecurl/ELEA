@@ -37,7 +37,7 @@ export function usePersonPhotos(of: TimelineOf): { actions: PhotoAction[]; dialo
   const edit = usePeopleEdit()
   /** Goes on with every photo the assets stand for. */
   const expand = (assets: readonly ActionAsset[], next: (assetIds: string[]) => void) =>
-    void withStacks(queryClient, of, assets).then(next, toastError)
+    void withStacks(queryClient, of, assets).then((list) => next(list.map((asset) => asset.id)), toastError)
   const [asked, setAsked] = useState<{ open: boolean; assetIds: readonly string[]; onDone: () => void }>()
   if (!person) return { actions: [], dialogs: null }
 

@@ -30,6 +30,12 @@ const monthFormat = perLocale(
 const wallClockFormat = perLocale(
   (locale) => new Intl.DateTimeFormat(locale, { dateStyle: 'long', timeStyle: 'short', timeZone: 'UTC' }),
 )
+const momentFormat = perLocale(
+  (locale) => new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short', timeZone: 'UTC' }),
+)
+const exactMomentFormat = perLocale(
+  (locale) => new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'medium', timeZone: 'UTC' }),
+)
 const countFormat = perLocale((locale) => new Intl.NumberFormat(locale))
 const listFormat = perLocale((locale) => new Intl.ListFormat(locale, { type: 'conjunction' }))
 
@@ -48,6 +54,12 @@ export const formatMonth = (month: string) => monthFormat().format(new Date(`${m
 
 /** A capture time's date and time of day, as the clock read where it was taken. */
 export const formatWallClock = (local: string) => wallClockFormat().format(wallClock(local))
+
+/** A capture time in short with its offset when known, such as "May 1, 2024, 2:05 PM · UTC+02:00". */
+export function formatMoment(local: string, offsetSeconds: number | null | undefined): string {
+  const time = (local.slice(17, 19) === '00' ? momentFormat : exactMomentFormat)().format(wallClock(local))
+  return typeof offsetSeconds === 'number' ? `${time} · ${formatOffset(offsetSeconds)}` : time
+}
 
 /** An offset from UTC in seconds, such as "UTC+02:00" or "UTC−05:30". */
 export function formatOffset(seconds: number): string {

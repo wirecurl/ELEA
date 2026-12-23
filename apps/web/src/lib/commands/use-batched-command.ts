@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { toast } from 'sonner'
 
-import type { Command } from '@/lib/api/schema.gen'
+import type { Command, CommandResult } from '@/lib/api/schema.gen'
 import { formatCount } from '@/lib/format'
 import { m } from '@/paraglide/messages'
 
@@ -35,7 +35,7 @@ export function useBatchedCommand() {
     ids: readonly string[],
     make: (assetIds: string[]) => Command,
     { skipTrashed = false }: { skipTrashed?: boolean } = {},
-  ): Promise<BatchResult> => {
+  ): Promise<BatchResult<CommandResult>> => {
     const mutate = skipTrashed ? skipping.mutateAsync : mutateAsync
     setRunning((count) => count + 1)
     try {

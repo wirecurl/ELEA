@@ -35,6 +35,7 @@ const actionAsset = (asset: Asset) => ({
   contributorId: asset.contributor.id,
   favourite: asset.favourite,
   archived: asset.archived,
+  capture: asset.capture,
 })
 
 /** An asset of the user's libraries in the viewer, with what can be done to it and its info. */
@@ -86,6 +87,7 @@ export function ViewerFrame({
   const onKey = (event: KeyboardEvent) => {
     if (event.key === 'i') setInfoOpen((open) => !open)
     else if (event.key === 'f') actions.current?.toggleFavourite()
+    else if (event.key === 't') actions.current?.askCaptureTime()
     else if (event.key === 'Delete') actions.current?.askTrash()
     else return false
     return true
@@ -156,7 +158,13 @@ export function ViewerFrame({
         stacked.data &&
         stacked.data.assets.length > 1 && <StackStrip stack={stacked.data} assetId={assetId} onShow={onShow} />
       }
-      panel={<InfoPanel asset={asset.data} onClose={() => setInfoOpen(false)} />}
+      panel={
+        <InfoPanel
+          asset={asset.data}
+          onCorrectTime={() => actions.current?.askCaptureTime()}
+          onClose={() => setInfoOpen(false)}
+        />
+      }
       panelOpen={infoOpen}
     >
       {asset.isError ? (

@@ -1,6 +1,7 @@
 import type { QueryClient } from '@tanstack/react-query'
 
 import { timelineStackQuery } from '@/lib/api/endpoints'
+import type { Dated } from '@/lib/capture-time'
 import type { TimelineOf } from '@/lib/timeline/views'
 
 import type { ActionAsset } from './asset-actions'
@@ -13,13 +14,13 @@ export async function withStacks(
   queryClient: QueryClient,
   timeline: TimelineOf,
   assets: readonly ActionAsset[],
-): Promise<string[]> {
+): Promise<Dated[]> {
   const expanded = await Promise.all(
     assets.map(async (asset) =>
       asset.stack && standsForStack(asset)
-        ? (await queryClient.fetchQuery(timelineStackQuery(timeline, asset.stack.id))).assets.map((member) => member.id)
-        : [asset.id],
+        ? (await queryClient.fetchQuery(timelineStackQuery(timeline, asset.stack.id))).assets
+        : [asset],
     ),
   )
-  return [...new Set(expanded.flat())]
+  return [...new Map(expanded.flat().map((asset) => [asset.id, asset])).values()]
 }

@@ -1,14 +1,16 @@
 import { useQuery } from '@tanstack/react-query'
-import { DownloadIcon, XIcon } from 'lucide-react'
+import { DownloadIcon, PencilIcon, XIcon } from 'lucide-react'
 
 import { Button, buttonVariants } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { librariesQuery, originalUrl } from '@/lib/api/endpoints'
 import type { Asset, CaptureSource } from '@/lib/api/schema.gen'
 import {
   formatBytes,
   formatCoordinates,
   formatDateTime,
+  formatMoment,
   formatOffset,
   formatPlace,
   formatWallClock,
@@ -33,7 +35,15 @@ function cameraName(make: string | null | undefined, model: string | null | unde
 }
 
 /** When, where and with what an asset was taken, which library it is in, and its files to download. */
-export function InfoPanel({ asset, onClose }: { asset: Asset | undefined; onClose: () => void }) {
+export function InfoPanel({
+  asset,
+  onCorrectTime,
+  onClose,
+}: {
+  asset: Asset | undefined
+  onCorrectTime: () => void
+  onClose: () => void
+}) {
   return (
     <aside
       aria-label={m.viewer_info()}
@@ -47,7 +57,7 @@ export function InfoPanel({ asset, onClose }: { asset: Asset | undefined; onClos
         </Button>
       </div>
       {asset ? (
-        <Details asset={asset} />
+        <Details asset={asset} onCorrectTime={onCorrectTime} />
       ) : (
         <div className="flex flex-col gap-3 px-5 py-3">
           <Skeleton className="h-10" />
@@ -59,7 +69,7 @@ export function InfoPanel({ asset, onClose }: { asset: Asset | undefined; onClos
   )
 }
 
-function Details({ asset }: { asset: Asset }) {
+function Details({ asset, onCorrectTime }: { asset: Asset; onCorrectTime: () => void }) {
   const libraries = useQuery(librariesQuery)
   const library = libraries.data?.find((entry) => entry.id === asset.libraryId)
   const libraryName =
@@ -75,14 +85,18 @@ function Details({ asset }: { asset: Asset }) {
             <Faces key={asset.id} asset={asset} />
           </Entry>
         )}
-        <Entry term={m.info_taken()}>
+        <Entry
+          term={m.info_taken()}
+          action={<EditButton label={m.action_correct_time()} shortcut="T" onClick={onCorrectTime} />}
+        >
           {asset.capture ? (
             <>
               <span>{formatWallClock(asset.capture.local)}</span>
               <Detail>
                 {[
                   typeof asset.capture.offsetSeconds === 'number' && formatOffset(asset.capture.offsetSeconds),
-                  SOURCES[asset.capture.source](),
+                  // A corrected time comes from a person.
+                  !asset.captureCorrection && SOURCES[asset.capture.source](),
                 ]
                   .filter(Boolean)
                   .join(' · ')}
@@ -93,6 +107,18 @@ function Details({ asset }: { asset: Asset }) {
               <span>{m.info_no_capture_time()}</span>
               <Detail>{m.info_added({ date: formatDateTime(asset.createdAt) })}</Detail>
             </>
+          )}
+          {asset.captureCorrection && (
+            <Detail>
+              {asset.captureCorrection.original
+                ? m.info_corrected({
+                    value: formatMoment(
+                      asset.captureCorrection.original.local,
+                      asset.captureCorrection.original.offsetSeconds,
+                    ),
+                  })
+                : m.info_corrected_time_none()}
+            </Detail>
           )}
         </Entry>
         {(camera || asset.camera?.lens) && (
@@ -155,12 +181,37 @@ function Details({ asset }: { asset: Asset }) {
   )
 }
 
-function Entry({ term, children }: { term: string; children: React.ReactNode }) {
+function Entry({ term, action, children }: { term: string; action?: React.ReactNode; children: React.ReactNode }) {
   return (
     <div className="flex flex-col gap-0.5">
       <dt className="text-xs font-medium text-muted-foreground">{term}</dt>
-      <dd className="flex flex-col gap-0.5">{children}</dd>
+      <dd className="flex items-start justify-between gap-2">
+        <div className="flex min-w-0 flex-1 flex-col gap-0.5">{children}</div>
+        {action}
+      </dd>
     </div>
+  )
+}
+
+function EditButton({ label, shortcut, onClick }: { label: string; shortcut: string; onClick: () => void }) {
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            aria-label={label}
+            aria-keyshortcuts={shortcut}
+            className="-mt-1.5"
+            onClick={onClick}
+          />
+        }
+      >
+        <PencilIcon />
+      </TooltipTrigger>
+      <TooltipContent>{`${label} (${shortcut})`}</TooltipContent>
+    </Tooltip>
   )
 }
 

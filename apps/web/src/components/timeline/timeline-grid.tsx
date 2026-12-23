@@ -518,7 +518,9 @@ export function TimelineGrid({
   }
 
   const tileOf = (target: EventTarget) => {
-    const tile = target instanceof Element ? target.closest<HTMLElement>('[data-index]') : null
+    // Events of dialogs and menus arrive here through React's portals, and their parts may have a `data-index` too.
+    if (!(target instanceof Element) || !containerRef.current?.contains(target)) return undefined
+    const tile = target.closest<HTMLElement>('[data-index]')
     const index = tile ? Number(tile.dataset.index) : undefined
     const id = index === undefined ? undefined : idAt(index)
     return index === undefined || id === undefined ? undefined : { index, id }

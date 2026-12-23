@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query'
 import {
   ArchiveIcon,
   ArchiveRestoreIcon,
+  CalendarClockIcon,
   DownloadIcon,
   FolderInputIcon,
   HeartIcon,
@@ -50,7 +51,7 @@ export const Blocked = ({ label, reason }: { label: string; reason: string | und
 )
 
 /**
- * The context menu of library tiles: open, favourite, add to an album, archive, move, download and trash, with the
+ * The context menu of library tiles: open, favourite, add to an album, correct, archive, move, download and trash, with the
  * same confirmations as the selection bar. An action that takes the assets away clears a selection it acted on.
  */
 export function AssetMenu({
@@ -131,6 +132,10 @@ export function AssetMenu({
           </ContextMenuSubContent>
         </ContextMenuSub>
         {children}
+        <ContextMenuItem onClick={actions.askCaptureTime}>
+          <CalendarClockIcon />
+          {m.action_correct_time()}
+        </ContextMenuItem>
         <ContextMenuItem onClick={actions.toggleArchived}>
           {actions.allArchived ? <ArchiveRestoreIcon /> : <ArchiveIcon />}
           {actions.allArchived ? m.action_unarchive() : m.action_archive()}
