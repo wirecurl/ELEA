@@ -44,7 +44,7 @@ Frost {
             font.features: { "tnum": 1 }
         }
 
-        Slider {
+        AppSlider {
             id: seek
             anchors.verticalCenter: parent.verticalCenter
             width: parent.width - x - remaining.width - mute.width - 2 * parent.spacing
@@ -55,33 +55,6 @@ Frost {
             focusPolicy: Qt.NoFocus
             onMoved: root.player.position = value
             Accessible.name: qsTr("Position")
-
-            background: Rectangle {
-                x: seek.leftPadding
-                y: seek.topPadding + (seek.availableHeight - height) / 2
-                width: seek.availableWidth
-                height: 4
-                radius: 2
-                color: Qt.rgba(1, 1, 1, 0.22)
-
-                Rectangle {
-                    width: seek.visualPosition * parent.width
-                    height: parent.height
-                    radius: 2
-                    color: Theme.text
-                }
-            }
-
-            handle: Rectangle {
-                x: seek.leftPadding + seek.visualPosition * (seek.availableWidth - width)
-                y: seek.topPadding + (seek.availableHeight - height) / 2
-                width: 14
-                height: 14
-                radius: 7
-                color: Theme.text
-                scale: seek.pressed || seek.hovered ? 1 : 0.7
-                Behavior on scale { NumberAnimation { duration: 120 } }
-            }
         }
 
         Label {

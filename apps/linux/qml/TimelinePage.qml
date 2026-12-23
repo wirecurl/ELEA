@@ -39,8 +39,9 @@ LibraryPage {
     property bool chromeVisible: true
     // Nothing is in the way while a frame is drawn around a face.
     readonly property bool controlsShown: chromeVisible && !faceLayer.drawing
-    // Whether the keys of the page apply: not while they adjust such a frame.
-    readonly property bool takesKeys: root.current && !faceLayer.drawing
+    // Whether the keys of the page apply: not while they adjust such a frame, nor under the editor.
+    readonly property bool takesKeys: root.current && !faceLayer.drawing && !root.editing
+    readonly property bool editing: photoEditor.active
     // The info panel beside the photo; it stays open from one photo to the next.
     property bool infoShown: false
 
@@ -63,6 +64,8 @@ LibraryPage {
     // From the trash nothing moves.
     readonly property bool canMove: Library.hasSharedLibrary && root.canChange && !root.inTrash
     readonly property bool canCorrect: correctionActions.offered && !root.inTrash
+    readonly property bool canEdit: root.canChange && !root.inTrash && Library.backend === Library.Backend.Elea
+    readonly property bool canEditViewed: root.canEdit && viewer.active && !viewer.video
     readonly property bool inArchive: root.scope === Assets.Archive
     readonly property bool inAlbum: root.scope === Assets.Album
     // Albums, people and searches show what they hold, whichever library it is in.
@@ -77,6 +80,10 @@ LibraryPage {
     signal back()
 
     function stepBack(): bool {
+        if (root.editing) {
+            (photoEditor.item as PhotoEditorView).leave()
+            return true
+        }
         if (faceLayer.drawing) {
             faceLayer.finish()
             return true
@@ -100,7 +107,7 @@ LibraryPage {
     }
 
     // A tile stands for its whole stack where that leaves the view: in the archive, the trash or the other library.
-    // Favourites, albums and exports take only the photo shown, and in the viewer every action does.
+    // Favourites, albums, exports and edits take only the photo shown, and in the viewer every action does.
     function whole(target) {
         return viewer.active ? target : { keys: libraryAssets.withStacks(target.keys), picked: target.picked }
     }
@@ -167,6 +174,24 @@ LibraryPage {
         root.finish(target)
     }
 
+    // Clockwise by quarters. Picking goes on, as a photo may need another one.
+    function turn(quarters: int, target = root.target()) {
+        const done = Library.turn(target.keys, quarters)
+        if (done !== undefined && done.count > 0)
+            root.edited(qsTr("Turned %Ln photo(s).", "", done.count), done.undo)
+    }
+
+    function resetEdit(target = root.target()) {
+        const done = Library.resetEdits(target.keys)
+        if (done !== undefined && done.count > 0)
+            root.edited(qsTr("Back to the original."), done.undo)
+    }
+
+    function edit(target = root.target()) {
+        if (target.keys.length === 1)
+            photoEditor.open(target.keys[0])
+    }
+
     // Of a stack all photos that are shown, as they were taken together.
     function correctTime(target = root.target()) {
         correctionActions.askTime(root.whole(target).keys, () => root.finish(target))
@@ -213,7 +238,7 @@ LibraryPage {
     }
 
     timeline: root.period === TimelinePage.AllPhotos ? timelineView : null
-    viewing: viewer.active
+    viewing: viewer.active || root.editing
     picking: picked.active
     onPeriodChanged: picked.active = false
     ground: Theme.ground(timelineView.ambientColor)
@@ -371,7 +396,7 @@ LibraryPage {
             // Takes the keys back from the years and months when they close.
             focus: root.period === TimelinePage.AllPhotos
             activeFocusOnTab: true
-            enabled: !viewer.active
+            enabled: !viewer.active && !root.editing
             // Rendered once into a texture that both the screen and the frosted panels reuse.
             layer.enabled: true
             layer.smooth: true
@@ -802,6 +827,22 @@ LibraryPage {
                 onClicked: faceLayer.toggleNames()
             }
             IconButton {
+                objectName: "editButton"
+                height: 44
+                visible: root.canEditViewed
+                iconName: "edit"
+                tip: qsTr("Edit (%1)").arg(editKey.nativeText)
+                onClicked: root.edit()
+            }
+            IconButton {
+                objectName: "turnButton"
+                height: 44
+                visible: root.canEditViewed
+                iconName: "turn-right"
+                tip: qsTr("Turn right (%1)").arg(turnRightKey.nativeText)
+                onClicked: root.turn(1)
+            }
+            IconButton {
                 height: 44
                 visible: !root.inTrash
                 enabled: root.canChange
@@ -1181,6 +1222,22 @@ LibraryPage {
                 onClicked: root.toggleArchived()
             }
             Action {
+                objectName: "turnAction"
+                visible: root.canEdit
+                iconName: "turn-right"
+                label: qsTr("Turn")
+                onClicked: pickedTurnMenu.open()
+
+                TurnMenu {
+                    id: pickedTurnMenu
+                    y: -height - 12
+                    transformOrigin: Item.Bottom
+                    leftKey: turnLeftKey.nativeText
+                    rightKey: turnRightKey.nativeText
+                    onChosen: quarters => root.turn(quarters)
+                }
+            }
+            Action {
                 visible: root.canCorrect
                 iconName: "clock"
                 label: qsTr("Adjust time…")
@@ -1230,6 +1287,8 @@ LibraryPage {
         property var target: ({ keys: [], picked: false })
         property int index: -1
         readonly property bool single: !target.picked
+        readonly property bool video: libraryAssets.isVideo(index)
+        readonly property bool edited: libraryAssets.isEdited(index)
         readonly property bool favorite: root.allFavorite(target.keys)
         readonly property string notThem: (root.person?.name ?? "") !== "" ? qsTr("Not %1").arg(root.person.name)
                                                                            : qsTr("Not this person")
@@ -1294,6 +1353,23 @@ LibraryPage {
             enabled: root.canChange
             text: root.inArchive ? qsTr("Unarchive") : qsTr("Archive")
             onTriggered: root.toggleArchived(photoMenu.target)
+        }
+        AppMenuItem {
+            visible: root.canEdit && photoMenu.single && !photoMenu.video
+            text: qsTr("Edit…")
+            hint: editKey.nativeText
+            onTriggered: root.edit(photoMenu.target)
+        }
+        TurnMenu {
+            offered: root.canEdit && !(photoMenu.single && photoMenu.video)
+            leftKey: turnLeftKey.nativeText
+            rightKey: turnRightKey.nativeText
+            onChosen: quarters => root.turn(quarters, photoMenu.target)
+        }
+        AppMenuItem {
+            visible: root.canEdit && photoMenu.single && photoMenu.edited
+            text: qsTr("Back to the original")
+            onTriggered: root.resetEdit(photoMenu.target)
         }
         AppMenuItem {
             visible: root.canCorrect
@@ -1375,6 +1451,7 @@ LibraryPage {
         onOpened: (scope, id, title) => root.opened(scope, id, title)
         onTimeRequested: root.correctTime()
         onLocationRequested: root.correctLocation()
+        onResetRequested: root.resetEdit()
         onFaceMenuRequested: (face, button) => faceMenu.show(face, button, true)
     }
 
@@ -1407,6 +1484,33 @@ LibraryPage {
         IconButton { anchors.fill: parent; iconName: "next"; tip: qsTr("Next"); onClicked: viewer.step(1) }
     }
 
+    // Above everything else of the page.
+    Loader {
+        id: photoEditor
+        objectName: "photoEditor"
+        z: 3
+        anchors.fill: parent
+        active: false
+        focus: active
+
+        function open(photo: real) {
+            viewer.original.peek.end()
+            photoEditor.active = true
+            const view = photoEditor.item as PhotoEditorView
+            view.editor.key = photo
+            view.forceActiveFocus()
+        }
+
+        sourceComponent: PhotoEditorView {
+            onClosed: {
+                photoEditor.active = false
+                if (!viewer.active)
+                    timelineView.forceActiveFocus()
+            }
+            onSaved: (text, undo) => root.edited(text, undo)
+        }
+    }
+
     Shortcut { sequences: [StandardKey.Cancel]; enabled: root.takesKeys && viewer.active; onActivated: viewer.close() }
     Shortcut { sequences: [StandardKey.Cancel]; enabled: root.takesKeys && !viewer.active && picked.active; onActivated: picked.active = false }
     Shortcut { sequences: [StandardKey.Cancel]; enabled: root.takesKeys && !viewer.active && !picked.active && root.backTitle !== ""; onActivated: root.back() }
@@ -1417,6 +1521,9 @@ LibraryPage {
     Shortcut { id: moveKey; sequence: "M"; enabled: root.takesKeys && root.canMove && (viewer.active || picked.count > 0); onActivated: viewer.active ? viewerMoveMenu.open() : pickedMoveMenu.open() }
     Shortcut { id: timeKey; sequence: "T"; enabled: root.takesKeys && root.canCorrect && (viewer.active || picked.count > 0); onActivated: root.correctTime() }
     Shortcut { id: locationKey; sequence: "L"; enabled: root.takesKeys && root.canCorrect && (viewer.active || picked.count > 0); onActivated: root.correctLocation() }
+    Shortcut { id: editKey; sequence: "E"; enabled: root.takesKeys && (root.canEditViewed || (root.canEdit && !viewer.active && picked.count === 1)); onActivated: root.edit() }
+    Shortcut { id: turnRightKey; sequence: "R"; enabled: root.takesKeys && (root.canEditViewed || (root.canEdit && !viewer.active && picked.count > 0)); onActivated: root.turn(1) }
+    Shortcut { id: turnLeftKey; sequence: "Shift+R"; enabled: turnRightKey.enabled; onActivated: root.turn(3) }
     Shortcut { id: originalKey; sequence: "O"; autoRepeat: false; enabled: root.takesKeys && viewer.active && viewer.onElea && !viewer.video; onActivated: viewer.original.peek.press() }
     Shortcut { id: namesKey; sequence: "N"; enabled: root.takesKeys && faceLayer.offered; onActivated: faceLayer.toggleNames() }
     Shortcut { id: personKey; sequence: "P"; enabled: root.takesKeys && faceLayer.canDraw; onActivated: faceLayer.draw(null) }

@@ -112,10 +112,10 @@ The store holds assets with their metadata, albums and their assets, people, mem
 ## Changes
 
 - Every change (favourite, archive, trash, restore, delete for good, album edits, description, key photo, moves
-  between the libraries) is written to a persistent queue and applied to the store optimistically in the same
-  transaction. The queue is sent in order with retries; a permanent failure reverts the local change and shows an
-  error. A refresh applies the changes the server did not have when it began again on top, so the store never jumps
-  back.
+  between the libraries, edits of photos) is written to a persistent queue and applied to the store optimistically in
+  the same transaction. The queue is sent in order with retries; a permanent failure reverts the local change and
+  shows an error. A refresh applies the changes the server did not have when it began again on top, so the store
+  never jumps back.
 - **The server's state** of what a change can touch (favourite, archive, trash, library, key photo, what an album
   holds) is kept next to what is shown. Once a change has reached a refresh or was refused, its assets show the server's state with the
   changes still queued on top, so what another device did meanwhile is never hidden. A refused deletion brings back
@@ -242,9 +242,23 @@ with T and L. A tile stands for its whole stack; in the viewer only the photo sh
 
 ## Editing
 
-In the viewer `O` or the badge of an edited photo switches to its original and back, or shows it while held, as on the
-web (see [Concept](concept.md#editing)).
+Photos of an Elea account are turned, cropped, straightened and mirrored as on the web (see
+[Concept](concept.md#editing)): `E` opens the editor, `R` and `Shift+R` turn the photo shown or a selection, `O`
+shows the original. The file never changes.
 
+- **Offline.** An edit is queued like every other change, and so is its undo. What the user sees follows at once: the
+  app draws the picture itself, by the numbers of the server and the examples every client is tested against, and the
+  timeline, the viewer, the covers and the faces take it. It stays until the server's own picture is there, so the
+  photo never falls back to how it was.
+- **What it draws from.** An edit that only turns the server's picture turns that; any other is drawn from the preview
+  of the photo without its edit, with light and colour as they are set. Previews of either kind come from the cache,
+  else from the server. Frames around faces can be drawn once the server's picture is there.
+- **Light and colour** stay as they are when a photo is turned or cropped, down to settings this version does not know.
+  The editor shows them; when the table of a look cannot be loaded, it says that they are missing. What a newer version
+  of Elea set beyond light and colour can be turned and taken back, but not opened in the editor.
+- **One command.** The editor saves once, with every step since it was opened, and closes. For a photo somebody put in
+  the trash meanwhile it says so and stays open with everything in it. Leaving with changes asks first.
+- **Undo** follows every edit, for as long as the message shows. What somebody else changed since stays.
 - **The original** is the untouched file where the photo arrived with an edit and Qt can decode it, otherwise the
   picture without the edit made here, labelled "Without the edit" when that is not the original. The file itself is
   fetched only when asked for and shown with at most 3,840 pixels on its longer side.

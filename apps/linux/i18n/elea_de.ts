@@ -430,6 +430,92 @@
     </message>
 </context>
 <context>
+    <name>CropControls</name>
+    <message>
+        <source>Free</source>
+        <translation>Frei</translation>
+    </message>
+    <message>
+        <source>Original</source>
+        <translation>Original</translation>
+    </message>
+    <message>
+        <source>Square</source>
+        <translation>Quadrat</translation>
+    </message>
+    <message>
+        <source>Turn left (%1)</source>
+        <translation>Nach links drehen (%1)</translation>
+    </message>
+    <message>
+        <source>Turn right (%1)</source>
+        <translation>Nach rechts drehen (%1)</translation>
+    </message>
+    <message>
+        <source>Mirror (%1)</source>
+        <translation>Spiegeln (%1)</translation>
+    </message>
+    <message>
+        <source>Straighten</source>
+        <translation>Ausrichten</translation>
+    </message>
+    <message>
+        <source>%1°</source>
+        <translation>%1°</translation>
+    </message>
+    <message>
+        <source>Ratio</source>
+        <translation>Seitenverhältnis</translation>
+    </message>
+    <message>
+        <source>Orientation</source>
+        <translation>Format</translation>
+    </message>
+    <message>
+        <source>Across</source>
+        <translation>Quer</translation>
+    </message>
+    <message>
+        <source>Upright</source>
+        <translation>Hoch</translation>
+    </message>
+</context>
+<context>
+    <name>CropFrame</name>
+    <message>
+        <source>%1 %</source>
+        <translation>%1 %</translation>
+    </message>
+    <message>
+        <source>%1 % from the left, %2 % from the top</source>
+        <translation>%1 % von links, %2 % von oben</translation>
+    </message>
+    <message>
+        <source>Crop</source>
+        <translation>Zuschnitt</translation>
+    </message>
+    <message>
+        <source>The arrow keys move it, with Shift further. %1</source>
+        <translation>Die Pfeiltasten verschieben ihn, mit Umschalt weiter. %1</translation>
+    </message>
+    <message>
+        <source>Left side of the crop</source>
+        <translation>Linke Seite des Zuschnitts</translation>
+    </message>
+    <message>
+        <source>Top side of the crop</source>
+        <translation>Obere Seite des Zuschnitts</translation>
+    </message>
+    <message>
+        <source>Right side of the crop</source>
+        <translation>Rechte Seite des Zuschnitts</translation>
+    </message>
+    <message>
+        <source>Bottom side of the crop</source>
+        <translation>Untere Seite des Zuschnitts</translation>
+    </message>
+</context>
+<context>
     <name>DayPicker</name>
     <message>
         <source>Month</source>
@@ -499,6 +585,10 @@
 </context>
 <context>
     <name>FaceLayer</name>
+    <message>
+        <source>Frames can be drawn once the server has drawn the edit of this photo.</source>
+        <translation>Rahmen lassen sich ziehen, sobald der Server die Bearbeitung dieses Fotos berechnet hat.</translation>
+    </message>
     <message>
         <source>Continue</source>
         <translation>Weiter</translation>
@@ -777,6 +867,26 @@
     <message>
         <source>Show on Map</source>
         <translation>Auf Karte zeigen</translation>
+    </message>
+    <message>
+        <source>Edited</source>
+        <translation>Bearbeitet</translation>
+    </message>
+    <message>
+        <source>The server could not draw the edit, so the photo shows as before. Save the edit again to retry.</source>
+        <translation>Der Server konnte die Bearbeitung nicht berechnen, darum erscheint das Foto wie zuvor. Speichere sie erneut, um es noch einmal zu versuchen.</translation>
+    </message>
+    <message>
+        <source>The photo shows as edited. The original stays as it is.</source>
+        <translation>Das Foto erscheint bearbeitet. Das Original bleibt, wie es ist.</translation>
+    </message>
+    <message>
+        <source>The server is still drawing the edit; the photo shows as before until then.</source>
+        <translation>Der Server berechnet die Bearbeitung noch; bis dahin erscheint das Foto wie zuvor.</translation>
+    </message>
+    <message>
+        <source>Back to the original</source>
+        <translation>Zurück zum Original</translation>
     </message>
     <message>
         <source>Library</source>
@@ -1384,6 +1494,77 @@
     <message>
         <source>Hide</source>
         <translation>Ausblenden</translation>
+    </message>
+</context>
+<context>
+    <name>PhotoEditorView</name>
+    <message>
+        <source>Back to the original.</source>
+        <translation>Es gilt wieder das Original.</translation>
+    </message>
+    <message>
+        <source>Edit saved. The original stays as it is.</source>
+        <translation>Bearbeitung gespeichert. Das Original bleibt, wie es ist.</translation>
+    </message>
+    <message>
+        <source>Cancel</source>
+        <translation>Abbrechen</translation>
+    </message>
+    <message>
+        <source>Edit photo</source>
+        <translation>Foto bearbeiten</translation>
+    </message>
+    <message>
+        <source>Undo (%1)</source>
+        <translation>Rückgängig (%1)</translation>
+    </message>
+    <message>
+        <source>Redo (%1)</source>
+        <translation>Wiederholen (%1)</translation>
+    </message>
+    <message>
+        <source>Show the original</source>
+        <translation>Original zeigen</translation>
+    </message>
+    <message>
+        <source>Reset turn and crop</source>
+        <translation>Drehung und Zuschnitt zurücksetzen</translation>
+    </message>
+    <message>
+        <source>Save</source>
+        <translation>Speichern</translation>
+    </message>
+    <message>
+        <source>Save (%1)</source>
+        <translation>Speichern (%1)</translation>
+    </message>
+    <message>
+        <source>The photo can’t be shown right now.</source>
+        <translation>Das Foto lässt sich gerade nicht zeigen.</translation>
+    </message>
+    <message>
+        <source>Original</source>
+        <translation>Original</translation>
+    </message>
+    <message>
+        <source>%1 × %2 pixels</source>
+        <translation>%1 × %2 Pixel</translation>
+    </message>
+    <message>
+        <source>The look of this photo cannot be loaded, so its light and colour are not shown here.</source>
+        <translation>Der Look dieses Fotos lässt sich nicht laden, darum erscheinen Licht und Farbe hier nicht.</translation>
+    </message>
+    <message>
+        <source>Discard your changes?</source>
+        <translation>Änderungen verwerfen?</translation>
+    </message>
+    <message>
+        <source>The changes since you opened the editor are not saved.</source>
+        <translation>Die Änderungen, seit du den Editor geöffnet hast, sind nicht gespeichert.</translation>
+    </message>
+    <message>
+        <source>Discard</source>
+        <translation>Verwerfen</translation>
     </message>
 </context>
 <context>
@@ -2082,6 +2263,17 @@
         </translation>
     </message>
     <message numerus="yes">
+        <source>Turned %Ln photo(s).</source>
+        <translation>
+            <numerusform>%Ln Foto gedreht.</numerusform>
+            <numerusform>%Ln Fotos gedreht.</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Back to the original.</source>
+        <translation>Es gilt wieder das Original.</translation>
+    </message>
+    <message numerus="yes">
         <source>This server keeps no trash, so the item(s) will be removed from the server and from every album for good. This can’t be undone.</source>
         <translation>
             <numerusform>Dieser Server hat keinen Papierkorb, deshalb wird das Objekt endgültig vom Server und aus allen Alben entfernt. Das lässt sich nicht rückgängig machen.</numerusform>
@@ -2221,6 +2413,14 @@
         <translation>Namen im Foto (%1)</translation>
     </message>
     <message>
+        <source>Edit (%1)</source>
+        <translation>Bearbeiten (%1)</translation>
+    </message>
+    <message>
+        <source>Turn right (%1)</source>
+        <translation>Nach rechts drehen (%1)</translation>
+    </message>
+    <message>
         <source>Unfavorite</source>
         <translation>Kein Favorit mehr</translation>
     </message>
@@ -2329,6 +2529,10 @@
         <translation>Archivieren</translation>
     </message>
     <message>
+        <source>Turn</source>
+        <translation>Drehen</translation>
+    </message>
+    <message>
         <source>Adjust time…</source>
         <translation>Zeit anpassen …</translation>
     </message>
@@ -2358,6 +2562,14 @@
     <message>
         <source>Open</source>
         <translation>Öffnen</translation>
+    </message>
+    <message>
+        <source>Edit…</source>
+        <translation>Bearbeiten …</translation>
+    </message>
+    <message>
+        <source>Back to the original</source>
+        <translation>Zurück zum Original</translation>
     </message>
     <message>
         <source>Adjust date and time…</source>
@@ -2404,6 +2616,21 @@
     <message>
         <source>Move to Trash</source>
         <translation>In den Papierkorb</translation>
+    </message>
+</context>
+<context>
+    <name>TurnMenu</name>
+    <message>
+        <source>Turn</source>
+        <translation>Drehen</translation>
+    </message>
+    <message>
+        <source>Turn left</source>
+        <translation>Nach links drehen</translation>
+    </message>
+    <message>
+        <source>Turn right</source>
+        <translation>Nach rechts drehen</translation>
     </message>
 </context>
 <context>

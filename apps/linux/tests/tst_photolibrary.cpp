@@ -59,6 +59,22 @@ private slots:
                  (QVariantMap{{u"personal"_s, false}, {u"shared"_s, false}, {u"others"_s, false}}));
     }
 
+    void editsNothingWithoutAnAccount()
+    {
+        QTemporaryDir directory;
+        PhotoLibrary library(directory.filePath(u"data"_s), directory.filePath(u"cache"_s));
+        QSignalSpy failed(&library, &PhotoLibrary::changeFailed);
+
+        QVERIFY(!library.turn({1, 2}, 1).isValid());
+        QVERIFY(!library.resetEdits({1}).isValid());
+        library.undoEdits(u"[]"_s);
+        QCOMPARE(failed.count(), 3);
+        for (const QList<QVariant> &signal : failed)
+            QVERIFY(signal.last().toString().contains(u"signed in"_s));
+        QVERIFY(library.originals(1).isEmpty());
+        QCOMPARE(library.pendingChanges(), 0);
+    }
+
     void namesWherePicturesAre()
     {
         QTemporaryDir directory;

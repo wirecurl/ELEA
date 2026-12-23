@@ -43,6 +43,7 @@ Frost {
     signal opened(int scope, string id, string title)
     signal timeRequested()
     signal locationRequested()
+    signal resetRequested()
     signal faceMenuRequested(var face, Item button)
 
     radius: 22
@@ -500,6 +501,37 @@ Frost {
                     flat: true
                     text: qsTr("Show on Map")
                     onClicked: Qt.openUrlExternally(root.info.mapUrl)
+                }
+            }
+
+            Group {
+                objectName: "editGroup"
+                visible: root.info.edit !== AssetInfo.NoEdit
+
+                Heading { text: qsTr("Edited") }
+
+                Value {
+                    Layout.topMargin: 4
+                    text: root.info.edit === AssetInfo.NotDrawn
+                          ? qsTr("The server could not draw the edit, so the photo shows as before. Save the edit again to retry.")
+                          : root.info.editShown ? qsTr("The photo shows as edited. The original stays as it is.")
+                                                : qsTr("The server is still drawing the edit; the photo shows as before until then.")
+                    color: Theme.secondaryText
+                    font.pixelSize: 13
+                }
+                Value {
+                    visible: root.info.editedLater
+                    text: Library.describe(Library.Problem.LaterEdit)
+                    color: Theme.secondaryText
+                    font.pixelSize: 13
+                }
+                Button {
+                    objectName: "resetEdit"
+                    Layout.topMargin: 6
+                    visible: root.canChange && !Library.readOnly
+                    flat: true
+                    text: qsTr("Back to the original")
+                    onClicked: root.resetRequested()
                 }
             }
 

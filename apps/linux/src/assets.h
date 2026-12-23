@@ -71,6 +71,8 @@ public:
     Q_INVOKABLE int indexOfKey(qint64 key) const;
     Q_INVOKABLE bool isVideo(int index) const;
     Q_INVOKABLE bool isLivePhoto(int index) const;
+    // Whether an edit made on Elea changes what it shows, drawn or not.
+    Q_INVOKABLE bool isEdited(int index) const;
     // Whether it is in the shared library of an Elea account.
     Q_INVOKABLE bool isShared(int index) const;
     // Photos in the stack the asset stands for; 0 when it stands for itself.

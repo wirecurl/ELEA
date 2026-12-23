@@ -388,6 +388,11 @@ QString AssetInfo::geometry() const
     return toQString(m_found.geometry);
 }
 
+bool AssetInfo::takesFrames() const
+{
+    return m_found.takes_frames;
+}
+
 AssetInfo::Edit AssetInfo::edit() const
 {
     switch (m_edit.status) {

@@ -46,6 +46,10 @@ Item {
     function draw(face: var) {
         if (!root.canDraw)
             return
+        if (!root.info.takesFrames) {
+            root.actions.told(qsTr("Frames can be drawn once the server has drawn the edit of this photo."), "")
+            return
+        }
         root.photoViewer.original.peek.end()
         root.moving = face
         editor.active = true

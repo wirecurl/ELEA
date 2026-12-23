@@ -50,6 +50,7 @@ qt_add_qml_module(eleaui
         src/memorydays.cpp src/memorydays.h
         src/mousebackbutton.cpp src/mousebackbutton.h
         src/people.cpp src/people.h
+        src/photoeditor.cpp src/photoeditor.h
         src/photolibrary.cpp src/photolibrary.h
         src/placeclusters.cpp src/placeclusters.h
         src/placesearch.cpp src/placesearch.h
@@ -99,6 +100,10 @@ qt_add_qml_module(eleaui
         qml/OriginalPicture.qml
         qml/PictureNote.qml
         qml/EditBadge.qml
+        qml/PhotoEditorView.qml
+        qml/CropFrame.qml
+        qml/CropControls.qml
+        qml/TurnMenu.qml
         qml/PersonActions.qml
         qml/PersonDelegate.qml
         qml/PersonDialog.qml
@@ -118,6 +123,7 @@ qt_add_qml_module(eleaui
         qml/AppMenuItem.qml
         qml/AppMenuSeparator.qml
         qml/AppSettings.qml
+        qml/AppSlider.qml
         qml/Avatar.qml
         qml/SignInView.qml
         qml/Theme.qml
@@ -144,7 +150,8 @@ qt_add_qml_module(eleaui
         icons/sound.svg icons/sparkle.svg icons/stack.svg icons/trash.svg icons/video.svg
         icons/muted.svg icons/search.svg icons/export.svg icons/live.svg icons/bell.svg
         icons/check.svg icons/close.svg icons/more.svg icons/names.svg icons/person-add.svg
-        icons/edit.svg icons/warning.svg
+        icons/across.svg icons/compare.svg icons/edit.svg icons/mirror.svg icons/redo.svg icons/reset.svg
+        icons/turn-left.svg icons/turn-right.svg icons/undo.svg icons/upright.svg icons/warning.svg
         fonts/FiraSans-Regular.ttf fonts/FiraSans-Italic.ttf fonts/FiraSans-Medium.ttf fonts/FiraSans-SemiBold.ttf
         fonts/FiraSans-Bold.ttf fonts/FiraSans-ExtraBold.ttf fonts/OFL.txt
 )

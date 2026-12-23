@@ -163,6 +163,8 @@ public:
     QThreadPool &workers();
     // Whether a change was made; when not, changeFailed() says why.
     bool report(const elea::bridge::Outcome &outcome);
+    // The same for a change of edits; {count, undo} as turn() returns it.
+    QVariant reportEdited(const elea::bridge::PhotosEdited &edited);
 
     bool signedIn() const;
     Backend backend() const;
@@ -209,9 +211,9 @@ public:
     // signOutFailed.
     Q_INVOKABLE void signOut();
     Q_INVOKABLE void refresh();
-    // Where an Image shows an asset from, in size small, regular, large or full, or from before it was edited: unedited
-    // or untouched, as AssetImageProvider has them; empty for the key -1. It changes with the picture, as when the photo
-    // is edited, but only once it is asked for again.
+    // Where an Image shows an asset from, in size small, regular, large or full, or from before it was edited: unedited,
+    // untouched or uncropped, as AssetImageProvider has them; empty for the key -1. It changes with the picture, as when
+    // the photo is edited, but only once it is asked for again.
     Q_INVOKABLE QString imageSource(qint64 key, const QString &size) const;
     // The same for the picture of a face, or of a person on Immich; empty for none.
     Q_INVOKABLE QString faceSource(const QString &id) const;
@@ -239,6 +241,12 @@ public:
     Q_INVOKABLE void addToAlbum(const QString &albumId, const QList<qint64> &keys);
     Q_INVOKABLE void removeFromAlbum(const QString &albumId, const QList<qint64> &keys);
     Q_INVOKABLE void setDescription(qint64 key, const QString &description);
+    // Clockwise by quarters. {count, undo}: how many photos show differently now, and what undoEdits() takes, empty when
+    // there is nothing to undo; undefined when it failed.
+    Q_INVOKABLE QVariant turn(const QList<qint64> &keys, int quarters);
+    // Back to what the files show; returns the same.
+    Q_INVOKABLE QVariant resetEdits(const QList<qint64> &keys);
+    Q_INVOKABLE void undoEdits(const QString &undo);
     // What there is of a photo from before it was edited, as {sizes, isOriginal, map}: the sizes imageSource() takes for
     // it, the best first and none when it is not edited, whether the first is the photo as it was taken, and where a
     // point of the picture shown lies in these, both in parts of the picture. A file that came with its edit and cannot

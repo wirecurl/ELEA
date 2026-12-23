@@ -21,6 +21,7 @@ constexpr quint32 kFavorite = 1;
 constexpr quint32 kVideo = 1 << 1;
 constexpr quint32 kLivePhoto = 1 << 2;
 constexpr quint32 kShared = 1 << 5;
+constexpr quint32 kEdited = 1 << 6;
 
 constexpr unsigned kDecoderThreads = 4;
 
@@ -288,6 +289,11 @@ bool Assets::isVideo(int index) const
 bool Assets::isLivePhoto(int index) const
 {
     return valid(index) && (m_assets[size_t(index)].flags & kLivePhoto);
+}
+
+bool Assets::isEdited(int index) const
+{
+    return valid(index) && (m_assets[size_t(index)].flags & kEdited);
 }
 
 bool Assets::isShared(int index) const

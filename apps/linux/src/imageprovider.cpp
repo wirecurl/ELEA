@@ -110,6 +110,8 @@ QQuickImageResponse *AssetImageProvider::requestImageResponse(const QString &id,
         return serve([&bridge, key] { return toQImage(bridge.original(key)); });
     if (valid && parts[1] == u"untouched"_s)
         return serve([&bridge, key] { return decoded(bridge.untouched(key)); });
+    if (valid && parts[1] == u"uncropped"_s)
+        return serve([&bridge, key] { return toQImage(bridge.uncropped(key)); });
     const auto size = valid ? kSizes.constFind(parts[1]) : kSizes.cend();
     if (size == kSizes.cend()) {
         // Queued, because the engine connects to finished() only after this returns.

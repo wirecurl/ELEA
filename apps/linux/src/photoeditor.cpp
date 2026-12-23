@@ -1,0 +1,298 @@
+#include "photoeditor.h"
+
+#include <QThreadPool>
+
+#include <algorithm>
+#include <memory>
+
+using namespace Qt::StringLiterals;
+
+namespace {
+
+using elea::bridge::CropRatio;
+
+PhotoEditor::Ratio toRatio(CropRatio ratio)
+{
+    switch (ratio) {
+    case CropRatio::Original:
+        return PhotoEditor::Ratio::Original;
+    case CropRatio::Square:
+        return PhotoEditor::Ratio::Square;
+    case CropRatio::FourToThree:
+        return PhotoEditor::Ratio::FourToThree;
+    case CropRatio::ThreeToTwo:
+        return PhotoEditor::Ratio::ThreeToTwo;
+    case CropRatio::SixteenToNine:
+        return PhotoEditor::Ratio::SixteenToNine;
+    default:
+        return PhotoEditor::Ratio::Free;
+    }
+}
+
+CropRatio toBridge(PhotoEditor::Ratio ratio)
+{
+    switch (ratio) {
+    case PhotoEditor::Ratio::Original:
+        return CropRatio::Original;
+    case PhotoEditor::Ratio::Square:
+        return CropRatio::Square;
+    case PhotoEditor::Ratio::FourToThree:
+        return CropRatio::FourToThree;
+    case PhotoEditor::Ratio::ThreeToTwo:
+        return CropRatio::ThreeToTwo;
+    case PhotoEditor::Ratio::SixteenToNine:
+        return CropRatio::SixteenToNine;
+    case PhotoEditor::Ratio::Free:
+        break;
+    }
+    return CropRatio::Free;
+}
+
+} // namespace
+
+PhotoEditor::PhotoEditor(QObject *parent)
+    : QObject(parent)
+    , m_editor(elea::bridge::new_editor(1, 1))
+    , m_state(m_editor->state())
+{
+}
+
+qint64 PhotoEditor::key() const
+{
+    return m_key;
+}
+
+void PhotoEditor::setKey(qint64 key)
+{
+    if (m_key == key)
+        return;
+    m_key = key;
+    ++m_generation;
+    m_picture.clear();
+    m_original.clear();
+    m_problem = PhotoLibrary::Problem::None;
+    m_status = m_key < 0 || !m_library ? Status::Closed : Status::Loading;
+    m_editor = elea::bridge::new_editor(1, 1);
+    emit opened();
+    setState();
+    if (m_status == Status::Closed)
+        return;
+    const elea::bridge::Library *bridge = &m_library->bridge();
+    PhotoLibrary *library = m_library;
+    QPointer<PhotoEditor> self(this);
+    const quint64 generation = m_generation;
+    library->workers().start([bridge, library, self, key, generation] {
+        auto result = std::make_shared<elea::bridge::OpenedEditor>(bridge->open_editor(key));
+        // The library outlives its workers; this object may not.
+        QMetaObject::invokeMethod(
+            library, [self, result, generation] {
+                if (self && self->m_generation == generation)
+                    self->setResult(std::move(*result));
+            },
+            Qt::QueuedConnection);
+    });
+}
+
+void PhotoEditor::setResult(elea::bridge::OpenedEditor opened)
+{
+    m_problem = toProblem(opened.error);
+    m_status = m_problem == PhotoLibrary::Problem::None ? Status::Ready : Status::Failed;
+    m_developed = opened.developed;
+    m_editor = std::move(opened.editor);
+    if (m_library && m_status == Status::Ready) {
+        m_picture = m_library->imageSource(m_key, u"uncropped"_s);
+        m_original = m_library->imageSource(m_key, u"unedited"_s);
+    }
+    // The photo first, so nothing shows it as it was before.
+    setState();
+    emit this->opened();
+}
+
+void PhotoEditor::setState()
+{
+    m_state = m_editor->state();
+    emit changed();
+}
+
+PhotoEditor::Status PhotoEditor::status() const
+{
+    return m_status;
+}
+
+PhotoLibrary::Problem PhotoEditor::problem() const
+{
+    return m_problem;
+}
+
+QString PhotoEditor::picture() const
+{
+    return m_picture;
+}
+
+QString PhotoEditor::original() const
+{
+    return m_original;
+}
+
+bool PhotoEditor::isDeveloped() const
+{
+    return m_developed;
+}
+
+QSizeF PhotoEditor::photo() const
+{
+    return {m_state.width, m_state.height};
+}
+
+bool PhotoEditor::isMirrored() const
+{
+    return m_state.mirrored;
+}
+
+qreal PhotoEditor::turned() const
+{
+    return m_state.quarter_turns * 90 + m_state.straighten;
+}
+
+qreal PhotoEditor::straightened() const
+{
+    return m_state.straighten;
+}
+
+QSizeF PhotoEditor::frame() const
+{
+    return {m_state.frame_width, m_state.frame_height};
+}
+
+QRectF PhotoEditor::crop() const
+{
+    return {m_state.crop_left, m_state.crop_top, m_state.crop_width, m_state.crop_height};
+}
+
+QSize PhotoEditor::pixels() const
+{
+    return {int(m_state.pixel_width), int(m_state.pixel_height)};
+}
+
+PhotoEditor::Ratio PhotoEditor::ratio() const
+{
+    return toRatio(m_state.ratio);
+}
+
+bool PhotoEditor::isUpright() const
+{
+    return m_state.upright;
+}
+
+bool PhotoEditor::hasOrientation() const
+{
+    return m_state.has_orientation;
+}
+
+bool PhotoEditor::isPlain() const
+{
+    return m_state.plain;
+}
+
+bool PhotoEditor::isUnsaved() const
+{
+    return m_state.unsaved;
+}
+
+bool PhotoEditor::canUndo() const
+{
+    return m_state.can_undo;
+}
+
+bool PhotoEditor::canRedo() const
+{
+    return m_state.can_redo;
+}
+
+void PhotoEditor::turn(int quarters)
+{
+    m_editor->turn(std::uint8_t(quarters));
+    setState();
+}
+
+void PhotoEditor::mirror()
+{
+    m_editor->mirror();
+    setState();
+}
+
+void PhotoEditor::straighten(qreal degrees)
+{
+    m_editor->straighten(degrees);
+    setState();
+}
+
+bool PhotoEditor::takesRatio(Ratio ratio) const
+{
+    return m_editor->takes_ratio(toBridge(ratio));
+}
+
+void PhotoEditor::setRatio(Ratio ratio)
+{
+    m_editor->set_ratio(toBridge(ratio));
+    setState();
+}
+
+void PhotoEditor::setUpright(bool upright)
+{
+    m_editor->set_upright(upright);
+    setState();
+}
+
+void PhotoEditor::grab()
+{
+    m_editor->grab();
+}
+
+void PhotoEditor::drag(int sideX, int sideY, qreal x, qreal y)
+{
+    m_editor->drag(std::int8_t(std::clamp(sideX, -1, 1)), std::int8_t(std::clamp(sideY, -1, 1)), x, y);
+    setState();
+}
+
+void PhotoEditor::settle()
+{
+    m_editor->settle();
+}
+
+void PhotoEditor::reset()
+{
+    m_editor->reset();
+    setState();
+}
+
+void PhotoEditor::undo()
+{
+    m_editor->undo();
+    setState();
+}
+
+void PhotoEditor::redo()
+{
+    m_editor->redo();
+    setState();
+}
+
+QVariant PhotoEditor::save()
+{
+    if (!m_library || m_status != Status::Ready)
+        return {};
+    if (!m_editor->is_worth_saving())
+        return QVariantMap{{u"count"_s, 0}, {u"undo"_s, QString()}, {u"plain"_s, isPlain()}};
+    const QVariant saved = m_library->reportEdited(m_library->bridge().save_edit(m_key, *m_editor));
+    if (!saved.isValid())
+        return {};
+    QVariantMap result = saved.toMap();
+    try {
+        result.insert(u"plain"_s, m_library->bridge().edit_summary(m_key).status == elea::bridge::EditStatus::None);
+    } catch (const rust::Error &) {
+        // It is gone since a moment ago; what is said about it hardly matters.
+        result.insert(u"plain"_s, false);
+    }
+    return result;
+}

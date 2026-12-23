@@ -411,6 +411,13 @@
 <context>
     <name>TimelinePage</name>
     <message numerus="yes">
+        <source>Turned %Ln photo(s).</source>
+        <translation>
+            <numerusform>Turned %Ln photo.</numerusform>
+            <numerusform>Turned %Ln photos.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
         <source>Delete %Ln item(s) permanently?</source>
         <translation>
             <numerusform>Delete %Ln item permanently?</numerusform>

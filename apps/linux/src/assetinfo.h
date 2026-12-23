@@ -63,6 +63,8 @@ class AssetInfo : public QObject
     Q_PROPERTY(QVariantList faces READ faces NOTIFY facesChanged)
     // Which picture the places are in, to be handed back with a frame; empty for the photo as its file is.
     Q_PROPERTY(QString geometry READ geometry NOTIFY geometryChanged)
+    // Whether a frame can be drawn or moved; not while the server has still to draw the picture.
+    Q_PROPERTY(bool takesFrames READ takesFrames NOTIFY changed)
     // Of an edit made on Elea; whether what it shows is drawn already, and whether only a later version can edit it on.
     Q_PROPERTY(Edit edit READ edit NOTIFY changed)
     Q_PROPERTY(bool editShown READ isEditShown NOTIFY changed)
@@ -108,6 +110,7 @@ public:
     QVariantList people() const;
     QVariantList faces() const;
     QString geometry() const;
+    bool takesFrames() const;
     Edit edit() const;
     bool isEditShown() const;
     bool isEditedLater() const;

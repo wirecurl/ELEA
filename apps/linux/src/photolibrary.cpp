@@ -670,6 +670,21 @@ void PhotoLibrary::setDescription(qint64 key, const QString &description)
     report(m_bridge->set_description(key, toRust(description.toUtf8())));
 }
 
+QVariant PhotoLibrary::turn(const QList<qint64> &keys, int quarters)
+{
+    return reportEdited(m_bridge->turn(toRust(toKeys(keys)), std::uint8_t(quarters)));
+}
+
+QVariant PhotoLibrary::resetEdits(const QList<qint64> &keys)
+{
+    return reportEdited(m_bridge->reset_edits(toRust(toKeys(keys))));
+}
+
+void PhotoLibrary::undoEdits(const QString &undo)
+{
+    report(m_bridge->undo_edits(toRust(undo.toUtf8())));
+}
+
 QVariantMap PhotoLibrary::originals(qint64 key) const
 {
     elea::bridge::Originals found{};
@@ -798,6 +813,14 @@ bool PhotoLibrary::report(const elea::bridge::Outcome &outcome)
         return true;
     emit changeFailed(toProblem(outcome.error), toQString(outcome.message));
     return false;
+}
+
+QVariant PhotoLibrary::reportEdited(const elea::bridge::PhotosEdited &edited)
+{
+    if (edited.error == elea::bridge::ErrorKind::None)
+        return QVariantMap{{u"count"_s, edited.count}, {u"undo"_s, toQString(edited.undo)}};
+    emit changeFailed(toProblem(edited.error), toQString(edited.message));
+    return {};
 }
 
 void PhotoLibrary::readQueue()

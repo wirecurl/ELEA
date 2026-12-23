@@ -22,6 +22,8 @@ FocusScope {
     signal opened(int scope, string id, string title)
     // Something was decided about people; undo is what People.undo takes, empty when nothing takes it back.
     signal told(string text, string undo)
+    // Photos were turned, cropped or shown as they were; undo is what Library.undoEdits takes.
+    signal edited(string text, string undo)
     // The time or place of photos was corrected, what went wrong with the rest, and what Corrections.undo takes.
     signal corrected(string text, string details, string undo)
 
