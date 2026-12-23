@@ -1,16 +1,13 @@
-import 'leaflet/dist/leaflet.css'
-
 import L from 'leaflet'
-import { MinusIcon, PlusIcon } from 'lucide-react'
 import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 
-import { Button } from '@/components/ui/button'
+import { MapSurface } from '@/components/map/map-surface'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { thumbnailUrl } from '@/lib/api/endpoints'
 import type { PlaceSummary } from '@/lib/api/schema.gen'
 import { formatCount } from '@/lib/format'
-import { type Cluster, clusterPlaces, MAX_ZOOM, type MapView, MIN_ZOOM } from '@/lib/places-map'
+import { type Cluster, clusterPlaces, mapMoves, MAX_ZOOM, type MapView, MIN_ZOOM } from '@/lib/places-map'
 import { m } from '@/paraglide/messages'
 import { getLocale } from '@/paraglide/runtime'
 
@@ -19,7 +16,6 @@ const PIN = 56
 const SPACING = 64
 /** A single place is shown about as wide as a city. */
 const FITTED_ZOOM = 12
-const TILES = '/api/map/tiles/{z}/{x}/{y}'
 
 interface Pin {
   key: string
@@ -38,10 +34,8 @@ interface Props {
 
 /** The places on OpenStreetMap; places whose markers would overlap share one, which zooms in until they part. */
 export default function PlacesMap({ places, view, onViewChange, onOpen }: Props) {
-  const container = useRef<HTMLDivElement>(null)
   const [map, setMap] = useState<L.Map>()
   const [pins, setPins] = useState<Pin[]>([])
-  const [zoom, setZoom] = useState(MIN_ZOOM)
   // Set once a place opens: a pan still under way must not move the address back here.
   const leaving = useRef(false)
 
@@ -60,7 +54,6 @@ export default function PlacesMap({ places, view, onViewChange, onOpen }: Props)
       if (element) next.push({ key: `${lead.place.id}:${cluster.places.length}`, cluster, latLng, element })
     }
     setPins(next)
-    setZoom(map.getZoom())
   })
 
   const fit = useEffectEvent((map: L.Map) => {
@@ -70,10 +63,6 @@ export default function PlacesMap({ places, view, onViewChange, onOpen }: Props)
     else map.setView([20, 0], MIN_ZOOM)
   })
 
-  const start = useEffectEvent((map: L.Map) => {
-    if (view) map.setView([view.lat, view.lng], view.zoom, { animate: false })
-  })
-
   const reportView = useEffectEvent((map: L.Map) => {
     if (leaving.current) return
     const center = map.getCenter().wrap()
@@ -81,31 +70,13 @@ export default function PlacesMap({ places, view, onViewChange, onOpen }: Props)
   })
 
   useEffect(() => {
-    if (!container.current) return
-    const motion = moves()
-    const created = L.map(container.current, {
-      zoomControl: false,
-      attributionControl: false,
-      minZoom: MIN_ZOOM,
-      maxZoom: MAX_ZOOM,
-      worldCopyJump: true,
-      zoomAnimation: motion,
-      fadeAnimation: motion,
-      markerZoomAnimation: motion,
-      inertia: motion,
-    })
-    start(created)
-    L.tileLayer(TILES, { minZoom: MIN_ZOOM, maxZoom: MAX_ZOOM }).addTo(created)
-    created.getContainer().setAttribute('aria-label', m.places_map_label())
-    created.getContainer().setAttribute('role', 'region')
-    created.on('moveend', () => reportView(created))
-    setMap(created)
+    if (!map) return
+    const report = () => reportView(map)
+    map.on('moveend', report)
     return () => {
-      created.remove()
-      setMap(undefined)
-      setPins([])
+      map.off('moveend', report)
     }
-  }, [])
+  }, [map])
 
   useEffect(() => {
     if (!map) return
@@ -133,18 +104,12 @@ export default function PlacesMap({ places, view, onViewChange, onOpen }: Props)
       MAX_ZOOM,
       Math.max(map.getZoom() + 1, map.getBoundsZoom(bounds, false, L.point(2 * PIN, 2 * PIN))),
     )
-    if (moves()) map.flyTo(bounds.getCenter(), target, { duration: 0.5 })
+    if (mapMoves()) map.flyTo(bounds.getCenter(), target, { duration: 0.5 })
     else map.setView(bounds.getCenter(), target, { animate: false })
   }
 
   return (
-    <div className="relative flex-1 overflow-hidden">
-      {/* At fractional display scales tiles leave hairline gaps, which Leaflet's plus-lighter blending lights up;
-          a tile half a pixel larger covers them. */}
-      <div
-        ref={container}
-        className="absolute inset-0 isolate bg-muted! font-sans outline-none focus-visible:ring-3 focus-visible:ring-ring focus-visible:ring-inset [&_.leaflet-tile]:size-[256.5px]! [&_.leaflet-tile]:mix-blend-normal! dark:[&_.leaflet-tile-pane]:brightness-80 dark:[&_.leaflet-tile-pane]:contrast-110 dark:[&_.leaflet-tile-pane]:saturate-75"
-      />
+    <MapSurface label={m.places_map_label()} view={view} onMap={setMap} className="flex-1">
       {pins.map((pin) =>
         createPortal(
           <PlacePin
@@ -160,29 +125,9 @@ export default function PlacesMap({ places, view, onViewChange, onOpen }: Props)
           pin.key,
         ),
       )}
-      <div className="absolute top-3 right-3 flex flex-col gap-2">
-        <ZoomButton label={m.places_map_zoom_in()} disabled={zoom >= MAX_ZOOM} onClick={() => map?.zoomIn()}>
-          <PlusIcon />
-        </ZoomButton>
-        <ZoomButton label={m.places_map_zoom_out()} disabled={zoom <= MIN_ZOOM} onClick={() => map?.zoomOut()}>
-          <MinusIcon />
-        </ZoomButton>
-      </div>
-      <p className="absolute right-2 bottom-2 left-2 ml-auto w-fit rounded-xl bg-frosted px-2.5 py-1 text-right text-xs text-foreground backdrop-blur-xl">
-        <a href="https://www.openstreetmap.org/copyright" className="underline-offset-2 hover:underline">
-          {m.places_map_osm()}
-        </a>
-        {' · '}
-        {m.places_attribution()}{' '}
-        <a href="https://www.geonames.org/" className="underline-offset-2 hover:underline">
-          GeoNames
-        </a>
-      </p>
-    </div>
+    </MapSurface>
   )
 }
-
-const moves = () => !window.matchMedia('(prefers-reduced-motion: reduce)').matches
 
 function PlacePin({
   cluster,
@@ -233,36 +178,4 @@ function namesOf(places: readonly PlaceSummary[]): string {
   if (names.length <= 3) return cities.format(names)
   const rest = names.length - 3
   return m.places_map_more({ places: names.slice(0, 3).join(', '), count: rest, shown: formatCount(rest) })
-}
-
-function ZoomButton({
-  label,
-  disabled,
-  onClick,
-  children,
-}: {
-  label: string
-  disabled: boolean
-  onClick: () => void
-  children: React.ReactNode
-}) {
-  return (
-    <Tooltip>
-      <TooltipTrigger
-        render={
-          <Button
-            variant="secondary"
-            size="icon"
-            aria-label={label}
-            disabled={disabled}
-            onClick={onClick}
-            className="shadow-md"
-          />
-        }
-      >
-        {children}
-      </TooltipTrigger>
-      <TooltipContent side="left">{label}</TooltipContent>
-    </Tooltip>
-  )
 }

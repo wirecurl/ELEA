@@ -30,6 +30,9 @@ export const MAX_ZOOM = 19
 /** Below this the world is narrower than most windows. */
 export const MIN_ZOOM = 1
 
+/** Whether a map may animate. */
+export const mapMoves = () => !window.matchMedia('(prefers-reduced-motion: reduce)').matches
+
 /** Where the map looks: its centre and zoom level. */
 export interface MapView {
   lat: number
