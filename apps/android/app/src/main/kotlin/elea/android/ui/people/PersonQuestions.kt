@@ -43,13 +43,15 @@ import elea.store.PersonChange
 import elea.store.PersonSummary
 import elea.store.Scope
 
-/** Asks what [edits] has to ask. */
+/** Asks what [edits] has to ask; [onInstead] follows once photos are given to somebody else. */
 @Composable
 internal fun PersonQuestions(
     library: Library,
     edits: PeopleEdits,
+    onInstead: () -> Unit = {},
 ) {
     val resources = LocalResources.current
+    val labels = rememberLabels()
     val named = { change: PersonChange, name: String ->
         edits.change(change, resources.getString(R.string.person_named, name))
     }
@@ -87,6 +89,24 @@ internal fun PersonQuestions(
                 face = question.face,
                 merges = true,
                 onPerson = { merge(question.person, it) },
+            )
+        }
+
+        is PersonQuestion.Instead -> {
+            val faces = question.faces
+            val give = { change: PersonChange, name: String ->
+                edits.change(change, labels.count(R.plurals.person_photos_moved, question.photos, name))
+                onInstead()
+            }
+            WhoSheet(
+                library,
+                edits,
+                stringResource(R.string.person_who_title),
+                question.person.isShared,
+                except = question.person,
+                text = labels.count(R.plurals.person_who_text, question.photos),
+                onPerson = { (person) -> give(PersonChange.Assign(person.id, faces), person.label(resources)) },
+                onName = { give(PersonChange.Create(faces, it), it) },
             )
         }
 

@@ -56,6 +56,13 @@ internal sealed interface PersonQuestion {
         val person: Person,
         val face: Face?,
     ) : PersonQuestion
+
+    /** Whose the [faces] of [person] are instead, in so many [photos]. */
+    class Instead(
+        val person: Person,
+        val faces: Faces,
+        val photos: Int,
+    ) : PersonQuestion
 }
 
 /** What came of saying something about people. */
@@ -219,6 +226,37 @@ internal class PeopleEdits(
     override fun onRetired() = work.cancel()
 
     override fun onUnused() = work.cancel()
+}
+
+/**
+ * Says that the photos with these [keys] do not show the person whose page has them, or asks who it is instead. With
+ * the photos of a grid go the rest of their stacks, but one that is looked at [alone] is meant alone.
+ */
+internal suspend fun PeopleEdits.correct(
+    photos: PhotoSource,
+    action: Action,
+    keys: LongArray,
+    alone: Boolean,
+    labels: Labels,
+) {
+    val id = photos.person ?: return
+    val person =
+        photos.library
+            .person(id)
+            .first()
+            ?.person ?: return
+    val faces =
+        if (alone) {
+            val shown = keys.flatMap { photos.library.faces(it).first() }.filter { it.person?.id == id }
+            Faces.Of(LongArray(shown.size) { shown[it].face.key })
+        } else {
+            Faces.InPhotos(id, keys)
+        }
+    if (action == Action.SOMEBODY_ELSE) {
+        ask(PersonQuestion.Instead(person, faces, keys.size))
+    } else {
+        change(PersonChange.Reject(id, faces), labels.count(R.plurals.person_photos_removed, keys.size))
+    }
 }
 
 @Composable

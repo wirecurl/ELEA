@@ -116,6 +116,8 @@ internal enum class Action(
     SEND(R.drawable.lucide_share_2, R.string.action_send),
     ADD_TO_ALBUM(R.drawable.lucide_square_plus, R.string.album_add_title),
     REMOVE_FROM_ALBUM(R.drawable.lucide_image_minus, R.string.album_remove),
+    NOT_THIS_PERSON(R.drawable.lucide_user_x, R.string.person_not_them),
+    SOMEBODY_ELSE(R.drawable.lucide_user_pen, R.string.person_somebody_else, onlyInMenu = true),
     ARCHIVE(R.drawable.lucide_archive, R.string.action_archive, Change.ARCHIVE),
     UNARCHIVE(R.drawable.lucide_archive_arrow_up, R.string.action_unarchive, Change.UNARCHIVE),
     TRASH(R.drawable.lucide_trash, R.string.action_trash, Change.TRASH),
@@ -127,7 +129,15 @@ internal enum class Action(
 
 /** Whether it is done to all photos of the picked stacks; anything else is to the photo a stack shows as. */
 internal val Action.takesStacks: Boolean
-    get() = this in setOf(Action.ARCHIVE, Action.UNARCHIVE, Action.TRASH, Action.SHARE, Action.UNSHARE)
+    get() =
+        when (this) {
+            Action.ARCHIVE, Action.UNARCHIVE, Action.TRASH, Action.SHARE, Action.UNSHARE -> true
+
+            // Of a stack, too, the page shows only the photos the person is in.
+            Action.NOT_THIS_PERSON, Action.SOMEBODY_ELSE -> true
+
+            else -> false
+        }
 
 /** An [action] to offer, or what keeps it from being done. */
 internal data class Offer(
@@ -136,14 +146,16 @@ internal data class Offer(
 )
 
 /**
- * What can be done with [picked] photos in [view], in the order of the bar; [isMember] of the shared library. The server
- * does not know what is only on the phone, so with any of that among them there is only what works without it.
+ * What can be done with [picked] photos in [view], in the order of the bar; [isMember] of the shared library, and
+ * [ofPerson] when all of them are there for showing one. The server does not know what is only on the phone, so with any
+ * of that among them there is only what works without it.
  */
 internal fun actionsFor(
     view: TimelineView,
     picked: Picked,
     isMember: Boolean,
     deletesFromPhone: Boolean = PhoneDeletion.isPossible,
+    ofPerson: Boolean = false,
 ): List<Offer> {
     if (view == TimelineView.TRASH) return listOf(Offer(Action.RESTORE))
     if (picked.onlyOnPhone > 0) {
@@ -154,12 +166,15 @@ internal fun actionsFor(
         )
     }
     return listOfNotNull(
+        // First, as it is what somebody picks photos for on the page of a person.
+        Offer(Action.NOT_THIS_PERSON).takeIf { ofPerson },
         Offer(if (picked.allFavourites) Action.UNFAVOURITE else Action.FAVOURITE),
         Offer(Action.SEND),
         Offer(Action.ADD_TO_ALBUM),
         Offer(Action.REMOVE_FROM_ALBUM).takeIf { view is TimelineView.Album },
         Offer(if (picked.allArchived) Action.UNARCHIVE else Action.ARCHIVE),
         Offer(Action.TRASH),
+        Offer(Action.SOMEBODY_ELSE).takeIf { ofPerson },
         Offer(Action.SHARE).takeIf { isMember && !picked.allShared },
         Offer(Action.UNSHARE, R.string.move_not_contributor.takeIf { picked.anyForeign })
             .takeIf { isMember && picked.anyShared },

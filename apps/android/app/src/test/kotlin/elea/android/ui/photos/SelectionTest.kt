@@ -163,6 +163,27 @@ class SelectionTest {
     }
 
     @Test
+    fun `on the page of a person photos can be said to show somebody else`() {
+        val offers = actionsFor(TimelineView.LIBRARY, picked(2), isMember = false, ofPerson = true)
+        assertEquals(
+            listOf(
+                Action.NOT_THIS_PERSON,
+                Action.FAVOURITE,
+                Action.SEND,
+                Action.ADD_TO_ALBUM,
+                Action.ARCHIVE,
+                Action.TRASH,
+                Action.SOMEBODY_ELSE,
+            ),
+            offers.map { it.action },
+        )
+        assertEquals(
+            listOf(Action.NOT_THIS_PERSON, Action.FAVOURITE, Action.TRASH),
+            arranged(offers, 4).buttons.map { it.action },
+        )
+    }
+
+    @Test
     fun `a member moves photos to where they are not yet`() {
         fun moves(picked: Picked) =
             actionsFor(TimelineView.LIBRARY, picked, isMember = true).filter { it.action.onlyInMenu }
@@ -190,7 +211,15 @@ class SelectionTest {
     @Test
     fun `what hides or moves a photo takes all of its stack, anything else only what is seen`() {
         assertEquals(
-            setOf(Action.ARCHIVE, Action.UNARCHIVE, Action.TRASH, Action.SHARE, Action.UNSHARE),
+            setOf(
+                Action.NOT_THIS_PERSON,
+                Action.SOMEBODY_ELSE,
+                Action.ARCHIVE,
+                Action.UNARCHIVE,
+                Action.TRASH,
+                Action.SHARE,
+                Action.UNSHARE,
+            ),
             Action.entries.filter { it.takesStacks }.toSet(),
         )
     }

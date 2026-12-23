@@ -46,6 +46,7 @@
     <string name="person_rename_title">Person umbenennen</string>
     <string name="person_merge_title">Wer ist dieselbe Person?</string>
     <string name="person_merge_text">Die Fotos beider werden unter dem Namen der gewählten Person gezeigt. Du kannst das rückgängig machen.</string>
+    <string name="person_who_title">Wer ist es?</string>
     <string name="person_name_or_person">Name oder Person</string>
     <string name="person_find">Person suchen</string>
     <string name="person_none_found">Niemand mit diesem Namen</string>
@@ -58,6 +59,8 @@
     <string name="person_cover_title">Titelbild wählen</string>
     <string name="person_cover_text">Das Gesicht, mit dem %1$s gezeigt wird.</string>
     <string name="person_cover_unnamed_text">Das Gesicht, mit dem diese Person gezeigt wird.</string>
+    <string name="person_not_them">Nicht diese Person</string>
+    <string name="person_somebody_else">Jemand anderes</string>
     <string name="person_gone_title">Diese Person gibt es hier nicht</string>
     <string name="person_gone_text">Sie wurde mit jemandem zusammengeführt, oder kein Foto zeigt sie mehr.</string>
     <string name="person_empty_title">Keine Fotos zum Anzeigen</string>
@@ -98,5 +101,17 @@
     <plurals name="people_no_some">
         <item quantity="one">Nein, das gewählte nicht</item>
         <item quantity="other">Nein, die %1$s gewählten nicht</item>
+    </plurals>
+    <plurals name="person_photos_moved">
+        <item quantity="one">%1$s Foto %2$s zugeordnet</item>
+        <item quantity="other">%1$s Fotos %2$s zugeordnet</item>
+    </plurals>
+    <plurals name="person_photos_removed">
+        <item quantity="one">%1$s Foto von dieser Person entfernt</item>
+        <item quantity="other">%1$s Fotos von dieser Person entfernt</item>
+    </plurals>
+    <plurals name="person_who_text">
+        <item quantity="one">Wer ist stattdessen auf diesem Foto?</item>
+        <item quantity="other">Wer ist stattdessen auf diesen %1$s Fotos?</item>
     </plurals>
 </resources>

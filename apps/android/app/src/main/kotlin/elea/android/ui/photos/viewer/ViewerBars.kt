@@ -178,7 +178,8 @@ internal fun BoxScope.ViewerBars(
             above()
             if (live == null && playback?.phase == Playback.Phase.READY) PlaybackBar(playback)
             FloatingBar {
-                ActionButtons(actionsFor(photos.view, picked, isMember), MOST_BUTTONS) { action ->
+                val offers = actionsFor(photos.view, picked, isMember, ofPerson = photos.person != null)
+                ActionButtons(offers, MOST_BUTTONS) { action ->
                     if (action == Action.TRASH) trashes = true else onAction(action)
                 }
                 BarButton(R.drawable.lucide_info, stringResource(R.string.viewer_info)) { informs = true }

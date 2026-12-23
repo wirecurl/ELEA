@@ -46,6 +46,7 @@
     <string name="person_rename_title">Rename person</string>
     <string name="person_merge_title">Who is the same person?</string>
     <string name="person_merge_text">The photos of both are shown under the name of the person you choose. You can undo this.</string>
+    <string name="person_who_title">Who is it?</string>
     <string name="person_name_or_person">Name or person</string>
     <string name="person_find">Find a person</string>
     <string name="person_none_found">Nobody with this name</string>
@@ -58,6 +59,8 @@
     <string name="person_cover_title">Choose cover photo</string>
     <string name="person_cover_text">The face %1$s is shown by.</string>
     <string name="person_cover_unnamed_text">The face this person is shown by.</string>
+    <string name="person_not_them">Not this person</string>
+    <string name="person_somebody_else">Somebody else</string>
     <string name="person_gone_title">This person is not here</string>
     <string name="person_gone_text">They were merged with somebody, or no photo shows them any more.</string>
     <string name="person_empty_title">No photos to show</string>
@@ -98,5 +101,17 @@
     <plurals name="people_no_some">
         <item quantity="one">No, not the chosen one</item>
         <item quantity="other">No, not the %1$s chosen</item>
+    </plurals>
+    <plurals name="person_photos_moved">
+        <item quantity="one">%1$s photo given to %2$s</item>
+        <item quantity="other">%1$s photos given to %2$s</item>
+    </plurals>
+    <plurals name="person_photos_removed">
+        <item quantity="one">%1$s photo removed from this person</item>
+        <item quantity="other">%1$s photos removed from this person</item>
+    </plurals>
+    <plurals name="person_who_text">
+        <item quantity="one">Who is in this photo instead?</item>
+        <item quantity="other">Who is in these %1$s photos instead?</item>
     </plurals>
 </resources>

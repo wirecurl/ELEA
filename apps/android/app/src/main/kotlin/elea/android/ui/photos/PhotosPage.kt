@@ -76,6 +76,7 @@ import elea.android.ui.household.rememberReceived
 import elea.android.ui.people.PeopleEdits
 import elea.android.ui.people.PeopleOutcomes
 import elea.android.ui.people.PersonQuestions
+import elea.android.ui.people.correct
 import elea.android.ui.people.rememberPeopleEdits
 import elea.android.ui.photos.viewer.Viewer
 import elea.android.ui.photos.viewer.ViewerState
@@ -205,6 +206,9 @@ internal interface PhotoSource {
     /** What they have in common. */
     val subject: Subject
 
+    /** The id of the person they are here for showing, on whose page they can be said not to; null elsewhere. */
+    val person: String? get() = null
+
     /** Null until it is known. */
     val timeline: Timeline?
 
@@ -250,6 +254,8 @@ internal class Photos(
     /** The first ones come together with the [timeline], so that nothing moves down for them. */
     var memories: Memories? by mutableStateOf(null)
         private set
+
+    override val person: String? = subject.people.singleOrNull()
 
     override val marksShared: Boolean get() = scope != Scope.SHARED
 
@@ -462,6 +468,10 @@ internal fun PhotosPage(
                     sharing.start(inOrder(shown, keys))
                 }
 
+                action == Action.NOT_THIS_PERSON || action == Action.SOMEBODY_ELSE -> {
+                    scope.launch { edits.correct(photos, action, keys, alone = state.views, labels) }
+                }
+
                 action == Action.DELETE_FROM_PHONE -> {
                     deletion.asked = keys
                 }
@@ -471,7 +481,7 @@ internal fun PhotosPage(
                 }
             }
         }
-        Selected(state, view, isMember, labels) { action, keys, shown ->
+        Selected(state, photos, isMember, labels) { action, keys, shown ->
             if (action.takesStacks) {
                 scope.launch { photos.withStacks(keys).let { all -> act(action, LongArray(all.size, all::key), all) } }
             } else {
@@ -513,7 +523,7 @@ internal fun PhotosPage(
                 onDismiss = { adds = false },
             )
         }
-        PersonQuestions(library, edits)
+        PersonQuestions(library, edits, onInstead = state.selection::clear)
         PeopleOutcomes(edits, messages)
         val bars = with(LocalDensity.current) { if (state.views) state.viewer.barsHeight.toDp() else 0.dp }
         Messages(
@@ -644,11 +654,14 @@ internal fun Refreshing(
     ) { content() }
 }
 
+/** What may not come to pass after all, so that the photos stay picked. */
+private val CanBeCalledOff = setOf(Action.ADD_TO_ALBUM, Action.SEND, Action.DELETE_FROM_PHONE, Action.SOMEBODY_ELSE)
+
 /** The bar for picked photos, and the question before they go to the trash. */
 @Composable
 private fun BoxScope.Selected(
     state: PhotosState,
-    view: TimelineView,
+    photos: PhotoSource,
     isMember: Boolean,
     labels: Labels,
     onAction: (Action, LongArray, Timeline) -> Unit,
@@ -660,8 +673,7 @@ private fun BoxScope.Selected(
     var trashing by remember { mutableStateOf(false) }
     val act = { action: Action ->
         timeline?.let { onAction(action, keys.toLongArray(), it) }
-        // The others may still be called off, or fail.
-        if (action !in setOf(Action.ADD_TO_ALBUM, Action.SEND, Action.DELETE_FROM_PHONE)) selection.clear()
+        if (action !in CanBeCalledOff) selection.clear()
     }
 
     BackHandler(enabled = picked != null) { selection.clear() }
@@ -683,7 +695,8 @@ private fun BoxScope.Selected(
             Column(Modifier, Arrangement.spacedBy(8.dp), Alignment.CenterHorizontally) {
                 val unsaved = shown.onlyOnPhone.takeIf { it > 0 }
                 Pill(unsaved?.let { labels.count(R.plurals.unsaved_picked, it) }, isLocal = true)
-                SelectionBar(shown, actionsFor(view, shown, isMember), labels, onClear = selection::clear, onAction = {
+                val offers = actionsFor(photos.view, shown, isMember, ofPerson = photos.person != null)
+                SelectionBar(shown, offers, labels, onClear = selection::clear, onAction = {
                     if (it == Action.TRASH) trashing = true else act(it)
                 })
             }
