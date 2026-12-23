@@ -88,12 +88,6 @@ impl Store {
         Ok(PhotoFaces { geometry, faces: rows.collect::<rusqlite::Result<_>>()? })
     }
 
-    /// Whether some photo has a face.
-    pub fn has_faces(&self) -> Result<bool> {
-        let connection = lock(&self.reader);
-        Ok(connection.prepare_cached("SELECT EXISTS (SELECT 1 FROM faces)")?.query_row([], |row| row.get(0))?)
-    }
-
     /// Where the picture of a face comes from; `None` for one the store does not know.
     pub fn face_picture(&self, face: &str) -> Result<Option<FacePicture>> {
         let connection = lock(&self.reader);

@@ -214,8 +214,8 @@ The people of an Elea account can be named, merged, hidden and corrected, by any
 - **On the photo** in the viewer, names are as on the web (see [Concept](concept.md#names-on-a-photo)): pointing at a
   face, or at its row in the info panel, shows its frame and name, `N` shows all of them until the viewer closes, and a
   click on a name opens what can be done. `P` draws a frame around somebody the server did not find. A double click and
-  a drag on a face still zoom and move the photo. Nothing of it appears on videos, nor while the server looks for no
-  faces and none is known.
+  a drag on a face still zoom and move the photo. Nothing of it appears on videos. Without the server looking for
+  faces only its suggestions are missing.
 - **Suggestions** wait behind a button on the page, which is there only while the server has some.
 - **Undo** follows every decision but a cover, for as long as the message shows.
 - **No faces looked for.** An empty page then says so. Administrators read where the web app turns it on; the app

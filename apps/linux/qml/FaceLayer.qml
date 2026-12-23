@@ -26,9 +26,7 @@ Item {
     property string marked
     property string held
 
-    // Without a search for faces and without any found before, nothing of this appears.
     readonly property bool offered: root.onElea && root.photoViewer.active && !root.photoViewer.video
-                                    && (Library.hasFaces || search.searching)
     readonly property bool canDraw: root.offered && root.canChange
     property bool named: false
     readonly property bool drawing: editor.active
@@ -92,12 +90,6 @@ Item {
             if (root.moving !== null && !root.info.faces.some(face => face.id === root.moving.id))
                 root.finish()
         }
-    }
-
-    People {
-        id: search
-        library: Library
-        question: root.onElea && root.photoViewer.active && !Library.hasFaces ? People.Search : People.Nothing
     }
 
     FaceTags {

@@ -625,11 +625,6 @@ impl Library {
         self.inner.store.faces_in(key)
     }
 
-    /// Whether some photo has a face; never on Immich.
-    pub fn has_faces(&self) -> Result<bool> {
-        self.inner.store.has_faces()
-    }
-
     /// Changes when the picture of a face does, so one of another version is stale.
     pub fn face_version(&self, id: &str) -> Result<u32> {
         Ok(self.inner.store.face_picture(id)?.map_or(0, |face| face.version))

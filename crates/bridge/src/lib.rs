@@ -669,8 +669,6 @@ mod ffi {
         fn memories(self: &Library) -> Result<Vec<MemorySummary>>;
         /// From left to right; none on Immich, whose details name the people.
         fn faces(self: &Library, key: i64) -> Result<PhotoFaces>;
-        /// Whether some photo has a face.
-        fn has_faces(self: &Library) -> Result<bool>;
         /// Changes when the picture of a face does.
         fn face_version(self: &Library, id: &str) -> Result<u32>;
         /// The picture of a face by its id, or that of the person on Immich.
@@ -1003,10 +1001,6 @@ impl Library {
             }
         });
         Ok(ffi::PhotoFaces { geometry: shown.geometry.unwrap_or_default(), faces: faces.collect() })
-    }
-
-    fn has_faces(&self) -> elea_library::Result<bool> {
-        self.0.has_faces()
     }
 
     fn face_version(&self, id: &str) -> elea_library::Result<u32> {

@@ -1,6 +1,5 @@
 #include "assetinfo.h"
 #include "assets.h"
-#include "people.h"
 #include "photolibrary.h"
 
 #include <QQmlComponent>
@@ -123,7 +122,6 @@ private slots:
         m_window->show();
         QVERIFY(QTest::qWaitForWindowExposed(m_window.get()));
         QTest::mouseMove(m_window.get(), QPoint(500, 690));
-        search(true);
         know({face("ada", "Ada", 0.2), face("someone", "", 0.6)});
         open(0);
     }
@@ -229,11 +227,21 @@ private slots:
         QTRY_COMPARE(menu(), QStringList{u"Show photos of Ada"_s});
     }
 
-    void nothingAppearsWhereFacesAreOff()
+    void somebodyIsFramedOnAPhotoWithoutAnyFace()
+    {
+        know({});
+        call("toggleNames");
+        QVERIFY(m_layer->property("named").toBool());
+        QCOMPARE(tags(), QStringList());
+        draw();
+        QTRY_VERIFY(drawing());
+    }
+
+    void nothingAppearsOnImmich()
     {
         call("toggleNames");
         QTRY_COMPARE(tags().size(), 2);
-        search(false);
+        m_layer->setProperty("onElea", false);
         QTRY_COMPARE(tags(), QStringList());
         point(250, 250);
         call("toggleNames");
@@ -351,15 +359,6 @@ private slots:
     }
 
 private:
-    void search(bool enabled) const
-    {
-        auto *people = m_layer->findChild<People *>();
-        QVERIFY(people);
-        elea::bridge::PeopleStatus status{};
-        status.enabled = enabled;
-        people->setSearch(status);
-    }
-
     void know(std::initializer_list<elea::bridge::Face> faces, const char *picture = "") const
     {
         elea::bridge::PhotoFaces found{text(picture), {}};

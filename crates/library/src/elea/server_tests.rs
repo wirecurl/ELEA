@@ -1366,7 +1366,6 @@ fn a_face_drawn_offline_reaches_the_server_and_everyone_else() {
     let asset = server.upload(&anna, 1);
     let (library, events, directory, secrets) = signed_in(&server, &anna, 1);
     let key = key_of(&library, &Scope::Library, asset);
-    assert!(!library.has_faces().expect("faces"));
     // Cut out of the photo, which is here, until the server can do it.
     library.image(key, ImageSize::Full).expect("the photo");
     quit(library, &events);
@@ -1375,7 +1374,6 @@ fn a_face_drawn_offline_reaches_the_server_and_everyone_else() {
     let (library, events) = open(&paths(&directory), &secrets);
     library.add_face(key, FRAME, None, Whose::New("Ada".to_owned())).expect("a face");
     assert_eq!(framed(&library, key), [("Ada".to_owned(), FRAME)]);
-    assert!(library.has_faces().expect("faces"));
     let face = library.faces(key).expect("faces").faces.remove(0);
     assert!(face.drawn);
     assert_eq!(library.face(&face.id).expect("cut out here").width, 256);
