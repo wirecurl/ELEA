@@ -66,7 +66,7 @@ const SPACE_RECHECK: Duration = Duration::from_secs(60);
 /// How long a job waits that found too little space for itself.
 const POSTPONED: i64 = 10 * 60;
 /// Jobs that write derived files or what is made from them, which can wait for space.
-const DERIVED_KINDS: [&str; 10] = [
+const DERIVED_KINDS: [&str; 11] = [
     "derive",
     "preview_resource",
     "draw_edit",
@@ -77,6 +77,7 @@ const DERIVED_KINDS: [&str; 10] = [
     "find_faces",
     "download_text_models",
     "read_texts",
+    "check_guest_files",
 ];
 /// Jobs that bring in originals, which wait once uploads are refused.
 const ORIGINAL_KINDS: [&str; 1] = ["immich_import"];
@@ -134,6 +135,10 @@ pub enum Job {
     DownloadTextModels,
     /// Read the text in the photos the text models have not read.
     ReadTexts,
+    /// Look into the next file a guest sent.
+    CheckGuestFiles,
+    /// Let go the files of guests that stopped arriving or whose time ran out.
+    TidyGuests,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -173,7 +178,7 @@ pub struct Import {
 struct Empty {}
 
 /// Maintenance that runs regularly, at backlog priority.
-const MAINTENANCE: [Job; 10] = [
+const MAINTENANCE: [Job; 11] = [
     Job::Prune,
     Job::TidyImports,
     Job::PurgeTrash,
@@ -184,6 +189,7 @@ const MAINTENANCE: [Job; 10] = [
     Job::Embed,
     Job::FindFaces,
     Job::ReadTexts,
+    Job::TidyGuests,
 ];
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -225,6 +231,8 @@ impl Job {
             Self::RemoveFaceImages => "remove_face_images",
             Self::DownloadTextModels => "download_text_models",
             Self::ReadTexts => "read_texts",
+            Self::CheckGuestFiles => "check_guest_files",
+            Self::TidyGuests => "tidy_guests",
         }
     }
 
@@ -253,7 +261,9 @@ impl Job {
             | Self::GroupFaces
             | Self::RemoveFaceImages
             | Self::DownloadTextModels
-            | Self::ReadTexts => serde_json::to_string(&Empty {}),
+            | Self::ReadTexts
+            | Self::CheckGuestFiles
+            | Self::TidyGuests => serde_json::to_string(&Empty {}),
         }
     }
 
@@ -284,6 +294,8 @@ impl Job {
             "remove_face_images" => unit(Self::RemoveFaceImages),
             "download_text_models" => unit(Self::DownloadTextModels),
             "read_texts" => unit(Self::ReadTexts),
+            "check_guest_files" => unit(Self::CheckGuestFiles),
+            "tidy_guests" => unit(Self::TidyGuests),
             _ => Err(format!("unknown job kind {kind}").into()),
         }
     }
@@ -400,6 +412,8 @@ async fn handle(state: AppState, job: Job) -> Result<(), JobError> {
         Job::RemoveFaceImages => faces::remove_images(&state).await,
         Job::DownloadTextModels => texts::download(&state).await,
         Job::ReadTexts => texts::read(&state).await,
+        Job::CheckGuestFiles => crate::guests::check_next(&state).await,
+        Job::TidyGuests => Ok(crate::guests::tidy(&state).await?),
     }
 }
 
@@ -684,7 +698,9 @@ mod tests {
             | Job::GroupFaces
             | Job::RemoveFaceImages
             | Job::DownloadTextModels
-            | Job::ReadTexts => {
+            | Job::ReadTexts
+            | Job::CheckGuestFiles
+            | Job::TidyGuests => {
                 panic!("only derive jobs are queued here")
             }
         }
@@ -708,6 +724,8 @@ mod tests {
             Job::FindFaces,
             Job::GroupFaces,
             Job::RemoveFaceImages,
+            Job::CheckGuestFiles,
+            Job::TidyGuests,
         ] {
             assert_eq!(Job::parse(job.kind(), &job.payload().expect("JSON")).expect("parsed"), job);
         }

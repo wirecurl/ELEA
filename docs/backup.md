@@ -11,6 +11,7 @@ is a copy of that directory, taken after the nightly database snapshot.
 | In the data directory | Back up | |
 |---|---|---|
 | `originals/` | yes | The originals, named by SHA-256. A file never changes once written. |
+| `guests/` | yes | What guests sent through links and nobody decided about yet. Without it these files are lost and Elea forgets them; the library misses nothing. |
 | `snapshots/` | yes | Consistent copies of the database, `elea-<UTC time>.sqlite`; the last 14 are kept. One made before going back is called `elea-<UTC time>-before-restore.sqlite`. |
 | `secret.key` | yes | Opens the stored Immich API keys and secrets of sign-in providers; there is none before the first is stored. If `ELEA_SECRET_KEY_FILE` points elsewhere, back that file up separately. |
 | `elea.sqlite`, `elea.sqlite-wal`, `elea.sqlite-shm` | no | The live database. A copy taken while the server writes may be inconsistent; restores use the snapshots. |
@@ -51,6 +52,8 @@ keeps running; stopped in the middle, it has either the old state or the new one
 - **As now:** accounts, passwords, sessions, devices, invitations, settings, imports and uploads in progress.
 - **Photos that arrived since stay**, and whoever added them finds them in a new album. Names given to people in them
   have to be given again. Photos that were already deleted when the snapshot was made go to the trash.
+- **What guests sent** and nobody decided about yet waits as it does now. What was taken in since stays like any other
+  photo that arrived since, and does not wait again.
 - **No original is deleted.** Photos whose files were deleted for good since cannot come back from here; the dialog
   counts them. The devices that sent them are signed out, and send them again after signing in if they still have them.
 - **Album links** made since end, and so do those that would show more than they do now.

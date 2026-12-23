@@ -25,6 +25,34 @@ pub fn display_name(value: &str, code: &'static str) -> Result<String, Error> {
     }
 }
 
+/// The name a guest gives, of 1 to 100 characters without those that [`plain`] takes out. What is left shows something.
+pub fn guest_name(value: &str) -> Result<String, Error> {
+    let name = plain(value);
+    let name = name.trim();
+    let shows = |c: char| !c.is_whitespace() && !JOINERS.contains(&c);
+    if name.chars().count() <= 100 && name.chars().any(shows) {
+        Ok(name.to_owned())
+    } else {
+        Err(Error::bad_request("invalid_guest_name", "a name has 1 to 100 characters"))
+    }
+}
+
+/// These join or part letters in some scripts and emoji, so names keep them.
+const JOINERS: [char; 2] = ['\u{200c}', '\u{200d}'];
+
+/// The text of a stranger without control characters and without those that show nothing or turn the direction of the
+/// text around them, which would let it pass for something else.
+pub fn plain(value: &str) -> String {
+    let hidden = |c: char| {
+        c.is_control()
+            || matches!(c, '\u{ad}' | '\u{34f}' | '\u{61c}' | '\u{115f}' | '\u{1160}' | '\u{17b4}' | '\u{17b5}'
+                | '\u{180b}'..='\u{180f}' | '\u{200b}' | '\u{200e}' | '\u{200f}' | '\u{2028}'..='\u{202e}'
+                | '\u{2060}'..='\u{206f}' | '\u{2800}' | '\u{3164}' | '\u{feff}' | '\u{ffa0}' | '\u{fff0}'..='\u{fffb}'
+                | '\u{e0000}'..='\u{e0fff}')
+    };
+    value.chars().filter(|c| !hidden(*c)).collect()
+}
+
 /// 10 to 1024 bytes. The upper bound keeps hashing cheap to reject.
 pub fn password(value: &str) -> Result<(), Error> {
     if (10..=1024).contains(&value.len()) {
@@ -36,7 +64,7 @@ pub fn password(value: &str) -> Result<(), Error> {
 
 #[cfg(test)]
 mod tests {
-    use super::{display_name, password, username};
+    use super::{display_name, guest_name, password, username};
 
     #[test]
     fn usernames_are_lowered_and_restricted() {
@@ -58,6 +86,24 @@ mod tests {
         assert!(display_name("   ", "invalid_name").is_err());
         assert!(display_name("Anna\nMüller", "invalid_name").is_err());
         assert!(display_name("Anna\u{0}", "invalid_name").is_err());
+    }
+
+    #[test]
+    fn names_of_guests_show_something_and_hide_nothing() {
+        for (given, kept) in [
+            ("  Tante Müller\n", "Tante Müller"),
+            ("Ben\u{202e}anna\u{0}", "Benanna"),
+            ("\u{200b}Zo\u{ad}e\u{feff}", "Zoe"),
+            ("<b>Ben</b>", "<b>Ben</b>"),
+            ("می\u{200c}خواهم", "می\u{200c}خواهم"),
+            ("👩\u{200d}👧", "👩\u{200d}👧"),
+        ] {
+            assert_eq!(guest_name(given).ok().as_deref(), Some(kept), "{given:?}");
+        }
+        assert!(guest_name(&"ü".repeat(100)).is_ok());
+        for invalid in ["", " \t\n", "\u{202e}\u{200b}", "\u{200d}", "\u{3164}", "\u{2800}", &"ü".repeat(101)] {
+            assert!(guest_name(invalid).is_err(), "{invalid:?}");
+        }
     }
 
     #[test]

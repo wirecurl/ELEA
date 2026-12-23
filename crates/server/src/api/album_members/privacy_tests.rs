@@ -2,6 +2,7 @@
 //! give the photos in it, and all others know those as little as a photo that does not exist. The routes and commands
 //! come from the OpenAPI document, so a new one fails here until somebody decided what it is to a member.
 
+use std::collections::HashMap;
 use std::path::Path;
 
 use axum::http::{Method, StatusCode};
@@ -14,9 +15,11 @@ use crate::api::albums::tests::{album_assets, albums, ids};
 use crate::api::commands::edit_tests::{applied, draw, photo, set, turned};
 use crate::api::commands::tests::command;
 use crate::api::duplicates::tests::group;
+use crate::api::guest_uploads::tests::picture;
 use crate::api::timeline::tests::stack;
 use crate::imports::tests::{ALL, brought, import, progress, scanned};
 use crate::jobs::search::tests::indexed;
+use crate::jobs::{Job, run_now};
 use crate::testing::{Session, TestApp, TestResponse, request};
 
 const PERSON: &str = "5ec2e700-0000-7000-8000-000000000001";
@@ -38,6 +41,8 @@ struct House {
     duplicates: Uuid,
     /// An import of Anna's.
     import: String,
+    /// What a guest sent her and waits for her decision.
+    sent: Uuid,
 }
 
 fn face_of(asset: Uuid) -> Uuid {
@@ -81,7 +86,10 @@ impl House {
             .await;
         assert_eq!(allowed.status, StatusCode::OK);
         let import = import(&app, &anna).await;
-        Self { app, anna, ben, album, inside, outside, stack, duplicates, import }
+        app.sql("UPDATE settings SET guests_may_add = 1", []).await;
+        let (_, token) = link(&app, &anna, album, &json!({ "access": "viewAndAdd" })).await;
+        let sent = send(&app, &token, "Secret guest").await;
+        Self { app, anna, ben, album, inside, outside, stack, duplicates, import, sent }
     }
 
     async fn ben(&self, method: Method, uri: &str, body: Option<&Value>) -> TestResponse {
@@ -114,6 +122,21 @@ impl House {
             assert!(!body.contains(private), "{what} tells {private}: {body}");
         }
     }
+}
+
+/// Has a guest called `name` send a photo through the link; returns its id once it was looked into.
+async fn send(app: &TestApp, token: &str, name: &str) -> Uuid {
+    let uri = format!("/api/public/links/{token}/batches");
+    let batch = app.send(request(Method::POST, &uri).json(&json!({ "name": name }))).await.json();
+    let bytes = picture(200);
+    let file = request(Method::POST, &format!("{uri}/{}/files", batch["id"].as_str().expect("an id")))
+        .header("Elea-Filename", "Secret.jpg")
+        .header("Upload-Complete", "?1")
+        .header("Content-Length", bytes.len().to_string())
+        .body("application/octet-stream", bytes);
+    assert_eq!(app.send(file).await.status, StatusCode::CREATED);
+    run_now(app.state(), Job::CheckGuestFiles).await.expect("checked");
+    app.query_text("SELECT max(id) FROM guest_files").await.parse().expect("an id")
 }
 
 /// A searchable photo with a caption, a place, a camera, a person, text and an edit with a look in its history.
@@ -197,6 +220,9 @@ fn route(house: &House, path: &str) -> Route {
             real: [house.inside, house.outside].map(|id| format!("/api/faces/{}/thumbnail", face_of(id))).to_vec(),
             guessed: format!("/api/faces/{guess}/thumbnail"),
         },
+        "/api/guest-files/{id}/thumbnail" | "/api/guest-files/{id}/preview" | "/api/guest-files/{id}/video" => {
+            one(&|id| path.replace("{id}", &id), house.sent.to_string())
+        }
         "/api/people/{id}" => one(&|id| format!("/api/people/{id}"), PERSON.to_owned()),
         "/api/people/{id}/faces" => one(&|id| format!("/api/people/{id}/faces"), PERSON.to_owned()),
         "/api/timeline/stacks/{id}" => {
@@ -221,6 +247,7 @@ fn route(house: &House, path: &str) -> Route {
         "/api/cameras" => lists(&["/api/cameras?scope=all"]),
         "/api/duplicates"
         | "/api/exports"
+        | "/api/guest-files"
         | "/api/imports"
         | "/api/libraries"
         | "/api/me"
@@ -578,6 +605,99 @@ async fn a_link_of_the_owner_gives_away_nothing_a_member_added() {
         assert_eq!((response.status, response.error()), (StatusCode::NOT_FOUND, "asset_not_found".to_owned()));
     }
     assert_eq!(albums(&house.app, &house.anna).await[0]["assetCount"], 2, "the owner sees both");
+}
+
+/// Every address of the API with `ids` in the places of its parameters, `token` in that of a link's.
+fn addresses(ids: &[Uuid], token: &str) -> Vec<(Method, String)> {
+    let document = document();
+    let paths = document["paths"].as_object().expect("paths");
+    let mut addresses = Vec::new();
+    for (path, item) in paths {
+        for method in item.as_object().expect("methods").keys() {
+            let method = Method::from_bytes(method.to_uppercase().as_bytes()).expect("a method");
+            for id in ids {
+                let filled = path.split('/').map(|part| match part {
+                    "{token}" => token.to_owned(),
+                    part if part.starts_with('{') => id.to_string(),
+                    part => part.to_owned(),
+                });
+                addresses.push((method.clone(), filled.collect::<Vec<_>>().join("/")));
+            }
+        }
+    }
+    addresses
+}
+
+#[tokio::test]
+async fn a_guest_who_may_add_gets_no_further_than_the_link_shows() {
+    let house = House::new("viewer").await;
+    let looks = json!({ "access": "viewAndAdd", "allowDownloads": true });
+    let (_, both) = link(&house.app, &house.anna, house.album, &looks).await;
+    let (_, letterbox) = link(&house.app, &house.anna, house.album, &json!({ "access": "add" })).await;
+    let ids = [house.inside, house.outside, house.sent, house.album, house.stack, house.duplicates];
+    let (state, files) = (house.state().await, "SELECT group_concat(id || state || batch_id) FROM guest_files");
+    let before = house.app.query_text(files).await;
+    let mut closed = HashMap::new();
+
+    for token in [&both, &letterbox] {
+        for (method, uri) in addresses(&ids, token) {
+            let asked = request(method.clone(), &uri).header("Upload-Offset", "0").header("Upload-Complete", "?0");
+            let response = house.app.open(asked.body("application/partial-upload", "x")).await;
+            let (parts, body) = response.into_parts();
+            // The stream of events never ends, but nobody without an account gets one.
+            let body = http_body_util::BodyExt::collect(body).await.expect("a body").to_bytes();
+            let what = format!("{method} {uri}: {}", parts.status);
+            let shown = token == &both && uri.contains(&format!("/assets/{}/", house.inside));
+            if parts.status.is_success() && !shown {
+                let text = String::from_utf8_lossy(&body);
+                let inside = house.inside.to_string();
+                for private in PRIVATE.into_iter().chain([&*house.outside.to_string(), &*house.sent.to_string()]) {
+                    assert!(!text.contains(private), "{what} tells {private}: {text}");
+                }
+                assert!(token == &both || !text.contains(&inside), "{what} tells of the album: {text}");
+                assert!(!body.starts_with(b"\xff\xd8"), "{what} is a picture");
+            }
+            if token == &letterbox && uri.starts_with(&format!("/api/public/links/{token}/assets/")) {
+                assert!(parts.status.is_client_error(), "{what}");
+                let media = uri.rsplit('/').next().map(str::to_owned);
+                let answer = (parts.status, body);
+                assert_eq!(
+                    closed.entry(media).or_insert_with(|| answer.clone()),
+                    &answer,
+                    "{what} depends on the photo"
+                );
+            }
+        }
+    }
+
+    assert_eq!(house.app.query_text(files).await, before);
+    assert_eq!(house.state().await, state);
+    let shown = house.app.send(request(Method::GET, &format!("/api/public/links/{letterbox}")).empty()).await.json();
+    assert_eq!((&shown["assetCount"], &shown["allowDownloads"]), (&Value::Null, &json!(false)));
+    let listed = house.app.send(request(Method::GET, &format!("/api/public/links/{letterbox}/assets")).empty()).await;
+    assert_eq!(listed.json()["assets"], json!([]));
+}
+
+#[tokio::test]
+async fn nothing_that_waits_shows_in_the_owners_library() {
+    let house = House::new("viewer").await;
+    let document = document();
+
+    for (path, item) in document["paths"].as_object().expect("paths") {
+        if item.get("get").is_none() || path.starts_with("/api/guest-files") || path == "/api/me/notices" {
+            continue;
+        }
+        if let Route::Lists(uris) = route(&house, path) {
+            for uri in uris {
+                let own = house.app.send(request(Method::GET, &uri).session(&house.anna).empty()).await;
+                let text = String::from_utf8_lossy(&own.body);
+                assert!(!text.contains(&house.sent.to_string()) && !text.contains("Secret guest"), "{uri}: {text}");
+            }
+        }
+    }
+    let search = json!({ "text": "red", "scope": "all" });
+    let found = house.app.send(request(Method::POST, "/api/search").session(&house.anna).json(&search)).await;
+    assert!(!String::from_utf8_lossy(&found.body).contains(&house.sent.to_string()));
 }
 
 #[tokio::test]

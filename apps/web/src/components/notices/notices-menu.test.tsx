@@ -52,6 +52,7 @@ const page = (notices: TrashNotice[], unseen: number): NoticePage => ({
   unseen,
   alerts: [],
   albums: [],
+  guests: [],
   hasMore: false,
 })
 

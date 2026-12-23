@@ -79,3 +79,18 @@ pub fn disable_faces(conn: &Connection) -> rusqlite::Result<()> {
     conn.execute("UPDATE settings SET faces_enabled = 0 WHERE id = 1", [])?;
     Ok(())
 }
+
+/// Whether links may let guests add photos.
+pub fn guests_may_add(conn: &Connection) -> rusqlite::Result<bool> {
+    conn.query_row("SELECT guests_may_add FROM settings WHERE id = 1", [], |row| row.get(0))
+}
+
+/// The clients of everybody hear of it, since their links change what they do.
+pub fn set_guests_may_add(conn: &Connection, enabled: bool) -> rusqlite::Result<()> {
+    let changed =
+        conn.execute("UPDATE settings SET guests_may_add = ?1 WHERE id = 1 AND guests_may_add <> ?1", [enabled])?;
+    if changed > 0 {
+        conn.execute("UPDATE users SET guest_files_seq = ?1", [super::next_seq(conn)?])?;
+    }
+    Ok(())
+}

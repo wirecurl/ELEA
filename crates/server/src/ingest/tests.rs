@@ -105,6 +105,7 @@ impl Upload {
             to: None,
             keys: self.keys.clone(),
             library: self.library,
+            guest_name: None,
             priority: Priority::Upload,
             now: 0,
         };

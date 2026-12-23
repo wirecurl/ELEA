@@ -1,9 +1,10 @@
-//! The wire format of resumable uploads and the bytes behind it, shared by the uploads into the library and those of
-//! an import.
+//! The wire format of resumable uploads and the bytes behind it, shared by the uploads into the library, those of
+//! an import and those of guests.
 
 use std::io;
 use std::io::SeekFrom;
 use std::path::PathBuf;
+use std::time::Instant;
 
 use axum::body::{Body, HttpBody};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
@@ -17,6 +18,7 @@ use super::body::BodyReader;
 use super::facts;
 use crate::db;
 use crate::error::Error;
+use crate::guests;
 use crate::imports;
 use crate::space::RECHECK;
 use crate::state::AppState;
@@ -40,6 +42,32 @@ pub(in crate::api) enum Destination {
     Library(Uuid),
     /// A file an import reads.
     Import { import: Uuid, file: Uuid },
+    /// What a guest sends through a link.
+    Guest(Uuid),
+}
+
+/// Who sends a file, which decides how much of it is taken.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(in crate::api) enum Sender {
+    User,
+    Guest,
+}
+
+impl Sender {
+    pub(in crate::api) fn max_bytes(self, state: &AppState) -> u64 {
+        let max = state.config().max_upload_bytes;
+        match self {
+            Self::User => max,
+            Self::Guest => max.min(guests::MAX_FILE),
+        }
+    }
+
+    async fn check_space(self, state: &AppState, bytes: u64) -> Result<(), Error> {
+        match self {
+            Self::User => state.space().check_upload(bytes).await,
+            Self::Guest => state.space().check_guest_upload(bytes).await,
+        }
+    }
 }
 
 impl Destination {
@@ -47,13 +75,14 @@ impl Destination {
         match self {
             Self::Library(id) => state.storage().upload_path(id),
             Self::Import { import, file } => state.storage().import_path(import, file),
+            Self::Guest(file) => state.storage().guest_path(file),
         }
     }
 
-    pub(in crate::api) fn address(self) -> String {
+    fn sender(self) -> Sender {
         match self {
-            Self::Library(id) => format!("/api/uploads/{id}"),
-            Self::Import { import, file } => format!("/api/imports/{import}/files/{file}"),
+            Self::Library(_) | Self::Import { .. } => Sender::User,
+            Self::Guest(_) => Sender::Guest,
         }
     }
 
@@ -61,12 +90,13 @@ impl Destination {
         Error::not_found(match self {
             Self::Library(_) => "upload_not_found",
             Self::Import { .. } => "import_file_not_found",
+            Self::Guest(_) => "guest_file_not_found",
         })
     }
 
     /// Waits for the upload, taking it over from an older request.
     pub(in crate::api) async fn take(self, state: &AppState) -> Result<Held, Failure> {
-        let (Self::Library(id) | Self::Import { file: id, .. }) = self;
+        let (Self::Library(id) | Self::Import { file: id, .. } | Self::Guest(id)) = self;
         state.uploads().acquire(id, true).await.map_err(|_| superseded())
     }
 
@@ -78,6 +108,7 @@ impl Destination {
                 match self {
                     Self::Library(id) => db::uploads::record(tx, id, received, length, now + LIFETIME)?,
                     Self::Import { import, file } => db::imports::record_received(tx, import, file, received, now)?,
+                    Self::Guest(file) => db::guests::record_received(tx, file, received, now)?,
                 }
                 Ok(())
             })
@@ -89,7 +120,29 @@ impl Destination {
         match self {
             Self::Library(id) => uploads::discard(state, id).await,
             Self::Import { import, file } => imports::discard_file(state, import, file).await,
+            Self::Guest(file) => guests::discard(state, file).await,
         }
+    }
+
+    /// Completes when a guest may not go on, because the link ended meanwhile. Others are never asked.
+    async fn closed(self, state: &AppState) -> Failure {
+        match self {
+            Self::Library(_) | Self::Import { .. } => std::future::pending().await,
+            Self::Guest(file) => Failure::Request(guests::closed(state, file).await),
+        }
+    }
+
+    /// Completes when a guest sent nothing for so long that they are taken to be gone.
+    async fn falls_silent(self) {
+        match self.sender() {
+            Sender::User => std::future::pending().await,
+            Sender::Guest => tokio::time::sleep(guests::PATIENCE).await,
+        }
+    }
+
+    /// Whether bytes come so slowly that a guest only holds the connection.
+    fn stalls(self, received: u64, since: Instant) -> bool {
+        self.sender() == Sender::Guest && guests::stalls(received, since.elapsed())
     }
 }
 
@@ -164,6 +217,10 @@ fn boolean(value: bool) -> HeaderValue {
     HeaderValue::from_static(if value { "?1" } else { "?0" })
 }
 
+fn too_slow() -> Failure {
+    Error::invalid_request("the request body came too slowly").into()
+}
+
 fn superseded() -> Failure {
     Error::conflict("upload_superseded", "a newer request for the upload came in").into()
 }
@@ -197,6 +254,7 @@ pub(in crate::api) async fn announced(
     state: &AppState,
     headers: &HeaderMap,
     whole: bool,
+    sender: Sender,
 ) -> Result<Option<u64>, Failure> {
     let declared = integer(headers, UPLOAD_LENGTH)?;
     let content_length = super::content_length(headers)?;
@@ -206,10 +264,10 @@ pub(in crate::api) async fn announced(
         return Err(Failure::InconsistentLength);
     }
     let least = declared.or(content_length);
-    if least.is_some_and(|length| length > state.config().max_upload_bytes) {
+    if least.is_some_and(|length| length > sender.max_bytes(state)) {
         return Err(super::too_large().into());
     }
-    state.space().check_upload(least.unwrap_or(0)).await?;
+    sender.check_space(state, least.unwrap_or(0)).await?;
     Ok(if whole { least } else { declared })
 }
 
@@ -273,13 +331,13 @@ impl Append {
         {
             return Err(Failure::InconsistentLength);
         }
-        if length.or(end).is_some_and(|size| size > state.config().max_upload_bytes) {
+        if length.or(end).is_some_and(|size| size > to.sender().max_bytes(state)) {
             to.discard(state).await?;
             return Err(super::too_large().into());
         }
         // An upload that has all its bytes takes no more space, so it is finished even on a disk short of it.
         if self.content_length != Some(0) {
-            state.space().check_upload(length.or(end).map_or(0, |size| size - offset)).await?;
+            to.sender().check_space(state, length.or(end).map_or(0, |size| size - offset)).await?;
         }
         let (held, received) = append(state, held, to, offset, length, body).await?;
         if self.complete && length.is_some_and(|length| length != received) {
@@ -323,7 +381,7 @@ async fn write(
     length: Option<u64>,
     body: Body,
 ) -> Result<(Held, u64), Failure> {
-    let max = state.config().max_upload_bytes;
+    let max = to.sender().max_bytes(&state);
     let mut file = match tokio::fs::OpenOptions::new().write(true).open(to.path(&state)).await {
         Ok(file) => file,
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Err(lost(&state, to).await),
@@ -339,10 +397,19 @@ async fn write(
     let mut reader = BodyReader::new(body);
     let mut buffer = vec![0; CHUNK];
     let (mut received, mut checked_at) = (from, from);
+    let begun = Instant::now();
+    let closed = to.closed(&state);
+    tokio::pin!(closed);
     let stopped = loop {
         let read = tokio::select! {
             biased;
             () = held.superseded() => break Some(superseded()),
+            failure = &mut closed => {
+                drop(file);
+                to.discard(&state).await?;
+                return Err(failure);
+            }
+            () = to.falls_silent() => break Some(too_slow()),
             read = reader.read(&mut buffer) => read,
         };
         let count = match read {
@@ -361,12 +428,15 @@ async fn write(
         }
         if next - checked_at >= RECHECK {
             checked_at = next;
-            if let Err(full) = state.space().check_upload(0).await {
+            if let Err(full) = to.sender().check_space(&state, 0).await {
                 break Some(full.into());
             }
         }
         file.write_all(&buffer[..usize::try_from(count).map_err(Error::internal)?]).await?;
         received = next;
+        if to.stalls(received - from, begun) {
+            break Some(too_slow());
+        }
     };
     file.flush().await?;
     file.sync_data().await?;
@@ -386,8 +456,8 @@ pub(in crate::api) async fn lost(state: &AppState, to: Destination) -> Failure {
 }
 
 /// The `Upload-Limit` header: the size limit and, for an upload, the seconds until it expires.
-pub(in crate::api) fn limit(state: &AppState, max_age: Option<i64>) -> Result<HeaderValue, Error> {
-    let max_size = state.config().max_upload_bytes;
+pub(in crate::api) fn limit(state: &AppState, sender: Sender, max_age: Option<i64>) -> Result<HeaderValue, Error> {
+    let max_size = sender.max_bytes(state);
     let value = match max_age {
         Some(max_age) => format!("max-size={max_size}, max-age={}", max_age.max(0)),
         None => format!("max-size={max_size}"),
@@ -395,19 +465,20 @@ pub(in crate::api) fn limit(state: &AppState, max_age: Option<i64>) -> Result<He
     HeaderValue::try_from(value).map_err(Error::internal)
 }
 
-/// The answer to creating an upload that is not whole yet.
+/// The answer to creating an upload that is not whole yet; `address` is where it goes on.
 pub(in crate::api) fn created(
     state: &AppState,
-    to: Destination,
+    sender: Sender,
+    address: &str,
     received: u64,
     max_age: i64,
 ) -> Result<Response, Failure> {
     let mut response = StatusCode::CREATED.into_response();
     let headers = response.headers_mut();
-    headers.insert(header::LOCATION, HeaderValue::try_from(to.address()).map_err(Error::internal)?);
+    headers.insert(header::LOCATION, HeaderValue::from_str(address).map_err(Error::internal)?);
     headers.insert(UPLOAD_COMPLETE, boolean(false));
     headers.insert(UPLOAD_OFFSET, HeaderValue::from(received));
-    headers.insert(UPLOAD_LIMIT, limit(state, Some(max_age))?);
+    headers.insert(UPLOAD_LIMIT, limit(state, sender, Some(max_age))?);
     Ok(response)
 }
 
@@ -422,6 +493,7 @@ pub(in crate::api) fn stored(received: u64) -> Response {
 /// The answer to HEAD: where the upload stands.
 pub(in crate::api) fn standing(
     state: &AppState,
+    sender: Sender,
     received: u64,
     length: Option<u64>,
     complete: bool,
@@ -434,7 +506,7 @@ pub(in crate::api) fn standing(
     if let Some(length) = length {
         headers.insert(UPLOAD_LENGTH, HeaderValue::from(length));
     }
-    headers.insert(UPLOAD_LIMIT, limit(state, Some(max_age))?);
+    headers.insert(UPLOAD_LIMIT, limit(state, sender, Some(max_age))?);
     headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
     Ok(response)
 }

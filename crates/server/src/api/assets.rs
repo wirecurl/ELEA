@@ -859,6 +859,7 @@ pub(crate) mod tests {
                 "camera": null,
                 "location": null,
                 "edit": null,
+                "guestName": null,
                 "place": null,
                 "width": 4032,
                 "height": 3024,

@@ -152,6 +152,20 @@ fn candidate(conn: &Connection, asset: Uuid) -> rusqlite::Result<Option<(Uuid, C
     .optional()
 }
 
+/// The asset among `nearby` that shows the same as `own`, a file that is not in the library, closest first.
+pub fn closest(conn: &Connection, own: &Candidate, nearby: &[Uuid]) -> rusqlite::Result<Option<Uuid>> {
+    let mut found: Option<(u32, Uuid)> = None;
+    for &id in nearby {
+        if let Some((_, other)) = candidate(conn, id)?
+            && matches(own, &other)
+        {
+            let near = (own.phash.distance(other.phash), id);
+            found = Some(found.map_or(near, |best| best.min(near)));
+        }
+    }
+    Ok(found.map(|(_, id)| id))
+}
+
 /// Looks at an asset the finder read as `unchecked`, comparing it with the assets of its library whose hash was close
 /// (`nearby`), and records the check. An asset whose hash or library changed since is left for the next run.
 pub fn check(conn: &Connection, unchecked: &Unchecked, nearby: &[Uuid], now: i64) -> rusqlite::Result<()> {

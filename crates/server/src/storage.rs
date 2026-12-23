@@ -3,7 +3,8 @@
 //! Bytes are staged in `<data>/tmp/`, hashed while they stream in, `fsync`ed and then renamed into place. The rename
 //! never replaces an existing file, so an original, once stored, is never overwritten or modified. Resumable uploads
 //! collect their bytes in `<data>/uploads/<id>`, which survives a restart, and are staged from there once complete.
-//! The files of an import wait in `<data>/imports/<import>/<file>` until the import is through with them.
+//! The files of an import wait in `<data>/imports/<import>/<file>` until the import is through with them, and what
+//! guests send in `<data>/guests/<file>` until the owner of the album decided about it.
 
 use std::fmt;
 use std::fs::File;
@@ -22,6 +23,7 @@ const ORIGINALS: &str = "originals";
 const TMP: &str = "tmp";
 const UPLOADS: &str = "uploads";
 const IMPORTS: &str = "imports";
+const GUESTS: &str = "guests";
 const CHUNK: usize = 256 * 1024;
 
 /// The SHA-256 of a file's bytes, shown and stored as lower-case hex.
@@ -95,6 +97,7 @@ pub struct Storage {
     tmp: PathBuf,
     uploads: PathBuf,
     imports: PathBuf,
+    guests: PathBuf,
     /// Asked while files are staged; missing for commands that only read.
     space: Option<Space>,
 }
@@ -202,6 +205,7 @@ impl Storage {
         std::fs::create_dir_all(data_dir.join(TMP))?;
         std::fs::create_dir_all(data_dir.join(UPLOADS))?;
         std::fs::create_dir_all(data_dir.join(IMPORTS))?;
+        std::fs::create_dir_all(data_dir.join(GUESTS))?;
         // The media tools need absolute paths.
         let data_dir = data_dir.canonicalize()?;
         for entry in std::fs::read_dir(data_dir.join(TMP))? {
@@ -223,6 +227,7 @@ impl Storage {
             tmp: data_dir.join(TMP),
             uploads: data_dir.join(UPLOADS),
             imports: data_dir.join(IMPORTS),
+            guests: data_dir.join(GUESTS),
             space: None,
         }
     }
@@ -263,8 +268,8 @@ impl Storage {
 
     /// The directories of files that are not in the library yet.
     #[must_use]
-    pub fn unfinished_dirs(&self) -> [&Path; 3] {
-        [&self.uploads, &self.imports, &self.tmp]
+    pub fn unfinished_dirs(&self) -> [&Path; 4] {
+        [&self.uploads, &self.imports, &self.guests, &self.tmp]
     }
 
     /// The directories of the files each import collected, named by its id.
@@ -277,6 +282,18 @@ impl Storage {
     #[must_use]
     pub fn import_path(&self, import: Uuid, file: Uuid) -> PathBuf {
         self.imports.join(import.to_string()).join(file.to_string())
+    }
+
+    /// The directory of the files guests sent.
+    #[must_use]
+    pub fn guests_dir(&self) -> &Path {
+        &self.guests
+    }
+
+    /// Where the bytes of a guest's file are.
+    #[must_use]
+    pub fn guest_path(&self, file: Uuid) -> PathBuf {
+        self.guests.join(file.to_string())
     }
 
     /// Where the bytes of a resumable upload collect.
@@ -352,6 +369,28 @@ impl Storage {
                 size += u64::try_from(read).map_err(io::Error::other)?;
             }
             Ok(StagedFile { path: staged, sha256: Sha256::finish(hasher), size })
+        })
+        .await
+        .map_err(io::Error::other)?
+    }
+
+    /// Stages a complete file from elsewhere in the data directory whose hash and size are known, and leaves it where
+    /// it is until the caller removes it. That takes no space, unless the file system has no links.
+    pub async fn stage_known(&self, path: &Path, sha256: Sha256, size: u64) -> io::Result<StagedFile> {
+        let (source, tmp) = (path.to_owned(), self.tmp.clone());
+        tokio::task::spawn_blocking(move || {
+            let linked = tempfile::Builder::new().make_in(&tmp, |path| std::fs::hard_link(&source, path));
+            let path = match linked {
+                Ok(linked) => linked.into_temp_path(),
+                Err(error) if error.kind() == io::ErrorKind::NotFound => return Err(error),
+                Err(_) => {
+                    let copy = NamedTempFile::new_in(&tmp)?;
+                    std::fs::copy(&source, copy.path())?;
+                    copy.as_file().sync_all()?;
+                    copy.into_temp_path()
+                }
+            };
+            Ok(StagedFile { path, sha256, size })
         })
         .await
         .map_err(io::Error::other)?

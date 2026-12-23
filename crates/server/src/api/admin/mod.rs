@@ -6,6 +6,7 @@ use crate::db::jobs::Status;
 use crate::ml::{ModelFiles, State};
 
 pub(super) mod faces;
+pub(super) mod guest_uploads;
 pub(super) mod immich_sources;
 pub(super) mod import_folder;
 pub(super) mod integrity;

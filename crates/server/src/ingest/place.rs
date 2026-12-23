@@ -29,6 +29,8 @@ pub(super) struct Incoming {
     pub to: Option<Uuid>,
     pub keys: Vec<Key>,
     pub library: Option<LibraryKind>,
+    /// Who sent it, if a guest did. It then becomes an asset of its own and pairs with nothing.
+    pub guest_name: Option<String>,
     pub priority: Priority,
     pub now: i64,
 }
@@ -61,7 +63,9 @@ pub(super) fn place(conn: &Connection, incoming: &Incoming) -> Result<Placement,
     if let Some(asset) = db::resources::asset_with_blob(conn, user, *sha256)? {
         return finish(conn, incoming, asset, Outcome::AlreadyPresent);
     }
-    if let Some(asset) = pair(conn, user, *sha256, resource, *now)? {
+    if incoming.guest_name.is_none()
+        && let Some(asset) = pair(conn, user, *sha256, resource, *now)?
+    {
         return finish(conn, incoming, asset, Outcome::Extended);
     }
     if !matches!(resource.role, ResourceRole::Photo | ResourceRole::Video) && keys.is_empty() {
@@ -82,6 +86,9 @@ pub(super) fn place(conn: &Connection, incoming: &Incoming) -> Result<Placement,
         None => db::assets::target_library(conn, user, captured, camera_photo)?,
     };
     let asset = db::assets::create(conn, library, user, kind, *now)?;
+    if let Some(name) = &incoming.guest_name {
+        db::assets::set_guest_name(conn, asset, name)?;
+    }
     db::resources::insert(conn, asset, *sha256, resource, resource.role, *now)?;
     finish(conn, incoming, asset, Outcome::Created)
 }

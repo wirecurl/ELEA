@@ -1323,6 +1323,11 @@ pub struct Asset {
     pub library_id: Uuid,
     /// Who brought it into the library.
     pub contributor: LibraryMember,
+    /// The name a guest gave who sent it through a link, before the contributor took it in.
+    // A server from before guests could add sends none, and a client may be newer than its server.
+    #[serde(default)]
+    #[schema(required)]
+    pub guest_name: Option<String>,
     pub kind: AssetKind,
     pub capture: Option<Capture>,
     /// Set when someone corrected the capture time or a merge of duplicates took over another.
@@ -2519,6 +2524,29 @@ pub struct AlbumNotice {
     pub seen_at: Option<OffsetDateTime>,
 }
 
+/// Files of guests wait for the user, or will soon be deleted because nobody decided about them.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct GuestNotice {
+    pub id: Uuid,
+    /// How many files it is about.
+    pub count: u32,
+    /// Who sent the last of them, as they call themselves.
+    pub guest_name: String,
+    /// Other guests sent some of them too.
+    pub others: bool,
+    /// The album's name now. Missing when the album is gone.
+    pub album: Option<String>,
+    /// Set when they are about to be deleted: the first of them then.
+    #[serde(with = "time::serde::rfc3339::option")]
+    pub expires_at: Option<OffsetDateTime>,
+    #[serde(with = "time::serde::rfc3339")]
+    pub updated_at: OffsetDateTime,
+    /// When the user marked it as seen.
+    #[serde(with = "time::serde::rfc3339::option")]
+    pub seen_at: Option<OffsetDateTime>,
+}
+
 /// The user's notices, newest first.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
@@ -2533,6 +2561,10 @@ pub struct NoticePage {
     #[serde(default)]
     #[schema(required)]
     pub albums: Vec<AlbumNotice>,
+    /// What guests sent through the user's links, on every page, newest first.
+    #[serde(default)]
+    #[schema(required)]
+    pub guests: Vec<GuestNotice>,
     /// More follow after this page.
     pub has_more: bool,
 }
@@ -3707,6 +3739,36 @@ pub struct AlbumLink {
     pub has_password: bool,
     /// Visitors may download the originals, with all their metadata.
     pub allow_downloads: bool,
+    // A server from before guests could add sends none, and a client may be newer than its server.
+    #[serde(default)]
+    #[schema(required)]
+    pub access: LinkAccess,
+}
+
+/// What a link is for. Guests only add while an admin lets them (`GET /api/guest-files` says whether); until then a
+/// link that shows the album still does, and one that only adds shows nothing.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub enum LinkAccess {
+    /// Guests look at the album.
+    #[default]
+    View,
+    /// Guests look at it and send photos and videos for the owner to take in.
+    ViewAndAdd,
+    /// Guests send photos and videos and see nothing of the album but its title.
+    Add,
+}
+
+impl LinkAccess {
+    #[must_use]
+    pub fn shows(self) -> bool {
+        self != Self::Add
+    }
+
+    #[must_use]
+    pub fn adds(self) -> bool {
+        self != Self::View
+    }
 }
 
 /// The owner of an album creating a link to it.
@@ -3728,6 +3790,9 @@ pub struct AlbumLinkCreate {
     /// anybody looking.
     #[serde(default)]
     pub accepts_future_photos: bool,
+    /// Guests may only add to an album filled by hand.
+    #[serde(default)]
+    pub access: LinkAccess,
 }
 
 impl fmt::Debug for AlbumLinkCreate {
@@ -3737,6 +3802,7 @@ impl fmt::Debug for AlbumLinkCreate {
             .field("expires_at", &self.expires_at)
             .field("allow_downloads", &self.allow_downloads)
             .field("accepts_future_photos", &self.accepts_future_photos)
+            .field("access", &self.access)
             .finish_non_exhaustive()
     }
 }
@@ -3770,6 +3836,8 @@ pub struct AlbumLinkUpdate {
     pub password: Change<String>,
     #[serde(default)]
     pub allow_downloads: Option<bool>,
+    #[serde(default)]
+    pub access: Option<LinkAccess>,
 }
 
 /// A field of a partial update: left out it stays as it is, `null` removes it, a value sets it.
@@ -3808,6 +3876,7 @@ impl fmt::Debug for AlbumLinkUpdate {
             .field("label", &self.label)
             .field("expires_at", &self.expires_at)
             .field("allow_downloads", &self.allow_downloads)
+            .field("access", &self.access)
             .finish_non_exhaustive()
     }
 }
@@ -3830,9 +3899,173 @@ impl fmt::Debug for LinkUnlock {
 #[serde(rename_all = "camelCase")]
 pub struct PublicAlbum {
     pub title: String,
-    pub asset_count: u32,
+    /// Missing when the link shows nothing of the album.
+    pub asset_count: Option<u32>,
     /// The originals may be downloaded, of edited photos the edited pictures.
     pub allow_downloads: bool,
+    /// Set while guests may add photos and videos.
+    pub adding: Option<GuestAdding>,
+}
+
+/// What a guest who adds photos should know before.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct GuestAdding {
+    pub max_file_bytes: u64,
+    /// After this many days the owner no longer has what they did not take in.
+    pub kept_days: u16,
+}
+
+/// A guest who begins to send files.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct GuestBatchCreate {
+    /// Who sends them, for the owner: 1 to 100 characters.
+    pub name: String,
+}
+
+/// What the files of a guest are sent to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct GuestBatchCreated {
+    /// A secret between the guest and the server.
+    pub id: Uuid,
+}
+
+/// A guest's file that arrived whole. The answer is the same whatever the owner has already.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct GuestFileReceived {
+    pub bytes: u64,
+}
+
+/// Files guests sent through links to the user's albums. Nobody but the user sees them until they are taken in.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct GuestFilePage {
+    /// Whether an admin lets links take files of guests.
+    pub enabled: bool,
+    /// How many files wait for a decision, on every page.
+    pub waiting: u32,
+    /// How many are refused and can still be taken back, on every page.
+    pub refused: u32,
+    /// Those asked for, by batch, the latest batch first.
+    pub files: Vec<GuestFile>,
+    /// The batches of `files`.
+    pub batches: Vec<GuestBatch>,
+    /// More files follow after this page.
+    pub has_more: bool,
+}
+
+/// What one guest sent in one go.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct GuestBatch {
+    pub id: Uuid,
+    /// The name the guest gave. Anybody with the link can give any name.
+    pub guest_name: String,
+    #[serde(with = "time::serde::rfc3339")]
+    pub created_at: OffsetDateTime,
+    /// The album the files go to when they are taken in. Missing when it is gone; they then only go to the library.
+    pub album: Option<GuestAlbum>,
+    /// The note the user gave the link.
+    pub link_label: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct GuestAlbum {
+    pub id: Uuid,
+    pub name: String,
+}
+
+/// How far the server is with a file of a guest.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub enum GuestFileState {
+    /// It waits for the server to look into it.
+    Checking,
+    /// It can be looked at and taken in.
+    Ready,
+    /// It is damaged or not what it claims to be, and can only be refused.
+    Unreadable,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct GuestFile {
+    pub id: Uuid,
+    pub batch_id: Uuid,
+    pub state: GuestFileState,
+    /// As the guest's device calls it.
+    pub filename: String,
+    pub bytes: u64,
+    #[serde(with = "time::serde::rfc3339")]
+    pub sent_at: OffsetDateTime,
+    /// Set once it was refused.
+    #[serde(with = "time::serde::rfc3339::option")]
+    pub refused_at: Option<OffsetDateTime>,
+    /// When the server deletes it unless the user decides otherwise.
+    #[serde(with = "time::serde::rfc3339")]
+    pub deleted_at: OffsetDateTime,
+    /// These are known once it is `ready`.
+    pub kind: Option<AssetKind>,
+    /// As displayed, as is `height`.
+    pub width: Option<u32>,
+    pub height: Option<u32>,
+    pub duration_ms: Option<u64>,
+    /// The wall-clock time where it was taken, when the file says it.
+    #[serde(with = "local_date_time::option")]
+    #[schema(value_type = Option<String>)]
+    pub taken_at: Option<PrimitiveDateTime>,
+    /// In base64.
+    pub thumbhash: Option<String>,
+    /// What the user has already.
+    pub duplicate: Option<GuestDuplicate>,
+}
+
+/// A photo or video of the user's that a guest sent as well.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct GuestDuplicate {
+    pub asset_id: Uuid,
+    /// The same file, as opposed to one that looks the same.
+    pub exact: bool,
+    /// It is in the trash. Taking the same file in brings it back.
+    pub trashed: bool,
+}
+
+/// Which files of guests to list.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub enum GuestFileFilter {
+    #[default]
+    Waiting,
+    Refused,
+}
+
+/// The files a decision is about.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct GuestFileIds {
+    /// 1 to 500 files.
+    #[schema(min_items = 1, max_items = 500)]
+    pub file_ids: Vec<Uuid>,
+}
+
+/// What became of files that were taken in.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct GuestFilesTaken {
+    /// The user's photos and videos, in the order of the files. One they had already is named as it is.
+    pub asset_ids: Vec<Uuid>,
+}
+
+/// Whether links may let guests add photos and videos. The server then opens files of strangers with its media tools.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct GuestAccess {
+    pub enabled: bool,
 }
 
 /// An asset as a link shows it: no place, camera, caption, people or file names. Of an edited photo a visitor gets the
@@ -3936,7 +4169,8 @@ mod tests {
 
     use super::{
         AlbumLinkCreate, AlbumLinkUpdate, Capture, CaptureSource, Change, Command, CommandRequest, FavouriteChange,
-        ImmichSourceCreate, ImmichSourceUpdate, LinkUnlock, OidcProviderCreate, OidcProviderUpdate, PublicAsset,
+        ImmichSourceCreate, ImmichSourceUpdate, LinkAccess, LinkUnlock, OidcProviderCreate, OidcProviderUpdate,
+        PublicAsset,
     };
 
     #[test]
@@ -4036,7 +4270,7 @@ mod tests {
         assert_eq!(serde_json::to_value(&set).expect("serialized")["expiresAt"], "2027-01-31T22:59:59Z");
         assert_eq!(
             serde_json::to_value(&removed).expect("serialized"),
-            json!({ "label": null, "expiresAt": null, "password": null, "allowDownloads": null })
+            json!({ "label": null, "expiresAt": null, "password": null, "allowDownloads": null, "access": null })
         );
         for invalid in [json!({ "token": "x" }), json!({ "expiresAt": "tomorrow" }), json!({ "label": 1 })] {
             assert!(parse(invalid.clone()).is_err(), "{invalid}");
@@ -4051,6 +4285,7 @@ mod tests {
             password: Some("secret-value".to_owned()),
             allow_downloads: false,
             accepts_future_photos: false,
+            access: LinkAccess::View,
         };
         let update = AlbumLinkUpdate { password: Change::Set("secret-value".to_owned()), ..AlbumLinkUpdate::default() };
         let unlock = LinkUnlock { password: "secret-value".to_owned() };

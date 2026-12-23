@@ -194,8 +194,8 @@ pub fn kept_size(conn: &Connection, user: Uuid, sha256: Sha256) -> rusqlite::Res
 }
 
 /// The assets `user` contributed to a library they see that hold the other half of a camera's RAW and processed
-/// pair: same camera body, same capture time to the subsecond, no contradicting image number or unique id, and no
-/// file of the incoming half's type yet.
+/// pair, unless a guest sent it: same camera body, same capture time to the subsecond, no contradicting image number or
+/// unique id, and no file of the incoming half's type yet.
 pub fn camera_pair_candidates(conn: &Connection, user: Uuid, media: &MediaFacts) -> rusqlite::Result<Vec<Uuid>> {
     let (Some(model), Some(capture)) = (&media.camera_model, media.capture) else {
         return Ok(Vec::new());
@@ -203,7 +203,7 @@ pub fn camera_pair_candidates(conn: &Connection, user: Uuid, media: &MediaFacts)
     let mut statement = conn.prepare(
         "SELECT DISTINCT a.id, r.image_number, r.image_unique_id FROM resources r \
          JOIN assets a ON a.id = r.asset_id JOIN library_members m ON m.library_id = a.library_id AND m.user_id = ?1 \
-         WHERE a.contributor_id = ?1 AND r.kind = 'image' AND r.role IN ('photo', 'alternate_photo') \
+         WHERE a.contributor_id = ?1 AND a.guest_name IS NULL AND r.kind = 'image' AND r.role IN ('photo', 'alternate_photo') \
          AND r.camera_raw != ?2 AND r.captured_local = ?3 AND r.captured_nanos = ?4 \
          AND r.camera_model = ?5 AND r.camera_make IS ?6 \
          AND (r.camera_serial IS NULL OR ?7 IS NULL OR r.camera_serial = ?7) \
@@ -240,8 +240,8 @@ pub fn camera_pair_candidates(conn: &Connection, user: Uuid, media: &MediaFacts)
     Ok(assets)
 }
 
-/// The assets `user` contributed to a library they see that hold the other half of a Live Photo with this content
-/// identifier and nothing of the incoming half's kind yet.
+/// The assets `user` contributed to a library they see, not from a guest, that hold the other half of a Live Photo with
+/// this content identifier and nothing of the incoming half's kind yet.
 pub fn live_photo_candidates(
     conn: &Connection,
     user: Uuid,
@@ -251,7 +251,7 @@ pub fn live_photo_candidates(
     let mut statement = conn.prepare(
         "SELECT DISTINCT a.id FROM resources r JOIN assets a ON a.id = r.asset_id \
          JOIN library_members m ON m.library_id = a.library_id AND m.user_id = ?1 \
-         WHERE a.contributor_id = ?1 AND r.content_id = ?2 AND r.kind != ?3 \
+         WHERE a.contributor_id = ?1 AND a.guest_name IS NULL AND r.content_id = ?2 AND r.kind != ?3 \
          AND r.role IN ('photo', 'video', 'paired_video') \
          AND NOT EXISTS (SELECT 1 FROM resources o WHERE o.asset_id = a.id AND o.kind = ?3 \
            AND o.role IN ('photo', 'video', 'paired_video'))",

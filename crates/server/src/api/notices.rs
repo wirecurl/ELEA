@@ -330,7 +330,7 @@ pub(crate) mod tests {
         restore(&app, &anna, &[annas[1]]).await;
         assert_eq!(
             notices(&app, &anna).await,
-            json!({ "notices": [], "unseen": 0, "alerts": [], "albums": [], "hasMore": false })
+            json!({ "notices": [], "unseen": 0, "alerts": [], "albums": [], "guests": [], "hasMore": false })
         );
         assert_eq!(app.query_i64("SELECT count(*) FROM trash_notices", []).await, 0);
 
@@ -454,7 +454,7 @@ pub(crate) mod tests {
 
         assert_eq!(
             notices(&app, &anna).await,
-            json!({ "notices": [], "unseen": 0, "alerts": [], "albums": [], "hasMore": false })
+            json!({ "notices": [], "unseen": 0, "alerts": [], "albums": [], "guests": [], "hasMore": false })
         );
         assert!(app.latest(&anna).await > before);
         assert_eq!(app.query_i64("SELECT count(*) FROM trash_notices WHERE user_id = ?1", [anna.id.clone()]).await, 0);

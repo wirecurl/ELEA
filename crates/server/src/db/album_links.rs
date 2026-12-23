@@ -1,20 +1,38 @@
 //! Links that show an album to people without an account. A link shows what the album's owner sees in it now, so it
 //! follows every change of the album, and it stops working once it expires, is revoked or its owner is disabled.
 
-use elea_protocol::{AlbumLink, Change, PublicAlbum, PublicAsset};
+use elea_protocol::{AlbumLink, Change, GuestAdding, LinkAccess, PublicAlbum, PublicAsset};
 use rusqlite::types::Value;
 use rusqlite::{Connection, OptionalExtension, Row};
 use uuid::Uuid;
 
 use super::album_access::{Source, picture, picture_columns, selection, source};
 use super::albums::BY_CAPTURE;
-use super::{next_seq, time, uuid};
+use super::{next_seq, time, unknown, uuid};
 use crate::auth::token::TokenHash;
 
 /// How long a visitor who entered a link's password may go on without entering it again, in seconds.
 pub const GRANT_LIFETIME: i64 = 12 * 60 * 60;
 
-const COLUMNS: &str = "id, label, created_at, expires_at, password_hash IS NOT NULL, allow_downloads";
+const COLUMNS: &str = "id, label, created_at, expires_at, password_hash IS NOT NULL, allow_downloads, access";
+
+fn stored(access: LinkAccess) -> &'static str {
+    match access {
+        LinkAccess::View => "view",
+        LinkAccess::ViewAndAdd => "view_and_add",
+        LinkAccess::Add => "add",
+    }
+}
+
+fn access(row: &Row<'_>, index: usize) -> rusqlite::Result<LinkAccess> {
+    let text: String = row.get(index)?;
+    match text.as_str() {
+        "view" => Ok(LinkAccess::View),
+        "view_and_add" => Ok(LinkAccess::ViewAndAdd),
+        "add" => Ok(LinkAccess::Add),
+        _ => Err(unknown(index, &text)),
+    }
+}
 
 fn link(row: &Row<'_>) -> rusqlite::Result<AlbumLink> {
     Ok(AlbumLink {
@@ -24,6 +42,7 @@ fn link(row: &Row<'_>) -> rusqlite::Result<AlbumLink> {
         expires_at: row.get::<_, Option<i64>>(3)?.map(|_| time(row, 3)).transpose()?,
         has_password: row.get(4)?,
         allow_downloads: row.get(5)?,
+        access: access(row, 6)?,
     })
 }
 
@@ -36,14 +55,15 @@ pub struct NewLink<'a> {
     pub password_hash: Option<&'a str>,
     pub expires_at: Option<i64>,
     pub allow_downloads: bool,
+    pub access: LinkAccess,
 }
 
 pub fn create(conn: &Connection, owner: Uuid, new: &NewLink<'_>, now: i64) -> rusqlite::Result<AlbumLink> {
     let id = Uuid::now_v7();
     conn.execute(
         "INSERT INTO album_links (id, album_id, token_hash, label, password_hash, allow_downloads, expires_at, \
-           created_at) \
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+           created_at, access) \
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
         (
             id.to_string(),
             new.album.to_string(),
@@ -53,6 +73,7 @@ pub fn create(conn: &Connection, owner: Uuid, new: &NewLink<'_>, now: i64) -> ru
             new.allow_downloads,
             new.expires_at,
             now,
+            stored(new.access),
         ),
     )?;
     touch(conn, owner)?;
@@ -82,6 +103,7 @@ pub struct Update<'a> {
     pub expires_at: Change<i64>,
     pub password_hash: Change<&'a str>,
     pub allow_downloads: Option<bool>,
+    pub access: Option<LinkAccess>,
 }
 
 /// Changes a link of `album`; `None` when it has no such link. A new password, or none, ends what visitors were
@@ -95,7 +117,8 @@ pub fn update(
 ) -> rusqlite::Result<Option<AlbumLink>> {
     let current = conn
         .query_row(
-            "SELECT label, expires_at, password_hash, allow_downloads FROM album_links WHERE id = ?1 AND album_id = ?2",
+            "SELECT label, expires_at, password_hash, allow_downloads, access FROM album_links \
+             WHERE id = ?1 AND album_id = ?2",
             (id.to_string(), album.to_string()),
             |row| {
                 Ok((
@@ -103,11 +126,12 @@ pub fn update(
                     row.get::<_, Option<i64>>(1)?,
                     row.get::<_, Option<String>>(2)?,
                     row.get::<_, bool>(3)?,
+                    access(row, 4)?,
                 ))
             },
         )
         .optional()?;
-    let Some((label, expires_at, password_hash, allow_downloads)) = current else {
+    let Some((label, expires_at, password_hash, allow_downloads, access)) = current else {
         return Ok(None);
     };
     let password_changed = match update.password_hash {
@@ -118,9 +142,11 @@ pub fn update(
     let next_label = changed(update.label, label.as_deref());
     let next_expiry = changed(update.expires_at, expires_at);
     let next_downloads = update.allow_downloads.unwrap_or(allow_downloads);
+    let next_access = update.access.unwrap_or(access);
     if next_label == label.as_deref()
         && next_expiry == expires_at
         && next_downloads == allow_downloads
+        && next_access == access
         && !password_changed
     {
         return get(conn, album, id);
@@ -129,12 +155,14 @@ pub fn update(
         conn.execute("DELETE FROM album_link_grants WHERE link_id = ?1", [id.to_string()])?;
     }
     conn.execute(
-        "UPDATE album_links SET label = ?1, expires_at = ?2, password_hash = ?3, allow_downloads = ?4 WHERE id = ?5",
+        "UPDATE album_links SET label = ?1, expires_at = ?2, password_hash = ?3, allow_downloads = ?4, access = ?5 \
+         WHERE id = ?6",
         (
             next_label,
             next_expiry,
             changed(update.password_hash, password_hash.as_deref()),
             next_downloads,
+            stored(next_access),
             id.to_string(),
         ),
     )?;
@@ -174,22 +202,29 @@ pub struct Live {
     pub owner: Uuid,
     pub password_hash: Option<String>,
     pub allow_downloads: bool,
+    pub access: LinkAccess,
+    /// Guests may add: the link is for that, and an admin lets links be.
+    pub adds: bool,
 }
 
 /// The link a token opens, unless it expired or its owner is disabled.
 pub fn find_live(conn: &Connection, token: TokenHash, now: i64) -> rusqlite::Result<Option<Live>> {
     conn.query_row(
-        "SELECT l.id, l.album_id, al.user_id, l.password_hash, l.allow_downloads \
+        "SELECT l.id, l.album_id, al.user_id, l.password_hash, l.allow_downloads, l.access, \
+           (SELECT guests_may_add FROM settings WHERE id = 1) \
          FROM album_links l JOIN albums al ON al.id = l.album_id JOIN users u ON u.id = al.user_id \
          WHERE l.token_hash = ?1 AND (l.expires_at IS NULL OR l.expires_at > ?2) AND u.disabled_at IS NULL",
         (token, now),
         |row| {
+            let access = access(row, 5)?;
             Ok(Live {
                 id: uuid(row, 0)?,
                 album: uuid(row, 1)?,
                 owner: uuid(row, 2)?,
                 password_hash: row.get(3)?,
                 allow_downloads: row.get(4)?,
+                access,
+                adds: access.adds() && row.get(6)?,
             })
         },
     )
@@ -219,9 +254,12 @@ pub fn is_granted(conn: &Connection, link: Uuid, tokens: &[TokenHash], now: i64)
     Ok(false)
 }
 
-/// What the link shows: what is in the album, outside the trash and in a library of the owner's. What members of a shared
-/// album added of theirs is not the owner's to give away.
+/// What the link shows, unless it is only for adding: what is in the album, outside the trash and in a library of the
+/// owner's. What members of a shared album added of theirs is not the owner's to give away.
 fn shown(conn: &Connection, link: &Live) -> rusqlite::Result<Source> {
+    if !link.access.shows() {
+        return Ok(Source { from: "assets a WHERE 0".to_owned(), params: Vec::new() });
+    }
     if selection(conn, link.album)?.is_some() {
         return source(conn, link.owner, link.album);
     }
@@ -232,12 +270,21 @@ fn shown(conn: &Connection, link: &Live) -> rusqlite::Result<Source> {
     Ok(Source { from: from.to_owned(), params })
 }
 
-/// The album as the link shows it.
-pub fn album(conn: &Connection, link: &Live) -> rusqlite::Result<PublicAlbum> {
-    let Source { from, params } = shown(conn, link)?;
-    let asset_count = conn.query_row(&format!("SELECT count(*) FROM {from}"), &*params, |row| row.get(0))?;
+/// The album as the link shows it, with `adding` when guests may add to it.
+pub fn album(conn: &Connection, link: &Live, adding: GuestAdding) -> rusqlite::Result<PublicAlbum> {
+    let asset_count = if link.access.shows() {
+        let Source { from, params } = shown(conn, link)?;
+        Some(conn.query_row(&format!("SELECT count(*) FROM {from}"), &*params, |row| row.get(0))?)
+    } else {
+        None
+    };
     let title = conn.query_row("SELECT name FROM albums WHERE id = ?1", [link.album.to_string()], |row| row.get(0))?;
-    Ok(PublicAlbum { title, asset_count, allow_downloads: link.allow_downloads })
+    Ok(PublicAlbum {
+        title,
+        asset_count,
+        allow_downloads: link.allow_downloads && link.access.shows(),
+        adding: link.adds.then_some(adding),
+    })
 }
 
 /// Up to `limit` of the assets the link shows after skipping `offset`, in the album's order, and whether more follow.

@@ -189,7 +189,8 @@ pub fn list(conn: &Connection, user: Uuid, offset: u32, limit: u16) -> rusqlite:
     }
     let alerts = super::alerts::list(&tx, user)?;
     let albums = super::album_members::notices(&tx, user)?;
-    Ok(NoticePage { notices, unseen, alerts, albums, has_more })
+    let guests = super::guests::notices(&tx, user)?;
+    Ok(NoticePage { notices, unseen, alerts, albums, guests, has_more })
 }
 
 /// Whether `notice` is one of `user`'s.
@@ -213,6 +214,8 @@ pub fn mark_seen(conn: &Connection, user: Uuid, ids: &[Uuid], now: i64) -> Resul
             changed |= super::alerts::mark_seen(conn, user, id, now)?;
         } else if super::album_members::is_notice(conn, user, id)? {
             changed |= super::album_members::mark_seen(conn, id, now)?;
+        } else if super::guests::is_notice(conn, user, id)? {
+            changed |= super::guests::mark_seen(conn, id, now)?;
         } else {
             return Err(Error::not_found("notice_not_found"));
         }
@@ -260,5 +263,6 @@ pub fn prune(conn: &Connection, now: i64) -> rusqlite::Result<()> {
     let days = super::settings::get(conn)?.trash_days;
     let before = now - i64::from(days) * DAY;
     super::album_members::prune_notices(conn, before)?;
+    super::guests::prune_notices(conn, before)?;
     delete_where(conn, "seen_at < ?1", &[&before])
 }

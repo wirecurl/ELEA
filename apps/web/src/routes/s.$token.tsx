@@ -98,11 +98,13 @@ function Album({ token, album, children }: { token: string; album: PublicAlbum; 
         <div className="flex min-w-0 flex-col gap-1">
           <p className="text-sm font-semibold tracking-wide text-primary">{PRODUCT_NAME}</p>
           <h1 className="text-title text-balance md:text-display">{album.title}</h1>
-          <p className="text-sm text-muted-foreground">
-            {m.timeline_count({ count: album.assetCount, shown: formatCount(album.assetCount) })}
-          </p>
+          {typeof album.assetCount === 'number' && (
+            <p className="text-sm text-muted-foreground">
+              {m.timeline_count({ count: album.assetCount, shown: formatCount(album.assetCount) })}
+            </p>
+          )}
         </div>
-        {album.assetCount > 0 && (
+        {typeof album.assetCount === 'number' && album.assetCount > 0 && (
           <Button variant="outline" onClick={() => slideshow.start()}>
             <PlayIcon data-icon="inline-start" />
             <span className="max-sm:sr-only">{m.slideshow()}</span>

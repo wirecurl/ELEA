@@ -9,7 +9,7 @@ use std::time::Instant;
 use axum::extract::{Request, State};
 use axum::http::{HeaderMap, HeaderName, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
-use elea_protocol::{ErrorBody, LinkUnlock, Paging, PublicAlbum, PublicAssetPage};
+use elea_protocol::{ErrorBody, GuestAdding, LinkUnlock, Paging, PublicAlbum, PublicAssetPage};
 use rusqlite::Connection;
 use tower_http::set_header::SetResponseHeaderLayer;
 use utoipa_axum::router::OpenApiRouter;
@@ -18,7 +18,9 @@ use uuid::Uuid;
 
 use super::Window;
 use super::album_links::link_not_found;
+use super::guest_uploads;
 use super::shown;
+use super::uploads::receive;
 use crate::auth::throttle::Key;
 use crate::auth::token::{Token, TokenHash};
 use crate::config::PublicUrl;
@@ -43,6 +45,7 @@ pub(super) fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(preview))
         .routes(routes!(video))
         .routes(routes!(original))
+        .merge(guest_uploads::routes())
         .layer(SetResponseHeaderLayer::if_not_present(header::CACHE_CONTROL, HeaderValue::from_static("no-store")))
         .layer(noindex())
         .layer(no_referrer())
@@ -77,7 +80,9 @@ pub(super) async fn album(
     Path(token): Path<String>,
 ) -> Result<axum::Json<PublicAlbum>, Error> {
     let link = open(&state, &token, &headers, client).await?;
-    let album = state.store().read(move |conn| Ok::<_, Error>(db::album_links::album(conn, &link)?)).await?;
+    let adding =
+        GuestAdding { max_file_bytes: receive::Sender::Guest.max_bytes(&state), kept_days: db::guests::KEPT_DAYS };
+    let album = state.store().read(move |conn| Ok::<_, Error>(db::album_links::album(conn, &link, adding)?)).await?;
     Ok(axum::Json(album))
 }
 
@@ -278,7 +283,7 @@ pub(super) async fn original(
 }
 
 /// The link a token opens, with the password entered when it has one.
-async fn open(state: &AppState, token: &str, headers: &HeaderMap, client: IpAddr) -> Result<Live, Error> {
+pub(super) async fn open(state: &AppState, token: &str, headers: &HeaderMap, client: IpAddr) -> Result<Live, Error> {
     let link = find(state, token, client).await?;
     if link.password_hash.is_none() {
         return Ok(link);
@@ -439,7 +444,10 @@ mod tests {
         let shown = get(&app, &format!("/api/public/links/{token}")).await;
 
         assert_eq!(shown.status, StatusCode::OK);
-        assert_eq!(shown.json(), json!({ "title": "Summer", "assetCount": 2, "allowDownloads": false }));
+        assert_eq!(
+            shown.json(),
+            json!({ "title": "Summer", "assetCount": 2, "allowDownloads": false, "adding": null })
+        );
         assert_eq!(shown.headers["x-robots-tag"], "noindex");
         assert_eq!(shown.headers[header::REFERRER_POLICY], "no-referrer");
         assert_eq!(shown.headers[header::CACHE_CONTROL], "no-store");

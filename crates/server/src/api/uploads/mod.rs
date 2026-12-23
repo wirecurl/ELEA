@@ -162,6 +162,6 @@ fn body_error(error: io::Error) -> Error {
 }
 
 #[cfg(test)]
-mod resumable_tests;
+pub(in crate::api) mod resumable_tests;
 #[cfg(test)]
 mod tests;

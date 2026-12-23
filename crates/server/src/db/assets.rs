@@ -95,6 +95,12 @@ pub fn create(
     Ok(id)
 }
 
+/// Keeps the name of the guest who sent the photo with the asset it became.
+pub fn set_guest_name(conn: &Connection, asset: Uuid, name: &str) -> rusqlite::Result<()> {
+    conn.execute("UPDATE assets SET guest_name = ?1 WHERE id = ?2", (name, asset.to_string()))?;
+    Ok(())
+}
+
 /// Where an asset's burst stack is, before and after [`refresh`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Refreshed {
@@ -338,10 +344,11 @@ pub fn copy(conn: &Connection, asset: Uuid, library: Uuid, contributor: Uuid, no
         "INSERT INTO assets (id, library_id, contributor_id, kind, captured_local, captured_nanos, captured_offset, \
            capture_source, capture_fixed, width, height, duration_ms, camera_photo, favourite, archived, caption, \
            display, burst_id, thumbhash, phash, latitude, longitude, altitude, location_fixed, place_id, place_checked, \
-           created_at, seq) \
+           guest_name, created_at, seq) \
          SELECT ?1, ?2, ?3, kind, captured_local, captured_nanos, captured_offset, capture_source, capture_fixed, \
            width, height, duration_ms, camera_photo, favourite, archived, caption, display, burst_id, thumbhash, phash, \
-           latitude, longitude, altitude, location_fixed, place_id, place_checked, ?4, ?5 \
+           latitude, longitude, altitude, location_fixed, place_id, place_checked, guest_name, \
+           ?4, ?5 \
          FROM assets WHERE id = ?6",
         (copy.to_string(), library.to_string(), contributor.to_string(), now, next_seq(conn)?, asset.to_string()),
     )?;
@@ -584,7 +591,7 @@ pub fn detail(conn: &Connection, user: Uuid, asset: Uuid) -> rusqlite::Result<Op
                 shown_live_photo!(),
                 ", ",
                 shown!("thumbhash"),
-                " FROM assets a JOIN users u ON u.id = a.contributor_id \
+                ", a.guest_name FROM assets a JOIN users u ON u.id = a.contributor_id \
                  JOIN resources p ON p.id = a.primary_resource_id \
                  JOIN library_members m ON m.library_id = a.library_id AND m.user_id = ?2 \
                  WHERE a.id = ?1 AND a.primary_resource_id IS NOT NULL",
@@ -598,6 +605,7 @@ pub fn detail(conn: &Connection, user: Uuid, asset: Uuid) -> rusqlite::Result<Op
                     id: asset,
                     library_id: uuid(row, 0)?,
                     contributor: LibraryMember { id: uuid(row, 1)?, name: row.get(2)? },
+                    guest_name: row.get(38)?,
                     kind: asset_kind(row, 3)?,
                     capture: capture(row, 4)?,
                     capture_correction: if capture_fixed {

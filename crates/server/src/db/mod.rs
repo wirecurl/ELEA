@@ -23,6 +23,7 @@ pub mod duplicates;
 pub mod edits;
 pub mod embeddings;
 pub mod faces;
+pub mod guests;
 pub mod immich;
 pub mod import_entries;
 pub mod imported;

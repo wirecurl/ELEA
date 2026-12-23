@@ -2,7 +2,8 @@
 
 use axum::extract::State;
 use axum::http::StatusCode;
-use elea_protocol::{AlbumLink, AlbumLinkCreate, AlbumLinkCreated, AlbumLinkUpdate, Change, ErrorBody};
+use elea_protocol::{AlbumLink, AlbumLinkCreate, AlbumLinkCreated, AlbumLinkUpdate, Change, ErrorBody, LinkAccess};
+use rusqlite::Connection;
 use time::OffsetDateTime;
 use uuid::Uuid;
 
@@ -58,7 +59,7 @@ pub(super) async fn list(
         (status = UNAUTHORIZED, description = "`unauthenticated`", body = ErrorBody),
         (status = FORBIDDEN, description = "`album_forbidden` for an album shared with the user, or `origin_not_allowed`", body = ErrorBody),
         (status = NOT_FOUND, description = "`album_not_found`", body = ErrorBody),
-        (status = CONFLICT, description = "`future_photos_not_accepted` for a smart album without `acceptsFuturePhotos`, `album_not_shareable` when its criteria leave something out", body = ErrorBody),
+        (status = CONFLICT, description = "`future_photos_not_accepted` for a smart album without `acceptsFuturePhotos`, `album_not_shareable` when its criteria leave something out; `smart_album` or, unless an admin turned that on, `guest_uploads_disabled` for a link through which guests add", body = ErrorBody),
     )
 )]
 pub(super) async fn create(
@@ -80,6 +81,7 @@ pub(super) async fn create(
         .change(move |tx| {
             db::album_access::check_owner(tx, auth.user, album)?;
             db::album_rules::check_handing_out(tx, album, body.accepts_future_photos)?;
+            check_access(tx, album, body.access)?;
             let new = NewLink {
                 album,
                 token: hash,
@@ -87,6 +89,7 @@ pub(super) async fn create(
                 password_hash: password_hash.as_deref(),
                 expires_at,
                 allow_downloads: body.allow_downloads,
+                access: body.access,
             };
             Ok(db::album_links::create(tx, auth.user, &new, now)?)
         })
@@ -112,6 +115,7 @@ pub(super) async fn create(
         (status = UNAUTHORIZED, description = "`unauthenticated`", body = ErrorBody),
         (status = FORBIDDEN, description = "`album_forbidden` for an album shared with the user, or `origin_not_allowed`", body = ErrorBody),
         (status = NOT_FOUND, description = "`album_not_found` or `link_not_found`", body = ErrorBody),
+        (status = CONFLICT, description = "`smart_album` or `guest_uploads_disabled` when guests should add from now on, as for `POST /api/albums/{id}/links`", body = ErrorBody),
     )
 )]
 pub(super) async fn update(
@@ -140,11 +144,15 @@ pub(super) async fn update(
                 Change::Remove => Change::Remove,
                 Change::Set(time) => Change::Set(expiry(time, current.expires_at, now)?),
             };
+            if let Some(access) = body.access.filter(|access| *access != current.access) {
+                check_access(tx, album, access)?;
+            }
             let update = Update {
                 label: as_str(&label),
                 expires_at,
                 password_hash: as_str(&password_hash),
                 allow_downloads: body.allow_downloads,
+                access: body.access,
             };
             db::album_links::update(tx, auth.user, album, id, &update)?.ok_or_else(link_not_found)
         })
@@ -186,6 +194,19 @@ pub(super) async fn revoke(
 
 pub(super) fn link_not_found() -> Error {
     Error::not_found("link_not_found")
+}
+
+/// Guests may add only to albums filled by hand, and only while an admin lets them.
+fn check_access(conn: &Connection, album: Uuid, access: LinkAccess) -> Result<(), Error> {
+    if !access.adds() {
+        return Ok(());
+    }
+    db::album_rules::check_by_hand(conn, album)?;
+    if db::settings::guests_may_add(conn)? {
+        Ok(())
+    } else {
+        Err(Error::conflict("guest_uploads_disabled", "an admin has not turned on that guests may add photos"))
+    }
 }
 
 fn label(text: &str) -> Result<String, Error> {

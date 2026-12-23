@@ -36,6 +36,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/admin/guest-uploads": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["show_guest_access"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch: operations["update_guest_access"];
+        trace?: never;
+    };
     "/api/admin/immich-sources": {
         parameters: {
             query?: never;
@@ -1156,6 +1172,134 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/guest-files": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["list_guest_files"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/guest-files/accept": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["accept_guest_files"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/guest-files/delete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["delete_guest_files"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/guest-files/refuse": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["refuse_guest_files"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/guest-files/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["restore_guest_files"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/guest-files/{id}/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["guest_file_preview"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/guest-files/{id}/thumbnail": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["guest_file_thumbnail"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/guest-files/{id}/video": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["guest_file_video"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/health": {
         parameters: {
             query?: never;
@@ -2116,6 +2260,54 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/public/links/{token}/batches": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["begin_guest_batch"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/public/links/{token}/batches/{batch}/files": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["add_guest_file"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/public/links/{token}/batches/{batch}/files/{file}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete: operations["cancel_guest_file"];
+        options?: never;
+        head: operations["guest_file_offset"];
+        patch: operations["append_guest_file"];
+        trace?: never;
+    };
     "/api/public/links/{token}/unlock": {
         parameters: {
             query?: never;
@@ -2506,6 +2698,7 @@ export interface components {
         };
         /** @description A link that shows one of the user's albums to people without an account, as its owner sees it. */
         AlbumLink: {
+            access: components["schemas"]["LinkAccess"];
             /** @description Visitors may download the originals, with all their metadata. */
             allowDownloads: boolean;
             /** Format: date-time */
@@ -2529,6 +2722,8 @@ export interface components {
              *     anybody looking.
              */
             acceptsFuturePhotos?: boolean;
+            /** @description Guests may only add to an album filled by hand. */
+            access?: components["schemas"]["LinkAccess"];
             allowDownloads?: boolean;
             /**
              * Format: date-time
@@ -2550,6 +2745,7 @@ export interface components {
         };
         /** @description The owner changing a link. Fields left out stay as they are; `null` removes the label, the expiry or the password. */
         AlbumLinkUpdate: {
+            access?: components["schemas"]["LinkAccess"] | null;
             allowDownloads?: boolean | null;
             /**
              * Format: date-time
@@ -2803,6 +2999,8 @@ export interface components {
             /** @description The faces in it, found by the server or drawn by users, from left to right. */
             faces: components["schemas"]["AssetFace"][];
             favourite: boolean;
+            /** @description The name a guest gave who sent it through a link, before the contributor took it in. */
+            guestName: string | null;
             /** Format: int32 */
             height?: number | null;
             /** Format: uuid */
@@ -3953,6 +4151,171 @@ export interface components {
             /** @default {} */
             shadows?: components["schemas"]["Tone"];
         };
+        /** @description Whether links may let guests add photos and videos. The server then opens files of strangers with its media tools. */
+        GuestAccess: {
+            enabled: boolean;
+        };
+        /** @description What a guest who adds photos should know before. */
+        GuestAdding: {
+            /**
+             * Format: int32
+             * @description After this many days the owner no longer has what they did not take in.
+             */
+            keptDays: number;
+            /** Format: int64 */
+            maxFileBytes: number;
+        };
+        GuestAlbum: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+        };
+        /** @description What one guest sent in one go. */
+        GuestBatch: {
+            album?: components["schemas"]["GuestAlbum"] | null;
+            /** Format: date-time */
+            createdAt: string;
+            /** @description The name the guest gave. Anybody with the link can give any name. */
+            guestName: string;
+            /** Format: uuid */
+            id: string;
+            /** @description The note the user gave the link. */
+            linkLabel?: string | null;
+        };
+        /** @description A guest who begins to send files. */
+        GuestBatchCreate: {
+            /** @description Who sends them, for the owner: 1 to 100 characters. */
+            name: string;
+        };
+        /** @description What the files of a guest are sent to. */
+        GuestBatchCreated: {
+            /**
+             * Format: uuid
+             * @description A secret between the guest and the server.
+             */
+            id: string;
+        };
+        /** @description A photo or video of the user's that a guest sent as well. */
+        GuestDuplicate: {
+            /** Format: uuid */
+            assetId: string;
+            /** @description The same file, as opposed to one that looks the same. */
+            exact: boolean;
+            /** @description It is in the trash. Taking the same file in brings it back. */
+            trashed: boolean;
+        };
+        GuestFile: {
+            /** Format: uuid */
+            batchId: string;
+            /** Format: int64 */
+            bytes: number;
+            /**
+             * Format: date-time
+             * @description When the server deletes it unless the user decides otherwise.
+             */
+            deletedAt: string;
+            duplicate?: components["schemas"]["GuestDuplicate"] | null;
+            /** Format: int64 */
+            durationMs?: number | null;
+            /** @description As the guest's device calls it. */
+            filename: string;
+            /** Format: int32 */
+            height?: number | null;
+            /** Format: uuid */
+            id: string;
+            kind?: components["schemas"]["AssetKind"] | null;
+            /**
+             * Format: date-time
+             * @description Set once it was refused.
+             */
+            refusedAt?: string | null;
+            /** Format: date-time */
+            sentAt: string;
+            state: components["schemas"]["GuestFileState"];
+            /** @description The wall-clock time where it was taken, when the file says it. */
+            takenAt?: string | null;
+            /** @description In base64. */
+            thumbhash?: string | null;
+            /**
+             * Format: int32
+             * @description As displayed, as is `height`.
+             */
+            width?: number | null;
+        };
+        /**
+         * @description Which files of guests to list.
+         * @enum {string}
+         */
+        GuestFileFilter: "waiting" | "refused";
+        /** @description The files a decision is about. */
+        GuestFileIds: {
+            /** @description 1 to 500 files. */
+            fileIds: string[];
+        };
+        /** @description Files guests sent through links to the user's albums. Nobody but the user sees them until they are taken in. */
+        GuestFilePage: {
+            /** @description The batches of `files`. */
+            batches: components["schemas"]["GuestBatch"][];
+            /** @description Whether an admin lets links take files of guests. */
+            enabled: boolean;
+            /** @description Those asked for, by batch, the latest batch first. */
+            files: components["schemas"]["GuestFile"][];
+            /** @description More files follow after this page. */
+            hasMore: boolean;
+            /**
+             * Format: int32
+             * @description How many are refused and can still be taken back, on every page.
+             */
+            refused: number;
+            /**
+             * Format: int32
+             * @description How many files wait for a decision, on every page.
+             */
+            waiting: number;
+        };
+        /** @description A guest's file that arrived whole. The answer is the same whatever the owner has already. */
+        GuestFileReceived: {
+            /** Format: int64 */
+            bytes: number;
+        };
+        /**
+         * @description How far the server is with a file of a guest.
+         * @enum {string}
+         */
+        GuestFileState: "checking" | "ready" | "unreadable";
+        /** @description What became of files that were taken in. */
+        GuestFilesTaken: {
+            /** @description The user's photos and videos, in the order of the files. One they had already is named as it is. */
+            assetIds: string[];
+        };
+        /** @description Files of guests wait for the user, or will soon be deleted because nobody decided about them. */
+        GuestNotice: {
+            /** @description The album's name now. Missing when the album is gone. */
+            album?: string | null;
+            /**
+             * Format: int32
+             * @description How many files it is about.
+             */
+            count: number;
+            /**
+             * Format: date-time
+             * @description Set when they are about to be deleted: the first of them then.
+             */
+            expiresAt?: string | null;
+            /** @description Who sent the last of them, as they call themselves. */
+            guestName: string;
+            /** Format: uuid */
+            id: string;
+            /** @description Other guests sent some of them too. */
+            others: boolean;
+            /**
+             * Format: date-time
+             * @description When the user marked it as seen.
+             */
+            seenAt?: string | null;
+            /** Format: date-time */
+            updatedAt: string;
+        };
         /** @description The answer of the health check. */
         Health: {
             status: string;
@@ -4428,6 +4791,12 @@ export interface components {
             id: string;
             name: string;
         };
+        /**
+         * @description What a link is for. Guests only add while an admin lets them (`GET /api/guest-files` says whether); until then a
+         *     link that shows the album still does, and one that only adds shows nothing.
+         * @enum {string}
+         */
+        LinkAccess: "view" | "viewAndAdd" | "add";
         /** @description A visitor entering the password of a link. */
         LinkUnlock: {
             password: string;
@@ -4533,6 +4902,8 @@ export interface components {
             albums: components["schemas"]["AlbumNotice"][];
             /** @description Everything that needs the user's attention, on every page, newest first. */
             alerts: components["schemas"]["Alert"][];
+            /** @description What guests sent through the user's links, on every page, newest first. */
+            guests: components["schemas"]["GuestNotice"][];
             /** @description More follow after this page. */
             hasMore: boolean;
             notices: components["schemas"]["TrashNotice"][];
@@ -5132,10 +5503,14 @@ export interface components {
         };
         /** @description The album a link shows. */
         PublicAlbum: {
+            adding?: components["schemas"]["GuestAdding"] | null;
             /** @description The originals may be downloaded, of edited photos the edited pictures. */
             allowDownloads: boolean;
-            /** Format: int32 */
-            assetCount: number;
+            /**
+             * Format: int32
+             * @description Missing when the link shows nothing of the album.
+             */
+            assetCount?: number | null;
             title: string;
         };
         /**
@@ -6146,6 +6521,21 @@ export type FoundRow = components['schemas']['FoundRow'];
 export type FoundText = components['schemas']['FoundText'];
 export type Gone = components['schemas']['Gone'];
 export type Grading = components['schemas']['Grading'];
+export type GuestAccess = components['schemas']['GuestAccess'];
+export type GuestAdding = components['schemas']['GuestAdding'];
+export type GuestAlbum = components['schemas']['GuestAlbum'];
+export type GuestBatch = components['schemas']['GuestBatch'];
+export type GuestBatchCreate = components['schemas']['GuestBatchCreate'];
+export type GuestBatchCreated = components['schemas']['GuestBatchCreated'];
+export type GuestDuplicate = components['schemas']['GuestDuplicate'];
+export type GuestFile = components['schemas']['GuestFile'];
+export type GuestFileFilter = components['schemas']['GuestFileFilter'];
+export type GuestFileIds = components['schemas']['GuestFileIds'];
+export type GuestFilePage = components['schemas']['GuestFilePage'];
+export type GuestFileReceived = components['schemas']['GuestFileReceived'];
+export type GuestFileState = components['schemas']['GuestFileState'];
+export type GuestFilesTaken = components['schemas']['GuestFilesTaken'];
+export type GuestNotice = components['schemas']['GuestNotice'];
 export type Health = components['schemas']['Health'];
 export type ImmichImport = components['schemas']['ImmichImport'];
 export type ImmichImportState = components['schemas']['ImmichImportState'];
@@ -6182,6 +6572,7 @@ export type LeaveKeep = components['schemas']['LeaveKeep'];
 export type Library = components['schemas']['Library'];
 export type LibraryKind = components['schemas']['LibraryKind'];
 export type LibraryMember = components['schemas']['LibraryMember'];
+export type LinkAccess = components['schemas']['LinkAccess'];
 export type LinkUnlock = components['schemas']['LinkUnlock'];
 export type LocationChange = components['schemas']['LocationChange'];
 export type LocationCorrection = components['schemas']['LocationCorrection'];
@@ -6501,6 +6892,95 @@ export interface operations {
             };
             /** @description `faces_disabled` */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    show_guest_access: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Whether links may let guests add photos and videos */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GuestAccess"];
+                };
+            };
+            /** @description `unauthenticated` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `forbidden` */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    update_guest_access: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GuestAccess"];
+            };
+        };
+        responses: {
+            /** @description As changed. Turning it off stops uploads of guests under way; what arrived stays */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GuestAccess"];
+                };
+            };
+            /** @description `invalid_request` */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `unauthenticated` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `forbidden` or `origin_not_allowed` */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -8840,7 +9320,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description `future_photos_not_accepted` for a smart album without `acceptsFuturePhotos`, `album_not_shareable` when its criteria leave something out */
+            /** @description `future_photos_not_accepted` for a smart album without `acceptsFuturePhotos`, `album_not_shareable` when its criteria leave something out; `smart_album` or, unless an admin turned that on, `guest_uploads_disabled` for a link through which guests add */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -8966,6 +9446,15 @@ export interface operations {
             };
             /** @description `album_not_found` or `link_not_found` */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `smart_album` or `guest_uploads_disabled` when guests should add from now on, as for `POST /api/albums/{id}/links` */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -11264,6 +11753,458 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
+            };
+        };
+    };
+    list_guest_files: {
+        parameters: {
+            query?: {
+                /** @description Those that wait for a decision, unless the refused ones are asked for. */
+                show?: components["schemas"]["GuestFileFilter"];
+                /** @description How many entries to skip. */
+                offset?: number;
+                /** @description At most this many entries, 1 to 500; 100 without it. */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The files guests sent the user, by batch, the latest batch first */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GuestFilePage"];
+                };
+            };
+            /** @description `invalid_request` */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `unauthenticated` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    accept_guest_files: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GuestFileIds"];
+            };
+        };
+        responses: {
+            /** @description The files are in the user's personal library and in the album they were sent to, unless that is gone. One the user had already is not added again, but comes back from the trash */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GuestFilesTaken"];
+                };
+            };
+            /** @description `invalid_request` */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `unauthenticated` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `origin_not_allowed` */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `guest_file_not_found` when one is not the user's to decide about, or is refused; nothing changed */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `guest_files_not_ready` when one is not checked yet or cannot be read; nothing changed */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    delete_guest_files: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GuestFileIds"];
+            };
+        };
+        responses: {
+            /** @description The refused files are deleted for good */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description `invalid_request` */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `unauthenticated` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `origin_not_allowed` */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `guest_file_not_found` when one is not among the user's refused files; nothing changed */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    refuse_guest_files: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GuestFileIds"];
+            };
+        };
+        responses: {
+            /** @description The files are refused. They can be restored for 7 days and are then deleted */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description `invalid_request` */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `unauthenticated` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `origin_not_allowed` */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `guest_file_not_found` when one does not wait for the user's decision; nothing changed */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    restore_guest_files: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GuestFileIds"];
+            };
+        };
+        responses: {
+            /** @description The refused files wait for a decision again */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description `invalid_request` */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `unauthenticated` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `origin_not_allowed` */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `guest_file_not_found` when one is not among the user's refused files; nothing changed */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    guest_file_preview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description A `ready` file */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A JPEG that fits 2048 x 2048 pixels */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/jpeg": unknown;
+                };
+            };
+            /** @description `invalid_request` */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `unauthenticated` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description As for the thumbnail */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    guest_file_thumbnail: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description A `ready` file */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A JPEG that fits 512 x 512 pixels */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/jpeg": unknown;
+                };
+            };
+            /** @description `invalid_request` */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `unauthenticated` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `guest_file_not_found`, also while the server looks into it; `not_ready` when the picture got lost and is made anew */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    guest_file_video: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description A `ready` video */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The video as the guest sent it, which not every client can play. `Range` is supported */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "video/mp4": unknown;
+                };
+            };
+            /** @description The requested range */
+            206: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description `invalid_request` */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `unauthenticated` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `guest_file_not_found`, or `video_not_found` for a photo */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The range lies outside the file */
+            416: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };
@@ -15483,6 +16424,491 @@ export interface operations {
                 };
             };
             /** @description `insufficient_storage`: too little space is left on the server for the transcode, which is made once there is */
+            507: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    begin_guest_batch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The link's token */
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GuestBatchCreate"];
+            };
+        };
+        responses: {
+            /** @description A batch to add files to */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GuestBatchCreated"];
+                };
+            };
+            /** @description `invalid_request` or `invalid_guest_name` */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `link_password_required` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `adding_not_allowed` or `origin_not_allowed` */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `link_not_found` */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `link_full`: the server holds as much from guests as it takes until the owner decided */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `too_many_attempts`; `Retry-After` says when to try again */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    add_guest_file: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The name of the file, percent-encoded UTF-8 */
+                "Elea-Filename": string;
+                /** @description When the file was last changed, RFC 3339 */
+                "Elea-Created"?: string | null;
+                /** @description `?1` when the body is the whole file, `?0` when the rest is appended */
+                "Upload-Complete": string;
+                /** @description The whole file's size; needed with `Upload-Complete: ?0` */
+                "Upload-Length"?: number | null;
+            };
+            path: {
+                /** @description The link's token */
+                token: string;
+                /** @description The guest's batch */
+                batch: string;
+            };
+            cookie?: never;
+        };
+        /** @description The file, or its first part, usually none */
+        requestBody: {
+            content: {
+                "application/octet-stream": string;
+            };
+        };
+        responses: {
+            /** @description With `Upload-Complete: ?1`: the file arrived. Otherwise an empty answer: `Location` is the file to append to, `Upload-Offset` how many bytes it holds */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GuestFileReceived"];
+                };
+            };
+            /** @description `invalid_upload_header`, `upload_length_mismatch` (a problem body), or `invalid_request` when the body ended early */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `link_password_required` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `adding_not_allowed`, also when the link ends meanwhile, or `origin_not_allowed` */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `link_not_found` or `guest_batch_not_found` */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `link_full`: the server holds as much from guests as it takes until the owner decided */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `payload_too_large`: larger than `adding.maxFileBytes` of the link */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `unsupported_media` when the file is not a photo or video guests can send, told from its bytes; `unsupported_media_type` for a `Content-Encoding` */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `too_many_attempts`; `Retry-After` says when to try again */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `insufficient_storage`: too little space is left on the server; try again after `Retry-After` seconds */
+            507: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    cancel_guest_file: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The link's token */
+                token: string;
+                /** @description The guest's batch */
+                batch: string;
+                /** @description A file that did not arrive whole yet */
+                file: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description What arrived is deleted; a request still writing to it is stopped */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description `invalid_request` */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `link_password_required` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `adding_not_allowed` or `origin_not_allowed` */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `link_not_found`, `guest_batch_not_found` or `guest_file_not_found` */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `guest_file_sent` once it arrived, or `upload_superseded` */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `too_many_attempts` */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    guest_file_offset: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The link's token */
+                token: string;
+                /** @description The guest's batch */
+                batch: string;
+                /** @description The file */
+                file: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Where the upload stands */
+            204: {
+                headers: {
+                    /** @description `?1` once the file is whole */
+                    "Upload-Complete"?: string;
+                    /** @description The file's size */
+                    "Upload-Length"?: number;
+                    /** @description `max-size` in bytes and `max-age`, the seconds the file waits for its next bytes */
+                    "Upload-Limit"?: string;
+                    /** @description How many bytes arrived; the next append starts here */
+                    "Upload-Offset"?: number;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description `invalid_request` */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `link_password_required` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `adding_not_allowed` */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `link_not_found`, `guest_batch_not_found` or `guest_file_not_found` */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `upload_superseded`: a newer request for the file came in */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `too_many_attempts` */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    append_guest_file: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Where these bytes start; must be the file's offset */
+                "Upload-Offset": number;
+                /** @description `?1` when these are the file's last bytes, else `?0` */
+                "Upload-Complete": string;
+                /** @description The whole file's size */
+                "Upload-Length"?: number | null;
+            };
+            path: {
+                /** @description The link's token */
+                token: string;
+                /** @description The guest's batch */
+                batch: string;
+                /** @description The file */
+                file: string;
+            };
+            cookie?: never;
+        };
+        /** @description The next bytes of the file */
+        requestBody: {
+            content: {
+                "application/partial-upload": string;
+            };
+        };
+        responses: {
+            /** @description With `Upload-Complete: ?1`: the file arrived whole */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GuestFileReceived"];
+                };
+            };
+            /** @description The bytes are stored; `Upload-Offset` says how many there are now */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description `invalid_upload_header`; `upload_length_mismatch` (a problem body) when lengths disagree; `invalid_request` when the body ended early or came too slowly, which keeps the bytes that arrived */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `link_password_required` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `adding_not_allowed`, also when the link ends meanwhile, or `origin_not_allowed` */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `link_not_found`, `guest_batch_not_found` or `guest_file_not_found` */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `upload_offset_mismatch` (a problem body with `expected-offset`) or `upload_superseded`: a newer request for the file came in */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UploadProblem"];
+                };
+            };
+            /** @description `unsupported_media` when the file is not a photo or video guests can send, told from its bytes; `unsupported_media_type` without `Content-Type: application/partial-upload` or with a `Content-Encoding` */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `too_many_attempts`; `Retry-After` says when to try again */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `insufficient_storage`: too little space is left on the server; what arrived is kept, go on after `Retry-After` seconds */
             507: {
                 headers: {
                     [name: string]: unknown;

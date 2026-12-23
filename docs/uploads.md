@@ -133,6 +133,22 @@ with `Upload-Complete: ?1`; it cannot be resumed.
 
 [draft]: https://datatracker.ietf.org/doc/draft-ietf-httpbis-resumable-upload/
 
+## Guests
+
+A link that lets guests add takes files at `/api/public/links/{token}`, without an account but with the cookie of the
+link's password if it has one. `adding` in `GET /api/public/links/{token}` is set while it does.
+
+1. `POST …/batches` with `{ "name": "Mia" }` answers `{ "id" }`, for all files sent in one go.
+2. `POST …/batches/{batch}/files` creates a file as above, with `Elea-Filename`, optionally `Elea-Created` (when the
+   file was last changed) and always `Upload-Length`. No other fact is taken.
+3. `PATCH`, `HEAD` and `DELETE` on its `Location` work as above. The file is answered with `201` and `{ "bytes" }`,
+   whatever the owner has already.
+
+A file waits a day for its next bytes (`max-age`). `403 adding_not_allowed` means that the link takes nothing any more,
+`404 link_not_found` that it is gone, `409 link_full` that the owner has to decide about what is there first, and `429`
+with `Retry-After` that too much came from this address. `DELETE` cancels only what did not arrive whole (`409
+guest_file_sent`).
+
 ## Reporting the backup
 
 An app that backs up by itself says how far it is with `PUT /api/devices/current/backup`, at the start and the end of

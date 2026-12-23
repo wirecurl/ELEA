@@ -38,6 +38,15 @@ pub enum Rendition {
     Preview,
 }
 
+impl Rendition {
+    fn name(self) -> &'static str {
+        match self {
+            Self::Thumbnail => THUMBNAIL,
+            Self::Preview => PREVIEW,
+        }
+    }
+}
+
 /// Whether the file at `path` in an asset's directory is a transcode of its video.
 pub fn is_transcode(path: &Path) -> bool {
     path.file_name().and_then(|name| name.to_str()).is_some_and(|name| name.starts_with(TRANSCODE_PREFIX))
@@ -78,20 +87,13 @@ impl Derived {
 
     #[must_use]
     pub fn path(&self, asset: Uuid, rendition: Rendition) -> PathBuf {
-        self.asset_dir(asset).join(match rendition {
-            Rendition::Thumbnail => THUMBNAIL,
-            Rendition::Preview => PREVIEW,
-        })
+        self.asset_dir(asset).join(rendition.name())
     }
 
     /// The picture drawn of the asset's edit under the id `rendering`, in full size without a rendition.
     #[must_use]
     pub fn edited_path(&self, asset: Uuid, rendering: Uuid, rendition: Option<Rendition>) -> PathBuf {
-        let name = match rendition {
-            Some(Rendition::Thumbnail) => THUMBNAIL,
-            Some(Rendition::Preview) => PREVIEW,
-            None => FULL,
-        };
+        let name = rendition.map_or(FULL, Rendition::name);
         self.asset_dir(asset).join(format!("{EDITED_PREFIX}{rendering}-{name}"))
     }
 
@@ -149,6 +151,23 @@ impl Derived {
         let face = face.to_string();
         let other = |name: &str| name.starts_with(&face) && keep.file_name() != Some(name.as_ref());
         remove(&self.faces_dir(asset), other).await
+    }
+
+    /// The thumbnails and previews of what guests sent, apart from those of assets.
+    #[must_use]
+    pub fn guests_dir(&self) -> PathBuf {
+        self.root.join("guests")
+    }
+
+    /// The directory that holds the thumbnail and the preview of a guest's file.
+    #[must_use]
+    pub fn guest_dir(&self, file: Uuid) -> PathBuf {
+        self.guests_dir().join(file.to_string())
+    }
+
+    #[must_use]
+    pub fn guest_path(&self, file: Uuid, rendition: Rendition) -> PathBuf {
+        self.guest_dir(file).join(rendition.name())
     }
 
     /// The cached tiles of the map.

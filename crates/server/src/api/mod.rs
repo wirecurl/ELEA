@@ -6,7 +6,7 @@ use axum::http::{HeaderMap, StatusCode, header};
 use axum::middleware;
 use axum::routing::{any, get};
 use elea_protocol::Paging;
-use elea_protocol::{AlbumOrder, TimelineOrder, TimelineScope, TimelineView};
+use elea_protocol::{AlbumOrder, GuestFileFilter, TimelineOrder, TimelineScope, TimelineView};
 use utoipa::openapi::security::{ApiKey, ApiKeyValue, HttpAuthScheme, HttpBuilder, SecurityScheme};
 use utoipa::{Modify, OpenApi};
 use utoipa_axum::router::{OpenApiRouter, UtoipaMethodRouterExt};
@@ -35,6 +35,8 @@ mod duplicates;
 mod events;
 mod exports;
 mod fitted;
+mod guest_files;
+mod guest_uploads;
 mod imports;
 mod invitations;
 mod libraries;
@@ -73,6 +75,8 @@ pub(crate) use assets::tests::{asset, move_to};
 #[cfg(test)]
 pub(crate) use commands::tests::{command, command_with, shown};
 #[cfg(test)]
+pub(crate) use guest_uploads::tests::{Party, picture};
+#[cfg(test)]
 pub(crate) use libraries::tests::{answer, invite, shared_with};
 #[cfg(test)]
 pub(crate) use notices::tests::{notices, shared_assets};
@@ -87,7 +91,7 @@ const BODY_LIMIT: usize = 64 * 1024;
 #[derive(OpenApi)]
 #[openapi(
     info(title = "Elea", description = "The HTTP API of the Elea photo server."),
-    components(schemas(AlbumOrder, TimelineOrder, TimelineScope, TimelineView)),
+    components(schemas(AlbumOrder, GuestFileFilter, TimelineOrder, TimelineScope, TimelineView)),
     modifiers(&Security)
 )]
 struct ApiDoc;
@@ -224,6 +228,7 @@ fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(downloads::create))
         .routes(routes!(downloads::fetch))
         .merge(exports::routes())
+        .merge(guest_files::routes())
         .routes(routes!(assets::thumbnail))
         .routes(routes!(assets::preview))
         .routes(routes!(timeline::buckets))

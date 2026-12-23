@@ -29,13 +29,13 @@ impl HttpBody for Channel {
     }
 }
 
-fn channel() -> (mpsc::UnboundedSender<Result<Bytes, io::Error>>, Body) {
+pub(in crate::api) fn channel() -> (mpsc::UnboundedSender<Result<Bytes, io::Error>>, Body) {
     let (sender, receiver) = mpsc::unbounded_channel();
     (sender, Body::new(Channel(receiver)))
 }
 
 /// A body that delivers `bytes`, then breaks like a dropped connection.
-fn broken(bytes: &[u8]) -> Body {
+pub(in crate::api) fn broken(bytes: &[u8]) -> Body {
     let (sender, body) = channel();
     sender.send(Ok(Bytes::copy_from_slice(bytes))).expect("send");
     sender.send(Err(io::Error::new(io::ErrorKind::ConnectionReset, "gone"))).expect("send");

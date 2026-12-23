@@ -340,7 +340,8 @@ impl Copy {
     /// Ends what a backup of unknown age must not bring back to life, since it may have ended after it: sessions,
     /// devices, invitations and album links. Imports of uploaded files end too, as a backup leaves those out. Everybody signs in again with what the backup knows; a phone that does
     /// so asks about each of its photos anew, so it sends those that arrived after the backup. Every cursor of a sync
-    /// ends too, and the time in the trash starts anew. Records what the check of the originals found. Blocks.
+    /// ends too, and the time in the trash starts anew, as does that of refused files of guests. Records what the check
+    /// of the originals found. Blocks.
     fn start_over(&self, damaged: &[Damaged]) -> Result<(), RestoreError> {
         let mut conn = Connection::open(&self.path)?;
         conn.pragma_update(None, "foreign_keys", true)?;
@@ -360,6 +361,7 @@ impl Copy {
         )?;
         tx.execute("UPDATE devices SET revoked_at = ?1 WHERE revoked_at IS NULL", [seconds])?;
         tx.execute("UPDATE assets SET trashed_at = ?1 WHERE trashed_at IS NOT NULL", [seconds])?;
+        tx.execute("UPDATE guest_files SET refused_at = ?1 WHERE refused_at IS NOT NULL", [seconds])?;
         tx.execute("UPDATE file_removals SET created_at = ?1", [seconds])?;
         tx.execute(
             "INSERT INTO blob_checks (sha256, checked_at, verified_at) SELECT sha256, ?1, ?1 FROM blobs WHERE true \

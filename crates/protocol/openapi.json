@@ -228,6 +228,120 @@
         ]
       }
     },
+    "/api/admin/guest-uploads": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "operationId": "show_guest_access",
+        "responses": {
+          "200": {
+            "description": "Whether links may let guests add photos and videos",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GuestAccess"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`forbidden`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "device": []
+          }
+        ]
+      },
+      "patch": {
+        "tags": [
+          "admin"
+        ],
+        "operationId": "update_guest_access",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GuestAccess"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "As changed. Turning it off stops uploads of guests under way; what arrived stays",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GuestAccess"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_request`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`forbidden` or `origin_not_allowed`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "device": []
+          }
+        ]
+      }
+    },
     "/api/admin/immich-sources": {
       "get": {
         "tags": [
@@ -3296,7 +3410,7 @@
             }
           },
           "409": {
-            "description": "`future_photos_not_accepted` for a smart album without `acceptsFuturePhotos`, `album_not_shareable` when its criteria leave something out",
+            "description": "`future_photos_not_accepted` for a smart album without `acceptsFuturePhotos`, `album_not_shareable` when its criteria leave something out; `smart_album` or, unless an admin turned that on, `guest_uploads_disabled` for a link through which guests add",
             "content": {
               "application/json": {
                 "schema": {
@@ -3478,6 +3592,16 @@
           },
           "404": {
             "description": "`album_not_found` or `link_not_found`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`smart_album` or `guest_uploads_disabled` when guests should add from now on, as for `POST /api/albums/{id}/links`",
             "content": {
               "application/json": {
                 "schema": {
@@ -6480,6 +6604,592 @@
                 }
               }
             }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "device": []
+          }
+        ]
+      }
+    },
+    "/api/guest-files": {
+      "get": {
+        "tags": [
+          "guests"
+        ],
+        "operationId": "list_guest_files",
+        "parameters": [
+          {
+            "name": "show",
+            "in": "query",
+            "description": "Those that wait for a decision, unless the refused ones are asked for.",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/GuestFileFilter"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "description": "How many entries to skip.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "At most this many entries, 1 to 500; 100 without it.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The files guests sent the user, by batch, the latest batch first",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GuestFilePage"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_request`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "device": []
+          }
+        ]
+      }
+    },
+    "/api/guest-files/accept": {
+      "post": {
+        "tags": [
+          "guests"
+        ],
+        "operationId": "accept_guest_files",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GuestFileIds"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The files are in the user's personal library and in the album they were sent to, unless that is gone. One the user had already is not added again, but comes back from the trash",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GuestFilesTaken"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_request`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`origin_not_allowed`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`guest_file_not_found` when one is not the user's to decide about, or is refused; nothing changed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`guest_files_not_ready` when one is not checked yet or cannot be read; nothing changed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "device": []
+          }
+        ]
+      }
+    },
+    "/api/guest-files/delete": {
+      "post": {
+        "tags": [
+          "guests"
+        ],
+        "operationId": "delete_guest_files",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GuestFileIds"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "The refused files are deleted for good"
+          },
+          "400": {
+            "description": "`invalid_request`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`origin_not_allowed`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`guest_file_not_found` when one is not among the user's refused files; nothing changed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "device": []
+          }
+        ]
+      }
+    },
+    "/api/guest-files/refuse": {
+      "post": {
+        "tags": [
+          "guests"
+        ],
+        "operationId": "refuse_guest_files",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GuestFileIds"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "The files are refused. They can be restored for 7 days and are then deleted"
+          },
+          "400": {
+            "description": "`invalid_request`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`origin_not_allowed`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`guest_file_not_found` when one does not wait for the user's decision; nothing changed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "device": []
+          }
+        ]
+      }
+    },
+    "/api/guest-files/restore": {
+      "post": {
+        "tags": [
+          "guests"
+        ],
+        "operationId": "restore_guest_files",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GuestFileIds"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "The refused files wait for a decision again"
+          },
+          "400": {
+            "description": "`invalid_request`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`origin_not_allowed`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`guest_file_not_found` when one is not among the user's refused files; nothing changed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "device": []
+          }
+        ]
+      }
+    },
+    "/api/guest-files/{id}/preview": {
+      "get": {
+        "tags": [
+          "guests"
+        ],
+        "operationId": "guest_file_preview",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "A `ready` file",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A JPEG that fits 2048 x 2048 pixels",
+            "content": {
+              "image/jpeg": {}
+            }
+          },
+          "400": {
+            "description": "`invalid_request`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "As for the thumbnail",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "device": []
+          }
+        ]
+      }
+    },
+    "/api/guest-files/{id}/thumbnail": {
+      "get": {
+        "tags": [
+          "guests"
+        ],
+        "operationId": "guest_file_thumbnail",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "A `ready` file",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A JPEG that fits 512 x 512 pixels",
+            "content": {
+              "image/jpeg": {}
+            }
+          },
+          "400": {
+            "description": "`invalid_request`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`guest_file_not_found`, also while the server looks into it; `not_ready` when the picture got lost and is made anew",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "device": []
+          }
+        ]
+      }
+    },
+    "/api/guest-files/{id}/video": {
+      "get": {
+        "tags": [
+          "guests"
+        ],
+        "operationId": "guest_file_video",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "A `ready` video",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The video as the guest sent it, which not every client can play. `Range` is supported",
+            "content": {
+              "video/mp4": {}
+            }
+          },
+          "206": {
+            "description": "The requested range"
+          },
+          "400": {
+            "description": "`invalid_request`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`guest_file_not_found`, or `video_not_found` for a photo",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "416": {
+            "description": "The range lies outside the file"
           }
         },
         "security": [
@@ -12217,6 +12927,736 @@
         ]
       }
     },
+    "/api/public/links/{token}/batches": {
+      "post": {
+        "tags": [
+          "links"
+        ],
+        "operationId": "begin_guest_batch",
+        "parameters": [
+          {
+            "name": "token",
+            "in": "path",
+            "description": "The link's token",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GuestBatchCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "A batch to add files to",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GuestBatchCreated"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_request` or `invalid_guest_name`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`link_password_required`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`adding_not_allowed` or `origin_not_allowed`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`link_not_found`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`link_full`: the server holds as much from guests as it takes until the owner decided",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`too_many_attempts`; `Retry-After` says when to try again",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {},
+          {
+            "link": []
+          }
+        ]
+      }
+    },
+    "/api/public/links/{token}/batches/{batch}/files": {
+      "post": {
+        "tags": [
+          "links"
+        ],
+        "operationId": "add_guest_file",
+        "parameters": [
+          {
+            "name": "token",
+            "in": "path",
+            "description": "The link's token",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "batch",
+            "in": "path",
+            "description": "The guest's batch",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Elea-Filename",
+            "in": "header",
+            "description": "The name of the file, percent-encoded UTF-8",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Elea-Created",
+            "in": "header",
+            "description": "When the file was last changed, RFC 3339",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "Upload-Complete",
+            "in": "header",
+            "description": "`?1` when the body is the whole file, `?0` when the rest is appended",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Upload-Length",
+            "in": "header",
+            "description": "The whole file's size; needed with `Upload-Complete: ?0`",
+            "required": false,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "int64",
+              "minimum": 0
+            }
+          }
+        ],
+        "requestBody": {
+          "description": "The file, or its first part, usually none",
+          "content": {
+            "application/octet-stream": {
+              "schema": {
+                "type": "string"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "With `Upload-Complete: ?1`: the file arrived. Otherwise an empty answer: `Location` is the file to append to, `Upload-Offset` how many bytes it holds",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GuestFileReceived"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_upload_header`, `upload_length_mismatch` (a problem body), or `invalid_request` when the body ended early",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`link_password_required`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`adding_not_allowed`, also when the link ends meanwhile, or `origin_not_allowed`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`link_not_found` or `guest_batch_not_found`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`link_full`: the server holds as much from guests as it takes until the owner decided",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "`payload_too_large`: larger than `adding.maxFileBytes` of the link",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "`unsupported_media` when the file is not a photo or video guests can send, told from its bytes; `unsupported_media_type` for a `Content-Encoding`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`too_many_attempts`; `Retry-After` says when to try again",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "507": {
+            "description": "`insufficient_storage`: too little space is left on the server; try again after `Retry-After` seconds",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {},
+          {
+            "link": []
+          }
+        ]
+      }
+    },
+    "/api/public/links/{token}/batches/{batch}/files/{file}": {
+      "delete": {
+        "tags": [
+          "links"
+        ],
+        "operationId": "cancel_guest_file",
+        "parameters": [
+          {
+            "name": "token",
+            "in": "path",
+            "description": "The link's token",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "batch",
+            "in": "path",
+            "description": "The guest's batch",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "file",
+            "in": "path",
+            "description": "A file that did not arrive whole yet",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "What arrived is deleted; a request still writing to it is stopped"
+          },
+          "400": {
+            "description": "`invalid_request`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`link_password_required`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`adding_not_allowed` or `origin_not_allowed`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`link_not_found`, `guest_batch_not_found` or `guest_file_not_found`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`guest_file_sent` once it arrived, or `upload_superseded`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`too_many_attempts`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {},
+          {
+            "link": []
+          }
+        ]
+      },
+      "head": {
+        "tags": [
+          "links"
+        ],
+        "operationId": "guest_file_offset",
+        "parameters": [
+          {
+            "name": "token",
+            "in": "path",
+            "description": "The link's token",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "batch",
+            "in": "path",
+            "description": "The guest's batch",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "file",
+            "in": "path",
+            "description": "The file",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Where the upload stands",
+            "headers": {
+              "Upload-Complete": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "`?1` once the file is whole"
+              },
+              "Upload-Length": {
+                "schema": {
+                  "type": "integer",
+                  "format": "int64",
+                  "minimum": 0
+                },
+                "description": "The file's size"
+              },
+              "Upload-Limit": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "`max-size` in bytes and `max-age`, the seconds the file waits for its next bytes"
+              },
+              "Upload-Offset": {
+                "schema": {
+                  "type": "integer",
+                  "format": "int64",
+                  "minimum": 0
+                },
+                "description": "How many bytes arrived; the next append starts here"
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_request`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`link_password_required`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`adding_not_allowed`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`link_not_found`, `guest_batch_not_found` or `guest_file_not_found`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`upload_superseded`: a newer request for the file came in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`too_many_attempts`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {},
+          {
+            "link": []
+          }
+        ]
+      },
+      "patch": {
+        "tags": [
+          "links"
+        ],
+        "operationId": "append_guest_file",
+        "parameters": [
+          {
+            "name": "token",
+            "in": "path",
+            "description": "The link's token",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "batch",
+            "in": "path",
+            "description": "The guest's batch",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "file",
+            "in": "path",
+            "description": "The file",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Upload-Offset",
+            "in": "header",
+            "description": "Where these bytes start; must be the file's offset",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "Upload-Complete",
+            "in": "header",
+            "description": "`?1` when these are the file's last bytes, else `?0`",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Upload-Length",
+            "in": "header",
+            "description": "The whole file's size",
+            "required": false,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "int64",
+              "minimum": 0
+            }
+          }
+        ],
+        "requestBody": {
+          "description": "The next bytes of the file",
+          "content": {
+            "application/partial-upload": {
+              "schema": {
+                "type": "string"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "With `Upload-Complete: ?1`: the file arrived whole",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GuestFileReceived"
+                }
+              }
+            }
+          },
+          "204": {
+            "description": "The bytes are stored; `Upload-Offset` says how many there are now"
+          },
+          "400": {
+            "description": "`invalid_upload_header`; `upload_length_mismatch` (a problem body) when lengths disagree; `invalid_request` when the body ended early or came too slowly, which keeps the bytes that arrived",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`link_password_required`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`adding_not_allowed`, also when the link ends meanwhile, or `origin_not_allowed`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`link_not_found`, `guest_batch_not_found` or `guest_file_not_found`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`upload_offset_mismatch` (a problem body with `expected-offset`) or `upload_superseded`: a newer request for the file came in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UploadProblem"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "`unsupported_media` when the file is not a photo or video guests can send, told from its bytes; `unsupported_media_type` without `Content-Type: application/partial-upload` or with a `Content-Encoding`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`too_many_attempts`; `Retry-After` says when to try again",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "507": {
+            "description": "`insufficient_storage`: too little space is left on the server; what arrived is kept, go on after `Retry-After` seconds",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {},
+          {
+            "link": []
+          }
+        ]
+      }
+    },
     "/api/public/links/{token}/unlock": {
       "post": {
         "tags": [
@@ -14079,9 +15519,13 @@
           "id",
           "createdAt",
           "hasPassword",
-          "allowDownloads"
+          "allowDownloads",
+          "access"
         ],
         "properties": {
+          "access": {
+            "$ref": "#/components/schemas/LinkAccess"
+          },
           "allowDownloads": {
             "type": "boolean",
             "description": "Visitors may download the originals, with all their metadata."
@@ -14122,6 +15566,10 @@
           "acceptsFuturePhotos": {
             "type": "boolean",
             "description": "Needed for a smart album: the user was told that it hands out whatever matches its criteria later, without\nanybody looking."
+          },
+          "access": {
+            "$ref": "#/components/schemas/LinkAccess",
+            "description": "Guests may only add to an album filled by hand."
           },
           "allowDownloads": {
             "type": "boolean"
@@ -14179,6 +15627,16 @@
         "type": "object",
         "description": "The owner changing a link. Fields left out stay as they are; `null` removes the label, the expiry or the password.",
         "properties": {
+          "access": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/LinkAccess"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "allowDownloads": {
             "type": [
               "boolean",
@@ -14821,6 +16279,7 @@
           "id",
           "libraryId",
           "contributor",
+          "guestName",
           "kind",
           "livePhoto",
           "cameraPhoto",
@@ -14918,6 +16377,13 @@
           },
           "favourite": {
             "type": "boolean"
+          },
+          "guestName": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The name a guest gave who sent it through a link, before the contributor took it in."
           },
           "height": {
             "type": [
@@ -18514,6 +19980,434 @@
           }
         }
       },
+      "GuestAccess": {
+        "type": "object",
+        "description": "Whether links may let guests add photos and videos. The server then opens files of strangers with its media tools.",
+        "required": [
+          "enabled"
+        ],
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false
+      },
+      "GuestAdding": {
+        "type": "object",
+        "description": "What a guest who adds photos should know before.",
+        "required": [
+          "maxFileBytes",
+          "keptDays"
+        ],
+        "properties": {
+          "keptDays": {
+            "type": "integer",
+            "format": "int32",
+            "description": "After this many days the owner no longer has what they did not take in.",
+            "minimum": 0
+          },
+          "maxFileBytes": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          }
+        }
+      },
+      "GuestAlbum": {
+        "type": "object",
+        "required": [
+          "id",
+          "name"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
+      "GuestBatch": {
+        "type": "object",
+        "description": "What one guest sent in one go.",
+        "required": [
+          "id",
+          "guestName",
+          "createdAt"
+        ],
+        "properties": {
+          "album": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/GuestAlbum",
+                "description": "The album the files go to when they are taken in. Missing when it is gone; they then only go to the library."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "guestName": {
+            "type": "string",
+            "description": "The name the guest gave. Anybody with the link can give any name."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "linkLabel": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The note the user gave the link."
+          }
+        }
+      },
+      "GuestBatchCreate": {
+        "type": "object",
+        "description": "A guest who begins to send files.",
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "Who sends them, for the owner: 1 to 100 characters."
+          }
+        },
+        "additionalProperties": false
+      },
+      "GuestBatchCreated": {
+        "type": "object",
+        "description": "What the files of a guest are sent to.",
+        "required": [
+          "id"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "A secret between the guest and the server."
+          }
+        }
+      },
+      "GuestDuplicate": {
+        "type": "object",
+        "description": "A photo or video of the user's that a guest sent as well.",
+        "required": [
+          "assetId",
+          "exact",
+          "trashed"
+        ],
+        "properties": {
+          "assetId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "exact": {
+            "type": "boolean",
+            "description": "The same file, as opposed to one that looks the same."
+          },
+          "trashed": {
+            "type": "boolean",
+            "description": "It is in the trash. Taking the same file in brings it back."
+          }
+        }
+      },
+      "GuestFile": {
+        "type": "object",
+        "required": [
+          "id",
+          "batchId",
+          "state",
+          "filename",
+          "bytes",
+          "sentAt",
+          "deletedAt"
+        ],
+        "properties": {
+          "batchId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "bytes": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "deletedAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When the server deletes it unless the user decides otherwise."
+          },
+          "duplicate": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/GuestDuplicate",
+                "description": "What the user has already."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "durationMs": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "minimum": 0
+          },
+          "filename": {
+            "type": "string",
+            "description": "As the guest's device calls it."
+          },
+          "height": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "minimum": 0
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AssetKind",
+                "description": "These are known once it is `ready`."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "refusedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "Set once it was refused."
+          },
+          "sentAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "state": {
+            "$ref": "#/components/schemas/GuestFileState"
+          },
+          "takenAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The wall-clock time where it was taken, when the file says it."
+          },
+          "thumbhash": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "In base64."
+          },
+          "width": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "As displayed, as is `height`.",
+            "minimum": 0
+          }
+        }
+      },
+      "GuestFileFilter": {
+        "type": "string",
+        "description": "Which files of guests to list.",
+        "enum": [
+          "waiting",
+          "refused"
+        ]
+      },
+      "GuestFileIds": {
+        "type": "object",
+        "description": "The files a decision is about.",
+        "required": [
+          "fileIds"
+        ],
+        "properties": {
+          "fileIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "1 to 500 files.",
+            "maxItems": 500,
+            "minItems": 1
+          }
+        },
+        "additionalProperties": false
+      },
+      "GuestFilePage": {
+        "type": "object",
+        "description": "Files guests sent through links to the user's albums. Nobody but the user sees them until they are taken in.",
+        "required": [
+          "enabled",
+          "waiting",
+          "refused",
+          "files",
+          "batches",
+          "hasMore"
+        ],
+        "properties": {
+          "batches": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GuestBatch"
+            },
+            "description": "The batches of `files`."
+          },
+          "enabled": {
+            "type": "boolean",
+            "description": "Whether an admin lets links take files of guests."
+          },
+          "files": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GuestFile"
+            },
+            "description": "Those asked for, by batch, the latest batch first."
+          },
+          "hasMore": {
+            "type": "boolean",
+            "description": "More files follow after this page."
+          },
+          "refused": {
+            "type": "integer",
+            "format": "int32",
+            "description": "How many are refused and can still be taken back, on every page.",
+            "minimum": 0
+          },
+          "waiting": {
+            "type": "integer",
+            "format": "int32",
+            "description": "How many files wait for a decision, on every page.",
+            "minimum": 0
+          }
+        }
+      },
+      "GuestFileReceived": {
+        "type": "object",
+        "description": "A guest's file that arrived whole. The answer is the same whatever the owner has already.",
+        "required": [
+          "bytes"
+        ],
+        "properties": {
+          "bytes": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          }
+        }
+      },
+      "GuestFileState": {
+        "type": "string",
+        "description": "How far the server is with a file of a guest.",
+        "enum": [
+          "checking",
+          "ready",
+          "unreadable"
+        ]
+      },
+      "GuestFilesTaken": {
+        "type": "object",
+        "description": "What became of files that were taken in.",
+        "required": [
+          "assetIds"
+        ],
+        "properties": {
+          "assetIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "The user's photos and videos, in the order of the files. One they had already is named as it is."
+          }
+        }
+      },
+      "GuestNotice": {
+        "type": "object",
+        "description": "Files of guests wait for the user, or will soon be deleted because nobody decided about them.",
+        "required": [
+          "id",
+          "count",
+          "guestName",
+          "others",
+          "updatedAt"
+        ],
+        "properties": {
+          "album": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The album's name now. Missing when the album is gone."
+          },
+          "count": {
+            "type": "integer",
+            "format": "int32",
+            "description": "How many files it is about.",
+            "minimum": 0
+          },
+          "expiresAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "Set when they are about to be deleted: the first of them then."
+          },
+          "guestName": {
+            "type": "string",
+            "description": "Who sent the last of them, as they call themselves."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "others": {
+            "type": "boolean",
+            "description": "Other guests sent some of them too."
+          },
+          "seenAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "When the user marked it as seen."
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
       "Health": {
         "type": "object",
         "description": "The answer of the health check.",
@@ -19600,6 +21494,15 @@
           }
         }
       },
+      "LinkAccess": {
+        "type": "string",
+        "description": "What a link is for. Guests only add while an admin lets them (`GET /api/guest-files` says whether); until then a\nlink that shows the album still does, and one that only adds shows nothing.",
+        "enum": [
+          "view",
+          "viewAndAdd",
+          "add"
+        ]
+      },
       "LinkUnlock": {
         "type": "object",
         "description": "A visitor entering the password of a link.",
@@ -19889,6 +21792,7 @@
           "unseen",
           "alerts",
           "albums",
+          "guests",
           "hasMore"
         ],
         "properties": {
@@ -19905,6 +21809,13 @@
               "$ref": "#/components/schemas/Alert"
             },
             "description": "Everything that needs the user's attention, on every page, newest first."
+          },
+          "guests": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GuestNotice"
+            },
+            "description": "What guests sent through the user's links, on every page, newest first."
           },
           "hasMore": {
             "type": "boolean",
@@ -21471,17 +23382,31 @@
         "description": "The album a link shows.",
         "required": [
           "title",
-          "assetCount",
           "allowDownloads"
         ],
         "properties": {
+          "adding": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/GuestAdding",
+                "description": "Set while guests may add photos and videos."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "allowDownloads": {
             "type": "boolean",
             "description": "The originals may be downloaded, of edited photos the edited pictures."
           },
           "assetCount": {
-            "type": "integer",
+            "type": [
+              "integer",
+              "null"
+            ],
             "format": "int32",
+            "description": "Missing when the link shows nothing of the album.",
             "minimum": 0
           },
           "title": {

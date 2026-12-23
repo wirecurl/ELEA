@@ -13,7 +13,7 @@ use uuid::Uuid;
 
 use crate::api::Window;
 use crate::api::uploads::facts;
-use crate::api::uploads::receive::{self, Append, Destination, Failure};
+use crate::api::uploads::receive::{self, Append, Destination, Failure, Sender};
 use crate::auth::Auth;
 use crate::db::imports::{FileKind, NewFile};
 use crate::error::Error;
@@ -96,7 +96,7 @@ pub(in crate::api) async fn add(
     let modified_at = facts::created(&headers)?.map(OffsetDateTime::unix_timestamp);
     crate::api::uploads::reject_content_encoding(&headers)?;
     state.store().read(move |conn| db::imports::state_of(conn, auth.user, import).map(drop)).await?;
-    let length = receive::announced(&state, &headers, complete)
+    let length = receive::announced(&state, &headers, complete, Sender::User)
         .await?
         .ok_or_else(|| Error::bad_request("invalid_upload_header", "the size of the file is missing"))?;
     let (file, now) = (Uuid::now_v7(), db::now());
@@ -129,7 +129,8 @@ pub(in crate::api) async fn add(
     if !complete {
         let (held, received) = received?;
         drop(held);
-        return receive::created(&state, to, received, db::imports::LIFETIME);
+        let address = format!("/api/imports/{import}/files/{file}");
+        return receive::created(&state, Sender::User, &address, received, db::imports::LIFETIME);
     }
     // The client learns no address to go on at, so a file that did not arrive whole is as if it never came.
     let failure = match received {
@@ -174,7 +175,7 @@ pub(in crate::api) async fn offset(
     load(&state, auth, to, import, file).await?;
     drop(to.take(&state).await?);
     let (file, complete) = load(&state, auth, to, import, file).await?;
-    receive::standing(&state, file.received_bytes, Some(file.bytes), complete, db::imports::LIFETIME)
+    receive::standing(&state, Sender::User, file.received_bytes, Some(file.bytes), complete, db::imports::LIFETIME)
 }
 
 #[utoipa::path(

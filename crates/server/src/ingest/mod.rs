@@ -3,7 +3,7 @@
 //! [`ingest`] stores the bytes once, reads the metadata and then, in one write transaction, finds the asset the file
 //! belongs to or creates one (see [`place`] for the order of the checks).
 
-use elea_media::{CaptureTimeSource, Clip, Metadata};
+use elea_media::{CaptureTimeSource, Clip, MediaKind, Metadata};
 use elea_protocol::{LibraryKind, ResourceRole};
 use jiff::tz::Offset;
 use rusqlite::Connection;
@@ -127,7 +127,6 @@ where
     } else {
         None
     };
-    let library = facts.library;
     let resource = ResourceFacts {
         role: facts.role,
         original_filename: facts.original_filename.as_deref().and_then(filename),
@@ -135,6 +134,72 @@ where
         camera_report: facts.camera_photo,
         media,
     };
+    let arriving = Arriving { uploader, resource, to, keys, library: facts.library, guest_name: None, priority };
+    store(state, staged, arriving, record).await
+}
+
+/// What a guest sent and the server has looked into before.
+#[derive(Debug, Clone)]
+pub struct FromGuest {
+    pub guest_name: String,
+    pub filename: String,
+    pub modified_at: Option<i64>,
+    pub metadata: Metadata,
+}
+
+/// Adds a photo or video of a guest to the personal library of `user`, who decided to take it in. It stays on its own:
+/// what its metadata claims to belong to is not looked at, or a stranger could put something into a photo of the
+/// user's, or in front of one.
+pub async fn ingest_from_guest<F>(
+    state: &AppState,
+    staged: StagedFile,
+    user: Uuid,
+    sent: FromGuest,
+    record: F,
+) -> Result<Ingested, Error>
+where
+    F: FnOnce(&Connection, Ingested) -> Result<(), Error> + Send + 'static,
+{
+    let clip = state.media().find_clip(staged.path(), &sent.metadata.raw).await.map_err(Error::internal)?;
+    let media = MediaFacts { burst_id: None, ..media_facts(sent.metadata, clip)? };
+    let arriving = Arriving {
+        uploader: Uploader { user, device: None },
+        resource: ResourceFacts {
+            role: match media.kind {
+                MediaKind::Image => ResourceRole::Photo,
+                MediaKind::Video => ResourceRole::Video,
+            },
+            original_filename: filename(&sent.filename),
+            client_created_at: sent.modified_at,
+            camera_report: None,
+            media: Some(media),
+        },
+        to: None,
+        keys: Vec::new(),
+        library: Some(LibraryKind::Personal),
+        guest_name: Some(sent.guest_name),
+        priority: Priority::Upload,
+    };
+    store(state, staged, arriving, record).await
+}
+
+/// A file with all that is known about it.
+struct Arriving {
+    uploader: Uploader,
+    resource: ResourceFacts,
+    to: Option<Uuid>,
+    keys: Vec<Key>,
+    library: Option<LibraryKind>,
+    guest_name: Option<String>,
+    priority: Priority,
+}
+
+/// Puts the bytes into their place and the file into the library.
+async fn store<F>(state: &AppState, staged: StagedFile, arriving: Arriving, record: F) -> Result<Ingested, Error>
+where
+    F: FnOnce(&Connection, Ingested) -> Result<(), Error> + Send + 'static,
+{
+    let Arriving { uploader, resource, to, keys, library, guest_name, priority } = arriving;
     let placed = state.storage().place(staged).await.map_err(Error::internal)?;
     let original = state.storage().original_path(placed.sha256);
     let now = db::now();
@@ -146,6 +211,7 @@ where
         to,
         keys,
         library,
+        guest_name,
         priority,
         now,
     };
@@ -200,7 +266,7 @@ pub fn key(value: &str) -> Result<String, Error> {
 }
 
 /// The last path component without control characters, cut to [`MAX_FILENAME`] bytes; `None` when nothing is left.
-fn filename(value: &str) -> Option<String> {
+pub fn filename(value: &str) -> Option<String> {
     let name = value.rsplit(['/', '\\']).next().unwrap_or(value);
     let mut kept = String::new();
     for c in name.chars().filter(|c| !c.is_control()) {
@@ -263,7 +329,7 @@ fn media_facts(metadata: Metadata, clip: Option<Clip>) -> Result<MediaFacts, Err
     })
 }
 
-fn capture(time: elea_media::CaptureTime) -> Option<Capture> {
+pub fn capture(time: elea_media::CaptureTime) -> Option<Capture> {
     let local = Offset::UTC.to_timestamp(time.local).ok()?.as_second();
     Some(Capture {
         local,

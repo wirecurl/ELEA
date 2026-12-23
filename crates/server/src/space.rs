@@ -122,6 +122,16 @@ impl Space {
         if fits.unwrap_or(true) { Ok(()) } else { Err(Error::InsufficientStorage) }
     }
 
+    /// Refuses `bytes` more from a guest when that would make the space low, long before the household has to stop.
+    pub async fn check_guest_upload(&self, bytes: u64) -> Result<(), Error> {
+        let fits = self
+            .blocking(move |inner| {
+                inner.data().is_none_or(|volume| volume.room.free >= volume.low_below().saturating_add(bytes))
+            })
+            .await;
+        if fits.unwrap_or(true) { Ok(()) } else { Err(Error::InsufficientStorage) }
+    }
+
     /// Whether `bytes` of derived files fit without making it tight for the originals.
     pub async fn fits_derived(&self, bytes: u64) -> bool {
         self.blocking(move |inner| {

@@ -85,6 +85,8 @@ from it.
   included, which the owner is told. Of a photo edited in Elea a link gives only the edited picture, as what a
   crop took away may have been taken away on purpose; the link dialog says so. A link stops working when it
   expires, is revoked, its album is deleted or its owner disabled, and its visitors cannot tell these apart.
+- **Guests add photos** through an album link whose owner allows it, once an admin has allowed it for the server. The
+  owner looks at them first. See [Photos of guests](#photos-of-guests).
 
 These rules follow Apple's Shared Library where its behaviour is documented. Where it is not, the
 choice above is ours.
@@ -146,6 +148,32 @@ album is smart from the start or never.
   album. Members only look. They are not told the criteria, which name people and places.
 - **An album that leaves something out is not shared.** A face nobody recognised or a photo without a place would show
   the others what was to stay back.
+
+### Photos of guests
+
+At a wedding or on a school trip somebody without an account opens a link, says their name and sends photos and videos.
+
+- **One right per link:** look at the album, look and add, or only add. A link that only adds is a letterbox: it names
+  the album and shows nothing of it. Only links to albums filled by hand can take photos, and a new link only shows.
+- **An admin turns it on** for the whole server, as the server then opens files of strangers. While it is off, links
+  keep their right and only show.
+- **Nobody but the owner sees what was sent** until the owner takes it in: it is no asset yet, so the album, the
+  timeline, members, links, search, people, memories, sync and export do not know it.
+- **Taking in** makes it a photo of the owner in their personal library and an entry of the album. The name the guest
+  gave stays with it as information. It is always shown as that of a guest, since anybody can give any name. If the
+  album is gone, the photo goes to the library alone. What the owner has already is marked, and taking it in again adds
+  no second one.
+- **Refusing** can be undone for 7 days, then the file is deleted. It can be deleted for good at once, after a question.
+- **Undecided files are deleted 60 days** after the last one of their batch arrived. The owner is told 7 days before,
+  and nothing is deleted sooner than 7 days after that. The guest reads that the photos wait for the owner.
+- **When the link ends**, by its date, by being revoked or with its album, an upload under way stops. What arrived whole
+  still waits for the owner. Nothing arrives while the owner is disabled.
+- **Guests are told nothing** about the library: a photo the owner has is answered like any other, and nobody learns
+  what became of theirs. They cannot take back what arrived.
+- **Place and time** stay in the files, which the page says before anything is sent. Leaving out the place would mean
+  to change the file, and to do so reliably for every format, in maker notes and in videos, is more than can be
+  promised.
+- **A notice** tells the owner once per link and burst of files, not once per photo.
 
 ## Assets and resources
 
@@ -995,6 +1023,11 @@ Choices made when building stage 1, with the reason for each.
   are kept. The newest request for an upload stops an older one still writing. An upload belongs
   to its user and device, holds the answer of its import for repeats, and is removed a day after
   its last request by a job that looks again when it was used meanwhile.
+- **Files of guests** are rows of `guest_files` in batches of `guest_batches`, apart from `assets`, with their bytes in
+  `guests/<file>` beside the originals and thumbnail and preview in `guests/` of the derived directory. They arrive
+  through the resumable upload. Whoever takes one in links the file into the originals, so that needs no second copy and
+  works on a full disk, and it is placed in the library in the transaction that forgets the row. It is never paired with
+  a photo of the owner. The daily tidying brings rows and files back together after a crash.
 - **Imports of archives and folders:** uploaded files wait in `imports/<import>/<file>` beside the originals, through
   the resumable upload; the names are only rows. `import_entries` has a row per file found, with its outcome, which
   is written in the transaction that places the file. A run goes over what has no outcome yet, so it is the same after
@@ -1047,7 +1080,8 @@ Choices made when building stage 1, with the reason for each.
   who become members again or stop being ones. Edits come with their history, and presets come as they were, both with
   the tables of their looks. Albums come from the snapshot, but whom they are shared with and what those people added
   is as it is now, and a share ends where the album of then would show its member a photo they do not see in it today.
-  Every share and link of a smart album ends, as the criteria of then may match anything.
+  Every share and link of a smart album ends, as the criteria of then may match anything. What guests sent waits as it
+  does now, and whether guests may add is a setting of the present.
   Assets that are only in the present stay in the library of their contributor or the shared one and go into an album
   per contributor; those that were already deleted when the snapshot was made go to the trash. Assets none of whose
   files is left are left out, and the devices that sent them are revoked, so that they ask again. Every sync cursor
@@ -1444,6 +1478,24 @@ Choices made when building stage 1, with the reason for each.
   failed sign-in, so tokens cannot be tried in bulk, while visits that work count nothing. Public
   answers carry `X-Robots-Tag: noindex` and `Referrer-Policy: no-referrer`, media `Cache-Control:
   private`. A download is named after the asset id with the original's extension.
+- **Guests who add** (`/api/public/links/<token>/batches`) are the only ones without an account who write to the server:
+  - Every request goes through the link again, password included, and one that sends bytes asks every 5 seconds whether
+    the link still takes them.
+  - A file may have 4 GiB. Of undecided files the server holds 5,000 or 100 GiB per link and 20,000 or 300 GiB in all.
+    An address begins 60 batches and 3,000 files an hour and sends 24 at a time, all together 64. A request that is
+    silent for a minute or slower than 1 KiB/s ends. The reserve of free disk space holds as for users.
+  - The first bytes decide what a file is, never its name: JPEG, PNG, WebP, HEIC, AVIF, MP4, QuickTime and 3GP. RAW and
+    everything else is turned away before any program opens it.
+  - The media tools open such files one at a time, as one of the media jobs, with 2 GiB of address space, a time limit
+    and no core dumps, vips without the loaders it calls untrusted, and ffmpeg only with the demuxer of MP4 and a list
+    of codecs. Each file gets an exiftool of its own. What exiftool finds has to agree with the first bytes, with at
+    most 210 megapixels.
+  - Names of guests and files lose control and invisible characters and are only text.
+  - Answers do not depend on what is in the library. The id of a batch is random and works only with its link.
+  - **There is no sandbox:** the tools run as the user of the server, so a hole in a decoder reaches the photos. That is
+    why an admin has to turn this on, and the switch says so. Closing it needs a tool that only sees its one file and no
+    network, with bubblewrap or Landlock. Bubblewrap needs user namespaces and Landlock a kernel and a container runtime
+    that let it through, which not every container has, so it would have to be decided what happens without them.
 - **Invitations** are valid for 7 days unless the admin picks 1 hour to 30 days, and work once.
   The web app offers 1, 7 and 30 days and shows the link only once.
 - **Secrets** such as Immich API keys and OIDC client secrets are encrypted with XChaCha20-Poly1305 under a server key

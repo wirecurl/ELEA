@@ -54,7 +54,7 @@ impl Key {
 
 /// IPv6 counts per /64, the smallest network a household usually gets, so an attacker cannot hop between the
 /// addresses of their own network.
-fn network(ip: IpAddr) -> IpAddr {
+pub fn network(ip: IpAddr) -> IpAddr {
     match ip.to_canonical() {
         IpAddr::V6(v6) => IpAddr::V6((u128::from(v6) & !u128::from(u64::MAX)).into()),
         v4 @ IpAddr::V4(_) => v4,

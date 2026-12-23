@@ -18,6 +18,7 @@ mod faces;
 mod fitting;
 mod folding;
 mod geocoding;
+mod guests;
 mod immich;
 mod imports;
 mod ingest;

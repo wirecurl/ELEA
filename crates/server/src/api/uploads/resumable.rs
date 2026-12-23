@@ -13,7 +13,7 @@ use elea_protocol::{ErrorBody, UploadProblem, Uploaded};
 use time::OffsetDateTime;
 use uuid::Uuid;
 
-use super::receive::{self, Append, Destination, Failure};
+use super::receive::{self, Append, Destination, Failure, Sender};
 use crate::auth::Auth;
 use crate::db;
 use crate::db::uploads::Upload;
@@ -27,7 +27,7 @@ use crate::uploads::{Held, LIFETIME};
 /// Uploading a whole file in one request that says so: a plain upload that answers with `Upload-Complete: ?1`.
 pub(super) async fn whole(state: &AppState, auth: Auth, headers: &HeaderMap, body: Body) -> Result<Response, Failure> {
     let (facts, uploader) = super::prepare(state, auth, headers).await?;
-    let length = receive::announced(state, headers, true).await?;
+    let length = receive::announced(state, headers, true, Sender::User).await?;
     let staged = super::stage(state, body, state.config().max_upload_bytes).await?;
     if length.is_some_and(|length| length != staged.size()) {
         return Err(Failure::InconsistentLength);
@@ -40,7 +40,7 @@ pub(super) async fn whole(state: &AppState, auth: Auth, headers: &HeaderMap, bod
 /// Creating an upload with `Upload-Complete: ?0`: the body, often empty, is its first part.
 pub(super) async fn create(state: &AppState, auth: Auth, headers: &HeaderMap, body: Body) -> Result<Response, Failure> {
     let (facts, uploader) = super::prepare(state, auth, headers).await?;
-    let length = receive::announced(state, headers, false).await?;
+    let length = receive::announced(state, headers, false, Sender::User).await?;
     let (id, now) = (Uuid::now_v7(), db::now());
     let upload = Upload {
         id,
@@ -75,7 +75,7 @@ pub(super) async fn create(state: &AppState, auth: Auth, headers: &HeaderMap, bo
     let held = to.take(state).await?;
     let (held, received) = receive::append(state, held, to, 0, length, body).await?;
     drop(held);
-    receive::created(state, to, received, LIFETIME)
+    receive::created(state, Sender::User, &format!("/api/uploads/{id}"), received, LIFETIME)
 }
 
 #[utoipa::path(
@@ -107,7 +107,7 @@ pub(in crate::api) async fn offset(
     let upload = load(&state, auth, id).await?;
     drop(held);
     let max_age = upload.expires_at - db::now();
-    receive::standing(&state, upload.received, upload.length, upload.finished.is_some(), max_age)
+    receive::standing(&state, Sender::User, upload.received, upload.length, upload.finished.is_some(), max_age)
 }
 
 #[utoipa::path(
@@ -203,7 +203,7 @@ pub(in crate::api) async fn cancel(
 pub(in crate::api) async fn options(State(state): State<AppState>) -> Result<Response, Failure> {
     let mut response = StatusCode::NO_CONTENT.into_response();
     response.headers_mut().insert(header::ALLOW, HeaderValue::from_static("OPTIONS, POST"));
-    response.headers_mut().insert("upload-limit", receive::limit(&state, None)?);
+    response.headers_mut().insert("upload-limit", receive::limit(&state, Sender::User, None)?);
     Ok(response)
 }
 

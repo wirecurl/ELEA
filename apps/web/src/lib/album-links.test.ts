@@ -16,6 +16,7 @@ const saved: AlbumLink = {
   expiresAt: expiryOf('2027-01-31'),
   hasPassword: true,
   allowDownloads: false,
+  access: 'view',
 }
 
 describe('a new link', () => {
