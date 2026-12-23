@@ -340,7 +340,8 @@ impl Storage {
         .map_err(io::Error::other)?
     }
 
-    /// Moves a staged file into place, unless the same bytes are stored already; then the staged file is removed.
+    /// Moves a staged file into place, unless the same bytes are stored already; then the staged file is removed. An
+    /// original that was damaged on the disk becomes whole this way.
     pub async fn place(&self, staged: StagedFile) -> io::Result<Placed> {
         let destination = self.original_path(staged.sha256);
         let originals = self.originals.clone();
@@ -371,7 +372,12 @@ fn place(originals: &Path, staged: StagedFile, destination: &Path) -> io::Result
     let new_dirs = !parent.is_dir();
     std::fs::create_dir_all(parent)?;
     if destination.exists() {
-        return Ok(placed(false));
+        if Storage::hash_file(destination)? == sha256 {
+            return Ok(placed(false));
+        }
+        // A damaged original makes room for the whole one, and stays beside it: no original is ever overwritten.
+        let aside = tempfile::Builder::new().prefix(&format!("{sha256}.damaged-")).tempfile_in(parent)?;
+        std::fs::rename(destination, aside.into_temp_path().keep().map_err(|error| error.error)?)?;
     }
     match path.persist_noclobber(destination) {
         Ok(()) => {}
@@ -477,17 +483,24 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn never_replaces_an_existing_original() {
+    async fn a_damaged_original_becomes_whole_and_is_kept_beside_it() {
         let (dir, storage) = storage();
         let staged = storage.stage(&b"bytes"[..], 10).await.expect("stage");
         let path = storage.original_path(staged.sha256());
         std::fs::create_dir_all(path.parent().expect("parent")).expect("directories");
-        std::fs::write(&path, b"already here").expect("existing file");
+        std::fs::write(&path, b"already here").expect("damaged file");
 
         let placed = storage.place(staged).await.expect("place");
 
-        assert!(!placed.created);
-        assert_eq!(std::fs::read(&path).expect("original"), b"already here");
+        assert!(placed.created);
+        assert_eq!(std::fs::read(&path).expect("original"), b"bytes");
+        let beside: Vec<_> = std::fs::read_dir(path.parent().expect("parent"))
+            .expect("read")
+            .map(|entry| entry.expect("entry").path())
+            .filter(|other| *other != path)
+            .collect();
+        assert_eq!(beside.len(), 1);
+        assert_eq!(std::fs::read(&beside[0]).expect("damaged"), b"already here");
         assert_eq!(tmp_entries(&dir), 0);
     }
 

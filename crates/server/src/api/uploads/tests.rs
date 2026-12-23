@@ -239,6 +239,42 @@ async fn the_check_finds_a_devices_keys_by_role_and_visible_bytes() {
 }
 
 #[tokio::test]
+async fn an_original_the_disk_lost_or_damaged_is_asked_for_and_becomes_whole_again() {
+    let app = TestApp::new();
+    let anna = app.sign_up("anna", false).await;
+    let browser = As::Browser(&anna);
+    let bytes = picture(0);
+    let hash = Sha256::of(&bytes);
+    let sha256 = hash.to_string();
+    let original = app.state().storage().original_path(hash);
+    plain(&app, browser, &[("Elea-Resource-Role", "photo")], bytes.clone()).await;
+    let items = json!([{ "localId": "L1", "role": "photo", "sha256": sha256 }]);
+    let mut damaged = bytes.clone();
+    damaged[100] ^= 0xff;
+
+    for found_on_disk in [None, Some(&damaged)] {
+        std::fs::remove_file(&original).expect("remove");
+        if let Some(damaged) = found_on_disk {
+            std::fs::write(&original, damaged).expect("damage");
+            app.sql(
+                "INSERT INTO blob_checks (sha256, checked_at, problem) SELECT sha256, 1, 'wrong_hash' FROM blobs",
+                [],
+            )
+            .await;
+        }
+        assert_eq!(found(&check(&app, browser, items.clone()).await), [Value::Null]);
+        assert_eq!(confirm(&app, browser, &[&sha256]).await, NONE);
+
+        let again = plain(&app, browser, &[("Elea-Resource-Role", "photo")], bytes.clone()).await;
+
+        assert_eq!((again.status, &again.json()["outcome"]), (StatusCode::OK, &json!("alreadyPresent")));
+        assert_eq!(std::fs::read(&original).expect("original"), bytes);
+        assert_eq!(found(&check(&app, browser, items.clone()).await), [json!("sha256")]);
+        assert_eq!(confirm(&app, browser, &[&sha256]).await, [sha256.as_str()]);
+    }
+}
+
+#[tokio::test]
 async fn the_check_rejects_malformed_batches() {
     let app = TestApp::new();
     let anna = app.sign_up("anna", false).await;

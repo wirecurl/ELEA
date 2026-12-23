@@ -23,7 +23,7 @@ const ACTIVE_FOR: i64 = 15 * 60;
     security(("session" = []), ("device" = [])),
     request_body = UploadCheck,
     responses(
-        (status = OK, description = "For each file, in the order asked, whether the server holds it already: by the device's local id and role (only with a device token), or by its bytes", body = UploadChecked),
+        (status = OK, description = "For each file, in the order asked, whether the server holds it already: by the device's local id and role (only with a device token), or by its bytes, whose original is on the disk", body = UploadChecked),
         (status = BAD_REQUEST, description = "`invalid_request`, or `invalid_asset_key` for a malformed local id", body = ErrorBody),
         (status = UNAUTHORIZED, description = "`unauthenticated`", body = ErrorBody),
         (status = FORBIDDEN, description = "`origin_not_allowed`", body = ErrorBody),
@@ -48,7 +48,7 @@ pub(in crate::api) async fn check(
             .map_err(|_| Error::invalid_request("sha256 is 64 lowercase hex digits"))?;
         items.push((item, sha256));
     }
-    let (user, device) = (auth.user, auth.device());
+    let (user, device, storage) = (auth.user, auth.device(), state.storage().clone());
     let now = db::now();
     let (items, noted) = state
         .store()
@@ -77,7 +77,9 @@ pub(in crate::api) async fn check(
                     let found = if by_key {
                         Some(UploadFound::Key)
                     } else if let Some(sha256) = sha256
-                        && db::resources::asset_with_blob(conn, user, sha256)?.is_some()
+                        && let Some(size) = db::resources::known_size(conn, user, sha256)?
+                        // A file the disk lost, as when a backup was restored without it, is asked for again.
+                        && storage.holds(sha256, size).map_err(Error::internal)?
                     {
                         Some(UploadFound::Sha256)
                     } else {

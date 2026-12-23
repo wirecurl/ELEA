@@ -10900,7 +10900,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description For each file, in the order asked, whether the server holds it already: by the device's local id and role (only with a device token), or by its bytes */
+            /** @description For each file, in the order asked, whether the server holds it already: by the device's local id and role (only with a device token), or by its bytes, whose original is on the disk */
             200: {
                 headers: {
                     [name: string]: unknown;

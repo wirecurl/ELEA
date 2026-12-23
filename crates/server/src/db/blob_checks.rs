@@ -34,6 +34,16 @@ pub fn total_size(conn: &Connection) -> rusqlite::Result<u64> {
     unsigned(0, conn.query_row("SELECT coalesce(sum(size), 0) FROM blobs", [], |row| row.get(0))?)
 }
 
+/// Forgets a problem with an original whose bytes arrived again.
+pub fn repaired(conn: &Connection, sha256: Sha256, now: i64) -> rusqlite::Result<()> {
+    conn.execute(
+        "UPDATE blob_checks SET problem = NULL, checked_at = ?2, verified_at = ?2 \
+         WHERE sha256 = ?1 AND problem IS NOT NULL",
+        (sha256.to_string(), now),
+    )?;
+    Ok(())
+}
+
 /// Records a check; `problem` is `None` when the bytes matched.
 pub fn record(conn: &Connection, sha256: Sha256, now: i64, problem: Option<OriginalProblem>) -> rusqlite::Result<()> {
     conn.execute(

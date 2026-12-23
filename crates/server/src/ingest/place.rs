@@ -42,6 +42,7 @@ pub(super) fn place(conn: &Connection, incoming: &Incoming) -> Result<Placement,
     let Incoming { uploader, sha256, size, resource, keys, now, .. } = incoming;
     let user = uploader.user;
     db::assets::insert_blob(conn, *sha256, *size, *now)?;
+    db::blob_checks::repaired(conn, *sha256, *now)?;
     db::deleted_files::forget(conn, user, *sha256)?;
 
     if let Some(asset) = by_key(conn, user, keys)? {
