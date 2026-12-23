@@ -68,7 +68,7 @@ uuid = { version = "1.29", features = ["serde", "v7"] }
 webauthn-rs = { version = "0.6", default-features = false, features = ["conditional-ui"] }
 webauthn-rs-proto = "0.6"
 wiremock = "0.6"
-zip = { version = "9.8", default-features = false }
+zip = { version = "9.8", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

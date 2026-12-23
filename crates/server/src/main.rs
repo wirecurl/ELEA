@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 use elea_media::{Limits, Media, Tools};
 use elea_server::{
     AppState, Config, DISPLAY_NAME, Derived, Library, ModelFailure, Passwords, Progress, PublicUrl, RestoreError,
-    SIGLIP2, Search, Storage, Store, lock_data_dir, router, run_jobs, run_nightly,
+    SIGLIP2, Search, Storage, Store, Worker, lock_data_dir, router, run_jobs, run_nightly,
 };
 use jiff::tz::TimeZone;
 use tokio::net::TcpListener;
@@ -274,9 +274,8 @@ async fn serve(config: Config) -> Result<(), Box<dyn std::error::Error>> {
     media.check().await?;
     let passwords = tokio::task::spawn_blocking(Passwords::recommended).await??;
     // `elea-ml` is installed beside the server.
-    let ml = std::env::current_exe()?.with_file_name("elea-ml");
-    let search =
-        Search::new(&SIGLIP2, config.models_url.clone(), derived.models_dir(), ml, media.limits().threads_per_job);
+    let ml = Worker::new(std::env::current_exe()?.with_file_name("elea-ml"), media.limits().threads_per_job);
+    let search = Search::new(&SIGLIP2, config.models_url.clone(), derived.models_dir(), ml);
     let listener = TcpListener::bind(config.addr).await?;
     let version = env!("CARGO_PKG_VERSION");
     tracing::info!(app = DISPLAY_NAME, addr = %config.addr, version, "listening");

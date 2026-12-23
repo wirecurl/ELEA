@@ -11,7 +11,7 @@ use axum::http::{Method, StatusCode};
 use serde_json::json;
 use uuid::Uuid;
 
-use super::model::SIGLIP2;
+use super::SIGLIP2;
 use crate::db;
 use crate::error::Error;
 use crate::jobs::{Derive, Job, run_now};
@@ -44,7 +44,7 @@ async fn library(threads: usize) -> (TestApp, Session, HashMap<Uuid, String>) {
     let app = TestApp::with_model(&SIGLIP2, NonZeroUsize::new(threads).expect("threads"));
     let models = app.state().derived().models_dir();
     std::fs::create_dir_all(&models).expect("models directory");
-    for name in [SIGLIP2.image.name, SIGLIP2.text.name, SIGLIP2.tokenizer.name] {
+    for name in SIGLIP2.package.files.iter().map(|spec| spec.name) {
         std::os::unix::fs::symlink(dir("ELEA_TEST_MODELS").join(name), models.join(name)).expect("link the model");
     }
     app.state().search().models().check().expect("check");

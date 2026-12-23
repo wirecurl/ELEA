@@ -9,7 +9,7 @@ use url::Url;
 
 use crate::auth::token::Token;
 use crate::proxies::TrustedProxies;
-use crate::search::model::SIGLIP2_SOURCE;
+use crate::search::SIGLIP2_SOURCE;
 
 const DEFAULT_ADDR: &str = "127.0.0.1:8470";
 const DEFAULT_NIGHTLY_AT: Time = Time::constant(3, 0, 0, 0);
@@ -301,7 +301,7 @@ mod tests {
 
     use super::{Config, Error, PublicUrl};
     use crate::proxies::TrustedProxies;
-    use crate::search::model::SIGLIP2_SOURCE;
+    use crate::search::SIGLIP2_SOURCE;
 
     fn config(vars: &[(&'static str, &str)]) -> Result<Config, Error> {
         let vars: HashMap<_, _> = vars.iter().map(|&(name, value)| (name, value.to_owned())).collect();

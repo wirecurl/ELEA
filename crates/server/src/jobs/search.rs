@@ -6,7 +6,7 @@ use super::{Derive, Job, JobError, Priority};
 use crate::db;
 use crate::derived::Rendition;
 use crate::error::Error;
-use crate::search::Failure;
+use crate::ml::Failure;
 use crate::state::AppState;
 
 /// How many assets one run embeds; a full batch queues the next run, so other jobs get their turn in between.
@@ -50,7 +50,7 @@ pub(super) async fn embed(state: &AppState) -> Result<(), JobError> {
     if !enabled(state).await? || !search.models().ready() {
         return Ok(());
     }
-    let model = search.models().set().id;
+    let model = search.set().id;
     let batch = state.store().read(move |conn| Ok::<_, Error>(db::embeddings::unembedded(conn, model, BATCH)?)).await?;
     let mut embedded: Vec<(Uuid, Option<Vec<f32>>)> = Vec::with_capacity(batch.len());
     let mut failure = None;
@@ -135,7 +135,7 @@ pub(crate) mod tests {
     use crate::derived::Rendition;
     use crate::error::Error;
     use crate::jobs::{Derive, Job, run_now};
-    use crate::search::State;
+    use crate::ml::State;
     use crate::testing::{Session, TestApp, fixtures};
 
     /// A photo of one colour that `session` uploaded, with its thumbnail rendered but not yet embedded.

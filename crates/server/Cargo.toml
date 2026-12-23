@@ -43,6 +43,7 @@ utoipa-axum.workspace = true
 uuid.workspace = true
 webauthn-rs.workspace = true
 webauthn-rs-proto.workspace = true
+zip.workspace = true
 
 [dev-dependencies]
 aws-lc-rs.workspace = true
@@ -51,7 +52,6 @@ http-body-util.workspace = true
 p256.workspace = true
 tokio = { workspace = true, features = ["test-util"] }
 wiremock.workspace = true
-zip.workspace = true
 
 [lints]
 workspace = true

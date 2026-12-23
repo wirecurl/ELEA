@@ -1,8 +1,8 @@
-//! The files of the search model: which they are, where they come from, and whether they are in place.
+//! The files of a model: which they are, where they come from, and whether they are in place.
 //!
-//! They are not part of the server. On first use the server downloads each from a fixed address and checks its
-//! SHA-256 before it moves it into `<derived>/models`; a server without internet takes them from a directory through
-//! `elea-server import-models`. `elea-ml` checks them again before every load.
+//! They are not part of the server. On first use the server downloads each, or the zip archive that holds them, from a
+//! fixed address and checks its SHA-256 before it moves it into `<derived>/models`; a server without internet takes
+//! them from a directory through `elea-server import-models`. `elea-ml` checks them again before every load.
 
 use std::fmt;
 use std::fs::File;
@@ -18,54 +18,17 @@ use url::Url;
 
 use crate::storage::{Sha256, Storage, sync_dir};
 
-/// SigLIP 2 ViT-B/16 at 224 pixels, quantised to int8 by `scripts/siglip2-model.py`.
-pub const SIGLIP2: ModelSet = ModelSet {
-    id: "siglip2-b16-224-int8-v1",
-    image: Spec {
-        name: "siglip2-b16-224-visual-int8.onnx",
-        size: 188_941_669,
-        sha256: "a920a0269e5be919540a3e5c606ff0859bb24301c0222c2b9983f607c3ecb32f",
-    },
-    text: Spec {
-        name: "siglip2-b16-224-textual-int8.onnx",
-        size: 369_177_956,
-        sha256: "e1b8f5a9784776d5dba89a2d32a382d71947869773afb40a7fd98bf43cf1bc46",
-    },
-    tokenizer: Spec {
-        name: "siglip2-tokenizer.json",
-        size: 34_362_885,
-        sha256: "220c63d496e0c14e63eb656c91e0215e926202e4c74b1f089e09f1920d779b04",
-    },
-    dimensions: 768,
-    // On 80 test photos the subject scored 0.07 to 0.15 and unrelated photos up to 0.06 (`mise run test:ml`).
-    threshold: 0.05,
-};
-
-/// Where the files of [`SIGLIP2`] are published, ending in a slash.
-pub const SIGLIP2_SOURCE: &str = "https://github.com/wirecurl/elea/releases/download/models-siglip2-b16-v1/";
-
 /// How long connecting, and then each read of a download, may take.
 const TIMEOUT: Duration = Duration::from_secs(60);
 /// A download in progress is written beside its target with this suffix.
 const PARTIAL: &str = ".partial";
 
-/// A model: the image tower that indexes, the text tower and tokenizer that search.
+/// The files of a model and how they are published.
 #[derive(Debug)]
-pub struct ModelSet {
-    /// Stored with every embedding; an embedding of another model is made again.
-    pub id: &'static str,
-    pub image: Spec,
-    pub text: Spec,
-    pub tokenizer: Spec,
-    pub dimensions: usize,
-    /// Matches below this cosine similarity are left out.
-    pub threshold: f32,
-}
-
-impl ModelSet {
-    fn files(&self) -> [&Spec; 3] {
-        [&self.image, &self.text, &self.tokenizer]
-    }
+pub struct Package {
+    pub files: &'static [Spec],
+    /// The zip archive that holds them, when they are not published one by one.
+    pub archive: Option<Spec>,
 }
 
 /// A file of a model as published.
@@ -92,8 +55,8 @@ pub enum State {
 
 /// The model files in a directory, with the state of their download.
 #[derive(Debug)]
-pub struct Models {
-    set: &'static ModelSet,
+pub struct ModelFiles {
+    package: &'static Package,
     dir: PathBuf,
     source: Url,
     state: Mutex<State>,
@@ -119,6 +82,8 @@ pub enum Failure {
     NotFound {
         name: &'static str,
     },
+    /// The archive cannot be read, or lacks a file.
+    Archive(zip::result::ZipError),
     Io(io::Error),
 }
 
@@ -130,6 +95,7 @@ impl fmt::Display for Failure {
             Self::Size { name, found } => write!(f, "{name} has {found} bytes, not the published size"),
             Self::Hash { name } => write!(f, "{name} is not the published file: its SHA-256 differs"),
             Self::NotFound { name } => write!(f, "{name} is missing"),
+            Self::Archive(error) => write!(f, "cannot unpack the model: {error}"),
             Self::Io(error) => write!(f, "cannot store the model: {error}"),
         }
     }
@@ -143,15 +109,11 @@ impl From<io::Error> for Failure {
     }
 }
 
-impl Models {
-    /// The files of `set` in `dir`, downloaded from `source`. The state is [`State::Missing`] until [`Models::check`]
-    /// looked.
-    pub fn new(set: &'static ModelSet, dir: PathBuf, source: Url) -> Self {
-        Self { set, dir, source, state: Mutex::new(State::Missing) }
-    }
-
-    pub fn set(&self) -> &'static ModelSet {
-        self.set
+impl ModelFiles {
+    /// The files of `package` in `dir`, downloaded from `source`. The state is [`State::Missing`] until
+    /// [`ModelFiles::check`] looked.
+    pub fn new(package: &'static Package, dir: PathBuf, source: Url) -> Self {
+        Self { package, dir, source, state: Mutex::new(State::Missing) }
     }
 
     pub fn state(&self) -> State {
@@ -162,17 +124,9 @@ impl Models {
         *self.lock() == State::Ready
     }
 
-    /// The image tower, as `elea-ml` loads it.
-    pub fn image(&self) -> ModelFile {
-        self.file(&self.set.image)
-    }
-
-    /// The text tower and its tokenizer.
-    pub fn text(&self) -> (ModelFile, ModelFile) {
-        (self.file(&self.set.text), self.file(&self.set.tokenizer))
-    }
-
-    fn file(&self, spec: &Spec) -> ModelFile {
+    /// The file at `index` of the package, as `elea-ml` loads it.
+    pub fn file(&self, index: usize) -> ModelFile {
+        let spec = &self.package.files[index];
         ModelFile { path: self.dir.join(spec.name), sha256: spec.sha256.to_owned() }
     }
 
@@ -190,7 +144,7 @@ impl Models {
     }
 
     fn complete(&self) -> io::Result<bool> {
-        for spec in self.set.files() {
+        for spec in self.package.files {
             match std::fs::metadata(self.dir.join(spec.name)) {
                 Ok(metadata) if metadata.len() == spec.size => {}
                 Ok(_) => return Ok(false),
@@ -205,7 +159,7 @@ impl Models {
     /// it.
     pub async fn damaged(&self) -> io::Result<()> {
         *self.lock() = State::Missing;
-        for spec in self.set.files() {
+        for spec in self.package.files {
             let path = self.dir.join(spec.name);
             let matches = tokio::task::spawn_blocking({
                 let path = path.clone();
@@ -221,7 +175,7 @@ impl Models {
     }
 
     /// Downloads every file that is not in place, checking its size and SHA-256 before it is moved there, and
-    /// reports the progress in [`Models::state`]. Files already in place are checked first, so a damaged one is
+    /// reports the progress in [`ModelFiles::state`]. Files already in place are checked first, so a damaged one is
     /// replaced and an imported one is taken.
     pub async fn download(&self) -> Result<(), Failure> {
         let result = self.fetch_missing().await;
@@ -235,7 +189,7 @@ impl Models {
     async fn fetch_missing(&self) -> Result<(), Failure> {
         tokio::fs::create_dir_all(&self.dir).await?;
         let mut missing = Vec::new();
-        for spec in self.set.files() {
+        for spec in self.package.files {
             let path = self.dir.join(spec.name);
             remove_if_present(&partial(&path)).await?;
             let present =
@@ -244,10 +198,15 @@ impl Models {
                 missing.push(spec);
             }
         }
-        let total = missing.iter().map(|spec| spec.size).sum();
+        // Every file comes out of the archive, so a part of them takes all of it.
+        let downloads = match &self.package.archive {
+            Some(archive) if !missing.is_empty() => vec![archive],
+            _ => missing,
+        };
+        let total = downloads.iter().map(|spec| spec.size).sum();
         let mut done = 0;
         *self.lock() = State::Downloading { done, total };
-        if missing.is_empty() {
+        if downloads.is_empty() {
             return Ok(());
         }
         let client = reqwest::Client::builder()
@@ -257,8 +216,15 @@ impl Models {
             .user_agent(concat!("elea/", env!("CARGO_PKG_VERSION")))
             .build()
             .map_err(Failure::Network)?;
-        for spec in missing {
+        for spec in downloads {
             self.fetch(&client, spec, &mut done, total).await?;
+        }
+        if let Some(archive) = &self.package.archive {
+            let path = self.dir.join(archive.name);
+            let (package, dir, source) = (self.package, self.dir.clone(), path.clone());
+            let unpacked = tokio::task::spawn_blocking(move || unpack(package, &source, &dir)).await;
+            remove_if_present(&path).await?;
+            unpacked.map_err(io::Error::other)??;
         }
         Ok(())
     }
@@ -307,11 +273,25 @@ impl Models {
         Ok(())
     }
 
-    /// Copies the files from `source`, a directory with them under their published names, checking each before it
-    /// is moved into place. Blocks.
+    /// Whether `source`, a directory, holds something of the package under its published name. Blocks.
+    pub fn found_in(&self, source: &Path) -> io::Result<bool> {
+        let published = self.package.archive.as_ref().map_or(self.package.files, std::slice::from_ref);
+        for spec in published {
+            if source.join(spec.name).try_exists()? {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
+    /// Copies the files from `source`, a directory with them, or the archive that holds them, under their published
+    /// names, checking each before it is moved into place. Blocks.
     pub fn import(&self, source: &Path) -> Result<(), Failure> {
         std::fs::create_dir_all(&self.dir)?;
-        for spec in self.set.files() {
+        if let Some(archive) = &self.package.archive {
+            return unpack(self.package, &source.join(archive.name), &self.dir);
+        }
+        for spec in self.package.files {
             let mut input = match File::open(source.join(spec.name)) {
                 Ok(file) => file,
                 Err(error) if error.kind() == io::ErrorKind::NotFound => {
@@ -319,19 +299,7 @@ impl Models {
                 }
                 Err(error) => return Err(error.into()),
             };
-            let target = self.dir.join(spec.name);
-            let staged = partial(&target);
-            let copied = copy_checked(&mut input, &staged, spec);
-            if let Err(failure) = copied {
-                if let Err(error) = std::fs::remove_file(&staged)
-                    && error.kind() != io::ErrorKind::NotFound
-                {
-                    return Err(error.into());
-                }
-                return Err(failure);
-            }
-            std::fs::rename(&staged, &target)?;
-            sync_dir(&self.dir)?;
+            place(&mut input, spec, &self.dir)?;
         }
         Ok(())
     }
@@ -342,7 +310,33 @@ impl Models {
     }
 }
 
-fn copy_checked(input: &mut File, staged: &Path, spec: &Spec) -> Result<(), Failure> {
+/// Puts the files of `package` from the zip archive at `source` into `dir`. Blocks.
+fn unpack(package: &Package, source: &Path, dir: &Path) -> Result<(), Failure> {
+    let mut archive = zip::ZipArchive::new(File::open(source)?).map_err(Failure::Archive)?;
+    for spec in package.files {
+        place(&mut archive.by_name(spec.name).map_err(Failure::Archive)?, spec, dir)?;
+    }
+    Ok(())
+}
+
+/// Copies `input` to its place in `dir` once it proved to be the published file; otherwise nothing is left of it.
+fn place(input: &mut impl Read, spec: &Spec, dir: &Path) -> Result<(), Failure> {
+    let target = dir.join(spec.name);
+    let staged = partial(&target);
+    if let Err(failure) = copy_checked(input, &staged, spec) {
+        if let Err(error) = std::fs::remove_file(&staged)
+            && error.kind() != io::ErrorKind::NotFound
+        {
+            return Err(error.into());
+        }
+        return Err(failure);
+    }
+    std::fs::rename(&staged, &target)?;
+    sync_dir(dir)?;
+    Ok(())
+}
+
+fn copy_checked(input: &mut impl Read, staged: &Path, spec: &Spec) -> Result<(), Failure> {
     let mut output = File::create(staged)?;
     let (mut hasher, mut size, mut buffer) = (Hasher::new(), 0_u64, vec![0; 256 * 1024]);
     loop {
@@ -398,19 +392,21 @@ async fn remove_if_present(path: &Path) -> io::Result<()> {
 
 #[cfg(test)]
 mod tests {
+    use std::io::Write as _;
     use std::path::Path;
 
     use wiremock::matchers::{method, path};
     use wiremock::{Mock, MockServer, ResponseTemplate};
 
-    use super::{Failure, Models, SIGLIP2_SOURCE, State};
+    use super::{Failure, ModelFiles, Package, Spec, State};
     use crate::search::TINY;
+    use crate::storage::Sha256;
     use crate::testing::test_model;
 
     const NAMES: [&str; 3] = ["visual.onnx", "textual.onnx", "tokenizer.json"];
 
-    fn models(dir: &Path, source: &str) -> Models {
-        Models::new(&TINY, dir.join("models"), source.parse().expect("a URL"))
+    fn models(dir: &Path, source: &str) -> ModelFiles {
+        ModelFiles::new(&TINY.package, dir.join("models"), source.parse().expect("a URL"))
     }
 
     /// Serves the tiny model under `/models/`, with `visual.onnx` replaced by `visual` when given.
@@ -438,13 +434,6 @@ mod tests {
             .unwrap_or_default();
         names.sort();
         names
-    }
-
-    #[test]
-    fn the_release_address_is_a_directory() {
-        let source: url::Url = SIGLIP2_SOURCE.parse().expect("a URL");
-        assert_eq!(source.scheme(), "https");
-        assert!(source.path().ends_with('/'), "file names are joined to it");
     }
 
     #[tokio::test]
@@ -557,5 +546,79 @@ mod tests {
         assert_eq!(files(dir.path()), ["textual.onnx", "tokenizer.json"]);
         models.download().await.expect("downloaded again");
         assert_eq!(files(dir.path()), ["textual.onnx", "tokenizer.json", "visual.onnx"]);
+    }
+
+    /// Two files of the tiny model, published in one archive.
+    fn archived(size: u64, sha256: &'static str) -> &'static Package {
+        Box::leak(Box::new(Package {
+            files: &TINY.package.files[..2],
+            archive: Some(Spec { name: "pack.zip", size, sha256 }),
+        }))
+    }
+
+    /// A deflated archive of the named files with their contents, its size and its hash.
+    fn archive(files: &[(&str, &[u8])]) -> (Vec<u8>, u64, &'static str) {
+        let mut writer = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+        let options = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
+        for (name, bytes) in files {
+            writer.start_file(*name, options).expect("started");
+            writer.write_all(bytes).expect("written");
+        }
+        let bytes = writer.finish().expect("finished").into_inner();
+        let (size, sha256) = (bytes.len() as u64, Sha256::of(&bytes).to_string());
+        (bytes, size, sha256.leak())
+    }
+
+    #[tokio::test]
+    async fn takes_the_files_out_of_their_archive() {
+        let read = |name| std::fs::read(test_model(name)).expect("model file");
+        let (visual, textual) = (read("visual.onnx"), read("textual.onnx"));
+        let (bytes, size, sha256) =
+            archive(&[("other.onnx", b"not needed"), ("visual.onnx", &visual), ("textual.onnx", &textual)]);
+        let server = MockServer::start().await;
+        let response = ResponseTemplate::new(200).set_body_bytes(bytes.clone());
+        Mock::given(path("/pack.zip")).respond_with(response).expect(1).mount(&server).await;
+        let dir = tempfile::tempdir().expect("directory");
+        let source = format!("{}/", server.uri()).parse().expect("a URL");
+        let models = ModelFiles::new(archived(size, sha256), dir.path().join("models"), source);
+
+        models.download().await.expect("downloaded");
+        assert_eq!(models.state(), State::Ready);
+        assert_eq!(files(dir.path()), ["textual.onnx", "visual.onnx"], "only what the model needs stays");
+        models.download().await.expect("nothing to download");
+
+        let (offline, published) = (tempfile::tempdir().expect("directory"), tempfile::tempdir().expect("source"));
+        let source = "http://127.0.0.1:9/".parse().expect("a URL");
+        let models = ModelFiles::new(archived(size, sha256), offline.path().join("models"), source);
+        assert!(!models.found_in(published.path()).expect("looked"));
+        assert!(models.import(published.path()).is_err());
+        std::fs::write(published.path().join("pack.zip"), bytes).expect("written");
+        assert!(models.found_in(published.path()).expect("looked"));
+        models.import(published.path()).expect("imported");
+        assert_eq!(files(offline.path()), ["textual.onnx", "visual.onnx"]);
+    }
+
+    #[tokio::test]
+    async fn an_archive_without_a_file_or_with_another_one_is_refused() {
+        let visual = std::fs::read(test_model("visual.onnx")).expect("model file");
+        let longer = [&visual[..], b"x"].concat();
+        for (contents, reason) in [
+            (vec![("visual.onnx", &visual[..])], "cannot unpack the model: specified file not found in archive"),
+            (vec![("visual.onnx", &longer[..])], "visual.onnx has 433 bytes, not the published size"),
+        ] {
+            let (bytes, size, sha256) = archive(&contents);
+            let server = MockServer::start().await;
+            Mock::given(path("/pack.zip"))
+                .respond_with(ResponseTemplate::new(200).set_body_bytes(bytes))
+                .mount(&server)
+                .await;
+            let dir = tempfile::tempdir().expect("directory");
+            let source = format!("{}/", server.uri()).parse().expect("a URL");
+            let models = ModelFiles::new(archived(size, sha256), dir.path().join("models"), source);
+
+            assert_eq!(models.download().await.expect_err("refused").to_string(), reason);
+            assert_eq!(models.state(), State::Failed(reason.to_owned()));
+            assert!(!files(dir.path()).iter().any(|name| name.ends_with("zip") || name.ends_with("partial")));
+        }
     }
 }

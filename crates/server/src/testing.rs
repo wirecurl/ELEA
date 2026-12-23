@@ -27,6 +27,7 @@ use crate::derived::Derived;
 use crate::error::Error;
 use crate::ingest::{ClientFacts, Uploader, ingest};
 use crate::jobs::Priority;
+use crate::ml::Worker;
 use crate::proxies::TrustedProxies;
 use crate::search::{self, ModelSet, Search};
 use crate::state::AppState;
@@ -104,7 +105,8 @@ impl TestApp {
         let storage = Storage::open(&config.data_dir).expect("open the storage");
         let derived = Derived::open(&config.derived_dir).expect("open the derived files");
         let media = Media::new(Tools::default(), Limits::for_resources(None, NonZeroUsize::MIN));
-        let search = Search::new(model, config.models_url.clone(), derived.models_dir(), elea_ml(), threads);
+        let ml = Worker::new(elea_ml(), threads);
+        let search = Search::new(model, config.models_url.clone(), derived.models_dir(), ml);
         let state = adjust(AppState::new("1.2.3", config, store, storage, derived, media, password::cheap(), search));
         let router = router(state.clone());
         Self { _dir: dir, state, router }

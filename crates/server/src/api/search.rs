@@ -15,7 +15,8 @@ use crate::db::timeline::{Filter, Libraries};
 use crate::error::Error;
 use crate::extract::Json;
 use crate::jobs::search::{refresh, repair};
-use crate::search::{Failure, Scope};
+use crate::ml::Failure;
+use crate::search::Scope;
 use crate::state::AppState;
 
 /// The longest search text, in characters.
@@ -77,7 +78,7 @@ pub(super) async fn search(
         }
     };
     refresh(&state).await?;
-    let (index, set) = (Arc::clone(search.index()), search.models().set());
+    let (index, set) = (Arc::clone(search.index()), search.set());
     let kind = query.kind.map(|kind| match kind {
         AssetKind::Image => MediaKind::Image,
         AssetKind::Video => MediaKind::Video,

@@ -7,7 +7,7 @@ use crate::db;
 use crate::error::Error;
 use crate::extract::Json;
 use crate::jobs::{self, Job, Priority};
-use crate::search::State as Model;
+use crate::ml::State as Model;
 use crate::state::AppState;
 
 #[utoipa::path(
@@ -94,7 +94,7 @@ pub(in crate::api) async fn download(
 
 async fn describe(state: &AppState) -> Result<SmartSearch, Error> {
     let search = state.search();
-    let model = search.models().set().id;
+    let model = search.set().id;
     let (enabled, (indexed, total)) = state
         .store()
         .read(move |conn| {

@@ -87,17 +87,18 @@ impl std::error::Error for Failure {}
 
 impl Worker {
     /// `program` is the `elea-ml` binary; each model it runs uses up to `threads` threads.
+    #[must_use]
     pub fn new(program: PathBuf, threads: NonZeroUsize) -> Self {
         Self { shared: Arc::new(Shared { program, threads, state: Mutex::new(State::default()) }) }
     }
 
     /// Why the last process stopped or the last call failed, until a call succeeds.
-    pub fn last_error(&self) -> Option<String> {
+    pub(crate) fn last_error(&self) -> Option<String> {
         self.shared.lock().last_error.clone()
     }
 
     /// Runs `call` and returns the embedding, failing after `timeout`.
-    pub async fn embed(&self, call: Call, timeout: Duration) -> Result<Vec<f32>, Failure> {
+    pub(crate) async fn embed(&self, call: Call, timeout: Duration) -> Result<Vec<f32>, Failure> {
         let result = self.run(call, timeout).await.and_then(|outcome| match outcome {
             Outcome::Embedding { values } => Ok(values),
             _ => Err(Failure::Runtime("it did not answer with an embedding".to_owned())),
@@ -234,13 +235,13 @@ impl Worker {
 
     /// The id of the running process.
     #[cfg(test)]
-    pub fn pid(&self) -> Option<u32> {
+    pub(crate) fn pid(&self) -> Option<u32> {
         self.shared.lock().process.as_ref().and_then(|process| process.pid)
     }
 
     /// Kills the running process as a crash would.
     #[cfg(test)]
-    pub fn crash_for_test(&self) {
+    pub(crate) fn crash_for_test(&self) {
         let pid = self.pid().expect("a running process");
         let killed = std::process::Command::new("kill").args(["-KILL", &pid.to_string()]).status().expect("kill");
         assert!(killed.success());
