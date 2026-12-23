@@ -94,8 +94,9 @@ fn fill(conn: &Connection) -> rusqlite::Result<()> {
     )?;
     let mut blob = conn.prepare("INSERT INTO blobs (sha256, size, created_at) VALUES (?1, 1, 0)")?;
     let mut resource = conn.prepare(
-        "INSERT INTO resources (id, asset_id, blob_sha256, role, metadata, metadata_version, kind, created_at) \
-         VALUES (?1, ?1, ?2, 'photo', '{}', 1, 'image', 0)",
+        "INSERT INTO resources (id, asset_id, blob_sha256, role, metadata, metadata_version, kind, created_at, \
+           original_filename, camera_make, camera_model) \
+         VALUES (?1, ?1, ?2, 'photo', '{}', 1, 'image', 0, ?3, 'FUJIFILM', iif(?4 % 2 = 0, 'X-T5', 'X100VI'))",
     )?;
     let mut primary = conn.prepare("UPDATE assets SET primary_resource_id = id WHERE id = ?1")?;
     let mut random = 0x2545_f491_u32;
@@ -111,7 +112,12 @@ fn fill(conn: &Connection) -> rusqlite::Result<()> {
         let id = Uuid::now_v7();
         asset.execute((id.to_string(), &library, &user, photo))?;
         blob.execute([format!("{photo:064x}")])?;
-        resource.execute((id.to_string(), format!("{photo:064x}")))?;
+        resource.execute((
+            id.to_string(),
+            format!("{photo:064x}"),
+            format!("IMG_{:04}.HEIC", photo % 10_000),
+            photo,
+        ))?;
         primary.execute([id.to_string()])?;
         let lines: Vec<Line> = (0..if photo % WITH_TEXT == 0 { WORDS / 5 } else { 0 })
             .map(|line| Line {
@@ -133,21 +139,30 @@ async fn finds_words_in_two_hundred_thousand_photos() {
     let app = TestApp::new();
     let anna = app.sign_up("anna", false).await;
     app.store().write(|tx| Ok::<_, Error>(fill(tx)?)).await.expect("filled");
-    let size = "SELECT sum(pgsize) FROM dbstat WHERE name LIKE 'photo_%' OR name LIKE 'sqlite_autoindex_photo_texts%'";
-    println!("{} bytes for each photo with text", app.query_i64(size, []).await / i64::from(PHOTOS / WITH_TEXT));
+    let size = "SELECT sum(pgsize) FROM dbstat WHERE name LIKE '%photo_texts%' OR name LIKE '%asset_words%' \
+                  OR name LIKE 'search_index%'";
+    println!("{} bytes for each photo", app.query_i64(size, []).await / i64::from(PHOTOS));
     let user: Uuid = anna.id.parse().expect("an id");
-    for (text, beginnings) in [("wort1", false), ("wort1", true), ("wort1 wort2", false), ("wort39999", false)] {
-        let started = Instant::now();
-        let found = app
-            .store()
-            .read(move |conn| {
-                let libraries = Libraries::of(conn, user, elea_protocol::TimelineScope::All)?;
-                let expression = Query::new(text).expect("a query").expression(beginnings);
-                let filter = Filter { archived: false, favourites: false, place: None, people: Vec::new() };
-                Ok::<_, Error>(db::timeline::saying(conn, libraries, &filter, Bounds::default(), expression, 1000)?)
-            })
-            .await
-            .expect("found");
-        println!("{text:?}, beginnings {beginnings}: {} in {:.1?}", found.len(), started.elapsed());
+    for text in ["wort1", "wort1 wort2", "wort39999", "IMG_1234", "IMG", "X-T5", "Fuji", "IMG Fuji"] {
+        let query = Query::new(text).expect("a query");
+        for (kind, expression) in [
+            ("whole", Some(query.expression(true, false))),
+            ("beginnings", Some(query.expression(true, true))),
+            ("beside the camera", query.beside_camera(true)),
+            ("camera", Some(query.by_camera())),
+        ] {
+            let Some(expression) = expression else { continue };
+            let started = Instant::now();
+            let found = app
+                .store()
+                .read(move |conn| {
+                    let libraries = Libraries::of(conn, user, elea_protocol::TimelineScope::All)?;
+                    let filter = Filter { archived: false, favourites: false, place: None, people: Vec::new() };
+                    Ok::<_, Error>(db::timeline::saying(conn, libraries, &filter, Bounds::default(), expression, 1000)?)
+                })
+                .await
+                .expect("found");
+            println!("{text:?}, {kind}: {} in {:.1?}", found.len(), started.elapsed());
+        }
     }
 }

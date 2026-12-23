@@ -343,10 +343,12 @@ async fn no_request_beside_the_albums_reaches_its_photos() {
     let guess = Uuid::now_v7();
     let before = house.state().await;
 
-    let text = json!({ "text": "secret letter", "scope": "all" });
-    house.tells_nothing("the search of text", &house.ben(Method::POST, "/api/search", Some(&text)).await);
-    let annas = house.app.send(request(Method::POST, "/api/search").session(&house.anna).json(&text)).await;
-    assert_eq!(annas.json()["texts"][0]["rows"][0]["parts"][0]["text"], "Secret letter", "it does tell Anna");
+    for text in ["secret letter", "Secret.jpg", "Nikon"] {
+        let text = json!({ "text": text, "scope": "all" });
+        house.tells_nothing("the search of words", &house.ben(Method::POST, "/api/search", Some(&text)).await);
+        let annas = house.app.send(request(Method::POST, "/api/search").session(&house.anna).json(&text)).await;
+        assert_ne!(annas.json()["texts"], json!([]), "{text}: it does tell Anna");
+    }
     let search = json!({ "text": "red", "scope": "all" });
     let found = house.ben(Method::POST, "/api/search", Some(&search)).await;
     assert_eq!(found.status, StatusCode::OK, "{:?}", found.body);

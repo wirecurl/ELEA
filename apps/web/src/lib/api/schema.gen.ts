@@ -4107,6 +4107,11 @@ export interface components {
                 [key: string]: components["schemas"]["Adjustments"];
             };
         };
+        /**
+         * @description Where a row of text is from.
+         * @enum {string}
+         */
+        FoundIn: "caption" | "fileName" | "photo" | "camera";
         FoundPart: {
             /** @description Whether it is what was looked for. */
             found: boolean;
@@ -4116,12 +4121,13 @@ export interface components {
         FoundRow: {
             /** @description One after the other they are the row, with its spaces. */
             parts: components["schemas"]["FoundPart"][];
+            source: components["schemas"]["FoundIn"];
         };
-        /** @description The rows of text in a photo that hold what was looked for. */
+        /** @description The rows of text of an asset that hold what was looked for. */
         FoundText: {
             /** Format: uuid */
             assetId: string;
-            /** @description The first few, as they are read. */
+            /** @description The first few: of its caption, the name of its file, the text in it and the name of its camera. */
             rows: components["schemas"]["FoundRow"][];
         };
         Gone: {
@@ -5636,7 +5642,8 @@ export interface components {
             year: number;
         };
         /**
-         * @description A search of the assets a user sees by what they show and by the text in them. The filters narrow it like the
+         * @description A search of the assets a user sees by what they show, the text in them, their captions, the names of their files and
+         *     the cameras that took them. The filters narrow it like the
          *     timeline's.
          */
         SearchQuery: {
@@ -5677,14 +5684,15 @@ export interface components {
             to?: string | null;
         };
         /**
-         * @description The assets that match a search, the best match first: those that say every word of it, then those that show it. A
-         *     stack shows as its best match.
+         * @description The assets that match a search, the best match first: those that have every word of it in their text, caption or
+         *     file names, then those that show it, then those that have it only with the name of their camera. A stack shows as
+         *     its best match.
          */
         SearchResults: {
             assets: components["schemas"]["TimelineAsset"][];
             /** @description Whether what the photos show was searched, too. */
             pictures?: components["schemas"]["PictureSearch"];
-            /** @description The text for which those among `assets` were found that say what was looked for. */
+            /** @description The words for which those among `assets` were found that have what was looked for. */
             texts?: components["schemas"]["FoundText"][];
             /**
              * Format: int32
@@ -6516,6 +6524,7 @@ export type FaceSelection = components['schemas']['FaceSelection'];
 export type FacesOfPerson = components['schemas']['FacesOfPerson'];
 export type FavouriteChange = components['schemas']['FavouriteChange'];
 export type FittedStyles = components['schemas']['FittedStyles'];
+export type FoundIn = components['schemas']['FoundIn'];
 export type FoundPart = components['schemas']['FoundPart'];
 export type FoundRow = components['schemas']['FoundRow'];
 export type FoundText = components['schemas']['FoundText'];
@@ -17002,7 +17011,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The assets of the scope that say or show what the text describes and pass the filters, the best match first. While one of the two cannot be searched, those the other finds */
+            /** @description The assets of the scope that have the words of the text or show what it describes and pass the filters, the best match first. While what they show cannot be searched, those with the words */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -17038,7 +17047,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description No text was found, and `search_disabled`, or `search_not_ready` while the model is not in place */
+            /** @description No words were found, and `search_disabled`, or `search_not_ready` while the model is not in place */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -17047,7 +17056,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description No text was found, and `search_unavailable`: the model cannot run now */
+            /** @description No words were found, and `search_unavailable`: the model cannot run now */
             503: {
                 headers: {
                     [name: string]: unknown;

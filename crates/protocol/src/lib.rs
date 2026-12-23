@@ -2124,7 +2124,8 @@ pub struct MemoryAssets {
     pub has_more: bool,
 }
 
-/// A search of the assets a user sees by what they show and by the text in them. The filters narrow it like the
+/// A search of the assets a user sees by what they show, the text in them, their captions, the names of their files and
+/// the cameras that took them. The filters narrow it like the
 /// timeline's.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -2161,15 +2162,16 @@ pub struct SearchQuery {
     pub limit: Option<u32>,
 }
 
-/// The assets that match a search, the best match first: those that say every word of it, then those that show it. A
-/// stack shows as its best match.
+/// The assets that match a search, the best match first: those that have every word of it in their text, caption or
+/// file names, then those that show it, then those that have it only with the name of their camera. A stack shows as
+/// its best match.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct SearchResults {
     pub assets: Vec<TimelineAsset>,
     /// How many match in all.
     pub total: u32,
-    /// The text for which those among `assets` were found that say what was looked for.
+    /// The words for which those among `assets` were found that have what was looked for.
     #[serde(default)]
     pub texts: Vec<FoundText>,
     /// Whether what the photos show was searched, too.
@@ -2191,12 +2193,12 @@ pub enum PictureSearch {
     Unavailable,
 }
 
-/// The rows of text in a photo that hold what was looked for.
+/// The rows of text of an asset that hold what was looked for.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct FoundText {
     pub asset_id: Uuid,
-    /// The first few, as they are read.
+    /// The first few: of its caption, the name of its file, the text in it and the name of its camera.
     pub rows: Vec<FoundRow>,
 }
 
@@ -2204,8 +2206,20 @@ pub struct FoundText {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct FoundRow {
+    pub source: FoundIn,
     /// One after the other they are the row, with its spaces.
     pub parts: Vec<FoundPart>,
+}
+
+/// Where a row of text is from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub enum FoundIn {
+    Caption,
+    FileName,
+    /// It is written in the photo.
+    Photo,
+    Camera,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]

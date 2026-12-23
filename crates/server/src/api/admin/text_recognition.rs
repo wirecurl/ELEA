@@ -223,7 +223,7 @@ mod tests {
         let body = delete(&app, &admin).await.json();
         assert_eq!((&body["enabled"], &body["read"], &body["withText"]), (&json!(false), &json!(0), &json!(0)));
         let left = "SELECT (SELECT count(*) FROM photo_texts) \
-                    + (SELECT count(*) FROM photo_words WHERE photo_words MATCH 'latte')";
+                    + (SELECT count(*) FROM search_index WHERE search_index MATCH 'latte')";
         assert_eq!(app.query_i64(left, []).await, 0);
     }
 

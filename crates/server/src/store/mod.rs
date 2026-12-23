@@ -12,6 +12,7 @@ use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::time::Duration;
 
 use rusqlite::backup::{Backup, StepResult};
+use rusqlite::functions::FunctionFlags;
 use rusqlite::{Connection, OpenFlags, Transaction, TransactionBehavior};
 
 mod migrate;
@@ -174,6 +175,13 @@ fn open_reader(path: &Path) -> Result<Connection, Error> {
 fn configure(conn: &Connection) -> Result<(), Error> {
     conn.pragma_update(None, "foreign_keys", true)?;
     conn.busy_timeout(BUSY_TIMEOUT)?;
+    // The triggers of `asset_words` call it.
+    conn.create_scalar_function(
+        "words_of",
+        1,
+        FunctionFlags::SQLITE_UTF8 | FunctionFlags::SQLITE_DETERMINISTIC | FunctionFlags::SQLITE_INNOCUOUS,
+        |context| Ok(context.get::<Option<String>>(0)?.as_deref().and_then(crate::text::words_of)),
+    )?;
     Ok(())
 }
 

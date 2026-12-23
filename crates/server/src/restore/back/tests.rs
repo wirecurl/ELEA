@@ -1179,7 +1179,7 @@ async fn text_comes_back_with_its_photo_and_deleted_text_stays_deleted() {
     // Its text takes the place the other one had.
     let since = page(&app, &anna, dir.path(), &["TANNE"]).await;
     read(&app).await;
-    let hits = "SELECT count(*) FROM photo_words WHERE photo_words MATCH 'latte OR tanne'";
+    let hits = "SELECT count(*) FROM search_index WHERE search_index MATCH 'latte OR tanne'";
     assert_eq!(app.query_i64(hits, []).await, 1);
 
     go_back(&app, &anna, &before).await;
@@ -1393,6 +1393,7 @@ async fn every_table_is_decided_about() {
         "album_assets",
         "albums",
         "asset_keys",
+        "asset_words",
         "assets",
         "blobs",
         "dismissed_faces",

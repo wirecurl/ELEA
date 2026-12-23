@@ -30,7 +30,7 @@ jiff.workspace = true
 jsonwebtoken.workspace = true
 reqwest.workspace = true
 roxmltree.workspace = true
-rusqlite = { workspace = true, features = ["backup"] }
+rusqlite = { workspace = true, features = ["backup", "functions"] }
 rustix.workspace = true
 serde.workspace = true
 serde_json.workspace = true

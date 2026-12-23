@@ -1,4 +1,4 @@
-//! What is written in photos, as `elea-ml` read it, and the full-text index over it, which the database keeps itself.
+//! What is written in photos, as `elea-ml` read it, and about them. The database keeps the full-text index over it itself.
 
 use std::collections::HashMap;
 
@@ -118,6 +118,38 @@ pub fn lines(conn: &Connection, assets: &[Uuid]) -> rusqlite::Result<HashMap<Uui
          WHERE t.words IS NOT NULL",
     )?;
     statement.query_map([ids], |row| Ok((uuid(row, 0)?, parsed(row, 1)?)))?.collect()
+}
+
+/// What names an asset.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Named {
+    pub caption: Option<String>,
+    /// Of the original files a user knows it by.
+    pub files: Vec<String>,
+    pub cameras: Vec<String>,
+}
+
+/// What names each of `assets`.
+pub fn named(conn: &Connection, assets: &[Uuid]) -> rusqlite::Result<HashMap<Uuid, Named>> {
+    let ids = serde_json::to_string(assets).map_err(|error| rusqlite::Error::ToSqlConversionFailure(error.into()))?;
+    // The files as in the view `file_words`. A model that names its maker stands alone, as in the apps.
+    let mut statement = conn.prepare(
+        "SELECT a.id, a.caption, r.original_filename, iif(instr(lower(r.camera_model), lower(r.camera_make)) = 1, \
+           r.camera_model, nullif(concat_ws(' ', r.camera_make, r.camera_model), '')) \
+         FROM json_each(?1) j JOIN assets a ON a.id = j.value LEFT JOIN resources r ON r.asset_id = a.id \
+           AND r.role IN ('photo', 'video', 'alternate_photo') \
+         ORDER BY r.id IS NOT a.primary_resource_id, r.id",
+    )?;
+    let mut named: HashMap<Uuid, Named> = HashMap::new();
+    let mut rows = statement.query([ids])?;
+    while let Some(row) = rows.next()? {
+        let entry = named.entry(uuid(row, 0)?).or_default();
+        entry.caption = row.get(1)?;
+        for (names, name) in [(&mut entry.files, row.get::<_, Option<String>>(2)?), (&mut entry.cameras, row.get(3)?)] {
+            names.extend(name.filter(|name| !names.contains(name)));
+        }
+    }
+    Ok(named)
 }
 
 fn parsed(row: &Row<'_>, index: usize) -> rusqlite::Result<Vec<Line>> {

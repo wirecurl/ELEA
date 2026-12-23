@@ -122,13 +122,21 @@ describe('search', () => {
           assetId: 'a',
           rows: [
             {
+              source: 'photo',
               parts: [
                 { text: 'Summe ', found: false },
                 { text: '12,99', found: true },
                 { text: ' EUR', found: false },
               ],
             },
-            { parts: [{ text: '12,99', found: true }] },
+            { source: 'photo', parts: [{ text: '12,99', found: true }] },
+          ],
+        },
+        {
+          assetId: 'b',
+          rows: [
+            { source: 'fileName', parts: [{ text: '12,99.jpg', found: true }] },
+            { source: 'camera', parts: [{ text: 'X-T5', found: false }] },
           ],
         },
       ],
@@ -141,7 +149,9 @@ describe('search', () => {
     expect(first.getAttribute('aria-label')).toContain(m.search_found_text({ text: 'Summe 12,99 EUR · 12,99' }))
     expect(first.textContent).toBe(m.search_found_text({ text: 'Summe 12,99 EUR · 12,99' }))
     expect([...first.querySelectorAll('mark')].map((mark) => mark.textContent)).toEqual(['12,99', '12,99'])
-    expect((await tile('b')).querySelector('mark')).toBeNull()
+    const both = `${m.search_found_file_name({ text: '12,99.jpg' })} · ${m.search_found_camera({ text: 'X-T5' })}`
+    expect((await tile('b')).textContent).toBe(both)
+    expect((await tile('c')).querySelector('mark')).toBeNull()
   })
 
   it.each<[PictureSearch, string]>([

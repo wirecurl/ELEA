@@ -17,7 +17,7 @@ use crate::ml::{Failure, ModelFiles, Package, Spec, Worker};
 
 pub use excerpt::excerpt;
 pub use query::Query;
-pub use words::indexed;
+pub use words::{indexed, words_of};
 
 /// PP-OCRv6: the tiny model finds the lines, the small one reads them in the languages written in Latin letters, in
 /// Chinese and in Japanese. `PaddlePaddle` publishes code and models under the Apache License 2.0.
@@ -74,6 +74,20 @@ pub struct Line {
     pub words: Vec<[f64; 2]>,
     /// Whether it stands beside the line before, in the same row.
     pub goes_on: bool,
+}
+
+impl Line {
+    /// The rows of a text from elsewhere, such as a caption, which has no place in the photo.
+    pub fn rows(text: &str) -> Vec<Self> {
+        let line = |text: &str| Self {
+            text: text.to_owned(),
+            confidence: 1.0,
+            corners: [[0.0; 2]; 4],
+            words: Vec::new(),
+            goes_on: false,
+        };
+        text.lines().map(line).collect()
+    }
 }
 
 /// The models and the process that runs them.

@@ -253,7 +253,7 @@ pub(crate) mod tests {
 
     /// How many rows the index finds for a word.
     async fn hits(app: &TestApp, word: &str) -> i64 {
-        app.query_i64("SELECT count(*) FROM photo_words WHERE photo_words MATCH ?1", [word.to_owned()]).await
+        app.query_i64("SELECT count(*) FROM search_index WHERE search_index MATCH ?1", [word.to_owned()]).await
     }
 
     async fn unreadable(app: &TestApp) -> i64 {

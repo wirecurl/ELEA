@@ -1,26 +1,26 @@
-//! What a photo found by its text says, for the results of a search.
+//! The text by which an asset was found, for the results of a search.
 
 use std::collections::BTreeSet;
 
-use elea_protocol::{FoundPart, FoundRow};
+use elea_protocol::{FoundIn, FoundPart, FoundRow};
 
 use super::{Line, Query};
 
-/// How many rows are shown of a photo.
+/// How many rows are shown of a text.
 const ROWS: usize = 3;
 /// How many words of a row are shown, and how many of them may stand before the first one found.
 const WORDS: usize = 12;
 const BEFORE: usize = 3;
 
-/// The first rows of `lines` with something `query` looks for.
-pub fn excerpt(query: &Query, lines: &[Line]) -> Vec<FoundRow> {
+/// The first rows of `lines`, which are from `source`, with something `query` looks for.
+pub fn excerpt(query: &Query, source: FoundIn, lines: &[Line]) -> Vec<FoundRow> {
     let found = query.found(lines);
     let numbered: Vec<(usize, &Line)> = lines.iter().enumerate().collect();
-    numbered.chunk_by(|_, (_, next)| next.goes_on).filter_map(|row| shortened(row, &found)).take(ROWS).collect()
+    numbered.chunk_by(|_, (_, next)| next.goes_on).filter_map(|row| shortened(row, source, &found)).take(ROWS).collect()
 }
 
 /// A row around the first word found in it, nothing when there is none.
-fn shortened(row: &[(usize, &Line)], found: &BTreeSet<(usize, usize)>) -> Option<FoundRow> {
+fn shortened(row: &[(usize, &Line)], source: FoundIn, found: &BTreeSet<(usize, usize)>) -> Option<FoundRow> {
     let words: Vec<(&str, bool)> = row
         .iter()
         .flat_map(|&(at, line)| {
@@ -50,7 +50,7 @@ fn shortened(row: &[(usize, &Line)], found: &BTreeSet<(usize, usize)>) -> Option
     if start + shown.len() < words.len() {
         add(" …", false);
     }
-    Some(FoundRow { parts })
+    Some(FoundRow { source, parts })
 }
 
 #[cfg(test)]
@@ -60,7 +60,7 @@ mod tests {
 
     /// The rows found for `text` in `texts`, with what was found in brackets.
     fn rows(text: &str, lines: &[Line]) -> Vec<String> {
-        excerpt(&Query::new(text).expect("a query"), lines)
+        excerpt(&Query::new(text).expect("a query"), FoundIn::Photo, lines)
             .into_iter()
             .map(|row| {
                 let part = |part: FoundPart| if part.found { format!("[{}]", part.text) } else { part.text };

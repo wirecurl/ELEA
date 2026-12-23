@@ -5,8 +5,10 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use elea_media::MediaKind;
 use elea_protocol::{
-    AssetKind, ErrorBody, FoundText, Paging, PictureSearch, SearchQuery, SearchResults, TimelineAsset,
+    AssetKind, ErrorBody, FoundIn, FoundRow, FoundText, Paging, PictureSearch, SearchQuery, SearchResults,
+    TimelineAsset,
 };
+use rusqlite::Connection;
 use time::Date;
 use uuid::Uuid;
 
@@ -20,14 +22,16 @@ use crate::jobs::search::{refresh, repair};
 use crate::ml::Failure;
 use crate::search::Scope;
 use crate::state::AppState;
-use crate::text;
+use crate::text::{self, Line};
 
 /// The longest search text, in characters.
 pub(super) const MAX_TEXT: usize = 300;
 /// How many of the closest assets are scored exactly.
 const CANDIDATES: usize = 1000;
-/// How many assets are found by their text, the newest ones.
+/// How many assets are found by their words, and as many by their camera, the newest ones.
 const TEXTS: i64 = 1000;
+/// How many rows of text say why an asset was found.
+const ROWS: usize = 3;
 /// The most people a search asks for at once.
 const MAX_PEOPLE: usize = 10;
 
@@ -39,15 +43,15 @@ const MAX_PEOPLE: usize = 10;
     security(("session" = []), ("device" = [])),
     request_body = SearchQuery,
     responses(
-        (status = OK, description = "The assets of the scope that say or show what the text describes and pass the \
-          filters, the best match first. While one of the two cannot be searched, those the other finds", body = SearchResults),
+        (status = OK, description = "The assets of the scope that have the words of the text or show what it describes and \
+          pass the filters, the best match first. While what they show cannot be searched, those with the words", body = SearchResults),
         (status = BAD_REQUEST, description = "`invalid_request`, `invalid_search_text` or `invalid_date_range`", body = ErrorBody),
         (status = UNAUTHORIZED, description = "`unauthenticated`", body = ErrorBody),
         (status = FORBIDDEN, description = "`origin_not_allowed`", body = ErrorBody),
-        (status = CONFLICT, description = "No text was found, and `search_disabled`, or `search_not_ready` while the model is \
+        (status = CONFLICT, description = "No words were found, and `search_disabled`, or `search_not_ready` while the model is \
           not in place",
           body = ErrorBody),
-        (status = SERVICE_UNAVAILABLE, description = "No text was found, and `search_unavailable`: the model cannot run now", body = ErrorBody),
+        (status = SERVICE_UNAVAILABLE, description = "No words were found, and `search_unavailable`: the model cannot run now", body = ErrorBody),
     )
 )]
 pub(super) async fn search(
@@ -95,14 +99,16 @@ pub(super) async fn search(
         .store()
         .read(move |conn| {
             let libraries = Libraries::of(conn, auth.user, query.scope)?;
-            let words = if db::settings::text_recognition_enabled(conn)? { words } else { None };
-            let saying = |beginnings: bool| match &words {
-                Some(words) => {
-                    db::timeline::saying(conn, libraries, &filter, bounds, words.expression(beginnings), TEXTS)
-                }
+            let photo = db::settings::text_recognition_enabled(conn)?;
+            let saying = |expression: Option<String>| match expression {
+                Some(expression) => db::timeline::saying(conn, libraries, &filter, bounds, expression, TEXTS),
                 None => Ok(Vec::new()),
             };
-            let (whole, begun) = (saying(false)?, saying(true)?);
+            let words = words.as_ref();
+            let whole = saying(words.map(|words| words.expression(photo, false)))?;
+            let mut begun = saying(words.map(|words| words.expression(photo, true)))?;
+            begun.extend(saying(words.and_then(|words| words.beside_camera(photo)))?);
+            let taken = saying(words.map(text::Query::by_camera))?;
             let similar = match &vector {
                 Ok(vector) => {
                     let scope = Scope {
@@ -121,20 +127,16 @@ pub(super) async fn search(
                 }
                 Err(_) => Vec::new(),
             };
-            let said: HashSet<Uuid> = whole.iter().chain(&begun).map(|asset| asset.id).collect();
-            let found = arranged(whole, begun, similar);
+            let said: HashSet<Uuid> = whole.iter().chain(&begun).chain(&taken).map(|asset| asset.id).collect();
+            let found = arranged(whole, begun, similar, taken);
             let total = u32::try_from(found.len()).map_err(Error::internal)?;
             let offset = usize::try_from(window.offset).unwrap_or(usize::MAX);
             let assets: Vec<TimelineAsset> = found.into_iter().skip(offset).take(usize::from(window.limit)).collect();
             let ids: Vec<Uuid> = assets.iter().map(|asset| asset.id).filter(|id| said.contains(id)).collect();
-            let lines = db::texts::lines(conn, &ids)?;
-            let texts = ids
-                .into_iter()
-                .filter_map(|id| {
-                    let rows = text::excerpt(words.as_ref()?, lines.get(&id)?);
-                    Some(FoundText { asset_id: id, rows })
-                })
-                .collect();
+            let texts = match words {
+                Some(words) => found_texts(conn, words, photo, ids)?,
+                None => Vec::new(),
+            };
             Ok::<_, Error>(SearchResults { assets, total, texts, pictures })
         })
         .await?;
@@ -171,13 +173,42 @@ async fn embedded(state: &AppState, text: &str) -> Result<Result<Arc<[f32]>, Pic
 }
 
 /// Every asset and stack once: those that say every word, then those that look similar, then those with words that
-/// only begin like it. Without a whole word the beginnings are what somebody typing means, so they come first.
-fn arranged(whole: Vec<TimelineAsset>, begun: Vec<TimelineAsset>, similar: Vec<TimelineAsset>) -> Vec<TimelineAsset> {
+/// only begin like it or are partly in the name of the camera. Without a whole word these are what somebody typing means,
+/// so they come first. Those found by their camera alone are last, as it may have taken most of the library.
+fn arranged(
+    whole: Vec<TimelineAsset>,
+    begun: Vec<TimelineAsset>,
+    similar: Vec<TimelineAsset>,
+    taken: Vec<TimelineAsset>,
+) -> Vec<TimelineAsset> {
     let [first, second, third] = if whole.is_empty() { [begun, similar, whole] } else { [whole, similar, begun] };
     let (mut assets, mut stacks) = (HashSet::new(), HashSet::new());
-    let mut found: Vec<TimelineAsset> = first.into_iter().chain(second).chain(third).collect();
+    let mut found: Vec<TimelineAsset> = first.into_iter().chain(second).chain(third).chain(taken).collect();
     found.retain(|asset| assets.insert(asset.id) && asset.stack.as_ref().is_none_or(|stack| stacks.insert(stack.id)));
     found
+}
+
+/// By which rows of text each of `assets` was found, the text in the photos included if `photo`.
+fn found_texts(
+    conn: &Connection,
+    words: &text::Query,
+    photo: bool,
+    assets: Vec<Uuid>,
+) -> rusqlite::Result<Vec<FoundText>> {
+    let mut lines = if photo { db::texts::lines(conn, &assets)? } else { HashMap::new() };
+    let mut named = db::texts::named(conn, &assets)?;
+    let of = |source: FoundIn, text: &str| text::excerpt(words, source, &Line::rows(text));
+    let first = |source: FoundIn, names: &[String]| names.iter().flat_map(|name| of(source, name)).next();
+    let found = |id: Uuid| {
+        let named = named.remove(&id).unwrap_or_default();
+        let mut rows: Vec<FoundRow> = named.caption.map(|caption| of(FoundIn::Caption, &caption)).unwrap_or_default();
+        rows.extend(first(FoundIn::FileName, &named.files));
+        rows.extend(lines.remove(&id).map(|lines| text::excerpt(words, FoundIn::Photo, &lines)).unwrap_or_default());
+        rows.extend(first(FoundIn::Camera, &named.cameras));
+        rows.truncate(ROWS);
+        (!rows.is_empty()).then_some(FoundText { asset_id: id, rows })
+    };
+    Ok(assets.into_iter().filter_map(found).collect())
 }
 
 pub(super) fn disabled() -> Error {
@@ -379,6 +410,120 @@ mod tests {
         })
     }
 
+    /// Gives the one file of an asset a name and a camera.
+    async fn named(app: &TestApp, asset: Uuid, name: &str, make: Option<&'static str>, model: &str) {
+        app.sql(
+            "UPDATE resources SET original_filename = ?2, camera_make = ?3, camera_model = ?4 WHERE asset_id = ?1",
+            (asset.to_string(), name.to_owned(), make, model.to_owned()),
+        )
+        .await;
+    }
+
+    /// The index holds what its table does, and the table what the assets say.
+    async fn index_is_sound(app: &TestApp) {
+        app.sql("INSERT INTO search_index (search_index, rank) VALUES ('integrity-check', 1)", []).await;
+        let outdated = "SELECT count(*) FROM assets a LEFT JOIN asset_words w ON w.asset_id = a.id \
+             LEFT JOIN file_words f ON f.asset_id = a.id LEFT JOIN photo_texts t ON t.asset_id = a.id \
+             WHERE w.id IS NULL OR (w.words, w.joined, w.caption, w.names, w.camera) \
+               IS NOT (t.words, t.joined, words_of(a.caption), f.names, f.camera)";
+        assert_eq!(app.query_i64(outdated, []).await, 0);
+        let rows = "SELECT (SELECT count(*) FROM asset_words) - (SELECT count(*) FROM assets)";
+        assert_eq!(app.query_i64(rows, []).await, 0);
+    }
+
+    #[tokio::test]
+    async fn photos_are_found_by_name_caption_and_camera_without_any_model() {
+        let app = TestApp::new();
+        app.sql("UPDATE settings SET smart_search_enabled = 0, text_recognition_enabled = 0", []).await;
+        let anna = app.sign_up("anna", false).await;
+        let dir = tempfile::tempdir().expect("directory");
+        let mut photos = Vec::new();
+        for (shade, name, make, model) in [
+            (0, "IMG_1234.HEIC", Some("Apple"), "iPhone 15 Pro"),
+            (90, "IMG_1235.JPG", Some("FUJIFILM"), "X-T5"),
+            (180, "Größe.jpg", Some("Canon"), "Canon EOS R5"),
+        ] {
+            let file = crate::testing::fixtures::picture(dir.path(), &format!("{shade}.jpg"), shade);
+            let photo = app.upload(&anna, "photo", &file).await;
+            named(&app, photo, name, make, model).await;
+            photos.push(photo);
+        }
+        let [phone, fuji, canon] = photos[..] else { panic!("three photos") };
+        let caption = json!({ "type": "setCaption", "assetId": canon, "caption": "Omas Geburtstag\nin Lörrach 1234" });
+        command(&app, &anna, &caption).await;
+        index_is_sound(&app).await;
+
+        for (text, expected) in [
+            ("IMG_1234", vec![phone]),
+            ("img1234.heic", vec![phone]),
+            ("IMG_12", vec![fuji, phone]),
+            ("groesse", vec![canon]),
+            ("X-T5", vec![fuji]),
+            ("xt5", vec![fuji]),
+            ("canon r5", vec![canon]),
+            ("geburtstag Loerrach", vec![canon]),
+            ("1234", vec![canon, phone]),
+            ("iphone 1234", vec![phone]),
+            ("xt5 1235", vec![fuji]),
+        ] {
+            assert_eq!(found(&app, &anna, text, &json!({})).await, expected, "{text}");
+        }
+        let nothing = search(&app, &anna, &json!({ "text": "Nikon", "scope": "all" })).await;
+        assert_eq!((nothing.status, nothing.error()), (StatusCode::CONFLICT, "search_disabled".to_owned()));
+
+        let why = async |text: &str| {
+            let results = search(&app, &anna, &json!({ "text": text, "scope": "all" })).await.json();
+            let sources = results["texts"][0]["rows"].as_array().expect("rows").iter().map(|row| row["source"].clone());
+            sources.zip(rows(&results, 0)).collect::<Vec<_>>()
+        };
+        assert_eq!(why("img_1234").await, [(json!("fileName"), "[IMG_1234.HEIC]".to_owned())]);
+        assert_eq!(why("x-t5").await, [(json!("camera"), "FUJIFILM [X-T5]".to_owned())]);
+        assert_eq!(
+            why("canon lörrach").await,
+            [(json!("caption"), "in [Lörrach] 1234".to_owned()), (json!("camera"), "[Canon] EOS R5".to_owned())]
+        );
+
+        command(&app, &anna, &json!({ "type": "setCaption", "assetId": canon, "caption": "" })).await;
+        named(&app, phone, "Renamed.heic", None, "Pixel 9").await;
+        index_is_sound(&app).await;
+        for text in ["geburtstag", "IMG_1234", "iphone"] {
+            assert_eq!(
+                search(&app, &anna, &json!({ "text": text, "scope": "all" })).await.status,
+                StatusCode::CONFLICT
+            );
+        }
+        for kind in ["trash", "deletePermanently"] {
+            command(&app, &anna, &json!({ "type": kind, "assetIds": [fuji] })).await;
+            assert_eq!(
+                search(&app, &anna, &json!({ "text": "X-T5", "scope": "all" })).await.status,
+                StatusCode::CONFLICT
+            );
+        }
+        index_is_sound(&app).await;
+    }
+
+    #[tokio::test]
+    async fn a_camera_comes_after_what_looks_similar_and_names_stay_in_their_library() {
+        let app = TestApp::new();
+        app.install_models();
+        let (anna, ben) = (app.sign_up("anna", false).await, app.sign_up("ben", false).await);
+        shared_with(&app, &anna, &[&ben]).await;
+        let dir = tempfile::tempdir().expect("directory");
+        let red = indexed(&app, &anna, dir.path(), "red").await;
+        let blue = indexed(&app, &anna, dir.path(), "blue").await;
+        let green = indexed(&app, &anna, dir.path(), "green").await;
+        named(&app, blue, "sky.jpg", Some("RED"), "Komodo").await;
+        named(&app, green, "red wine.jpg", None, "Pixel").await;
+
+        assert_eq!(found(&app, &anna, "red", &json!({})).await, [green, red, blue]);
+        assert_eq!(found(&app, &anna, "red sky", &json!({})).await.first(), Some(&blue));
+        assert_eq!(search(&app, &ben, &json!({ "text": "wine", "scope": "all" })).await.json()["texts"], json!([]));
+        assert_eq!(found(&app, &ben, "komodo", &json!({})).await, NONE);
+        move_to(&app, &anna, &[blue], "shared").await;
+        assert_eq!(found(&app, &ben, "komodo", &json!({})).await, [blue]);
+        index_is_sound(&app).await;
+    }
+
     #[tokio::test]
     async fn photos_are_found_by_what_they_say_and_the_results_tell_it() {
         let app = TestApp::new();
@@ -505,14 +650,15 @@ mod tests {
 
     #[test]
     fn whole_words_come_first_and_beginnings_last_unless_there_is_nothing_else() {
-        let order = |whole: &[u128], begun: &[u128], similar: &[u128]| -> Vec<u128> {
+        let order = |whole: &[u128], begun: &[u128], similar: &[u128], taken: &[u128]| -> Vec<u128> {
             // Four and five are in a stack.
             let assets = |ids: &[u128]| ids.iter().map(|&id| asset(id, id == 4 || id == 5)).collect();
-            arranged(assets(whole), assets(begun), assets(similar)).iter().map(|asset| asset.id.as_u128()).collect()
+            let found = arranged(assets(whole), assets(begun), assets(similar), assets(taken));
+            found.iter().map(|asset| asset.id.as_u128()).collect()
         };
-        assert_eq!(order(&[1], &[1, 2], &[2, 3, 1]), [1, 2, 3]);
-        assert_eq!(order(&[1], &[1, 2], &[3]), [1, 3, 2]);
-        assert_eq!(order(&[], &[2], &[3, 2]), [2, 3]);
-        assert_eq!(order(&[4], &[4, 5], &[5, 6]), [4, 6]);
+        assert_eq!(order(&[1], &[1, 2], &[2, 3, 1], &[]), [1, 2, 3]);
+        assert_eq!(order(&[1], &[1, 2], &[3], &[7, 1]), [1, 3, 2, 7]);
+        assert_eq!(order(&[], &[2], &[3, 2], &[]), [2, 3]);
+        assert_eq!(order(&[4], &[4, 5], &[5, 6], &[5]), [4, 6]);
     }
 }

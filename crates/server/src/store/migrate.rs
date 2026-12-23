@@ -60,6 +60,7 @@ pub(super) const MIGRATIONS: &[Migration] = &[
     migration!("0034_album_covers"),
     migration!("0035_photo_texts"),
     migration!("0036_guest_files"),
+    migration!("0037_search_words"),
 ];
 
 /// Brings the schema to `target` (at most `migrations.len()`), up or down one migration at a time.
@@ -99,7 +100,7 @@ mod tests {
     use rusqlite::types::Value;
 
     use super::{MIGRATIONS, Migration, migrate_to, version};
-    use crate::store::Error;
+    use crate::store::{Error, configure};
 
     fn schema(conn: &Connection) -> Vec<(String, String, Option<String>)> {
         let mut statement = conn
@@ -114,7 +115,7 @@ mod tests {
 
     fn database_at(target: usize) -> Connection {
         let mut conn = Connection::open_in_memory().expect("open");
-        conn.pragma_update(None, "foreign_keys", true).expect("foreign keys");
+        configure(&conn).expect("configure");
         migrate_to(&mut conn, MIGRATIONS, target).expect("migrate");
         conn
     }
@@ -358,6 +359,44 @@ mod tests {
         conn.execute("UPDATE albums SET cover_id = 'a'", []).expect("a cover");
         conn.execute("DELETE FROM assets", []).expect("deleted");
         assert_eq!(conn.query_row("SELECT cover_id FROM albums", [], |row| row.get::<_, Option<String>>(0)), Ok(None));
+    }
+
+    #[test]
+    fn what_is_there_already_is_found_after_going_up_and_down() {
+        let after =
+            MIGRATIONS.iter().position(|migration| migration.name.ends_with("_search_words")).expect("listed") + 1;
+        let mut conn = database_at(after - 1);
+        conn.execute_batch(
+            "INSERT INTO users (id, username, name, password_hash, is_admin, created_at, seq) \
+               VALUES ('u', 'anna', 'Anna', 'x', 1, 0, 1); \
+             INSERT INTO libraries (id, kind, owner_id, created_at, seq) VALUES ('l', 'personal', 'u', 0, 1); \
+             INSERT INTO assets (id, library_id, contributor_id, kind, camera_photo, created_at, seq, caption) \
+               VALUES ('a', 'l', 'u', 'image', 1, 0, 2, 'Käse'), ('b', 'l', 'u', 'image', 1, 0, 3, NULL); \
+             INSERT INTO blobs (sha256, size, created_at) VALUES (printf('%064d', 1), 1, 0), (printf('%064d', 2), 1, 0); \
+             INSERT INTO resources (id, asset_id, blob_sha256, role, original_filename, camera_model, created_at) \
+               VALUES ('r', 'a', printf('%064d', 1), 'photo', 'IMG_1.JPG', 'X-T5', 0), \
+                      ('s', 'a', printf('%064d', 2), 'sidecar', 'secret.xmp', NULL, 0); \
+             INSERT INTO photo_texts (asset_id, model, lines, words, joined, created_at) \
+               VALUES ('b', 'm', '[]', 'latte', '', 0);",
+        )
+        .expect("two assets");
+        let hits = |conn: &Connection, index: &str, word: &str| -> i64 {
+            let sql = format!("SELECT count(*) FROM {index} WHERE {index} MATCH ?1");
+            conn.query_row(&sql, [word], |row| row.get(0)).expect("hits")
+        };
+
+        migrate_to(&mut conn, MIGRATIONS, after).expect("up");
+        for word in ["kase", "\"img 1\"", "img1jpg", "xt5", "latte"] {
+            assert_eq!(hits(&conn, "search_index", word), 1, "{word}");
+        }
+        assert_eq!(hits(&conn, "search_index", "secret"), 0);
+        conn.execute_batch("INSERT INTO search_index (search_index, rank) VALUES ('integrity-check', 1)")
+            .expect("sound");
+
+        migrate_to(&mut conn, MIGRATIONS, after - 1).expect("down");
+        assert_eq!((hits(&conn, "photo_words", "latte"), hits(&conn, "photo_words", "kase")), (1, 0));
+        conn.execute("DELETE FROM photo_texts", []).expect("deleted");
+        assert_eq!(hits(&conn, "photo_words", "latte"), 0);
     }
 
     #[test]

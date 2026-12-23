@@ -902,12 +902,14 @@ numbers are links; a page opens only over `http` or `https`, and a row of digits
 written as one. A right click on text opens the menu of the browser, everywhere else that of the photo. After a search
 the words found are marked at once. While the original of an edited photo shows, the text is that of the original, with
 what a crop cut away; that of a photo edited on a phone shows none, since only the edited file was read. In the results
-of a search, a photo found by its text says so at its foot, and a line above says when only text was searched.
+of a search, a photo found by words says at its foot which and where they are from: the photo, its caption, the name of
+its file or its camera. A line above says when only these were searched.
 
 The server reads the text; an app needs none of it in its store, and the sync carries none.
 
-- **Searching:** the answer of the search says for which rows of text a photo was found. An app shows the first below the
-  photo or in place of its caption, with the found parts set off, and searches its own store by names as before.
+- **Searching:** the answer of the search says for which rows of text a photo was found and where each is from. An app
+  shows the first below the photo or in place of its caption, with the found parts set off, and searches its own store
+  by names as before.
 - **Selecting:** when a photo is opened, the app asks for its text and offers to show it if there are lines. It lays each word
   into its rectangle: the line runs from the first corner to the second and is as high as the way to the fourth; the
   words are parts of its length. The place moves with zoom, and an app that draws an edit the server has not drawn asks
@@ -1369,22 +1371,27 @@ Choices made when building stage 1, with the reason for each.
   goes when the photo is deleted for good, moves with it, is copied with it when a member leaves the shared library, and
   is in every snapshot; going back takes that of the snapshot, and what is missing is read again. The export leaves it
   out, since it can be made from the photo.
-- **Full-text index:** SQLite's FTS5 over the words, folded by the server: case, accents and umlauts are gone, ß is ss,
+- **Full-text index:** SQLite's FTS5 over the words of every photo and video, one column each for the text in it, its
+  caption, the names of its files and its cameras, folded by the server: case, accents and umlauts are gone, ß is ss,
   and digits are split at commas and points. A second column holds what belongs together: the groups of an IBAN or a phone
   number from each group on, words with signs in them and those broken at the end of a line. So `DE89370400440532013000`,
-  `3704 0044`, `12.99`, `Kaese` and `Krankenversicherung` find what is written another way. Every word has to be in the
-  photo; one of three letters or more also finds words that begin with it, but none is found from its middle. Triggers
-  keep the index with the table. A photo with 60 words takes 7 KB with its index. In 200,000 photos of which a fifth has
-  text, a word is found in 2 ms, and one that nearly all of them begin a word with in 0.5 s.
+  `3704 0044`, `12.99`, `Kaese` and `Krankenversicherung` find what is written another way, as `IMG_1234`, `img1234` and
+  `X-T5` do. Every word has to be there, wherever it is from; one of three letters or more also finds words that begin
+  with it, but none is found from its middle. Triggers keep the index with the tables, whoever writes to them. In
+  200,000 photos of which a fifth has 60 words in it, texts and index take 2 KB a photo. A word is found in 2 ms, a
+  camera that took all of them in 1 s, and `IMG`, with which all their names begin, in 2 s.
 - **Search API:** `POST /api/search` takes the text (1 to 300 characters), a scope and the timeline's filters
-  (photos or videos, favourites, archive, people, place, first and last day) and pages the results. Photos that say every
-  word of it come first, the newest before the others, then those that show it, then those with words that only begin
-  like it; when no photo has the whole words, those that begin like them lead. For the photos found by their text the
-  answer holds up to three rows of it, each split into what was found and what stands around it. When what photos show
-  cannot be searched, the answer says why beside the photos found by their text; without any it is the error
-  `search_disabled` while an admin has turned smart search off, which also stops downloads and indexing,
-  `search_not_ready` until the model is in place or `search_unavailable` when it cannot run. Album links never reach it. The web app searches from the header (`/` or Ctrl+K) and shows the results in the grid and viewer, with
-  each filter above them as a control of its own; the desktop app sends its search to the server when signed in to one.
+  (photos or videos, favourites, archive, people, place, first and last day) and pages the results. Photos with every
+  word of it in their text, caption or file name come first, the newest before the others, then those that show it, then
+  those with words that only begin like it or that have some of the words only in the name of their camera, as for
+  `canon wedding`; when no photo has the whole words, these lead. Those found by their camera alone are last, since it
+  may have taken most of the library. For the photos found by words the answer holds up to three rows of text, each with
+  where it is from and split into what was found and what stands around it. When what photos show cannot be searched, the
+  answer says why beside these photos; without any it is the error `search_disabled` while an admin has turned smart
+  search off, which also stops downloads and indexing, `search_not_ready` until the model is in place or
+  `search_unavailable` when it cannot run. Album links never reach it. The web app searches from the header (`/` or
+  Ctrl+K) and shows the results in the grid and viewer, with each filter above them as a control of its own; the desktop
+  app sends its search to the server when signed in to one.
 - **Text of a photo:** `GET /api/assets/{id}/text` answers with the lines and words at their place in the photo as edited,
   without the words the crop cut off, or in the untouched one with `original=true`, and marks the words `find` looks for as
   the search does. Only members of the library get it, `404` for everybody else. Album links and those an album is

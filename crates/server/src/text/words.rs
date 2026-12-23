@@ -43,6 +43,12 @@ pub fn indexed(lines: &[Line]) -> Option<Indexed> {
     })
 }
 
+/// What the full-text index gets of a caption, a file name or a camera, nothing when it holds no word.
+pub fn words_of(text: &str) -> Option<String> {
+    indexed(&Line::rows(text))
+        .map(|Indexed { words, joined }| if joined.is_empty() { words } else { words + " " + &joined })
+}
+
 /// The tokens of a text without lines.
 pub(super) fn split(text: &str) -> Vec<String> {
     let mut tokens = Vec::new();
@@ -146,6 +152,14 @@ pub(super) mod tests {
         assert_eq!(index.words, "kase grosse 12 99 東 京 abc");
         assert_eq!(indexed(&lines(&["€ --", "*"])), None);
         assert_eq!(indexed(&[]), None);
+    }
+
+    #[test]
+    fn names_are_found_by_their_parts_and_as_a_whole() {
+        assert_eq!(words_of("IMG_1234.HEIC").as_deref(), Some("img 1234 heic img1234heic"));
+        assert_eq!(words_of("FUJIFILM X-T5").as_deref(), Some("fujifilm x t5 xt5"));
+        assert_eq!(words_of("Größe\n\nzwei").as_deref(), Some("grosse zwei"));
+        assert_eq!((words_of(""), words_of(" – \n")), (None, None));
     }
 
     #[test]

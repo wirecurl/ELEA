@@ -13759,7 +13759,7 @@
         },
         "responses": {
           "200": {
-            "description": "The assets of the scope that say or show what the text describes and pass the filters, the best match first. While one of the two cannot be searched, those the other finds",
+            "description": "The assets of the scope that have the words of the text or show what it describes and pass the filters, the best match first. While what they show cannot be searched, those with the words",
             "content": {
               "application/json": {
                 "schema": {
@@ -13799,7 +13799,7 @@
             }
           },
           "409": {
-            "description": "No text was found, and `search_disabled`, or `search_not_ready` while the model is not in place",
+            "description": "No words were found, and `search_disabled`, or `search_not_ready` while the model is not in place",
             "content": {
               "application/json": {
                 "schema": {
@@ -13809,7 +13809,7 @@
             }
           },
           "503": {
-            "description": "No text was found, and `search_unavailable`: the model cannot run now",
+            "description": "No words were found, and `search_unavailable`: the model cannot run now",
             "content": {
               "application/json": {
                 "schema": {
@@ -19881,6 +19881,16 @@
           }
         }
       },
+      "FoundIn": {
+        "type": "string",
+        "description": "Where a row of text is from.",
+        "enum": [
+          "caption",
+          "fileName",
+          "photo",
+          "camera"
+        ]
+      },
       "FoundPart": {
         "type": "object",
         "required": [
@@ -19901,6 +19911,7 @@
         "type": "object",
         "description": "A row of text, shortened around what was found in it.",
         "required": [
+          "source",
           "parts"
         ],
         "properties": {
@@ -19910,12 +19921,15 @@
               "$ref": "#/components/schemas/FoundPart"
             },
             "description": "One after the other they are the row, with its spaces."
+          },
+          "source": {
+            "$ref": "#/components/schemas/FoundIn"
           }
         }
       },
       "FoundText": {
         "type": "object",
-        "description": "The rows of text in a photo that hold what was looked for.",
+        "description": "The rows of text of an asset that hold what was looked for.",
         "required": [
           "assetId",
           "rows"
@@ -19930,7 +19944,7 @@
             "items": {
               "$ref": "#/components/schemas/FoundRow"
             },
-            "description": "The first few, as they are read."
+            "description": "The first few: of its caption, the name of its file, the text in it and the name of its camera."
           }
         }
       },
@@ -23795,7 +23809,7 @@
       },
       "SearchQuery": {
         "type": "object",
-        "description": "A search of the assets a user sees by what they show and by the text in them. The filters narrow it like the\ntimeline's.",
+        "description": "A search of the assets a user sees by what they show, the text in them, their captions, the names of their files and\nthe cameras that took them. The filters narrow it like the\ntimeline's.",
         "required": [
           "text",
           "scope"
@@ -23883,7 +23897,7 @@
       },
       "SearchResults": {
         "type": "object",
-        "description": "The assets that match a search, the best match first: those that say every word of it, then those that show it. A\nstack shows as its best match.",
+        "description": "The assets that match a search, the best match first: those that have every word of it in their text, caption or\nfile names, then those that show it, then those that have it only with the name of their camera. A stack shows as\nits best match.",
         "required": [
           "assets",
           "total"
@@ -23904,7 +23918,7 @@
             "items": {
               "$ref": "#/components/schemas/FoundText"
             },
-            "description": "The text for which those among `assets` were found that say what was looked for."
+            "description": "The words for which those among `assets` were found that have what was looked for."
           },
           "total": {
             "type": "integer",

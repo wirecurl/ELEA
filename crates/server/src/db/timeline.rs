@@ -416,7 +416,7 @@ pub fn matching(
     narrowed(conn, libraries, filter, bounds, &source)
 }
 
-/// The newest `limit` assets whose text meets the full-text query `expression`, as [`matching`] takes them in.
+/// The newest `limit` assets whose words meet the full-text query `expression`, as [`matching`] takes them in.
 pub fn saying(
     conn: &Connection,
     libraries: Libraries,
@@ -425,9 +425,9 @@ pub fn saying(
     expression: String,
     limit: i64,
 ) -> rusqlite::Result<Vec<TimelineAsset>> {
-    // CROSS JOIN keeps SQLite to this order: the words, then the photos that say them.
-    let sql = "photo_words w CROSS JOIN photo_texts t ON t.id = w.rowid AND w.photo_words MATCH :given \
-               CROSS JOIN assets a ON a.id = t.asset_id";
+    // CROSS JOIN keeps SQLite to this order: the words, then the assets that have them.
+    let sql = "search_index i CROSS JOIN asset_words w ON w.id = i.rowid AND i.search_index MATCH :given \
+               CROSS JOIN assets a ON a.id = w.asset_id";
     narrowed(conn, libraries, filter, bounds, &Source { sql, given: expression, limit })
 }
 
