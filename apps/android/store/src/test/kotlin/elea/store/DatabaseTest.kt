@@ -386,7 +386,7 @@ class DatabaseTest {
             assertEquals(Area(0.25, 0.125, 0.2, 0.2) to false, face.place to face.isDrawnHere)
 
             val moved = Area(0.5, 0.5, 0.2, 0.2)
-            changes.enqueue(FaceChange.Move(7, moved, rendering = null))
+            changes.enqueue(FaceChange.Move(7, moved, geometry = null))
             mirror.apply(
                 parsed(
                     page(

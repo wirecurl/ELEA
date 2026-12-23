@@ -215,10 +215,10 @@ private class Rows(
     private val edit =
         connection.prepare(
             """
-            INSERT INTO edits (asset_id, settings, state, rendering_id, rendered)
-            VALUES (?1, ?2, ?3, ?4, iif(?3 = '$READY', ?2, NULL))
+            INSERT INTO edits (asset_id, settings, state, rendering_id, geometry_id, rendered)
+            VALUES (?1, ?2, ?3, ?4, ?5, iif(?3 = '$READY', ?2, NULL))
             ON CONFLICT (asset_id) DO UPDATE SET settings = excluded.settings, state = excluded.state,
-                rendering_id = excluded.rendering_id,
+                rendering_id = excluded.rendering_id, geometry_id = excluded.geometry_id,
                 rendered = iif(excluded.state <> '$READY' AND excluded.rendering_id IS edits.rendering_id,
                     edits.rendered, excluded.rendered)
             """,
@@ -359,7 +359,7 @@ private class Rows(
             if (it == null) {
                 noEdit.again(row.id)
             } else {
-                edit.again(row.id, it.settings.toString(), it.state, it.rendering?.id)
+                edit.again(row.id, it.settings.toString(), it.state, it.rendering?.id, it.rendering?.geometryId)
             }
         }
         noResources.again(key)

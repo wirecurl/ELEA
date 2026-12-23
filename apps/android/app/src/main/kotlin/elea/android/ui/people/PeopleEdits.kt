@@ -66,11 +66,11 @@ internal sealed interface PersonQuestion {
         val isShared: Boolean,
     ) : PersonQuestion
 
-    /** Whom the user framed at [place] in the photo with the key [photo], as its picture [rendering] shows it. */
+    /** Whom the user framed at [place] in the photo with the key [photo], as its picture [geometry] shows it. */
     data class Framed(
         val photo: Long,
         val place: Area,
-        val rendering: String?,
+        val geometry: String?,
         val isShared: Boolean,
     ) : PersonQuestion
 

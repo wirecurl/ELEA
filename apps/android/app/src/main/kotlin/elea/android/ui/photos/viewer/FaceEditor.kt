@@ -106,7 +106,7 @@ internal fun Framer(
     if (framing.face != null && start == null) return LaunchedEffect(framing) { state.endFraming() }
     val resources = LocalResources.current
     // In another picture, such as that of somebody else's edit, the face is elsewhere.
-    key(asset.rendering) {
+    key(asset.geometry) {
         FaceEditor(
             state,
             start,
@@ -116,10 +116,10 @@ internal fun Framer(
         ) { place ->
             val face = framing.face
             if (face == null) {
-                edits.ask(PersonQuestion.Framed(asset.key, place, asset.rendering, asset.isShared))
+                edits.ask(PersonQuestion.Framed(asset.key, place, asset.geometry, asset.isShared))
             } else {
                 val done = resources.getString(R.string.face_frame_moved)
-                edits.change(FaceChange.Move(face, place, asset.rendering), done, onDone = state::endFraming)
+                edits.change(FaceChange.Move(face, place, asset.geometry), done, onDone = state::endFraming)
             }
         }
     }

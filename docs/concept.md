@@ -1221,9 +1221,9 @@ Choices made when building stage 1, with the reason for each.
   from before until the server has answered, unless the asset was corrected again. The offset of a photo is chosen
   among those in use, named by their zones at that time of the year.
 - **Android frames of faces:** the place shown is written into the face, with the server's beside it, as with corrections.
-  A place counts for the picture it was made on only: once the photo shows another one, the queued frame is no longer
-  laid over it, and the server refuses it. The tags are laid out in the layout phase from where the photo is, so they
-  follow a zoom without composing anew.
+  A place counts only as long as the photo is turned and cropped as it was then, whatever becomes of its light: after
+  that the queued frame is no longer laid over it, and the server refuses it. The tags are laid out in the layout phase
+  from where the photo is, so they follow a zoom without composing anew.
 - **Android edits:** a queued edit keeps the settings each photo has after it, with those the app does not know as they
   came. Where the server's picture is not the one wanted, the app works out the size, sets the server's size, hash and
   motion aside and marks the photo as drawn by the phone; the files are made when somebody looks at them, under a

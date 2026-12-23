@@ -82,13 +82,14 @@ internal fun asset(
      "resources":$resources,"edit":$edit}
     """
 
-/** The edit of a photo, which shows the picture numbered [rendering] or, without one, its file. */
+/** The edit of a photo, which shows the picture numbered [rendering], cut as [geometry], or, without one, its file. */
 internal fun edit(
     state: String = "ready",
     rendering: Int? = null,
     settings: String = settings(quarterTurns = 1),
+    geometry: Int? = rendering,
 ) = """{"settings":$settings,"state":"$state","rendering":${rendering?.let {
-    """{"id":"${id(it)}","width":3,"height":4,"size":10}"""
+    """{"id":"${id(it)}","geometryId":${geometry?.let { name -> "\"${id(name)}\"" }},"width":3,"height":4,"size":10}"""
 }}}"""
 
 internal fun settings(

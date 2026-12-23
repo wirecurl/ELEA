@@ -19,15 +19,15 @@ public sealed interface Whose {
 }
 
 /**
- * What a user does to the frame of a face. A place is in the picture the photo shows, which is its file or the one the
- * server drew of an edit, by the id of that `rendering`: in another one it would be around something else.
+ * What a user does to the frame of a face. A place is in the picture the photo shows: that of its file or, by the
+ * `geometryId` of its `rendering`, the one the server turned or cropped. In another one it would be around something else.
  */
 public sealed class FaceChange {
     /** Marks a face in the photo with the key [photo] that nobody found, and says [whose] it is, if anybody knows. */
     public class Add(
         public val photo: Long,
         public val place: Area,
-        public val rendering: String?,
+        public val geometry: String?,
         public val whose: Whose?,
     ) : FaceChange()
 
@@ -35,7 +35,7 @@ public sealed class FaceChange {
     public class Move(
         public val face: Long,
         public val place: Area,
-        public val rendering: String?,
+        public val geometry: String?,
     ) : FaceChange()
 
     /** Says that the [face] with this key is none. */
@@ -56,18 +56,18 @@ public data class CutOut(
     val place: Area,
 )
 
-/** Where a [face] is after a queued change, in the picture [rendering]; nowhere without an [area]. */
+/** Where a [face] is after a queued change, in the picture [geometry]; nowhere without an [area]. */
 internal data class QueuedPlace(
     val face: String,
     val area: Area?,
-    val rendering: String?,
+    val geometry: String?,
 )
 
 /** A face before and after a change of its place, either null when there was or is none. */
 internal class Placed(
     val face: String,
     val asset: String,
-    val rendering: String?,
+    val geometry: String?,
     val before: Area?,
     val after: Area?,
     val drawn: Boolean,
@@ -103,10 +103,10 @@ private fun add(
     val asset =
         connection.query("SELECT id FROM assets WHERE key = ?", change.photo) { it.getText(0) }.firstOrNull()
             ?: return null
-    checkPicture(connection, asset, change.rendering)
+    checkPicture(connection, asset, change.geometry)
     val face = newId()
     checkFree(connection, asset, face, change.place)
-    val placed = Placed(face, asset, change.rendering, before = null, after = change.place, drawn = true)
+    val placed = Placed(face, asset, change.geometry, before = null, after = change.place, drawn = true)
     put(connection, placed, change.place)
     val command =
         insert(connection, Field.FACE, value = true, assetIds = listOf(asset), places = listOf(placed.queued()))
@@ -128,10 +128,10 @@ private fun move(
     change: FaceChange.Move,
 ): PeopleUndo? {
     val face = readPlaced(connection, change.face) ?: return null
-    checkPicture(connection, face.asset, change.rendering)
+    checkPicture(connection, face.asset, change.geometry)
     if (face.before == change.place) return null
     checkFree(connection, face.asset, face.face, change.place)
-    val placed = Placed(face.face, face.asset, change.rendering, face.before, change.place, face.drawn)
+    val placed = Placed(face.face, face.asset, change.geometry, face.before, change.place, face.drawn)
     val command = insert(connection, Field.FACE_PLACE, value = true, places = listOf(placed.queued()))
     applyToFaces(connection, listOf(face.face))
     return PeopleUndo(PeopleUndo.Means.Commands(listOf(PeopleUndo.Done(command, placed = placed))))
@@ -156,7 +156,7 @@ private fun dismiss(
     return PeopleUndo(PeopleUndo.Means.Commands(listOf(done)))
 }
 
-private fun Placed.queued() = QueuedPlace(face, after, rendering)
+private fun Placed.queued() = QueuedPlace(face, after, geometry)
 
 /** The face with this [key] as one about to go; null when there is none, or it has gone. */
 private fun readPlaced(
@@ -166,7 +166,7 @@ private fun readPlaced(
     connection
         .query(
             """
-            SELECT id, asset_id, e.rendering_id, drawn, "left", top, width, height
+            SELECT id, asset_id, e.geometry_id, drawn, "left", top, width, height
             FROM faces LEFT JOIN edits e USING (asset_id) WHERE key = ? AND NOT ${isGone("faces.id")}
             """,
             key,
@@ -174,7 +174,7 @@ private fun readPlaced(
             Placed(
                 face = it.getText(0),
                 asset = it.getText(1),
-                rendering = it.textOrNull(2),
+                geometry = it.textOrNull(2),
                 before = areaOf(it, 4),
                 after = null,
                 drawn = it.getLong(3) == 1L,
@@ -202,19 +202,19 @@ private fun put(
 private fun shows(
     connection: SQLiteConnection,
     asset: String,
-    rendering: String?,
+    geometry: String?,
 ): Boolean {
-    val shown = connection.query("SELECT rendering_id FROM edits WHERE asset_id = ?", asset) { it.textOrNull(0) }
-    return shown.firstOrNull() == rendering
+    val shown = connection.query("SELECT geometry_id FROM edits WHERE asset_id = ?", asset) { it.textOrNull(0) }
+    return shown.firstOrNull() == geometry
 }
 
 private fun checkPicture(
     connection: SQLiteConnection,
     asset: String,
-    rendering: String?,
+    geometry: String?,
 ) {
     // What the phone draws itself the server knows no places in.
-    if (!shows(connection, asset, rendering) || readRedrawn(connection, asset) != null) {
+    if (!shows(connection, asset, geometry) || readRedrawn(connection, asset) != null) {
         throw Impossible("picture_changed")
     }
 }
@@ -252,11 +252,11 @@ internal fun restored(
     if (now?.first != face.after) return null
     if (face.before == null) {
         // The server keeps a face it added that has a name by now.
-        return if (now?.second == null) QueuedPlace(face.face, area = null, face.rendering) else null
+        return if (now?.second == null) QueuedPlace(face.face, area = null, face.geometry) else null
     }
     // One that is gone from the server already needs a place to come back to, which another picture does not have.
-    put(connection, face, face.before.takeIf { shows(connection, face.asset, face.rendering) } ?: NOWHERE)
-    return QueuedPlace(face.face, face.before, face.rendering)
+    put(connection, face, face.before.takeIf { shows(connection, face.asset, face.geometry) } ?: NOWHERE)
+    return QueuedPlace(face.face, face.before, face.geometry)
 }
 
 /** The place of a face the picture shows nothing of. */
@@ -274,7 +274,7 @@ internal fun placeOf(
 ): QueuedPlace? =
     connection
         .query(
-            """SELECT face_id, rendering_id, "left", top, width, height FROM change_places WHERE change_id = ?""",
+            """SELECT face_id, geometry_id, "left", top, width, height FROM change_places WHERE change_id = ?""",
             change,
         ) { QueuedPlace(it.getText(0), if (it.isNull(2)) null else areaOf(it, 2), it.textOrNull(1)) }
         .firstOrNull()
@@ -298,7 +298,7 @@ internal class PlaceOverlay(
         """
         SELECT p."left", p.top, p.width, p.height
         FROM change_places p JOIN faces f ON f.id = p.face_id LEFT JOIN edits e ON e.asset_id = f.asset_id
-        WHERE p.face_id = ? AND p."left" IS NOT NULL AND p.rendering_id IS e.rendering_id
+        WHERE p.face_id = ? AND p."left" IS NOT NULL AND p.geometry_id IS e.geometry_id
         ORDER BY p.change_id DESC LIMIT 1
         """,
     )
@@ -357,6 +357,6 @@ internal fun JsonObjectBuilder.putFrame(change: QueuedChange) {
             put("width", it.width)
             put("height", it.height)
         }
-        place.rendering?.let { id -> put("renderingId", id) }
+        place.geometry?.let { id -> put("geometryId", id) }
     }
 }

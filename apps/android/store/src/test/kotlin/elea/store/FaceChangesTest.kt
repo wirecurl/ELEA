@@ -61,7 +61,7 @@ class FaceChangesTest {
     private fun add(
         whose: Whose? = null,
         at: Area = place,
-    ) = checkNotNull(changes.enqueue(FaceChange.Add(photo(1), at, rendering = null, whose)))
+    ) = checkNotNull(changes.enqueue(FaceChange.Add(photo(1), at, geometry = null, whose)))
 
     private fun added() = faces().single { it.isDrawnHere }
 
@@ -132,7 +132,7 @@ class FaceChangesTest {
     fun `a face the server does not take goes with all that was said about it, and is told once`() {
         val undo = add(Whose.New("Eve"))
         val face = added()
-        changes.enqueue(FaceChange.Move(face.face.key, elsewhere, rendering = null))
+        changes.enqueue(FaceChange.Move(face.face.key, elsewhere, geometry = null))
         changes.enqueue(PersonChange.Hide(checkNotNull(added().person).id, hidden = true))
         changes.enqueue(PersonChange.Assign(id(20), Faces.Of(longArrayOf(face.face.key))))
         assertEquals("place_taken", refuse("place_taken")?.code)
@@ -162,12 +162,12 @@ class FaceChangesTest {
     fun `a face is refused at once where there is one, or in another picture`() {
         fun refusal(change: FaceChange) = assertThrows(Impossible::class.java) { changes.enqueue(change) }.code
         val taken = Area(0.26, 0.13, 0.2, 0.2)
-        assertEquals("place_taken", refusal(FaceChange.Add(photo(1), taken, rendering = null, whose = null)))
+        assertEquals("place_taken", refusal(FaceChange.Add(photo(1), taken, geometry = null, whose = null)))
         assertEquals("picture_changed", refusal(FaceChange.Add(photo(1), place, drawn, whose = null)))
-        assertEquals("picture_changed", refusal(FaceChange.Add(photo(2), place, rendering = null, whose = null)))
+        assertEquals("picture_changed", refusal(FaceChange.Add(photo(2), place, geometry = null, whose = null)))
         assertEquals(
             "picture_changed",
-            refusal(FaceChange.Move(faces(2).first().face.key, place, rendering = null)),
+            refusal(FaceChange.Move(faces(2).first().face.key, place, geometry = null)),
         )
         assertNull("nothing is left of them", changes.next())
         assertEquals(1, faces().size)
@@ -181,7 +181,7 @@ class FaceChangesTest {
         changes.enqueue(FaceChange.Add(photo(2), place, drawn, whose = null))
         val face = faces(2).single { it.isDrawnHere }
         assertEquals(
-            """{"type":"addFace","faceId":"${face.id}","assetId":"${id(2)}","place":${json(place)},"renderingId":"$drawn"}""",
+            """{"type":"addFace","faceId":"${face.id}","assetId":"${id(2)}","place":${json(place)},"geometryId":"$drawn"}""",
             command(),
         )
         assertNull("cut away", faces(2).single { it.id == id(32) }.place)
@@ -193,9 +193,29 @@ class FaceChangesTest {
     }
 
     @Test
+    fun `a place stays right while only light and colour change`() {
+        val face = faces(2).single { it.id == id(31) }
+        changes.enqueue(FaceChange.Move(face.face.key, elsewhere, drawn))
+        sync(page(assets = listOf(asset(2, edit = edit(rendering = 0x901, geometry = 0x900)))))
+        assertEquals(elsewhere, faces(2).single { it.id == id(31) }.place)
+        assertNotNull(changes.enqueue(FaceChange.Move(face.face.key, place, drawn)))
+    }
+
+    @Test
+    fun `a photo with other light alone has the places of its file`() {
+        val lit = settings(more = ""","adjustments":{"exposure":1.0}""")
+        sync(page(assets = listOf(asset(1, edit = edit(rendering = 0x902, geometry = null, settings = lit)))))
+        changes.enqueue(FaceChange.Move(faceOf(30).face.key, elsewhere, geometry = null))
+        assertEquals(
+            """{"type":"moveFace","faceId":"${id(30)}","place":${json(elsewhere)}}""",
+            command(),
+        )
+    }
+
+    @Test
     fun `a moved frame is where it was put, whatever a page on its way says`() {
         val before = faceOf(30)
-        val undo = checkNotNull(changes.enqueue(FaceChange.Move(before.face.key, elsewhere, rendering = null)))
+        val undo = checkNotNull(changes.enqueue(FaceChange.Move(before.face.key, elsewhere, geometry = null)))
         assertEquals(elsewhere, faceOf(30).place)
         assertNotEquals("another place is another picture", before.face.version, faceOf(30).face.version)
         assertEquals("""{"type":"moveFace","faceId":"${id(30)}","place":${json(elsewhere)}}""", command())
@@ -207,7 +227,7 @@ class FaceChangesTest {
         assertTrue(changes.enqueue(undo))
         assertEquals(before, faceOf(30))
         assertEquals("undoPeopleEdit", next().command()["type"].toString().trim('"'))
-        assertNull(changes.enqueue(FaceChange.Move(before.face.key, checkNotNull(before.place), rendering = null)))
+        assertNull(changes.enqueue(FaceChange.Move(before.face.key, checkNotNull(before.place), geometry = null)))
         sent()
         sync(page(faces = listOf(face(30, asset = 1, person = 20))))
         assertEquals(before, faceOf(30))
@@ -216,7 +236,7 @@ class FaceChangesTest {
 
     @Test
     fun `a move that is refused puts the frame back where the server has it`() {
-        changes.enqueue(FaceChange.Move(faceOf(30).face.key, elsewhere, rendering = null))
+        changes.enqueue(FaceChange.Move(faceOf(30).face.key, elsewhere, geometry = null))
         sync(page(faces = listOf(face(30, asset = 1, person = 20, left = 0.3))))
         assertEquals(elsewhere, faceOf(30).place)
         assertEquals("face_not_drawn", refuse("face_not_drawn")?.code)
@@ -240,8 +260,8 @@ class FaceChangesTest {
     @Test
     fun `an undo leaves a frame alone that was moved since`() {
         val key = faceOf(30).face.key
-        val undo = checkNotNull(changes.enqueue(FaceChange.Move(key, elsewhere, rendering = null)))
-        changes.enqueue(FaceChange.Move(key, place, rendering = null))
+        val undo = checkNotNull(changes.enqueue(FaceChange.Move(key, elsewhere, geometry = null)))
+        changes.enqueue(FaceChange.Move(key, place, geometry = null))
         changes.enqueue(undo)
         assertEquals(place, faceOf(30).place)
     }
@@ -331,13 +351,13 @@ class FaceChangesTest {
 
     @Test
     fun `a photo tells which picture of its edit it shows`() {
-        fun rendering() = database.look { readAsset(it, photo(2)) }?.rendering
-        assertEquals(drawn, rendering())
+        fun geometry() = database.look { readAsset(it, photo(2)) }?.geometry
+        assertEquals(drawn, geometry())
         sync(page(assets = listOf(asset(2, edit = edit(state = "pending")))))
-        assertNull("not drawn yet", rendering())
+        assertNull("not drawn yet", geometry())
         sync(page(assets = listOf(asset(2, edit = edit(rendering = 0x901)))))
-        assertEquals(id(0x901), rendering())
+        assertEquals(id(0x901), geometry())
         sync(page(assets = listOf(asset(2))))
-        assertNull(rendering())
+        assertNull(geometry())
     }
 }

@@ -640,12 +640,12 @@ internal fun insert(
     connection.prepare("INSERT INTO change_edits (asset_id, change_id, settings) VALUES (?, ?, ?)").use { insert ->
         edits.forEach { (asset, settings) -> insert.again(asset, queued, settings?.text) }
     }
-    places.forEach { (face, area, rendering) ->
+    places.forEach { (face, area, geometry) ->
         connection.run(
             "INSERT INTO change_places VALUES (?, ?, ?, ?, ?, ?, ?)",
             face,
             queued,
-            rendering,
+            geometry,
             area?.left,
             area?.top,
             area?.width,

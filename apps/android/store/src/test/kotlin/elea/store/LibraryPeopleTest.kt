@@ -366,7 +366,7 @@ class LibraryPeopleTest {
             val photo = library.timeline(TimelineView.LIBRARY).first().key(0)
             val place = Area(0.6, 0.6, 0.2, 0.2)
             answers = { refusal(503, "unavailable") }
-            val undo = library.change(FaceChange.Add(photo, place, rendering = null, Whose.New("Eve")))
+            val undo = library.change(FaceChange.Add(photo, place, geometry = null, Whose.New("Eve")))
             assertNotNull(undo)
             val marked =
                 library
@@ -400,7 +400,7 @@ class LibraryPeopleTest {
                         .single()
                         .place,
                 )
-            assertNull(library.change(FaceChange.Add(photo, place, rendering = null, whose = null)))
+            assertNull(library.change(FaceChange.Add(photo, place, geometry = null, whose = null)))
             assertEquals("place_taken", library.refused.first().code)
             assertEquals(0, library.status.value.waiting)
         }

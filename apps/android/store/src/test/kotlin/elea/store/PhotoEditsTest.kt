@@ -368,7 +368,7 @@ class PhotoEditsTest {
     @Test
     fun `nobody is framed in a picture the server does not have`() {
         changes.enqueue(EditChange.Turn(1), keys(1))
-        val add = FaceChange.Add(key(1), Area(0.1, 0.1, 0.2, 0.2), rendering = null, whose = null)
+        val add = FaceChange.Add(key(1), Area(0.1, 0.1, 0.2, 0.2), geometry = null, whose = null)
         assertEquals("picture_changed", assertThrows(Impossible::class.java) { changes.enqueue(add) }.code)
     }
 

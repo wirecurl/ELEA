@@ -108,6 +108,8 @@ internal class SyncPage(
     @Serializable
     class Rendering(
         val id: String,
+        /** Stays while only light and colour change; missing when it is neither turned nor cropped. */
+        val geometryId: String? = null,
     )
 
     @Serializable

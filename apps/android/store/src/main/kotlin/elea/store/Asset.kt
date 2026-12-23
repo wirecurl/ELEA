@@ -86,8 +86,8 @@ public data class Asset(
     val isTimeQueued: Boolean = false,
     /** Where it was taken by a correction on its way to the server, which names the [place] then; null without one. */
     val queuedLocation: QueuedLocation? = null,
-    /** The id of the picture of its edit that the server shows; null when that shows its file. */
-    val rendering: String? = null,
+    /** Names the turn and crop of the picture the server shows; null when it is neither turned nor cropped. */
+    val geometry: String? = null,
     /** With what is on its way to the server; null when it is to show its file. */
     val edit: AssetEdit? = null,
     /** Whether the phone draws it itself, since the server has yet to. */
@@ -214,7 +214,7 @@ internal fun readAsset(
             """
             SELECT is_video, taken_at, offset_seconds, capture_source, width, height, $CAPTION, city, region,
                 country_code, l.kind = 'shared', l.name, u.name, ${Field.DISPLAY.shown}, primary_resource_id,
-                contributor_id IS ($OWNER), assets.id, e.rendering_id
+                contributor_id IS ($OWNER), assets.id, e.rendering_id, e.geometry_id
             FROM assets LEFT JOIN libraries l ON l.id = library_id LEFT JOIN users u ON u.id = contributor_id
                 LEFT JOIN edits e ON e.asset_id = assets.id $WITH_CAPTION
             WHERE key = ?
@@ -250,7 +250,7 @@ internal fun readAsset(
                 showsRaw = showsRaw,
                 isTimeQueued = isTimeQueued(connection, id),
                 queuedLocation = readQueuedLocation(connection, id),
-                rendering = rendering,
+                geometry = row.textOrNull(18),
                 edit = edit,
                 isRedrawn = redrawn != null,
                 lacksLight = redrawn?.isOfFile == true && edit?.isAdjusted == true,

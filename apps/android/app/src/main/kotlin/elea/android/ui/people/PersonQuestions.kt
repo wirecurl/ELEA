@@ -117,7 +117,7 @@ internal fun PersonQuestions(
 
         is PersonQuestion.Framed -> {
             val add = { whose: Whose ->
-                val change = FaceChange.Add(question.photo, question.place, question.rendering, whose)
+                val change = FaceChange.Add(question.photo, question.place, question.geometry, whose)
                 edits.change(change, resources.getString(R.string.face_added), onFramed)
             }
             WhoSheet(
