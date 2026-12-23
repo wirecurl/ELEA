@@ -8,20 +8,16 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsIgnoringVisibility
 import androidx.compose.foundation.layout.union
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
@@ -40,10 +36,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.liveRegion
-import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
@@ -139,9 +132,17 @@ internal fun BoxScope.ViewerBars(
         Column(Modifier, Arrangement.spacedBy(8.dp), Alignment.CenterHorizontally) {
             FloatingBar {
                 BarButton(R.drawable.lucide_x, stringResource(R.string.viewer_close)) { scope.launch { state.close() } }
-                Title(timeline, index, asset, labels, Modifier.weight(1f).padding(end = 16.dp))
+                Title(
+                    timeline,
+                    index,
+                    asset,
+                    labels,
+                    Modifier.weight(1f).padding(end = if (live == null) 16.dp else 8.dp),
+                )
+                if (live != null) LiveButton(live, playback)
             }
-            if (live != null) LiveBadge(live, playback)
+            val fails = live != null && playback?.phase == Playback.Phase.FAILED
+            Pill(if (fails) stringResource(R.string.viewer_live_failed) else null, fails = true)
             Pill(file?.let { unsavedText(LocalBackup.current, it.media) }, isLocal = true)
         }
     }
@@ -209,33 +210,19 @@ private fun Title(
 
 /** Says that the photo has motion and plays it once. */
 @Composable
-private fun LiveBadge(
+private fun LiveButton(
     live: LivePhoto,
     playback: Playback?,
 ) {
-    val fails = playback?.phase == Playback.Phase.FAILED
-    val waits = live.plays && playback?.isVisible != true && !fails
-    val plays = stringResource(R.string.viewer_live_play)
-    Button(
-        live::play,
-        Modifier.semantics {
-            if (fails) liveRegion = LiveRegionMode.Polite
-            onClick(plays, null)
-        },
-        colors =
-            ButtonDefaults.buttonColors(
-                MaterialTheme.colorScheme.inverseSurface,
-                MaterialTheme.colorScheme.inverseOnSurface,
-            ),
-        contentPadding = PaddingValues(start = 12.dp, end = 14.dp),
-    ) {
+    val waits = live.plays && playback?.isVisible != true && playback?.phase != Playback.Phase.FAILED
+    val label = stringResource(R.string.viewer_live_play)
+    // One button in both states, so that TalkBack stays on it.
+    IconButton(live::play, Modifier.semantics { contentDescription = label }) {
         if (waits) {
-            CircularProgressIndicator(Modifier.size(16.dp), LocalContentColor.current, 2.dp)
+            CircularProgressIndicator(Modifier.size(20.dp), LocalContentColor.current, 2.dp)
         } else {
-            EleaIcon(R.drawable.lucide_circle_dot_dashed, null, size = 16.dp)
+            EleaIcon(R.drawable.lucide_circle_dot_dashed, null)
         }
-        Spacer(Modifier.width(6.dp))
-        Text(stringResource(if (fails) R.string.viewer_live_failed else R.string.viewer_live))
     }
 }
 

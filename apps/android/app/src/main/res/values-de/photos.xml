@@ -56,7 +56,6 @@
     <string name="viewer_info">Informationen</string>
     <string name="viewer_toggle_controls">Bedienelemente ein- oder ausblenden</string>
     <string name="viewer_no_preview">Noch keine Vorschau. Sie wird gerade erstellt, oder die Datei lässt sich nicht anzeigen.</string>
-    <string name="viewer_live">Live</string>
     <string name="viewer_live_play">Live Photo abspielen</string>
     <string name="viewer_live_failed">Die Bewegung lässt sich gerade nicht abspielen.</string>
     <string name="video_play">Abspielen</string>
