@@ -22,8 +22,20 @@ class PlanTest {
     ) = plan(settings, waiting, left, rest).find { it.occasion == Occasion.LEFT }
 
     @Test
-    fun `asks for nothing while the backup is off`() {
-        assertEquals(emptyList<Wake>(), plan(BackupSettings(), null, Count(3, 3), Duration.ZERO))
+    fun `asks for nothing while the backup is off but for what was shared`() {
+        val off = BackupSettings()
+        assertEquals(emptyList<Wake>(), plan(off, null, nothing, Duration.ZERO))
+        assertEquals(listOf(Occasion.LEFT), plan(off, null, Count(3, 3), Duration.ZERO).map { it.occasion })
+        assertEquals(emptyList<Wake>(), plan(off, Waiting.SIGNED_OUT, Count(3, 3), Duration.ZERO))
+    }
+
+    @Test
+    fun `only what was shared goes without the backup or access to the phone's photos`() {
+        assertEquals(Lane.SHARED, BackupSettings().lane(null))
+        assertEquals(Lane.ALL, on.lane(null))
+        assertEquals(Lane.ALL, on.lane(Waiting.WIFI))
+        assertEquals(Lane.SHARED, on.lane(Waiting.MEDIA_ACCESS))
+        assertEquals(Lane.SHARED, on.lane(Waiting.LOCATION_ACCESS))
     }
 
     @Test
@@ -36,8 +48,12 @@ class PlanTest {
 
     @Test
     fun `new media does not wake what only the user can put right`() {
-        for (waiting in listOf(Waiting.SIGNED_OUT, Waiting.MEDIA_ACCESS, Waiting.LOCATION_ACCESS)) {
+        for (waiting in listOf(Waiting.SIGNED_OUT, Waiting.LOCAL_NETWORK)) {
             assertEquals(listOf(Occasion.ROUTINE), plan(on, waiting, Count(1, 0), Duration.ZERO).map { it.occasion })
+        }
+        for (waiting in listOf(Waiting.MEDIA_ACCESS, Waiting.LOCATION_ACCESS)) {
+            assertEquals(listOf(Occasion.ROUTINE), plan(on, waiting, nothing, Duration.ZERO).map { it.occasion })
+            assertEquals("what was shared goes", wifi, left(on, waiting, Count(1, 0))?.conditions)
         }
     }
 

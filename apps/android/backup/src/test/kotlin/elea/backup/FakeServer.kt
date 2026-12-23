@@ -108,6 +108,14 @@ internal class FakeServer {
                 check(request)
             }
 
+            path == "assets/move" -> {
+                MockResponse(204)
+            }
+
+            path == "commands" -> {
+                json(200, """{"id":"1","appliedAt":"2024-01-01T00:00:00Z"}""")
+            }
+
             path == "uploads" && request.headers["Upload-Complete"] == "?0" -> {
                 create(request)
             }

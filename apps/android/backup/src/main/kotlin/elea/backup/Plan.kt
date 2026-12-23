@@ -30,8 +30,12 @@ internal data class Wake(
     val delay: Duration = Duration.ZERO,
 )
 
+/** What may go up when a run ends in [waiting], or none is under way: without the backup only what was shared. */
+internal fun BackupSettings.lane(waiting: Waiting?): Lane =
+    if (on && waiting != Waiting.MEDIA_ACCESS && waiting != Waiting.LOCATION_ACCESS) Lane.ALL else Lane.SHARED
+
 /**
- * When to run again after a run ended in [waiting] with [left] files to go. Every wake-up counts: in the RARE standby
+ * When to run again after a run ended in [waiting] with [left] files of its [lane] to go. Every wake-up counts: in the RARE standby
  * bucket Android grants three a day off the charger, so none is spent on looking whether there is something to do.
  */
 internal fun plan(
@@ -41,14 +45,11 @@ internal fun plan(
     /** How long the server or the files left want to rest. */
     rest: Duration,
 ): List<Wake> {
-    if (!settings.on) return emptyList()
     val any = settings.conditions(MediaKind.entries)
-    val routine = Wake(Occasion.ROUTINE, any.copy(charging = true))
-    if (waiting in NEEDS_USER) return listOf(routine)
     return buildList {
-        add(routine)
-        add(Wake(Occasion.MEDIA, any))
-        if (left.all > 0) {
+        if (settings.on) add(Wake(Occasion.ROUTINE, any.copy(charging = true)))
+        if (settings.on && waiting !in NEEDS_USER) add(Wake(Occasion.MEDIA, any))
+        if (left.all > 0 && waiting != Waiting.SIGNED_OUT && waiting != Waiting.LOCAL_NETWORK) {
             val delay = if (waiting == Waiting.BATTERY_SAVER) BATTERY_SAVER_REST else maxOf(rest, SETTLE)
             add(Wake(Occasion.LEFT, settings.conditions(MediaKind.entries.filter { left.of(it) > 0 }), delay))
         }
@@ -56,8 +57,8 @@ internal fun plan(
 }
 
 /** Goes on with a run that Android ended together with the app. During a longer one it merely joins it. */
-internal fun fallback(settings: BackupSettings): Wake? =
-    if (settings.on) Wake(Occasion.LEFT, settings.conditions(MediaKind.entries), 1.minutes) else null
+internal fun fallback(settings: BackupSettings): Wake =
+    Wake(Occasion.LEFT, settings.conditions(MediaKind.entries), 1.minutes)
 
 private fun BackupSettings.conditions(kinds: Collection<MediaKind>) =
     Conditions(kinds.any(::overMobile), onlyWhileCharging)

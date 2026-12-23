@@ -199,6 +199,10 @@ public class Library private constructor(
             .distinctUntilChanged()
             .flowOn(Dispatchers.IO)
 
+    /** What the library holds of the files with these SHA-256 [hashes], in or out of the trash. */
+    public suspend fun known(hashes: List<String>): Map<String, KnownFile> =
+        withContext(Dispatchers.IO) { database.look { readKnown(it, hashes) } }
+
     /**
      * The file with a rendition of an asset, fetched when the phone does not have it and [fetch] allows; null when
      * there is none, such as before the server made it. Fails with an [ApiException] when the server cannot be asked.

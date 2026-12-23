@@ -19,6 +19,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
@@ -38,6 +39,8 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl
+import java.io.IOException
+import java.io.InputStream
 import kotlin.coroutines.CoroutineContext
 import kotlin.time.Duration
 
@@ -46,6 +49,8 @@ public data class BackupStatus(
     val photosLeft: Int,
     val videosLeft: Int,
     val bytesLeft: Long,
+    /** How many of the files left other apps handed over. */
+    val sharedLeft: Int,
     val photosBackedUp: Int,
     val videosBackedUp: Int,
     val failed: Int,
@@ -89,6 +94,7 @@ internal fun interface Notice {
 public class Backup internal constructor(
     private val record: Record,
     private val index: MediaIndex,
+    private val copies: Copies,
     device: Flow<DeviceState>,
     state: Flow<SessionState>,
     private val jobs: Jobs,
@@ -103,7 +109,7 @@ public class Backup internal constructor(
 
     private val chosen = MutableStateFlow(record.settings)
     private val scanner = Scanner(index, record)
-    private val engine = Engine(record, index, scanner, session, chosen, device, now, mayReach)
+    private val engine = Engine(record, index, copies, scanner, session, chosen, device, now, mayReach)
     private val run = SharedRun(scope) { withContext(io) { engine.run() } }
 
     /** Held while the record changes hands or Android is asked for jobs. */
@@ -133,13 +139,15 @@ public class Backup internal constructor(
             access,
         ) { (_, running, transfer), settings, device, session, access ->
             val last = record.lastRun
-            val left = record.left()
+            val lane = settings.lane(settings.missing(access))
+            val left = record.left(lane)
             val backedUp = record.backedUp()
-            val due = record.nextDueMillis(ALL)
+            val due = record.nextDueMillis(ALL, lane)
             BackupStatus(
                 photosLeft = left.photos,
                 videosLeft = left.videos,
-                bytesLeft = record.leftBytes(),
+                bytesLeft = record.leftBytes(lane),
+                sharedLeft = record.left(Lane.SHARED).all,
                 photosBackedUp = backedUp.photos,
                 videosBackedUp = backedUp.videos,
                 failed = record.failedCount(),
@@ -147,7 +155,7 @@ public class Backup internal constructor(
                 transfer = transfer,
                 waiting =
                     when {
-                        !settings.on || running -> {
+                        running || (!settings.on && left.all == 0) -> {
                             null
                         }
 
@@ -156,7 +164,7 @@ public class Backup internal constructor(
                         }
 
                         else -> {
-                            settings.missing(access)
+                            settings.missing(access).takeIf { settings.on }
                                 ?: Waiting.LOCAL_NETWORK.takeIf { !mayReach(session.api.server) }
                                 ?: idle(settings, device, left, resting = last.rest(due, now()))
                         }
@@ -174,6 +182,9 @@ public class Backup internal constructor(
             .conflate()
             .distinctUntilChanged()
             .flowOn(io)
+
+    /** Copies the app died over, or that nobody sent on their way. */
+    private val swept = scope.launch(io) { copies.keepOnly(record.sharedIds()) }
 
     init {
         scope.launch(io) {
@@ -199,6 +210,71 @@ public class Backup internal constructor(
     /** Sends the item [key] again although the server refused it, or all it refused. */
     public fun retry(key: MediaKey? = null) {
         launchCatchUp { record.retry(key) }
+    }
+
+    /**
+     * Copies what another app handed over and [open] reads, for that may work only for as long as the app is on the
+     * screen. A copy is to be [sent][send] or [dropped][drop].
+     */
+    public suspend fun take(
+        name: String?,
+        open: () -> InputStream,
+    ): Taken {
+        var taken: Taken = Taken.Refused.UNREADABLE
+        try {
+            withContext(io) {
+                swept.join()
+                try {
+                    taken = open().use { copies.take(name, it) { ensureActive() } }
+                } catch (_: IOException) {
+                    // Then it stays unreadable.
+                }
+            }
+        } catch (e: CancellationException) {
+            // Whoever asked never learns of a copy that was done just then.
+            (taken as? Taken.Copied)?.let { drop(listOf(it.file)) }
+            throw e
+        }
+        return taken
+    }
+
+    /**
+     * Has the copies of shared [files] uploaded to [target] as soon as the user's settings allow, also when the backup
+     * is off. Works to the end when whoever asked is gone; says false when nobody is signed in any more or the phone
+     * cannot keep it.
+     */
+    public suspend fun send(
+        files: List<SharedFile>,
+        target: ShareTarget,
+    ): Boolean =
+        scope
+            .async(io) {
+                control.withLock {
+                    if (record.user == null || !files.all { copies.has(it.id) }) return@withLock false
+                    try {
+                        record.share(files, target)
+                    } catch (e: SQLException) {
+                        Log.w(LOG_TAG, "cannot write the record", e)
+                        return@withLock false
+                    }
+                    catchUp(visibly = true)
+                    true
+                }
+            }.await()
+
+    /** Deletes copies that are not to be sent. */
+    public fun drop(files: List<SharedFile>) {
+        scope.launch(io) { files.forEach { copies.delete(it.id) } }
+    }
+
+    /** Gives up on the shared file [key] that the server refused. */
+    public fun discard(key: MediaKey) {
+        launchCatchUp {
+            record.files(key.volume, key.id).firstOrNull()?.takeIf { key.volume == SHARED_VOLUME }?.let {
+                record.forget(it.localId)
+                copies.delete(it.localId)
+            }
+        }
     }
 
     /** The folders with photos or videos the app may see, the camera's first and then by size. */
@@ -252,6 +328,7 @@ public class Backup internal constructor(
         jobs.cancelTransfer()
         run.stop()
         record.clear()
+        copies.keepOnly(emptySet())
         chosen.value = record.settings
         notice.show(null)
     }
@@ -270,17 +347,21 @@ public class Backup internal constructor(
         access.value = index.access()
         val settings = chosen.value
         val missing =
-            if (session.first() is SessionState.SignedIn) settings.missing(access.value) else Waiting.SIGNED_OUT
+            when {
+                session.first() !is SessionState.SignedIn -> Waiting.SIGNED_OUT
+                settings.on -> settings.missing(access.value)
+                else -> null
+            }
         // Whether the local network may be reached is for a run to find out.
         if (missing == null && record.toldOf != Waiting.LOCAL_NETWORK) tell(null)
         look(settings)
         if (access.value.locations) record.redoStripped()
         record.wake()
-        val left = record.left()
+        val lane = settings.lane(missing)
+        val left = record.left(lane)
         plan(missing, at = Duration.ZERO)
-        if (!settings.on || missing != null || left.all == 0) return
-        if (visibly || left.all > MANY || record.leftBytes() > MUCH) {
-            plan(settings, null, left, Duration.ZERO).find { it.occasion == Occasion.LEFT }?.let {
+        if (visibly || left.all > MANY || record.leftBytes(lane) > MUCH) {
+            plan(settings, missing, left, Duration.ZERO).find { it.occasion == Occasion.LEFT }?.let {
                 jobs.transfer(it.conditions)
             }
         }
@@ -304,7 +385,8 @@ public class Backup internal constructor(
     /** Has the rest taken up again should Android kill the app during the run; [finished] replaces it. */
     private suspend fun fallBack() =
         control.withLock {
-            if (synchronized(active) { Occasion.LEFT !in active }) fallback(chosen.value)?.let(jobs::schedule)
+            val goesOn = chosen.value.on || record.left(Lane.SHARED).all > 0
+            if (goesOn && synchronized(active) { Occasion.LEFT !in active }) jobs.schedule(fallback(chosen.value))
         }
 
     /** Asks for the next turn after a run for [occasion] ended in [waiting]. */
@@ -328,8 +410,9 @@ public class Backup internal constructor(
 
     /** Files dealt with and left, for the notification of a long transfer. */
     internal val progress: Flow<Progress> =
-        combine(record.revision, engine.done) { _, done -> Progress(done, record.left().all) }
-            .conflate()
+        combine(record.revision, engine.done) { _, done ->
+            Progress(done, record.left(chosen.value.lane(chosen.value.missing(access.value))).all)
+        }.conflate()
             .distinctUntilChanged()
             .flowOn(io)
 
@@ -347,8 +430,10 @@ public class Backup internal constructor(
         // Asking anew would end a job that runs.
         val running = synchronized(active) { active.toSet() }
 
+        val lane = settings.lane(waiting)
+
         fun wake(occasion: Occasion) =
-            plan(settings, waiting, record.left(), record.lastRun.rest(record.nextDueMillis(ALL), now()))
+            plan(settings, waiting, record.left(lane), record.lastRun.rest(record.nextDueMillis(ALL, lane), now()))
                 .find { it.occasion == occasion }
 
         if (Occasion.ROUTINE !in running) {
@@ -384,7 +469,7 @@ public class Backup internal constructor(
     private suspend fun tell(waiting: Waiting?) {
         // Signing out in the app is no news to the user, only that the server did it.
         val known = waiting == Waiting.SIGNED_OUT && session.first() == SessionState.SignedOut
-        val needed = waiting.takeIf { it in NEEDS_USER && !known }
+        val needed = waiting.takeIf { it in NEEDS_USER && !known && chosen.value.on }
         if (needed == record.toldOf) return
         record.toldOf = needed
         notice.show(needed)
@@ -400,6 +485,7 @@ public class Backup internal constructor(
             return Backup(
                 Record(BundledSQLiteDriver(), app.getDatabasePath("backup.db").path, System::currentTimeMillis),
                 MediaStoreIndex(app),
+                Copies(app.noBackupFilesDir.resolve("received")),
                 deviceState(app),
                 session,
                 AndroidJobs(app),

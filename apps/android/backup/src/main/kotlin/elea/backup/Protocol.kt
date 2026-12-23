@@ -60,6 +60,41 @@ internal data class Uploaded(
     val assetId: String,
 )
 
+@Serializable
+internal data class AssetMove(
+    val target: String,
+    val assetIds: List<String>,
+)
+
+/** A change the server applies once for its [id], a UUIDv7. */
+@Serializable
+internal data class CommandRequest(
+    val id: String,
+    val command: AlbumCommand,
+)
+
+@Serializable
+internal sealed interface AlbumCommand {
+    @Serializable
+    @SerialName("createAlbum")
+    data class Create(
+        val albumId: String,
+        val name: String,
+    ) : AlbumCommand
+
+    @Serializable
+    @SerialName("addToAlbum")
+    data class Add(
+        val albumId: String,
+        val assetIds: List<String>,
+    ) : AlbumCommand
+}
+
+@Serializable
+internal data class CommandResult(
+    val id: String,
+)
+
 /** What the server learns about a file besides its bytes. */
 internal data class FileFacts(
     val role: Role,
@@ -68,6 +103,8 @@ internal data class FileFacts(
     val createdMillis: Long,
     /** Null leaves it to the server, which looks for a camera in the file's metadata. */
     val cameraPhoto: Boolean?,
+    /** `personal` or `shared` where the user chose; null leaves it to the contribution rules. */
+    val library: String? = null,
 )
 
 /** `DCIM/` also takes screenshots and what other apps and real cameras bring; only the clear cases are stated. */

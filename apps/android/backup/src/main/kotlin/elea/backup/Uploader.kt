@@ -167,6 +167,7 @@ internal class Uploader(
             header("Elea-Filename", percentEncoded(facts.name))
             header("Elea-Created", Instant.ofEpochMilli(facts.createdMillis).toString())
             facts.cameraPhoto?.let { header("Elea-Camera-Photo", if (it) "?1" else "?0") }
+            facts.library?.let { header("Elea-Library", it) }
         }
 
     private class Part(

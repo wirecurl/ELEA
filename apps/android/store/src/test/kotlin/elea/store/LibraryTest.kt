@@ -621,4 +621,46 @@ class LibraryTest {
             media = { answer("<html>Sign in to the Wi-Fi</html>") }
             assertThrows(ApiException.Unexpected::class.java) { runBlocking { library.tile(Tile(3, 0, 0)) } }
         }
+
+    @Test
+    fun `knows which files it holds, and where`() =
+        test { library ->
+            val (mine, both, gone, clip) = List(4) { "%064x".format(0xf0 + it) }
+            val trashed = "2024-06-02T00:00:00Z"
+            val live =
+                asset(
+                    6,
+                    resources = listOf(resource(0x1006), resource(0x2006, role = "live_video", sha256 = clip)),
+                )
+            val assets =
+                listOf(
+                    asset(1, sha256 = mine),
+                    asset(2, sha256 = mine, trashedAt = trashed),
+                    asset(3, sha256 = both),
+                    asset(4, sha256 = both, library = SHARED),
+                    asset(5, sha256 = gone, trashedAt = trashed),
+                    live,
+                )
+            sync = { answer(page(assets = assets, libraries = listOf(library(), library(SHARED, "shared")))) }
+            assertEquals(emptyMap<String, KnownFile>(), library.known(listOf(mine)))
+            library.refresh()
+
+            val unknown = "%064x".format(0xff)
+            val known = library.known(listOf(unknown, mine, both, gone, clip))
+
+            assertEquals(listOf(mine, both, gone, clip), known.keys.toList())
+            assertEquals(listOf(false, true, false, false), known.values.map { it.isShared })
+            assertEquals(listOf(false, false, true, false), known.values.map { it.isTrashed })
+            assertEquals(emptyMap<String, KnownFile>(), library.known(emptyList()))
+
+            // As the user sees it, not as the server does.
+            library.change(Change.TRASH, longArrayOf(checkNotNull(known[clip]).key))
+            assertTrue(
+                library
+                    .known(listOf(clip))
+                    .values
+                    .single()
+                    .isTrashed,
+            )
+        }
 }

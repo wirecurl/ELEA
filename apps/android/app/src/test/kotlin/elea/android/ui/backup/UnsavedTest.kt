@@ -28,6 +28,7 @@ class UnsavedTest {
         photosLeft = 1,
         videosLeft = 0,
         bytesLeft = 1,
+        sharedLeft = 0,
         photosBackedUp = 0,
         videosBackedUp = 0,
         failed = 0,

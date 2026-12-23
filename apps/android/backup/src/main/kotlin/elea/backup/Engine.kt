@@ -26,6 +26,8 @@ import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
+import kotlin.uuid.ExperimentalUuidApi
+import kotlin.uuid.Uuid
 
 /** The file on its way right now. */
 public data class Transfer(
@@ -40,6 +42,7 @@ public data class Transfer(
 internal class Engine(
     private val record: Record,
     private val index: MediaIndex,
+    private val copies: Copies,
     private val scanner: Scanner,
     private val session: Flow<SessionState>,
     private val settings: StateFlow<BackupSettings>,
@@ -60,12 +63,14 @@ internal class Engine(
 
     /** Works through the queue and returns what it waits for now, null when all is backed up or refused. */
     suspend fun run(): Waiting? {
-        if (!settings.value.on) return null
+        val isOn = settings.value.on
+        val hasShares = record.left(Lane.SHARED).all > 0
+        if (!isOn && !hasShares) return null
         val account = session.first() as? SessionState.SignedIn ?: return ended(Waiting.SIGNED_OUT)
         // The record has yet to be handed over to a new sign-in.
         if (record.device != account.device.id) return Waiting.TURN
         val access = index.access()
-        settings.value.missing(access)?.let { return ended(it) }
+        if (!hasShares) settings.value.missing(access)?.let { return ended(it) }
         if (record.lastRun.quietMillis > now()) return Waiting.SERVER
         if (!mayReach(account.api.server)) return ended(Waiting.LOCAL_NETWORK)
         if (access.locations) record.redoStripped()
@@ -86,7 +91,7 @@ internal class Engine(
     private fun ended(waiting: Waiting?): Waiting? {
         val last = record.lastRun
         val ended = now()
-        val succeeded = if (waiting == null) ended else last.succeededMillis
+        val succeeded = if (waiting == null && settings.value.on) ended else last.succeededMillis
         record.lastRun = LastRun(ended, succeeded)
         return waiting
     }
@@ -125,6 +130,7 @@ internal class Engine(
     ) {
         private val uploader = Uploader(account.api, partSize)
         private val checked = mutableMapOf<Long, Checked>()
+        private var lane = Lane.ALL
 
         /** Files in a row the server failed on while it was there. */
         private var stumbles = 0
@@ -132,32 +138,36 @@ internal class Engine(
         suspend fun drain(): Waiting? {
             while (true) {
                 currentCoroutineContext().ensureActive()
-                if (!settings.value.on) return ended(null)
+                val missing = settings.value.missing(access)
+                lane = if (settings.value.on && missing == null) Lane.ALL else Lane.SHARED
                 val signIn = session.first()
                 // The guard stops a file for this, often before the refusal of the token that told of it gets here.
                 if (signIn is SessionState.Expired) return ended(Waiting.SIGNED_OUT)
                 if (!signedIn(signIn)) return ended(Waiting.TURN)
-                scanner.scan(settings.value)
-                val left = record.left()
-                if (left.all == 0) return ended(null)
+                scan()
+                val left = record.left(lane)
+                if (left.all == 0) return ended(missing.takeIf { settings.value.on })
                 val state = device.first()
                 val holds =
                     MediaKind.entries.filter { left.of(it) > 0 }.associateWith { settings.value.hold(state, it) }
                 val allowed = holds.filterValues { it == null }.keys
                 if (allowed.isEmpty()) return ended(holds.values.first())
-                val row = record.next(allowed, 1).firstOrNull()
+                val row = record.next(allowed, 1, lane).firstOrNull()
                 when {
-                    row != null -> whileAllowed(row.kind) { handle(row, allowed) }
+                    row != null -> whileAllowed(row) { if (row.isShared) deliver(row) else handle(row, allowed) }
                     !rested(allowed) -> return ended(Waiting.SERVER)
                 }
             }
         }
 
+        /** Without the backup, or access to what it takes, nobody needs to know what is new. */
+        private fun scan() = lane == Lane.ALL && scanner.scan(settings.value)
+
         private fun signedIn(state: SessionState) = (state as? SessionState.SignedIn)?.device?.id == account.device.id
 
         /** Sits out a short rest that all the files left are taking. */
         private suspend fun rested(kinds: Set<MediaKind>): Boolean {
-            val rest = (record.nextDueMillis(kinds) ?: return true) - now()
+            val rest = (record.nextDueMillis(kinds, lane) ?: return true) - now()
             if (rest > SHORT_REST.inWholeMilliseconds) return false
             sleep(rest.milliseconds)
             return true
@@ -179,7 +189,7 @@ internal class Engine(
         private suspend fun check(kinds: Set<MediaKind>) {
             val batch = mutableListOf<FileRow>()
             var read = 0L
-            for (row in record.next(kinds, BATCH)) {
+            for (row in record.next(kinds, BATCH, lane).filterNot { it.isShared }) {
                 if (batch.isNotEmpty() && read >= BATCH_BYTES) break
                 val hashed = if (row.sha256 == null) hash(row) ?: continue else row
                 if (row.sha256 == null) read += hashed.bytes
@@ -244,6 +254,85 @@ internal class Engine(
         }
 
         /**
+         * Brings the copy of a shared file to the server and from there to where the user wanted it, going on where it
+         * was interrupted.
+         */
+        private suspend fun deliver(row: FileRow) {
+            val share = record.share(row) ?: return record.forget(row.localId)
+            try {
+                val assetId = share.assetId ?: send(row, share.target) ?: return
+                settle(assetId, share.target)
+            } catch (e: ApiException) {
+                failed(row, e)
+                return
+            }
+            stumbles = 0
+            record.forget(row.localId)
+            copies.delete(row.localId)
+            dealtWith.value++
+        }
+
+        /** Returns the asset, or null when something else goes first or the copy is no longer what it was. */
+        private suspend fun send(
+            row: FileRow,
+            target: ShareTarget,
+        ): String? {
+            val file =
+                try {
+                    CheckedFile(copies.open(row.localId), row.bytes, row.sha256.orEmpty())
+                } catch (_: IOException) {
+                    unreadable(row)
+                    return null
+                }
+            val facts =
+                FileFacts(
+                    role = row.kind.original,
+                    localId = row.localId,
+                    name = row.name,
+                    createdMillis = row.createdMillis,
+                    cameraPhoto = null,
+                    library = if (target.toShared) SHARED_LIBRARY else PERSONAL_LIBRARY,
+                )
+            return file
+                .use { uploader.upload(facts, it, resume(row), { sent -> show(row, sent) }, ::first) }
+                ?.also { record.arrived(row, it) }
+        }
+
+        /** Puts the asset where a new one is already, for the server may have had the file elsewhere before. */
+        private suspend fun settle(
+            assetId: String,
+            target: ShareTarget,
+        ) {
+            val asset = listOf(assetId)
+            if (target.toShared) account.api.tell("POST", "api/assets/move", AssetMove(SHARED_LIBRARY, asset))
+            for (album in target.albums) {
+                if (album.newName != null) {
+                    command(AlbumCommand.Create(album.id, album.newName), setOf("album_exists"))
+                }
+                // The user may have deleted either meanwhile, which settles it.
+                command(
+                    AlbumCommand.Add(album.id, asset),
+                    setOf("album_not_found", "assets_not_found", "asset_trashed"),
+                )
+            }
+        }
+
+        /** Refusals for one of the reasons [settledBy] leave nothing to do. */
+        @OptIn(ExperimentalUuidApi::class)
+        private suspend fun command(
+            command: AlbumCommand,
+            settledBy: Set<String>,
+        ) {
+            try {
+                // Applying one twice changes nothing, so a retry may have an id of its own.
+                val request = CommandRequest(Uuid.generateV7().toString(), command)
+                account.api.send<CommandRequest, CommandResult>("POST", "api/commands", request)
+            } catch (e: ApiException.Refused) {
+                if (e.code !in settledBy) throw e
+            }
+        }
+
+        /**
          * A file whose local id the server knows with other bytes was edited since, unless the bytes it has are only
          * the ones without the position. Without a known asset an edit must go up as an original: the server shows no
          * asset that has nothing but an edit.
@@ -277,10 +366,10 @@ internal class Engine(
 
         /** Between two parts of a large file: whether it is still the one to go on with. */
         private suspend fun first(): Boolean {
-            if (!scanner.scan(settings.value)) return true
+            if (!scan()) return true
             val key = current.value?.key
             return record
-                .next(MediaKind.entries.toSet(), 1)
+                .next(MediaKind.entries.toSet(), 1, lane)
                 .firstOrNull()
                 ?.key
                 .let { it == null || it == key }
@@ -288,6 +377,8 @@ internal class Engine(
 
         /** A file that is gone leaves the queue; one that cannot be read or keeps changing is tried again later. */
         private fun unreadable(row: FileRow) {
+            // Nothing but this app changes a copy.
+            if (row.isShared) return record.failed(row, UNREADABLE)
             val volume = index.volumes().find { it.name == row.key.volume }
             if (volume != null && row.key.id !in index.ids(volume, settings.value.folders)) {
                 record.gone(row)
@@ -358,18 +449,18 @@ internal class Engine(
             }
 
         /**
-         * Runs [block], and gives it up once files of [kind] are no longer to go up as this account. A connection may
-         * outlive the change that forbids it: through a VPN it goes on over mobile data when the Wi-Fi is gone.
+         * Runs [block], and gives it up once [row] is no longer to go up as this account. A connection may outlive the
+         * change that forbids it: through a VPN it goes on over mobile data when the Wi-Fi is gone.
          */
         private suspend fun whileAllowed(
-            kind: MediaKind,
+            row: FileRow,
             block: suspend () -> Unit,
         ) = coroutineScope {
             val work = launch { block() }
             val guard =
                 launch {
                     combine(settings, device, session) { settings, device, session ->
-                        !settings.on || settings.hold(device, kind) != null || !signedIn(session)
+                        !(settings.on || row.isShared) || settings.hold(device, row.kind) != null || !signedIn(session)
                     }.first { it }
                     work.cancel()
                 }
@@ -383,12 +474,17 @@ internal class Engine(
         const val BATCH_BYTES = 64L * 1024 * 1024
         const val MAX_STUMBLES = 3
         const val TOO_MANY = 429
+        const val PERSONAL_LIBRARY = "personal"
+        const val SHARED_LIBRARY = "shared"
         val SHORT_REST = 1.minutes
         val SERVER_PAUSES = listOf(5.seconds, 20.seconds)
         val FILE_PAUSES = listOf(10.seconds, 1.minutes, 10.minutes, 1.hours, 6.hours)
         val RUN_PAUSES = listOf(1.minutes, 5.minutes, 15.minutes, 1.hours)
     }
 }
+
+/** The reason given for a shared file whose copy is lost or damaged. */
+internal const val UNREADABLE = "unreadable"
 
 /** A refusal that sending the same file again would only repeat. */
 internal val ApiException.lasting: Boolean

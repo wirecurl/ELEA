@@ -22,7 +22,9 @@ import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlin.time.Duration.Companion.seconds
@@ -37,6 +39,10 @@ class EngineTest {
     private lateinit var session: FakeSession
     private var mayReach = true
     private val over = CountDownLatch(1)
+
+    @get:Rule
+    val folder = TemporaryFolder()
+    private val copies by lazy { Copies(folder.root.resolve("received")) }
 
     @Before
     fun start() {
@@ -54,6 +60,7 @@ class EngineTest {
         Engine(
             record,
             phone,
+            copies,
             Scanner(phone, record),
             session.state,
             settings,

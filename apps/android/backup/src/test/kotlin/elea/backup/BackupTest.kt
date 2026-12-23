@@ -29,38 +29,15 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 
 class BackupTest {
-    private class FakeJobs : Jobs {
-        val asked = MutableStateFlow<Map<Occasion, Wake>>(emptyMap())
-        val scheduled = CopyOnWriteArrayList<Occasion>()
-        val transfers = CopyOnWriteArrayList<Conditions>()
-        var onSchedule: (Wake) -> Unit = {}
-
-        override fun knows(wake: Wake) = asked.value[wake.occasion]?.conditions == wake.conditions
-
-        override fun schedule(wake: Wake) {
-            // Read first: a test that waits for [asked] sets it for what is asked for after that.
-            val told = onSchedule
-            scheduled += wake.occasion
-            asked.update { it + (wake.occasion to wake) }
-            told(wake)
-        }
-
-        override fun cancel(occasion: Occasion) = asked.update { it - occasion }
-
-        override fun cancelTransfer() = transfers.clear()
-
-        override fun transfer(conditions: Conditions) {
-            transfers += conditions
-        }
-    }
-
     private val clock = Clock()
     private val phone = FakePhone(clock)
     private val server = FakeServer()
@@ -72,11 +49,15 @@ class BackupTest {
     private lateinit var session: FakeSession
     private lateinit var backup: Backup
 
+    @get:Rule
+    val folder = TemporaryFolder()
+    private val copies by lazy { Copies(folder.root.resolve("received")) }
+
     @Before
     fun start() {
         server.start()
         session = FakeSession(server)
-        backup = Backup(record, phone, device, session.state, jobs, { told += it }, scope, now = clock)
+        backup = Backup(record, phone, copies, device, session.state, jobs, { told += it }, scope, now = clock)
     }
 
     @After
@@ -190,7 +171,7 @@ class BackupTest {
         turnOn()
         assertEquals(1, jobs.scheduled.count { it == Occasion.MEDIA })
 
-        backup = Backup(record, phone, device, session.state, jobs, { told += it }, scope, now = clock)
+        backup = Backup(record, phone, copies, device, session.state, jobs, { told += it }, scope, now = clock)
         assertNull(job(Occasion.LEFT))
 
         assertEquals(2, jobs.scheduled.count { it == Occasion.MEDIA })

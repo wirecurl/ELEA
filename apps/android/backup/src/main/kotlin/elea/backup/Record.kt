@@ -35,7 +35,13 @@ internal data class FileRow(
     /** The server's file lacks the position, since the app could not read it then. */
     val stripped: Boolean,
     val uploadId: String?,
-)
+) {
+    /** Whether it is the copy of what another app handed over, not an item of the media store. */
+    val isShared: Boolean get() = key.volume == SHARED_VOLUME
+}
+
+/** Where the record keeps shared files. No volume of the media store is called so. */
+internal const val SHARED_VOLUME = "shared"
 
 public enum class FileState { PENDING, BACKED_UP, FAILED }
 
@@ -57,7 +63,10 @@ public data class FailedFile(
     val name: String,
     /** The server's stable code for the refusal, such as `unsupported_media`. */
     val reason: String,
-)
+) {
+    /** Whether another app handed it over; the app has the only copy it can send again. */
+    val isShared: Boolean get() = key.volume == SHARED_VOLUME
+}
 
 internal data class Count(
     val photos: Int,
@@ -85,6 +94,14 @@ internal data class LastRun(
     val quietMillis: Long = 0,
 )
 
+/** What of the queue is meant. */
+internal enum class Lane {
+    ALL,
+
+    /** Only what other apps handed over, which needs neither the backup nor access to the phone's photos. */
+    SHARED,
+}
+
 /**
  * What of the phone is backed up, kept in SQLite. Every call blocks and is safe from any thread.
  *
@@ -108,9 +125,10 @@ internal class Record(
         // What a user leaves behind when signing out must not linger in free pages.
         read { query("PRAGMA secure_delete = ON") {} }
         write {
-            if (query("PRAGMA user_version") { it.getLong(0) }.single() == 0L) {
-                SCHEMA.forEach(::execSQL)
-                execSQL("PRAGMA user_version = 1")
+            val version = query("PRAGMA user_version") { it.getLong(0) }.single().toInt()
+            if (version < VERSIONS.size) {
+                VERSIONS.drop(version).flatten().forEach(::execSQL)
+                execSQL("PRAGMA user_version = ${VERSIONS.size}")
             }
         }
     }
@@ -171,7 +189,7 @@ internal class Record(
     /** Forgets everything, the settings too. */
     fun clear() =
         write {
-            for (table in listOf("files", "volumes", "meta")) execSQL("DELETE FROM $table")
+            for (table in listOf("shares", "files", "volumes", "meta")) execSQL("DELETE FROM $table")
         }
 
     class KnownVolume(
@@ -190,8 +208,9 @@ internal class Record(
     /** Leaves out the files of volumes that are not mounted, such as a memory card's. */
     fun mounted(names: Set<String>) =
         write(silent = true) {
-            query("SELECT name, mounted FROM volumes") { it.getText(0) to (it.getLong(1) == 1L) }
-                .filter { (name, mounted) -> mounted != name in names }
+            query("SELECT name, mounted FROM volumes WHERE name <> '$SHARED_VOLUME'") {
+                it.getText(0) to (it.getLong(1) == 1L)
+            }.filter { (name, mounted) -> mounted != name in names }
                 .forEach { (name, mounted) ->
                     run("UPDATE volumes SET mounted = ? WHERE name = ?", if (mounted) 0L else 1L, name)
                     changed()
@@ -338,10 +357,11 @@ internal class Record(
     fun next(
         kinds: Set<MediaKind>,
         limit: Int,
+        lane: Lane = Lane.ALL,
     ): List<FileRow> =
         read {
             query(
-                "SELECT $COLUMNS FROM files WHERE $PENDING AND not_before <= ? AND kind IN (${kinds.list()}) " +
+                "SELECT $COLUMNS FROM files WHERE ${lane.pending} AND not_before <= ? AND kind IN (${kinds.list()}) " +
                     "ORDER BY arrived DESC, created DESC, rowid DESC LIMIT ?",
                 now(),
                 limit.toLong(),
@@ -350,18 +370,22 @@ internal class Record(
         }
 
     /** The time at which the first file of [kinds] that is resting after a failure may be tried again. */
-    fun nextDueMillis(kinds: Set<MediaKind>): Long? =
+    fun nextDueMillis(
+        kinds: Set<MediaKind>,
+        lane: Lane = Lane.ALL,
+    ): Long? =
         read {
-            query("SELECT min(not_before) FROM files WHERE $PENDING AND kind IN (${kinds.list()})") { it.longOrNull(0) }
-                .single()
+            query("SELECT min(not_before) FROM files WHERE ${lane.pending} AND kind IN (${kinds.list()})") {
+                it.longOrNull(0)
+            }.single()
         }
 
-    fun left(): Count = read { count(PENDING) }
+    fun left(lane: Lane = Lane.ALL): Count = read { count(lane.pending) }
 
     fun backedUp(): Count = read { count("sha256 IS NOT NULL AND sha256 = uploaded AND $PRESENT") }
 
-    fun leftBytes(): Long =
-        read { query("SELECT coalesce(sum(size), 0) FROM files WHERE $PENDING") { it.getLong(0) }.single() }
+    fun leftBytes(lane: Lane = Lane.ALL): Long =
+        read { query("SELECT coalesce(sum(size), 0) FROM files WHERE ${lane.pending}") { it.getLong(0) }.single() }
 
     fun failedCount(): Int = read { count("failure IS NOT NULL AND $PRESENT").all }
 
@@ -416,7 +440,7 @@ internal class Record(
             query(
                 "SELECT volume, media_id, size, modified, " +
                     "CASE stripped WHEN 1 THEN uploaded ELSE sha256 END AS hash, ifnull(hashed_at, 0) AS at " +
-                    "FROM files WHERE media_id > 0 AND hash IS NOT NULL AND at >= ?",
+                    "FROM files WHERE media_id > 0 AND volume <> '$SHARED_VOLUME' AND hash IS NOT NULL AND at >= ?",
                 sinceMillis,
             ) {
                 FileHash(
@@ -511,6 +535,67 @@ internal class Record(
             put("retry", null)
         }
 
+    /** Queues the copies of shared [files] for [target]. */
+    fun share(
+        files: List<SharedFile>,
+        target: ShareTarget,
+    ) = write {
+        run(
+            "INSERT OR IGNORE INTO volumes (name, version, scope, mounted) VALUES (?, '', '', 1)",
+            SHARED_VOLUME,
+        )
+        for (file in files) {
+            run(
+                "INSERT INTO files (volume, media_id, local_id, kind, folder, name, size, modified, created, " +
+                    "arrived, generation, present, sha256, bytes, hashed_at) " +
+                    "SELECT ?1, ifnull(max(media_id), 0) + 1, ?2, ?3, " +
+                    "'', ?4, ?5, ?6 / $MILLIS, ?6, ?6 / $MILLIS, $NO_GENERATION, 1, ?7, ?5, ?6 " +
+                    "FROM files WHERE volume = ?1",
+                SHARED_VOLUME,
+                file.id,
+                file.kind.name,
+                file.name,
+                file.size,
+                now(),
+                file.sha256,
+            )
+            run("INSERT INTO shares (file, target) VALUES (last_insert_rowid(), ?)", JSON.encodeToString(target))
+        }
+    }
+
+    /** What is still to be done about a shared file. */
+    class Share(
+        val target: ShareTarget,
+        /** The asset once the file is on the server. */
+        val assetId: String?,
+    )
+
+    fun share(row: FileRow): Share? =
+        read {
+            query("SELECT target, asset_id FROM shares JOIN files ON files.rowid = file WHERE file = ?", row.rowId) {
+                Share(JSON.decodeFromString(it.getText(0)), it.textOrNull(1))
+            }.firstOrNull()
+        }
+
+    /** The local ids of all shared files. */
+    fun sharedIds(): Set<String> =
+        read { query("SELECT local_id FROM files WHERE volume = '$SHARED_VOLUME'") { it.getText(0) }.toSet() }
+
+    /** The shared file is on the server, though perhaps not yet where it is to go. */
+    fun arrived(
+        row: FileRow,
+        assetId: String,
+    ) = write(silent = true) {
+        run("UPDATE files SET asset_id = ?, upload_id = NULL WHERE rowid = ?", assetId, row.rowId)
+    }
+
+    /** Forgets the shared file with this [localId], for it is where it was to go or the user gave it up. */
+    fun forget(localId: String) =
+        write {
+            run("DELETE FROM shares WHERE file IN (SELECT rowid FROM files WHERE local_id = ?)", localId)
+            run("DELETE FROM files WHERE local_id = ? AND volume = '$SHARED_VOLUME'", localId)
+        }
+
     private fun fileRow(row: SQLiteStatement) =
         FileRow(
             rowId = row.getLong(0),
@@ -571,6 +656,13 @@ internal class Record(
 
     private fun changed() = changes.update { it + 1 }
 
+    private val Lane.pending: String
+        get() =
+            when (this) {
+                Lane.ALL -> PENDING
+                Lane.SHARED -> "$PENDING AND volume = '$SHARED_VOLUME'"
+            }
+
     private companion object {
         val JSON = Json { ignoreUnknownKeys = true }
         const val MILLIS = 1000
@@ -582,7 +674,8 @@ internal class Record(
         const val PENDING = "$PRESENT AND failure IS NULL AND (sha256 IS NULL OR uploaded IS NOT sha256)"
         const val UNREAD = "sha256 = NULL, hashed_at = NULL, upload_id = NULL"
         const val RETRY = "failure = NULL, attempts = 0, not_before = 0"
-        val SCHEMA =
+
+        val VERSION_1 =
             listOf(
                 "CREATE TABLE meta (name TEXT PRIMARY KEY, value TEXT NOT NULL) WITHOUT ROWID",
                 "CREATE TABLE volumes (name TEXT PRIMARY KEY, version TEXT NOT NULL, generation INTEGER, " +
@@ -597,6 +690,10 @@ internal class Record(
                     "UNIQUE (volume, media_id))",
                 "CREATE INDEX files_by_arrival ON files (arrived DESC, created DESC)",
             )
+        val VERSION_2 = listOf("CREATE TABLE shares (file INTEGER PRIMARY KEY, target TEXT NOT NULL)")
+
+        /** What each version of the record adds. One that was released never changes. */
+        val VERSIONS = listOf(VERSION_1, VERSION_2)
 
         fun Set<MediaKind>.list() = joinToString { "'${it.name}'" }
     }
