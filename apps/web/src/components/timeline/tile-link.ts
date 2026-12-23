@@ -1,8 +1,28 @@
 import { linkOptions } from '@tanstack/react-router'
 
-import { searchOf, VIEW_ROUTES } from '@/lib/timeline/views'
+import { searchOf, type TimelineOf, VIEW_ROUTES } from '@/lib/timeline/views'
 
 import type { TileOpen } from './tile'
+
+/** The page of a timeline. */
+export function timelineLink({ view, scope, place, person }: TimelineOf) {
+  if (person !== undefined) return linkOptions({ to: '/people/$personId', params: { personId: person } })
+  const search = searchOf(scope)
+  if (place !== undefined) return linkOptions({ to: '/places/$placeId', params: { placeId: String(place) }, search })
+  return linkOptions({ to: VIEW_ROUTES[view].list, search })
+}
+
+/** The viewer over a timeline. */
+export function timelineAssetLink({ view, scope, place, person }: TimelineOf, assetId: string) {
+  if (person !== undefined) {
+    return linkOptions({ to: '/people/$personId/$assetId', params: { personId: person, assetId } })
+  }
+  const search = searchOf(scope)
+  if (place !== undefined) {
+    return linkOptions({ to: '/places/$placeId/$assetId', params: { placeId: String(place), assetId }, search })
+  }
+  return linkOptions({ to: VIEW_ROUTES[view].asset, params: { assetId }, search })
+}
 
 /** Where a tile leads: the viewer over its grid, which stays in place under it. */
 export function tileLink(open: TileOpen, assetId: string) {
@@ -26,14 +46,5 @@ export function tileLink(open: TileOpen, assetId: string) {
       ...opened,
     })
   }
-  const { place, view, scope } = open.timeline
-  if (place !== undefined) {
-    return linkOptions({
-      to: '/places/$placeId/$assetId',
-      params: { placeId: String(place), assetId },
-      search: searchOf(scope),
-      ...opened,
-    })
-  }
-  return linkOptions({ to: VIEW_ROUTES[view].asset, params: { assetId }, search: searchOf(scope), ...opened })
+  return linkOptions({ ...timelineAssetLink(open.timeline, assetId), ...opened })
 }

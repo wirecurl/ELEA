@@ -1,16 +1,20 @@
-import { type QueryClient, useQueryClient } from '@tanstack/react-query'
+import { type QueryClient, type QueryKey, useQueryClient } from '@tanstack/react-query'
 import { useEffect } from 'react'
 
 import { meQuery } from '@/lib/api/endpoints'
+import type { ChangeEvent } from '@/lib/api/schema.gen'
 
 /** Changes often come in bursts, such as an upload of many files; they are fetched once the burst settles. */
 const SETTLE_MS = 300
+/** The search for faces can change people for days, so they are fetched at most this often. */
+const PEOPLE_MS = 5_000
 /** A refused stream is opened again after these delays, the last one repeating. */
 const RECONNECT_DELAYS_MS = [2_000, 5_000, 15_000, 60_000]
 /** What another client's change can touch; `libraries` covers invitations and contribution rules too, `albums` links. */
 const LIVE_QUERIES = [
   ['timeline'],
   ['assets'],
+  ['people'],
   ['albums'],
   ['trash'],
   ['libraries'],
@@ -19,13 +23,18 @@ const LIVE_QUERIES = [
   ['notices'],
 ]
 
-function seqOf(data: unknown): number | undefined {
+const numberIn = (value: object, key: string): number | undefined => {
+  const found: unknown = Reflect.get(value, key)
+  return typeof found === 'number' ? found : undefined
+}
+
+function changeIn(data: unknown): ChangeEvent | undefined {
   if (typeof data !== 'string') return undefined
   try {
     const event: unknown = JSON.parse(data)
-    return typeof event === 'object' && event !== null && 'seq' in event && typeof event.seq === 'number'
-      ? event.seq
-      : undefined
+    if (typeof event !== 'object' || event === null) return undefined
+    const [seq, librarySeq] = [numberIn(event, 'seq'), numberIn(event, 'librarySeq')]
+    return seq === undefined || librarySeq === undefined ? undefined : { seq, librarySeq }
   } catch {
     return undefined
   }
@@ -33,6 +42,17 @@ function seqOf(data: unknown): number | undefined {
 
 const refetchAll = (queryClient: QueryClient) =>
   Promise.all(LIVE_QUERIES.map((queryKey) => queryClient.invalidateQueries({ queryKey })))
+
+/** The timelines of a person, whose photos change with the person. */
+const isOfPerson = ({ queryKey }: { queryKey: QueryKey }) =>
+  queryKey[0] === 'timeline' && typeof queryKey[4] === 'string'
+
+const refetchPeople = (queryClient: QueryClient) =>
+  Promise.all([
+    queryClient.invalidateQueries({ queryKey: ['people'] }),
+    queryClient.invalidateQueries({ queryKey: ['assets'] }),
+    queryClient.invalidateQueries({ predicate: isOfPerson }),
+  ])
 
 /**
  * Listens to the server's change events while signed in and fetches the library again when its sequence number
@@ -43,9 +63,10 @@ export function useLiveUpdates() {
   const queryClient = useQueryClient()
   useEffect(() => {
     let source: EventSource | undefined
-    let seq: number | undefined
+    let last: ChangeEvent | undefined
     let failures = 0
     let settle: ReturnType<typeof setTimeout> | undefined
+    let people: ReturnType<typeof setTimeout> | undefined
     let reconnect: ReturnType<typeof setTimeout> | undefined
 
     const connect = () => {
@@ -53,11 +74,18 @@ export function useLiveUpdates() {
       source = stream
       stream.addEventListener('change', (event) => {
         failures = 0
-        const next = seqOf(event.data)
-        if (next === undefined || next === seq) return
-        const first = seq === undefined
-        seq = next
-        if (first) return
+        const next = changeIn(event.data)
+        if (next === undefined || next.seq === last?.seq) return
+        const before = last
+        last = next
+        if (before === undefined) return
+        if (next.librarySeq === before.librarySeq) {
+          people ??= setTimeout(() => {
+            people = undefined
+            void refetchPeople(queryClient)
+          }, PEOPLE_MS)
+          return
+        }
         clearTimeout(settle)
         settle = setTimeout(() => void refetchAll(queryClient), SETTLE_MS)
       })
@@ -74,6 +102,7 @@ export function useLiveUpdates() {
     return () => {
       source?.close()
       clearTimeout(settle)
+      clearTimeout(people)
       clearTimeout(reconnect)
     }
   }, [queryClient])

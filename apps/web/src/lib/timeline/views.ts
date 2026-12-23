@@ -1,11 +1,14 @@
 import type { TimelineScope, TimelineView } from '@/lib/api/schema.gen'
 
-/** What a timeline shows: one of its views, of both libraries or one, of every place or one. */
+/** What a timeline shows: one of its views, of both libraries or one, of every place or one, of
+ *  everybody or one person. */
 export interface TimelineOf {
   view: TimelineView
   scope: TimelineScope
   /** Only the assets taken at the place with this id. */
   place?: number
+  /** Only the assets that show the person with this id. */
+  person?: string
 }
 
 /** The page of each timeline view, and the viewer over it. */

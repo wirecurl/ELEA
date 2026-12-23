@@ -1148,6 +1148,191 @@
   "faces_accept_description": "Dafür werden zwei Modelle heruntergeladen und alle Fotos durchsucht, was auf einem kleinen Server Tage dauern kann.",
   "faces_accept_biometric": "Für jede Person auf den Fotos wird auf diesem Server gespeichert, woran ihr Gesicht zu erkennen ist, und alle Mitglieder einer Mediathek sehen deren Personen. Sag ihnen Bescheid.",
   "faces_accept": "Lizenz akzeptieren und einschalten",
+  "nav_people": "Personen",
+  "person_unnamed": "Ohne Namen",
+  "undo_done": "Rückgängig gemacht",
+  "action_undo": "Rückgängig",
+  "ui_back": "Zurück",
+  "ui_show_more": "Mehr anzeigen",
+  "person_not_in_list": "Wähle eine der Personen aus der Liste.",
+  "person_same_title": "Ist das {name}?",
+  "person_same_description": "Wenn ja, werden die Fotos ab jetzt zusammen gezeigt. Du kannst das rückgängig machen.",
+  "person_same_yes": "Dieselbe Person",
+  "person_same_no": "Jemand anderes mit diesem Namen",
+  "person_name_placeholder": "Name oder Person",
+  "person_pick_placeholder": "Person suchen",
+  "person_new_name": "Ein neuer Name",
+  "person_none_found": "Niemand mit diesem Namen",
+  "person_cover_title": "Titelbild wählen",
+  "person_cover_description": "Das Gesicht, mit dem {name} gezeigt wird.",
+  "face_number": "Gesicht {number}",
+  "person_merged": "Mit {name} zusammengeführt",
+  "person_add_name": "Namen hinzufügen",
+  "person_rename": "Umbenennen …",
+  "person_merge": "Zusammenführen mit …",
+  "person_cover": "Titelbild wählen …",
+  "person_remove_name": "Namen entfernen",
+  "person_name_removed": "Name entfernt",
+  "person_show": "Einblenden",
+  "person_hide": "Ausblenden",
+  "person_shown": "Person wieder eingeblendet",
+  "person_hidden": "Person ausgeblendet",
+  "person_name_title": "Wer ist das?",
+  "person_rename_title": "Person umbenennen",
+  "person_named": "{name} benannt",
+  "person_merge_title": "Wer ist dieselbe Person?",
+  "person_merge_description": "Die Fotos beider werden unter dem Namen der gewählten Person gezeigt. Du kannst das rückgängig machen.",
+  "person_merge_submit": "Weiter",
+  "person_actions": "Aktionen für {name}",
+  "person_not_named": "Nicht {name}",
+  "person_not_them": "Nicht diese Person",
+  "person_somebody_else": "Jemand anderes …",
+  "person_who_title": "Wer ist es?",
+  "person_back": "Zurück zu den Personen",
+  "person_gone_title": "Diese Person gibt es hier nicht",
+  "person_gone_description": "Sie wurde mit jemandem zusammengeführt, oder kein Foto zeigt sie mehr.",
+  "person_is_hidden": "Ausgeblendet",
+  "person_empty_title": "Keine Fotos zum Anzeigen",
+  "person_empty_description": "Fotos im Papierkorb oder im Archiv werden hier nicht gezeigt.",
+  "people_empty_title": "Noch keine Personen",
+  "people_empty_description": "Der Server geht die Fotos durch, die neuesten zuerst. Wer auf mehreren Fotos zu sehen ist, erscheint hier.",
+  "people_disabled_title": "Nach Gesichtern wird nicht gesucht",
+  "people_disabled_description": "Ein Administrator kann den Server die Personen auf den Fotos finden lassen.",
+  "people_named": "Mit Namen",
+  "people_unnamed": "Ohne Namen",
+  "people_unnamed_description": "Benenne jemanden, um die Fotos über die Suche zu finden. Unbekannte kannst du ausblenden.",
+  "people_hidden": "Ausgeblendet",
+  "people_show_hidden": "Ausgeblendete zeigen",
+  "people_all_hidden": "Alle Personen sind ausgeblendet.",
+  "people_review_title": "Ist das dieselbe Person?",
+  "people_review_description": "Hier ist sich der Server nicht sicher. Ohne deine Antwort ändert er nichts.",
+  "people_reviewed_title": "Nichts zu prüfen",
+  "people_reviewed_description": "Neue Vorschläge erscheinen hier, wenn Gesichter jemandem ähneln, den du kennst.",
+  "people_is_this": "Ist das {name}?",
+  "people_alike_title": "Ein und dieselbe Person?",
+  "people_alike_yes": "Ja, zusammenführen",
+  "people_alike_no": "Nein, zwei Personen",
+  "people_kept_apart": "Es bleiben zwei Personen",
+  "person_photos": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "{shown} Foto",
+        "category=*": "{shown} Fotos"
+      }
+    }
+  ],
+  "person_photos_moved": [
+    {
+      "declarations": ["input count", "input shown", "input name", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "{shown} Foto {name} zugeordnet",
+        "category=*": "{shown} Fotos {name} zugeordnet"
+      }
+    }
+  ],
+  "person_photos_removed": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "{shown} Foto von dieser Person entfernt",
+        "category=*": "{shown} Fotos von dieser Person entfernt"
+      }
+    }
+  ],
+  "person_who_description": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "Wer ist stattdessen auf diesem Foto?",
+        "category=*": "Wer ist stattdessen auf diesen {shown} Fotos?"
+      }
+    }
+  ],
+  "people_review": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "{shown} Vorschlag",
+        "category=*": "{shown} Vorschläge"
+      }
+    }
+  ],
+  "people_suggested_count": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "{shown} ähnliches Gesicht",
+        "category=*": "{shown} ähnliche Gesichter"
+      }
+    }
+  ],
+  "people_faces_confirmed": [
+    {
+      "declarations": ["input count", "input shown", "input name", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "{shown} Gesicht {name} zugeordnet",
+        "category=*": "{shown} Gesichter {name} zugeordnet"
+      }
+    }
+  ],
+  "people_faces_refused": [
+    {
+      "declarations": ["input count", "input shown", "input name", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "{shown} Gesicht ist nicht {name}",
+        "category=*": "{shown} Gesichter sind nicht {name}"
+      }
+    }
+  ],
+  "people_yes_all": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "Ja",
+        "category=*": "Ja, alle {shown}"
+      }
+    }
+  ],
+  "people_no_all": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "Nein",
+        "category=*": "Nein, keines der {shown}"
+      }
+    }
+  ],
+  "people_yes_some": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "Ja, das gewählte",
+        "category=*": "Ja, die {shown} gewählten"
+      }
+    }
+  ],
+  "people_no_some": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "Nein, das gewählte nicht",
+        "category=*": "Nein, die {shown} gewählten nicht"
+      }
+    }
+  ],
   "menu_open": "Öffnen",
   "menu_album_other": "Anderes Album …",
   "menu_album_new": "Neues Album …",

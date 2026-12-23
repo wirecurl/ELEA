@@ -21,7 +21,10 @@ afterEach(() => {
 function setup() {
   const queryClient = new QueryClient()
   for (const key of [
-    ['timeline', 'library', 'all', 'buckets'],
+    ['timeline', 'library', 'all', null, null, 'buckets'],
+    ['timeline', 'library', 'all', null, 'a-person', 'buckets'],
+    ['people', 'list', 'all'],
+    ['assets', 'a'],
     ['trash'],
     ['albums'],
     ['duplicates'],
@@ -58,11 +61,9 @@ describe('useLiveUpdates', () => {
     expect(stale(['trash'])).toBe(false)
     await act(() => vi.advanceTimersByTimeAsync(300))
 
-    expect([stale(['timeline', 'library', 'all', 'buckets']), stale(['trash']), stale(['albums'])]).toEqual([
-      true,
-      true,
-      true,
-    ])
+    expect([stale(['timeline', 'library', 'all', null, null, 'buckets']), stale(['trash']), stale(['albums'])]).toEqual(
+      [true, true, true],
+    )
     expect([stale(['me']), stale(['devices'])]).toEqual([false, false])
   })
 
@@ -78,6 +79,29 @@ describe('useLiveUpdates', () => {
       stale(['libraries', 'rules']),
       stale(['notices']),
     ]).toEqual([true, true, true, true])
+  })
+
+  it('fetches only people and their photos again when nothing else changed, and not for every photo', async () => {
+    const { queryClient, stale } = setup()
+    const invalidated = vi.spyOn(queryClient, 'invalidateQueries')
+    act(() => latest()?.change(7, 5))
+    for (let seq = 8; seq < 12; seq += 1) {
+      act(() => latest()?.change(seq, 5))
+      await act(() => vi.advanceTimersByTimeAsync(1_000))
+    }
+    expect(invalidated).not.toHaveBeenCalled()
+    await act(() => vi.advanceTimersByTimeAsync(1_000))
+
+    expect([
+      stale(['people', 'list', 'all']),
+      stale(['assets', 'a']),
+      stale(['timeline', 'library', 'all', null, 'a-person', 'buckets']),
+    ]).toEqual([true, true, true])
+    expect([stale(['timeline', 'library', 'all', null, null, 'buckets']), stale(['trash'])]).toEqual([false, false])
+
+    act(() => latest()?.change(12, 12))
+    await act(() => vi.advanceTimersByTimeAsync(300))
+    expect(stale(['trash'])).toBe(true)
   })
 
   it('leaves reconnecting to the browser while it does so itself', async () => {

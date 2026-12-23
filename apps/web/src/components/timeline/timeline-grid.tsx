@@ -19,10 +19,13 @@ import { createPortal } from 'react-dom'
 import { useHeaderSlots } from '@/components/header-slots'
 import { TileContextMenu } from '@/components/grid/tile-context-menu'
 import { useTileDrag } from '@/components/grid/use-tile-drag'
+import { usePersonPhotos } from '@/components/people/use-person-photos'
+import { ActionButton } from '@/components/selection/action-button'
 import { AssetMenu } from '@/components/selection/asset-menu'
 import { GridSelectionBar } from '@/components/selection/grid-selection-bar'
 import { Alert, AlertAction, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
+import { ContextMenuItem } from '@/components/ui/context-menu'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { useSelection } from '@/hooks/use-selection'
 import { timelineMonthQuery } from '@/lib/api/endpoints'
@@ -47,7 +50,7 @@ import {
   tilesIn,
 } from '@/lib/timeline/grid'
 import type { Direction } from '@/lib/timeline/layout'
-import { searchOf, type TimelineOf, VIEW_ROUTES } from '@/lib/timeline/views'
+import type { TimelineOf } from '@/lib/timeline/views'
 import { durationToken, easingToken } from '@/lib/tokens'
 import { awaitsThumbnail } from '@/lib/upload'
 import { scrollDirection, scrollsFast, subscribeScroll } from '@/lib/window-scroll'
@@ -57,6 +60,7 @@ import { GridBlock } from './grid-tile'
 import { monthDetail } from './labels'
 import type { RevealRequest } from './reveal'
 import { TimelineScrubber } from './scrubber'
+import { tileLink, timelineAssetLink } from './tile-link'
 import { HeaderTitle, type Placement, ZoomControls } from './timeline-header'
 
 type MonthState =
@@ -364,35 +368,14 @@ export function TimelineGrid({
     })
   const selected = actionAssets(picked)
 
+  const { view, scope, place, person } = of
   const hrefOf = useMemo(() => {
     const placeholder = '__asset__'
-    const { href } =
-      of.place === undefined
-        ? router.buildLocation({
-            to: VIEW_ROUTES[of.view].asset,
-            params: { assetId: placeholder },
-            search: searchOf(of.scope),
-          })
-        : router.buildLocation({
-            to: '/places/$placeId/$assetId',
-            params: { placeId: String(of.place), assetId: placeholder },
-            search: searchOf(of.scope),
-          })
+    const { href } = router.buildLocation(timelineAssetLink({ view, scope, place, person }, placeholder))
     return (id: string) => href.replace(placeholder, encodeURIComponent(id))
-  }, [router, of.place, of.view, of.scope])
-  const open = (id: string) => {
-    // The page stays where it is under the viewer, or closing it would not lead back to the same spot.
-    const options = { search: searchOf(of.scope), state: { fromTimeline: true }, resetScroll: false }
-    if (of.place === undefined) {
-      void navigate({ to: VIEW_ROUTES[of.view].asset, params: { assetId: id }, ...options })
-    } else {
-      void navigate({
-        to: '/places/$placeId/$assetId',
-        params: { placeId: String(of.place), assetId: id },
-        ...options,
-      })
-    }
-  }
+  }, [router, view, scope, place, person])
+  const open = (id: string) => void navigate(tileLink({ timeline: of }, id))
+  const corrections = usePersonPhotos(of)
 
   // The keyboard: one tile is reached with Tab, the arrow keys move between tiles and scroll them into view.
   const [focusIndex, setFocusIndex] = useState<number>()
@@ -672,7 +655,21 @@ export function TimelineGrid({
           stacks={of}
           onOpen={() => open(target.id)}
           onClear={clearSelection}
-        />
+        >
+          {corrections.actions.map(({ key, label, icon: Icon, run }) => (
+            <ContextMenuItem
+              key={key}
+              onClick={() =>
+                run(actionAssets(target.ids), () => {
+                  if (target.selection) clearSelection()
+                })
+              }
+            >
+              <Icon />
+              {label}
+            </ContextMenuItem>
+          ))}
+        </AssetMenu>
       )}
     >
       <div
@@ -705,7 +702,13 @@ export function TimelineGrid({
             </div>
           </div>
         )}
-        {selected.length > 0 && <GridSelectionBar assets={selected} stacks={of} onClear={clearSelection} />}
+        {selected.length > 0 && (
+          <GridSelectionBar assets={selected} stacks={of} onClear={clearSelection}>
+            {corrections.actions.map(({ key, label, icon, run }) => (
+              <ActionButton key={key} label={label} icon={icon} onClick={() => run(selected, clearSelection)} />
+            ))}
+          </GridSelectionBar>
+        )}
         {width > 0 && (
           <div className="absolute inset-0 [contain:layout_style]">
             {headings}
@@ -742,6 +745,7 @@ export function TimelineGrid({
         {slots.actions &&
           createPortal(<ZoomControls level={level} levels={levels} onZoom={(step) => zoomBy(step)} />, slots.actions)}
       </div>
+      {corrections.dialogs}
     </TileContextMenu>
   )
 }

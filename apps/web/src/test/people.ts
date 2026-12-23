@@ -1,0 +1,17 @@
+import type { PersonSummary } from '@/lib/api/schema.gen'
+
+import { personal } from './timeline'
+
+export const personId = (n: number) => `01890a5d-ac96-774b-bcce-b30209a${String(n).padStart(5, '0')}`
+export const faceId = (n: number) => `01890a5d-ac96-774b-bcce-b30209f${String(n).padStart(5, '0')}`
+
+/** A person of the personal library, shown by the face of the same number. */
+export const person = (n: number, name: string | null, extra: Partial<PersonSummary> = {}): PersonSummary => ({
+  id: personId(n),
+  libraryId: personal.id,
+  name,
+  hidden: false,
+  coverFaceId: faceId(n),
+  photoCount: n,
+  ...extra,
+})

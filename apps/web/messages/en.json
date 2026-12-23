@@ -1139,6 +1139,191 @@
   "faces_accept_description": "This downloads two models and looks at every photo, which can take days on a small server.",
   "faces_accept_biometric": "What tells faces apart is stored on this server for every person in the photos, and all members of a library see its people. Let them know.",
   "faces_accept": "Accept licence and turn on",
+  "nav_people": "People",
+  "person_unnamed": "No name",
+  "undo_done": "Undone",
+  "action_undo": "Undo",
+  "ui_back": "Back",
+  "ui_show_more": "Show more",
+  "person_not_in_list": "Choose one of the people in the list.",
+  "person_same_title": "Is it the same {name}?",
+  "person_same_description": "If it is, their photos are shown together from now on. You can undo this.",
+  "person_same_yes": "Same person",
+  "person_same_no": "Somebody else with this name",
+  "person_name_placeholder": "Name or person",
+  "person_pick_placeholder": "Find a person",
+  "person_new_name": "A new name",
+  "person_none_found": "Nobody with this name",
+  "person_cover_title": "Choose cover photo",
+  "person_cover_description": "The face {name} is shown by.",
+  "face_number": "Face {number}",
+  "person_merged": "Merged with {name}",
+  "person_add_name": "Add name",
+  "person_rename": "Rename …",
+  "person_merge": "Merge with …",
+  "person_cover": "Choose cover photo …",
+  "person_remove_name": "Remove name",
+  "person_name_removed": "Name removed",
+  "person_show": "Show",
+  "person_hide": "Hide",
+  "person_shown": "Person shown again",
+  "person_hidden": "Person hidden",
+  "person_name_title": "Who is this?",
+  "person_rename_title": "Rename person",
+  "person_named": "Named {name}",
+  "person_merge_title": "Who is the same person?",
+  "person_merge_description": "The photos of both are shown under the name of the person you choose. You can undo this.",
+  "person_merge_submit": "Continue",
+  "person_actions": "Actions for {name}",
+  "person_not_named": "Not {name}",
+  "person_not_them": "Not this person",
+  "person_somebody_else": "Somebody else …",
+  "person_who_title": "Who is it?",
+  "person_back": "Back to people",
+  "person_gone_title": "This person is not here",
+  "person_gone_description": "They were merged with somebody, or no photo shows them any more.",
+  "person_is_hidden": "Hidden",
+  "person_empty_title": "No photos to show",
+  "person_empty_description": "Photos in the trash or the archive are not shown here.",
+  "people_empty_title": "No people yet",
+  "people_empty_description": "The server goes through the photos, the newest first. Somebody shows up here once a few photos show them.",
+  "people_disabled_title": "Faces are not looked for",
+  "people_disabled_description": "An administrator can have the server find the people in the photos.",
+  "people_named": "With a name",
+  "people_unnamed": "Without a name",
+  "people_unnamed_description": "Name somebody to find their photos in the search. Hide those you do not know.",
+  "people_hidden": "Hidden",
+  "people_show_hidden": "Show hidden",
+  "people_all_hidden": "Everybody here is hidden.",
+  "people_review_title": "Is this the same person?",
+  "people_review_description": "The server is not sure about these. It changes nothing without your answer.",
+  "people_reviewed_title": "Nothing to review",
+  "people_reviewed_description": "New suggestions show up here when faces look like somebody you know.",
+  "people_is_this": "Is this {name}?",
+  "people_alike_title": "One and the same?",
+  "people_alike_yes": "Yes, merge",
+  "people_alike_no": "No, two people",
+  "people_kept_apart": "They stay two people",
+  "person_photos": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "{shown} photo",
+        "category=*": "{shown} photos"
+      }
+    }
+  ],
+  "person_photos_moved": [
+    {
+      "declarations": ["input count", "input shown", "input name", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "{shown} photo given to {name}",
+        "category=*": "{shown} photos given to {name}"
+      }
+    }
+  ],
+  "person_photos_removed": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "{shown} photo removed from this person",
+        "category=*": "{shown} photos removed from this person"
+      }
+    }
+  ],
+  "person_who_description": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "Who is in this photo instead?",
+        "category=*": "Who is in these {shown} photos instead?"
+      }
+    }
+  ],
+  "people_review": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "{shown} suggestion",
+        "category=*": "{shown} suggestions"
+      }
+    }
+  ],
+  "people_suggested_count": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "{shown} similar face",
+        "category=*": "{shown} similar faces"
+      }
+    }
+  ],
+  "people_faces_confirmed": [
+    {
+      "declarations": ["input count", "input shown", "input name", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "{shown} face given to {name}",
+        "category=*": "{shown} faces given to {name}"
+      }
+    }
+  ],
+  "people_faces_refused": [
+    {
+      "declarations": ["input count", "input shown", "input name", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "{shown} face is not {name}",
+        "category=*": "{shown} faces are not {name}"
+      }
+    }
+  ],
+  "people_yes_all": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "Yes",
+        "category=*": "Yes, all {shown}"
+      }
+    }
+  ],
+  "people_no_all": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "No",
+        "category=*": "No, none of the {shown}"
+      }
+    }
+  ],
+  "people_yes_some": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "Yes, the chosen one",
+        "category=*": "Yes, the {shown} chosen"
+      }
+    }
+  ],
+  "people_no_some": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "No, not the chosen one",
+        "category=*": "No, not the {shown} chosen"
+      }
+    }
+  ],
   "menu_open": "Open",
   "menu_album_other": "Other album…",
   "menu_album_new": "New album…",

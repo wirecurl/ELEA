@@ -15,9 +15,10 @@ export class FakeEventSource extends EventTarget {
     FakeEventSource.opened.push(this)
   }
 
-  change(seq: number) {
+  /** `librarySeq` stays behind `seq` when only people changed. */
+  change(seq: number, librarySeq = seq) {
     this.readyState = FakeEventSource.OPEN
-    this.dispatchEvent(new MessageEvent('change', { data: JSON.stringify({ seq }) }))
+    this.dispatchEvent(new MessageEvent('change', { data: JSON.stringify({ seq, librarySeq }) }))
   }
 
   fail(readyState: number) {

@@ -1,10 +1,11 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useLocation, useNavigate, useRouter } from '@tanstack/react-router'
 
+import { timelineAssetLink, timelineLink } from '@/components/timeline/tile-link'
 import { assetQuery, timelineBucketsQuery, timelineKey, timelineMonthQuery } from '@/lib/api/endpoints'
 import type { StackAssets, TimelineAsset } from '@/lib/api/schema.gen'
 import { monthOf, neighbours } from '@/lib/timeline/neighbours'
-import { searchOf, type TimelineOf, VIEW_ROUTES } from '@/lib/timeline/views'
+import type { TimelineOf } from '@/lib/timeline/views'
 
 import { backToGrid } from './back-to-grid'
 import { ViewerFrame } from './viewer-frame'
@@ -21,7 +22,6 @@ export function Viewer({ of, assetId }: { of: TimelineOf; assetId: string }) {
   const router = useRouter()
   const queryClient = useQueryClient()
   const fromTimeline = useLocation({ select: (location) => location.state.fromTimeline === true })
-  const search = searchOf(of.scope)
 
   const asset = useQuery(assetQuery(assetId))
   const buckets = useQuery(timelineBucketsQuery(of))
@@ -61,21 +61,16 @@ export function Viewer({ of, assetId }: { of: TimelineOf; assetId: string }) {
       next={around.next?.id}
       leaveAfter={of.scope === 'all' ? ['trashed', 'archived'] : ['trashed', 'archived', 'moved']}
       onShow={(id) => {
-        const options = { search, state: { fromTimeline }, replace: true, resetScroll: false }
-        if (of.place === undefined)
-          void navigate({ to: VIEW_ROUTES[of.view].asset, params: { assetId: id }, ...options })
-        else
-          void navigate({
-            to: '/places/$placeId/$assetId',
-            params: { placeId: String(of.place), assetId: id },
-            ...options,
-          })
+        void navigate({
+          ...timelineAssetLink(of, id),
+          state: { fromTimeline },
+          replace: true,
+          resetScroll: false,
+        })
       }}
       onClose={() => {
         if (fromTimeline) backToGrid(router)
-        else if (of.place === undefined) void navigate({ to: VIEW_ROUTES[of.view].list, search, resetScroll: false })
-        else
-          void navigate({ to: '/places/$placeId', params: { placeId: String(of.place) }, search, resetScroll: false })
+        else void navigate({ ...timelineLink(of), resetScroll: false })
       }}
     />
   )

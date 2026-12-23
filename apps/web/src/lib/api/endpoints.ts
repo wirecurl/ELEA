@@ -288,13 +288,15 @@ export const replaceContributionRules = (body: ContributionRules) =>
   request('put', '/api/me/contribution-rules', { body })
 
 /** The start of the query keys of a timeline. */
-export const timelineKey = ({ view, scope, place }: TimelineOf) => ['timeline', view, scope, place ?? null] as const
+export const timelineKey = ({ view, scope, place, person }: TimelineOf) =>
+  ['timeline', view, scope, place ?? null, person ?? null] as const
 
 /** The library view is the server's default and goes unnamed. */
-const timelineParams = ({ view, scope, place }: TimelineOf) => ({
+const timelineParams = ({ view, scope, place, person }: TimelineOf) => ({
   scope,
   view: view === 'library' ? undefined : view,
   place,
+  person,
 })
 
 export const timelineBucketsQuery = (timeline: TimelineOf) =>
@@ -324,6 +326,46 @@ export const placesQuery = (scope: TimelineScope) =>
     queryKey: ['timeline', 'places', scope],
     queryFn: ({ signal }) => request('get', '/api/places', { query: { scope }, signal }),
   })
+
+/** The people of the scope's libraries, those with a name first, hidden ones included. */
+export const peopleQuery = (scope: TimelineScope) =>
+  queryOptions({
+    queryKey: ['people', 'list', scope],
+    queryFn: ({ signal }) => request('get', '/api/people', { query: { scope }, signal }),
+  })
+
+export const personQuery = (id: string) =>
+  queryOptions({
+    queryKey: ['people', 'one', id],
+    queryFn: ({ signal }) => request('get', '/api/people/{id}', { params: { id }, signal }),
+  })
+
+/** What the server is not sure about and asks the user. */
+export const peopleSuggestionsQuery = (scope: TimelineScope) =>
+  queryOptions({
+    queryKey: ['people', 'suggestions', scope],
+    queryFn: ({ signal }) => request('get', '/api/people/suggestions', { query: { scope }, signal }),
+  })
+
+const FACES_PAGE_SIZE = 60
+
+/** A person's faces, the best looking first. */
+export const personFacesQuery = (id: string) =>
+  infiniteQueryOptions({
+    queryKey: ['people', 'faces', id],
+    queryFn: ({ pageParam, signal }) =>
+      request('get', '/api/people/{id}/faces', {
+        params: { id },
+        query: { offset: pageParam, limit: FACES_PAGE_SIZE },
+        signal,
+      }),
+    initialPageParam: 0,
+    getNextPageParam: (last: { hasMore: boolean }, pages: readonly unknown[]) =>
+      last.hasMore ? pages.length * FACES_PAGE_SIZE : undefined,
+  })
+
+/** A face cut out of its photo, as a small square JPEG. */
+export const faceUrl = (id: string) => `/api/faces/${encodeURIComponent(id)}/thumbnail`
 
 export const assetQuery = (id: string) =>
   queryOptions({

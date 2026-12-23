@@ -6,7 +6,7 @@ import { AddToAlbumDialog } from '@/components/albums/add-to-album-dialog'
 import { useAddToAlbum } from '@/components/albums/use-add-to-album'
 import { ConfirmDialog } from '@/components/confirm-dialog'
 import { useAccess } from '@/hooks/use-access'
-import { moveAssets, timelineStackQuery } from '@/lib/api/endpoints'
+import { moveAssets } from '@/lib/api/endpoints'
 import type { Album, LibraryKind } from '@/lib/api/schema.gen'
 import { sendInBatches } from '@/lib/commands/batches'
 import { reportPartial, useBatchedCommand } from '@/lib/commands/use-batched-command'
@@ -17,6 +17,7 @@ import { toastError } from '@/lib/toast-error'
 import { m } from '@/paraglide/messages'
 
 import type { ActionAsset, AssetChange } from './asset-actions'
+import { standsForStack, withStacks } from './stacks'
 
 const BLOCKS: Record<MoveBlock, () => string> = {
   no_shared_library: m.move_no_shared_library,
@@ -50,27 +51,17 @@ export function useAssetActions({
   const [trash, setTrash] = useState<{ open: boolean; assets: readonly ActionAsset[] }>({ open: false, assets: [] })
   const ids = assets.map((asset) => asset.id)
   const count = assets.length
-  const standsForStack = (asset: ActionAsset) => stacks !== undefined && asset.stack != null && asset.stack.size > 1
-  /** The assets with every asset of the stacks they stand for, as the view shows them now. */
-  const withStacks = async (list: readonly ActionAsset[]): Promise<string[]> => {
-    if (!stacks || !list.some(standsForStack)) return list.map((asset) => asset.id)
-    const expanded = await Promise.all(
-      list.map(async (asset) =>
-        asset.stack && standsForStack(asset)
-          ? (await queryClient.fetchQuery(timelineStackQuery(stacks, asset.stack.id))).assets.map((member) => member.id)
-          : [asset.id],
-      ),
-    )
-    return [...new Set(expanded.flat())]
-  }
+  const isStack = (asset: ActionAsset) => stacks !== undefined && standsForStack(asset)
+  const expand = async (list: readonly ActionAsset[]) =>
+    stacks ? withStacks(queryClient, stacks, list) : list.map((asset) => asset.id)
   const trashConfirmation = (list: readonly ActionAsset[]) => {
-    const total = list.reduce((sum, asset) => sum + (standsForStack(asset) ? (asset.stack?.size ?? 1) : 1), 0)
+    const total = list.reduce((sum, asset) => sum + (isStack(asset) ? (asset.stack?.size ?? 1) : 1), 0)
     const inShared =
       access?.sharedLibraryId !== undefined && list.some((asset) => asset.libraryId === access.sharedLibraryId)
     return {
       title: m.trash_confirm_title({ count: total, shown: formatCount(total) }),
       description: [
-        list.some(standsForStack) && m.trash_confirm_stacks(),
+        list.some(isStack) && m.trash_confirm_stacks(),
         inShared ? m.trash_confirm_shared() : m.trash_confirm_personal(),
       ]
         .filter(Boolean)
@@ -84,7 +75,7 @@ export function useAssetActions({
 
   const move = useMutation({
     mutationFn: async (target: LibraryKind) => {
-      const assetIds = await withStacks(assets)
+      const assetIds = await expand(assets)
       const result = await sendInBatches(assetIds, (batch) =>
         moveAssets({ assetIds: batch, target }).catch((error: unknown) => {
           toastError(error)
@@ -115,7 +106,7 @@ export function useAssetActions({
   const [expanding, setExpanding] = useState(false)
   const forStacks = (list: readonly ActionAsset[], send: (assetIds: string[]) => Promise<unknown>) => {
     setExpanding(true)
-    withStacks(list)
+    expand(list)
       .then(send, toastError)
       .finally(() => setExpanding(false))
   }

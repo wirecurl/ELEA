@@ -1,18 +1,19 @@
 import { useQuery } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
-import { ArchiveIcon, HeartIcon, ImagesIcon, MapPinIcon } from 'lucide-react'
+import { ArchiveIcon, HeartIcon, ImagesIcon, MapPinIcon, UserIcon } from 'lucide-react'
 
 import { LoadError } from '@/components/load-error'
 import { PagePlaceholder } from '@/components/page-placeholder'
 import { Skeleton } from '@/components/ui/skeleton'
 import { librariesQuery, timelineBucketsQuery } from '@/lib/api/endpoints'
 import type { TimelineScope } from '@/lib/api/schema.gen'
-import { searchOf, type TimelineOf, VIEW_ROUTES } from '@/lib/timeline/views'
+import type { TimelineOf } from '@/lib/timeline/views'
 import { m } from '@/paraglide/messages'
 
 import { MemoriesStrip } from './memories-strip'
 import type { RevealRequest } from './reveal'
 import { ScopeSwitch } from './scope-switch'
+import { timelineLink } from './tile-link'
 import { TimelineGrid } from './timeline-grid'
 import { useMemories } from './use-memories'
 
@@ -21,12 +22,9 @@ export function Timeline({ of, reveal }: { of: TimelineOf; reveal?: RevealReques
   const navigate = useNavigate()
   const libraries = useQuery(librariesQuery)
   const buckets = useQuery(timelineBucketsQuery(of))
-  const memories = useMemories(of.view === 'library' && of.place === undefined ? of.scope : undefined)
-  const showScope = (scope: TimelineScope) => {
-    const search = searchOf(scope)
-    if (of.place === undefined) void navigate({ to: VIEW_ROUTES[of.view].list, search })
-    else void navigate({ to: '/places/$placeId', params: { placeId: String(of.place) }, search })
-  }
+  const everything = of.view === 'library' && of.place === undefined && of.person === undefined
+  const memories = useMemories(everything ? of.scope : undefined)
+  const showScope = (scope: TimelineScope) => void navigate(timelineLink({ ...of, scope }))
   const failed = libraries.isError ? libraries : buckets.isError ? buckets : undefined
 
   let content
@@ -40,13 +38,19 @@ export function Timeline({ of, reveal }: { of: TimelineOf; reveal?: RevealReques
     content = (
       <>
         {memories.data && memories.data.memories.length > 0 && <MemoriesStrip {...memories.data} scope={of.scope} />}
-        <TimelineGrid key={`${of.scope}:${of.place ?? ''}`} of={of} buckets={buckets.data} reveal={reveal} />
+        <TimelineGrid
+          key={`${of.scope}:${of.place ?? ''}:${of.person ?? ''}`}
+          of={of}
+          buckets={buckets.data}
+          reveal={reveal}
+        />
       </>
     )
   }
   return (
     <div className="flex flex-1 flex-col">
-      {libraries.data?.some((library) => library.kind === 'shared') && (
+      {/* A person belongs to one library, so there is nothing to choose. */}
+      {of.person === undefined && libraries.data?.some((library) => library.kind === 'shared') && (
         <div className="pt-1 pb-2">
           <ScopeSwitch scope={of.scope} onChange={showScope} />
         </div>
@@ -56,7 +60,10 @@ export function Timeline({ of, reveal }: { of: TimelineOf; reveal?: RevealReques
   )
 }
 
-function EmptyTimeline({ of: { view, scope, place } }: { of: TimelineOf }) {
+function EmptyTimeline({ of: { view, scope, place, person } }: { of: TimelineOf }) {
+  if (person !== undefined) {
+    return <PagePlaceholder icon={UserIcon} title={m.person_empty_title()} description={m.person_empty_description()} />
+  }
   if (place !== undefined) {
     return <PagePlaceholder icon={MapPinIcon} title={m.place_empty_title()} description={m.place_empty_description()} />
   }
