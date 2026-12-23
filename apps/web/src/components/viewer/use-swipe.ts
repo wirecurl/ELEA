@@ -26,6 +26,8 @@ export interface SwipeParts {
 interface Drag {
   pointerId: number
   samples: Sample[]
+  /** Whether it went down on a button over the photo, which takes the tap for itself. */
+  onButton: boolean
   axis?: 'x' | 'y'
   /** Where the track was when a slide under way was caught. */
   caught?: number
@@ -140,7 +142,7 @@ export function useSwipe(
     const stage = parts.stage.current
     if (!first || !last || !stage) return
     if (!current.axis) {
-      if (lifted && isTap(first, last)) onTap(last)
+      if (lifted && !current.onButton && isTap(first, last)) onTap(last)
       if (current.caught !== undefined) release()
       return
     }
@@ -175,6 +177,7 @@ export function useSwipe(
       drag.current = {
         pointerId: event.pointerId,
         samples: [sample(event)],
+        onButton: event.target instanceof Element && event.target.closest('button, a') !== null,
         caught: catchSlide(parts.track.current, parts.stage.current),
       }
     },

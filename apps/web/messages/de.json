@@ -1474,6 +1474,16 @@
   "person_use_as_cover": "Als Titelbild verwenden",
   "person_cover_set": "Titelbild geändert",
   "info_people": "Personen",
+  "viewer_names": "Namen im Foto",
+  "face_tags": "Personen in diesem Foto",
+  "face_tag_unnamed": "Name hinzufügen, Gesicht {position} von {count}",
+  "face_actions": "Aktionen für Gesicht {position} von {count}",
+  "face_show_person": "Fotos von {name} zeigen",
+  "face_show_group": "Fotos dieser Person zeigen",
+  "face_not_a_face": "Das ist kein Gesicht",
+  "face_dismissed": "Kein Gesicht, entfernt",
+  "face_frame_remove": "Rahmen entfernen",
+  "face_frame_removed": "Rahmen entfernt",
   "person_photos": [
     {
       "declarations": ["input count", "input shown", "local category = count: plural"],

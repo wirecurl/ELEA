@@ -35,6 +35,7 @@ import { Stage } from './stage'
 import { StackStrip } from './stack-strip'
 import { type Neighbour, ViewerSurface } from './surface'
 import { GLASS, ToolbarButton } from './toolbar-button'
+import { useFaceTools } from './use-face-tools'
 import { useLivePhoto } from './use-live-photo'
 import { type StackOf, useStack } from './use-stack'
 
@@ -82,6 +83,12 @@ export function ViewerFrame({
   const listed = current ?? stacked.current
   const live = useLivePhoto(assetId, asset.data?.livePhoto ?? false)
 
+  const faces = useFaceTools(asset.data, {
+    image: (asset.data?.kind ?? listed?.kind) === 'image',
+    // Its motion covers the still once its video is there, not while it is prepared or when it fails.
+    still: !live || live.motion === 'still' || live.state.status !== 'ready',
+  })
+
   // The neighbours while the asset was in the grid: an archived asset leaves it before the change is confirmed.
   const placed = useRef({ previous, next })
   useEffect(() => {
@@ -103,7 +110,7 @@ export function ViewerFrame({
     else if (event.key === 't') actions.current?.askCaptureTime()
     else if (event.key === 'l') actions.current?.askLocation()
     else if (event.key === 'Delete') actions.current?.askTrash()
-    else return false
+    else return faces.onKey(event.key)
     return true
   }
 
@@ -173,15 +180,18 @@ export function ViewerFrame({
         )
       }
       info={
-        <ToolbarButton
-          label={m.viewer_info()}
-          shortcut={{ key: 'I', hint: 'I' }}
-          pressed={infoOpen}
-          onClick={() => setInfoOpen((open) => !open)}
-          className={GLASS}
-        >
-          <InfoIcon />
-        </ToolbarButton>
+        <div className="flex gap-2">
+          {faces.button}
+          <ToolbarButton
+            label={m.viewer_info()}
+            shortcut={{ key: 'I', hint: 'I' }}
+            pressed={infoOpen}
+            onClick={() => setInfoOpen((open) => !open)}
+            className={GLASS}
+          >
+            <InfoIcon />
+          </ToolbarButton>
+        </div>
       }
       footer={
         stacked.data &&
@@ -197,6 +207,7 @@ export function ViewerFrame({
         />
       }
       panelOpen={infoOpen}
+      marks={faces.marks}
     >
       {asset.isError ? (
         <div className="flex size-full items-center justify-center p-4">

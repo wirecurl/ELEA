@@ -119,6 +119,8 @@ describe('an album link', () => {
     await waitFor(() => expect(router.state.location.pathname).toBe(`/s/${TOKEN}/b`))
     const viewer = await screen.findByRole('dialog')
     expect(within(viewer).queryByRole('link', { name: m.viewer_download() })).toBeNull()
+    // Who is in a photo is not for visitors.
+    expect(within(viewer).queryByRole('button', { name: m.viewer_names() })).toBeNull()
     expect(viewer.querySelector('[data-viewer-stage] > div > div img')?.getAttribute('src')).toBe(
       `${BASE}/assets/b/thumbnail`,
     )

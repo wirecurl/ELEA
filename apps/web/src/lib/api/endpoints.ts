@@ -7,6 +7,7 @@ import type {
   AssetMove,
   DownloadRequest,
   ContributionRules,
+  FacePlace,
   FaceRecognitionUpdate,
   ImmichSourceCreate,
   ImmichSourceUpdate,
@@ -390,8 +391,9 @@ export const personFacesQuery = (id: string) =>
       last.hasMore ? pages.length * FACES_PAGE_SIZE : undefined,
   })
 
-/** A face cut out of its photo, as a small square JPEG. */
-export const faceUrl = (id: string) => `/api/faces/${encodeURIComponent(id)}/thumbnail`
+/** A face cut out of its photo, as a small square JPEG; `place` keeps a page from showing it from before a move. */
+export const faceUrl = (id: string, place?: FacePlace) =>
+  `/api/faces/${encodeURIComponent(id)}/thumbnail${place ? `?at=${[place.left, place.top, place.width, place.height].join()}` : ''}`
 
 export const assetQuery = (id: string) =>
   queryOptions({

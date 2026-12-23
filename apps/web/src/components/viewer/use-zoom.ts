@@ -103,10 +103,11 @@ export function useZoom(
     onPointerDown: (event: PointerEvent) => {
       lastPointer.current = event.pointerType
       if (!latest.current.frame || (event.pointerType === 'mouse' && event.button !== 0)) return
-      // A held pointer clicks the stage, not a button on it, such as one to load the photo again.
-      if (event.target instanceof Element && event.target.closest('button, a')) return
+      // A held pointer clicks the stage, not a button on it, such as the name of somebody; a finger there still zooms.
+      const onButton = event.target instanceof Element && event.target.closest('button, a') !== null
+      if (onButton && event.pointerType !== 'touch') return
       // Held, its end comes to the stage, even once what it went down on is gone.
-      event.currentTarget.setPointerCapture(event.pointerId)
+      if (!onButton) event.currentTarget.setPointerCapture(event.pointerId)
       pointers.current.set(event.pointerId, at(event))
     },
     onPointerMove: (event: PointerEvent) => {

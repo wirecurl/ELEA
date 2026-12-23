@@ -1465,6 +1465,16 @@
   "person_use_as_cover": "Use as cover photo",
   "person_cover_set": "Cover photo changed",
   "info_people": "People",
+  "viewer_names": "Names in the photo",
+  "face_tags": "People in this photo",
+  "face_tag_unnamed": "Add name, face {position} of {count}",
+  "face_actions": "Actions for face {position} of {count}",
+  "face_show_person": "Show photos of {name}",
+  "face_show_group": "Show photos of this person",
+  "face_not_a_face": "This is not a face",
+  "face_dismissed": "Not a face, removed",
+  "face_frame_remove": "Remove frame",
+  "face_frame_removed": "Frame removed",
   "person_photos": [
     {
       "declarations": ["input count", "input shown", "local category = count: plural"],

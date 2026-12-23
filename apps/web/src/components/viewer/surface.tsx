@@ -21,6 +21,7 @@ import { FIT, needsOriginal, placement, zoomTransform } from '@/lib/zoom'
 import { m } from '@/paraglide/messages'
 
 import { type ControlsEvent, HELD_CONTROL, hidesWhenIdle, IDLE_MS, initialControls, nextControls } from './controls'
+import type { ShownPhoto } from './face-tags'
 import { DOUBLE_TAP_MS, isDoubleTap, type Sample } from './gestures'
 import { Ground } from './ground'
 import { offsetOf, type Rect, SLIDE_GAP, slideStart, viewerMotion } from './motion'
@@ -36,7 +37,7 @@ export const CONTROL =
 /** On touch screens a swipe steps; the buttons stay for screen readers and show while focused. */
 const SWIPED = 'pointer-coarse:not-focus-within:sr-only'
 
-/** The keys the stack's strip takes for itself. */
+/** The keys the stack's strip and the names on the photo take for themselves. */
 const STRIP_KEYS = new Set(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End', 'Enter', ' '])
 
 /** An asset beside the one shown, to step to. */
@@ -66,6 +67,7 @@ export function ViewerSurface({
   footer,
   panel,
   panelOpen = false,
+  marks,
   children,
 }: {
   label: string
@@ -100,6 +102,8 @@ export function ViewerSurface({
   /** Over the photo at its side from md up, under it on phones, while `panelOpen`. */
   panel?: ReactNode
   panelOpen?: boolean
+  /** Over the photo and moving with it, such as the names of those in it. */
+  marks?: (shown: ShownPhoto) => ReactNode
   children: ReactNode
 }) {
   const reveal = useContext(RevealContext)
@@ -129,6 +133,15 @@ export function ViewerSurface({
   const zoomFrame = zoomable && shape && box ? { ...box, aspect: shape } : undefined
   const zoom = useZoom(stage, present, assetId, zoomFrame)
   const zoomed = zoomFrame && zoomTransform(zoom.view, zoomFrame)
+  const shown: ShownPhoto | undefined = zoomFrame && {
+    photo: placement(zoom.view, zoomFrame),
+    stage: { width: zoomFrame.width, height: zoomFrame.height },
+    eased: zoom.eased,
+  }
+  // What had the focus may go, as the name of a face that is none does; the keys are the viewer's again.
+  useEffect(() => {
+    if (document.activeElement === document.body) popup.current?.focus()
+  })
   const detailed = Boolean(
     original && zoomFrame && needsOriginal(zoom.view, zoomFrame, original, window.devicePixelRatio || 1),
   )
@@ -227,7 +240,11 @@ export function ViewerSurface({
     if (event.target instanceof HTMLMediaElement) return
     // Keys in an open menu or a field belong to it, and the stack's strip moves between its assets.
     if (event.target instanceof Element && event.target.closest('[role="menu"], input, textarea')) return
-    if (event.target instanceof Element && event.target.closest('[data-stack-strip]') && STRIP_KEYS.has(event.key))
+    if (
+      event.target instanceof Element &&
+      event.target.closest('[data-stack-strip], [data-face-tags]') &&
+      STRIP_KEYS.has(event.key)
+    )
       return
     if (event.key === 'ArrowLeft') step('previous')
     else if (event.key === 'ArrowRight') step('next')
@@ -259,6 +276,8 @@ export function ViewerSurface({
               data-zoomed={zoom.zoomed ? '' : undefined}
               className="group/stage absolute inset-0 touch-none select-none data-[sliding]:overflow-hidden data-[zoomed]:cursor-grab data-[zoomed]:overflow-hidden data-[zoomed]:active:cursor-grabbing"
               onPointerDown={(event) => {
+                // Those in a menu or dialog of the marks reach the stage through React's portals.
+                if (!(event.target instanceof Node) || !stage.current?.contains(event.target)) return
                 zoom.onPointerDown(event)
                 swipe.onPointerDown(event)
               }}
@@ -275,7 +294,9 @@ export function ViewerSurface({
                 swipe.onPointerCancel(event)
               }}
               onLostPointerCapture={zoom.onPointerEnd}
-              onDoubleClick={zoom.onDoubleClick}
+              onDoubleClick={(event) => {
+                if (event.target instanceof Element && isPhoto(stage.current, event.target)) zoom.onDoubleClick(event)
+              }}
             >
               <div ref={track} className="absolute inset-0">
                 {previous && <Beside asset={previous} offset={-1} />}
@@ -303,6 +324,15 @@ export function ViewerSurface({
                       {original && <Original key={original.url} url={original.url} wanted={detailed} />}
                     </div>
                   </div>
+                  {marks && shown && photoBox && (
+                    // Laid out in the stage's pixels, so what is on the photo keeps its size at any zoom.
+                    <div
+                      className="pointer-events-none absolute isolate size-0 in-data-[morphing]:invisible"
+                      style={{ left: -photoBox.x, top: -photoBox.y }}
+                    >
+                      {marks(shown)}
+                    </div>
+                  )}
                 </div>
                 {next && <Beside asset={next} offset={1} />}
               </div>
@@ -461,6 +491,10 @@ function Beside({ asset, offset }: { asset: Neighbour; offset: -1 | 1 }) {
 }
 
 const reducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches
+
+/** Whether `target` is the photo in `stage`, not a button over it or something in a menu or dialog of one. */
+const isPhoto = (stage: HTMLElement | null, target: Element) =>
+  stage !== null && stage.contains(target) && target.closest('button, a') === null
 
 /** Where `element` is, as it is moved, in the stage. */
 function relativeTo(stage: HTMLElement, element: HTMLElement): Rect {
