@@ -3,6 +3,8 @@ use axum::response::Response;
 use elea_protocol::{ErrorBody, Paging, PeopleList, PeopleSuggestions, PersonFaces, PersonSummary, TimelineScope};
 use serde::Deserialize;
 use utoipa::IntoParams;
+use utoipa_axum::router::OpenApiRouter;
+use utoipa_axum::routes;
 use uuid::Uuid;
 
 use super::Window;
@@ -17,10 +19,19 @@ use crate::faces::CutError;
 use crate::jobs::{Derive, Job};
 use crate::state::AppState;
 
+pub(super) fn routes() -> OpenApiRouter<AppState> {
+    OpenApiRouter::new()
+        .routes(routes!(list))
+        .routes(routes!(suggestions))
+        .routes(routes!(show))
+        .routes(routes!(faces))
+        .routes(routes!(face_thumbnail))
+}
+
 #[derive(Debug, Deserialize, IntoParams)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 #[into_params(parameter_in = Query)]
-pub(super) struct PeopleQuery {
+struct PeopleQuery {
     scope: TimelineScope,
 }
 
@@ -38,7 +49,7 @@ pub(super) struct PeopleQuery {
         (status = UNAUTHORIZED, description = "`unauthenticated`", body = ErrorBody),
     )
 )]
-pub(super) async fn list(
+async fn list(
     State(state): State<AppState>,
     auth: Auth,
     Query(query): Query<PeopleQuery>,
@@ -70,7 +81,7 @@ pub(super) async fn list(
         (status = UNAUTHORIZED, description = "`unauthenticated`", body = ErrorBody),
     )
 )]
-pub(super) async fn suggestions(
+async fn suggestions(
     State(state): State<AppState>,
     auth: Auth,
     Query(query): Query<PeopleQuery>,
@@ -98,7 +109,7 @@ pub(super) async fn suggestions(
         (status = NOT_FOUND, description = "`person_not_found`", body = ErrorBody),
     )
 )]
-pub(super) async fn show(
+async fn show(
     State(state): State<AppState>,
     auth: Auth,
     Path(id): Path<Uuid>,
@@ -120,7 +131,7 @@ pub(super) async fn show(
         (status = NOT_FOUND, description = "`person_not_found`", body = ErrorBody),
     )
 )]
-pub(super) async fn faces(
+async fn faces(
     State(state): State<AppState>,
     auth: Auth,
     Path(id): Path<Uuid>,
@@ -150,7 +161,7 @@ pub(super) async fn faces(
         (status = NOT_FOUND, description = "`face_not_found`; `not_ready` while the photo is being rendered, show a placeholder and ask again later; `rendition_unavailable` when it cannot be", body = ErrorBody),
     )
 )]
-pub(super) async fn face_thumbnail(
+async fn face_thumbnail(
     State(state): State<AppState>,
     auth: Auth,
     Path(id): Path<Uuid>,
