@@ -84,11 +84,13 @@ qt_add_qml_module(eleaui
         qml/AppMenuSeparator.qml
         qml/AppSettings.qml
         qml/Avatar.qml
+        qml/Initials.qml
         qml/SignInView.qml
         qml/Theme.qml
         qml/MonthHeading.qml
         qml/MoveMenu.qml
         qml/AccountButton.qml
+        qml/AppDialog.qml
         qml/ConfirmDialog.qml
         qml/SegmentedControl.qml
         qml/SignOutDialog.qml

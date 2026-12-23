@@ -95,6 +95,13 @@
     </message>
 </context>
 <context>
+    <name>AppDialog</name>
+    <message>
+        <source>Cancel</source>
+        <translation>Abbrechen</translation>
+    </message>
+</context>
+<context>
     <name>AssetInfo</name>
     <message>
         <source>Personal library</source>
@@ -141,13 +148,6 @@
             <numerusform>%1, %2 und %n weiterer Ort</numerusform>
             <numerusform>%1, %2 und %n weitere Orte</numerusform>
         </translation>
-    </message>
-</context>
-<context>
-    <name>ConfirmDialog</name>
-    <message>
-        <source>Cancel</source>
-        <translation>Abbrechen</translation>
     </message>
 </context>
 <context>
