@@ -26,9 +26,11 @@ Item {
         }
         Label {
             width: parent.width
-            text: [root.assets.placesText(root.assetIndex, Assets.Month),
-                   qsTr("%Ln item(s)", "", root.assets.sectionSize(root.assetIndex, Assets.Month))]
-                  .filter(part => part !== "").join("  ·  ")
+            // Reading the count ties this to a reload, after which the month may hold others.
+            text: root.assets.count === 0 ? ""
+                  : [root.assets.placesText(root.assetIndex, Assets.Month),
+                     qsTr("%Ln item(s)", "", root.assets.sectionSize(root.assetIndex, Assets.Month))]
+                    .filter(part => part !== "").join("  ·  ")
             elide: Text.ElideRight
             color: Theme.secondaryText
             font.pixelSize: 14
