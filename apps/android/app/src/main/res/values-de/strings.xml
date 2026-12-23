@@ -90,6 +90,10 @@
     <string name="sign_out">Abmelden</string>
     <string name="sign_out_title">Von diesem Gerät abmelden?</string>
     <string name="sign_out_text">%1$s entzieht diesem Gerät den Zugang. Deine Mediathek auf dem Server bleibt, wie sie ist.</string>
+    <plurals name="sign_out_unsent">
+        <item quantity="one">%1$d Änderung, die du auf diesem Gerät gemacht hast, ist noch nicht auf dem Server und ginge verloren. Warte, bis sie gesendet ist, um sie zu behalten.</item>
+        <item quantity="other">%1$d Änderungen, die du auf diesem Gerät gemacht hast, sind noch nicht auf dem Server und gingen verloren. Warte, bis sie gesendet sind, um sie zu behalten.</item>
+    </plurals>
     <string name="sign_out_failed">Du bist noch angemeldet.</string>
     <string name="licences">Open-Source-Lizenzen</string>
     <string name="licences_components">Bestandteile</string>

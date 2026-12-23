@@ -22,6 +22,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
@@ -172,6 +173,9 @@ private fun SignOutDialog(
     val localNetwork = rememberLocalNetworkAccess()
     var busy by remember { mutableStateOf(false) }
     var problem by remember { mutableStateOf<Problem?>(null) }
+    val library by app.libraries.current.collectAsStateWithLifecycle()
+    // Goes down while the dialog is open: the app keeps sending.
+    val unsent = library?.run { status.collectAsStateWithLifecycle().value.waiting } ?: 0
     AlertDialog(
         onDismissRequest = { if (!busy) onDismiss() },
         confirmButton = {
@@ -192,6 +196,12 @@ private fun SignOutDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(stringResource(R.string.sign_out_text, account.api.server.host))
+                if (unsent > 0) {
+                    Text(
+                        pluralStringResource(R.plurals.sign_out_unsent, unsent, unsent),
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
                 problem?.let {
                     Text(
                         stringResource(R.string.sign_out_failed) + " " + problemText(it),

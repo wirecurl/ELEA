@@ -92,6 +92,10 @@
     <string name="sign_out">Sign out</string>
     <string name="sign_out_title">Sign out of this device?</string>
     <string name="sign_out_text">%1$s revokes this device’s access. Your library on the server stays as it is.</string>
+    <plurals name="sign_out_unsent">
+        <item quantity="one">%1$d change you made on this device hasn’t reached the server yet and would be lost. Wait until it is sent to keep it.</item>
+        <item quantity="other">%1$d changes you made on this device haven’t reached the server yet and would be lost. Wait until they are sent to keep them.</item>
+    </plurals>
     <string name="sign_out_failed">You are still signed in.</string>
     <string name="licences">Open-source licences</string>
     <string name="licences_components">Components</string>
