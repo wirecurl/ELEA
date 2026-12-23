@@ -12,6 +12,8 @@ MenuItem {
 
     implicitHeight: 38
     height: visible ? implicitHeight : 0
+    // The arrow keys of a menu go to whatever takes the focus, seen or not.
+    activeFocusOnTab: visible
     leftPadding: 12
     rightPadding: 12
     font.pixelSize: 14

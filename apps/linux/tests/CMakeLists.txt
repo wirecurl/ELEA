@@ -7,6 +7,8 @@ function(elea_test name)
 endfunction()
 
 elea_test(tst_alerts)
+elea_test(tst_appmenu)
+target_link_libraries(tst_appmenu PRIVATE eleauiplugin)
 elea_test(tst_assetinfo)
 elea_test(tst_assets)
 elea_test(tst_bench)
