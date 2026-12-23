@@ -276,6 +276,18 @@ describe('comparison', () => {
     return screen.findByRole('dialog', { name: title })
   }
 
+  it('takes its keys again after its list of shortcuts', async () => {
+    const rendered = await openDuplicates([similar])
+    const dialog = await open(rendered)
+
+    await rendered.user.keyboard('?')
+    const help = await screen.findByRole('dialog', { name: m.shortcuts_title() })
+    await waitFor(() => expect(help.contains(document.activeElement)).toBe(true))
+    await rendered.user.keyboard('{Escape}')
+
+    await waitFor(() => expect(document.activeElement).toBe(dialog))
+  })
+
   it('lines up the fields that differ and marks the one the suggestion rests on', async () => {
     const rendered = await openDuplicates([similar])
     const dialog = await open(rendered)

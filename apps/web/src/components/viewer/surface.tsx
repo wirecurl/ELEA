@@ -3,7 +3,6 @@ import { cn } from 'cn'
 import { ChevronLeftIcon, ChevronRightIcon, XIcon } from 'lucide-react'
 import {
   type ComponentProps,
-  type FocusEvent,
   type KeyboardEvent,
   type ReactNode,
   type RefObject,
@@ -19,6 +18,7 @@ import { useMediaUrls } from '@/components/media-urls'
 import { MENU_WIDTH, MenuEntries } from '@/components/menu-entries'
 import { ContextMenu, ContextMenuContent, ContextMenuTrigger } from '@/components/ui/context-menu'
 import { RevealContext } from '@/components/timeline/reveal'
+import { useFocusReturn } from '@/hooks/use-focus-return'
 import { useSize } from '@/hooks/use-size'
 import type { TimelineAsset } from '@/lib/api/schema.gen'
 import { isMenuKey, openContextMenu } from '@/lib/context-menu'
@@ -190,17 +190,7 @@ export function ViewerSurface({
   useEffect(() => {
     if (document.activeElement === document.body) popup.current?.focus()
   })
-  // What had the focus as it went to a dialog or menu over the viewer.
-  const left = useRef<Element>(undefined)
-  const onBlur = ({ currentTarget, target, relatedTarget }: FocusEvent) => {
-    if (currentTarget.contains(target) && !currentTarget.contains(relatedTarget)) left.current = target
-  }
-  const onFocus = ({ currentTarget, target, relatedTarget }: FocusEvent) => {
-    if (!currentTarget.contains(target) || currentTarget.contains(relatedTarget)) return
-    // Back to the viewer itself, for its keys: Base UI gives it to the first button in it.
-    if (left.current === popup.current) popup.current?.focus()
-    left.current = undefined
-  }
+  const focusReturn = useFocusReturn(popup)
   const isDetailed = (full: FullSize | undefined) =>
     full !== undefined &&
     zoomFrame !== undefined &&
@@ -344,8 +334,7 @@ export function ViewerSurface({
           initialFocus={popup}
           finalFocus={false}
           onKeyDown={onKeyDown}
-          onBlur={onBlur}
-          onFocus={onFocus}
+          {...focusReturn}
           onPointerMove={(event) => event.pointerType !== 'touch' && controls.report('move')}
           data-controls={controls.shown ? 'shown' : 'hidden'}
           data-panel={panelOpen ? 'open' : undefined}

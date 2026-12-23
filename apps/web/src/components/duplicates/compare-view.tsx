@@ -27,6 +27,7 @@ import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from '@/components/ui/resizable'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
+import { useFocusReturn } from '@/hooks/use-focus-return'
 import { useIsMobile } from '@/hooks/use-media-query'
 import type { ShortcutSection } from '@/hooks/use-shortcuts'
 import { librariesQuery, uneditedThumbnailUrl } from '@/lib/api/endpoints'
@@ -82,6 +83,7 @@ export function CompareView({
   onClose: () => void
 }) {
   const popup = useRef<HTMLDivElement>(null)
+  const focusReturn = useFocusReturn(popup)
   const libraries = useQuery(librariesQuery)
   const decision = useDecision(group, trashDays, choice, onChoose, onDecided)
   const ids = group.assets.map((asset) => asset.id)
@@ -216,6 +218,7 @@ export function CompareView({
           initialFocus={popup}
           finalFocus={false}
           onKeyDown={onKeyDown}
+          {...focusReturn}
           className="fixed inset-0 z-50 flex flex-col overflow-hidden bg-background text-foreground outline-none"
         >
           <DialogPrimitive.Title className="sr-only">{title}</DialogPrimitive.Title>
