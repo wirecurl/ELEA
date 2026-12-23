@@ -10,6 +10,7 @@
 #include <QSGImageNode>
 #include <QSGRectangleNode>
 #include <QSGTexture>
+#include <QSGTextureMaterial>
 #include <QSGVertexColorMaterial>
 
 #include <algorithm>
@@ -48,16 +49,21 @@ ThumbnailSize sizeFor(const QRectF &tile, qreal devicePixelRatio)
 constexpr qint64 kMovingLingerNs = 250'000'000;
 constexpr int kAmbientSamples = 48;
 constexpr qreal kSelectionWidth = 3;
-// The check mark on photos while picking: its size, how far it sits from the corner, and the
-// smallest tile that shows one. Smaller tiles only take on the colour.
+// The check mark on photos while picking: its size and how far it sits from the corner. Tiles without marks only take
+// on the colour.
 constexpr qreal kCheckSize = 22;
 constexpr qreal kCheckMargin = 6;
-constexpr qreal kCheckMinTile = 56;
 constexpr qreal kPickedWash = 0.28;
 // Sweeping this close to the top or bottom scrolls, faster the closer it gets.
 constexpr qreal kSweepEdge = 56;
 constexpr qreal kSweepScrollRate = 24; // px/s for each px into the edge
 constexpr qsizetype kMaxDayMarks = 24;
+// Narrower photos have no room for the name of their day, and one mostly under the header shows none.
+constexpr qreal kDayMinTile = 140;
+constexpr qreal kDayLabelTop = 40;
+// Darkens the top of the photo so the label stays readable on bright or busy ones.
+constexpr qreal kDayShade = 88;
+constexpr int kDayShadeAlpha = 140;
 
 qreal easeOut(qreal t)
 {
@@ -131,7 +137,7 @@ public:
         tileRoot.setFlag(OwnedByParent, false);
         marks.setFlag(OwnedByParent, false);
         overlay.setFlag(OwnedByParent, false);
-        for (QSGGeometryNode *colors : {&swatchNode, &washNode}) {
+        for (QSGGeometryNode *colors : {&swatchNode, &washNode, &shadeNode}) {
             colors->setFlag(OwnedByParent, false);
             colors->setGeometry(new QSGGeometry(QSGGeometry::defaultAttributes_ColoredPoint2D(), 0));
             colors->geometry()->setDrawingMode(QSGGeometry::DrawTriangles);
@@ -140,6 +146,11 @@ public:
         }
         tileRoot.appendChildNode(&swatchNode);
         marks.appendChildNode(&washNode);
+        marks.appendChildNode(&shadeNode);
+        signNode.setFlag(OwnedByParent, false);
+        signNode.setGeometry(new QSGGeometry(QSGGeometry::defaultAttributes_TexturedPoint2D(), 0));
+        signNode.geometry()->setDrawingMode(QSGGeometry::DrawTriangles);
+        signNode.setFlag(QSGNode::OwnsGeometry);
     }
 
     ~TimelineNode() override
@@ -162,6 +173,7 @@ public:
             delete node;
         for (QSGTexture *texture : checkTextures)
             delete texture;
+        delete signTexture;
     }
 
     QSGImageNode *tile(QQuickWindow *window, size_t i, QSGTexture *texture)
@@ -206,6 +218,49 @@ public:
         fill(washNode, washes);
     }
 
+    // Darkens the top of photos, less and less further down.
+    void setShades(const std::vector<QRectF> &rects)
+    {
+        QSGGeometry *geometry = shadeNode.geometry();
+        geometry->allocate(int(rects.size() * 6));
+        auto *v = geometry->vertexDataAsColoredPoint2D();
+        for (const QRectF &r : rects) {
+            for (const QPointF &p : corners(r))
+                (v++)->set(float(p.x()), float(p.y()), 0, 0, 0, p.y() > r.top() ? 0 : kDayShadeAlpha);
+        }
+        shadeNode.markDirty(QSGNode::DirtyGeometry);
+    }
+
+    // The marks on the tiles, all from one texture in one draw call.
+    void setMarks(QQuickWindow *window, const std::vector<MarkQuad> &quads)
+    {
+        const qreal dpr = window->effectiveDevicePixelRatio();
+        if (!quads.empty() && (signTexture == nullptr || signDpr != dpr)) {
+            delete signTexture;
+            signTexture = window->createTextureFromImage(markSheet(dpr));
+            signDpr = dpr;
+            signMaterial.setTexture(signTexture);
+            signMaterial.setFiltering(QSGTexture::Linear);
+            signNode.setMaterial(&signMaterial);
+            signNode.markDirty(QSGNode::DirtyMaterial);
+            // Without a texture there is nothing the renderer could draw it with.
+            if (signNode.parent() == nullptr)
+                marks.insertChildNodeAfter(&signNode, &shadeNode);
+        }
+        QSGGeometry *geometry = signNode.geometry();
+        geometry->allocate(int(quads.size() * 6));
+        auto *v = geometry->vertexDataAsTexturedPoint2D();
+        for (const auto &[target, source] : quads) {
+            // On whole pixels, where the thin lines stay sharp.
+            const QPointF position(std::round(target.x() * dpr) / dpr, std::round(target.y() * dpr) / dpr);
+            const auto from = corners(source);
+            const auto to = corners({position, target.size()});
+            for (size_t i = 0; i < to.size(); ++i)
+                (v++)->set(float(to[i].x()), float(to[i].y()), float(from[i].x()), float(from[i].y()));
+        }
+        signNode.markDirty(QSGNode::DirtyGeometry);
+    }
+
     // Circles on photos while picking, checked on the picked ones.
     void setChecks(QQuickWindow *window, const std::vector<std::pair<QRectF, bool>> &rects, const QColor &color)
     {
@@ -238,6 +293,12 @@ public:
         }
     }
 
+    // Two triangles.
+    static std::array<QPointF, 6> corners(const QRectF &r)
+    {
+        return {r.topLeft(), r.topRight(), r.bottomLeft(), r.topRight(), r.bottomRight(), r.bottomLeft()};
+    }
+
     static void fill(QSGGeometryNode &node, const std::vector<std::pair<QRectF, QRgb>> &rects)
     {
         QSGGeometry *geometry = node.geometry();
@@ -246,9 +307,7 @@ public:
         for (const auto &[r, rgb] : rects) {
             const auto red = uchar(qRed(rgb)), green = uchar(qGreen(rgb)), blue = uchar(qBlue(rgb));
             const auto alpha = uchar(qAlpha(rgb));
-            const std::array<QPointF, 6> corners{r.topLeft(), r.topRight(), r.bottomLeft(),
-                                                 r.topRight(), r.bottomRight(), r.bottomLeft()};
-            for (const QPointF &p : corners)
+            for (const QPointF &p : corners(r))
                 (v++)->set(float(p.x()), float(p.y()), red, green, blue, alpha);
         }
         node.markDirty(QSGNode::DirtyGeometry);
@@ -323,6 +382,11 @@ public:
     std::vector<QSGImageNode *> tiles;
     std::vector<QSGRectangleNode *> frame;
     QSGGeometryNode washNode;
+    QSGGeometryNode shadeNode;
+    QSGGeometryNode signNode;
+    QSGTextureMaterial signMaterial;
+    QSGTexture *signTexture = nullptr;
+    qreal signDpr = 0;
     std::vector<QSGImageNode *> checks;
     std::array<QSGTexture *, 2> checkTextures{}; // unchecked, checked
     qreal checkDpr = 0;
@@ -689,6 +753,26 @@ void TimelineItem::setCheckColor(const QColor &color)
     m_checkColor = color;
     update();
     emit checkColorChanged();
+}
+
+bool TimelineItem::marksShared() const
+{
+    return m_marksShared;
+}
+
+void TimelineItem::setMarksShared(bool marks)
+{
+    if (m_marksShared == marks)
+        return;
+    m_marksShared = marks;
+    updateHeaders();
+    update();
+    emit marksSharedChanged();
+}
+
+TileMarks TimelineItem::marksOf(int index) const
+{
+    return {m_assets->stackSize(index), m_marksShared && m_assets->isShared(index), m_assets->isLivePhoto(index)};
 }
 
 void TimelineItem::updateSweep()
@@ -1146,6 +1230,7 @@ void TimelineItem::updateHeaders()
     }
 
     QVariantList marks;
+    m_dayShades.clear();
     if (m_markDays && mosaicAt(m_level) && m_assets) {
         const Layout target = layout();
         const auto [first, last] = visibleRange(target);
@@ -1154,10 +1239,14 @@ void TimelineItem::updateHeaders()
             if (i > 0 && m_assets->dayKey(i) == m_assets->dayKey(i - 1))
                 continue;
             const QRectF rect = rectIn(target, i);
-            if (rect.intersects(bounds)) {
-                marks.append(QVariantMap{
-                    {u"index"_s, i}, {u"x"_s, rect.x()}, {u"y"_s, rect.y()}, {u"width"_s, rect.width()}});
-            }
+            if (!rect.intersects(bounds) || rect.width() < kDayMinTile || rect.y() + kDayLabelTop <= m_topInset)
+                continue;
+            marks.append(QVariantMap{{u"index"_s, i},
+                                     {u"x"_s, rect.x()},
+                                     {u"y"_s, rect.y()},
+                                     {u"width"_s, rect.width()},
+                                     {u"taken"_s, topMarksWidth(rect.width(), marksOf(i))}});
+            m_dayShades.emplace_back(rect.x(), rect.y(), rect.width(), std::min(rect.height(), kDayShade));
         }
     }
     if (!marks.isEmpty() || !m_dayMarks.isEmpty()) {
@@ -1593,6 +1682,8 @@ QSGNode *TimelineItem::updatePaintNode(QSGNode *oldNode, UpdatePaintNodeData *)
         node->trim(0);
         node->setSwatches({});
         node->setWashes({}, m_checkColor);
+        node->setShades({});
+        node->setMarks(win, {});
         node->setChecks(win, {}, m_checkColor);
         node->hideFrame();
         return node;
@@ -1673,6 +1764,7 @@ QSGNode *TimelineItem::updatePaintNode(QSGNode *oldNode, UpdatePaintNodeData *)
     const bool picking = m_selection && m_selection->active();
     std::vector<QRectF> washes;
     std::vector<std::pair<QRectF, bool>> checks;
+    std::vector<MarkQuad> marks;
     for (int i = first; i <= last; ++i) {
         QRectF rect = rectIn(target, i);
         if (morphing)
@@ -1687,9 +1779,10 @@ QSGNode *TimelineItem::updatePaintNode(QSGNode *oldNode, UpdatePaintNodeData *)
         const bool small = size == ThumbnailSize::Small;
         const qint64 asset = m_assets->assetKey(i);
         const quint32 version = m_assets->version(i);
+        const bool marked = std::min(rect.width(), rect.height()) >= kMarkedTile;
         if (picking) {
             const bool picked = m_selection->contains(asset);
-            if (rect.width() >= kCheckMinTile && rect.height() >= kCheckMinTile) {
+            if (marked) {
                 const QPointF corner = rect.bottomRight() - QPointF(kCheckMargin + kCheckSize, kCheckMargin + kCheckSize);
                 checks.emplace_back(QRectF(corner, QSizeF(kCheckSize, kCheckSize)), picked);
             }
@@ -1699,6 +1792,8 @@ QSGNode *TimelineItem::updatePaintNode(QSGNode *oldNode, UpdatePaintNodeData *)
                 washes.push_back(rect);
             }
         }
+        if (marked)
+            placeMarks(rect, marksOf(i), picking ? kCheckSize : 0, marks);
         auto [found, texture] = use(thumbnailKey(asset, size), version);
         if (!found) {
             want(thumbnailKey(asset, size), version);
@@ -1752,6 +1847,8 @@ QSGNode *TimelineItem::updatePaintNode(QSGNode *oldNode, UpdatePaintNodeData *)
     node->trim(used);
     node->setSwatches(swatches);
     node->setWashes(washes, m_checkColor);
+    node->setShades(m_dayShades);
+    node->setMarks(win, marks);
     node->setChecks(win, checks, m_checkColor);
     if (texturesDeferred)
         QMetaObject::invokeMethod(this, &QQuickItem::update, Qt::QueuedConnection);

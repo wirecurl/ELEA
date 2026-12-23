@@ -14,6 +14,8 @@ mod ffi {
         duration_ms: u32,
         /// Changes when the asset's thumbnail and preview do.
         version: u32,
+        /// Assets of the stack this one stands for; 0 when it stands for itself.
+        stack: u32,
     }
 
     /// RGBA pixels; empty when there is no image.
@@ -546,6 +548,7 @@ impl Library {
                 flags: row.flags,
                 duration_ms: row.duration_ms,
                 version: row.version,
+                stack: row.stack,
             })
             .collect())
     }

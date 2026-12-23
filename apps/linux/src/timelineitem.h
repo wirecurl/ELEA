@@ -3,6 +3,7 @@
 #include "assets.h"
 #include "scrollmotion.h"
 #include "selection.h"
+#include "tilemarks.h"
 
 #include <QColor>
 #include <QElapsedTimer>
@@ -70,7 +71,7 @@ class TimelineItem : public QQuickItem
     // Up to this many columns each section is a mosaic with some photos spanning two cells.
     // 0 turns the mosaic off.
     Q_PROPERTY(int mosaicUpTo READ mosaicUpTo WRITE setMosaicUpTo NOTIFY layoutChanged)
-    // In a mosaic, dayMarks lists the first photo of each day on screen.
+    // In a mosaic, the first photo of each day is shaded at the top for a label, and dayMarks lists it.
     Q_PROPERTY(bool markDays READ markDays WRITE setMarkDays NOTIFY layoutChanged)
     Q_PROPERTY(int zoomLevel READ zoomLevel WRITE setZoomLevel NOTIFY zoomLevelChanged)
     Q_PROPERTY(int zoomLevelCount READ zoomLevelCount CONSTANT)
@@ -84,11 +85,14 @@ class TimelineItem : public QQuickItem
     // What is picked for an action. A click with Ctrl or Shift picks, a click while the selection is
     // active too, and so does sweeping across photos.
     Q_PROPERTY(Selection *selection READ selection WRITE setSelection NOTIFY selectionChanged)
+    // Whether photos of the shared library are marked, which tells nothing where all of them are.
+    Q_PROPERTY(bool marksShared READ marksShared WRITE setMarksShared NOTIFY marksSharedChanged)
     // The check mark on picked photos.
     Q_PROPERTY(QColor checkColor READ checkColor WRITE setCheckColor NOTIFY checkColorChanged)
     // Visible section headers: [{index, y, month}], y in item coordinates.
     Q_PROPERTY(QVariantList headers READ headers NOTIFY headersChanged)
-    // First photo of each day on screen: [{index, x, y, width}], in item coordinates.
+    // The photos on screen that name their day, the first of each: [{index, x, y, width, taken}], in item coordinates;
+    // taken is the width the marks at the top right need.
     Q_PROPERTY(QVariantList dayMarks READ dayMarks NOTIFY dayMarksChanged)
     // Start of every year: [{year, index, fraction}], fraction of the scrollable range.
     Q_PROPERTY(QVariantList yearMarks READ yearMarks NOTIFY yearMarksChanged)
@@ -145,6 +149,8 @@ public:
     void setSelectionColor(const QColor &color);
     Selection *selection() const;
     void setSelection(Selection *selection);
+    bool marksShared() const;
+    void setMarksShared(bool marks);
     QColor checkColor() const;
     void setCheckColor(const QColor &color);
     QVariantList headers() const;
@@ -179,6 +185,7 @@ signals:
     void selectedIndexChanged();
     void selectionColorChanged();
     void selectionChanged();
+    void marksSharedChanged();
     void checkColorChanged();
     void headersChanged();
     void dayMarksChanged();
@@ -223,6 +230,7 @@ private:
     int indexAt(const Layout &layout, QPointF position) const;
     qreal maxScroll() const;
     int topIndexAt(qreal scroll) const;
+    TileMarks marksOf(int index) const;
     void invalidateLayout();
     void assetsReset();
     void connectLoader();
@@ -263,11 +271,13 @@ private:
     int m_selectedIndex = -1;
     QColor m_selectionColor = Qt::white;
     QPointer<Selection> m_selection;
+    bool m_marksShared = false;
     QColor m_checkColor = QColor(76, 141, 255);
     qreal m_direction = 1;
     mutable std::array<std::shared_ptr<const TimelineGrid>, kColumns.size()> m_grids;
     QVariantList m_headers;
     QVariantList m_dayMarks;
+    std::vector<QRectF> m_dayShades;
     QVariantList m_yearMarks;
     bool m_yearMarksValid = false;
     // Thumbnails that failed are asked for again once the library changed: the server may have made them since.

@@ -19,7 +19,7 @@ rust::Vec<elea::bridge::AssetRow> library(int count, qint64 firstKey = 1)
     rust::Vec<elea::bridge::AssetRow> rows;
     for (int i = 0; i < count; ++i) {
         const float ratio = std::array{1.5F, 0.66F, 1.0F, 1.78F, 0.75F}[size_t(i % 5)];
-        rows.push_back({firstKey + i, kStart - qint64(i / 3) * kDay - i, ratio, 0x808080, i % 11 == 0 ? 1U : 0U, 0, 0});
+        rows.push_back({firstKey + i, kStart - qint64(i / 3) * kDay - i, ratio, 0x808080, i % 11 == 0 ? 1U : 0U, 0, 0, 0});
     }
     return rows;
 }
@@ -174,6 +174,37 @@ private slots:
         m_timeline->scrollToFraction(1);
         QCOMPARE(m_timeline->topIndexAtFraction(7), m_timeline->topIndex());
         QVERIFY(m_timeline->topIndex() > 0);
+    }
+
+    void daysAreNamedWhereTheMarksLeaveRoom()
+    {
+        constexpr quint32 shared = 1U << 5;
+        rust::Vec<elea::bridge::AssetRow> rows = library(12);
+        for (auto &row : rows)
+            row.flags = shared;
+        rows[0].stack = 4;
+        m_assets->setRows(rows);
+        m_timeline->setMarkDays(true);
+        m_timeline->setZoomLevel(2);
+        const auto taken = [this](qsizetype day) {
+            return m_timeline->dayMarks().at(day).toMap().value(u"taken"_s).toReal();
+        };
+        QVERIFY(m_timeline->dayMarks().size() >= 2);
+        QVERIFY(taken(0) > 0);
+        QCOMPARE(taken(1), 0.0);
+
+        const qreal stack = taken(0);
+        QSignalSpy changed(m_timeline.get(), &TimelineItem::marksSharedChanged);
+        m_timeline->setMarksShared(true);
+        QCOMPARE(changed.count(), 1);
+        QVERIFY(taken(0) > stack);
+        QVERIFY(taken(1) > 0);
+
+        // Narrow photos leave no room for the name.
+        m_timeline->setSize({560, 800});
+        QVERIFY(m_timeline->tileRect(3).width() < 140);
+        for (const QVariant &mark : m_timeline->dayMarks())
+            QVERIFY(mark.toMap().value(u"width"_s).toReal() >= 140);
     }
 
     void emptyLibrary()

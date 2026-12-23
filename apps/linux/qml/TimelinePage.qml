@@ -257,6 +257,7 @@ LibraryPage {
             headerHeight: 116
             mosaicUpTo: 8
             markDays: libraryAssets.chronological
+            marksShared: !root.libraryFiltered || Library.libraryFilter !== Library.LibraryFilter.Shared
             leftInset: Theme.margin
             rightInset: Theme.margin
             topInset: Theme.headerHeight
@@ -446,51 +447,34 @@ LibraryPage {
         readonly property var entries: timelineView.dayMarks
         model: 24
 
-        Item {
+        Column {
             id: day
             required property int index
             readonly property var entry: days.entries[day.index]
 
-            visible: day.entry !== undefined && !viewer.active && day.entry.width >= 140
-                     && day.entry.y + 40 > timelineView.topInset
-            x: day.entry ? day.entry.x : 0
-            y: day.entry ? day.entry.y : 0
-            width: day.entry ? day.entry.width : 0
-            height: 88
+            visible: day.entry !== undefined && !viewer.active
+            x: day.entry ? day.entry.x + 12 : 0
+            y: day.entry ? day.entry.y + 10 : 0
+            width: day.entry ? day.entry.width - 24 - day.entry.taken : 0
+            spacing: 1
 
-            // Keeps the label readable on bright or busy photos.
-            Rectangle {
-                anchors.fill: parent
-                gradient: Gradient {
-                    GradientStop { position: 0; color: Qt.rgba(0, 0, 0, 0.55) }
-                    GradientStop { position: 1; color: "transparent" }
-                }
+            Label {
+                width: parent.width
+                text: day.entry ? libraryAssets.dayText(day.entry.index) : ""
+                elide: Text.ElideRight
+                color: Theme.text
+                style: Text.Raised
+                styleColor: Qt.rgba(0, 0, 0, 0.35)
+                font.pixelSize: 17
+                font.weight: Font.Bold
             }
-
-            Column {
-                x: 12
-                y: 10
-                width: parent.width - 24
-                spacing: 1
-
-                Label {
-                    width: parent.width
-                    text: day.entry ? libraryAssets.dayText(day.entry.index) : ""
-                    elide: Text.ElideRight
-                    color: Theme.text
-                    style: Text.Raised
-                    styleColor: Qt.rgba(0, 0, 0, 0.35)
-                    font.pixelSize: 17
-                    font.weight: Font.Bold
-                }
-                Label {
-                    width: parent.width
-                    text: day.entry ? [libraryAssets.weekdayText(day.entry.index), libraryAssets.placesText(day.entry.index, Assets.Day)].filter(part => part !== "").join("  ·  ") : ""
-                    elide: Text.ElideRight
-                    color: Qt.rgba(1, 1, 1, 0.85)
-                    font.pixelSize: 13
-                    font.weight: Font.Medium
-                }
+            Label {
+                width: parent.width
+                text: day.entry ? [libraryAssets.weekdayText(day.entry.index), libraryAssets.placesText(day.entry.index, Assets.Day)].filter(part => part !== "").join("  ·  ") : ""
+                elide: Text.ElideRight
+                color: Qt.rgba(1, 1, 1, 0.85)
+                font.pixelSize: 13
+                font.weight: Font.Medium
             }
         }
     }

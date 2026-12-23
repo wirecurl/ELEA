@@ -71,6 +71,10 @@ public:
     Q_INVOKABLE int indexOfKey(qint64 key) const;
     Q_INVOKABLE bool isVideo(int index) const;
     Q_INVOKABLE bool isLivePhoto(int index) const;
+    // Whether it is in the shared library of an Elea account.
+    Q_INVOKABLE bool isShared(int index) const;
+    // Photos in the stack the asset stands for; 0 when it stands for itself.
+    Q_INVOKABLE int stackSize(int index) const;
     Q_INVOKABLE QString durationText(int index) const;
     Q_INVOKABLE QString dateText(int index, Assets::Span span) const;
     // The date with the weekday, "Saturday, 19 December 2026".
@@ -109,6 +113,7 @@ private:
         quint32 flags;
         quint32 durationMs;
         quint32 version;
+        int stack;
         int day;
         int month;
     };

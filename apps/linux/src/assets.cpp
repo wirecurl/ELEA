@@ -20,6 +20,7 @@ namespace {
 constexpr quint32 kFavorite = 1;
 constexpr quint32 kVideo = 1 << 1;
 constexpr quint32 kLivePhoto = 1 << 2;
+constexpr quint32 kShared = 1 << 5;
 
 constexpr unsigned kDecoderThreads = 4;
 
@@ -184,7 +185,7 @@ void Assets::setRows(const rust::Vec<elea::bridge::AssetRow> &rows)
         const auto days = floor<std::chrono::days>(sys_seconds(seconds(row.local_time)));
         const year_month_day date(days);
         assets.push_back({row.key, row.local_time, row.ratio, QRgb(0xff000000 | row.color), row.flags,
-                          row.duration_ms, row.version, int(days.time_since_epoch().count()),
+                          row.duration_ms, row.version, int(row.stack), int(days.time_since_epoch().count()),
                           int(date.year()) * 12 + int(unsigned(date.month())) - 1});
         indexOfKey.insert(row.key, int(assets.size() - 1));
         if (row.flags & kVideo)
@@ -266,6 +267,16 @@ bool Assets::isVideo(int index) const
 bool Assets::isLivePhoto(int index) const
 {
     return valid(index) && (m_assets[size_t(index)].flags & kLivePhoto);
+}
+
+bool Assets::isShared(int index) const
+{
+    return valid(index) && (m_assets[size_t(index)].flags & kShared);
+}
+
+int Assets::stackSize(int index) const
+{
+    return valid(index) ? m_assets[size_t(index)].stack : 0;
 }
 
 QString Assets::durationText(int index) const

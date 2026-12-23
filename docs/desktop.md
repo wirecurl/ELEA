@@ -202,6 +202,9 @@ Direction "Canvas", structured the way Apple Photos structures a library, withou
   from aspect ratios alone, so the scroll position is exact and jumping to a date is instant.
 - Zoom levels morph into each other; the photo under the pointer stays in place.
 - Thumbnail sizes follow the tile size on screen; textures are created within a per-frame budget.
+- Tiles from 56 px on carry small marks: the number of photos in a stack and, unless only the shared library is
+  shown, the people icon on photos of it at the top right, the Live Photo icon at the bottom right. One texture
+  holds all marks, so they cost one draw call.
 
 ## Performance targets
 
