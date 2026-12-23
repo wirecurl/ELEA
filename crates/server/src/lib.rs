@@ -24,6 +24,7 @@ mod ml;
 mod nightly;
 mod oidc;
 mod outgoing;
+mod presets;
 mod proxies;
 mod restore;
 mod scrub;

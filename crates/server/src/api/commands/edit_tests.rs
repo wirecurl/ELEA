@@ -38,7 +38,7 @@ fn quarters(dir: &Path, seed: u32) -> PathBuf {
 }
 
 /// A photo of the user with its renditions made.
-async fn photo(app: &TestApp, session: &Session, seed: u32) -> Uuid {
+pub(in crate::api) async fn photo(app: &TestApp, session: &Session, seed: u32) -> Uuid {
     let dir = tempfile::tempdir().expect("temporary directory");
     let asset = app.upload(session, "photo", &quarters(dir.path(), seed)).await;
     derive(app, asset).await;
@@ -49,7 +49,7 @@ async fn derive(app: &TestApp, asset: Uuid) {
     run_now(app.state(), Job::Derive(Derive { asset })).await.expect("derived");
 }
 
-async fn draw(app: &TestApp, asset: Uuid) {
+pub(in crate::api) async fn draw(app: &TestApp, asset: Uuid) {
     run_now(app.state(), Job::DrawEdit(DrawEdit { asset })).await.expect("drawn");
 }
 
@@ -65,15 +65,15 @@ fn edit(quarter_turns: u8, crop: (f64, f64, f64, f64)) -> Value {
     })
 }
 
-fn turned(quarter_turns: u8) -> Value {
+pub(in crate::api) fn turned(quarter_turns: u8) -> Value {
     edit(quarter_turns, (0.0, 0.0, 1.0, 1.0))
 }
 
-fn set(asset: Uuid, edit: &Value) -> Value {
+pub(in crate::api) fn set(asset: Uuid, edit: &Value) -> Value {
     json!({ "type": "setPhotoEdit", "assetId": asset, "edit": edit })
 }
 
-async fn applied(app: &TestApp, session: &Session, change: &Value) -> Uuid {
+pub(in crate::api) async fn applied(app: &TestApp, session: &Session, change: &Value) -> Uuid {
     let id = Uuid::now_v7();
     let response = command_with(app, session, id, change).await;
     assert_eq!(response.status, StatusCode::OK, "{change}: {:?}", response.body);
@@ -886,7 +886,7 @@ async fn the_history_goes_with_copies_and_merges_and_ends_with_the_photo() {
     assert_eq!(left, 0);
 }
 
-fn adjust(assets: &[Uuid], adjustments: &Value, mode: &str) -> Value {
+pub(in crate::api) fn adjust(assets: &[Uuid], adjustments: &Value, mode: &str) -> Value {
     json!({
         "type": "adjustPhotos", "assetIds": assets, "adjustments": adjustments, "strength": 100, "mode": mode,
     })

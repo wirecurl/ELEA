@@ -1,8 +1,11 @@
 //! Drawing edited photos, always from the file as it arrived.
 
 use std::io;
+use std::sync::Arc;
 
+use elea_color::Cube;
 use elea_media::{EditedFiles, Metadata, Renditions};
+use elea_protocol::PhotoEdit;
 use uuid::Uuid;
 
 use super::{JobError, trash};
@@ -58,7 +61,8 @@ async fn draw(state: &AppState, asset: Uuid, id: Uuid, order: &Order) -> Result<
     if tokio::task::spawn_blocking(move || Storage::hash_file(&stored)).await?? != expected {
         return Err(io::Error::new(io::ErrorKind::InvalidData, "the stored original is damaged").into());
     }
-    let drawn = state.media().render_edit(&original, &Metadata { raw, parsed }, settings, None, files).await?;
+    let imported = look(state, settings).await?;
+    let drawn = state.media().render_edit(&original, &Metadata { raw, parsed }, settings, imported, files).await?;
     let size = tokio::fs::metadata(&full).await?.len();
     let sha256 = tokio::task::spawn_blocking(move || Storage::hash_file(&full)).await??;
     Ok(Rendering {
@@ -73,6 +77,13 @@ async fn draw(state: &AppState, asset: Uuid, id: Uuid, order: &Order) -> Result<
         height: drawn.height,
         thumbhash: versioned(drawn.thumbhash, id),
     })
+}
+
+/// The table of an imported look.
+async fn look(state: &AppState, settings: &PhotoEdit) -> Result<Option<Arc<Cube>>, JobError> {
+    let Some(sha256) = settings.adjustments.look.as_ref().and_then(|look| look.lut.clone()) else { return Ok(None) };
+    let stored = state.store().read(move |conn| Ok::<_, Error>(db::luts::find(conn, &sha256)?)).await?;
+    Ok(stored.as_deref().and_then(Cube::from_bytes).map(Arc::new))
 }
 
 /// Apps keep the pictures of an asset for as long as its thumbhash stays the same, which it may when little was cut

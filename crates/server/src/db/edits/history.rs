@@ -58,6 +58,11 @@ pub(super) fn append(
             &steps,
         ),
     )?;
+    let entry = conn.last_insert_rowid();
+    let edits = change.steps.iter().map(|step| &step.edit).chain(edit);
+    for lut in edits.filter_map(|edit| edit.adjustments.look.as_ref()?.lut.as_deref()) {
+        conn.execute("INSERT OR IGNORE INTO edit_history_luts (entry_id, sha256) VALUES (?1, ?2)", (entry, lut))?;
+    }
     if steps.is_some() { thin(conn, asset) } else { Ok(()) }
 }
 
@@ -125,12 +130,21 @@ pub(super) fn is_empty(conn: &Connection, asset: Uuid) -> rusqlite::Result<bool>
     })
 }
 
-/// Gives `copy` the history of `asset`, without the commands: an undo is of the photo it was made for.
+/// Gives `copy`, which has none, the history of `asset`, without the commands: an undo is of the photo it was made for.
 pub(super) fn copy(conn: &Connection, asset: Uuid, copy: Uuid) -> rusqlite::Result<()> {
     conn.execute(
         "INSERT INTO edit_history (asset_id, user_id, created_at, action, name, settings, steps, undone) \
          SELECT ?2, user_id, created_at, action, name, settings, steps, undone FROM edit_history WHERE asset_id = ?1 \
          ORDER BY id",
+        (asset.to_string(), copy.to_string()),
+    )?;
+    conn.execute(
+        "WITH numbered AS ( \
+           SELECT id, asset_id, row_number() OVER (PARTITION BY asset_id ORDER BY id) AS place \
+           FROM edit_history WHERE asset_id IN (?1, ?2)) \
+         INSERT INTO edit_history_luts (entry_id, sha256) SELECT c.id, l.sha256 \
+         FROM numbered c JOIN numbered o ON o.place = c.place JOIN edit_history_luts l ON l.entry_id = o.id \
+         WHERE o.asset_id = ?1 AND c.asset_id = ?2",
         (asset.to_string(), copy.to_string()),
     )?;
     Ok(())

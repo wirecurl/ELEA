@@ -1,7 +1,7 @@
 //! Going back to a snapshot: the library takes the state it had then, in one transaction on the running database.
 //!
 //! The snapshot decides about the library: which assets there are and in which library, their captions, favourites,
-//! corrections, edits with their history, stacks, albums and people, the shared library with its members, and the trash. The present decides
+//! corrections, edits with their history, presets, stacks, albums and people, the shared library with its members, and the trash. The present decides
 //! about everything that lets somebody in or belongs to the running server: accounts, passwords, sessions, devices,
 //! invitations, sign-in providers, settings, import sources, uploads in progress and jobs. So going back never lets
 //! anybody in who was locked out since.
@@ -344,7 +344,7 @@ fn forget_replaced(conn: &Connection) -> rusqlite::Result<()> {
          DELETE FROM main.dismissed_faces WHERE asset_id NOT IN (SELECT id FROM back_since); \
          DELETE FROM main.people_edit_rejections; DELETE FROM main.people_edit_apart; DELETE FROM main.people_edits; \
          DELETE FROM main.replaced_corrections; \
-         DELETE FROM main.edit_history WHERE asset_id NOT IN (SELECT id FROM back_since); \
+         DELETE FROM main.edit_history WHERE asset_id NOT IN (SELECT id FROM back_since); DELETE FROM main.presets; \
          UPDATE main.assets SET stack_id = NULL WHERE stack_id IS NOT NULL; DELETE FROM main.stacks;",
     )
 }
@@ -445,19 +445,27 @@ fn edits(conn: &Connection) -> rusqlite::Result<Vec<Uuid>> {
     Ok(changed)
 }
 
-/// The history of the photos the snapshot has. Its numbers go on after those of photos that arrived since: they only
-/// order the edits of one photo.
+/// The history of the photos the snapshot has, the presets, and the tables of looks both use. The numbers of its edits
+/// go on after those of photos that arrived since: they only order the edits of one photo.
 fn edit_history(conn: &Connection) -> rusqlite::Result<()> {
+    copy(conn, "luts", "1")?;
+    copy(conn, "presets", "1")?;
+    let last: i64 = conn.query_row("SELECT ifnull(max(id), 0) FROM main.edit_history", [], |row| row.get(0))?;
     let columns: Vec<String> = columns(conn, "edit_history")?.into_iter().filter(|column| column != "\"id\"").collect();
     let columns = columns.join(", ");
     conn.execute(
         &format!(
             "INSERT INTO main.edit_history (id, {columns}) \
-             SELECT id + (SELECT ifnull(max(id), 0) FROM main.edit_history), {columns} FROM snapshot.edit_history \
-             WHERE asset_id IN (SELECT id FROM main.assets)"
+             SELECT id + ?1, {columns} FROM snapshot.edit_history WHERE asset_id IN (SELECT id FROM main.assets)"
         ),
-        [],
+        [last],
     )?;
+    conn.execute(
+        "INSERT INTO main.edit_history_luts (entry_id, sha256) \
+         SELECT h.id, l.sha256 FROM snapshot.edit_history_luts l JOIN main.edit_history h ON h.id = l.entry_id + ?1",
+        [last],
+    )?;
+    db::luts::prune(conn)?;
     Ok(())
 }
 

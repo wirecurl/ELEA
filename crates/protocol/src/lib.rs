@@ -12,6 +12,7 @@ use uuid::Uuid;
 
 mod adjustments;
 mod edit;
+mod presets;
 
 pub use adjustments::{
     Adjustments, CURVE_END, ColorRange, ColorRanges, CurvePoint, Curves, Grading, Look, MAX_AMOUNT, MAX_CURVE_POINTS,
@@ -20,6 +21,10 @@ pub use adjustments::{
 pub use edit::{
     AssetEdit, CropArea, EditAction, EditAuthor, EditHistory, EditHistoryEntry, EditRendering, EditState, EditStep,
     MAX_STRAIGHTEN, MIN_CROP, PhotoEdit, PixelArea,
+};
+pub use presets::{
+    Preset, PresetCreate, PresetFailure, PresetFailureReason, PresetImport, PresetMove, PresetNote, PresetNoteKind,
+    PresetRename, PresetSelection,
 };
 
 /// The body of every error response. Clients map `error` to translated text; `message` is for logs.

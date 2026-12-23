@@ -5960,6 +5960,61 @@
         ]
       }
     },
+    "/api/luts/{sha256}": {
+      "get": {
+        "tags": [
+          "presets"
+        ],
+        "operationId": "show_lut",
+        "parameters": [
+          {
+            "name": "sha256",
+            "in": "path",
+            "description": "The `lut` of a look",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The table of an imported look: the bytes `ELUT`, its dimensions (1 or 3) and steps per side as `u32`, the first and the last colour of its domain and then its colours, red fastest, each as three `f32`; all little-endian. It never changes",
+            "content": {
+              "application/octet-stream": {}
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`lut_not_found` when neither a preset of the user nor a photo they see has or had it",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "device": []
+          }
+        ]
+      }
+    },
     "/api/map/tiles/{z}/{x}/{y}": {
       "get": {
         "tags": [
@@ -8058,6 +8113,440 @@
           },
           "401": {
             "description": "`unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "device": []
+          }
+        ]
+      }
+    },
+    "/api/presets": {
+      "get": {
+        "tags": [
+          "presets"
+        ],
+        "operationId": "list_presets",
+        "responses": {
+          "200": {
+            "description": "The user's presets, by group and name, those without a group last",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Preset"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "device": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "presets"
+        ],
+        "operationId": "create_preset",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PresetCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "The new preset",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Preset"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_request`, `invalid_preset_name`, `invalid_preset_group`, `invalid_edit` when a number is out of range or nothing is set, or `unknown_look`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`origin_not_allowed`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`too_many_presets`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "device": []
+          }
+        ]
+      }
+    },
+    "/api/presets/delete": {
+      "post": {
+        "tags": [
+          "presets"
+        ],
+        "operationId": "delete_presets",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PresetSelection"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "None of them is there any more. Photos they were applied to stay as they are"
+          },
+          "400": {
+            "description": "`invalid_request`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`origin_not_allowed`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "device": []
+          }
+        ]
+      }
+    },
+    "/api/presets/import": {
+      "post": {
+        "tags": [
+          "presets"
+        ],
+        "operationId": "import_presets",
+        "parameters": [
+          {
+            "name": "Elea-Filename",
+            "in": "header",
+            "description": "The file name, percent-encoded UTF-8. Its ending says what the file is",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "description": "A `.cube` file of at most 64 MiB",
+          "content": {
+            "application/octet-stream": {
+              "schema": {
+                "type": "array",
+                "items": {
+                  "type": "integer",
+                  "format": "int32",
+                  "minimum": 0
+                }
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "What the file gave. Files that gave nothing are listed with the reason",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PresetImport"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_request`, or `invalid_upload_header` when the file name is missing or malformed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`origin_not_allowed`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "`payload_too_large`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "device": []
+          }
+        ]
+      }
+    },
+    "/api/presets/move": {
+      "post": {
+        "tags": [
+          "presets"
+        ],
+        "operationId": "move_presets",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PresetMove"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "All of them are in the group"
+          },
+          "400": {
+            "description": "`invalid_request` or `invalid_preset_group`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`origin_not_allowed`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`preset_not_found` when one is not the user's. Nothing changed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "device": []
+          }
+        ]
+      }
+    },
+    "/api/presets/{id}": {
+      "patch": {
+        "tags": [
+          "presets"
+        ],
+        "operationId": "rename_preset",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "One of the user's presets",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PresetRename"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The preset as it is now",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Preset"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_request`, `invalid_preset_name` or `invalid_preset_group`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`origin_not_allowed`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`preset_not_found`",
             "content": {
               "application/json": {
                 "schema": {
@@ -16046,6 +16535,249 @@
             "$ref": "#/components/schemas/Place"
           }
         }
+      },
+      "Preset": {
+        "type": "object",
+        "description": "A preset of a user. Photos take over its settings, so changing or deleting it changes no photo.",
+        "required": [
+          "id",
+          "name",
+          "adjustments",
+          "notes",
+          "createdAt"
+        ],
+        "properties": {
+          "adjustments": {
+            "$ref": "#/components/schemas/Adjustments"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "group": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The group it is listed under, if any."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "notes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PresetNote"
+            },
+            "description": "What the file it was imported from sets that Elea cannot draw. Without notes it does all the file says."
+          }
+        }
+      },
+      "PresetCreate": {
+        "type": "object",
+        "required": [
+          "name",
+          "adjustments"
+        ],
+        "properties": {
+          "adjustments": {
+            "$ref": "#/components/schemas/Adjustments"
+          },
+          "group": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "PresetFailure": {
+        "type": "object",
+        "description": "A file that gave no preset.",
+        "required": [
+          "file",
+          "reason",
+          "notes"
+        ],
+        "properties": {
+          "file": {
+            "type": "string",
+            "description": "Its name, without the folders of an archive."
+          },
+          "notes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PresetNote"
+            },
+            "description": "What it would set, when that is nothing Elea can draw."
+          },
+          "reason": {
+            "$ref": "#/components/schemas/PresetFailureReason"
+          }
+        }
+      },
+      "PresetFailureReason": {
+        "type": "string",
+        "enum": [
+          "notAPreset",
+          "damaged",
+          "tooLarge",
+          "profile",
+          "nothingUsable",
+          "archive",
+          "encrypted",
+          "full"
+        ]
+      },
+      "PresetImport": {
+        "type": "object",
+        "description": "What came of a file with presets.",
+        "required": [
+          "presets",
+          "existing",
+          "failed",
+          "ignored"
+        ],
+        "properties": {
+          "existing": {
+            "type": "integer",
+            "format": "int32",
+            "description": "How many the user had already, exactly the same.",
+            "minimum": 0
+          },
+          "failed": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PresetFailure"
+            }
+          },
+          "ignored": {
+            "type": "integer",
+            "format": "int32",
+            "description": "How many files of an archive are something else than presets.",
+            "minimum": 0
+          },
+          "presets": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Preset"
+            },
+            "description": "The new ones."
+          }
+        }
+      },
+      "PresetMove": {
+        "type": "object",
+        "required": [
+          "presetIds"
+        ],
+        "properties": {
+          "group": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The group they go to; missing to take them out of theirs."
+          },
+          "presetIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        },
+        "additionalProperties": false
+      },
+      "PresetNote": {
+        "type": "object",
+        "description": "Something a preset file sets that is left out or only close.",
+        "required": [
+          "kind"
+        ],
+        "properties": {
+          "detail": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The name of the profile, or the names of the settings as they are in the file."
+          },
+          "kind": {
+            "$ref": "#/components/schemas/PresetNoteKind"
+          }
+        }
+      },
+      "PresetNoteKind": {
+        "type": "string",
+        "description": "What a [`PresetNote`] is about.",
+        "enum": [
+          "profile",
+          "lookTable",
+          "oldProcess",
+          "whiteBalance",
+          "automatic",
+          "masks",
+          "pointColor",
+          "calibration",
+          "texture",
+          "clarity",
+          "dehaze",
+          "sharpening",
+          "noiseReduction",
+          "grain",
+          "vignette",
+          "lensCorrection",
+          "lensBlur",
+          "transform",
+          "crop",
+          "hdr",
+          "parametricCurve",
+          "other"
+        ]
+      },
+      "PresetRename": {
+        "type": "object",
+        "description": "The new name and group of a preset.",
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "group": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "PresetSelection": {
+        "type": "object",
+        "required": [
+          "presetIds"
+        ],
+        "properties": {
+          "presetIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        },
+        "additionalProperties": false
       },
       "PublicAlbum": {
         "type": "object",

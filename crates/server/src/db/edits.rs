@@ -7,7 +7,7 @@
 use axum::http::StatusCode;
 use elea_protocol::{
     AdjustmentMode, Adjustments, AssetEdit, AssetResource, CropArea, EditAction, EditRendering, EditState, EditStep,
-    PhotoEdit, PhotosAdjustment, ResourceRole,
+    Look, PhotoEdit, PhotosAdjustment, ResourceRole,
 };
 use rusqlite::types::Type;
 use rusqlite::{Connection, OptionalExtension, Row};
@@ -61,7 +61,7 @@ pub fn set(conn: &Connection, by: &Author, asset: Uuid, edit: PhotoEdit, steps: 
         if !valid {
             return Err(Error::bad_request("invalid_edit", "the edit does not fit the photo"));
         }
-        check_look(&edit.adjustments)?;
+        check_look(conn, by.user, &edit.adjustments)?;
     }
     let action = if edit == PhotoEdit::none() { EditAction::Reset } else { EditAction::Edited };
     Ok(change(conn, by, asset, Change { action, name: None, steps }, Some(edit), next_seq(conn)?)?)
@@ -71,7 +71,7 @@ pub fn set(conn: &Connection, by: &Author, asset: Uuid, edit: PhotoEdit, steps: 
 pub fn adjust(conn: &Connection, by: &Author, wanted: &PhotosAdjustment) -> Result<Vec<Uuid>, Error> {
     let PhotosAdjustment { asset_ids, adjustments, strength, mode, name } = wanted;
     check_photos(conn, asset_ids)?;
-    check_look(adjustments)?;
+    check_look(conn, by.user, adjustments)?;
     let adjustments = adjustments.clone().at_strength(*strength);
     let action = match mode {
         AdjustmentMode::Replace => EditAction::Copied,
@@ -86,14 +86,14 @@ pub fn adjust(conn: &Connection, by: &Author, wanted: &PhotosAdjustment) -> Resu
     })?)
 }
 
-/// Refuses with `unknown_look` when the look cannot be drawn.
-fn check_look(adjustments: &Adjustments) -> Result<(), Error> {
-    match &adjustments.look {
-        Some(look) if look.lut.is_some() || !elea_color::built_in_looks().contains_key(&look.name) => {
-            Err(Error::bad_request("unknown_look", "the server does not have this look"))
-        }
-        _ => Ok(()),
-    }
+/// Refuses with `unknown_look` when there is no such look, or none that `user` may see.
+pub fn check_look(conn: &Connection, user: Uuid, adjustments: &Adjustments) -> Result<(), Error> {
+    let known = match &adjustments.look {
+        None => true,
+        Some(Look { lut: Some(lut), .. }) => super::luts::is_visible(conn, user, lut)?,
+        Some(look) => elea_color::built_in_looks().contains_key(&look.name),
+    };
+    if known { Ok(()) } else { Err(Error::bad_request("unknown_look", "the server does not have this look")) }
 }
 
 /// Turns photos as they are shown clockwise by quarters, on top of their edits, and returns those it changed.

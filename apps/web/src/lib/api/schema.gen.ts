@@ -1092,6 +1092,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/luts/{sha256}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["show_lut"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/map/tiles/{z}/{x}/{y}": {
         parameters: {
             query?: never;
@@ -1490,6 +1506,86 @@ export interface paths {
         options?: never;
         head?: never;
         patch?: never;
+        trace?: never;
+    };
+    "/api/presets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["list_presets"];
+        put?: never;
+        post: operations["create_preset"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/presets/delete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["delete_presets"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/presets/import": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["import_presets"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/presets/move": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["move_presets"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/presets/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch: operations["rename_preset"];
         trace?: never;
     };
     "/api/public/links/{token}": {
@@ -3937,6 +4033,74 @@ export interface components {
             coverThumbhash?: string | null;
             place: components["schemas"]["Place"];
         };
+        /** @description A preset of a user. Photos take over its settings, so changing or deleting it changes no photo. */
+        Preset: {
+            adjustments: components["schemas"]["Adjustments"];
+            /** Format: date-time */
+            createdAt: string;
+            /** @description The group it is listed under, if any. */
+            group?: string | null;
+            /** Format: uuid */
+            id: string;
+            name: string;
+            /** @description What the file it was imported from sets that Elea cannot draw. Without notes it does all the file says. */
+            notes: components["schemas"]["PresetNote"][];
+        };
+        PresetCreate: {
+            adjustments: components["schemas"]["Adjustments"];
+            group?: string | null;
+            name: string;
+        };
+        /** @description A file that gave no preset. */
+        PresetFailure: {
+            /** @description Its name, without the folders of an archive. */
+            file: string;
+            /** @description What it would set, when that is nothing Elea can draw. */
+            notes: components["schemas"]["PresetNote"][];
+            reason: components["schemas"]["PresetFailureReason"];
+        };
+        /** @enum {string} */
+        PresetFailureReason: "notAPreset" | "damaged" | "tooLarge" | "profile" | "nothingUsable" | "archive" | "encrypted" | "full";
+        /** @description What came of a file with presets. */
+        PresetImport: {
+            /**
+             * Format: int32
+             * @description How many the user had already, exactly the same.
+             */
+            existing: number;
+            failed: components["schemas"]["PresetFailure"][];
+            /**
+             * Format: int32
+             * @description How many files of an archive are something else than presets.
+             */
+            ignored: number;
+            /** @description The new ones. */
+            presets: components["schemas"]["Preset"][];
+        };
+        PresetMove: {
+            /** @description The group they go to; missing to take them out of theirs. */
+            group?: string | null;
+            presetIds: string[];
+        };
+        /** @description Something a preset file sets that is left out or only close. */
+        PresetNote: {
+            /** @description The name of the profile, or the names of the settings as they are in the file. */
+            detail?: string | null;
+            kind: components["schemas"]["PresetNoteKind"];
+        };
+        /**
+         * @description What a [`PresetNote`] is about.
+         * @enum {string}
+         */
+        PresetNoteKind: "profile" | "lookTable" | "oldProcess" | "whiteBalance" | "automatic" | "masks" | "pointColor" | "calibration" | "texture" | "clarity" | "dehaze" | "sharpening" | "noiseReduction" | "grain" | "vignette" | "lensCorrection" | "lensBlur" | "transform" | "crop" | "hdr" | "parametricCurve" | "other";
+        /** @description The new name and group of a preset. */
+        PresetRename: {
+            group?: string | null;
+            name: string;
+        };
+        PresetSelection: {
+            presetIds: string[];
+        };
         /** @description The album a link shows. */
         PublicAlbum: {
             /** @description The originals may be downloaded, of edited photos the edited pictures. */
@@ -4888,6 +5052,16 @@ export type PhotoTurn = components['schemas']['PhotoTurn'];
 export type PhotosAdjustment = components['schemas']['PhotosAdjustment'];
 export type Place = components['schemas']['Place'];
 export type PlaceSummary = components['schemas']['PlaceSummary'];
+export type Preset = components['schemas']['Preset'];
+export type PresetCreate = components['schemas']['PresetCreate'];
+export type PresetFailure = components['schemas']['PresetFailure'];
+export type PresetFailureReason = components['schemas']['PresetFailureReason'];
+export type PresetImport = components['schemas']['PresetImport'];
+export type PresetMove = components['schemas']['PresetMove'];
+export type PresetNote = components['schemas']['PresetNote'];
+export type PresetNoteKind = components['schemas']['PresetNoteKind'];
+export type PresetRename = components['schemas']['PresetRename'];
+export type PresetSelection = components['schemas']['PresetSelection'];
 export type PublicAlbum = components['schemas']['PublicAlbum'];
 export type PublicAsset = components['schemas']['PublicAsset'];
 export type PublicAssetPage = components['schemas']['PublicAssetPage'];
@@ -9551,6 +9725,47 @@ export interface operations {
             };
         };
     };
+    show_lut: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The `lut` of a look */
+                sha256: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The table of an imported look: the bytes `ELUT`, its dimensions (1 or 3) and steps per side as `u32`, the first and the last colour of its domain and then its colours, red fastest, each as three `f32`; all little-endian. It never changes */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/octet-stream": unknown;
+                };
+            };
+            /** @description `unauthenticated` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `lut_not_found` when neither a preset of the user nor a photo they see has or had it */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     map_tile: {
         parameters: {
             query?: never;
@@ -11095,6 +11310,329 @@ export interface operations {
             };
             /** @description `unauthenticated` */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    list_presets: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The user's presets, by group and name, those without a group last */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Preset"][];
+                };
+            };
+            /** @description `unauthenticated` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    create_preset: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PresetCreate"];
+            };
+        };
+        responses: {
+            /** @description The new preset */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Preset"];
+                };
+            };
+            /** @description `invalid_request`, `invalid_preset_name`, `invalid_preset_group`, `invalid_edit` when a number is out of range or nothing is set, or `unknown_look` */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `unauthenticated` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `origin_not_allowed` */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `too_many_presets` */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    delete_presets: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PresetSelection"];
+            };
+        };
+        responses: {
+            /** @description None of them is there any more. Photos they were applied to stay as they are */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description `invalid_request` */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `unauthenticated` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `origin_not_allowed` */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    import_presets: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The file name, percent-encoded UTF-8. Its ending says what the file is */
+                "Elea-Filename": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        /** @description A `.cube` file of at most 64 MiB */
+        requestBody: {
+            content: {
+                "application/octet-stream": number[];
+            };
+        };
+        responses: {
+            /** @description What the file gave. Files that gave nothing are listed with the reason */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PresetImport"];
+                };
+            };
+            /** @description `invalid_request`, or `invalid_upload_header` when the file name is missing or malformed */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `unauthenticated` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `origin_not_allowed` */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `payload_too_large` */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    move_presets: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PresetMove"];
+            };
+        };
+        responses: {
+            /** @description All of them are in the group */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description `invalid_request` or `invalid_preset_group` */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `unauthenticated` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `origin_not_allowed` */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `preset_not_found` when one is not the user's. Nothing changed */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    rename_preset: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description One of the user's presets */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PresetRename"];
+            };
+        };
+        responses: {
+            /** @description The preset as it is now */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Preset"];
+                };
+            };
+            /** @description `invalid_request`, `invalid_preset_name` or `invalid_preset_group` */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `unauthenticated` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `origin_not_allowed` */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `preset_not_found` */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

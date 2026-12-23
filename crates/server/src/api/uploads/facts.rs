@@ -45,6 +45,11 @@ pub(super) fn read(headers: &HeaderMap) -> Result<ClientFacts, Error> {
     })
 }
 
+/// The name of a file, which the request must give.
+pub fn filename(headers: &HeaderMap) -> Result<String, Error> {
+    percent_decoded(FILENAME, single(headers, FILENAME)?.ok_or_else(|| invalid(FILENAME, "is required"))?)
+}
+
 /// The value of a header that may appear once, as visible ASCII.
 pub(super) fn single<'a>(headers: &'a HeaderMap, name: &'static str) -> Result<Option<&'a str>, Error> {
     let mut values = headers.get_all(name).iter();

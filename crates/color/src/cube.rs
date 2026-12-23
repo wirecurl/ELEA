@@ -55,7 +55,11 @@ impl Cube {
         if bytes.len() > MAX_CUBE_TEXT {
             return Err(CubeError::TooLarge);
         }
-        let text = std::str::from_utf8(bytes).map_err(|_| CubeError::NotText)?;
+        if bytes.contains(&0) {
+            return Err(CubeError::NotText);
+        }
+        // Old programs write titles and comments in some other encoding.
+        let text = String::from_utf8_lossy(bytes);
         let mut title = None;
         let mut size = None;
         let mut domain = [[0.0; 3], [1.0; 3]];
@@ -301,7 +305,10 @@ mod tests {
         assert_eq!(with("LUT_1D_SIZE 2\nNaN 0 0\n1 1 1"), Err(CubeError::Line(2)));
         assert_eq!(with("LUT_1D_SIZE 2\n0 0 0\nTITLE \"late\"\n1 1 1"), Err(CubeError::Line(3)));
         assert_eq!(with("<html>"), Err(CubeError::Line(1)));
-        assert_eq!(Cube::parse(&[0xff, 0xfe]).map(|_| ()), Err(CubeError::NotText));
+        assert_eq!(Cube::parse(b"ELUT\0").map(|_| ()), Err(CubeError::NotText));
+        assert_eq!(Cube::parse(&[0xff, 0xfe]).map(|_| ()), Err(CubeError::Line(1)));
+        let latin = Cube::parse(b"TITLE \"\xa9 Me\"\nLUT_1D_SIZE 2\n0 0 0\n1 1 1").expect("a table");
+        assert_eq!(latin.1.as_deref(), Some("\u{fffd} Me"));
         assert_eq!(Cube::parse(&vec![b'\n'; MAX_CUBE_TEXT + 1]).map(|_| ()), Err(CubeError::TooLarge));
     }
 }

@@ -594,6 +594,52 @@ async fn the_history_of_a_photo_is_that_of_the_snapshot_and_a_newer_photo_keeps_
 }
 
 #[tokio::test]
+async fn presets_and_the_tables_of_looks_are_those_of_the_snapshot() {
+    let app = TestApp::new();
+    let anna = app.sign_up("anna", true).await;
+    let dir = tempfile::tempdir().expect("temporary directory");
+    let picture = async |shade: u32| {
+        let file = fixtures::picture(dir.path(), &format!("{shade}.jpg"), shade);
+        app.upload(&anna, "photo", &file).await
+    };
+    // A 1D table that takes everything to one grey.
+    let import = async |name: &str, grey: &str| {
+        let asked = request(Method::POST, "/api/presets/import").session(&anna).header("elea-filename", name);
+        let cube = format!("LUT_1D_SIZE 2\n{grey} {grey} {grey}\n{grey} {grey} {grey}\n");
+        let imported = app.send(asked.body("application/octet-stream", cube.into_bytes())).await.json();
+        imported["presets"][0]["adjustments"].clone()
+    };
+    let adjust = async |asset: Uuid, adjustments: &Value| {
+        let body = json!({ "type": "adjustPhotos", "assetIds": [asset], "adjustments": adjustments, "strength": 100,
+            "mode": "replace" });
+        run(&app, &anna, body).await;
+    };
+    let get = async |uri: &str| app.send(request(Method::GET, uri).session(&anna).empty()).await;
+    let table = |look: &Value| format!("/api/luts/{}", look["look"]["lut"].as_str().expect("a table"));
+    let of_photos = "SELECT count(*) FROM edit_history_luts l JOIN edit_history h ON h.id = l.entry_id \
+                     JOIN assets a ON a.id = h.asset_id";
+    let photo = picture(0).await;
+    let kept = import("Kept.cube", "0.5").await;
+    adjust(photo, &kept).await;
+    let presets = get("/api/presets").await.json();
+    let before = snapshot(&app).await;
+    let ids = json!({ "presetIds": [presets[0]["id"]] });
+    app.send(request(Method::POST, "/api/presets/delete").session(&anna).json(&ids)).await;
+    let (used, unused) = (import("Used.cube", "0.25").await, import("Unused.cube", "0.75").await);
+    adjust(photo, &unused).await;
+    let newer = picture(60).await;
+    adjust(newer, &used).await;
+
+    go_back(&app, &anna, &before).await;
+
+    assert_eq!(get("/api/presets").await.json(), presets);
+    assert_eq!(get(&table(&kept)).await.status, StatusCode::OK);
+    assert_eq!(get(&table(&used)).await.status, StatusCode::OK, "the newer photo has it");
+    assert_eq!(get(&table(&unused)).await.status, StatusCode::NOT_FOUND);
+    assert_eq!((app.query_i64(of_photos, []).await, app.query_i64("SELECT count(*) FROM luts", []).await), (2, 2));
+}
+
+#[tokio::test]
 async fn an_album_link_does_not_show_again_what_was_cut_off_since() {
     let app = TestApp::new();
     let anna = app.sign_up("anna", true).await;
@@ -1074,6 +1120,7 @@ async fn every_table_is_decided_about() {
         "duplicate_groups",
         "duplicate_members",
         "edit_history",
+        "edit_history_luts",
         "edits",
         "embeddings",
         "face_former_people",
@@ -1086,9 +1133,11 @@ async fn every_table_is_decided_about() {
         "immich_assets",
         "libraries",
         "library_members",
+        "luts",
         "people",
         "people_alike",
         "people_apart",
+        "presets",
         "replaced_corrections",
         "resources",
         "stacks",

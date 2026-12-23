@@ -12,4 +12,7 @@ SELECT command_id, asset_id, id, before FROM (
     SELECT command_id, asset_id, id, lag(settings) OVER (PARTITION BY asset_id ORDER BY id) AS before
     FROM edit_history WHERE NOT undone AND action <> 'undone'
 ) WHERE command_id IN (SELECT id FROM commands);
+DROP TABLE presets;
+DROP TABLE edit_history_luts;
+DROP TABLE luts;
 DROP TABLE edit_history;

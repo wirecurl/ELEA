@@ -1,5 +1,6 @@
-//! Forgetting what is kept only for a while: applied commands and how to undo them after 30 days, tombstones of sync after 90, notices once
-//! the trash period passed after they were seen, exports after 30.
+//! Forgetting what is kept only for a while: applied commands after 30 days, and with them how to undo corrections and
+//! what was said about people, tombstones of sync after 90, notices once the trash period passed after they were seen,
+//! exports after 30, and the tables of looks that nothing uses any more.
 
 use super::JobError;
 use crate::db;
@@ -21,6 +22,7 @@ pub(super) async fn run(state: &AppState) -> Result<(), JobError> {
             db::people::prune(tx, now - COMMAND_DAYS * DAY)?;
             db::sync::prune(tx, now - TOMBSTONE_DAYS * DAY)?;
             db::notices::prune(tx, now)?;
+            db::luts::prune(tx)?;
             Ok::<_, Error>(())
         })
         .await?;

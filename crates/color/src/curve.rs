@@ -24,6 +24,7 @@ pub struct Spline {
 
 impl Spline {
     /// `None` when there are no points.
+    #[must_use]
     pub fn through(points: &[CurvePoint]) -> Option<Self> {
         if points.len() < 2 {
             return None;
@@ -48,6 +49,8 @@ impl Spline {
         Some(Self { points, bend })
     }
 
+    /// The height at `x`, both 0 to 1.
+    #[must_use]
     pub fn at(&self, x: f64) -> f64 {
         let next = self.points.partition_point(|point| point.x <= x);
         let (Some(low), Some(high)) = (next.checked_sub(1), self.points.get(next)) else {

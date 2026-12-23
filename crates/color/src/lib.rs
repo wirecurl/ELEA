@@ -25,6 +25,7 @@ mod lut;
 mod space;
 
 pub use cube::{Cube, CubeError, MAX_CUBE_SIZE, MAX_CUBE_TEXT};
+pub use curve::Spline;
 pub use develop::{Develop, UnknownLook};
 pub use looks::built_in_looks;
 pub use lut::Lut;

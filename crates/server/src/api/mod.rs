@@ -43,6 +43,7 @@ mod oidc;
 mod passkeys;
 mod people;
 mod places;
+mod presets;
 mod public;
 mod search;
 mod server;
@@ -111,6 +112,7 @@ impl Modify for Security {
     }
 }
 
+#[expect(clippy::too_many_lines, reason = "a line for each route")]
 fn routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::with_openapi(ApiDoc::openapi())
         .routes(routes!(server::health))
@@ -211,6 +213,7 @@ fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(album_links::update, album_links::revoke))
         .routes(routes!(sync::page))
         .routes(routes!(events::stream))
+        .merge(presets::routes())
         .merge(public::routes())
 }
 

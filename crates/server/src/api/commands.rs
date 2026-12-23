@@ -599,7 +599,7 @@ fn frame_of(FacePlace { left, top, width, height }: FacePlace, rendering: Option
 mod correction_tests;
 
 #[cfg(test)]
-mod edit_tests;
+pub(super) mod edit_tests;
 
 #[cfg(test)]
 pub(crate) mod tests {

@@ -17,6 +17,7 @@ use crate::jobs::Priority;
 use crate::state::AppState;
 use crate::storage::{StageError, StagedFile};
 use body::BodyReader;
+pub(super) use facts::filename;
 use resumable::Failure;
 
 mod body;
