@@ -88,6 +88,7 @@ pub(in crate::api) async fn download(
             jobs::enqueue(tx, &Job::DownloadModels, Priority::Upload)
         })
         .await?;
+    state.search().models().forget_failure();
     state.jobs_queued();
     Ok((StatusCode::ACCEPTED, axum::Json(describe(&state).await?)))
 }
@@ -95,15 +96,19 @@ pub(in crate::api) async fn download(
 async fn describe(state: &AppState) -> Result<SmartSearch, Error> {
     let search = state.search();
     let model = search.set().id;
-    let (enabled, (indexed, total)) = state
+    let (enabled, (indexed, total), download) = state
         .store()
         .read(move |conn| {
-            Ok::<_, Error>((db::settings::smart_search_enabled(conn)?, db::embeddings::progress(conn, model)?))
+            Ok::<_, Error>((
+                db::settings::smart_search_enabled(conn)?,
+                db::embeddings::progress(conn, model)?,
+                jobs::status(conn, &Job::DownloadModels)?,
+            ))
         })
         .await?;
     Ok(SmartSearch {
         enabled,
-        model: model_state(search.models().state()),
+        model: model_state(search.models(), download),
         indexed,
         total,
         runtime_error: search.runtime_error(),
@@ -178,6 +183,23 @@ mod tests {
         let response = download(&app, &admin).await;
         assert_eq!(response.status, StatusCode::ACCEPTED);
         assert_eq!(app.query_text("SELECT kind || ' ' || priority FROM jobs").await, "download_models 0");
+    }
+
+    #[tokio::test]
+    async fn a_download_that_waits_counts_as_begun_and_drops_the_last_failure() {
+        // Nothing listens on the discard port.
+        let app = TestApp::with(|config| config.models_url = "http://127.0.0.1:9/m/".parse().expect("a URL"));
+        let admin = app.sign_up("admin", true).await;
+        app.state().search().models().download().await.expect_err("no network");
+        assert_eq!(show(&app, &admin).await.json()["model"]["state"], "failed");
+
+        let total = app.state().search().models().download_size();
+        let waiting = json!({ "state": "downloading", "done": 0, "total": total });
+        assert_eq!(download(&app, &admin).await.json()["model"], waiting);
+        app.sql("UPDATE jobs SET state = 'running'", []).await;
+        assert_eq!(show(&app, &admin).await.json()["model"], waiting, "while it looks at the files in place");
+        app.sql("DELETE FROM jobs", []).await;
+        assert_eq!(show(&app, &admin).await.json()["model"], json!({ "state": "missing" }));
     }
 
     #[tokio::test]

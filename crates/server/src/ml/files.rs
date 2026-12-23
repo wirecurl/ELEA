@@ -113,10 +113,14 @@ impl From<io::Error> for Failure {
 }
 
 impl Package {
+    /// The files as they are published.
+    fn published(&self) -> &[Spec] {
+        self.archive.as_ref().map_or(self.files, std::slice::from_ref)
+    }
+
     /// Whether `source`, a directory, holds something of the package under its published name. Blocks.
     pub fn found_in(&self, source: &Path) -> io::Result<bool> {
-        let published = self.archive.as_ref().map_or(self.files, std::slice::from_ref);
-        for spec in published {
+        for spec in self.published() {
             if source.join(spec.name).try_exists()? {
                 return Ok(true);
             }
@@ -154,6 +158,19 @@ impl ModelFiles {
 
     pub fn state(&self) -> State {
         self.lock().clone()
+    }
+
+    /// Drops the reason why the last download failed, for the next one.
+    pub fn forget_failure(&self) {
+        let mut state = self.lock();
+        if matches!(*state, State::Failed(_)) {
+            *state = State::Missing;
+        }
+    }
+
+    /// How many bytes a download of all of it takes.
+    pub fn download_size(&self) -> u64 {
+        self.package.published().iter().map(|spec| spec.size).sum()
     }
 
     pub fn ready(&self) -> bool {
@@ -240,11 +257,11 @@ impl ModelFiles {
             _ => missing,
         };
         let total = downloads.iter().map(|spec| spec.size).sum();
-        let mut done = 0;
-        *self.lock() = State::Downloading { done, total };
         if downloads.is_empty() {
             return Ok(());
         }
+        let mut done = 0;
+        *self.lock() = State::Downloading { done, total };
         let client = reqwest::Client::builder()
             .https_only(self.source.scheme() == "https")
             .connect_timeout(TIMEOUT)

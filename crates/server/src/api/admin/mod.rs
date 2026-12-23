@@ -2,7 +2,8 @@
 
 use elea_protocol::{ModelDownload, ModelFailure, ModelState};
 
-use crate::ml::State;
+use crate::db::jobs::Status;
+use crate::ml::{ModelFiles, State};
 
 pub(super) mod faces;
 pub(super) mod immich_sources;
@@ -15,9 +16,13 @@ pub(super) mod snapshots;
 pub(super) mod storage;
 pub(super) mod users;
 
-/// Where the files of a model stand, as the API says it.
-fn model_state(state: State) -> ModelState {
-    match state {
+/// Where the files of a model stand, as the API says it. A download that waits for its turn has begun for the admin, who
+/// would otherwise ask for it once more.
+fn model_state(models: &ModelFiles, download: Status) -> ModelState {
+    match models.state() {
+        State::Missing if matches!(download, Status::Queued { .. } | Status::Running) => {
+            ModelState::Downloading(ModelDownload { done: 0, total: models.download_size() })
+        }
         State::Missing => ModelState::Missing,
         State::Downloading { done, total } => ModelState::Downloading(ModelDownload { done, total }),
         State::Ready => ModelState::Ready,

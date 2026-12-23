@@ -1,6 +1,6 @@
 use axum::extract::State;
 use axum::http::StatusCode;
-use elea_protocol::{ErrorBody, FaceRecognition, FaceRecognitionUpdate};
+use elea_protocol::{ErrorBody, FaceRecognition, FaceRecognitionUpdate, ModelState};
 
 use super::model_state;
 use crate::auth::Admin;
@@ -124,32 +124,37 @@ pub(in crate::api) async fn download(
             jobs::enqueue(tx, &Job::DownloadFaceModels, Priority::Upload)
         })
         .await?;
+    state.faces().models().forget_failure();
     state.jobs_queued();
     Ok((StatusCode::ACCEPTED, axum::Json(describe(&state).await?)))
 }
 
 async fn describe(state: &AppState) -> Result<FaceRecognition, Error> {
     let model = state.faces().set().id;
-    let models = model_state(state.faces().models().state());
     let runtime_error = state.faces().runtime_error();
-    state
+    let (mut described, download) = state
         .store()
         .read(move |conn| {
             let (scanned, total) = db::faces::progress(conn, model)?;
             let (faces, people) = db::faces::counts(conn)?;
-            Ok(FaceRecognition {
-                enabled: db::settings::faces_enabled(conn)?,
-                licence_accepted_at: db::settings::faces_licence_accepted_at(conn)?,
-                model: models,
-                scanned,
-                total,
-                waiting: db::faces::pending(conn, model)?,
-                faces,
-                people,
-                runtime_error,
-            })
+            Ok::<_, Error>((
+                FaceRecognition {
+                    enabled: db::settings::faces_enabled(conn)?,
+                    licence_accepted_at: db::settings::faces_licence_accepted_at(conn)?,
+                    model: ModelState::Missing,
+                    scanned,
+                    total,
+                    waiting: db::faces::pending(conn, model)?,
+                    faces,
+                    people,
+                    runtime_error,
+                },
+                jobs::status(conn, &Job::DownloadFaceModels)?,
+            ))
         })
-        .await
+        .await?;
+    described.model = model_state(state.faces().models(), download);
+    Ok(described)
 }
 
 #[cfg(test)]
@@ -208,8 +213,12 @@ mod tests {
         assert!(on.json()["licenceAcceptedAt"].is_string());
         assert_eq!(app.query_text("SELECT faces_licence_accepted_by FROM settings").await, admin.id);
         assert_eq!(app.query_text("SELECT kind || ' ' || priority FROM jobs").await, "download_face_models 0");
+        let total = app.state().faces().models().download_size();
+        let waiting = json!({ "state": "downloading", "done": 0, "total": total });
+        assert_eq!(on.json()["model"], waiting, "nobody has to start what waits for its turn");
         let download = send(&app, &admin, Method::POST, "/api/admin/faces/download", None).await;
         assert_eq!(download.status, StatusCode::ACCEPTED);
+        assert_eq!(download.json()["model"], waiting);
 
         let off = patch(&app, &admin, &json!({ "enabled": false })).await;
         assert_eq!((off.status, &off.json()["enabled"]), (StatusCode::OK, &json!(false)));
