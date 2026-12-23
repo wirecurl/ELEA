@@ -188,6 +188,63 @@ class ViewerStateTest {
     }
 
     @Test
+    fun `names stay while turning, and the next photo to be opened has none`() =
+        animated { scope ->
+            state.open(timeline, 1)
+            assertFalse(state.showsFaces)
+            state.toggleNames()
+            assertTrue(state.showsFaces)
+            state.turnTo(timeline, 2)
+            assertTrue(state.showsFaces)
+            assertTrue(checkNotNull(restored()).names)
+
+            state.controls = false
+            assertFalse("they go with the bars", state.showsFaces)
+            scope.launch { state.close() }
+            advanceUntilIdle()
+            state.open(timeline, 1)
+            assertFalse(state.showsFaces)
+        }
+
+    @Test
+    fun `one face is pointed at until the photo is turned or the names are asked for`() =
+        animated {
+            state.open(timeline, 1)
+            state.controls = false
+            state.point(7)
+            assertTrue("it needs what it comes with", state.showsFaces)
+            state.turnTo(timeline, 2)
+            assertFalse(state.showsFaces)
+
+            state.point(7)
+            state.toggleNames()
+            assertFalse("the button takes it away as well", state.showsFaces)
+            state.toggleNames()
+            assertTrue(state.names)
+        }
+
+    @Test
+    fun `while a face is framed nothing turns and nothing floats over the photo`() =
+        animated { scope ->
+            state.open(timeline, 1)
+            state.toggleNames()
+            state.frame(7)
+            assertFalse(state.turns)
+            assertFalse(state.showsBars)
+            assertFalse(state.showsFaces)
+            assertEquals(Framing(7), restored()?.framing)
+
+            state.endFraming()
+            assertTrue(state.turns)
+            assertTrue(state.showsFaces)
+            state.frame(null)
+            assertEquals(Framing(null), restored()?.framing)
+            scope.launch { state.close() }
+            advanceUntilIdle()
+            assertNull(state.framing)
+        }
+
+    @Test
     fun `goes on to the next result when one leaves the search`() =
         animated {
             val found = timelineOf(*daily(listOf(4L, 2L, 7L)), ranks = intArrayOf(0, 1, 2))

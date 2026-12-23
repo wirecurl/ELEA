@@ -36,19 +36,25 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import elea.android.R
 import elea.android.ui.photos.rememberLabels
 import elea.store.Face
+import elea.store.FaceChange
 import elea.store.Faces
 import elea.store.Library
 import elea.store.Person
 import elea.store.PersonChange
 import elea.store.PersonSummary
 import elea.store.Scope
+import elea.store.Whose
 
-/** Asks what [edits] has to ask; [onInstead] follows once photos are given to somebody else. */
+/**
+ * Asks what [edits] has to ask; [onInstead] follows once photos are given to somebody else, [onFramed] once somebody was
+ * added to a photo.
+ */
 @Composable
 internal fun PersonQuestions(
     library: Library,
     edits: PeopleEdits,
     onInstead: () -> Unit = {},
+    onFramed: () -> Unit = {},
 ) {
     val resources = LocalResources.current
     val labels = rememberLabels()
@@ -106,6 +112,22 @@ internal fun PersonQuestions(
                     edits.change(PersonChange.Assign(person.id, faces), done)
                 },
                 onName = { named(PersonChange.Create(faces, it), it) },
+            )
+        }
+
+        is PersonQuestion.Framed -> {
+            val add = { whose: Whose ->
+                val change = FaceChange.Add(question.photo, question.place, question.rendering, whose)
+                edits.change(change, resources.getString(R.string.face_added), onFramed)
+            }
+            WhoSheet(
+                library,
+                edits,
+                stringResource(R.string.person_name_title),
+                question.isShared,
+                except = null,
+                onPerson = { (person) -> add(Whose.Of(person.id)) },
+                onName = { add(Whose.New(it)) },
             )
         }
 

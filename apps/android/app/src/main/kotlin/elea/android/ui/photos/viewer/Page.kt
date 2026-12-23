@@ -59,6 +59,8 @@ internal fun Page(
     isCurrent: Boolean,
     onPlay: () -> Unit,
     modifier: Modifier = Modifier,
+    /** Lies over the photo, which is where the function given to it says. */
+    over: @Composable (place: () -> Rect) -> Unit,
 ) {
     val key = timeline.key(index)
     val ratio = timeline.ratio(index)
@@ -111,6 +113,7 @@ internal fun Page(
             timeline.isVideo(index) -> PlayButton(onPlay)
             preview.isMissing && stand() == null -> Note(stringResource(R.string.viewer_no_preview))
         }
+        over(place)
     }
 }
 

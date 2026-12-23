@@ -16,8 +16,11 @@ import androidx.compose.foundation.layout.systemBarsIgnoringVisibility
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconToggleButton
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
@@ -51,6 +54,7 @@ import elea.android.ui.backup.LocalBackup
 import elea.android.ui.backup.unsavedText
 import elea.android.ui.components.EleaIcon
 import elea.android.ui.corrections.CorrectionEdits
+import elea.android.ui.people.OnPhoto
 import elea.android.ui.people.PeopleEdits
 import elea.android.ui.photos.Action
 import elea.android.ui.photos.ActionButtons
@@ -65,38 +69,12 @@ import elea.android.ui.photos.formatDuration
 import elea.android.ui.photos.pickedOf
 import elea.store.Asset
 import elea.store.Change
-import elea.store.Library
-import elea.store.PhoneFile
 import elea.store.Timeline
 import elea.store.TimelineView
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.launch
 
 /** Buttons the bar has room for on a phone, next to the one for the information. */
 private const val MOST_BUTTONS = 5
-
-/** What the viewer shows, as far as it is known. */
-internal sealed interface Subject {
-    data class OnServer(
-        val asset: Asset,
-    ) : Subject
-
-    data class OnPhone(
-        val key: Long,
-        val file: PhoneFile,
-    ) : Subject
-}
-
-/** Has something at any time, also while a file becomes an asset of the server. */
-private fun subject(
-    library: Library,
-    key: Long,
-): Flow<Subject> =
-    combine(library.asset(key), library.phone.file(key)) { asset, file ->
-        asset?.let(Subject::OnServer) ?: file?.let { Subject.OnPhone(key, it) }
-    }.filterNotNull()
 
 /**
  * The bars that float over the photo [shown]; a tap on it hides them, and the system's with them. What it belongs to
@@ -107,6 +85,7 @@ private fun subject(
 internal fun BoxScope.ViewerBars(
     state: ViewerState,
     shown: Shown,
+    subject: Subject?,
     photos: PhotoSource,
     labels: Labels,
     messages: SnackbarHostState,
@@ -124,10 +103,10 @@ internal fun BoxScope.ViewerBars(
     // What is done here is done to this photo alone, also if a stack shows as it.
     val picked = pickedOf(timeline, index..index) { true }?.copy(photos = 1) ?: return
     val isMember by library.hasSharedLibrary.collectAsState(false)
-    val subject by remember(library, key) { subject(library, key) }.collectAsState(null)
-    // The one before may still be there for a moment.
-    val asset = (subject as? Subject.OnServer)?.asset?.takeIf { it.key == key }
-    val file = (subject as? Subject.OnPhone)?.takeIf { it.key == key }?.file
+    val asset = (subject as? Subject.OnServer)?.asset
+    val file = (subject as? Subject.OnPhone)?.file
+    val isPhoto = asset != null && !timeline.isVideo(index)
+    val canFrame = isPhoto && photos.view != TimelineView.TRASH
     val scope = rememberCoroutineScope()
     var informs by rememberSaveable { mutableStateOf(false) }
     var trashes by remember(key) { mutableStateOf(false) }
@@ -155,10 +134,11 @@ internal fun BoxScope.ViewerBars(
                     index,
                     asset,
                     labels,
-                    Modifier.weight(1f).padding(end = if (live == null && !isRawPair) 16.dp else 8.dp),
+                    Modifier.weight(1f).padding(end = if (live == null && !isRawPair && !isPhoto) 16.dp else 8.dp),
                 )
                 if (asset != null && isRawPair) DisplaySwitch(asset, onChange)
                 if (live != null) LiveButton(live, playback)
+                if (isPhoto) NamesButton(state)
             }
             val fails = live != null && playback?.phase == Playback.Phase.FAILED
             Pill(if (fails) stringResource(R.string.viewer_live_failed) else null, fails = true)
@@ -180,6 +160,16 @@ internal fun BoxScope.ViewerBars(
             Arrangement.spacedBy(8.dp),
             Alignment.CenterHorizontally,
         ) {
+            AnimatedVisibility(state.names && canFrame, enter = fadeIn(), exit = fadeOut()) {
+                FilledTonalButton(
+                    { state.frame(face = null) },
+                    contentPadding = ButtonDefaults.ButtonWithIconContentPadding,
+                    elevation = ButtonDefaults.elevatedButtonElevation(),
+                ) {
+                    EleaIcon(R.drawable.lucide_user_plus, null, Modifier.padding(end = 8.dp), 20.dp)
+                    Text(stringResource(R.string.face_add))
+                }
+            }
             above()
             if (live == null && playback?.phase == Playback.Phase.READY) PlaybackBar(playback)
             FloatingBar {
@@ -214,7 +204,26 @@ internal fun BoxScope.ViewerBars(
     if (informs && corrections.question == null) {
         subject?.let {
             val canCorrect = photos.view != TimelineView.TRASH
-            InfoSheet(it, library, labels, messages, edits, corrections.takeIf { canCorrect }) { informs = false }
+            val onPhoto =
+                OnPhoto(
+                    point = { face ->
+                        informs = false
+                        state.point(face)
+                    },
+                    frame = { face ->
+                        informs = false
+                        state.frame(face)
+                    },
+                )
+            InfoSheet(
+                it,
+                library,
+                labels,
+                messages,
+                edits,
+                corrections.takeIf { canCorrect },
+                onPhoto.takeIf { canFrame },
+            ) { informs = false }
         }
     }
 }
@@ -247,6 +256,17 @@ private fun Title(
             style = MaterialTheme.typography.bodySmall,
         )
     }
+}
+
+/** Shows who is who on the photos. */
+@Composable
+private fun NamesButton(state: ViewerState) {
+    val label = stringResource(R.string.viewer_names)
+    IconToggleButton(
+        state.names || state.pointed != null,
+        onCheckedChange = { state.toggleNames() },
+        Modifier.semantics { contentDescription = label },
+    ) { EleaIcon(R.drawable.lucide_scan_face, null) }
 }
 
 /** Says that the photo has motion and plays it once. */

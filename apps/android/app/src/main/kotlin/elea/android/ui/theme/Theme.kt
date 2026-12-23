@@ -18,6 +18,9 @@ data class EleaColors(
     /** Tints what floats over the photos, such as the tab bar. */
     val glass: Color,
     val glassBorder: Color,
+    /** What is drawn on a photo itself, with an edge that sets it off from any. */
+    val mark: Color = Color(0xFFFCFCFC),
+    val markEdge: Color = Color(0x99000000),
 )
 
 // The colours of the web app: neutral greys without a hue, so the ground never tints the photos, and blue as the

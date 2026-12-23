@@ -1,5 +1,6 @@
 package elea.android.ui.people
 
+import elea.core.Area
 import elea.store.Face
 import elea.store.Guess
 import elea.store.GuessedFace
@@ -84,26 +85,53 @@ class NamesTest {
         assertNull(absence(complete = false, finds = null, person("Anna")))
     }
 
+    private fun seen(
+        id: String,
+        name: String? = null,
+        isGrouped: Boolean = name != null,
+        isCutAway: Boolean = false,
+        isDrawnHere: Boolean = false,
+    ) = SeenFace(
+        Face(id.hashCode().toLong(), 0),
+        id,
+        if (isGrouped) person(name, id = "p$id").person else null,
+        if (isCutAway) null else Area(0.1, 0.1, 0.1, 0.1),
+        isDrawnHere,
+    )
+
     @Test
     fun `shows those with a name or a guess before the ones nobody knows`() {
-        fun seen(
-            id: String,
-            name: String? = null,
-            isGrouped: Boolean = name != null,
-        ) = SeenFace(Face(id.hashCode().toLong(), 0), id, if (isGrouped) person(name, id = "p$id").person else null)
         val faces = listOf(seen("a", "Anna"), seen("b"), seen("c", isGrouped = true), seen("d"))
         val guesses = listOf("a", "c", "d").map { GuessedFace(it, Guess("p", "Ben")) } + GuessedFace("b")
 
-        fun shown(denied: Set<String> = emptySet()) =
-            sorted(faces, guesses, denied).let { (known, unknown) ->
+        fun shown(vararg denied: Pair<String, String>) =
+            SortedFaces(photoFaces(faces, guesses, denied.toSet())).run {
                 known.map { it.seen.id to it.guess?.name } to unknown.map { it.seen.id to it.guess?.name }
             }
         assertEquals(listOf("a" to null, "c" to "Ben", "d" to "Ben") to listOf("b" to null), shown())
         assertEquals(
             "a denied one is not asked again",
             listOf("a" to null, "d" to "Ben") to listOf("b" to null, "c" to null),
-            shown(setOf("c")),
+            shown("c" to "p"),
         )
+        assertEquals("but about somebody else it is", shown(), shown("c" to "q"))
+    }
+
+    @Test
+    fun `whom an edit cut away comes last, and only with a name`() {
+        val faces = listOf(seen("a", "Anna", isCutAway = true), seen("b", isCutAway = true), seen("c", "Cleo"))
+        val sorted = SortedFaces(photoFaces(faces, known = emptyList(), denied = emptySet()))
+        assertEquals(listOf("c"), sorted.known.map { it.seen.id })
+        assertEquals(emptyList<PhotoFace>(), sorted.unknown)
+        assertEquals(listOf("a"), sorted.away.map { it.seen.id })
+    }
+
+    @Test
+    fun `a frame somebody drew is known by the server or this phone`() {
+        val faces = listOf(seen("a"), seen("b"), seen("c", isDrawnHere = true))
+        val known = listOf(GuessedFace("a", drawn = true), GuessedFace("b"))
+        val drawn = photoFaces(faces, known, denied = emptySet()).filter { it.isDrawn }
+        assertEquals(listOf("a", "c"), drawn.map { it.seen.id })
     }
 
     @Test

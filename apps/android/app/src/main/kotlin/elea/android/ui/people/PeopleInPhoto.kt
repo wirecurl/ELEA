@@ -1,6 +1,5 @@
 package elea.android.ui.people
 
-import androidx.annotation.StringRes
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -11,7 +10,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedIconButton
@@ -27,7 +25,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
@@ -39,49 +36,52 @@ import elea.android.R
 import elea.android.ui.components.EleaIcon
 import elea.android.ui.photos.rememberLabels
 import elea.store.Asset
-import elea.store.Faces
-import elea.store.Guess
 import elea.store.GuessedFace
 import elea.store.Library
-import elea.store.PersonChange
-import elea.store.SeenFace
 
 /** A photo of a crowd has more faces than anybody wants to name; those nobody knows wait behind a button. */
 private const val UNKNOWN_SHOWN = 3
 
-/** A [seen] face and who it may be, unless that is known or was denied. */
-internal class PhotoFace(
-    val seen: SeenFace,
-    val guess: Guess?,
-)
+/** The faces of a photo in the order a list has them. */
+internal class SortedFaces(
+    faces: List<PhotoFace>,
+) {
+    private val seen = faces.filter { it.seen.place != null }
 
-/** The faces of a photo to show first, which have a name or may have one, and the others. */
-internal fun sorted(
-    faces: List<SeenFace>,
-    guesses: List<GuessedFace>,
-    denied: Set<String>,
-): Pair<List<PhotoFace>, List<PhotoFace>> {
-    val byId = guesses.associate { it.id to it.suggestion }
-    return faces
-        .map { PhotoFace(it, byId[it.id].takeIf { _ -> it.person?.name == null && it.id !in denied }) }
-        .partition { it.seen.person?.name != null || it.guess != null }
+    /** Those with a name, or perhaps one. */
+    val known = seen.filter { it.name != null || it.guess != null }
+    val unknown = seen - known.toSet()
+
+    /** Whom an edit cut away. They are in the photo all the same; nobody can say any more who the others were. */
+    val away = faces.filter { it.seen.place == null && it.name != null }
 }
 
-/** The people an [asset] shows, for opening, naming, correcting, and answering the [guesses] of the server. */
+/** What the list of the people in a photo has done on the photo itself. */
+internal class OnPhoto(
+    /** Shows where the face with a key is. */
+    val point: (Long) -> Unit,
+    /** Has the user frame somebody to add or, with its key, a face anew. */
+    val frame: (Long?) -> Unit,
+)
+
+/**
+ * The people an [asset] shows, for opening, naming, correcting, and answering the guesses of the server among what it
+ * [knows][known] of them. Frames cannot be drawn without [onPhoto].
+ */
 @Composable
 internal fun PeopleInPhoto(
     asset: Asset,
     library: Library,
-    guesses: List<GuessedFace>,
+    known: List<GuessedFace>,
     edits: PeopleEdits,
+    onPhoto: OnPhoto?,
 ) {
     val faces by remember(library, asset.key) { library.faces(asset.key) }.collectAsStateWithLifecycle(emptyList())
     var showsAll by rememberSaveable(asset.key) { mutableStateOf(false) }
-    // The guesses are of the time the sheet was opened.
-    var denied by remember(asset.key) { mutableStateOf(emptySet<String>()) }
-    if (faces.isEmpty()) return
-    val (known, unknown) = sorted(faces, guesses, denied)
-    val shown = if (showsAll) unknown else unknown.take(UNKNOWN_SHOWN)
+    val sorted = SortedFaces(photoFaces(faces, known, edits.denied))
+    val shown = if (showsAll) sorted.unknown else sorted.unknown.take(UNKNOWN_SHOWN)
+    val rows = sorted.known + shown + sorted.away
+    if (rows.isEmpty() && onPhoto == null) return
     Column {
         Text(
             stringResource(R.string.people),
@@ -89,15 +89,16 @@ internal fun PeopleInPhoto(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             style = MaterialTheme.typography.labelMedium,
         )
-        (known + shown).forEach {
-            val id = it.seen.id
-            key(id) {
-                FaceRow(it, asset.isShared, edits) { isDenied -> if (isDenied) denied += id else denied -= id }
-            }
-        }
-        val more = unknown.size - shown.size
+        rows.forEach { key(it.seen.id) { FaceRow(it, asset.isShared, edits, onPhoto) } }
+        val more = sorted.unknown.size - shown.size
         if (more > 0) {
             TextButton({ showsAll = true }) { Text(rememberLabels().count(R.plurals.faces_more, more)) }
+        }
+        if (onPhoto != null) {
+            TextButton({ onPhoto.frame(null) }, contentPadding = ButtonDefaults.TextButtonWithIconContentPadding) {
+                EleaIcon(R.drawable.lucide_user_plus, null, Modifier.padding(end = 8.dp), 20.dp)
+                Text(stringResource(R.string.face_add))
+            }
         }
     }
 }
@@ -107,34 +108,13 @@ private fun FaceRow(
     face: PhotoFace,
     isShared: Boolean,
     edits: PeopleEdits,
-    onDeny: (Boolean) -> Unit,
+    onPhoto: OnPhoto?,
 ) {
-    val resources = LocalResources.current
     val open = LocalOpenPerson.current
+    val actions = rememberFaceActions(face, isShared, edits)
     val seen = face.seen
     val person = seen.person
     val guess = face.guess
-    val faces = Faces.Of(longArrayOf(seen.face.key))
-    // A group nobody named yet is named as a whole; a face that is in none, or in the wrong one, on its own.
-    val ask = {
-        edits.ask(
-            if (person != null && person.name == null) {
-                PersonQuestion.Name(person, seen.face)
-            } else {
-                PersonQuestion.Whose(seen.face, person, isShared)
-            },
-        )
-    }
-    val reject = { id: String, name: String? ->
-        val done =
-            if (name == null) {
-                resources.getString(R.string.face_removed)
-            } else {
-                resources.getString(R.string.face_not_named, name)
-            }
-        edits.change(PersonChange.Reject(id, faces), done, onUndone = { onDeny(false) })
-        onDeny(true)
-    }
     Row(
         Modifier.fillMaxWidth().heightIn(min = 60.dp),
         Arrangement.spacedBy(4.dp),
@@ -152,84 +132,45 @@ private fun FaceRow(
             Alignment.CenterVertically,
         ) {
             FaceImage(seen.face, Modifier.size(48.dp))
-            Text(
-                when {
-                    guess != null -> stringResource(R.string.people_is_this, guess.name)
-                    person != null -> person.label()
-                    else -> stringResource(R.string.face_unknown)
-                },
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                style = MaterialTheme.typography.bodyLarge,
-            )
+            Column {
+                Text(
+                    when {
+                        guess != null -> stringResource(R.string.people_is_this, guess.name)
+                        person != null -> person.label()
+                        else -> stringResource(R.string.face_unknown)
+                    },
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    style = MaterialTheme.typography.bodyLarge,
+                )
+                if (seen.place == null) {
+                    Text(
+                        stringResource(R.string.face_cut_away),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                }
+            }
         }
         if (guess != null) {
             val border = ButtonDefaults.outlinedButtonBorder()
-            OutlinedIconButton({
-                val done = resources.getString(R.string.face_assigned, guess.name)
-                edits.change(PersonChange.Assign(guess.id, faces), done)
-            }, border = border) { EleaIcon(R.drawable.lucide_check, stringResource(R.string.face_yes, guess.name)) }
-            OutlinedIconButton({ reject(guess.id, guess.name) }, border = border) {
+            OutlinedIconButton({ actions.assign(guess) }, border = border) {
+                EleaIcon(R.drawable.lucide_check, stringResource(R.string.face_yes, guess.name))
+            }
+            OutlinedIconButton({ actions.reject(guess) }, border = border) {
                 EleaIcon(R.drawable.lucide_x, stringResource(R.string.person_not_named, guess.name))
             }
         } else if (person?.name == null) {
-            TextButton(ask) { Text(stringResource(R.string.person_add_name)) }
+            TextButton(actions::ask) { Text(stringResource(R.string.person_add_name)) }
         }
-        if (person != null || guess != null) {
-            FaceMenu(
-                person?.label() ?: guess?.name.orEmpty(),
-                nameLabel =
-                    if (person?.name == null &&
-                        guess == null
-                    ) {
-                        R.string.person_add_name
-                    } else {
-                        R.string.person_somebody_else
-                    },
-                onName = ask,
-                onReject = person?.let { { reject(it.id, it.name) } },
-                rejectLabel =
-                    person?.name?.let { stringResource(R.string.person_not_named, it) }
-                        ?: stringResource(R.string.person_not_them),
-                onCover =
-                    person?.let {
-                        {
-                            val done = resources.getString(R.string.person_cover_set)
-                            edits.change(PersonChange.Cover(it.id, seen.face.key), done)
-                        }
-                    },
-            )
-        }
-    }
-}
-
-/** What can be done with a face of the person [name], or of whom it may show. */
-@Composable
-private fun FaceMenu(
-    name: String,
-    @StringRes nameLabel: Int,
-    onName: () -> Unit,
-    onReject: (() -> Unit)?,
-    rejectLabel: String,
-    onCover: (() -> Unit)?,
-) {
-    var open by remember { mutableStateOf(false) }
-    val choose = { action: () -> Unit ->
-        open = false
-        action()
-    }
-    Box {
-        IconButton({ open = true }) {
-            EleaIcon(R.drawable.lucide_ellipsis_vertical, stringResource(R.string.person_actions, name))
-        }
-        DropdownMenu(open, onDismissRequest = { open = false }) {
-            PersonMenuItem(R.drawable.lucide_user_pen, stringResource(nameLabel)) { choose(onName) }
-            if (onReject != null) PersonMenuItem(R.drawable.lucide_user_x, rejectLabel) { choose(onReject) }
-            if (onCover != null) {
-                PersonMenuItem(R.drawable.lucide_image, stringResource(R.string.person_use_as_cover)) {
-                    choose(onCover)
-                }
+        Box {
+            var menu by remember { mutableStateOf(false) }
+            val name = person?.label() ?: guess?.name ?: stringResource(R.string.face_unknown)
+            IconButton({ menu = true }) {
+                EleaIcon(R.drawable.lucide_ellipsis_vertical, stringResource(R.string.person_actions, name))
             }
+            val inView = onPhoto?.takeIf { seen.place != null }
+            FaceMenu(menu, actions, inView?.point, inView?.frame) { menu = false }
         }
     }
 }

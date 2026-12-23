@@ -659,20 +659,27 @@ same they need:
   so an app that keeps cut-outs has to fetch it again once the place changes.
 - **Undoing:** `undoPeopleEdit`, as for every change of people.
 
+The Android app does so. A photo opens without names: a button in the viewer shows them until the viewer closes, along
+with the bars, and the info can point at a single face. Somebody is added by a tap on their face, and the frame then
+fitted by its corners; two fingers move the photo below it. A screen reader puts the frame down, moves and sizes it with
+actions instead.
+
 ### People on Android
 
 The app keeps the people and faces the sync carries, so who is in a photo and which photos show somebody are there
 offline. An app that skipped them before syncs from the start once; until that is through, what it had stays in place
 and changes that wait for the server are kept.
 
-- **Offline:** names, hiding, the cover, and which face is whose wait for the server like other changes, and so does
-  undoing them. So does a new person, whose id the phone makes: what is said about them next can refer to it. What the
+- **Offline:** names, hiding, the cover, which face is whose, and adding, moving and removing frames wait for the server
+  like other changes, and so does undoing them. So does a new person, whose id the phone makes: what is said about them next can refer to it. What the
   server refuses is taken back and said.
 - **Only with the server:** merging two people and saying that they are not the same. The server alone knows who both
   are by now, and a merge it refused later would have to be taken apart along with everything said since. Its
   suggestions are not synced either. The app says so where it matters.
+- **Drawn frames:** the sync does not say which frames users drew, so without the server the app offers to move only
+  those drawn on this phone.
 - **Pictures of faces** are in the app's cache of images, which the server's cut-outs fill, and in no backup of the
-  phone. Each goes with its face, all of them when the server deletes the faces of a library or the user signs out.
+  phone. Until the server has heard of a frame, the app cuts the face out of the photo itself. Each goes with its face, all of them when the server deletes the faces of a library or the user signs out.
   Nothing about people is written to the log or a notification.
 
 ### Corrections on Android
@@ -1188,6 +1195,10 @@ Choices made when building stage 1, with the reason for each.
   reading the timeline costs no more than without corrections. The undo of a change the server took keeps the value
   from before until the server has answered, unless the asset was corrected again. The offset of a photo is chosen
   among those in use, named by their zones at that time of the year.
+- **Android frames of faces:** the place shown is written into the face, with the server's beside it, as with corrections.
+  A place counts for the picture it was made on only: once the photo shows another one, the queued frame is no longer
+  laid over it, and the server refuses it. The tags are laid out in the layout phase from where the photo is, so they
+  follow a zoom without composing anew.
 - **Android albums:** changes to albums wait in the same queue as those to photos, sent in order, each under the id
   it was given on the phone. As the client gives an album its id, one made offline can be filled, renamed and deleted
   before the server knows it. The queue is laid over the albums when they are read, not written into them, so a

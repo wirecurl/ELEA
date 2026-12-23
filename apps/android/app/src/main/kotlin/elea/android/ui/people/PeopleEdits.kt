@@ -23,7 +23,9 @@ import elea.android.ui.photos.Action
 import elea.android.ui.photos.Labels
 import elea.android.ui.photos.PhotoSource
 import elea.core.ApiException
+import elea.core.Area
 import elea.store.Face
+import elea.store.FaceChange
 import elea.store.Faces
 import elea.store.Library
 import elea.store.PeopleUndo
@@ -64,6 +66,14 @@ internal sealed interface PersonQuestion {
         val isShared: Boolean,
     ) : PersonQuestion
 
+    /** Whom the user framed at [place] in the photo with the key [photo], as its picture [rendering] shows it. */
+    data class Framed(
+        val photo: Long,
+        val place: Area,
+        val rendering: String?,
+        val isShared: Boolean,
+    ) : PersonQuestion
+
     /** Whose the [faces] of [person] are instead, in so many [photos]. */
     class Instead(
         val person: Person,
@@ -93,6 +103,8 @@ internal typealias Undo = suspend () -> Unit
 internal interface PeopleStore {
     suspend fun change(change: PersonChange): Undo?
 
+    suspend fun change(change: FaceChange): Undo?
+
     suspend fun merge(
         kept: String,
         other: String,
@@ -108,6 +120,8 @@ private class LibraryPeople(
     private val library: Library,
 ) : PeopleStore {
     override suspend fun change(change: PersonChange) = library.change(change)?.let(::undoing)
+
+    override suspend fun change(change: FaceChange) = library.change(change)?.let(::undoing)
 
     override suspend fun merge(
         kept: String,
@@ -146,6 +160,10 @@ internal class PeopleEdits(
     var said by mutableIntStateOf(0)
         private set
 
+    /** Faces and the people they were said here not to show, by their ids: what the server guesses may be older. */
+    var denied by mutableStateOf(emptySet<Pair<String, String>>())
+        private set
+
     private val told = Channel<PeopleOutcome>(Channel.UNLIMITED)
     val outcomes = told.receiveAsFlow()
 
@@ -164,20 +182,43 @@ internal class PeopleEdits(
         failure = null
     }
 
-    /**
-     * Makes a [change], which the open question was about, if any, and says [done] unless it changed nothing.
-     * [onUndone] follows if it is taken back.
-     */
+    /** Makes a [change], which the open question was about, if any, and says [done] unless it changed nothing. */
     fun change(
         change: PersonChange,
         done: String,
+    ) = change(done) { store.change(change) }
+
+    /** The same with where a face is; [onDone] follows once it changed something. */
+    fun change(
+        change: FaceChange,
+        done: String,
+        onDone: () -> Unit = {},
+    ) = change(done, onDone = onDone) { store.change(change) }
+
+    /** Says that the [face] with an id, which is one of [faces] alone, does not show the [person] with an id. */
+    fun reject(
+        face: String,
+        faces: Faces.Of,
+        person: String,
+        done: String,
+    ) {
+        if (busy) return
+        denied += face to person
+        change(done, onUndone = { denied -= face to person }) { store.change(PersonChange.Reject(person, faces)) }
+    }
+
+    private fun change(
+        done: String,
+        onDone: () -> Unit = {},
         onUndone: () -> Unit = {},
+        make: suspend () -> Undo?,
     ) {
         if (busy) return
         dismiss()
         work.launch {
-            val undo = store.change(change) ?: return@launch
+            val undo = make() ?: return@launch
             said += 1
+            onDone()
             told.send(
                 PeopleOutcome.Done(done, {
                     undo()

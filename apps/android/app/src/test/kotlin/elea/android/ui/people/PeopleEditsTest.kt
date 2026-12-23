@@ -1,6 +1,8 @@
 package elea.android.ui.people
 
 import elea.core.ApiException
+import elea.store.FaceChange
+import elea.store.Faces
 import elea.store.Person
 import elea.store.PersonChange
 import kotlinx.coroutines.CompletableDeferred
@@ -33,6 +35,8 @@ class PeopleEditsTest {
         }
 
         override suspend fun change(change: PersonChange) = if (changes) did("change ${change.person}") else null
+
+        override suspend fun change(change: FaceChange) = if (changes) did("frame") else null
 
         override suspend fun merge(
             kept: String,
@@ -68,7 +72,7 @@ class PeopleEditsTest {
         runTest {
             val edits = edits()
             edits.ask(PersonQuestion.Name(anna, face = null))
-            edits.change(hide(), "hidden", onUndone = { store.done += "told" })
+            edits.change(hide(), "hidden")
             assertNull(edits.question)
             runCurrent()
             assertEquals(listOf("hidden"), texts())
@@ -76,7 +80,7 @@ class PeopleEditsTest {
 
             edits.undo(outcomes.single() as PeopleOutcome.Done)
             runCurrent()
-            assertEquals(listOf("change anna", "undo change anna", "told"), store.done)
+            assertEquals(listOf("change anna", "undo change anna"), store.done)
             assertEquals(2, edits.said)
         }
 
@@ -89,6 +93,36 @@ class PeopleEditsTest {
             runCurrent()
             assertEquals(emptyList<String>(), texts())
             assertEquals(0, edits.said)
+        }
+
+    @Test
+    fun `whom a face was said not to show is not asked about again until that is undone`() =
+        runTest {
+            val edits = edits()
+            edits.reject("face", Faces.Of(longArrayOf(7)), "anna", "not Anna")
+            assertEquals(setOf("face" to "anna"), edits.denied)
+            runCurrent()
+            assertEquals(listOf("not Anna"), texts())
+
+            edits.undo(outcomes.single() as PeopleOutcome.Done)
+            runCurrent()
+            assertEquals(emptySet<Pair<String, String>>(), edits.denied)
+        }
+
+    @Test
+    fun `the editor of a frame closes once it changed something, not when that was impossible`() =
+        runTest {
+            val edits = edits()
+            val done = { store.done += "closed" }
+            store.changes = false
+            edits.change(FaceChange.Dismiss(7), "removed") { done() }
+            runCurrent()
+            assertEquals(emptyList<String>(), store.done)
+
+            store.changes = true
+            edits.change(FaceChange.Dismiss(7), "removed") { done() }
+            runCurrent()
+            assertEquals(listOf("frame", "closed"), store.done)
         }
 
     @Test

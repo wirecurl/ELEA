@@ -39,6 +39,7 @@ import elea.android.ui.corrections.noLocation
 import elea.android.ui.corrections.positionOf
 import elea.android.ui.corrections.rememberMetadata
 import elea.android.ui.corrections.timeInFile
+import elea.android.ui.people.OnPhoto
 import elea.android.ui.people.PeopleEdits
 import elea.android.ui.people.PeopleInPhoto
 import elea.android.ui.photos.BarButton
@@ -57,7 +58,10 @@ import elea.store.PhoneFile
 import elea.store.Resource
 import elea.store.Role
 
-/** What is known of the photo or video shown. With [corrections] the user can change when and where it was taken. */
+/**
+ * What is known of the photo or video shown. With [corrections] the user can change when and where it was taken, and with
+ * [onPhoto] whose faces are where.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun InfoSheet(
@@ -67,6 +71,7 @@ internal fun InfoSheet(
     messages: SnackbarHostState,
     edits: PeopleEdits,
     corrections: CorrectionEdits?,
+    onPhoto: OnPhoto?,
     onDismiss: () -> Unit,
 ) {
     ModalBottomSheet(onDismiss, containerColor = MaterialTheme.colorScheme.surfaceContainer) {
@@ -81,7 +86,7 @@ internal fun InfoSheet(
                     style = MaterialTheme.typography.titleLarge,
                 )
                 when (subject) {
-                    is Subject.OnServer -> AssetInfo(subject.asset, library, labels, edits, corrections)
+                    is Subject.OnServer -> AssetInfo(subject.asset, library, labels, edits, corrections, onPhoto)
                     is Subject.OnPhone -> FileInfo(subject.file, labels)
                 }
             }
@@ -99,6 +104,7 @@ private fun AssetInfo(
     labels: Labels,
     edits: PeopleEdits,
     corrections: CorrectionEdits?,
+    onPhoto: OnPhoto?,
 ) {
     val metadata by rememberMetadata(
         library,
@@ -111,7 +117,7 @@ private fun AssetInfo(
         corrections?.said,
     )
     Caption(asset, library, labels)
-    PeopleInPhoto(asset, library, metadata?.faces.orEmpty(), edits)
+    PeopleInPhoto(asset, library, metadata?.faces.orEmpty(), edits, onPhoto)
     Taken(asset, metadata, labels, corrections)
     metadata?.camera?.let { CameraEntry(it) }
     Dimensions(asset.width, asset.height)

@@ -538,7 +538,7 @@ internal fun PhotosPage(
                 onDismiss = { adds = false },
             )
         }
-        PersonQuestions(library, edits, onInstead = state.selection::clear)
+        PersonQuestions(library, edits, onInstead = state.selection::clear, onFramed = state.viewer::endFraming)
         PeopleOutcomes(edits, messages)
         CorrectionQuestions(library, corrections, labels)
         CorrectionOutcomes(corrections, messages, labels, onDone = state.selection::clear)

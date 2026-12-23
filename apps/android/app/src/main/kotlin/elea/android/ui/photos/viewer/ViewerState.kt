@@ -24,6 +24,11 @@ import elea.android.ui.photos.indexNear
 import elea.android.ui.theme.Motion
 import elea.store.Timeline
 
+/** What the user frames on the photo: the [face] with a key anew, or without one somebody to add. */
+internal data class Framing(
+    val face: Long?,
+)
+
 /** What the viewer shows and how: which asset, enlarged how far, and whether it is on its way in or out. */
 @Stable
 internal class ViewerState(
@@ -31,6 +36,8 @@ internal class ViewerState(
     private var order: Long = 0,
     controls: Boolean = true,
     entry: Long? = key,
+    names: Boolean = false,
+    framing: Framing? = null,
 ) {
     /** The asset shown; null while the viewer is closed. */
     var key: Long? by mutableStateOf(key)
@@ -49,6 +56,17 @@ internal class ViewerState(
     /** Whether the bars show, which a tap changes. */
     var controls by mutableStateOf(controls)
 
+    /** Whether the photos say who is who on them. Each opens without that, and those turned to do as it does. */
+    var names by mutableStateOf(names)
+        private set
+
+    /** The key of the one face that is shown while the others have no [names]. */
+    var pointed: Long? by mutableStateOf(null)
+        private set
+
+    var framing by mutableStateOf(framing)
+        private set
+
     /** How much of the bottom the bars take, in pixels. */
     var barsHeight by mutableIntStateOf(0)
     var zoom by mutableStateOf(Zoom())
@@ -64,10 +82,15 @@ internal class ViewerState(
     /** Whether it has come out of its tile. */
     val isOpen: Boolean by derivedStateOf { opened == 1f }
 
-    val showsBars: Boolean by derivedStateOf { this.controls && opened > 0f && !closing && pull.share == 0f }
+    /** Whether there is room for what floats over the photo. */
+    private val isClear: Boolean get() = opened > 0f && !closing && pull.share == 0f && this.framing == null
+
+    val showsBars: Boolean by derivedStateOf { this.controls && isClear }
+
+    val showsFaces: Boolean by derivedStateOf { showsBars && isOpen && (this.names || pointed != null) }
 
     /** At rest, when a swipe goes on to the next photo. */
-    val turns: Boolean by derivedStateOf { isOpen && !closing && zoom.isFit && pull == Pull() }
+    val turns: Boolean by derivedStateOf { isOpen && !closing && zoom.isFit && pull == Pull() && this.framing == null }
 
     /** Only one thing moves the photo at a time, the last one that wants to. */
     private val moves = MutatorMutex()
@@ -94,6 +117,7 @@ internal class ViewerState(
     ) {
         stand(timeline, index)
         controls = true
+        names = false
         zoom = Zoom()
         pull = Pull()
         opened = 0f
@@ -104,6 +128,7 @@ internal class ViewerState(
 
     suspend fun close() {
         if (key == null || closing) return
+        framing = null
         closing = true
         moves.mutate {
             animate(opened, 0f, animationSpec = Motion.page()) { value, _ -> opened = value }
@@ -133,12 +158,41 @@ internal class ViewerState(
         key = timeline.key(index)
         entry = key
         order = timeline.order(index)
+        leave()
+    }
+
+    /** Ends what was about the photo before. */
+    private fun leave() {
+        pointed = null
+        framing = null
+    }
+
+    /** Shows who is who, or no longer. */
+    fun toggleNames() {
+        names = !names && pointed == null
+        pointed = null
+    }
+
+    /** Shows where the face with this key is. */
+    fun point(face: Long) {
+        controls = true
+        pointed = face
+    }
+
+    /** Has the user frame somebody to add or, with its key, a [face] anew. */
+    fun frame(face: Long?) {
+        framing = Framing(face)
+    }
+
+    fun endFraming() {
+        framing = null
     }
 
     /** Shows the photo with this [key] of the same stack. */
     fun turnWithin(key: Long) {
         if (this.key == null || this.key == key) return
         this.key = key
+        leave()
         zoom = Zoom()
     }
 
@@ -210,10 +264,18 @@ internal class ViewerState(
             listSaver(
                 save = { state ->
                     val (key, entry) = if (state.closing) null to null else state.key to state.entry
-                    listOf(key, state.order, state.controls, entry)
+                    val framing = state.framing
+                    listOf(key, state.order, state.controls, entry, state.names, framing != null, framing?.face)
                 },
-                restore = { (key, order, controls, entry) ->
-                    ViewerState(key as Long?, order as Long, controls as Boolean, entry as Long?)
+                restore = {
+                    ViewerState(
+                        key = it[0] as Long?,
+                        order = it[1] as Long,
+                        controls = it[2] as Boolean,
+                        entry = it[3] as Long?,
+                        names = it[4] as Boolean,
+                        framing = if (it[5] as Boolean) Framing(it[6] as Long?) else null,
+                    )
                 },
             )
     }

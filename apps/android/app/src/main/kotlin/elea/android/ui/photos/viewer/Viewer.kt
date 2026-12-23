@@ -4,6 +4,9 @@ import android.graphics.Bitmap
 import android.graphics.Paint
 import android.graphics.RectF
 import androidx.activity.compose.PredictiveBackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -36,6 +39,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.dp
 import elea.android.R
 import elea.android.ui.components.glassSource
@@ -47,10 +51,15 @@ import elea.android.ui.photos.Labels
 import elea.android.ui.photos.PhotoSource
 import elea.android.ui.photos.Placeholders
 import elea.android.ui.photos.rememberCovers
+import elea.store.Asset
 import elea.store.Change
+import elea.store.Library
+import elea.store.PhoneFile
 import elea.store.Stack
 import elea.store.Timeline
+import elea.store.TimelineView
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
@@ -123,6 +132,7 @@ internal fun Viewer(
     }
 
     val key = shown.key
+    val subject = rememberSubject(library, key)
     var plays by retain(key) { mutableStateOf(false) }
     val live = if (shown.timeline.isLive(shown.index)) retain(key) { LivePhoto() } else null
     val playback =
@@ -151,7 +161,11 @@ internal fun Viewer(
             }
             HorizontalPager(
                 pager,
-                Modifier.fillMaxSize().flies(state, tile),
+                Modifier
+                    .fillMaxSize()
+                    // What is framed covers it for a screen reader as well.
+                    .then(if (state.framing == null) Modifier else Modifier.clearAndSetSemantics {})
+                    .flies(state, tile),
                 // Those next to it would only hold up the first frames of its way out of the tile.
                 beyondViewportPageCount = if (state.isOpen) 1 else 0,
                 pageSpacing = 32.dp,
@@ -183,13 +197,32 @@ internal fun Viewer(
                                 live = live.takeIf { isCurrent },
                                 haptics,
                             ) { pager.currentPageOffsetFraction != 0f },
-                    )
+                    ) { place ->
+                        AnimatedVisibility(
+                            state.showsFaces && !photo.timeline.isVideo(photo.index),
+                            enter = fadeIn(),
+                            exit = fadeOut(),
+                        ) {
+                            FaceTags(
+                                state,
+                                library,
+                                photo.key,
+                                photo.timeline.isShared(photo.index),
+                                isCurrent,
+                                edits,
+                                labels,
+                                place,
+                                onMove = if (photos.view == TimelineView.TRASH) null else state::frame,
+                            )
+                        }
+                    }
                 }
             }
         }
         ViewerBars(
             state,
             shown,
+            subject,
             photos,
             labels,
             messages,
@@ -210,6 +243,41 @@ internal fun Viewer(
                 )
             }
         }
+        val asset = (subject as? Subject.OnServer)?.asset
+        state.framing?.let { if (asset != null) Framer(state, it, asset, library, edits, labels) }
+    }
+}
+
+/** What the viewer shows, as far as it is known. */
+internal sealed interface Subject {
+    data class OnServer(
+        val asset: Asset,
+    ) : Subject
+
+    data class OnPhone(
+        val key: Long,
+        val file: PhoneFile,
+    ) : Subject
+}
+
+/** What the photo with this [key] is, also while a file becomes an asset of the server. */
+@Composable
+private fun rememberSubject(
+    library: Library,
+    key: Long,
+): Subject? {
+    val subject by remember(library, key) {
+        combine(library.asset(key), library.phone.file(key)) { asset, file ->
+            asset?.let(Subject::OnServer) ?: file?.let { Subject.OnPhone(key, it) }
+        }.filterNotNull()
+    }.collectAsState(null)
+    // The one before may still be there for a moment.
+    return subject?.takeIf {
+        key ==
+            when (it) {
+                is Subject.OnServer -> it.asset.key
+                is Subject.OnPhone -> it.key
+            }
     }
 }
 
