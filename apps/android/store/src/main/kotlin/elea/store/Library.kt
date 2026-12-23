@@ -235,6 +235,20 @@ public class Library private constructor(
         link: String,
     ): Unit = answered { api.revokeAlbumLink(album, link) }
 
+    /** Whom the user shares with and what they did. */
+    public val household: Household =
+        Household(
+            api,
+            scope,
+            object : Household.Requests {
+                override suspend fun <T> answered(ask: suspend () -> T): T = this@Library.answered(ask)
+
+                override suspend fun refresh() = this@Library.refresh()
+            },
+            database,
+            revision,
+        )
+
     /** Asks the server for what the files of an asset say beyond what is synced; null when it has no such asset. */
     public suspend fun metadata(key: Long): Metadata? {
         val id = idOf(key) ?: return null
@@ -492,7 +506,9 @@ public class Library private constructor(
             val covers = requested.get()
             mutableStatus.update { it.copy(syncing = true) }
             try {
+                val told = household.inbox.fetch()
                 pull()
+                told?.let(household.inbox::keep)
                 mutableStatus.update { it.copy(complete = true, problem = null) }
                 // The server answers again; changes that wait for it need not wait any longer.
                 outbox.trySend(Unit)

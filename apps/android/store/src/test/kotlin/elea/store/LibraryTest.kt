@@ -67,6 +67,10 @@ class LibraryTest {
                             events()
                         }
 
+                        "/api/libraries/shared/invitations", "/api/me/notices", "/api/me/notice-settings" -> {
+                            refusal(404, "not_found")
+                        }
+
                         else -> {
                             media(request.url.encodedPath)
                         }
@@ -247,7 +251,13 @@ class LibraryTest {
         test { library ->
             sync = { answer(page(assets = listOf(asset(1)), cursor = "1")) }
             events = {
-                sync = { answer(page(assets = listOf(asset(2)), cursor = "2")) }
+                // The stream may open before the first sync has asked.
+                sync =
+                    {
+                        answer(
+                            page(assets = listOfNotNull(asset(1).takeIf { _ -> it == null }, asset(2)), cursor = "2"),
+                        )
+                    }
                 answer("event: change\ndata: {\"seq\":2}\n\n")
             }
             runBlocking(Dispatchers.Default) {
@@ -267,7 +277,7 @@ class LibraryTest {
                 val following = launch { library.follow(networks) }
                 library.status.first { it.problem != null && !it.syncing }
                 // Long enough into the backoff that only the network explains a sync now.
-                while (server.requestCount < 6) delay(20)
+                while (asked.size < 3) delay(20)
                 sync = { answer(page(assets = listOf(asset(1)))) }
                 networks.value = 1
                 withTimeout(1.seconds) { library.status.first { it.complete } }

@@ -180,19 +180,21 @@ internal const val TIMELINE_COLUMNS =
     ifnull(a.duration_ms, -1), a.thumbhash, ifnull(a.place_id, -1)
     """
 
-/** The timeline of a [view], of only one [place] unless that is null. */
+/** The timeline of a [view], of only one [place] and only [among] the assets with these ids unless those are null. */
 internal fun readTimeline(
     connection: SQLiteConnection,
     view: TimelineView,
     scope: Scope = Scope.ALL,
     place: Long? = null,
+    among: List<String>? = null,
 ): Timeline {
     val album = view as? TimelineView.Album
     val order = if (album == null) "DESC" else "ASC"
     val sql =
         """
         SELECT $TIMELINE_COLUMNS FROM assets a
-        WHERE (?3 IS NULL OR a.place_id = ?3) AND ${shownIn(view, scope)}
+        WHERE (?3 IS NULL OR a.place_id = ?3) AND (?4 IS NULL OR a.id IN (SELECT value FROM json_each(?4)))
+            AND ${shownIn(view, scope)}
         ORDER BY a.taken_at $order, a.id $order
         """
     val capacity =
@@ -201,7 +203,7 @@ internal fun readTimeline(
             .single()
     val rows = TimelineRows(capacity)
     connection.prepare(sql).use { row ->
-        row.bind(sharedLibrary(connection), album?.id, place)
+        row.bind(sharedLibrary(connection), album?.id, place, among?.let(::jsonOf))
         while (row.step()) rows.add(row)
     }
     val cities = HashMap<Long, String>()

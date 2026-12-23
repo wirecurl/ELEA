@@ -1,0 +1,192 @@
+package elea.store
+
+import androidx.sqlite.SQLiteConnection
+import elea.core.ApiClient
+import elea.core.ApiException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.serialization.Serializable
+
+internal const val NOTICES = "api/me/notices"
+internal const val NOTICE_SETTINGS = "api/me/notice-settings"
+
+/** Notices per request; most users have a handful. */
+private const val PAGE = 100
+
+/** How many photos stand for those of a notice. */
+private const val PREVIEWS = 4
+
+/** Others put photos in the trash that the user had added to the shared library. */
+public data class Notice(
+    val id: String,
+    /** The names of who did, the latest first. */
+    val trashedBy: List<String>,
+    /** When a photo last joined it, in milliseconds since 1970. */
+    val updatedAt: Long,
+    val isSeen: Boolean,
+    /** The keys of those still in the trash. */
+    val inTrash: List<Long>,
+    /** How many were deleted for good since. */
+    val deleted: Int,
+    /** A few of those in the trash. */
+    val previews: List<Cover>,
+) {
+    /** How many photos it tells of; one that was restored is no longer among them. */
+    val count: Int get() = inTrash.size + deleted
+}
+
+/** The user's notices, the newest first, and whether they get any. */
+public data class Notices(
+    val entries: List<Notice>,
+    val enabled: Boolean,
+) {
+    /** How many ask for attention. */
+    val unseen: Int get() = entries.count { !it.isSeen }
+}
+
+@Serializable
+internal class NoticeSettings(
+    val trashed: Boolean,
+)
+
+@Serializable
+private class NoticePage(
+    val notices: List<Entry>,
+    val hasMore: Boolean,
+) {
+    @Serializable
+    class Entry(
+        val id: String,
+        val trashedBy: List<Person>,
+        @Serializable(InstantText::class) val updatedAt: Long,
+        val seenAt: String? = null,
+        val deleted: Int,
+        val assetIds: List<String>,
+        val previews: List<Preview>,
+    )
+
+    @Serializable
+    class Preview(
+        val id: String,
+    )
+}
+
+/** What the server tells a user beside the sync, as it told it last. */
+internal class Inbox(
+    private val api: ApiClient,
+) {
+    data class Content(
+        val invitations: List<LibraryInvitation>,
+        val notices: List<Told>,
+        val noticesEnabled: Boolean,
+    )
+
+    /** A notice as the server tells it, whose assets may have been restored on this phone since. */
+    data class Told(
+        val id: String,
+        val trashedBy: List<String>,
+        val updatedAt: Long,
+        val isSeen: Boolean,
+        val deleted: Int,
+        /** Those in the trash, the ones to show first. */
+        val assetIds: List<String>,
+    )
+
+    /** What was fetched, and how many changes the user had made when that began. */
+    class Fetched(
+        val content: Content,
+        val changes: Int,
+    )
+
+    private val mutableContent = MutableStateFlow<Content?>(null)
+    private var changes = 0
+
+    /** Null before the server told. */
+    val content: StateFlow<Content?> = mutableContent.asStateFlow()
+
+    /**
+     * Asks the server; [keep] keeps the answer. That is for after the sync that follows, so that no notice tells of a
+     * photo the store does not show in the trash yet. Null when the server answers the sync but not this.
+     */
+    suspend fun fetch(): Fetched? {
+        val began = synchronized(this) { changes }
+        return try {
+            coroutineScope {
+                val invitations = async { api.get<List<LibraryInvitation>>("api/libraries/shared/invitations") }
+                val settings = async { api.get<NoticeSettings>(NOTICE_SETTINGS) }
+                Fetched(Content(invitations.await(), notices(), settings.await().trashed), began)
+            }
+        } catch (e: ApiException) {
+            if (e is ApiException.Unreachable || (e is ApiException.Refused && e.code == "unauthenticated")) throw e
+            null
+        }
+    }
+
+    /** Reads every page. A notice that moved up meanwhile is told of once. */
+    private suspend fun notices(): List<Told> {
+        val notices = LinkedHashMap<String, Told>()
+        var offset = 0
+        while (true) {
+            val page: NoticePage = api.get(NOTICES, mapOf("offset" to "$offset", "limit" to "$PAGE"))
+            page.notices.forEach {
+                notices.putIfAbsent(
+                    it.id,
+                    Told(
+                        id = it.id,
+                        trashedBy = it.trashedBy.map(Person::name),
+                        updatedAt = it.updatedAt,
+                        isSeen = it.seenAt != null,
+                        deleted = it.deleted,
+                        assetIds = (it.previews.map(NoticePage.Preview::id) + it.assetIds).distinct(),
+                    ),
+                )
+            }
+            if (!page.hasMore || page.notices.isEmpty()) return notices.values.toList()
+            offset += PAGE
+        }
+    }
+
+    /** Keeps what was fetched, unless the user changed something since: it may be from before that. */
+    fun keep(fetched: Fetched): Unit =
+        synchronized(this) {
+            if (fetched.changes == changes) mutableContent.value = fetched.content
+        }
+
+    /** What the server did for the user, without waiting for it to tell. */
+    fun change(change: Content.() -> Content): Unit =
+        synchronized(this) {
+            changes += 1
+            mutableContent.value = mutableContent.value?.change()
+        }
+}
+
+/** The notices of [content] with what the store knows of their photos, without those that have nothing left to tell. */
+internal fun readNotices(
+    connection: SQLiteConnection,
+    content: Inbox.Content,
+): Notices {
+    val entries =
+        content.notices.map { told ->
+            val covers =
+                connection.query(
+                    """
+                    SELECT a.key, a.thumbhash FROM json_each(?) j JOIN assets a ON a.id = j.value
+                    WHERE a.trashed = 1 ORDER BY j.key
+                    """,
+                    jsonOf(told.assetIds),
+                ) { Cover(it.getLong(0), if (it.isNull(1)) null else it.getBlob(1)) }
+            Notice(
+                id = told.id,
+                trashedBy = told.trashedBy,
+                updatedAt = told.updatedAt,
+                isSeen = told.isSeen,
+                inTrash = covers.map(Cover::key),
+                deleted = told.deleted,
+                previews = covers.take(PREVIEWS),
+            )
+        }
+    return Notices(entries.filter { it.count > 0 }, content.noticesEnabled)
+}

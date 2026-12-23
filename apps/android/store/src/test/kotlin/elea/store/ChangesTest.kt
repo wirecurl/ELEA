@@ -568,10 +568,12 @@ class SendingTest {
             assertEquals(2, library.shared())
             library.sent()
         }
-        assertEquals(listOf(null, "shared"), received.map { it["target"]?.jsonPrimitive?.content })
+        // The first may have been on its way once more when the first process ended.
+        assertEquals(listOf(null, "shared"), received.map { it["target"]?.jsonPrimitive?.content }.distinct())
         assertEquals(
             setOf(id(1), id(2)),
-            received[1]
+            received
+                .last()
                 .getValue("assetIds")
                 .jsonArray
                 .map { it.jsonPrimitive.content }

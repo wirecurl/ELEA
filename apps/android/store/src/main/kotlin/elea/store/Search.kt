@@ -93,6 +93,9 @@ public class Found(
     public val unknown: Int,
 )
 
+/** The [ids] for SQLite's `json_each`. */
+internal fun jsonOf(ids: List<String>): String = JsonArray(ids.map(::JsonPrimitive)).toString()
+
 /** The assets with these [ids] in this order, without those a change has since taken out of the results of [query]. */
 internal fun readFound(
     connection: SQLiteConnection,
@@ -110,7 +113,7 @@ internal fun readFound(
         FROM json_each(?2) j LEFT JOIN assets a ON a.id = j.value ORDER BY j.key
         """
     connection.prepare(sql).use { row ->
-        row.bind(sharedLibrary(connection), JsonArray(ids.map(::JsonPrimitive)).toString())
+        row.bind(sharedLibrary(connection), jsonOf(ids))
         while (row.step()) {
             if (row.getLong(8) == 1L) {
                 unknown += 1

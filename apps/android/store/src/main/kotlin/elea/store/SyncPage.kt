@@ -9,6 +9,7 @@ import kotlinx.serialization.encoding.Decoder
 import kotlinx.serialization.encoding.Encoder
 import java.time.DateTimeException
 import java.time.Instant
+import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZoneOffset
 import java.util.Base64
@@ -151,7 +152,7 @@ internal abstract class ParsedText<T>(
     override fun serialize(
         encoder: Encoder,
         value: T,
-    ): Unit = throw SerializationException("the client only reads sync pages")
+    ): Unit = throw SerializationException("the client only reads these")
 }
 
 /** Milliseconds since 1970. */
@@ -160,6 +161,8 @@ internal object InstantText : ParsedText<Long>("Instant", { Instant.parse(it).to
 /** A time without offset, in milliseconds as if it were UTC. */
 internal object WallClockText :
     ParsedText<Long>("WallClock", { LocalDateTime.parse(it).toInstant(ZoneOffset.UTC).toEpochMilli() })
+
+internal object DayText : ParsedText<LocalDate>("Day", LocalDate::parse)
 
 internal object Base64Text : ParsedText<ByteArray>("Base64", { Base64.getDecoder().decode(it) })
 
