@@ -5,7 +5,7 @@ use std::collections::HashSet;
 use elea_protocol::{AlbumEntry, AssetKind, AssetSummary, Library, LibraryKind, Stack, SyncPage, Tombstone};
 use rusqlite::{Transaction, params};
 
-use super::{Store, average_color, drop_changes, forget_deleted, lock, replay};
+use super::{FIRST_KEY, Store, average_color, drop_changes, forget_deleted, lock, replay};
 use crate::error::Result;
 
 /// Where the sync with the server stands.
@@ -242,14 +242,14 @@ fn put_asset(transaction: &Transaction<'_>, asset: &AssetSummary) -> rusqlite::R
     // The sync carries the place, not where exactly the asset was taken, so it stands where the place is.
     let place = asset.place.as_ref();
     transaction
-        .prepare_cached(
+        .prepare_cached(&format!(
             "INSERT INTO assets (id, owner_id, taken_at, utc_offset, uploaded_at, ratio, thumbhash, color, is_video,
                 duration_ms, is_favorite, visibility, is_trashed, live_video_id, library_id, stack_id,
                 primary_resource_id, city, country_code, latitude, longitude, server_library_id, is_dated, taken_nanos,
                 server_is_favorite, server_visibility, server_is_trashed, key)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21,
                 ?15, ?22, ?23, ?11, ?12, ?13,
-                (SELECT key FROM departed WHERE id = ?1 AND key NOT IN (SELECT key FROM assets)))
+                IFNULL((SELECT key FROM departed WHERE id = ?1 AND key NOT IN (SELECT key FROM assets)), {FIRST_KEY}))
              ON CONFLICT (id) DO UPDATE SET owner_id = excluded.owner_id, taken_at = excluded.taken_at,
                 utc_offset = excluded.utc_offset, uploaded_at = excluded.uploaded_at, ratio = excluded.ratio,
                 thumbhash = excluded.thumbhash, color = excluded.color, is_video = excluded.is_video,
@@ -262,7 +262,7 @@ fn put_asset(transaction: &Transaction<'_>, asset: &AssetSummary) -> rusqlite::R
                 longitude = excluded.longitude, is_dated = excluded.is_dated,
                 taken_nanos = excluded.taken_nanos, server_is_favorite = excluded.server_is_favorite,
                 server_visibility = excluded.server_visibility, server_is_trashed = excluded.server_is_trashed",
-        )?
+        ))?
         .execute(params![
             id,
             asset.contributor_id.to_string(),
@@ -491,6 +491,15 @@ pub(super) mod tests {
     #[test]
     fn a_known_tombstone_that_names_nothing_is_an_error() {
         assert!(serde_json::from_value::<Tombstone>(json!({ "kind": "asset" })).is_err());
+    }
+
+    #[test]
+    fn another_account_gets_none_of_the_keys_the_app_may_still_hold() {
+        let home = Household::new();
+        let keys = [home.add(false, home.anna).1, home.add(false, home.anna).1];
+        home.store.clear().expect("clear");
+        let next = [home.add(false, home.ben).1, home.add(false, home.ben).1];
+        assert!(next.iter().all(|key| !keys.contains(key)), "{next:?} after {keys:?}");
     }
 
     #[test]

@@ -261,6 +261,10 @@ const MIGRATIONS: &[&str] = &[
 ",
 ];
 
+/// The key of the first asset of an empty store, which [`Store::clear`] moves on; null for any other, which gets the
+/// next.
+const FIRST_KEY: &str = "(SELECT key FROM first_key WHERE NOT EXISTS (SELECT 1 FROM assets))";
+
 /// Queries whose results are kept, so going back to an earlier search needs no new one.
 const KEPT_SEARCHES: u32 = 10;
 
@@ -306,6 +310,7 @@ impl Store {
         migrate(&mut writer)?;
         // Epochs restart with the process; the next refresh reflects whatever was sent before.
         writer.execute("UPDATE changes SET sent_epoch = 0 WHERE sent_epoch IS NOT NULL", [])?;
+        writer.execute_batch("CREATE TEMP TABLE first_key AS SELECT 1 AS key")?;
         let reader = Connection::open(path)?;
         configure(&reader)?;
         Ok(Self { writer: Mutex::new(writer), reader: Mutex::new(reader), epoch: AtomicI64::new(0) })
@@ -583,10 +588,13 @@ impl Store {
         Ok(())
     }
 
+    /// Empties the store for another account. The app may still hold images of this one by their keys, so none of them
+    /// is given again while it runs.
     pub fn clear(&self) -> Result<()> {
         let connection = lock(&self.writer);
         connection.execute_batch(
-            "DELETE FROM changes; DELETE FROM search_results; DELETE FROM memory_assets; DELETE FROM memories;
+            "UPDATE first_key SET key = max(key, (SELECT IFNULL(MAX(key), 0) + 1 FROM assets));
+             DELETE FROM changes; DELETE FROM search_results; DELETE FROM memory_assets; DELETE FROM memories;
              DELETE FROM members; DELETE FROM people; DELETE FROM albums; DELETE FROM assets;
              DELETE FROM resources; DELETE FROM stacks; DELETE FROM libraries; DELETE FROM users;
              DELETE FROM resync_seen; UPDATE sync_state SET cursor = NULL, resyncing = 0;",
@@ -991,11 +999,12 @@ fn apply_assets(transaction: &Transaction<'_>, assets: &[TimelineAsset]) -> Resu
     transaction.execute_batch("CREATE TEMP TABLE IF NOT EXISTS seen (id TEXT PRIMARY KEY); DELETE FROM seen;")?;
     {
         let mut seen = transaction.prepare("INSERT OR IGNORE INTO seen (id) VALUES (?1)")?;
-        let mut upsert = transaction.prepare(
+        let mut upsert = transaction.prepare(&format!(
             "INSERT INTO assets (id, owner_id, taken_at, utc_offset, uploaded_at, ratio, thumbhash, color, is_video,
                 duration_ms, is_favorite, visibility, is_trashed, live_video_id, city, country, latitude, longitude,
-                server_is_favorite, server_visibility, server_is_trashed)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?11, ?12, ?13)
+                server_is_favorite, server_visibility, server_is_trashed, key)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?11, ?12, ?13,
+                {FIRST_KEY})
              ON CONFLICT (id) DO UPDATE SET owner_id = excluded.owner_id, taken_at = excluded.taken_at,
                 utc_offset = excluded.utc_offset, uploaded_at = excluded.uploaded_at, ratio = excluded.ratio,
                 thumbhash = excluded.thumbhash, color = excluded.color, is_video = excluded.is_video,
@@ -1005,7 +1014,7 @@ fn apply_assets(transaction: &Transaction<'_>, assets: &[TimelineAsset]) -> Resu
                 latitude = excluded.latitude, longitude = excluded.longitude,
                 server_is_favorite = excluded.server_is_favorite, server_visibility = excluded.server_visibility,
                 server_is_trashed = excluded.server_is_trashed",
-        )?;
+        ))?;
         for asset in assets {
             seen.execute([&asset.id])?;
             upsert.execute(params![
@@ -1374,6 +1383,24 @@ mod tests {
         store.apply(&snapshot, 0).expect("apply twice");
         store.clear().expect("clear");
         assert_eq!(store.timeline(&Scope::Library, LibraryFilter::All, 0).expect("timeline").len(), 0);
+    }
+
+    #[test]
+    fn another_account_gets_none_of_the_keys_the_app_may_still_hold() {
+        let (_directory, store) = store();
+        let of = |ids: &[&str]| Snapshot {
+            assets: ids.iter().map(|id| asset(id, "2026-01-01T10:00:00Z")).collect(),
+            ..Snapshot::default()
+        };
+        let mut given = HashSet::new();
+        // Signed in to, out of without a sync, and in again.
+        for assets in [&["a", "b"][..], &[], &["c", "d", "e"], &["a"]] {
+            store.apply(&of(assets), store.begin_refresh()).expect("apply");
+            let rows = store.timeline(&Scope::Library, LibraryFilter::All, 0).expect("timeline");
+            assert_eq!(rows.len(), assets.len());
+            assert!(rows.iter().all(|row| given.insert(row.key)), "{rows:?}");
+            store.clear().expect("clear");
+        }
     }
 
     fn album(id: &str, name: &str, cover: Option<&str>, end: Option<&str>) -> Album {
