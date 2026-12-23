@@ -9,6 +9,7 @@ import {
   formatDate,
   formatDateTime,
   formatDay,
+  formatDayRange,
   formatDuration,
   formatList,
   formatMonth,
@@ -129,5 +130,16 @@ describe('media formats', () => {
   it('keeps a code no language names', () => {
     overwriteGetLocale(() => 'en')
     expect(formatCountry('AA')).toBe('AA')
+  })
+
+  it('writes days as one date, or as the range they span', () => {
+    // CLDR sets the dash off with thin spaces.
+    const range = (first: string, last: string) => formatDayRange(first, last).replaceAll(/\s/g, ' ')
+    overwriteGetLocale(() => 'en')
+    expect(range('2024-02-28', '2024-02-28')).toBe('February 28, 2024')
+    expect(range('2024-02-28', '2024-02-29')).toBe('February 28 – 29, 2024')
+    overwriteGetLocale(() => 'de')
+    expect(range('2024-02-28', '2024-02-28')).toBe('28. Februar 2024')
+    expect(range('2024-02-28', '2024-02-29')).toBe('28.–29. Februar 2024')
   })
 })

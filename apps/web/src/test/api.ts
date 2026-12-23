@@ -27,8 +27,8 @@ export function takeUnanswered(): string[] {
 }
 
 /**
- * Replaces `fetch` with handlers keyed by `METHOD /path`, a fresh answer per call. Calls without a
- * handler fail the test. Returns the calls made, in order.
+ * Replaces `fetch` with handlers keyed by `METHOD /path?query`, a fresh answer per call. A key without a query also
+ * answers the queries no other key names. Calls without a handler fail the test. Returns the calls made, in order.
  */
 export function mockApi(handlers: Record<string, Handler>): ApiCall[] {
   const calls: ApiCall[] = []
@@ -40,7 +40,8 @@ export function mockApi(handlers: Record<string, Handler>): ApiCall[] {
       const body: unknown = typeof init?.body === 'string' ? JSON.parse(init.body) : undefined
       const call = { method, path, body }
       calls.push(call)
-      const handler = handlers[`${method} ${path}`]
+      const [route = path] = path.split('?')
+      const handler = handlers[`${method} ${path}`] ?? handlers[`${method} ${route}`]
       if (!handler) {
         unanswered.push(`${method} ${path}`)
         throw new Error(`unexpected request: ${method} ${path}`)

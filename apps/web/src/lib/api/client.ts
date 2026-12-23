@@ -40,7 +40,7 @@ type JsonContent<T> = T extends { content: { 'application/json': infer Body } } 
 
 type RequestBody<O> = O extends { requestBody: infer Body } ? JsonContent<Body> : undefined
 
-type PathParams<O> = O extends { parameters: { path: infer Params extends Record<string, string> } }
+type PathParams<O> = O extends { parameters: { path: infer Params extends Record<string, string | number> } }
   ? Params
   : undefined
 
@@ -66,7 +66,7 @@ type Options<O> = { signal?: AbortSignal } & Field<'params', PathParams<O>> &
   Field<'body', RequestBody<O>>
 
 interface UntypedOptions {
-  params?: Record<string, string>
+  params?: Record<string, string | number>
   query?: Record<string, QueryValue>
   body?: unknown
   signal?: AbortSignal

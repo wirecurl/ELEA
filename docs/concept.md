@@ -620,6 +620,10 @@ Choices made when building stage 1, with the reason for each.
   is; the server never takes it from its own clock. `GET /api/memories` answers with year, count and cover,
   `GET /api/memories/{year}` with the assets in pages. Nothing is stored: each year is one range of the timeline's
   index, about 10 ms for a day in 25 years of 200,000 assets on a desktop computer.
+  The web app shows today's memories in a row of cards above the newest photos, for the library chosen there, and none
+  when there are none or they cannot be loaded. The timeline waits for their first answer, so nothing moves down; the
+  day changes at midnight in an open tab. A memory opens on a page of its own, whose address names the day it is
+  remembered on, so it stays the same after midnight.
 - **Smart search model:** SigLIP 2 ViT-B/16 at 224 px (Apache-2.0), whose text tower reads German as well as
   English, so a query needs no translation. `scripts/siglip2-model.py` exports both towers from pinned weights to
   ONNX and quantises them to int8, except the MLP output projections, which int8 breaks (cosine 0.85 against f32);
@@ -838,7 +842,8 @@ crates stay GPL-3.0 like the clients, so linking them does not put the clients u
 3. **Mobile apps:** iOS and Android, gallery and background upload (see Clients). From here on Immich is no
    longer needed for backups.
 4. **Search and faces:** smart search with SigLIP 2 through ONNX Runtime, and places from an offline geocoding
-   dataset, are done. Face recognition and memories follow; faces stay off unless an admin turns them on.
+   dataset, are done, as are memories on the server and in the web app. Face recognition follows; faces stay off
+   unless an admin turns them on.
 5. **Editing:** non-destructive adjustments and looks from LUTs and Lightroom presets (see Editing).
 
 ## Open questions

@@ -5,6 +5,7 @@ import { type KeyboardEvent, type MouseEvent } from 'react'
 
 import { MediaBadge } from '@/components/media-badge'
 import { formatDuration } from '@/lib/format'
+import type { MemoryOf } from '@/lib/memories'
 import type { SearchOf } from '@/lib/search'
 import { thumbhashUrl } from '@/lib/thumbhash'
 import type { GridAsset } from '@/lib/timeline/layout'
@@ -24,8 +25,9 @@ export interface TilePick {
   onPick: (range: boolean) => void
 }
 
-/** Where a tile opens its asset: the viewer over a timeline, an album or a link. */
-export type TileOpen = { timeline: TimelineOf } | { albumId: string } | { linkToken: string } | { search: SearchOf }
+/** Where a tile opens its asset: the viewer over a timeline, an album, a link, a search or a memory. */
+export type TileOpen =
+  { timeline: TimelineOf } | { albumId: string } | { linkToken: string } | { search: SearchOf } | { memory: MemoryOf }
 
 export function Tile({
   asset,

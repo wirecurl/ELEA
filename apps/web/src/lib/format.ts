@@ -39,6 +39,10 @@ const wallClock = (local: string) => new Date(`${local.slice(0, 19)}Z`)
 /** A day such as `2024-05-01` as "May 1, 2024" in the interface language. */
 export const formatDay = (day: string) => dayFormat().format(new Date(`${day}T00:00:00Z`))
 
+/** The days from `first` to `last`, such as "February 28 – 29, 2024", or the one day they are. */
+export const formatDayRange = (first: string, last: string) =>
+  dayFormat().formatRange(new Date(`${first}T00:00:00Z`), new Date(`${last}T00:00:00Z`))
+
 /** A month such as `2024-05` as "May 2024" in the interface language. */
 export const formatMonth = (month: string) => monthFormat().format(new Date(`${month}-01T00:00:00Z`))
 

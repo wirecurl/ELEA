@@ -17,6 +17,15 @@ export function tileLink(open: TileOpen, assetId: string) {
   if ('search' in open) {
     return linkOptions({ to: '/search/$assetId', params: { assetId }, search: open.search, ...opened })
   }
+  if ('memory' in open) {
+    const { date, year, scope } = open.memory
+    return linkOptions({
+      to: '/memories/$date/$year/$assetId',
+      params: { date, year: String(year), assetId },
+      search: searchOf(scope),
+      ...opened,
+    })
+  }
   const { place, view, scope } = open.timeline
   if (place !== undefined) {
     return linkOptions({

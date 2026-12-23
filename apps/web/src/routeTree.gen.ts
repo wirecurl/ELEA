@@ -46,7 +46,9 @@ import { Route as AppSearchAssetIdRouteImport } from './routes/_app/search/$asse
 import { Route as STokenAssetIdRouteImport } from './routes/s.$token.$assetId'
 import { Route as AppPhotosPhotosAssetIdRouteImport } from './routes/_app/_photos/photos.$assetId'
 import { Route as AppAlbumsAlbumIdAssetIdRouteImport } from './routes/_app/albums/$albumId/$assetId'
+import { Route as AppMemoriesDateYearRouteImport } from './routes/_app/memories/$date/$year'
 import { Route as AppPlacesPlaceIdAssetIdRouteImport } from './routes/_app/places/$placeId/$assetId'
+import { Route as AppMemoriesDateYearAssetIdRouteImport } from './routes/_app/memories/$date/$year/$assetId'
 
 const AppRoute = AppRouteImport.update({
   id: '/_app',
@@ -231,11 +233,22 @@ const AppAlbumsAlbumIdAssetIdRoute = AppAlbumsAlbumIdAssetIdRouteImport.update({
   path: '/$assetId',
   getParentRoute: () => AppAlbumsAlbumIdRoute,
 } as any)
+const AppMemoriesDateYearRoute = AppMemoriesDateYearRouteImport.update({
+  id: '/memories/$date/$year',
+  path: '/memories/$date/$year',
+  getParentRoute: () => AppRoute,
+} as any)
 const AppPlacesPlaceIdAssetIdRoute = AppPlacesPlaceIdAssetIdRouteImport.update({
   id: '/$assetId',
   path: '/$assetId',
   getParentRoute: () => AppPlacesPlaceIdRoute,
 } as any)
+const AppMemoriesDateYearAssetIdRoute =
+  AppMemoriesDateYearAssetIdRouteImport.update({
+    id: '/$assetId',
+    path: '/$assetId',
+    getParentRoute: () => AppMemoriesDateYearRoute,
+  } as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof AppPhotosIndexRoute
@@ -273,7 +286,9 @@ export interface FileRoutesByFullPath {
   '/search/': typeof AppSearchIndexRoute
   '/photos/$assetId': typeof AppPhotosPhotosAssetIdRoute
   '/albums/$albumId/$assetId': typeof AppAlbumsAlbumIdAssetIdRoute
+  '/memories/$date/$year': typeof AppMemoriesDateYearRouteWithChildren
   '/places/$placeId/$assetId': typeof AppPlacesPlaceIdAssetIdRoute
+  '/memories/$date/$year/$assetId': typeof AppMemoriesDateYearAssetIdRoute
 }
 export interface FileRoutesByTo {
   '/': typeof AppPhotosIndexRoute
@@ -307,7 +322,9 @@ export interface FileRoutesByTo {
   '/search': typeof AppSearchIndexRoute
   '/photos/$assetId': typeof AppPhotosPhotosAssetIdRoute
   '/albums/$albumId/$assetId': typeof AppAlbumsAlbumIdAssetIdRoute
+  '/memories/$date/$year': typeof AppMemoriesDateYearRouteWithChildren
   '/places/$placeId/$assetId': typeof AppPlacesPlaceIdAssetIdRoute
+  '/memories/$date/$year/$assetId': typeof AppMemoriesDateYearAssetIdRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -348,7 +365,9 @@ export interface FileRoutesById {
   '/_app/search/': typeof AppSearchIndexRoute
   '/_app/_photos/photos/$assetId': typeof AppPhotosPhotosAssetIdRoute
   '/_app/albums/$albumId/$assetId': typeof AppAlbumsAlbumIdAssetIdRoute
+  '/_app/memories/$date/$year': typeof AppMemoriesDateYearRouteWithChildren
   '/_app/places/$placeId/$assetId': typeof AppPlacesPlaceIdAssetIdRoute
+  '/_app/memories/$date/$year/$assetId': typeof AppMemoriesDateYearAssetIdRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -388,7 +407,9 @@ export interface FileRouteTypes {
     | '/search/'
     | '/photos/$assetId'
     | '/albums/$albumId/$assetId'
+    | '/memories/$date/$year'
     | '/places/$placeId/$assetId'
+    | '/memories/$date/$year/$assetId'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
@@ -422,7 +443,9 @@ export interface FileRouteTypes {
     | '/search'
     | '/photos/$assetId'
     | '/albums/$albumId/$assetId'
+    | '/memories/$date/$year'
     | '/places/$placeId/$assetId'
+    | '/memories/$date/$year/$assetId'
   id:
     | '__root__'
     | '/_app'
@@ -462,7 +485,9 @@ export interface FileRouteTypes {
     | '/_app/search/'
     | '/_app/_photos/photos/$assetId'
     | '/_app/albums/$albumId/$assetId'
+    | '/_app/memories/$date/$year'
     | '/_app/places/$placeId/$assetId'
+    | '/_app/memories/$date/$year/$assetId'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -735,12 +760,26 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppAlbumsAlbumIdAssetIdRouteImport
       parentRoute: typeof AppAlbumsAlbumIdRoute
     }
+    '/_app/memories/$date/$year': {
+      id: '/_app/memories/$date/$year'
+      path: '/memories/$date/$year'
+      fullPath: '/memories/$date/$year'
+      preLoaderRoute: typeof AppMemoriesDateYearRouteImport
+      parentRoute: typeof AppRoute
+    }
     '/_app/places/$placeId/$assetId': {
       id: '/_app/places/$placeId/$assetId'
       path: '/$assetId'
       fullPath: '/places/$placeId/$assetId'
       preLoaderRoute: typeof AppPlacesPlaceIdAssetIdRouteImport
       parentRoute: typeof AppPlacesPlaceIdRoute
+    }
+    '/_app/memories/$date/$year/$assetId': {
+      id: '/_app/memories/$date/$year/$assetId'
+      path: '/$assetId'
+      fullPath: '/memories/$date/$year/$assetId'
+      preLoaderRoute: typeof AppMemoriesDateYearAssetIdRouteImport
+      parentRoute: typeof AppMemoriesDateYearRoute
     }
   }
 }
@@ -851,6 +890,17 @@ const AppPlacesPlaceIdRouteChildren: AppPlacesPlaceIdRouteChildren = {
 const AppPlacesPlaceIdRouteWithChildren =
   AppPlacesPlaceIdRoute._addFileChildren(AppPlacesPlaceIdRouteChildren)
 
+interface AppMemoriesDateYearRouteChildren {
+  AppMemoriesDateYearAssetIdRoute: typeof AppMemoriesDateYearAssetIdRoute
+}
+
+const AppMemoriesDateYearRouteChildren: AppMemoriesDateYearRouteChildren = {
+  AppMemoriesDateYearAssetIdRoute: AppMemoriesDateYearAssetIdRoute,
+}
+
+const AppMemoriesDateYearRouteWithChildren =
+  AppMemoriesDateYearRoute._addFileChildren(AppMemoriesDateYearRouteChildren)
+
 interface AppRouteChildren {
   AppPhotosRoute: typeof AppPhotosRouteWithChildren
   AppAccountRoute: typeof AppAccountRoute
@@ -864,6 +914,7 @@ interface AppRouteChildren {
   AppPlacesPlaceIdRoute: typeof AppPlacesPlaceIdRouteWithChildren
   AppAlbumsIndexRoute: typeof AppAlbumsIndexRoute
   AppPlacesIndexRoute: typeof AppPlacesIndexRoute
+  AppMemoriesDateYearRoute: typeof AppMemoriesDateYearRouteWithChildren
 }
 
 const AppRouteChildren: AppRouteChildren = {
@@ -879,6 +930,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppPlacesPlaceIdRoute: AppPlacesPlaceIdRouteWithChildren,
   AppAlbumsIndexRoute: AppAlbumsIndexRoute,
   AppPlacesIndexRoute: AppPlacesIndexRoute,
+  AppMemoriesDateYearRoute: AppMemoriesDateYearRouteWithChildren,
 }
 
 const AppRouteWithChildren = AppRoute._addFileChildren(AppRouteChildren)

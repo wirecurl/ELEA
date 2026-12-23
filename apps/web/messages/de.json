@@ -1038,6 +1038,7 @@
   "error_invalid_search_text": "Gib bis zu 300 Zeichen ein, nach denen gesucht werden soll.",
   "error_invalid_date_range": "Der erste Tag darf nicht nach dem letzten liegen.",
   "nav_places": "Orte",
+  "nav_memories": "Rückblicke",
   "places_empty_title": "Noch keine Orte",
   "places_empty_description": "Fotos und Videos, die wissen, wo sie aufgenommen wurden, erscheinen hier nach Ort.",
   "places_attribution": "Ortsnamen von",
@@ -1058,6 +1059,21 @@
       }
     }
   ],
+  "memory_years_ago": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "Vor {shown} Jahr",
+        "category=*": "Vor {shown} Jahren"
+      }
+    }
+  ],
+  "memory_back": "Zurück zu den Fotos",
+  "memory_not_found_title": "Hier ist kein Rückblick",
+  "memory_not_found_description": "Diese Adresse nennt keinen Tag in einem früheren Jahr.",
+  "memory_empty_title": "Nichts mehr in diesem Rückblick",
+  "memory_empty_description": "Von diesem Tag gibt es hier keine Fotos oder Videos mehr.",
   "place_back": "Alle Orte",
   "place_empty_title": "Nichts von diesem Ort",
   "place_empty_description": "In dieser Mediathek gibt es keine Fotos oder Videos von hier.",

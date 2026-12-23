@@ -1029,6 +1029,7 @@
   "error_invalid_search_text": "Enter up to 300 characters to search for.",
   "error_invalid_date_range": "The first day must not come after the last.",
   "nav_places": "Places",
+  "nav_memories": "Memories",
   "places_empty_title": "No places yet",
   "places_empty_description": "Photos and videos that know where they were taken appear here by place.",
   "places_attribution": "Place names from",
@@ -1049,6 +1050,21 @@
       }
     }
   ],
+  "memory_years_ago": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "{shown} year ago",
+        "category=*": "{shown} years ago"
+      }
+    }
+  ],
+  "memory_back": "Back to photos",
+  "memory_not_found_title": "No memory here",
+  "memory_not_found_description": "This address does not name a day in an earlier year.",
+  "memory_empty_title": "Nothing left of this memory",
+  "memory_empty_description": "There are no photos or videos from this day here any more.",
   "place_back": "All places",
   "place_empty_title": "Nothing from this place",
   "place_empty_description": "There are no photos or videos from here in this library.",

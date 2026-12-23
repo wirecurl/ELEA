@@ -10,15 +10,18 @@ import type { TimelineScope } from '@/lib/api/schema.gen'
 import { searchOf, type TimelineOf, VIEW_ROUTES } from '@/lib/timeline/views'
 import { m } from '@/paraglide/messages'
 
+import { MemoriesStrip } from './memories-strip'
 import type { RevealRequest } from './reveal'
 import { ScopeSwitch } from './scope-switch'
 import { TimelineGrid } from './timeline-grid'
+import { useMemories } from './use-memories'
 
 /** The user's photos and videos by month, newest first, in one or both libraries, in one of the timeline's views. */
 export function Timeline({ of, reveal }: { of: TimelineOf; reveal?: RevealRequest }) {
   const navigate = useNavigate()
   const libraries = useQuery(librariesQuery)
   const buckets = useQuery(timelineBucketsQuery(of))
+  const memories = useMemories(of.view === 'library' && of.place === undefined ? of.scope : undefined)
   const showScope = (scope: TimelineScope) => {
     const search = searchOf(scope)
     if (of.place === undefined) void navigate({ to: VIEW_ROUTES[of.view].list, search })
@@ -29,12 +32,17 @@ export function Timeline({ of, reveal }: { of: TimelineOf; reveal?: RevealReques
   let content
   if (failed) {
     content = <LoadError error={failed.error} onRetry={() => void failed.refetch()} />
-  } else if (!libraries.isSuccess || !buckets.isSuccess) {
+  } else if (!libraries.isSuccess || !buckets.isSuccess || memories.waiting) {
     content = <TimelineSkeleton />
   } else if (buckets.data.length === 0) {
     content = <EmptyTimeline of={of} />
   } else {
-    content = <TimelineGrid key={`${of.scope}:${of.place ?? ''}`} of={of} buckets={buckets.data} reveal={reveal} />
+    content = (
+      <>
+        {memories.data && memories.data.memories.length > 0 && <MemoriesStrip {...memories.data} scope={of.scope} />}
+        <TimelineGrid key={`${of.scope}:${of.place ?? ''}`} of={of} buckets={buckets.data} reveal={reveal} />
+      </>
+    )
   }
   return (
     <div className="flex flex-1 flex-col">

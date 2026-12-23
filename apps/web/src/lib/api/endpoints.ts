@@ -28,6 +28,7 @@ import type {
   TimelineScope,
   UserUpdate,
 } from './schema.gen'
+import type { MemoryOf } from '@/lib/memories'
 import { type SearchOf, searchBody } from '@/lib/search'
 import type { TimelineOf } from '@/lib/timeline/views'
 
@@ -473,6 +474,34 @@ export const noticeSettingsQuery = queryOptions({
 
 export const replaceNoticeSettings = (settings: NoticeSettings) =>
   request('put', '/api/me/notice-settings', { body: settings })
+
+/**
+ * The memories of `date` (`YYYY-MM-DD`), with the day they are of. Under `timeline`, so every change to the library
+ * refreshes them. A failure is not retried: the timeline waits for the first answer and does without them.
+ */
+export const memoriesQuery = (scope: TimelineScope, date: string) =>
+  queryOptions({
+    queryKey: ['timeline', 'memories', scope, date],
+    queryFn: async ({ signal }) => ({
+      date,
+      memories: await request('get', '/api/memories', { query: { scope, date }, signal }),
+    }),
+    retry: false,
+  })
+
+/** The assets of a memory, newest first. */
+export const memoryAssetsQuery = ({ date, year, scope }: MemoryOf) =>
+  infiniteQueryOptions({
+    queryKey: ['timeline', 'memories', scope, date, year],
+    queryFn: ({ pageParam, signal }) =>
+      request('get', '/api/memories/{year}', {
+        params: { year },
+        query: { scope, date, offset: pageParam, limit: PAGE_SIZE },
+        signal,
+      }),
+    initialPageParam: 0,
+    getNextPageParam: nextOffset,
+  })
 
 const SEARCH_PAGE_SIZE = 100
 
