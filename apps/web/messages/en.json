@@ -1610,5 +1610,42 @@
       }
     }
   ],
-  "album_upload_gone": "The album is gone; the uploaded files are in the library."
+  "album_upload_gone": "The album is gone; the uploaded files are in the library.",
+  "action_edit": "Edit",
+  "action_turn_left": "Turn left",
+  "action_turn_right": "Turn right",
+  "turn_only_photos": "Only photos can be turned.",
+  "edit_title": "Edit photo",
+  "edit_reset": "Reset",
+  "edit_compare": "Hold to see the original",
+  "edit_turn": "Turn and mirror",
+  "edit_mirror": "Mirror",
+  "edit_straighten": "Straighten",
+  "edit_ratio": "Ratio",
+  "edit_ratio_free": "Free",
+  "edit_ratio_original": "Original",
+  "edit_ratio_square": "Square",
+  "edit_orientation": "Orientation",
+  "edit_across": "Across",
+  "edit_upright": "Upright",
+  "edit_crop": "Crop",
+  "edit_crop_role": "crop to move with the arrow keys",
+  "edit_crop_position": "{left} % from the left, {top} % from the top",
+  "edit_percent": "{percent} %",
+  "edit_side_left": "Left side of the crop",
+  "edit_side_top": "Top side of the crop",
+  "edit_side_right": "Right side of the crop",
+  "edit_side_bottom": "Bottom side of the crop",
+  "edit_saved": "Edit saved. The original stays as it is.",
+  "edit_reset_done": "Back to the original.",
+  "edit_turned": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "Turned {shown} photo.",
+        "category=*": "Turned {shown} photos."
+      }
+    }
+  ]
 }

@@ -15,6 +15,7 @@ import {
 
 import { useMediaUrls } from '@/components/media-urls'
 import { RevealContext } from '@/components/timeline/reveal'
+import { useSize } from '@/hooks/use-size'
 import type { TimelineAsset } from '@/lib/api/schema.gen'
 import { FIT, needsOriginal, placement, zoomTransform } from '@/lib/zoom'
 import { m } from '@/paraglide/messages'
@@ -474,25 +475,6 @@ const boxOf = ({ left, top, width, height }: { left: number; top: number; width:
   width,
   height,
 })
-
-/** The element's size, measured before it is first painted; the element is there once `present`. */
-function useSize(element: RefObject<HTMLElement | null>, present: boolean) {
-  const [size, setSize] = useState<{ width: number; height: number }>()
-  useLayoutEffect(() => {
-    const target = element.current
-    if (!target) return
-    const { width, height } = target.getBoundingClientRect()
-    // The photo is laid out in the stage before it is painted, which only a layout effect can measure.
-    // oxlint-disable-next-line react/set-state-in-effect
-    setSize({ width, height })
-    const observer = new ResizeObserver(([entry]) => {
-      if (entry) setSize({ width: entry.contentRect.width, height: entry.contentRect.height })
-    })
-    observer.observe(target)
-    return () => observer.disconnect()
-  }, [element, present])
-  return size
-}
 
 /**
  * How far up from the foot of `stage` the controls in the `actions` and `footer` slots reach while `clear` asks for

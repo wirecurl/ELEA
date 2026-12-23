@@ -7,6 +7,8 @@ import { useAddToAlbum } from '@/components/albums/use-add-to-album'
 import { ConfirmDialog } from '@/components/confirm-dialog'
 import { CaptureTimeDialog } from '@/components/corrections/capture-time-dialog'
 import { LocationDialog } from '@/components/corrections/location-dialog'
+import { PhotoEditor } from '@/components/photo-edit/photo-editor'
+import { usePhotoEdits } from '@/components/photo-edit/use-photo-edits'
 import { useAccess } from '@/hooks/use-access'
 import { moveAssets } from '@/lib/api/endpoints'
 import type { Album, LibraryKind } from '@/lib/api/schema.gen'
@@ -36,7 +38,8 @@ const idsOf = (assets: readonly { id: string }[]) => assets.map((asset) => asset
  * the assets out of where they are shown.
  *
  * With `stacks`, an asset that stands for a stack in that timeline is archived, corrected, moved and trashed with every
- * asset of the stack the timeline shows, so the stack goes as one; favourites and albums take only the asset shown.
+ * asset of the stack the timeline shows, so the stack goes as one; favourites, albums and edits take only the asset
+ * shown.
  */
 export function useAssetActions({
   assets,
@@ -59,7 +62,10 @@ export function useAssetActions({
     assets: [],
   })
   const [location, setLocation] = useState<{ open: boolean; ids: readonly string[] }>({ open: false, ids: [] })
+  const edits = usePhotoEdits()
+  const [editing, setEditing] = useState<{ open: boolean; id?: string }>({ open: false })
   const ids = idsOf(assets)
+  const photos = idsOf(assets.filter((asset) => asset.kind === 'image'))
   const count = assets.length
   const isStack = (asset: ActionAsset) => stacks !== undefined && standsForStack(asset)
   const expand = async (list: readonly ActionAsset[]): Promise<Dated[]> =>
@@ -155,6 +161,14 @@ export function useAssetActions({
     askLocation: () => {
       if (count > 0) forStacks(assets, (list) => setLocation({ open: true, ids: idsOf(list) }))
     },
+    /** Opens the editor, when it is a single photo. */
+    edit: count === 1 && photos.length === 1 ? () => setEditing({ open: true, id: photos[0] }) : undefined,
+    /** Whether there is a photo to turn. */
+    turnable: photos.length > 0,
+    /** Turns the photos among the assets, of a stack the one shown. */
+    turn: (quarterTurns: 1 | 3) => {
+      if (photos.length > 0) void edits.turn(photos, quarterTurns)
+    },
     /** Moving between the libraries, when the user has a shared one. */
     move:
       access?.sharedLibraryId === undefined
@@ -187,6 +201,13 @@ export function useAssetActions({
           onOpenChange={(open) => setLocation((current) => ({ ...current, open }))}
           ids={location.ids}
         />
+        {editing.id !== undefined && (
+          <PhotoEditor
+            assetId={editing.id}
+            open={editing.open}
+            onOpenChange={(open) => setEditing((current) => ({ ...current, open }))}
+          />
+        )}
         <ConfirmDialog
           open={trash.open}
           onOpenChange={(open) => setTrash((current) => ({ ...current, open }))}

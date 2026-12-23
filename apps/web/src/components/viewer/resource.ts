@@ -46,10 +46,12 @@ export function shownResource(asset: Asset): AssetResource | undefined {
 }
 
 /**
- * The file a zoomed photo shows past its preview: the one it shows, when the browser decodes it and its size is
- * known. Videos, RAW files and HEIC stay at their preview.
+ * The file a zoomed photo shows past its preview: the server's picture of its edit, else the one it shows, when the
+ * browser decodes it and its size is known. Videos, RAW files and HEIC stay at their preview.
  */
 export function zoomOriginal(asset: Asset) {
+  const edited = asset.edit?.rendering
+  if (edited) return { resourceId: edited.id, width: edited.width, height: edited.height }
   const shown = shownResource(asset)
   if (asset.kind !== 'image' || !shown?.mimeType || !DECODED.has(shown.mimeType) || !asset.width || !asset.height)
     return undefined

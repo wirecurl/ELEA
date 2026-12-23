@@ -31,6 +31,7 @@ import { type StackOf, useStack } from './use-stack'
 
 const actionAsset = (asset: Asset) => ({
   id: asset.id,
+  kind: asset.kind,
   libraryId: asset.libraryId,
   contributorId: asset.contributor.id,
   favourite: asset.favourite,
@@ -87,6 +88,9 @@ export function ViewerFrame({
   const onKey = (event: KeyboardEvent) => {
     if (event.key === 'i') setInfoOpen((open) => !open)
     else if (event.key === 'f') actions.current?.toggleFavourite()
+    else if (event.key === 'e') actions.current?.edit()
+    else if (event.key === 'r') actions.current?.turn(1)
+    else if (event.key === 'R') actions.current?.turn(3)
     else if (event.key === 't') actions.current?.askCaptureTime()
     else if (event.key === 'l') actions.current?.askLocation()
     else if (event.key === 'Delete') actions.current?.askTrash()

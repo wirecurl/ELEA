@@ -1619,5 +1619,42 @@
       }
     }
   ],
-  "album_upload_gone": "Das Album gibt es nicht mehr; die hochgeladenen Dateien sind in der Mediathek."
+  "album_upload_gone": "Das Album gibt es nicht mehr; die hochgeladenen Dateien sind in der Mediathek.",
+  "action_edit": "Bearbeiten",
+  "action_turn_left": "Nach links drehen",
+  "action_turn_right": "Nach rechts drehen",
+  "turn_only_photos": "Nur Fotos lassen sich drehen.",
+  "edit_title": "Foto bearbeiten",
+  "edit_reset": "Zurücksetzen",
+  "edit_compare": "Halten, um das Original zu sehen",
+  "edit_turn": "Drehen und spiegeln",
+  "edit_mirror": "Spiegeln",
+  "edit_straighten": "Ausrichten",
+  "edit_ratio": "Seitenverhältnis",
+  "edit_ratio_free": "Frei",
+  "edit_ratio_original": "Original",
+  "edit_ratio_square": "Quadrat",
+  "edit_orientation": "Format",
+  "edit_across": "Quer",
+  "edit_upright": "Hoch",
+  "edit_crop": "Zuschnitt",
+  "edit_crop_role": "Zuschnitt, mit den Pfeiltasten zu verschieben",
+  "edit_crop_position": "{left} % von links, {top} % von oben",
+  "edit_percent": "{percent} %",
+  "edit_side_left": "Linke Seite des Zuschnitts",
+  "edit_side_top": "Obere Seite des Zuschnitts",
+  "edit_side_right": "Rechte Seite des Zuschnitts",
+  "edit_side_bottom": "Untere Seite des Zuschnitts",
+  "edit_saved": "Bearbeitung gespeichert. Das Original bleibt, wie es ist.",
+  "edit_reset_done": "Es gilt wieder das Original.",
+  "edit_turned": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "{shown} Foto gedreht.",
+        "category=*": "{shown} Fotos gedreht."
+      }
+    }
+  ]
 }

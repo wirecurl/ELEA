@@ -4,6 +4,7 @@ import {
   FolderInputIcon,
   HeartIcon,
   HeartOffIcon,
+  SlidersHorizontalIcon,
   SquarePlusIcon,
   Trash2Icon,
   UserIcon,
@@ -14,7 +15,7 @@ import { type Ref, useImperativeHandle } from 'react'
 import { Button } from '@/components/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
-import type { TimelineStack } from '@/lib/api/schema.gen'
+import type { AssetKind, TimelineStack } from '@/lib/api/schema.gen'
 import type { Dated } from '@/lib/capture-time'
 import { LIBRARY_KINDS, type Placed } from '@/lib/permissions'
 import type { TimelineOf } from '@/lib/timeline/views'
@@ -25,6 +26,7 @@ import { useAssetActions } from './use-asset-actions'
 
 /** What the actions need to know of an asset. */
 export interface ActionAsset extends Placed, Dated {
+  kind: AssetKind
   favourite: boolean
   archived: boolean
   /** The stack a grid shows it for. */
@@ -40,6 +42,10 @@ export interface AssetActionsHandle {
   askTrash: () => void
   askCaptureTime: () => void
   askLocation: () => void
+  /** Opens the editor, for a single photo. */
+  edit: () => void
+  /** Turns the photos clockwise by quarters. */
+  turn: (quarterTurns: 1 | 3) => void
 }
 
 /** The actions of `useAssetActions` as the buttons of a toolbar. */
@@ -62,11 +68,22 @@ export function AssetActions({
     askTrash: actions.askTrash,
     askCaptureTime: actions.askCaptureTime,
     askLocation: actions.askLocation,
+    edit: () => actions.edit?.(),
+    turn: actions.turn,
   }))
   const { move } = actions
 
   return (
     <>
+      {actions.edit && (
+        <ActionButton
+          label={m.action_edit()}
+          shortcut="E"
+          icon={SlidersHorizontalIcon}
+          className={buttonClassName}
+          onClick={actions.edit}
+        />
+      )}
       <ActionButton
         label={actions.allFavourites ? m.action_unfavourite() : m.action_favourite()}
         shortcut="F"

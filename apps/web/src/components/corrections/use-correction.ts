@@ -15,14 +15,14 @@ export type Correct = (
 /** Long enough to look at the result before taking it back. */
 const UNDO_MS = 12_000
 
-/** Corrects the capture time or the location of assets and offers to undo it; what fails shows as a toast. */
-export function useCorrection(): { pending: boolean; correct: Correct } {
+/** Changes assets and offers to undo it with the command `undoing` makes; what fails shows as a toast. */
+export function useUndoable(undoing: (commandId: string) => Command): { pending: boolean; correct: Correct } {
   const command = useBatchedCommand()
   const { mutateAsync } = useCommand()
 
-  const undo = async (corrections: readonly CommandResult[]) => {
+  const undo = async (changes: readonly CommandResult[]) => {
     try {
-      for (const { id } of corrections) await mutateAsync({ type: 'undoCorrection', commandId: id })
+      for (const { id } of changes) await mutateAsync(undoing(id))
       toast.success(m.correction_undone())
     } catch {
       // The command has shown why.
@@ -50,3 +50,6 @@ export function useCorrection(): { pending: boolean; correct: Correct } {
     },
   }
 }
+
+/** Corrects the capture time or the location of assets. */
+export const useCorrection = () => useUndoable((commandId) => ({ type: 'undoCorrection', commandId }))

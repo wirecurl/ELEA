@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import type { AssetResource } from '@/lib/api/schema.gen'
+import { UNEDITED } from '@/lib/photo-edit'
 import { detail, entry } from '@/test/timeline'
 
 import { shownResource, zoomOriginal } from './resource'
@@ -48,6 +49,18 @@ describe('the original a zoomed photo shows', () => {
       width: 3000,
       height: 2000,
     })
+  })
+
+  it('is the picture of the edit, also of a file the browser does not show', () => {
+    const settings = { ...UNEDITED, quarterTurns: 1 }
+    const rendering = { id: 'p-drawn', width: 2000, height: 3000, size: 1 }
+    const edited = { ...photo, display: 'raw' as const, resources: [...photo.resources, raw] }
+    expect(zoomOriginal({ ...edited, edit: { settings, state: 'ready', rendering } })).toEqual({
+      resourceId: 'p-drawn',
+      width: 2000,
+      height: 3000,
+    })
+    expect(zoomOriginal({ ...edited, edit: { settings, state: 'pending', rendering: null } })).toBeUndefined()
   })
 
   it('is none for a format the browser does not show', () => {

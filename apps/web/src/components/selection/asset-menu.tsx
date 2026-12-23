@@ -11,6 +11,9 @@ import {
   MapPinIcon,
   MaximizeIcon,
   PlusIcon,
+  RotateCcwSquareIcon,
+  RotateCwSquareIcon,
+  SlidersHorizontalIcon,
   SquareLibraryIcon,
   SquarePlusIcon,
   Trash2Icon,
@@ -52,8 +55,9 @@ export const Blocked = ({ label, reason }: { label: string; reason: string | und
 )
 
 /**
- * The context menu of library tiles: open, favourite, add to an album, correct, archive, move, download and trash, with the
- * same confirmations as the selection bar. An action that takes the assets away clears a selection it acted on.
+ * The context menu of library tiles: open, favourite, add to an album, edit, turn, correct, archive, move, download
+ * and trash, with the same confirmations as the selection bar. An action that takes the assets away clears a selection
+ * it acted on.
  */
 export function AssetMenu({
   target,
@@ -133,6 +137,24 @@ export function AssetMenu({
           </ContextMenuSubContent>
         </ContextMenuSub>
         {children}
+        {actions.edit && (
+          <ContextMenuItem onClick={actions.edit}>
+            <SlidersHorizontalIcon />
+            {m.action_edit()}
+          </ContextMenuItem>
+        )}
+        {actions.turnable && (
+          <>
+            <ContextMenuItem onClick={() => actions.turn(3)}>
+              <RotateCcwSquareIcon />
+              {m.action_turn_left()}
+            </ContextMenuItem>
+            <ContextMenuItem onClick={() => actions.turn(1)}>
+              <RotateCwSquareIcon />
+              {m.action_turn_right()}
+            </ContextMenuItem>
+          </>
+        )}
         <ContextMenuItem onClick={actions.askCaptureTime}>
           <CalendarClockIcon />
           {m.action_correct_time()}
