@@ -53,7 +53,8 @@ private slots:
         loader.request({thumbnailKey(4, ThumbnailSize::Small), thumbnailKey(5, ThumbnailSize::Large)});
         const auto images = collect(loader, 2);
         QCOMPARE(images.size(), 2U);
-        QVERIFY(ready.count() >= 1);
+        // Sent after the images are there, so they may be taken before it.
+        QTRY_VERIFY(ready.count() >= 1);
         for (const auto &[key, decoded] : images) {
             QCOMPARE(decoded.image.width(), thumbnailAsset(key));
             QCOMPARE(decoded.image.height(), 1 + int(thumbnailSize(key)));
