@@ -1375,6 +1375,32 @@
     </message>
 </context>
 <context>
+    <name>TrashDialog</name>
+    <message numerus="yes">
+        <source>Move %Ln item(s) to the Trash?</source>
+        <translation>
+            <numerusform>%Ln Objekt in den Papierkorb legen?</numerusform>
+            <numerusform>%Ln Objekte in den Papierkorb legen?</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Items of the shared library disappear for every member. Any member can restore what is in the trash until it is deleted for good.</source>
+        <translation>Objekte der geteilten Mediathek verschwinden für alle Mitglieder. Jedes Mitglied kann wiederherstellen, was im Papierkorb liegt, bis es endgültig gelöscht wird.</translation>
+    </message>
+    <message>
+        <source>Items in the trash can be restored until they are deleted for good.</source>
+        <translation>Was im Papierkorb liegt, lässt sich wiederherstellen, bis es endgültig gelöscht wird.</translation>
+    </message>
+    <message>
+        <source>Stacks go to the trash with all their photos.</source>
+        <translation>Stapel kommen mit allen ihren Fotos in den Papierkorb.</translation>
+    </message>
+    <message>
+        <source>Move to Trash</source>
+        <translation>In den Papierkorb</translation>
+    </message>
+</context>
+<context>
     <name>VideoControls</name>
     <message>
         <source>Pause</source>

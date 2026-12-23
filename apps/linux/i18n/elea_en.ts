@@ -275,4 +275,14 @@
         </translation>
     </message>
 </context>
+<context>
+    <name>TrashDialog</name>
+    <message numerus="yes">
+        <source>Move %Ln item(s) to the Trash?</source>
+        <translation>
+            <numerusform>Move %Ln item to the Trash?</numerusform>
+            <numerusform>Move %Ln items to the Trash?</numerusform>
+        </translation>
+    </message>
+</context>
 </TS>

@@ -104,6 +104,7 @@ qt_add_qml_module(eleaui
         qml/ConfirmDialog.qml
         qml/SegmentedControl.qml
         qml/SignOutDialog.qml
+        qml/TrashDialog.qml
         qml/LibraryFilterButton.qml
         qml/NoticesButton.qml
     RESOURCES

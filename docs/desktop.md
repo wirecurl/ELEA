@@ -133,8 +133,10 @@ The store holds assets with their metadata, albums and their assets, people, mem
   photo shown.
 - "Empty Trash" deletes the assets the user saw in the trash, not what lands there before the change is sent. On
   Elea that is what the user may delete: their own, and in the shared library what they added.
+- "Delete" always asks before it puts anything in the trash, as on the web. The question counts every photo that
+  goes, those of a stack behind its tile included, and says so when shared photos disappear for the other members.
 - Nothing is deleted permanently except through "Empty Trash" or "Delete Permanently", confirmed by the user. A
-  server without a trash deletes trashed assets at its next cleanup; there "Delete" asks first.
+  server without a trash deletes trashed assets at its next cleanup; there "Delete" says so.
 
 ## Media
 

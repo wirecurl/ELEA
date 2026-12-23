@@ -48,6 +48,7 @@ LibraryPage {
     property int periodFocus: 0
 
     readonly property bool canChange: !Library.readOnly
+    property bool keepsTrash: Library.keepsTrash
     readonly property bool inTrash: root.scope === Assets.Trash || root.inNotice
     // The trash, narrowed to what one notice names.
     readonly property bool inNotice: root.scope === Assets.Notice
@@ -108,17 +109,21 @@ LibraryPage {
         Library.setFavorite(target.keys, !(viewer.active ? root.viewedFavorite : root.allFavorite(target.keys)))
     }
 
-    // To the trash; out of it, or where the server keeps none, for good once confirmed.
+    // To the trash, or out of it and where the server keeps none for good; asks first.
     function remove(target = root.target()) {
         if (target.keys.length === 0)
             return
-        if (root.inTrash || !Library.keepsTrash) {
+        if (root.inTrash || !root.keepsTrash) {
             deleteDialog.target = target
             deleteDialog.open()
             return
         }
-        Library.trash(root.whole(target).keys)
-        root.finish(target)
+        const keys = root.whole(target).keys
+        trashDialog.target = target
+        trashDialog.keys = keys
+        trashDialog.stacks = keys.length > target.keys.length
+        trashDialog.shared = Library.whereabouts(keys).shared
+        trashDialog.open()
     }
 
     function restore(target = root.target()) {
@@ -194,6 +199,17 @@ LibraryPage {
         destructive: true
         onAccepted: {
             Library.deletePermanently(target.keys)
+            root.finish(target)
+        }
+    }
+
+    TrashDialog {
+        id: trashDialog
+        objectName: "trashDialog"
+        // Untyped for the same reason as target().
+        property var target: ({ keys: [], picked: false })
+        onAccepted: {
+            Library.trash(keys)
             root.finish(target)
         }
     }
@@ -679,7 +695,7 @@ LibraryPage {
                 height: 44
                 enabled: root.canChange
                 iconName: "trash"
-                tip: root.inTrash ? qsTr("Delete Permanently…") : Library.keepsTrash ? qsTr("Delete") : qsTr("Delete…")
+                tip: root.inTrash ? qsTr("Delete Permanently…") : qsTr("Delete…")
                 onClicked: root.remove()
             }
             IconButton {
@@ -963,7 +979,7 @@ LibraryPage {
             }
             Action {
                 iconName: "trash"
-                label: root.inTrash ? qsTr("Delete Permanently…") : Library.keepsTrash ? qsTr("Delete") : qsTr("Delete…")
+                label: root.inTrash ? qsTr("Delete Permanently…") : qsTr("Delete…")
                 onClicked: root.remove()
             }
         }
@@ -1050,7 +1066,7 @@ LibraryPage {
         }
         AppMenuItem {
             enabled: root.canChange
-            text: root.inTrash ? qsTr("Delete Permanently…") : Library.keepsTrash ? qsTr("Delete") : qsTr("Delete…")
+            text: root.inTrash ? qsTr("Delete Permanently…") : qsTr("Delete…")
             hint: deleteKey.nativeText
             onTriggered: root.remove(photoMenu.target)
         }
