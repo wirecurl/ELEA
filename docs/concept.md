@@ -558,12 +558,13 @@ the personal or the shared library and, if they like, to which albums, also a ne
 
 ### Names on a photo
 
-The viewer of the web app shows who is who on the photo itself: a frame around each face with a tag that opens the same
-actions as the list of people in the info. The choice stays in the browser. While it is off, the mouse over a face
-brings up its name alone. A tag goes next to its face, clear of the other faces and tags; in a crowd the faces without
-room for one are buttons themselves. Album links show neither names nor frames. Whoever the crop of an edited photo
-leaves out has no frame, but stays in the photo for the People pages and in the info, which says so. Holding the photo
-to compare it with its original hides the frames, as the faces are elsewhere in that picture.
+The viewer of the web app shows who is who on the photo itself. A photo opens without any of it: the mouse over a face
+brings up its frame and a tag with the name, which opens the same actions as the list of people in the info, and
+pointing at somebody in that list shows where they are. A button (N) shows all of them until the viewer closes. A tag
+goes next to its face, clear of the other faces and tags; in a crowd the faces without room for one are buttons
+themselves. Album links show neither names nor frames. Whoever the crop of an edited photo leaves out has no frame, but
+stays in the photo for the People pages and in the info, which says so. Holding the photo to compare it with its
+original hides the frames, as the faces are elsewhere in that picture.
 
 The other apps get marked faces through the sync as they are and need no change to show who is in a photo. To offer the
 same they need:

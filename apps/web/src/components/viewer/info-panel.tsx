@@ -42,6 +42,7 @@ export function InfoPanel({
   onCorrectTime,
   onCorrectLocation,
   onPlaceFace,
+  onMarkFace,
   onClose,
 }: {
   asset: Asset | undefined
@@ -50,6 +51,8 @@ export function InfoPanel({
   onCorrectLocation: () => void
   /** Starts adding somebody to the photo, or moving the frame of a face; absent where that cannot be done. */
   onPlaceFace?: (faceId?: string) => void
+  /** Told which face is pointed at, and nothing once none is. */
+  onMarkFace: (faceId: string | undefined) => void
   onClose: () => void
 }) {
   return (
@@ -71,6 +74,7 @@ export function InfoPanel({
           onCorrectTime={onCorrectTime}
           onCorrectLocation={onCorrectLocation}
           onPlaceFace={onPlaceFace}
+          onMarkFace={onMarkFace}
         />
       ) : (
         <div className="flex flex-col gap-3 px-5 py-3">
@@ -89,12 +93,14 @@ function Details({
   onCorrectTime,
   onCorrectLocation,
   onPlaceFace,
+  onMarkFace,
 }: {
   asset: Asset
   onEdit: () => void
   onCorrectTime: () => void
   onCorrectLocation: () => void
   onPlaceFace?: (faceId?: string) => void
+  onMarkFace: (faceId: string | undefined) => void
 }) {
   const libraries = useQuery(librariesQuery)
   const library = libraries.data?.find((entry) => entry.id === asset.libraryId)
@@ -115,7 +121,7 @@ function Details({
               )
             }
           >
-            <Faces key={asset.id} asset={asset} onMove={(faceId) => onPlaceFace?.(faceId)} />
+            <Faces key={asset.id} asset={asset} onMove={(faceId) => onPlaceFace?.(faceId)} onMark={onMarkFace} />
           </Entry>
         )}
         <Entry

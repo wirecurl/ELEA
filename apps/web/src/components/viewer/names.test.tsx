@@ -102,6 +102,17 @@ describe('names on a photo', () => {
     expect(screen.queryByRole('toolbar', { name: m.face_tags() })).toBeNull()
   })
 
+  it('are off again in the next viewer', async () => {
+    const { user, router } = await open([face(1, { ...place(0.1, 0.3), person: refTo(anna) })])
+    await user.keyboard('n')
+    expect(tags().getByRole('button', { name: 'Anna' })).toBeTruthy()
+    await act(() => router.navigate({ to: '/' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    await act(() => router.navigate({ to: '/photos/$assetId', params: { assetId: 'a' } }))
+    await waitFor(() => expect(document.querySelector('[data-face-hint]')).not.toBeNull())
+    expect(screen.queryByRole('toolbar', { name: m.face_tags() })).toBeNull()
+  })
+
   it('are under their faces, as large as ever where the photo is zoomed', async () => {
     const { user } = await open([face(1, { ...place(0.45, 0.4, 0.1, 0.2), person: refTo(anna) })])
     await user.keyboard('n')
@@ -184,11 +195,59 @@ describe('names on a photo', () => {
     expect(router.state.location.pathname).toBe('/photos/a')
   })
 
-  it('show at the face under the mouse while they are off, but not without a name', async () => {
-    const { viewer } = await open([face(1, { ...place(0.1, 0.3), person: refTo(anna) }), face(2, place(0.5, 0.3))])
+  it('are at the face under the mouse while they are off, and open the same menu', async () => {
+    const { calls, user, viewer } = await open([
+      face(1, { ...place(0.1, 0.3), person: refTo(anna) }),
+      face(2, place(0.5, 0.3)),
+    ])
     const hints = [...viewer.querySelectorAll('[data-face-hint]')]
-    expect(hints.map((hint) => hint.textContent)).toEqual(['Anna', ''])
-    expect(hints.every((hint) => hint.getAttribute('aria-hidden') === 'true')).toBe(true)
+    expect(hints.map((hint) => hint.textContent)).toEqual(['Anna', m.person_add_name()])
+    const [tag] = within(viewer).getAllByRole('button', { name: 'Anna' })
+    if (!tag) throw new Error('no tag')
+    // The way through the viewer with Tab does not lead over what nobody sees.
+    expect(tag.tabIndex).toBe(-1)
+    await user.click(tag)
+    await user.click(await screen.findByRole('menuitem', { name: m.person_not_named({ name: 'Anna' }) }))
+    await waitFor(() =>
+      expect(sent(calls)).toEqual([
+        { type: 'rejectFaces', personId: anna.id, faces: { by: 'ids', faceIds: [faceId(1)] } },
+      ]),
+    )
+  })
+
+  it('ask for a name at the face under the mouse', async () => {
+    const { calls, user, viewer } = await open([face(1, place(0.1, 0.3))])
+    await user.click(within(viewer).getByRole('button', { name: m.person_add_name() }))
+    await user.click(await screen.findByRole('menuitem', { name: m.person_add_name() }))
+    const dialog = await screen.findByRole('dialog', { name: m.person_name_title() })
+    await user.type(within(dialog).getByRole('combobox'), 'Carla{Enter}')
+    await waitFor(() => expect(sent(calls)).toEqual([expect.objectContaining({ type: 'createPerson', name: 'Carla' })]))
+  })
+
+  it('show where somebody is while the info about them is pointed at', async () => {
+    const { user, viewer } = await open([
+      face(1, { ...place(0.1, 0.3), person: refTo(anna) }),
+      face(2, { ...place(0.5, 0.3), person: refTo(ben) }),
+    ])
+    const marked = () => [...viewer.querySelectorAll('[data-marked]')].map((hint) => hint.textContent)
+    await user.keyboard('i')
+    const info = await screen.findByRole('complementary', { name: m.viewer_info() })
+    const link = await within(info).findByRole('link', { name: 'Ben' })
+    expect(marked()).toEqual([])
+    await user.hover(link)
+    expect(marked()).toEqual(['Ben'])
+    await user.unhover(link)
+    expect(marked()).toEqual([])
+
+    act(() => link.focus())
+    expect(marked()).toEqual(['Ben'])
+    act(() => link.blur())
+    expect(marked()).toEqual([])
+
+    await user.hover(link)
+    act(() => viewer.focus())
+    await user.keyboard('i')
+    await waitFor(() => expect(marked()).toEqual([]))
   })
 
   it('leave out faces the edit cut away', async () => {

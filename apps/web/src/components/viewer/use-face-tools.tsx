@@ -3,7 +3,6 @@ import { type ReactNode, useState } from 'react'
 
 import { Button } from '@/components/ui/button'
 import type { Asset } from '@/lib/api/schema.gen'
-import { loadNamesShown, saveNamesShown } from '@/lib/names-shown'
 import { m } from '@/paraglide/messages'
 
 import { AddPerson, MoveFrame } from './face-placing'
@@ -11,24 +10,22 @@ import { FaceHints, FaceTags, type ShownPhoto } from './face-tags'
 import { GLASS, ToolbarButton } from './toolbar-button'
 
 /**
- * Who is who on the photo in the viewer: names on it once asked for, which stays for the next photos, and frames
- * drawn around those the server did not find. `still` is off while something else is over the photo, and `compared`
+ * Who is who on the photo in the viewer: names on it once asked for, until the viewer closes, and frames drawn
+ * around those the server did not find. `still` is off while something else is over the photo, and `compared`
  * while that is the photo without its edit, in which the faces are elsewhere.
  */
 export function useFaceTools(
   asset: Asset | undefined,
   { image, still, compared }: { image: boolean; still: boolean; compared: boolean },
 ) {
-  const [named, setNamed] = useState(loadNamesShown)
+  const [named, setNamed] = useState(false)
+  const [marked, setMarked] = useState<string>()
   const [begun, setBegun] = useState<{ assetId: string; moving?: string }>()
   const photo = asset?.kind === 'image' ? asset : undefined
   const editable = photo && photo.trashedAt == null && !compared ? photo : undefined
   const begin = (moving?: string) => editable && setBegun({ assetId: editable.id, moving })
   const end = () => setBegun(undefined)
-  const toggle = () => {
-    setNamed(!named)
-    saveNamesShown(!named)
-  }
+  const toggle = () => setNamed(!named)
 
   const current = begun && editable?.id === begun.assetId ? { asset: editable, moving: begun.moving } : undefined
   const moving = current?.asset.faces.find((face) => face.id === current.moving)
@@ -48,9 +45,11 @@ export function useFaceTools(
             named ? (
               <FaceTags key={photo.id} asset={photo} shown={shown} onMove={begin} />
             ) : (
-              <FaceHints key={photo.id} asset={photo} shown={shown} />
+              <FaceHints key={photo.id} asset={photo} shown={shown} marked={marked} onMove={begin} />
             )
         : undefined,
+    /** Shows where the face is while something else about it is pointed at. */
+    mark: setMarked,
     tool,
     end,
     /** Starts adding somebody, or moving the frame of a face; absent where that cannot be done. */

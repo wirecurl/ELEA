@@ -210,6 +210,7 @@ export function ViewerFrame({
           onCorrectTime={() => actions.current?.askCaptureTime()}
           onCorrectLocation={() => actions.current?.askLocation()}
           onPlaceFace={faces.begin}
+          onMarkFace={faces.mark}
           onClose={() => setInfoOpen(false)}
         />
       }

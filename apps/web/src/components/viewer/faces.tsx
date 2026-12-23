@@ -1,6 +1,6 @@
 import { Link } from '@tanstack/react-router'
 import { CheckIcon, EllipsisIcon, PencilIcon, XIcon } from 'lucide-react'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 
 import { Face } from '@/components/people/face'
 import { Button } from '@/components/ui/button'
@@ -21,8 +21,19 @@ const UNKNOWN_SHOWN = 3
  * The people an asset shows, for naming, correcting and answering who somebody may be. Those with a name whom an edit
  * cut away are still in the photo and come last; nobody can say who the others were.
  */
-export function Faces({ asset, onMove }: { asset: Asset; onMove: (faceId: string) => void }) {
+export function Faces({
+  asset,
+  onMove,
+  onMark,
+}: {
+  asset: Asset
+  onMove: (faceId: string) => void
+  /** Told which face is pointed at or has the focus, and nothing once none is. */
+  onMark: (faceId: string | undefined) => void
+}) {
   const [all, setAll] = useState(false)
+  // Closed under the mouse, the list is not told that it left.
+  useEffect(() => () => onMark(undefined), [onMark])
   const seen = asset.faces.filter((face) => !isCutAway(face))
   const positions = inReadingOrder(seen)
   const known = seen.filter((face) => face.person?.name != null || face.suggestion != null)
@@ -43,6 +54,7 @@ export function Faces({ asset, onMove }: { asset: Asset; onMove: (faceId: string
               count: formatCount(positions.length),
             }}
             onMove={onMove}
+            onMark={onMark}
           />
         ))}
       </ul>
@@ -63,11 +75,13 @@ function FaceRow({
   asset,
   position,
   onMove,
+  onMark,
 }: {
   face: AssetFace
   asset: Asset
   position: { position: string; count: string }
   onMove: (faceId: string) => void
+  onMark: (faceId: string | undefined) => void
 }) {
   const actions = useFaceActions(face)
   const { name, suggestion, pending, assign, reject } = actions
@@ -75,7 +89,13 @@ function FaceRow({
   // What it is cut out by: its place, and which way round the picture is.
   const cutOut = [asset.edit?.rendering?.id, face.left, face.top, face.width, face.height].join()
   return (
-    <li className="flex items-center gap-3">
+    <li
+      className="flex items-center gap-3"
+      onPointerEnter={() => onMark(face.id)}
+      onPointerLeave={() => onMark(undefined)}
+      onFocus={() => onMark(face.id)}
+      onBlur={() => onMark(undefined)}
+    >
       <Face id={face.id} version={cutOut} className="size-10" />
       <div className="min-w-0 flex-1">
         {face.person && name !== undefined ? (

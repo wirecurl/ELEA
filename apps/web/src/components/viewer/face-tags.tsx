@@ -77,6 +77,33 @@ function Frame({ face, style, className }: { face: AssetFace; style?: CSSPropert
   )
 }
 
+/** The faces with a frame in the photo as it is shown, and those of them the stage shows. */
+function framesIn(faces: readonly AssetFace[], shown: ShownPhoto) {
+  const framed = faces.flatMap((face, index) => {
+    const frame = frameOf(face, shown)
+    return frame ? [{ face, index, frame }] : []
+  })
+  const visible = framed.filter(({ frame }) => within(frame, { left: 0, top: 0, ...shown.stage }) !== undefined)
+  return { framed, visible }
+}
+
+/** The question who one of `faces` is, which stays while it closes. */
+function useQuestion(asset: Asset, faces: readonly AssetFace[]) {
+  const [asked, setAsked] = useState<{ id: string; open: boolean }>()
+  const face = faces.find(({ id }) => id === asked?.id)
+  return {
+    ask: (id: string) => setAsked({ id, open: true }),
+    dialog: face && asked && (
+      <FaceDialog
+        face={face}
+        libraryId={asset.libraryId}
+        open={asked.open}
+        onOpenChange={(open) => setAsked({ ...asked, open })}
+      />
+    ),
+  }
+}
+
 /** The size of each tag as it is laid out, by the id of its face. */
 function useTagSizes() {
   const [sizes, setSizes] = useState<ReadonlyMap<string, Size>>(new Map())
@@ -109,16 +136,10 @@ export function FaceTags({
   onMove: (faceId: string) => void
 }) {
   const { sizes, onSize } = useTagSizes()
-  const [asked, setAsked] = useState<{ id: string; open: boolean }>()
   const faces = useMemo(() => inReadingOrder(asset.faces.filter((face) => !isCutAway(face))), [asset.faces])
+  const question = useQuestion(asset, faces)
   const bounds = boundsOf(shown)
-  const framed = faces.flatMap((face, index) => {
-    const frame = frameOf(face, shown)
-    return frame ? [{ face, index, frame }] : []
-  })
-  const visible = bounds
-    ? framed.filter(({ frame }) => within(frame, { left: 0, top: 0, ...shown.stage }) !== undefined)
-    : []
+  const { framed, visible } = framesIn(faces, shown)
   const tagged = visible.map(({ face, frame }) => ({
     id: face.id,
     frame,
@@ -129,7 +150,6 @@ export function FaceTags({
   // A small face in front of or behind a large one stays within reach; tags are over all frames.
   const bySize = visible.toSorted((one, other) => areaOf(other.frame) - areaOf(one.frame)).map(({ face }) => face.id)
 
-  const askedAbout = faces.find((face) => face.id === asked?.id)
   if (!bounds || faces.length === 0) return null
   return (
     <>
@@ -148,20 +168,13 @@ export function FaceTags({
             layer={placed.has(face.id) ? visible.length : bySize.indexOf(face.id)}
             eased={shown.eased}
             onSize={onSize}
-            onAsk={() => setAsked({ id: face.id, open: true })}
+            onAsk={() => question.ask(face.id)}
             onMove={onMove}
           />
         ))}
       </Toolbar.Root>
       {/* Outside the toolbar, which would take the arrow keys of the dialog for its own. */}
-      {askedAbout && asked && (
-        <FaceDialog
-          face={askedAbout}
-          libraryId={asset.libraryId}
-          open={asked.open}
-          onOpenChange={(open) => setAsked({ ...asked, open })}
-        />
-      )}
+      {question.dialog}
     </>
   )
 }
@@ -236,59 +249,90 @@ function atLeast(box: Box, side: number): Box {
 }
 
 /**
- * The faces of a photo while their names are not shown: the mouse over one brings up its frame and name. The info
- * has the same for keyboards and screen readers.
+ * The faces of a photo while their names are not shown: the mouse over one brings up its frame and its tag, and so does
+ * pointing at it in the info, whose face is `marked`. The info has the same for keyboards and touch.
  */
-export function FaceHints({ asset, shown }: { asset: Asset; shown: ShownPhoto }) {
+export function FaceHints({
+  asset,
+  shown,
+  marked,
+  onMove,
+}: {
+  asset: Asset
+  shown: ShownPhoto
+  marked: string | undefined
+  onMove: (faceId: string) => void
+}) {
   const { sizes, onSize } = useTagSizes()
+  const question = useQuestion(asset, asset.faces)
   const bounds = boundsOf(shown)
   if (!bounds) return null
-  const framed = asset.faces.flatMap((face) => {
-    const frame = frameOf(face, shown)
-    return frame ? [{ face, frame }] : []
-  })
-  return framed
-    .toSorted((one, other) => areaOf(other.frame) - areaOf(one.frame))
-    .map(({ face, frame }) => (
-      <Hint
-        key={face.id}
-        face={face}
-        frame={frame}
-        beside={tagBeside(frame, sizes.get(face.id) ?? { width: 0, height: 0 }, bounds)}
-        onSize={onSize}
-      />
-    ))
+  return (
+    <>
+      {framesIn(asset.faces, shown)
+        .visible.toSorted((one, other) => areaOf(other.frame) - areaOf(one.frame))
+        .map(({ face, frame }) => (
+          <Hint
+            key={face.id}
+            face={face}
+            frame={frame}
+            beside={tagBeside(frame, sizes.get(face.id) ?? { width: 0, height: 0 }, bounds)}
+            marked={face.id === marked}
+            onSize={onSize}
+            onAsk={() => question.ask(face.id)}
+            onMove={onMove}
+          />
+        ))}
+      {question.dialog}
+    </>
+  )
 }
 
 function Hint({
   face,
   frame,
   beside,
+  marked,
   onSize,
+  onAsk,
+  onMove,
 }: {
   face: AssetFace
   frame: Box
   beside: Box
+  marked: boolean
   onSize: (id: string, size: Size) => void
+  onAsk: () => void
+  onMove: (faceId: string) => void
 }) {
+  const actions = useFaceActions(face)
   const measured = useMeasured(face.id, onSize)
   return (
     <div
-      aria-hidden
       data-face-hint
+      data-marked={marked ? '' : undefined}
       style={frame}
-      className="pointer-events-auto absolute opacity-0 transition-opacity group-data-[controls=shown]/viewer:hover:z-50 group-data-[controls=shown]/viewer:hover:opacity-100"
+      className="group/hint pointer-events-auto absolute opacity-0 transition-opacity group-data-[controls=shown]/viewer:hover:z-50 group-data-[controls=shown]/viewer:hover:opacity-100 has-data-popup-open:z-50 has-data-popup-open:opacity-100 data-marked:z-50 data-marked:opacity-100"
     >
       <Frame face={face} className="inset-0" />
-      {rankOf(face) < 2 && (
-        <span
-          ref={measured}
-          style={{ left: beside.left - frame.left, top: beside.top - frame.top }}
-          className={cn(LABEL, 'pointer-events-none absolute w-max')}
-        >
-          {textOf(face)}
-        </span>
-      )}
+      {/* Only the tag is a button: on the face itself, a double click zooms and a drag moves the photo. */}
+      <div
+        data-viewer-control
+        style={{ left: beside.left - frame.left, top: beside.top - frame.top }}
+        className="pointer-events-none absolute w-max group-hover/hint:pointer-events-auto"
+      >
+        <DropdownMenu>
+          <DropdownMenuTrigger
+            ref={measured}
+            tabIndex={-1}
+            // Grown over the gap to the frame, so the mouse gets from one to the other.
+            className="relative block outline-none after:absolute after:-inset-2 hover:underline"
+          >
+            <span className={LABEL}>{textOf(face)}</span>
+          </DropdownMenuTrigger>
+          <FaceMenu actions={actions} onAsk={onAsk} onMove={onMove} align="center" />
+        </DropdownMenu>
+      </div>
     </div>
   )
 }
