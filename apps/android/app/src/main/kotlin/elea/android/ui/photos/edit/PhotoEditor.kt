@@ -74,7 +74,7 @@ import kotlin.coroutines.cancellation.CancellationException
 /** The controls stand beside the photo where there is less height than this for both, or more width than height. */
 private val Tall = 480.dp
 
-private val SidePanel = 340.dp
+private val SidePanel = 380.dp
 
 /** Changes how the photo of [asset] is shown, over everything else, until [onClose]. */
 @Composable
