@@ -15,7 +15,11 @@ const RETRY_DELAYS_MS = [2_000, 6_000, 18_000]
 function dropWhenRemoved(image: HTMLImageElement | null) {
   if (!image) return
   return () => {
-    if (!image.complete) image.removeAttribute('src')
+    if (image.complete) return
+    // Only then is it gone; in development React also takes the ref from images that stay.
+    queueMicrotask(() => {
+      if (!image.isConnected) image.removeAttribute('src')
+    })
   }
 }
 
