@@ -112,11 +112,13 @@ mod tests {
             command(&app, &anna, &json!({ "type": "renameAlbum", "albumId": album, "name": "Summer 2024" })).await;
 
         assert_eq!((add.status, again.status, rename.status), (StatusCode::OK, StatusCode::OK, StatusCode::OK));
+        app.sql("UPDATE assets SET thumbhash = x'0102' WHERE id = ?1", [second.to_string()]).await;
         let listed = albums(&app, &anna).await;
         assert_eq!(listed[0]["name"], "Summer 2024");
         assert_eq!(listed[0]["id"], json!(album));
         assert_eq!(listed[0]["assetCount"], 2);
         assert_eq!(listed[0]["coverAssetId"], json!(second), "the asset added last");
+        assert_eq!(listed[0]["coverThumbhash"], "AQI=");
         let page = album_assets(&app, &anna, album, "").await.json();
         assert_eq!(ids(&page), [json!(second), json!(first)], "by capture time");
         assert_eq!(page["assets"][0]["resources"].as_array().map(Vec::len), Some(1));

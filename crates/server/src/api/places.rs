@@ -166,7 +166,9 @@ mod tests {
         );
         assert_eq!(places(&app, &anna, "shared").await, [("Lisbon".to_owned(), 1, shared)]);
         assert_eq!(places(&app, &ben, "all").await, [("Lisbon".to_owned(), 2, bens)], "Anna's own stay hers");
+        set(&app, "UPDATE assets SET thumbhash = x'0102' WHERE id = ?1", new).await;
         let first = &get(&app, &anna, "/api/places?scope=all").await[0];
+        assert_eq!(first["coverThumbhash"], "AQI=");
         assert_eq!(
             first["place"],
             json!({ "id": BASEL, "city": "Basel", "region": null, "countryCode": "XX", "latitude": 1.5, "longitude": -2.5 })

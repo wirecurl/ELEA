@@ -9331,6 +9331,13 @@
             "format": "uuid",
             "description": "The asset added last, to show for the album."
           },
+          "coverThumbhash": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The thumbhash of the cover, which is new whenever its thumbnail is."
+          },
           "createdAt": {
             "type": "string",
             "format": "date-time"
@@ -14455,6 +14462,13 @@
             "type": "string",
             "format": "uuid",
             "description": "The newest of them, to show for the place."
+          },
+          "coverThumbhash": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The thumbhash of the cover, which is new whenever its thumbnail is."
           },
           "place": {
             "$ref": "#/components/schemas/Place"

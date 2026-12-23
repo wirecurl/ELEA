@@ -1681,6 +1681,8 @@ export interface components {
              * @description The asset added last, to show for the album.
              */
             coverAssetId?: string | null;
+            /** @description The thumbhash of the cover, which is new whenever its thumbnail is. */
+            coverThumbhash?: string | null;
             /** Format: date-time */
             createdAt: string;
             /** Format: uuid */
@@ -3438,6 +3440,8 @@ export interface components {
              * @description The newest of them, to show for the place.
              */
             coverAssetId: string;
+            /** @description The thumbhash of the cover, which is new whenever its thumbnail is. */
+            coverThumbhash?: string | null;
             place: components["schemas"]["Place"];
         };
         /** @description The album a link shows. */

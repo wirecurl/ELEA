@@ -261,6 +261,7 @@ pub fn places(conn: &Connection, libraries: Libraries) -> rusqlite::Result<Vec<P
                     },
                     asset_count: row.get(6)?,
                     cover_asset_id: uuid(row, 7)?,
+                    cover_thumbhash: row.get::<_, Option<Vec<u8>>>(8)?.map(|bytes| Base64::encode_string(&bytes)),
                 })
             },
         )?
@@ -269,12 +270,13 @@ pub fn places(conn: &Connection, libraries: Libraries) -> rusqlite::Result<Vec<P
 
 fn places_sql(everywhere: &Filter) -> String {
     format!(
-        "SELECT p.id, p.city, p.region, p.country, p.latitude, p.longitude, s.count, s.cover FROM ( \
+        "SELECT p.id, p.city, p.region, p.country, p.latitude, p.longitude, s.count, s.cover, {thumbhash} FROM ( \
            SELECT a.place_id AS place, count(*) AS count, a.id AS cover, max({PLACED}) FROM assets a \
            WHERE a.place_id IS NOT NULL AND {shown} GROUP BY a.place_id) AS s \
-         JOIN places p ON p.id = s.place ORDER BY s.count DESC, p.city, p.id",
+         JOIN places p ON p.id = s.place JOIN assets a ON a.id = s.cover ORDER BY s.count DESC, p.city, p.id",
         // As the view of the asset's own place, where a copy and a stack count only with what they have there.
         shown = shown(everywhere).replace(":place", "a.place_id"),
+        thumbhash = edits::shown!("thumbhash"),
     )
 }
 

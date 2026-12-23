@@ -1,11 +1,13 @@
 //! Albums belong to a user and hold any asset the user sees. Lists leave out assets in the trash and those the user
 //! no longer sees; their entries stay, so an asset that becomes visible again is back in its albums.
 
+use base64ct::{Base64, Encoding};
 use elea_protocol::{Album, AssetSummary};
 use rusqlite::{Connection, OptionalExtension};
 use uuid::Uuid;
 
 use super::assets::SUMMARY;
+use super::edits;
 use super::{next_seq, time, uuid};
 use crate::error::Error;
 
@@ -95,8 +97,10 @@ pub fn list(conn: &Connection, user: Uuid) -> rusqlite::Result<Vec<Album>> {
     let shown = shown("al.id");
     let mut statement = conn.prepare(&format!(
         "SELECT al.id, al.name, al.created_at, (SELECT count(*) FROM {shown}), \
-           (SELECT e.asset_id FROM {shown} ORDER BY e.added_at DESC, e.asset_id DESC LIMIT 1) \
-         FROM albums al WHERE al.user_id = ?1 ORDER BY al.created_at DESC, al.id DESC"
+           (SELECT e.asset_id FROM {shown} ORDER BY e.added_at DESC, e.asset_id DESC LIMIT 1), \
+           (SELECT {thumbhash} FROM {shown} ORDER BY e.added_at DESC, e.asset_id DESC LIMIT 1) \
+         FROM albums al WHERE al.user_id = ?1 ORDER BY al.created_at DESC, al.id DESC",
+        thumbhash = edits::shown!("thumbhash"),
     ))?;
     statement
         .query_map([user.to_string()], |row| {
@@ -106,6 +110,7 @@ pub fn list(conn: &Connection, user: Uuid) -> rusqlite::Result<Vec<Album>> {
                 created_at: time(row, 2)?,
                 asset_count: row.get(3)?,
                 cover_asset_id: row.get::<_, Option<String>>(4)?.map(|_| uuid(row, 4)).transpose()?,
+                cover_thumbhash: row.get::<_, Option<Vec<u8>>>(5)?.map(|bytes| Base64::encode_string(&bytes)),
             })
         })?
         .collect()

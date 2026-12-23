@@ -1096,6 +1096,8 @@ pub struct PlaceSummary {
     pub asset_count: u32,
     /// The newest of them, to show for the place.
     pub cover_asset_id: Uuid,
+    /// The thumbhash of the cover, which is new whenever its thumbnail is.
+    pub cover_thumbhash: Option<String>,
 }
 
 /// An asset with its files.
@@ -2423,6 +2425,8 @@ pub struct Album {
     pub asset_count: u32,
     /// The asset added last, to show for the album.
     pub cover_asset_id: Option<Uuid>,
+    /// The thumbhash of the cover, which is new whenever its thumbnail is.
+    pub cover_thumbhash: Option<String>,
 }
 
 /// A part of a list of assets.
