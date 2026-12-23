@@ -73,6 +73,10 @@ import elea.android.ui.components.PageScroll
 import elea.android.ui.components.pageBarBottom
 import elea.android.ui.household.InvitationRow
 import elea.android.ui.household.rememberReceived
+import elea.android.ui.people.PeopleEdits
+import elea.android.ui.people.PeopleOutcomes
+import elea.android.ui.people.PersonQuestions
+import elea.android.ui.people.rememberPeopleEdits
 import elea.android.ui.photos.viewer.Viewer
 import elea.android.ui.photos.viewer.ViewerState
 import elea.android.ui.theme.Motion
@@ -379,7 +383,7 @@ fun CollectionPage(
 /**
  * Photos and videos from edge to edge, and the one that is open above everything. The page's [header] scrolls away with
  * its title, and the [lead] with the photos it stands above. What stands [instead] of the photos scrolls with
- * [PhotosState.empty], and the [notice] floats over them.
+ * [PhotosState.empty], and the [notice] floats over them. What is said about the people in them goes to [edits].
  */
 @Composable
 internal fun PhotosPage(
@@ -393,6 +397,7 @@ internal fun PhotosPage(
     instead: (@Composable (PaddingValues) -> Unit)? = null,
     notice: Notice? = null,
     onRefresh: suspend () -> Unit = photos.library::refresh,
+    edits: PeopleEdits = rememberPeopleEdits(photos.library),
 ) {
     val (library, view) = photos.library to photos.view
     val grid = state.grid
@@ -508,6 +513,8 @@ internal fun PhotosPage(
                 onDismiss = { adds = false },
             )
         }
+        PersonQuestions(library, edits)
+        PeopleOutcomes(edits, messages)
         val bars = with(LocalDensity.current) { if (state.views) state.viewer.barsHeight.toDp() else 0.dp }
         Messages(
             library,

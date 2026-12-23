@@ -69,6 +69,10 @@ private fun RefusedChange.text(
             "asset_not_stacked" -> R.string.refused_not_stacked
             "no_raw" -> R.string.refused_no_raw
             "move_forbidden" -> R.string.refused_move
+            "person_not_found" -> R.string.refused_person_gone
+            "face_not_found", "faces_not_found" -> R.string.refused_face_gone
+            "another_library" -> R.string.refused_other_library
+            "edit_not_found" -> R.string.refused_undo
             "shared_library_not_found", "not_a_member" -> R.string.refused_no_shared_library
             else -> R.string.refused_other
         },

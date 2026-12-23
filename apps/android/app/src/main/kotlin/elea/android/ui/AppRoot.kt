@@ -55,6 +55,10 @@ import elea.android.ui.household.SharedLibraryPage
 import elea.android.ui.household.rememberReceived
 import elea.android.ui.household.rememberUnseen
 import elea.android.ui.library.LibraryPage
+import elea.android.ui.people.LocalFaces
+import elea.android.ui.people.PeoplePage
+import elea.android.ui.people.PersonPage
+import elea.android.ui.people.rememberFaces
 import elea.android.ui.photos.CollectionPage
 import elea.android.ui.photos.MemoryPage
 import elea.android.ui.photos.PhotosTab
@@ -188,6 +192,7 @@ private fun SignedInApp(
     val photos = rememberPhotos(library, TimelineView.LIBRARY, remembers = true)
     val albums = rememberAlbums(library)
     val search = rememberSearch(library)
+    val faces = rememberFaces(library)
     val invitations by rememberReceived(library)
     val unseen by rememberUnseen(library)
     var covered by remember { mutableStateOf(false) }
@@ -196,7 +201,11 @@ private fun SignedInApp(
     var barHeight by remember { mutableStateOf(0.dp) }
     val density = LocalDensity.current
     Box(Modifier.fillMaxSize()) {
-        CompositionLocalProvider(LocalTabBarHeight provides barHeight, LocalBackup provides app.backup) {
+        CompositionLocalProvider(
+            LocalTabBarHeight provides barHeight,
+            LocalBackup provides app.backup,
+            LocalFaces provides faces,
+        ) {
             PageHost(controller, PhotosRoute, Tab.entries.map { it.route::class }) {
                 composable<PhotosRoute> { PhotosTab(photos, nav, onCover = { covered = it }) }
                 composable<AlbumsRoute> { AlbumsPage(albums, nav) }
@@ -218,6 +227,8 @@ private fun SignedInApp(
                 }
                 composable<PlacesRoute> { PlacesPage(library, nav) }
                 composable<PlaceRoute> { PlacePage(library, it.toRoute<PlaceRoute>(), nav::back) }
+                composable<PeopleRoute> { PeoplePage(library, nav) }
+                composable<PersonRoute> { PersonPage(library, it.toRoute<PersonRoute>().id, nav::back) }
                 composable<MemoryRoute> { MemoryPage(library, it.toRoute<MemoryRoute>(), nav::back) }
                 composable<SharedLibraryRoute> { SharedLibraryPage(library, nav) }
                 composable<ContributionRulesRoute> { ContributionRulesPage(library, nav) }

@@ -20,6 +20,7 @@ import elea.android.ui.FavouritesRoute
 import elea.android.ui.LibraryRoute
 import elea.android.ui.Nav
 import elea.android.ui.NoticesRoute
+import elea.android.ui.PeopleRoute
 import elea.android.ui.PlacesRoute
 import elea.android.ui.Route
 import elea.android.ui.SettingsRoute
@@ -44,6 +45,7 @@ private enum class Collection(
     @DrawableRes val icon: Int,
 ) {
     Favourites(FavouritesRoute, R.string.favourites, R.drawable.lucide_heart),
+    People(PeopleRoute, R.string.people, R.drawable.lucide_user),
     Places(PlacesRoute, R.string.places, R.drawable.lucide_map_pin),
     Archive(ArchiveRoute, R.string.archive, R.drawable.lucide_archive),
     Trash(TrashRoute, R.string.trash, R.drawable.lucide_trash),

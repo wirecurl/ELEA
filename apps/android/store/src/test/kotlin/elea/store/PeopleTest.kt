@@ -193,6 +193,24 @@ class PeopleTest {
     }
 
     @Test
+    fun `any face outside the trash can stand for a person, the largest first`() {
+        apply(
+            assets = listOf(asset(1), asset(2, trashedAt = "2024-06-02T00:00:00Z"), asset(3, archived = true)),
+            people = listOf(person(20), person(21)),
+            faces =
+                listOf(
+                    face(30, asset = 1, person = 20, size = 0.1),
+                    face(31, asset = 2, person = 20, size = 0.5),
+                    face(32, asset = 3, person = 20, size = 0.3),
+                    face(33, asset = 1, person = 21, size = 0.4),
+                    face(34, asset = 1, size = 0.4),
+                ),
+        )
+        assertEquals(listOf(32, 30), database.look { readFacesOf(it, id(20)) }.map(::faceNumber))
+        assertEquals(emptyList<Face>(), database.look { readFacesOf(it, id(22)) })
+    }
+
+    @Test
     fun `a face has another version once its picture changes`() {
         fun version() = database.look { readFaces(it, keyOf(1)) }.single().face
 

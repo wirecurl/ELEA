@@ -194,6 +194,10 @@ public class Library private constructor(
             .distinctUntilChanged()
             .flowOn(Dispatchers.IO)
 
+    /** The faces of the person with this [id] that may stand for them, the largest first. */
+    public suspend fun facesOf(id: String): List<Face> =
+        withContext(Dispatchers.IO) { database.look { readFacesOf(it, id) } }
+
     /** The faces in the asset with this [key], and again whenever they changed. */
     public fun faces(key: Long): Flow<List<SeenFace>> =
         revisions(ofPeople = true)

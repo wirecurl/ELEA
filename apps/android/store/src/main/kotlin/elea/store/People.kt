@@ -174,6 +174,20 @@ internal fun readFaces(
         key,
     ) { SeenFace(faceOf(it, 0), it.getText(6), if (it.isNull(7)) null else personOf(it, 7)) }
 
+/** The faces of the person with this [id] that may stand for them, the largest first. */
+internal fun readFacesOf(
+    connection: SQLiteConnection,
+    id: String,
+): List<Face> =
+    connection.query(
+        """
+        SELECT $FACE_COLUMNS FROM ($PEOPLE) p JOIN faces f ON f.person_id = p.id
+            JOIN assets a ON a.id = f.asset_id AND a.trashed = 0 AND a.library_id = p.library_id
+        WHERE p.id = ? ORDER BY f.width * f.height DESC, f.id
+        """,
+        id,
+    ) { faceOf(it, 0) }
+
 /** The id the server has for the face with this [key], and its version now; null when the store has no such face. */
 internal fun readFace(
     connection: SQLiteConnection,

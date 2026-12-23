@@ -1,0 +1,82 @@
+package elea.android.ui.people
+
+import elea.store.Face
+import elea.store.Guess
+import elea.store.GuessedFace
+import elea.store.People
+import elea.store.PersonSummary
+import elea.store.SeenFace
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class NamesTest {
+    private fun ids(people: List<PersonSummary>) = people.map { it.person.id }
+
+    @Test
+    fun `a name is the same whatever its case, accents and the space around it`() {
+        assertTrue(isSameName("Zoë", " zoe "))
+        assertTrue("however the accent is written", isSameName("Zoë", "Zoë"))
+        assertTrue(isSameName("JÖRG", "jörg"))
+        assertFalse(isSameName("Anna", "Annabel"))
+        assertFalse(isSameName("Anna B", "Annab"))
+    }
+
+    @Test
+    fun `finds people by a part of their name`() {
+        val people = listOf(person("Anna"), person("Zoë Hahn"), person(null, id = "x"))
+        assertEquals(listOf("Zoë Hahn"), ids(people.matching("zoe")))
+        assertEquals(listOf("Anna", "Zoë Hahn"), ids(people.matching(" AN").plus(people.matching("hahn"))).distinct())
+        assertEquals("all with a name", listOf("Anna", "Zoë Hahn"), ids(people.matching("")))
+        assertEquals(emptyList<String>(), ids(people.matching("Ben")))
+    }
+
+    @Test
+    fun `offers those with a name in the order of names, also hidden ones`() {
+        val people =
+            listOf(person("Cleo"), person("ben", hidden = true), person(null, id = "x"), person("Anna", id = "1"))
+        assertEquals(listOf("1", "ben", "Cleo"), ids(people.choices(String.CASE_INSENSITIVE_ORDER)))
+        assertEquals(listOf("ben", "Cleo"), ids(people.choices(String.CASE_INSENSITIVE_ORDER, except = "1")))
+    }
+
+    @Test
+    fun `lists the hidden ones apart, whether they have a name or not`() {
+        val groups =
+            PeopleGroups(
+                listOf(
+                    person("Anna"),
+                    person("Ben", hidden = true),
+                    person(null, id = "x"),
+                    person(null, id = "y", hidden = true),
+                ),
+            )
+        assertEquals(listOf("Anna"), ids(groups.named))
+        assertEquals(listOf("x"), ids(groups.unnamed))
+        assertEquals(listOf("Ben", "y"), ids(groups.hidden))
+    }
+
+    @Test
+    fun `tells why nobody is there`() {
+        fun absence(
+            complete: Boolean,
+            finds: Boolean?,
+            vararg people: PersonSummary,
+        ) = People(people.toList(), complete, finds).absence
+        assertEquals(NoPeople.UNKNOWN, absence(complete = false, finds = true))
+        assertEquals("they may be on their way", NoPeople.UNKNOWN, absence(complete = false, finds = false))
+        assertEquals("the server has not said", NoPeople.UNKNOWN, absence(complete = true, finds = null))
+        assertEquals(NoPeople.OFF, absence(complete = true, finds = false))
+        assertEquals(NoPeople.NONE, absence(complete = true, finds = true))
+        assertNull("those found stay when it is off", absence(complete = true, finds = false, person("Anna")))
+        assertNull(absence(complete = false, finds = null, person("Anna")))
+    }
+
+    @Test
+    fun `a face in two versions is wanted in the later one`() {
+        val wanted = wantedOf(listOf(Face(1, version = 1), Face(2, version = 1), Face(1, version = 2)))
+        assertEquals(listOf(1L, 2L), wanted.keys.toList())
+        assertEquals(listOf(2, 1), wanted.versions.toList())
+    }
+}

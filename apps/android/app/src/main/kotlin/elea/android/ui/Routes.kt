@@ -1,7 +1,9 @@
 package elea.android.ui
 
+import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavHostController
+import androidx.navigation.toRoute
 import elea.android.ui.settings.Licence
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -40,6 +42,15 @@ data class PlaceRoute(
     val city: String,
     val region: String?,
     val countryCode: String,
+) : Route
+
+@Serializable
+data object PeopleRoute : Route
+
+/** A person, by their [id]. */
+@Serializable
+data class PersonRoute(
+    val id: String,
 ) : Route
 
 /** The memory of a [day], as ISO writes it, in an earlier [year] and the libraries of a scope, by its key. */
@@ -117,6 +128,13 @@ class Nav(
 
     /** Opens a page above the current one. Tapping twice does not open it twice. */
     fun open(route: Route) = controller.navigate(route) { launchSingleTop = true }
+
+    /** Opens the page of a person, also above that of another one, where [open] would take its place. */
+    fun openPerson(id: String) {
+        val current = controller.currentBackStackEntry
+        val isOpen = current?.destination?.hasRoute<PersonRoute>() == true && current.toRoute<PersonRoute>().id == id
+        if (!isOpen) controller.navigate(PersonRoute(id))
+    }
 
     /** Switches to a tab, which keeps its place while another one is open. Back leads to the first tab. */
     fun tab(
