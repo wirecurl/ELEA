@@ -11,6 +11,7 @@ import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '
 import { Spinner } from '@/components/ui/spinner'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
+import { PictureNote } from '@/components/viewer/picture-note'
 import { shownResource } from '@/components/viewer/resource'
 import { useMediaQuery } from '@/hooks/use-media-query'
 import { isNeutral } from '@/lib/adjustments'
@@ -53,7 +54,7 @@ import { EditorCanvas } from './editor-canvas'
 import { Histogram } from './histogram'
 import { LightControls } from './light-controls'
 import { LookControls } from './look-controls'
-import { useHold } from './use-hold'
+import { PEEK_KEY, usePeek } from './use-peek'
 import { useLut } from './use-lut'
 import { usePhotoEdits } from './use-photo-edits'
 import { usePreviewSource } from './use-preview-source'
@@ -150,7 +151,7 @@ function Editor({
   const [preview, setPreview] = useState<Preview | 'failed'>()
   const [session, setSession] = useState<Session>()
   const [part, setPart] = useState<Part>('crop')
-  const [comparing, setComparing] = useState(false)
+  const [compares, setComparing] = useState(false)
   const [showsHistory, setShowsHistory] = useState(history)
   const wide = useMediaQuery('(min-width: 1280px)')
   const edits = usePhotoEdits()
@@ -168,10 +169,14 @@ function Editor({
   const picture = useMemo(() => image && smallPicture(image, COUNTED_PIXELS), [image])
   const source = usePreviewSource(image, size)
   const disabled = !draft
+  const comparing = compares && ready !== undefined
+  const peek = usePeek(comparing, setComparing)
 
   const update = (next: Session) => {
     if (!size || edits.pending) return
     setSession(next)
+    // What is changed has to be seen.
+    setComparing(false)
     onUnsaved(!sameEdit(settingsOf(current(next).draft, size), before))
   }
   const change = (make: (draft: Draft, size: Size) => Draft | Change, subject?: string) => {
@@ -207,6 +212,7 @@ function Editor({
     if (command && event.key.toLowerCase() === 'z') (event.shiftKey ? redo : undo)()
     else if (command && event.key === 'y') redo()
     else if (command) return
+    else if (peek.onKey(event)) return
     else if (event.key === 'r') change((held) => turn(held, 1))
     else if (event.key === 'R') change((held) => turn(held, 3))
     else if (event.key === 'm') change(mirror)
@@ -265,8 +271,7 @@ function Editor({
         />
         <Compare
           label={part === 'crop' ? m.edit_compare() : m.edit_compare_colour()}
-          comparing={comparing}
-          onCompare={setComparing}
+          button={peek.button}
           disabled={!ready}
         />
         <ActionButton
@@ -305,7 +310,7 @@ function Editor({
               </div>
             </SheetContent>
           </Sheet>
-          <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+          <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
             <EditorCanvas
               assetId={assetId}
               draft={draft}
@@ -321,6 +326,11 @@ function Editor({
               onChange={(next) => change(() => next, 'crop')}
               onSettle={settle}
             />
+            <div className="pointer-events-none absolute inset-x-0 top-3 flex justify-center px-3">
+              <PictureNote>
+                {comparing && (part === 'crop' ? m.viewer_original() : m.edit_without_colour())}
+              </PictureNote>
+            </div>
             <p role="status" className="min-h-5 shrink-0 text-center text-xs text-muted-foreground tabular-nums">
               {lut === 'failed'
                 ? m.edit_look_missing()
@@ -374,29 +384,33 @@ const NEUTRAL: Adjustments = {}
 const PANEL =
   'flex min-h-0 flex-col gap-3 overflow-y-auto p-3 pb-[max(--spacing(3),env(safe-area-inset-bottom))] lg:p-4'
 
-/** Shows the photo without its edit for as long as it is held. */
+/** Switches to the photo without its edit, or shows it for as long as it is held. */
 function Compare({
   label,
-  comparing,
-  onCompare,
+  button,
   disabled,
 }: {
   label: string
-  comparing: boolean
-  onCompare: (comparing: boolean) => void
+  button: ReturnType<typeof usePeek>['button']
   disabled: boolean
 }) {
-  const hold = useHold(comparing, onCompare)
   return (
     <Tooltip>
       <TooltipTrigger
         render={
-          <Button variant="ghost" size="icon" aria-label={label} disabled={disabled} className="touch-none" {...hold} />
+          <Button
+            variant="ghost"
+            size="icon"
+            aria-label={label}
+            disabled={disabled}
+            className="touch-none aria-pressed:bg-muted"
+            {...button}
+          />
         }
       >
         <SquareSplitHorizontalIcon />
       </TooltipTrigger>
-      <TooltipContent>{label}</TooltipContent>
+      <TooltipContent>{m.peek_hint({ label, key: PEEK_KEY })}</TooltipContent>
     </Tooltip>
   )
 }

@@ -16,6 +16,17 @@ interface Zoom {
   view: View
   /** Whether the change eases in, as one from a key or a double click does, rather than following a gesture. */
   eased: boolean
+  /** Whether it is the view of the photo's other picture. */
+  other: boolean
+  /** The view of the picture before, and the one it became, which goes back to it exactly unless moved since. */
+  left?: { from: View; to: View }
+}
+
+/** Another picture of the same photo, such as its original, which shows the same part of it. */
+export interface OtherPicture {
+  shown: boolean
+  /** The view of the other picture that shows what `view` shows of the edited one, or the other way round. */
+  convert: (view: View, toOther: boolean) => View
 }
 
 /**
@@ -23,7 +34,8 @@ interface Zoom {
  * double click or tap goes close up and back, a drag pans while zoomed, and `+`, `-` and `0` zoom at the centre and
  * back to fitting. Each asset starts fitting; `frame` is the stage and the photo's proportions, `undefined` while
  * they are unknown or the asset cannot zoom. The stage is there once `present`. While something `drawsOn` the photo,
- * a single pointer is its own, and only two fingers move the photo.
+ * a single pointer is its own, and only two fingers move the photo. Switching to the photo's `other` picture keeps the
+ * part of it that shows.
  */
 export function useZoom(
   stage: RefObject<HTMLElement | null>,
@@ -31,23 +43,31 @@ export function useZoom(
   assetId: string,
   frame: Frame | undefined,
   drawsOn = false,
+  other?: OtherPicture,
 ) {
-  const [zoom, setZoom] = useState<Zoom>({ assetId, view: FIT, eased: false })
+  const [zoom, setZoom] = useState<Zoom>({ assetId, view: FIT, eased: false, other: false })
   const view = zoom.assetId === assetId && frame ? zoom.view : FIT
-  const latest = useRef({ assetId, frame })
+  const onOther = other?.shown ?? false
+  if (zoom.assetId === assetId && zoom.other !== onOther) {
+    const to = zoom.left?.to === zoom.view ? zoom.left.from : (other?.convert(zoom.view, onOther) ?? FIT)
+    setZoom({ assetId, view: to, eased: false, other: onOther, left: { from: zoom.view, to } })
+  }
+  const latest = useRef({ assetId, frame, onOther })
   useEffect(() => {
-    latest.current = { assetId, frame }
+    latest.current = { assetId, frame, onOther }
   })
   const pointers = useRef(new Map<number, { x: number; y: number }>())
   const lastPointer = useRef('')
 
   const change = useCallback((next: (view: View, frame: Frame) => View, eased: boolean) => {
-    const { assetId: shown, frame: current } = latest.current
+    const { assetId: shown, frame: current, onOther: other } = latest.current
     if (!current) return
     setZoom((zoomed) => ({
+      ...(zoomed.assetId === shown && { left: zoomed.left }),
       assetId: shown,
       view: next(zoomed.assetId === shown ? zoomed.view : FIT, current),
       eased,
+      other,
     }))
   }, [])
 

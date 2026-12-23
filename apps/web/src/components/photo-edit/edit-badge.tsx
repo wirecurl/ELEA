@@ -4,27 +4,25 @@ import { Button } from '@/components/ui/button'
 import { Spinner } from '@/components/ui/spinner'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { GLASS } from '@/components/viewer/toolbar-button'
-import type { AssetEdit } from '@/lib/api/schema.gen'
+import type { EditState } from '@/lib/api/schema.gen'
 import { m } from '@/paraglide/messages'
 
-import { useHold } from './use-hold'
+import { PEEK_KEY, type usePeek } from './use-peek'
 
 const BADGE = `${GLASS} h-10 min-w-0 rounded-full px-3 text-xs font-semibold`
 
-/** Says that a photo is edited, or why it does not show its edit; held, it shows the photo without it. */
+/** Says that a photo is edited, or why it does not show its edit; it switches to the original, or shows it while held. */
 export function EditBadge({
-  edit,
-  comparing,
-  onCompare,
+  state,
+  button,
 }: {
-  edit: AssetEdit
-  comparing: boolean
-  onCompare: (comparing: boolean) => void
+  /** That of an edit made here; an edited photo may also have arrived as one. */
+  state: EditState | undefined
+  button: ReturnType<typeof usePeek>['button']
 }) {
-  const hold = useHold(comparing, onCompare)
-  if (edit.state !== 'ready') {
+  if (state && state !== 'ready') {
     const [Icon, text] =
-      edit.state === 'pending' ? [Spinner, m.viewer_edit_pending()] : [TriangleAlertIcon, m.viewer_edit_failed()]
+      state === 'pending' ? [Spinner, m.viewer_edit_pending()] : [TriangleAlertIcon, m.viewer_edit_failed()]
     return (
       <p role="status" className={`${BADGE} flex items-center gap-1.5`}>
         <Icon aria-hidden className="size-4 shrink-0" />
@@ -39,15 +37,15 @@ export function EditBadge({
           <Button
             variant="ghost"
             aria-label={`${m.viewer_edited()}: ${m.edit_compare()}`}
-            className={`${BADGE} touch-none`}
-            {...hold}
+            className={`${BADGE} touch-none aria-pressed:bg-primary aria-pressed:text-primary-foreground`}
+            {...button}
           />
         }
       >
         <SlidersHorizontalIcon aria-hidden />
         {m.viewer_edited()}
       </TooltipTrigger>
-      <TooltipContent>{m.edit_compare()}</TooltipContent>
+      <TooltipContent>{m.peek_hint({ label: m.edit_compare(), key: PEEK_KEY })}</TooltipContent>
     </Tooltip>
   )
 }

@@ -272,15 +272,16 @@ describe('names on a photo', () => {
       edit: edited('a-1'),
     })
     const badge = within(viewer).getByRole('button', { name: `${m.viewer_edited()}: ${m.edit_compare()}` })
-    const hold = async (during: () => void) => {
-      await user.pointer({ keys: '[MouseLeft>]', target: badge })
-      during()
-      await user.pointer({ keys: '[/MouseLeft]', target: badge })
-    }
-    await hold(() => expect(viewer.querySelector('[data-face-hint]')).toBeNull())
+    const original = viewer.querySelector('img[data-viewer-original]')
+    fireEvent.load(original ?? viewer)
+    await user.click(badge)
+    await waitFor(() => expect(viewer.querySelector('[data-face-hint]')).toBeNull())
+    await user.click(badge)
     expect(viewer.querySelector('[data-face-hint]')).not.toBeNull()
     await user.keyboard('n')
-    await hold(() => expect(screen.queryByRole('toolbar', { name: m.face_tags() })).toBeNull())
+    await user.keyboard('o')
+    expect(screen.queryByRole('toolbar', { name: m.face_tags() })).toBeNull()
+    await user.keyboard('o')
     expect(tags().getByRole('button', { name: 'Anna' })).toBeTruthy()
   })
 

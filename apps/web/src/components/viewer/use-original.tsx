@@ -1,0 +1,106 @@
+import { cn } from 'cn'
+import { useEffect, useMemo, useState } from 'react'
+
+import { usePeek } from '@/components/photo-edit/use-peek'
+import type { Asset } from '@/lib/api/schema.gen'
+import type { Size } from '@/lib/photo-edit'
+import { cutOf, wholeOf } from '@/lib/picture-cut'
+import { m } from '@/paraglide/messages'
+
+import { PictureNote } from './picture-note'
+import { originalPictures } from './resource'
+
+/** How long a note stays that no other picture can be shown. */
+export const NOTE_MS = 3000
+
+/**
+ * The original of a photo in place of its edit, for a glance or until switched back: with a button by `peek.button`
+ * or with the key O. It is loaded ahead, and what shows stays until it is there. A photo that is its own original
+ * answers with a note.
+ */
+export function useOriginal(assetId: string, asset: Asset | undefined) {
+  const [asked, setAsked] = useState<{ assetId: string; edit?: string; on: boolean }>()
+  const [loads, setLoads] = useState<ReadonlyMap<string, Size | 'failed'>>(new Map())
+  const photo = asset?.kind === 'image' ? asset : undefined
+  const pictures = useMemo(() => (photo ? originalPictures(photo) : []), [photo])
+  const picture = pictures.find(({ url }) => loads.get(url) !== 'failed')
+  const loaded = picture && loads.get(picture.url)
+  const size = loaded === 'failed' ? undefined : loaded
+  const edit = photo?.edit?.rendering?.id
+  // Another photo, or another edit of it, is there to be seen itself.
+  if (asked && (asked.assetId !== assetId || (photo && asked.edit !== edit))) setAsked(undefined)
+  const on = photo !== undefined && asked !== undefined && asked.on
+  const noting = on && !picture
+
+  useEffect(() => {
+    if (!noting) return
+    const timer = setTimeout(() => setAsked(undefined), NOTE_MS)
+    return () => clearTimeout(timer)
+  }, [noting])
+
+  const setOn = (next: boolean) => {
+    // A note is there to be read, however short the press was.
+    if (!photo || noting) return
+    // One that failed gets another try.
+    if (next && !picture && pictures.length > 0) setLoads(new Map())
+    setAsked({ assetId, edit, on: next })
+  }
+  const peek = usePeek(on, setOn)
+  const settle = (url: string, load: Size | 'failed') => setLoads((current) => new Map(current).set(url, load))
+
+  const shown = on && picture && size ? { picture, size } : undefined
+  const settings = photo?.edit?.rendering ? photo.edit.settings : undefined
+  return {
+    /** Whether the photo shows other than as it was taken. */
+    exists: pictures.length > 0,
+    on: on && !noting,
+    shown: shown !== undefined,
+    peek,
+    /** Says whether it took the key: a video has no other picture. */
+    onKey: (event: Parameters<typeof peek.onKey>[0]) => photo !== undefined && peek.onKey(event),
+    /** How it lies in the photo beside the edited picture, once it has loaded. */
+    comparison:
+      picture && size
+        ? {
+            shown: shown !== undefined,
+            aspect: size.width / size.height,
+            full: picture.full,
+            cut: wholeOf(size),
+            editedCut: settings ? cutOf(settings, size) : wholeOf(size),
+          }
+        : undefined,
+    image: picture && (
+      <img
+        key={picture.url}
+        src={picture.url}
+        alt=""
+        draggable={false}
+        data-viewer-original
+        // Painted in the frame it is switched to, not a moment later.
+        decoding="sync"
+        fetchPriority="low"
+        onLoad={({ currentTarget }) => {
+          const natural = { width: currentTarget.naturalWidth, height: currentTarget.naturalHeight }
+          const done = () => settle(picture.url, natural)
+          void currentTarget.decode().then(done, done)
+        }}
+        onError={() => settle(picture.url, 'failed')}
+        className={cn('absolute inset-0 size-full object-contain', !shown && 'invisible')}
+      />
+    ),
+    note: (
+      <PictureNote loading={on && picture !== undefined && !shown}>
+        {on &&
+          (shown
+            ? shown.picture.editedBefore
+              ? m.viewer_unedited()
+              : m.viewer_original()
+            : picture
+              ? m.viewer_original_loading()
+              : pictures.length > 0
+                ? m.viewer_original_unshowable()
+                : m.viewer_original_same())}
+      </PictureNote>
+    ),
+  }
+}

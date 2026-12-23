@@ -475,9 +475,10 @@ export const thumbnailUrl = (id: string, version?: string | null) => versioned(`
 /** A JPEG that fits 2048 px; answers 404 while it is being made. */
 export const previewUrl = (id: string, version?: string | null) => versioned(`${assetPath(id)}/preview`, version)
 
-/** The thumbnail and preview of the photo without its edit. */
+/** The thumbnail and preview of the photo without its edit; what they show changes with the file the asset shows. */
 export const uneditedThumbnailUrl = (id: string) => `${assetPath(id)}/thumbnail?unedited=true`
-export const uneditedPreviewUrl = (id: string) => `${assetPath(id)}/preview?unedited=true`
+export const uneditedPreviewUrl = (id: string, version?: string) =>
+  `${assetPath(id)}/preview?unedited=true${version ? `&v=${encodeURIComponent(version)}` : ''}`
 
 export const originalUrl = (id: string, resourceId: string) =>
   `${assetPath(id)}/resources/${encodeURIComponent(resourceId)}/original`

@@ -20,7 +20,7 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { isApiError } from '@/lib/api/client'
-import { assetQuery, originalUrl, uneditedPreviewUrl } from '@/lib/api/endpoints'
+import { assetQuery, originalUrl } from '@/lib/api/endpoints'
 import { errorMessage } from '@/lib/api/errors'
 import type { Asset, TimelineAsset } from '@/lib/api/schema.gen'
 import { formatWallClock } from '@/lib/format'
@@ -37,6 +37,7 @@ import { type Neighbour, ViewerSurface } from './surface'
 import { GLASS, ToolbarButton } from './toolbar-button'
 import { useFaceTools } from './use-face-tools'
 import { useLivePhoto } from './use-live-photo'
+import { useOriginal } from './use-original'
 import { type StackOf, useStack } from './use-stack'
 
 const actionAsset = (asset: Asset) => ({
@@ -83,15 +84,13 @@ export function ViewerFrame({
   const listed = current ?? stacked.current
   const live = useLivePhoto(assetId, asset.data?.livePhoto ?? false)
 
-  const edit = asset.data?.edit
-  const [compared, setCompared] = useState<{ assetId: string; aspect?: number }>()
-  const unedited = compared?.assetId === assetId && edit ? compared : undefined
+  const original = useOriginal(assetId, asset.data)
 
   const faces = useFaceTools(asset.data, {
     image: (asset.data?.kind ?? listed?.kind) === 'image',
     // Its motion covers the still once its video is there, not while it is prepared or when it fails.
     still: !live || live.motion === 'still' || live.state.status !== 'ready',
-    compared: unedited !== undefined,
+    compared: original.shown,
   })
 
   // The neighbours while the asset was in the grid: an archived asset leaves it before the change is confirmed.
@@ -107,7 +106,8 @@ export function ViewerFrame({
   const actions = useRef<AssetActionsHandle>(null)
 
   const onKey = (event: KeyboardEvent) => {
-    if (event.key === 'i') setInfoOpen((open) => !open)
+    if (original.onKey(event)) live?.stop()
+    else if (event.key === 'i') setInfoOpen((open) => !open)
     else if (event.key === 'f') actions.current?.toggleFavourite()
     else if (event.key === 'e') actions.current?.edit()
     else if (event.key === 'r') actions.current?.turn(1)
@@ -126,7 +126,7 @@ export function ViewerFrame({
   const label = asset.data?.capture
     ? m.viewer_title_dated({ kind, date: formatWallClock(asset.data.capture.local) })
     : kind
-  const full = asset.data && zoomOriginal(asset.data)
+  const edited = original.exists || asset.data?.edit != null
   const raw = listed?.raw ?? asset.data?.resources.some((resource) => resource.cameraRaw)
 
   return (
@@ -134,17 +134,14 @@ export function ViewerFrame({
       label={label}
       assetId={assetId}
       aspect={
-        unedited?.aspect ??
         listed?.aspectRatio ??
         (asset.data?.width && asset.data.height ? asset.data.width / asset.data.height : undefined)
       }
       zoomable={(asset.data?.kind ?? listed?.kind) === 'image'}
       mediaControls={(asset.data?.kind ?? listed?.kind) === 'video'}
-      original={
-        unedited || !full
-          ? undefined
-          : { url: originalUrl(assetId, full.resourceId), width: full.width, height: full.height }
-      }
+      original={asset.data && zoomOriginal(asset.data)}
+      comparison={original.comparison}
+      note={original.note}
       tileId={gridId}
       ground={ground}
       previous={previous}
@@ -153,15 +150,9 @@ export function ViewerFrame({
       onClose={onClose}
       onKey={onKey}
       badges={
-        (live || raw || edit) && (
+        (live || raw || edited) && (
           <>
-            {edit && (
-              <EditBadge
-                edit={edit}
-                comparing={unedited !== undefined}
-                onCompare={(comparing) => setCompared(comparing ? { assetId } : undefined)}
-              />
-            )}
+            {edited && <EditBadge state={asset.data?.edit?.state} button={original.peek.button} />}
             {live && <LiveBadge live={live} />}
             {raw && (
               <Badge className={`${GLASS} h-10 rounded-full px-3 font-semibold text-foreground`}>{m.tile_raw()}</Badge>
@@ -241,18 +232,10 @@ export function ViewerFrame({
           live={live}
           still={
             <>
-              <Stage assetId={assetId} version={listed?.thumbhash} />
-              {unedited && (
-                <img
-                  src={uneditedPreviewUrl(assetId)}
-                  alt=""
-                  draggable={false}
-                  onLoad={({ currentTarget: { naturalWidth, naturalHeight } }) =>
-                    setCompared((current) => current && { ...current, aspect: naturalWidth / naturalHeight })
-                  }
-                  className={cn('absolute inset-0 size-full object-contain', !unedited.aspect && 'invisible')}
-                />
-              )}
+              <div className={cn('size-full', original.shown && 'invisible')}>
+                <Stage assetId={assetId} version={listed?.thumbhash} />
+              </div>
+              {original.image}
             </>
           }
         />

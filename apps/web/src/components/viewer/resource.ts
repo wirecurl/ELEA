@@ -1,3 +1,4 @@
+import { originalUrl, uneditedPreviewUrl } from '@/lib/api/endpoints'
 import type { Asset, AssetResource, ResourceRole } from '@/lib/api/schema.gen'
 import { DECODED } from '@/lib/zoom'
 import { m } from '@/paraglide/messages'
@@ -45,15 +46,67 @@ export function shownResource(asset: Asset): AssetResource | undefined {
   )[0]
 }
 
+/** The size of a photo a browser shows, in a file it decodes. */
+export interface FullSize {
+  url: string
+  width: number
+  height: number
+}
+
+function fullSize(asset: Asset, file: AssetResource | undefined, width = file?.width, height = file?.height) {
+  if (asset.kind !== 'image' || !file?.mimeType || !DECODED.has(file.mimeType) || !width || !height) return undefined
+  return { url: originalUrl(asset.id, file.id), width, height }
+}
+
 /**
  * The file a zoomed photo shows past its preview: the server's picture of its edit, else the one it shows, when the
  * browser decodes it and its size is known. Videos, RAW files and HEIC stay at their preview.
  */
-export function zoomOriginal(asset: Asset) {
+export function zoomOriginal(asset: Asset): FullSize | undefined {
   const edited = asset.edit?.rendering
-  if (edited) return { resourceId: edited.id, width: edited.width, height: edited.height }
+  if (edited) return { url: originalUrl(asset.id, edited.id), width: edited.width, height: edited.height }
+  return fullSize(asset, shownResource(asset), asset.width, asset.height)
+}
+
+const byArrival = (a: AssetResource, b: AssetResource) => (a.id < b.id ? -1 : 1)
+
+/** The photo as it was taken, when the asset shows what a phone or another program made of it since. */
+export function untouchedResource(asset: Asset): AssetResource | undefined {
   const shown = shownResource(asset)
-  if (asset.kind !== 'image' || !shown?.mimeType || !DECODED.has(shown.mimeType) || !asset.width || !asset.height)
-    return undefined
-  return { resourceId: shown.id, width: asset.width, height: asset.height }
+  // The RAW of a pair is chosen as such, and is as the camera took it.
+  if (asset.kind !== 'image' || !shown || shown.cameraRaw) return undefined
+  const photos = asset.resources.filter(({ role, id }) => role === 'photo' && id !== shown.id).toSorted(byArrival)
+  const processed = photos.find(({ cameraRaw }) => !cameraRaw)
+  if (shown.role === 'fullSizePhoto') return processed ?? photos[0]
+  return processed && processed.id < shown.id ? processed : undefined
+}
+
+export interface OriginalPicture {
+  url: string
+  /** Its file for a close look, when that is another one. */
+  full?: FullSize
+  /** Only without what was edited here: an edit from before is still in it. */
+  editedBefore: boolean
+}
+
+/**
+ * The pictures to show as the original of a photo, best first, as a browser may not decode the first: the untouched
+ * photo, then the one without the edit made here. Empty when the photo shows as it was taken, which for a RAW pair is
+ * the file it shows and for a Live Photo its still.
+ */
+export function originalPictures(asset: Asset): OriginalPicture[] {
+  const shown = shownResource(asset)
+  const untouched = untouchedResource(asset)
+  return [
+    ...(untouched ? [{ url: originalUrl(asset.id, untouched.id), editedBefore: false }] : []),
+    ...(asset.edit?.rendering
+      ? [
+          {
+            url: uneditedPreviewUrl(asset.id, shown?.id),
+            full: fullSize(asset, shown),
+            editedBefore: untouched !== undefined,
+          },
+        ]
+      : []),
+  ]
 }

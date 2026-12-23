@@ -17,6 +17,7 @@ import { useMediaUrls } from '@/components/media-urls'
 import { RevealContext } from '@/components/timeline/reveal'
 import { useSize } from '@/hooks/use-size'
 import type { TimelineAsset } from '@/lib/api/schema.gen'
+import { type Cut, viewBetween } from '@/lib/picture-cut'
 import { FIT, needsOriginal, placement, zoomTransform } from '@/lib/zoom'
 import { m } from '@/paraglide/messages'
 
@@ -26,6 +27,7 @@ import { DOUBLE_TAP_MS, isDoubleTap, type Sample } from './gestures'
 import { Ground } from './ground'
 import { offsetOf, type Rect, SLIDE_GAP, slideStart, viewerMotion } from './motion'
 import { GLASS, ToolbarButton } from './toolbar-button'
+import type { FullSize } from './resource'
 import { useSwipe } from './use-swipe'
 import { useTileMotion } from './use-tile-motion'
 import { useZoom } from './use-zoom'
@@ -39,6 +41,16 @@ const SWIPED = 'pointer-coarse:not-focus-within:sr-only'
 
 /** The keys the stack's strip and the names on the photo take for themselves. */
 const STRIP_KEYS = new Set(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End', 'Enter', ' '])
+
+/** The original of an edited photo, which shows in its place while asked for. */
+export interface Comparison {
+  shown: boolean
+  aspect: number
+  full?: FullSize
+  /** How it and the edited picture are cut from the photo. */
+  cut: Cut
+  editedCut: Cut
+}
 
 /** An asset beside the one shown, to step to. */
 export type Neighbour = Pick<TimelineAsset, 'id' | 'thumbhash'>
@@ -54,6 +66,7 @@ export function ViewerSurface({
   zoomable = false,
   mediaControls = false,
   original,
+  comparison,
   tileId,
   ground,
   previous,
@@ -65,6 +78,7 @@ export function ViewerSurface({
   actions,
   info,
   footer,
+  note,
   panel,
   panelOpen = false,
   marks,
@@ -81,7 +95,9 @@ export function ViewerSurface({
   /** The asset has controls of its own at its foot, as a video does, which stay clear of the viewer's there. */
   mediaControls?: boolean
   /** The photo at its full size, in a format the browser shows, which replaces the preview once zoomed past it. */
-  original?: { url: string; width: number; height: number }
+  original?: FullSize
+  /** The other picture of the photo; the caller renders it among `children`. */
+  comparison?: Comparison
   /** The asset the grid shows for it, which the grid brings into view once the viewer closes. */
   tileId: string
   /** The image whose colours make the ground. */
@@ -101,6 +117,8 @@ export function ViewerSurface({
   info?: ReactNode
   /** Above the foot, such as the strip of a stack. */
   footer?: ReactNode
+  /** Which picture of the photo shows; it stays while the controls hide. */
+  note?: ReactNode
   /** Over the photo at its side from md up, under it on phones, while `panelOpen`. */
   panel?: ReactNode
   panelOpen?: boolean
@@ -133,10 +151,28 @@ export function ViewerSurface({
   const footing = useFooting(stage, actionsSlot, footerSlot, mediaControls && present)
   const room = box && { width: box.width, height: Math.max(box.height - footing, 0) }
   const loaded = useLoadedAspect(frame, assetId, present)
-  const shape = aspect ?? loaded
+  const edited = aspect ?? loaded
+  const shape = comparison?.shown ? comparison.aspect : edited
   const photoBox = shape && room ? boxOf(placement(FIT, { ...room, aspect: shape })) : undefined
   const zoomFrame = zoomable && shape && box ? { ...box, aspect: shape } : undefined
-  const zoom = useZoom(stage, present, assetId, zoomFrame, tool !== undefined)
+  const zoom = useZoom(
+    stage,
+    present,
+    assetId,
+    zoomFrame,
+    tool !== undefined,
+    comparison && {
+      shown: comparison.shown,
+      convert: (view, toOriginal) => {
+        if (!box || !edited) return FIT
+        const [from, to] = [
+          { cut: comparison.editedCut, frame: { ...box, aspect: edited } },
+          { cut: comparison.cut, frame: { ...box, aspect: comparison.aspect } },
+        ] as const
+        return toOriginal ? viewBetween(view, from, to) : viewBetween(view, to, from)
+      },
+    },
+  )
   const zoomed = zoomFrame && zoomTransform(zoom.view, zoomFrame)
   const shown: ShownPhoto | undefined = zoomFrame && {
     photo: placement(zoom.view, zoomFrame),
@@ -148,9 +184,11 @@ export function ViewerSurface({
   useEffect(() => {
     if (document.activeElement === document.body) popup.current?.focus()
   })
-  const detailed = Boolean(
-    original && zoomFrame && needsOriginal(zoom.view, zoomFrame, original, window.devicePixelRatio || 1),
-  )
+  const isDetailed = (full: FullSize | undefined) =>
+    full !== undefined &&
+    zoomFrame !== undefined &&
+    needsOriginal(zoom.view, zoomFrame, full, window.devicePixelRatio || 1)
+  const compares = comparison?.shown ?? false
   const leave = useTileMotion(
     { stage, frame, photo, ground: groundLayer, controls: overlay, panel: panelLayer },
     // It comes in once the stage is measured, which happens before it is painted.
@@ -339,7 +377,16 @@ export function ViewerSurface({
                       }
                     >
                       {children}
-                      {original && <Original key={original.url} url={original.url} wanted={detailed} />}
+                      {original && (
+                        <Original key={original.url} url={original.url} wanted={!compares && isDetailed(original)} />
+                      )}
+                      {comparison?.full && (
+                        <Original
+                          key={comparison.full.url}
+                          url={comparison.full.url}
+                          wanted={compares && isDetailed(comparison.full)}
+                        />
+                      )}
                     </div>
                   </div>
                   {marks && shown && photoBox && (
@@ -356,6 +403,11 @@ export function ViewerSurface({
               </div>
               {working && tool(shown)}
             </div>
+            {note && (
+              <div className="pointer-events-none absolute inset-x-0 top-16 flex justify-center px-3 md:group-data-[panel=open]/viewer:pr-86 lg:group-data-[panel=open]/viewer:pr-102">
+                {note}
+              </div>
+            )}
             {/* From md up the info floats over the photo at its side; the controls keep clear of its width and insets. */}
             <div
               ref={overlay}
@@ -569,7 +621,12 @@ function useLoadedAspect(element: RefObject<HTMLElement | null>, assetId: string
     const target = element.current
     if (!target) return
     const take = (image: EventTarget | null) => {
-      if (image instanceof HTMLImageElement && image.naturalWidth > 0 && image.naturalHeight > 0)
+      if (
+        image instanceof HTMLImageElement &&
+        image.dataset.viewerOriginal === undefined &&
+        image.naturalWidth > 0 &&
+        image.naturalHeight > 0
+      )
         setLoaded((current) =>
           current?.assetId === assetId ? current : { assetId, aspect: image.naturalWidth / image.naturalHeight },
         )

@@ -24,6 +24,8 @@ import {
 } from '@/test/photo-editor'
 import { detail } from '@/test/timeline'
 
+import { HOLD_MS } from './use-peek'
+
 editorEnvironment()
 
 describe('the photo editor', () => {
@@ -341,20 +343,29 @@ describe('the photo editor', () => {
     expect(within(editor).getByRole('button', { name: m.ui_save() }).hasAttribute('disabled')).toBe(true)
   })
 
-  it('shows the original for as long as the button is held', async () => {
+  it('switches to the original with its button or O, and shows it for as long as either is held', async () => {
     api(edited())
     const { user } = renderApp('/photos/a')
     const editor = await openEditor(user)
     const compare = within(editor).getByRole('button', { name: m.edit_compare() })
     const crop = () => within(editor).queryByRole('slider', { name: m.edit_crop() })
+    const held = () => act(() => new Promise((resolve) => setTimeout(resolve, HOLD_MS)))
+
+    await user.click(compare)
+    expect(crop()).toBeNull()
+    expect(within(editor).getAllByRole('status')[0]?.textContent).toBe(m.viewer_original())
+    await user.click(compare)
+    expect(crop()).toBeTruthy()
 
     await user.pointer({ keys: '[MouseLeft>]', target: compare })
+    await held()
     expect(crop()).toBeNull()
     await user.pointer({ keys: '[/MouseLeft]', target: compare })
     expect(crop()).toBeTruthy()
 
     compare.focus()
     await user.keyboard('{ >}')
+    await held()
     expect(crop()).toBeNull()
     await user.keyboard('{/ }')
     expect(crop()).toBeTruthy()
@@ -363,6 +374,26 @@ describe('the photo editor', () => {
     expect(crop()).toBeNull()
     act(() => compare.click())
     expect(crop()).toBeTruthy()
+
+    await user.keyboard('o')
+    expect(crop()).toBeNull()
+    await user.keyboard('o')
+    expect(crop()).toBeTruthy()
+    await user.keyboard('{o>}')
+    await held()
+    expect(crop()).toBeNull()
+    await user.keyboard('{/o}')
+    expect(crop()).toBeTruthy()
+  })
+
+  it('shows what is changed while the original does', async () => {
+    api(edited())
+    const { user } = renderApp('/photos/a')
+    const editor = await openEditor(user)
+    await user.keyboard('o')
+    expect(within(editor).queryByRole('slider', { name: m.edit_crop() })).toBeNull()
+    await user.keyboard('r')
+    expect(within(editor).getByRole('slider', { name: m.edit_crop() })).toBeTruthy()
   })
 })
 
@@ -381,19 +412,6 @@ describe('an edited photo in the viewer', () => {
       [m.viewer_download_edited(), '/api/assets/a/resources/a-edited/original'],
       ['a.jpg', '/api/assets/a/resources/a-r/original'],
     ])
-  })
-
-  it('shows the photo without its edit while its badge is held', async () => {
-    api(edited())
-    const { user } = renderApp('/photos/a')
-    const dialog = await viewer()
-    const badge = within(dialog).getByRole('button', { name: `${m.viewer_edited()}: ${m.edit_compare()}` })
-    const original = () => dialog.querySelector('img[src="/api/assets/a/preview?unedited=true"]')
-
-    await user.pointer({ keys: '[MouseLeft>]', target: badge })
-    expect(original()).toBeTruthy()
-    await user.pointer({ keys: '[/MouseLeft]', target: badge })
-    expect(original()).toBeNull()
   })
 
   it.each([

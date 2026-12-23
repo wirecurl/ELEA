@@ -4,7 +4,7 @@ import type { AssetResource } from '@/lib/api/schema.gen'
 import { UNEDITED } from '@/lib/photo-edit'
 import { detail, entry } from '@/test/timeline'
 
-import { shownResource, zoomOriginal } from './resource'
+import { originalPictures, shownResource, untouchedResource, zoomOriginal } from './resource'
 
 const photo = detail(entry('p', '2024-06'))
 const [jpeg] = photo.resources
@@ -45,7 +45,7 @@ describe('the file an asset shows', () => {
 describe('the original a zoomed photo shows', () => {
   it('is the file it shows, at the size the asset is shown', () => {
     expect(zoomOriginal({ ...photo, resources: [...photo.resources, edit] })).toEqual({
-      resourceId: 'p-edit',
+      url: '/api/assets/p/resources/p-edit/original',
       width: 3000,
       height: 2000,
     })
@@ -56,7 +56,7 @@ describe('the original a zoomed photo shows', () => {
     const rendering = { id: 'p-drawn', width: 2000, height: 3000, size: 1 }
     const edited = { ...photo, display: 'raw' as const, resources: [...photo.resources, raw] }
     expect(zoomOriginal({ ...edited, edit: { settings, state: 'ready', rendering } })).toEqual({
-      resourceId: 'p-drawn',
+      url: '/api/assets/p/resources/p-drawn/original',
       width: 2000,
       height: 3000,
     })
@@ -72,5 +72,44 @@ describe('the original a zoomed photo shows', () => {
   it('is none for a video or a photo of unknown size', () => {
     expect(zoomOriginal({ ...photo, kind: 'video' })).toBeUndefined()
     expect(zoomOriginal({ ...photo, width: null })).toBeUndefined()
+  })
+})
+
+describe('the untouched photo', () => {
+  const resources = (...files: AssetResource[]) => ({ ...photo, resources: files })
+  const plain = (id: string) => file(id, { role: 'photo' })
+
+  it('is there beside the edit of a phone, the processed one first, whenever it arrived', () => {
+    const dng = file('p-0', { role: 'photo', mimeType: 'image/x-adobe-dng', cameraRaw: true })
+    expect(untouchedResource(resources(edit, plain('p-r')))?.id).toBe('p-r')
+    expect(untouchedResource(resources(dng, edit, plain('p-r')))?.id).toBe('p-r')
+    expect(untouchedResource(resources(dng, edit))?.id).toBe('p-0')
+  })
+
+  it('is the first of those that came one after the other', () => {
+    expect(untouchedResource(resources(plain('p-3'), plain('p-1'), plain('p-2')))?.id).toBe('p-1')
+  })
+
+  it('is none when the photo shows as taken', () => {
+    expect(untouchedResource(photo)).toBeUndefined()
+    expect(untouchedResource(resources(plain('p-r'), raw))).toBeUndefined()
+    expect(untouchedResource({ ...resources(plain('p-r'), raw), display: 'raw' })).toBeUndefined()
+    expect(untouchedResource(resources(edit))).toBeUndefined()
+    expect(untouchedResource({ ...resources(edit, plain('p-r')), kind: 'video' })).toBeUndefined()
+  })
+})
+
+describe('the pictures of the original', () => {
+  const rendering = { id: 'p-drawn', width: 2000, height: 3000, size: 1 }
+
+  it('go back before an edit made here once it is drawn', () => {
+    expect(originalPictures({ ...photo, edit: { settings: UNEDITED, state: 'ready', rendering } })).toEqual([
+      {
+        url: '/api/assets/p/preview?unedited=true&v=p-r',
+        full: { url: '/api/assets/p/resources/p-r/original', width: 3000, height: 2000 },
+        editedBefore: false,
+      },
+    ])
+    expect(originalPictures({ ...photo, edit: { settings: UNEDITED, state: 'pending', rendering: null } })).toEqual([])
   })
 })

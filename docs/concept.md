@@ -336,7 +336,11 @@ be changed by hand, with built-in looks and with presets, those of Lightroom inc
 - **The web app** edits from the viewer and the context menu (E), in the parts Crop, Light, Colour and Looks, and turns
   a selection without the editor (R and Shift+R). Over a selection it also lays a look or preset, and the light and
   colour copied from one photo. It draws the edit itself while it is made; the server's picture is the reference.
-  Holding a button shows the photo without its edit.
+- **The original is a key away:** O, or the badge of an edited photo, switches the viewer to the original and back, and
+  shows it for as long as it is held, at the same spot as large as before. The editor has the same key. The original is
+  the untouched file where a photo arrived with an edit of a phone, otherwise the file the photo shows without the edit
+  made here: of a RAW pair the one that is chosen, of a Live Photo the still. A browser that cannot decode the untouched
+  file, such as HEIC outside Safari, says so. Guests of a link have no such key.
 - **The Android app** crops, straightens, turns and mirrors with touch, and offline; see
   [Editing on Android](#editing-on-android). Light, colour and the history follow there.
 

@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from '@testing-library/react'
+import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { PublicAlbum, PublicAsset } from '@/lib/api/schema.gen'
@@ -125,6 +125,9 @@ describe('an album link', () => {
     expect(viewer.querySelector('[data-viewer-stage] > div > div img')?.getAttribute('src')).toBe(
       `${BASE}/assets/b/thumbnail`,
     )
+    // Nor what a photo was before its edit.
+    expect(fireEvent.keyDown(viewer, { key: 'o' })).toBe(true)
+    expect(viewer.innerHTML).not.toContain('unedited')
 
     await user.keyboard('{ArrowRight}')
     await waitFor(() => expect(router.state.location.pathname).toBe(`/s/${TOKEN}/c`))

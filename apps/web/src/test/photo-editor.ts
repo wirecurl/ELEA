@@ -80,14 +80,13 @@ export async function openEditor(user: User) {
   if (!image) throw new Error('no preview')
   expect(image.getAttribute('src')).toBe('/api/assets/a/preview?unedited=true')
   await within(editor).findByRole('button', { name: m.ui_save() })
-  await waitFor(() => {
-    fireEvent.load(image)
-    expect(within(editor).getByRole('status').textContent).not.toBe('')
-  })
+  fireEvent.load(image)
+  await waitFor(() => expect(pixels(editor)).not.toBe(''))
   return editor
 }
 
-export const pixels = (editor: HTMLElement) => within(editor).getByRole('status').textContent
+/** What the editor says below the photo, after the note over it. */
+export const pixels = (editor: HTMLElement) => within(editor).getAllByRole('status').at(-1)?.textContent
 export const save = (user: User, editor: HTMLElement) =>
   user.click(within(editor).getByRole('button', { name: m.ui_save() }))
 export const pressed = (editor: HTMLElement, name: string) =>
