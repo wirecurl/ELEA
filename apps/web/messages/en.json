@@ -919,7 +919,7 @@
   "storage_map_tiles": "Map",
   "storage_map_tiles_hint": "At most 256 MB of the areas looked at last",
   "storage_models": "Models",
-  "storage_models_hint": "For smart search and faces",
+  "storage_models_hint": "For smart search, text and faces",
   "integrity_title": "Integrity of the originals",
   "integrity_description": "Every night the server reads part of the originals and compares them with their checksums, so each one is checked about once a month. It reports problems and never repairs anything.",
   "integrity_ok": "No problems found",
@@ -1792,7 +1792,7 @@
   "search_clear_filters": "Clear filters",
   "smart_search_description": "Finds photos and videos by what they show, described in English, German or many other languages. The model runs on this server; photos and searches never leave it.",
   "smart_search_enabled": "Use smart search",
-  "smart_search_enabled_description": "When off, nothing new is looked at and searching is not available. What was looked at is kept.",
+  "smart_search_enabled_description": "When off, nothing new is looked at and photos are found only by the text in them. What was looked at is kept.",
   "model_missing": "The model is not on this server yet.",
   "model_downloading": "Downloading the model: {done} of {total}",
   "model_ready": "The model is ready.",
@@ -1802,6 +1802,29 @@
   "model_import": "On a server without internet access, put the model files in a folder and import them:",
   "smart_search_indexed": "{indexed} of {total} photos and videos looked at",
   "model_runtime_error": "The model process stopped",
+  "nav_text_recognition": "Text in photos",
+  "text_recognition_description": "Reads the text in photos, such as receipts, signs, letters and screenshots, so they are found by it and it can be copied. It runs on this server; photos and their text never leave it, and only the members of a library get to see its text.",
+  "text_recognition_enabled": "Read the text in photos",
+  "text_recognition_enabled_description": "When off, no text is searched or shown and no further photos are read. The text read so far is kept.",
+  "text_recognition_model_size": "The models are about 23 MB and are downloaded once.",
+  "text_recognition_read": "{read} of {total} photos read",
+  "text_recognition_found": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "{shown} photo with text",
+        "category=*": "{shown} photos with text"
+      }
+    }
+  ],
+  "text_recognition_delete": "Delete the text read",
+  "text_recognition_delete_description": "Deletes the text read in the photos of every library and stops reading. No photo is changed.",
+  "text_recognition_delete_open": "Delete …",
+  "text_recognition_delete_title": "Delete the text of all photos?",
+  "text_recognition_delete_confirm": "Photos are no longer found by their text, for all users. To get it back, every photo has to be read again. Snapshots taken before still hold the text until they are replaced.",
+  "text_recognition_delete_submit": "Delete text",
+  "text_recognition_deleted": "The text of all photos was deleted",
   "nav_faces": "Faces",
   "faces_description": "Finds the faces in photos and groups them into people, so you can name them and see all photos of somebody. It runs on this server; photos and faces never leave it.",
   "faces_enabled": "Look for faces",

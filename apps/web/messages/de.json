@@ -919,7 +919,7 @@
   "storage_map_tiles": "Karte",
   "storage_map_tiles_hint": "Höchstens 256 MB der zuletzt angesehenen Gegenden",
   "storage_models": "Modelle",
-  "storage_models_hint": "Für die intelligente Suche und Gesichter",
+  "storage_models_hint": "Für intelligente Suche, Text und Gesichter",
   "integrity_title": "Integrität der Originale",
   "integrity_description": "Jede Nacht liest der Server einen Teil der Originale und vergleicht sie mit ihren Prüfsummen, so wird jedes etwa einmal im Monat geprüft. Er meldet Probleme und repariert nichts.",
   "integrity_ok": "Keine Probleme gefunden",
@@ -1801,7 +1801,7 @@
   "search_clear_filters": "Filter zurücksetzen",
   "smart_search_description": "Findet Fotos und Videos nach dem, was sie zeigen, beschrieben auf Deutsch, Englisch oder in vielen anderen Sprachen. Das Modell läuft auf diesem Server; Fotos und Suchen verlassen ihn nie.",
   "smart_search_enabled": "Intelligente Suche verwenden",
-  "smart_search_enabled_description": "Ausgeschaltet wird nichts Neues erfasst und die Suche ist nicht verfügbar. Bereits Erfasstes bleibt erhalten.",
+  "smart_search_enabled_description": "Ausgeschaltet wird nichts Neues erfasst, und Fotos werden nur über den Text darin gefunden. Bereits Erfasstes bleibt erhalten.",
   "model_missing": "Das Modell ist noch nicht auf diesem Server.",
   "model_downloading": "Das Modell wird heruntergeladen: {done} von {total}",
   "model_ready": "Das Modell ist bereit.",
@@ -1811,6 +1811,29 @@
   "model_import": "Auf einem Server ohne Internetzugang legst du die Modelldateien in einen Ordner und importierst sie:",
   "smart_search_indexed": "{indexed} von {total} Fotos und Videos erfasst",
   "model_runtime_error": "Der Modellprozess wurde beendet",
+  "nav_text_recognition": "Text in Fotos",
+  "text_recognition_description": "Liest den Text in Fotos, etwa auf Kassenbons, Schildern, Briefen und Bildschirmfotos, damit sie darüber gefunden werden und er sich kopieren lässt. Das läuft auf diesem Server; Fotos und ihr Text verlassen ihn nie, und nur die Mitglieder einer Mediathek sehen deren Text.",
+  "text_recognition_enabled": "Text in Fotos lesen",
+  "text_recognition_enabled_description": "Ausgeschaltet wird kein Text durchsucht oder gezeigt und kein weiteres Foto gelesen. Bereits gelesener Text bleibt erhalten.",
+  "text_recognition_model_size": "Die Modelle sind etwa 23 MB groß und werden einmal heruntergeladen.",
+  "text_recognition_read": "{read} von {total} Fotos gelesen",
+  "text_recognition_found": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "{shown} Foto mit Text",
+        "category=*": "{shown} Fotos mit Text"
+      }
+    }
+  ],
+  "text_recognition_delete": "Gelesenen Text löschen",
+  "text_recognition_delete_description": "Löscht den gelesenen Text der Fotos aller Mediatheken und liest nicht weiter. Kein Foto wird verändert.",
+  "text_recognition_delete_open": "Löschen …",
+  "text_recognition_delete_title": "Text aller Fotos löschen?",
+  "text_recognition_delete_confirm": "Fotos werden für alle Benutzer nicht mehr über ihren Text gefunden. Um ihn zurückzubekommen, muss jedes Foto neu gelesen werden. Frühere Snapshots enthalten den Text noch, bis sie ersetzt werden.",
+  "text_recognition_delete_submit": "Text löschen",
+  "text_recognition_deleted": "Der Text aller Fotos wurde gelöscht",
   "nav_faces": "Gesichter",
   "faces_description": "Findet die Gesichter in Fotos und fasst sie zu Personen zusammen, damit du sie benennen und alle Fotos von jemandem ansehen kannst. Das läuft auf diesem Server; Fotos und Gesichter verlassen ihn nie.",
   "faces_enabled": "Nach Gesichtern suchen",

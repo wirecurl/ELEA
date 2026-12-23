@@ -40,6 +40,7 @@ import type {
   SessionCreate,
   SettingsUpdate,
   SmartSearchUpdate,
+  TextRecognitionUpdate,
   TimelineScope,
   UserUpdate,
 } from './schema.gen'
@@ -215,6 +216,21 @@ export const downloadFaceModels = () => request('post', '/api/admin/faces/downlo
 
 /** Turns the search for faces off and deletes what it found in every library; what users said about people stays. */
 export const deleteFaces = () => request('delete', '/api/admin/faces')
+
+export const textRecognitionQuery = queryOptions({
+  queryKey: ['admin', 'text-recognition'],
+  queryFn: ({ signal }) => request('get', '/api/admin/text-recognition', { signal }),
+})
+
+/** Turning it on fetches the models when they are not there yet. */
+export const updateTextRecognition = (body: TextRecognitionUpdate) =>
+  request('patch', '/api/admin/text-recognition', { body })
+
+/** Fetches the models again, such as after a failed download. */
+export const downloadTextModels = () => request('post', '/api/admin/text-recognition/download')
+
+/** Turns the recognition off and deletes the text it read in every library. */
+export const deleteTexts = () => request('delete', '/api/admin/text-recognition')
 
 export const snapshotsQuery = queryOptions({
   queryKey: ['admin', 'snapshots'],
