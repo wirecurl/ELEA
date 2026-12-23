@@ -2539,6 +2539,8 @@
   "import_option_albums_description": "Sie werden zu deinen Alben, mit den Fotos, die darin waren.",
   "import_option_folders": "Aus jedem Ordner ein Album machen",
   "import_option_folders_description": "Ein Album heißt wie sein Ordner.",
+  "import_shared_albums_title": "Was in diese Alben kommt, sehen auch andere",
+  "import_shared_albums": "{names}: mit anderen geteilt oder über einen Link zu sehen. Neue Fotos aus denselben Ordnern dieses Imports erscheinen dort sofort.",
   "import_option_archived": [
     {
       "declarations": ["input count", "input shown", "local category = count: plural"],

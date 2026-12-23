@@ -1528,6 +1528,9 @@ pub struct Import {
     pub options: ImportOptions,
     /// What the files hold, once they were looked through.
     pub preview: Option<ImportPreview>,
+    /// The albums of earlier imports that others see and this one adds to when the user starts it with `albums`. Told
+    /// while the state is `ready`.
+    pub shared_albums: Vec<ImportSharedAlbum>,
     pub progress: ImportProgress,
     /// The bytes of uploaded files the server removed because everything in them is through.
     pub freed_bytes: u64,
@@ -1617,6 +1620,18 @@ pub struct ImportPreview {
     pub missing_parts: Vec<String>,
     /// The archives that cannot be read, or not to their end.
     pub broken_archives: Vec<String>,
+}
+
+/// An album an import adds to, whose new photos and videos others see at once.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ImportSharedAlbum {
+    pub id: Uuid,
+    pub name: String,
+    /// How many users the user shares it with.
+    pub member_count: u32,
+    /// How many of its links work.
+    pub link_count: u32,
 }
 
 /// How far the running or finished import came, counted in files.

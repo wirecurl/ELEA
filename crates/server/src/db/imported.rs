@@ -1,7 +1,7 @@
 //! What imports did to the user's library, kept beyond them: the albums their folders became and the fields they
 //! filled. The next import goes on from there and does not bring back what the user changed since.
 
-use elea_protocol::Coordinates;
+use elea_protocol::{Coordinates, ImportSharedAlbum};
 use rusqlite::{Connection, OptionalExtension};
 use uuid::Uuid;
 
@@ -117,6 +117,29 @@ pub fn album(conn: &Connection, user: Uuid, directory: &str, title: &str) -> rus
         |row| uuid(row, 0),
     )
     .optional()
+}
+
+/// The albums of earlier imports that folders of `import` go into and others see at `now`, by name.
+pub fn shared_albums(conn: &Connection, import: Uuid, now: i64) -> rusqlite::Result<Vec<ImportSharedAlbum>> {
+    let mut statement = conn.prepare(
+        "SELECT DISTINCT al.id, al.name, (SELECT count(*) FROM album_members p WHERE p.album_id = al.id) AS members, \
+           (SELECT count(*) FROM album_links k WHERE k.album_id = al.id \
+             AND (k.expires_at IS NULL OR k.expires_at > ?2)) AS links \
+         FROM import_albums i JOIN imports m ON m.id = i.import_id \
+         JOIN imported_albums b ON b.user_id = m.user_id AND b.directory = i.directory AND b.title = i.title \
+         JOIN albums al ON al.id = b.album_id \
+         WHERE i.import_id = ?1 AND (members > 0 OR links > 0) ORDER BY al.name, al.id",
+    )?;
+    statement
+        .query_map((import.to_string(), now), |row| {
+            Ok(ImportSharedAlbum {
+                id: uuid(row, 0)?,
+                name: row.get(1)?,
+                member_count: row.get(2)?,
+                link_count: row.get(3)?,
+            })
+        })?
+        .collect()
 }
 
 pub fn record_album(conn: &Connection, user: Uuid, directory: &str, title: &str, album: Uuid) -> rusqlite::Result<()> {

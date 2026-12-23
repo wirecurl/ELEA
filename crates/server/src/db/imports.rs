@@ -421,9 +421,12 @@ pub fn list(conn: &Connection, user: Uuid) -> rusqlite::Result<Vec<Import>> {
 pub fn get(conn: &Connection, id: Uuid) -> rusqlite::Result<Import> {
     let files = files(conn, id)?;
     let progress = progress(conn, id)?;
-    let undoable = match current(conn, id)? {
-        Some((_, state)) => is_undoable(conn, id, state)?,
-        None => false,
+    let state = current(conn, id)?.map(|(_, state)| state);
+    let undoable = state.map_or(Ok(false), |state| is_undoable(conn, id, state))?;
+    let shared_albums = if state == Some(ImportState::Ready) {
+        super::imported::shared_albums(conn, id, super::now())?
+    } else {
+        Vec::new()
     };
     conn.query_row(
         "SELECT folder, state, problem, created_at, started_at, finished_at, changed_at, albums, archived, others, \
@@ -450,6 +453,7 @@ pub fn get(conn: &Connection, id: Uuid) -> rusqlite::Result<Import> {
                     .map(|preview| serde_json::from_str(&preview))
                     .transpose()
                     .map_err(|error| rusqlite::Error::FromSqlConversionFailure(11, Type::Text, error.into()))?,
+                shared_albums,
                 progress,
                 freed_bytes: unsigned(12, row.get(12)?)?,
                 undoable,

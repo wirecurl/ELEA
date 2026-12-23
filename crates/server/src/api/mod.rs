@@ -60,6 +60,12 @@ mod video;
 mod web;
 
 #[cfg(test)]
+pub(crate) use album_links::tests::link;
+#[cfg(test)]
+pub(crate) use album_members::tests::share;
+#[cfg(test)]
+pub(crate) use albums::tests::{album_assets, albums as listed_albums, ids};
+#[cfg(test)]
 pub(crate) use assets::tests::{asset, move_to};
 #[cfg(test)]
 pub(crate) use commands::tests::{command, command_with, shown};

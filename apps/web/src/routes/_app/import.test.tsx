@@ -62,6 +62,7 @@ const one = (change: Partial<Import> = {}): Import => ({
   files: { count: 0, complete: 0, bytes: 0, receivedBytes: 0, scanned: 0 },
   options: { albums: true, archived: true, others: true, library: null },
   preview: null,
+  sharedAlbums: [],
   progress: nothing,
   ...change,
 })
@@ -398,6 +399,21 @@ describe('the preview', () => {
       others: false,
       library: 'shared',
     })
+  })
+
+  it('says which albums others see before it adds to them', async () => {
+    const sharedAlbums = [
+      { id: 'a', name: 'Beach', memberCount: 1, linkCount: 0 },
+      { id: 'b', name: 'Lake', memberCount: 0, linkCount: 2 },
+    ]
+    const { user } = await openImports([ready({ takeout: false }, { sharedAlbums })])
+    const folders = await screen.findByRole('switch', { name: m.import_option_folders() })
+    expect(screen.queryByText(m.import_shared_albums_title())).toBeNull()
+
+    await user.click(folders)
+
+    expect(await screen.findByText(m.import_shared_albums_title())).toBeTruthy()
+    expect(screen.getByText(m.import_shared_albums({ names: 'Beach and Lake' }))).toBeTruthy()
   })
 
   it('leaves albums of plain folders and the library to who asks for them', async () => {

@@ -17395,6 +17395,7 @@
           "createdAt",
           "files",
           "options",
+          "sharedAlbums",
           "progress",
           "freedBytes",
           "undoable"
@@ -17463,6 +17464,13 @@
           },
           "progress": {
             "$ref": "#/components/schemas/ImportProgress"
+          },
+          "sharedAlbums": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ImportSharedAlbum"
+            },
+            "description": "The albums of earlier imports that others see and this one adds to when the user starts it with `albums`. Told\nwhile the state is `ready`."
           },
           "startedAt": {
             "type": [
@@ -17944,6 +17952,37 @@
             "items": {
               "$ref": "#/components/schemas/ImportRemark"
             }
+          }
+        }
+      },
+      "ImportSharedAlbum": {
+        "type": "object",
+        "description": "An album an import adds to, whose new photos and videos others see at once.",
+        "required": [
+          "id",
+          "name",
+          "memberCount",
+          "linkCount"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "linkCount": {
+            "type": "integer",
+            "format": "int32",
+            "description": "How many of its links work.",
+            "minimum": 0
+          },
+          "memberCount": {
+            "type": "integer",
+            "format": "int32",
+            "description": "How many users the user shares it with.",
+            "minimum": 0
+          },
+          "name": {
+            "type": "string"
           }
         }
       },

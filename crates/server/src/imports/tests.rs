@@ -8,6 +8,7 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 
 use super::archive::tests::{tgz, zip};
+use crate::api::{album_assets, ids, link, listed_albums, share};
 use crate::db;
 use crate::jobs::{self, Job, run_now};
 use crate::testing::{Session, TestApp, TestResponse, fixtures, request};
@@ -634,6 +635,56 @@ async fn another_import_of_the_same_adds_nothing_and_keeps_what_the_user_changed
     assert_eq!(app.query_i64("SELECT count(*) FROM resources", []).await, resources);
     assert_eq!(app.query_i64("SELECT count(*) FROM albums", []).await, 2);
     assert_eq!(app.query_i64("SELECT count(*) FROM album_assets", []).await, 0);
+}
+
+#[tokio::test]
+async fn an_import_tells_which_albums_it_adds_to_that_others_see() {
+    let app = TestApp::new();
+    let (anna, ben) = (app.sign_up("anna", false).await, app.sign_up("ben", false).await);
+    let files = |seeds: [u32; 3]| {
+        let name = |folder: &str, seed: u32| format!("{folder}/{seed}.jpg");
+        ["Beach", "Garden", "Lake"]
+            .into_iter()
+            .zip(seeds)
+            .map(move |(folder, seed)| (name(folder, seed), picture(seed, &[])))
+    };
+    let first: Vec<_> = files([1, 2, 3]).collect();
+    let named = |files: &[(String, Vec<u8>)]| {
+        vec![(
+            "disk.zip",
+            zip(&files.iter().map(|(name, bytes)| (name.as_str(), bytes.as_slice())).collect::<Vec<_>>()),
+        )]
+    };
+    let ready = scanned(&app, &anna, named(&first)).await;
+    assert_eq!(ready["sharedAlbums"], json!([]));
+    brought(&app, &anna, id_of(&ready), ALL).await;
+    let listed = listed_albums(&app, &anna).await;
+    let of = |name: &str| -> Uuid {
+        let albums = listed.as_array().expect("albums");
+        let album = albums.iter().find(|album| album["name"] == name).expect("the album");
+        album["id"].as_str().expect("id").parse().expect("an id")
+    };
+    share(&app, &anna, of("Beach"), &ben, "viewer").await;
+    link(&app, &anna, of("Lake"), &json!({})).await;
+    link(&app, &anna, of("Garden"), &json!({})).await;
+    app.sql("UPDATE album_links SET expires_at = 1 WHERE album_id = ?1", [of("Garden").to_string()]).await;
+
+    let second: Vec<_> = files([4, 5, 6]).collect();
+    let bens = scanned(&app, &ben, named(&second)).await;
+    assert_eq!(bens["sharedAlbums"], json!([]), "a folder of the same name is nothing to Ben's albums");
+    let ready = scanned(&app, &anna, named(&second)).await;
+    assert_eq!(
+        ready["sharedAlbums"],
+        json!([
+            { "id": of("Beach"), "name": "Beach", "memberCount": 1, "linkCount": 0 },
+            { "id": of("Lake"), "name": "Lake", "memberCount": 0, "linkCount": 1 },
+        ])
+    );
+
+    let done = brought(&app, &anna, id_of(&ready), ALL).await;
+    assert_eq!((progress(&done), &done["sharedAlbums"]), (json!({ "total": 3, "created": 3 }), &json!([])));
+    let shown = album_assets(&app, &ben, of("Beach"), "").await.json();
+    assert_eq!(ids(&shown).len(), 2, "Ben sees what the import added");
 }
 
 #[tokio::test]

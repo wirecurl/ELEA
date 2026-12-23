@@ -2530,6 +2530,8 @@
   "import_option_albums_description": "They become albums of yours, with the photos they had.",
   "import_option_folders": "Make an album of every folder",
   "import_option_folders_description": "An album has the name of its folder.",
+  "import_shared_albums_title": "Others see what goes into these albums",
+  "import_shared_albums": "{names}: shared with others or open through a link. New photos from the same folders of this import show there at once.",
   "import_option_archived": [
     {
       "declarations": ["input count", "input shown", "local category = count: plural"],

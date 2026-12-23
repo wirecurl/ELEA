@@ -509,7 +509,9 @@ be changed by hand, with built-in looks and with presets, those of Lightroom inc
   does not fill again, so what the user cleared or took out of an album stays that way, however often it runs. A file
   the user deleted for good stays out, as with Immich, and the report names it.
 - **Albums:** a Takeout's albums have the title from their metadata; two of the same title stay two. The folders of
-  other sources become albums only on request. A photo in a year's folder and in albums is one asset.
+  other sources become albums only on request. A photo in a year's folder and in albums is one asset. A folder that an
+  earlier import made an album of goes into that album again. When others see it by now, as members or through a link,
+  the preview names it before the import starts, since they see the new photos at once.
 - **Left out:** Google's trash and locked folder, names of people, comments, and whatever is neither photo nor video.
   The report lists every file that did not come in with the reason, on the page and as a CSV file.
 - **Taking an import back** moves what it brought to the trash and deletes the albums it made, unless something else

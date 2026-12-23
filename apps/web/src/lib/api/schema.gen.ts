@@ -3748,6 +3748,11 @@ export interface components {
             problem?: string | null;
             progress: components["schemas"]["ImportProgress"];
             /**
+             * @description The albums of earlier imports that others see and this one adds to when the user starts it with `albums`. Told
+             *     while the state is `ready`.
+             */
+            sharedAlbums: components["schemas"]["ImportSharedAlbum"][];
+            /**
              * Format: date-time
              * @description When the user started it; empty before.
              */
@@ -3954,6 +3959,22 @@ export interface components {
              */
             next?: number | null;
             remarks: components["schemas"]["ImportRemark"][];
+        };
+        /** @description An album an import adds to, whose new photos and videos others see at once. */
+        ImportSharedAlbum: {
+            /** Format: uuid */
+            id: string;
+            /**
+             * Format: int32
+             * @description How many of its links work.
+             */
+            linkCount: number;
+            /**
+             * Format: int32
+             * @description How many users the user shares it with.
+             */
+            memberCount: number;
+            name: string;
         };
         /** @enum {string} */
         ImportState: "collecting" | "scanning" | "ready" | "running" | "paused" | "failed" | "done" | "cancelled" | "undoing" | "undone";
@@ -5675,6 +5696,7 @@ export type ImportProgress = components['schemas']['ImportProgress'];
 export type ImportReason = components['schemas']['ImportReason'];
 export type ImportRemark = components['schemas']['ImportRemark'];
 export type ImportReport = components['schemas']['ImportReport'];
+export type ImportSharedAlbum = components['schemas']['ImportSharedAlbum'];
 export type ImportState = components['schemas']['ImportState'];
 export type Imports = components['schemas']['Imports'];
 export type Integrity = components['schemas']['Integrity'];

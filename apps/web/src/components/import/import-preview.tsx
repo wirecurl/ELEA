@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
-import { TriangleAlertIcon } from 'lucide-react'
+import { TriangleAlertIcon, UsersIcon } from 'lucide-react'
 import { type ReactNode, useId, useState } from 'react'
 
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
@@ -52,6 +52,15 @@ export function ImportPreview({ current }: { current: Import }) {
             checked={albums}
             onChange={setAlbums}
           />
+        )}
+        {albums && current.sharedAlbums.length > 0 && (
+          <Alert>
+            <UsersIcon />
+            <AlertTitle>{m.import_shared_albums_title()}</AlertTitle>
+            <AlertDescription className="wrap-anywhere">
+              {m.import_shared_albums({ names: formatList(current.sharedAlbums.map(({ name }) => name)) })}
+            </AlertDescription>
+          </Alert>
         )}
         {preview.archived > 0 && (
           <Choice
