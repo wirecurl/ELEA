@@ -41,6 +41,7 @@ const RETRY_AFTER_SECONDS: &str = "5";
         (status = BAD_REQUEST, description = "`invalid_request`", body = ErrorBody),
         (status = UNAUTHORIZED, description = "`unauthenticated`", body = ErrorBody),
         (status = NOT_FOUND, description = "`asset_not_found`; `video_not_found` when the asset shows a photo without motion; `rendition_unavailable` when the video cannot be read or transcoded", body = ErrorBody),
+        (status = INSUFFICIENT_STORAGE, description = "`insufficient_storage`: too little space is left on the server for the transcode, which is made once there is", body = ErrorBody),
         (status = RANGE_NOT_SATISFIABLE, description = "The range lies outside the file"),
     )
 )]
@@ -116,6 +117,10 @@ pub(super) async fn play(
         .await?;
     if queued {
         state.jobs_queued();
+    }
+    if !state.space().fits_derived(0).await {
+        // It stays queued, but nobody should wait for it.
+        return Err(Error::InsufficientStorage);
     }
     Ok((
         StatusCode::ACCEPTED,

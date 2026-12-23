@@ -1,6 +1,6 @@
 import { m } from '@/paraglide/messages'
 
-import { ApiError, INVALID_RESPONSE, NETWORK_ERROR } from './client'
+import { ApiError, INSUFFICIENT_STORAGE, INVALID_RESPONSE, NETWORK_ERROR } from './client'
 
 const messages = new Map<string, () => string>([
   [NETWORK_ERROR, m.error_network],
@@ -54,6 +54,7 @@ const messages = new Map<string, () => string>([
   ['asset_key_required', m.error_asset_key_required],
   ['role_mismatch', m.error_role_mismatch],
   ['payload_too_large', m.error_payload_too_large],
+  [INSUFFICIENT_STORAGE, m.error_insufficient_storage],
   ['unsupported_media', m.error_unsupported_media],
   ['unsupported_media_type', m.error_unsupported_media_type],
   ['upload_not_found', m.error_upload_not_found],

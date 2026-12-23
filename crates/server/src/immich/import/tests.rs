@@ -1,6 +1,8 @@
 //! Runs of the import against a mock Immich that serves real files.
 
 use std::path::Path;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use axum::http::{Method, StatusCode};
 use serde_json::{Value, json};
@@ -186,7 +188,10 @@ struct Setup {
 
 /// Anna with an import source for an Immich account that has no assets yet.
 async fn setup() -> Setup {
-    let app = TestApp::new();
+    setup_on(TestApp::new()).await
+}
+
+async fn setup_on(app: TestApp) -> Setup {
     let admin = app.sign_up("admin", true).await;
     let anna = app.sign_up("anna", false).await.id;
     let immich = MockServer::start().await;
@@ -849,4 +854,25 @@ async fn without_a_total_from_immich_the_run_goes_on() {
 
     assert_eq!(setup.counts().await, (1, 0, 0, None));
     assert_eq!(setup.total_and_stopped().await, (None, false));
+}
+
+#[tokio::test]
+async fn a_run_stops_at_the_first_asset_without_space_and_the_next_one_goes_on() {
+    let free = Arc::new(AtomicU64::new(1 << 40));
+    let setup = setup_on(TestApp::with_free_space(Arc::clone(&free))).await;
+    let assets: Vec<_> =
+        (1..=3).map(|n| remote(n, &fixtures::picture(setup.dir.path(), &format!("{n}.jpg"), n.into()))).collect();
+    serve(&setup.immich, OWNER, &assets, 1000).await;
+    free.store(0, Ordering::SeqCst);
+
+    let stopped = run(setup.app.state(), setup.source).await;
+
+    assert!(stopped.is_err());
+    let (imported, skipped, failed, error) = setup.counts().await;
+    assert_eq!((imported, skipped, failed), (0, 0, 0), "no asset is to blame");
+    assert_eq!(error.as_deref(), Some("too little space is left on the server's disk"));
+
+    free.store(1 << 40, Ordering::SeqCst);
+    setup.run().await;
+    assert_eq!(setup.counts().await, (3, 0, 0, None));
 }

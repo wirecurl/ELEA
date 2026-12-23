@@ -339,6 +339,7 @@ pub(super) async fn callback(
                 }
                 Error::TooManyAttempts { .. } => "too_many_attempts",
                 Error::Assets { code, .. } => code,
+                Error::InsufficientStorage => "insufficient_storage",
                 Error::Internal(cause) => {
                     tracing::error!(error = %cause, "a sign-in with an OIDC provider failed");
                     "internal"

@@ -224,6 +224,7 @@ pub(super) async fn preview(
         (status = BAD_REQUEST, description = "`invalid_request`", body = ErrorBody),
         (status = UNAUTHORIZED, description = "`link_password_required`", body = ErrorBody),
         (status = NOT_FOUND, description = "`link_not_found`, `asset_not_found`, `video_not_found` or `rendition_unavailable`", body = ErrorBody),
+        (status = INSUFFICIENT_STORAGE, description = "`insufficient_storage`: too little space is left on the server for the transcode, which is made once there is", body = ErrorBody),
         (status = RANGE_NOT_SATISFIABLE, description = "The range lies outside the file"),
         (status = TOO_MANY_REQUESTS, description = "`too_many_attempts`", body = ErrorBody),
     )

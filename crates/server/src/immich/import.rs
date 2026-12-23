@@ -168,6 +168,10 @@ impl Run<'_> {
             self.state.store().read(move |conn| Ok::<_, Error>(db::immich::imported(conn, source, &id)?)).await?;
         let mut imported = before.clone();
         let error = match self.fetch(client, asset, &mut imported).await {
+            // Every asset after this one would fail as well.
+            Err(AssetError::Stage(StageError::Full) | AssetError::Ingest(Error::InsufficientStorage)) => {
+                return Err(RunError::Full);
+            }
             Ok(true) => {
                 self.counts.imported += 1;
                 None
@@ -414,6 +418,8 @@ enum RunError {
     Gone,
     /// An admin asked the run to stop.
     Stopped,
+    /// Too little space is left for more originals.
+    Full,
     Key(super::KeyError),
     Address,
     Refused(crate::outgoing::Refused),
@@ -427,6 +433,7 @@ impl fmt::Display for RunError {
         match self {
             Self::Gone => f.write_str("the source was deleted"),
             Self::Stopped => f.write_str("an admin stopped the run"),
+            Self::Full => f.write_str("too little space is left on the server's disk"),
             Self::Key(error) => error.fmt(f),
             Self::Address => f.write_str("the stored address is malformed"),
             Self::Refused(error) => error.fmt(f),

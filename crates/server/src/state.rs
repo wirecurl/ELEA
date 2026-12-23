@@ -21,6 +21,9 @@ use crate::faces::Faces;
 use crate::oidc::Oidc;
 use crate::search::Search;
 use crate::secrets::Secrets;
+#[cfg(test)]
+use crate::space::Room;
+use crate::space::Space;
 use crate::storage::Storage;
 use crate::store::Store;
 use crate::tiles::Tiles;
@@ -38,6 +41,7 @@ struct Inner {
     config: Config,
     store: Store,
     storage: Storage,
+    space: Space,
     derived: Derived,
     media: Media,
     passwords: Passwords,
@@ -78,13 +82,15 @@ impl AppState {
     ) -> Self {
         let secrets = Secrets::new(config.secret_key_file.clone());
         let passkeys = Passkeys::new(config.public_url.as_ref());
-        let tiles = Tiles::new(derived.map_tiles_dir());
+        let space = Space::new(config.data_dir.clone(), config.derived_dir.clone(), config.database_path());
+        let tiles = Tiles::new(derived.map_tiles_dir(), space.clone());
         Self {
             inner: Arc::new(Inner {
                 version,
                 config,
                 store,
-                storage,
+                storage: storage.watched_by(space.clone()),
+                space,
                 derived,
                 media,
                 passwords,
@@ -156,6 +162,11 @@ impl AppState {
         &self.inner.storage
     }
 
+    /// The free space on the server's disks.
+    pub(crate) fn space(&self) -> &Space {
+        &self.inner.space
+    }
+
     pub(crate) fn derived(&self) -> &Derived {
         &self.inner.derived
     }
@@ -221,7 +232,23 @@ impl AppState {
     #[cfg(test)]
     pub(crate) fn with_tile_server(self, upstream: String, cap: u64) -> Self {
         let Ok(mut inner) = std::sync::Arc::try_unwrap(self.inner) else { panic!("the state is still shared") };
-        inner.tiles = Tiles::with(inner.derived.map_tiles_dir(), upstream, cap);
+        inner.tiles = Tiles::with(inner.derived.map_tiles_dir(), inner.space.clone(), upstream, cap);
+        Self { inner: std::sync::Arc::new(inner) }
+    }
+
+    /// The same state on disks of which `room` tells how full they are.
+    #[cfg(test)]
+    pub(crate) fn with_room(
+        self,
+        room: impl Fn(&std::path::Path) -> std::io::Result<Room> + Send + Sync + 'static,
+    ) -> Self {
+        let Ok(mut inner) = std::sync::Arc::try_unwrap(self.inner) else { panic!("the state is still shared") };
+        let config = &inner.config;
+        let space =
+            Space::with_probe(config.data_dir.clone(), config.derived_dir.clone(), config.database_path(), room);
+        inner.storage = inner.storage.watched_by(space.clone());
+        inner.tiles = Tiles::new(inner.derived.map_tiles_dir(), space.clone());
+        inner.space = space;
         Self { inner: std::sync::Arc::new(inner) }
     }
 

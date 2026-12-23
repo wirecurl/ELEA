@@ -4,6 +4,7 @@ use std::io;
 use std::net::SocketAddr;
 use std::num::NonZeroUsize;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use axum::Router;
@@ -31,10 +32,13 @@ use crate::jobs::Priority;
 use crate::ml::Worker;
 use crate::proxies::TrustedProxies;
 use crate::search::{self, ModelSet, Search};
+use crate::space::Room;
 use crate::state::AppState;
 use crate::storage::Storage;
 use crate::store::Store;
 
+/// The size of the volume the test servers see.
+const VOLUME: u64 = 1000 << 30;
 pub const PASSWORD: &str = "correct horse battery";
 
 /// `elea-ml` as built for the tests: `cargo test --workspace` builds it beside the test binaries' `deps`.
@@ -92,6 +96,17 @@ impl TestApp {
         Self::build(|_| {}, &search::TINY, set, threads, |state| state)
     }
 
+    /// A server with both directories on a volume of 1000 GiB of which `free` tells how many bytes are left.
+    pub fn with_free_space(free: Arc<AtomicU64>) -> Self {
+        Self::build(
+            |_| {},
+            &search::TINY,
+            &faces::TINY,
+            NonZeroUsize::MIN,
+            |state| state.with_room(move |_| Ok(Room { total: VOLUME, free: free.load(Ordering::SeqCst) })),
+        )
+    }
+
     /// A server that fetches map tiles from `upstream` and keeps at most `cap` bytes of them.
     pub fn with_tile_server(upstream: &str, cap: u64) -> Self {
         Self::build(
@@ -133,8 +148,9 @@ impl TestApp {
         let ml = Worker::new(elea_ml(), threads);
         let search = Search::new(model, config.models_url.clone(), derived.models_dir(), ml.clone());
         let faces = Faces::new(face_set, config.models_url.clone(), derived.models_dir(), ml);
-        let state =
-            adjust(AppState::new("1.2.3", config, store, storage, derived, media, password::cheap(), search, faces));
+        let state = AppState::new("1.2.3", config, store, storage, derived, media, password::cheap(), search, faces);
+        // Whether the tests pass must not depend on how full the disk below them is.
+        let state = adjust(state.with_room(|_| Ok(Room { total: VOLUME, free: VOLUME })));
         let router = router(state.clone());
         Self { _dir: dir, state, router }
     }

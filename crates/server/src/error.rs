@@ -9,10 +9,12 @@ use axum::Json;
 use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use elea_protocol::ErrorBody;
-
 use uuid::Uuid;
 
-use crate::store;
+use crate::{space, store};
+
+/// Somebody has to make room first, which takes a while.
+const FULL_RETRY_AFTER: &str = "600";
 
 /// A failed request.
 #[derive(Debug)]
@@ -23,6 +25,8 @@ pub enum Error {
     Assets { status: StatusCode, code: &'static str, message: &'static str, asset_ids: Vec<Uuid> },
     /// Too many failed sign-ins; the client may try again after the given time.
     TooManyAttempts { retry_after: Duration },
+    /// Too little space is left on the server's disk; the client waits and tries again.
+    InsufficientStorage,
     /// Something failed on the server. The cause is logged, never sent.
     Internal(Box<dyn std::error::Error + Send + Sync>),
 }
@@ -70,8 +74,10 @@ impl Error {
         Self::client(StatusCode::GONE, code, message)
     }
 
+    /// A disk that ran full is no fault of the server's and told apart.
     pub fn internal(cause: impl Into<Box<dyn std::error::Error + Send + Sync>>) -> Self {
-        Self::Internal(cause.into())
+        let cause = cause.into();
+        if space::ran_out(&*cause) { Self::InsufficientStorage } else { Self::Internal(cause) }
     }
 }
 
@@ -83,6 +89,7 @@ impl fmt::Display for Error {
                 write!(f, "{code}: {message} ({} assets)", asset_ids.len())
             }
             Self::TooManyAttempts { retry_after } => write!(f, "too many attempts, retry after {retry_after:?}"),
+            Self::InsufficientStorage => f.write_str("too little space is left on the server's disk"),
             Self::Internal(cause) => write!(f, "internal error: {cause}"),
         }
     }
@@ -107,6 +114,16 @@ impl IntoResponse for Error {
                 // Whole seconds, rounded up, so a client that waits exactly this long is let through.
                 let seconds = retry_after.as_secs() + u64::from(retry_after.subsec_nanos() > 0);
                 return (StatusCode::TOO_MANY_REQUESTS, [(header::RETRY_AFTER, seconds.to_string())], Json(body))
+                    .into_response();
+            }
+            Self::InsufficientStorage => {
+                tracing::warn!("refused a request because too little space is left");
+                let body = ErrorBody {
+                    error: "insufficient_storage".to_owned(),
+                    message: self.to_string(),
+                    asset_ids: Vec::new(),
+                };
+                return (StatusCode::INSUFFICIENT_STORAGE, [(header::RETRY_AFTER, FULL_RETRY_AFTER)], Json(body))
                     .into_response();
             }
             Self::Internal(cause) => {

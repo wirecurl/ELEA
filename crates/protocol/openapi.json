@@ -1738,6 +1738,16 @@
                 }
               }
             }
+          },
+          "507": {
+            "description": "`insufficient_storage`: too little space is left for a copy of the database",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -2786,6 +2796,16 @@
           },
           "416": {
             "description": "The range lies outside the file"
+          },
+          "507": {
+            "description": "`insufficient_storage`: too little space is left on the server for the transcode, which is made once there is",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -7503,6 +7523,16 @@
                 }
               }
             }
+          },
+          "507": {
+            "description": "`insufficient_storage`: too little space is left on the server for the transcode, which is made once there is",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -8396,6 +8426,16 @@
                 }
               }
             }
+          },
+          "507": {
+            "description": "`insufficient_storage`: too little space is left on the server; try again after `Retry-After` seconds",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -8894,6 +8934,16 @@
           },
           "415": {
             "description": "`unsupported_media_type` without `Content-Type: application/partial-upload` or with a `Content-Encoding`; with `Upload-Complete: ?1` also `unsupported_media`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "507": {
+            "description": "`insufficient_storage`: too little space is left on the server; what arrived is kept, go on after `Retry-After` seconds",
             "content": {
               "application/json": {
                 "schema": {

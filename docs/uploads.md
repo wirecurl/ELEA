@@ -75,6 +75,11 @@ payload_too_large`, at once when `Content-Length` says so. A file that is no pho
 server reads is `415 unsupported_media`. A connection that drops loses the upload; use the
 resumable path for large files.
 
+When the server is running out of disk space, every upload is `507 insufficient_storage` with a
+`Retry-After`, before the body is read when the length tells. Nothing is wrong with the file: keep
+it in the queue and try again later. Of a resumable upload the server keeps what arrived, and one
+whose bytes are all there can still be finished.
+
 ## Resumable upload
 
 The server implements [Resumable Uploads for HTTP][draft] in the wire format of draft 16:

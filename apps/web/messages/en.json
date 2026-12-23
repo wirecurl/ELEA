@@ -60,6 +60,7 @@
   "error_asset_key_required": "This file belongs to a photo or video that hasn't been uploaded. Upload the whole item instead.",
   "error_role_mismatch": "The file doesn't match its type: a photo was sent as a video or the other way round.",
   "error_payload_too_large": "The file is larger than this server accepts.",
+  "error_insufficient_storage": "The server is running out of disk space. Try again once an admin has made room.",
   "error_unsupported_media": "This file isn't a photo or video the server can read.",
   "error_unsupported_media_type": "The server couldn't read the request. Reload the page and try again.",
   "error_upload_not_found": "This upload no longer exists. Start it again.",

@@ -52,6 +52,7 @@ pub(super) mod resumable;
         (status = NOT_FOUND, description = "`shared_library_not_found`", body = ErrorBody),
         (status = PAYLOAD_TOO_LARGE, description = "`payload_too_large`: the file is larger than the server accepts", body = ErrorBody),
         (status = UNSUPPORTED_MEDIA_TYPE, description = "`unsupported_media`: the file is no photo or video the server reads; `unsupported_media_type` for a `Content-Encoding`", body = ErrorBody),
+        (status = INSUFFICIENT_STORAGE, description = "`insufficient_storage`: too little space is left on the server; try again after `Retry-After` seconds", body = ErrorBody),
     )
 )]
 pub(super) async fn upload(State(state): State<AppState>, auth: Auth, headers: HeaderMap, body: Body) -> Response {
@@ -74,6 +75,7 @@ async fn plain(
     if content_length(headers)?.is_some_and(|length| length > limit) {
         return Err(too_large());
     }
+    state.space().check_upload(content_length(headers)?.unwrap_or(0)).await?;
     let staged = stage(state, body, limit).await?;
     let answer = uploaded(ingest::ingest(state, staged, uploader, facts, Priority::Upload).await?);
     Ok((status(answer.outcome), axum::Json(answer)))
@@ -94,6 +96,7 @@ async fn prepare(state: &AppState, auth: Auth, headers: &HeaderMap) -> Result<(C
 async fn stage(state: &AppState, body: Body, limit: u64) -> Result<StagedFile, Error> {
     state.storage().stage(BodyReader::new(body), limit).await.map_err(|error| match error {
         StageError::TooLarge { .. } => too_large(),
+        StageError::Full => Error::InsufficientStorage,
         StageError::Io(error) => body_error(error),
     })
 }

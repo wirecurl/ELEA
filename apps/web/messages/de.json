@@ -60,6 +60,7 @@
   "error_asset_key_required": "Diese Datei gehört zu einem Foto oder Video, das nicht hochgeladen wurde. Lade stattdessen das ganze Objekt hoch.",
   "error_role_mismatch": "Die Datei passt nicht zu ihrer Art: Ein Foto wurde als Video geschickt oder umgekehrt.",
   "error_payload_too_large": "Die Datei ist größer, als dieser Server annimmt.",
+  "error_insufficient_storage": "Auf dem Server wird der Speicherplatz knapp. Versuche es wieder, wenn ein Admin Platz geschaffen hat.",
   "error_unsupported_media": "Diese Datei ist kein Foto oder Video, das der Server lesen kann.",
   "error_unsupported_media_type": "Der Server konnte die Anfrage nicht lesen. Lade die Seite neu und versuche es noch einmal.",
   "error_upload_not_found": "Diesen Upload gibt es nicht mehr. Starte ihn neu.",

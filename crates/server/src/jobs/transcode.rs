@@ -1,11 +1,16 @@
 //! The H.264 transcode of the video an asset plays, for clients that cannot play the original.
 
+use std::time::Duration;
+
 use uuid::Uuid;
 
-use super::{JobError, trash};
+use super::{JobError, Postponed, trash};
 use crate::db;
 use crate::error::Error;
 use crate::state::AppState;
+
+/// How often a transcode that runs looks at the free space.
+const RECHECK: Duration = Duration::from_secs(5);
 
 pub(super) async fn run(state: &AppState, asset: Uuid) -> Result<(), JobError> {
     let Some(source) = state.store().read(move |conn| Ok::<_, Error>(db::assets::video_source(conn, asset)?)).await?
@@ -23,8 +28,16 @@ pub(super) async fn run(state: &AppState, asset: Uuid) -> Result<(), JobError> {
     }
     let original = state.storage().original_path(source.sha256);
     let probe = state.probes().get(state.media(), source.sha256, &original, source.clip).await?;
+    // A transcode is rarely larger than its original.
+    if !state.space().fits_derived(tokio::fs::metadata(&original).await?.len()).await {
+        return Err(Postponed.into());
+    }
     tokio::fs::create_dir_all(state.derived().asset_dir(asset)).await?;
-    state.media().transcode(&original, source.clip, &probe, &destination).await?;
+    tokio::select! {
+        done = state.media().transcode(&original, source.clip, &probe, &destination) => done?,
+        // Dropping the transcode ends ffmpeg and removes what it wrote.
+        () = space_runs_short(state) => return Err(Postponed.into()),
+    }
     state.derived().remove_other_transcodes(asset, &destination).await?;
     if state.store().write(move |tx| trash::remove_derived_if_gone(tx, asset)).await? {
         state.jobs_queued();
@@ -32,12 +45,22 @@ pub(super) async fn run(state: &AppState, asset: Uuid) -> Result<(), JobError> {
     Ok(())
 }
 
+/// Completes when others filled the disk while a long transcode runs.
+async fn space_runs_short(state: &AppState) {
+    while state.space().fits_derived(0).await {
+        tokio::time::sleep(RECHECK).await;
+    }
+}
+
 #[cfg(test)]
 mod tests {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicU64, Ordering};
+
     use axum::http::{HeaderValue, Method, StatusCode, header};
     use uuid::Uuid;
 
-    use super::run;
+    use super::{Postponed, run};
     use crate::jobs::trash::remove_files;
     use crate::storage::Sha256;
     use crate::testing::{Session, TestApp, fixtures, request};
@@ -139,6 +162,28 @@ mod tests {
         remove_files(app.state()).await.expect("remove");
 
         assert!(!app.state().derived().asset_dir(asset).exists());
+    }
+
+    #[tokio::test]
+    async fn without_room_a_transcode_waits_and_a_viewer_is_told() {
+        let free = Arc::new(AtomicU64::new(1 << 40));
+        let app = TestApp::with_free_space(Arc::clone(&free));
+        let anna = app.sign_up("anna", false).await;
+        let asset = video_asset(&app, &anna).await;
+        free.store(4 << 30, Ordering::SeqCst);
+
+        let postponed = run(app.state(), asset).await.expect_err("no room");
+        let watched = app
+            .send(request(Method::GET, &format!("/api/assets/{asset}/video?codecs=vp9")).session(&anna).empty())
+            .await;
+
+        assert!(postponed.is::<Postponed>());
+        assert!(!app.state().derived().asset_dir(asset).exists());
+        assert_eq!(
+            (watched.status, watched.error()),
+            (StatusCode::INSUFFICIENT_STORAGE, "insufficient_storage".into())
+        );
+        assert_eq!(app.query_i64("SELECT count(*) FROM jobs WHERE kind = 'transcode'", []).await, 1);
     }
 
     #[tokio::test]

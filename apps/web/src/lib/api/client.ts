@@ -3,6 +3,8 @@ import type { paths } from './schema.gen'
 /** Codes the client sets itself, beside the ones the server sends. */
 export const NETWORK_ERROR = 'network_error'
 export const INVALID_RESPONSE = 'invalid_response'
+/** The server refuses files while its disk is nearly full; nothing is wrong with them. */
+export const INSUFFICIENT_STORAGE = 'insufficient_storage'
 
 /** A failed API call: the server's `{ error, message }`, or a client code with status 0 when no answer came. */
 export class ApiError extends Error {

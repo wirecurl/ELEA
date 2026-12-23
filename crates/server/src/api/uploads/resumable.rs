@@ -24,6 +24,7 @@ use crate::error::Error;
 use crate::extract::Path;
 use crate::ingest::{self, ClientFacts, Uploader};
 use crate::jobs::{self, ExpireUpload, Job, Priority};
+use crate::space::RECHECK;
 use crate::state::AppState;
 use crate::uploads::{self, Held, LIFETIME};
 
@@ -139,6 +140,7 @@ pub(super) async fn whole(state: &AppState, auth: Auth, headers: &HeaderMap, bod
     if declared.or(content_length).is_some_and(|length| length > max) {
         return Err(super::too_large().into());
     }
+    state.space().check_upload(declared.or(content_length).unwrap_or(0)).await?;
     let staged = super::stage(state, body, max).await?;
     if declared.is_some_and(|declared| declared != staged.size()) {
         return Err(Failure::InconsistentLength);
@@ -162,6 +164,7 @@ pub(super) async fn create(state: &AppState, auth: Auth, headers: &HeaderMap, bo
     if declared.or(content_length).is_some_and(|length| length > max) {
         return Err(super::too_large().into());
     }
+    state.space().check_upload(declared.or(content_length).unwrap_or(0)).await?;
     let (id, now) = (Uuid::now_v7(), db::now());
     let upload = Upload {
         id,
@@ -269,6 +272,7 @@ pub(in crate::api) async fn offset(
         (status = CONFLICT, description = "`upload_offset_mismatch` (a problem body with `expected-offset`) or `upload_superseded`: a newer request for the upload came in", body = UploadProblem),
         (status = PAYLOAD_TOO_LARGE, description = "`payload_too_large`: the file is larger than the server accepts; the upload is gone", body = ErrorBody),
         (status = UNSUPPORTED_MEDIA_TYPE, description = "`unsupported_media_type` without `Content-Type: application/partial-upload` or with a `Content-Encoding`; with `Upload-Complete: ?1` also `unsupported_media`", body = ErrorBody),
+        (status = INSUFFICIENT_STORAGE, description = "`insufficient_storage`: too little space is left on the server; what arrived is kept, go on after `Retry-After` seconds", body = ErrorBody),
     )
 )]
 pub(in crate::api) async fn append_to(
@@ -317,6 +321,10 @@ pub(in crate::api) async fn append_to(
     if length.or(end).is_some_and(|size| size > state.config().max_upload_bytes) {
         discard(&state, id).await?;
         return Err(super::too_large().into());
+    }
+    // An upload that has all its bytes takes no more space, so it is finished even on a disk short of it.
+    if content_length != Some(0) {
+        state.space().check_upload(length.or(end).map_or(0, |size| size - offset)).await?;
     }
     let (held, received) = append(&state, held, id, offset, length, body).await?;
     if !complete {
@@ -462,7 +470,7 @@ async fn write(
     file.seek(SeekFrom::Start(from)).await.map_err(internal)?;
     let mut reader = BodyReader::new(body);
     let mut buffer = vec![0; CHUNK];
-    let mut received = from;
+    let (mut received, mut checked_at) = (from, from);
     let stopped = loop {
         let read = tokio::select! {
             biased;
@@ -482,6 +490,12 @@ async fn write(
             drop(file);
             discard(&state, id).await?;
             return Err(if next > max { super::too_large().into() } else { Failure::InconsistentLength });
+        }
+        if next - checked_at >= RECHECK {
+            checked_at = next;
+            if let Err(full) = state.space().check_upload(0).await {
+                break Some(full.into());
+            }
         }
         file.write_all(&buffer[..usize::try_from(count).map_err(Error::internal)?]).await.map_err(internal)?;
         received = next;

@@ -39,6 +39,7 @@ pub(in crate::api) async fn list(State(state): State<AppState>, _: Admin) -> Res
         (status = CREATED, description = "The new snapshot; the oldest beyond the newest 14 were deleted", body = Snapshot),
         (status = UNAUTHORIZED, description = "`unauthenticated`", body = ErrorBody),
         (status = FORBIDDEN, description = "`forbidden` or `origin_not_allowed`", body = ErrorBody),
+        (status = INSUFFICIENT_STORAGE, description = "`insufficient_storage`: too little space is left for a copy of the database", body = ErrorBody),
     )
 )]
 pub(in crate::api) async fn create(
@@ -59,6 +60,9 @@ fn to_api(snapshot: snapshots::Snapshot) -> Result<Snapshot, Error> {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicU64, Ordering};
+
     use axum::http::{Method, StatusCode};
 
     use crate::testing::{Session, TestApp, TestResponse, request};
@@ -101,6 +105,23 @@ mod tests {
         assert_eq!((first.status, second.status), (StatusCode::CREATED, StatusCode::CREATED));
         assert_ne!(first.json()["name"], second.json()["name"]);
         assert_eq!(list(&app, &admin).await.json().as_array().map(Vec::len), Some(2));
+    }
+
+    #[tokio::test]
+    async fn a_snapshot_that_would_fill_the_disk_is_refused_and_the_others_stay() {
+        let free = Arc::new(AtomicU64::new(1 << 40));
+        let app = TestApp::with_free_space(Arc::clone(&free));
+        let admin = app.sign_up("admin", true).await;
+        create(&app, &admin).await;
+        free.store(1 << 30, Ordering::SeqCst);
+
+        let refused = create(&app, &admin).await;
+
+        assert_eq!(
+            (refused.status, refused.error()),
+            (StatusCode::INSUFFICIENT_STORAGE, "insufficient_storage".into())
+        );
+        assert_eq!(list(&app, &admin).await.json().as_array().map(Vec::len), Some(1));
     }
 
     #[tokio::test]

@@ -16,6 +16,8 @@ use reqwest::{StatusCode, header, redirect};
 use tokio::sync::{OnceCell, Semaphore};
 use uuid::Uuid;
 
+use crate::space::Space;
+
 /// The tile server, with `{z}/{x}/{y}.png` below it.
 pub const TILE_SERVER: &str = "https://tile.openstreetmap.org/";
 /// The highest zoom level the tile server renders.
@@ -80,6 +82,7 @@ impl std::error::Error for Failure {}
 #[derive(Debug)]
 pub struct Tiles {
     dir: PathBuf,
+    space: Space,
     upstream: String,
     cap: u64,
     client: reqwest::Client,
@@ -140,12 +143,12 @@ struct Copy {
 impl Tiles {
     /// Tiles of [`TILE_SERVER`], cached in `dir`.
     #[must_use]
-    pub fn new(dir: PathBuf) -> Self {
-        Self::with(dir, TILE_SERVER.to_owned(), CAP_BYTES)
+    pub fn new(dir: PathBuf, space: Space) -> Self {
+        Self::with(dir, space, TILE_SERVER.to_owned(), CAP_BYTES)
     }
 
     /// Tiles of `upstream`, which ends with a slash, cached in `dir` up to `cap` bytes.
-    pub(crate) fn with(dir: PathBuf, upstream: String, cap: u64) -> Self {
+    pub(crate) fn with(dir: PathBuf, space: Space, upstream: String, cap: u64) -> Self {
         let client = reqwest::Client::builder()
             .no_proxy()
             .https_only(upstream.starts_with("https:"))
@@ -157,7 +160,7 @@ impl Tiles {
             .build()
             // Fails only when TLS cannot be set up, as without a crypto provider; the server is useless without it.
             .unwrap_or_else(|error| panic!("cannot set up the HTTP client for map tiles: {error}"));
-        Self { dir, upstream, cap, client, fetches: Semaphore::new(FETCHES_AT_ONCE), index: OnceCell::new() }
+        Self { dir, space, upstream, cap, client, fetches: Semaphore::new(FETCHES_AT_ONCE), index: OnceCell::new() }
     }
 
     /// The tile as a PNG, from the cache while it is fresh.
@@ -192,7 +195,9 @@ impl Tiles {
     ) -> Result<Copy, Failure> {
         match self.fetch(tile, stale.as_ref().map(|copy| copy.fetched)).await {
             Ok(Some(bytes)) => {
-                self.store(tile, path, &bytes, index).await.map_err(Failure::Io)?;
+                if self.space.fits_derived(0).await {
+                    self.store(tile, path, &bytes, index).await.map_err(Failure::Io)?;
+                }
                 Ok(Copy { bytes, fetched: SystemTime::now() })
             }
             Ok(None) => {

@@ -63,10 +63,15 @@ pub async fn make(state: &AppState) -> Result<Snapshot, crate::error::Error> {
         }
         tokio::time::sleep(Duration::from_millis(100)).await;
     };
-    let store = state.store().clone();
-    let snapshot = tokio::task::spawn_blocking(move || write(&store, &dir, time))
-        .await
-        .map_err(crate::error::Error::internal)??;
+    let (store, space) = (state.store().clone(), state.space().clone());
+    let snapshot = tokio::task::spawn_blocking(move || {
+        if !space.fits_snapshot() {
+            return Err(crate::error::Error::InsufficientStorage);
+        }
+        Ok(write(&store, &dir, time)?)
+    })
+    .await
+    .map_err(crate::error::Error::internal)??;
     tracing::info!(name = snapshot.name, size = snapshot.size, "wrote a snapshot of the database");
     Ok(snapshot)
 }

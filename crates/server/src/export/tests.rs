@@ -1,5 +1,6 @@
 //! Exports of libraries with real files: names, folders, sidecars, reruns and the files the export must not touch.
 
+use std::io;
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 
@@ -14,6 +15,7 @@ use crate::api::command;
 use crate::db;
 use crate::db::resources::ResourceFacts;
 use crate::error::Error;
+use crate::space::{Room, Space};
 use crate::storage::{Sha256, Storage};
 use crate::testing::{Session, TestApp, fixtures, request};
 
@@ -50,7 +52,15 @@ impl Household {
 
     async fn export_with(&self, library: &str, link: bool) -> Result<Summary, ExportError> {
         let data_dir = self.app.state().config().data_dir.clone();
-        export(self.app.store(), &data_dir, library.parse().expect("a library"), self.target.path(), link).await
+        export(
+            self.app.store(),
+            &data_dir,
+            library.parse().expect("a library"),
+            self.target.path(),
+            link,
+            self.app.state().space().clone(),
+        )
+        .await
     }
 
     fn path(&self, relative: &str) -> PathBuf {
@@ -442,7 +452,8 @@ async fn links_to_the_originals_and_makes_them_read_only() {
     let target = house.app.state().config().data_dir.join("../export");
     let data_dir = house.app.state().config().data_dir.clone();
 
-    let summary = export(house.app.store(), &data_dir, "personal:anna".parse().expect("library"), &target, true)
+    let library = "personal:anna".parse().expect("library");
+    let summary = export(house.app.store(), &data_dir, library, &target, true, house.app.state().space().clone())
         .await
         .expect("export");
 
@@ -566,4 +577,24 @@ fn storage_hashes_whole_files() {
 
     assert_eq!(Storage::hash_file(&path).expect("hash"), Sha256::of(&vec![9_u8; 1_000_000]));
     assert!(Storage::hash_file(&dir.path().join("missing")).is_err());
+}
+
+#[tokio::test]
+async fn copies_beside_the_library_leave_the_space_the_server_needs() {
+    let house = household().await;
+    house.photo(&house.anna, 1, "IMG_0001.JPG", Some("2024:06:10 08:00:00")).await;
+    let config = house.app.state().config();
+    let full = |_: &std::path::Path| Ok(Room { total: 1 << 40, free: 1 << 30 });
+    let space = Space::with_probe(config.data_dir.clone(), config.derived_dir.clone(), config.database_path(), full);
+    let export_to = |target: PathBuf, link| {
+        let (space, library) = (space.clone(), "personal:anna".parse().expect("library"));
+        let store = house.app.store();
+        async move { export(store, &config.data_dir, library, &target, link, space).await }
+    };
+
+    let copied = export_to(config.data_dir.join("../export"), false).await;
+    let linked = export_to(config.data_dir.join("../links"), true).await;
+
+    assert!(matches!(copied, Err(ExportError::Io { error, .. }) if error.kind() == io::ErrorKind::StorageFull));
+    assert_eq!(linked.expect("links take no space").linked, 1);
 }

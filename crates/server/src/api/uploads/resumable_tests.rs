@@ -2,6 +2,8 @@
 
 use std::io;
 use std::pin::Pin;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::task::{Context, Poll};
 use std::time::Duration;
 
@@ -512,4 +514,131 @@ async fn an_upload_goes_to_the_library_asked_for_when_it_was_created() {
         .await;
     assert_eq!((stranger.status, stranger.error()), (StatusCode::FORBIDDEN, "not_a_member".to_owned()));
     assert_eq!(upload_files(&app), 0);
+}
+
+const GIB: u64 = 1 << 30;
+
+/// A photo of `size` bytes: what follows the end of a JPEG does not matter to it.
+fn large_picture(size: usize) -> Vec<u8> {
+    let mut bytes = picture(1);
+    bytes.resize(size, 7);
+    bytes
+}
+
+#[tokio::test]
+async fn an_upload_is_refused_before_a_byte_when_it_would_take_the_space_the_server_needs() {
+    let free = Arc::new(AtomicU64::new(3 * GIB));
+    let app = TestApp::with_free_space(Arc::clone(&free));
+    let anna = app.sign_up("anna", false).await;
+    let who = As::Browser(&anna);
+    let size = GIB.to_string();
+    let announce = |complete| {
+        let headers = [("Elea-Resource-Role", "photo"), ("Upload-Complete", complete), ("Upload-Length", &size)];
+        app.send(upload_request(who, &headers).body("image/jpeg", Body::empty()))
+    };
+
+    let created = announce("?0").await;
+    let whole = announce("?1").await;
+
+    for refused in [created, whole] {
+        assert_eq!(
+            (refused.status, refused.error(), header(&refused, "retry-after"), header(&refused, "upload-complete")),
+            (StatusCode::INSUFFICIENT_STORAGE, "insufficient_storage".into(), "600".into(), "?0".into())
+        );
+    }
+    assert_eq!((upload_files(&app), tmp_entries(&app)), (0, 0));
+    assert_eq!(app.query_i64("SELECT count(*) FROM uploads", []).await, 0);
+    assert_eq!(plain(&app, who, &photo(), picture(1)).await.status, StatusCode::CREATED, "a small one still fits");
+
+    free.store(GIB, Ordering::SeqCst);
+    let refused = plain(&app, who, &photo(), picture(2)).await;
+    assert_eq!((refused.status, refused.error()), (StatusCode::INSUFFICIENT_STORAGE, "insufficient_storage".into()));
+}
+
+#[tokio::test]
+async fn an_upload_that_runs_out_of_space_keeps_what_arrived_and_goes_on_later() {
+    let free = Arc::new(AtomicU64::new(100 * GIB));
+    let app = TestApp::with_free_space(Arc::clone(&free));
+    let anna = app.sign_up("anna", false).await;
+    let who = As::Browser(&anna);
+    let bytes = large_picture(150 << 20);
+    let location = create(&app, who, &photo()).await;
+    let (sender, body) = channel();
+    sender.send(Ok(Bytes::copy_from_slice(&bytes[..1 << 20]))).expect("send");
+    let sending = patch(&app, who, &location, 0, true, body);
+    let filling = async {
+        // Others fill the disk while the upload is under way.
+        while std::fs::metadata(app.state().config().data_dir.join("uploads").join(&location[13..]))
+            .is_ok_and(|file| file.len() == 0)
+        {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        free.store(GIB, Ordering::SeqCst);
+        sender.send(Ok(Bytes::copy_from_slice(&bytes[1 << 20..]))).expect("send");
+        drop(sender);
+    };
+
+    let (stopped, ()) = tokio::join!(sending, filling);
+
+    assert_eq!(
+        (stopped.status, stopped.error(), header(&stopped, "upload-complete")),
+        (StatusCode::INSUFFICIENT_STORAGE, "insufficient_storage".into(), "?0".into())
+    );
+    let offset: usize = header(&head(&app, who, &location).await, "upload-offset").parse().expect("an offset");
+    assert!((1 << 20..=64 << 20).contains(&offset), "{offset}");
+
+    let refused = patch(&app, who, &location, offset, true, bytes[offset..].to_vec()).await;
+    assert_eq!(refused.status, StatusCode::INSUFFICIENT_STORAGE);
+    assert_eq!(header(&head(&app, who, &location).await, "upload-offset"), offset.to_string());
+
+    free.store(100 * GIB, Ordering::SeqCst);
+    let finished = patch(&app, who, &location, offset, true, bytes[offset..].to_vec()).await;
+    assert_eq!(finished.status, StatusCode::CREATED, "{:?}", finished.body);
+    assert_eq!(stored_sha256(&app).await, Sha256::of(&bytes).to_string());
+}
+
+#[tokio::test]
+async fn an_upload_with_all_its_bytes_is_finished_on_a_full_disk() {
+    let free = Arc::new(AtomicU64::new(100 * GIB));
+    let app = TestApp::with_free_space(Arc::clone(&free));
+    let anna = app.sign_up("anna", false).await;
+    let who = As::Browser(&anna);
+    let bytes = picture(1);
+    let location = create(&app, who, &photo()).await;
+    assert_eq!(patch(&app, who, &location, 0, false, bytes.clone()).await.status, StatusCode::NO_CONTENT);
+    free.store(0, Ordering::SeqCst);
+
+    let last = who
+        .on(request(Method::PATCH, &location))
+        .header("Upload-Offset", bytes.len().to_string())
+        .header("Upload-Complete", "?1")
+        .header(header::CONTENT_LENGTH, "0");
+    let finished = app.send(last.body("application/partial-upload", Body::empty())).await;
+
+    assert_eq!(finished.status, StatusCode::CREATED, "{:?}", finished.body);
+}
+
+#[tokio::test]
+async fn a_plain_upload_without_a_length_stops_once_the_space_is_gone() {
+    let free = Arc::new(AtomicU64::new(100 * GIB));
+    let app = TestApp::with_free_space(Arc::clone(&free));
+    let anna = app.sign_up("anna", false).await;
+    let bytes = large_picture(150 << 20);
+    let (sender, body) = channel();
+    sender.send(Ok(Bytes::copy_from_slice(&bytes[..1 << 20]))).expect("send");
+    let sending = app.send(upload_request(As::Browser(&anna), &photo()).body("image/jpeg", body));
+    let filling = async {
+        while tmp_entries(&app) == 0 {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        free.store(GIB, Ordering::SeqCst);
+        sender.send(Ok(Bytes::copy_from_slice(&bytes[1 << 20..]))).expect("send");
+        drop(sender);
+    };
+
+    let (stopped, ()) = tokio::join!(sending, filling);
+
+    assert_eq!((stopped.status, stopped.error()), (StatusCode::INSUFFICIENT_STORAGE, "insufficient_storage".into()));
+    assert_eq!(tmp_entries(&app), 0);
+    assert_eq!(app.query_i64("SELECT count(*) FROM assets", []).await, 0);
 }

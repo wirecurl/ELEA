@@ -618,6 +618,14 @@ Choices made when building stage 1, with the reason for each.
   bytes and at least 1 GiB, so each original is read about once a month. Per original it records when it was read,
   when its bytes last matched, and what is wrong: missing, wrong size, wrong hash or unreadable. Admins see the
   problems; the scrub never repairs, and a problem clears once the original reads intact again.
+- **Disk space:** the server never fills a disk to the end, where SQLite and everything running would fail at once.
+  Of the volume with the data it keeps a reserve free of 2 GiB and the size of the database, the room the journal and
+  the nightly snapshot need. Work stops in an order: 3 GiB above the reserve the derived files wait (thumbnails,
+  transcodes, models, search index, faces, map tiles), at the reserve uploads (`507 insufficient_storage`, before a
+  byte is read when the length is known) and Immich imports, while exports beside the data stop there too and a
+  snapshot is still made as long as 1 GiB remains after it. Long work looks again every 64 MiB. Waiting jobs spend no
+  attempt and go on by themselves within a minute of space being free. A derived directory on a volume of its own has
+  its own 2 GiB and never stops an upload. A file system that does not tell its free space stops nothing.
 - **Commands** are one tagged union on one endpoint. Each is validated, applied and recorded with a
   hash of its parsed content in one write transaction, which takes one sequence number for every row
   it changes; only rows whose value changes get it.

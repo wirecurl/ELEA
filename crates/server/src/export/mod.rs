@@ -23,6 +23,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::db;
+use crate::space::Space;
 use crate::storage::{Sha256, Storage};
 use crate::store::{self, Store};
 
@@ -137,13 +138,15 @@ impl<T> AtPath<T> for io::Result<T> {
 }
 
 /// Exports `library` into `target`, with hard links to the originals when `link` is set and the target is on the
-/// data directory's file system. Reads the database page by page, so it works beside a running server.
+/// data directory's file system. On that file system copies stop before they take the space `space` keeps for the
+/// server. Reads the database page by page, so it works beside a running server.
 pub async fn export(
     store: &Store,
     data_dir: &Path,
     library: Library,
     target: &Path,
     link: bool,
+    space: Space,
 ) -> Result<Summary, ExportError> {
     let (library_id, owner) = store
         .read({
@@ -153,7 +156,7 @@ pub async fn export(
         .await?
         .ok_or(ExportError::UnknownLibrary(library))?;
     let (target, storage) = (target.to_owned(), Storage::at(data_dir));
-    let mut writer = blocking(move || Writer::open(target, storage, library_id, link)).await??;
+    let mut writer = blocking(move || Writer::open(target, storage, library_id, link, space)).await??;
     let mut after = String::new();
     loop {
         let from = after.clone();
@@ -343,6 +346,7 @@ struct Writer {
     target: PathBuf,
     storage: Storage,
     link: bool,
+    space: Space,
     manifest: Manifest,
     dirs: HashMap<String, Dir>,
     seen: HashSet<Uuid>,
@@ -350,7 +354,7 @@ struct Writer {
 }
 
 impl Writer {
-    fn open(target: PathBuf, storage: Storage, library: Uuid, link: bool) -> Result<Self, ExportError> {
+    fn open(target: PathBuf, storage: Storage, library: Uuid, link: bool, space: Space) -> Result<Self, ExportError> {
         std::fs::create_dir_all(&target).at(&target)?;
         let path = target.join(MANIFEST);
         let manifest = match std::fs::read(&path) {
@@ -371,7 +375,7 @@ impl Writer {
                 dir.reserved.insert(name.to_lowercase(), *asset);
             }
         }
-        Ok(Self { target, storage, link, manifest, dirs, seen: HashSet::new(), summary: Summary::default() })
+        Ok(Self { target, storage, link, space, manifest, dirs, seen: HashSet::new(), summary: Summary::default() })
     }
 
     fn write(&mut self, asset: &Asset) -> Result<(), ExportError> {
@@ -526,6 +530,9 @@ impl Writer {
                 }
                 Err(error) => return Err(ExportError::Io { path, error }),
             }
+        }
+        if !self.space.fits_beside(&self.target, resource.size) {
+            return Err(ExportError::Io { path, error: io::ErrorKind::StorageFull.into() });
         }
         let mut temp = temp_in(&dir)?;
         let mut source = File::open(&original).at(&original)?;

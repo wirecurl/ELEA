@@ -17,6 +17,7 @@ use uuid::Uuid;
 use crate::db;
 use crate::db::jobs::Claimed;
 use crate::error::Error;
+use crate::space::Level;
 use crate::state::AppState;
 use crate::{scrub, snapshots};
 
@@ -37,6 +38,18 @@ pub(crate) use places::run as find_places;
 /// The error a handler fails with; its text is kept with the job.
 pub type JobError = Box<dyn std::error::Error + Send + Sync>;
 
+/// The error of a job that found too little space for its work. It runs again later as if it had not begun.
+#[derive(Debug)]
+struct Postponed;
+
+impl std::fmt::Display for Postponed {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("too little space is left for this now")
+    }
+}
+
+impl std::error::Error for Postponed {}
+
 /// After this many failed runs a job is not retried.
 const MAX_ATTEMPTS: u32 = 5;
 /// The first retry waits this long, each further one four times as long: 30 s, 2 min, 8 min, 32 min.
@@ -45,6 +58,15 @@ const RETRY_DELAY: i64 = 30;
 const GRACE: Duration = Duration::from_secs(5);
 /// How long the runner waits after the database failed before it tries again.
 const STORE_RETRY: Duration = Duration::from_secs(1);
+/// How often the runner looks whether the space came back that some jobs wait for.
+const SPACE_RECHECK: Duration = Duration::from_secs(60);
+/// How long a job waits that found too little space for itself.
+const POSTPONED: i64 = 10 * 60;
+/// Jobs that write derived files or what is made from them, which can wait for space.
+const DERIVED_KINDS: [&str; 6] =
+    ["derive", "transcode", "download_models", "embed", "download_face_models", "find_faces"];
+/// Jobs that bring in originals, which wait once uploads are refused.
+const ORIGINAL_KINDS: [&str; 1] = ["immich_import"];
 /// How often the maintenance jobs are queued.
 const MAINTENANCE_INTERVAL: Duration = Duration::from_secs(60 * 60);
 
@@ -340,9 +362,12 @@ impl Runner {
         tokio::pin!(shutdown);
         loop {
             let mut store_failed = false;
+            let mut waiting = Vec::new();
             while running.len() < self.concurrency.get() {
                 let now = db::now();
-                match state.store().write(move |tx| Ok::<_, Error>(db::jobs::claim(tx, now)?)).await {
+                waiting = waiting_for_space(&state).await;
+                let held = waiting.clone();
+                match state.store().write(move |tx| Ok::<_, Error>(db::jobs::claim(tx, &held, now)?)).await {
                     Ok(Some(job)) => match Job::parse(&job.kind, &job.payload) {
                         Ok(parsed) => {
                             let task = running.spawn(handler(state.clone(), parsed));
@@ -361,7 +386,7 @@ impl Runner {
             let wait = if store_failed {
                 Some(STORE_RETRY)
             } else if running.len() < self.concurrency.get() {
-                next_due(&state).await
+                next_due(&state, waiting).await
             } else {
                 None
             };
@@ -389,10 +414,28 @@ impl Runner {
     }
 }
 
-/// How long until the next queued job is due; `None` when nothing is queued.
-async fn next_due(state: &AppState) -> Option<Duration> {
-    match state.store().read(|conn| Ok::<_, Error>(db::jobs::next_run_after(conn)?)).await {
-        Ok(next) => next.map(|at| Duration::from_secs(u64::try_from(at - db::now()).unwrap_or(0))),
+/// The kinds of job that wait until there is more space.
+async fn waiting_for_space(state: &AppState) -> Vec<&'static str> {
+    let (data, derived) = state.space().levels().await;
+    let mut kinds = Vec::new();
+    if derived >= Level::DerivedWaits {
+        kinds.extend(DERIVED_KINDS);
+    }
+    if data >= Level::Full {
+        kinds.extend(ORIGINAL_KINDS);
+    }
+    kinds
+}
+
+/// How long until the next queued job is due that does not wait for space; `None` when there is none and no kind of
+/// job waits.
+async fn next_due(state: &AppState, waiting: Vec<&'static str>) -> Option<Duration> {
+    let recheck = (!waiting.is_empty()).then_some(SPACE_RECHECK);
+    match state.store().read(move |conn| Ok::<_, Error>(db::jobs::next_run_after(conn, &waiting)?)).await {
+        Ok(next) => {
+            let due = next.map(|at| Duration::from_secs(u64::try_from(at - db::now()).unwrap_or(0)));
+            due.into_iter().chain(recheck).min()
+        }
         Err(error) => {
             tracing::error!(%error, "cannot look up the next job");
             Some(STORE_RETRY)
@@ -427,6 +470,10 @@ async fn finish(state: &AppState, job: &Claimed, result: Result<(), JobError>, r
     let now = db::now();
     let outcome = match result {
         Ok(()) => state.store().write(move |tx| Ok::<_, Error>(db::jobs::succeed(tx, id)?)).await,
+        Err(error) if error.is::<Postponed>() => {
+            tracing::warn!(job = %id, kind = job.kind, "job waits for more space");
+            state.store().write(move |tx| Ok::<_, Error>(db::jobs::release(tx, id, now + POSTPONED, now)?)).await
+        }
         Err(error) => {
             let retry_at = (retry && job.attempts < MAX_ATTEMPTS).then(|| now + retry_delay(job.attempts));
             let message = error.to_string();
@@ -441,7 +488,7 @@ async fn finish(state: &AppState, job: &Claimed, result: Result<(), JobError>, r
 
 async fn release(state: &AppState, job: &Claimed) {
     let (id, now) = (job.id, db::now());
-    if let Err(error) = state.store().write(move |tx| Ok::<_, Error>(db::jobs::release(tx, id, now)?)).await {
+    if let Err(error) = state.store().write(move |tx| Ok::<_, Error>(db::jobs::release(tx, id, now, now)?)).await {
         tracing::error!(job = %id, %error, "cannot queue a stopped job again");
     }
 }
@@ -454,7 +501,7 @@ fn retry_delay(attempts: u32) -> i64 {
 mod tests {
     use std::num::NonZeroUsize;
     use std::sync::Arc;
-    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
     use std::time::Duration;
 
     use tokio::sync::{mpsc, oneshot};
@@ -672,6 +719,52 @@ mod tests {
         assert_eq!(app.query_i64("SELECT attempts FROM jobs", []).await, 5);
         stop.send(()).expect("stop");
         task.await.expect("runner");
+    }
+
+    #[tokio::test]
+    async fn derived_work_waits_for_space_before_imports_do_and_the_rest_goes_on() {
+        let free = Arc::new(AtomicU64::new(4 << 30));
+        let app = TestApp::with_free_space(Arc::clone(&free));
+        let import = || Job::ImmichImport(super::ImmichImport { source: Uuid::nil() });
+        app.store()
+            .write(move |tx| {
+                [derive(Uuid::now_v7()), import(), Job::Prune]
+                    .iter()
+                    .try_for_each(|job| enqueue(tx, job, Priority::Backlog))
+            })
+            .await
+            .expect("queued");
+        let claim = async || {
+            let waiting = super::waiting_for_space(app.state()).await;
+            let next = super::next_due(app.state(), waiting.clone()).await;
+            let claimed = app
+                .store()
+                .write(move |tx| Ok::<_, Error>(crate::db::jobs::claim(tx, &waiting, crate::db::now())?))
+                .await
+                .expect("claim");
+            (claimed.map(|job| job.kind), next)
+        };
+
+        assert_eq!(claim().await, (Some("immich_import".to_owned()), Some(Duration::ZERO)));
+        free.store(1 << 30, Ordering::SeqCst);
+        app.sql("UPDATE jobs SET state = 'queued'", []).await;
+        assert_eq!(claim().await, (Some("prune".to_owned()), Some(Duration::ZERO)));
+        assert_eq!(claim().await, (None, Some(Duration::from_secs(60))), "the runner looks again");
+        free.store(1 << 40, Ordering::SeqCst);
+        assert_eq!(claim().await.0.as_deref(), Some("derive"));
+    }
+
+    #[tokio::test]
+    async fn a_job_without_room_for_its_work_runs_later_as_if_it_had_not_begun() {
+        let app = TestApp::new();
+        queue(&app, derive(Uuid::now_v7()), 0).await;
+        let (stop, task) = start(&app, 1, |_, _| async { Err(super::Postponed.into()) });
+
+        until(&app, "SELECT count(*) FROM jobs WHERE state = 'queued' AND attempts = 0 AND run_after > 0").await;
+        stop.send(()).expect("stop");
+        task.await.expect("runner");
+
+        assert_eq!(app.query_i64("SELECT run_after - updated_at FROM jobs WHERE last_error IS NULL", []).await, 600);
     }
 
     #[tokio::test]

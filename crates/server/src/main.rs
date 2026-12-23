@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 use elea_media::{Limits, Media, Tools};
 use elea_server::{
     AppState, BUFFALO_L, BUFFALO_L_SOURCE, Config, DISPLAY_NAME, Derived, Faces, Library, ModelFailure, Passwords,
-    Progress, PublicUrl, RestoreError, SIGLIP2, Search, Storage, Store, Worker, lock_data_dir, router, run_jobs,
+    Progress, PublicUrl, RestoreError, SIGLIP2, Search, Space, Storage, Store, Worker, lock_data_dir, router, run_jobs,
     run_nightly,
 };
 use jiff::tz::TimeZone;
@@ -118,7 +118,10 @@ async fn import_models(config: &Config, source: PathBuf) -> ExitCode {
 /// Works beside a running server: it reads the database a page at a time and never changes the library.
 async fn export(config: &Config, library: Library, target: &std::path::Path, link: bool) -> ExitCode {
     let summary = match open_store(config).await {
-        Ok(store) => elea_server::export(&store, &config.data_dir, library, target, link).await.map_err(Into::into),
+        Ok(store) => {
+            let space = Space::new(config.data_dir.clone(), config.derived_dir.clone(), config.database_path());
+            elea_server::export(&store, &config.data_dir, library, target, link, space).await.map_err(Into::into)
+        }
         Err(error) => Err(error),
     };
     let summary = match summary {

@@ -15,6 +15,8 @@ use tempfile::{NamedTempFile, TempPath};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt};
 use uuid::Uuid;
 
+use crate::space::{self, Space};
+
 const ORIGINALS: &str = "originals";
 const TMP: &str = "tmp";
 const UPLOADS: &str = "uploads";
@@ -90,6 +92,8 @@ pub struct Storage {
     originals: PathBuf,
     tmp: PathBuf,
     uploads: PathBuf,
+    /// Asked while files are staged; missing for commands that only read.
+    space: Option<Space>,
 }
 
 /// What is wrong with a stored original.
@@ -156,6 +160,8 @@ pub struct Placed {
 pub enum StageError {
     /// The input is longer than the limit.
     TooLarge { limit: u64 },
+    /// The input would go into the space the database needs.
+    Full,
     /// Reading the input or writing the file failed.
     Io(io::Error),
 }
@@ -164,6 +170,7 @@ impl fmt::Display for StageError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::TooLarge { limit } => write!(f, "the file is larger than {limit} bytes"),
+            Self::Full => f.write_str("too little space is left"),
             Self::Io(error) => write!(f, "staging the file failed: {error}"),
         }
     }
@@ -172,7 +179,7 @@ impl fmt::Display for StageError {
 impl std::error::Error for StageError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
-            Self::TooLarge { .. } => None,
+            Self::TooLarge { .. } | Self::Full => None,
             Self::Io(error) => Some(error),
         }
     }
@@ -180,7 +187,7 @@ impl std::error::Error for StageError {
 
 impl From<io::Error> for StageError {
     fn from(error: io::Error) -> Self {
-        Self::Io(error)
+        if space::ran_out(&error) { Self::Full } else { Self::Io(error) }
     }
 }
 
@@ -207,7 +214,18 @@ impl Storage {
     /// The storage below `data_dir`, without creating or cleaning anything, for reading it beside a running server.
     #[must_use]
     pub fn at(data_dir: &Path) -> Self {
-        Self { originals: data_dir.join(ORIGINALS), tmp: data_dir.join(TMP), uploads: data_dir.join(UPLOADS) }
+        Self {
+            originals: data_dir.join(ORIGINALS),
+            tmp: data_dir.join(TMP),
+            uploads: data_dir.join(UPLOADS),
+            space: None,
+        }
+    }
+
+    /// The same storage, which stops staging when `space` runs short.
+    #[must_use]
+    pub(crate) fn watched_by(self, space: Space) -> Self {
+        Self { space: Some(space), ..self }
     }
 
     /// Reads the original with this hash and checks its size and SHA-256. Blocks.
@@ -252,7 +270,7 @@ impl Storage {
     }
 
     /// Writes `input` to a temporary file, hashing it on the way, and `fsync`s it. Input longer than `limit` bytes
-    /// is rejected as soon as the limit is passed.
+    /// is rejected as soon as the limit is passed, and any once the space runs short.
     pub async fn stage(&self, mut input: impl AsyncRead + Unpin, limit: u64) -> Result<StagedFile, StageError> {
         let tmp = self.tmp.clone();
         let (file, path) = tokio::task::spawn_blocking(move || NamedTempFile::new_in(tmp))
@@ -263,6 +281,8 @@ impl Storage {
         let mut hasher = Hasher::new();
         let mut size: u64 = 0;
         let mut buffer = vec![0; CHUNK];
+        let mut checked_at = 0;
+        self.check_space().await?;
         loop {
             let read = input.read(&mut buffer).await?;
             if read == 0 {
@@ -272,12 +292,23 @@ impl Storage {
             if size > limit {
                 return Err(StageError::TooLarge { limit });
             }
+            if size - checked_at >= space::RECHECK {
+                checked_at = size;
+                self.check_space().await?;
+            }
             hasher.update(&buffer[..read]);
             file.write_all(&buffer[..read]).await?;
         }
         file.flush().await?;
         file.sync_all().await?;
         Ok(StagedFile { path, sha256: Sha256::finish(hasher), size })
+    }
+
+    async fn check_space(&self) -> Result<(), StageError> {
+        match &self.space {
+            Some(space) => space.check_upload(0).await.map_err(|_| StageError::Full),
+            None => Ok(()),
+        }
     }
 
     /// Stages a complete file from elsewhere in the data directory, such as a finished resumable upload, by moving it
