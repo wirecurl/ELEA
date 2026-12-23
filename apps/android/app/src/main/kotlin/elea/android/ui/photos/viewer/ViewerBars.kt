@@ -8,13 +8,21 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsIgnoringVisibility
 import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
@@ -32,7 +40,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
@@ -43,6 +54,7 @@ import androidx.core.view.WindowInsetsControllerCompat
 import elea.android.R
 import elea.android.ui.backup.LocalBackup
 import elea.android.ui.backup.unsavedText
+import elea.android.ui.components.EleaIcon
 import elea.android.ui.photos.Action
 import elea.android.ui.photos.ActionButtons
 import elea.android.ui.photos.BarButton
@@ -98,6 +110,7 @@ internal fun BoxScope.ViewerBars(
     library: Library,
     labels: Labels,
     playback: Playback?,
+    live: LivePhoto?,
     onAction: (Action, Long) -> Unit,
 ) {
     val key = timeline.key(index)
@@ -128,6 +141,7 @@ internal fun BoxScope.ViewerBars(
                 BarButton(R.drawable.lucide_x, stringResource(R.string.viewer_close)) { scope.launch { state.close() } }
                 Title(timeline, index, asset, labels, Modifier.weight(1f).padding(end = 16.dp))
             }
+            if (live != null) LiveBadge(live, playback)
             Pill(file?.let { unsavedText(LocalBackup.current, it.media) }, isLocal = true)
         }
     }
@@ -142,7 +156,7 @@ internal fun BoxScope.ViewerBars(
         exit = fadeOut(),
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            if (playback?.phase == Playback.Phase.READY) PlaybackBar(playback)
+            if (live == null && playback?.phase == Playback.Phase.READY) PlaybackBar(playback)
             FloatingBar {
                 ActionButtons(actionsFor(view, shown, isMember), MOST_BUTTONS) { action ->
                     if (action == Action.TRASH) trashes = true else onAction(action, key)
@@ -190,6 +204,38 @@ private fun Title(
             overflow = TextOverflow.Ellipsis,
             style = MaterialTheme.typography.bodySmall,
         )
+    }
+}
+
+/** Says that the photo has motion and plays it once. */
+@Composable
+private fun LiveBadge(
+    live: LivePhoto,
+    playback: Playback?,
+) {
+    val fails = playback?.phase == Playback.Phase.FAILED
+    val waits = live.plays && playback?.isVisible != true && !fails
+    val plays = stringResource(R.string.viewer_live_play)
+    Button(
+        live::play,
+        Modifier.semantics {
+            if (fails) liveRegion = LiveRegionMode.Polite
+            onClick(plays, null)
+        },
+        colors =
+            ButtonDefaults.buttonColors(
+                MaterialTheme.colorScheme.inverseSurface,
+                MaterialTheme.colorScheme.inverseOnSurface,
+            ),
+        contentPadding = PaddingValues(start = 12.dp, end = 14.dp),
+    ) {
+        if (waits) {
+            CircularProgressIndicator(Modifier.size(16.dp), LocalContentColor.current, 2.dp)
+        } else {
+            EleaIcon(R.drawable.lucide_circle_dot_dashed, null, size = 16.dp)
+        }
+        Spacer(Modifier.width(6.dp))
+        Text(stringResource(if (fails) R.string.viewer_live_failed else R.string.viewer_live))
     }
 }
 

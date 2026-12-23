@@ -16,6 +16,8 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.isSpecified
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.hapticfeedback.HapticFeedback
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
@@ -41,18 +43,33 @@ internal fun Modifier.drawPhoto(
     }
 
 /**
- * What fingers do to the photo shown: a tap, a double tap, pinching, moving it about and pulling it down. Nothing of
- * that begins while it [isTurning] to another photo.
+ * What fingers do to the photo shown: a tap, a double tap, pinching, moving it about, pulling it down and, if it is
+ * [live], holding it. Nothing of that begins while it [isTurning] to another photo.
  */
 internal fun Modifier.photoGestures(
     state: ViewerState,
     scope: CoroutineScope,
     zooms: Boolean,
+    live: LivePhoto?,
+    haptics: HapticFeedback,
     isTurning: () -> Boolean,
 ): Modifier =
     pointerInput(state, zooms) { detectMoves(state, scope, zooms, isTurning) }
-        .pointerInput(state, zooms) {
+        .pointerInput(state, zooms, live) {
             detectTapGestures(
+                onPress = {
+                    tryAwaitRelease()
+                    live?.letGo()
+                },
+                onLongPress =
+                    live?.let {
+                        {
+                            if (state.isOpen && !state.closing && !isTurning()) {
+                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                live.hold()
+                            }
+                        }
+                    },
                 onTap = { state.controls = !state.controls },
                 onDoubleTap =
                     if (zooms) {
@@ -94,6 +111,8 @@ private suspend fun PointerInputScope.detectMoves(
         val pinched = zooms && event.changes.count { it.pressed && it.previousPressed } >= 2
         if (pinched && (move == Move.UNDECIDED || move == Move.PAN)) move = Move.PINCH
         distance += pan
+        // A finger that holds a photo for its motion moves nothing any more.
+        if (move == Move.UNDECIDED && event.changes.any { it.isConsumed }) move = Move.NOT_OURS
         if (move == Move.UNDECIDED && distance.getDistance() > viewConfiguration.touchSlop) {
             move =
                 when {

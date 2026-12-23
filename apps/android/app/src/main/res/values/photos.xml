@@ -55,6 +55,9 @@
     <string name="viewer_info">Info</string>
     <string name="viewer_toggle_controls">Show or hide the controls</string>
     <string name="viewer_no_preview">No preview yet. It’s being made, or the file can’t be shown.</string>
+    <string name="viewer_live">Live</string>
+    <string name="viewer_live_play">Play the Live Photo</string>
+    <string name="viewer_live_failed">The motion cannot be played right now.</string>
     <string name="video_play">Play</string>
     <string name="video_pause">Pause</string>
     <string name="video_mute">Turn the sound off</string>

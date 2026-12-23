@@ -455,6 +455,8 @@ yet", so a photo is there as soon as it is taken, offline too and with the backu
 - **Pictures** come from the phone, also for assets of the server that are there unchanged. Without access to
   locations Android hands out files without their position, so a photo another device uploaded whole shows twice until
   that access is given.
+- **Motion** plays from the phone as well, offline too: the clip inside a motion photo, which the app finds by the
+  rules of the server, or the video next to the photo.
 
 ## Implementation
 
@@ -766,7 +768,10 @@ Choices made when building stage 1, with the reason for each.
   order matters: what is on screen first, files on the phone apart from requests, and nothing for photos that fly
   past. The viewer decodes the original once the preview's pixels run out, up to 100 MB in memory, beyond which it is
   sampled down. Video plays through Media3 with the device token; when the phone fails to decode what it said it
-  could, the app asks once more for H.264 and AAC. To share an original of the server it is first saved whole to a
+  could, the app asks once more for H.264 and AAC. A photo with motion plays it while a finger holds it, and once from
+  its badge or TalkBack's actions; nothing plays by itself. The motion fades in over the still, which stays where it
+  is, and has no sound, since a finger on a photo must not stop the music. A clip inside a file of the phone is read in
+  place. To share an original of the server it is first saved whole to a
   folder in the cache that is emptied after a day; a file of the phone is shared as it is.
 - **Android albums:** changes to albums wait in the same queue as those to photos, sent in order, each under the id
   it was given on the phone. As the client gives an album its id, one made offline can be filled, renamed and deleted

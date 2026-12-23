@@ -1,7 +1,6 @@
 package elea.android.ui.photos.viewer
 
 import android.graphics.Bitmap
-import android.view.Surface
 import androidx.compose.foundation.AndroidEmbeddedExternalSurface
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -26,8 +25,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
@@ -41,7 +42,7 @@ import elea.store.Timeline
 
 /**
  * One photo or video, as large as fits or, if [isCurrent], as the user enlarged it. [stand] is what there is of it at
- * once.
+ * once, [live] what sets its motion going if it has one.
  */
 @Composable
 internal fun Page(
@@ -53,6 +54,7 @@ internal fun Page(
     online: Boolean,
     stand: () -> Bitmap?,
     playback: Playback?,
+    live: LivePhoto?,
     isCurrent: Boolean,
     onPlay: () -> Unit,
     modifier: Modifier = Modifier,
@@ -72,6 +74,8 @@ internal fun Page(
         }
     val label = labels.tile(timeline, index)
     val toggles = stringResource(R.string.viewer_toggle_controls)
+    val plays = stringResource(R.string.viewer_live_play)
+    val video = playback.takeIf { timeline.isVideo(index) }
 
     Box(
         modifier.fillMaxSize().semantics {
@@ -81,24 +85,27 @@ internal fun Page(
                 state.controls = !state.controls
                 true
             }
+            if (live != null) {
+                customActions =
+                    listOf(
+                        CustomAccessibilityAction(plays) {
+                            live.play()
+                            true
+                        },
+                    )
+            }
         },
         Alignment.Center,
     ) {
-        if (playback != null) {
-            AndroidEmbeddedExternalSurface(Modifier.aspectRatio(ratio)) {
-                onSurface { surface, _, _ ->
-                    playback.show(surface)
-                    surface.onDestroyed { playback.hide(this) }
-                }
-            }
-        }
+        if (video != null) AndroidEmbeddedExternalSurface(Modifier.aspectRatio(ratio)) { playsOn(video) }
         Spacer(
             Modifier.fillMaxSize().drawPhoto(place) {
-                if (playback?.isVisible == true) null else original ?: preview.image ?: stand()
+                if (video?.isVisible == true) null else original ?: preview.image ?: stand()
             },
         )
+        if (live != null && playback != null) LiveSurface(live, playback, ratio, state.room, place)
         when {
-            playback != null -> Progress(playback)
+            video != null -> Progress(video)
             timeline.isVideo(index) -> PlayButton(onPlay)
             preview.isMissing && stand() == null -> Note(stringResource(R.string.viewer_no_preview))
         }

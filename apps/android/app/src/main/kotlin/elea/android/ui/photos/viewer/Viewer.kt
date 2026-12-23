@@ -31,6 +31,7 @@ import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.dp
 import elea.android.ui.components.glassSource
 import elea.android.ui.photos.Action
@@ -92,7 +93,14 @@ internal fun Viewer(
 
     val key = timeline.key(index)
     var plays by retain(key) { mutableStateOf(false) }
-    val playback = if (plays) rememberPlayback(library, key) else null
+    val live = if (timeline.isLive(index)) retain(key) { LivePhoto() } else null
+    val playback =
+        when {
+            live != null -> rememberPlayback(library, key, live)
+            plays -> rememberPlayback(library, key)
+            else -> null
+        }
+    val haptics = LocalHapticFeedback.current
     val tile = { grid.tileOnScreen(index) }
 
     Box(
@@ -127,18 +135,23 @@ internal fun Viewer(
                         thumbnails.arrivals.let { _ -> thumbnails[timeline.key(page)] ?: placeholders[timeline, page] }
                     },
                     playback = playback.takeIf { isCurrent },
+                    live = live.takeIf { isCurrent },
                     isCurrent = isCurrent,
                     onPlay = { plays = true },
                     // Those next to it would come into view when it shrinks.
                     Modifier
                         .drawWithContent { if (isCurrent || state.turns) drawContent() }
-                        .photoGestures(state, scope, zooms = !timeline.isVideo(page)) {
-                            pager.currentPageOffsetFraction != 0f
-                        },
+                        .photoGestures(
+                            state,
+                            scope,
+                            zooms = !timeline.isVideo(page),
+                            live = live.takeIf { isCurrent },
+                            haptics,
+                        ) { pager.currentPageOffsetFraction != 0f },
                 )
             }
         }
-        ViewerBars(state, timeline, index, view, library, labels, playback, onAction)
+        ViewerBars(state, timeline, index, view, library, labels, playback, live, onAction)
     }
 }
 
