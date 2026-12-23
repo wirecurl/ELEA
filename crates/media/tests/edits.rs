@@ -291,7 +291,7 @@ async fn light_and_colour_are_those_of_the_settings_whatever_the_file_holds() {
         );
     };
     let (alpha, deep, wide) = (path("alpha.png"), path("deep.tif"), path("wide.png"));
-    vips("addalpha", &png, &alpha, &[]);
+    vips("bandjoin_const", &png, &alpha, &["255"]);
     vips("linear", &png, &path("deep.v"), &["257", "0"]);
     vips("cast", &path("deep.v"), &deep, &["ushort"]);
     // The same numbers, meant as Display P3.
