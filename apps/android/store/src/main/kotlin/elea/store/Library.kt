@@ -37,6 +37,7 @@ import kotlinx.serialization.json.put
 import okhttp3.Call
 import okhttp3.HttpUrl
 import okhttp3.Request
+import okio.Buffer
 import okio.BufferedSource
 import java.io.File
 import java.io.IOException
@@ -89,6 +90,7 @@ public class Library private constructor(
     private val database: Database,
     private val media: MediaCache,
     private val api: ApiClient,
+    private val painter: EditPainter,
     /** Where files of the library itself lie. */
     directory: File,
     /** Where files lie that are handed to other apps. They are gone when the user is. */
@@ -262,7 +264,8 @@ public class Library private constructor(
 
     /**
      * The file with a rendition of an asset, fetched when the phone does not have it and [fetch] allows; null when
-     * there is none, such as before the server made it. Fails with an [ApiException] when the server cannot be asked.
+     * there is none, such as before the server made it. An edit the server has yet to draw is drawn here, which takes
+     * a picture without it. Fails with an [ApiException] when the server cannot be asked.
      */
     public suspend fun image(
         key: Long,
@@ -270,9 +273,56 @@ public class Library private constructor(
         fetch: Boolean = true,
     ): File? =
         withContext(Dispatchers.IO) {
-            val wanted = database.look { wantedFile(it, key, rendition) } ?: return@withContext null
-            media.find(rendition, wanted.id, wanted.version) ?: if (fetch) fetch(rendition, wanted) else null
+            val drawing = database.look { readDrawing(it, key) }
+            if (drawing != null) {
+                drawn(key, drawing, rendition, fetch)
+            } else {
+                obtain(database.look { wantedOfShown(it, key, rendition) }, fetch)
+            }
         }
+
+    /** The preview of the file the photo with this [key] is made from, without its edit, as [image] has it. */
+    public suspend fun unedited(
+        key: Long,
+        fetch: Boolean = true,
+    ): File? = withContext(Dispatchers.IO) { obtain(database.look { wantedOfFile(it, key, Rendition.PREVIEW) }, fetch) }
+
+    private suspend fun obtain(
+        wanted: WantedFile?,
+        fetch: Boolean,
+    ): File? = wanted?.let { kept(it) ?: if (fetch) fetch(it) else null }
+
+    private fun kept(wanted: WantedFile) = media.find(wanted.rendition, wanted.id, wanted.version)
+
+    private suspend fun drawn(
+        key: Long,
+        drawing: Drawing,
+        rendition: Rendition,
+        fetch: Boolean,
+    ): File? {
+        // The server draws it in full.
+        val side = rendition.side ?: return null
+        media.find(rendition, drawing.id, drawing.version)?.let { return it }
+        val redrawn = drawing.redrawn
+        val sources =
+            database.look { connection ->
+                drawing.sourcesFor(rendition).mapNotNull {
+                    if (redrawn.isOfFile) wantedOfFile(connection, key, it) else wantedOfShown(connection, key, it)
+                }
+            }
+        val own = if (redrawn.isOfFile) phone.unedited(key) else null
+        val picture =
+            sources.firstNotNullOfOrNull(::kept)?.let { painter.draw(it, redrawn.edit, side) }
+                ?: own?.let { painter.draw(it, redrawn.edit, side) }
+                ?: obtain(sources.firstOrNull(), fetch)?.let { painter.draw(it, redrawn.edit, side) }
+                ?: return null
+        return try {
+            media.write(rendition, drawing.id, drawing.version, Buffer().write(picture))
+        } catch (_: IOException) {
+            // The phone is full, which the sync tells.
+            null
+        }
+    }
 
     /**
      * The file with the picture of the face with this [key], fetched as [image] is; null when there is none, such as
@@ -315,38 +365,10 @@ public class Library private constructor(
             }
         }
 
-    /** What to ask the server for, and the name to keep it under. */
-    private class WantedFile(
-        val path: String,
-        val id: String,
-        val version: Int,
-    )
-
-    private fun wantedFile(
-        connection: SQLiteConnection,
-        key: Long,
-        rendition: Rendition,
-    ): WantedFile? {
-        val (id, thumbhash) =
-            connection
-                .query("SELECT id, thumbhash FROM assets WHERE key = ?", key) {
-                    it.getText(0) to if (it.isNull(1)) ByteArray(0) else it.getBlob(1)
-                }.firstOrNull() ?: return null
-        if (rendition != Rendition.ORIGINAL) {
-            return WantedFile("api/assets/$id/${rendition.path}", id, versionOf(thumbhash))
-        }
-        // An original never changes.
-        val file = readAsset(connection, key)?.shown?.id ?: return null
-        return WantedFile("api/assets/$id/resources/$file/${rendition.path}", file, version = 0)
-    }
-
-    private suspend fun fetch(
-        rendition: Rendition,
-        wanted: WantedFile,
-    ): File? {
-        val request = Request.Builder().url(api.url(wanted.path)).build()
+    private suspend fun fetch(wanted: WantedFile): File? {
+        val request = Request.Builder().url(api.url(wanted.path, wanted.query)).build()
         return unlessMissing {
-            download(request) { media.write(rendition, wanted.id, wanted.version, it) }
+            download(request) { media.write(wanted.rendition, wanted.id, wanted.version, it) }
         }
     }
 
@@ -690,6 +712,29 @@ public class Library private constructor(
     public suspend fun moments(keys: LongArray): List<Moment?> =
         withContext(Dispatchers.IO) { database.look { shownOf(it, keys) }.map { (_, taken) -> taken.moment } }
 
+    /**
+     * Changes how the photos with these [keys] are shown, as [change] does assets. Says what takes it back; null when it
+     * changed nothing, or was not possible, about which [refused] tells.
+     */
+    public suspend fun edit(
+        change: EditChange,
+        keys: LongArray,
+    ): EditUndo? {
+        var undo: EditUndo? = null
+        enqueue {
+            undo = changes.enqueue(change, keys)
+            undo != null
+        }
+        return undo
+    }
+
+    /** Takes edits back, as far as the photos were not edited again since, also after the server took them. */
+    public suspend fun undo(undo: EditUndo): Boolean =
+        enqueue {
+            changes.enqueue(undo)
+            true
+        }
+
     /** Asks the server for places by their [name], the likeliest first. Fails with an [ApiException] when it cannot. */
     public suspend fun placesNamed(name: String): List<KnownPlace> =
         answered { api.get<List<PlaceAnswer>>("api/places/search", mapOf("name" to name)) }.map {
@@ -973,13 +1018,14 @@ public class Library private constructor(
             cache: File,
             userId: String,
             api: ApiClient,
+            painter: EditPainter,
         ): Library =
             withContext(Dispatchers.IO) {
                 val name = directoryOf(userId)
                 val directory = directories(files).resolve(name)
                 val database = openDatabase(directory)
                 val media = MediaCache(directories(cache).resolve(name))
-                Library(userId, database, media, api, directory, shares(cache).resolve(name))
+                Library(userId, database, media, api, painter, directory, shares(cache).resolve(name))
             }
 
         private fun openDatabase(directory: File): Database {

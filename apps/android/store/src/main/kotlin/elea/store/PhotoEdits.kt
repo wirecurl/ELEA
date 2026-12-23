@@ -1,0 +1,479 @@
+package elea.store
+
+import androidx.sqlite.SQLiteConnection
+import androidx.sqlite.SQLiteStatement
+import elea.core.Area
+import elea.core.PhotoEdit
+import elea.core.PhotoSize
+import elea.core.photoSizeOf
+import kotlinx.serialization.SerializationException
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.add
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.decodeFromJsonElement
+import kotlinx.serialization.json.encodeToJsonElement
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonArray
+import java.io.File
+import java.nio.ByteBuffer
+import kotlin.math.roundToInt
+
+/** What a user does to how photos are shown. Their files stay as they are. */
+public sealed class EditChange {
+    /** Shows a photo as [edit] says. */
+    public data class Set(
+        val edit: PhotoEdit,
+    ) : EditChange()
+
+    /** Turns photos as they are shown clockwise by so many [quarters], on top of the edits they have. */
+    public data class Turn(
+        val quarters: Int,
+    ) : EditChange()
+
+    /** Shows photos as their files are again. */
+    public data object Reset : EditChange()
+}
+
+/** Whether the server shows an edit. */
+public enum class EditState(
+    internal val text: String,
+) {
+    /** The server has yet to hear of it, or to draw it. */
+    PENDING("pending"),
+    READY("ready"),
+
+    /** The server could not draw it. */
+    FAILED("failed"),
+}
+
+/** The edit of a photo. */
+public data class AssetEdit(
+    val settings: PhotoEdit,
+    /** Whether [settings] are all there are. A newer app may have made others, which must not get lost. */
+    val isKnown: Boolean,
+    val state: EditState,
+)
+
+/** What takes edits back. */
+public class EditUndo internal constructor(
+    internal val done: List<Done>,
+) {
+    /** A command, and the settings each photo had before and has after it. */
+    internal class Done(
+        val command: String,
+        val photos: List<Replaced>,
+    )
+
+    internal class Replaced(
+        val asset: String,
+        val before: EditSettings?,
+        val after: EditSettings?,
+    )
+
+    /** How many photos were edited. */
+    public val count: Int get() = done.sumOf { it.photos.size }
+}
+
+/** Draws photos as they are edited, which the phone does itself until the server has. */
+public interface EditPainter {
+    /** The photo in [file] after [edit], as a JPEG that fits [side] pixels; null when it cannot be read. */
+    public suspend fun draw(
+        file: File,
+        edit: PhotoEdit,
+        side: Int,
+    ): ByteArray?
+
+    /** The same of a file of the phone. */
+    public suspend fun draw(
+        file: PhoneFile,
+        edit: PhotoEdit,
+        side: Int,
+    ): ByteArray?
+}
+
+/** The settings of an edit as the server has them, also those this app does not know. */
+internal class EditSettings private constructor(
+    private val json: JsonObject,
+    val edit: PhotoEdit,
+) {
+    private val others = json - KNOWN to json[CROP]?.let { (it as? JsonObject)?.minus(OF_CROP) }.orEmpty()
+
+    val isKnown: Boolean get() = others.first.isEmpty() && others.second.isEmpty()
+
+    val text: String get() = json.toString()
+
+    /** The same with another [edit], and with what this app does not know. */
+    fun with(edit: PhotoEdit): EditSettings {
+        val known = format.encodeToJsonElement(edit).jsonObject
+        val crop = JsonObject(others.second + known.getValue(CROP).jsonObject)
+        return EditSettings(JsonObject(others.first + known + (CROP to crop)), edit)
+    }
+
+    /** By how many quarters the picture of [other] is turned clockwise to be the one of this; null if that is not all. */
+    fun turnsFrom(other: EditSettings): Int? = if (others == other.others) edit.turnsFrom(other.edit) else null
+
+    fun isLike(other: EditSettings): Boolean = turnsFrom(other) == 0
+
+    companion object {
+        private const val CROP = "crop"
+        private val KNOWN = setOf("mirrored", "quarterTurns", "straighten", CROP)
+        private val OF_CROP = setOf("left", "top", "width", "height")
+        private val format =
+            Json {
+                ignoreUnknownKeys = true
+                encodeDefaults = true
+            }
+
+        fun of(edit: PhotoEdit): EditSettings = EditSettings(JsonObject(emptyMap()), edit).with(edit)
+
+        /** Settings in no form this app can read are ones it does not know. */
+        fun of(text: String): EditSettings {
+            val json = Json.parseToJsonElement(text).jsonObject
+            return try {
+                EditSettings(json, format.decodeFromJsonElement(json))
+            } catch (_: SerializationException) {
+                EditSettings(JsonObject(json - KNOWN + ("unread" to json)), PhotoEdit.NONE)
+            }
+        }
+    }
+}
+
+/** No settings are those that change nothing. */
+private fun EditSettings?.orNone() = this ?: EditSettings.of(PhotoEdit.NONE)
+
+private fun EditSettings.orNull() = takeUnless { isKnown && edit.isLike(PhotoEdit.NONE) }
+
+/** What the phone draws of a photo itself while the server shows another picture than its edit asks for. */
+internal class Redrawn(
+    val edit: PhotoEdit,
+    /** Whether [edit] is about the photo's file, rather than about the picture the server shows of it. */
+    val isOfFile: Boolean,
+)
+
+/** What a photo should show and what the server shows of it. */
+private class Editing(
+    /** The settings it has after the queued changes; null without an edit. */
+    val wanted: EditSettings?,
+    val isQueued: Boolean,
+    val state: EditState?,
+    /** Whether the server shows a picture it drew. */
+    val isRendered: Boolean,
+    /** The settings that picture was drawn of, those of the file for none; null when nobody knows. */
+    val shown: EditSettings?,
+) {
+    fun redrawn(): Redrawn? {
+        // The photo keeps what it shows when the server cannot do it.
+        if (!isQueued && state == EditState.FAILED) return null
+        val wanted = wanted.orNone()
+        val turns = shown?.let(wanted::turnsFrom)
+        return when {
+            turns == 0 -> null
+            turns != null -> Redrawn(PhotoEdit(quarterTurns = turns), isOfFile = !isRendered)
+            wanted.isKnown -> Redrawn(wanted.edit, isOfFile = true)
+            else -> null
+        }
+    }
+}
+
+private const val EDITING =
+    """
+    SELECT e.settings, e.state, e.rendering_id IS NOT NULL, e.rendered, q.change_id IS NOT NULL, q.settings
+    FROM assets a LEFT JOIN edits e ON e.asset_id = a.id
+        LEFT JOIN change_edits q ON q.asset_id = a.id
+            AND q.change_id = (SELECT max(change_id) FROM change_edits WHERE asset_id = a.id)
+    WHERE a.id = ?
+    """
+
+private fun editingOf(row: SQLiteStatement): Editing {
+    val isQueued = row.getLong(4) == 1L
+    val isRendered = row.getLong(2) == 1L
+    return Editing(
+        wanted = row.textOrNull(if (isQueued) 5 else 0)?.let(EditSettings::of),
+        isQueued = isQueued,
+        state = row.textOrNull(1)?.let { text -> EditState.entries.firstOrNull { it.text == text } },
+        isRendered = isRendered,
+        shown = if (isRendered) row.textOrNull(3)?.let(EditSettings::of) else EditSettings.of(PhotoEdit.NONE),
+    )
+}
+
+private fun readEditing(
+    connection: SQLiteConnection,
+    id: String,
+): Editing? = connection.query(EDITING, id, row = ::editingOf).firstOrNull()
+
+/** The edit of the asset with this [id], with the queued changes; null when it shows its file. */
+internal fun readEdit(
+    connection: SQLiteConnection,
+    id: String,
+): AssetEdit? {
+    val editing = readEditing(connection, id) ?: return null
+    val wanted = editing.wanted ?: return null
+    val state = if (editing.isQueued) EditState.PENDING else editing.state ?: EditState.PENDING
+    return AssetEdit(wanted.edit, wanted.isKnown, state)
+}
+
+/** What the phone draws of the asset with this [id]; null when it shows what the server has. */
+internal fun readRedrawn(
+    connection: SQLiteConnection,
+    id: String,
+): Redrawn? =
+    connection
+        .query("SELECT settings, of_file FROM redrawn WHERE asset_id = ?", id) {
+            Redrawn(EditSettings.of(it.getText(0)).edit, isOfFile = it.getLong(1) == 1L)
+        }.firstOrNull()
+
+/** The size the server gives the picture of an asset. */
+private fun readShownSize(
+    connection: SQLiteConnection,
+    id: String,
+): PhotoSize? =
+    connection
+        .query(
+            """
+            SELECT iif(r.asset_id IS NULL, a.width, r.width), iif(r.asset_id IS NULL, a.height, r.height)
+            FROM assets a LEFT JOIN redrawn r ON r.asset_id = a.id WHERE a.id = ?
+            """,
+            id,
+        ) { if (it.isNull(0) || it.isNull(1)) null else PhotoSize(it.getLong(0).toInt(), it.getLong(1).toInt()) }
+        .firstOrNull()
+
+/** The size of the photo with this [id] as its file is displayed; null when nobody knows it. */
+internal fun readFileSize(
+    connection: SQLiteConnection,
+    id: String,
+): PhotoSize? {
+    val editing = readEditing(connection, id) ?: return null
+    val seen = readShownSize(connection, id) ?: return null
+    if (!editing.isRendered) return seen
+    val key = connection.query("SELECT key FROM assets WHERE id = ?", id) { it.getLong(0) }.single()
+    val file = readAsset(connection, key)?.file?.pixels
+    val drawn = editing.shown?.edit ?: return file
+    val turned =
+        PhotoSize((seen.width / drawn.crop.width).roundToInt(), (seen.height / drawn.crop.height).roundToInt())
+    return photoSizeOf(file, turned.turned(drawn.quarterTurns))
+}
+
+private val Resource.pixels get() = if (width == null || height == null) null else PhotoSize(width, height)
+
+/**
+ * Takes a place in the picture the server shows of the asset with this [id] to where that is in the one the phone draws
+ * of it; null when it shows the server's.
+ */
+internal fun readPlacing(
+    connection: SQLiteConnection,
+    id: String,
+): ((Area) -> Area)? {
+    val redrawn = readRedrawn(connection, id) ?: return null
+    val size =
+        (if (redrawn.isOfFile) readFileSize(connection, id) else readShownSize(connection, id)) ?: return { NOWHERE }
+    if (!redrawn.isOfFile) return { redrawn.edit.placeOf(it, size).clipped() }
+    val shown = readEditing(connection, id)?.shown?.takeIf { it.isKnown } ?: return { NOWHERE }
+    return { redrawn.edit.placeOf(shown.edit.partAt(it, size), size).clipped() }
+}
+
+/** What lies in the picture; a part outside is an empty one at its edge, as from the server. */
+private fun Area.clipped(): Area {
+    val (from, down) = left.coerceIn(0.0, 1.0) to top.coerceIn(0.0, 1.0)
+    return Area(from, down, (left + width).coerceIn(0.0, 1.0) - from, (top + height).coerceIn(0.0, 1.0) - down)
+}
+
+/**
+ * Has photos show what the phone draws for as long as the server shows another picture than their edits ask for. What
+ * the server said of the size, the hash and the motion is put aside in the table `redrawn` for those few.
+ */
+internal class EditOverlay(
+    private val connection: SQLiteConnection,
+) : AutoCloseable {
+    private val isIdle =
+        connection
+            .query("SELECT EXISTS (SELECT 1 FROM redrawn) OR EXISTS (SELECT 1 FROM change_edits)") { it.getLong(0) }
+            .single() == 0L
+    private val statements = ArrayList<SQLiteStatement>()
+
+    private fun prepared(sql: String) = lazy { connection.prepare(sql).also(statements::add) }
+
+    private val editing by prepared(EDITING)
+    private val giveBack by prepared(
+        """
+        UPDATE assets SET (width, height, thumbhash, live) = (r.width, r.height, r.thumbhash, r.live)
+        FROM redrawn r WHERE r.asset_id = assets.id AND assets.id = ?
+        """,
+    )
+    private val forget by prepared("DELETE FROM redrawn WHERE asset_id = ?")
+    private val putAside by prepared(
+        """
+        INSERT INTO redrawn (asset_id, width, height, thumbhash, live, settings, of_file)
+        SELECT id, width, height, thumbhash, live, ?2, ?3 FROM assets WHERE id = ?1
+        """,
+    )
+
+    // Its motion would show what a crop took away.
+    private val show by prepared(
+        """
+        UPDATE assets SET width = ?2, height = ?3, live = 0, thumbhash = CAST(ifnull(thumbhash, x'') || ?4 AS BLOB)
+        WHERE id = ?1
+        """,
+    )
+
+    /** The server has just said anew what the asset shows, with an edit or without one. */
+    fun arrived(
+        assetId: String,
+        isEdited: Boolean,
+    ) {
+        if (isIdle && !isEdited) return
+        forget.again(assetId)
+        lay(assetId)
+    }
+
+    fun apply(assetId: String) {
+        if (isIdle) return
+        giveBack.again(assetId)
+        forget.again(assetId)
+        lay(assetId)
+    }
+
+    private fun lay(assetId: String) {
+        editing.reset()
+        val redrawn =
+            editing
+                .bind(assetId)
+                .rows(::editingOf)
+                .firstOrNull()
+                ?.redrawn() ?: return
+        val settings = EditSettings.of(redrawn.edit).text
+        val size = (if (redrawn.isOfFile) readFileSize(connection, assetId) else readShownSize(connection, assetId))
+        val shown = size?.let(redrawn.edit::sizeOf)
+        putAside.again(assetId, settings, redrawn.isOfFile)
+        // Decoders ignore what follows a thumbhash, so a few bytes make it another picture.
+        val mark = ByteBuffer.allocate(Int.SIZE_BYTES).putInt("${redrawn.isOfFile}$settings".hashCode()).array()
+        show.again(assetId, shown?.width, shown?.height, mark)
+    }
+
+    override fun close() = statements.forEach { it.close() }
+}
+
+/**
+ * Shows [change] on the photos with these [keys] and queues it for the server, all or none. Videos, what is in the trash
+ * and what it changes nothing about are left out. Answers with what takes it back, null when it changed nothing. Fails
+ * with [Impossible] when it would lose settings this app does not know.
+ */
+internal fun enqueue(
+    connection: SQLiteConnection,
+    change: EditChange,
+    keys: LongArray,
+): EditUndo? {
+    val replaced =
+        photosAmong(connection, keys).mapNotNull { id ->
+            val editing = readEditing(connection, id) ?: return@mapNotNull null
+            val before = editing.wanted
+            val after = change.of(before)?.orNull()
+            // Saved again, an edit the server could not draw is tried once more.
+            val again = change is EditChange.Set && !editing.isQueued && editing.state == EditState.FAILED
+            if (after.orNone().isLike(before.orNone()) && !again) null else EditUndo.Replaced(id, before, after)
+        }
+    val done =
+        replaced.chunked(MAX_COMMAND_ASSETS).map { photos ->
+            val command =
+                insert(
+                    connection,
+                    change.field(photos),
+                    value = true,
+                    assetIds = photos.map { it.asset },
+                    quarterTurns = (change as? EditChange.Turn)?.quarters?.mod(4),
+                    edits = photos.map { it.asset to it.after },
+                )
+            EditUndo.Done(command, photos)
+        }
+    apply(connection, replaced.map { it.asset })
+    return if (done.isEmpty()) null else EditUndo(done)
+}
+
+private fun photosAmong(
+    connection: SQLiteConnection,
+    keys: LongArray,
+): List<String> =
+    connection.prepare("SELECT id FROM assets WHERE key = ? AND is_video = 0 AND trashed = 0").use { find ->
+        keys.distinct().mapNotNull { key ->
+            find.reset()
+            if (find.bind(key).step()) find.getText(0) else null
+        }
+    }
+
+private fun EditChange.of(before: EditSettings?): EditSettings? =
+    when (this) {
+        is EditChange.Set -> {
+            if (before != null && !before.isKnown && !edit.isLike(PhotoEdit.NONE)) throw Impossible("unknown_edit")
+            EditSettings.of(edit)
+        }
+
+        is EditChange.Turn -> {
+            before.orNone().let { it.with(it.edit.turnedBy(quarters)) }
+        }
+
+        EditChange.Reset -> {
+            null
+        }
+    }
+
+private fun EditChange.field(photos: List<EditUndo.Replaced>) =
+    when {
+        this is EditChange.Turn -> Field.PHOTO_TURN
+        photos.all { it.after == null } -> Field.PHOTO_RESET
+        else -> Field.PHOTO_EDIT
+    }
+
+/** Queues what takes edits back, and shows what was before where nothing else was done since. */
+internal fun undo(
+    connection: SQLiteConnection,
+    undo: EditUndo,
+) = undo.done.asReversed().forEach { done ->
+    val still =
+        done.photos.filter {
+            val editing = readEditing(connection, it.asset)
+            editing != null && editing.wanted.orNone().isLike(it.after.orNone())
+        }
+    insert(
+        connection,
+        Field.PHOTO_UNDO,
+        value = false,
+        name = done.command,
+        assetIds = still.map { it.asset },
+        edits = still.map { it.asset to it.before },
+    )
+    apply(connection, still.map { it.asset })
+}
+
+/** The settings the queued [change] of one photo gives it; null for one that is not about that. */
+internal fun editOf(
+    connection: SQLiteConnection,
+    change: Long,
+): PhotoEdit? =
+    connection
+        .query("SELECT settings FROM change_edits WHERE change_id = ? LIMIT 1", change) { it.textOrNull(0) }
+        .firstOrNull()
+        ?.let { EditSettings.of(it).edit }
+
+/** The queued edit as the command `POST /api/commands` takes. */
+internal fun QueuedChange.editCommand(): JsonObject =
+    buildJsonObject {
+        when (field) {
+            Field.PHOTO_EDIT -> {
+                put("type", "setPhotoEdit")
+                put("assetId", assetIds.single())
+                put("edit", Json.parseToJsonElement(EditSettings.of(checkNotNull(edit)).text))
+            }
+
+            Field.PHOTO_UNDO -> {
+                put("type", "undoPhotoEdit")
+                put("commandId", name)
+            }
+
+            else -> {
+                put("type", if (field == Field.PHOTO_TURN) "turnPhotos" else "resetPhotoEdit")
+                putJsonArray("assetIds") { assetIds.forEach { add(it) } }
+                quarterTurns?.let { put("quarterTurns", it) }
+            }
+        }
+    }

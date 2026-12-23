@@ -12,12 +12,14 @@ import kotlin.coroutines.cancellation.CancellationException
 /** What there is of an asset to look at. */
 public enum class Rendition(
     internal val path: String,
+    /** The pixels it fits; null for one of any size. */
+    internal val side: Int? = null,
 ) {
     /** A JPEG that fits 512 pixels. */
-    THUMBNAIL("thumbnail"),
+    THUMBNAIL("thumbnail", 512),
 
     /** A JPEG that fits 2048 pixels. */
-    PREVIEW("preview"),
+    PREVIEW("preview", 2048),
 
     /** The file the asset shows, as it arrived. The phone may not be able to decode it. */
     ORIGINAL("original"),

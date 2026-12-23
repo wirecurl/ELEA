@@ -587,6 +587,18 @@ class PhoneTest {
     }
 
     @Test
+    fun `an edit is not in the phone's own file, which it is made from`() {
+        val file = media.add("a.jpg", "a".toByteArray())
+        update()
+        learn(file, "a")
+        arrives(assetOf(1, "a"))
+        val key = keyOf(id(1))
+        Changes(database).enqueue(EditChange.Turn(1), longArrayOf(key))
+        assertNull(runBlocking { phone.picture(key) })
+        assertEquals("a.jpg", runBlocking { phone.unedited(key) }?.name)
+    }
+
+    @Test
     fun `finds everything again after the media store was built anew`() {
         val file = media.add("a.jpg", "a".toByteArray())
         media.add("b.jpg", "bb".toByteArray())

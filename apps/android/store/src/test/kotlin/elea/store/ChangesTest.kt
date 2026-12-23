@@ -493,9 +493,11 @@ class SendingTest {
 
     private fun test(block: suspend CoroutineScope.(Library) -> Unit) =
         runBlocking {
-            Library.open(folder.root, cache, ME, ApiClient(OkHttpClient(), server.url("/"), "secret")).use {
-                withTimeout(20.seconds) { block(it) }
-            }
+            Library
+                .open(folder.root, cache, ME, ApiClient(OkHttpClient(), server.url("/"), "secret"), WritingPainter)
+                .use {
+                    withTimeout(20.seconds) { block(it) }
+                }
         }
 
     private fun refusal(

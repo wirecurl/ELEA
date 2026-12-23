@@ -3,6 +3,7 @@ package elea.store
 import androidx.sqlite.SQLiteConnection
 import androidx.sqlite.execSQL
 import elea.core.ApiException
+import elea.core.PhotoEdit
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.add
 import kotlinx.serialization.json.buildJsonObject
@@ -76,6 +77,14 @@ internal enum class Field(
     /** Whether the correction still holds whose command has the change's name as its id. */
     CAPTURE_UNDO("capture_undo"),
     LOCATION_UNDO("location_undo"),
+
+    /** Other settings of the edit of a photo, further turns of photos, and none any more. */
+    PHOTO_EDIT("photo_edit"),
+    PHOTO_TURN("photo_turn"),
+    PHOTO_RESET("photo_reset"),
+
+    /** Whether the edit still holds whose command has the change's name as its id. */
+    PHOTO_UNDO("photo_undo"),
     ;
 
     val isOfPeople: Boolean
@@ -86,6 +95,9 @@ internal enum class Field(
     /** Whether it is about when or where assets were taken. */
     val isOfCorrections: Boolean
         get() = this in setOf(CAPTURE_TIME, CAPTURE_SHIFT, CAPTURE_OFFSET, LOCATION, CAPTURE_UNDO, LOCATION_UNDO)
+
+    /** Whether it is about how photos are shown. */
+    val isOfEdits: Boolean get() = this in setOf(PHOTO_EDIT, PHOTO_TURN, PHOTO_RESET, PHOTO_UNDO)
 }
 
 /** What the last queued change of a [field] sets for the asset of the table `assets`; null without one. */
@@ -200,6 +212,9 @@ internal class QueuedChange(
     val faceIds: List<String> = emptyList(),
     val correction: Correction? = null,
     val place: QueuedPlace? = null,
+    val quarterTurns: Int? = null,
+    /** The settings the one photo gets. */
+    val edit: PhotoEdit? = null,
 ) {
     /** The change as `POST /api/assets/move` takes it. It has no id, since what is there already just stays. */
     fun move(): JsonObject =
@@ -213,6 +228,7 @@ internal class QueuedChange(
         when {
             field.isOfPeople -> peopleCommand()
             field.isOfCorrections -> correctionCommand()
+            field.isOfEdits -> editCommand()
             else -> assetCommand()
         }
 
@@ -402,22 +418,33 @@ internal class Changes(
     /** Takes corrections back. */
     fun enqueue(undo: CorrectionUndo) = database.write { undo(it, undo) }
 
+    /** Shows a [change] of how the photos with these [keys] look and queues it, see [elea.store.enqueue]. */
+    fun enqueue(
+        change: EditChange,
+        keys: LongArray,
+    ): EditUndo? = database.write { enqueue(it, change, keys) }
+
+    /** Takes edits back. */
+    fun enqueue(undo: EditUndo) = database.write { undo(it, undo) }
+
     /** The oldest change the server does not have. */
     fun next(): QueuedChange? =
         database.look { connection ->
             connection
                 .query(
                     """
-                    SELECT c.id, command_id, field, value, album_id, name, person_id, photos_of, $CORRECTION_COLUMNS
+                    SELECT c.id, command_id, field, value, album_id, name, person_id, photos_of, quarter_turns,
+                        $CORRECTION_COLUMNS
                     FROM changes c $WITH_CORRECTION
                     WHERE sent_before_sync IS NULL ORDER BY c.id LIMIT 1
                     """,
                 ) { row ->
                     val id = row.getLong(0)
+                    val field = fieldOf(row.getText(2))
                     QueuedChange(
                         id = id,
                         commandId = row.getText(1),
-                        field = fieldOf(row.getText(2)),
+                        field = field,
                         value = row.getLong(3) == 1L,
                         album = row.textOrNull(4),
                         name = row.textOrNull(5),
@@ -425,8 +452,10 @@ internal class Changes(
                         person = row.textOrNull(6),
                         photosOf = row.textOrNull(7),
                         faceIds = facesOf(connection, id),
-                        correction = correctionOf(row, 8),
+                        correction = correctionOf(row, 9),
                         place = placeOf(connection, id),
+                        quarterTurns = row.intOrNull(8),
+                        edit = if (field == Field.PHOTO_EDIT) editOf(connection, id) else null,
                     )
                 }.firstOrNull()
         }
@@ -566,7 +595,10 @@ private fun QueuedChange.isDoneAccordingTo(code: String) =
         else -> false
     }
 
-/** Queues a change and answers with the id of its command. The [faces] each come with the person they are after it. */
+/**
+ * Queues a change and answers with the id of its command. The [faces] each come with the person they are after it, and the
+ * photos of [edits] with the settings they have then.
+ */
 internal fun insert(
     connection: SQLiteConnection,
     field: Field,
@@ -579,12 +611,14 @@ internal fun insert(
     faces: List<Pair<String, String?>> = emptyList(),
     correction: Correction? = null,
     places: List<QueuedPlace> = emptyList(),
+    quarterTurns: Int? = null,
+    edits: List<Pair<String, EditSettings?>> = emptyList(),
 ): String {
     val command = newId()
     connection.run(
         """
-        INSERT INTO changes (command_id, field, value, album_id, name, made_at, person_id, photos_of)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        INSERT INTO changes (command_id, field, value, album_id, name, made_at, person_id, photos_of, quarter_turns)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
         """,
         command,
         field.text,
@@ -594,6 +628,7 @@ internal fun insert(
         System.currentTimeMillis(),
         person,
         photosOf,
+        quarterTurns,
     )
     val queued = connection.query("SELECT last_insert_rowid()") { it.getLong(0) }.single()
     correction?.let { describe(connection, queued, it) }
@@ -602,6 +637,9 @@ internal fun insert(
     }
     connection.prepare("INSERT INTO change_faces (face_id, change_id, person_id) VALUES (?, ?, ?)").use { insert ->
         faces.forEach { (face, whose) -> insert.again(face, queued, whose) }
+    }
+    connection.prepare("INSERT INTO change_edits (asset_id, change_id, settings) VALUES (?, ?, ?)").use { insert ->
+        edits.forEach { (asset, settings) -> insert.again(asset, queued, settings?.text) }
     }
     places.forEach { (face, area, rendering) ->
         connection.run(
@@ -635,11 +673,12 @@ private fun undosOf(
 ) = connection.query(
     """
     SELECT u.id FROM changes u JOIN changes c ON c.command_id = u.name
-    WHERE u.field IN (?, ?, ?) AND c.id IN (SELECT value FROM json_each(?))
+    WHERE u.field IN (?, ?, ?, ?) AND c.id IN (SELECT value FROM json_each(?))
     """,
     Field.PEOPLE_UNDO.text,
     Field.CAPTURE_UNDO.text,
     Field.LOCATION_UNDO.text,
+    Field.PHOTO_UNDO.text,
     jsonOf(changes),
 ) { it.getLong(0) }
 
@@ -707,6 +746,7 @@ internal class Overlay(
     connection: SQLiteConnection,
 ) : AutoCloseable {
     private val corrections = CorrectionOverlay(connection)
+    private val edits = EditOverlay(connection)
     private val statement =
         connection.prepare(
             "UPDATE assets SET " +
@@ -722,20 +762,27 @@ internal class Overlay(
                 """,
         )
 
-    /** The server has just said anew what the asset is. */
-    fun arrived(assetId: String) {
+    /** The server has just said anew what the asset is, which [isEdited] or not, and its files. */
+    fun arrived(
+        assetId: String,
+        isEdited: Boolean,
+    ) {
         corrections.arrived(assetId)
-        apply(assetId)
+        statement.again(assetId)
+        corrections.apply(assetId)
+        edits.arrived(assetId, isEdited)
     }
 
     fun apply(assetId: String) {
         statement.again(assetId)
         corrections.apply(assetId)
+        edits.apply(assetId)
     }
 
     override fun close() {
         statement.close()
         corrections.close()
+        edits.close()
     }
 }
 

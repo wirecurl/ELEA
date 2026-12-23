@@ -3,6 +3,7 @@ package elea.android
 import android.app.Application
 import elea.android.session.KeystoreBox
 import elea.android.session.ReturnActivity
+import elea.android.ui.photos.edit.BitmapPainter
 import elea.backup.Backup
 import elea.backup.BackupHost
 import elea.core.ApiClient
@@ -39,7 +40,7 @@ class EleaApp :
     private val sessionFiles by lazy { SessionFiles(noBackupFilesDir.resolve("session"), KeystoreBox("session")) }
 
     val appearance by lazy { Appearance(this) }
-    val libraries by lazy { Libraries(noBackupFilesDir, cacheDir) }
+    val libraries by lazy { Libraries(noBackupFilesDir, cacheDir, BitmapPainter(this)) }
     val session by lazy { Session(http, sessionFiles, scope) }
     override val backup by lazy { Backup.create(this, session.state) }
     val browserSignIn by lazy {

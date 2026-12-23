@@ -111,7 +111,7 @@ class LibraryTest {
         block: suspend (Library) -> Unit,
     ) = runBlocking {
         val api = ApiClient(OkHttpClient(), server.url("/"), "secret")
-        Library.open(folder.root, cache, user, api).use { withTimeout(20.seconds) { block(it) } }
+        Library.open(folder.root, cache, user, api, WritingPainter).use { withTimeout(20.seconds) { block(it) } }
     }
 
     private suspend fun Library.count() = timeline(TimelineView.LIBRARY).first().size

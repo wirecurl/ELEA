@@ -1,7 +1,9 @@
 package elea.store
 
+import elea.core.PhotoEdit
 import kotlinx.serialization.json.Json
 import mockwebserver3.MockWebServer
+import java.io.File
 import java.net.InetAddress
 
 // Sync pages as the server writes them.
@@ -106,10 +108,27 @@ internal fun resource(
     name: String? = null,
     size: Int = 10,
     mimeType: String? = "image/jpeg",
+    pixels: Pair<Int, Int>? = null,
 ) = """
     {"id":"${id(number)}","role":"$role","sha256":"$sha256","size":$size,"cameraRaw":$raw,
+     "width":${pixels?.first},"height":${pixels?.second},
      "originalFilename":${quoted(name)},"mimeType":${quoted(mimeType)},"createdAt":"2024-06-01T00:00:00Z"}
     """
+
+/** Writes down what it was to draw instead of drawing it. */
+internal object WritingPainter : EditPainter {
+    override suspend fun draw(
+        file: File,
+        edit: PhotoEdit,
+        side: Int,
+    ) = "${file.readText()} by ${edit.quarterTurns} within ${edit.crop.width} at $side".encodeToByteArray()
+
+    override suspend fun draw(
+        file: PhoneFile,
+        edit: PhotoEdit,
+        side: Int,
+    ) = "${file.media} by ${edit.quarterTurns} within ${edit.crop.width} at $side".encodeToByteArray()
+}
 
 internal fun stack(
     number: Int,

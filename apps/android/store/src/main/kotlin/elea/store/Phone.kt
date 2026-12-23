@@ -200,7 +200,7 @@ public class Phone internal constructor(
 
     /**
      * The phone's own file with what the entry [key] shows, be it only on the phone or on the server too; null when the
-     * phone has none, or not in that version.
+     * phone has none, or not in that version, which includes an edit that only the phone has drawn yet.
      */
     public suspend fun picture(key: Long): PhoneFile? =
         withContext(Dispatchers.IO) {
@@ -209,8 +209,16 @@ public class Phone internal constructor(
                 if (asset == null) {
                     connection.files("f.key = ? AND f.asset_key IS NULL", key).firstOrNull()
                 } else {
-                    connection.files(WITH_RESOURCE, key, asset.shown.id).firstOrNull()
+                    connection.files(WITH_RESOURCE, key, asset.shown.id).firstOrNull().takeUnless { asset.isRedrawn }
                 }
+            }
+        }
+
+    /** The phone's own file the asset with this [key] is made from, without its edit; null when the phone has none. */
+    public suspend fun unedited(key: Long): PhoneFile? =
+        withContext(Dispatchers.IO) {
+            database.look { connection ->
+                readAsset(connection, key)?.let { connection.files(WITH_RESOURCE, key, it.file.id).firstOrNull() }
             }
         }
 

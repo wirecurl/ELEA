@@ -15,6 +15,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
@@ -403,6 +404,9 @@ class DatabaseTest {
             )
             assertEquals("c1", checkNotNull(changes.next()).commandId)
             assertEquals(2, changes.waiting())
+
+            assertNotNull(changes.enqueue(EditChange.Turn(1), longArrayOf(1)))
+            assertTrue(checkNotNull(database.look { readAsset(it, 1) }).isRedrawn)
         }
     }
 

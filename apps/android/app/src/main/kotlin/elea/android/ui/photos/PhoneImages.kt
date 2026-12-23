@@ -1,5 +1,6 @@
 package elea.android.ui.photos
 
+import android.content.ContentResolver
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.ImageDecoder
@@ -39,7 +40,19 @@ internal class PhoneImages(
         bytes: Int,
     ): Bitmap? {
         val file = phone.picture(key) ?: return null
-        if (file.kind == MediaKind.VIDEO) return thumbnail(file, VIDEO_PIXELS)
+        return if (file.kind == MediaKind.VIDEO) thumbnail(file, VIDEO_PIXELS) else photo(file, bytes)
+    }
+
+    /** The photo without its edit in at most [bytes]; null without a file or if it cannot be read. */
+    suspend fun unedited(
+        key: Long,
+        bytes: Int,
+    ): Bitmap? = phone.unedited(key)?.let { photo(it, bytes) }
+
+    private suspend fun photo(
+        file: PhoneFile,
+        bytes: Int,
+    ): Bitmap? {
         val type = file.mimeType
         if (type != null && !ImageDecoder.isMimeTypeSupported(type)) return null
         return unlessUnreadable { decodeWithin(source(file), bytes) }
@@ -62,17 +75,22 @@ internal class PhoneImages(
             if (made == null || fits < HARDWARE_FROM) made else made.copy(Bitmap.Config.HARDWARE, false) ?: made
         }
 
-    private fun source(file: PhoneFile) = ImageDecoder.createSource(resolver, uri(file))
+    private fun source(file: PhoneFile) = sourceOf(resolver, file)
 
-    private fun uri(file: PhoneFile) = MediaStoreIndex.uriOf(file.media, file.kind)
+    companion object {
+        private const val VIDEO_PIXELS = 2048
 
-    private companion object {
-        const val VIDEO_PIXELS = 2048
+        private fun uri(file: PhoneFile) = MediaStoreIndex.uriOf(file.media, file.kind)
+
+        fun sourceOf(
+            resolver: ContentResolver,
+            file: PhoneFile,
+        ): ImageDecoder.Source = ImageDecoder.createSource(resolver, uri(file))
     }
 }
 
-/** What [read] gets from a file of the phone; null when that is gone, damaged or no longer allowed to be read. */
-private inline fun <T> unlessUnreadable(read: () -> T): T? =
+/** What [read] gets from a file; null when that is gone, damaged or no longer allowed to be read. */
+internal inline fun <T> unlessUnreadable(read: () -> T): T? =
     try {
         read()
     } catch (_: IOException) {

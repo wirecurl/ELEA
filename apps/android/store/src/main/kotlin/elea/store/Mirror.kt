@@ -362,7 +362,6 @@ private class Rows(
                 edit.again(row.id, it.settings.toString(), it.state, it.rendering?.id)
             }
         }
-        overlay.arrived(row.id)
         noResources.again(key)
         row.resources.forEach {
             resource.again(
@@ -378,6 +377,7 @@ private class Rows(
                 it.height,
             )
         }
+        overlay.arrived(row.id, isEdited = row.edit != null)
         phone.link(key, row)
     }
 

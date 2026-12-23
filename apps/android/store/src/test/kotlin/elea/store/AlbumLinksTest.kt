@@ -122,7 +122,7 @@ class AlbumLinksTest {
     @Test
     fun `says what the server says about an album it does not know, and notices a sign-out`() =
         runBlocking {
-            Library.open(folder.root, folder.newFolder(), ME, api).use { library ->
+            Library.open(folder.root, folder.newFolder(), ME, api, WritingPainter).use { library ->
                 answer(404, """{"error":"album_not_found","message":""}""")
                 val missing = assertThrows(ApiException.Refused::class.java) { ask(library) }
                 assertEquals("album_not_found", missing.code)

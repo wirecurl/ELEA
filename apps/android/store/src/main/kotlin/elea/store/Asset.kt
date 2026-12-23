@@ -86,8 +86,14 @@ public data class Asset(
     val isTimeQueued: Boolean = false,
     /** Where it was taken by a correction on its way to the server, which names the [place] then; null without one. */
     val queuedLocation: QueuedLocation? = null,
-    /** The id of the picture of its edit that it shows; null when it shows its file. */
+    /** The id of the picture of its edit that the server shows; null when that shows its file. */
     val rendering: String? = null,
+    /** With what is on its way to the server; null when it is to show its file. */
+    val edit: AssetEdit? = null,
+    /** Whether the phone draws it itself, since the server has yet to. */
+    val isRedrawn: Boolean = false,
+    /** The file an edit is about, and what is [shown] without one. */
+    val file: Resource = shown,
 ) {
     /** Whether it can show either: the server shows a RAW only if it could read it, which it tells by its type. */
     public val isRawPair: Boolean
@@ -219,6 +225,8 @@ internal fun readAsset(
             val country = row.textOrNull(9)
             val showsRaw = row.getLong(13) == 1L
             val id = row.getText(16)
+            val rendering = row.textOrNull(17)
+            val files = resources.filter { it.id != rendering }
             Asset(
                 key = key,
                 isVideo = isVideo,
@@ -238,7 +246,10 @@ internal fun readAsset(
                 showsRaw = showsRaw,
                 isTimeQueued = isTimeQueued(connection, id),
                 queuedLocation = readQueuedLocation(connection, id),
-                rendering = row.textOrNull(17),
+                rendering = rendering,
+                edit = readEdit(connection, id),
+                isRedrawn = readRedrawn(connection, id) != null,
+                file = shownOf(files, isVideo, showsRaw, row.getText(14)) ?: return@query null,
             )
         }.firstOrNull()
 }

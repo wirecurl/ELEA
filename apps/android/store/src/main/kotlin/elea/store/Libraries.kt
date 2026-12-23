@@ -23,9 +23,10 @@ import kotlin.time.Duration.Companion.seconds
 public class Libraries internal constructor(
     private val files: File,
     private val cache: File,
+    private val painter: EditPainter,
     private val pause: Duration,
 ) {
-    public constructor(files: File, cache: File) : this(files, cache, 5.seconds)
+    public constructor(files: File, cache: File, painter: EditPainter) : this(files, cache, painter, 5.seconds)
 
     private val mutableCurrent = MutableStateFlow<Library?>(null)
     private val mutableFails = MutableStateFlow(false)
@@ -61,7 +62,7 @@ public class Libraries internal constructor(
             try {
                 // Cancelled in between, it would stay open for ever.
                 withContext(NonCancellable) {
-                    mutableCurrent.value = Library.open(files, cache, state.me.id, state.api)
+                    mutableCurrent.value = Library.open(files, cache, state.me.id, state.api, painter)
                 }
                 mutableFails.value = false
                 return

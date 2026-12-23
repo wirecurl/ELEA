@@ -213,7 +213,10 @@ private fun checkPicture(
     asset: String,
     rendering: String?,
 ) {
-    if (!shows(connection, asset, rendering)) throw Impossible("picture_changed")
+    // What the phone draws itself the server knows no places in.
+    if (!shows(connection, asset, rendering) || readRedrawn(connection, asset) != null) {
+        throw Impossible("picture_changed")
+    }
 }
 
 /** As the server will: two frames around one face are one too many. */
@@ -257,7 +260,7 @@ internal fun restored(
 }
 
 /** The place of a face the picture shows nothing of. */
-private val NOWHERE = Area(0.0, 0.0, 0.0, 0.0)
+internal val NOWHERE = Area(0.0, 0.0, 0.0, 0.0)
 
 internal fun areaOf(
     row: SQLiteStatement,

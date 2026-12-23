@@ -339,4 +339,25 @@ internal val MIGRATIONS =
         ) STRICT, WITHOUT ROWID;
         UPDATE sync_state SET cursor = NULL, resyncing = 1, generation = generation + 1 WHERE cursor IS NOT NULL
         """,
+        """
+        ALTER TABLE changes ADD COLUMN quarter_turns INTEGER;
+
+        CREATE TABLE change_edits (
+            asset_id TEXT NOT NULL,
+            change_id INTEGER NOT NULL REFERENCES changes (id) ON DELETE CASCADE,
+            settings TEXT,
+            PRIMARY KEY (asset_id, change_id)
+        ) STRICT, WITHOUT ROWID;
+        CREATE INDEX change_edits_by_change ON change_edits (change_id);
+
+        CREATE TABLE redrawn (
+            asset_id TEXT PRIMARY KEY REFERENCES assets (id) ON DELETE CASCADE,
+            width INTEGER,
+            height INTEGER,
+            thumbhash BLOB,
+            live INTEGER NOT NULL,
+            settings TEXT NOT NULL,
+            of_file INTEGER NOT NULL
+        ) STRICT, WITHOUT ROWID
+        """,
     )

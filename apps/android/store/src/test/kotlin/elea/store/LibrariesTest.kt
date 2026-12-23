@@ -44,7 +44,7 @@ class LibrariesTest {
 
     private fun test(block: suspend (Libraries) -> Unit) =
         runBlocking {
-            val libraries = Libraries(files, cache, pause = 10.milliseconds)
+            val libraries = Libraries(files, cache, WritingPainter, pause = 10.milliseconds)
             val following = launch { libraries.follow(session) }
             try {
                 withTimeout(20.seconds) { block(libraries) }

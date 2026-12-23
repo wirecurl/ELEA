@@ -96,7 +96,7 @@ class HouseholdTest {
     private fun test(block: suspend (Library) -> Unit) =
         runBlocking {
             val api = ApiClient(OkHttpClient(), server.url("/"), "secret")
-            Library.open(folder.root, cache, ME, api).use { withTimeout(20.seconds) { block(it) } }
+            Library.open(folder.root, cache, ME, api, WritingPainter).use { withTimeout(20.seconds) { block(it) } }
         }
 
     private fun notice(

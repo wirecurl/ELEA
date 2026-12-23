@@ -1,0 +1,102 @@
+package elea.android.ui.photos.edit
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapShader
+import android.graphics.Canvas
+import android.graphics.ColorSpace
+import android.graphics.ImageDecoder
+import android.graphics.Matrix
+import android.graphics.Paint
+import android.graphics.Shader
+import androidx.core.graphics.createBitmap
+import elea.android.ui.photos.PhoneImages
+import elea.android.ui.photos.decoding
+import elea.android.ui.photos.unlessUnreadable
+import elea.core.PhotoEdit
+import elea.core.PhotoSize
+import elea.store.EditPainter
+import elea.store.PhoneFile
+import kotlinx.coroutines.withContext
+import java.io.ByteArrayOutputStream
+import java.io.File
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.roundToInt
+
+private const val QUALITY = 90
+
+/** Draws edits with Android's own means, from pictures that need not be larger than what comes of them. */
+internal class BitmapPainter(
+    context: Context,
+) : EditPainter {
+    private val resolver = context.contentResolver
+
+    override suspend fun draw(
+        file: File,
+        edit: PhotoEdit,
+        side: Int,
+    ) = draw(ImageDecoder.createSource(file), edit, side)
+
+    override suspend fun draw(
+        file: PhoneFile,
+        edit: PhotoEdit,
+        side: Int,
+    ) = draw(PhoneImages.sourceOf(resolver, file), edit, side)
+
+    private suspend fun draw(
+        source: ImageDecoder.Source,
+        edit: PhotoEdit,
+        side: Int,
+    ): ByteArray? =
+        withContext(decoding) {
+            unlessUnreadable { decode(source, edit, side) }?.let { photo ->
+                val jpeg = ByteArrayOutputStream()
+                paint(photo, edit, side).compress(Bitmap.CompressFormat.JPEG, QUALITY, jpeg)
+                jpeg.toByteArray()
+            }
+        }
+
+    /** The whole photo, as small as leaves the picture its [side]. */
+    private fun decode(
+        source: ImageDecoder.Source,
+        edit: PhotoEdit,
+        side: Int,
+    ): Bitmap =
+        ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
+            val picture = edit.sizeOf(PhotoSize(info.size.width, info.size.height))
+            decoder.setTargetSampleSize(max(max(picture.width, picture.height) / side, 1))
+            // A canvas of the phone's memory cannot draw what lies in that of the graphics chip.
+            decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+        }
+
+    private fun paint(
+        photo: Bitmap,
+        edit: PhotoEdit,
+        side: Int,
+    ): Bitmap {
+        val size = PhotoSize(photo.width, photo.height)
+        val crop = edit.cropOf(size.turned(edit.quarterTurns))
+        val scale = min(side / max(crop.width, crop.height).toFloat(), 1f)
+        val (width, height) = listOf(crop.width, crop.height).map { max((it * scale).roundToInt(), 1) }
+        val space = photo.colorSpace ?: ColorSpace.get(ColorSpace.Named.SRGB)
+        val picture = createBitmap(width, height, hasAlpha = false, colorSpace = space)
+        val matrix = edit.matrix(size).toMatrix()
+        matrix.postTranslate(-crop.left.toFloat(), -crop.top.toFloat())
+        matrix.postScale(width / crop.width.toFloat(), height / crop.height.toFloat())
+        // Repeats the outermost pixels where rounding reaches over the edge, as the server does.
+        val shader = BitmapShader(photo, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
+        shader.setLocalMatrix(matrix)
+        val paint = Paint(Paint.FILTER_BITMAP_FLAG)
+        paint.shader = shader
+        Canvas(picture).drawPaint(paint)
+        return picture
+    }
+}
+
+/** The matrix that [PhotoEdit.matrix] describes. */
+internal fun DoubleArray.toMatrix(): Matrix {
+    val (a, b, c, d) = map(Double::toFloat)
+    val (x, y) = drop(4).map(Double::toFloat)
+    return Matrix().apply { setValues(floatArrayOf(a, c, x, b, d, y, 0f, 0f, 1f)) }
+}

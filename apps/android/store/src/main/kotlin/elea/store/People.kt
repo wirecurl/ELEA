@@ -85,8 +85,12 @@ internal val PEOPLE =
         SELECT person_id FROM changes WHERE field = '${Field.PEOPLE_UNDO.text}' AND person_id IS NOT NULL)
     """
 
-/** What [faceOf] reads of a face `f` in an asset `a`. */
-private const val FACE_COLUMNS = """f.key, f."left", f.top, f.width, f.height, a.thumbhash"""
+/** What [faceOf] reads of a face `f` in an asset `a`: the server cuts its picture out of what it shows itself. */
+private const val FACE_COLUMNS =
+    """
+    f.key, f."left", f.top, f.width, f.height,
+        ifnull((SELECT r.thumbhash FROM redrawn r WHERE r.asset_id = a.id), a.thumbhash)
+    """
 
 /**
  * People as [Person] and [PersonSummary] have them, who are `p`; `?1` is the shared library. The face chosen for a person
@@ -167,8 +171,9 @@ private fun personOf(
 internal fun readFaces(
     connection: SQLiteConnection,
     key: Long,
-): List<SeenFace> =
-    connection.query(
+): List<SeenFace> {
+    val placing = placingOf(connection, key)
+    return connection.query(
         """
         SELECT $FACE_COLUMNS, f.id, p.id, p.name, p.hidden, p.library_id IS ?1, f.drawn
         FROM assets a JOIN faces f ON f.asset_id = a.id
@@ -182,10 +187,26 @@ internal fun readFaces(
             faceOf(it, 0),
             id = it.getText(6),
             person = if (it.isNull(7)) null else personOf(it, 7),
-            place = areaOf(it, 1).takeIf { area -> area.width > 0 && area.height > 0 },
+            place = areaOf(it, 1).seen(placing),
             isDrawnHere = it.getLong(11) == 1L,
         )
     }
+}
+
+private fun placingOf(
+    connection: SQLiteConnection,
+    key: Long,
+): ((Area) -> Area)? =
+    connection
+        .query("SELECT id FROM assets WHERE key = ?", key) { it.getText(0) }
+        .firstOrNull()
+        ?.let { readPlacing(connection, it) }
+
+/** Where the photo shows a face at this place, after [placing] it; null when an edit cut it away. */
+private fun Area.seen(placing: ((Area) -> Area)?): Area? =
+    takeIf { it.isSome }?.let { placing?.invoke(it) ?: it }?.takeIf { it.isSome }
+
+private val Area.isSome get() = width > 0 && height > 0
 
 /** The faces of the person with this [id] that may stand for them, the largest first. */
 internal fun readFacesOf(
@@ -230,8 +251,9 @@ internal fun readCutOut(
                 WHERE p.face_id = f.id AND p."left" IS NOT NULL AND c.sent_before_sync IS NULL)
             """,
             key,
-        ) { CutOut(it.getLong(0), areaOf(it, 1)) }
+        ) { it.getLong(0) to areaOf(it, 1) }
         .firstOrNull()
+        ?.let { (photo, place) -> place.seen(placingOf(connection, photo))?.let { CutOut(photo, it) } }
 
 /** What `GET /api/people` says beside the people, whom the sync brings. */
 @Serializable
