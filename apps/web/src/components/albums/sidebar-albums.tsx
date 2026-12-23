@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { Link, useMatchRoute, useNavigate } from '@tanstack/react-router'
 import { cn } from 'cn'
-import { ChevronRightIcon, RotateCwIcon, SquareLibraryIcon, UsersIcon } from 'lucide-react'
+import { ChevronRightIcon, FunnelIcon, RotateCwIcon, SquareLibraryIcon, UsersIcon } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 
 import { AlbumContextMenu } from '@/components/albums/album-context-menu'
@@ -141,9 +141,10 @@ function AlbumItem({ album, onNavigate }: { album: Album; onNavigate: () => void
             </span>
           )}
           <span className="truncate">{album.name}</span>
-          {shared !== undefined && (
-            <UsersIcon role="img" aria-label={shared} className="ms-auto text-sidebar-foreground/70" />
-          )}
+          <span className="ms-auto flex shrink-0 gap-1.5 text-sidebar-foreground/70 empty:hidden">
+            {album.smart && <FunnelIcon role="img" aria-label={m.smart_album()} />}
+            {shared !== undefined && <UsersIcon role="img" aria-label={shared} />}
+          </span>
         </SidebarMenuButton>
       </AlbumContextMenu>
       {actions.dialogs}

@@ -1,9 +1,11 @@
 import { useQuery } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
 import { cn } from 'cn'
-import { ArchiveIcon, CalendarIcon, HeartIcon, XIcon } from 'lucide-react'
+import { ArchiveIcon, CalendarIcon, FunnelIcon, HeartIcon, XIcon } from 'lucide-react'
+import { useState } from 'react'
 import { de, enUS } from 'react-day-picker/locale'
 
+import { CreateSmartAlbumDialog } from '@/components/albums/smart-album-dialog'
 import { KindToggle } from '@/components/kind-toggle'
 import { PeopleFilter } from '@/components/search/people-filter'
 import { ScopeSwitch } from '@/components/timeline/scope-switch'
@@ -19,6 +21,7 @@ import {
 } from '@/components/ui/combobox'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { Toggle } from '@/components/ui/toggle'
+import { ruleOfSearch } from '@/lib/album-rules'
 import { dateOfDay, localDay } from '@/lib/album-links'
 import { librariesQuery, peopleQuery, placesQuery } from '@/lib/api/endpoints'
 import type { TimelineScope } from '@/lib/api/schema.gen'
@@ -44,6 +47,7 @@ function datesLabel({ from, to }: SearchOf): string | undefined {
  *  a place and when the assets were taken. */
 export function SearchFilters({ search }: { search: SearchOf }) {
   const navigate = useNavigate()
+  const [saving, setSaving] = useState(false)
   const scope = search.scope ?? 'all'
   const libraries = useQuery(librariesQuery)
   const places = useQuery(placesQuery(scope))
@@ -63,6 +67,7 @@ export function SearchFilters({ search }: { search: SearchOf }) {
   const set = (changes: Partial<SearchOf>) => change({ ...search, ...changes })
 
   const dates = datesLabel(search)
+  const rule = ruleOfSearch(search)
   const filtered =
     search.kind !== undefined ||
     search.favourites === true ||
@@ -178,6 +183,13 @@ export function SearchFilters({ search }: { search: SearchOf }) {
           {m.search_clear_filters()}
         </Button>
       )}
+      {rule && (
+        <Button variant="ghost" size="sm" onClick={() => setSaving(true)}>
+          <FunnelIcon data-icon="inline-start" />
+          {m.smart_save_search()}
+        </Button>
+      )}
+      <CreateSmartAlbumDialog rule={rule} hasWords={search.q !== undefined} open={saving} onOpenChange={setSaving} />
     </div>
   )
 }

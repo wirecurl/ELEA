@@ -3,8 +3,8 @@ import type { Album, AlbumItem, AssetSummary, PublicAsset } from '@/lib/api/sche
 import { formatCount } from '@/lib/format'
 import { m } from '@/paraglide/messages'
 
-/** Whether the user may add to an album. */
-export const canAddTo = (album: Pick<Album, 'role'>) => album.role !== 'viewer'
+/** Whether the user may add to an album; a smart one fills itself. */
+export const canAddTo = (album: Pick<Album, 'role' | 'smart'>) => album.role !== 'viewer' && !album.smart
 
 /** Where the thumbnail of an album's cover comes from, when it has one. */
 export function coverUrl({ id, coverAssetId, coverThumbhash, coverInLibrary }: Album): string | undefined {

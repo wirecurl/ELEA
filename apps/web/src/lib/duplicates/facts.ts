@@ -1,4 +1,4 @@
-import type { DuplicateAsset, KeepReason } from '@/lib/api/schema.gen'
+import type { Camera, DuplicateAsset, KeepReason } from '@/lib/api/schema.gen'
 import {
   formatBytes,
   formatCoordinates,
@@ -54,7 +54,7 @@ export function formatShutter(seconds: number): string {
 }
 
 /** The camera as people call it: the model alone when it already names the maker. */
-export function cameraName(camera: DuplicateAsset['camera']): string | undefined {
+export function cameraName(camera: Camera | null | undefined): string | undefined {
   const make = camera?.make ?? undefined
   const model = camera?.model ?? undefined
   if (make && model) return model.toLowerCase().startsWith(make.toLowerCase()) ? model : `${make} ${model}`

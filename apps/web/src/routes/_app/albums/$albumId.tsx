@@ -3,17 +3,20 @@ import { createFileRoute, Link, Outlet, useNavigate } from '@tanstack/react-rout
 import {
   ChevronLeftIcon,
   DownloadIcon,
+  FunnelIcon,
   ImageMinusIcon,
   ImagesIcon,
   Link2Icon,
   MaximizeIcon,
   SquareLibraryIcon,
+  TriangleAlertIcon,
   UsersIcon,
 } from 'lucide-react'
 import { useCallback, useMemo, useState } from 'react'
 import { toast } from 'sonner'
 
 import { AlbumMenu } from '@/components/albums/album-menu'
+import { EditSmartAlbumDialog } from '@/components/albums/smart-album-dialog'
 import { useAlbumActions } from '@/components/albums/use-album-actions'
 import { AssetGrid } from '@/components/grid/asset-grid'
 import { LoadError } from '@/components/load-error'
@@ -26,6 +29,7 @@ import { GridSelectionBar } from '@/components/selection/grid-selection-bar'
 import { SelectionBar } from '@/components/selection/selection-bar'
 import { RevealContext, type RevealRequest } from '@/components/timeline/reveal'
 import { tileLink } from '@/components/timeline/tile-link'
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { ContextMenuContent } from '@/components/ui/context-menu'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -77,8 +81,8 @@ function AlbumPage() {
     content = (
       <PagePlaceholder
         icon={ImagesIcon}
-        title={m.album_empty_title()}
-        description={canAddTo(album) ? m.album_empty_description() : m.album_empty_shared()}
+        title={album.smart ? m.smart_empty_title() : m.album_empty_title()}
+        description={emptyDescription(album)}
       />
     )
   } else {
@@ -116,12 +120,18 @@ function AlbumPage() {
           </Tooltip>
           {album && <AlbumHeading album={album} onGone={() => void navigate({ to: '/albums' })} />}
         </div>
+        {album?.criteriaGone && <CriteriaGone album={album} />}
         <MediaUrlsContext value={urls}>{content}</MediaUrlsContext>
       </div>
       {album && <FileDropZone album={canAddTo(album) ? album : undefined} />}
       <Outlet />
     </RevealContext>
   )
+}
+
+function emptyDescription(album: Album): string {
+  if (album.smart) return album.role === 'owner' ? m.smart_empty_description() : m.smart_empty_shared()
+  return canAddTo(album) ? m.album_empty_description() : m.album_empty_shared()
 }
 
 function AlbumHeading({ album, onGone }: { album: Album; onGone: () => void }) {
@@ -131,6 +141,9 @@ function AlbumHeading({ album, onGone }: { album: Album; onGone: () => void }) {
       <div className="min-w-0 flex-1">
         <h2 className="truncate text-headline">{album.name}</h2>
         <p className="text-sm text-muted-foreground">
+          {album.smart && (
+            <FunnelIcon role="img" aria-label={m.smart_album()} className="me-1.5 inline size-3.5 align-[-0.125em]" />
+          )}
           {[m.timeline_count({ count: album.assetCount, shown: formatCount(album.assetCount) }), sharedLine(album)]
             .filter(Boolean)
             .join(' · ')}
@@ -149,6 +162,25 @@ function AlbumHeading({ album, onGone }: { album: Album; onGone: () => void }) {
       <AlbumMenu actions={actions} opened />
       {actions.dialogs}
     </>
+  )
+}
+
+/** Tells the owner that the album looks for something gone, and lets them put it right. */
+function CriteriaGone({ album }: { album: Album }) {
+  const [editing, setEditing] = useState(false)
+  return (
+    <Alert>
+      <TriangleAlertIcon />
+      <AlertTitle>{m.smart_gone_title()}</AlertTitle>
+      <AlertDescription className="flex flex-col items-start gap-3">
+        {m.smart_gone()}
+        <Button variant="outline" size="sm" onClick={() => setEditing(true)}>
+          <FunnelIcon data-icon="inline-start" />
+          {m.smart_edit()}
+        </Button>
+      </AlertDescription>
+      <EditSmartAlbumDialog album={album} open={editing} onOpenChange={setEditing} />
+    </Alert>
   )
 }
 
@@ -213,14 +245,16 @@ function AlbumGrid({
           ? (ids, clear) => {
               const picked = itemsOf(ids)
               const own = summariesOf(picked)
-              const removal = { ...removalOf(ids, clear), blocked: removalBlock(picked) }
+              const removals = album.smart ? [] : [{ ...removalOf(ids, clear), blocked: removalBlock(picked) }]
               // What is not in the user's library can only be taken out of the album.
               return own.length < picked.length ? (
                 <SelectionBar count={picked.length} onClear={clear}>
-                  <EntryButton entry={removal} />
+                  {removals.map((removal) => (
+                    <EntryButton key={removal.key} entry={removal} />
+                  ))}
                 </SelectionBar>
               ) : (
-                <GridSelectionBar assets={own} onClear={clear} here={[removal]} />
+                <GridSelectionBar assets={own} onClear={clear} here={removals} />
               )
             }
           : undefined
@@ -232,7 +266,7 @@ function AlbumGrid({
         const [only] = picked
         const onOpen = () => void navigate(tileLink(open, target.id))
         const removals =
-          removalBlock(picked) === undefined
+          !album.smart && removalBlock(picked) === undefined
             ? [
                 removalOf(target.ids, () => {
                   if (target.selection) clear()

@@ -3,6 +3,8 @@ import { CheckIcon, CircleAlertIcon, CopyIcon, InfoIcon, LinkIcon, PlusIcon } fr
 import { type FormEvent, type ReactNode, useId, useState } from 'react'
 import { toast } from 'sonner'
 
+import { SmartSharingAlert } from '@/components/albums/smart-sharing-alert'
+import { useSharingBlocked } from '@/components/albums/use-sharing-blocked'
 import { ConfirmDialog } from '@/components/confirm-dialog'
 import { DatePicker } from '@/components/date-picker'
 import { LoadError } from '@/components/load-error'
@@ -56,6 +58,7 @@ export function AlbumLinksDialog({
 }) {
   const queryClient = useQueryClient()
   const [view, setView] = useState<View>({ name: 'list' })
+  const [asked, setAsked] = useState<{ open: boolean; body?: AlbumLinkCreate }>({ open: false })
   const refresh = () => queryClient.invalidateQueries({ queryKey: albumLinksQuery(album.id).queryKey })
 
   const create = useMutation({
@@ -64,6 +67,7 @@ export function AlbumLinksDialog({
       setView({ name: 'created', created })
       await refresh()
     },
+    onSettled: () => setAsked((current) => ({ ...current, open: false })),
   })
   const update = useMutation({
     mutationFn: ({ link, body }: { link: AlbumLink; body: AlbumLinkUpdate }) =>
@@ -114,7 +118,10 @@ export function AlbumLinksDialog({
             pending={pending}
             error={formError ? errorMessage(formError) : undefined}
             onBack={() => setView({ name: 'list' })}
-            onCreate={(body) => create.mutate(body)}
+            onCreate={(body) => {
+              if (album.smart) setAsked({ open: true, body })
+              else create.mutate(body)
+            }}
             onUpdate={(link, body) => {
               if (Object.keys(body).length === 0) setView({ name: 'list' })
               else update.mutate({ link, body })
@@ -122,6 +129,17 @@ export function AlbumLinksDialog({
           />
         )}
         {view.name === 'created' && <CreatedLink created={view.created} onDone={() => setView({ name: 'list' })} />}
+        <ConfirmDialog
+          open={asked.open}
+          onOpenChange={(open) => setAsked((current) => ({ ...current, open }))}
+          confirmation={{
+            title: m.smart_confirm_title(),
+            description: m.smart_confirm_link(),
+            confirm: m.link_create(),
+          }}
+          pending={create.isPending}
+          onConfirm={() => asked.body && create.mutate({ ...asked.body, acceptsFuturePhotos: true })}
+        />
       </DialogContent>
     </Dialog>
   )
@@ -141,6 +159,7 @@ function LinkList({
   const [target, setTarget] = useState<AlbumLink>()
   const [confirming, setConfirming] = useState(false)
   const [now] = useState(() => new Date())
+  const blocked = useSharingBlocked(album)
 
   const revoke = useMutation({
     mutationFn: (link: AlbumLink) => revokeAlbumLink(album.id, link.id),
@@ -223,16 +242,19 @@ function LinkList({
       <DialogHeader>
         <DialogTitle>{m.links_title({ album: album.name })}</DialogTitle>
         <DialogDescription>
-          {m.links_description()} {m.links_edited()} {album.memberCount > 0 && m.links_shared()}
+          {m.links_description()} {m.links_edited()} {album.memberCount > 0 && !album.smart && m.links_shared()}
         </DialogDescription>
       </DialogHeader>
+      {album.smart && <SmartSharingAlert blocked={blocked} />}
       {content}
       <DialogFooter>
         <DialogClose render={<Button variant="outline" />}>{m.ui_close()}</DialogClose>
-        <Button onClick={onCreate}>
-          <PlusIcon data-icon="inline-start" />
-          {m.link_new()}
-        </Button>
+        {!blocked && (
+          <Button onClick={onCreate}>
+            <PlusIcon data-icon="inline-start" />
+            {m.link_new()}
+          </Button>
+        )}
       </DialogFooter>
       <ConfirmDialog
         open={confirming}

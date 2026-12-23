@@ -83,7 +83,7 @@ describe('useLiveUpdates', () => {
     ]).toEqual([true, true, true, true])
   })
 
-  it('fetches only people and their photos again when nothing else changed, and not for every photo', async () => {
+  it('fetches only people, their photos and the albums again when nothing else changed, and not for every photo', async () => {
     const { queryClient, stale } = setup()
     const invalidated = vi.spyOn(queryClient, 'invalidateQueries')
     act(() => latest()?.change(7, 5))
@@ -97,9 +97,10 @@ describe('useLiveUpdates', () => {
     expect([
       stale(['people', 'list', 'all']),
       stale(['assets', 'a']),
+      stale(['albums']),
       stale(['timeline', 'library', 'all', null, 'a-person', 'buckets']),
       stale(['timeline', 'search', { q: 'cake', people: ['a-person'] }]),
-    ]).toEqual([true, true, true, true])
+    ]).toEqual([true, true, true, true, true])
     expect([
       stale(['timeline', 'library', 'all', null, null, 'buckets']),
       stale(['timeline', 'search', { q: 'cake' }]),

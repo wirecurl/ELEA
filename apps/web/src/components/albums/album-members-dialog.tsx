@@ -2,6 +2,8 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { type FormEvent, useId, useState } from 'react'
 import { toast } from 'sonner'
 
+import { SmartSharingAlert } from '@/components/albums/smart-sharing-alert'
+import { useSharingBlocked } from '@/components/albums/use-sharing-blocked'
 import { type Confirmation, ConfirmDialog } from '@/components/confirm-dialog'
 import { LoadError } from '@/components/load-error'
 import { Button } from '@/components/ui/button'
@@ -36,7 +38,7 @@ import {
   removeAlbumMember,
   userNamesQuery,
 } from '@/lib/api/endpoints'
-import type { Album, AlbumMember, AlbumMemberRole, AlbumSharing } from '@/lib/api/schema.gen'
+import type { Album, AlbumMember, AlbumMemberRole, AlbumMemberUpdate, AlbumSharing } from '@/lib/api/schema.gen'
 import { formatCount } from '@/lib/format'
 import { toastError } from '@/lib/toast-error'
 import { m } from '@/paraglide/messages'
@@ -133,10 +135,12 @@ function Manage({ album, sharing }: { album: Album; sharing: AlbumSharing }) {
   const change = useSharingChange(album)
   const [removing, setRemoving] = useState<{ open: boolean; member?: AlbumMember }>({ open: false })
   const { members } = sharing
+  const blocked = useSharingBlocked(album)
 
   return (
     <div className="flex flex-col gap-6">
-      <AddMember album={album} sharing={sharing} />
+      {album.smart && <SmartSharingAlert blocked={blocked} />}
+      {!blocked && <AddMember album={album} sharing={sharing} />}
       {members.length === 0 ? (
         <Empty className="border border-dashed p-6">
           <EmptyHeader>
@@ -154,12 +158,15 @@ function Manage({ album, sharing }: { album: Album; sharing: AlbumSharing }) {
                   {member.assetCount > 0 && <ItemDescription>{contributed(member)}</ItemDescription>}
                 </ItemContent>
                 <ItemActions className="flex-wrap">
-                  <RoleSelect
-                    label={m.sharing_role({ name })}
-                    role={member.role}
-                    disabled={change.isPending}
-                    onChange={(role) => change.mutate(() => putAlbumMember(album.id, userId, role))}
-                  />
+                  {/* Others only look at a smart album, as it fills itself. */}
+                  {!album.smart && (
+                    <RoleSelect
+                      label={m.sharing_role({ name })}
+                      role={member.role}
+                      disabled={change.isPending}
+                      onChange={(role) => change.mutate(() => putAlbumMember(album.id, userId, { role }))}
+                    />
+                  )}
                   <Button
                     variant="outline"
                     size="sm"
@@ -183,7 +190,9 @@ function Manage({ album, sharing }: { album: Album; sharing: AlbumSharing }) {
         />
         <FieldContent>
           <FieldLabel htmlFor={`${id}-downloads`}>{m.sharing_downloads()}</FieldLabel>
-          <FieldDescription>{m.sharing_downloads_description()}</FieldDescription>
+          <FieldDescription>
+            {album.smart ? m.smart_downloads_description() : m.sharing_downloads_description()}
+          </FieldDescription>
         </FieldContent>
       </Field>
       <ConfirmDialog
@@ -257,23 +266,28 @@ function AddMember({ album, sharing }: { album: Album; sharing: AlbumSharing }) 
   const [chosen, setChosen] = useState<UserOption | null>(null)
   const [role, setRole] = useState<AlbumMemberRole>('viewer')
   const [error, setError] = useState<string>()
+  const [asked, setAsked] = useState<{ open: boolean; name: string }>({ open: false, name: '' })
   const having = new Set([sharing.owner.id, ...sharing.members.map(({ user }) => user.id)])
   const options: UserOption[] = (users.data ?? [])
     .filter((user) => !having.has(user.id))
     .map((user) => ({ value: user.id, label: user.name }))
 
+  const put = (user: UserOption, member: AlbumMemberUpdate) =>
+    add.mutate(() => putAlbumMember(album.id, user.value, member), {
+      onSuccess: () => {
+        toast.success(m.sharing_added({ album: album.name, name: user.label }))
+        setChosen(null)
+      },
+      onSettled: () => setAsked((current) => ({ ...current, open: false })),
+    })
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
     if (!chosen) {
       setError(m.sharing_add_missing())
       return
     }
-    add.mutate(() => putAlbumMember(album.id, chosen.value, role), {
-      onSuccess: () => {
-        toast.success(m.sharing_added({ album: album.name, name: chosen.label }))
-        setChosen(null)
-      },
-    })
+    if (album.smart) setAsked({ open: true, name: chosen.label })
+    else put(chosen, { role })
   }
 
   if (users.isError) return <LoadError error={users.error} onRetry={() => void users.refetch()} />
@@ -310,7 +324,7 @@ function AddMember({ album, sharing }: { album: Album; sharing: AlbumSharing }) 
               </ComboboxList>
             </ComboboxContent>
           </Combobox>
-          <RoleSelect label={m.sharing_role_new()} role={role} onChange={setRole} />
+          {!album.smart && <RoleSelect label={m.sharing_role_new()} role={role} onChange={setRole} />}
           <Button type="submit" disabled={add.isPending}>
             {add.isPending && <Spinner data-icon="inline-start" />}
             {m.sharing_add()}
@@ -318,6 +332,17 @@ function AddMember({ album, sharing }: { album: Album; sharing: AlbumSharing }) 
         </div>
         {error !== undefined && <FieldError id={`${id}-error`}>{error}</FieldError>}
       </Field>
+      <ConfirmDialog
+        open={asked.open}
+        onOpenChange={(open) => setAsked((current) => ({ ...current, open }))}
+        confirmation={{
+          title: m.smart_confirm_title(),
+          description: m.smart_confirm_member({ name: asked.name }),
+          confirm: m.sharing_add(),
+        }}
+        pending={add.isPending}
+        onConfirm={() => chosen && put(chosen, { role: 'viewer', acceptsFuturePhotos: true })}
+      />
     </form>
   )
 }

@@ -4,7 +4,8 @@ import { request, sendFile } from './client'
 import type {
   AlbumLinkCreate,
   AlbumLinkUpdate,
-  AlbumMemberRole,
+  AlbumMemberUpdate,
+  AlbumRule,
   AssetMove,
   BackupRestoreRequest,
   ContributionRules,
@@ -557,12 +558,32 @@ export const allowAlbumDownloads = (id: string, allowDownloads: boolean) =>
   request('put', '/api/albums/{id}/sharing', { params: { id }, body: { allowDownloads } })
 
 /** Shares an album with somebody, or changes what they may do in it. */
-export const putAlbumMember = (id: string, userId: string, role: AlbumMemberRole) =>
-  request('put', '/api/albums/{id}/members/{userId}', { params: { id, userId }, body: { role } })
+export const putAlbumMember = (id: string, userId: string, member: AlbumMemberUpdate) =>
+  request('put', '/api/albums/{id}/members/{userId}', { params: { id, userId }, body: member })
 
 /** Takes somebody out of an album along with what they added, or leaves it. */
 export const removeAlbumMember = (id: string, userId: string) =>
   request('delete', '/api/albums/{id}/members/{userId}', { params: { id, userId } })
+
+/** The criteria of a smart album of the user's as they stand now. */
+export const albumCriteriaQuery = (id: string) =>
+  queryOptions({
+    queryKey: ['albums', id, 'criteria'],
+    queryFn: ({ signal }) => request('get', '/api/albums/{id}/criteria', { params: { id }, signal }),
+  })
+
+/** What a smart album with this rule would show; nothing is saved. */
+export const albumPreviewQuery = (rule: AlbumRule) =>
+  queryOptions({
+    queryKey: ['albums', 'preview', rule],
+    queryFn: ({ signal }) => request('post', '/api/albums/preview', { body: { rule }, signal }),
+  })
+
+/** The cameras of the user's photos, the one with the most first. */
+export const camerasQuery = queryOptions({
+  queryKey: ['timeline', 'cameras'],
+  queryFn: ({ signal }) => request('get', '/api/cameras', { query: { scope: 'all' }, signal }),
+})
 
 /** What an album holds, by capture time, oldest first. */
 export const albumItemsQuery = (id: string) =>

@@ -1,11 +1,12 @@
 import { useQuery } from '@tanstack/react-query'
 import { createFileRoute, Link, useNavigate } from '@tanstack/react-router'
 import { cn } from 'cn'
-import { PlusIcon, SquareLibraryIcon, UsersIcon } from 'lucide-react'
+import { FunnelIcon, PlusIcon, SquareLibraryIcon, TriangleAlertIcon, UsersIcon } from 'lucide-react'
 import { useState } from 'react'
 
 import { AlbumContextMenu } from '@/components/albums/album-context-menu'
 import { AlbumMenu } from '@/components/albums/album-menu'
+import { CreateSmartAlbumDialog } from '@/components/albums/smart-album-dialog'
 import { useAlbumActions } from '@/components/albums/use-album-actions'
 import { useAlbumDrop } from '@/components/albums/use-album-drop'
 import { NameDialog } from '@/components/name-dialog'
@@ -33,6 +34,7 @@ function Albums() {
   const command = useCommand()
   const navigate = useNavigate()
   const [creating, setCreating] = useState(false)
+  const [creatingSmart, setCreatingSmart] = useState(false)
 
   let content
   if (albums.isError) {
@@ -65,7 +67,11 @@ function Albums() {
 
   return (
     <div className="flex flex-1 flex-col gap-4 pt-1">
-      <div className="flex justify-end">
+      <div className="flex flex-wrap justify-end gap-2">
+        <Button variant="outline" onClick={() => setCreatingSmart(true)}>
+          <FunnelIcon data-icon="inline-start" />
+          {m.smart_new()}
+        </Button>
         <Button variant="outline" onClick={() => setCreating(true)}>
           <PlusIcon data-icon="inline-start" />
           {m.album_new()}
@@ -83,6 +89,7 @@ function Albums() {
           void navigate({ to: '/albums/$albumId', params: { albumId } })
         }}
       />
+      <CreateSmartAlbumDialog open={creatingSmart} onOpenChange={setCreatingSmart} />
     </div>
   )
 }
@@ -121,9 +128,16 @@ function AlbumCard({ album }: { album: Album }) {
           </span>
           <span className="flex min-w-0 flex-col px-1">
             <span className="truncate font-medium">{album.name}</span>
-            <span className="text-sm text-muted-foreground">
+            <span className="flex items-center gap-1.5 text-sm text-muted-foreground">
+              {album.smart && <FunnelIcon role="img" aria-label={m.smart_album()} className="size-3.5 shrink-0" />}
               {m.timeline_count({ count: album.assetCount, shown: formatCount(album.assetCount) })}
             </span>
+            {album.criteriaGone && (
+              <span className="flex items-center gap-1.5 text-sm text-muted-foreground">
+                <TriangleAlertIcon aria-hidden className="size-3.5 shrink-0" />
+                <span className="truncate">{m.smart_gone_mark()}</span>
+              </span>
+            )}
             {shared !== undefined && (
               <span className="flex items-center gap-1.5 text-sm text-muted-foreground">
                 <UsersIcon aria-hidden className="size-3.5 shrink-0" />

@@ -49,9 +49,11 @@ const isOfPerson = ({ queryKey: [area, view, filter, , person] }: { queryKey: Qu
   (typeof person === 'string' ||
     (view === 'search' && typeof filter === 'object' && filter !== null && Reflect.get(filter, 'people') !== undefined))
 
+/** Smart albums change with the people their criteria name. */
 const refetchPeople = (queryClient: QueryClient) =>
   Promise.all([
     queryClient.invalidateQueries({ queryKey: ['people'] }),
+    queryClient.invalidateQueries({ queryKey: ['albums'] }),
     queryClient.invalidateQueries({ queryKey: ['assets'] }),
     queryClient.invalidateQueries({ predicate: isOfPerson }),
   ])
