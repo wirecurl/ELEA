@@ -14,7 +14,7 @@ impl Store {
     /// name, each in the order of an Immich server or by how many photos of the timeline show them, a stack once. Left
     /// out are those without a name and without such a photo, and the hidden ones of an Immich account.
     pub fn people(&self, filter: LibraryFilter) -> Result<Vec<PersonSummary>> {
-        let connection = lock(&self.reader);
+        let connection = lock(&self.slow_reader);
         let mut statement = connection.prepare_cached(&format!(
             "SELECT p.id, p.name, p.is_favorite, p.is_hidden,
                 IFNULL(p.library_id = (SELECT id FROM libraries WHERE kind = 'shared'), 0),

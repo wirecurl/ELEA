@@ -256,6 +256,7 @@ PhotoLibrary::PhotoLibrary(const QString &dataDirectory, const QString &cacheDir
     const QByteArray codecs = decodedCodecs();
     m_bridge->set_video_codecs(toRust(codecs));
     readQueue();
+    readPeople();
     readNotices();
 
     connect(this, &PhotoLibrary::changed, this, &PhotoLibrary::memoriesChanged);
@@ -275,6 +276,7 @@ PhotoLibrary::~PhotoLibrary()
 {
     m_bridge->cancel_browser_sign_in();
     m_pool.waitForDone();
+    m_readers.waitForDone();
     if (s_instance == this)
         s_instance = nullptr;
 }
@@ -467,14 +469,33 @@ QVariantList PhotoLibrary::albums() const
 
 QVariantList PhotoLibrary::people() const
 {
-    QVariantList result;
-    try {
-        for (const auto &person : m_bridge->people())
-            result.append(toVariant(person));
-    } catch (const rust::Error &) {
-        // As in albums().
-    }
-    return result;
+    return m_people;
+}
+
+void PhotoLibrary::readPeople()
+{
+    m_peopleStale = m_readingPeople;
+    if (m_readingPeople)
+        return;
+    m_readingPeople = true;
+    m_readers.start([this] {
+        QVariantList people;
+        try {
+            for (const auto &person : m_bridge->people())
+                people.append(toVariant(person));
+        } catch (const rust::Error &) {
+            // As in albums().
+        }
+        QMetaObject::invokeMethod(this, [this, people = std::move(people)] {
+            m_readingPeople = false;
+            if (m_peopleStale)
+                readPeople();
+            if (people == m_people)
+                return;
+            m_people = people;
+            emit peopleChanged();
+        }, Qt::QueuedConnection);
+    });
 }
 
 QVariantList PhotoLibrary::places() const
@@ -895,6 +916,7 @@ void PhotoLibrary::deliver(elea::bridge::EventKind kind, elea::bridge::ErrorKind
     switch (kind) {
     case EventKind::Changed:
         emit changed();
+        readPeople();
         // What the notices show of the trash follows the store.
         readNotices();
         break;

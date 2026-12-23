@@ -70,8 +70,9 @@ class PhotoLibrary : public QObject
     // without one, start and end are dates or undefined.
     Q_PROPERTY(QVariantList albums READ albums NOTIFY changed)
     // [{id, name, favorite, hidden, shared, count, cover}]; name is empty for people nobody named yet, count 0 on
-    // Immich, and cover the face shown as "image://asset/face/<cover>", empty without one.
-    Q_PROPERTY(QVariantList people READ people NOTIFY changed)
+    // Immich, and cover the face shown as "image://asset/face/<cover>", empty without one. Counting takes long in a
+    // large library, so the list follows a change a moment later.
+    Q_PROPERTY(QVariantList people READ people NOTIFY peopleChanged)
     // [{city, country, count, cover}], the most photographed first.
     Q_PROPERTY(QVariantList places READ places NOTIFY changed)
     // [{id, kind, year, days, personName, count, cover}], the newest first: this day in earlier years of an Elea
@@ -238,6 +239,7 @@ signals:
     void changed();
     // The library changed, or a new day began.
     void memoriesChanged();
+    void peopleChanged();
     void accountChanged();
     void signingInChanged();
     // Also when signing in again as the same account, which changes nothing.
@@ -269,6 +271,7 @@ private:
     void setAccount(const elea::bridge::Account &account);
     void setProblem(Problem problem, const QString &details);
     void readQueue();
+    void readPeople();
     void readNotices();
     // Runs a call about notices on the workers, then reads them again.
     void saveNotices(std::function<elea::bridge::Outcome()> call);
@@ -287,13 +290,19 @@ private:
     QString m_problemDetails;
     int m_pendingChanges = 0;
     Problem m_queueProblem = Problem::None;
+    QVariantList m_people;
+    bool m_readingPeople = false;
+    // They changed again while they were being read.
+    bool m_peopleStale = false;
     QVariantList m_notices;
     int m_unseenNotices = 0;
     bool m_noticeSettingsKnown = false;
     bool m_trashNotices = false;
     int m_noticeCalls = 0;
-    // Destroyed before the bridge, so no work outlives it.
+    // Destroyed before the bridge, so no work outlives them.
     QThreadPool m_pool;
+    // Apart from the calls to the server, which may take long to fail.
+    QThreadPool m_readers;
 };
 
 // The problem the user is told about for an error from the library.

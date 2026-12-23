@@ -351,6 +351,8 @@ impl Collection<'_> {
 pub(crate) struct Store {
     writer: Mutex<Connection>,
     reader: Mutex<Connection>,
+    /// For what takes long in a large library, so that nothing else waits for it.
+    slow_reader: Mutex<Connection>,
     /// Counts refreshes, so a refresh knows which sent changes it already reflects.
     epoch: AtomicI64,
 }
@@ -363,9 +365,12 @@ impl Store {
         // Epochs restart with the process; the next refresh reflects whatever was sent before.
         writer.execute("UPDATE changes SET sent_epoch = 0 WHERE sent_epoch IS NOT NULL", [])?;
         writer.execute_batch("CREATE TEMP TABLE first_key AS SELECT 1 AS key")?;
-        let reader = Connection::open(path)?;
-        configure(&reader)?;
-        Ok(Self { writer: Mutex::new(writer), reader: Mutex::new(reader), epoch: AtomicI64::new(0) })
+        let reader = || {
+            let reader = Connection::open(path)?;
+            configure(&reader)?;
+            Ok::<_, Error>(Mutex::new(reader))
+        };
+        Ok(Self { writer: Mutex::new(writer), reader: reader()?, slow_reader: reader()?, epoch: AtomicI64::new(0) })
     }
 
     /// Marks the start of a refresh; pass the result to [`Store::apply`].
