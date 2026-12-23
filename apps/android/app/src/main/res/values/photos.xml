@@ -38,10 +38,16 @@
     <string name="action_unarchive">Take out of the archive</string>
     <string name="action_trash">Move to trash</string>
     <string name="action_restore">Restore</string>
+    <string name="action_share">Move to the shared library</string>
+    <string name="action_unshare">Move to your personal library</string>
+    <string name="move_not_contributor">Only the person who added a photo to the shared library can move it back.</string>
+    <string name="undo">Undo</string>
     <string name="trash_confirm_personal">Items in the trash can be restored until they are deleted for good.</string>
     <string name="trash_confirm_shared">Items of the shared library disappear for every member. Any member can restore what is in the trash until it is deleted for good.</string>
     <string name="refused_trashed">Not changed: what is in the trash has to be restored first.</string>
     <string name="refused_gone">Not changed: it no longer exists, or you no longer see it.</string>
+    <string name="refused_move">Nothing was moved: some of it is in the trash, gone, or was added to the shared library by someone else.</string>
+    <string name="refused_no_shared_library">Nothing was moved: you are not in a shared library any more.</string>
     <string name="refused_storage">Not changed: there is no room left on this phone.</string>
     <string name="refused_other">The server refused the change, so it was undone.</string>
     <string name="viewer_close">Close</string>
@@ -108,5 +114,13 @@
     <plurals name="trash_confirm_title">
         <item quantity="one">Move %1$s item to trash?</item>
         <item quantity="other">Move %1$s items to trash?</item>
+    </plurals>
+    <plurals name="move_done_shared">
+        <item quantity="one">%1$s item moved to the shared library.</item>
+        <item quantity="other">%1$s items moved to the shared library.</item>
+    </plurals>
+    <plurals name="move_done_personal">
+        <item quantity="one">%1$s item moved to your personal library.</item>
+        <item quantity="other">%1$s items moved to your personal library.</item>
     </plurals>
 </resources>

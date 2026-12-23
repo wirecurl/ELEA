@@ -1,5 +1,7 @@
 package elea.android.ui.photos
 
+import elea.android.R
+import elea.store.Change
 import elea.store.Timeline
 import elea.store.TimelineView
 import org.junit.Assert.assertEquals
@@ -79,19 +81,24 @@ class SelectionTest {
     fun `sums up what is picked`() {
         val timeline =
             timelineOf(
-                *daily(1L..4L),
+                *daily(1L..5L),
                 flags =
                     mapOf(
                         1L to Timeline.FAVOURITE,
                         2L to Timeline.FAVOURITE + Timeline.SHARED,
-                        3L to Timeline.VIDEO,
+                        3L to Timeline.SHARED + Timeline.FOREIGN,
                         4L to Timeline.ARCHIVED,
+                        5L to Timeline.FOREIGN,
                     ),
             )
-        assertEquals(picked(2, favourites = true, shared = true), pickedOf(timeline) { it < 2 })
-        assertEquals(picked(2, shared = true), pickedOf(timeline) { it in 1..2 })
+        assertEquals(picked(2, favourites = true, anyShared = true), pickedOf(timeline) { it < 2 })
+        assertEquals(
+            picked(2, anyShared = true, allShared = true, foreign = true),
+            pickedOf(timeline) { it in 1..2 },
+        )
         assertEquals(picked(1, archived = true), pickedOf(timeline) { it == 3 })
-        assertEquals(picked(2), pickedOf(timeline) { it >= 2 })
+        assertEquals("only shared ones have to stay where they are", picked(2), pickedOf(timeline) { it >= 3 })
+        assertEquals(picked(1, archived = true), pickedOf(timeline, 3..3) { true })
         assertNull(pickedOf(timeline) { false })
     }
 
@@ -99,20 +106,31 @@ class SelectionTest {
         count: Int,
         favourites: Boolean = false,
         archived: Boolean = false,
-        shared: Boolean = false,
-    ) = Picked(count, favourites, archived, shared)
+        anyShared: Boolean = false,
+        allShared: Boolean = false,
+        foreign: Boolean = false,
+    ) = Picked(count, favourites, archived, anyShared, allShared, foreign)
+
+    private fun offered(
+        view: TimelineView,
+        picked: Picked,
+        isMember: Boolean = false,
+    ) = actionsFor(view, picked, isMember).map { it.action }
 
     @Test
     fun `offers what each view allows`() {
         assertEquals(
             listOf(Action.FAVOURITE, Action.ADD_TO_ALBUM, Action.ARCHIVE, Action.TRASH),
-            actionsFor(TimelineView.LIBRARY, picked(1)),
+            offered(TimelineView.LIBRARY, picked(1)),
         )
         assertEquals(
             listOf(Action.UNFAVOURITE, Action.ADD_TO_ALBUM, Action.UNARCHIVE, Action.TRASH),
-            actionsFor(TimelineView.ARCHIVE, picked(1, favourites = true, archived = true)),
+            offered(TimelineView.ARCHIVE, picked(1, favourites = true, archived = true)),
         )
-        assertEquals(listOf(Action.RESTORE), actionsFor(TimelineView.TRASH, picked(1, favourites = true)))
+        assertEquals(
+            listOf(Action.RESTORE),
+            offered(TimelineView.TRASH, picked(1, favourites = true), isMember = true),
+        )
     }
 
     @Test
@@ -120,8 +138,72 @@ class SelectionTest {
         val album = TimelineView.Album("a")
         assertEquals(
             listOf(Action.FAVOURITE, Action.ADD_TO_ALBUM, Action.REMOVE_FROM_ALBUM, Action.ARCHIVE, Action.TRASH),
-            actionsFor(album, picked(2)),
+            offered(album, picked(2)),
         )
-        assertEquals(Action.UNARCHIVE, actionsFor(album, picked(1, archived = true))[3])
+        assertEquals(Action.UNARCHIVE, offered(album, picked(1, archived = true))[3])
+    }
+
+    @Test
+    fun `a member moves photos to where they are not yet`() {
+        fun moves(picked: Picked) =
+            actionsFor(TimelineView.LIBRARY, picked, isMember = true).filter { it.action.onlyInMenu }
+        assertEquals(listOf(Offer(Action.SHARE)), moves(picked(1)))
+        assertEquals(listOf(Offer(Action.UNSHARE)), moves(picked(1, anyShared = true, allShared = true)))
+        assertEquals(
+            "some of both",
+            listOf(Offer(Action.SHARE), Offer(Action.UNSHARE)),
+            moves(picked(2, anyShared = true)),
+        )
+        assertEquals(
+            "someone else's stay, and it says why",
+            listOf(Offer(Action.UNSHARE, R.string.move_not_contributor)),
+            moves(picked(2, anyShared = true, allShared = true, foreign = true)),
+        )
+    }
+
+    private fun arranged(
+        room: Int,
+        vararg actions: Action,
+    ) = arranged(actions.map(::Offer), room).let { (buttons, menu) ->
+        buttons.map { it.action } to menu.map { it.action }
+    }
+
+    @Test
+    fun `what fits is in the bar, and the trash always is`() {
+        val main = arrayOf(Action.FAVOURITE, Action.ADD_TO_ALBUM, Action.ARCHIVE, Action.TRASH)
+        assertEquals(main.toList() to emptyList<Action>(), arranged(4, *main))
+        assertEquals(
+            listOf(Action.FAVOURITE, Action.ADD_TO_ALBUM, Action.TRASH) to listOf(Action.ARCHIVE, Action.SHARE),
+            arranged(4, *main, Action.SHARE),
+        )
+        assertEquals(main.toList() to listOf(Action.SHARE), arranged(5, *main, Action.SHARE))
+        assertEquals(listOf(Action.RESTORE) to emptyList<Action>(), arranged(4, Action.RESTORE))
+        assertEquals(
+            listOf(Action.FAVOURITE, Action.ADD_TO_ALBUM, Action.TRASH) to
+                listOf(Action.REMOVE_FROM_ALBUM, Action.ARCHIVE),
+            arranged(4, Action.FAVOURITE, Action.ADD_TO_ALBUM, Action.REMOVE_FROM_ALBUM, Action.ARCHIVE, Action.TRASH),
+        )
+    }
+
+    @Test
+    fun `a move takes only what is not there, and cannot be undone for what someone else added`() {
+        val timeline =
+            timelineOf(
+                *daily(1L..4L),
+                flags =
+                    mapOf(
+                        2L to Timeline.SHARED,
+                        3L to Timeline.SHARED + Timeline.FOREIGN,
+                        4L to Timeline.FOREIGN,
+                    ),
+            )
+
+        fun move(
+            change: Change,
+            vararg keys: Long,
+        ) = moveOf(timeline, keys.toSet(), change).let { it.keys.toList() to it.canUndo }
+        assertEquals(listOf(1L) to true, move(Change.SHARE, 1, 2, 3))
+        assertEquals("left over from a library that was dissolved", listOf(1L, 4L) to false, move(Change.SHARE, 1, 4))
+        assertEquals(listOf(2L) to true, move(Change.UNSHARE, 1, 2))
     }
 }

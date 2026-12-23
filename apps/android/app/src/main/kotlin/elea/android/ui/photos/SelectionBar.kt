@@ -4,10 +4,12 @@ import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -55,25 +57,34 @@ internal data class Picked(
     val allFavourites: Boolean,
     val allArchived: Boolean,
     val anyShared: Boolean,
+    val allShared: Boolean,
+    /** One of the shared ones is someone else's, who alone can take it out of the shared library. */
+    val anyForeign: Boolean,
 )
 
-/** Sums up the photos of [timeline] that [has] tells of; null without any. */
+/** Sums up the photos of [timeline], or of a [range] of it, that [has] tells of; null without any. */
 internal inline fun pickedOf(
     timeline: Timeline,
+    range: IntRange = 0 until timeline.size,
     has: (Int) -> Boolean,
 ): Picked? {
     var count = 0
     var favourites = 0
     var archived = 0
-    var shared = false
-    for (index in 0 until timeline.size) {
+    var shared = 0
+    var foreign = false
+    for (index in range) {
         if (!has(index)) continue
         count += 1
         if (timeline.isFavourite(index)) favourites += 1
         if (timeline.isArchived(index)) archived += 1
-        shared = shared || timeline.isShared(index)
+        if (timeline.isShared(index)) {
+            shared += 1
+            foreign = foreign || timeline.isForeign(index)
+        }
     }
-    return if (count == 0) null else Picked(count, favourites == count, archived == count, shared)
+    if (count == 0) return null
+    return Picked(count, favourites == count, archived == count, shared > 0, shared == count, foreign)
 }
 
 /** What a user can do with photos: a [change] of them, or of which albums they are in. */
@@ -81,6 +92,8 @@ internal enum class Action(
     @DrawableRes val icon: Int,
     @StringRes val label: Int,
     val change: Change? = null,
+    /** Too rare, and its icon too vague, to ever be a button of its own. */
+    val onlyInMenu: Boolean = false,
 ) {
     FAVOURITE(R.drawable.lucide_heart, R.string.action_favourite, Change.FAVOURITE),
     UNFAVOURITE(R.drawable.lucide_heart_off, R.string.action_unfavourite, Change.UNFAVOURITE),
@@ -90,28 +103,68 @@ internal enum class Action(
     UNARCHIVE(R.drawable.lucide_archive_arrow_up, R.string.action_unarchive, Change.UNARCHIVE),
     TRASH(R.drawable.lucide_trash, R.string.action_trash, Change.TRASH),
     RESTORE(R.drawable.lucide_rotate_ccw, R.string.action_restore, Change.RESTORE),
+    SHARE(R.drawable.lucide_users, R.string.action_share, Change.SHARE, onlyInMenu = true),
+    UNSHARE(R.drawable.lucide_user, R.string.action_unshare, Change.UNSHARE, onlyInMenu = true),
 }
 
-/** What can be done with [picked] photos in [view], in the order of the bar. */
+/** An [action] to offer, or what keeps it from being done. */
+internal data class Offer(
+    val action: Action,
+    @StringRes val obstacle: Int? = null,
+)
+
+/** What can be done with [picked] photos in [view], in the order of the bar; [isMember] of the shared library. */
 internal fun actionsFor(
     view: TimelineView,
     picked: Picked,
-): List<Action> {
-    if (view == TimelineView.TRASH) return listOf(Action.RESTORE)
+    isMember: Boolean,
+): List<Offer> {
+    if (view == TimelineView.TRASH) return listOf(Offer(Action.RESTORE))
     return listOfNotNull(
-        if (picked.allFavourites) Action.UNFAVOURITE else Action.FAVOURITE,
-        Action.ADD_TO_ALBUM,
-        Action.REMOVE_FROM_ALBUM.takeIf { view is TimelineView.Album },
-        if (picked.allArchived) Action.UNARCHIVE else Action.ARCHIVE,
-        Action.TRASH,
+        Offer(if (picked.allFavourites) Action.UNFAVOURITE else Action.FAVOURITE),
+        Offer(Action.ADD_TO_ALBUM),
+        Offer(Action.REMOVE_FROM_ALBUM).takeIf { view is TimelineView.Album },
+        Offer(if (picked.allArchived) Action.UNARCHIVE else Action.ARCHIVE),
+        Offer(Action.TRASH),
+        Offer(Action.SHARE).takeIf { isMember && !picked.allShared },
+        Offer(Action.UNSHARE, R.string.move_not_contributor.takeIf { picked.anyForeign })
+            .takeIf { isMember && picked.anyShared },
     )
 }
 
+/** Which of the offers are buttons of a bar, and which are behind the last one of it, in a menu. */
+internal data class Arranged(
+    val buttons: List<Offer>,
+    val menu: List<Offer>,
+)
+
+/**
+ * Puts [offers] in a bar with room for so many buttons. What does not fit goes into the menu, but never the trash, which
+ * is used too often for that.
+ */
+internal fun arranged(
+    offers: List<Offer>,
+    room: Int,
+): Arranged {
+    val (rare, main) = offers.partition { it.action.onlyInMenu }
+    if (rare.isEmpty() && main.size <= room) return Arranged(main, emptyList())
+    val left = room - 1
+    val trash = main.filter { it.action == Action.TRASH }
+    val buttons = if (main.size <= left) main else (main - trash).take(left - trash.size) + trash
+    return Arranged(buttons, main - buttons + rare)
+}
+
+/** The buttons for [offers] in a bar with [room] for so many. */
 @Composable
-internal fun ActionButton(
-    action: Action,
-    onClick: () -> Unit,
-) = BarButton(action.icon, stringResource(action.label), onClick)
+internal fun ActionButtons(
+    offers: List<Offer>,
+    room: Int,
+    onAction: (Action) -> Unit,
+) {
+    val (buttons, menu) = arranged(offers, room)
+    buttons.forEach { (action) -> BarButton(action.icon, stringResource(action.label)) { onAction(action) } }
+    if (menu.isNotEmpty()) MoreActions(menu, onAction)
+}
 
 @Composable
 internal fun BarButton(
@@ -129,7 +182,7 @@ private const val MOST_BUTTONS = 4
 @Composable
 internal fun SelectionBar(
     picked: Picked,
-    view: TimelineView,
+    offers: List<Offer>,
     labels: Labels,
     onClear: () -> Unit,
     onAction: (Action) -> Unit,
@@ -138,10 +191,7 @@ internal fun SelectionBar(
     FloatingBar(modifier) {
         BarButton(R.drawable.lucide_x, stringResource(R.string.selection_clear), onClear)
         Count(picked.count, labels, Modifier.weight(1f).padding(horizontal = 4.dp))
-        val actions = actionsFor(view, picked)
-        val shown = if (actions.size > MOST_BUTTONS) MOST_BUTTONS - 1 else actions.size
-        actions.take(shown).forEach { ActionButton(it) { onAction(it) } }
-        if (shown < actions.size) MoreActions(actions.drop(shown), onAction)
+        ActionButtons(offers, MOST_BUTTONS, onAction)
     }
 }
 
@@ -171,16 +221,30 @@ private fun Count(
 
 @Composable
 private fun MoreActions(
-    actions: List<Action>,
+    offers: List<Offer>,
     onAction: (Action) -> Unit,
 ) {
     var open by remember { mutableStateOf(false) }
     Box {
         BarButton(R.drawable.lucide_ellipsis_vertical, stringResource(R.string.more_actions)) { open = true }
         DropdownMenu(open, onDismissRequest = { open = false }) {
-            actions.forEach { action ->
+            offers.forEach { (action, obstacle) ->
                 DropdownMenuItem(
-                    text = { Text(stringResource(action.label)) },
+                    text = {
+                        Column {
+                            Text(stringResource(action.label))
+                            // Readable, unlike the rest of an item that is off.
+                            obstacle?.let {
+                                Text(
+                                    stringResource(it),
+                                    Modifier.widthIn(max = 260.dp),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    style = MaterialTheme.typography.bodySmall,
+                                )
+                            }
+                        }
+                    },
+                    enabled = obstacle == null,
                     leadingIcon = { EleaIcon(action.icon, null, size = 20.dp) },
                     onClick = {
                         open = false

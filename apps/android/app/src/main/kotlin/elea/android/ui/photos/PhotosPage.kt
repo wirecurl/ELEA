@@ -46,6 +46,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.dp
@@ -61,6 +62,7 @@ import elea.android.ui.photos.viewer.Viewer
 import elea.android.ui.photos.viewer.ViewerState
 import elea.android.ui.theme.Motion
 import elea.store.AlbumChange
+import elea.store.Change
 import elea.store.Library
 import elea.store.Scope
 import elea.store.SyncStatus
@@ -231,6 +233,8 @@ internal fun PhotosPage(
     val labels = rememberLabels()
     val scope = rememberCoroutineScope()
     val messages = remember { SnackbarHostState() }
+    val resources = LocalResources.current
+    val isMember by library.hasSharedLibrary.collectAsStateWithLifecycle(false)
     var adds by rememberSaveable { mutableStateOf(false) }
 
     // The timeline that outlasted a rotation is there in the first frame.
@@ -265,13 +269,28 @@ internal fun PhotosPage(
         }
         val act = { action: Action, keys: LongArray ->
             val change = action.change
+            val shown = grid.timeline
             when {
-                change != null -> scope.launch { library.change(change, keys) }
-                action == Action.ADD_TO_ALBUM -> adds = true
-                view is TimelineView.Album -> scope.launch { library.change(listOf(AlbumChange.Remove(view.id, keys))) }
+                (change == Change.SHARE || change == Change.UNSHARE) && shown != null -> {
+                    scope.launch {
+                        library.move(moveOf(shown, keys.toSet(), change), change, messages, resources, labels)
+                    }
+                }
+
+                change != null -> {
+                    scope.launch { library.change(change, keys) }
+                }
+
+                action == Action.ADD_TO_ALBUM -> {
+                    adds = true
+                }
+
+                view is TimelineView.Album -> {
+                    scope.launch { library.change(listOf(AlbumChange.Remove(view.id, keys))) }
+                }
             }
         }
-        Selected(state, view, labels, act)
+        Selected(state, view, isMember, labels, act)
         val timeline = grid.timeline
         if (timeline != null && state.views) {
             Viewer(
@@ -423,6 +442,7 @@ internal fun Refreshing(
 private fun BoxScope.Selected(
     state: PhotosState,
     view: TimelineView,
+    isMember: Boolean,
     labels: Labels,
     onAction: (Action, LongArray) -> Unit,
 ) {
@@ -453,7 +473,7 @@ private fun BoxScope.Selected(
         exit = fadeOut(Motion.control()) + slideOutVertically(Motion.control()) { it / 2 },
     ) {
         last?.let { shown ->
-            SelectionBar(shown, view, labels, onClear = selection::clear, onAction = {
+            SelectionBar(shown, actionsFor(view, shown, isMember), labels, onClear = selection::clear, onAction = {
                 if (it == Action.TRASH) trashing = true else act(it)
             })
         }

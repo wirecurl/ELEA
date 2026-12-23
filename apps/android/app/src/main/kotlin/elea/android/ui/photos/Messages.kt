@@ -21,7 +21,11 @@ internal fun Messages(
     val labels = rememberLabels()
     val resources = LocalResources.current
     LaunchedEffect(library, resources) {
-        library.refused.collect { host.showSnackbar(it.text(resources, labels)) }
+        library.refused.collect {
+            // It may be the very change the one before says was made.
+            host.currentSnackbarData?.dismiss()
+            host.showSnackbar(it.text(resources, labels))
+        }
     }
     SnackbarHost(host, modifier)
 }
@@ -40,6 +44,8 @@ private fun RefusedChange.text(
             "asset_trashed" -> R.string.refused_trashed
             "assets_not_found", "asset_not_found" -> R.string.refused_gone
             "album_not_found" -> R.string.refused_album_gone
+            "move_forbidden" -> R.string.refused_move
+            "shared_library_not_found", "not_a_member" -> R.string.refused_no_shared_library
             else -> R.string.refused_other
         },
     )

@@ -38,10 +38,16 @@
     <string name="action_unarchive">Aus dem Archiv holen</string>
     <string name="action_trash">In den Papierkorb</string>
     <string name="action_restore">Wiederherstellen</string>
+    <string name="action_share">In die geteilte Mediathek</string>
+    <string name="action_unshare">In deine persönliche Mediathek</string>
+    <string name="move_not_contributor">Nur wer ein Foto zur geteilten Mediathek beigetragen hat, kann es zurückholen.</string>
+    <string name="undo">Rückgängig</string>
     <string name="trash_confirm_personal">Was im Papierkorb liegt, lässt sich wiederherstellen, bis es endgültig gelöscht wird.</string>
     <string name="trash_confirm_shared">Objekte der geteilten Mediathek verschwinden für alle Mitglieder. Jedes Mitglied kann wiederherstellen, was im Papierkorb liegt, bis es endgültig gelöscht wird.</string>
     <string name="refused_trashed">Nicht geändert: Was im Papierkorb liegt, muss erst wiederhergestellt werden.</string>
     <string name="refused_gone">Nicht geändert: Das gibt es nicht mehr, oder du siehst es nicht mehr.</string>
+    <string name="refused_move">Nichts wurde verschoben: Manches liegt im Papierkorb, gibt es nicht mehr oder hat jemand anderes zur geteilten Mediathek beigetragen.</string>
+    <string name="refused_no_shared_library">Nichts wurde verschoben: Du bist in keiner geteilten Mediathek mehr.</string>
     <string name="refused_storage">Nicht geändert: Auf diesem Telefon ist kein Platz mehr.</string>
     <string name="refused_other">Der Server hat die Änderung abgelehnt, sie wurde zurückgenommen.</string>
     <string name="viewer_close">Schließen</string>
@@ -108,5 +114,13 @@
     <plurals name="trash_confirm_title">
         <item quantity="one">%1$s Objekt in den Papierkorb legen?</item>
         <item quantity="other">%1$s Objekte in den Papierkorb legen?</item>
+    </plurals>
+    <plurals name="move_done_shared">
+        <item quantity="one">%1$s Objekt in die geteilte Mediathek verschoben.</item>
+        <item quantity="other">%1$s Objekte in die geteilte Mediathek verschoben.</item>
+    </plurals>
+    <plurals name="move_done_personal">
+        <item quantity="one">%1$s Objekt in deine persönliche Mediathek verschoben.</item>
+        <item quantity="other">%1$s Objekte in deine persönliche Mediathek verschoben.</item>
     </plurals>
 </resources>

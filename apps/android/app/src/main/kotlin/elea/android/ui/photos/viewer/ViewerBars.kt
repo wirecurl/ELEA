@@ -42,19 +42,22 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import elea.android.R
 import elea.android.ui.photos.Action
-import elea.android.ui.photos.ActionButton
+import elea.android.ui.photos.ActionButtons
 import elea.android.ui.photos.BarButton
 import elea.android.ui.photos.FloatingBar
 import elea.android.ui.photos.Labels
-import elea.android.ui.photos.Picked
 import elea.android.ui.photos.TrashDialog
 import elea.android.ui.photos.actionsFor
 import elea.android.ui.photos.formatDuration
+import elea.android.ui.photos.pickedOf
 import elea.store.Asset
 import elea.store.Library
 import elea.store.Timeline
 import elea.store.TimelineView
 import kotlinx.coroutines.launch
+
+/** Buttons the bar has room for on a phone, next to the one for the information. */
+private const val MOST_BUTTONS = 5
 
 /** The bars that float over the photo at [index]; a tap on it hides them, and the system's with them. */
 @OptIn(ExperimentalLayoutApi::class)
@@ -70,7 +73,8 @@ internal fun BoxScope.ViewerBars(
     onAction: (Action, Long) -> Unit,
 ) {
     val key = timeline.key(index)
-    val shown = Picked(1, timeline.isFavourite(index), timeline.isArchived(index), timeline.isShared(index))
+    val shown = pickedOf(timeline, index..index) { true } ?: return
+    val isMember by library.hasSharedLibrary.collectAsState(false)
     val asset by remember(library, key) { library.asset(key) }.collectAsState(null)
     val scope = rememberCoroutineScope()
     var informs by rememberSaveable { mutableStateOf(false) }
@@ -107,8 +111,8 @@ internal fun BoxScope.ViewerBars(
         Column(verticalArrangement = Arrangement.spacedBy(8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             if (playback?.phase == Playback.Phase.READY) PlaybackBar(playback)
             FloatingBar {
-                actionsFor(view, shown).forEach { action ->
-                    ActionButton(action) { if (action == Action.TRASH) trashes = true else onAction(action, key) }
+                ActionButtons(actionsFor(view, shown, isMember), MOST_BUTTONS) { action ->
+                    if (action == Action.TRASH) trashes = true else onAction(action, key)
                 }
                 BarButton(R.drawable.lucide_info, stringResource(R.string.viewer_info)) { informs = true }
             }
