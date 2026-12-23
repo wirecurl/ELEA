@@ -47,6 +47,7 @@ import elea.android.ui.backup.BackupSetup
 import elea.android.ui.components.GlassGround
 import elea.android.ui.components.LocalTabBarHeight
 import elea.android.ui.components.TabItem
+import elea.android.ui.household.ContributionRulesPage
 import elea.android.ui.household.SharedLibraryPage
 import elea.android.ui.household.rememberReceived
 import elea.android.ui.library.LibraryPage
@@ -189,6 +190,7 @@ private fun SignedInApp(
                 composable<PlacesRoute> { PlacesPage(library, nav) }
                 composable<PlaceRoute> { PlacePage(library, it.toRoute<PlaceRoute>(), nav::back) }
                 composable<SharedLibraryRoute> { SharedLibraryPage(library, nav) }
+                composable<ContributionRulesRoute> { ContributionRulesPage(library, nav) }
                 composable<SettingsRoute> { SettingsPage(app, account, nav) }
                 composable<BackupRoute> { BackupPage(app.backup, account, nav) }
                 composable<BackupSetupRoute> { BackupSetup(app.backup, nav) }

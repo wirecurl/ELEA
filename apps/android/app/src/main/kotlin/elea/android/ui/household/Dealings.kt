@@ -85,6 +85,12 @@ internal class Asked<T : Any>(
     var failure by mutableStateOf<ApiException?>(null)
         private set
 
+    /** Takes what the user just made of it. */
+    fun set(value: T) {
+        this.value = value
+        failure = null
+    }
+
     fun load() {
         failure = null
         viewModelScope.launch {

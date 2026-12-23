@@ -61,6 +61,9 @@ data class NewAlbumLinkRoute(
 data object SharedLibraryRoute : Route
 
 @Serializable
+data object ContributionRulesRoute : Route
+
+@Serializable
 data object SettingsRoute : Route
 
 @Serializable

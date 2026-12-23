@@ -50,6 +50,8 @@ internal class Labels(
 
     fun day(at: Long): String = days.format(clock(at))
 
+    fun day(day: LocalDate): String = days.format(day)
+
     /** The day of an instant where the user is now. */
     fun dayHere(instant: Long): String = days.format(Instant.ofEpochMilli(instant).atZone(ZoneId.systemDefault()))
 

@@ -12,27 +12,20 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.DatePicker
-import androidx.compose.material3.DatePickerDialog
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedSecureTextField
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.SelectableDates
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -57,17 +50,17 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import elea.android.R
 import elea.android.ui.Nav
+import elea.android.ui.components.DayDialog
 import elea.android.ui.components.EleaIcon
 import elea.android.ui.components.Form
 import elea.android.ui.components.MainButton
 import elea.android.ui.components.announced
+import elea.android.ui.components.toEpochMillis
 import elea.android.ui.photos.rememberLabels
 import elea.store.Library
 import kotlinx.coroutines.launch
-import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
-import java.time.ZoneOffset
 
 /** Makes a link to the album with this id, and shows its address, which nobody can look up later. */
 @Composable
@@ -189,54 +182,11 @@ private fun LastDay(
         color = MaterialTheme.colorScheme.run { if (error == null) onSurfaceVariant else this.error },
         style = MaterialTheme.typography.bodySmall,
     )
-    if (picking) DayDialog(day, onPick, onDismiss = { picking = false })
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun DayDialog(
-    day: LocalDate?,
-    onPick: (LocalDate) -> Unit,
-    onDismiss: () -> Unit,
-) {
-    val today = remember { LocalDate.now() }
-    val state =
-        rememberDatePickerState(
-            initialSelectedDateMillis = day?.toEpochMillis(),
-            yearRange = today.year..today.year + 20,
-            selectableDates =
-                object : SelectableDates {
-                    override fun isSelectableDate(utcTimeMillis: Long) = utcTimeMillis >= today.toEpochMillis()
-                },
-        )
-    val picked = state.selectedDateMillis
-    DatePickerDialog(
-        onDismissRequest = onDismiss,
-        confirmButton = {
-            TextButton(
-                {
-                    if (picked != null) onPick(Instant.ofEpochMilli(picked).atOffset(ZoneOffset.UTC).toLocalDate())
-                    onDismiss()
-                },
-                enabled = picked != null,
-            ) { Text(stringResource(R.string.done)) }
-        },
-        dismissButton = { TextButton(onDismiss) { Text(stringResource(R.string.cancel)) } },
-    ) {
-        DatePicker(
-            state,
-            // A phone held sideways has too little height for a month.
-            Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
-            // Material's German headline does not fit its line, and the month shows the day anyway.
-            title = null,
-            headline = null,
-            showModeToggle = false,
-        )
+    if (picking) {
+        val today = remember { LocalDate.now() }
+        DayDialog(day, today..today.plusYears(20), onPick, onDismiss = { picking = false })
     }
 }
-
-/** The start of the day as if the user were at UTC, which is how the picker and the labels count. */
-private fun LocalDate.toEpochMillis(): Long = atStartOfDay().toInstant(ZoneOffset.UTC).toEpochMilli()
 
 @Composable
 private fun Password(

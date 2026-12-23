@@ -25,6 +25,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import elea.android.R
+import elea.android.ui.ContributionRulesRoute
 import elea.android.ui.Nav
 import elea.android.ui.components.EleaIcon
 import elea.android.ui.components.GroupRow
@@ -112,7 +113,7 @@ internal fun SharedLibraryPage(
                             )
                         }
                     } else {
-                        members(library.userId, shared, invitations.orEmpty(), labels, dealings::ask)
+                        members(library.userId, shared, invitations.orEmpty(), labels, nav, dealings::ask)
                     }
                 }
             }
@@ -132,16 +133,7 @@ internal fun Rows(
 ) {
     LazyColumn(Modifier.fillMaxSize(), list, contentPadding, verticalArrangement = Arrangement.spacedBy(12.dp)) {
         if (isOffline) {
-            item {
-                Readable {
-                    Text(
-                        stringResource(R.string.household_offline),
-                        Modifier.padding(horizontal = 28.dp),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        style = MaterialTheme.typography.bodyMedium,
-                    )
-                }
-            }
+            item { Paragraph(stringResource(R.string.household_offline)) }
         }
         content()
     }
@@ -152,6 +144,7 @@ private fun LazyListScope.members(
     shared: SharedLibrary,
     invitations: List<LibraryInvitation>,
     labels: Labels,
+    nav: Nav,
     onAsk: (LibraryQuestion) -> Unit,
 ) {
     item {
@@ -162,6 +155,11 @@ private fun LazyListScope.members(
                 summary = shared.name,
                 leadsOn = false,
             ) { onAsk(LibraryQuestion.RENAME) }
+            GroupRow(
+                stringResource(R.string.rules_title),
+                icon = R.drawable.lucide_list_filter,
+                summary = stringResource(R.string.rules_summary),
+            ) { nav.open(ContributionRulesRoute) }
         }
     }
     item {

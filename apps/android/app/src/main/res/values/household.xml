@@ -44,6 +44,22 @@
     <string name="shared_keep_mine_text">The photos and videos you brought into the shared library.</string>
     <string name="shared_left">You left the shared library.</string>
     <string name="shared_dissolved">The shared library is dissolved; everything is in your personal library.</string>
+    <string name="rules_title">Sharing automatically</string>
+    <string name="rules_summary">Which new photos go here on their own</string>
+    <string name="rules_text">New photos and videos that match a rule go into the shared library as they arrive. You can always move things by hand.</string>
+    <string name="rules_none">No rules: nothing is shared automatically.</string>
+    <string name="rules_add">Add rule</string>
+    <string name="rules_edit">Edit rule</string>
+    <string name="rules_remove">Remove rule</string>
+    <string name="rules_limit">No more rules can be added.</string>
+    <string name="rules_camera_only">Only camera photos</string>
+    <string name="rules_everything">All photos and videos</string>
+    <string name="rules_since_always">Whenever they were taken</string>
+    <string name="rules_since_pick">Taken from a day on</string>
+    <string name="rules_since_day">Taken from %1$s on</string>
+    <string name="rules_day_missing">Pick the day to share from.</string>
+    <string name="rules_saved">Rules saved. They apply to what arrives from now on.</string>
+    <string name="save">Save</string>
 
     <plurals name="shared_member_count">
         <item quantity="one">%1$d member</item>

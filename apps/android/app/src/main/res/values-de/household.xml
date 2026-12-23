@@ -44,6 +44,22 @@
     <string name="shared_keep_mine_text">Den Fotos und Videos, die du in die geteilte Mediathek gebracht hast.</string>
     <string name="shared_left">Du hast die geteilte Mediathek verlassen.</string>
     <string name="shared_dissolved">Die geteilte Mediathek ist aufgelöst; alles liegt in deiner persönlichen Mediathek.</string>
+    <string name="rules_title">Automatisch teilen</string>
+    <string name="rules_summary">Welche neuen Fotos von allein hierher kommen</string>
+    <string name="rules_text">Neue Fotos und Videos, die zu einer Regel passen, kommen beim Eintreffen in die geteilte Mediathek. Von Hand verschieben geht immer.</string>
+    <string name="rules_none">Keine Regeln: Es wird nichts automatisch geteilt.</string>
+    <string name="rules_add">Regel hinzufügen</string>
+    <string name="rules_edit">Regel bearbeiten</string>
+    <string name="rules_remove">Regel entfernen</string>
+    <string name="rules_limit">Mehr Regeln sind nicht möglich.</string>
+    <string name="rules_camera_only">Nur Kamerafotos</string>
+    <string name="rules_everything">Alle Fotos und Videos</string>
+    <string name="rules_since_always">Egal wann aufgenommen</string>
+    <string name="rules_since_pick">Aufgenommen ab einem Tag</string>
+    <string name="rules_since_day">Aufgenommen ab %1$s</string>
+    <string name="rules_day_missing">Wähle den Tag, ab dem geteilt wird.</string>
+    <string name="rules_saved">Regeln gespeichert. Sie gelten für alles, was ab jetzt eintrifft.</string>
+    <string name="save">Speichern</string>
 
     <plurals name="shared_member_count">
         <item quantity="one">%1$d Mitglied</item>
