@@ -120,6 +120,16 @@ public class MediaStoreIndex(
         folders: Set<String>,
     ): Set<Long> = query(volume, folders, listOf(FileColumns._ID)) { it.getLong(0) }.toSet()
 
+    @SuppressLint("InlinedApi") // Its use depends on `generations`.
+    override fun favourites(volume: Volume): Set<MediaKey> =
+        if (generations) {
+            query(volume, null, listOf(FileColumns._ID), "${FileColumns.IS_FAVORITE} = 1") {
+                MediaKey(volume.name, it.getLong(0))
+            }.toSet()
+        } else {
+            emptySet()
+        }
+
     override fun folders(): List<Folder> =
         volumes()
             .flatMap { volume ->

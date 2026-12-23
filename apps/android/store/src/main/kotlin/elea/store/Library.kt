@@ -88,6 +88,8 @@ public class Library private constructor(
     private val database: Database,
     private val media: MediaCache,
     private val api: ApiClient,
+    /** Where files of the library itself lie. */
+    directory: File,
     /** Where files lie that are handed to other apps. They are gone when the user is. */
     public val shared: File,
 ) : AutoCloseable {
@@ -110,6 +112,10 @@ public class Library private constructor(
 
     /** What is on this phone, whether the server has it or not. */
     public val phone: Phone = Phone(database, revision, { revision.update { it + 1 } })
+
+    /** Removes from the phone what the server has as well. */
+    public val space: Space =
+        Space(database, revision, scope, directory.resolve("space.json")) { hashes -> answered { api.kept(hashes) } }
 
     init {
         scope.launch { send() }
@@ -719,9 +725,10 @@ public class Library private constructor(
         ): Library =
             withContext(Dispatchers.IO) {
                 val name = directoryOf(userId)
-                val database = openDatabase(directories(files).resolve(name))
+                val directory = directories(files).resolve(name)
+                val database = openDatabase(directory)
                 val media = MediaCache(directories(cache).resolve(name))
-                Library(userId, database, media, api, shares(cache).resolve(name))
+                Library(userId, database, media, api, directory, shares(cache).resolve(name))
             }
 
         private fun openDatabase(directory: File): Database {

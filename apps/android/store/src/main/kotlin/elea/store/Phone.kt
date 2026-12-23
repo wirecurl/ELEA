@@ -440,7 +440,8 @@ public class Phone internal constructor(
         var told = TimeSource.Monotonic.markNow() - PAUSE
         var untold = false
         while (true) {
-            val items = database.look { it.query("$ITEM $which ORDER BY f.taken_at DESC LIMIT $LOOK", row = ::item) }
+            val items =
+                database.look { it.query("$PHONE_ITEM $which ORDER BY f.taken_at DESC LIMIT $LOOK", row = ::phoneItem) }
             if (items.isEmpty()) break
             for (part in items.chunked(BATCH)) {
                 untold = batch(part) || untold
@@ -679,34 +680,6 @@ public class Phone internal constructor(
                 "video/quicktime",
             )
 
-        const val ITEM =
-            """
-            SELECT f.volume, f.media_id, f.is_video, f.folder, f.name, f.size, f.modified, f.media_taken, f.generation,
-                f.mime_type, f.width, f.height, f.duration_ms
-            """
-
-        fun item(row: SQLiteStatement) =
-            MediaItem(
-                key = MediaKey(row.getText(0), row.getLong(1)),
-                kind = kindOf(row, 2),
-                folder = row.getText(3),
-                name = row.getText(4),
-                size = row.getLong(5),
-                modifiedSeconds = row.getLong(6),
-                takenMillis = row.longOrNull(7),
-                addedSeconds = 0,
-                generation = row.getLong(8),
-                mimeType = row.textOrNull(9),
-                width = row.intOrNull(10),
-                height = row.intOrNull(11),
-                durationMs = row.longOrNull(12),
-            )
-
-        fun kindOf(
-            row: SQLiteStatement,
-            column: Int,
-        ) = if (row.getLong(column) == 1L) MediaKind.VIDEO else MediaKind.PHOTO
-
         /** Remembers the content of a file and joins it with the asset that has it. */
         fun SQLiteConnection.know(
             key: Long,
@@ -774,3 +747,35 @@ public class Phone internal constructor(
             }
     }
 }
+
+/** The columns of a file `f` that [phoneItem] reads. */
+internal const val PHONE_ITEM =
+    """
+    SELECT f.volume, f.media_id, f.is_video, f.folder, f.name, f.size, f.modified, f.media_taken, f.generation,
+        f.mime_type, f.width, f.height, f.duration_ms
+    """
+
+/** How many columns [PHONE_ITEM] has. */
+internal const val PHONE_ITEM_COLUMNS = 13
+
+internal fun phoneItem(row: SQLiteStatement) =
+    MediaItem(
+        key = MediaKey(row.getText(0), row.getLong(1)),
+        kind = kindOf(row, 2),
+        folder = row.getText(3),
+        name = row.getText(4),
+        size = row.getLong(5),
+        modifiedSeconds = row.getLong(6),
+        takenMillis = row.longOrNull(7),
+        addedSeconds = 0,
+        generation = row.getLong(8),
+        mimeType = row.textOrNull(9),
+        width = row.intOrNull(10),
+        height = row.intOrNull(11),
+        durationMs = row.longOrNull(12),
+    )
+
+private fun kindOf(
+    row: SQLiteStatement,
+    column: Int,
+) = if (row.getLong(column) == 1L) MediaKind.VIDEO else MediaKind.PHOTO

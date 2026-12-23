@@ -106,6 +106,9 @@ public interface MediaIndex {
         folders: Set<String>,
     ): Set<Long>
 
+    /** What the phone's own gallery marks as a favourite on [volume], which it can from Android 11 on. */
+    public fun favourites(volume: Volume): Set<MediaKey>
+
     public fun folders(): List<Folder>
 
     /**

@@ -2,6 +2,10 @@ package elea.store
 
 import elea.core.ApiClient
 import elea.core.ApiException
+import elea.media.CAMERA_FOLDER
+import elea.media.Clock
+import elea.media.FakePhone
+import elea.media.hashed
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
@@ -233,6 +237,45 @@ class LibraryTest {
             library.refresh()
             assertEquals(SyncStatus(complete = true, problem = Problem.OFFLINE), library.status.value)
             assertEquals(1, library.count())
+        }
+
+    @Test
+    fun `space is freed up only as the server confirms it`() =
+        test { library ->
+            val content = "a.jpg".encodeToByteArray()
+            val sha256 = content.inputStream().hashed { }.sha256
+            val file = resource(0x1001, sha256 = sha256, size = content.size)
+            sync = { answer(page(assets = listOf(asset(1, taken = "2020-05-01T12:00:00", resources = listOf(file))))) }
+            library.refresh()
+            val phone = FakePhone(Clock())
+            phone.add("a.jpg", content, taken = 0)
+            library.phone.update(phone, setOf(CAMERA_FOLDER))
+            val spares = library.space.spares(phone).first()
+
+            suspend fun checked(): SpaceState {
+                library.space.check(phone, spares.all)
+                return library.space.state.first { it is SpaceState.Asking || it is SpaceState.Done }
+            }
+
+            // As before the server could be asked.
+            media = { MockResponse(405) }
+            assertEquals(SpaceProblem.OLD_SERVER, (checked() as SpaceState.Done).problem)
+            library.space.dismiss()
+            library.space.state.first { it == SpaceState.Idle }
+            media =
+                { path ->
+                    answer("""{"stored":["$sha256"]}""").takeIf { path == "/api/uploads/confirm" } ?: refusal(404, "")
+                }
+            assertEquals(1, (checked() as SpaceState.Asking).files.size)
+            library.space.shown()
+            library.space.returned(phone)
+            library.space.state.first { it is SpaceState.Done }
+            library.space.dismiss()
+            library.space.state.first { it == SpaceState.Idle }
+
+            server.close()
+
+            assertEquals(SpaceProblem.OFFLINE, (checked() as SpaceState.Done).problem)
         }
 
     @Test

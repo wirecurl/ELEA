@@ -147,6 +147,23 @@ class EngineTest {
     }
 
     @Test
+    fun `asks for nothing when files go from the phone, and does not send them again when they come back`() {
+        val key = phone.add("a.jpg")
+        phone.add("b.jpg")
+        run()
+        val asked = server.requests.size
+
+        phone.delete(key)
+        assertNull(run())
+        assertEquals("nothing is told of what is gone", asked, server.requests.size)
+
+        phone.add("a.jpg")
+        assertNull(run())
+        assertEquals(FileState.BACKED_UP, state(phone.key("a.jpg")).state)
+        assertEquals(listOf("a.jpg", "b.jpg"), server.sent().sorted())
+    }
+
+    @Test
     fun `sends the newest first, and a new photo before the rest of the backlog`() {
         repeat(5) { phone.add("old$it.jpg", addedSeconds = 1000L + it) }
         server.instead = { request ->

@@ -29,6 +29,7 @@ public class FakePhone(
     public var generations: Boolean = true
     public var access: MediaAccess = MediaAccess(Access.ALL, Access.ALL, locations = true)
     public var mounted: List<String> = listOf(PRIMARY)
+    public val favourites: MutableSet<MediaKey> = mutableSetOf()
 
     /** Called with a file when it is opened; may change the phone, as if that happened while it is read. */
     public var onOpen: (MediaKey) -> Unit = {}
@@ -91,6 +92,14 @@ public class FakePhone(
             )
     }
 
+    /** Other bytes, without the media store noticing. */
+    public fun rot(
+        key: MediaKey,
+        bytes: ByteArray,
+    ) {
+        files[key] = Stored(files.getValue(key).item, bytes)
+    }
+
     public fun delete(key: MediaKey) {
         files.remove(key)
         generation++
@@ -136,6 +145,8 @@ public class FakePhone(
         volume: Volume,
         folders: Set<String>,
     ): Set<Long> = items(volume, folders).map { it.key.id }.toSet()
+
+    override fun favourites(volume: Volume): Set<MediaKey> = favourites.filter { it.volume == volume.name }.toSet()
 
     override fun folders(): List<Folder> =
         files.values.groupBy { it.item.folder }.map { (path, stored) ->
