@@ -46,7 +46,9 @@ internal fun rememberPreview(
             } catch (_: ApiException) {
                 null
             }
-        value = if (preview != null) Picture(preview) else Picture(value.image, isMissing = value.image == null)
+        // Without the server an edit made on the phone may be there as a thumbnail only.
+        val image = preview ?: library.image(key, Rendition.THUMBNAIL, fetch = false)?.let { decode(it, WHOLE) }
+        value = Picture(image ?: value.image, isMissing = image == null && value.image == null)
     }
 }
 

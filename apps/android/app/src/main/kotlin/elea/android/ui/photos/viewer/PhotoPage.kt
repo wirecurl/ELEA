@@ -13,6 +13,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.isSpecified
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
@@ -27,6 +28,8 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import kotlin.math.abs
+import kotlin.math.max
+import kotlin.math.min
 
 private val smooth = Paint(Paint.FILTER_BITMAP_FLAG)
 
@@ -37,10 +40,27 @@ internal fun Modifier.drawPhoto(
 ): Modifier =
     drawBehind {
         val bitmap = image() ?: return@drawBehind
-        val rect = place()
+        val rect = place().holding(bitmap.width, bitmap.height)
         val target = RectF(rect.left, rect.top, rect.right, rect.bottom)
         drawIntoCanvas { it.nativeCanvas.drawBitmap(bitmap, null, target, smooth) }
     }
+
+/**
+ * As much of this place as a picture of so many pixels fills without being distorted. Until the picture of a new edit is
+ * there the one before may be of another shape. The tiny ones that stand in are never quite of the photo's shape.
+ */
+internal fun Rect.holding(
+    pixelsWide: Int,
+    pixelsHigh: Int,
+): Rect {
+    val stretch = pixelsWide / pixelsHigh.toFloat() * height / width
+    if (max(pixelsWide, pixelsHigh) < SMALLEST || abs(stretch - 1) < OTHER_SHAPE) return this
+    val size = Size(width * min(stretch, 1f), height / max(stretch, 1f))
+    return Rect(center - Offset(size.width / 2, size.height / 2), size)
+}
+
+private const val SMALLEST = 100
+private const val OTHER_SHAPE = 0.05f
 
 /**
  * What fingers do to the photo shown: a tap, a double tap, pinching, moving it about, pulling it down and, if it is
