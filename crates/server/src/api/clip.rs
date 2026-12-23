@@ -46,7 +46,7 @@ fn value(text: &str) -> Option<HeaderValue> {
 }
 
 /// Whether the condition `name` of the request names `etag`.
-fn matches(request: &HeaderMap, name: &HeaderName, etag: &str) -> bool {
+pub(super) fn matches(request: &HeaderMap, name: &HeaderName, etag: &str) -> bool {
     let tags = request.get_all(name).iter().filter_map(|value| value.to_str().ok());
     tags.flat_map(|tags| tags.split(','))
         .any(|tag| matches!(tag.trim(), "*") || tag.trim().trim_start_matches("W/") == etag)

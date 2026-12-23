@@ -6302,7 +6302,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description A JPEG that fits 2048 x 2048 pixels, of an edited photo as edited once that is drawn. Revalidate with `If-Modified-Since`, or ask with the thumbhash in a parameter of its own, such as `v`, which is ignored: it changes with the picture */
+            /** @description A JPEG that fits 2048 x 2048 pixels, of an edited photo as edited once that is drawn. Revalidate with `If-None-Match`, or ask with the thumbhash in a parameter of its own, such as `v`, which is ignored: it changes with the picture */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -6421,7 +6421,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description A JPEG that fits 512 x 512 pixels, of an edited photo as edited once that is drawn. Revalidate with `If-Modified-Since`, or ask with the thumbhash in a parameter of its own, such as `v`, which is ignored: it changes with the picture */
+            /** @description A JPEG that fits 512 x 512 pixels, of an edited photo as edited once that is drawn. Revalidate with `If-None-Match`, or ask with the thumbhash in a parameter of its own, such as `v`, which is ignored: it changes with the picture */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -7697,7 +7697,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The face as a JPEG of 256 x 256 pixels; revalidate with `If-Modified-Since` */
+            /** @description The face as a JPEG of 256 x 256 pixels; revalidate with `If-None-Match` */
             200: {
                 headers: {
                     [name: string]: unknown;

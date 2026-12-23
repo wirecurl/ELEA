@@ -1,6 +1,6 @@
 //! Edits of photos through the API, drawn with the real media tools.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use axum::http::{Method, StatusCode, header};
 use image::GenericImageView;
@@ -22,7 +22,7 @@ const PHOTO_SIZE: (u32, u32) = (320, 240);
 const TURNED: [&str; 4] = ["blue", "red", "white", "green"];
 
 /// A photo whose quarters are [`PHOTO`]; `seed` makes its file another one.
-fn quarters(dir: &Path, seed: u32) -> std::path::PathBuf {
+fn quarters(dir: &Path, seed: u32) -> PathBuf {
     let path = dir.join(format!("quarters-{seed}.jpg"));
     let picture = image::RgbImage::from_fn(PHOTO_SIZE.0, PHOTO_SIZE.1, |x, y| match (x < 160, y < 120) {
         (true, true) => image::Rgb([255, 0, 0]),
@@ -209,6 +209,38 @@ async fn an_older_picture_is_sent_again_after_a_reset() {
     applied(&app, &anna, &json!({ "type": "resetPhotoEdit", "assetIds": [asset] })).await;
 
     assert_eq!(picture(&again().await), (PHOTO_SIZE, PHOTO));
+}
+
+#[tokio::test]
+async fn a_picture_made_in_the_same_second_is_sent_to_those_who_hold_another() {
+    let app = TestApp::new();
+    let anna = app.sign_up("anna", false).await;
+    let asset = photo(&app, &anna, 0).await;
+    let uri = format!("/api/assets/{asset}/thumbnail");
+    let now = std::time::SystemTime::now();
+    let held = async |of: PathBuf| {
+        std::fs::File::options().write(true).open(of).and_then(|file| file.set_modified(now)).expect("a file");
+        let response = get(&app, &anna, &uri).await;
+        [header::ETAG, header::LAST_MODIFIED].map(|name| response.headers[name].to_str().expect("text").to_owned())
+    };
+    let [tag, modified] = held(app.state().derived().path(asset, Rendition::Thumbnail)).await;
+    let asking = async |tag: &str| {
+        let asked = request(Method::GET, &uri).session(&anna);
+        let asked = asked.header(header::IF_NONE_MATCH, tag).header(header::IF_MODIFIED_SINCE, &modified);
+        app.send(asked.empty()).await
+    };
+    let same = asking(&tag).await;
+    assert_eq!((same.status, same.body.len()), (StatusCode::NOT_MODIFIED, 0));
+
+    applied(&app, &anna, &set(asset, &turned(1))).await;
+    draw(&app, asset).await;
+    let drawn = shown(&app, &anna, asset).await["edit"]["rendering"]["id"].as_str().and_then(|id| id.parse().ok());
+    let edited = app.state().derived().edited_path(asset, drawn.expect("an id"), Some(Rendition::Thumbnail));
+    let [turned, same_second] = held(edited).await;
+    assert_eq!((turned == tag, same_second == modified), (false, true));
+
+    assert_eq!(picture(&asking(&tag).await).1, TURNED);
+    assert_eq!(asking(&turned).await.status, StatusCode::NOT_MODIFIED);
 }
 
 #[tokio::test]

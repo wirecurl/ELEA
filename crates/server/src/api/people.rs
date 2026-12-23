@@ -145,7 +145,7 @@ pub(super) async fn faces(
     security(("session" = []), ("device" = [])),
     params(("id" = Uuid, Path, description = "The face")),
     responses(
-        (status = OK, description = "The face as a JPEG of 256 x 256 pixels; revalidate with `If-Modified-Since`", content_type = "image/jpeg"),
+        (status = OK, description = "The face as a JPEG of 256 x 256 pixels; revalidate with `If-None-Match`", content_type = "image/jpeg"),
         (status = UNAUTHORIZED, description = "`unauthenticated`", body = ErrorBody),
         (status = NOT_FOUND, description = "`face_not_found`; `not_ready` while the photo is being rendered, show a placeholder and ask again later; `rendition_unavailable` when it cannot be", body = ErrorBody),
     )
@@ -166,7 +166,6 @@ pub(super) async fn face_thumbnail(
     if !tokio::fs::try_exists(&path).await.map_err(Error::internal)? {
         let preview = state.derived().path(asset, Rendition::Preview);
         match state.faces().cut_out(preview, area, turn, path.clone()).await {
-            // One left behind would be older than what clients hold once its frame is moved back.
             Ok(()) => state.derived().remove_other_cut_outs(asset, id, &path).await.map_err(Error::internal)?,
             Err(CutError::Missing) => return Err(render(&state, Job::Derive(Derive { asset })).await?),
             Err(error) => {

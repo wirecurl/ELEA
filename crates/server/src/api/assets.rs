@@ -1,5 +1,6 @@
 use std::collections::HashSet;
 use std::path::{Path as FilePath, PathBuf};
+use std::time::UNIX_EPOCH;
 
 use axum::body::Body;
 use axum::extract::{Request, State};
@@ -13,6 +14,7 @@ use tower_http::services::ServeFile;
 use utoipa::IntoParams;
 use uuid::Uuid;
 
+use super::clip::matches;
 use crate::auth::Auth;
 use crate::db;
 use crate::db::jobs::Status;
@@ -53,7 +55,7 @@ pub(super) async fn show(
     security(("session" = []), ("device" = [])),
     params(("id" = Uuid, Path, description = "The asset"), RenditionQuery),
     responses(
-        (status = OK, description = "A JPEG that fits 512 x 512 pixels, of an edited photo as edited once that is drawn. Revalidate with `If-Modified-Since`, or ask with the thumbhash in a parameter of its own, such as `v`, which is ignored: it changes with the picture", content_type = "image/jpeg"),
+        (status = OK, description = "A JPEG that fits 512 x 512 pixels, of an edited photo as edited once that is drawn. Revalidate with `If-None-Match`, or ask with the thumbhash in a parameter of its own, such as `v`, which is ignored: it changes with the picture", content_type = "image/jpeg"),
         (status = BAD_REQUEST, description = "`invalid_request`", body = ErrorBody),
         (status = UNAUTHORIZED, description = "`unauthenticated`", body = ErrorBody),
         (status = NOT_FOUND, description = "`asset_not_found`; `not_ready` while it is being made, show a placeholder and ask again later; `rendition_unavailable` when it cannot be made", body = ErrorBody),
@@ -78,7 +80,7 @@ pub(super) async fn thumbnail(
     security(("session" = []), ("device" = [])),
     params(("id" = Uuid, Path, description = "The asset"), RenditionQuery),
     responses(
-        (status = OK, description = "A JPEG that fits 2048 x 2048 pixels, of an edited photo as edited once that is drawn. Revalidate with `If-Modified-Since`, or ask with the thumbhash in a parameter of its own, such as `v`, which is ignored: it changes with the picture", content_type = "image/jpeg"),
+        (status = OK, description = "A JPEG that fits 2048 x 2048 pixels, of an edited photo as edited once that is drawn. Revalidate with `If-None-Match`, or ask with the thumbhash in a parameter of its own, such as `v`, which is ignored: it changes with the picture", content_type = "image/jpeg"),
         (status = BAD_REQUEST, description = "`invalid_request`", body = ErrorBody),
         (status = UNAUTHORIZED, description = "`unauthenticated`", body = ErrorBody),
         (status = NOT_FOUND, description = "`asset_not_found`; `not_ready` while it is being made, show a placeholder and ask again later; `rendition_unavailable` when it cannot be made", body = ErrorBody),
@@ -174,14 +176,17 @@ pub(super) async fn rendition(
 /// Serves a derived file, which clients keep and ask about again, as it may be made anew.
 ///
 /// An asset goes back to an older file when its edit is removed, so only the very time of the file means that the
-/// client has it.
+/// client has it. Files made in the same second are told apart by their names and the `ETag`.
 pub(super) async fn serve_derived(path: &FilePath, mut request: Request) -> Option<Response> {
+    let modified = tokio::fs::metadata(path).await.ok()?.modified().ok()?.duration_since(UNIX_EPOCH).ok()?;
+    let etag = format!("\"{}-{:x}\"", path.file_stem()?.to_str()?, modified.as_nanos());
+    let asked = request.headers().contains_key(header::IF_NONE_MATCH);
+    let mut known = matches(request.headers(), &header::IF_NONE_MATCH, &etag);
     let had = request.headers_mut().remove(header::IF_MODIFIED_SINCE);
     let mut response = serve(path, request).await?;
-    if response.status() == StatusCode::OK
-        && had.is_some()
-        && response.headers().get(header::LAST_MODIFIED) == had.as_ref()
-    {
+    known |= !asked && had.is_some() && response.headers().get(header::LAST_MODIFIED) == had.as_ref();
+    response.headers_mut().insert(header::ETAG, HeaderValue::from_str(&etag).ok()?);
+    if response.status() == StatusCode::OK && known {
         *response.status_mut() = StatusCode::NOT_MODIFIED;
         *response.body_mut() = Body::empty();
         response.headers_mut().remove(header::CONTENT_LENGTH);
