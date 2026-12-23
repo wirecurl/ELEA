@@ -36,7 +36,7 @@ pub use error::{Error, ErrorKind, Result};
 pub use model::{
     Account, AlbumSummary, AssetOrigin, AssetRow, Household, Image, ImageSize, Invitation, LibraryFilter, Member,
     MemoryKind, MemorySummary, Moved, Notice, Notices, Person, PersonSummary, PlaceSummary, Queue, Rendition, Scope,
-    ServerKind, SharedLibrary, SharingRule, Whereabouts, flags,
+    ServerKind, SharedLibrary, SharingRule, StackMember, Whereabouts, flags,
 };
 
 use account::AccountFile;
@@ -434,6 +434,18 @@ impl Library {
         }
     }
 
+    /// The photos `scope` shows of the stack of an asset, the earliest first; empty when it shows the asset on its own.
+    pub fn stack(&self, scope: &Scope, key: i64) -> Result<Vec<StackMember>> {
+        let filter = *lock(&self.inner.filter);
+        self.inner.store.stack(scope, filter, key, jiff::Timestamp::now().as_second())
+    }
+
+    /// The assets with `keys` and what else `scope` shows of their stacks, for what a user does to a stack as a whole.
+    pub fn with_stacks(&self, scope: &Scope, keys: &[i64]) -> Result<Vec<i64>> {
+        let filter = *lock(&self.inner.filter);
+        self.inner.store.with_stacks(scope, filter, keys, jiff::Timestamp::now().as_second())
+    }
+
     /// The notices of an Elea account as the server last sent them, with the assets of each the library holds in the
     /// trash; none on Immich, which has no notices, and none until the first refresh reached the server.
     pub fn notices(&self) -> Result<Notices> {
@@ -530,8 +542,9 @@ impl Library {
         self.inner.store.people()
     }
 
+    /// The cities of what the timeline shows from the libraries [`Library::set_library_filter`] chose.
     pub fn places(&self) -> Result<Vec<PlaceSummary>> {
-        self.inner.store.places()
+        self.inner.store.places(*lock(&self.inner.filter))
     }
 
     /// Of an Elea account the memories of today, computed from the libraries [`Library::set_library_filter`] chose; of

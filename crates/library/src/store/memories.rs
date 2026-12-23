@@ -6,7 +6,8 @@ use jiff::civil::Date;
 use jiff::tz::Offset;
 use rusqlite::{CachedStatement, Connection};
 
-use super::{BY_TIME, COLUMNS, Store, VISIBLE, asset_row, lock};
+use super::stacks::{STACK_COLUMNS, Stacks};
+use super::{BY_TIME, COLUMNS, Store, VISIBLE, lock};
 use crate::error::Result;
 use crate::model::{AssetRow, LibraryFilter, MemoryKind, MemorySummary, flags};
 
@@ -47,16 +48,23 @@ impl Store {
 }
 
 /// Reads the assets of one memory after the other.
-struct Assets<'a>(CachedStatement<'a>);
+struct Assets<'a> {
+    taken: CachedStatement<'a>,
+    stacks: Stacks<'a>,
+}
 
 impl<'a> Assets<'a> {
     fn prepare(connection: &'a Connection, filter: LibraryFilter) -> Result<Self> {
-        Ok(Self(connection.prepare_cached(&assets_sql(filter))?))
+        Ok(Self {
+            taken: connection.prepare_cached(&assets_sql(filter))?,
+            stacks: Stacks::of_the_library(connection, filter)?,
+        })
     }
 
+    /// A stack belongs to the day of the photo it is shown as, also when others of it were taken around midnight.
     fn of(&mut self, day: Date, year: i16) -> Result<Vec<AssetRow>> {
         let Some((start, end)) = span(day, year) else { return Ok(Vec::new()) };
-        Ok(self.0.query_map([start, end], asset_row)?.collect::<rusqlite::Result<_>>()?)
+        self.stacks.as_in_the_view(&mut self.taken.query([start, end])?)
     }
 }
 
@@ -64,7 +72,7 @@ impl<'a> Assets<'a> {
 fn assets_sql(filter: LibraryFilter) -> String {
     let shown = filter.clause_once_for_few();
     format!(
-        "SELECT {COLUMNS} FROM assets a INDEXED BY assets_by_local_time
+        "SELECT {COLUMNS}, {STACK_COLUMNS} FROM assets a INDEXED BY assets_by_local_time
          WHERE a.taken_at + a.utc_offset >= ?1 AND a.taken_at + a.utc_offset < ?2 AND a.is_dated = 1
             AND {VISIBLE} {shown}
          {BY_TIME}"
@@ -244,21 +252,30 @@ mod tests {
     }
 
     #[test]
-    fn holds_what_the_timeline_shows_of_a_stack() {
+    fn a_stack_counts_once_on_the_day_of_the_photo_it_is_shown_as() {
         let home = Household::new();
         let stack = Uuid::now_v7();
-        let burst: Vec<i64> = (0..3)
-            .map(|second| taken(&home, &format!("2025-12-23T12:00:0{second}"), &json!({ "stackId": stack })))
-            .collect();
-        let shown: Vec<i64> = home
-            .store
-            .timeline(&Scope::Library, LibraryFilter::All, 0)
-            .expect("timeline")
+        let burst: Vec<i64> = ["2025-12-22T23:59:59", "2025-12-23T00:00:00", "2025-12-23T00:00:01"]
             .iter()
-            .map(|row| row.key)
+            .map(|local| taken(&home, local, &json!({ "stackId": stack })))
             .collect();
-        assert_eq!(shown.len(), burst.len());
-        assert_eq!(all(&home, TODAY), [(2025, shown)]);
+        let other = plain(&home, "2025-12-23T12:00:00");
+        let shown_as = |key: i64| home.sync(&json!({ "stacks": [home.stack(stack, false, home.id(key))] }));
+        shown_as(burst[2]);
+
+        assert_eq!(all(&home, TODAY), [(2025, vec![other, burst[2]])]);
+        let memory = &listed(&home, TODAY, LibraryFilter::All)[0];
+        assert_eq!(home.store.memory(&memory.id, LibraryFilter::All).expect("memory")[1].stack, 3);
+        assert_eq!(all(&home, "2026-12-22"), []);
+
+        shown_as(burst[0]);
+        assert_eq!(all(&home, TODAY), [(2025, vec![other])]);
+        assert_eq!(all(&home, "2026-12-22"), [(2025, vec![burst[0]])]);
+
+        // Without its key photo it is shown as the earliest that is left.
+        let ids = home.store.asset_ids(&burst[..1]).expect("ids");
+        home.store.enqueue(&[Change::Archive { ids, archived: true }]).expect("archive");
+        assert_eq!(all(&home, TODAY), [(2025, vec![other, burst[1]])]);
     }
 
     #[test]

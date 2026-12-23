@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicI64, Ordering};
@@ -17,10 +17,14 @@ use crate::model::{
 
 mod memories;
 mod mirror;
+mod stacks;
+
+use stacks::STACK_COLUMNS;
 
 /// What [`asset_row`] reads of asset `a`.
 const COLUMNS: &str = "a.key, a.taken_at + a.utc_offset, a.ratio, a.color, a.is_favorite, a.is_video,
-    a.live_video_id IS NOT NULL, a.visibility = 'archive', a.is_trashed, a.duration_ms, a.thumbhash";
+    a.live_video_id IS NOT NULL, a.visibility = 'archive', a.is_trashed, a.duration_ms, a.thumbhash,
+    IFNULL(a.library_id = (SELECT id FROM libraries WHERE kind = 'shared'), 0)";
 /// What the timeline shows, before the library filter.
 const VISIBLE: &str = "a.visibility = 'timeline' AND a.is_trashed = 0";
 const BY_TIME: &str = "ORDER BY a.taken_at + a.utc_offset DESC, a.key DESC";
@@ -208,6 +212,19 @@ const MIGRATIONS: &[&str] = &[
     ALTER TABLE assets ADD COLUMN is_dated INTEGER NOT NULL DEFAULT 1;
 
     -- Assets synced before did not tell, so the next sync brings everything again.
+    DELETE FROM resync_seen;
+    UPDATE sync_state SET cursor = NULL, resyncing = 1;
+",
+    r"
+    -- The fraction of the second of the capture time, which orders the photos of a burst.
+    ALTER TABLE assets ADD COLUMN taken_nanos INTEGER NOT NULL DEFAULT 0;
+    CREATE INDEX assets_by_stack ON assets (stack_id) WHERE stack_id IS NOT NULL;
+
+    -- The key photo the server has, while key_asset_id is the one a queued change picks.
+    ALTER TABLE stacks ADD COLUMN server_key_asset_id TEXT NOT NULL DEFAULT '';
+    UPDATE stacks SET server_key_asset_id = key_asset_id;
+
+    -- Assets synced before came without the fraction, so the next sync brings everything again.
     DELETE FROM resync_seen;
     UPDATE sync_state SET cursor = NULL, resyncing = 1;
 ",
@@ -565,37 +582,13 @@ impl Store {
     }
 
     /// The assets of a scope in display order, newest first, from the libraries the filter lets through. Albums show
-    /// all their assets.
+    /// all their assets. Where the library shows stacks, each comes once.
     pub fn timeline(&self, scope: &Scope, filter: LibraryFilter, now: i64) -> Result<Vec<AssetRow>> {
-        let shown = filter.clause_once();
+        if let Some(condition) = stacks::condition(scope, &filter.clause_once(), filter, now) {
+            return self.view(scope, &condition);
+        }
         let libraries = filter.clause();
-        let recent_since = now - 30 * 24 * 3600;
         let (sql, parameter): (String, Option<String>) = match scope {
-            Scope::Library => (format!("SELECT {COLUMNS} FROM assets a WHERE {VISIBLE} {shown} {BY_TIME}"), None),
-            Scope::Favorites => (
-                format!(
-                    "SELECT {COLUMNS} FROM assets a WHERE a.is_favorite = 1 AND a.is_trashed = 0
-                     AND a.visibility IN ('timeline', 'archive') {shown} {BY_TIME}"
-                ),
-                None,
-            ),
-            Scope::Videos => {
-                (format!("SELECT {COLUMNS} FROM assets a WHERE {VISIBLE} AND a.is_video = 1 {shown} {BY_TIME}"), None)
-            }
-            Scope::RecentlyAdded => (
-                format!(
-                    "SELECT {COLUMNS} FROM assets a WHERE {VISIBLE} AND a.uploaded_at >= {recent_since} {shown}
-                     ORDER BY a.uploaded_at DESC, a.key DESC"
-                ),
-                None,
-            ),
-            Scope::Archive => (
-                format!(
-                    "SELECT {COLUMNS} FROM assets a WHERE a.visibility = 'archive' AND a.is_trashed = 0 {libraries}
-                     {BY_TIME}"
-                ),
-                None,
-            ),
             Scope::Trash => {
                 (format!("SELECT {COLUMNS} FROM assets a WHERE a.is_trashed = 1 {libraries} {BY_TIME}"), None)
             }
@@ -612,10 +605,6 @@ impl Store {
                     Some(collection.key()),
                 )
             }
-            Scope::Place(city) => (
-                format!("SELECT {COLUMNS} FROM assets a WHERE {VISIBLE} AND a.city = ?1 {shown} {BY_TIME}"),
-                Some(city.clone()),
-            ),
             Scope::Memory(id) => (
                 format!(
                     "SELECT {COLUMNS} FROM assets a JOIN memory_assets m ON m.asset_id = a.id
@@ -623,16 +612,10 @@ impl Store {
                 ),
                 Some(id.clone()),
             ),
-            Scope::Search(query) => (
-                format!(
-                    "SELECT {COLUMNS} FROM assets a JOIN search_results s ON s.asset_id = a.id
-                     WHERE s.query = ?1 AND a.is_trashed = 0 AND a.visibility IN ('timeline', 'archive')
-                     ORDER BY s.position"
-                ),
-                Some(query.clone()),
-            ),
-            // Notices are not stored; the library asks for their assets with `trashed_among`.
-            Scope::Notice(_) => return Ok(Vec::new()),
+            Scope::Search(query) => return self.found(query),
+            // The others are views; notices are not stored, and the library asks for their assets with
+            // `trashed_among`.
+            _ => return Ok(Vec::new()),
         };
         let connection = lock(&self.reader);
         let mut statement = connection.prepare_cached(&sql)?;
@@ -641,6 +624,30 @@ impl Store {
             None => statement.query_map([], asset_row)?.collect::<rusqlite::Result<Vec<_>>>()?,
         };
         Ok(rows)
+    }
+
+    /// The assets that meet `condition`, with each stack once.
+    fn view(&self, scope: &Scope, condition: &str) -> Result<Vec<AssetRow>> {
+        let connection = lock(&self.reader);
+        let mut statement = connection.prepare_cached(&view_sql(scope, condition))?;
+        let mut rows = match stacks::place_of(scope) {
+            Some(place) => statement.query(&[(":place", place)])?,
+            None => statement.query([])?,
+        };
+        Ok(stacks::once_each(&mut rows, |_| Ok(()))?.into_iter().map(|(asset, ())| asset).collect())
+    }
+
+    /// What the server found for `query`, best match first, with a stack as its best match.
+    fn found(&self, query: &str) -> Result<Vec<AssetRow>> {
+        let connection = lock(&self.reader);
+        // The server searches both libraries.
+        let mut stacks = stacks::Stacks::of_the_library(&connection, LibraryFilter::All)?;
+        let mut statement = connection.prepare_cached(&format!(
+            "SELECT {COLUMNS}, {STACK_COLUMNS} FROM assets a JOIN search_results s ON s.asset_id = a.id
+             WHERE s.query = ?1 AND a.is_trashed = 0 AND a.visibility IN ('timeline', 'archive')
+             ORDER BY s.position"
+        ))?;
+        stacks.by_the_first(&mut statement.query([query])?)
     }
 
     /// The assets among `ids` that are in the trash, as the trash shows them.
@@ -748,31 +755,45 @@ impl Store {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
-    /// Cities of the visible assets, the one with the most first.
-    pub fn places(&self) -> Result<Vec<PlaceSummary>> {
+    /// Cities of what the timeline shows from the libraries the filter lets through, the one with the most first.
+    pub fn places(&self, filter: LibraryFilter) -> Result<Vec<PlaceSummary>> {
         let connection = lock(&self.reader);
-        // With MAX(), SQLite takes the other bare columns from the row holding the maximum.
-        let mut statement = connection.prepare_cached(
-            "SELECT city, country, country_code, COUNT(*), key, latitude, longitude, MAX(taken_at + utc_offset)
-             FROM assets
-             WHERE visibility = 'timeline' AND is_trashed = 0 AND city IS NOT NULL AND city != ''
-             GROUP BY city ORDER BY COUNT(*) DESC, city",
-        )?;
-        let rows = statement.query_map([], |row| {
-            let location = match (row.get(5)?, row.get(6)?) {
-                (Some(latitude), Some(longitude)) => Some(Location { latitude, longitude }),
-                _ => None,
-            };
-            Ok(PlaceSummary {
-                city: row.get(0)?,
-                country: row.get(1)?,
-                country_code: row.get(2)?,
-                count: row.get(3)?,
-                cover: row.get(4)?,
-                location,
+        let mut statement = connection.prepare_cached(&places_sql(filter))?;
+        // A stack counts once, where the photo it is shown as was taken.
+        let assets =
+            stacks::once_each(&mut statement.query([])?, |row| row.get::<_, Option<String>>(stacks::NEXT_COLUMN))?;
+        // How many each city has, and its newest.
+        let mut cities: HashMap<String, (u32, (i64, i64))> = HashMap::new();
+        for (asset, city) in assets {
+            let Some(city) = city.filter(|city| !city.is_empty()) else { continue };
+            let (count, newest) = cities.entry(city).or_default();
+            let this = (asset.local_time, asset.key);
+            *newest = if *count == 0 { this } else { this.max(*newest) };
+            *count += 1;
+        }
+        let mut cover = connection
+            .prepare_cached("SELECT country, country_code, latitude, longitude FROM assets WHERE key = ?1")?;
+        let mut places = cities
+            .into_iter()
+            .map(|(city, (count, (_, key)))| {
+                cover.query_row([key], |row| {
+                    let location = match (row.get(2)?, row.get(3)?) {
+                        (Some(latitude), Some(longitude)) => Some(Location { latitude, longitude }),
+                        _ => None,
+                    };
+                    Ok(PlaceSummary {
+                        city,
+                        country: row.get(0)?,
+                        country_code: row.get(1)?,
+                        count,
+                        cover: key,
+                        location,
+                    })
+                })
             })
-        })?;
-        Ok(rows.collect::<rusqlite::Result<_>>()?)
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        places.sort_unstable_by(|one, other| other.count.cmp(&one.count).then_with(|| one.city.cmp(&other.city)));
+        Ok(places)
     }
 
     /// Memories of Immich due by `now` with assets in the library, the newest first.
@@ -830,10 +851,25 @@ fn asset_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<AssetRow> {
             | flag(5, flags::VIDEO)?
             | flag(6, flags::LIVE_PHOTO)?
             | flag(7, flags::ARCHIVED)?
-            | flag(8, flags::TRASHED)?,
+            | flag(8, flags::TRASHED)?
+            | flag(11, flags::SHARED)?,
         duration_ms: row.get::<_, Option<u32>>(9)?.unwrap_or(0),
         version: rendition_version(row.get_ref(10)?.as_str_or_null()?),
+        stack: 0,
     })
+}
+
+fn places_sql(filter: LibraryFilter) -> String {
+    let shown = filter.clause_once();
+    format!("SELECT {COLUMNS}, {STACK_COLUMNS}, a.city FROM assets a WHERE {VISIBLE} {shown}")
+}
+
+fn view_sql(scope: &Scope, condition: &str) -> String {
+    let order = match scope {
+        Scope::RecentlyAdded => "ORDER BY a.uploaded_at DESC, a.key DESC",
+        _ => BY_TIME,
+    };
+    format!("SELECT {COLUMNS}, {STACK_COLUMNS} FROM assets a WHERE {condition} {order}")
 }
 
 /// Ids as a JSON array, for `json_each`.
@@ -1335,7 +1371,7 @@ mod tests {
         let people: Vec<String> = store.people().expect("people").into_iter().map(|person| person.id).collect();
         assert_eq!(people, ["anna", "bea", "carl", "unnamed"]);
 
-        let places = store.places().expect("places");
+        let places = store.places(LibraryFilter::All).expect("places");
         assert_eq!(places.len(), 2);
         assert_eq!((places[0].city.as_str(), places[0].count), ("Esslingen", 2));
         assert_eq!(places[0].country.as_deref(), Some("Germany"));
@@ -1465,8 +1501,8 @@ mod tests {
     }
 
     #[test]
-    fn syncs_from_the_start_again_after_learning_places_and_capture_times() {
-        for version in [5_u8, 8] {
+    fn syncs_from_the_start_again_after_learning_more_of_the_assets() {
+        for version in [5_u8, 8, 9] {
             let directory = tempfile::tempdir().expect("temp dir");
             let path = directory.path().join("library.sqlite3");
             {
@@ -1538,6 +1574,52 @@ mod tests {
         assert_eq!(shown(LibraryFilter::Shared), [key("ours"), key("gone")]);
     }
 
+    #[test]
+    fn keeps_the_stacks_and_the_queue_of_a_store_that_showed_every_asset() {
+        let directory = tempfile::tempdir().expect("temp dir");
+        let path = directory.path().join("library.sqlite3");
+        {
+            let connection = Connection::open(&path).expect("open");
+            for migration in &MIGRATIONS[..9] {
+                connection.execute_batch(migration).expect("earlier version");
+            }
+            connection.pragma_update(None, "user_version", 9).expect("version");
+            connection
+                .execute_batch(
+                    r#"
+                    INSERT INTO libraries (id, kind, name) VALUES ('p', 'personal', NULL);
+                    INSERT INTO stacks (id, library_id, kind, key_asset_id) VALUES ('burst', 'p', 'burst', 'second');
+                    INSERT INTO assets (id, owner_id, taken_at, utc_offset, uploaded_at, ratio, color, is_video,
+                        is_favorite, visibility, is_trashed, library_id, server_library_id, stack_id)
+                    VALUES ('first', 'me', 1, 0, 0, 1, 0, 0, 1, 'timeline', 0, 'p', 'p', 'burst'),
+                        ('second', 'me', 2, 0, 0, 1, 0, 0, 0, 'timeline', 0, 'p', 'p', 'burst');
+                    INSERT INTO changes (change, undo, command_id) VALUES
+                        ('{"kind":"favorite","ids":["first"],"favorite":true}', '{"changed":["first"],"removed":[]}',
+                            '0197a3a0-0000-7000-8000-000000000001'),
+                        ('{"kind":"delete","ids":["third"]}', '{"changed":[],"removed":[{"key":9,"id":"third",
+                            "owner_id":"me","taken_at":3,"utc_offset":0,"uploaded_at":0,"ratio":1.0,"thumbhash":null,
+                            "color":0,"is_video":false,"duration_ms":null,"is_favorite":false,"visibility":"timeline",
+                            "is_trashed":false,"live_video_id":null,"city":null,"country":null,"latitude":null,
+                            "longitude":null,"library_id":"p","server_library_id":"p","stack_id":"burst",
+                            "is_dated":true}]}', NULL);
+                    "#,
+                )
+                .expect("data");
+        }
+        let store = Store::open(&path).expect("migrate");
+        assert_eq!(ids(&store, &Scope::Library), ["second"]);
+        let (favourite, change) = store.next_change().expect("next").expect("queued");
+        assert_eq!(change, Change::Favorite { ids: vec!["first".to_owned()], favorite: true });
+        assert_eq!(
+            store.command_id(favourite).expect("command").to_string(),
+            "0197a3a0-0000-7000-8000-000000000001",
+            "sent under the id it may have reached the server with"
+        );
+        store.complete(favourite).expect("complete");
+        store.reject(store.next_change().expect("next").expect("queued").0).expect("reject");
+        assert_eq!(timeline(&store, &Scope::Library)[0].stack, 3, "the deleted photo is back in its stack");
+    }
+
     /// Everything a change can touch, to compare before and after.
     fn state(store: &Store) -> Vec<Vec<AssetRow>> {
         [Scope::Library, Scope::Favorites, Scope::Archive, Scope::Trash, Scope::Album("album".to_owned())]
@@ -1546,9 +1628,12 @@ mod tests {
             .collect()
     }
 
+    fn timeline(store: &Store, scope: &Scope) -> Vec<AssetRow> {
+        store.timeline(scope, LibraryFilter::All, 0).expect("timeline")
+    }
+
     fn ids(store: &Store, scope: &Scope) -> Vec<String> {
-        let rows = store.timeline(scope, LibraryFilter::All, 0).expect("timeline");
-        rows.iter().map(|row| store.asset_id(row.key).expect("id").expect("known")).collect()
+        timeline(store, scope).iter().map(|row| store.asset_id(row.key).expect("id").expect("known")).collect()
     }
 
     fn owned(ids: &[&str]) -> Vec<String> {

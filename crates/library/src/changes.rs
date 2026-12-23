@@ -106,6 +106,9 @@ struct StoredAsset {
     /// What an earlier version queued is taken as dated, until a sync tells.
     #[serde(default = "dated")]
     is_dated: bool,
+    /// As for `is_dated`: none until a sync tells.
+    #[serde(default)]
+    taken_nanos: i64,
 }
 
 fn dated() -> bool {
@@ -114,7 +117,7 @@ fn dated() -> bool {
 
 const ASSET_COLUMNS: &str = "key, id, owner_id, taken_at, utc_offset, uploaded_at, ratio, thumbhash, color, is_video,
     duration_ms, is_favorite, visibility, is_trashed, live_video_id, city, country, latitude, longitude, library_id,
-    stack_id, primary_resource_id, server_library_id, is_dated";
+    stack_id, primary_resource_id, server_library_id, is_dated, taken_nanos";
 
 impl Change {
     /// Whether the change names no asset, so there is nothing to do.
@@ -305,7 +308,7 @@ impl Change {
                 let mut insert = transaction.prepare_cached(&format!(
                     "INSERT OR IGNORE INTO assets ({ASSET_COLUMNS})
                      VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19,
-                        ?20, ?21, ?22, ?23, ?24)"
+                        ?20, ?21, ?22, ?23, ?24, ?25)"
                 ))?;
                 for row in &undo.removed {
                     insert.execute(params![
@@ -334,6 +337,7 @@ impl Change {
                         // Queued before the store knew the difference.
                         row.server_library_id.as_ref().or(row.library_id.as_ref()),
                         row.is_dated,
+                        row.taken_nanos,
                     ])?;
                 }
             }
@@ -405,6 +409,7 @@ fn read_asset(row: &rusqlite::Row<'_>) -> rusqlite::Result<StoredAsset> {
         primary_resource_id: row.get(21)?,
         server_library_id: row.get(22)?,
         is_dated: row.get(23)?,
+        taken_nanos: row.get(24)?,
     })
 }
 

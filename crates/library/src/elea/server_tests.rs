@@ -672,6 +672,26 @@ fn a_dissolved_stack_leaves_the_store() {
     assert_eq!(stacks(), []);
 }
 
+/// The keys of a stack's photos with which of them is the key photo, as the library opens it.
+fn opened(library: &Library) -> (Vec<i64>, Option<usize>) {
+    let rows = library.timeline(&Scope::Library).expect("timeline");
+    let [row] = rows[..] else { panic!("one tile, not {}", rows.len()) };
+    let members = library.stack(&Scope::Library, row.key).expect("stack");
+    assert_eq!(usize::try_from(row.stack), Ok(members.len()));
+    (members.iter().map(|member| member.asset.key).collect(), members.iter().position(|member| member.is_key))
+}
+
+#[test]
+fn a_burst_shows_once_with_all_its_photos() {
+    let server = TestServer::start();
+    let anna = server.admin().clone();
+    let burst: Vec<Uuid> = (1..=3).map(|seed| server.upload_burst(&anna, seed, "burst-1")).collect();
+    let (library, _events, _directory, _secrets) = signed_in(&server, &anna, 1);
+    let (photos, key) = opened(&library);
+    let ids: Vec<String> = photos.iter().map(|&photo| library.asset_id(photo).expect("id")).collect();
+    assert_eq!((ids, key), (burst.iter().map(Uuid::to_string).collect(), Some(0)));
+}
+
 /// The average of the red channel.
 fn red(image: &crate::Image) -> u64 {
     let (pixels, _) = image.pixels.as_chunks::<4>();

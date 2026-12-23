@@ -219,9 +219,9 @@ fn put_stack(transaction: &Transaction<'_>, stack: &Stack) -> rusqlite::Result<(
         elea_protocol::StackKind::Bracket => "bracket",
     };
     transaction.execute(
-        "INSERT INTO stacks (id, library_id, kind, key_asset_id) VALUES (?1, ?2, ?3, ?4)
+        "INSERT INTO stacks (id, library_id, kind, key_asset_id, server_key_asset_id) VALUES (?1, ?2, ?3, ?4, ?4)
          ON CONFLICT (id) DO UPDATE SET library_id = excluded.library_id, kind = excluded.kind,
-            key_asset_id = excluded.key_asset_id",
+            key_asset_id = excluded.key_asset_id, server_key_asset_id = excluded.server_key_asset_id",
         params![stack.id.to_string(), stack.library_id.to_string(), kind, stack.key_asset_id.to_string()],
     )?;
     Ok(())
@@ -231,12 +231,12 @@ fn put_stack(transaction: &Transaction<'_>, stack: &Stack) -> rusqlite::Result<(
 fn put_asset(transaction: &Transaction<'_>, asset: &AssetSummary) -> rusqlite::Result<()> {
     let id = asset.id.to_string();
     // Placed by its local capture time, as UTC plus offset; without one by when it arrived.
-    let (taken_at, utc_offset) = match asset.capture {
+    let (taken_at, utc_offset, taken_nanos) = match asset.capture {
         Some(capture) => {
             let offset = i64::from(capture.offset_seconds.unwrap_or(0));
-            (capture.local.assume_utc().unix_timestamp() - offset, offset)
+            (capture.local.assume_utc().unix_timestamp() - offset, offset, capture.local.nanosecond())
         }
-        None => (asset.created_at.unix_timestamp(), 0),
+        None => (asset.created_at.unix_timestamp(), 0, 0),
     };
     let ratio = match (asset.width, asset.height) {
         (Some(width), Some(height)) if width > 0 && height > 0 => f64::from(width) / f64::from(height),
@@ -248,9 +248,10 @@ fn put_asset(transaction: &Transaction<'_>, asset: &AssetSummary) -> rusqlite::R
         .prepare_cached(
             "INSERT INTO assets (id, owner_id, taken_at, utc_offset, uploaded_at, ratio, thumbhash, color, is_video,
                 duration_ms, is_favorite, visibility, is_trashed, live_video_id, library_id, stack_id,
-                primary_resource_id, city, country_code, latitude, longitude, server_library_id, is_dated, key)
+                primary_resource_id, city, country_code, latitude, longitude, server_library_id, is_dated, taken_nanos,
+                key)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21,
-                ?15, ?22, (SELECT key FROM departed WHERE id = ?1 AND key NOT IN (SELECT key FROM assets)))
+                ?15, ?22, ?23, (SELECT key FROM departed WHERE id = ?1 AND key NOT IN (SELECT key FROM assets)))
              ON CONFLICT (id) DO UPDATE SET owner_id = excluded.owner_id, taken_at = excluded.taken_at,
                 utc_offset = excluded.utc_offset, uploaded_at = excluded.uploaded_at, ratio = excluded.ratio,
                 thumbhash = excluded.thumbhash, color = excluded.color, is_video = excluded.is_video,
@@ -260,7 +261,8 @@ fn put_asset(transaction: &Transaction<'_>, asset: &AssetSummary) -> rusqlite::R
                 server_library_id = excluded.server_library_id,
                 stack_id = excluded.stack_id, primary_resource_id = excluded.primary_resource_id,
                 city = excluded.city, country_code = excluded.country_code, latitude = excluded.latitude,
-                longitude = excluded.longitude, is_dated = excluded.is_dated",
+                longitude = excluded.longitude, is_dated = excluded.is_dated,
+                taken_nanos = excluded.taken_nanos",
         )?
         .execute(params![
             id,
@@ -285,6 +287,7 @@ fn put_asset(transaction: &Transaction<'_>, asset: &AssetSummary) -> rusqlite::R
             place.map(|place| place.latitude),
             place.map(|place| place.longitude),
             asset.capture.is_some(),
+            taken_nanos,
         ])?;
     transaction.execute("DELETE FROM resources WHERE asset_id = ?1", [&id])?;
     let mut insert = transaction.prepare_cached(
@@ -348,7 +351,7 @@ pub(super) mod tests {
         pub store: Store,
         _directory: tempfile::TempDir,
         pub anna: Uuid,
-        ben: Uuid,
+        pub ben: Uuid,
         pub personal: Uuid,
         pub shared: Uuid,
     }
@@ -374,7 +377,7 @@ pub(super) mod tests {
             self.sync_since(epoch, rows);
         }
 
-        fn sync_since(&self, epoch: i64, rows: &Value) {
+        pub fn sync_since(&self, epoch: i64, rows: &Value) {
             let mut page = json!({
                 "users": [], "libraries": [], "stacks": [], "assets": [], "albums": [], "albumAssets": [],
                 "tombstones": [], "cursor": "1", "hasMore": false, "trashDays": 30,
@@ -397,8 +400,14 @@ pub(super) mod tests {
             })
         }
 
+        /// A burst as the server sends it.
+        pub fn stack(&self, id: Uuid, shared: bool, key: Uuid) -> Value {
+            let library = if shared { self.shared } else { self.personal };
+            json!({ "id": id, "libraryId": library, "kind": "burst", "keyAssetId": key })
+        }
+
         /// Syncs a new asset and returns its id and key.
-        fn add(&self, shared: bool, contributor: Uuid) -> (Uuid, i64) {
+        pub fn add(&self, shared: bool, contributor: Uuid) -> (Uuid, i64) {
             let id = Uuid::now_v7();
             self.sync(&json!({ "assets": [self.asset(id, shared, contributor)] }));
             (id, self.key(id))
@@ -409,7 +418,12 @@ pub(super) mod tests {
             lock(&self.store.reader).query_row(sql, [id.to_string()], |row| row.get(0)).expect("the asset")
         }
 
-        fn move_to(&self, shared: bool, keys: &[i64]) -> Result<Moved> {
+        pub fn id(&self, key: i64) -> Uuid {
+            let id = self.store.asset_id(key).expect("id").expect("known");
+            Uuid::parse_str(&id).expect("an Elea id")
+        }
+
+        pub fn move_to(&self, shared: bool, keys: &[i64]) -> Result<Moved> {
             self.store.enqueue_move(keys, shared, &self.anna.to_string(), 1000)
         }
 
@@ -423,7 +437,7 @@ pub(super) mod tests {
         }
 
         /// The next change to send, which the server is taken to have.
-        fn send(&self) -> i64 {
+        pub fn send(&self) -> i64 {
             let (id, _) = self.store.next_change().expect("next").expect("queued");
             self.store.complete(id).expect("complete");
             id

@@ -15,6 +15,16 @@ pub struct AssetRow {
     pub duration_ms: u32,
     /// Changes when the server renders the asset anew, for another file to show or a new edit.
     pub version: u32,
+    /// How many photos the asset stands for as the one shown of its stack; 0 when only for itself.
+    pub stack: u32,
+}
+
+/// One photo of a stack, as a scope shows it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct StackMember {
+    pub asset: AssetRow,
+    /// The photo the stack is shown as wherever that one is shown.
+    pub is_key: bool,
 }
 
 pub mod flags {
@@ -23,6 +33,8 @@ pub mod flags {
     pub const LIVE_PHOTO: u32 = 1 << 2;
     pub const ARCHIVED: u32 = 1 << 3;
     pub const TRASHED: u32 = 1 << 4;
+    /// In the household's shared library.
+    pub const SHARED: u32 = 1 << 5;
 }
 
 /// A part of the library shown as one timeline.
