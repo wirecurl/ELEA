@@ -4,9 +4,11 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
@@ -20,6 +22,7 @@ import org.junit.Test
 import java.io.IOException
 import java.net.InetAddress
 import java.net.Socket
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 
 class LoopbackTest {
@@ -150,6 +153,20 @@ class LoopbackTest {
 
                 assertThrows(IOException::class.java) { connect(loopback) }
                 idle.close()
+            }
+        }
+
+    @Test
+    fun `running out of time is no broken port`() =
+        runBlocking(Dispatchers.Default) {
+            // Another thread than the one that ends the wait closes the port. Several at once let either be first; each
+            // blocks a thread of Dispatchers.IO, which has 64.
+            repeat(20) {
+                launch {
+                    repeat(50) {
+                        Loopback.bind().use { assertNull(withTimeoutOrNull(1.milliseconds) { it.await("s", pages) }) }
+                    }
+                }
             }
         }
 

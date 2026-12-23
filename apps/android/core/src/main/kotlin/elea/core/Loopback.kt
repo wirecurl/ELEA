@@ -5,7 +5,6 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
@@ -66,7 +65,8 @@ internal class Loopback private constructor(
                                 try {
                                     socket.accept()
                                 } catch (e: IOException) {
-                                    ensureActive()
+                                    // Only the end of the wait closes it, which this loop may hear of a moment later.
+                                    if (socket.isClosed) awaitCancellation()
                                     throw e
                                 }
                             launch(connections) {
