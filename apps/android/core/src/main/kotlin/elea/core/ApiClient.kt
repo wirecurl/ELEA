@@ -78,9 +78,11 @@ public class ApiClient(
         method: String,
         path: String,
         body: RequestBody? = null,
-    ) {
-        exchange(request(method, path, body)) {}
-    }
+    ): Unit =
+        exchange(request(method, path, body)) {
+            // A hotel's sign-in page answers 200 and has done nothing of the sort.
+            if (it.code != NO_CONTENT) throw ApiException.Unexpected(it.code)
+        }
 
     /**
      * Sends [request] with the token and hands an answer in the 200s to [read] on a thread that may block; the answer
@@ -165,6 +167,7 @@ public class ApiClient(
         /** A newer server may send fields this client does not know. */
         val JSON = Json { ignoreUnknownKeys = true }
         val JSON_TYPE = "application/json".toMediaType()
+        const val NO_CONTENT = 204
         val METHODS_WITH_BODY = setOf("POST", "PUT", "PATCH")
     }
 }

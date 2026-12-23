@@ -126,6 +126,12 @@ class ApiClientTest {
         }
 
     @Test
+    fun `does not take a page for the answer without a body`() {
+        answer(200, "<html>Sign in to the Wi-Fi</html>")
+        failure<ApiException.Unexpected> { client().send("DELETE", "api/devices/1") }
+    }
+
+    @Test
     fun `tells why the server refused`() {
         answer(429, """{"error":"too_many_attempts","message":"slow down"}""", "Retry-After" to "30")
         val slowed = failure<ApiException.Refused> { client().send("POST", "api/auth/device") }
