@@ -13,7 +13,7 @@ use super::testing::{MemorySecrets, PASSWORD, TestServer, User, open, paths, que
 use super::{Client, Error as EleaError, sync};
 use crate::backend::Backend;
 use crate::map::Tile;
-use crate::store::Store;
+use crate::store::{Store, rendition_version};
 use crate::{BrowserPages, Error, ErrorKind, Event, ImageSize, Library, LibraryFilter, Scope, ServerKind, flags};
 
 const DEVICE: &str = "test-host";
@@ -823,7 +823,8 @@ fn shows_a_new_rendition_once_the_server_made_it() {
     let (library, events, _directory, _secrets) = signed_in(&server, &anna, 1);
     let key = key_of(&library, &Scope::Library, asset);
     let version = || library.timeline(&Scope::Library).expect("timeline")[0].version;
-    wait_until(&events, || library.image(key, ImageSize::Regular).is_ok());
+    // The files come before their hash: a version from in between changes without a new rendition.
+    wait_until(&events, || version() != rendition_version(None));
     let made = version();
     for size in [ImageSize::Regular, ImageSize::Full] {
         assert!(red(&library.image(key, size).expect("cached").image) < 64);
