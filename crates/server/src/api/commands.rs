@@ -7,9 +7,9 @@ use axum::http::StatusCode;
 use elea_protocol::{
     AlbumAssets, AlbumName, AlbumSelection, ArchiveChange, AssetDisplay, AssetSelection, CaptionChange,
     CaptureOffsetChange, CaptureTimeChange, CaptureTimeShift, Command, CommandRequest, CommandResult, CorrectionUndo,
-    DisplayChange, DuplicateMerge, ErrorBody, FaceIds, FaceSelection, FacesOfPerson, FavouriteChange, LocationChange,
-    PeopleEdit, PeopleMerge, PeoplePair, PersonCover, PersonCreate, PersonHiding, PersonName, PersonPhotos,
-    PhotoEditChange, PhotoEditUndo, PhotoTurn, StackKeyChange,
+    DisplayChange, DuplicateMerge, ErrorBody, FaceAddition, FaceDismissal, FaceIds, FaceMove, FacePlace, FaceSelection,
+    FacesOfPerson, FavouriteChange, LocationChange, PeopleEdit, PeopleMerge, PeoplePair, PersonCover, PersonCreate,
+    PersonHiding, PersonName, PersonPhotos, PhotoEditChange, PhotoEditUndo, PhotoTurn, StackKeyChange,
 };
 use rusqlite::Transaction;
 use time::OffsetDateTime;
@@ -19,6 +19,7 @@ use crate::auth::Auth;
 use crate::db::corrections::{Field, Moment};
 use crate::error::Error;
 use crate::extract::Json;
+use crate::faces::Area;
 use crate::jobs::{self, Derive, DrawEdit, Job, Priority};
 use crate::state::AppState;
 use crate::storage::Sha256;
@@ -30,6 +31,10 @@ const MAX_ASSETS: usize = 1000;
 const MAX_MERGED: usize = 100;
 /// The longest caption, in characters.
 const MAX_CAPTION: usize = 2000;
+/// The shortest side of a frame around a face, as a part of the photo's.
+const MIN_FACE_SIDE: f64 = 0.005;
+/// How far a frame may reach out of the photo, as adding up fractions does.
+const ROUNDING: f64 = 1e-6;
 /// The largest UTC offset in use, in seconds.
 const MAX_OFFSET: i32 = 14 * 60 * 60;
 
@@ -42,11 +47,11 @@ const MAX_OFFSET: i32 = 14 * 60 * 60;
     request_body = CommandRequest,
     responses(
         (status = OK, description = "The command is applied, by this request or an earlier one with the same id", body = CommandResult),
-        (status = BAD_REQUEST, description = "`invalid_request`, `invalid_caption`, `invalid_album_name`, `invalid_person_name`, `invalid_capture_offset`, `invalid_location`, or `invalid_edit` when an edit's numbers are out of range or its crop reaches outside the photo; `invalid_capture_time` lists in `assetIds` the assets that would be shifted out of range. Nothing changed", body = ErrorBody),
+        (status = BAD_REQUEST, description = "`invalid_request`, `invalid_caption`, `invalid_album_name`, `invalid_person_name`, `invalid_face_place`, `invalid_capture_offset`, `invalid_location`, or `invalid_edit` when an edit's numbers are out of range or its crop reaches outside the photo; `invalid_capture_time` lists in `assetIds` the assets that would be shifted out of range. Nothing changed", body = ErrorBody),
         (status = UNAUTHORIZED, description = "`unauthenticated`", body = ErrorBody),
         (status = FORBIDDEN, description = "`delete_forbidden` lists in `assetIds` the assets of the shared library someone else contributed; also `origin_not_allowed`. Nothing changed", body = ErrorBody),
         (status = NOT_FOUND, description = "`assets_not_found` lists in `assetIds` the assets the user does not see; `album_not_found` when the album is not one of the user's; `duplicate_group_not_found` when the group is not open or not shown to the user; `person_not_found`, `faces_not_found`, and `face_not_found` when the cover is not a face of the person; `edit_not_found` when there is nothing of the user's to undo; `correction_not_found` when the user made no such correction or it can no longer be undone, and `photo_edit_not_found` likewise. Nothing changed", body = ErrorBody),
-        (status = CONFLICT, description = "`command_conflict`: another command has this id. `asset_trashed` lists in `assetIds` the assets in the trash, `asset_not_trashed` those not in it, `no_raw` those without a RAW to show, `no_capture_time` those without a capture time to change, `not_a_photo` the videos an edit names; `album_exists` when an album has the id; `duplicates_changed` when the group shows other assets than the merge names, `caption_conflict` or `capture_conflict` when captions or capture times differ and the merge picks none; `asset_not_stacked` when the asset is in no stack; `another_library` when faces and people are of different libraries, `person_exists` when a person has or had the id. Nothing changed", body = ErrorBody),
+        (status = CONFLICT, description = "`command_conflict`: another command has this id. `asset_trashed` lists in `assetIds` the assets in the trash, `asset_not_trashed` those not in it, `no_raw` those without a RAW to show, `no_capture_time` those without a capture time to change, `not_a_photo` the videos an edit or a face to add names; `album_exists` when an album has the id; `duplicates_changed` when the group shows other assets than the merge names, `caption_conflict` or `capture_conflict` when captions or capture times differ and the merge picks none; `asset_not_stacked` when the asset is in no stack; `another_library` when faces and people are of different libraries, `person_exists` when a person has or had the id; `face_exists` when a face has or had the id, `place_taken` when the photo has another face at the place, `too_many_faces` when users drew 100 in the photo already, `face_not_drawn` when the frame to move is not one a user drew. Nothing changed", body = ErrorBody),
     )
 )]
 pub(super) async fn apply(
@@ -110,6 +115,9 @@ fn kind(command: &Command) -> &'static str {
         Command::AssignFaces(_) => "assignFaces",
         Command::RejectFaces(_) => "rejectFaces",
         Command::KeepPeopleApart(_) => "keepPeopleApart",
+        Command::AddFace(_) => "addFace",
+        Command::MoveFace(_) => "moveFace",
+        Command::DismissFace(_) => "dismissFace",
         Command::UndoPeopleEdit(_) => "undoPeopleEdit",
         Command::SetCaptureTime(_) => "setCaptureTime",
         Command::ShiftCaptureTime(_) => "shiftCaptureTime",
@@ -237,10 +245,20 @@ fn normalize(command: Command) -> Result<Command, Error> {
         Command::KeepPeopleApart(PeoplePair { person_id, other_id }) if person_id == other_id => {
             return Err(Error::invalid_request("personId and otherId are the same person"));
         }
+        Command::AddFace(FaceAddition { face_id, asset_id, place }) => {
+            if face_id.get_version_num() != 7 {
+                return Err(Error::invalid_request("a face id is a UUIDv7"));
+            }
+            Command::AddFace(FaceAddition { face_id, asset_id, place: place_of(place)? })
+        }
+        Command::MoveFace(FaceMove { face_id, place }) => {
+            Command::MoveFace(FaceMove { face_id, place: place_of(place)? })
+        }
         unchecked @ (Command::SetStackKey(_)
         | Command::SetPersonHidden(_)
         | Command::SetPersonCover(_)
         | Command::KeepPeopleApart(_)
+        | Command::DismissFace(_)
         | Command::UndoPeopleEdit(_)
         | Command::UndoCorrection(_)
         | Command::SetPhotoEdit(_)
@@ -265,6 +283,21 @@ fn faces_of(faces: FaceSelection) -> Result<FaceSelection, Error> {
             FaceSelection::Photos(PersonPhotos { person_id, asset_ids: asset_ids_of(asset_ids)? })
         }
     })
+}
+
+/// The place within the photo, without what rounding added.
+fn place_of(FacePlace { left, top, width, height }: FacePlace) -> Result<FacePlace, Error> {
+    let inside = |start: f64, length: f64| {
+        (-ROUNDING..=1.0).contains(&start) && length >= MIN_FACE_SIDE && start + length <= 1.0 + ROUNDING
+    };
+    if !inside(left, width) || !inside(top, height) {
+        return Err(Error::bad_request(
+            "invalid_face_place",
+            "a face lies within its photo, and each side is at least 0.005 of the photo's",
+        ));
+    }
+    let (left, top) = (left.max(0.0), top.max(0.0));
+    Ok(FacePlace { left, top, width: width.min(1.0 - left), height: height.min(1.0 - top) })
 }
 
 /// The ids, each once, in the order first given.
@@ -395,11 +428,17 @@ fn execute(tx: &Transaction<'_>, user: Uuid, id: Uuid, command: &Command, now: i
         | Command::CreatePerson(_)
         | Command::AssignFaces(_)
         | Command::RejectFaces(_)
-        | Command::KeepPeopleApart(_)
-        | Command::UndoPeopleEdit(_) => {
+        | Command::KeepPeopleApart(_) => {
             execute_people(tx, user, id, command, now)?;
             // Who a face is tells who others may be.
             jobs::enqueue(tx, &Job::GroupFaces, Priority::Upload)?;
+            return Ok(true);
+        }
+        Command::AddFace(_) | Command::MoveFace(_) | Command::DismissFace(_) | Command::UndoPeopleEdit(_) => {
+            execute_people(tx, user, id, command, now)?;
+            jobs::enqueue(tx, &Job::GroupFaces, Priority::Upload)?;
+            // A photo whose frames changed is looked at again.
+            jobs::enqueue(tx, &Job::FindFaces, Priority::Upload)?;
             return Ok(true);
         }
         Command::SetCaptureTime(CaptureTimeChange { asset_ids, local, offset_seconds }) => {
@@ -507,10 +546,21 @@ fn execute_people(tx: &Transaction<'_>, user: Uuid, id: Uuid, command: &Command,
         Command::KeepPeopleApart(PeoplePair { person_id, other_id }) => {
             db::people::keep_apart(tx, user, id, *person_id, *other_id, now)?;
         }
+        Command::AddFace(FaceAddition { face_id, asset_id, place }) => {
+            db::people::add(tx, user, id, *face_id, *asset_id, area_of(*place), now)?;
+        }
+        Command::MoveFace(FaceMove { face_id, place }) => {
+            db::people::move_to(tx, user, id, *face_id, area_of(*place), now)?;
+        }
+        Command::DismissFace(FaceDismissal { face_id }) => db::people::dismiss(tx, user, id, *face_id, now)?,
         Command::UndoPeopleEdit(PeopleEdit { command_id }) => db::people::undo(tx, user, *command_id, now)?,
         _ => return Err(Error::internal("not a command about people")),
     }
     Ok(())
+}
+
+fn area_of(FacePlace { left, top, width, height }: FacePlace) -> Area {
+    Area { left, top, width, height }
 }
 
 #[cfg(test)]

@@ -8,7 +8,7 @@ use uuid::Uuid;
 
 use super::super::assets::optional_uuid;
 use super::super::{next_seq, uuid};
-use super::{library_of, ordered, settle};
+use super::{frames, library_of, ordered, settle};
 use crate::error::Error;
 
 /// Names the person, or takes the name away. A name confirms the face the person is shown by.
@@ -82,7 +82,7 @@ fn find(conn: &Connection, user: Uuid, faces: &FaceSelection) -> Result<(Vec<Uui
     }
 }
 
-fn find_ids(conn: &Connection, user: Uuid, faces: &[Uuid]) -> Result<(Vec<Uuid>, Uuid), Error> {
+pub(super) fn find_ids(conn: &Connection, user: Uuid, faces: &[Uuid]) -> Result<(Vec<Uuid>, Uuid), Error> {
     let mut statement = conn.prepare(
         "SELECT f.library_id FROM faces f \
          JOIN library_members m ON m.library_id = f.library_id AND m.user_id = ?2 WHERE f.id = ?1",
@@ -247,19 +247,25 @@ pub fn keep_apart(conn: &Connection, user: Uuid, command: Uuid, one: Uuid, other
 }
 
 /// A command that changes who the faces of a library are, which keeps what was there before.
-struct Edit<'a> {
+pub(super) struct Edit<'a> {
     conn: &'a Connection,
-    id: String,
+    pub(super) id: String,
     library: Uuid,
     now: i64,
     /// Everything the command changes gets this number.
-    seq: i64,
+    pub(super) seq: i64,
     /// The people whose faces changed.
     touched: BTreeSet<Uuid>,
 }
 
 impl<'a> Edit<'a> {
-    fn start(conn: &'a Connection, command: Uuid, user: Uuid, library: Uuid, now: i64) -> rusqlite::Result<Self> {
+    pub(super) fn start(
+        conn: &'a Connection,
+        command: Uuid,
+        user: Uuid,
+        library: Uuid,
+        now: i64,
+    ) -> rusqlite::Result<Self> {
         let id = command.to_string();
         conn.execute(
             "INSERT INTO people_edits (id, user_id, library_id, created_at) VALUES (?1, ?2, ?3, ?4)",
@@ -279,7 +285,7 @@ impl<'a> Edit<'a> {
     }
 
     /// Gives the face to `person`, or to nobody, and has the grouping look at it. Returns who it was before.
-    fn set(&mut self, face: Uuid, person: Option<Uuid>, by_hand: bool) -> rusqlite::Result<Option<Uuid>> {
+    pub(super) fn set(&mut self, face: Uuid, person: Option<Uuid>, by_hand: bool) -> rusqlite::Result<Option<Uuid>> {
         let face = face.to_string();
         let before =
             self.conn.query_row("SELECT person_id FROM faces WHERE id = ?1", [&face], |row| optional_uuid(row, 0))?;
@@ -320,7 +326,7 @@ impl<'a> Edit<'a> {
         Ok(())
     }
 
-    fn set_rejected(&self, face: Uuid, person: Uuid, rejected: bool) -> rusqlite::Result<()> {
+    pub(super) fn set_rejected(&self, face: Uuid, person: Uuid, rejected: bool) -> rusqlite::Result<()> {
         let ids = (face.to_string(), person.to_string());
         let changed = if rejected {
             self.conn.execute("INSERT OR IGNORE INTO face_rejections (face_id, person_id) VALUES (?1, ?2)", ids)?
@@ -408,7 +414,7 @@ impl<'a> Edit<'a> {
         Ok(())
     }
 
-    fn finish(self) -> rusqlite::Result<()> {
+    pub(super) fn finish(self) -> rusqlite::Result<()> {
         settle(self.conn, self.touched, self.now)?;
         self.conn
             .execute("UPDATE libraries SET people_seq = ?2 WHERE id = ?1", (self.library.to_string(), self.seq))?;
@@ -442,6 +448,8 @@ pub fn undo(conn: &Connection, user: Uuid, edit: Uuid, now: i64) -> Result<(), E
          WHERE e.edit_id = ?1 AND e.person_id = people.id AND people.name IS e.new_name AND e.name IS NOT e.new_name",
         (&id, seq),
     )?;
+    frames::bring_back(conn, &id, &library, seq)?;
+    frames::put_back(conn, &id, &library, seq, now)?;
     let mut touched = touched_by(conn, &id)?;
     conn.execute(
         "UPDATE faces SET person_id = p.id, by_hand = e.by_hand AND p.id IS NOT NULL, suggested_person_id = s.id, \
@@ -511,12 +519,19 @@ pub fn prune(conn: &Connection, before: i64) -> rusqlite::Result<()> {
 }
 
 fn forget_edits(conn: &Connection, condition: &str, value: &str) -> rusqlite::Result<()> {
-    for table in ["people_edit_faces", "people_edit_people", "people_edit_rejections", "people_edit_apart"] {
+    for table in [
+        "people_edit_faces",
+        "people_edit_people",
+        "people_edit_rejections",
+        "people_edit_apart",
+        "people_edit_places",
+        "people_edit_former_people",
+    ] {
         conn.execute(
             &format!("DELETE FROM {table} WHERE edit_id IN (SELECT id FROM people_edits WHERE {condition})"),
             [value],
         )?;
     }
     conn.execute(&format!("DELETE FROM people_edits WHERE {condition}"), [value])?;
-    Ok(())
+    frames::forget_drawn(conn)
 }

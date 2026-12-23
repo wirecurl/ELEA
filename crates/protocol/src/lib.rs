@@ -1148,7 +1148,7 @@ pub struct Asset {
     pub resources: Vec<AssetResource>,
     /// Only the user's own keys.
     pub keys: Vec<AssetKey>,
-    /// The faces found in it, from left to right.
+    /// The faces in it, found by the server or drawn by users, from left to right.
     pub faces: Vec<AssetFace>,
 }
 
@@ -1162,6 +1162,8 @@ pub struct AssetFace {
     pub top: f64,
     pub width: f64,
     pub height: f64,
+    /// Whether a user drew the frame, so it can be moved.
+    pub drawn: bool,
     /// Whose face it is, once the server or a user knows.
     pub person: Option<FacePerson>,
     /// Who it may be, for a user to say. Only people with a name.
@@ -2141,6 +2143,14 @@ pub enum Command {
     RejectFaces(FacesOfPerson),
     /// Say that two people are not the same, so they are not suggested as one again. Can be undone.
     KeepPeopleApart(PeoplePair),
+    /// Add a face the server did not find to a photo, under an id the client made (a UUIDv7). It is nobody's until a
+    /// command above says whose it is, and becomes one with the face the server finds there later. Works while the
+    /// server looks for no faces. Can be undone.
+    AddFace(FaceAddition),
+    /// Move or resize the frame of a face that a user drew. Can be undone.
+    MoveFace(FaceMove),
+    /// Say that something is not a face. The server does not find it at that place again. Can be undone.
+    DismissFace(FaceDismissal),
     /// Undo what one of the user's commands above that can be changed about faces and people, except where somebody
     /// changed it again since. Possible for 30 days, once.
     UndoPeopleEdit(PeopleEdit),
@@ -2223,6 +2233,38 @@ pub struct PersonCreate {
 pub struct FacesOfPerson {
     pub person_id: Uuid,
     pub faces: FaceSelection,
+}
+
+/// Where a face is, in fractions of the photo's width and height as displayed. It lies within the photo, and each side
+/// is at least 0.005.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct FacePlace {
+    pub left: f64,
+    pub top: f64,
+    pub width: f64,
+    pub height: f64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct FaceAddition {
+    pub face_id: Uuid,
+    pub asset_id: Uuid,
+    pub place: FacePlace,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct FaceMove {
+    pub face_id: Uuid,
+    pub place: FacePlace,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct FaceDismissal {
+    pub face_id: Uuid,
 }
 
 /// Which faces a command is about, all of one library.

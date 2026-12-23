@@ -1877,7 +1877,7 @@ export interface components {
             /** Format: int64 */
             durationMs?: number | null;
             edit?: components["schemas"]["AssetEdit"] | null;
-            /** @description The faces found in it, from left to right. */
+            /** @description The faces in it, found by the server or drawn by users, from left to right. */
             faces: components["schemas"]["AssetFace"][];
             favourite: boolean;
             /** Format: int32 */
@@ -1930,6 +1930,8 @@ export interface components {
          *     where the edit moved it; of a face that was cut away it is empty.
          */
         AssetFace: {
+            /** @description Whether a user drew the frame, so it can be moved. */
+            drawn: boolean;
             /** Format: double */
             height: number;
             /** Format: uuid */
@@ -2225,6 +2227,15 @@ export interface components {
         }) | (components["schemas"]["PeoplePair"] & {
             /** @enum {string} */
             type: "keepPeopleApart";
+        }) | (components["schemas"]["FaceAddition"] & {
+            /** @enum {string} */
+            type: "addFace";
+        }) | (components["schemas"]["FaceMove"] & {
+            /** @enum {string} */
+            type: "moveFace";
+        }) | (components["schemas"]["FaceDismissal"] & {
+            /** @enum {string} */
+            type: "dismissFace";
         }) | (components["schemas"]["PeopleEdit"] & {
             /** @enum {string} */
             type: "undoPeopleEdit";
@@ -2579,9 +2590,25 @@ export interface components {
             /** Format: int32 */
             iso?: number | null;
         };
+        FaceAddition: {
+            /** Format: uuid */
+            assetId: string;
+            /** Format: uuid */
+            faceId: string;
+            place: components["schemas"]["FacePlace"];
+        };
+        FaceDismissal: {
+            /** Format: uuid */
+            faceId: string;
+        };
         FaceIds: {
             /** @description 1 to 1000. */
             faceIds: string[];
+        };
+        FaceMove: {
+            /** Format: uuid */
+            faceId: string;
+            place: components["schemas"]["FacePlace"];
         };
         /** @description A person a face shows. */
         FacePerson: {
@@ -2589,6 +2616,20 @@ export interface components {
             /** Format: uuid */
             id: string;
             name?: string | null;
+        };
+        /**
+         * @description Where a face is, in fractions of the photo's width and height as displayed. It lies within the photo, and each side
+         *     is at least 0.005.
+         */
+        FacePlace: {
+            /** Format: double */
+            height: number;
+            /** Format: double */
+            left: number;
+            /** Format: double */
+            top: number;
+            /** Format: double */
+            width: number;
         };
         /** @description Finding faces and grouping them into people, as admins see it. */
         FaceRecognition: {
@@ -4156,8 +4197,12 @@ export type EditRendering = components['schemas']['EditRendering'];
 export type EditState = components['schemas']['EditState'];
 export type ErrorBody = components['schemas']['ErrorBody'];
 export type Exposure = components['schemas']['Exposure'];
+export type FaceAddition = components['schemas']['FaceAddition'];
+export type FaceDismissal = components['schemas']['FaceDismissal'];
 export type FaceIds = components['schemas']['FaceIds'];
+export type FaceMove = components['schemas']['FaceMove'];
 export type FacePerson = components['schemas']['FacePerson'];
+export type FacePlace = components['schemas']['FacePlace'];
 export type FaceRecognition = components['schemas']['FaceRecognition'];
 export type FaceRecognitionUpdate = components['schemas']['FaceRecognitionUpdate'];
 export type FaceRef = components['schemas']['FaceRef'];
@@ -7138,7 +7183,7 @@ export interface operations {
                     "application/json": components["schemas"]["CommandResult"];
                 };
             };
-            /** @description `invalid_request`, `invalid_caption`, `invalid_album_name`, `invalid_person_name`, `invalid_capture_offset`, `invalid_location`, or `invalid_edit` when an edit's numbers are out of range or its crop reaches outside the photo; `invalid_capture_time` lists in `assetIds` the assets that would be shifted out of range. Nothing changed */
+            /** @description `invalid_request`, `invalid_caption`, `invalid_album_name`, `invalid_person_name`, `invalid_face_place`, `invalid_capture_offset`, `invalid_location`, or `invalid_edit` when an edit's numbers are out of range or its crop reaches outside the photo; `invalid_capture_time` lists in `assetIds` the assets that would be shifted out of range. Nothing changed */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -7174,7 +7219,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description `command_conflict`: another command has this id. `asset_trashed` lists in `assetIds` the assets in the trash, `asset_not_trashed` those not in it, `no_raw` those without a RAW to show, `no_capture_time` those without a capture time to change, `not_a_photo` the videos an edit names; `album_exists` when an album has the id; `duplicates_changed` when the group shows other assets than the merge names, `caption_conflict` or `capture_conflict` when captions or capture times differ and the merge picks none; `asset_not_stacked` when the asset is in no stack; `another_library` when faces and people are of different libraries, `person_exists` when a person has or had the id. Nothing changed */
+            /** @description `command_conflict`: another command has this id. `asset_trashed` lists in `assetIds` the assets in the trash, `asset_not_trashed` those not in it, `no_raw` those without a RAW to show, `no_capture_time` those without a capture time to change, `not_a_photo` the videos an edit or a face to add names; `album_exists` when an album has the id; `duplicates_changed` when the group shows other assets than the merge names, `caption_conflict` or `capture_conflict` when captions or capture times differ and the merge picks none; `asset_not_stacked` when the asset is in no stack; `another_library` when faces and people are of different libraries, `person_exists` when a person has or had the id; `face_exists` when a face has or had the id, `place_taken` when the photo has another face at the place, `too_many_faces` when users drew 100 in the photo already, `face_not_drawn` when the frame to move is not one a user drew. Nothing changed */
             409: {
                 headers: {
                     [name: string]: unknown;

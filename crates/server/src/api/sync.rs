@@ -60,7 +60,7 @@ mod tests {
     use crate::api::people::tests::{first, photos};
     use crate::db;
     use crate::error::Error;
-    use crate::jobs::faces::tests::recognised;
+    use crate::jobs::faces::tests::{photo, recognised};
     use crate::testing::{Session, TestApp, TestResponse, request};
 
     const DAY: i64 = 24 * 60 * 60;
@@ -326,6 +326,49 @@ mod tests {
         }
         assert!(anna_mirror.faces.values().all(|face| face["personId"].is_string()), "only what users said is left");
         assert_eq!(ben_mirror.faces.len(), 0);
+    }
+
+    #[tokio::test]
+    async fn what_users_draw_and_dismiss_reaches_every_member() {
+        let app = TestApp::new();
+        let (anna, ben) = (app.sign_up("anna", false).await, app.sign_up("ben", false).await);
+        shared_with(&app, &anna, &[&ben]).await;
+        let dir = tempfile::tempdir().expect("directory");
+        let asset = photo(&app, &anna, dir.path(), &["red"]).await;
+        let private = photo(&app, &anna, dir.path(), &["red"]).await;
+        move_to(&app, &anna, &[asset], "shared").await;
+        let (face, own, person) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
+        let place = |left: f64| json!({ "left": left, "top": 0.25, "width": 0.125, "height": 0.25 });
+        let add =
+            |id: Uuid, asset: Uuid| json!({ "type": "addFace", "faceId": id, "assetId": asset, "place": place(0.5) });
+        let (mut mirror, mut undone) = (Mirror::default(), Value::Null);
+        let mut cursor = sync(&app, &ben, &mut mirror, None, 1000).await.0;
+
+        for (body, expected) in [
+            (Some(add(own, private)), json!(null)),
+            (Some(add(face, asset)), json!([0.5, null])),
+            (
+                Some(json!({ "type": "createPerson", "personId": person, "name": "Rosa",
+                    "faces": { "by": "ids", "faceIds": [face] } })),
+                json!([0.5, person]),
+            ),
+            (Some(json!({ "type": "moveFace", "faceId": face, "place": place(0.625) })), json!([0.625, person])),
+            (None, json!([0.5, person])),
+            (Some(json!({ "type": "dismissFace", "faceId": face })), json!(null)),
+            (None, json!([0.5, person])),
+        ] {
+            let body = body.unwrap_or_else(|| json!({ "type": "undoPeopleEdit", "commandId": undone }));
+            let applied = command(&app, &anna, &body).await;
+            assert_eq!(applied.status, StatusCode::OK, "{body}");
+            undone = applied.json()["id"].clone();
+            cursor = sync(&app, &ben, &mut mirror, Some(cursor), 1).await.0;
+
+            let shown = mirror.faces.get(&face.to_string());
+            let shown = shown.map_or(Value::Null, |face| json!([face["left"], face["personId"]]));
+            assert_eq!(shown, expected, "{body}");
+            assert_eq!(mirror, everything(&app, &ben).await, "{body}");
+            assert!(!mirror.faces.contains_key(&own.to_string()), "Anna's own photo is hers alone");
+        }
     }
 
     #[tokio::test]

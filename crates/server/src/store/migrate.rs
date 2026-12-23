@@ -51,6 +51,7 @@ pub(super) const MIGRATIONS: &[Migration] = &[
     migration!("0025_upload_library"),
     migration!("0026_backups"),
     migration!("0027_edits"),
+    migration!("0028_drawn_faces"),
 ];
 
 /// Brings the schema to `target` (at most `migrations.len()`), up or down one migration at a time.
@@ -200,6 +201,45 @@ mod tests {
         assert_eq!(rows(&conn, 22), before);
         assert_eq!(schema(&conn), schema(&database_at(22)));
         migrate_to(&mut conn, MIGRATIONS, 23).expect("up again");
+    }
+
+    #[test]
+    fn faces_get_frames_users_drew_and_go_back_to_be_looked_for_again() {
+        let after =
+            MIGRATIONS.iter().position(|migration| migration.name.ends_with("_drawn_faces")).expect("listed") + 1;
+        let mut conn = database_at(after - 1);
+        conn.execute_batch(
+            "INSERT INTO users (id, username, name, password_hash, is_admin, created_at, seq) \
+               VALUES ('u', 'anna', 'Anna', 'x', 1, 0, 1); \
+             INSERT INTO libraries (id, kind, owner_id, created_at, seq) VALUES ('l', 'personal', 'u', 0, 1); \
+             INSERT INTO assets (id, library_id, contributor_id, kind, camera_photo, created_at, seq) \
+               VALUES ('a', 'l', 'u', 'image', 1, 0, 2), ('b', 'l', 'u', 'image', 1, 0, 2); \
+             INSERT INTO people (id, library_id, name, created_at, seq) VALUES ('p', 'l', 'Ben', 0, 3); \
+             INSERT INTO faces (id, asset_id, library_id, \"left\", top, width, height, pixels, score, clarity, model, \
+                 vector, person_id, by_hand, created_at, seq) \
+               VALUES ('f', 'a', 'l', 0, 0, 1, 1, 90, 1, 20, 'm', x'01', 'p', 1, 0, 3); \
+             INSERT INTO face_scans (asset_id, model, created_at) VALUES ('a', 'm', 0), ('b', 'm', 0);",
+        )
+        .expect("a face");
+        let before = rows(&conn, after - 1);
+
+        migrate_to(&mut conn, MIGRATIONS, after).expect("up");
+        assert_eq!(conn.query_row("SELECT drawn FROM faces", [], |row| row.get(0)), Ok(0));
+        assert!(conn.execute("UPDATE faces SET model = ''", []).is_err(), "somebody found every face");
+        migrate_to(&mut conn, MIGRATIONS, after - 1).expect("down");
+        assert_eq!(rows(&conn, after - 1), before);
+
+        migrate_to(&mut conn, MIGRATIONS, after).expect("up again");
+        conn.execute_batch(
+            "INSERT INTO dismissed_faces (id, asset_id, \"left\", top, width, height, pixels, score, clarity, model, \
+               drawn, created_at) VALUES ('g', 'a', 0, 0, 1, 1, 1, 1, 1, 'm', 0, 0); \
+             UPDATE faces SET drawn = 1, model = '';",
+        )
+        .expect("frames");
+        migrate_to(&mut conn, MIGRATIONS, after - 1).expect("down");
+        let kept =
+            "SELECT (SELECT group_concat(id) FROM faces) || ' ' || (SELECT group_concat(asset_id) FROM face_scans)";
+        assert_eq!(conn.query_row(kept, [], |row| row.get::<_, String>(0)).expect("rows"), "f b");
     }
 
     #[test]

@@ -138,6 +138,9 @@ function affected(command: Command): QueryKey[] {
     case 'assignFaces':
     case 'rejectFaces':
     case 'keepPeopleApart':
+    case 'addFace':
+    case 'moveFace':
+    case 'dismissFace':
     case 'undoPeopleEdit':
       return [['people'], ['timeline'], ['assets']]
   }

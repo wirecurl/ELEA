@@ -8,7 +8,7 @@ import { m } from '@/paraglide/messages'
 import { type ApiCall, apiError, applied, commandsIn, json, mockApi } from '@/test/api'
 import { me, renderApp, shellApi } from '@/test/app'
 import { FakeEventSource } from '@/test/event-source'
-import { faceId, person } from '@/test/people'
+import { face, person } from '@/test/people'
 import { bucket, detail, entry, personal, shared, withLayoutWidth } from '@/test/timeline'
 
 let restoreWidth: () => void
@@ -97,10 +97,7 @@ describe('a memory', () => {
 
   it('names the people of its photos in the viewer', async () => {
     const anna = person(1, 'Anna')
-    const faces = [
-      { id: faceId(1), left: 0.1, top: 0.1, width: 0.1, height: 0.1, person: anna, suggestion: null },
-      { id: faceId(2), left: 0.4, top: 0.1, width: 0.1, height: 0.1, person: null, suggestion: null },
-    ]
+    const faces = [face(1, { person: anna }), face(2, { left: 0.4 })]
     memoryApi(() => three, {
       'GET /api/assets/a': () => json(200, detail(taken('a'), { faces })),
       'GET /api/people?scope=all': () => json(200, { enabled: true, people: [anna], suggestionCount: 0 }),

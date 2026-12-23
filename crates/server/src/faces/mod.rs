@@ -54,6 +54,8 @@ const TIMEOUT: Duration = Duration::from_secs(180);
 const CUT_AT_ONCE: usize = 2;
 /// Two boxes that overlap at least this much, as the shared part of all they cover, are the same face.
 const SAME_PLACE: f64 = 0.5;
+/// The same for a frame a user drew: people frame the whole head, the models from the forehead to the chin.
+const FRAMED: f64 = 0.25;
 
 /// A pair of models that finds faces and tells them apart.
 #[derive(Debug)]
@@ -94,10 +96,19 @@ impl Area {
 
 /// Which of `areas` is the same face as `area`: the one that overlaps it most, when it does enough.
 pub fn same_place(area: Area, areas: impl Iterator<Item = Area>) -> Option<usize> {
+    closest(area, areas, SAME_PLACE)
+}
+
+/// Which of `areas`, found by the models, is the face a user drew the frame `area` around.
+pub fn framed(area: Area, areas: impl Iterator<Item = Area>) -> Option<usize> {
+    closest(area, areas, FRAMED)
+}
+
+fn closest(area: Area, areas: impl Iterator<Item = Area>, least: f64) -> Option<usize> {
     areas
         .map(|other| area.overlap(other))
         .enumerate()
-        .filter(|(_, overlap)| *overlap >= SAME_PLACE)
+        .filter(|(_, overlap)| *overlap >= least)
         .max_by(|(_, a), (_, b)| a.total_cmp(b))
         .map(|(index, _)| index)
 }

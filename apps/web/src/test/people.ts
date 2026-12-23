@@ -1,4 +1,4 @@
-import type { PersonSummary } from '@/lib/api/schema.gen'
+import type { AssetFace, PersonSummary } from '@/lib/api/schema.gen'
 
 import { personal } from './timeline'
 
@@ -13,5 +13,18 @@ export const person = (n: number, name: string | null, extra: Partial<PersonSumm
   hidden: false,
   coverFaceId: faceId(n),
   photoCount: n,
+  ...extra,
+})
+
+/** A face the server found near the top left corner. */
+export const face = (n: number, extra: Partial<AssetFace> = {}): AssetFace => ({
+  id: faceId(n),
+  left: 0.1,
+  top: 0.1,
+  width: 0.1,
+  height: 0.1,
+  drawn: false,
+  person: null,
+  suggestion: null,
   ...extra,
 })

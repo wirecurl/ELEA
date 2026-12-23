@@ -68,14 +68,17 @@ mod tests {
             app.sql("INSERT INTO people_edit_people (edit_id, person_id, hidden) VALUES (?1, 'p', 0)", [id]).await;
             app.sql("INSERT INTO people_edit_rejections VALUES (?1, 'f', 'p', 1)", [id]).await;
             app.sql("INSERT INTO people_edit_apart VALUES (?1, 'p', 'q', 1)", [id]).await;
+            app.sql("INSERT INTO people_edit_places VALUES (?1, 'f', NULL, NULL, NULL, NULL, 0, 0, 1, 1)", [id]).await;
+            app.sql("INSERT INTO people_edit_former_people VALUES (?1, 'f', 'p', 1)", [id]).await;
         }
 
         run(app.state()).await.expect("prune");
 
         let left = "SELECT group_concat(id) FROM (SELECT id FROM people_edits UNION ALL \
             SELECT edit_id FROM people_edit_faces UNION ALL SELECT edit_id FROM people_edit_people UNION ALL \
-            SELECT edit_id FROM people_edit_rejections UNION ALL SELECT edit_id FROM people_edit_apart)";
-        assert_eq!(app.query_text(left).await, ["recent"; 5].join(","));
+            SELECT edit_id FROM people_edit_rejections UNION ALL SELECT edit_id FROM people_edit_apart \
+            UNION ALL SELECT edit_id FROM people_edit_places UNION ALL SELECT edit_id FROM people_edit_former_people)";
+        assert_eq!(app.query_text(left).await, ["recent"; 7].join(","));
     }
 
     #[tokio::test]

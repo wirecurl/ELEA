@@ -486,6 +486,14 @@ mod tests {
             [early.to_string()],
         )
         .await;
+        app.sql(
+            "INSERT INTO faces (id, asset_id, library_id, \"left\", top, width, height, pixels, score, clarity, model, \
+               drawn, person_id, by_hand, created_at, seq) \
+             SELECT '5ec2e700-0000-7000-8000-000000000003', id, library_id, 0, 0, 1, 1, 0, 0, 0, '', 1, \
+               '5ec2e700-0000-7000-8000-000000000001', 1, 0, 1 FROM assets WHERE id = ?1",
+            [late.to_string()],
+        )
+        .await;
         let album = album(&app, &anna, &[late, early]).await;
         let (_, token) = link(&app, &anna, album, &json!({})).await;
 

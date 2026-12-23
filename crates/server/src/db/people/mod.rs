@@ -1,7 +1,8 @@
 //! The people of a library.
 //!
 //! What users say about them stays: a face they gave to a person is marked `by_hand` and never moves on its own, a
-//! face they took from one is not given back, and people they told apart are not suggested as one again.
+//! face they took from one is not given back, and people they told apart are not suggested as one again. The frames they
+//! drew stay, and what they said is not a face does not come back.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -13,9 +14,11 @@ use super::{next_seq, uuid};
 use crate::error::Error;
 
 mod edits;
+mod frames;
 mod shown;
 
 pub use edits::{assign, create, keep_apart, merge, prune, reject, rename, set_cover, set_hidden, undo};
+pub use frames::{add, dismiss, move_to};
 pub use shown::{faces, get, list, suggestion_count, suggestions};
 
 /// How good a face looks: sure, large and sharp. Beyond 200 pixels size no longer helps.
@@ -125,13 +128,14 @@ pub(super) fn copy_into(conn: &Connection, pairs: &[(Uuid, Uuid)], library: Uuid
             let id = Uuid::now_v7();
             conn.execute(
                 "INSERT INTO faces (id, asset_id, library_id, \"left\", top, width, height, pixels, score, clarity, \
-                   model, vector, person_id, by_hand, pending, created_at, seq) \
+                   model, vector, person_id, by_hand, pending, drawn, created_at, seq) \
                  SELECT ?2, ?3, ?4, \"left\", top, width, height, pixels, score, clarity, model, vector, ?5, by_hand, \
-                   person_id IS NULL, ?6, ?7 FROM faces WHERE id = ?1",
+                   person_id IS NULL, drawn, ?6, ?7 FROM faces WHERE id = ?1",
                 (face.to_string(), id.to_string(), copy.to_string(), library.to_string(), counterpart, now, seq),
             )?;
             faces.insert(face, id);
         }
+        super::faces::copy_dismissed(conn, *original, *copy, now)?;
         conn.execute(
             "INSERT INTO face_scans (asset_id, model, created_at) \
              SELECT ?2, model, ?3 FROM face_scans WHERE asset_id = ?1",

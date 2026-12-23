@@ -3671,7 +3671,7 @@
             }
           },
           "400": {
-            "description": "`invalid_request`, `invalid_caption`, `invalid_album_name`, `invalid_person_name`, `invalid_capture_offset`, `invalid_location`, or `invalid_edit` when an edit's numbers are out of range or its crop reaches outside the photo; `invalid_capture_time` lists in `assetIds` the assets that would be shifted out of range. Nothing changed",
+            "description": "`invalid_request`, `invalid_caption`, `invalid_album_name`, `invalid_person_name`, `invalid_face_place`, `invalid_capture_offset`, `invalid_location`, or `invalid_edit` when an edit's numbers are out of range or its crop reaches outside the photo; `invalid_capture_time` lists in `assetIds` the assets that would be shifted out of range. Nothing changed",
             "content": {
               "application/json": {
                 "schema": {
@@ -3711,7 +3711,7 @@
             }
           },
           "409": {
-            "description": "`command_conflict`: another command has this id. `asset_trashed` lists in `assetIds` the assets in the trash, `asset_not_trashed` those not in it, `no_raw` those without a RAW to show, `no_capture_time` those without a capture time to change, `not_a_photo` the videos an edit names; `album_exists` when an album has the id; `duplicates_changed` when the group shows other assets than the merge names, `caption_conflict` or `capture_conflict` when captions or capture times differ and the merge picks none; `asset_not_stacked` when the asset is in no stack; `another_library` when faces and people are of different libraries, `person_exists` when a person has or had the id. Nothing changed",
+            "description": "`command_conflict`: another command has this id. `asset_trashed` lists in `assetIds` the assets in the trash, `asset_not_trashed` those not in it, `no_raw` those without a RAW to show, `no_capture_time` those without a capture time to change, `not_a_photo` the videos an edit or a face to add names; `album_exists` when an album has the id; `duplicates_changed` when the group shows other assets than the merge names, `caption_conflict` or `capture_conflict` when captions or capture times differ and the merge picks none; `asset_not_stacked` when the asset is in no stack; `another_library` when faces and people are of different libraries, `person_exists` when a person has or had the id; `face_exists` when a face has or had the id, `place_taken` when the photo has another face at the place, `too_many_faces` when users drew 100 in the photo already, `face_not_drawn` when the frame to move is not one a user drew. Nothing changed",
             "content": {
               "application/json": {
                 "schema": {
@@ -9931,7 +9931,7 @@
             "items": {
               "$ref": "#/components/schemas/AssetFace"
             },
-            "description": "The faces found in it, from left to right."
+            "description": "The faces in it, found by the server or drawn by users, from left to right."
           },
           "favourite": {
             "type": "boolean"
@@ -10079,9 +10079,14 @@
           "left",
           "top",
           "width",
-          "height"
+          "height",
+          "drawn"
         ],
         "properties": {
+          "drawn": {
+            "type": "boolean",
+            "description": "Whether a user drew the frame, so it can be moved."
+          },
           "height": {
             "type": "number",
             "format": "double"
@@ -11198,6 +11203,75 @@
           {
             "allOf": [
               {
+                "$ref": "#/components/schemas/FaceAddition",
+                "description": "Add a face the server did not find to a photo, under an id the client made (a UUIDv7). It is nobody's until a\ncommand above says whose it is, and becomes one with the face the server finds there later. Works while the\nserver looks for no faces. Can be undone."
+              },
+              {
+                "type": "object",
+                "required": [
+                  "type"
+                ],
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "enum": [
+                      "addFace"
+                    ]
+                  }
+                }
+              }
+            ],
+            "description": "Add a face the server did not find to a photo, under an id the client made (a UUIDv7). It is nobody's until a\ncommand above says whose it is, and becomes one with the face the server finds there later. Works while the\nserver looks for no faces. Can be undone."
+          },
+          {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/FaceMove",
+                "description": "Move or resize the frame of a face that a user drew. Can be undone."
+              },
+              {
+                "type": "object",
+                "required": [
+                  "type"
+                ],
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "enum": [
+                      "moveFace"
+                    ]
+                  }
+                }
+              }
+            ],
+            "description": "Move or resize the frame of a face that a user drew. Can be undone."
+          },
+          {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/FaceDismissal",
+                "description": "Say that something is not a face. The server does not find it at that place again. Can be undone."
+              },
+              {
+                "type": "object",
+                "required": [
+                  "type"
+                ],
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "enum": [
+                      "dismissFace"
+                    ]
+                  }
+                }
+              }
+            ],
+            "description": "Say that something is not a face. The server does not find it at that place again. Can be undone."
+          },
+          {
+            "allOf": [
+              {
                 "$ref": "#/components/schemas/PeopleEdit",
                 "description": "Undo what one of the user's commands above that can be changed about faces and people, except where somebody\nchanged it again since. Possible for 30 days, once."
               },
@@ -12302,6 +12376,41 @@
           }
         }
       },
+      "FaceAddition": {
+        "type": "object",
+        "required": [
+          "faceId",
+          "assetId",
+          "place"
+        ],
+        "properties": {
+          "assetId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "faceId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "place": {
+            "$ref": "#/components/schemas/FacePlace"
+          }
+        },
+        "additionalProperties": false
+      },
+      "FaceDismissal": {
+        "type": "object",
+        "required": [
+          "faceId"
+        ],
+        "properties": {
+          "faceId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "additionalProperties": false
+      },
       "FaceIds": {
         "type": "object",
         "required": [
@@ -12315,6 +12424,23 @@
               "format": "uuid"
             },
             "description": "1 to 1000."
+          }
+        },
+        "additionalProperties": false
+      },
+      "FaceMove": {
+        "type": "object",
+        "required": [
+          "faceId",
+          "place"
+        ],
+        "properties": {
+          "faceId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "place": {
+            "$ref": "#/components/schemas/FacePlace"
           }
         },
         "additionalProperties": false
@@ -12341,6 +12467,35 @@
             ]
           }
         }
+      },
+      "FacePlace": {
+        "type": "object",
+        "description": "Where a face is, in fractions of the photo's width and height as displayed. It lies within the photo, and each side\nis at least 0.005.",
+        "required": [
+          "left",
+          "top",
+          "width",
+          "height"
+        ],
+        "properties": {
+          "height": {
+            "type": "number",
+            "format": "double"
+          },
+          "left": {
+            "type": "number",
+            "format": "double"
+          },
+          "top": {
+            "type": "number",
+            "format": "double"
+          },
+          "width": {
+            "type": "number",
+            "format": "double"
+          }
+        },
+        "additionalProperties": false
       },
       "FaceRecognition": {
         "type": "object",

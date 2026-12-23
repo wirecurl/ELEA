@@ -75,6 +75,7 @@ pub(crate) mod tests {
     use crate::api::libraries::tests::leave;
     use crate::api::people::tests::photos;
     use crate::api::{asset, command, move_to, shared_with};
+    use crate::jobs::faces::tests::recognised;
     use crate::testing::{Session, TestApp, request};
 
     /// An open group of `kind` in the library of `assets[0]` holding the assets.
@@ -590,6 +591,58 @@ pub(crate) mod tests {
         assert_eq!((&faces[0]["person"]["name"], &faces[1]["person"]), (&json!("Anna"), &json!(null)));
         let cover = app.query_text("SELECT cover_face_id FROM people").await;
         assert_eq!(json!(cover), faces[0]["id"], "the copy is in the trash");
+    }
+
+    #[tokio::test]
+    async fn a_merge_keeps_the_frames_users_drew_and_what_they_said_is_no_face() {
+        let app = TestApp::new();
+        app.turn_faces_on().await;
+        let anna = app.sign_up("anna", false).await;
+        let dir = tempfile::tempdir().expect("directory");
+        let copy = photos(&app, &anna, dir.path(), &["red", "lime", "yellow"], 1).await[0];
+        let kept = photos(&app, &anna, dir.path(), &["red", "lime", "yellow"], 1).await[0];
+        let run = async |body: Value| assert_eq!(command(&app, &anna, &body).await.status, StatusCode::OK, "{body}");
+        let add = |face: Uuid, asset: Uuid, place: &Value| json!({ "type": "addFace", "faceId": face, "assetId": asset, "place": place });
+        let name = |face: &Value, name: &str| {
+            json!({ "type": "createPerson", "personId": Uuid::now_v7(), "name": name,
+            "faces": { "by": "ids", "faceIds": [face] } })
+        };
+        let faces = shown(&app, &anna, copy).await["faces"].clone();
+        let own = shown(&app, &anna, kept).await["faces"].clone();
+        for face in [&faces[0], &faces[1]] {
+            run(json!({ "type": "dismissFace", "faceId": face["id"] })).await;
+        }
+        run(name(&own[1]["id"], "Lea")).await;
+        let (ben, carl, nobody) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
+        run(add(ben, copy, &json!({ "left": 0.7, "top": 0.1, "width": 0.1, "height": 0.2 }))).await;
+        run(name(&json!(ben), "Ben")).await;
+        run(add(nobody, copy, &json!({ "left": 0.85, "top": 0.1, "width": 0.1, "height": 0.2 }))).await;
+        // The whole head around the third face, which the kept photo shows as well.
+        let (left, width) = (faces[2]["left"].as_f64().expect("left"), faces[2]["width"].as_f64().expect("width"));
+        let head = json!({ "left": left - width * 0.2, "top": 0.2, "width": width * 1.4, "height": 0.42 });
+        run(add(carl, copy, &head)).await;
+        run(name(&json!(carl), "Carl")).await;
+        file(&app, kept, 2_000_000, "image/heic", (4032, 3024)).await;
+        let id = group(&app, "similar", &[copy, kept]).await;
+
+        assert_eq!(merge(&app, &anna, json!({ "groupId": id, "assetIds": [copy, kept] })).await.0, StatusCode::OK);
+
+        let after = shown(&app, &anna, kept).await["faces"].clone();
+        let after: Vec<(&Value, &Value)> =
+            after.as_array().expect("faces").iter().map(|face| (&face["person"]["name"], &face["drawn"])).collect();
+        assert_eq!(
+            after,
+            [
+                (&json!("Lea"), &json!(false)),
+                (&json!("Carl"), &json!(false)),
+                (&json!("Ben"), &json!(true)),
+                (&json!(null), &json!(true))
+            ],
+            "the red face goes, and what was said about the kept photo stays"
+        );
+        app.sql("DELETE FROM face_scans", []).await;
+        recognised(&app).await;
+        assert_eq!(shown(&app, &anna, kept).await["faces"].as_array().map(Vec::len), Some(4), "nor is it found again");
     }
 
     #[tokio::test]

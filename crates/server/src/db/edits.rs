@@ -156,7 +156,7 @@ pub fn take_over(conn: &Connection, kept: Uuid, others: &[Uuid]) -> rusqlite::Re
 }
 
 /// Refuses with `not_a_photo` when some of the assets are videos.
-fn check_photos(conn: &Connection, assets: &[Uuid]) -> Result<(), Error> {
+pub(super) fn check_photos(conn: &Connection, assets: &[Uuid]) -> Result<(), Error> {
     let mut statement = conn.prepare("SELECT kind = 'image' FROM assets WHERE id = ?1")?;
     let mut others = Vec::new();
     for asset in assets {

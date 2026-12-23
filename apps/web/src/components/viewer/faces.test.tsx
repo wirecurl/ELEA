@@ -5,7 +5,7 @@ import type { AssetFace } from '@/lib/api/schema.gen'
 import { m } from '@/paraglide/messages'
 import { applied, commandsIn, json, mockApi } from '@/test/api'
 import { me, renderApp, shellApi } from '@/test/app'
-import { faceId, person } from '@/test/people'
+import { face, faceId, person } from '@/test/people'
 import { bucket, detail, entry, personal } from '@/test/timeline'
 
 afterEach(() => {
@@ -14,16 +14,6 @@ afterEach(() => {
 
 const [anna, ben, group] = [person(1, 'Anna'), person(2, 'Ben'), person(3, null)]
 const refTo = ({ id, name, hidden }: typeof anna) => ({ id, name, hidden })
-const face = (n: number, extra: Partial<AssetFace> = {}): AssetFace => ({
-  id: faceId(n),
-  left: 0.1,
-  top: 0.1,
-  width: 0.1,
-  height: 0.1,
-  person: null,
-  suggestion: null,
-  ...extra,
-})
 
 async function openInfo(faces: AssetFace[]) {
   const photo = entry('a', '2024-06')

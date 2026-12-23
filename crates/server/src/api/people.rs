@@ -162,11 +162,12 @@ pub(super) async fn face_thumbnail(
         async { found.await?.ok_or_else(|| Error::not_found("face_not_found")) }
     };
     let (asset, area, turn) = place().await?;
-    let path = state.derived().face_path(asset, id, turn);
+    let path = state.derived().face_path(asset, id, area, turn);
     if !tokio::fs::try_exists(&path).await.map_err(Error::internal)? {
         let preview = state.derived().path(asset, Rendition::Preview);
         match state.faces().cut_out(preview, area, turn, path.clone()).await {
-            Ok(()) => {}
+            // One left behind would be older than what clients hold once its frame is moved back.
+            Ok(()) => state.derived().remove_other_cut_outs(asset, id, &path).await.map_err(Error::internal)?,
             Err(CutError::Missing) => return Err(render(&state, Job::Derive(Derive { asset })).await?),
             Err(error) => {
                 tracing::warn!(%asset, face = %id, %error, "cannot cut out a face");
@@ -186,6 +187,9 @@ pub(super) async fn face_thumbnail(
 }
 
 #[cfg(test)]
+mod frame_tests;
+
+#[cfg(test)]
 pub(crate) mod tests {
     use std::path::Path;
 
@@ -197,7 +201,6 @@ pub(crate) mod tests {
     use crate::api::timeline::tests::{MAY, add, ids_in, stack};
     use crate::api::{command, move_to, shared_with};
     use crate::error::Error;
-    use crate::faces::Turn;
     use crate::jobs::faces::tests::{people_of, photo, recognised};
     use crate::jobs::search::tests::indexed;
     use crate::jobs::{Job, run_now};
@@ -210,7 +213,7 @@ pub(crate) mod tests {
     }
 
     /// The people of `scope` as id, name, hidden and number of photos.
-    async fn list(app: &TestApp, session: &Session, scope: &str) -> Vec<(Uuid, Option<String>, bool, u64)> {
+    pub(super) async fn list(app: &TestApp, session: &Session, scope: &str) -> Vec<(Uuid, Option<String>, bool, u64)> {
         let response = get(app, session, &format!("/api/people?scope={scope}")).await;
         assert_eq!(response.status, StatusCode::OK, "{:?}", response.body);
         let person = |person: &Value| {
@@ -224,18 +227,18 @@ pub(crate) mod tests {
         response.json()["people"].as_array().expect("people").iter().map(person).collect()
     }
 
-    fn id_of(value: &Value) -> Uuid {
+    pub(super) fn id_of(value: &Value) -> Uuid {
         value["id"].as_str().expect("an id").parse().expect("a uuid")
     }
 
-    async fn run(app: &TestApp, session: &Session, body: &Value) -> Uuid {
+    pub(super) async fn run(app: &TestApp, session: &Session, body: &Value) -> Uuid {
         let id = Uuid::now_v7();
         let response = command_with(app, session, id, body).await;
         assert_eq!(response.status, StatusCode::OK, "{body}: {:?}", response.body);
         id
     }
 
-    async fn refusal(app: &TestApp, session: &Session, body: &Value) -> (StatusCode, String) {
+    pub(super) async fn refusal(app: &TestApp, session: &Session, body: &Value) -> (StatusCode, String) {
         let response = command(app, session, body).await;
         assert_ne!(response.status, StatusCode::OK, "{body}");
         (response.status, response.error())
@@ -262,12 +265,12 @@ pub(crate) mod tests {
         people_of(app, asset).await.into_iter().next().flatten().map(|id| id.parse().expect("a uuid"))
     }
 
-    async fn faces_in(app: &TestApp, session: &Session, asset: Uuid) -> Vec<Uuid> {
+    pub(super) async fn faces_in(app: &TestApp, session: &Session, asset: Uuid) -> Vec<Uuid> {
         shown(app, session, asset).await["faces"].as_array().expect("faces").iter().map(id_of).collect()
     }
 
     /// Everything users can say about people, to compare before and after.
-    async fn decisions(app: &TestApp) -> Vec<String> {
+    pub(super) async fn decisions(app: &TestApp) -> Vec<String> {
         let queries = [
             "SELECT json_array('face', id, person_id, by_hand, suggested_person_id) FROM faces ORDER BY id",
             "SELECT json_array('person', id, name, hidden, chosen_cover_face_id, cover_face_id) FROM people ORDER BY id",
@@ -771,11 +774,8 @@ pub(crate) mod tests {
         let red = photos(&app, &anna, dir.path(), &["red"], 2).await;
         let (face, other) = (faces_in(&app, &anna, red[0]).await[0], faces_in(&app, &anna, red[1]).await[0]);
         let (uri, other_uri) = (format!("/api/faces/{face}/thumbnail"), format!("/api/faces/{other}/thumbnail"));
-        let (cut, other_cut) = (
-            app.state().derived().face_path(red[0], face, Turn::default()),
-            app.state().derived().face_path(red[1], other, Turn::default()),
-        );
-        assert!(!cut.exists());
+        let cut_outs = |asset| std::fs::read_dir(app.state().derived().faces_dir(asset)).map_or(0, Iterator::count);
+        assert_eq!(cut_outs(red[0]), 0);
 
         let response = get(&app, &anna, &uri).await;
 
@@ -785,19 +785,19 @@ pub(crate) mod tests {
         );
         assert_eq!(response.headers[header::CACHE_CONTROL], "private, no-cache");
         assert_eq!(image::load_from_memory(&response.body).map(|image| image.width()).ok(), Some(256));
-        assert!(cut.exists());
+        assert_eq!(cut_outs(red[0]), 1);
         assert_eq!(get(&app, &anna, &other_uri).await.status, StatusCode::OK);
 
         std::fs::remove_file(app.state().derived().path(red[1], crate::derived::Rendition::Preview)).expect("removed");
         assert_eq!(get(&app, &anna, &other_uri).await.status, StatusCode::OK, "it is kept");
-        std::fs::remove_file(&other_cut).expect("removed");
+        std::fs::remove_dir_all(app.state().derived().faces_dir(red[1])).expect("removed");
         assert_eq!(get(&app, &anna, &other_uri).await.error(), "not_ready");
 
         for body in ["trash", "deletePermanently"] {
             command(&app, &anna, &json!({ "type": body, "assetIds": [red[0]] })).await;
         }
         run_now(app.state(), Job::RemoveFiles).await.expect("purged");
-        assert!(!cut.exists());
+        assert_eq!(cut_outs(red[0]), 0);
         assert_eq!(get(&app, &anna, &uri).await.error(), "face_not_found");
     }
 }

@@ -11,7 +11,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use elea_media::{Clip, Media, Probe};
 use uuid::Uuid;
 
-use crate::faces::Turn;
+use crate::faces::{Area, Turn};
 use crate::storage::Sha256;
 
 const THUMBNAIL: &str = "thumbnail.jpg";
@@ -100,7 +100,7 @@ impl Derived {
 
     /// Removes the pictures of the asset's edits under the ids that `which` picks.
     pub async fn remove_edited(&self, asset: Uuid, which: impl Fn(Uuid) -> bool) -> io::Result<()> {
-        self.remove(asset, |name| {
+        remove(&self.asset_dir(asset), |name| {
             name.strip_prefix(EDITED_PREFIX)
                 .and_then(|rest| rest.rsplit_once('-'))
                 .and_then(|(id, _)| id.parse().ok())
@@ -122,13 +122,20 @@ impl Derived {
         self.all_faces_dir().join(&id[id.len() - 2..]).join(asset.to_string())
     }
 
+    /// The cut-out of a face at `place` of the asset; a frame that moves gets another file, as does one whose photo is turned.
     #[must_use]
-    pub fn face_path(&self, asset: Uuid, face: Uuid, turn: Turn) -> PathBuf {
-        let turned = match turn {
-            Turn { mirrored: false, quarters: 0 } => String::new(),
-            Turn { mirrored, quarters } => format!("-{}{quarters}", if mirrored { "m" } else { "" }),
-        };
-        self.faces_dir(asset).join(format!("{face}{turned}.jpg"))
+    pub fn face_path(&self, asset: Uuid, face: Uuid, place: Area, turn: Turn) -> PathBuf {
+        let Area { left, top, width, height } = place;
+        let Turn { mirrored, quarters } = turn;
+        let mirrored = if mirrored { "m" } else { "" };
+        self.faces_dir(asset).join(format!("{face}-{left:.4}-{top:.4}-{width:.4}-{height:.4}-{mirrored}{quarters}.jpg"))
+    }
+
+    /// Removes the cut-outs of the face other than `keep`.
+    pub async fn remove_other_cut_outs(&self, asset: Uuid, face: Uuid, keep: &Path) -> io::Result<()> {
+        let face = face.to_string();
+        let other = |name: &str| name.starts_with(&face) && keep.file_name() != Some(name.as_ref());
+        remove(&self.faces_dir(asset), other).await
     }
 
     /// The cached tiles of the map.
@@ -146,25 +153,26 @@ impl Derived {
 
     /// Removes the asset's transcodes other than `keep`.
     pub async fn remove_other_transcodes(&self, asset: Uuid, keep: &Path) -> io::Result<()> {
-        self.remove(asset, |name| name.starts_with(TRANSCODE_PREFIX) && keep.file_name() != Some(name.as_ref())).await
+        let other = |name: &str| name.starts_with(TRANSCODE_PREFIX) && keep.file_name() != Some(name.as_ref());
+        remove(&self.asset_dir(asset), other).await
     }
+}
 
-    /// Removes the asset's derived files whose names `which` picks.
-    async fn remove(&self, asset: Uuid, which: impl Fn(&str) -> bool) -> io::Result<()> {
-        let mut entries = match tokio::fs::read_dir(self.asset_dir(asset)).await {
-            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
-            entries => entries?,
-        };
-        while let Some(entry) = entries.next_entry().await? {
-            if entry.file_name().to_str().is_some_and(&which) {
-                match tokio::fs::remove_file(entry.path()).await {
-                    Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error),
-                    _ => {}
-                }
+/// Removes the files in `dir` whose names `which` picks.
+async fn remove(dir: &Path, which: impl Fn(&str) -> bool) -> io::Result<()> {
+    let mut entries = match tokio::fs::read_dir(dir).await {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
+        entries => entries?,
+    };
+    while let Some(entry) = entries.next_entry().await? {
+        if entry.file_name().to_str().is_some_and(&which) {
+            match tokio::fs::remove_file(entry.path()).await {
+                Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error),
+                _ => {}
             }
         }
-        Ok(())
     }
+    Ok(())
 }
 
 /// ffprobe's findings by the hash of the video, so the many range requests of one playback run it once. A hash names

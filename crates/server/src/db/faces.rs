@@ -9,13 +9,14 @@ use uuid::Uuid;
 use super::assets::optional_uuid;
 use super::{next_seq, people, unsigned, uuid};
 use crate::faces::group::{self, Found, Moment, Rules};
-use crate::faces::{Area, Detected, Turn, same_place};
+use crate::faces::{Area, Detected, Turn, framed, same_place};
 
 /// How many of a person's faces the grouping compares others with, spread over the years the person was photographed.
 const SPOKESMEN: u32 = 64;
 
-/// Whether a user had a say about face `f`: they gave it a person, here or in a library it left, or refused one.
-const TOUCHED: &str = "(f.by_hand = 1 \
+/// Whether a user had a say about face `f`: they drew its frame, gave it a person, here or in a library it left, or
+/// refused one.
+const TOUCHED: &str = "(f.by_hand = 1 OR f.drawn = 1 \
     OR EXISTS (SELECT 1 FROM face_rejections r WHERE r.face_id = f.id) \
     OR EXISTS (SELECT 1 FROM face_former_people h WHERE h.face_id = f.id AND h.by_hand = 1))";
 
@@ -64,12 +65,26 @@ struct Known {
     id: Uuid,
     place: Area,
     vector: Option<Vec<i8>>,
+    drawn: bool,
     touched: bool,
 }
 
+/// What users said is not a face.
+struct Dismissed {
+    place: Area,
+    drawn: bool,
+}
+
+impl Dismissed {
+    fn is_at(&self, place: Area) -> bool {
+        let same = if self.drawn { framed } else { same_place };
+        same(self.place, std::iter::once(place)).is_some()
+    }
+}
+
 /// Stores the faces `model` found in `asset` while it showed the picture with `thumbhash`; one that shows another by
-/// now is looked at again. A face that was there before keeps its id and person; one that is not found again goes
-/// unless a user had a say about it.
+/// now is looked at again. A face that was there before keeps its id and person, and a frame a user drew also its place;
+/// one that is not found again goes unless a user had a say about it.
 pub fn record(
     conn: &Connection,
     model: &str,
@@ -94,6 +109,9 @@ pub fn record(
             None => new.push(face),
         }
     }
+    let dismissed = dismissed(conn, asset)?;
+    new.retain(|face| !dismissed.iter().any(|dismissed| dismissed.is_at(face.place)));
+    same.extend(in_frames(&mut known, &mut new));
     // An edit such as a crop moves the faces within the photo; the same person is hardly in it twice.
     new.retain(|face| {
         let alike = |known: &Known| known.vector.as_ref().is_some_and(|vector| group::alike(vector, &face.vector));
@@ -113,7 +131,8 @@ pub fn record(
     }
     for (face_id, face) in same {
         conn.execute(
-            "UPDATE faces SET \"left\" = ?2, top = ?3, width = ?4, height = ?5, pixels = ?6, score = ?7, clarity = ?8, \
+            "UPDATE faces SET \"left\" = iif(drawn, \"left\", ?2), top = iif(drawn, top, ?3), \
+               width = iif(drawn, width, ?4), height = iif(drawn, height, ?5), pixels = ?6, score = ?7, clarity = ?8, \
                model = ?9, vector = ?10, pending = 1, seq = ?11 WHERE id = ?1",
             (
                 face_id.to_string(),
@@ -135,21 +154,74 @@ pub fn record(
         if face.touched {
             conn.execute("UPDATE faces SET vector = NULL WHERE id = ?1", [face.id.to_string()])?;
         } else {
-            left.extend(remove(conn, face.id)?);
-            conn.execute(
-                "INSERT INTO face_departures (face_id, library_id, seq, created_at) VALUES (?1, ?2, ?3, ?4)",
-                (face.id.to_string(), &library, seq, now),
-            )?;
+            left.extend(take_away(conn, face.id, &library, seq, now)?);
         }
     }
     people::settle(conn, left, now)?;
     looked_at(conn, model, asset, now)
 }
 
+/// Takes out of both the frames users drew and the one of `new` within each, and returns them as pairs. A frame around
+/// several faces is of none of them: its person would get the looks of somebody else.
+fn in_frames<'a>(known: &mut Vec<Known>, new: &mut Vec<&'a Detected>) -> Vec<(Uuid, &'a Detected)> {
+    let drawn: Vec<(Uuid, Area)> = known.iter().filter(|face| face.drawn).map(|face| (face.id, face.place)).collect();
+    let mut within: HashMap<Uuid, Vec<&'a Detected>> = HashMap::new();
+    for face in new.iter() {
+        if let Some(index) = framed(face.place, drawn.iter().map(|(_, place)| *place)) {
+            within.entry(drawn[index].0).or_default().push(face);
+        }
+    }
+    let pairs: Vec<_> = within
+        .into_iter()
+        .filter_map(|(frame, faces)| match faces[..] {
+            [face] => Some((frame, face)),
+            _ => None,
+        })
+        .collect();
+    known.retain(|known| !pairs.iter().any(|(frame, _)| *frame == known.id));
+    new.retain(|new| !pairs.iter().any(|(_, face)| std::ptr::eq(*face, *new)));
+    pairs
+}
+
+/// The places in an asset the server does not store a face at.
+fn dismissed(conn: &Connection, asset: Uuid) -> rusqlite::Result<Vec<Dismissed>> {
+    let mut statement = conn.prepare(
+        "SELECT \"left\", top, width, height, drawn FROM dismissed_faces WHERE asset_id = ?1 AND model <> ''",
+    )?;
+    statement
+        .query_map([asset.to_string()], |row| Ok(Dismissed { place: area(row, 0)?, drawn: row.get(4)? }))?
+        .collect()
+}
+
+/// Copies what users said is not a face in `original` to `copy`, where `original` has the same picture.
+pub(super) fn copy_dismissed(conn: &Connection, original: Uuid, copy: Uuid, now: i64) -> rusqlite::Result<()> {
+    let known = dismissed(conn, copy)?;
+    let mut statement = conn.prepare(
+        "SELECT id, \"left\", top, width, height FROM dismissed_faces WHERE asset_id = ?1 AND model <> '' ORDER BY id",
+    )?;
+    let faces: Vec<(String, Area)> = statement
+        .query_map([original.to_string()], |row| Ok((row.get(0)?, area(row, 1)?)))?
+        .collect::<Result<_, _>>()?;
+    for (face, place) in faces {
+        if known.iter().any(|known| known.is_at(place)) {
+            continue;
+        }
+        conn.execute(
+            "INSERT INTO dismissed_faces (id, asset_id, \"left\", top, width, height, pixels, score, clarity, model, \
+               drawn, created_at) \
+             SELECT ?2, ?3, \"left\", top, width, height, pixels, score, clarity, model, drawn, ?4 \
+             FROM dismissed_faces WHERE id = ?1",
+            (face, Uuid::now_v7().to_string(), copy.to_string(), now),
+        )?;
+    }
+    Ok(())
+}
+
 /// The faces of an asset, with the vectors `model` made.
 fn known(conn: &Connection, model: &str, asset: Uuid) -> rusqlite::Result<Vec<Known>> {
     let mut statement = conn.prepare(&format!(
-        "SELECT f.id, f.\"left\", f.top, f.width, f.height, iif(f.model = ?2, f.vector, NULL), {TOUCHED} \
+        "SELECT f.id, f.\"left\", f.top, f.width, f.height, iif(f.model = ?2, f.vector, NULL), f.drawn, \
+           {TOUCHED} \
          FROM faces f WHERE f.asset_id = ?1 ORDER BY f.id"
     ))?;
     statement
@@ -159,14 +231,15 @@ fn known(conn: &Connection, model: &str, asset: Uuid) -> rusqlite::Result<Vec<Kn
                 id: uuid(row, 0)?,
                 place: area(row, 1)?,
                 vector: vector.map(|bytes| values(&bytes)),
-                touched: row.get(6)?,
+                drawn: row.get(6)?,
+                touched: row.get(7)?,
             })
         })?
         .collect()
 }
 
 /// The place of a face from the four columns starting at `index`.
-fn area(row: &Row<'_>, index: usize) -> rusqlite::Result<Area> {
+pub(super) fn area(row: &Row<'_>, index: usize) -> rusqlite::Result<Area> {
     Ok(Area {
         left: row.get(index)?,
         top: row.get(index + 1)?,
@@ -196,6 +269,22 @@ fn remove(conn: &Connection, face: Uuid) -> rusqlite::Result<Option<Uuid>> {
     conn.query_row("DELETE FROM faces WHERE id = ?1 RETURNING person_id", [&id], |row| optional_uuid(row, 0))
 }
 
+/// Deletes a face of `library`, tells its members and returns whose it was.
+pub(super) fn take_away(
+    conn: &Connection,
+    face: Uuid,
+    library: &str,
+    seq: i64,
+    now: i64,
+) -> rusqlite::Result<Option<Uuid>> {
+    let person = remove(conn, face)?;
+    conn.execute(
+        "INSERT INTO face_departures (face_id, library_id, seq, created_at) VALUES (?1, ?2, ?3, ?4)",
+        (face.to_string(), library, seq, now),
+    )?;
+    Ok(person)
+}
+
 /// Has the faces of `asset` looked for again, as when it shows another picture.
 pub fn rescan(conn: &Connection, asset: Uuid) -> rusqlite::Result<()> {
     conn.execute("DELETE FROM face_scans WHERE asset_id = ?1", [asset.to_string()])?;
@@ -211,6 +300,7 @@ pub(super) fn forget(conn: &Connection, asset: Uuid, now: i64) -> rusqlite::Resu
     for face in faces {
         left.extend(remove(conn, face)?);
     }
+    conn.execute("DELETE FROM dismissed_faces WHERE asset_id = ?1", [asset.to_string()])?;
     people::settle(conn, left, now)
 }
 
@@ -263,49 +353,98 @@ pub(super) fn trash_changed(conn: &Connection, assets: &[Uuid], now: i64) -> rus
     people::settle(conn, people::shown_in(conn, assets)?, now)
 }
 
-/// `kept` takes over who users said the faces of `others` are, copies of its photo that go to the trash, where nobody
-/// said who its own face at the same place is.
+/// A face as [`take_over`] compares it.
+struct Said {
+    id: Uuid,
+    place: Area,
+    person: Option<Uuid>,
+    by_hand: bool,
+    drawn: bool,
+}
+
+/// `kept` takes over what users said about the faces of `others`, copies of its photo that go to the trash, where
+/// nobody said anything about its own face at the same place: who it is, a frame they drew, and that it is none.
 pub(super) fn take_over(conn: &Connection, kept: Uuid, others: &[Uuid], now: i64) -> rusqlite::Result<()> {
     // Only within a library: the people of another one stay there.
     let mut statement = conn.prepare(
-        "SELECT f.id, f.\"left\", f.top, f.width, f.height, f.person_id FROM faces f \
-         WHERE f.asset_id = ?1 AND f.by_hand = ?2 AND f.library_id = (SELECT library_id FROM assets WHERE id = ?3) \
-         ORDER BY f.id",
+        "SELECT f.id, f.\"left\", f.top, f.width, f.height, f.person_id, f.by_hand, f.drawn FROM faces f \
+         WHERE f.asset_id = ?1 AND f.library_id = (SELECT library_id FROM assets WHERE id = ?2) ORDER BY f.id",
     )?;
-    let mut faces = |asset: Uuid, by_hand: bool| -> rusqlite::Result<Vec<(Uuid, Area, Option<Uuid>)>> {
+    let mut faces = |asset: Uuid| -> rusqlite::Result<Vec<Said>> {
         statement
-            .query_map((asset.to_string(), by_hand, kept.to_string()), |row| {
-                Ok((uuid(row, 0)?, area(row, 1)?, optional_uuid(row, 5)?))
+            .query_map((asset.to_string(), kept.to_string()), |row| {
+                Ok(Said {
+                    id: uuid(row, 0)?,
+                    place: area(row, 1)?,
+                    person: optional_uuid(row, 5)?,
+                    by_hand: row.get(6)?,
+                    drawn: row.get(7)?,
+                })
             })?
             .collect()
     };
-    let mut open = faces(kept, false)?;
+    let mut own = faces(kept)?;
     let mut touched = BTreeSet::new();
     for &other in others {
-        for (_, place, person) in faces(other, true)? {
-            let (Some(person), Some(index)) = (person, same_place(place, open.iter().map(|(_, place, _)| *place)))
-            else {
-                continue;
-            };
-            let (face, _, before) = open.swap_remove(index);
-            conn.execute(
-                "UPDATE faces SET person_id = ?2, by_hand = 1, suggested_person_id = NULL, pending = 1, seq = ?3 \
-                 WHERE id = ?1",
-                (face.to_string(), person.to_string(), next_seq(conn)?),
-            )?;
-            conn.execute(
-                "DELETE FROM face_rejections WHERE face_id = ?1 AND person_id = ?2",
-                (face.to_string(), person.to_string()),
-            )?;
-            touched.extend(before);
-            touched.insert(person);
+        for face in faces(other)?.into_iter().filter(|face| face.by_hand || face.drawn) {
+            let same = if face.drawn { framed } else { same_place };
+            let person = face.person.filter(|_| face.by_hand);
+            if let Some(index) = same(face.place, own.iter().map(|own| own.place)) {
+                if let Some(person) = person.filter(|_| !own[index].by_hand) {
+                    touched.extend(own[index].person.replace(person));
+                    touched.insert(person);
+                    own[index].by_hand = true;
+                    give(conn, own[index].id, person)?;
+                }
+            } else if face.drawn && (person.is_none() || own.iter().all(|own| own.person != person)) {
+                let id = Uuid::now_v7();
+                copy_drawn(conn, &face, id, kept, now)?;
+                touched.extend(person);
+                own.push(Said { id, person, ..face });
+            }
+        }
+    }
+    for &other in others {
+        copy_dismissed(conn, other, kept, now)?;
+    }
+    let dismissed = dismissed(conn, kept)?;
+    for face in own.iter().filter(|own| !own.by_hand && !own.drawn) {
+        if dismissed.iter().any(|dismissed| dismissed.is_at(face.place)) {
+            let library: String =
+                conn.query_row("SELECT library_id FROM faces WHERE id = ?1", [face.id.to_string()], |row| row.get(0))?;
+            touched.extend(take_away(conn, face.id, &library, next_seq(conn)?, now)?);
         }
     }
     people::settle(conn, touched, now)
 }
 
+fn give(conn: &Connection, face: Uuid, person: Uuid) -> rusqlite::Result<()> {
+    conn.execute(
+        "UPDATE faces SET person_id = ?2, by_hand = 1, suggested_person_id = NULL, pending = 1, seq = ?3 WHERE id = ?1",
+        (face.to_string(), person.to_string(), next_seq(conn)?),
+    )?;
+    conn.execute(
+        "DELETE FROM face_rejections WHERE face_id = ?1 AND person_id = ?2",
+        (face.to_string(), person.to_string()),
+    )?;
+    Ok(())
+}
+
+/// Copies the frame of `face` to `asset` of the same library, with the person a user gave it.
+fn copy_drawn(conn: &Connection, face: &Said, id: Uuid, asset: Uuid, now: i64) -> rusqlite::Result<()> {
+    conn.execute(
+        "INSERT INTO faces (id, asset_id, library_id, \"left\", top, width, height, pixels, score, clarity, model, \
+           person_id, by_hand, drawn, created_at, seq) \
+         SELECT ?2, ?3, library_id, \"left\", top, width, height, 0, 0, 0, '', iif(by_hand, person_id, NULL), by_hand, 1, \
+           ?4, ?5 FROM faces WHERE id = ?1",
+        (face.id.to_string(), id.to_string(), asset.to_string(), now, next_seq(conn)?),
+    )?;
+    Ok(())
+}
+
 /// Deletes what the server found out about faces on its own, in every library: the faces but those a user had a say
-/// about, everyone's vectors, the suggestions, and the people nobody named that are left without a face.
+/// about, everyone's vectors, the suggestions, and the people nobody named that are left without a face. Where users
+/// said is no face stays, but undoing that brings none back any more.
 pub fn delete_derived(conn: &Connection, now: i64) -> rusqlite::Result<()> {
     let seq = next_seq(conn)?;
     conn.execute_batch(
@@ -319,6 +458,7 @@ pub fn delete_derived(conn: &Connection, now: i64) -> rusqlite::Result<()> {
     )?;
     conn.execute(&format!("DELETE FROM faces AS f WHERE NOT {TOUCHED}"), [])?;
     conn.execute("UPDATE faces SET vector = NULL, seq = ?1", [seq])?;
+    conn.execute("UPDATE dismissed_faces SET edit_id = NULL WHERE drawn = 0", [])?;
     conn.execute("UPDATE libraries SET people_seq = ?1", [seq])?;
     let mut everyone = conn.prepare("SELECT id FROM people")?;
     let everyone: Vec<Uuid> = everyone.query_map([], |row| uuid(row, 0))?.collect::<Result<_, _>>()?;
@@ -348,8 +488,8 @@ pub fn place(conn: &Connection, user: Uuid, face: Uuid) -> rusqlite::Result<Opti
 pub(super) fn of_asset(conn: &Connection, asset: Uuid) -> rusqlite::Result<Vec<AssetFace>> {
     let edited = super::edits::rendering(conn, asset)?;
     let mut statement = conn.prepare(
-        "SELECT f.id, f.\"left\", f.top, f.width, f.height, p.id, p.name, p.hidden, s.id, s.name, s.hidden \
-         FROM faces f LEFT JOIN people p ON p.id = f.person_id \
+        "SELECT f.id, f.\"left\", f.top, f.width, f.height, f.drawn, p.id, p.name, p.hidden, s.id, s.name, \
+           s.hidden FROM faces f LEFT JOIN people p ON p.id = f.person_id \
          LEFT JOIN people s ON s.id = f.suggested_person_id AND s.name IS NOT NULL AND s.hidden = 0 \
          WHERE f.asset_id = ?1 ORDER BY f.\"left\", f.id",
     )?;
@@ -363,8 +503,9 @@ pub(super) fn of_asset(conn: &Connection, asset: Uuid) -> rusqlite::Result<Vec<A
                 top,
                 width,
                 height,
-                person: person(row, 5)?,
-                suggestion: person(row, 8)?,
+                drawn: row.get(5)?,
+                person: person(row, 6)?,
+                suggestion: person(row, 9)?,
             })
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
