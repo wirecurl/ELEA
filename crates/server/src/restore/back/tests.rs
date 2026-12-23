@@ -312,8 +312,9 @@ async fn the_shared_library_and_its_members_are_as_they_were() {
     move_to(&app, &cleo, &[cleos], "shared").await;
     assert!(sees(&app, &anna, cleos).await && sees(&app, &cleo, annas).await);
 
-    go_back(&app, &anna, &before).await;
+    let changes = go_back(&app, &anna, &before).await.changes.expect("changes");
 
+    assert_eq!((changes.members_back, changes.members_out), (vec![], vec!["cleo".to_owned()]));
     assert!(sees(&app, &anna, bens).await && sees(&app, &ben, bens).await, "Ben was a member then and is one now");
     assert!(sees(&app, &cleo, cleos).await, "Cleo's photo goes along with Cleo");
     for (who, asset) in [(&anna, cleos), (&ben, cleos), (&cleo, annas), (&cleo, bens)] {
@@ -322,6 +323,37 @@ async fn the_shared_library_and_its_members_are_as_they_were() {
     assert_eq!(albums(&app, &ben).await, BTreeSet::from([(ALBUM.to_owned(), 1)]));
     assert_eq!(albums(&app, &cleo).await, BTreeSet::from([(ALBUM.to_owned(), 1)]));
     assert_eq!(albums(&app, &anna).await, BTreeSet::new());
+}
+
+#[tokio::test]
+async fn a_shared_library_founded_since_is_gone_and_its_members_are_named_as_they_are_called_now() {
+    let app = TestApp::new();
+    let anna = app.sign_up("anna", true).await;
+    let ben = app.sign_up("ben", false).await;
+    app.sign_up("cleo", false).await;
+    let before = snapshot(&app).await;
+    shared_with(&app, &anna, &[&ben]).await;
+
+    let back = go_back(&app, &anna, &before).await;
+    let changes = back.changes.expect("changes");
+    assert_eq!(
+        (changes.members_back, changes.members_out),
+        (vec![], vec!["anna".to_owned(), "ben".to_owned()]),
+        "Cleo was never in it"
+    );
+
+    app.store()
+        .write(|tx| {
+            Ok::<_, crate::store::Error>(tx.execute("UPDATE users SET name = 'Benjamin' WHERE name = 'ben'", [])?)
+        })
+        .await
+        .expect("renamed");
+    let undone = go_back(&app, &anna, &back.saved_as.expect("saved")).await.changes.expect("changes");
+    assert_eq!(
+        (undone.members_back, undone.members_out),
+        (vec!["Benjamin".to_owned(), "anna".to_owned()], vec![]),
+        "an account keeps the name it has now"
+    );
 }
 
 #[tokio::test]
@@ -341,8 +373,9 @@ async fn what_arrived_since_is_not_shown_to_somebody_who_left_since() {
     let private = app.upload(&anna, "photo", &camera.shoot()).await;
     move_to(&app, &anna, &[private], "shared").await;
 
-    go_back(&app, &anna, &before).await;
+    let changes = go_back(&app, &anna, &before).await.changes.expect("changes");
 
+    assert_eq!((changes.members_back, changes.members_out), (vec!["ben".to_owned()], vec![]));
     assert!(sees(&app, &anna, private).await);
     assert!(!sees(&app, &ben, private).await, "Ben is a member again, but was none when this arrived");
     assert!(sees(&app, &ben, bens).await && sees(&app, &anna, bens).await);

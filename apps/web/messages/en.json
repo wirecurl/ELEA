@@ -748,6 +748,26 @@
       }
     }
   ],
+  "restore_members_back": [
+    {
+      "declarations": ["input count", "input names", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "{names} is in the shared library again and sees its photos.",
+        "category=*": "{names} are in the shared library again and see its photos."
+      }
+    }
+  ],
+  "restore_members_out": [
+    {
+      "declarations": ["input count", "input names", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "{names} is no longer in the shared library and no longer sees its photos.",
+        "category=*": "{names} are no longer in the shared library and no longer see its photos."
+      }
+    }
+  ],
   "restore_photos_trashed": [
     {
       "declarations": ["input count", "input shown", "local category = count: plural"],

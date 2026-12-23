@@ -713,7 +713,7 @@ pub struct SnapshotContents {
 }
 
 /// What going back to a snapshot changes, compared with the library now. Photos stands for photos and videos.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct SnapshotChanges {
     /// Photos that are in the trash or deleted now and come back.
@@ -734,6 +734,10 @@ pub struct SnapshotChanges {
     pub links_ended: u64,
     /// Phones and computers that have to sign in again, so they send lost photos again.
     pub devices_signed_out: u64,
+    /// The names of those who are in the shared library again and see its photos, though they left since.
+    pub members_back: Vec<String>,
+    /// The names of those who came into the shared library since and are out of it again.
+    pub members_out: Vec<String>,
 }
 
 /// Where going back to a snapshot, or restoring one on a fresh server, stands.

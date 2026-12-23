@@ -2,7 +2,7 @@ import { cleanup, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import type { Integrity, Restore, Snapshot, SnapshotChanges } from '@/lib/api/schema.gen'
-import { formatBytes, formatDate, formatDateTime } from '@/lib/format'
+import { formatBytes, formatDate, formatDateTime, formatList } from '@/lib/format'
 import { BACKUP_GUIDE } from '@/lib/product'
 import { m } from '@/paraglide/messages'
 import { type ApiCall, apiError, empty, json, mockApi } from '@/test/api'
@@ -198,6 +198,8 @@ const unchanged: SnapshotChanges = {
   albumsUndone: 0,
   linksEnded: 0,
   devicesSignedOut: 0,
+  membersBack: [],
+  membersOut: [],
 }
 
 describe('going back to a snapshot', () => {
@@ -280,6 +282,19 @@ describe('going back to a snapshot', () => {
       await screen.findByText(m.restore_done_title({ date: formatDateTime(older.createdAt) }), {}, { timeout: 5000 }),
     ).toBeTruthy()
     expect(screen.getByRole('button', { name: m.restore_undo() })).toBeTruthy()
+  })
+
+  it('names who gets into the shared library again and who is out', async () => {
+    const changes = { ...unchanged, membersBack: ['Ben'], membersOut: ['Cleo', 'Dora'] }
+    const { user } = await openBackups(undefined, server(changes, [idle]))
+
+    await user.click(await goBack())
+
+    const lines = within(await screen.findByRole('list')).getAllByRole('listitem')
+    expect(lines.map((item) => item.textContent)).toEqual([
+      m.restore_members_back({ count: 1, names: 'Ben' }),
+      m.restore_members_out({ count: 2, names: formatList(['Cleo', 'Dora']) }),
+    ])
   })
 
   it('says when nothing differs, and changes nothing when it is cancelled', async () => {

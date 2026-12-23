@@ -20,7 +20,7 @@ import { isApiError } from '@/lib/api/client'
 import { goBack, restoreQuery, snapshotChangesQuery } from '@/lib/api/endpoints'
 import { errorMessage } from '@/lib/api/errors'
 import type { Snapshot, SnapshotChanges } from '@/lib/api/schema.gen'
-import { formatCount, formatDate, formatDateTime } from '@/lib/format'
+import { formatCount, formatDate, formatDateTime, formatList } from '@/lib/format'
 import { m } from '@/paraglide/messages'
 
 /** Shows what going back to `snapshot` changes and starts it, after the admin confirmed who they are. */
@@ -118,12 +118,16 @@ export function GoBackDialog({
 function changeLines(changes: SnapshotChanges, album: string): string[] {
   const line = (count: number, text: (values: { count: number; shown: string }) => string) =>
     count > 0 ? [text({ count, shown: formatCount(count) })] : []
+  const people = (names: string[], text: (values: { count: number; names: string }) => string) =>
+    names.length > 0 ? [text({ count: names.length, names: formatList(names) })] : []
   const lines = [
     ...line(changes.photosBack, m.restore_photos_back),
     ...line(changes.photosLost, m.restore_photos_lost),
     ...line(changes.photosSince, (values) => m.restore_photos_since({ ...values, album })),
     ...line(changes.photosTrashed, m.restore_photos_trashed),
     ...line(changes.photosChanged, m.restore_photos_changed),
+    ...people(changes.membersBack, m.restore_members_back),
+    ...people(changes.membersOut, m.restore_members_out),
     ...line(changes.albumsBack, m.restore_albums_back),
     ...line(changes.albumsUndone, m.restore_albums_undone),
     ...line(changes.linksEnded, m.restore_links_ended),

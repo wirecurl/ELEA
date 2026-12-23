@@ -748,6 +748,26 @@
       }
     }
   ],
+  "restore_members_back": [
+    {
+      "declarations": ["input count", "input names", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "{names} ist wieder in der geteilten Mediathek und sieht deren Fotos.",
+        "category=*": "{names} sind wieder in der geteilten Mediathek und sehen deren Fotos."
+      }
+    }
+  ],
+  "restore_members_out": [
+    {
+      "declarations": ["input count", "input names", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "{names} ist nicht mehr in der geteilten Mediathek und sieht deren Fotos nicht mehr.",
+        "category=*": "{names} sind nicht mehr in der geteilten Mediathek und sehen deren Fotos nicht mehr."
+      }
+    }
+  ],
   "restore_photos_trashed": [
     {
       "declarations": ["input count", "input shown", "local category = count: plural"],

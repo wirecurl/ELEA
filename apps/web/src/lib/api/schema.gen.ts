@@ -3954,6 +3954,10 @@ export interface components {
              * @description Album links that end, since their album goes or would show more than it does now.
              */
             linksEnded: number;
+            /** @description The names of those who are in the shared library again and see its photos, though they left since. */
+            membersBack: string[];
+            /** @description The names of those who came into the shared library since and are out of it again. */
+            membersOut: string[];
             /**
              * Format: int64
              * @description Photos that are in the trash or deleted now and come back.

@@ -704,9 +704,10 @@ Choices made when building stage 1, with the reason for each.
   confirmation of who the admin is, and one runs at a time. The copy of the snapshot is checked and migrated as in a
   restore, a snapshot of the present is made, and then one write transaction with the copy attached changes the running
   database; a crash leaves the old or the new state, and no restart or maintenance mode is needed. The snapshot decides
-  what the library holds, the present who may sign in and how the server is set up, so nobody who was locked out gets
-  back in; a test fails for any table nobody decided about. Assets that are only in the present stay in the library of
-  their contributor or the shared one and go into an album per contributor; those that were already deleted when the
+  what the library holds and who is in the shared one, the present who may sign in and how the server is set up, so
+  nobody who was locked out gets back in; a test fails for any table nobody decided about. The comparison names those
+  who become members again or stop being ones. Assets that are only in the present stay in the library of their
+  contributor or the shared one and go into an album per contributor; those that were already deleted when the
   snapshot was made go to the trash. Assets none of whose files is left are left out, and the devices that sent them
   are revoked, so that they ask again. Every sync cursor from before is answered with `410 resync_required`: clients
   read everything anew and never trust what they knew to be stored.

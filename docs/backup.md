@@ -44,8 +44,10 @@ first what that changes, and the admin confirms with their password, a passkey o
 keeps running; stopped in the middle, it has either the old state or the new one.
 
 - **A snapshot of the present is made first**, so going back can be undone the same way.
-- **As in the snapshot:** which photos there are, captions, favourites, corrections, edits, albums, people, the trash, the
-  shared library and its members. The time until photos in the trash are deleted starts again.
+- **As in the snapshot:** which photos there are, captions, favourites, corrections, edits, albums, people and the
+  trash. The time until photos in the trash are deleted starts again.
+- **The shared library** has the members it had: somebody who left since is in it again and sees its photos, somebody
+  who joined since is out. The dialog names them.
 - **As now:** accounts, passwords, sessions, devices, invitations, settings, Immich imports and uploads in progress.
 - **Photos that arrived since stay**, and whoever added them finds them in a new album. Names given to people in them
   have to be given again. Photos that were already deleted when the snapshot was made go to the trash.

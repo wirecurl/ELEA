@@ -242,8 +242,14 @@ async fn run_back(state: &AppState, snapshot: Snapshot, path: PathBuf, album_nam
         })
     })
     .await?;
+    tracing::info!(
+        snapshot = snapshot.name,
+        photos_back = changes.photos_back,
+        photos_since = changes.photos_since,
+        photos_lost = changes.photos_lost,
+        "went back to a snapshot"
+    );
     restores.update(|restore| restore.changes = Some(changes));
-    tracing::info!(snapshot = snapshot.name, ?changes, "went back to a snapshot");
     announce(state).await;
     Ok(())
 }

@@ -142,6 +142,8 @@ fn check_related(conn: &Connection) -> Result<(), RestoreError> {
 
 fn count(conn: &Connection) -> Result<SnapshotChanges, RestoreError> {
     let one = |sql: &str| conn.query_row(sql, [], |row| db::unsigned(0, row.get(0)?));
+    let names =
+        |sql: &str| conn.prepare(sql)?.query_map([], |row| row.get(0))?.collect::<rusqlite::Result<Vec<String>>>();
     Ok(SnapshotChanges {
         photos_back: one("SELECT count(*) FROM snapshot.assets s LEFT JOIN main.assets a ON a.id = s.id \
              WHERE s.trashed_at IS NULL AND s.primary_resource_id IS NOT NULL AND s.id NOT IN (SELECT id FROM back_gone) \
@@ -165,6 +167,19 @@ fn count(conn: &Connection) -> Result<SnapshotChanges, RestoreError> {
         albums_undone: one("SELECT count(*) FROM main.albums WHERE id NOT IN (SELECT id FROM snapshot.albums)")?,
         links_ended: one("SELECT count(*) FROM back_links")?,
         devices_signed_out: one("SELECT count(*) FROM back_devices")?,
+        members_back: names(
+            "SELECT coalesce(u.name, s.name) AS name FROM snapshot.library_members m \
+               JOIN snapshot.libraries l ON l.id = m.library_id JOIN snapshot.users s ON s.id = m.user_id \
+               LEFT JOIN main.users u ON u.id = m.user_id \
+             WHERE l.kind = 'shared' AND m.user_id NOT IN (SELECT n.user_id FROM main.library_members n \
+               JOIN main.libraries k ON k.id = n.library_id WHERE k.kind = 'shared') ORDER BY name, m.user_id",
+        )?,
+        members_out: names(
+            "SELECT u.name FROM main.library_members m JOIN main.libraries l ON l.id = m.library_id \
+               JOIN main.users u ON u.id = m.user_id \
+             WHERE l.kind = 'shared' AND m.user_id NOT IN (SELECT n.user_id FROM snapshot.library_members n \
+               JOIN snapshot.libraries k ON k.id = n.library_id WHERE k.kind = 'shared') ORDER BY u.name, u.id",
+        )?,
     })
 }
 
