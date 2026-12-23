@@ -80,9 +80,12 @@ and album entries, as `GET /api/sync` delivers them (see [Concept](concept.md#sy
   for Immich. The map shows an asset where its place is, since the sync does not carry its exact position. The
   server names the country by its ISO code, which the app names in the user's language through ICU. The store
   update that added the code syncs once from the start.
+- **Memories** are those of today, computed from the store by the rule of the [concept](concept.md#implementation),
+  so they need no server. They follow the library filter and the change of day; a memory that is open stays the one
+  of its day. The store keeps whether an asset has a capture time; the update that added it syncs once from the start.
 - **Search** asks the server's smart search for the 250 best matches across both libraries, without the archive.
   While it is turned off or its model is not ready, the app says so and points to the web app's administration.
-- People, faces and memories are Immich features; on an Elea account they stay empty.
+- People and faces are Immich features; on an Elea account they stay empty.
 
 ### Immich
 
@@ -136,7 +139,7 @@ The store holds assets with their metadata, albums and their assets, people, mem
 On an Elea server the user has a personal library and may be a member of the shared library.
 
 - Timelines show both by default. With a shared library the header offers **Both Libraries**, **Personal Library**
-  and **Shared Library**; the choice holds for the session. Albums, people and memories show what they hold.
+  and **Shared Library**; the choice holds for the session. Albums and people show what they hold.
 - Both together show a personal asset once: it is left out while an asset of the shared library that is not
   archived or in the trash holds a file with the same SHA-256 as the personal asset's primary resource.
 - The info panel names the library and, in the shared library, who added the asset.

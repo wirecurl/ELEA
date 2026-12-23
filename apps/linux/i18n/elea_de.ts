@@ -448,8 +448,8 @@
         <translation>Rückblicke</translation>
     </message>
     <message>
-        <source>%1 does not create memories yet.</source>
-        <translation>Rückblicke erstellt %1 noch nicht.</translation>
+        <source>Nothing in this library was taken on this day in earlier years.</source>
+        <translation>In dieser Mediathek wurde an diesem Tag in früheren Jahren nichts aufgenommen.</translation>
     </message>
     <message>
         <source>Memories appear here when Immich creates them.</source>

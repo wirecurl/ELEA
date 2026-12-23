@@ -12,7 +12,9 @@
 #include <QPointer>
 #include <QSysInfo>
 #include <QTimeZone>
+#include <QTimer>
 
+#include <chrono>
 #include <cstdint>
 #include <cstring>
 #include <vector>
@@ -242,6 +244,18 @@ PhotoLibrary::PhotoLibrary(const QString &dataDirectory, const QString &cacheDir
     m_bridge->set_video_codecs(toRust(codecs));
     readQueue();
     readNotices();
+
+    connect(this, &PhotoLibrary::changed, this, &PhotoLibrary::memoriesChanged);
+    // Looks at the clock: a timer set to midnight would be late once the computer slept.
+    auto *dayTimer = new QTimer(this);
+    connect(dayTimer, &QTimer::timeout, this, [this, day = QDate::currentDate()]() mutable {
+        const QDate today = QDate::currentDate();
+        if (today == day)
+            return;
+        day = today;
+        emit memoriesChanged();
+    });
+    dayTimer->start(std::chrono::minutes(1));
 }
 
 PhotoLibrary::~PhotoLibrary()

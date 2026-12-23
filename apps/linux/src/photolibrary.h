@@ -64,9 +64,10 @@ class PhotoLibrary : public QObject
     Q_PROPERTY(QVariantList people READ people NOTIFY changed)
     // [{city, country, count, cover}], the most photographed first.
     Q_PROPERTY(QVariantList places READ places NOTIFY changed)
-    // [{id, kind, year, date, personName, count, cover}] of the memories due, the newest first;
+    // [{id, kind, year, date, personName, count, cover}], the newest first: this day in earlier years of an Elea
+    // library, the memories due that Immich put together;
     // date is the day the photos were taken.
-    Q_PROPERTY(QVariantList memories READ memories NOTIFY changed)
+    Q_PROPERTY(QVariantList memories READ memories NOTIFY memoriesChanged)
     // Changes that have not reached the server yet.
     Q_PROPERTY(int pendingChanges READ pendingChanges NOTIFY queueChanged)
     // What holds them up; None while nothing does.
@@ -209,6 +210,8 @@ public:
 signals:
     // The local library changed; timelines and lists read it again.
     void changed();
+    // The library changed, or a new day began.
+    void memoriesChanged();
     void accountChanged();
     void signingInChanged();
     // Also when signing in again as the same account, which changes nothing.

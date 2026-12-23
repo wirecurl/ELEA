@@ -55,9 +55,9 @@ LibraryPage {
     readonly property bool canMove: Library.hasSharedLibrary && root.canChange && !root.inTrash
     readonly property bool inArchive: root.scope === Assets.Archive
     readonly property bool inAlbum: root.scope === Assets.Album
-    // Albums, people, memories and searches show what they hold, whichever library it is in.
+    // Albums, people and searches show what they hold, whichever library it is in.
     readonly property bool libraryFiltered: [Assets.Library, Assets.Favorites, Assets.Videos, Assets.RecentlyAdded,
-                                             Assets.Place, Assets.Archive, Assets.Trash].includes(root.scope)
+                                             Assets.Place, Assets.Memory, Assets.Archive, Assets.Trash].includes(root.scope)
     // A reload is when favourites change, so reading the count ties this to it.
     readonly property bool viewedFavorite: libraryAssets.count > 0 && viewer.index >= 0 && libraryAssets.isFavorite(viewer.index)
 

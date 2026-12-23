@@ -2,7 +2,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import Elea
 
-// Memories the server put together, such as this day in earlier years.
+// This day in earlier years: computed from the library of an Elea account, put together by the server on Immich.
 CollectionPage {
     id: root
 
@@ -21,8 +21,10 @@ CollectionPage {
     minimumCardWidth: 300
     pictureRatio: 0.75
     model: Library.memories
-    emptyText: Library.backend === Library.Backend.Elea ? qsTr("%1 does not create memories yet.").arg(Application.displayName)
+    emptyText: Library.backend === Library.Backend.Elea ? qsTr("Nothing in this library was taken on this day in earlier years.")
                                                         : qsTr("Memories appear here when Immich creates them.")
+
+    tools: LibraryFilterButton { visible: Library.hasSharedLibrary }
 
     delegate: Card {
         id: memory
