@@ -397,8 +397,8 @@ be changed by hand, with built-in looks and with presets, those of Lightroom inc
   and the thumbhash is new with every drawing, so nothing stays in a cache. In the sync the picture also stands among
   the resources in the place of the file it is made from, so that apps that know nothing of edits show and save it. A
   thumbnail or preview with `?unedited=true` is that of the file.
-- **What goes by the photo as taken:** faces and their boxes, which only move along for display, search vectors, the
-  finder of duplicates and everything about originals, such as the check before a phone frees space. No crop loses a
+- **What goes by the photo as taken:** faces and their boxes and recognised text, which only move along for display,
+  search vectors, the finder of duplicates and everything about originals, such as the check before a phone frees space. No crop loses a
   face or has one detected anew; one cut away altogether has an empty box at the rim. When duplicates are merged, the
   kept photo takes over an edit if it has none and is of the same shape.
 - An edited Live Photo is a still: its video would show what the crop took away. Without the edit it plays again. Videos
@@ -863,6 +863,19 @@ with the bars, and the info can point at a single face. Somebody is added by a t
 fitted by its corners; two fingers move the photo below it. A screen reader puts the frame down, moves and sizes it with
 actions instead.
 
+### Text in photos
+
+The server reads the text; an app needs none of it in its store, and the sync carries none.
+
+- **Searching:** the answer of the search says for which rows of text a photo was found. An app shows the first below the
+  photo or in place of its caption, with the found parts set off, and searches its own store by names as before.
+- **Selecting:** when a photo is opened, the app asks for its text and offers to show it if there are lines. It lays each word
+  into its rectangle: the line runs from the first corner to the second and is as high as the way to the fourth; the
+  words are parts of its length. The place moves with zoom, and an app that draws an edit the server has not drawn asks
+  for the untouched photo and maps the corners itself, as it does with faces.
+- **On the phone:** Android and iOS can read text themselves. For photos not backed up yet an app may use that; for the
+  others the server's text is the same on every device.
+
 ### People on Android
 
 The app keeps the people and faces the sync carries, so who is in a photo and which photos show somebody are there
@@ -1076,7 +1089,7 @@ Choices made when building stage 1, with the reason for each.
 - **Disk space:** the server never fills a disk to the end, where SQLite and everything running would fail at once.
   Of the volume with the data it keeps a reserve free of 2 GiB and the size of the database, the room the journal and
   the nightly snapshot need. Work stops in an order: 3 GiB above the reserve the derived files wait (thumbnails,
-  transcodes, models, search index, faces, map tiles), at the reserve uploads (`507 insufficient_storage`, before a
+  transcodes, models, search index, faces, text, map tiles), at the reserve uploads (`507 insufficient_storage`, before a
   byte is read when the length is known) and imports, while exports beside the data stop there too and a
   snapshot is still made as long as 1 GiB remains after it. Long work looks again every 64 MiB. Waiting jobs spend no
   attempt and go on by themselves within a minute of space being free. A derived directory on a volume of its own has
@@ -1290,12 +1303,48 @@ Choices made when building stage 1, with the reason for each.
   search scans the copy of the libraries the user may see, with the filters applied, rescores the closest 1,000 from
   the f16 rows, drops those below a cosine of 0.05 and shows a stack by its best asset. 200,000 vectors scan in
   27 ms, and a search takes 1–2 ms once its text is embedded; the last 64 texts keep their embedding for paging.
+- **Text models:** PP-OCRv6 by PaddlePaddle (Apache-2.0, code and weights): the tiny detector finds the lines and the
+  small recogniser reads them, one for all languages in Latin letters, Chinese and Japanese. The three files, 23 MB, come
+  unchanged from their publisher at Hugging Face, pinned by revision, size and SHA-256; `ELEA_MODELS_URL` and
+  `import-models` work as for the search model. Text recognition is on by default: the download is small, the licence is
+  free, nothing leaves the server, and only members of the library see the text. On 29 samples with 637 different words (receipts,
+  letters, screenshots, slanted, turned and curved signs, a board in chalk, handwriting) it finds 90 % of the words.
+  Bigger models of the family find no more; PP-OCRv5's for Latin letters finds 81 %. Legible handwriting comes to about
+  half; old German handwriting and ornamental lettering are not read, and very long screenshots are too small in the
+  preview. The recogniser knows neither the capital ẞ nor „ and ‚.
+- **Reading text:** a job reads the 2048 px previews the current model has not read, the newest first, 16 a run, after
+  the search index and the faces. The detector sees them at 1280 px. A line is laid flat along its middle, so curved
+  ones are read, and read the other way up as well when it is doubtful. What is short and unsure is a pattern and no
+  text. A photo is read for a minute at most and holds up to 400 lines and 20,000 characters; one `elea-ml` fails at twice,
+  while it can read another, is left out, so none keeps the others waiting. On four threads of a desktop processor a
+  photo without text takes 0.2 s and a page 0.75 s, and `elea-ml` peaks at 400 MB. From that an N100 needs 10 to 14 hours
+  for 50,000 photos of which a fifth has text; this was not measured on one.
+- **Stored text:** a row for each photo with its lines as JSON: text, confidence, the four corners in parts of the
+  untouched file, where each word begins and ends, and whether the line stands beside the one before, such as a price. It
+  goes when the photo is deleted for good, moves with it, is copied with it when a member leaves the shared library, and
+  is in every snapshot; going back takes that of the snapshot, and what is missing is read again. The export leaves it
+  out, since it can be made from the photo.
+- **Full-text index:** SQLite's FTS5 over the words, folded by the server: case, accents and umlauts are gone, ß is ss,
+  and digits are split at commas and points. A second column holds what belongs together: the groups of an IBAN or a phone
+  number from each group on, words with signs in them and those broken at the end of a line. So `DE89370400440532013000`,
+  `3704 0044`, `12.99`, `Kaese` and `Krankenversicherung` find what is written another way. Every word has to be in the
+  photo; one of three letters or more also finds words that begin with it, but none is found from its middle. Triggers
+  keep the index with the table. A photo with 60 words takes 7 KB with its index. In 200,000 photos of which a fifth has
+  text, a word is found in 2 ms, and one that nearly all of them begin a word with in 0.5 s.
 - **Search API:** `POST /api/search` takes the text (1 to 300 characters), a scope and the timeline's filters
-  (photos or videos, favourites, archive, people, place, first and last day) and pages the results; it answers
+  (photos or videos, favourites, archive, people, place, first and last day) and pages the results. Photos that say every
+  word of it come first, the newest before the others, then those that show it, then those with words that only begin
+  like it; when no photo has the whole words, those that begin like them lead. For the photos found by their text the
+  answer holds up to three rows of it, each split into what was found and what stands around it. When what photos show
+  cannot be searched, the answer says why beside the photos found by their text; without any it is the error
   `search_disabled` while an admin has turned smart search off, which also stops downloads and indexing,
-  `search_not_ready` until the model is in place and `search_unavailable` when it cannot run. Album links never
-  reach it. The web app searches from the header (`/` or Ctrl+K) and shows the results in the grid and viewer, with
+  `search_not_ready` until the model is in place or `search_unavailable` when it cannot run. Album links never reach it. The web app searches from the header (`/` or Ctrl+K) and shows the results in the grid and viewer, with
   each filter above them as a control of its own; the desktop app sends its search to the server when signed in to one.
+- **Text of a photo:** `GET /api/assets/{id}/text` answers with the lines and words at their place in the photo as edited,
+  without the words the crop cut off, or in the untouched one with `original=true`, and marks the words `find` looks for as
+  the search does. Only members of the library get it, `404` for everybody else. Album links and those an album is
+  shared with get no text by any route: a crop may be there to hide it. Members find a photo by such words, since they
+  can see the original as well.
 - **Timeline:** months by local capture date, an asset without one by when it arrived. It leaves out the trash,
   the archive and assets still missing their primary resource. A stack shows as its key photo, or its earliest shown
   asset when the key is left out. In the combined view a personal asset is left out while the shared library shows
@@ -1486,7 +1535,7 @@ Choices made when building stage 1, with the reason for each.
 | `crates/protocol` | `elea-protocol`: API and sync types shared by the server and the Rust clients |
 | `crates/server` | `elea-server`: HTTP, store, storage, uploads, sync, jobs, imports |
 | `crates/color` | `elea-color`: what light and colour settings do to a pixel, looks and tables |
-| `crates/ml` | `elea-ml`: runs the models of search and faces on ONNX Runtime in a process beside the server |
+| `crates/ml` | `elea-ml`: runs the models of search, faces and text on ONNX Runtime in a process beside the server |
 | `crates/ml-protocol` | `elea-ml-protocol`: the messages between the server and `elea-ml` |
 | `crates/media` | `elea-media`: metadata, thumbnails and video through the media tools |
 | `crates/immich` | `elea-immich`: read-only Immich API client |
@@ -1512,6 +1561,7 @@ crates stay GPL-3.0 like the clients, so linking them does not put the clients u
 4. **Search and faces:** smart search with SigLIP 2 through ONNX Runtime, and places from an offline geocoding
    dataset, are done, as are memories in the web app, on Android and on the desktop. So are faces on the server and
    people in the web app, on Android and on the desktop, off unless an admin turns them on, and names on the photo in
-   the web app, on Android and on the desktop. Faces in videos follow.
+   the web app, on Android and on the desktop. Text in photos is read on the server and shown in the web app; the apps
+   follow. So do faces in videos.
 5. **Editing:** crop, light, colour, looks, presets and the history are done on the server and in the web app, and
    cropping, straightening, turning and mirroring on Android and on the desktop. The rest follows there (see Editing).

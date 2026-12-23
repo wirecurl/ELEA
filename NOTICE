@@ -15,6 +15,13 @@ Apache License 2.0 (https://www.apache.org/licenses/LICENSE-2.0), and are distri
 Changed by scripts/siglip2-model.py: the image and text towers were exported to ONNX, and their weights quantised to
 int8 except for the output projections of the MLP blocks. The tokenizer is unchanged.
 
+Text models
+-----------
+The models PP-OCRv6_tiny_det and PP-OCRv6_small_rec of PaddleOCR by PaddlePaddle, with the list of characters, are not
+part of this repository and not published by this project. The server downloads them unchanged from
+https://huggingface.co/PaddlePaddle; they are under the Apache License 2.0
+(https://www.apache.org/licenses/LICENSE-2.0).
+
 Face models
 -----------
 The models det_10g.onnx and w600k_r50.onnx of InsightFace's buffalo_l are not part of this repository and not published

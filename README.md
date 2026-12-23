@@ -9,7 +9,7 @@ Rules for changes: [CONTRIBUTING.md](CONTRIBUTING.md). Goals, design and the pla
 
 - `crates/protocol`: the API types shared by the server and Rust clients, and the generated `openapi.json`
 - `crates/server`: the server and its HTTP API
-- `crates/ml`: `elea-ml`, which runs the models of search and faces on ONNX Runtime in a process beside the server
+- `crates/ml`: `elea-ml`, which runs the models of search, faces and text on ONNX Runtime in a process beside the server
 - `crates/ml-protocol`: the messages between the server and `elea-ml`
 - `crates/media`: metadata, thumbnails and video through exiftool, vips and ffmpeg
 - `crates/immich`: the Immich API client with its read-only guard, for the import and the desktop app
@@ -36,17 +36,19 @@ mise run check        # format, lint, types, tests, translations, build
 mise run openapi      # regenerate openapi.json and the web app's API types after changing the API
 mise run test:immich  # Immich client, desktop library and import against a throwaway Immich in Docker
 mise run test:desktop # tests of the desktop app and its library
-mise run test:ml      # the real search and face models on your photos, with measurements (see below)
+mise run test:ml      # the real search, face and text models on your photos, with measurements (see below)
 ```
 
 `scripts/test-immich.sh up` starts a throwaway Immich to try the desktop app against.
 
 `mise run ml:runtime` puts ONNX Runtime, which `elea-ml` loads, into `.cache/onnxruntime`; the check runs it, and a
-server started without it cannot search or find faces. The tests use tiny models checked into `crates/ml/testdata`,
+server started without it cannot search by what photos show, find faces or read text. The tests use tiny models checked into `crates/ml/testdata`,
 built by `scripts/ml-test-model.py`. `mise run test:ml` runs the real ones: build the files of the search model into
 `.cache/siglip2/out` with `scripts/siglip2-model.py` (its docstring says how) and put photos into
 `.cache/test-photos`, each named after what it shows, such as `dogbeach-1.jpg`. Unpack InsightFace's `buffalo_l.zip`
-into `.cache/buffalo_l` and put photos into `.cache/test-faces`, in a directory for each person they show.
+into `.cache/buffalo_l` and put photos into `.cache/test-faces`, in a directory for each person they show. Put the
+three files of `PP_OCR` in `crates/server/src/text/mod.rs` into `.cache/pp-ocrv6` under the names given there, and JPEGs
+into `.cache/test-texts`, beside `letter.jpg` a `letter.txt` with the words in it and nothing beside those without text.
 
 ## Running with Docker
 
@@ -100,7 +102,7 @@ The server reads its configuration from the environment and refuses to start whe
 | `ELEA_SECRET_KEY_FILE` | `<ELEA_DATA_DIR>/secret.key` | The key that encrypts stored secrets such as Immich API keys and OIDC client secrets, created with mode `0600` when the first secret is stored. Without it they cannot be read. Kept outside the data directory, a copy of the data alone reveals no secret; back the key up separately then. |
 | `ELEA_MAX_UPLOAD_BYTES` | `53687091200` (50 GiB) | The largest file an upload may carry, in bytes. |
 | `ELEA_NIGHTLY_AT` | `03:00` | When the nightly jobs (database snapshot, scrub of the originals, Immich imports) run, as `HH:MM` in the server's time zone. |
-| `ELEA_MODELS_URL` | the project's release | The directory smart search downloads its model files from, an `http` or `https` address ending in `/`, such as a mirror on the local network. The files are checked by SHA-256 wherever they come from. |
+| `ELEA_MODELS_URL` | where they are published | A directory smart search and text recognition download their model files from instead, an `http` or `https` address ending in `/`, such as a mirror on the local network. The files are checked by SHA-256 wherever they come from. |
 | `ELEA_TRUSTED_PROXIES` | unset | The reverse proxies in front of the server, as comma-separated addresses and networks, e.g. `127.0.0.1, ::1` or `10.0.0.0/8`. Only for a request from one of them is the client's address taken from `X-Forwarded-For`; see [Behind a reverse proxy](#behind-a-reverse-proxy). |
 | `TZ` | system | The server's time zone, e.g. `Europe/Berlin`; without it the system's, in the Docker image UTC. An unknown zone is logged as a warning and UTC is used. |
 
@@ -191,6 +193,31 @@ search page, which finds them in place.
 The model runs in `elea-ml`, a process of its own, so a crash does not take the server along. It takes about 350 MB of
 memory while indexing and about 1 GB with the text tower for searching loaded as well. The image tower is unloaded
 after a minute without work, the text tower after five, and the process ends after ten.
+
+## Text in photos
+
+The server reads the text in photos, so a receipt, a sign or a screenshot is found by the words in it, and the text can
+be selected and copied in the web app. It is on unless an admin turns it off on the Text in photos page of
+administration. Nothing leaves the server. The models are PP-OCRv6 by PaddlePaddle (23 MB, Apache License 2.0), which
+the server downloads from their publisher at Hugging Face on first use and checks by SHA-256.
+
+They read print in the languages written in Latin letters, German umlauts and ß included, and in Chinese and Japanese:
+receipts, letters, screens and signs, also turned, slanted or on a curve. Handwriting works now and then, old German
+handwriting and ornamental lettering hardly ever. Photos are read in the background, the newest first; `elea-ml` takes
+about 400 MB of memory meanwhile. Videos are left out.
+
+A server without internet, or with a mirror as `ELEA_MODELS_URL`, needs the files under the names the server stores
+them by; `elea-server import-models` takes them from a directory as above:
+
+| File | From `https://huggingface.co/PaddlePaddle/` |
+|---|---|
+| `PP-OCRv6_tiny_det.onnx` | `PP-OCRv6_tiny_det_onnx/resolve/2ba1506c0380b8f0b03dd142459aac66d4421f6c/inference.onnx` |
+| `PP-OCRv6_small_rec.onnx` | `PP-OCRv6_small_rec_onnx/resolve/b8f84f0b80c529de40b4fbb3544b84fa7233a513/inference.onnx` |
+| `PP-OCRv6_small_rec.yml` | `PP-OCRv6_small_rec_onnx/resolve/b8f84f0b80c529de40b4fbb3544b84fa7233a513/inference.yml` |
+
+Members of a library see the text of all its photos, also what a crop cut away, by searching for it. Album links and
+those an album is shared with get no text. On the same page an admin can delete all text; database snapshots made before
+still hold it until they are replaced, after 14 nights.
 
 ## Faces
 
