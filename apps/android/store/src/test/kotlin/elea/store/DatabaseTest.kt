@@ -3,6 +3,12 @@ package elea.store
 import androidx.sqlite.SQLiteConnection
 import androidx.sqlite.SQLiteException
 import androidx.sqlite.execSQL
+import elea.media.CAMERA_FOLDER
+import elea.media.Clock
+import elea.media.FakePhone
+import elea.media.FileHash
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
@@ -76,6 +82,34 @@ class DatabaseTest {
             changes.enqueue(listOf(AlbumChange.Rename(id(9), "Lisbon")))
             changes.sent(waiting.id)
             assertEquals("Lisbon", checkNotNull(changes.next()).name)
+        }
+    }
+
+    @Test
+    fun `every store that has shipped takes in the photos of the phone next to its own`() {
+        for (had in 1..<MIGRATIONS.size) {
+            val old = folder.root.resolve("before-phone-$had.sqlite")
+            Database(old, MIGRATIONS.take(had)).use { database ->
+                database.write {
+                    it.insertAsset(1, PERSONAL)
+                    it.run(
+                        "INSERT INTO resources (id, asset_key, role, sha256, size, camera_raw) VALUES ('r', 1, 'photo', ?, 10, 0)",
+                        "%064x".format(1).hexToByteArray(),
+                    )
+                }
+            }
+            Database(old).use { database ->
+                val media = FakePhone(Clock())
+                val file = media.add("a.jpg", "0123456789".toByteArray())
+                runBlocking { Phone(database, MutableStateFlow(0L), {}).update(media, setOf(CAMERA_FOLDER)) }
+                val timeline = database.scan { readTimeline(it, TimelineView.LIBRARY) }
+                assertEquals("from version $had", listOf(true, false), (0..1).map(timeline::isOnlyOnPhone))
+                assertEquals(1L, timeline.key(1))
+
+                val hash = FileHash(file, 10, media.modifiedSeconds(file), "%064x".format(1), Long.MAX_VALUE)
+                runBlocking { Phone(database, MutableStateFlow(0L), {}).learn(listOf(hash)) }
+                assertEquals(1, database.scan { readTimeline(it, TimelineView.LIBRARY) }.size)
+            }
         }
     }
 

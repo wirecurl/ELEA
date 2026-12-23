@@ -38,6 +38,7 @@ internal class Mirror(
             Rows(connection, generation).use { it.put(page) }
             connection.run("UPDATE sync_state SET cursor = ?", page.cursor)
             val removed = !page.hasMore && finish(connection)
+            if (removed || page.tombstones.isNotEmpty()) findAssets(connection)
             val settled = !page.hasMore && forgetSent(connection, sync)
             if (removed || page.libraries.isNotEmpty() || page.tombstones.any { it.kind == "library" }) {
                 applyMoves(connection)
@@ -106,11 +107,11 @@ private class Rows(
     private val asset =
         connection.prepare(
             """
-            INSERT INTO assets (id, library_id, contributor_id, is_video, taken_at, offset_seconds, capture_source,
+            INSERT INTO assets (key, id, library_id, contributor_id, is_video, taken_at, offset_seconds, capture_source,
                 created_at, width, height, duration_ms, caption, display, thumbhash, stack_id, primary_resource_id,
                 place_id, city, region, country_code, latitude, longitude, server_library_id, server_favourite,
                 server_archived, server_trashed, trashed_at, trashed_by, generation)
-            VALUES (?1, ?2, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?2, ?, ?, ?, ?, ?, ?)
+            VALUES (?1, ?2, ?3, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?3, ?, ?, ?, ?, ?, ?)
             ON CONFLICT (id) DO UPDATE SET library_id = excluded.library_id, contributor_id = excluded.contributor_id,
                 is_video = excluded.is_video, taken_at = excluded.taken_at, offset_seconds = excluded.offset_seconds,
                 capture_source = excluded.capture_source, created_at = excluded.created_at, width = excluded.width,
@@ -126,6 +127,7 @@ private class Rows(
             RETURNING key
             """,
         )
+    private val phone = PhoneLinks(connection)
     private val overlay = Overlay(connection)
     private val noResources = connection.prepare("DELETE FROM resources WHERE asset_key = ?")
 
@@ -215,6 +217,7 @@ private class Rows(
 
     private fun put(row: SyncPage.Asset) {
         asset.again(
+            phone.keyFor(row),
             row.id,
             row.libraryId,
             row.contributorId,
@@ -263,7 +266,8 @@ private class Rows(
                 it.height,
             )
         }
+        phone.link(key, row)
     }
 
-    override fun close() = listOf(asset, overlay, noResources, resource).forEach { it.close() }
+    override fun close() = listOf(asset, phone, overlay, noResources, resource).forEach { it.close() }
 }

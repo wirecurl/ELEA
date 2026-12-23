@@ -54,11 +54,11 @@ public class Timeline(
     private val keys: LongArray,
     private val takenAt: LongArray,
     private val ratios: FloatArray,
-    /** [VIDEO], [FAVOURITE], [SHARED], [ARCHIVED] and [FOREIGN], added up. */
+    /** [VIDEO], [FAVOURITE], [SHARED], [ARCHIVED], [FOREIGN] and [PHONE], added up. */
     private val flags: ByteArray,
     /** Milliseconds; less than none where unknown. */
     private val durations: IntArray,
-    /** One after the other, each up to its place in [thumbhashEnds]. */
+    /** One after the other, each up to its place in [thumbhashEnds]; for a file of the phone what tells its edits apart. */
     private val thumbhashes: ByteArray,
     private val thumbhashEnds: IntArray,
     public val months: List<Month>,
@@ -68,7 +68,7 @@ public class Timeline(
 ) {
     public val size: Int get() = keys.size
 
-    /** The store's own name of the asset, the same for as long as the store has it. */
+    /** The store's own name of the entry, the same for as long as the store has it and when the server gets the file. */
     public fun key(index: Int): Long = keys[index]
 
     public fun indexOf(key: Long): Int = keys.indexOf(key)
@@ -100,6 +100,9 @@ public class Timeline(
     /** Whether someone else added it, who alone can take it out of the shared library. */
     public fun isForeign(index: Int): Boolean = flags[index].toInt() and FOREIGN != 0
 
+    /** Whether it is a file of the phone that the server does not have. */
+    public fun isOnlyOnPhone(index: Int): Boolean = flags[index].toInt() and PHONE != 0
+
     /** How long a video plays, when the server knows. */
     public fun durationMs(index: Int): Int? = durations[index].takeIf { it >= 0 }
 
@@ -107,10 +110,10 @@ public class Timeline(
     public fun thumbhash(index: Int): ByteArray? {
         val start = if (index == 0) 0 else thumbhashEnds[index - 1]
         val end = thumbhashEnds[index]
-        return if (start == end) null else thumbhashes.copyOfRange(start, end)
+        return if (start == end || isOnlyOnPhone(index)) null else thumbhashes.copyOfRange(start, end)
     }
 
-    /** Changes whenever the server renders the asset anew. */
+    /** Changes whenever the server renders the asset anew, or the file on the phone is edited. */
     public fun version(index: Int): Int {
         val start = if (index == 0) 0 else thumbhashEnds[index - 1]
         return versionOf(thumbhashes, start, thumbhashEnds[index])
@@ -122,6 +125,7 @@ public class Timeline(
         public const val SHARED: Int = 4
         public const val ARCHIVED: Int = 8
         public const val FOREIGN: Int = 16
+        public const val PHONE: Int = 32
     }
 }
 
@@ -180,7 +184,10 @@ internal const val TIMELINE_COLUMNS =
     ifnull(a.duration_ms, -1), a.thumbhash, ifnull(a.place_id, -1)
     """
 
-/** The timeline of a [view], of only one [place] and only [among] the assets with these ids unless those are null. */
+/**
+ * The timeline of a [view], of only one [place] and only [among] the assets with these ids unless those are null. Files
+ * that are only on the phone will be the user's own, so the library shows them unless it is asked for what is shared.
+ */
 internal fun readTimeline(
     connection: SQLiteConnection,
     view: TimelineView,
@@ -197,14 +204,26 @@ internal fun readTimeline(
             AND ${shownIn(view, scope)}
         ORDER BY a.taken_at $order, a.id $order
         """
+    val withPhone = view == TimelineView.LIBRARY && scope != Scope.SHARED && place == null && among == null
     val capacity =
         connection
-            .query("SELECT count(*) FROM assets WHERE ?1 IS NULL OR place_id = ?1", place) { it.getLong(0).toInt() }
+            .query(
+                """
+                SELECT (SELECT count(*) FROM assets WHERE ?1 IS NULL OR place_id = ?1)
+                    + (SELECT count(*) FROM phone_files WHERE ?2)
+                """,
+                place,
+                withPhone,
+            ) { it.getLong(0).toInt() }
             .single()
     val rows = TimelineRows(capacity)
-    connection.prepare(sql).use { row ->
-        row.bind(sharedLibrary(connection), album?.id, place, among?.let(::jsonOf))
-        while (row.step()) rows.add(row)
+    connection.prepare(sql).use { asset ->
+        asset.bind(sharedLibrary(connection), album?.id, place, among?.let(::jsonOf))
+        if (withPhone) {
+            connection.prepare(PHONE_TIMELINE).use { rows.addByTime(asset, it) }
+        } else {
+            while (asset.step()) rows.add(asset)
+        }
     }
     val cities = HashMap<Long, String>()
     connection.query("SELECT DISTINCT place_id, city FROM assets WHERE place_id IS NOT NULL") {
@@ -234,6 +253,24 @@ internal class TimelineRows(
 
     private val months = ArrayList<Gathered>()
     private var lastMonth = LongRange.EMPTY
+
+    /** Adds what [first] and [second] bring, both the newest first and with [TIMELINE_COLUMNS], in one order. */
+    fun addByTime(
+        first: SQLiteStatement,
+        second: SQLiteStatement,
+    ) {
+        var hasFirst = first.step()
+        var hasSecond = second.step()
+        while (hasFirst || hasSecond) {
+            if (hasFirst && (!hasSecond || first.getLong(1) >= second.getLong(1))) {
+                add(first)
+                hasFirst = first.step()
+            } else {
+                add(second)
+                hasSecond = second.step()
+            }
+        }
+    }
 
     /** Adds a row that begins with [TIMELINE_COLUMNS]. */
     fun add(row: SQLiteStatement) {

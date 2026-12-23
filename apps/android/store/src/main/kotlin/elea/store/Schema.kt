@@ -3,11 +3,14 @@ package elea.store
 /**
  * The schema in steps; never change one that shipped, add another.
  *
- * Assets have a key of the store's own, which everything above the store uses, so that photos on the phone that the
- * server does not have can join the timeline later. `generation` tells the rows a resync brought from those it left
- * out. An album entry may arrive before its asset, so it refers to it by id only. Of the fields a user changes, among
- * them the library, assets keep what the server said (`server_…`) and what is shown: that with the queued changes on top.
- * Albums and their entries are only what the server said; whoever reads them puts the changes on top.
+ * Assets have a key of the store's own, which everything above the store uses, and so does each file on the phone. A
+ * file the server gets hands its key to the asset, so whatever shows it notices nothing: keys of files are negative,
+ * those of other assets positive. `asset_key` names the asset that has the file's content; a file without one is an
+ * entry of the timeline. No asset has the key of a file but the one that file belongs to. `generation` tells the rows a
+ * resync brought from those it left out. An album entry may arrive before its asset, so it refers to it by id only. Of
+ * the fields a user changes, among them the library, assets keep what the server said (`server_…`) and what is shown:
+ * that with the queued changes on top. Albums and their entries are only what the server said; whoever reads them puts
+ * the changes on top.
  */
 internal val MIGRATIONS =
     listOf(
@@ -145,5 +148,46 @@ internal val MIGRATIONS =
         """
         ALTER TABLE assets ADD COLUMN server_library_id TEXT NOT NULL DEFAULT '';
         UPDATE assets SET server_library_id = library_id
+        """,
+        """
+        CREATE TABLE phone_volumes (
+            name TEXT PRIMARY KEY,
+            version TEXT NOT NULL,
+            generation INTEGER,
+            scope TEXT NOT NULL,
+            mounted INTEGER NOT NULL
+        ) STRICT;
+
+        CREATE TABLE phone_files (
+            key INTEGER PRIMARY KEY,
+            volume TEXT NOT NULL,
+            media_id INTEGER NOT NULL,
+            is_video INTEGER NOT NULL,
+            mime_type TEXT,
+            folder TEXT NOT NULL,
+            name TEXT NOT NULL,
+            stem TEXT NOT NULL,
+            companion INTEGER NOT NULL,
+            size INTEGER NOT NULL,
+            modified INTEGER NOT NULL,
+            media_taken INTEGER,
+            generation INTEGER NOT NULL,
+            width INTEGER,
+            height INTEGER,
+            duration_ms INTEGER,
+            taken_at INTEGER NOT NULL,
+            time_read INTEGER NOT NULL,
+            sha256 BLOB,
+            hashed_at INTEGER,
+            asset_key INTEGER REFERENCES assets (key) ON DELETE SET NULL,
+            UNIQUE (volume, media_id)
+        ) STRICT;
+        CREATE INDEX phone_files_by_time ON phone_files (taken_at DESC, key DESC);
+        CREATE INDEX phone_files_unread ON phone_files (taken_at DESC) WHERE time_read = 0;
+        CREATE INDEX phone_files_by_hash ON phone_files (sha256) WHERE sha256 IS NOT NULL;
+        CREATE INDEX phone_files_by_asset ON phone_files (asset_key) WHERE asset_key IS NOT NULL;
+        CREATE INDEX phone_files_by_size ON phone_files (size);
+        CREATE INDEX phone_files_by_stem ON phone_files (stem, folder, volume);
+        CREATE INDEX resources_by_size ON resources (size)
         """,
     )

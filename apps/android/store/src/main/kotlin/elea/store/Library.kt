@@ -108,6 +108,9 @@ public class Library private constructor(
         place: Long? = null,
     ): Flow<Timeline> = following { readTimeline(it, view, scope, place) }
 
+    /** What is on this phone, whether the server has it or not. */
+    public val phone: Phone = Phone(database, revision, { revision.update { it + 1 } })
+
     /** The places of what the library shows of [scope], and again whenever they may have changed. */
     public fun places(scope: Scope): Flow<List<PlaceSummary>> = following { readPlaces(it, scope) }
 
