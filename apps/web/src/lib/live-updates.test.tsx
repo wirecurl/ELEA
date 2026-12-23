@@ -23,6 +23,8 @@ function setup() {
   for (const key of [
     ['timeline', 'library', 'all', null, null, 'buckets'],
     ['timeline', 'library', 'all', null, 'a-person', 'buckets'],
+    ['timeline', 'search', { q: 'cake', people: ['a-person'] }],
+    ['timeline', 'search', { q: 'cake' }],
     ['people', 'list', 'all'],
     ['assets', 'a'],
     ['trash'],
@@ -96,8 +98,13 @@ describe('useLiveUpdates', () => {
       stale(['people', 'list', 'all']),
       stale(['assets', 'a']),
       stale(['timeline', 'library', 'all', null, 'a-person', 'buckets']),
-    ]).toEqual([true, true, true])
-    expect([stale(['timeline', 'library', 'all', null, null, 'buckets']), stale(['trash'])]).toEqual([false, false])
+      stale(['timeline', 'search', { q: 'cake', people: ['a-person'] }]),
+    ]).toEqual([true, true, true, true])
+    expect([
+      stale(['timeline', 'library', 'all', null, null, 'buckets']),
+      stale(['timeline', 'search', { q: 'cake' }]),
+      stale(['trash']),
+    ]).toEqual([false, false, false])
 
     act(() => latest()?.change(12, 12))
     await act(() => vi.advanceTimersByTimeAsync(300))

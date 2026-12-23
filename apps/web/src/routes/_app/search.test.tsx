@@ -1,11 +1,12 @@
 import { screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import type { PlaceSummary, SearchQuery } from '@/lib/api/schema.gen'
+import type { PeopleList, PersonSummary, PlaceSummary, SearchQuery } from '@/lib/api/schema.gen'
 import { formatDay, formatPlace } from '@/lib/format'
 import { m } from '@/paraglide/messages'
 import { type ApiCall, apiError, json, mockApi } from '@/test/api'
 import { me, renderApp, shellApi } from '@/test/app'
+import { person } from '@/test/people'
 import { detail, entry, personal, shared, withLayoutWidth } from '@/test/timeline'
 
 let restoreWidth: () => void
@@ -28,12 +29,15 @@ const basel: PlaceSummary = {
 
 type Handlers = Parameters<typeof mockApi>[0]
 
+const peopleList = (people: PersonSummary[]): PeopleList => ({ enabled: true, people, suggestionCount: 0 })
+
 function searchApi(overrides: Handlers = {}, answer: (call: ApiCall) => Response = () => results()) {
   return mockApi({
     'GET /api/me': () => json(200, me),
     'GET /api/libraries': () => json(200, [personal]),
     ...shellApi(),
     'GET /api/places?scope=all': () => json(200, [basel]),
+    'GET /api/people?scope=all': () => json(200, peopleList([])),
     'POST /api/search': answer,
     ...Object.fromEntries(found.map((asset) => [`GET /api/assets/${asset.id}`, () => json(200, detail(asset))])),
     ...overrides,
@@ -149,6 +153,35 @@ describe('search', () => {
     expect(screen.queryByRole('button', { name: m.search_clear_filters() })).toBeNull()
   })
 
+  it('narrows a search to photos of several people at once, of one library', async () => {
+    const [anna, ben, ours] = [person(1, 'Anna'), person(2, 'Ben'), person(3, 'Anna', { libraryId: shared.id })]
+    const calls = searchApi({
+      'GET /api/libraries': () => json(200, [personal, shared]),
+      'GET /api/people?scope=all': () => json(200, peopleList([anna, ben, ours, person(4, null)])),
+      'GET /api/people?scope=shared': () => json(200, peopleList([ours])),
+      'GET /api/places?scope=shared': () => json(200, []),
+    })
+    const { router, user } = renderApp('/search?q=%22cake%22')
+    await tile('a')
+
+    const people = await screen.findByRole('combobox', { name: m.search_people() })
+    await user.click(people)
+    const options = async () => (await screen.findAllByRole('option')).map((option) => option.textContent)
+    expect(await options()).toEqual(['Anna', 'Ben', `Anna${m.scope_shared()}`])
+    await user.click(await screen.findByRole('option', { name: 'Anna' }))
+    await waitFor(async () => expect(await options()).toEqual(['Anna', 'Ben']))
+    await user.click(await screen.findByRole('option', { name: 'Ben' }))
+    await waitFor(() => expect(router.state.location.search).toEqual({ q: 'cake', people: [anna.id, ben.id] }))
+    await waitFor(() => expect(searches(calls).at(-1)?.people).toEqual([anna.id, ben.id]))
+    await user.keyboard('{Escape}')
+
+    await user.click(await screen.findByRole('button', { name: m.search_remove_filter({ filter: 'Anna' }) }))
+    await waitFor(() => expect(router.state.location.search).toEqual({ q: 'cake', people: [ben.id] }))
+    // The people of one library are not those of the other.
+    await user.click(screen.getByRole('button', { name: m.scope_shared() }))
+    await waitFor(() => expect(router.state.location.search).toEqual({ q: 'cake', scope: 'shared' }))
+  })
+
   it('sets and removes when the assets were taken', async () => {
     searchApi()
     const { router, user } = renderApp('/search?q=%22cake%22&from=%222024-01-05%22')
@@ -188,6 +221,7 @@ describe('search', () => {
   it('offers both libraries only to members of the shared one, and drops a place when the library changes', async () => {
     const calls = searchApi({
       'GET /api/libraries': () => json(200, [personal, shared]),
+      'GET /api/people?scope=shared': () => json(200, peopleList([])),
       'GET /api/places?scope=shared': () => json(200, []),
     })
     const { router, user } = renderApp(`/search?q=%22dog%22&place=${basel.place.id}`)

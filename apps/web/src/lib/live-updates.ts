@@ -43,9 +43,11 @@ function changeIn(data: unknown): ChangeEvent | undefined {
 const refetchAll = (queryClient: QueryClient) =>
   Promise.all(LIVE_QUERIES.map((queryKey) => queryClient.invalidateQueries({ queryKey })))
 
-/** The timelines of a person, whose photos change with the person. */
-const isOfPerson = ({ queryKey }: { queryKey: QueryKey }) =>
-  queryKey[0] === 'timeline' && typeof queryKey[4] === 'string'
+/** The timelines of a person and the searches for people, whose photos change with the people. */
+const isOfPerson = ({ queryKey: [area, view, filter, , person] }: { queryKey: QueryKey }) =>
+  area === 'timeline' &&
+  (typeof person === 'string' ||
+    (view === 'search' && typeof filter === 'object' && filter !== null && Reflect.get(filter, 'people') !== undefined))
 
 const refetchPeople = (queryClient: QueryClient) =>
   Promise.all([

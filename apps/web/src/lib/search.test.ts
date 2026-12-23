@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
+import { personId } from '@/test/people'
+
 import { searchBody, timelineOfSearch, validateSearchOf } from './search'
 
 describe('validateSearchOf', () => {
@@ -12,6 +14,7 @@ describe('validateSearchOf', () => {
         favourites: true,
         archived: true,
         place: 2_661_604,
+        people: [personId(1), personId(2)],
         from: '2024-01-01',
         to: '2024-12-31',
       }),
@@ -22,6 +25,7 @@ describe('validateSearchOf', () => {
       favourites: true,
       archived: true,
       place: 2_661_604,
+      people: [personId(1), personId(2)],
       from: '2024-01-01',
       to: '2024-12-31',
     })
@@ -39,14 +43,23 @@ describe('validateSearchOf', () => {
       favourites: 'yes',
       archived: 1,
       place: 1.5,
+      people: ['Anna'],
       from: '2024-13-01',
       to: '2024-02-30x',
       extra: 'kept by nobody',
     })
     expect(Object.keys(dropped).sort()).toEqual(
-      ['archived', 'favourites', 'from', 'kind', 'place', 'q', 'scope', 'to'].sort(),
+      ['archived', 'favourites', 'from', 'kind', 'people', 'place', 'q', 'scope', 'to'].sort(),
     )
     expect(Object.values(dropped).every((value) => value === undefined)).toBe(true)
+  })
+
+  it('takes each person once and no more than the server does', () => {
+    const many = Array.from({ length: 12 }, (_, index) => personId(index))
+    expect(validateSearchOf({ people: [...many, personId(0)] }).people).toEqual(many.slice(0, 10))
+    expect(validateSearchOf({ people: [personId(1), 5, personId(1)] }).people).toEqual([personId(1)])
+    expect(validateSearchOf({ people: [] }).people).toBeUndefined()
+    expect(validateSearchOf({ people: personId(1) }).people).toBeUndefined()
   })
 
   it('takes only the place ids the server has', () => {
@@ -87,5 +100,6 @@ describe('timelineOfSearch', () => {
       scope: 'all',
       place: 7,
     })
+    expect(timelineOfSearch({ q: 'x', people: [personId(1), personId(2)] }).person).toBe(personId(1))
   })
 })

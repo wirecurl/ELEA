@@ -4,6 +4,7 @@ import { cn } from 'cn'
 import { ArchiveIcon, CalendarIcon, HeartIcon, ImageIcon, VideoIcon, XIcon } from 'lucide-react'
 import { de, enUS } from 'react-day-picker/locale'
 
+import { PeopleFilter } from '@/components/search/people-filter'
 import { ScopeSwitch } from '@/components/timeline/scope-switch'
 import { Button } from '@/components/ui/button'
 import { Calendar } from '@/components/ui/calendar'
@@ -19,7 +20,7 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
 import { Toggle } from '@/components/ui/toggle'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { dateOfDay, localDay } from '@/lib/album-links'
-import { librariesQuery, placesQuery } from '@/lib/api/endpoints'
+import { librariesQuery, peopleQuery, placesQuery } from '@/lib/api/endpoints'
 import type { AssetKind, TimelineScope } from '@/lib/api/schema.gen'
 import { formatDay, formatPlace } from '@/lib/format'
 import type { SearchOf } from '@/lib/search'
@@ -46,13 +47,14 @@ function datesLabel({ from, to }: SearchOf): string | undefined {
   return undefined
 }
 
-/** The filters of a search, each shown and set on its own: the library, the kind, favourites, the archive, a place
- *  and when the assets were taken. */
+/** The filters of a search, each shown and set on its own: the library, the kind, favourites, the archive, the people,
+ *  a place and when the assets were taken. */
 export function SearchFilters({ search }: { search: SearchOf }) {
   const navigate = useNavigate()
   const scope = search.scope ?? 'all'
   const libraries = useQuery(librariesQuery)
   const places = useQuery(placesQuery(scope))
+  const people = useQuery(peopleQuery(scope))
   const placeOptions: PlaceOption[] = (places.data ?? []).map(({ place }) => ({
     value: place.id,
     label: formatPlace(place),
@@ -73,6 +75,7 @@ export function SearchFilters({ search }: { search: SearchOf }) {
     search.favourites === true ||
     search.archived === true ||
     search.place !== undefined ||
+    search.people !== undefined ||
     dates !== undefined
   const locale = getLocale() === 'de' ? de : enUS
 
@@ -83,8 +86,8 @@ export function SearchFilters({ search }: { search: SearchOf }) {
         <ScopeSwitch
           scope={scope}
           onChange={(next: TimelineScope) =>
-            // Places differ between the libraries, so a chosen one does not carry over.
-            set({ scope: next === 'all' ? undefined : next, place: undefined })
+            // Places and people differ between the libraries, so those chosen do not carry over.
+            set({ scope: next === 'all' ? undefined : next, place: undefined, people: undefined })
           }
         />
       )}
@@ -122,6 +125,12 @@ export function SearchFilters({ search }: { search: SearchOf }) {
         <ArchiveIcon data-icon="inline-start" />
         {m.search_archived()}
       </Toggle>
+      <PeopleFilter
+        people={people.data?.people ?? []}
+        sharedLibraryId={scope === 'all' ? libraries.data?.find((library) => library.kind === 'shared')?.id : undefined}
+        chosen={search.people ?? []}
+        onChange={(ids) => set({ people: ids.length === 0 ? undefined : ids })}
+      />
       <Combobox
         items={placeOptions}
         value={chosenPlace}
