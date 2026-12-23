@@ -1,9 +1,11 @@
 //! The store as the mirror of an Elea server: sync pages applied in order, each in one transaction with its cursor.
 
+use std::collections::HashSet;
+
 use elea_protocol::{AlbumEntry, AssetKind, AssetSummary, Library, LibraryKind, Stack, SyncPage, Tombstone};
 use rusqlite::{Transaction, params};
 
-use super::{Store, average_color, drop_changes, lock, replay};
+use super::{Store, average_color, drop_changes, forget_deleted, lock, replay};
 use crate::error::Result;
 
 /// Where the sync with the server stands.
@@ -76,6 +78,19 @@ impl Store {
         transaction.execute_batch("CREATE TEMP TABLE IF NOT EXISTS departed (id TEXT PRIMARY KEY, key INTEGER)")?;
         for tombstone in &page.tombstones {
             bury(&transaction, tombstone)?;
+        }
+        let gone: HashSet<String> = page
+            .tombstones
+            .iter()
+            .filter_map(|tombstone| match tombstone {
+                Tombstone::Asset(gone) | Tombstone::Library(gone) => Some(gone.id.to_string()),
+                _ => None,
+            })
+            .collect();
+        if !gone.is_empty() {
+            forget_deleted(&transaction, |id, library| {
+                Ok(gone.contains(id) || library.is_some_and(|library| gone.contains(library)))
+            })?;
         }
         let seen = |kind: Kind, id: &str| -> rusqlite::Result<()> {
             if resyncing {
@@ -307,6 +322,9 @@ fn put_album_entry(transaction: &Transaction<'_>, entry: &AlbumEntry) -> rusqlit
 
 /// Ends a resync: what its pages did not bring is gone on the server.
 fn remove_unseen(transaction: &Transaction<'_>) -> rusqlite::Result<()> {
+    let mut unseen =
+        transaction.prepare("SELECT NOT EXISTS (SELECT 1 FROM resync_seen WHERE kind = ?1 AND id = ?2)")?;
+    forget_deleted(transaction, |id, _| unseen.query_row([Kind::Asset.name(), id], |row| row.get(0)))?;
     transaction.execute_batch(
         "DELETE FROM users WHERE id NOT IN (SELECT id FROM resync_seen WHERE kind = 'user');
          DELETE FROM libraries WHERE id NOT IN (SELECT id FROM resync_seen WHERE kind = 'library');
@@ -733,6 +751,63 @@ pub(super) mod tests {
             assert!(photo.is(flag), "{field}: the last one still waits");
             photo.home.refuse();
             assert!(!photo.is(flag), "{field}: the server has it off");
+        }
+    }
+
+    #[test]
+    fn a_refused_deletion_brings_back_what_the_server_has_now() {
+        let photo = Photo::new();
+        let key = photo.home.key(photo.id);
+        photo.change(|ids| Change::Favorite { ids, favorite: true });
+        photo.change(|ids| Change::Delete { ids });
+        // It had the highest key, which the next asset gets.
+        let (_, other) = photo.home.add(false, photo.home.anna);
+        assert_eq!(other, key);
+        photo.sync(&[("archived", true)]);
+        assert_eq!(photo.home.shown(false), [other], "still queued");
+
+        photo.home.refuse();
+        photo.home.refuse();
+        let rows = photo.home.store.timeline(&Scope::Archive, LibraryFilter::All, 0).expect("archive");
+        assert_eq!(rows.iter().map(|row| row.flags & flags::FAVORITE).collect::<Vec<_>>(), [0]);
+        assert_eq!(photo.home.id(rows[0].key), photo.id);
+        assert_eq!(photo.home.shown(false), [other]);
+    }
+
+    #[test]
+    fn a_refused_deletion_keeps_the_key_through_what_the_server_sends() {
+        let photo = Photo::new();
+        let key = photo.home.key(photo.id);
+        photo.home.add(false, photo.home.anna);
+        photo.change(|ids| Change::Delete { ids });
+        photo.sync(&[("favourite", true)]);
+        photo.home.refuse();
+        let rows = photo.home.store.timeline(&Scope::Favorites, LibraryFilter::All, 0).expect("favourites");
+        assert_eq!(rows.iter().map(|row| row.key).collect::<Vec<_>>(), [key]);
+    }
+
+    #[test]
+    fn a_refused_deletion_leaves_out_what_is_gone_on_the_server() {
+        type Goes = fn(&Household, Uuid);
+        let ways: [(bool, Goes); 3] = [
+            (false, |home, id| home.sync(&json!({ "tombstones": [{ "kind": "asset", "id": id }] }))),
+            (true, |home, _| home.sync(&json!({ "tombstones": [{ "kind": "library", "id": home.shared }] }))),
+            (false, |home, _| {
+                assert!(home.store.begin_resync(home.store.begin_refresh()).expect("resync"));
+                home.sync(&json!({}));
+            }),
+        ];
+        for (shared, goes) in ways {
+            let home = Household::new();
+            let ((gone, _), (_, stays)) = (home.add(shared, home.anna), home.add(false, home.anna));
+            let ids = home.store.asset_ids(&[home.key(gone), stays]).expect("ids");
+            home.store.enqueue(&[Change::Delete { ids: ids.clone() }]).expect("delete");
+            goes(&home, gone);
+            home.refuse();
+            let back = home.store.timeline(&Scope::Library, LibraryFilter::All, 0).expect("timeline");
+            let back: Vec<String> =
+                back.iter().map(|row| home.store.asset_id(row.key).expect("id").expect("known")).collect();
+            assert!(!back.contains(&ids[0]), "{back:?}");
         }
     }
 

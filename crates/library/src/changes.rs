@@ -76,6 +76,42 @@ pub(crate) struct Undo {
     removed: Vec<StoredAsset>,
 }
 
+impl Undo {
+    /// Whether the change removed assets.
+    pub fn is_deletion(&self) -> bool {
+        !self.removed.is_empty()
+    }
+
+    /// Takes over what a later sync brought back of the removed assets, or brought at all, and the change removed again.
+    /// They keep the keys they had first.
+    pub fn renew(&mut self, again: Self) {
+        for mut asset in again.removed {
+            match self.removed.iter_mut().find(|known| known.id == asset.id) {
+                Some(known) => {
+                    asset.key = known.key;
+                    *known = asset;
+                }
+                None => self.removed.push(asset),
+            }
+        }
+    }
+
+    /// Forgets the removed assets that are gone on the server, by their id and the library it had them in, and says
+    /// whether there were any.
+    pub fn forget(
+        &mut self,
+        mut is_gone: impl FnMut(&str, Option<&str>) -> rusqlite::Result<bool>,
+    ) -> rusqlite::Result<bool> {
+        let before = self.removed.len();
+        for asset in std::mem::take(&mut self.removed) {
+            if !is_gone(&asset.id, asset.server_library_id.as_deref())? {
+                self.removed.push(asset);
+            }
+        }
+        Ok(self.removed.len() < before)
+    }
+}
+
 /// A row of the assets table.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[expect(clippy::struct_excessive_bools, reason = "independent facts of the asset")]
@@ -304,9 +340,10 @@ impl Change {
         let ids = &undo.changed;
         match self {
             Self::Delete { .. } => {
+                // An asset that came meanwhile may have been given the key.
                 let mut insert = transaction.prepare_cached(&format!(
                     "INSERT OR IGNORE INTO assets ({ASSET_COLUMNS})
-                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19,
+                     VALUES ((SELECT ?1 WHERE NOT EXISTS (SELECT 1 FROM assets WHERE key = ?1)), ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19,
                         ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28)"
                 ))?;
                 for row in &undo.removed {

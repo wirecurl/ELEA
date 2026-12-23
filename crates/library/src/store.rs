@@ -971,12 +971,36 @@ fn drop_changes(transaction: &Transaction<'_>, condition: &str, parameter: i64) 
 
 /// Applies every change in the queue again, oldest first, over what the server sent.
 fn replay(transaction: &Transaction<'_>) -> Result<()> {
-    let changes: Vec<Change> = transaction
-        .prepare_cached("SELECT change FROM changes ORDER BY id")?
-        .query_map([], |row| row.get(0))?
+    let changes: Vec<(i64, Change)> = transaction
+        .prepare_cached("SELECT id, change FROM changes ORDER BY id")?
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
         .collect::<rusqlite::Result<_>>()?;
-    for change in changes {
-        change.apply(transaction)?;
+    for (id, change) in changes {
+        let again = change.apply(transaction)?;
+        if again.is_deletion() {
+            let mut undo: Undo =
+                transaction.query_row("SELECT undo FROM changes WHERE id = ?1", [id], |row| row.get(0))?;
+            undo.renew(again);
+            transaction.execute("UPDATE changes SET undo = ?2 WHERE id = ?1", params![id, undo])?;
+        }
+    }
+    Ok(())
+}
+
+/// Leaves out of what refused deletions bring back the assets that are gone on the server, by their id and the library
+/// it had them in.
+fn forget_deleted(
+    transaction: &Transaction<'_>,
+    mut is_gone: impl FnMut(&str, Option<&str>) -> rusqlite::Result<bool>,
+) -> rusqlite::Result<()> {
+    let deletions: Vec<(i64, Undo)> = transaction
+        .prepare_cached("SELECT id, undo FROM changes WHERE sent_epoch IS NULL AND change ->> '$.kind' = 'delete'")?
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
+        .collect::<rusqlite::Result<_>>()?;
+    for (id, mut undo) in deletions {
+        if undo.forget(&mut is_gone)? {
+            transaction.execute("UPDATE changes SET undo = ?2 WHERE id = ?1", params![id, undo])?;
+        }
     }
     Ok(())
 }
@@ -1025,6 +1049,10 @@ fn apply_assets(transaction: &Transaction<'_>, assets: &[TimelineAsset]) -> Resu
         }
     }
     transaction.execute("DELETE FROM assets WHERE id NOT IN (SELECT id FROM seen)", [])?;
+    {
+        let mut unseen = transaction.prepare("SELECT NOT EXISTS (SELECT 1 FROM seen WHERE id = ?1)")?;
+        forget_deleted(transaction, |id, _| unseen.query_row([id], |row| row.get(0)))?;
+    }
     transaction.execute("DELETE FROM seen", [])?;
     Ok(())
 }
@@ -1828,6 +1856,16 @@ mod tests {
         assert_eq!(store.asset_id(key).expect("id"), None);
         store.reject(store.next_change().expect("next").expect("queued").0).expect("reject");
         assert_eq!(store.asset_id(key).expect("id").as_deref(), Some("a"));
+    }
+
+    #[test]
+    fn a_refused_deletion_leaves_out_what_the_server_deleted_meanwhile() {
+        let (_directory, store, mut snapshot) = library();
+        store.enqueue(&[Change::Delete { ids: owned(&["a", "b"]) }]).expect("enqueue");
+        snapshot.assets.remove(0);
+        store.apply(&snapshot, store.begin_refresh()).expect("apply");
+        store.reject(store.next_change().expect("next").expect("queued").0).expect("reject");
+        assert_eq!(ids(&store, &Scope::Library), ["b"]);
     }
 
     #[test]

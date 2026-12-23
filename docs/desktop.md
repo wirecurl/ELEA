@@ -113,7 +113,8 @@ The store holds assets with their metadata, albums and their assets, people, mem
   back.
 - **The server's state** of what a change can touch (favourite, archive, trash, library, key photo) is kept next to
   what is shown. Once a change has reached a refresh or was refused, its assets show the server's state with the
-  changes still queued on top, so what another device did meanwhile is never hidden.
+  changes still queued on top, so what another device did meanwhile is never hidden. A refused deletion brings back
+  the assets as the server has them, without those that are gone there by then.
 - **Elea commands.** A change goes to `POST /api/commands` under a UUIDv7 that is stored with the queued change
   before it is first sent, so a retry after a crash or a lost answer is applied once. A change of more than 1,000
   assets is queued as several commands. The server applies a command to all its assets or none: a refusal
