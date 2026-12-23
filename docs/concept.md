@@ -76,6 +76,7 @@ from it.
 - **Shared albums:** the owner shares an album with single users of the server, each to look at it or to add to it as
   well, changes that and ends it; a member leaves whenever they like. A notice tells them of it. See
   [Shared albums](#shared-albums).
+- **Smart albums** fill themselves by criteria, for example a person and a year. See [Smart albums](#smart-albums).
 - **Album links** show an album to people without an account. Only the album's owner makes them,
   as many as they like, each with a label only the owner sees, an optional expiry and password, and
   downloads off unless allowed. A link shows the album's title and what the owner sees in it now,
@@ -120,6 +121,28 @@ exports and sync know the libraries alone.
   the album, not to everybody with a link; the link dialog says so.
 - **Undo:** adding to an album and taking out of it can be undone for 30 days, once, by whoever did it. What others
   changed since stays.
+
+### Smart albums
+
+A smart album holds criteria instead of photos and shows what matches all of them now: library, people (all or at least
+one of them), time (a year, dates, the last days or months), places, photos or videos, favourites, cameras, who added
+it, other albums, and people and places to leave out. Smart search is no criterion, as it ranks and does not decide. An
+album is smart from the start or never.
+
+- **What it shows** is what its owner sees in the timeline: nothing from the trash or the archive, a stack once, a photo
+  in both libraries once. New photos, corrected times and places and recognised people count at once. The last days
+  and years go by the capture time as the camera showed it, today by the time zone of the server.
+- **Adding and taking out by hand** is not possible; whoever wants that makes a normal album.
+- **People** stay the same when they are renamed, hidden or merged, and count in the personal and the shared library
+  when they have the same name in both.
+- **What is gone** never makes an album show more. Where any of several people, places or albums is enough, the others
+  still count; where all people are wanted or something is to be left out, the album is empty. The owner sees that a
+  criterion no longer holds and can change it.
+- **Sharing** hands out photos that nobody has looked at before, also those others add to the shared library. So the
+  owner has to agree to that for each new member, each new link and each change of the criteria while others see the
+  album. Members only look. They are not told the criteria, which name people and places.
+- **An album that leaves something out is not shared.** A face nobody recognised or a photo without a place would show
+  the others what was to stay back.
 
 ## Assets and resources
 
@@ -327,6 +350,12 @@ Clients keep a full local store and read only from it; the server is the source 
   web app does: each album says whose it is and what the user may do, each entry whether its asset is in the user's
   libraries. Pictures of the others come from below `/api/albums/{id}/assets`. To show them offline, sync needs kinds of
   rows and tombstones of its own for them.
+- **Smart albums** are not mirrored either, so an app that does not know them shows none and breaks nothing. To offer
+  them, an app reads them online like shared albums; `smart` marks them and `criteriaGone` says that a criterion no
+  longer holds. `GET /api/albums/{id}/criteria` answers the owner with the rule as it stands and what in it is gone,
+  `POST /api/albums/preview` with what a rule would show, `GET /api/cameras` with the cameras to choose from; the
+  commands are `createSmartAlbum` and `setAlbumRule`. A rule carries its version, so an app offers to edit only what it
+  knows.
 - A server-sent event stream (`GET /api/events`) sends the highest sequence number at which something the user sees
   changed, on connecting and whenever it moves; clients then pull. That includes invitations into the shared library, to
   the invitee and the members, suggested duplicates, to those who see them, shared albums, to their owner and members,
@@ -925,6 +954,7 @@ Choices made when building stage 1, with the reason for each.
   who become members again or stop being ones. Edits come with their history, and presets come as they were, both with
   the tables of their looks. Albums come from the snapshot, but whom they are shared with and what those people added
   is as it is now, and a share ends where the album of then would show its member a photo they do not see in it today.
+  Every share and link of a smart album ends, as the criteria of then may match anything.
   Assets that are only in the present stay in the library of their contributor or the shared one and go into an album
   per contributor; those that were already deleted when the snapshot was made go to the trash. Assets none of whose
   files is left are left out, and the devices that sent them are revoked, so that they ask again. Every sync cursor
@@ -1018,6 +1048,11 @@ Choices made when building stage 1, with the reason for each.
   library. A test walks all routes and commands of the OpenAPI document as a member and compares each answer about a
   photo of the album with the answer about one that does not exist; it fails for a route nobody decided about. The
   person who added an entry is a column of it, so leaving, disabling and moving need no bookkeeping.
+- **Smart albums:** `albums.rule` holds the criteria as JSON, and `db/album_rules.rs` turns them into a view of the
+  timeline each time, with the owner's eyes; no list of matches is stored that could go stale. `person_successors`
+  records whom a merged person became. The counts and covers of the list of albums are kept in memory until the server's
+  sequence number or the day changes. Any change to the owner's photos wakes the members of a smart album, one to
+  people only when the rule names some: that tells them when, not what.
 - **Purging** an asset, from the trash when its time is up or deleted for good, deletes its rows
   (resources, keys, album entries, what an import applied) and records its tombstone in one
   transaction, and queues its derived files and every original no resource needs any more. A job
