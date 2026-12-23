@@ -18,6 +18,7 @@ use reqwest::Url;
 use sha2::{Digest, Sha256};
 use tokio::net::TcpListener;
 use tokio::sync::{Notify, oneshot};
+use tokio::task::JoinSet;
 
 use crate::error::{Error, Result};
 
@@ -75,7 +76,8 @@ impl Loopback {
     }
 
     /// Answers the browser until a request to the callback carries `state`, then returns its code and closes the port.
-    /// Other requests are refused and the wait goes on. Ends early when `cancel` is notified or `timeout` passes.
+    /// Other requests are refused and the wait goes on. Ends early when `cancel` is notified or `timeout` passes, and
+    /// closes every connection then.
     pub async fn wait(self, state: &str, pages: &BrowserPages, timeout: Duration, cancel: &Notify) -> Result<String> {
         let (sender, mut answered) = oneshot::channel();
         let waiting = Arc::new(Waiting {
@@ -86,12 +88,14 @@ impl Loopback {
         });
         let deadline = tokio::time::sleep(timeout);
         tokio::pin!(deadline);
+        // Closes the connections when dropped.
+        let mut connections = JoinSet::new();
         let answer = loop {
             tokio::select! {
                 accepted = self.listener.accept() => {
                     let Ok((stream, _)) = accepted else { continue };
                     let waiting = Arc::clone(&waiting);
-                    tokio::spawn(async move {
+                    connections.spawn(async move {
                         let service = service_fn(move |request| {
                             let waiting = Arc::clone(&waiting);
                             async move { Ok::<_, Infallible>(waiting.answer(&request)) }
@@ -106,11 +110,14 @@ impl Loopback {
                         let _ = connection.await;
                     });
                 }
+                Some(_) = connections.join_next() => {}
                 Ok(answer) = &mut answered => break answer,
                 () = cancel.notified() => return Err(Error::SignInCancelled),
                 () = &mut deadline => return Err(Error::SignInTimedOut),
             }
         };
+        // The browser is still to get the page that says so.
+        connections.detach_all();
         match answer {
             Answer::Code(code) => Ok(code),
             Answer::Refused => Err(Error::SignInCancelled),
@@ -187,11 +194,14 @@ fn page(text: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Arc;
     use std::time::Duration;
 
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio::net::TcpStream;
     use tokio::sync::Notify;
 
-    use super::{BrowserPages, Loopback, challenge, secret};
+    use super::{BrowserPages, IDLE_CONNECTION, Loopback, challenge, secret};
     use crate::error::Error;
 
     fn pages() -> BrowserPages {
@@ -303,5 +313,29 @@ mod tests {
         let result = loopback.wait("s", &pages(), Duration::from_secs(10), &cancel).await;
 
         assert!(matches!(result, Err(Error::SignInCancelled)));
+    }
+
+    #[tokio::test]
+    async fn cancelling_closes_the_connections_that_are_open() {
+        let loopback = Loopback::bind().await.expect("a free port");
+        let address = loopback.listener.local_addr().expect("address");
+        let cancel = Arc::new(Notify::new());
+        let cancelled = Arc::clone(&cancel);
+        let wait =
+            tokio::spawn(async move { loopback.wait("s", &pages(), Duration::from_secs(600), &cancelled).await });
+        // One as browsers open ahead of a request, and one in the middle of its request.
+        let mut idle = TcpStream::connect(address).await.expect("connect");
+        let mut busy = TcpStream::connect(address).await.expect("connect");
+        busy.write_all(b"GET /callback").await.expect("write");
+        // Answered once the two before it were accepted.
+        assert_eq!(get(&format!("http://{address}/")).await.0, 404);
+
+        cancel.notify_one();
+
+        assert!(matches!(wait.await.expect("joined"), Err(Error::SignInCancelled)));
+        for connection in [&mut idle, &mut busy] {
+            let closed = tokio::time::timeout(IDLE_CONNECTION / 3, connection.read(&mut [0; 1])).await;
+            assert!(matches!(closed.expect("closed at once"), Ok(0) | Err(_)));
+        }
     }
 }

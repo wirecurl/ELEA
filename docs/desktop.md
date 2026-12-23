@@ -44,8 +44,9 @@ offline from a local copy and never loses a change.
   browser, showing the address in case none opens. Only `GET /callback` with the same `state` ends the wait;
   other requests get a refusal and the wait goes on. A code is exchanged at `POST /api/auth/device/code`, an
   `error` ends the sign-in as cancelled. The browser lands on a page of the app saying the tab can be closed. The
-  wait ends after ten minutes or with Cancel; the port closes with it. Signing out revokes the device (`DELETE /api/devices/{id}`) before anything
-  local is removed, so it needs the server; a device the server signed out already needs nothing.
+  wait ends after ten minutes or with Cancel; the port and the connections to it close with it. Signing out revokes the
+  device (`DELETE /api/devices/{id}`) before anything local is removed, so it needs the server; a device the server
+  signed out already needs nothing.
 - **Signed out by the server.** A `401` at any time (the device was revoked from another client, or the user
   disabled) marks the account as signed out: syncing and sending stop, and the app asks to sign in again with the
   server and username filled in, with the password or through the browser. The local copy and the queued changes stay; signing in again as the same user
