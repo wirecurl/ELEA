@@ -122,12 +122,18 @@ private slots:
         QTRY_VERIFY(std::ranges::none_of(texts(), [](const QString &text) { return text.contains(u"suggestion"_s); }));
     }
 
-    void offersWhatCanBeDoneWithAPersonByKeyboard()
+    void worksWithTheKeyboard()
     {
         m_page->setProperty("people", QVariantList{person(u"ada"_s, u"Ada"_s, 7), person(u"someone"_s, {}, 1)});
         QTRY_COMPARE(captions(), QStringList({u"Ada"_s, u"Unnamed"_s}));
         m_page->forceActiveFocus();
         QTest::keyClick(m_window.get(), Qt::Key_Right);
+        QTRY_VERIFY(m_window->activeFocusItem()->property("visualFocus").toBool());
+        QSignalSpy opened(m_page.get(), SIGNAL(opened(int, QString, QString)));
+        QTest::keyClick(m_window.get(), Qt::Key_Return);
+        QTRY_COMPARE(opened.count(), 1);
+        QCOMPARE(opened[0][1].toString(), u"someone"_s);
+
         QTest::keyClick(m_window.get(), Qt::Key_F10, Qt::ShiftModifier);
         QTRY_VERIFY(texts().contains(u"Add name…"_s) && texts().contains(u"Hide"_s));
         QVERIFY2(!texts().contains(u"Remove name"_s), "there is none");

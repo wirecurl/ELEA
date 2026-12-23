@@ -43,9 +43,16 @@ AbstractButton {
                 radius: picture.radius
                 color: "#ffffff"
                 opacity: root.down ? 0.16 : root.hovered ? 0.08 : 0
-                border.width: root.visualFocus ? 3 : 0
-                border.color: Theme.accent
                 Behavior on opacity { NumberAnimation { duration: 120 } }
+            }
+
+            Rectangle {
+                anchors.fill: parent
+                radius: picture.radius
+                visible: root.visualFocus
+                color: "transparent"
+                border.width: 3
+                border.color: Theme.accent
             }
         }
 
@@ -72,6 +79,13 @@ AbstractButton {
 
     background: null
 
+    // Moving through a grid with the arrow keys is no reason for Qt to show the focus.
+    Keys.onReleased: event => {
+        event.accepted = false
+        root.focusReason = Qt.TabFocusReason
+    }
+    Keys.onReturnPressed: root.click()
+    Keys.onEnterPressed: root.click()
     // Qt asks for the menu key itself, at a place outside the card.
     Keys.onPressed: event => {
         event.accepted = event.key === Qt.Key_F10 && (event.modifiers & Qt.ShiftModifier)
