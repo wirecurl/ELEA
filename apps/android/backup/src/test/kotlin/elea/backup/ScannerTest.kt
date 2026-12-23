@@ -1,5 +1,14 @@
 package elea.backup
 
+import elea.media.Access
+import elea.media.CAMERA_FOLDER
+import elea.media.Clock
+import elea.media.FakePhone
+import elea.media.Hashed
+import elea.media.MediaIndex
+import elea.media.MediaKind
+import elea.media.PRIMARY
+import elea.media.Volume
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse

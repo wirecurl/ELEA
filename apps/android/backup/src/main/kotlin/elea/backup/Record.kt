@@ -4,6 +4,12 @@ import androidx.sqlite.SQLiteConnection
 import androidx.sqlite.SQLiteDriver
 import androidx.sqlite.SQLiteStatement
 import androidx.sqlite.execSQL
+import elea.media.Hashed
+import elea.media.MediaItem
+import elea.media.MediaKey
+import elea.media.MediaKind
+import elea.media.NO_GENERATION
+import elea.media.Volume
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow

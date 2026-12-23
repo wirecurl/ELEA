@@ -17,4 +17,5 @@ dependencyResolutionManagement {
 rootProject.name = "elea"
 include(":app", ":core")
 include(":backup")
+include(":media")
 include(":store")

@@ -55,6 +55,7 @@ kotlin {
 dependencies {
     implementation(project(":backup"))
     implementation(project(":core"))
+    implementation(project(":media"))
     implementation(project(":store"))
     implementation(platform(libs.compose.bom))
     implementation(libs.androidx.activity.compose)

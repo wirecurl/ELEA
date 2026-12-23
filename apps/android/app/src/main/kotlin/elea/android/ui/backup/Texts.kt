@@ -12,9 +12,9 @@ import elea.android.R
 import elea.android.ui.problemText
 import elea.backup.BackupSettings
 import elea.backup.BackupStatus
-import elea.backup.CAMERA_FOLDER
 import elea.backup.Waiting
 import elea.core.Problem
+import elea.media.CAMERA_FOLDER
 import java.util.Date
 
 /** How the backup is doing, in a few words. */

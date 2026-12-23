@@ -26,8 +26,8 @@ import elea.android.ui.components.RowGroup
 import elea.android.ui.components.pageScroll
 import elea.backup.Backup
 import elea.backup.BackupSettings
-import elea.backup.CAMERA_FOLDER
-import elea.backup.Folder
+import elea.media.CAMERA_FOLDER
+import elea.media.Folder
 
 @Composable
 fun BackupFoldersPage(

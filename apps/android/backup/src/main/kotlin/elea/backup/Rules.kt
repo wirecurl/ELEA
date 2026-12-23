@@ -1,9 +1,9 @@
 package elea.backup
 
+import elea.media.CAMERA_FOLDER
+import elea.media.MediaAccess
+import elea.media.MediaKind
 import kotlinx.serialization.Serializable
-
-/** Where the phone's own camera app keeps its photos and videos. */
-public const val CAMERA_FOLDER: String = "DCIM/Camera/"
 
 @Serializable
 public data class BackupSettings(

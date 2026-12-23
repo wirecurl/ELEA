@@ -1,5 +1,9 @@
 package elea.backup
 
+import elea.media.MediaAccess
+import elea.media.MediaIndex
+import elea.media.Volume
+
 /** Brings the record up to date with the media store, reading only what changed where that can be told. */
 internal class Scanner(
     private val index: MediaIndex,
@@ -24,15 +28,16 @@ internal class Scanner(
         val known = record.volume(volume.name)
         // Items picked later for an app that sees only a selection keep their old generation.
         val since = known?.generation.takeIf { known?.scope == scope && access.all }
+        val generation = volume.generation
         val reset = known != null && known.version != volume.version
-        if (!reset && since != null && since == volume.generation) return false
+        if (!reset && since != null && since == generation) return false
         when {
             reset -> {
                 record.replace(volume, scope, index.items(volume, folders))
             }
 
             // The ids are read after the items: one that is in neither comes with the next generation.
-            since == null || volume.generation == null || since > volume.generation -> {
+            since == null || generation == null || since > generation -> {
                 val items = index.items(volume, folders)
                 record.update(volume, scope, items, items.map { it.key.id }.toSet())
             }

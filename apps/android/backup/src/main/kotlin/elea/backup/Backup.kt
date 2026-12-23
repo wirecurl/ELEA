@@ -5,6 +5,13 @@ import android.database.SQLException
 import android.util.Log
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import elea.core.SessionState
+import elea.media.CAMERA_FOLDER
+import elea.media.Folder
+import elea.media.MediaAccess
+import elea.media.MediaIndex
+import elea.media.MediaKey
+import elea.media.MediaKind
+import elea.media.MediaStoreIndex
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope

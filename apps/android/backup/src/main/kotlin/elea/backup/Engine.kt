@@ -3,6 +3,11 @@ package elea.backup
 import elea.core.ApiException
 import elea.core.ServerInfo
 import elea.core.SessionState
+import elea.media.MediaAccess
+import elea.media.MediaIndex
+import elea.media.MediaKey
+import elea.media.MediaKind
+import elea.media.hashed
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay

@@ -1,5 +1,6 @@
 package elea.backup
 
+import elea.media.MediaKind
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test

@@ -1,4 +1,4 @@
-package elea.backup
+package elea.media
 
 import android.Manifest.permission
 import android.annotation.SuppressLint
@@ -16,7 +16,7 @@ import java.io.IOException
 import java.io.InputStream
 
 /** Reads Android's media store. By itself it leaves out what is still being written and what is in the trash. */
-internal class MediaStoreIndex(
+public class MediaStoreIndex(
     private val context: Context,
 ) : MediaIndex {
     private val resolver = context.contentResolver

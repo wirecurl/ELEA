@@ -1,5 +1,7 @@
 package elea.backup
 
+import elea.media.BUFFER
+import elea.media.hex
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import okio.BufferedSink
@@ -64,26 +66,3 @@ internal class CheckedFile(
         }
     }
 }
-
-internal class Hashed(
-    val sha256: String,
-    val size: Long,
-)
-
-/** Reads the stream to its end; [onChunk] may throw to stop it. */
-internal inline fun InputStream.hashed(onChunk: () -> Unit): Hashed {
-    val digest = MessageDigest.getInstance("SHA-256")
-    val buffer = ByteArray(BUFFER)
-    var size = 0L
-    while (true) {
-        onChunk()
-        val read = read(buffer)
-        if (read < 0) return Hashed(digest.digest().hex(), size)
-        digest.update(buffer, 0, read)
-        size += read
-    }
-}
-
-internal fun ByteArray.hex(): String = joinToString("") { "%02x".format(it) }
-
-internal const val BUFFER = 128 * 1024

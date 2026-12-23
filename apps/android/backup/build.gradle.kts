@@ -52,8 +52,10 @@ configurations.matching { it.name.endsWith("UnitTestRuntimeClasspath") }.configu
 
 dependencies {
     api(project(":core"))
+    api(project(":media"))
     implementation(libs.androidx.sqlite.bundled)
 
+    testImplementation(testFixtures(project(":media")))
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)
     testImplementation(libs.okhttp.mockwebserver)
