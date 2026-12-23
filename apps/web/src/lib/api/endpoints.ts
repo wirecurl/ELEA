@@ -184,6 +184,11 @@ export const snapshotsQuery = queryOptions({
 /** Answers once the snapshot is written, which takes a while for a large library. */
 export const createSnapshot = () => request('post', '/api/admin/snapshots')
 
+export const storageQuery = queryOptions({
+  queryKey: ['admin', 'storage'],
+  queryFn: ({ signal }) => request('get', '/api/admin/storage', { signal }),
+})
+
 export const integrityQuery = queryOptions({
   queryKey: ['admin', 'integrity'],
   queryFn: ({ signal }) => request('get', '/api/admin/integrity', { signal }),

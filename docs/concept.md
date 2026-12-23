@@ -626,6 +626,8 @@ Choices made when building stage 1, with the reason for each.
   snapshot is still made as long as 1 GiB remains after it. Long work looks again every 64 MiB. Waiting jobs spend no
   attempt and go on by themselves within a minute of space being free. A derived directory on a volume of its own has
   its own 2 GiB and never stops an upload. A file system that does not tell its free space stops nothing.
+  The storage page of administration shows how full the disks are and what the server's files take up, added up in
+  the background and kept for ten minutes, since a large library has a million derived files.
 - **Commands** are one tagged union on one endpoint. Each is validated, applied and recorded with a
   hash of its parsed content in one write transaction, which takes one sequence number for every row
   it changes; only rows whose value changes get it.

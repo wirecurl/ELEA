@@ -158,6 +158,7 @@ fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(admin::immich_sources::stop))
         .routes(routes!(admin::snapshots::list, admin::snapshots::create))
         .routes(routes!(admin::integrity::show))
+        .routes(routes!(admin::storage::show))
         .routes(routes!(invitations::show))
         .routes(routes!(invitations::accept))
         .routes(routes!(libraries::list))

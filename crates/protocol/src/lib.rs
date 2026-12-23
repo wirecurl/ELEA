@@ -692,6 +692,68 @@ pub struct Integrity {
     pub problems: Vec<IntegrityProblem>,
 }
 
+/// How far the space on a disk has run out. Work stops in this order, before the disk is full.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub enum SpaceLevel {
+    Enough,
+    /// Little is left, but nothing stops yet.
+    Low,
+    /// Thumbnails, transcodes, search and faces of new photos wait for space.
+    DerivedWaits,
+    /// Uploads and imports are refused as well.
+    Full,
+}
+
+/// A disk that holds the server's data directory, its derived directory or both. Sizes are in bytes.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct StorageVolume {
+    /// It holds the originals, the database and its snapshots.
+    pub data: bool,
+    /// It holds the files made from the originals.
+    pub derived: bool,
+    pub total: u64,
+    /// What the server may still write.
+    pub free: u64,
+    /// What the server keeps free for the database; below it, `level` is `full` on a disk with data.
+    pub reserve: u64,
+    pub level: SpaceLevel,
+}
+
+/// What the server's files take up, in bytes.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct StorageUsage {
+    #[serde(with = "time::serde::rfc3339")]
+    pub measured_at: OffsetDateTime,
+    /// Those of every library, each file once.
+    pub originals: u64,
+    /// Uploads that are not finished.
+    pub uploads: u64,
+    pub database: u64,
+    pub snapshots: u64,
+    /// Thumbnails and previews.
+    pub thumbnails: u64,
+    /// Videos in a format every client plays.
+    pub transcodes: u64,
+    /// Cut-outs of faces.
+    pub faces: u64,
+    pub map_tiles: u64,
+    /// The models of search and faces.
+    pub models: u64,
+}
+
+/// The server's disks and what its files take up on them.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct StorageReport {
+    /// The one with the originals first; one when they hold both directories. A disk that does not tell is missing.
+    pub volumes: Vec<StorageVolume>,
+    /// Empty while it is measured for the first time.
+    pub usage: Option<StorageUsage>,
+}
+
 /// What a file is to its asset. The values follow `PHAssetResourceType` on iOS; files from cameras, the desktop and
 /// Immich are `photo` or `video`, the Live Photo video of an Immich asset `pairedVideo`, metadata files `sidecar`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, ToSchema)]

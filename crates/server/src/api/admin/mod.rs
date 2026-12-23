@@ -12,6 +12,7 @@ pub(super) mod oidc_providers;
 pub(super) mod settings;
 pub(super) mod smart_search;
 pub(super) mod snapshots;
+pub(super) mod storage;
 pub(super) mod users;
 
 /// Where the files of a model stand, as the API says it.

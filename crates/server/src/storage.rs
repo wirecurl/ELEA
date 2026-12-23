@@ -256,6 +256,12 @@ impl Storage {
         hash(&mut File::open(path)?)
     }
 
+    /// The directories of files that are still arriving.
+    #[must_use]
+    pub fn unfinished_dirs(&self) -> [&Path; 2] {
+        [&self.uploads, &self.tmp]
+    }
+
     /// Where the bytes of a resumable upload collect.
     #[must_use]
     pub fn upload_path(&self, upload: Uuid) -> PathBuf {

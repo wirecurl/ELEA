@@ -244,6 +244,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/admin/storage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["show_storage"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/users": {
         parameters: {
             query?: never;
@@ -3339,6 +3355,11 @@ export interface components {
              */
             size: number;
         };
+        /**
+         * @description How far the space on a disk has run out. Work stops in this order, before the disk is full.
+         * @enum {string}
+         */
+        SpaceLevel: "enough" | "low" | "derivedWaits" | "full";
         /** @description Separate exposures shown as one by their key asset. */
         Stack: {
             /** Format: uuid */
@@ -3367,6 +3388,73 @@ export interface components {
         };
         /** @enum {string} */
         StackKind: "burst" | "bracket";
+        /** @description The server's disks and what its files take up on them. */
+        StorageReport: {
+            usage?: components["schemas"]["StorageUsage"] | null;
+            /** @description The one with the originals first; one when they hold both directories. A disk that does not tell is missing. */
+            volumes: components["schemas"]["StorageVolume"][];
+        };
+        /** @description What the server's files take up, in bytes. */
+        StorageUsage: {
+            /** Format: int64 */
+            database: number;
+            /**
+             * Format: int64
+             * @description Cut-outs of faces.
+             */
+            faces: number;
+            /** Format: int64 */
+            mapTiles: number;
+            /** Format: date-time */
+            measuredAt: string;
+            /**
+             * Format: int64
+             * @description The models of search and faces.
+             */
+            models: number;
+            /**
+             * Format: int64
+             * @description Those of every library, each file once.
+             */
+            originals: number;
+            /** Format: int64 */
+            snapshots: number;
+            /**
+             * Format: int64
+             * @description Thumbnails and previews.
+             */
+            thumbnails: number;
+            /**
+             * Format: int64
+             * @description Videos in a format every client plays.
+             */
+            transcodes: number;
+            /**
+             * Format: int64
+             * @description Uploads that are not finished.
+             */
+            uploads: number;
+        };
+        /** @description A disk that holds the server's data directory, its derived directory or both. Sizes are in bytes. */
+        StorageVolume: {
+            /** @description It holds the originals, the database and its snapshots. */
+            data: boolean;
+            /** @description It holds the files made from the originals. */
+            derived: boolean;
+            /**
+             * Format: int64
+             * @description What the server may still write.
+             */
+            free: number;
+            level: components["schemas"]["SpaceLevel"];
+            /**
+             * Format: int64
+             * @description What the server keeps free for the database; below it, `level` is `full` on a disk with data.
+             */
+            reserve: number;
+            /** Format: int64 */
+            total: number;
+        };
         /** @description Faces that may be a person's. `assignFaces` says yes, `rejectFaces` no. */
         SuggestedFaces: {
             /**
@@ -3871,10 +3959,14 @@ export type SignInMethods = components['schemas']['SignInMethods'];
 export type SmartSearch = components['schemas']['SmartSearch'];
 export type SmartSearchUpdate = components['schemas']['SmartSearchUpdate'];
 export type Snapshot = components['schemas']['Snapshot'];
+export type SpaceLevel = components['schemas']['SpaceLevel'];
 export type Stack = components['schemas']['Stack'];
 export type StackAssets = components['schemas']['StackAssets'];
 export type StackKeyChange = components['schemas']['StackKeyChange'];
 export type StackKind = components['schemas']['StackKind'];
+export type StorageReport = components['schemas']['StorageReport'];
+export type StorageUsage = components['schemas']['StorageUsage'];
+export type StorageVolume = components['schemas']['StorageVolume'];
 export type SuggestedFaces = components['schemas']['SuggestedFaces'];
 export type SyncAlbum = components['schemas']['SyncAlbum'];
 export type SyncFace = components['schemas']['SyncFace'];
@@ -5256,6 +5348,44 @@ export interface operations {
             };
             /** @description `insufficient_storage`: too little space is left for a copy of the database */
             507: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    show_storage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The free space on the server's disks and what its files take up; `usage` is empty while that is measured for the first time, and up to 10 minutes old later */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StorageReport"];
+                };
+            };
+            /** @description `unauthenticated` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `forbidden` */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };

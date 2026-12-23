@@ -32,6 +32,7 @@ import { Route as AppAdminIntegrityRouteImport } from './routes/_app/admin/integ
 import { Route as AppAdminSettingsRouteImport } from './routes/_app/admin/settings'
 import { Route as AppAdminSignInRouteImport } from './routes/_app/admin/sign-in'
 import { Route as AppAdminSmartSearchRouteImport } from './routes/_app/admin/smart-search'
+import { Route as AppAdminStorageRouteImport } from './routes/_app/admin/storage'
 import { Route as AppAdminTrashRouteImport } from './routes/_app/admin/trash'
 import { Route as AppAdminUsersRouteImport } from './routes/_app/admin/users'
 import { Route as AppAlbumsIndexRouteImport } from './routes/_app/albums/index'
@@ -168,6 +169,11 @@ const AppAdminSmartSearchRoute = AppAdminSmartSearchRouteImport.update({
   path: '/smart-search',
   getParentRoute: () => AppAdminRoute,
 } as any)
+const AppAdminStorageRoute = AppAdminStorageRouteImport.update({
+  id: '/storage',
+  path: '/storage',
+  getParentRoute: () => AppAdminRoute,
+} as any)
 const AppAdminTrashRoute = AppAdminTrashRouteImport.update({
   id: '/trash',
   path: '/trash',
@@ -302,6 +308,7 @@ export interface FileRoutesByFullPath {
   '/admin/settings': typeof AppAdminSettingsRoute
   '/admin/sign-in': typeof AppAdminSignInRoute
   '/admin/smart-search': typeof AppAdminSmartSearchRoute
+  '/admin/storage': typeof AppAdminStorageRoute
   '/admin/trash': typeof AppAdminTrashRoute
   '/admin/users': typeof AppAdminUsersRoute
   '/albums/$albumId': typeof AppAlbumsAlbumIdRouteWithChildren
@@ -343,6 +350,7 @@ export interface FileRoutesByTo {
   '/admin/settings': typeof AppAdminSettingsRoute
   '/admin/sign-in': typeof AppAdminSignInRoute
   '/admin/smart-search': typeof AppAdminSmartSearchRoute
+  '/admin/storage': typeof AppAdminStorageRoute
   '/admin/trash': typeof AppAdminTrashRoute
   '/admin/users': typeof AppAdminUsersRoute
   '/albums/$albumId': typeof AppAlbumsAlbumIdRouteWithChildren
@@ -390,6 +398,7 @@ export interface FileRoutesById {
   '/_app/admin/settings': typeof AppAdminSettingsRoute
   '/_app/admin/sign-in': typeof AppAdminSignInRoute
   '/_app/admin/smart-search': typeof AppAdminSmartSearchRoute
+  '/_app/admin/storage': typeof AppAdminStorageRoute
   '/_app/admin/trash': typeof AppAdminTrashRoute
   '/_app/admin/users': typeof AppAdminUsersRoute
   '/_app/albums/$albumId': typeof AppAlbumsAlbumIdRouteWithChildren
@@ -438,6 +447,7 @@ export interface FileRouteTypes {
     | '/admin/settings'
     | '/admin/sign-in'
     | '/admin/smart-search'
+    | '/admin/storage'
     | '/admin/trash'
     | '/admin/users'
     | '/albums/$albumId'
@@ -479,6 +489,7 @@ export interface FileRouteTypes {
     | '/admin/settings'
     | '/admin/sign-in'
     | '/admin/smart-search'
+    | '/admin/storage'
     | '/admin/trash'
     | '/admin/users'
     | '/albums/$albumId'
@@ -525,6 +536,7 @@ export interface FileRouteTypes {
     | '/_app/admin/settings'
     | '/_app/admin/sign-in'
     | '/_app/admin/smart-search'
+    | '/_app/admin/storage'
     | '/_app/admin/trash'
     | '/_app/admin/users'
     | '/_app/albums/$albumId'
@@ -723,6 +735,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppAdminSmartSearchRouteImport
       parentRoute: typeof AppAdminRoute
     }
+    '/_app/admin/storage': {
+      id: '/_app/admin/storage'
+      path: '/storage'
+      fullPath: '/admin/storage'
+      preLoaderRoute: typeof AppAdminStorageRouteImport
+      parentRoute: typeof AppAdminRoute
+    }
     '/_app/admin/trash': {
       id: '/_app/admin/trash'
       path: '/trash'
@@ -902,6 +921,7 @@ interface AppAdminRouteChildren {
   AppAdminSettingsRoute: typeof AppAdminSettingsRoute
   AppAdminSignInRoute: typeof AppAdminSignInRoute
   AppAdminSmartSearchRoute: typeof AppAdminSmartSearchRoute
+  AppAdminStorageRoute: typeof AppAdminStorageRoute
   AppAdminTrashRoute: typeof AppAdminTrashRoute
   AppAdminUsersRoute: typeof AppAdminUsersRoute
   AppAdminIndexRoute: typeof AppAdminIndexRoute
@@ -915,6 +935,7 @@ const AppAdminRouteChildren: AppAdminRouteChildren = {
   AppAdminSettingsRoute: AppAdminSettingsRoute,
   AppAdminSignInRoute: AppAdminSignInRoute,
   AppAdminSmartSearchRoute: AppAdminSmartSearchRoute,
+  AppAdminStorageRoute: AppAdminStorageRoute,
   AppAdminTrashRoute: AppAdminTrashRoute,
   AppAdminUsersRoute: AppAdminUsersRoute,
   AppAdminIndexRoute: AppAdminIndexRoute,

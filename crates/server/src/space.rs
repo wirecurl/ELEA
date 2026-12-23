@@ -10,6 +10,8 @@ use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use elea_protocol::SpaceLevel;
+
 use crate::error::Error;
 
 const GIB: u64 = 1 << 30;
@@ -34,18 +36,6 @@ pub struct Room {
     pub free: u64,
 }
 
-/// How far the space on a volume has run out, the worst last.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub enum Level {
-    Enough,
-    /// Nothing stops yet.
-    Low,
-    /// Thumbnails, transcodes, search and faces wait.
-    DerivedWaits,
-    /// Uploads and imports are refused as well.
-    Full,
-}
-
 /// A file system that holds one of the server's directories or both.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Volume {
@@ -65,16 +55,16 @@ impl Volume {
     }
 
     #[must_use]
-    pub fn level(&self) -> Level {
+    pub fn level(&self) -> SpaceLevel {
         let free = self.room.free;
         if self.data && free < self.reserve {
-            Level::Full
+            SpaceLevel::Full
         } else if free < self.reserve.saturating_add(DERIVED_MARGIN) {
-            Level::DerivedWaits
+            SpaceLevel::DerivedWaits
         } else if free < self.low_below() {
-            Level::Low
+            SpaceLevel::Low
         } else {
-            Level::Enough
+            SpaceLevel::Enough
         }
     }
 }
@@ -158,11 +148,11 @@ impl Space {
     }
 
     /// How far the space for work of each kind has run out: for originals, and for derived files.
-    pub async fn levels(&self) -> (Level, Level) {
-        let level = |volume: Option<Volume>| volume.map_or(Level::Enough, |volume| volume.level());
+    pub async fn levels(&self) -> (SpaceLevel, SpaceLevel) {
+        let level = |volume: Option<Volume>| volume.map_or(SpaceLevel::Enough, |volume| volume.level());
         self.blocking(move |inner| (level(inner.data()), level(inner.derived())))
             .await
-            .unwrap_or((Level::Enough, Level::Enough))
+            .unwrap_or((SpaceLevel::Enough, SpaceLevel::Enough))
     }
 
     /// A file system on a network may take its time to answer.
@@ -248,7 +238,9 @@ mod tests {
     use std::io;
     use std::path::PathBuf;
 
-    use super::{GIB, Level, Room, Space, Volume, ran_out};
+    use elea_protocol::SpaceLevel;
+
+    use super::{GIB, Room, Space, Volume, ran_out};
     use crate::error::Error;
     use crate::store;
 
@@ -260,13 +252,13 @@ mod tests {
     fn what_can_wait_stops_first() {
         let level = |free| volume(1000 * GIB, free).level();
 
-        assert_eq!(level(53 * GIB), Level::Enough);
-        assert_eq!(level(53 * GIB - 1), Level::Low);
-        assert_eq!(level(6 * GIB), Level::Low);
-        assert_eq!(level(6 * GIB - 1), Level::DerivedWaits);
-        assert_eq!(level(3 * GIB), Level::DerivedWaits);
-        assert_eq!(level(3 * GIB - 1), Level::Full);
-        assert_eq!(level(0), Level::Full);
+        assert_eq!(level(53 * GIB), SpaceLevel::Enough);
+        assert_eq!(level(53 * GIB - 1), SpaceLevel::Low);
+        assert_eq!(level(6 * GIB), SpaceLevel::Low);
+        assert_eq!(level(6 * GIB - 1), SpaceLevel::DerivedWaits);
+        assert_eq!(level(3 * GIB), SpaceLevel::DerivedWaits);
+        assert_eq!(level(3 * GIB - 1), SpaceLevel::Full);
+        assert_eq!(level(0), SpaceLevel::Full);
     }
 
     #[test]
@@ -279,7 +271,7 @@ mod tests {
     #[test]
     fn a_volume_of_derived_files_alone_never_refuses_uploads() {
         let derived = Volume { data: false, ..volume(1000 * GIB, 0) };
-        assert_eq!(derived.level(), Level::DerivedWaits);
+        assert_eq!(derived.level(), SpaceLevel::DerivedWaits);
     }
 
     /// Both directories on one file system with `free` bytes left and a database of 1000 bytes.
@@ -315,7 +307,7 @@ mod tests {
         assert!(space.fits_derived(u64::MAX).await);
         assert!(space.fits_snapshot());
         assert_eq!(space.volumes().await, []);
-        assert_eq!(space.levels().await, (Level::Enough, Level::Enough));
+        assert_eq!(space.levels().await, (SpaceLevel::Enough, SpaceLevel::Enough));
     }
 
     #[tokio::test]

@@ -6,6 +6,7 @@ import {
   ContactRoundIcon,
   CopyIcon,
   DatabaseBackupIcon,
+  HardDriveIcon,
   HeartIcon,
   ImagesIcon,
   ImportIcon,
@@ -73,6 +74,7 @@ const ADMIN: DestinationGroup[] = [
   {
     label: m.nav_admin_data,
     destinations: [
+      { to: '/admin/storage', label: m.nav_storage, icon: HardDriveIcon },
       { to: '/admin/backups', label: m.nav_backups, icon: DatabaseBackupIcon },
       { to: '/admin/trash', label: m.nav_trash, icon: Trash2Icon },
       { to: '/admin/integrity', label: m.nav_integrity, icon: ShieldCheckIcon },

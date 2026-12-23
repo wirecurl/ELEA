@@ -1760,6 +1760,54 @@
         ]
       }
     },
+    "/api/admin/storage": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "operationId": "show_storage",
+        "responses": {
+          "200": {
+            "description": "The free space on the server's disks and what its files take up; `usage` is empty while that is measured for the first time, and up to 10 minutes old later",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StorageReport"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`forbidden`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "device": []
+          }
+        ]
+      }
+    },
     "/api/admin/users": {
       "get": {
         "tags": [
@@ -14102,6 +14150,16 @@
           }
         }
       },
+      "SpaceLevel": {
+        "type": "string",
+        "description": "How far the space on a disk has run out. Work stops in this order, before the disk is full.",
+        "enum": [
+          "enough",
+          "low",
+          "derivedWaits",
+          "full"
+        ]
+      },
       "Stack": {
         "type": "object",
         "description": "Separate exposures shown as one by their key asset.",
@@ -14175,6 +14233,148 @@
           "burst",
           "bracket"
         ]
+      },
+      "StorageReport": {
+        "type": "object",
+        "description": "The server's disks and what its files take up on them.",
+        "required": [
+          "volumes"
+        ],
+        "properties": {
+          "usage": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/StorageUsage",
+                "description": "Empty while it is measured for the first time."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "volumes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StorageVolume"
+            },
+            "description": "The one with the originals first; one when they hold both directories. A disk that does not tell is missing."
+          }
+        }
+      },
+      "StorageUsage": {
+        "type": "object",
+        "description": "What the server's files take up, in bytes.",
+        "required": [
+          "measuredAt",
+          "originals",
+          "uploads",
+          "database",
+          "snapshots",
+          "thumbnails",
+          "transcodes",
+          "faces",
+          "mapTiles",
+          "models"
+        ],
+        "properties": {
+          "database": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "faces": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Cut-outs of faces.",
+            "minimum": 0
+          },
+          "mapTiles": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "measuredAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "models": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The models of search and faces.",
+            "minimum": 0
+          },
+          "originals": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Those of every library, each file once.",
+            "minimum": 0
+          },
+          "snapshots": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "thumbnails": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Thumbnails and previews.",
+            "minimum": 0
+          },
+          "transcodes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Videos in a format every client plays.",
+            "minimum": 0
+          },
+          "uploads": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Uploads that are not finished.",
+            "minimum": 0
+          }
+        }
+      },
+      "StorageVolume": {
+        "type": "object",
+        "description": "A disk that holds the server's data directory, its derived directory or both. Sizes are in bytes.",
+        "required": [
+          "data",
+          "derived",
+          "total",
+          "free",
+          "reserve",
+          "level"
+        ],
+        "properties": {
+          "data": {
+            "type": "boolean",
+            "description": "It holds the originals, the database and its snapshots."
+          },
+          "derived": {
+            "type": "boolean",
+            "description": "It holds the files made from the originals."
+          },
+          "free": {
+            "type": "integer",
+            "format": "int64",
+            "description": "What the server may still write.",
+            "minimum": 0
+          },
+          "level": {
+            "$ref": "#/components/schemas/SpaceLevel"
+          },
+          "reserve": {
+            "type": "integer",
+            "format": "int64",
+            "description": "What the server keeps free for the database; below it, `level` is `full` on a disk with data.",
+            "minimum": 0
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          }
+        }
       },
       "SuggestedFaces": {
         "type": "object",

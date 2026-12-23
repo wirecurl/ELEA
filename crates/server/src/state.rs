@@ -28,6 +28,7 @@ use crate::storage::Storage;
 use crate::store::Store;
 use crate::tiles::Tiles;
 use crate::uploads::Slots;
+use crate::usage::Usage;
 
 /// Everything a handler needs, cheap to clone.
 #[derive(Debug, Clone)]
@@ -42,6 +43,7 @@ struct Inner {
     store: Store,
     storage: Storage,
     space: Space,
+    usage: Usage,
     derived: Derived,
     media: Media,
     passwords: Passwords,
@@ -91,6 +93,7 @@ impl AppState {
                 store,
                 storage: storage.watched_by(space.clone()),
                 space,
+                usage: Usage::default(),
                 derived,
                 media,
                 passwords,
@@ -165,6 +168,11 @@ impl AppState {
     /// The free space on the server's disks.
     pub(crate) fn space(&self) -> &Space {
         &self.inner.space
+    }
+
+    /// What the server's files take up, as last measured.
+    pub(crate) fn usage(&self) -> &Usage {
+        &self.inner.usage
     }
 
     pub(crate) fn derived(&self) -> &Derived {

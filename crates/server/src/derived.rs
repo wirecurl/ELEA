@@ -34,6 +34,11 @@ pub enum Rendition {
     Preview,
 }
 
+/// Whether the file at `path` in an asset's directory is a transcode of its video.
+pub fn is_transcode(path: &Path) -> bool {
+    path.file_name().and_then(|name| name.to_str()).is_some_and(|name| name.starts_with(TRANSCODE_PREFIX))
+}
+
 impl Derived {
     /// Opens the directory, creating it when missing. The media tools need absolute paths, so the root is resolved.
     /// Blocks.
@@ -48,11 +53,17 @@ impl Derived {
         self.root.join("models")
     }
 
+    /// The thumbnails, previews and transcodes of every asset.
+    #[must_use]
+    pub fn assets_dir(&self) -> PathBuf {
+        self.root.join("assets")
+    }
+
     /// The directory that holds the asset's derived files.
     #[must_use]
     pub fn asset_dir(&self, asset: Uuid) -> PathBuf {
         let id = asset.simple().to_string();
-        self.root.join("assets").join(&id[id.len() - 2..]).join(asset.to_string())
+        self.assets_dir().join(&id[id.len() - 2..]).join(asset.to_string())
     }
 
     #[must_use]

@@ -9,6 +9,7 @@ use std::future::Future;
 use std::num::NonZeroUsize;
 use std::time::Duration;
 
+use elea_protocol::SpaceLevel;
 use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 use tokio::task::{JoinError, JoinSet};
@@ -17,7 +18,6 @@ use uuid::Uuid;
 use crate::db;
 use crate::db::jobs::Claimed;
 use crate::error::Error;
-use crate::space::Level;
 use crate::state::AppState;
 use crate::{scrub, snapshots};
 
@@ -418,10 +418,10 @@ impl Runner {
 async fn waiting_for_space(state: &AppState) -> Vec<&'static str> {
     let (data, derived) = state.space().levels().await;
     let mut kinds = Vec::new();
-    if derived >= Level::DerivedWaits {
+    if derived >= SpaceLevel::DerivedWaits {
         kinds.extend(DERIVED_KINDS);
     }
-    if data >= Level::Full {
+    if data >= SpaceLevel::Full {
         kinds.extend(ORIGINAL_KINDS);
     }
     kinds

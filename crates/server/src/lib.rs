@@ -37,6 +37,7 @@ mod store;
 mod testing;
 mod tiles;
 mod uploads;
+mod usage;
 mod validate;
 mod vectors;
 
