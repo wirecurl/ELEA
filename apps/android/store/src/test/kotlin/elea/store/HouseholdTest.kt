@@ -58,7 +58,7 @@ class HouseholdTest {
         on("GET /api/me/notices", """{"notices":[],"unseen":0,"hasMore":false}""")
         on("GET /api/me/notice-settings", """{"trashed":true}""")
         sync(asset(1), asset(2, trashedAt = trashed), asset(3, trashedAt = trashed))
-        server.start()
+        server.startOnLoopback()
     }
 
     @After

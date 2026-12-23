@@ -437,7 +437,7 @@ class SendingTest {
                         }
                     }
             }
-        server.start()
+        server.startOnLoopback()
     }
 
     @After

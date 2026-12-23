@@ -22,7 +22,7 @@ class AuthTest {
     private val server = MockWebServer()
 
     @Before
-    fun start() = server.start()
+    fun start() = server.startOnLoopback()
 
     @After
     fun stop() = server.close()

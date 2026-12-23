@@ -1,6 +1,8 @@
 package elea.store
 
 import kotlinx.serialization.json.Json
+import mockwebserver3.MockWebServer
+import java.net.InetAddress
 
 // Sync pages as the server writes them.
 
@@ -115,3 +117,7 @@ private fun quoted(text: String?) = text?.let { "\"$it\"" }
 private val JSON = Json { ignoreUnknownKeys = true }
 
 internal fun parsed(page: String): SyncPage = JSON.decodeFromString(page)
+
+/** Under the address itself: `localhost` is also `::1`, where another program may listen on the same port. */
+internal fun MockWebServer.startOnLoopback() =
+    start(InetAddress.getByAddress("127.0.0.1", byteArrayOf(127, 0, 0, 1)), 0)

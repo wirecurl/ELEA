@@ -26,7 +26,7 @@ class AlbumLinksTest {
     private val api by lazy { ApiClient(OkHttpClient(), server.url("/elea/"), "secret") }
 
     @Before
-    fun start() = server.start()
+    fun start() = server.startOnLoopback()
 
     @After
     fun stop() = server.close()

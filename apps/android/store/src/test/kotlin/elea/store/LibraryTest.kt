@@ -77,7 +77,7 @@ class LibraryTest {
                         }
                     }
             }
-        server.start()
+        server.startOnLoopback()
     }
 
     @After

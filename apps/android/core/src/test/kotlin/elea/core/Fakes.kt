@@ -5,6 +5,11 @@ import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
 import mockwebserver3.RecordedRequest
 import java.io.IOException
+import java.net.InetAddress
+
+/** Under the address itself: `localhost` is also `::1`, where another program may listen on the same port. */
+internal fun MockWebServer.startOnLoopback() =
+    start(InetAddress.getByAddress("127.0.0.1", byteArrayOf(127, 0, 0, 1)), 0)
 
 /** Seals by turning the bits around, which is enough to see what went through the box. */
 internal class FakeBox : SecretBox {
@@ -41,7 +46,7 @@ internal class FakeServer {
             object : Dispatcher() {
                 override fun dispatch(request: RecordedRequest) = synchronized(requests) { answer(request) }
             }
-        server.start()
+        server.startOnLoopback()
         url
     }
 

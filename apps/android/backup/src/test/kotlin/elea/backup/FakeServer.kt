@@ -16,6 +16,7 @@ import mockwebserver3.MockWebServer
 import mockwebserver3.RecordedRequest
 import mockwebserver3.SocketEffect
 import okhttp3.OkHttpClient
+import java.net.InetAddress
 import java.util.UUID
 
 /** Signed in on [server] as the app's session is, down to noticing that the server signed the device out. */
@@ -79,7 +80,8 @@ internal class FakeServer {
                         instead(request) ?: answer(request)
                     }
             }
-        web.start()
+        // `localhost` is also `::1`, where another program may listen on the same port.
+        web.start(InetAddress.getByAddress("127.0.0.1", byteArrayOf(127, 0, 0, 1)), 0)
     }
 
     fun stop() = web.close()
