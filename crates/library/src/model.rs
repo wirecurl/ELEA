@@ -197,6 +197,8 @@ pub struct MemorySummary {
     /// When Immich shows the memory, as seconds since 1970; for "on this day" memories the same day of the year as the
     /// photos. Of a memory computed here, the local time of its newest photo.
     pub shown_at: i64,
+    /// The same of its oldest photo, which 28 and 29 February as one memory may have from another day.
+    pub shown_from: i64,
     /// Whose birthday a birthday memory is about.
     pub person_name: Option<String>,
     /// Assets of the memory that are in the library.

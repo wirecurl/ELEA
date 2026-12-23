@@ -8,7 +8,7 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 
 find_package(Qt6 6.9 REQUIRED COMPONENTS Location Multimedia Network Positioning Quick QuickControls2 ShaderTools Test)
 find_package(Qt6 6.9 QUIET COMPONENTS LinguistTools)
-find_package(ICU REQUIRED COMPONENTS uc)
+find_package(ICU REQUIRED COMPONENTS i18n uc)
 qt_standard_project_setup(REQUIRES 6.9 I18N_SOURCE_LANGUAGE en I18N_TRANSLATED_LANGUAGES de)
 
 include(FetchContent)
@@ -42,6 +42,7 @@ qt_add_qml_module(eleaui
         src/household.cpp src/household.h
         src/imageprovider.cpp src/imageprovider.h
         src/mapflight.cpp src/mapflight.h
+        src/memorydays.cpp src/memorydays.h
         src/mousebackbutton.cpp src/mousebackbutton.h
         src/photolibrary.cpp src/photolibrary.h
         src/placeclusters.cpp src/placeclusters.h
@@ -120,8 +121,8 @@ target_compile_options(eleaui PRIVATE ${ELEA_WARNINGS})
 target_compile_definitions(eleaui PUBLIC QT_NO_CAST_FROM_ASCII QT_NO_CAST_TO_ASCII)
 target_include_directories(eleaui PUBLIC src)
 target_link_libraries(eleaui PUBLIC Qt6::Location Qt6::Multimedia Qt6::Positioning Qt6::Quick Qt6::QuickControls2 elea_bridge)
-# Names countries in the user's language, which Qt cannot.
-target_link_libraries(eleaui PRIVATE ICU::uc)
+# Names countries and spans of days in the user's language, which Qt cannot.
+target_link_libraries(eleaui PRIVATE ICU::i18n ICU::uc)
 add_dependencies(eleaui cargo-build_elea_bridge)
 
 # qmllint reports warnings but succeeds; the check treats every warning as an error.

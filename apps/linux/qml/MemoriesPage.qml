@@ -33,8 +33,7 @@ CollectionPage {
         pictureRatio: root.pictureRatio
         source: memory.modelData.cover >= 0 ? "image://asset/" + memory.modelData.cover + "/large" : ""
         caption: root.titleOf(memory.modelData)
-        detail: [memory.modelData.date.toLocaleDateString(Qt.locale(), Locale.LongFormat),
-                 qsTr("%Ln item(s)", "", memory.modelData.count)].join("  ·  ")
+        detail: [memory.modelData.days, qsTr("%Ln item(s)", "", memory.modelData.count)].join("  ·  ")
         onClicked: root.opened(Assets.Memory, memory.modelData.id, caption)
     }
 }

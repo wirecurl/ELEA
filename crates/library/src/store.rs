@@ -821,6 +821,7 @@ impl Store {
                 year: row.get(2)?,
                 person_name: row.get(3)?,
                 shown_at: row.get(4)?,
+                shown_from: row.get(4)?,
                 count: row.get(5)?,
                 cover: row.get(6)?,
             })

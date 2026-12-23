@@ -2,6 +2,7 @@
 
 #include "bridge/events.h"
 #include "countries.h"
+#include "memorydays.h"
 
 #include <QDateTime>
 #include <QDesktopServices>
@@ -43,15 +44,6 @@ QVariantList toList(const rust::Vec<std::int64_t> &keys)
     for (const std::int64_t key : keys)
         list.append(qint64(key));
     return list;
-}
-
-// The day the photos of a memory were taken: the day it is shown, in the memory's year.
-QDate photosDay(qint64 shownAt, int year)
-{
-    const QDate shown = QDateTime::fromSecsSinceEpoch(shownAt, QTimeZone::UTC).date();
-    const QDate day(year, shown.month(), shown.day());
-    // 29 February only exists in leap years.
-    return day.isValid() ? day : QDate(year, shown.month(), shown.day() - 1);
 }
 
 // The codecs Qt Multimedia decodes here, by the names the Elea server uses; it transcodes anything else.
@@ -491,7 +483,7 @@ QVariantList PhotoLibrary::memories() const
             result.append(QVariantMap{{u"id"_s, toQString(memory.id)},
                                       {u"kind"_s, QVariant::fromValue(kind)},
                                       {u"year"_s, memory.year},
-                                      {u"date"_s, photosDay(memory.shown_at, memory.year)},
+                                      {u"days"_s, memoryDays(memory.shown_from, memory.shown_at, memory.year)},
                                       {u"personName"_s, toQString(memory.person_name)},
                                       {u"count"_s, memory.count},
                                       {u"cover"_s, qint64(memory.cover)}});

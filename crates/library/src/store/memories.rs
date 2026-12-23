@@ -32,6 +32,7 @@ impl Store {
                 kind: MemoryKind::OnThisDay,
                 year: year.into(),
                 shown_at: newest.local_time,
+                shown_from: rows.last().unwrap_or(newest).local_time,
                 person_name: None,
                 count: u32::try_from(rows.len()).unwrap_or(u32::MAX),
                 cover: Some(cover.key),
@@ -156,7 +157,9 @@ mod tests {
         assert_eq!(all(&home, TODAY), [(2025, vec![last]), (2023, vec![later, earlier]), (1969, vec![old])]);
         let first = &listed(&home, TODAY, LibraryFilter::All)[1];
         assert_eq!((first.kind, first.cover, first.person_name.as_deref()), (MemoryKind::OnThisDay, Some(later), None));
-        assert_eq!(first.shown_at, "2023-12-23T18:00:00Z".parse::<Timestamp>().expect("time").as_second());
+        let second = |time: &str| time.parse::<Timestamp>().expect("time").as_second();
+        assert_eq!(first.shown_at, second("2023-12-23T18:00:00Z"));
+        assert_eq!(first.shown_from, second("2023-12-23T09:00:00Z"));
     }
 
     #[test]
@@ -260,8 +263,11 @@ mod tests {
             .map(|local| taken(&home, local, &json!({ "stackId": stack })))
             .collect();
         let other = plain(&home, "2025-12-23T12:00:00");
-        let shown_as = |key: i64| home.sync(&json!({ "stacks": [home.stack(stack, false, home.id(key))] }));
-        shown_as(burst[2]);
+        let shown_as = |key: i64| {
+            let ids = home.store.asset_ids(&[key]).expect("ids");
+            home.store.enqueue(&[Change::KeyPhoto { id: ids[0].clone() }]).expect("key photo");
+        };
+        home.sync(&json!({ "stacks": [home.stack(stack, false, home.id(burst[2]))] }));
 
         assert_eq!(all(&home, TODAY), [(2025, vec![other, burst[2]])]);
         let memory = &listed(&home, TODAY, LibraryFilter::All)[0];

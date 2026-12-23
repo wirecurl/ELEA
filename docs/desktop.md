@@ -81,7 +81,7 @@ and album entries, as `GET /api/sync` delivers them (see [Concept](concept.md#sy
   server names the country by its ISO code, which the app names in the user's language through ICU. The store
   update that added the code syncs once from the start.
 - **Memories** are those of today, computed from the store by the rule of the [concept](concept.md#implementation),
-  so they need no server. They follow the library filter and the change of day; a memory that is open stays the one
+  so they need no server. One that holds 28 and 29 February names both days. They follow the library filter and the change of day; a memory that is open stays the one
   of its day. The store keeps whether an asset has a capture time; the update that added it syncs once from the start.
 - **Search** asks the server's smart search for the 250 best matches across both libraries, without the archive.
   While it is turned off or its model is not ready, the app says so and points to the web app's administration.

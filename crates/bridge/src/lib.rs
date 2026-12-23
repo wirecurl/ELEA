@@ -182,8 +182,9 @@ mod ffi {
         id: String,
         kind: MemoryKind,
         year: i32,
-        /// Seconds since 1970.
+        /// Seconds since 1970, as in `elea_library::MemorySummary`.
         shown_at: i64,
+        shown_from: i64,
         person_name: String,
         count: u32,
         cover: i64,
@@ -649,6 +650,7 @@ impl Library {
                 },
                 year: memory.year,
                 shown_at: memory.shown_at,
+                shown_from: memory.shown_from,
                 person_name: memory.person_name.unwrap_or_default(),
                 count: memory.count,
                 cover: memory.cover.unwrap_or(-1),
