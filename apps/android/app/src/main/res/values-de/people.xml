@@ -14,6 +14,18 @@
     <string name="people_hidden">Ausgeblendet</string>
     <string name="people_show_hidden">Ausgeblendete Personen zeigen</string>
     <string name="people_all_hidden">Alle Personen sind ausgeblendet.</string>
+    <string name="people_review_title">Ist das dieselbe Person?</string>
+    <string name="people_review_text">Hier ist sich der Server nicht sicher. Ohne deine Antwort ändert er nichts.</string>
+    <string name="people_reviewed_title">Nichts zu prüfen</string>
+    <string name="people_reviewed_text">Neue Vorschläge erscheinen hier, wenn Gesichter jemandem ähneln, den du kennst.</string>
+    <string name="people_review_loading_title">Vorschläge werden geladen</string>
+    <string name="people_review_loading_text">Der Server vergleicht die Gesichter auf deinen Fotos.</string>
+    <string name="people_offline_text">Vorschläge kommen vom Server, der nicht erreichbar ist. Prüfe deine Verbindung.</string>
+    <string name="people_is_this">Ist das %1$s?</string>
+    <string name="people_alike_title">Ein und dieselbe Person?</string>
+    <string name="people_alike_yes">Ja, zusammenführen</string>
+    <string name="people_alike_no">Nein, zwei Personen</string>
+    <string name="people_kept_apart">Es bleiben zwei Personen</string>
     <string name="people_needs_server">Dafür wird der Server gebraucht, der nicht erreichbar ist.</string>
     <string name="people_failed">Der Server konnte das nicht tun. Versuche es später erneut.</string>
     <string name="person_actions">Aktionen für %1$s</string>
@@ -55,4 +67,36 @@
     <string name="refused_face_gone">Nicht geändert: Das Gesicht gibt es nicht mehr, oder es gehört inzwischen zu jemand anderem.</string>
     <string name="refused_undo">Nicht rückgängig gemacht: Es ist zu lange her oder schon rückgängig gemacht.</string>
     <string name="refused_other_library">Nicht geändert: Das Foto liegt inzwischen in der anderen Mediathek, die ihre eigenen Personen hat.</string>
+    <plurals name="people_review">
+        <item quantity="one">%1$s Vorschlag</item>
+        <item quantity="other">%1$s Vorschläge</item>
+    </plurals>
+    <plurals name="people_suggested_count">
+        <item quantity="one">%1$s ähnliches Gesicht</item>
+        <item quantity="other">%1$s ähnliche Gesichter</item>
+    </plurals>
+    <plurals name="people_faces_confirmed">
+        <item quantity="one">%1$s Gesicht %2$s zugeordnet</item>
+        <item quantity="other">%1$s Gesichter %2$s zugeordnet</item>
+    </plurals>
+    <plurals name="people_faces_refused">
+        <item quantity="one">%1$s Gesicht ist nicht %2$s</item>
+        <item quantity="other">%1$s Gesichter sind nicht %2$s</item>
+    </plurals>
+    <plurals name="people_yes_all">
+        <item quantity="one">Ja</item>
+        <item quantity="other">Ja, alle %1$s</item>
+    </plurals>
+    <plurals name="people_no_all">
+        <item quantity="one">Nein</item>
+        <item quantity="other">Nein, keines der %1$s</item>
+    </plurals>
+    <plurals name="people_yes_some">
+        <item quantity="one">Ja, das gewählte</item>
+        <item quantity="other">Ja, die %1$s gewählten</item>
+    </plurals>
+    <plurals name="people_no_some">
+        <item quantity="one">Nein, das gewählte nicht</item>
+        <item quantity="other">Nein, die %1$s gewählten nicht</item>
+    </plurals>
 </resources>

@@ -53,6 +53,12 @@ data class PersonRoute(
     val id: String,
 ) : Route
 
+/** Who may be whom in the libraries of a [scope], by its key. */
+@Serializable
+data class PeopleReviewRoute(
+    val scope: String,
+) : Route
+
 /** The memory of a [day], as ISO writes it, in an earlier [year] and the libraries of a scope, by its key. */
 @Serializable
 data class MemoryRoute(

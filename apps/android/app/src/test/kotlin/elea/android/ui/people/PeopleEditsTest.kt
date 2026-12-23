@@ -41,6 +41,14 @@ class PeopleEditsTest {
             answer.await()
             return did("merge $other into $kept")
         }
+
+        override suspend fun keepApart(
+            person: String,
+            other: String,
+        ): Undo {
+            answer.await()
+            return did("keep $person and $other apart")
+        }
     }
 
     private val store = Store()
@@ -64,10 +72,12 @@ class PeopleEditsTest {
             assertNull(edits.question)
             runCurrent()
             assertEquals(listOf("hidden"), texts())
+            assertEquals(1, edits.said)
 
             edits.undo(outcomes.single() as PeopleOutcome.Done)
             runCurrent()
             assertEquals(listOf("change anna", "undo change anna"), store.done)
+            assertEquals(2, edits.said)
         }
 
     @Test
@@ -78,6 +88,7 @@ class PeopleEditsTest {
             edits.change(hide(), "hidden")
             runCurrent()
             assertEquals(emptyList<String>(), texts())
+            assertEquals(0, edits.said)
         }
 
     @Test
@@ -128,7 +139,7 @@ class PeopleEditsTest {
         runTest {
             store.answer.completeExceptionally(offline)
             val edits = edits()
-            edits.merge("ben", "anna", "merged")
+            edits.keepApart("anna", "ben", "apart")
             runCurrent()
             assertEquals(listOf("failed"), texts())
             assertNull(edits.failure)

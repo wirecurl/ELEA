@@ -55,5 +55,11 @@ internal class PeopleGroups(
     val unnamed = people.filter { !it.person.isHidden && it.person.name == null }
 }
 
+/** Which of two people stays when they become one, first: the one with a name, else the one in more photos. */
+internal fun keptFirst(pair: Pair<PersonSummary, PersonSummary>): Pair<PersonSummary, PersonSummary> {
+    val better = compareBy<PersonSummary> { it.person.name != null }.thenBy { it.count }
+    return if (better.compare(pair.second, pair.first) > 0) pair.second to pair.first else pair
+}
+
 /** How many photos show the person. */
 internal fun PersonSummary.count(labels: Labels): String = labels.count(R.plurals.timeline_count, count)

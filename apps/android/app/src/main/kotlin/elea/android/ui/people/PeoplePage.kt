@@ -53,6 +53,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import elea.android.R
 import elea.android.ui.Nav
+import elea.android.ui.PeopleReviewRoute
 import elea.android.ui.components.EleaIcon
 import elea.android.ui.components.Page
 import elea.android.ui.components.PageScroll
@@ -114,15 +115,19 @@ internal fun PeoplePage(
     val labels = rememberLabels()
     val work = rememberCoroutineScope()
 
-    // Whether it looks for faces at all.
-    val ask: suspend () -> Unit = {
-        try {
-            library.askAboutPeople(scope)
-        } catch (_: ApiException) {
-            // The status says when the server is out of reach, and the people are here without it.
+    // How many questions the server has, which only it knows.
+    var questions by remember(scope) { mutableIntStateOf(0) }
+    val ask =
+        suspend {
+            try {
+                questions = library.askAboutPeople(scope)
+            } catch (_: ApiException) {
+                // The status says when the server is out of reach, and the people are here without it.
+            }
         }
-    }
-    LaunchedEffect(library, scope, status.problem) { ask() }
+    // Whatever changes the people, here or on the server, can answer a question or raise one.
+    val known = people?.all
+    LaunchedEffect(library, scope, known, status.problem, status.waiting == 0) { if (known != null) ask() }
     val refresh =
         suspend {
             library.refresh()
@@ -155,11 +160,13 @@ internal fun PeoplePage(
                                 remember(shown) { PeopleGroups(shown.all) },
                                 showsHidden,
                                 marksShared = shared && scope == Scope.ALL,
+                                questions,
                                 edits,
                                 online = status.problem == null,
                                 grid,
                                 labels,
                                 covered,
+                                onReview = { nav.open(PeopleReviewRoute(scope.key)) },
                                 onOpen = nav::openPerson,
                             )
                         }
@@ -208,13 +215,21 @@ private fun PeopleGrid(
     groups: PeopleGroups,
     showsHidden: Boolean,
     marksShared: Boolean,
+    questions: Int,
     edits: PeopleEdits,
     online: Boolean,
     state: LazyGridState,
     labels: Labels,
     contentPadding: PaddingValues,
+    onReview: () -> Unit,
     onOpen: (String) -> Unit,
 ) {
+    // The grid holds on to what is first: at the top, what comes before it would stay out of sight.
+    // Between composition and layout, so that no frame shows it otherwise.
+    DisposableEffect(state, groups, questions > 0) {
+        if (state.firstVisibleItemIndex == 0) state.requestScrollToItem(0, state.firstVisibleItemScrollOffset)
+        onDispose {}
+    }
     val direction = LocalLayoutDirection.current
     // Large letters need fewer tiles in a line, or they break names apart.
     val tile = 104.dp * LocalDensity.current.fontScale.coerceIn(1f, 1.5f)
@@ -237,6 +252,16 @@ private fun PeopleGrid(
             @StringRes text: Int? = null,
         ) = group(title, text, people) { PersonTile(it, marksShared, edits, online, labels, onOpen) }
 
+        if (questions > 0) {
+            item(span = WholeLine) {
+                Row {
+                    FilledTonalButton(onReview) {
+                        EleaIcon(R.drawable.lucide_sparkles, null, Modifier.padding(end = 8.dp), size = 18.dp)
+                        Text(labels.count(R.plurals.people_review, questions))
+                    }
+                }
+            }
+        }
         group(R.string.people_named, groups.named)
         group(R.string.people_unnamed, groups.unnamed, R.string.people_unnamed_text)
         if (showsHidden) {

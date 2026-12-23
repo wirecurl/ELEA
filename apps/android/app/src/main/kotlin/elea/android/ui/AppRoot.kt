@@ -58,6 +58,7 @@ import elea.android.ui.library.LibraryPage
 import elea.android.ui.people.LocalFaces
 import elea.android.ui.people.PeoplePage
 import elea.android.ui.people.PersonPage
+import elea.android.ui.people.ReviewPage
 import elea.android.ui.people.rememberFaces
 import elea.android.ui.photos.CollectionPage
 import elea.android.ui.photos.MemoryPage
@@ -229,6 +230,7 @@ private fun SignedInApp(
                 composable<PlaceRoute> { PlacePage(library, it.toRoute<PlaceRoute>(), nav::back) }
                 composable<PeopleRoute> { PeoplePage(library, nav) }
                 composable<PersonRoute> { PersonPage(library, it.toRoute<PersonRoute>().id, nav::back) }
+                composable<PeopleReviewRoute> { ReviewPage(library, it.toRoute<PeopleReviewRoute>().scope, nav) }
                 composable<MemoryRoute> { MemoryPage(library, it.toRoute<MemoryRoute>(), nav::back) }
                 composable<SharedLibraryRoute> { SharedLibraryPage(library, nav) }
                 composable<ContributionRulesRoute> { ContributionRulesPage(library, nav) }

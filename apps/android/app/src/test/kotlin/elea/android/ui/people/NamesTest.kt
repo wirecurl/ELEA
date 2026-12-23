@@ -58,6 +58,17 @@ class NamesTest {
     }
 
     @Test
+    fun `who has a name stays, else who is in more photos`() {
+        val (anna, ben) = person("Anna", count = 1) to person("Ben", count = 5)
+        val (few, many) = person(null, id = "few", count = 2) to person(null, id = "many", count = 9)
+        assertEquals(anna to many, keptFirst(anna to many))
+        assertEquals(anna to many, keptFirst(many to anna))
+        assertEquals(ben to anna, keptFirst(anna to ben))
+        assertEquals(many to few, keptFirst(few to many))
+        assertEquals("as they came when nothing tells them apart", few to few, keptFirst(few to few))
+    }
+
+    @Test
     fun `tells why nobody is there`() {
         fun absence(
             complete: Boolean,

@@ -14,6 +14,18 @@
     <string name="people_hidden">Hidden</string>
     <string name="people_show_hidden">Show hidden people</string>
     <string name="people_all_hidden">Everybody here is hidden.</string>
+    <string name="people_review_title">Is this the same person?</string>
+    <string name="people_review_text">The server is not sure about these. It changes nothing without your answer.</string>
+    <string name="people_reviewed_title">Nothing to review</string>
+    <string name="people_reviewed_text">New suggestions show up here when faces look like somebody you know.</string>
+    <string name="people_review_loading_title">Getting suggestions</string>
+    <string name="people_review_loading_text">The server compares the faces in your photos.</string>
+    <string name="people_offline_text">Suggestions come from the server, which cannot be reached. Check your connection.</string>
+    <string name="people_is_this">Is this %1$s?</string>
+    <string name="people_alike_title">One and the same?</string>
+    <string name="people_alike_yes">Yes, merge</string>
+    <string name="people_alike_no">No, two people</string>
+    <string name="people_kept_apart">They stay two people</string>
     <string name="people_needs_server">Needs the server, which cannot be reached.</string>
     <string name="people_failed">The server could not do that. Try again later.</string>
     <string name="person_actions">Actions for %1$s</string>
@@ -55,4 +67,36 @@
     <string name="refused_face_gone">Not changed: the face no longer exists or shows somebody else by now.</string>
     <string name="refused_undo">Not undone: it is too long ago, or was undone already.</string>
     <string name="refused_other_library">Not changed: the photo is in the other library by now, which has people of its own.</string>
+    <plurals name="people_review">
+        <item quantity="one">%1$s suggestion</item>
+        <item quantity="other">%1$s suggestions</item>
+    </plurals>
+    <plurals name="people_suggested_count">
+        <item quantity="one">%1$s similar face</item>
+        <item quantity="other">%1$s similar faces</item>
+    </plurals>
+    <plurals name="people_faces_confirmed">
+        <item quantity="one">%1$s face given to %2$s</item>
+        <item quantity="other">%1$s faces given to %2$s</item>
+    </plurals>
+    <plurals name="people_faces_refused">
+        <item quantity="one">%1$s face is not %2$s</item>
+        <item quantity="other">%1$s faces are not %2$s</item>
+    </plurals>
+    <plurals name="people_yes_all">
+        <item quantity="one">Yes</item>
+        <item quantity="other">Yes, all %1$s</item>
+    </plurals>
+    <plurals name="people_no_all">
+        <item quantity="one">No</item>
+        <item quantity="other">No, none of the %1$s</item>
+    </plurals>
+    <plurals name="people_yes_some">
+        <item quantity="one">Yes, the chosen one</item>
+        <item quantity="other">Yes, the %1$s chosen</item>
+    </plurals>
+    <plurals name="people_no_some">
+        <item quantity="one">No, not the chosen one</item>
+        <item quantity="other">No, not the %1$s chosen</item>
+    </plurals>
 </resources>

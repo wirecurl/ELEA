@@ -83,6 +83,11 @@ internal interface PeopleStore {
         kept: String,
         other: String,
     ): Undo
+
+    suspend fun keepApart(
+        person: String,
+        other: String,
+    ): Undo
 }
 
 private class LibraryPeople(
@@ -94,6 +99,11 @@ private class LibraryPeople(
         kept: String,
         other: String,
     ) = undoing(library.merge(kept, listOf(other)))
+
+    override suspend fun keepApart(
+        person: String,
+        other: String,
+    ) = undoing(library.keepApart(person, other))
 
     private fun undoing(undo: PeopleUndo): Undo = { library.undo(undo) }
 }
@@ -116,6 +126,10 @@ internal class PeopleEdits(
 
     /** Why the server did not do what the open question was answered with. */
     var failure by mutableStateOf<ApiException?>(null)
+        private set
+
+    /** Counts what was said here, for those who ask the server what comes of it. */
+    var said by mutableIntStateOf(0)
         private set
 
     private val told = Channel<PeopleOutcome>(Channel.UNLIMITED)
@@ -145,6 +159,7 @@ internal class PeopleEdits(
         dismiss()
         work.launch {
             val undo = store.change(change) ?: return@launch
+            said += 1
             told.send(PeopleOutcome.Done(done, undo))
         }
     }
@@ -154,6 +169,12 @@ internal class PeopleEdits(
         other: String,
         done: String,
     ) = request(done, merged = other to kept) { store.merge(kept, other) }
+
+    fun keepApart(
+        person: String,
+        other: String,
+        done: String,
+    ) = request(done) { store.keepApart(person, other) }
 
     private fun request(
         done: String,
@@ -172,6 +193,7 @@ internal class PeopleEdits(
                     this@PeopleEdits.merged[from] = into
                 }
                 question = null
+                said += 1
                 told.send(PeopleOutcome.Done(done, undo, merged?.first))
             } catch (e: ApiException) {
                 if (question == null) told.send(PeopleOutcome.Failed(e)) else failure = e
@@ -182,7 +204,10 @@ internal class PeopleEdits(
 
     fun undo(done: PeopleOutcome.Done) {
         done.merged?.let { merged -= it }
-        work.launch { done.undo() }
+        work.launch {
+            done.undo()
+            said += 1
+        }
     }
 
     override fun onRetained() = Unit
