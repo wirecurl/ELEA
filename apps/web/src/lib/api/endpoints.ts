@@ -484,6 +484,21 @@ export const assetQuery = (id: string) =>
     queryFn: ({ signal }) => request('get', '/api/assets/{id}', { params: { id }, signal }),
   })
 
+/**
+ * The text in a photo, as it is placed in the `picture` that shows: another turn or crop has another one. The words
+ * that `find` looks for are marked. `original` is for the photo without its edit.
+ */
+export const assetTextQuery = (id: string, of: { find?: string; original: boolean; picture?: string }) =>
+  queryOptions({
+    queryKey: ['assets', id, 'text', of],
+    queryFn: ({ signal }) =>
+      request('get', '/api/assets/{id}/text', {
+        params: { id },
+        query: { find: of.find, original: of.original },
+        signal,
+      }),
+  })
+
 const assetPath = (id: string) => `/api/assets/${encodeURIComponent(id)}`
 
 /**

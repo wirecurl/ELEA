@@ -42,6 +42,7 @@ import { useOriginal } from './use-original'
 import { usePlayer } from './use-player'
 import { type StackOf, useStack } from './use-stack'
 import { useSteadyPicture } from './use-steady-picture'
+import { useTextTools } from './use-text-tools'
 import { INFO_KEY, viewerShortcuts } from './viewer-shortcuts'
 
 const actionAsset = (asset: Asset) => ({
@@ -67,6 +68,7 @@ export function ViewerFrame({
   stack,
   previous,
   next,
+  find,
   leaveAfter,
   here,
   onShow,
@@ -84,6 +86,8 @@ export function ViewerFrame({
   /** The assets before and after it; absent at the ends and while they load. */
   previous?: Neighbour
   next?: Neighbour
+  /** What was searched for, to mark it in the text of the photo. */
+  find?: string
   /** Changes that take the asset out of the grid; after them the viewer moves on to a neighbour. */
   leaveAfter: readonly AssetChange[]
   /** What only the place offers, such as making it the cover of an album. */
@@ -118,13 +122,15 @@ export function ViewerFrame({
 
   const original = useOriginal(assetId, asset.data, drawn?.edit)
 
+  // Its motion covers the still once its video is there, not while it is prepared or when it fails.
+  const still = !live || live.motion === 'still' || live.state.status !== 'ready'
   const faces = useFaceTools(asset.data, {
     image: (asset.data?.kind ?? listed?.kind) === 'image',
-    // Its motion covers the still once its video is there, not while it is prepared or when it fails.
-    still: !live || live.motion === 'still' || live.state.status !== 'ready',
+    still,
     // The server moves the faces along with its own picture.
     elsewhere: original.shown || drawn !== undefined,
   })
+  const text = useTextTools(asset.data, { still: still && !drawn, compared: original.shown, find })
 
   const display = useDisplaySwitch(asset.data)
   const { ref: video, player } = usePlayer()
@@ -189,7 +195,7 @@ export function ViewerFrame({
               slideshow.start({ from: gridId })
             }),
           ],
-          [...faces.names, ...display],
+          [...text.entries, ...faces.names, ...display],
           [
             {
               key: 'shortcuts',
@@ -211,6 +217,7 @@ export function ViewerFrame({
     // Held, it shows the original only for that long, so it comes before its entry in the menu.
     if (original.onKey(event)) live?.stop()
     else if (asset.data?.kind === 'image' && isShortcut(event, SIDE_BY_SIDE_KEY)) showSideBySide()
+    else if (text.onKey(event)) return true
     else if (isShortcut(event, INFO_KEY)) setInfoOpen((open) => !open)
     else if (asksForShortcuts(event)) setHelpOpen(true)
     else return runShortcut(asset.data ? keys : menu, event)
@@ -265,6 +272,7 @@ export function ViewerFrame({
               <MoreButton groups={menu} className={BUTTON} />
             </>
           )}
+          {text.button(BUTTON)}
           <ActionButton
             label={m.viewer_info()}
             shortcut={INFO_KEY}
@@ -298,7 +306,12 @@ export function ViewerFrame({
       menu={menu}
       footer={
         <div className="flex max-w-full min-w-0 flex-col items-center gap-2">
-          {faces.add}
+          {(text.copy || faces.add) && (
+            <div className="flex flex-wrap justify-center gap-2">
+              {text.copy}
+              {faces.add}
+            </div>
+          )}
           {stacked.data && stacked.data.assets.length > 1 && (
             <StackStrip stack={stacked.data} assetId={assetId} onShow={onShow} />
           )}
@@ -317,7 +330,16 @@ export function ViewerFrame({
         />
       }
       panelOpen={infoOpen && !faces.tool}
-      marks={faces.marks}
+      marks={
+        faces.tool
+          ? undefined
+          : (shown) => (
+              <>
+                {faces.marks?.(shown)}
+                {text.marks?.(shown)}
+              </>
+            )
+      }
       tool={faces.tool}
       onToolCancel={faces.end}
     >

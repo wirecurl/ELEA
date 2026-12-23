@@ -21,6 +21,7 @@ function SearchViewer() {
       assets={results.data?.pages.flatMap((page) => page.assets) ?? []}
       pages={results}
       timeline={timelineOfSearch(search)}
+      find={search.q}
       place={{ search }}
       onShow={(id, state) =>
         void navigate({

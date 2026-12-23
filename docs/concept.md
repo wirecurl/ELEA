@@ -785,7 +785,7 @@ the personal or the shared library and, if they like, to which albums, also a ne
   it. What makes no sense for the photos is left out; what the user may not do says why.
 - **Groups:** open; favourite and album; edit and correct; ways to look at it; archive, library and download; trash,
   last and apart. What is needed less often lies one level down. Only what is used all the time is a button as well:
-  in the viewer favourite, edit, album, trash and info.
+  in the viewer favourite, edit, album, trash and info, and the text of a photo that has some.
 - **The same by every way:** a right click, a long press, the menu key or Shift+F10 and "…" open the same entries.
   Nothing is behind a right click or a key alone. In fields and over selected text the menu of the browser stays.
 - **Where there is a menu:** albums, in their list, in the sidebar and on their page, and the heading over them there;
@@ -864,6 +864,16 @@ fitted by its corners; two fingers move the photo below it. A screen reader puts
 actions instead.
 
 ### Text in photos
+
+The web app opens a photo without it. A photo with text has a button for it, W does the same, and it then stays on for
+the next photos until the viewer closes. The photo dims but for the lines, whose text is selected right on it, turned,
+slanted or zoomed as it may be: with the mouse from character to character, with a finger by holding a word, or all with
+Ctrl+A or "Copy all text". What is copied has a line for each row of the photo. Pages, e-mail addresses and phone
+numbers are links; a page opens only over `http` or `https`, and a row of digits is a phone number only when it is
+written as one. A right click on text opens the menu of the browser, everywhere else that of the photo. After a search
+the words found are marked at once. While the original of an edited photo shows, the text is that of the original, with
+what a crop cut away; that of a photo edited on a phone shows none, since only the edited file was read. In the results
+of a search, a photo found by its text says so at its foot, and a line above says when only text was searched.
 
 The server reads the text; an app needs none of it in its store, and the sync carries none.
 

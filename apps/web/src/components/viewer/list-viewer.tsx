@@ -17,6 +17,7 @@ export function ListViewer({
   assets,
   pages: { hasNextPage, isFetchingNextPage, fetchNextPage },
   timeline,
+  find,
   place,
   onShow,
   onLeave,
@@ -26,6 +27,8 @@ export function ListViewer({
   pages: AssetPages
   /** The timeline whose stacks the assets stand for. */
   timeline: TimelineOf
+  /** What was searched for, to mark it in the text of the photos. */
+  find?: string
   /** Where the grid's tiles open. */
   place: TileOpen
   /** Goes to another asset, with the state its address keeps. */
@@ -57,6 +60,7 @@ export function ListViewer({
       stack={listed?.stack && listed.stack.size > 1 ? { timeline, id: listed.stack.id } : undefined}
       previous={index > 0 ? assets[index - 1] : undefined}
       next={index >= 0 ? assets[index + 1] : undefined}
+      find={find}
       leaveAfter={timeline.scope === 'all' ? ['trashed', 'archived'] : ['trashed', 'archived', 'moved']}
       onShow={(id) => onShow(id, { fromTimeline })}
       onClose={() => {

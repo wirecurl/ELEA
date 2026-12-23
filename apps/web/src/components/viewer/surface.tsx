@@ -376,6 +376,12 @@ export function ViewerSurface({
                 if (!working) swipe.onPointerDown(event)
               }}
               onPointerMove={(event) => {
+                // A finger held on a text selects it, which moves nothing.
+                if (event.pointerType === 'touch' && getSelection()?.isCollapsed === false) {
+                  zoom.onPointerEnd(event)
+                  swipe.cancel()
+                  return
+                }
                 zoom.onPointerMove(event)
                 swipe.onPointerMove(event)
               }}

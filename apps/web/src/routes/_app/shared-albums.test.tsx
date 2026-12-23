@@ -244,6 +244,7 @@ describe('shared albums', () => {
     expect(await screen.findByRole('button', { name: m.action_trash() })).toBeTruthy()
     expect(calls.filter(({ path }) => path.startsWith('/api/assets/')).map(({ path }) => path)).toEqual([
       '/api/assets/a',
+      '/api/assets/a/text?original=false',
     ])
   })
 

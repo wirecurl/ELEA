@@ -8,6 +8,7 @@ import { m } from '@/paraglide/messages'
 import { playerShortcuts } from './player'
 import { SIDE_BY_SIDE_KEY } from './side-by-side'
 import { FACE_KEYS } from './use-face-tools'
+import { TEXT_KEY } from './use-text-tools'
 
 export const INFO_KEY = 'I'
 
@@ -22,6 +23,7 @@ export const viewerShortcuts = (): ShortcutSection[] => [
       { keys: ['+', '-', '0'], label: m.zoom_keys() },
       { keys: [SLIDESHOW_KEY], label: m.slideshow() },
       { keys: [INFO_KEY], label: m.viewer_info() },
+      { keys: [TEXT_KEY], label: m.viewer_text() },
       { keys: [FACE_KEYS.names], label: m.viewer_names() },
       { keys: [FACE_KEYS.add], label: m.face_add() },
       { keys: ['Shift+F10'], label: m.shortcuts_menu() },

@@ -46,7 +46,7 @@ type PathParams<O> = O extends { parameters: { path: infer Params extends Record
   ? Params
   : undefined
 
-type QueryValue = string | number | undefined
+type QueryValue = string | number | boolean | undefined
 
 /** Query parameters that must be given when one of them is required, and may be given when all are optional. */
 type QueryField<O> = O extends { parameters: { query?: never } }
