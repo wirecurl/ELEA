@@ -15,6 +15,7 @@
 #include <QTest>
 #include <QtQml/QQmlExtensionPlugin>
 
+#include <algorithm>
 #include <memory>
 
 Q_IMPORT_QML_PLUGIN(EleaPlugin)
@@ -103,6 +104,24 @@ const QVariantList places{
     QVariantMap{{u"city"_s, u"Esslingen"_s}, {u"count"_s, 10}, {u"cover"_s, 1}, {u"latitude"_s, 48.74}, {u"longitude"_s, 9.31}},
     QVariantMap{{u"city"_s, u"Lisbon"_s}, {u"count"_s, 5}, {u"cover"_s, 3}, {u"latitude"_s, 38.72}, {u"longitude"_s, -9.14}}};
 
+const QVariantList farApart{
+    QVariantMap{{u"city"_s, u"San Francisco"_s}, {u"count"_s, 10}, {u"cover"_s, 1}, {u"latitude"_s, 37.77}, {u"longitude"_s, -122.42}},
+    QVariantMap{{u"city"_s, u"Lisbon"_s}, {u"count"_s, 7}, {u"cover"_s, 2}, {u"latitude"_s, 38.72}, {u"longitude"_s, -9.14}},
+    QVariantMap{{u"city"_s, u"Sydney"_s}, {u"count"_s, 5}, {u"cover"_s, 3}, {u"latitude"_s, -33.87}, {u"longitude"_s, 151.21}}};
+
+// How opaque the item below root that says text is, or 0 without one.
+double opacityOf(const QQuickItem *root, const QString &text)
+{
+    if (!root->isVisible())
+        return 0;
+    if (root->property("text") == text)
+        return root->opacity();
+    double opacity = 0;
+    for (const QQuickItem *child : root->childItems())
+        opacity = std::max(opacity, root->opacity() * opacityOf(child, text));
+    return opacity;
+}
+
 } // namespace
 
 // The map of the places with a server of its own for the tiles.
@@ -144,6 +163,16 @@ private slots:
             QCOMPARE(tilesOnDisk(), 0);
         else
             QTRY_VERIFY(tilesOnDisk() > 0);
+    }
+
+    void showsPlacesOnSeveralContinents()
+    {
+        TileServer server;
+        QSignalSpy asked(&server, &TileServer::asked);
+        show(server.url(), true, farApart);
+        QTRY_VERIFY(asked.count() >= 4);
+        for (const QString &count : {u"10"_s, u"7"_s, u"5"_s})
+            QCOMPARE(opacityOf(m_root.get(), count), 1.0);
     }
 
     void putsAPinWithTheMouse()
@@ -213,7 +242,7 @@ private slots:
     }
 
 private:
-    void show(const QString &tiles, bool kept)
+    void show(const QString &tiles, bool kept, const QVariantList &shown = places)
     {
         m_engine = std::make_unique<QQmlEngine>();
         m_engine->addImageProvider(u"asset"_s, new Blank);
@@ -221,7 +250,7 @@ private:
         m_window->resize(800, 600);
         QQmlComponent component(m_engine.get(), "Elea", "PlacesMap");
         m_root.reset(qobject_cast<QQuickItem *>(component.createWithInitialProperties(
-            {{u"places"_s, places}, {u"tiles"_s, tiles}, {u"emptyCache"_s, kept ? m_cache.filePath(u"map"_s) : QString()}, {u"width"_s, 800}, {u"height"_s, 600}})));
+            {{u"places"_s, shown}, {u"tiles"_s, tiles}, {u"emptyCache"_s, kept ? m_cache.filePath(u"map"_s) : QString()}, {u"width"_s, 800}, {u"height"_s, 600}})));
         QVERIFY2(m_root, qPrintable(component.errorString()));
         m_root->setParentItem(m_window->contentItem());
         m_window->show();

@@ -62,6 +62,8 @@ Item {
         delegate: MapQuickItem {
             id: pin
             required property var modelData
+            // By default it fades away as the map shows more of the world.
+            autoFadeIn: false
             coordinate: pin.modelData.coordinate
             anchorPoint: Qt.point(sourceItem.width / 2, sourceItem.height / 2)
 
