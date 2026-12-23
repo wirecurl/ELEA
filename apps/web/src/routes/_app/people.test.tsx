@@ -377,8 +377,11 @@ describe('suggestions', () => {
     ])
   })
 
-  it('make two people one, under the name one has, or keep them apart', async () => {
-    const calls = reviewApi()
+  it.each([
+    [nobody, ben],
+    [ben, nobody],
+  ])('make two people one, under the name one has, or keep them apart', async (one, other) => {
+    const calls = reviewApi({ ...open, alike: [{ personId: one.id, otherId: other.id }] })
     const { user } = renderApp('/people/review')
 
     const alike = await screen.findByRole('region', { name: m.people_alike_title() })

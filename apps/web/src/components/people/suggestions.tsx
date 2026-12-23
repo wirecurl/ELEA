@@ -104,9 +104,9 @@ export function FacesQuestion({ person, suggested }: { person: PersonSummary; su
 export function AlikeQuestion({ one, other }: { one: PersonSummary; other: PersonSummary }) {
   const edit = usePeopleEdit()
   const title = useId()
-  const rank = (person: PersonSummary) => (person.name == null ? 0 : 1)
-  const [kept, merged] =
-    rank(other) - rank(one) || other.photoCount - one.photoCount > 0 ? [other, one] : ([one, other] as const)
+  const named = (person: PersonSummary) => (person.name == null ? 0 : 1)
+  const otherStays = (named(other) - named(one) || other.photoCount - one.photoCount) > 0
+  const [kept, merged] = otherStays ? [other, one] : [one, other]
   return (
     <Card role="region" aria-labelledby={title}>
       <CardHeader>
