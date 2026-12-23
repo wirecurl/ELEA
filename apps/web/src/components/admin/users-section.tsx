@@ -1,18 +1,18 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { EllipsisIcon, ShieldIcon, ShieldOffIcon, UserCheckIcon, UserXIcon, type LucideIcon } from 'lucide-react'
+import { ShieldIcon, ShieldOffIcon, UserCheckIcon, UserXIcon, type LucideIcon } from 'lucide-react'
 import { useState } from 'react'
 import { toast } from 'sonner'
 
 import { type Confirmation, ConfirmDialog } from '@/components/confirm-dialog'
+import { EntryContextMenu, EntryMenu } from '@/components/entry-menus'
 import { LoadError } from '@/components/load-error'
 import { Section } from '@/components/section'
 import { Badge } from '@/components/ui/badge'
-import { Button } from '@/components/ui/button'
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Item, ItemActions, ItemContent, ItemDescription, ItemGroup, ItemMedia, ItemTitle } from '@/components/ui/item'
 import { Skeleton } from '@/components/ui/skeleton'
 import { updateUser, usersQuery } from '@/lib/api/endpoints'
 import type { User, UserUpdate } from '@/lib/api/schema.gen'
+import type { ActionEntry } from '@/lib/entries'
 import { initials } from '@/lib/initials'
 import { toastError } from '@/lib/toast-error'
 import { m } from '@/paraglide/messages'
@@ -118,32 +118,35 @@ export function UsersSection({ meId }: { meId: string }) {
         <LoadError error={users.error} onRetry={() => void users.refetch()} />
       ) : (
         <ItemGroup>
-          {users.data.map((user) => (
-            <Item key={user.id} role="listitem" variant="outline">
-              <ItemMedia>
-                <span
-                  aria-hidden
-                  className="flex size-10 items-center justify-center rounded-full bg-primary/15 text-sm font-semibold text-primary"
-                >
-                  {initials(user.name) || initials(user.username)}
-                </span>
-              </ItemMedia>
-              <ItemContent className="min-w-0">
-                <ItemTitle className="flex-wrap">
-                  <span className="truncate">{user.name}</span>
-                  {user.id === meId && <Badge variant="secondary">{m.users_you()}</Badge>}
-                  {user.isAdmin && <Badge variant="outline">{m.users_admin()}</Badge>}
-                  {user.disabled && <Badge variant="destructive">{m.users_disabled()}</Badge>}
-                </ItemTitle>
-                <ItemDescription className="truncate">{user.username}</ItemDescription>
-              </ItemContent>
-              {user.id !== meId && (
-                <ItemActions>
-                  <UserActions user={user} onChoose={(change) => ask(user, change)} />
-                </ItemActions>
-              )}
-            </Item>
-          ))}
+          {users.data.map((user) => {
+            const groups = user.id === meId ? [] : [entriesFor(user, (change) => ask(user, change))]
+            return (
+              <EntryContextMenu key={user.id} groups={groups} render={<Item role="listitem" variant="outline" />}>
+                <ItemMedia>
+                  <span
+                    aria-hidden
+                    className="flex size-10 items-center justify-center rounded-full bg-primary/15 text-sm font-semibold text-primary"
+                  >
+                    {initials(user.name) || initials(user.username)}
+                  </span>
+                </ItemMedia>
+                <ItemContent className="min-w-0">
+                  <ItemTitle className="flex-wrap">
+                    <span className="truncate">{user.name}</span>
+                    {user.id === meId && <Badge variant="secondary">{m.users_you()}</Badge>}
+                    {user.isAdmin && <Badge variant="outline">{m.users_admin()}</Badge>}
+                    {user.disabled && <Badge variant="destructive">{m.users_disabled()}</Badge>}
+                  </ItemTitle>
+                  <ItemDescription className="truncate">{user.username}</ItemDescription>
+                </ItemContent>
+                {groups.length > 0 && (
+                  <ItemActions>
+                    <EntryMenu label={m.users_actions({ name: user.name })} groups={groups} />
+                  </ItemActions>
+                )}
+              </EntryContextMenu>
+            )
+          })}
         </ItemGroup>
       )}
       <ConfirmDialog
@@ -157,30 +160,14 @@ export function UsersSection({ meId }: { meId: string }) {
   )
 }
 
-function UserActions({ user, onChoose }: { user: User; onChoose: (change: Change) => void }) {
+/** What can be changed about an account. */
+function entriesFor(user: User, onChoose: (change: Change) => void): ActionEntry[] {
   const changes: Change[] = [user.isAdmin ? 'demote' : 'promote', user.disabled ? 'enable' : 'disable']
-  return (
-    <DropdownMenu>
-      <DropdownMenuTrigger
-        render={<Button variant="ghost" size="icon" aria-label={m.users_actions({ name: user.name })} />}
-      >
-        <EllipsisIcon />
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="w-64">
-        {changes.map((change) => {
-          const { label, icon: Icon } = CHANGES[change]
-          return (
-            <DropdownMenuItem
-              key={change}
-              variant={change === 'disable' ? 'destructive' : 'default'}
-              onClick={() => onChoose(change)}
-            >
-              <Icon />
-              {label()}
-            </DropdownMenuItem>
-          )
-        })}
-      </DropdownMenuContent>
-    </DropdownMenu>
-  )
+  return changes.map((change) => ({
+    key: change,
+    label: CHANGES[change].label(),
+    icon: CHANGES[change].icon,
+    destructive: change === 'disable',
+    run: () => onChoose(change),
+  }))
 }

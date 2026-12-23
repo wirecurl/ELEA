@@ -15,6 +15,7 @@ import {
 import { useCallback, useMemo, useState } from 'react'
 import { toast } from 'sonner'
 
+import { AlbumContextMenu } from '@/components/albums/album-context-menu'
 import { AlbumMenu } from '@/components/albums/album-menu'
 import { EditSmartAlbumDialog } from '@/components/albums/smart-album-dialog'
 import { useAlbumActions } from '@/components/albums/use-album-actions'
@@ -138,28 +139,30 @@ function AlbumHeading({ album, onGone }: { album: Album; onGone: () => void }) {
   const actions = useAlbumActions(album, onGone)
   return (
     <>
-      <div className="min-w-0 flex-1">
-        <h2 className="truncate text-headline">{album.name}</h2>
-        <p className="text-sm text-muted-foreground">
-          {album.smart && (
-            <FunnelIcon role="img" aria-label={m.smart_album()} className="me-1.5 inline size-3.5 align-[-0.125em]" />
-          )}
-          {[m.timeline_count({ count: album.assetCount, shown: formatCount(album.assetCount) }), sharedLine(album)]
-            .filter(Boolean)
-            .join(' · ')}
-        </p>
-      </div>
-      <Button variant="outline" onClick={actions.showMembers}>
-        <UsersIcon data-icon="inline-start" />
-        <span className="max-sm:sr-only">{actions.owned ? m.album_members() : m.album_members_show()}</span>
-      </Button>
-      {actions.owned && (
-        <Button variant="outline" onClick={actions.shareLink}>
-          <Link2Icon data-icon="inline-start" />
-          <span className="max-sm:sr-only">{m.album_share()}</span>
+      <AlbumContextMenu actions={actions} opened render={<div className="flex min-w-0 flex-1 items-center gap-2" />}>
+        <div className="min-w-0 flex-1">
+          <h2 className="truncate text-headline">{album.name}</h2>
+          <p className="text-sm text-muted-foreground">
+            {album.smart && (
+              <FunnelIcon role="img" aria-label={m.smart_album()} className="me-1.5 inline size-3.5 align-[-0.125em]" />
+            )}
+            {[m.timeline_count({ count: album.assetCount, shown: formatCount(album.assetCount) }), sharedLine(album)]
+              .filter(Boolean)
+              .join(' · ')}
+          </p>
+        </div>
+        <Button variant="outline" onClick={actions.showMembers}>
+          <UsersIcon data-icon="inline-start" />
+          <span className="max-sm:sr-only">{actions.owned ? m.album_members() : m.album_members_show()}</span>
         </Button>
-      )}
-      <AlbumMenu actions={actions} opened />
+        {actions.owned && (
+          <Button variant="outline" onClick={actions.shareLink}>
+            <Link2Icon data-icon="inline-start" />
+            <span className="max-sm:sr-only">{m.album_share()}</span>
+          </Button>
+        )}
+        <AlbumMenu actions={actions} opened />
+      </AlbumContextMenu>
       {actions.dialogs}
     </>
   )

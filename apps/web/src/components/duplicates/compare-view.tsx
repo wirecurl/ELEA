@@ -20,6 +20,7 @@ import { Media } from '@/components/viewer/media'
 import { Stage } from '@/components/viewer/stage'
 import { ToolbarButton } from '@/components/viewer/toolbar-button'
 import { ShortcutsDialog } from '@/components/shortcuts'
+import { EntryContextMenu } from '@/components/entry-menus'
 import { MediaBadge } from '@/components/media-badge'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -33,12 +34,14 @@ import type { ShortcutSection } from '@/hooks/use-shortcuts'
 import { librariesQuery, uneditedThumbnailUrl } from '@/lib/api/endpoints'
 import type { DuplicateAsset, DuplicateGroup } from '@/lib/api/schema.gen'
 import { facts, formatName } from '@/lib/duplicates/facts'
+import { isMenuKey, openContextMenu } from '@/lib/context-menu'
 import { type Action, actionOf, stepCompared } from '@/lib/duplicates/keys'
 import { HELP_KEY } from '@/lib/shortcuts'
 import { FIT, type Frame, STEP, type View, actualScale, zoomBy } from '@/lib/zoom'
 import { formatWallClock } from '@/lib/format'
 import { m } from '@/paraglide/messages'
 
+import { decisionEntries } from './decision-entries'
 import { FactTable } from './fact-table'
 import { groupTitle, keepReasonText } from './group-text'
 import { type Choice, useDecision } from './use-decision'
@@ -84,6 +87,8 @@ export function CompareView({
 }) {
   const popup = useRef<HTMLDivElement>(null)
   const focusReturn = useFocusReturn(popup)
+  /** The photo compared with the one to keep, or the one of the two that shows. */
+  const comparedPane = useRef<HTMLElement>(null)
   const libraries = useQuery(librariesQuery)
   const decision = useDecision(group, trashDays, choice, onChoose, onDecided)
   const ids = group.assets.map((asset) => asset.id)
@@ -193,6 +198,11 @@ export function CompareView({
     )
       return
     if (event.key === ' ' && event.target instanceof Element && event.target.closest('button, [role="radio"]')) return
+    if (!event.defaultPrevented && isMenuKey(event) && comparedPane.current) {
+      event.preventDefault()
+      openContextMenu(comparedPane.current)
+      return
+    }
     const action = actionOf(event)
     if (!action) return
     event.preventDefault()
@@ -329,15 +339,28 @@ export function CompareView({
                 // Both panes stay mounted in flip mode, so flipping shows decoded pixels at once.
                 const hidden = mode === 'flip' && column !== flipped
                 return (
-                  <section
+                  <EntryContextMenu
                     key={column}
-                    aria-label={label}
-                    inert={hidden}
-                    className={cn(
-                      'relative flex min-h-0 flex-col bg-background',
-                      mode === 'flip' && 'col-start-1 row-start-1',
-                      hidden && 'invisible',
-                    )}
+                    groups={decisionEntries(decision, {
+                      keep:
+                        asset.id !== keep && decision.keepable(asset)
+                          ? { run: () => choose(asset.id), shortcut: String(number(asset)) }
+                          : undefined,
+                      merging: 'M',
+                      dismissing: 'D',
+                    })}
+                    render={
+                      <section
+                        ref={column === (mode === 'flip' ? flipped : 1) ? comparedPane : undefined}
+                        aria-label={label}
+                        inert={hidden}
+                        className={cn(
+                          'relative flex min-h-0 flex-col bg-background',
+                          mode === 'flip' && 'col-start-1 row-start-1',
+                          hidden && 'invisible',
+                        )}
+                      />
+                    }
                   >
                     <div className="flex h-9 shrink-0 items-center gap-2 px-3 text-sm">
                       <MediaBadge>{number(asset)}</MediaBadge>
@@ -394,7 +417,7 @@ export function CompareView({
                         )
                       )}
                     </div>
-                  </section>
+                  </EntryContextMenu>
                 )
               })}
             </ResizablePanel>

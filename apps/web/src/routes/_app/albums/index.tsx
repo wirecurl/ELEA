@@ -1,15 +1,13 @@
 import { useQuery } from '@tanstack/react-query'
-import { createFileRoute, Link, useNavigate } from '@tanstack/react-router'
+import { createFileRoute, Link } from '@tanstack/react-router'
 import { cn } from 'cn'
 import { FunnelIcon, PlusIcon, SquareLibraryIcon, TriangleAlertIcon, UsersIcon } from 'lucide-react'
-import { useState } from 'react'
 
 import { AlbumContextMenu } from '@/components/albums/album-context-menu'
 import { AlbumMenu } from '@/components/albums/album-menu'
-import { CreateSmartAlbumDialog } from '@/components/albums/smart-album-dialog'
 import { useAlbumActions } from '@/components/albums/use-album-actions'
 import { useAlbumDrop } from '@/components/albums/use-album-drop'
-import { NameDialog } from '@/components/name-dialog'
+import { useNewAlbum } from '@/components/albums/use-new-album'
 import { LoadError } from '@/components/load-error'
 import { PagePlaceholder } from '@/components/page-placeholder'
 import { Button } from '@/components/ui/button'
@@ -17,8 +15,6 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { coverUrl, sharedLine } from '@/lib/albums'
 import { albumsQuery } from '@/lib/api/endpoints'
 import type { Album } from '@/lib/api/schema.gen'
-import { useCommand } from '@/lib/commands/use-command'
-import { uuidv7 } from '@/lib/uuid'
 import { formatCount } from '@/lib/format'
 import { m } from '@/paraglide/messages'
 
@@ -31,10 +27,7 @@ const GRID = 'grid grid-cols-2 gap-x-4 gap-y-6 sm:grid-cols-3 lg:grid-cols-4 2xl
 
 function Albums() {
   const albums = useQuery(albumsQuery)
-  const command = useCommand()
-  const navigate = useNavigate()
-  const [creating, setCreating] = useState(false)
-  const [creatingSmart, setCreatingSmart] = useState(false)
+  const newAlbum = useNewAlbum()
 
   let content
   if (albums.isError) {
@@ -68,28 +61,17 @@ function Albums() {
   return (
     <div className="flex flex-1 flex-col gap-4 pt-1">
       <div className="flex flex-wrap justify-end gap-2">
-        <Button variant="outline" onClick={() => setCreatingSmart(true)}>
+        <Button variant="outline" onClick={newAlbum.smart.run}>
           <FunnelIcon data-icon="inline-start" />
           {m.smart_new()}
         </Button>
-        <Button variant="outline" onClick={() => setCreating(true)}>
+        <Button variant="outline" onClick={newAlbum.byHand.run}>
           <PlusIcon data-icon="inline-start" />
           {m.album_new()}
         </Button>
       </div>
       {content}
-      <NameDialog
-        open={creating}
-        onOpenChange={setCreating}
-        title={m.album_new()}
-        submit={m.album_create()}
-        onSubmit={async (name) => {
-          const albumId = uuidv7()
-          await command.mutateAsync({ type: 'createAlbum', albumId, name })
-          void navigate({ to: '/albums/$albumId', params: { albumId } })
-        }}
-      />
-      <CreateSmartAlbumDialog open={creatingSmart} onOpenChange={setCreatingSmart} />
+      {newAlbum.dialogs}
     </div>
   )
 }

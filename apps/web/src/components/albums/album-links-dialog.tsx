@@ -1,5 +1,14 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { CheckIcon, CircleAlertIcon, CopyIcon, InfoIcon, LinkIcon, PlusIcon } from 'lucide-react'
+import {
+  CheckIcon,
+  CircleAlertIcon,
+  CopyIcon,
+  InfoIcon,
+  LinkIcon,
+  PencilIcon,
+  PlusIcon,
+  UnlinkIcon,
+} from 'lucide-react'
 import { type FormEvent, type ReactNode, useId, useState } from 'react'
 import { toast } from 'sonner'
 
@@ -7,6 +16,7 @@ import { SmartSharingAlert } from '@/components/albums/smart-sharing-alert'
 import { useSharingBlocked } from '@/components/albums/use-sharing-blocked'
 import { ConfirmDialog } from '@/components/confirm-dialog'
 import { DatePicker } from '@/components/date-picker'
+import { EntryContextMenu } from '@/components/entry-menus'
 import { LoadError } from '@/components/load-error'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
@@ -192,8 +202,19 @@ function LinkList({
       <ItemGroup className="max-h-[50vh] overflow-y-auto">
         {links.data.map((link) => {
           const name = link.label ?? m.link_unnamed({ date: formatDate(link.createdAt) })
+          const revokeLink = () => {
+            setTarget(link)
+            setConfirming(true)
+          }
           return (
-            <Item key={link.id} role="listitem" variant="outline" size="sm" className="flex-wrap">
+            <EntryContextMenu
+              key={link.id}
+              groups={[
+                [{ key: 'edit', label: m.link_edit(), icon: PencilIcon, run: () => onEdit(link) }],
+                [{ key: 'revoke', label: m.link_revoke(), icon: UnlinkIcon, destructive: true, run: revokeLink }],
+              ]}
+              render={<Item role="listitem" variant="outline" size="sm" className="flex-wrap" />}
+            >
               <ItemMedia variant="icon">
                 <LinkIcon />
               </ItemMedia>
@@ -222,15 +243,12 @@ function LinkList({
                   variant="outline"
                   size="sm"
                   aria-label={m.link_revoke_label({ link: name })}
-                  onClick={() => {
-                    setTarget(link)
-                    setConfirming(true)
-                  }}
+                  onClick={revokeLink}
                 >
                   {m.link_revoke()}
                 </Button>
               </ItemActions>
-            </Item>
+            </EntryContextMenu>
           )
         })}
       </ItemGroup>

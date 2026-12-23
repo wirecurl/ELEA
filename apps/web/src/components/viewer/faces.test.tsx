@@ -63,6 +63,15 @@ describe('the people in a photo', () => {
     ])
   })
 
+  it('have the same menu with a right click, and not that of the photo', async () => {
+    const { user, info } = await openInfo([face(1, { person: refTo(anna) })])
+
+    await user.pointer({ keys: '[MouseRight]', target: info.getByRole('link', { name: 'Anna' }) })
+    expect(await screen.findByRole('menuitem', { name: m.person_use_as_cover() })).toBeTruthy()
+    expect(screen.getAllByRole('menu')).toHaveLength(1)
+    expect(screen.queryByRole('menuitem', { name: m.action_edit() })).toBeNull()
+  })
+
   it('are asked about where the server is not sure', async () => {
     const { calls, user, info } = await openInfo([
       face(1, { suggestion: refTo(anna) }),

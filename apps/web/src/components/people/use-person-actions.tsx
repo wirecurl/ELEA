@@ -1,29 +1,23 @@
-import { EyeIcon, EyeOffIcon, ImageIcon, type LucideIcon, MergeIcon, PencilIcon, UserXIcon } from 'lucide-react'
+import { EyeIcon, EyeOffIcon, ImageIcon, MergeIcon, PencilIcon, UserXIcon } from 'lucide-react'
 import { type ReactNode, useState } from 'react'
 
 import type { PersonSummary } from '@/lib/api/schema.gen'
 import { usePeopleEdit } from '@/lib/commands/use-people-edit'
+import type { ActionEntry } from '@/lib/entries'
 import { personName } from '@/lib/people'
 import { m } from '@/paraglide/messages'
 
 import { CoverDialog } from './cover-dialog'
 import { PersonDialog } from './person-dialog'
 
-export interface PersonAction {
-  key: string
-  label: string
-  icon: LucideIcon
-  run: () => void
-}
-
 /**
- * What can be done with a person, as the items of its menus, with the dialogs that ask first; `dialogs` must stay
+ * What can be done with a person, as the entries of its menus, with the dialogs that ask first; `dialogs` must stay
  * rendered while they are open. `onMerged` follows the person becoming one with another.
  */
 export function usePersonActions(
   person: PersonSummary,
   onMerged?: (into: PersonSummary) => void,
-): { items: PersonAction[]; rename: () => void; dialogs: ReactNode } {
+): { entries: ActionEntry[]; rename: () => void; dialogs: ReactNode } {
   const edit = usePeopleEdit()
   const [dialog, setDialog] = useState<{ open: boolean; kind: 'name' | 'merge' | 'cover' }>({
     open: false,
@@ -46,7 +40,7 @@ export function usePersonActions(
     return done
   }
 
-  const items: PersonAction[] = [
+  const entries: ActionEntry[] = [
     {
       key: 'name',
       label: name === null ? m.person_add_name() : m.person_rename(),
@@ -79,7 +73,7 @@ export function usePersonActions(
   ]
 
   return {
-    items,
+    entries,
     rename: () => ask('name'),
     dialogs: (
       <>

@@ -86,6 +86,54 @@ describe('trash', () => {
     await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
   })
 
+  it('is emptied from the sidebar, all pages of it', async () => {
+    const calls = trashApi([], {
+      'GET /api/trash?offset=0&limit=200': () => json(200, { assets: [mine], hasMore: true }),
+      'GET /api/trash?offset=200&limit=200': () => json(200, { assets: [due], hasMore: false }),
+      'GET /api/duplicates?offset=0&limit=50': () => json(200, { groups: [], hasMore: false, trashDays: 30 }),
+    })
+    const { user } = renderApp('/duplicates')
+
+    await user.pointer({ keys: '[MouseRight]', target: await screen.findByRole('link', { name: m.nav_trash() }) })
+    await user.click(await screen.findByRole('menuitem', { name: m.trash_clear() }))
+    const dialog = await screen.findByRole('alertdialog', { name: m.trash_clear_title() })
+    await within(dialog).findByText(m.trash_clear_description({ count: 2, shown: '2' }))
+    await user.click(within(dialog).getByRole('button', { name: m.trash_delete() }))
+    await waitFor(() => expect(commandsIn(calls)).toEqual([{ type: 'deletePermanently', assetIds: ['mine', 'due'] }]))
+  })
+
+  it('is not emptied without an answer, with nothing in it or while it cannot be read', async () => {
+    let answer = () => json(200, { assets: [bens], hasMore: false })
+    const calls = trashApi([], {
+      'GET /api/trash?offset=0&limit=200': () => answer(),
+      'GET /api/duplicates?offset=0&limit=50': () => json(200, { groups: [], hasMore: false, trashDays: 30 }),
+    })
+    const { user } = renderApp('/duplicates')
+    const ask = async () => {
+      await user.pointer({ keys: '[MouseRight]', target: await screen.findByRole('link', { name: m.nav_trash() }) })
+      await user.click(await screen.findByRole('menuitem', { name: m.trash_clear() }))
+    }
+    const gone = () => waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
+
+    await ask()
+    expect(await screen.findByText(m.trash_delete_forbidden())).toBeTruthy()
+    await gone()
+    answer = () => json(200, { assets: [], hasMore: false })
+    await ask()
+    expect(await screen.findByText(m.trash_empty_title())).toBeTruthy()
+    await gone()
+    answer = () => json(200, { assets: [mine], hasMore: false })
+    await ask()
+    const dialog = await screen.findByRole('alertdialog')
+    await within(dialog).findByText(m.trash_clear_description({ count: 1, shown: '1' }))
+    await user.click(within(dialog).getByRole('button', { name: m.ui_cancel() }))
+    await gone()
+    answer = () => apiError(403, 'forbidden')
+    await ask()
+    await gone()
+    expect(commandsIn(calls)).toEqual([])
+  }, 10_000)
+
   it('restores picked assets', async () => {
     const calls = trashApi([mine, due])
     const { user } = renderApp('/trash')

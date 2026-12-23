@@ -21,7 +21,7 @@ import { RevealContext } from '@/components/timeline/reveal'
 import { useFocusReturn } from '@/hooks/use-focus-return'
 import { useSize } from '@/hooks/use-size'
 import type { TimelineAsset } from '@/lib/api/schema.gen'
-import { isMenuKey, openContextMenu } from '@/lib/context-menu'
+import { isMenuKey, isTouch, openContextMenu, swallowLift } from '@/lib/context-menu'
 import type { EntryGroups } from '@/lib/entries'
 import { type Cut, viewBetween } from '@/lib/picture-cut'
 import { FIT, needsOriginal, placement, zoomTransform } from '@/lib/zoom'
@@ -514,7 +514,14 @@ function StageArea({
 }) {
   if (menu === undefined) return <div {...props} />
   return (
-    <ContextMenu disabled={menuDisabled} onOpenChange={(open) => open && onMenuOpen()}>
+    <ContextMenu
+      disabled={menuDisabled}
+      onOpenChange={(open, { event }) => {
+        if (!open) return
+        onMenuOpen()
+        if (isTouch(event)) swallowLift()
+      }}
+    >
       <ContextMenuTrigger render={<div {...props} />} />
       <ContextMenuContent className={MENU_WIDTH}>
         <MenuEntries kind="context" groups={menu} />

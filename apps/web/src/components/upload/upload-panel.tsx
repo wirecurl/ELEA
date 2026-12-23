@@ -7,16 +7,19 @@ import {
   FilesIcon,
   RotateCcwIcon,
   UploadCloudIcon,
+  Trash2Icon,
   XIcon,
 } from 'lucide-react'
 import { useRef, useState } from 'react'
 
+import { EntryContextMenu } from '@/components/entry-menus'
 import { Button } from '@/components/ui/button'
 import { Popover, PopoverContent, PopoverDescription, PopoverTitle, PopoverTrigger } from '@/components/ui/popover'
 import { Progress } from '@/components/ui/progress'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { Spinner } from '@/components/ui/spinner'
 import { errorMessage } from '@/lib/api/errors'
+import type { ActionEntry } from '@/lib/entries'
 import { formatBytes, formatCount } from '@/lib/format'
 import { savedUploads, uploads, useSavedUploads, useUploads } from '@/lib/upload'
 import { cancelUpload } from '@/lib/upload/api'
@@ -127,8 +130,15 @@ function Interrupted({ saved }: { saved: readonly SavedUpload[] }) {
       cancelUpload(location).catch(() => undefined)
     }
   }
+  const actions: ActionEntry[] = [
+    { key: 'choose', label: m.upload_choose_files(), icon: FilesIcon, run: () => input.current?.click() },
+    { key: 'discard', label: m.upload_interrupted_discard(), icon: Trash2Icon, run: discard },
+  ]
   return (
-    <section aria-label={m.upload_interrupted_title()} className="flex flex-col gap-3 border-t px-4 py-3">
+    <EntryContextMenu
+      groups={[actions]}
+      render={<section aria-label={m.upload_interrupted_title()} className="flex flex-col gap-3 border-t px-4 py-3" />}
+    >
       <div className="flex flex-col gap-1">
         <h3 className="text-sm font-medium">{m.upload_interrupted_title()}</h3>
         <p className="text-xs text-muted-foreground">{m.upload_interrupted_description()}</p>
@@ -168,7 +178,7 @@ function Interrupted({ saved }: { saved: readonly SavedUpload[] }) {
           event.currentTarget.value = ''
         }}
       />
-    </section>
+    </EntryContextMenu>
   )
 }
 
@@ -220,8 +230,26 @@ function statusText(item: UploadItem): string {
 
 function Row({ item }: { item: UploadItem }) {
   const running = item.status === 'uploading' || item.status === 'resuming'
+  const actions: ActionEntry[] = []
+  if (item.status === 'failed' || item.status === 'held')
+    actions.push({
+      key: 'retry',
+      label: m.upload_retry(),
+      icon: RotateCcwIcon,
+      run: () => uploads.retry(item.id),
+    })
+  if (isActive(item) || item.status === 'failed')
+    actions.push({
+      key: 'cancel',
+      label: item.status === 'failed' ? m.upload_remove() : m.upload_cancel(),
+      icon: XIcon,
+      run: () => uploads.cancel(item.id),
+    })
   return (
-    <li className="flex items-start gap-3 px-4 py-2 [&>svg]:mt-0.5 [&>svg]:size-4 [&>svg]:shrink-0">
+    <EntryContextMenu
+      groups={[actions]}
+      render={<li className="flex items-start gap-3 px-4 py-2 [&>svg]:mt-0.5 [&>svg]:size-4 [&>svg]:shrink-0" />}
+    >
       <StatusIcon status={item.status} />
       <div className="flex min-w-0 flex-1 flex-col gap-1">
         <p className="truncate text-sm font-medium">{item.name}</p>
@@ -232,21 +260,11 @@ function Row({ item }: { item: UploadItem }) {
           <Progress value={item.size > 0 ? Math.round((item.sent / item.size) * 100) : 0} aria-label={item.name} />
         )}
       </div>
-      {(item.status === 'failed' || item.status === 'held') && (
-        <Button variant="ghost" size="icon-xs" aria-label={m.upload_retry()} onClick={() => uploads.retry(item.id)}>
-          <RotateCcwIcon />
+      {actions.map(({ key, label, icon: Icon, run }) => (
+        <Button key={key} variant="ghost" size="icon-xs" aria-label={label} onClick={run}>
+          <Icon />
         </Button>
-      )}
-      {(isActive(item) || item.status === 'failed') && (
-        <Button
-          variant="ghost"
-          size="icon-xs"
-          aria-label={item.status === 'failed' ? m.upload_remove() : m.upload_cancel()}
-          onClick={() => uploads.cancel(item.id)}
-        >
-          <XIcon />
-        </Button>
-      )}
-    </li>
+      ))}
+    </EntryContextMenu>
   )
 }

@@ -8,6 +8,10 @@ import { me, renderApp, shellApi } from '@/test/app'
 import { FakeEventSource } from '@/test/event-source'
 import { personal } from '@/test/timeline'
 
+const NEW_ID = '01890a5d-ac96-774b-bcce-b302099a8199'
+
+vi.mock('@/lib/uuid', () => ({ uuidv7: () => '01890a5d-ac96-774b-bcce-b302099a8199' }))
+
 afterEach(() => {
   vi.unstubAllGlobals()
   vi.restoreAllMocks()
@@ -188,6 +192,40 @@ describe('the albums in the sidebar', () => {
 
     await waitFor(() => expect(router.state.location.pathname).toBe('/albums'))
     expect(commandsIn(calls)).toEqual([{ type: 'deleteAlbum', albumId: empty.id }])
+  })
+
+  it.each([
+    ['the heading of the albums', trigger],
+    ['the entry of the library', () => screen.findByRole('link', { name: m.nav_albums() })],
+  ])('makes a new album from the context menu of %s and goes there', async (_, find) => {
+    const calls = signedIn(() => json(200, [summer]), {
+      'POST /api/commands': applied,
+      [`GET /api/albums/${NEW_ID}/assets?offset=0&limit=200`]: () => json(200, { assets: [], hasMore: false }),
+    })
+    const { router, user } = renderApp('/trash')
+
+    await user.pointer({ keys: '[MouseRight]', target: await find() })
+    await user.click(await screen.findByRole('menuitem', { name: m.menu_album_new() }))
+    const dialog = await screen.findByRole('dialog', { name: m.album_new() })
+    await user.type(within(dialog).getByRole('textbox'), 'Empty{Enter}')
+
+    await waitFor(() => expect(router.state.location.pathname).toBe(`/albums/${NEW_ID}`))
+    expect(commandsIn(calls)).toEqual([{ type: 'createAlbum', albumId: NEW_ID, name: 'Empty' }])
+  })
+
+  it('offers an album that fills itself there too', async () => {
+    signedIn(() => json(200, [summer]), {
+      'GET /api/people?scope=all': () => json(200, { people: [] }),
+      'GET /api/places?scope=all': () => json(200, []),
+      'GET /api/cameras?scope=all': () => json(200, []),
+      'GET /api/users': () => json(200, []),
+    })
+    const { user } = renderApp('/trash')
+
+    await user.pointer({ keys: '[MouseRight]', target: await trigger() })
+    await user.click(await screen.findByRole('menuitem', { name: m.menu_smart_new() }))
+
+    expect(await screen.findByRole('dialog', { name: m.smart_new() })).toBeTruthy()
   })
 
   it('shows an album another device created without a reload', async () => {

@@ -1,3 +1,4 @@
+import type { LinkProps } from '@tanstack/react-router'
 import type { LucideIcon } from 'lucide-react'
 import type { KeyboardEvent as ReactKeyboardEvent } from 'react'
 import { toast } from 'sonner'
@@ -20,6 +21,11 @@ export interface ActionEntry extends Entry {
   run: () => void
 }
 
+/** A page to go to. */
+export interface LinkEntry extends Entry {
+  link: LinkProps
+}
+
 /** A file to download. */
 export interface DownloadEntry extends Entry {
   href: string
@@ -32,7 +38,7 @@ export interface SubmenuEntry extends Entry {
   groups: EntryGroups
 }
 
-export type MenuEntry = ActionEntry | DownloadEntry | SubmenuEntry
+export type MenuEntry = ActionEntry | LinkEntry | DownloadEntry | SubmenuEntry
 
 /** Entries in groups, which a line sets apart; those without entries are left out. */
 export type EntryGroups = readonly EntryGroup[]

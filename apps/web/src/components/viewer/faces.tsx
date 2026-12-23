@@ -1,17 +1,18 @@
 import { Link } from '@tanstack/react-router'
-import { CheckIcon, EllipsisIcon, PencilIcon, XIcon } from 'lucide-react'
+import { CheckIcon, PencilIcon, XIcon } from 'lucide-react'
 import { useEffect, useState } from 'react'
 
+import { EntryContextMenu, EntryMenu } from '@/components/entry-menus'
 import { Face } from '@/components/people/face'
 import { Button } from '@/components/ui/button'
-import { DropdownMenu, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import type { Asset, AssetFace } from '@/lib/api/schema.gen'
 import { inReadingOrder, isCutAway } from '@/lib/face-tags'
 import { formatCount } from '@/lib/format'
 import { personName } from '@/lib/people'
 import { m } from '@/paraglide/messages'
 
-import { FaceDialog, FaceMenu } from './face-actions'
+import { FaceDialog } from './face-dialog'
+import { faceEntries } from './face-entries'
 import { faceActionsLabel, useFaceActions } from './use-face-actions'
 
 /** A photo of a crowd has more faces than anybody wants to name; those nobody knows wait behind a button. */
@@ -86,15 +87,21 @@ function FaceRow({
   const actions = useFaceActions(face)
   const { name, suggestion, pending, assign, reject } = actions
   const [asking, setAsking] = useState(false)
+  const groups = faceEntries(actions, { onAsk: () => setAsking(true), onMove })
   // What it is cut out by: its place, and which way round the picture is.
   const cutOut = [asset.edit?.rendering?.geometryId, face.left, face.top, face.width, face.height].join()
   return (
-    <li
-      className="flex items-center gap-3"
-      onPointerEnter={() => onMark(face.id)}
-      onPointerLeave={() => onMark(undefined)}
-      onFocus={() => onMark(face.id)}
-      onBlur={() => onMark(undefined)}
+    <EntryContextMenu
+      groups={groups}
+      render={
+        <li
+          className="flex items-center gap-3"
+          onPointerEnter={() => onMark(face.id)}
+          onPointerLeave={() => onMark(undefined)}
+          onFocus={() => onMark(face.id)}
+          onBlur={() => onMark(undefined)}
+        />
+      }
     >
       <Face id={face.id} version={cutOut} className="size-10" />
       <div className="min-w-0 flex-1">
@@ -138,15 +145,8 @@ function FaceRow({
           </Button>
         </>
       )}
-      <DropdownMenu>
-        <DropdownMenuTrigger
-          render={<Button variant="ghost" size="icon" aria-label={faceActionsLabel(actions, position)} />}
-        >
-          <EllipsisIcon />
-        </DropdownMenuTrigger>
-        <FaceMenu actions={actions} onAsk={() => setAsking(true)} onMove={onMove} align="end" />
-      </DropdownMenu>
+      <EntryMenu label={faceActionsLabel(actions, position)} groups={groups} />
       <FaceDialog face={face} libraryId={asset.libraryId} open={asking} onOpenChange={setAsking} />
-    </li>
+    </EntryContextMenu>
   )
 }

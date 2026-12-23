@@ -2,7 +2,7 @@ import { type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from 
 import { flushSync } from 'react-dom'
 
 import { ContextMenu, ContextMenuTrigger } from '@/components/ui/context-menu'
-import { inPopup, isMenuKey, openContextMenu } from '@/lib/context-menu'
+import { inPopup, isMenuKey, isTouch, openContextMenu, swallowLift } from '@/lib/context-menu'
 
 import { type MenuKeys, MenuKeysContext } from './menu-keys'
 
@@ -51,8 +51,6 @@ export function TileContextMenu({
   const [anchor, setAnchor] = useState<Anchor>()
   const trigger = useRef<HTMLDivElement>(null)
   const keys = useRef<MenuKeys>(null)
-  const touching = useRef(false)
-  const pressed = useRef(false)
   const assetAt = (element: EventTarget | null) => (element instanceof Element ? assetOf(element) : undefined)
 
   useEffect(() => {
@@ -84,27 +82,6 @@ export function TileContextMenu({
     }
   }, [anchor])
 
-  useEffect(() => {
-    // Lifting the finger of a long press may send a click, which must not open the asset or pick a menu item.
-    const swallow = (event: MouseEvent) => {
-      if (!pressed.current) return
-      pressed.current = false
-      event.preventDefault()
-      event.stopPropagation()
-    }
-    const done = () => {
-      pressed.current = false
-    }
-    document.addEventListener('click', swallow, true)
-    document.addEventListener('pointerdown', done, true)
-    document.addEventListener('keydown', done, true)
-    return () => {
-      document.removeEventListener('click', swallow, true)
-      document.removeEventListener('pointerdown', done, true)
-      document.removeEventListener('keydown', done, true)
-    }
-  }, [])
-
   const aim = (id: string) => {
     setTarget(picked.includes(id) ? { id, ids: picked, selection: true } : { id, ids: [id], selection: false })
     const tiles = trigger.current?.querySelectorAll<HTMLElement>('[data-asset-id]') ?? []
@@ -120,7 +97,7 @@ export function TileContextMenu({
           details.cancel()
           return
         }
-        pressed.current = touching.current
+        if (isTouch(details.event)) swallowLift()
         aim(id)
       }}
     >
@@ -135,14 +112,7 @@ export function TileContextMenu({
           event.stopPropagation()
         }}
         onTouchStart={(event) => {
-          touching.current = true
           if (assetAt(event.target) === undefined) event.preventBaseUIHandler()
-        }}
-        onTouchEnd={() => {
-          touching.current = false
-        }}
-        onTouchCancel={() => {
-          touching.current = false
         }}
         onKeyDown={(event) => {
           const id = assetAt(event.target)

@@ -178,6 +178,24 @@ describe('album links', () => {
     ])
   })
 
+  it('changes and revokes a link from its context menu', async () => {
+    linksApi(() => [grandma, open])
+    const { user, dialog } = await openLinks()
+
+    const link = await within(dialog).findByText('Grandma')
+    await user.pointer({ keys: '[MouseRight]', target: link })
+    expect((await screen.findAllByRole('menuitem')).map((item) => item.textContent)).toEqual([
+      m.link_edit(),
+      m.link_revoke(),
+    ])
+    await user.click(screen.getByRole('menuitem', { name: m.link_revoke() }))
+    const confirm = await screen.findByRole('alertdialog', { name: m.link_revoke_title() })
+    await user.click(within(confirm).getByRole('button', { name: m.ui_cancel() }))
+    await user.pointer({ keys: '[MouseRight]', target: link })
+    await user.click(await screen.findByRole('menuitem', { name: m.link_edit() }))
+    expect(await screen.findByRole('heading', { name: m.link_edit_title() })).toBeTruthy()
+  })
+
   it('revokes a link once confirmed, and says so when it was gone already', async () => {
     let links = [grandma, open]
     const calls = linksApi(() => links, {

@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { DuplicateAsset, DuplicateGroup, DuplicatePage } from '@/lib/api/schema.gen'
 import { facts } from '@/lib/duplicates/facts'
 import { m } from '@/paraglide/messages'
-import { apiError, empty, json, mockApi } from '@/test/api'
+import { apiError, applied, empty, json, mockApi } from '@/test/api'
 import { me, renderApp, shellApi } from '@/test/app'
 import { personal, shared } from '@/test/timeline'
 
@@ -124,6 +124,35 @@ describe('duplicates', () => {
         `/api/assets/${jpeg.id}/thumbnail?unedited=true`,
       ]),
     )
+  })
+
+  it('is kept, merged and compared from its context menu', async () => {
+    const { user, calls } = await openDuplicates([{ ...similar, captionChoices: [heic.id, jpeg.id] }], {
+      'POST /api/commands': applied,
+    })
+    const card = await group(m.duplicates_similar_photo({ count: 2 }))
+    const items = async () => (await screen.findAllByRole('menuitem')).map((item) => item.textContent)
+
+    await user.pointer({ keys: '[MouseRight]', target: keeper(card, jpegFacts) })
+    expect(await items()).toEqual([
+      m.duplicates_compare(),
+      m.duplicates_keep_this(),
+      `${m.duplicates_merge()}${m.duplicates_choose_caption()}`,
+      m.duplicates_dismiss(),
+    ])
+    await user.click(screen.getByRole('menuitem', { name: m.duplicates_keep_this() }))
+    await waitFor(() => expect(keeper(card, jpegFacts).getAttribute('aria-checked')).toBe('true'))
+
+    // The one that stays needs no such entry, and neither does the card around the two.
+    await user.pointer({ keys: '[MouseRight]', target: keeper(card, jpegFacts) })
+    expect(await items()).not.toContain(m.duplicates_keep_this())
+    await user.keyboard('{Escape}')
+    await waitFor(() => expect(screen.queryByRole('menu')).toBeNull())
+    await user.pointer({ keys: '[MouseRight]', target: card })
+    expect(await items()).not.toContain(m.duplicates_keep_this())
+    expect(commands(calls)).toEqual([])
+    await user.click(screen.getByRole('menuitem', { name: m.duplicates_compare() }))
+    expect(await screen.findByRole('dialog', { name: m.duplicates_similar_photo({ count: 2 }) })).toBeTruthy()
   })
 
   it('merges into the asset the user chose and shows what is left', async () => {
@@ -275,6 +304,23 @@ describe('comparison', () => {
     await rendered.user.click(within(card as HTMLElement).getByRole('button', { name: m.duplicates_compare() }))
     return screen.findByRole('dialog', { name: title })
   }
+
+  it('has the menu of the photo compared under the menu key, and goes on with its keys after', async () => {
+    const rendered = await openDuplicates([similar])
+    const dialog = await open(rendered)
+
+    await rendered.user.keyboard('{ContextMenu}')
+    expect((await screen.findAllByRole('menuitem')).map((item) => item.textContent)).toEqual([
+      `${m.duplicates_keep_this()}2`,
+      `${m.duplicates_merge()}M`,
+      `${m.duplicates_dismiss()}D`,
+    ])
+    await rendered.user.keyboard('{Escape}')
+    await waitFor(() => expect(screen.queryByRole('menu')).toBeNull())
+    await waitFor(() => expect(document.activeElement).toBe(dialog))
+    await rendered.user.keyboard('2')
+    expect(within(dialog).getByRole('region', { name: pane(2, 'JPEG', m.duplicates_keeping()) })).toBeTruthy()
+  })
 
   it('takes its keys again after its list of shortcuts', async () => {
     const rendered = await openDuplicates([similar])

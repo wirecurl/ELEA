@@ -27,11 +27,16 @@ function ContextMenuContent({
   alignOffset = 4,
   side = 'right',
   sideOffset = 0,
+  backdrop = false,
   ...props
 }: ContextMenuPrimitive.Popup.Props &
-  Pick<ContextMenuPrimitive.Positioner.Props, 'align' | 'alignOffset' | 'side' | 'sideOffset'>) {
+  Pick<ContextMenuPrimitive.Positioner.Props, 'align' | 'alignOffset' | 'side' | 'sideOffset'> & {
+    /** Covers what lies under the menu, dialogs included, so that the press that closes it does nothing else. */
+    backdrop?: boolean
+  }) {
   return (
     <ContextMenuPrimitive.Portal>
+      {backdrop && <ContextMenuPrimitive.Backdrop data-slot="context-menu-backdrop" className="fixed inset-0 z-50" />}
       <ContextMenuPrimitive.Positioner
         className="isolate z-50 outline-none"
         align={align}

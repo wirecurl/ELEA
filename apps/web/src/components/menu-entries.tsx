@@ -1,3 +1,4 @@
+import { Link } from '@tanstack/react-router'
 import type { ReactNode } from 'react'
 
 import {
@@ -82,9 +83,9 @@ function MenuItem({ kind, entry }: { kind: Kind; entry: MenuEntry }): ReactNode 
         </SubContent>
       </Sub>
     )
-  if ('href' in entry)
+  if ('href' in entry || 'link' in entry)
     return (
-      <Item render={<a href={entry.href} download />}>
+      <Item render={'link' in entry ? <Link {...entry.link} /> : <a href={entry.href} download />}>
         <Icon />
         <span className="truncate">{entry.label}</span>
       </Item>

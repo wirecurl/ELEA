@@ -187,6 +187,25 @@ describe('names on a photo', () => {
     ])
   })
 
+  it('open their own menu with a right click and the menu key, not that of the photo', async () => {
+    const { user } = await open([face(1, { ...place(0.1, 0.3), person: refTo(anna) })])
+    const close = async () => {
+      await user.keyboard('{Escape}')
+      await waitFor(() => expect(screen.queryByRole('menu')).toBeNull())
+    }
+    await user.keyboard('n')
+    const tag = tags().getByRole('button', { name: 'Anna' })
+    await user.pointer({ keys: '[MouseRight]', target: tag })
+    expect(await screen.findByRole('menuitem', { name: m.person_use_as_cover() })).toBeTruthy()
+    expect(screen.getAllByRole('menu')).toHaveLength(1)
+    await close()
+    act(() => tag.focus())
+    await user.keyboard('{ContextMenu}')
+    expect(await screen.findByRole('menuitem', { name: m.person_use_as_cover() })).toBeTruthy()
+    expect(screen.getAllByRole('menu')).toHaveLength(1)
+    await close()
+  })
+
   it('leave the arrow keys to the question who it is', async () => {
     const { user, router } = await open([face(1, place(0.1, 0.3))])
     await user.keyboard('n')

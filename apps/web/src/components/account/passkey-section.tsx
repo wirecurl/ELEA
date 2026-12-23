@@ -1,16 +1,16 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { CircleAlertIcon, EllipsisIcon, KeyRoundIcon, PencilIcon, PlusIcon, Trash2Icon } from 'lucide-react'
+import { CircleAlertIcon, KeyRoundIcon, PencilIcon, PlusIcon, Trash2Icon } from 'lucide-react'
 import { useState } from 'react'
 import { toast } from 'sonner'
 
 import { ConfirmIdentityDialog } from '@/components/account/confirm-identity-dialog'
 import { ConfirmDialog } from '@/components/confirm-dialog'
+import { EntryContextMenu, EntryMenu } from '@/components/entry-menus'
 import { LoadError } from '@/components/load-error'
 import { NameDialog } from '@/components/name-dialog'
 import { Section } from '@/components/section'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/components/ui/empty'
 import { Item, ItemActions, ItemContent, ItemDescription, ItemGroup, ItemMedia, ItemTitle } from '@/components/ui/item'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -26,6 +26,7 @@ import {
   startPasskeyRegistration,
 } from '@/lib/api/endpoints'
 import type { Passkey } from '@/lib/api/schema.gen'
+import type { EntryGroups } from '@/lib/entries'
 import { formatDate, formatDateTime } from '@/lib/format'
 import { createPasskey, defaultPasskeyName, passkeyFailure, passkeysSupported } from '@/lib/passkeys'
 import { toastError } from '@/lib/toast-error'
@@ -142,8 +143,21 @@ function PasskeyItem({ passkey }: { passkey: Passkey }) {
     },
   })
 
+  const groups: EntryGroups = [
+    [{ key: 'rename', label: m.passkeys_rename(), icon: PencilIcon, run: () => setRenaming(true) }],
+    [
+      {
+        key: 'delete',
+        label: m.passkeys_delete(),
+        icon: Trash2Icon,
+        destructive: true,
+        run: () => setDeleting(true),
+      },
+    ],
+  ]
+
   return (
-    <Item role="listitem" variant="outline">
+    <EntryContextMenu groups={groups} render={<Item role="listitem" variant="outline" />}>
       <ItemMedia variant="icon">
         <KeyRoundIcon />
       </ItemMedia>
@@ -160,23 +174,7 @@ function PasskeyItem({ passkey }: { passkey: Passkey }) {
         </ItemDescription>
       </ItemContent>
       <ItemActions>
-        <DropdownMenu>
-          <DropdownMenuTrigger
-            render={<Button variant="ghost" size="icon" aria-label={m.passkeys_actions({ name: passkey.name })} />}
-          >
-            <EllipsisIcon />
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end">
-            <DropdownMenuItem onClick={() => setRenaming(true)}>
-              <PencilIcon />
-              {m.passkeys_rename()}
-            </DropdownMenuItem>
-            <DropdownMenuItem variant="destructive" onClick={() => setDeleting(true)}>
-              <Trash2Icon />
-              {m.passkeys_delete()}
-            </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
+        <EntryMenu label={m.passkeys_actions({ name: passkey.name })} groups={groups} />
       </ItemActions>
       <NameDialog
         open={renaming}
@@ -208,6 +206,6 @@ function PasskeyItem({ passkey }: { passkey: Passkey }) {
           destructive: true,
         }}
       />
-    </Item>
+    </EntryContextMenu>
   )
 }

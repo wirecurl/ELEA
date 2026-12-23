@@ -1,12 +1,12 @@
 import { useQuery } from '@tanstack/react-query'
 import { createFileRoute, Link, useNavigate } from '@tanstack/react-router'
-import { EyeIcon, SparklesIcon, UserRoundSearchIcon, UsersIcon, UserXIcon } from 'lucide-react'
+import { EyeIcon, MaximizeIcon, SparklesIcon, UserRoundSearchIcon, UsersIcon, UserXIcon } from 'lucide-react'
 import { type ReactNode, useState } from 'react'
 
+import { EntryContextMenu, EntryMenu } from '@/components/entry-menus'
 import { LoadError } from '@/components/load-error'
 import { PagePlaceholder } from '@/components/page-placeholder'
 import { Face } from '@/components/people/face'
-import { PersonContextMenu, PersonMenu } from '@/components/people/person-menu'
 import { usePersonActions } from '@/components/people/use-person-actions'
 import { ScopeSwitch } from '@/components/timeline/scope-switch'
 import { Button } from '@/components/ui/button'
@@ -14,6 +14,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { Toggle } from '@/components/ui/toggle'
 import { librariesQuery, meQuery, peopleQuery } from '@/lib/api/endpoints'
 import type { PersonSummary } from '@/lib/api/schema.gen'
+import type { EntryGroups } from '@/lib/entries'
 import { formatCount } from '@/lib/format'
 import { groupPeople, personName, photoCount } from '@/lib/people'
 import { searchOf, validatePhotosSearch } from '@/lib/timeline/views'
@@ -160,9 +161,20 @@ function PeopleGrid({
 function PersonCard({ person, shared }: { person: PersonSummary; shared: boolean }) {
   const actions = usePersonActions(person)
   const name = personName(person)
+  const groups: EntryGroups = [
+    [
+      {
+        key: 'open',
+        label: m.menu_open(),
+        icon: MaximizeIcon,
+        link: { to: '/people/$personId', params: { personId: person.id } },
+      },
+    ],
+    actions.entries,
+  ]
   return (
     <>
-      <PersonContextMenu items={actions.items} render={<li className="group relative min-w-0" />}>
+      <EntryContextMenu groups={groups} render={<li className="group relative min-w-0" />}>
         <Link
           to="/people/$personId"
           params={{ personId: person.id }}
@@ -187,12 +199,12 @@ function PersonCard({ person, shared }: { person: PersonSummary; shared: boolean
             </span>
           </span>
         </Link>
-        <PersonMenu
-          name={name}
-          items={actions.items}
+        <EntryMenu
+          label={m.person_actions({ name })}
+          groups={groups}
           className="absolute top-0 right-0 rounded-full bg-background/70 backdrop-blur-md md:opacity-0 md:group-focus-within:opacity-100 md:group-hover:opacity-100 data-popup-open:opacity-100"
         />
-      </PersonContextMenu>
+      </EntryContextMenu>
       {actions.dialogs}
     </>
   )

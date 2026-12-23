@@ -1,20 +1,21 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { ChevronDownIcon, EllipsisIcon, PencilIcon, Trash2Icon, UploadIcon } from 'lucide-react'
+import { ChevronDownIcon, PencilIcon, Trash2Icon, UploadIcon } from 'lucide-react'
 import { useRef, useState } from 'react'
 import { toast } from 'sonner'
 
 import { type Confirmation, ConfirmDialog } from '@/components/confirm-dialog'
+import { EntryContextMenu, EntryMenu } from '@/components/entry-menus'
 import { LoadError } from '@/components/load-error'
 import { NameDialog } from '@/components/name-dialog'
 import { Section } from '@/components/section'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Spinner } from '@/components/ui/spinner'
 import { deletePresets, movePresets, presetsQuery, renamePreset } from '@/lib/api/endpoints'
 import type { Preset, PresetRename } from '@/lib/api/schema.gen'
+import type { EntryGroups } from '@/lib/entries'
 import { formatCount } from '@/lib/format'
 import { importFiles, PRESET_FILES } from '@/lib/preset-import'
 import { groupsOf, notesOf, presetsIn } from '@/lib/presets'
@@ -101,16 +102,31 @@ export function PresetsSection() {
             {groups.map((group) => {
               const members = presetsIn(presets, group)
               return (
-                <Group key={group} name={group} count={members.length} list={() => list(members)}>
-                  <DropdownMenuItem onClick={() => setRenaming({ open: true, group })}>
-                    <PencilIcon />
-                    {m.presets_group_rename()}
-                  </DropdownMenuItem>
-                  <DropdownMenuItem variant="destructive" onClick={() => askDeleteGroup(group, members)}>
-                    <Trash2Icon />
-                    {m.presets_group_delete()}
-                  </DropdownMenuItem>
-                </Group>
+                <Group
+                  key={group}
+                  name={group}
+                  count={members.length}
+                  list={() => list(members)}
+                  menu={[
+                    [
+                      {
+                        key: 'rename',
+                        label: m.presets_group_rename(),
+                        icon: PencilIcon,
+                        run: () => setRenaming({ open: true, group }),
+                      },
+                    ],
+                    [
+                      {
+                        key: 'delete',
+                        label: m.presets_group_delete(),
+                        icon: Trash2Icon,
+                        destructive: true,
+                        run: () => askDeleteGroup(group, members),
+                      },
+                    ],
+                  ]}
+                />
               )
             })}
             {groups.length === 0
@@ -154,18 +170,17 @@ function Group({
   name,
   count,
   list,
-  children,
+  menu = [],
 }: {
   name: string
   count: number
   /** Its presets, made once it is opened. */
   list: () => React.ReactNode
-  /** The items of its menu. */
-  children?: React.ReactNode
+  menu?: EntryGroups
 }) {
   return (
     <Collapsible>
-      <div className="flex items-center gap-1">
+      <EntryContextMenu groups={menu} render={<div className="flex items-center gap-1" />}>
         <CollapsibleTrigger
           render={<Button variant="ghost" className="group min-w-0 flex-1 justify-start gap-2 px-2" />}
         >
@@ -175,8 +190,8 @@ function Group({
             {m.presets_count({ count, shown: formatCount(count) })}
           </span>
         </CollapsibleTrigger>
-        {children && <MoreMenu label={m.presets_group_menu({ name })}>{children}</MoreMenu>}
-      </div>
+        {menu.length > 0 && <EntryMenu label={m.presets_group_menu({ name })} groups={menu} />}
+      </EntryContextMenu>
       <CollapsibleContent className="pl-8">{list()}</CollapsibleContent>
     </Collapsible>
   )
@@ -193,40 +208,34 @@ function PresetList({
 }) {
   return (
     <ul className="flex flex-col">
-      {presets.map((preset) => (
-        <li key={preset.id} className="flex items-start gap-1 py-1">
-          <span className="flex min-w-0 flex-1 flex-col gap-0.5 py-1.5">
-            <span className="wrap-anywhere">{preset.name}</span>
-            {preset.notes.length > 0 && (
-              <span className="text-xs text-pretty text-muted-foreground">{notesOf(preset.notes).join(' ')}</span>
-            )}
-          </span>
-          <MoreMenu label={m.presets_menu({ name: preset.name })}>
-            <DropdownMenuItem onClick={() => onEdit(preset)}>
-              <PencilIcon />
-              {m.presets_edit()}
-            </DropdownMenuItem>
-            <DropdownMenuItem variant="destructive" onClick={() => onDelete(preset)}>
-              <Trash2Icon />
-              {m.presets_delete()}
-            </DropdownMenuItem>
-          </MoreMenu>
-        </li>
-      ))}
+      {presets.map((preset) => {
+        const groups: EntryGroups = [
+          [{ key: 'edit', label: m.presets_edit(), icon: PencilIcon, run: () => onEdit(preset) }],
+          [
+            {
+              key: 'delete',
+              label: m.presets_delete(),
+              icon: Trash2Icon,
+              destructive: true,
+              run: () => onDelete(preset),
+            },
+          ],
+        ]
+        return (
+          <EntryContextMenu key={preset.id} groups={groups} render={<li className="flex items-start gap-1 py-1" />}>
+            <span className="flex min-w-0 flex-1 flex-col gap-0.5 py-1.5">
+              <span className="wrap-anywhere">{preset.name}</span>
+              {preset.notes.length > 0 && (
+                <span className="text-xs text-pretty text-muted-foreground">{notesOf(preset.notes).join(' ')}</span>
+              )}
+            </span>
+            <EntryMenu label={m.presets_menu({ name: preset.name })} groups={groups} />
+          </EntryContextMenu>
+        )
+      })}
     </ul>
   )
 }
-
-const MoreMenu = ({ label, children }: { label: string; children: React.ReactNode }) => (
-  <DropdownMenu>
-    <DropdownMenuTrigger render={<Button variant="ghost" size="icon" aria-label={label} />}>
-      <EllipsisIcon />
-    </DropdownMenuTrigger>
-    <DropdownMenuContent align="end" className="w-auto">
-      {children}
-    </DropdownMenuContent>
-  </DropdownMenu>
-)
 
 /** Picks files with presets, imports them and says what came of it. */
 function ImportButton({ onImported }: { onImported: () => Promise<void> }) {

@@ -43,10 +43,12 @@ export function CreateSmartAlbumDialog({
   hasWords = false,
   open,
   onOpenChange,
+  onCreated,
 }: DialogProps & {
   rule?: AlbumRule
   /** Whether the search looked for words too, which no rule takes over. */
   hasWords?: boolean
+  onCreated?: () => void
 }) {
   const command = useCommand()
   const navigate = useNavigate()
@@ -66,6 +68,7 @@ export function CreateSmartAlbumDialog({
             {
               onSuccess: () => {
                 onOpenChange(false)
+                onCreated?.()
                 void navigate({ to: '/albums/$albumId', params: { albumId } })
               },
             },

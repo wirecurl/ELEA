@@ -7,6 +7,8 @@ import { useEffect, useRef, useState } from 'react'
 import { AlbumContextMenu } from '@/components/albums/album-context-menu'
 import { useAlbumActions } from '@/components/albums/use-album-actions'
 import { useAlbumDrop } from '@/components/albums/use-album-drop'
+import { useNewAlbum } from '@/components/albums/use-new-album'
+import { EntryContextMenu } from '@/components/entry-menus'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import {
@@ -33,6 +35,7 @@ export function SidebarAlbums() {
   const { isMobile, setOpenMobile } = useSidebar()
   const [shown, setShown] = useState(loadAlbumsShown)
   const onNavigate = () => isMobile && setOpenMobile(false)
+  const newAlbum = useNewAlbum(onNavigate)
 
   return (
     <Collapsible
@@ -45,13 +48,18 @@ export function SidebarAlbums() {
       className={cn('flex flex-col group-data-[collapsible=icon]:hidden', shown && 'min-h-48 flex-1')}
     >
       <SidebarGroup className="min-h-0 flex-1">
-        <SidebarGroupLabel
-          render={<CollapsibleTrigger />}
-          className="w-full shrink-0 text-left hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
+        <EntryContextMenu
+          groups={[[newAlbum.byHand, newAlbum.smart]]}
+          render={
+            <SidebarGroupLabel
+              render={<CollapsibleTrigger />}
+              className="w-full shrink-0 text-left hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
+            />
+          }
         >
           {m.nav_albums()}
           <ChevronRightIcon className="ms-auto transition-transform in-data-panel-open:rotate-90" />
-        </SidebarGroupLabel>
+        </EntryContextMenu>
         <SidebarGroupContent className="flex min-h-0 flex-1 flex-col">
           <CollapsibleContent className="flex min-h-0 flex-1 flex-col">
             {/* As wide as the sidebar, so that nothing cuts off the rings around an album. */}
@@ -63,6 +71,7 @@ export function SidebarAlbums() {
           </CollapsibleContent>
         </SidebarGroupContent>
       </SidebarGroup>
+      {newAlbum.dialogs}
     </Collapsible>
   )
 }

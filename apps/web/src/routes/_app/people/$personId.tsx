@@ -2,11 +2,11 @@ import { useQuery } from '@tanstack/react-query'
 import { createFileRoute, useNavigate } from '@tanstack/react-router'
 import { PencilIcon, UserXIcon } from 'lucide-react'
 
+import { EntryContextMenu, EntryMenu } from '@/components/entry-menus'
 import { LoadError } from '@/components/load-error'
 import { PagePlaceholder } from '@/components/page-placeholder'
 import { BackButton } from '@/components/people/back-button'
 import { Face } from '@/components/people/face'
-import { PersonMenu } from '@/components/people/person-menu'
 import { usePersonActions } from '@/components/people/use-person-actions'
 import { TimelinePage } from '@/components/timeline/timeline-page'
 import { Button } from '@/components/ui/button'
@@ -57,8 +57,9 @@ function PersonHeader({ person }: { person: PersonSummary }) {
     (into) => void navigate({ to: '/people/$personId', params: { personId: into.id }, replace: true }),
   )
   const name = personName(person)
+  const groups = [actions.entries]
   return (
-    <>
+    <EntryContextMenu groups={groups} render={<div className="flex min-w-0 flex-1 items-center gap-2" />}>
       <Face id={person.coverFaceId} className="size-14" />
       <div className="min-w-0 flex-1 pl-1">
         <h2 title={name} className="truncate text-headline">
@@ -74,8 +75,8 @@ function PersonHeader({ person }: { person: PersonSummary }) {
           {m.person_add_name()}
         </Button>
       )}
-      <PersonMenu name={name} items={actions.items} />
+      <EntryMenu label={m.person_actions({ name })} groups={groups} />
       {actions.dialogs}
-    </>
+    </EntryContextMenu>
   )
 }

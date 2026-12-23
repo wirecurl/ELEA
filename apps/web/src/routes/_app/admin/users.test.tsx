@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from '@testing-library/react'
+import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { formatDateTime } from '@/lib/format'
@@ -65,6 +65,19 @@ describe('accounts', () => {
     expect(within(row(ben.name)).getByText(ben.username)).toBeTruthy()
     expect(within(row(ben.name)).queryByText(m.users_admin())).toBeNull()
     expect(within(row(cleo.name)).getByText(m.users_disabled())).toBeTruthy()
+  })
+
+  it('offers the same with a right click', async () => {
+    const { user: actor } = await openUsers()
+
+    await actor.pointer({ keys: '[MouseRight]', target: row(ben.name) })
+    expect((await screen.findAllByRole('menuitem')).map((item) => item.textContent)).toEqual([
+      m.users_promote(),
+      m.users_disable(),
+    ])
+    await actor.keyboard('{Escape}')
+    await waitFor(() => expect(screen.queryByRole('menu')).toBeNull())
+    expect(fireEvent.contextMenu(row(self.name))).toBe(true)
   })
 
   it('offers no changes to the own account', async () => {

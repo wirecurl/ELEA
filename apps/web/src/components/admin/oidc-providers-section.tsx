@@ -1,25 +1,16 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import {
-  CheckIcon,
-  CopyIcon,
-  EllipsisIcon,
-  InfoIcon,
-  KeyRoundIcon,
-  PencilIcon,
-  PlusIcon,
-  Trash2Icon,
-} from 'lucide-react'
+import { CheckIcon, CopyIcon, InfoIcon, KeyRoundIcon, PencilIcon, PlusIcon, Trash2Icon } from 'lucide-react'
 import { useId, useState } from 'react'
 import { toast } from 'sonner'
 
 import { OidcProviderDialog } from '@/components/admin/oidc-provider-dialog'
 import { ConfirmDialog } from '@/components/confirm-dialog'
+import { EntryContextMenu, EntryMenu } from '@/components/entry-menus'
 import { LoadError } from '@/components/load-error'
 import { Section } from '@/components/section'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Empty, EmptyHeader, EmptyTitle } from '@/components/ui/empty'
 import { Field, FieldDescription, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
@@ -29,6 +20,7 @@ import { Switch } from '@/components/ui/switch'
 import { isApiError } from '@/lib/api/client'
 import { deleteOidcProvider, oidcProvidersQuery, updateOidcProvider } from '@/lib/api/endpoints'
 import type { OidcProvider } from '@/lib/api/schema.gen'
+import type { EntryGroups } from '@/lib/entries'
 import { formatCount } from '@/lib/format'
 import { toastError } from '@/lib/toast-error'
 import { m } from '@/paraglide/messages'
@@ -204,8 +196,20 @@ function ProviderItem({
   onDelete: () => void
 }) {
   const { name } = provider
+  const groups: EntryGroups = [
+    [
+      {
+        key: 'edit',
+        label: m.oidc_edit(),
+        icon: PencilIcon,
+        blocked: canEnable ? undefined : m.oidc_public_url_missing(),
+        run: onEdit,
+      },
+    ],
+    [{ key: 'delete', label: m.oidc_delete(), icon: Trash2Icon, destructive: true, run: onDelete }],
+  ]
   return (
-    <Item role="listitem" variant="outline">
+    <EntryContextMenu groups={groups} render={<Item role="listitem" variant="outline" />}>
       <ItemMedia variant="icon">
         <KeyRoundIcon />
       </ItemMedia>
@@ -229,22 +233,8 @@ function ProviderItem({
           disabled={toggling || (!provider.enabled && !canEnable)}
           aria-label={m.oidc_enabled({ name })}
         />
-        <DropdownMenu>
-          <DropdownMenuTrigger render={<Button variant="ghost" size="icon" aria-label={m.oidc_actions({ name })} />}>
-            <EllipsisIcon />
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" className="w-56">
-            <DropdownMenuItem onClick={onEdit} disabled={!canEnable}>
-              <PencilIcon />
-              {m.oidc_edit()}
-            </DropdownMenuItem>
-            <DropdownMenuItem variant="destructive" onClick={onDelete}>
-              <Trash2Icon />
-              {m.oidc_delete()}
-            </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
+        <EntryMenu label={m.oidc_actions({ name })} groups={groups} />
       </ItemActions>
-    </Item>
+    </EntryContextMenu>
   )
 }

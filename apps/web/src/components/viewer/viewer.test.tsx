@@ -1118,6 +1118,16 @@ describe('a stack in the viewer', () => {
     expect(await screen.findByText(m.viewer_key_photo_set())).toBeTruthy()
   })
 
+  it('makes a photo of the strip the key photo from its context menu', async () => {
+    const calls = stackApi({ 'POST /api/commands': applied })
+    const { user } = renderApp('/photos/b')
+    const assets = within(await strip())
+
+    await user.pointer({ keys: '[MouseRight]', target: assets.getByRole('button', { name: position(1) }) })
+    await user.click(await screen.findByRole('menuitem', { name: m.action_make_key_photo() }))
+    await waitFor(() => expect(commandsIn(calls)).toEqual([{ type: 'setStackKey', assetId: 's1' }]))
+  })
+
   it('offers no key photo change on the key itself', async () => {
     stackApi()
     renderApp('/photos/b')

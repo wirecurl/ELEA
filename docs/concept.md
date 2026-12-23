@@ -756,7 +756,12 @@ the personal or the shared library and, if they like, to which albums, also a ne
   last and apart. What is needed less often lies one level down. Only what is used all the time is a button as well:
   in the viewer favourite, edit, album, trash and info.
 - **The same by every way:** a right click, a long press, the menu key or Shift+F10 and "…" open the same entries.
-  Nothing is behind a right click or a key alone. In text and in fields the menu of the browser stays.
+  Nothing is behind a right click or a key alone. In fields and over selected text the menu of the browser stays.
+- **Where there is a menu:** albums, in their list, in the sidebar and on their page, and the heading over them there;
+  people, on their cards, on their page, in the info and by the names on a photo; the photos of a stack; suggested
+  duplicates and each photo of them; links; uploads; and in the settings users, sign-in providers, passkeys, Immich
+  accounts and presets. In the sidebar Photos takes uploads, Albums makes a new one and Trash is emptied. Places and
+  memories only open, so their links keep the menu of the browser with its new tab.
 - **Emptying the trash** counts first and says how much goes for good. What others added to the shared library stays, and
   so does what arrives in the trash while the question is open.
 - **The same keys everywhere:** they act on the photo in the viewer, on a selection and, without one, on the focused

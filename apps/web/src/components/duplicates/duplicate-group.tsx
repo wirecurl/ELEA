@@ -3,6 +3,7 @@ import { cn } from 'cn'
 import { ColumnsIcon } from 'lucide-react'
 import { useId, useState } from 'react'
 
+import { EntryContextMenu } from '@/components/entry-menus'
 import { MediaBadge } from '@/components/media-badge'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -11,11 +12,13 @@ import { Field, FieldLabel, FieldLegend, FieldSet } from '@/components/ui/field'
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
 import { librariesQuery, uneditedThumbnailUrl } from '@/lib/api/endpoints'
 import type { DuplicateAsset, DuplicateGroup as Group } from '@/lib/api/schema.gen'
+import type { EntryGroups } from '@/lib/entries'
 import { type Standout, formatName, standouts } from '@/lib/duplicates/facts'
 import { formatBytes, formatDuration, formatWallClock } from '@/lib/format'
 import { thumbhashUrl } from '@/lib/thumbhash'
 import { m } from '@/paraglide/messages'
 
+import { decisionEntries } from './decision-entries'
 import { groupTitle, keepReasonText } from './group-text'
 import { type Choice, useDecision } from './use-decision'
 
@@ -56,7 +59,10 @@ export function DuplicateGroup({
   const outstanding = standouts(group.assets)
 
   return (
-    <Card role="region" aria-labelledby={titleId}>
+    <EntryContextMenu
+      groups={decisionEntries(decision, { compare: onCompare })}
+      render={<Card role="region" aria-labelledby={titleId} />}
+    >
       <CardHeader>
         <CardTitle id={titleId} className="text-headline">
           {groupTitle(group)}
@@ -90,6 +96,13 @@ export function DuplicateGroup({
               keepable={decision.keepable(asset)}
               disabled={decision.pending}
               onOpen={onCompare}
+              menu={decisionEntries(decision, {
+                compare: onCompare,
+                keep:
+                  asset.id !== decision.keep && decision.keepable(asset)
+                    ? { run: () => decision.setKeep(asset.id) }
+                    : undefined,
+              })}
             />
           ))}
         </RadioGroup>
@@ -126,7 +139,7 @@ export function DuplicateGroup({
           </Button>
         </div>
       </CardFooter>
-    </Card>
+    </EntryContextMenu>
   )
 }
 
@@ -138,6 +151,7 @@ function AssetChoice({
   keepable,
   disabled,
   onOpen,
+  menu,
 }: {
   asset: DuplicateAsset
   number: number
@@ -147,6 +161,7 @@ function AssetChoice({
   keepable: boolean
   disabled: boolean
   onOpen: () => void
+  menu: EntryGroups
 }) {
   const libraries = useQuery(librariesQuery)
   const library = libraries.data?.find((entry) => entry.id === asset.libraryId)
@@ -157,7 +172,12 @@ function AssetChoice({
   const facts = fileFacts(asset)
 
   return (
-    <div className="flex min-w-0 flex-col overflow-hidden rounded-2xl ring-1 ring-border transition-shadow duration-150 has-data-checked:ring-2 has-data-checked:ring-primary motion-reduce:transition-none">
+    <EntryContextMenu
+      groups={menu}
+      render={
+        <div className="flex min-w-0 flex-col overflow-hidden rounded-2xl ring-1 ring-border transition-shadow duration-150 has-data-checked:ring-2 has-data-checked:ring-primary motion-reduce:transition-none" />
+      }
+    >
       <button
         type="button"
         tabIndex={-1}
@@ -209,7 +229,7 @@ function AssetChoice({
         {asset.caption && <span className="line-clamp-2 break-words">{asset.caption}</span>}
         {libraryName && <span className="text-muted-foreground">{libraryName}</span>}
       </label>
-    </div>
+    </EntryContextMenu>
   )
 }
 

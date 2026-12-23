@@ -24,6 +24,8 @@ import {
 import { useState } from 'react'
 
 import { SidebarAlbums } from '@/components/albums/sidebar-albums'
+import { useNewAlbum } from '@/components/albums/use-new-album'
+import { EntryContextMenu } from '@/components/entry-menus'
 import {
   Sidebar,
   SidebarContent,
@@ -38,6 +40,9 @@ import {
   SidebarRail,
   useSidebar,
 } from '@/components/ui/sidebar'
+import { useUploadPickers } from '@/components/upload/use-upload-pickers'
+import { useEmptyTrash } from '@/components/use-empty-trash'
+import type { EntryGroups } from '@/lib/entries'
 import { PRODUCT_NAME } from '@/lib/product'
 import { m } from '@/paraglide/messages'
 
@@ -45,6 +50,8 @@ interface Destination {
   to: LinkProps['to']
   label: () => string
   icon: LucideIcon
+  /** What can be done there without going there, in its context menu. */
+  menu?: EntryGroups
 }
 
 interface DestinationGroup {
@@ -85,12 +92,12 @@ const ADMIN: DestinationGroup[] = [
   },
 ]
 
-function NavItem({ to, label, icon: Icon }: Destination) {
+function NavItem({ to, label, icon: Icon, menu = [] }: Destination) {
   const { isMobile, setOpenMobile } = useSidebar()
   const matchRoute = useMatchRoute()
   const text = label()
   return (
-    <SidebarMenuItem>
+    <EntryContextMenu groups={menu} render={<SidebarMenuItem />}>
       <SidebarMenuButton
         isActive={Boolean(matchRoute({ to, fuzzy: to !== '/' }))}
         tooltip={text}
@@ -99,7 +106,7 @@ function NavItem({ to, label, icon: Icon }: Destination) {
         <Icon />
         <span>{text}</span>
       </SidebarMenuButton>
-    </SidebarMenuItem>
+    </EntryContextMenu>
   )
 }
 
@@ -119,6 +126,16 @@ function NavGroup({ label, destinations }: DestinationGroup) {
 }
 
 function LibraryNavigation({ isAdmin }: { isAdmin: boolean }) {
+  const { isMobile, setOpenMobile } = useSidebar()
+  const pickers = useUploadPickers()
+  const newAlbum = useNewAlbum(() => isMobile && setOpenMobile(false))
+  const emptying = useEmptyTrash()
+  const menus: Partial<Record<string, EntryGroups>> = {
+    '/': [pickers.entries],
+    '/albums': [[newAlbum.byHand, newAlbum.smart]],
+    '/trash': [[emptying.entry]],
+  }
+  const destinations = LIBRARY.map((destination) => ({ ...destination, menu: menus[destination.to ?? ''] }))
   return (
     <>
       <SidebarHeader>
@@ -133,7 +150,7 @@ function LibraryNavigation({ isAdmin }: { isAdmin: boolean }) {
         </div>
       </SidebarHeader>
       <SidebarContent>
-        <NavGroup label={m.nav_library} destinations={LIBRARY} />
+        <NavGroup label={m.nav_library} destinations={destinations} />
         <SidebarAlbums />
       </SidebarContent>
       {isAdmin && (
@@ -143,6 +160,9 @@ function LibraryNavigation({ isAdmin }: { isAdmin: boolean }) {
           </SidebarMenu>
         </SidebarFooter>
       )}
+      {pickers.inputs}
+      {newAlbum.dialogs}
+      {emptying.dialog}
     </>
   )
 }

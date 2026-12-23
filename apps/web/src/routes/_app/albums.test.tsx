@@ -70,6 +70,15 @@ describe('albums', () => {
     expect((await card('Empty')).querySelector('img')).toBeNull()
   })
 
+  it('has the menu of the album at the head of its page', async () => {
+    albumsApi()
+    const { user } = renderApp(`/albums/${summer.id}`)
+
+    await user.pointer({ keys: '[MouseRight]', target: await screen.findByRole('heading', { name: 'Summer' }) })
+    await user.click(await screen.findByRole('menuitem', { name: m.menu_album_rename() }))
+    expect(await screen.findByRole('dialog', { name: m.album_rename_title() })).toBeTruthy()
+  })
+
   it('creates an album under a name it checks first, then opens it', async () => {
     const lake: Album = { ...empty, id: NEW_ID, name: 'Lake' }
     const calls = albumsApi({

@@ -27,3 +27,39 @@ export function openContextMenu(element: Element) {
     }),
   )
 }
+
+export const inField = (target: EventTarget | null) =>
+  target instanceof Element && target.closest('input, textarea, [contenteditable]') !== null
+
+/** Whether the user selected text at `target`, for which browsers offer to copy it. */
+export function inSelectedText(target: EventTarget | null): boolean {
+  const selection = document.getSelection()
+  if (!(target instanceof Node) || !selection || selection.isCollapsed) return false
+  return selection.getRangeAt(0).intersectsNode(target)
+}
+
+/** Whether a finger opened the menu: held until the timer of the menu or that of the browser. */
+export const isTouch = (event: Event) =>
+  event.type.startsWith('touch') || (event instanceof PointerEvent && event.pointerType === 'touch')
+
+/**
+ * Lifting the finger of a long press may send the events of a click, which must neither open what is under it, pick an
+ * item of the menu that has come up there nor take the focus from that menu.
+ */
+export function swallowLift() {
+  const listening = new AbortController()
+  const options = { capture: true, signal: listening.signal }
+  const stop = () => listening.abort()
+  document.addEventListener('mousedown', (event) => event.preventDefault(), options)
+  document.addEventListener(
+    'click',
+    (event) => {
+      stop()
+      event.preventDefault()
+      event.stopPropagation()
+    },
+    options,
+  )
+  document.addEventListener('pointerdown', stop, options)
+  document.addEventListener('keydown', stop, options)
+}

@@ -1,16 +1,27 @@
 import { Toolbar } from '@base-ui/react/toolbar'
 import { cn } from 'cn'
-import { type CSSProperties, type RefCallback, useCallback, useMemo, useState } from 'react'
+import {
+  type CSSProperties,
+  type ReactElement,
+  type ReactNode,
+  type RefCallback,
+  useCallback,
+  useMemo,
+  useState,
+} from 'react'
 
-import { DropdownMenu, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
+import { EntryContextMenu } from '@/components/entry-menus'
+import { MENU_WIDTH, MenuEntries } from '@/components/menu-entries'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import type { Asset, AssetFace } from '@/lib/api/schema.gen'
 import { type Box, inReadingOrder, isCutAway, onPhoto, placeTags, type Size, tagBeside, within } from '@/lib/face-tags'
 import { formatCount } from '@/lib/format'
 import { personName } from '@/lib/people'
 import { m } from '@/paraglide/messages'
 
-import { FaceDialog, FaceMenu } from './face-actions'
-import { useFaceActions } from './use-face-actions'
+import { FaceDialog } from './face-dialog'
+import { faceEntries } from './face-entries'
+import { type FaceActions, useFaceActions } from './use-face-actions'
 
 /** The photo as the viewer shows it, in CSS pixels of the stage around it. */
 export interface ShownPhoto {
@@ -181,6 +192,36 @@ export function FaceTags({
 
 const areaOf = ({ width, height }: Size) => width * height
 
+/**
+ * `render` is the tag, a button that opens the menu of its face. A right click on it opens the same menu, not that of
+ * the photo under it.
+ */
+function TagMenu({
+  actions,
+  onAsk,
+  onMove,
+  render,
+  children,
+}: {
+  actions: FaceActions
+  onAsk: () => void
+  onMove: (faceId: string) => void
+  render: ReactElement
+  children: ReactNode
+}) {
+  const groups = faceEntries(actions, { onAsk, onMove })
+  return (
+    <DropdownMenu>
+      <EntryContextMenu groups={groups} render={render}>
+        {children}
+      </EntryContextMenu>
+      <DropdownMenuContent align="center" className={MENU_WIDTH}>
+        <MenuEntries kind="dropdown" groups={groups} />
+      </DropdownMenuContent>
+    </DropdownMenu>
+  )
+}
+
 function Tag({
   face,
   position,
@@ -210,35 +251,39 @@ function Tag({
   const text = textOf(face)
   const button = tag ?? atLeast(frame, TARGET)
   return (
-    <DropdownMenu>
-      <Toolbar.Button
-        render={<DropdownMenuTrigger />}
-        aria-label={rankOf(face) === 2 ? m.face_tag_unnamed(position) : text}
-        style={{ ...button, zIndex: layer }}
+    <TagMenu
+      actions={actions}
+      onAsk={onAsk}
+      onMove={onMove}
+      render={
+        <Toolbar.Button
+          render={<DropdownMenuTrigger />}
+          aria-label={rankOf(face) === 2 ? m.face_tag_unnamed(position) : text}
+          style={{ ...button, zIndex: layer }}
+          className={cn(
+            'group/tag pointer-events-auto absolute animate-in rounded-full outline-none fade-in-0 hover:z-50! focus-visible:z-50! data-popup-open:z-50!',
+            tag
+              ? 'focus-visible:ring-3 focus-visible:ring-ring'
+              : 'rounded-lg hover:ring-2 hover:ring-scrim-foreground focus-visible:ring-3 focus-visible:ring-ring data-popup-open:ring-2 data-popup-open:ring-scrim-foreground',
+            eased && EASED,
+          )}
+        />
+      }
+    >
+      <span
+        ref={measured}
+        style={tag ? undefined : { left: beside.left - button.left, top: beside.top - button.top }}
         className={cn(
-          'group/tag pointer-events-auto absolute animate-in rounded-full outline-none fade-in-0 hover:z-50! focus-visible:z-50! data-popup-open:z-50!',
+          LABEL,
+          'w-max',
           tag
-            ? 'focus-visible:ring-3 focus-visible:ring-ring'
-            : 'rounded-lg hover:ring-2 hover:ring-scrim-foreground focus-visible:ring-3 focus-visible:ring-ring data-popup-open:ring-2 data-popup-open:ring-scrim-foreground',
-          eased && EASED,
+            ? 'group-hover/tag:underline'
+            : 'pointer-events-none absolute opacity-0 transition-opacity group-hover/tag:opacity-100 group-focus-visible/tag:opacity-100 group-data-popup-open/tag:opacity-100',
         )}
       >
-        <span
-          ref={measured}
-          style={tag ? undefined : { left: beside.left - button.left, top: beside.top - button.top }}
-          className={cn(
-            LABEL,
-            'w-max',
-            tag
-              ? 'group-hover/tag:underline'
-              : 'pointer-events-none absolute opacity-0 transition-opacity group-hover/tag:opacity-100 group-focus-visible/tag:opacity-100 group-data-popup-open/tag:opacity-100',
-          )}
-        >
-          {text}
-        </span>
-      </Toolbar.Button>
-      <FaceMenu actions={actions} onAsk={onAsk} onMove={onMove} align="center" />
-    </DropdownMenu>
+        {text}
+      </span>
+    </TagMenu>
   )
 }
 
@@ -321,17 +366,21 @@ function Hint({
         style={{ left: beside.left - frame.left, top: beside.top - frame.top }}
         className="pointer-events-none absolute w-max group-hover/hint:pointer-events-auto"
       >
-        <DropdownMenu>
-          <DropdownMenuTrigger
-            ref={measured}
-            tabIndex={-1}
-            // Grown over the gap to the frame, so the mouse gets from one to the other.
-            className="relative block outline-none after:absolute after:-inset-2 hover:underline"
-          >
-            <span className={LABEL}>{textOf(face)}</span>
-          </DropdownMenuTrigger>
-          <FaceMenu actions={actions} onAsk={onAsk} onMove={onMove} align="center" />
-        </DropdownMenu>
+        <TagMenu
+          actions={actions}
+          onAsk={onAsk}
+          onMove={onMove}
+          render={
+            <DropdownMenuTrigger
+              ref={measured}
+              tabIndex={-1}
+              // Grown over the gap to the frame, so the mouse gets from one to the other.
+              className="relative block outline-none after:absolute after:-inset-2 hover:underline"
+            />
+          }
+        >
+          <span className={LABEL}>{textOf(face)}</span>
+        </TagMenu>
       </div>
     </div>
   )

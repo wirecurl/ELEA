@@ -252,6 +252,30 @@ describe('people', () => {
 })
 
 describe('a person', () => {
+  it('has the same menu on a card, behind its button and at the head of the page', async () => {
+    peopleApi()
+    const { router, user } = renderApp('/people')
+    const items = async () => (await screen.findAllByRole('menuitem')).map((item) => item.textContent)
+    const close = async () => {
+      await user.keyboard('{Escape}')
+      await waitFor(() => expect(screen.queryByRole('menu')).toBeNull())
+    }
+
+    await user.pointer({ keys: '[MouseRight]', target: await card(ben) })
+    const onCard = await items()
+    expect(onCard[0]).toBe(m.menu_open())
+    await close()
+    await user.click(within(await card(ben)).getByRole('button', { name: m.person_actions({ name: 'Ben' }) }))
+    expect(await items()).toEqual(onCard)
+    await user.click(screen.getByRole('menuitem', { name: m.menu_open() }))
+    await waitFor(() => expect(router.state.location.pathname).toBe(`/people/${ben.id}`))
+
+    await user.pointer({ keys: '[MouseRight]', target: await screen.findByRole('heading', { level: 2, name: 'Ben' }) })
+    expect(await items()).toEqual(onCard.slice(1))
+    await user.click(screen.getByRole('menuitem', { name: m.person_rename() }))
+    expect(await screen.findByRole('dialog', { name: m.person_rename_title() })).toBeTruthy()
+  }, 10_000)
+
   it('shows their photos in the grid and the viewer', async () => {
     peopleApi()
     const { router, user } = renderApp('/people')

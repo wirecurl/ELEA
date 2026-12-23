@@ -116,6 +116,36 @@ describe('uploading from the Photos page', () => {
     expect(within(panel).getByText('c.jpg')).toBeTruthy()
   })
 
+  it('offers in the context menu of an upload what its buttons do, and the picker in that of Photos', async () => {
+    photosApi()
+    stubUploads({
+      'a.jpg': { status: 201, body: { assetId: 'A', outcome: 'created' } },
+      'c.jpg': { status: 415, body: { error: 'unsupported_media', message: 'no' } },
+    })
+    const { user } = renderApp('/')
+    await user.pointer({ keys: '[MouseRight]', target: await screen.findByRole('link', { name: m.nav_photos() }) })
+    const input = document.querySelector('[data-slot="sidebar"] input[type="file"]')
+    if (!(input instanceof HTMLInputElement)) throw new Error('no file input')
+    const choose = vi.spyOn(input, 'click')
+    await user.click(await screen.findByRole('menuitem', { name: m.upload_choose_files() }))
+    expect(choose).toHaveBeenCalled()
+
+    await user.upload(input, [photo('a.jpg'), photo('c.jpg')])
+    const panel = await screen.findByRole('dialog')
+    await within(panel).findByText(m.error_unsupported_media())
+    await within(panel).findByText(m.upload_added())
+    // Nothing is left to do with one that is done.
+    expect(fireEvent.contextMenu(within(panel).getByText('a.jpg'))).toBe(true)
+    await user.pointer({ keys: '[MouseRight]', target: within(panel).getByText('c.jpg') })
+    expect((await screen.findAllByRole('menuitem')).map((item) => item.textContent)).toEqual([
+      m.upload_retry(),
+      m.upload_remove(),
+    ])
+    await user.click(screen.getByRole('menuitem', { name: m.upload_remove() }))
+    await waitFor(() => expect(within(panel).queryByText('c.jpg')).toBeNull())
+    expect(within(panel).getByText('a.jpg')).toBeTruthy()
+  })
+
   it('uploads the photos and videos of a picked folder and says what it left out', async () => {
     photosApi()
     stubUploads({
@@ -124,7 +154,7 @@ describe('uploading from the Photos page', () => {
     })
     const { user } = renderApp('/')
     await user.click(await screen.findByRole('button', { name: m.upload_add() }))
-    const inputs = document.querySelectorAll('input[type="file"]')
+    const inputs = screen.getByRole('banner').querySelectorAll('input[type="file"]')
     const folder = inputs[1]
     if (!(folder instanceof HTMLInputElement)) throw new Error('no folder input')
     expect(folder.webkitdirectory).toBe(true)
