@@ -571,6 +571,24 @@ and changes that wait for the server are kept.
   phone. Each goes with its face, all of them when the server deletes the faces of a library or the user signs out.
   Nothing about people is written to the log or a notification.
 
+### Corrections on Android
+
+The info sheet corrects a photo, the menu of a selection many, in every grid but the trash. The first and last result
+are shown before saving, and the message after it offers the undo.
+
+- **Offline:** setting, shifting and removing wait for the server like other changes, since the phone knows what comes
+  of them: the timeline with its months, memories, places and the map follow at once. A shift is by a difference, so
+  what somebody else corrected meanwhile is shifted too. The undo waits as well and shows the old value until the
+  server answers. What the server refuses is taken back and said.
+- **Only with the server:** the reset, as only the server knows what the files say. The app says so and leaves the
+  question open.
+- **Names of places** are the server's. A place found by its name shows that name at once; a pin shows its coordinates
+  until the server has named them, and the app says so. The search asks the server; without it only places the library
+  already has are found.
+- **Only on the phone:** what is not backed up cannot be corrected, and the app says why. A correction that waited for
+  the backup would leave the phone showing another time than its file for as long as the backup is off. No file on the
+  phone is ever written to, and a copy of a corrected photo on the phone does not bring its old time back.
+
 ## Implementation
 
 Choices made when building stage 1, with the reason for each.
@@ -1001,6 +1019,11 @@ Choices made when building stage 1, with the reason for each.
   stack gets another key photo; when it goes away, the next one of its stack takes its place.
 - **Android captions, RAW and trash:** a caption, the file a pair shows and a key photo wait in the queue and are laid
   over the assets when they are read. How many days the trash keeps things comes with every page of the sync.
+- **Android corrections:** a correction waits in the queue with its parameters, and the queue is folded over the values
+  of the server in order. The values shown are written into the assets, with those of the server beside them, so
+  reading the timeline costs no more than without corrections. The undo of a change the server took keeps the value
+  from before until the server has answered, unless the asset was corrected again. The offset of a photo is chosen
+  among those in use, named by their zones at that time of the year.
 - **Android albums:** changes to albums wait in the same queue as those to photos, sent in order, each under the id
   it was given on the phone. As the client gives an album its id, one made offline can be filled, renamed and deleted
   before the server knows it. The queue is laid over the albums when they are read, not written into them, so a
