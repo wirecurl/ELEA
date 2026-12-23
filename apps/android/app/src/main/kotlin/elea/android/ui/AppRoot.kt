@@ -56,6 +56,7 @@ import elea.android.ui.household.rememberReceived
 import elea.android.ui.household.rememberUnseen
 import elea.android.ui.library.LibraryPage
 import elea.android.ui.people.LocalFaces
+import elea.android.ui.people.LocalOpenPerson
 import elea.android.ui.people.PeoplePage
 import elea.android.ui.people.PersonPage
 import elea.android.ui.people.ReviewPage
@@ -206,6 +207,7 @@ private fun SignedInApp(
             LocalTabBarHeight provides barHeight,
             LocalBackup provides app.backup,
             LocalFaces provides faces,
+            LocalOpenPerson provides nav::openPerson,
         ) {
             PageHost(controller, PhotosRoute, Tab.entries.map { it.route::class }) {
                 composable<PhotosRoute> { PhotosTab(photos, nav, onCover = { covered = it }) }

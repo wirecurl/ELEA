@@ -85,6 +85,28 @@ class NamesTest {
     }
 
     @Test
+    fun `shows those with a name or a guess before the ones nobody knows`() {
+        fun seen(
+            id: String,
+            name: String? = null,
+            isGrouped: Boolean = name != null,
+        ) = SeenFace(Face(id.hashCode().toLong(), 0), id, if (isGrouped) person(name, id = "p$id").person else null)
+        val faces = listOf(seen("a", "Anna"), seen("b"), seen("c", isGrouped = true), seen("d"))
+        val guesses = listOf("a", "c", "d").map { GuessedFace(it, Guess("p", "Ben")) } + GuessedFace("b")
+
+        fun shown(denied: Set<String> = emptySet()) =
+            sorted(faces, guesses, denied).let { (known, unknown) ->
+                known.map { it.seen.id to it.guess?.name } to unknown.map { it.seen.id to it.guess?.name }
+            }
+        assertEquals(listOf("a" to null, "c" to "Ben", "d" to "Ben") to listOf("b" to null), shown())
+        assertEquals(
+            "a denied one is not asked again",
+            listOf("a" to null, "d" to "Ben") to listOf("b" to null, "c" to null),
+            shown(setOf("c")),
+        )
+    }
+
+    @Test
     fun `a face in two versions is wanted in the later one`() {
         val wanted = wantedOf(listOf(Face(1, version = 1), Face(2, version = 1), Face(1, version = 2)))
         assertEquals(listOf(1L, 2L), wanted.keys.toList())

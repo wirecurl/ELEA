@@ -68,7 +68,7 @@ class PeopleEditsTest {
         runTest {
             val edits = edits()
             edits.ask(PersonQuestion.Name(anna, face = null))
-            edits.change(hide(), "hidden")
+            edits.change(hide(), "hidden", onUndone = { store.done += "told" })
             assertNull(edits.question)
             runCurrent()
             assertEquals(listOf("hidden"), texts())
@@ -76,7 +76,7 @@ class PeopleEditsTest {
 
             edits.undo(outcomes.single() as PeopleOutcome.Done)
             runCurrent()
-            assertEquals(listOf("change anna", "undo change anna"), store.done)
+            assertEquals(listOf("change anna", "undo change anna", "told"), store.done)
             assertEquals(2, edits.said)
         }
 

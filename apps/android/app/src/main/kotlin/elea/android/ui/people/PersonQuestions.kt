@@ -92,6 +92,23 @@ internal fun PersonQuestions(
             )
         }
 
+        is PersonQuestion.Whose -> {
+            val faces = Faces.Of(longArrayOf(question.face.key))
+            WhoSheet(
+                library,
+                edits,
+                stringResource(R.string.person_name_title),
+                question.isShared,
+                except = question.person,
+                face = question.face,
+                onPerson = { (person) ->
+                    val done = resources.getString(R.string.face_assigned, person.label(resources))
+                    edits.change(PersonChange.Assign(person.id, faces), done)
+                },
+                onName = { named(PersonChange.Create(faces, it), it) },
+            )
+        }
+
         is PersonQuestion.Instead -> {
             val faces = question.faces
             val give = { change: PersonChange, name: String ->

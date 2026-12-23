@@ -59,6 +59,8 @@
     <string name="person_cover_title">Titelbild wählen</string>
     <string name="person_cover_text">Das Gesicht, mit dem %1$s gezeigt wird.</string>
     <string name="person_cover_unnamed_text">Das Gesicht, mit dem diese Person gezeigt wird.</string>
+    <string name="person_use_as_cover">Als Titelbild verwenden</string>
+    <string name="person_not_named">Nicht %1$s</string>
     <string name="person_not_them">Nicht diese Person</string>
     <string name="person_somebody_else">Jemand anderes</string>
     <string name="person_gone_title">Diese Person gibt es hier nicht</string>
@@ -66,6 +68,11 @@
     <string name="person_empty_title">Keine Fotos zum Anzeigen</string>
     <string name="person_empty_text">Fotos im Papierkorb oder im Archiv werden hier nicht gezeigt.</string>
     <string name="face_number">Gesicht %1$s</string>
+    <string name="face_assigned">%1$s zugeordnet</string>
+    <string name="face_removed">Gesicht von dieser Person entfernt</string>
+    <string name="face_not_named">Das ist nicht %1$s</string>
+    <string name="face_yes">Ja, %1$s</string>
+    <string name="face_unknown">Unbekannt</string>
     <string name="refused_person_gone">Nicht geändert: Diese Person gibt es nicht mehr.</string>
     <string name="refused_face_gone">Nicht geändert: Das Gesicht gibt es nicht mehr, oder es gehört inzwischen zu jemand anderem.</string>
     <string name="refused_undo">Nicht rückgängig gemacht: Es ist zu lange her oder schon rückgängig gemacht.</string>
@@ -113,5 +120,9 @@
     <plurals name="person_who_text">
         <item quantity="one">Wer ist stattdessen auf diesem Foto?</item>
         <item quantity="other">Wer ist stattdessen auf diesen %1$s Fotos?</item>
+    </plurals>
+    <plurals name="faces_more">
+        <item quantity="one">%1$s weiteres Gesicht</item>
+        <item quantity="other">%1$s weitere Gesichter</item>
     </plurals>
 </resources>

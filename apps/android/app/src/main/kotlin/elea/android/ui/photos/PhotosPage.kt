@@ -497,6 +497,7 @@ internal fun PhotosPage(
                 photos,
                 labels,
                 messages,
+                edits,
                 online = status.problem == null,
                 onAction = { action, key, shown -> act(action, longArrayOf(key), shown) },
                 onChange = { change, key, done ->

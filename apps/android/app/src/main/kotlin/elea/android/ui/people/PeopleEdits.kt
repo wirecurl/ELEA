@@ -57,6 +57,13 @@ internal sealed interface PersonQuestion {
         val face: Face?,
     ) : PersonQuestion
 
+    /** Whose the [face] is, if not that of [person]. */
+    data class Whose(
+        val face: Face,
+        val person: Person?,
+        val isShared: Boolean,
+    ) : PersonQuestion
+
     /** Whose the [faces] of [person] are instead, in so many [photos]. */
     class Instead(
         val person: Person,
@@ -157,17 +164,26 @@ internal class PeopleEdits(
         failure = null
     }
 
-    /** Makes a [change], which the open question was about, if any, and says [done] unless it changed nothing. */
+    /**
+     * Makes a [change], which the open question was about, if any, and says [done] unless it changed nothing.
+     * [onUndone] follows if it is taken back.
+     */
     fun change(
         change: PersonChange,
         done: String,
+        onUndone: () -> Unit = {},
     ) {
         if (busy) return
         dismiss()
         work.launch {
             val undo = store.change(change) ?: return@launch
             said += 1
-            told.send(PeopleOutcome.Done(done, undo))
+            told.send(
+                PeopleOutcome.Done(done, {
+                    undo()
+                    onUndone()
+                }),
+            )
         }
     }
 

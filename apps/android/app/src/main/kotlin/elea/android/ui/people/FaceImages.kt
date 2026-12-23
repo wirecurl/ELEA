@@ -111,6 +111,9 @@ private class FaceSource(
 /** The pictures of faces, for whoever shows some. */
 internal val LocalFaces = staticCompositionLocalOf<FaceImages> { error("only for who is signed in") }
 
+/** Opens the page of the person with an id, for photos wherever they are shown. */
+internal val LocalOpenPerson = staticCompositionLocalOf<(String) -> Unit> { error("only for who is signed in") }
+
 @Composable
 internal fun rememberFaces(library: Library): FaceImages {
     val faces = retain(library) { FaceImages(FaceSource(library)) }

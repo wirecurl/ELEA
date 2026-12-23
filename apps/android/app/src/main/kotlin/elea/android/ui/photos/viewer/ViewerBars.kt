@@ -50,6 +50,7 @@ import elea.android.R
 import elea.android.ui.backup.LocalBackup
 import elea.android.ui.backup.unsavedText
 import elea.android.ui.components.EleaIcon
+import elea.android.ui.people.PeopleEdits
 import elea.android.ui.photos.Action
 import elea.android.ui.photos.ActionButtons
 import elea.android.ui.photos.BarButton
@@ -107,6 +108,7 @@ internal fun BoxScope.ViewerBars(
     photos: PhotoSource,
     labels: Labels,
     messages: SnackbarHostState,
+    edits: PeopleEdits,
     playback: Playback?,
     live: LivePhoto?,
     onAction: (Action) -> Unit,
@@ -197,7 +199,7 @@ internal fun BoxScope.ViewerBars(
             onDismiss = { trashes = false },
         )
     }
-    if (informs) subject?.let { InfoSheet(it, library, labels, messages, onDismiss = { informs = false }) }
+    if (informs) subject?.let { InfoSheet(it, library, labels, messages, edits, onDismiss = { informs = false }) }
 }
 
 @Composable

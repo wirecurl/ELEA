@@ -39,6 +39,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.dp
 import elea.android.R
 import elea.android.ui.components.glassSource
+import elea.android.ui.people.PeopleEdits
 import elea.android.ui.photos.Action
 import elea.android.ui.photos.GridState
 import elea.android.ui.photos.Labels
@@ -69,6 +70,7 @@ internal fun Viewer(
     photos: PhotoSource,
     labels: Labels,
     messages: SnackbarHostState,
+    edits: PeopleEdits,
     online: Boolean,
     onAction: (Action, Long, Timeline) -> Unit,
     /** Makes a change to the photo with a key, and says so with a text. */
@@ -189,6 +191,7 @@ internal fun Viewer(
             photos,
             labels,
             messages,
+            edits,
             playback,
             live,
             onAction = { action -> onAction(action, key, shown.timeline) },

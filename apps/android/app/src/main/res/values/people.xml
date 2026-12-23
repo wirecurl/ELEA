@@ -59,6 +59,8 @@
     <string name="person_cover_title">Choose cover photo</string>
     <string name="person_cover_text">The face %1$s is shown by.</string>
     <string name="person_cover_unnamed_text">The face this person is shown by.</string>
+    <string name="person_use_as_cover">Use as cover photo</string>
+    <string name="person_not_named">Not %1$s</string>
     <string name="person_not_them">Not this person</string>
     <string name="person_somebody_else">Somebody else</string>
     <string name="person_gone_title">This person is not here</string>
@@ -66,6 +68,11 @@
     <string name="person_empty_title">No photos to show</string>
     <string name="person_empty_text">Photos in the trash or the archive are not shown here.</string>
     <string name="face_number">Face %1$s</string>
+    <string name="face_assigned">Given to %1$s</string>
+    <string name="face_removed">Face removed from this person</string>
+    <string name="face_not_named">This is not %1$s</string>
+    <string name="face_yes">Yes, %1$s</string>
+    <string name="face_unknown">Unknown</string>
     <string name="refused_person_gone">Not changed: this person no longer exists.</string>
     <string name="refused_face_gone">Not changed: the face no longer exists or shows somebody else by now.</string>
     <string name="refused_undo">Not undone: it is too long ago, or was undone already.</string>
@@ -113,5 +120,9 @@
     <plurals name="person_who_text">
         <item quantity="one">Who is in this photo instead?</item>
         <item quantity="other">Who is in these %1$s photos instead?</item>
+    </plurals>
+    <plurals name="faces_more">
+        <item quantity="one">%1$s more face</item>
+        <item quantity="other">%1$s more faces</item>
     </plurals>
 </resources>

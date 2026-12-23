@@ -28,6 +28,8 @@ import androidx.compose.ui.unit.dp
 import elea.android.R
 import elea.android.ui.backup.LocalBackup
 import elea.android.ui.backup.unsavedText
+import elea.android.ui.people.PeopleEdits
+import elea.android.ui.people.PeopleInPhoto
 import elea.android.ui.photos.Labels
 import elea.android.ui.photos.formatDuration
 import elea.core.ApiException
@@ -53,6 +55,7 @@ internal fun InfoSheet(
     library: Library,
     labels: Labels,
     messages: SnackbarHostState,
+    edits: PeopleEdits,
     onDismiss: () -> Unit,
 ) {
     ModalBottomSheet(onDismiss, containerColor = MaterialTheme.colorScheme.surfaceContainer) {
@@ -67,7 +70,7 @@ internal fun InfoSheet(
                     style = MaterialTheme.typography.titleLarge,
                 )
                 when (subject) {
-                    is Subject.OnServer -> AssetInfo(subject.asset, library, labels)
+                    is Subject.OnServer -> AssetInfo(subject.asset, library, labels, edits)
                     is Subject.OnPhone -> FileInfo(subject.file, labels)
                 }
             }
@@ -83,6 +86,7 @@ private fun AssetInfo(
     asset: Asset,
     library: Library,
     labels: Labels,
+    edits: PeopleEdits,
 ) {
     // Only the server knows these; without it the rest is there all the same.
     val metadata by produceState<Metadata?>(null, library, asset.key) {
@@ -94,6 +98,7 @@ private fun AssetInfo(
             }
     }
     Caption(asset, library, labels)
+    PeopleInPhoto(asset, library, metadata?.faces.orEmpty(), edits)
     Taken(asset, labels)
     metadata?.camera?.let { CameraEntry(it) }
     Dimensions(asset.width, asset.height)
