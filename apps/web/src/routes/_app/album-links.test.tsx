@@ -338,6 +338,7 @@ describe('album links', () => {
     if (!both || !only) throw new Error('two links expected')
     expect(within(both).getByText(m.link_adds())).toBeTruthy()
     expect(within(only).getByText(m.link_only_adds())).toBeTruthy()
+    expect(within(dialog).queryByText(m.guests_disabled())).toBeNull()
 
     await user.click(within(dialog).getByRole('button', { name: m.link_new() }))
     expect(within(dialog).getByRole('radio', { name: m.link_access_view() }).getAttribute('aria-checked')).toBe('true')
@@ -349,6 +350,25 @@ describe('album links', () => {
 
     await within(dialog).findByLabelText(m.link_url())
     expect(callsTo(calls, 'POST')[0]?.body).toMatchObject({ access: 'add', allowDownloads: false })
+  })
+
+  it('says in the list that a link for adding takes nothing while the server does not', async () => {
+    linksApi(() => [open, { ...grandma, access: 'add' }])
+    const { dialog } = await openLinks()
+    expect(await within(dialog).findByText(m.link_only_adds())).toBeTruthy()
+    expect(await within(dialog).findByText(m.guests_disabled())).toBeTruthy()
+  })
+
+  it('says nothing of guests in the list of links that only show', async () => {
+    linksApi(() => [grandma, open])
+    const { user, dialog } = await openLinks()
+    await within(dialog).findAllByRole('listitem')
+    // The form says it, so by then the answer about guests is there.
+    await user.click(within(dialog).getByRole('button', { name: m.link_new() }))
+    expect(await within(dialog).findByText(m.guests_disabled())).toBeTruthy()
+    await user.click(within(dialog).getByRole('button', { name: m.link_back() }))
+    await within(dialog).findAllByRole('listitem')
+    expect(within(dialog).queryByText(m.guests_disabled())).toBeNull()
   })
 
   it('says who can allow it while the server takes nothing from guests', async () => {

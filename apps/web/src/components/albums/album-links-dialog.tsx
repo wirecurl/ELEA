@@ -13,7 +13,7 @@ import {
 import { type FormEvent, type ReactNode, useId, useState } from 'react'
 import { toast } from 'sonner'
 
-import { LinkAccessField } from '@/components/albums/link-access-field'
+import { GuestsDisabled, LinkAccessField } from '@/components/albums/link-access-field'
 import { SmartSharingAlert } from '@/components/albums/smart-sharing-alert'
 import { useSharingBlocked } from '@/components/albums/use-sharing-blocked'
 import { ConfirmDialog } from '@/components/confirm-dialog'
@@ -280,6 +280,7 @@ function LinkList({
         </DialogDescription>
       </DialogHeader>
       {album.smart && <SmartSharingAlert blocked={blocked} />}
+      {links.data?.some((link) => link.access !== 'view') && <GuestsDisabled />}
       {content}
       <DialogFooter>
         <DialogClose render={<Button variant="outline" />}>{m.ui_close()}</DialogClose>

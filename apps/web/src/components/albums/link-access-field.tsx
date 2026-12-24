@@ -16,6 +16,18 @@ const OPTIONS: { value: LinkAccess; label: () => string; description: () => stri
 
 const isAccess = (value: unknown): value is LinkAccess => OPTIONS.some((option) => option.value === value)
 
+/** Says that guests cannot add photos, while no admin allows it on the server. */
+export function GuestsDisabled() {
+  const disabled = useQuery(guestSummaryQuery).data?.enabled === false
+  const isAdmin = useQuery(meQuery).data?.isAdmin ?? false
+  if (!disabled) return null
+  return (
+    <FieldDescription>
+      {m.guests_disabled()} {isAdmin && <Link to="/admin/guests">{m.guests_enable_open()}</Link>}
+    </FieldDescription>
+  )
+}
+
 /** What whoever opens a link may do. Adding photos can only be chosen while an admin allows it on the server. */
 export function LinkAccessField({
   access,
@@ -30,7 +42,6 @@ export function LinkAccessField({
   const id = useId()
   // Until the answer is there, nothing is said about it.
   const disabled = useQuery(guestSummaryQuery).data?.enabled === false
-  const isAdmin = useQuery(meQuery).data?.isAdmin ?? false
   return (
     <FieldSet>
       <FieldLegend variant="label">{m.link_access()}</FieldLegend>
@@ -48,11 +59,7 @@ export function LinkAccessField({
           )
         })}
       </RadioGroup>
-      {disabled && (
-        <FieldDescription>
-          {m.guests_disabled()} {isAdmin && <Link to="/admin/guests">{m.guests_enable_open()}</Link>}
-        </FieldDescription>
-      )}
+      <GuestsDisabled />
     </FieldSet>
   )
 }
