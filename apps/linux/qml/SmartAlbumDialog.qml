@@ -1,5 +1,4 @@
 import QtQuick
-import QtQuick.Controls.Basic
 import Elea
 
 // Makes a smart album, or changes the criteria of one, beside what they match. Stays open until the server has it.
@@ -67,14 +66,6 @@ AppDialog {
         text: qsTr("Others see this album. They will see what the new criteria match, now and later, without anybody asking you. People and places are recognised automatically, and that can go wrong.")
         acceptText: qsTr("Save")
         onAccepted: draft.save("", true)
-    }
-
-    component Paragraph: Label {
-        width: parent ? parent.width : 0
-        visible: text !== ""
-        wrapMode: Text.Wrap
-        color: Theme.secondaryText
-        font.pixelSize: 14
     }
 
     contentItem: Column {

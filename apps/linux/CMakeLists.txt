@@ -155,6 +155,7 @@ qt_add_qml_module(eleaui
         qml/AlbumMembersDialog.qml
         qml/AlbumMenu.qml
         qml/AlbumOrderButton.qml
+        qml/Paragraph.qml
         qml/ShareAlbumDialog.qml
         qml/SmartAlbumDialog.qml
         qml/SmartSharingNote.qml

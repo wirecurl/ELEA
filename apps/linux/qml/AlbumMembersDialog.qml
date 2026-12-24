@@ -26,13 +26,6 @@ AppDialog {
     // member as in AlbumMembers.members
     signal unshareRequested(var member)
 
-    component Paragraph: Label {
-        width: parent ? parent.width : 0
-        wrapMode: Text.Wrap
-        color: Theme.secondaryText
-        font.pixelSize: 14
-    }
-
     component PersonRow: Item {
         id: person
         required property string name
