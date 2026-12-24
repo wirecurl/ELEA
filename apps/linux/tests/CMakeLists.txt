@@ -48,9 +48,10 @@ target_link_libraries(tst_photoeditor PRIVATE eleauiplugin)
 elea_test(tst_photolibrary)
 elea_test(tst_photopreview)
 target_link_libraries(tst_photopreview PRIVATE Qt6::OpenGL)
-# Renders for real, but in software and without a screen, so that it is the same everywhere.
+# Renders for real, but in software and without a screen, so that it is the same everywhere. eglfs gives up where there
+# is no framebuffer device, as on a server, and never draws on the one it is told of.
 set_tests_properties(tst_photopreview PROPERTIES ENVIRONMENT
-    "QT_QPA_PLATFORM=eglfs;QT_QPA_EGLFS_INTEGRATION=none;EGL_PLATFORM=surfaceless;LIBGL_ALWAYS_SOFTWARE=1")
+    "QT_QPA_PLATFORM=eglfs;QT_QPA_EGLFS_INTEGRATION=none;QT_QPA_EGLFS_FB=/dev/null;EGL_PLATFORM=surfaceless;LIBGL_ALWAYS_SOFTWARE=1")
 elea_test(tst_placeclusters)
 elea_test(tst_placesmap)
 # A socket stands in for the server of the tiles.
