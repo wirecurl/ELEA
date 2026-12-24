@@ -454,8 +454,9 @@ void TimelineItem::connectLoader()
 
 void TimelineItem::assetsReset()
 {
-    // Indices shifted: find the photo that was at the top edge and keep it there.
-    const int index = m_assets ? m_assets->indexOfKey(m_topKey) : -1;
+    // Indices shifted: find the photo that was at the top edge and keep it there. A view at the very
+    // top stays there, so what comes before that photo is seen.
+    const int index = m_assets && m_scroll > 0 ? m_assets->indexOfKey(m_topKey) : -1;
     const auto &old = m_grids[size_t(m_level)];
     const qreal offset = index >= 0 && old && size_t(m_topIndex) < old->rowOf.size()
         ? old->rect(m_topIndex).top() - m_scroll
@@ -468,7 +469,7 @@ void TimelineItem::assetsReset()
     m_topIndex = 0;
     setSelectedIndex(-1);
     setHiddenIndex(-1);
-    setScroll(index >= 0 ? gridFor(m_level)->rect(index).top() - offset : (m_scroll > 0 ? m_scroll : 0));
+    setScroll(index >= 0 ? gridFor(m_level)->rect(index).top() - offset : m_scroll);
     update();
     emit layoutChanged();
     emit yearMarksChanged();

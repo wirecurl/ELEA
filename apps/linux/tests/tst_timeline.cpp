@@ -138,6 +138,17 @@ private slots:
         QCOMPARE(m_timeline->tileRect(moved).top(), y);
     }
 
+    void aViewAtTheTopShowsWhatComesFirst()
+    {
+        m_timeline->setZoomLevel(4);
+        QCOMPARE(m_timeline->scrollFraction(), 0.0);
+        m_assets->setRows(library(100, 51));
+        m_assets->setRows(library(150));
+        QVERIFY(m_assets->indexOfKey(51) > 0);
+        QCOMPARE(m_timeline->scrollFraction(), 0.0);
+        QCOMPARE(m_timeline->topIndex(), 0);
+    }
+
     void scrollsToAnAsset()
     {
         m_timeline->setZoomLevel(4);
