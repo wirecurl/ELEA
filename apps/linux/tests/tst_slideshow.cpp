@@ -236,6 +236,21 @@ private slots:
         QCOMPARE(m_show->shown(), 2);
     }
 
+    void whatShowsStaysWithWhatIsKeptWhenItsNewPictureCannotBeHad()
+    {
+        start(0, {}, true);
+        give(1);
+        QVERIFY(source(1).contains(u"/kept/"_s));
+        // The server has drawn it by now.
+        m_assets->setRows(rows({1, 2, 3, 4, 5}, 7));
+        QCOMPARE(source(1), PhotoLibrary::imageAddress(1, u"full"_s, 7));
+        refuse(1);
+        QCOMPARE(source(1), PhotoLibrary::imageAddress(1, u"kept"_s, 7));
+        refuse(1);
+        QCOMPARE(m_show->shown(), 1);
+        QCOMPARE(source(1), PhotoLibrary::imageAddress(1, u"kept"_s, 7));
+    }
+
     void saysSoOnlyWhenNothingCanBeShown()
     {
         start(0, {}, true);

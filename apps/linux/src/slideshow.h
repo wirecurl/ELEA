@@ -119,6 +119,7 @@ private:
     };
 
     void take(qint64 photo, bool there);
+    void showKept(Slide &slide);
     void follow();
     void choose();
     // Whether the user still has a photo, in the view or elsewhere.

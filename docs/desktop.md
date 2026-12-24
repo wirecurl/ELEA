@@ -173,7 +173,7 @@ The store holds assets with their metadata, albums and their assets, people, mem
 - The tiles keep 35 % of their colour, as in the other apps. They are a map of their own below the one that takes the
   gestures and holds the pins, which an effect on a single map would lose their colour with. A corner of the map names
   OpenStreetMap when it opens and opens the credits; the name folds up into its icon once the user moves the map.
-- A thumbnail the server has not made yet is asked for again when the library next changes.
+- A thumbnail that cannot be had is asked for again when the library next changes or the server is back.
 
 ## Slideshow
 
@@ -309,7 +309,14 @@ colour, `H` shows the history. The file never changes.
   photo never falls back to how it was.
 - **What it draws from.** An edit that only turns the server's picture turns that; any other is drawn from the preview
   of the photo without its edit, with light and colour as they are set. Previews of either kind come from the cache,
-  else from the server. Frames around faces can be drawn once the server's picture is there.
+  else from the server. One loaded before the photo was edited is still found afterwards. Frames around faces can be
+  drawn once the server's picture is there.
+- **What stands in.** Where the right picture is not in the cache, the best of what is shows until the server gives it:
+  the right one from a smaller picture, or else the server's last one, in its old light and colour but turned as the
+  photo is by now. An edit whose look has no table here counts as one that cannot be drawn. After a new crop, or without
+  the old one, that has another shape: a tile cuts it as it does every photo, the viewer and the slideshow show it
+  whole, and nothing stretches it. It stands in for one version of the photo only, so the next edit or an undo ends it,
+  and it is replaced as soon as the server is back.
 - **Light and colour** are developed as on the server, by the crate they share. The editor draws them on the graphics
   card, from a table of all colours and a map of the light; without one, or without OpenGL 3, the workers draw a smaller
   picture. The table is coarse while a slider moves and fine a moment after it rests. A test compares the picture of the
@@ -332,8 +339,7 @@ colour, `H` shows the history. The file never changes.
   the others, exactly and with the style in them, and never turn or crop. Nothing has to be fitted, so a command holds
   up to 1,000 photos, and all of it has one undo. Photos a newer version edited keep what this one does not know. What
   was copied is in memory alone: it goes when the user signs out or quits. The menu says what keeps either from being
-  done. Offline, a photo edited before shows blurred or empty when the picture of its file is not kept here, until the
-  server is back.
+  done.
 - **The history** takes the place of the controls: the steps since the photo was opened, every edit that was ever saved
   with the steps that led to it, and the original, each with a picture and in words. The library finds out what changed
   and the app puts it into words. Going back to one is a step of its own, so nothing is lost. What was saved is asked for

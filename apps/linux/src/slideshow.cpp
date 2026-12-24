@@ -184,9 +184,14 @@ void Slideshow::arrived(qint64 photo, bool there)
 void Slideshow::take(qint64 photo, bool there)
 {
     Slide *of = slide(photo);
-    // One that shows and changed meanwhile keeps the picture it has.
-    if (!of || of->picture == Picture::There)
+    if (!of)
         return;
+    // One that shows and changed meanwhile stays, with what is kept of it if need be.
+    if (of->picture == Picture::There) {
+        if (!there && !of->kept)
+            showKept(*of);
+        return;
+    }
     if (there) {
         of->picture = Picture::There;
         if (!of->kept)
@@ -194,13 +199,18 @@ void Slideshow::take(qint64 photo, bool there)
     } else if (of->kept) {
         of->picture = Picture::Missing;
     } else {
-        // One that is kept is better than none.
-        of->kept = true;
         m_offline = m_offline || ++m_failures >= kMostFailures;
-        const QModelIndex row = index(int(of - m_slides.constData()), 0);
-        emit dataChanged(row, row, {SourceRole});
+        showKept(*of);
     }
     settle();
+}
+
+// One that is kept is better than none.
+void Slideshow::showKept(Slide &slide)
+{
+    slide.kept = true;
+    const QModelIndex row = index(int(&slide - m_slides.constData()), 0);
+    emit dataChanged(row, row, {SourceRole});
 }
 
 void Slideshow::covered(qint64 photo)
@@ -273,7 +283,10 @@ void Slideshow::follow()
         if (at < 0 || m_assets->version(at) == slide.version)
             continue;
         slide.version = m_assets->version(at);
-        if (slide.picture == Picture::Missing)
+        // The new picture of one that shows is rather the server's than kept here, whatever came of it before.
+        if (slide.picture == Picture::There)
+            slide.kept = false;
+        else if (slide.picture == Picture::Missing)
             slide.picture = Picture::Loading;
         emit dataChanged(index(int(row), 0), index(int(row), 0), {SourceRole});
     }
