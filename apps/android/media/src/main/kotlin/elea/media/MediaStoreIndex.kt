@@ -267,7 +267,10 @@ public class MediaStoreIndex(
     }
 }
 
-/** Emits whenever something in the media store may have changed, at once and then in steps while much does. */
+/**
+ * Emits once it listens to the media store, so that a look then misses nothing, and whenever something there may have
+ * changed, at once and then in steps while much does.
+ */
 public fun mediaChanges(context: Context): Flow<Unit> =
     callbackFlow {
         val observer =
@@ -277,6 +280,7 @@ public fun mediaChanges(context: Context): Flow<Unit> =
                 }
             }
         context.contentResolver.registerContentObserver(MediaStore.AUTHORITY_URI, true, observer)
+        send(Unit)
         awaitClose { context.contentResolver.unregisterContentObserver(observer) }
     }.conflate().transform {
         emit(Unit)

@@ -14,7 +14,6 @@ import elea.media.hashed
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.first
@@ -730,7 +729,7 @@ class PhoneTest {
     /** Runs [Phone.follow] while [block] runs. */
     private fun following(
         folders: Flow<Set<String>> = flowOf(setOf(CAMERA_FOLDER)),
-        looks: Flow<Unit> = emptyFlow(),
+        looks: Flow<Any?> = flowOf(Unit),
         reads: Flow<Any?> = emptyFlow(),
         read: suspend (Long) -> List<FileHash> = { emptyList() },
         block: suspend () -> Unit,
@@ -746,12 +745,12 @@ class PhoneTest {
     fun `follows the media store, the folders and what the server brings`() {
         media.add("a.jpg", "a".toByteArray())
         media.add("trip.jpg", "trip".toByteArray(), folder = "Pictures/Trip/")
-        val looks = MutableSharedFlow<Unit>()
+        val looks = MutableStateFlow(0)
         val chosen = MutableStateFlow(setOf(CAMERA_FOLDER))
         following(chosen, looks) {
             until("a.jpg")
             media.add("b.jpg", "bb".toByteArray())
-            looks.emit(Unit)
+            looks.value = 1
             until("a.jpg", "b.jpg")
             chosen.value = setOf(CAMERA_FOLDER, "Pictures/Trip/")
             until("a.jpg", "b.jpg", "trip.jpg")
@@ -771,7 +770,7 @@ class PhoneTest {
         val reads = MutableStateFlow(0)
         val asked = mutableListOf<Long>()
         val known = mutableListOf(FileHash(first, 1, modified, content("a"), 70))
-        val looks = MutableSharedFlow<Unit>()
+        val looks = MutableStateFlow(0)
         following(looks = looks, reads = reads, read = { since ->
             asked += since
             known.filter { it.readAtMillis >= since }
@@ -785,7 +784,7 @@ class PhoneTest {
             known += FileHash(second, 2, media.modifiedSeconds(second), content("bb"), 80)
             reads.value = 1
             while (asked.size < 3) delay(10)
-            looks.emit(Unit)
+            looks.value = 1
             until(id(1), "b.jpg")
             val key = keyOf("b.jpg")
             arrives(assetOf(2, "bb"))

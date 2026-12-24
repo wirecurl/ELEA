@@ -31,7 +31,6 @@ import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -83,9 +82,9 @@ public class Phone internal constructor(
     private var heardMillis = 0L
 
     /**
-     * Keeps the entries in line with what [index] has in the [folders], for as long as it runs. [looks] emits whenever
-     * the media store may have changed. [read] says what the backup has read of files since a time, which spares
-     * reading them again, and [reads] emits when there may be more of that.
+     * Keeps the entries in line with what [index] has in the [folders], for as long as it runs. [looks] emits once it
+     * listens to the media store and whenever that may have changed. [read] says what the backup has read of files
+     * since a time, which spares reading them again, and [reads] emits when there may be more of that.
      */
     public suspend fun follow(
         index: MediaIndex,
@@ -109,7 +108,7 @@ public class Phone internal constructor(
                 }
             }
             launch { revision.conflate().collect { settle(index) } }
-            combine(folders.distinctUntilChanged(), looks.onStart { emit(null) }) { chosen, _ -> chosen }
+            combine(folders.distinctUntilChanged(), looks) { chosen, _ -> chosen }
                 .collectLatest { update(index, it) }
         }
     }
