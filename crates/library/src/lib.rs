@@ -48,12 +48,12 @@ pub use elea_immich::{AssetDetails, Location};
 pub use elea_protocol::{Adjustments, EditStyle, FacePlace, PlaceNames, PresetNote, PresetNoteKind};
 pub use error::{Error, ErrorKind, Result};
 pub use model::{
-    Account, AlbumEntry, AlbumOrder, AlbumRole, AlbumSummary, Alert, AlertSubject, AlikePeople, AssetOrigin, AssetRow,
-    CaptureTimes, CityNames, Corrected, Correction, Details, Face, FaceChoice, FacePerson, FaceSuggestion, FoundPlace,
-    Household, ImageSize, Invitation, LibraryFilter, Member, MemoryKind, MemorySummary, Moment, Moved, Notice, Notices,
-    PeopleStatus, PeopleSuggestions, Person, PersonSummary, PhotoFaces, PlaceSummary, Queue, Rendition, Scope,
-    ServerKind, SharedAlbum, SharedLibrary, SharingRule, Shortage, StackMember, SuggestedFaces, Whereabouts, Whose,
-    flags,
+    Account, AlbumChanged, AlbumEntry, AlbumOrder, AlbumRole, AlbumSummary, Alert, AlertSubject, AlikePeople,
+    AssetOrigin, AssetRow, CaptureTimes, CityNames, Corrected, Correction, Details, Face, FaceChoice, FacePerson,
+    FaceSuggestion, FoundPlace, Household, ImageSize, Invitation, LibraryFilter, Member, MemoryKind, MemorySummary,
+    Moment, Moved, Notice, Notices, PeopleStatus, PeopleSuggestions, Person, PersonSummary, PhotoFaces, PlaceSummary,
+    Queue, Rendition, Scope, ServerKind, SharedAlbum, SharedLibrary, SharingRule, Shortage, StackMember,
+    SuggestedFaces, Whereabouts, Whose, flags,
 };
 
 pub use people::PeopleUndo;
@@ -798,17 +798,6 @@ impl Library {
     /// in the trash later stays. Only for an action the user confirmed.
     pub fn empty_trash(&self) -> Result<()> {
         self.enqueue(|session| Ok(Change::Delete { ids: self.inner.store.trashed_ids(&session.file.user_id)? }))
-    }
-
-    pub fn add_to_album(&self, album_id: &str, keys: &[i64]) -> Result<()> {
-        self.change_assets(keys, |ids| Change::AddToAlbum { album: album_id.to_owned(), ids })
-    }
-
-    pub fn remove_from_album(&self, album_id: &str, keys: &[i64]) -> Result<()> {
-        self.enqueue(|_| {
-            let ids = self.inner.store.entry_ids(album_id, keys)?;
-            Ok(Change::RemoveFromAlbum { album: album_id.to_owned(), ids })
-        })
     }
 
     /// Gives an asset a description; an empty one removes it.

@@ -71,6 +71,10 @@ pub(crate) mod code {
     pub const INVALID_CAPTURE_TIME: &str = "invalid_capture_time";
     pub const NO_CAPTURE_TIME: &str = "no_capture_time";
     pub const ALBUM_NOT_FOUND: &str = "album_not_found";
+    pub const ALBUM_FORBIDDEN: &str = "album_forbidden";
+    pub const ALBUM_ENTRY_FORBIDDEN: &str = "album_entry_forbidden";
+    pub const ALBUM_CHANGE_NOT_FOUND: &str = "album_change_not_found";
+    pub const SMART_ALBUM: &str = "smart_album";
     pub const SEARCH_DISABLED: &str = "search_disabled";
     pub const SEARCH_NOT_READY: &str = "search_not_ready";
     pub const SEARCH_UNAVAILABLE: &str = "search_unavailable";

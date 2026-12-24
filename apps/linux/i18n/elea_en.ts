@@ -506,6 +506,13 @@
             <numerusform>%Ln photos stayed as they were: gone, in the trash or not ready on the server yet.</numerusform>
         </translation>
     </message>
+    <message numerus="yes">
+        <source>%Ln item(s) removed from the album.</source>
+        <translation>
+            <numerusform>%Ln item removed from the album.</numerusform>
+            <numerusform>%Ln items removed from the album.</numerusform>
+        </translation>
+    </message>
 </context>
 <context>
     <name>SignOutDialog</name>

@@ -460,6 +460,11 @@ FocusScope {
                                     : qsTr("%Ln item(s) moved to your personal library.", "", keys.length),
                              "", reversible ? qsTr("Undo") : "", () => Library.moveToLibrary(keys, !shared))
             }
+            function onFiled(album, added, count, undo) {
+                const text = !added ? qsTr("%Ln item(s) removed from the album.", "", count)
+                    : count > 0 ? qsTr("Added to %1.").arg(album) : qsTr("Already in %1.").arg(album)
+                message.show(text, "", undo !== "" ? qsTr("Undo") : "", () => Library.undoInAlbum(undo))
+            }
             function onDeviceRetired(name) {
                 message.show(qsTr("You won’t be told when %1 stops backing up.").arg(name), "")
             }

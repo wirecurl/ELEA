@@ -8,7 +8,7 @@ use uuid::Uuid;
 
 use super::edits::{EDIT_COLUMNS, read_edits};
 use super::{Store, fnv1a, insert_change, lock, visible};
-use crate::changes::{Answered, Change, EditChange, EditRequest, FACE_COLUMNS, PeopleChange, read_place};
+use crate::changes::{AlbumUndo, Answered, Change, EditChange, EditRequest, FACE_COLUMNS, PeopleChange, read_place};
 use crate::error::{Error, Result};
 use crate::model::{Face, FacePerson, LibraryFilter, PersonSummary, PhotoFaces};
 
@@ -285,7 +285,8 @@ pub(super) fn dependents(transaction: &Transaction<'_>, id: i64) -> rusqlite::Re
         let depends = match (change, refused) {
             (
                 Change::People(PeopleChange::Undo { command, .. })
-                | Change::Edit(EditChange { request: EditRequest::Undo { command }, .. }),
+                | Change::Edit(EditChange { request: EditRequest::Undo { command }, .. })
+                | Change::UndoInAlbum(AlbumUndo { command, .. }),
                 _,
             ) => gone.contains(command),
             (Change::People(change), Change::People(refused)) => {

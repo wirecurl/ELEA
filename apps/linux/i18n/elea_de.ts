@@ -2585,6 +2585,22 @@
         <translation>Die intelligente Suche ist auf dem Server ausgeschaltet oder noch nicht bereit. Ein Admin kann das in der Verwaltung der Web-App prüfen.</translation>
     </message>
     <message>
+        <source>This album no longer exists, or is no longer shared with you.</source>
+        <translation>Dieses Album gibt es nicht mehr, oder es ist nicht mehr mit dir geteilt.</translation>
+    </message>
+    <message>
+        <source>This album belongs to somebody else, who decides what you can do in it.</source>
+        <translation>Dieses Album gehört jemand anderem, der bestimmt, was du darin tun kannst.</translation>
+    </message>
+    <message>
+        <source>Only the album’s owner and whoever added a photo can take it out.</source>
+        <translation>Herausnehmen kann ein Foto nur, wer es hinzugefügt hat oder wem das Album gehört.</translation>
+    </message>
+    <message>
+        <source>A smart album fills itself; nothing can be added to it or taken out by hand.</source>
+        <translation>Ein intelligentes Album füllt sich selbst; von Hand lässt sich nichts hinzufügen oder entfernen.</translation>
+    </message>
+    <message>
         <source>Something went wrong.</source>
         <translation>Etwas ist schiefgelaufen.</translation>
     </message>
@@ -2971,6 +2987,21 @@
     <message>
         <source>Undo</source>
         <translation>Rückgängig</translation>
+    </message>
+    <message numerus="yes">
+        <source>%Ln item(s) removed from the album.</source>
+        <translation>
+            <numerusform>%Ln Objekt aus dem Album entfernt.</numerusform>
+            <numerusform>%Ln Objekte aus dem Album entfernt.</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Added to %1.</source>
+        <translation>Zu %1 hinzugefügt.</translation>
+    </message>
+    <message>
+        <source>Already in %1.</source>
+        <translation>Bereits in %1.</translation>
     </message>
     <message>
         <source>You won’t be told when %1 stops backing up.</source>

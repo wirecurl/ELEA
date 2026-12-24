@@ -75,6 +75,20 @@ private slots:
         QCOMPARE(library.pendingChanges(), 0);
     }
 
+    void filesNothingInAnAlbumWithoutAnAccount()
+    {
+        QTemporaryDir directory;
+        PhotoLibrary library(directory.filePath(u"data"_s), directory.filePath(u"cache"_s));
+        QSignalSpy failed(&library, &PhotoLibrary::changeFailed);
+        QSignalSpy filed(&library, &PhotoLibrary::filed);
+
+        library.addToAlbum(u"album"_s, {1});
+        library.removeFromAlbum(u"album"_s, {1});
+        library.undoInAlbum(u"[]"_s);
+        QCOMPARE(failed.count(), 3);
+        QCOMPARE(filed.count(), 0);
+    }
+
     void namesWherePicturesAre()
     {
         QTemporaryDir directory;

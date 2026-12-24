@@ -4,8 +4,8 @@
 use elea_editing::Settings;
 use elea_immich::{AssetChanges, Client, Visibility};
 use elea_protocol::{
-    AlbumAssets, ArchiveChange, AssetMove, AssetSelection, CaptionChange, Command, CommandRequest, FavouriteChange,
-    LibraryKind, StackKeyChange,
+    AlbumAssets, AlbumChangeUndo, ArchiveChange, AssetMove, AssetSelection, CaptionChange, Command, CommandRequest,
+    FavouriteChange, LibraryKind, StackKeyChange,
 };
 use rusqlite::types::{Assign, FromSql, FromSqlError, FromSqlResult, ValueRef};
 use rusqlite::{CachedStatement, OptionalExtension, ToSql, Transaction, params};
@@ -53,6 +53,8 @@ pub(crate) enum Change {
         album: String,
         ids: Vec<String>,
     },
+    /// Takes back what the change sent as `command` did to an album: these assets came into it, or went.
+    UndoInAlbum(AlbumUndo),
     Describe {
         id: String,
         description: String,
@@ -68,6 +70,27 @@ pub(crate) enum Change {
     },
     People(PeopleChange),
     Edit(EditChange),
+}
+
+/// What a change of an album did, so it can be taken back.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub(crate) struct AlbumUndo {
+    pub command: Uuid,
+    pub album: String,
+    pub added: bool,
+    pub ids: Vec<String>,
+}
+
+impl AlbumUndo {
+    pub fn change(self) -> Change {
+        let Self { album, added, ids, .. } = self;
+        if added { Change::AddToAlbum { album, ids } } else { Change::RemoveFromAlbum { album, ids } }
+    }
+
+    /// The change that does the opposite.
+    pub fn opposite(self) -> Change {
+        Self { added: !self.added, ..self }.change()
+    }
 }
 
 /// What a change asks an Elea server for.
@@ -287,7 +310,9 @@ impl Change {
             | Self::AddToAlbum { ids, .. }
             | Self::RemoveFromAlbum { ids, .. }
             | Self::Move { ids, .. } => ids.is_empty(),
-            Self::Describe { .. } | Self::KeyPhoto { .. } | Self::People(_) | Self::Edit(_) => false,
+            Self::UndoInAlbum(_) | Self::Describe { .. } | Self::KeyPhoto { .. } | Self::People(_) | Self::Edit(_) => {
+                false
+            }
         }
     }
 
@@ -311,7 +336,9 @@ impl Change {
             }
             Self::Move { ids, shared } => parts(ids, &|ids| Self::Move { ids, shared }),
             Self::People(change) => change.split(most).into_iter().map(Self::People).collect(),
-            single @ (Self::Describe { .. } | Self::KeyPhoto { .. } | Self::Edit(_)) => vec![single],
+            single @ (Self::UndoInAlbum(_) | Self::Describe { .. } | Self::KeyPhoto { .. } | Self::Edit(_)) => {
+                vec![single]
+            }
         }
     }
 
@@ -336,6 +363,7 @@ impl Change {
                 album_id: Uuid::parse_str(album).ok()?,
                 asset_ids: assets(ids)?,
             }),
+            Self::UndoInAlbum(undo) => Command::UndoAlbumChange(AlbumChangeUndo { command_id: undo.command }),
             Self::Describe { id, description } => Command::SetCaption(CaptionChange {
                 asset_id: Uuid::parse_str(id).ok()?,
                 caption: Some(description.trim()).filter(|text| !text.is_empty()).map(str::to_owned),
@@ -375,7 +403,7 @@ impl Change {
                 client.update_assets(std::slice::from_ref(id), &changes).await
             }
             // Immich has one library per user, and neither its stacks nor its faces are synced. Nor are its edits.
-            Self::Move { .. } | Self::KeyPhoto { .. } | Self::People(_) | Self::Edit(_) => {
+            Self::UndoInAlbum(_) | Self::Move { .. } | Self::KeyPhoto { .. } | Self::People(_) | Self::Edit(_) => {
                 return Err(Error::Unsupported);
             }
         };
@@ -421,12 +449,15 @@ impl Change {
                 // What an album the sync leaves out holds already is among its entries.
                 let sql = format!(
                     "INSERT INTO members (asset_id, collection, on_server)
-                     SELECT ?1, ?2, 0 WHERE NOT EXISTS (
+                     SELECT id, ?2, 0 FROM assets WHERE id = ?1 AND NOT EXISTS (
                         SELECT 1 FROM online_entries o JOIN online_albums l ON l.id = o.album_id
                         WHERE o.asset_id = ?1 AND o.album_id = ?3 AND o.is_listed = 1 AND {NOT_SYNCED})
                      ON CONFLICT (collection, asset_id) DO UPDATE SET is_shown = 1"
                 );
                 each(transaction, &sql, ids, |run, id| run.execute([id, &collection, album]))?;
+            }
+            Self::UndoInAlbum(undo) => {
+                undo.clone().opposite().apply(transaction)?;
             }
             Self::RemoveFromAlbum { album, ids } => {
                 let collection = Collection::Album(album).key();
@@ -471,6 +502,15 @@ impl Change {
     /// Notes that the server has the change, where the store keeps what the server has and the refresh that lets go of
     /// the change may not bring it: which assets an album holds.
     pub fn settle(&self, transaction: &Transaction<'_>) -> rusqlite::Result<()> {
+        if let Self::UndoInAlbum(undo) = self {
+            undo.clone().opposite().settle(transaction)?;
+            if undo.added {
+                return Ok(());
+            }
+            // What only the album shows the user is among its entries alone.
+            let sql = "UPDATE online_entries SET is_listed = 1 WHERE asset_id = ?1 AND album_id = ?2";
+            return each(transaction, sql, &undo.ids, |run, id| run.execute([id, &undo.album]));
+        }
         let (Self::AddToAlbum { album, ids } | Self::RemoveFromAlbum { album, ids }) = self else { return Ok(()) };
         let (collection, holds) = (Collection::Album(album).key(), matches!(self, Self::AddToAlbum { .. }));
         let sql = "UPDATE members SET on_server = ?3 WHERE asset_id = ?1 AND collection = ?2";

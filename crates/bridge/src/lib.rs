@@ -301,6 +301,15 @@ mod ffi {
         problem: FittingProblem,
     }
 
+    /// `count` assets came into the album or went; `undo` takes that back when it is handed to `undo_in_album`, and is
+    /// empty when there is nothing to undo.
+    struct AlbumChanged {
+        error: ErrorKind,
+        message: String,
+        count: u32,
+        undo: String,
+    }
+
     /// In parts of a picture, or a point of a curve.
     struct Spot {
         x: f64,
@@ -855,6 +864,10 @@ mod ffi {
         Cancelled,
         TimedOut,
         SearchUnavailable,
+        AlbumGone,
+        AlbumForbidden,
+        AlbumEntryForbidden,
+        SmartAlbum,
         Other,
     }
 
@@ -1288,8 +1301,9 @@ mod ffi {
         fn delete_permanently(self: &Library, keys: &[i64]) -> Outcome;
         /// Only for an action the user confirmed.
         fn empty_trash(self: &Library) -> Outcome;
-        fn add_to_album(self: &Library, album_id: &str, keys: &[i64]) -> Outcome;
-        fn remove_from_album(self: &Library, album_id: &str, keys: &[i64]) -> Outcome;
+        fn add_to_album(self: &Library, album_id: &str, keys: &[i64]) -> AlbumChanged;
+        fn remove_from_album(self: &Library, album_id: &str, keys: &[i64]) -> AlbumChanged;
+        fn undo_in_album(self: &Library, undo: &str) -> Outcome;
         fn set_description(self: &Library, key: i64, description: &str) -> Outcome;
         /// Shows the stack of the asset as this one, for everyone who sees the library.
         fn set_key_photo(self: &Library, key: i64) -> Outcome;
@@ -2075,12 +2089,16 @@ impl Library {
         outcome(self.0.empty_trash())
     }
 
-    fn add_to_album(&self, album_id: &str, keys: &[i64]) -> ffi::Outcome {
-        outcome(self.0.add_to_album(album_id, keys))
+    fn add_to_album(&self, album_id: &str, keys: &[i64]) -> ffi::AlbumChanged {
+        album_changed(self.0.add_to_album(album_id, keys))
     }
 
-    fn remove_from_album(&self, album_id: &str, keys: &[i64]) -> ffi::Outcome {
-        outcome(self.0.remove_from_album(album_id, keys))
+    fn remove_from_album(&self, album_id: &str, keys: &[i64]) -> ffi::AlbumChanged {
+        album_changed(self.0.remove_from_album(album_id, keys))
+    }
+
+    fn undo_in_album(&self, undo: &str) -> ffi::Outcome {
+        outcome(self.0.undo_in_album(undo))
     }
 
     fn set_description(&self, key: i64, description: &str) -> ffi::Outcome {
@@ -3007,6 +3025,14 @@ fn photos_edited(edited: elea_library::Result<elea_library::Edited>) -> ffi::Pho
     ffi::PhotosEdited { error, message, count: u32::try_from(edited.count).unwrap_or(u32::MAX), undo: edited.undo }
 }
 
+fn album_changed(changed: elea_library::Result<elea_library::AlbumChanged>) -> ffi::AlbumChanged {
+    let (error, message, changed) = match changed {
+        Ok(changed) => (ffi::ErrorKind::None, String::new(), changed),
+        Err(error) => (error_kind(error.kind()), error.to_string(), elea_library::AlbumChanged::default()),
+    };
+    ffi::AlbumChanged { error, message, count: u32::try_from(changed.count).unwrap_or(u32::MAX), undo: changed.undo }
+}
+
 fn sign_in_result(result: elea_library::Result<elea_library::Account>) -> ffi::SignInResult {
     match result {
         Ok(account) => ffi::SignInResult {
@@ -3122,6 +3148,10 @@ fn error_kind(kind: elea_library::ErrorKind) -> ffi::ErrorKind {
         elea_library::ErrorKind::Cancelled => ffi::ErrorKind::Cancelled,
         elea_library::ErrorKind::TimedOut => ffi::ErrorKind::TimedOut,
         elea_library::ErrorKind::SearchUnavailable => ffi::ErrorKind::SearchUnavailable,
+        elea_library::ErrorKind::AlbumGone => ffi::ErrorKind::AlbumGone,
+        elea_library::ErrorKind::AlbumForbidden => ffi::ErrorKind::AlbumForbidden,
+        elea_library::ErrorKind::AlbumEntryForbidden => ffi::ErrorKind::AlbumEntryForbidden,
+        elea_library::ErrorKind::SmartAlbum => ffi::ErrorKind::SmartAlbum,
         elea_library::ErrorKind::Other => ffi::ErrorKind::Other,
     }
 }

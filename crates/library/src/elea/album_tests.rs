@@ -191,13 +191,64 @@ fn the_owner_takes_out_what_others_added() {
 }
 
 #[test]
+fn an_undo_brings_back_what_others_added_as_theirs() {
+    let server = TestServer::start();
+    let (anna, ben) = (server.admin().clone(), server.add_user("ben"));
+    let (own, theirs) =
+        (server.upload_taken(&anna, 1, "2024:05:01 12:00:00"), server.upload_taken(&ben, 2, "2024:05:02 12:00:00"));
+    let album = server.album(&anna, "Lake", &[own]);
+    server.share_album(&anna, album, &ben, AlbumMemberRole::Contributor);
+    server.put_into_album(&ben, album, &[theirs]);
+    let (library, events, _directory, _secrets) = signed_in(&server, &anna, 1);
+    let shown = opened(&library, &events, album, 2);
+    let id = album.to_string();
+    let settled = || library.queue().expect("queue").pending == 0;
+
+    let gone = library.remove_from_album(&id, &[shown[0].key, shown[1].key]).expect("queued");
+    assert_eq!((gone.count, rows(&library, album)), (2, vec![]));
+    wait_until(&events, settled);
+    library.undo_in_album(&gone.undo).expect("queued");
+    wait_until(&events, || settled() && rows(&library, album).len() == 2);
+
+    let back = rows(&library, album);
+    assert_eq!(back[0], shown[0]);
+    let entry = library.album_entry(&id, back[1].key).expect("entry").expect("in the album");
+    assert_eq!((entry.is_album_only, entry.added_by.as_deref()), (true, Some("BEN")));
+
+    // It can be taken back once.
+    library.undo_in_album(&gone.undo).expect("queued");
+    let failed = wait_for(&events, |event| matches!(event, Event::ChangeFailed(..)));
+    assert!(matches!(failed, Event::ChangeFailed(ErrorKind::UndoGone, _)), "{failed:?}");
+    assert_eq!(rows(&library, album).len(), 2);
+}
+
+#[test]
+fn an_album_that_is_gone_refuses_what_is_added() {
+    let (server, anna, ben, album, _photos) = sharing();
+    server.share_album(&ben, album, &anna, AlbumMemberRole::Contributor);
+    let own = server.upload(&anna, 5);
+    let (library, events, _directory, _secrets) = signed_in(&server, &anna, 1);
+    opened(&library, &events, album, 2);
+    let key = library.timeline(&Scope::Library).expect("timeline")[0].key;
+    assert_eq!(library.asset_id(key).expect("id"), own.to_string());
+
+    server.unshare_album(&ben, album, &anna);
+    library.add_to_album(&album.to_string(), &[key]).expect("queued");
+    let failed = wait_for(&events, |event| matches!(event, Event::ChangeFailed(..)));
+    assert!(matches!(failed, Event::ChangeFailed(ErrorKind::AlbumGone, _)), "{failed:?}");
+    wait_until(&events, || listed(&library, album).is_none());
+    assert_eq!(library.timeline(&Scope::Library).expect("timeline").len(), 1);
+}
+
+#[test]
 fn what_may_not_be_taken_out_comes_back() {
     let (server, anna, _ben, album, _photos) = sharing();
     let (library, events, _directory, _secrets) = signed_in(&server, &anna, 0);
     let shown = opened(&library, &events, album, 2);
 
     library.remove_from_album(&album.to_string(), &[shown[0].key]).expect("queued");
-    wait_for(&events, |event| matches!(event, Event::ChangeFailed(..)));
+    let failed = wait_for(&events, |event| matches!(event, Event::ChangeFailed(..)));
+    assert!(matches!(failed, Event::ChangeFailed(ErrorKind::AlbumEntryForbidden, _)), "{failed:?}");
     assert_eq!(rows(&library, album), shown);
 }
 

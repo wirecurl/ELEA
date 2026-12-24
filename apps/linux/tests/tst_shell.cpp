@@ -6,6 +6,7 @@
 #include <QQmlEngine>
 #include <QQuickItem>
 #include <QQuickWindow>
+#include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QTest>
 #include <QtQml/QQmlExtensionPlugin>
@@ -215,6 +216,7 @@ private slots:
         rust::Vec<elea::bridge::AssetRow> rows;
         rows.push_back({7, 1'714'572'300, 1.5F, 0x808080, 1 << 8 | 1 << 9, 0, 0, 0});
         rows.push_back({(qint64(1) << 52) + 1, 1'714'572'300, 1.5F, 0x808080, 1 << 7, 0, 0, 0});
+        rows.push_back({(qint64(1) << 52) + 2, 1'714'572'300, 1.5F, 0x808080, 1 << 7 | 1 << 9, 0, 0, 0});
         page->findChild<Assets *>()->setRows(rows);
 
         const auto offers = [page](const QString &name) {
@@ -240,6 +242,40 @@ private slots:
         picked->toggle(1);
         QVERIFY(!offers(u"removeFromAlbumAction"_s));
         QVERIFY(!page->property("ownsTarget").toBool());
+    }
+
+    void tellsWhatCameIntoAnAlbumOrWent()
+    {
+        const QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        PhotoLibrary library(directory.filePath(u"data"_s), directory.filePath(u"cache"_s));
+        PhotoLibrary::setInstance(&library);
+        QSignalSpy failed(&library, &PhotoLibrary::changeFailed);
+        QQmlEngine engine;
+        QQuickWindow window;
+        QQmlComponent component(&engine);
+        component.setData("import Elea\nShell { width: 1200; height: 800 }", {});
+        const std::unique_ptr<QQuickItem> shell(qobject_cast<QQuickItem *>(component.create()));
+        QVERIFY2(shell, qPrintable(component.errorString()));
+        shell->setParentItem(window.contentItem());
+
+        const auto shows = [&shell](const QString &text) -> QQuickItem * {
+            const auto items = shell->findChildren<QQuickItem *>();
+            const auto found = std::ranges::find_if(
+                items, [&text](const QQuickItem *item) { return item->isVisible() && item->property("text") == text; });
+            return found != items.end() ? *found : nullptr;
+        };
+        emit library.filed(u"Lake"_s, true, 2, u"back"_s);
+        QTRY_VERIFY(shows(u"Added to Lake."_s) && shows(u"Undo"_s));
+        QVERIFY(QMetaObject::invokeMethod(shows(u"Undo"_s), "click"));
+        // Nobody is signed in who could take it back.
+        QCOMPARE(failed.count(), 1);
+
+        emit library.filed(u"Lake"_s, true, 0, {});
+        QTRY_VERIFY(shows(u"Already in Lake."_s));
+        QVERIFY(!shows(u"Undo"_s));
+        emit library.filed(u"Lake"_s, false, 3, u"back"_s);
+        QTRY_VERIFY(shows(u"3 item(s) removed from the album."_s) && shows(u"Undo"_s));
     }
 
     void theInfoOfAPhotoOpensItsHistoryInTheEditor()

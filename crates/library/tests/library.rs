@@ -798,3 +798,34 @@ fn an_immich_account_has_no_libraries() {
     assert_eq!(refused.kind(), elea_library::ErrorKind::Unsupported);
     assert_eq!(library.queue().expect("queue").pending, 0);
 }
+
+#[test]
+fn an_undo_in_an_album_on_immich_is_the_opposite_change() {
+    let runtime = tokio::runtime::Runtime::new().expect("runtime");
+    let server = runtime.block_on(async {
+        let server = server().await;
+        for verb in ["PUT", "DELETE"] {
+            Mock::given(method(verb))
+                .and(path(format!("/api/albums/{USER}/assets")))
+                .and(body_json(json!({ "ids": [ASSET] })))
+                .respond_with(
+                    ResponseTemplate::new(200).set_body_json(json!([{ "id": ASSET, "success": true, "error": null }])),
+                )
+                .expect(1)
+                .mount(&server)
+                .await;
+        }
+        server
+    });
+    let directory = tempfile::tempdir().expect("temp dir");
+    let (library, events) = signed_in(&server, &directory, false);
+    let key = library.timeline(&Scope::Library).expect("timeline")[0].key;
+
+    let added = library.add_to_album(USER, &[key]).expect("add");
+    assert_eq!(added.count, 1);
+    library.undo_in_album(&added.undo).expect("undo");
+    assert_eq!(library.remove_from_album(USER, &[key]).expect("nothing to take out").count, 0);
+
+    wait_for_queue(&library, &events, |queue| queue.pending == 0);
+    runtime.block_on(server.verify());
+}

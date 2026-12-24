@@ -204,24 +204,6 @@ impl Store {
             .optional()?)
     }
 
-    /// The server ids of these assets as the album shows them, in the given order; what it no longer has is left out.
-    pub fn entry_ids(&self, album: &str, keys: &[i64]) -> Result<Vec<String>> {
-        let connection = lock(&self.reader);
-        let mut asset = connection.prepare_cached("SELECT id FROM assets WHERE key = ?1")?;
-        let mut entry =
-            connection.prepare_cached("SELECT asset_id FROM online_entries WHERE number = ?1 AND album_id = ?2")?;
-        let mut ids = Vec::with_capacity(keys.len());
-        for &key in keys {
-            let id = if key < ENTRY_KEYS {
-                asset.query_row([key], |row| row.get(0)).optional()?
-            } else {
-                entry.query_row(params![key - ENTRY_KEYS, album], |row| row.get(0)).optional()?
-            };
-            ids.extend(id);
-        }
-        Ok(ids)
-    }
-
     /// Whether an album shows the user an asset with this id that is not in their libraries.
     pub fn is_seen(&self, id: &str) -> Result<bool> {
         let connection = lock(&self.reader);
@@ -404,7 +386,7 @@ mod tests {
     use uuid::Uuid;
 
     use super::*;
-    use crate::changes::Change;
+    use crate::changes::{AlbumUndo, Change};
     use crate::model::{AlbumOrder, AlbumRole, AlbumSummary, AssetRow, LibraryFilter, Scope};
     use crate::store::mirror::tests::Household;
 
@@ -494,6 +476,15 @@ mod tests {
             let (album, ids) = (self.id.to_string(), ids.iter().map(Uuid::to_string).collect());
             let change = if holds { Change::AddToAlbum { album, ids } } else { Change::RemoveFromAlbum { album, ids } };
             self.home.store.enqueue(&[change]).expect("enqueue");
+        }
+
+        fn change(&self, adds: bool, keys: &[i64]) -> Vec<AlbumUndo> {
+            self.home.store.enqueue_in_album(&self.id.to_string(), keys, adds, 1000).expect("change")
+        }
+
+        fn undo(&self, undo: Vec<AlbumUndo>) {
+            let undo: Vec<Change> = undo.into_iter().map(Change::UndoInAlbum).collect();
+            self.home.store.enqueue(&undo).expect("undo");
         }
     }
 
@@ -760,6 +751,75 @@ mod tests {
         album.home.refuse();
         assert_eq!(album.keys().len(), 1);
         assert_ne!(album.keys()[0], own_key);
+    }
+
+    #[test]
+    fn an_undo_takes_back_only_what_the_change_did() {
+        let mut album = Shared::new();
+        let ((had, had_key), (new, new_key)) = (album.add(1), album.add(2));
+        let seen = Uuid::now_v7();
+        album.list(&json!({ "role": "contributor" }));
+        album.read(&[album.own(had), album.seen(seen, Some(3))]);
+        let before = album.keys();
+
+        let undo = album.change(true, &[had_key, new_key, -1]);
+        assert_eq!(undo.iter().map(|part| part.ids.clone()).collect::<Vec<_>>(), [vec![new.to_string()]]);
+        assert_eq!(album.keys().len(), 3);
+        assert_eq!(album.change(true, &[had_key, new_key]), []);
+
+        // While neither reached the server, then once it has the first.
+        for sent in [false, true] {
+            album.undo(undo.clone());
+            assert_eq!(album.keys(), before, "sent: {sent}");
+            if sent {
+                album.home.send();
+                album.home.sync(&json!({}));
+                assert_eq!(album.keys(), before);
+            } else {
+                album.home.send();
+                album.home.refuse();
+                assert_eq!(album.keys().len(), 3, "the server knows of no such change any more");
+            }
+        }
+
+        // What only the album shows the user comes back as well.
+        let undo = album.change(false, &before);
+        assert_eq!((undo.iter().map(|part| part.ids.len()).sum::<usize>(), album.keys()), (2, vec![]));
+        album.home.send();
+        album.undo(undo);
+        album.home.send();
+        assert_eq!(album.keys(), before);
+    }
+
+    #[test]
+    fn a_refused_change_takes_its_undo_along() {
+        let mut album = Shared::new();
+        let (_, key) = album.add(1);
+        album.list(&json!({ "role": "contributor" }));
+        album.read(&[]);
+        let undo = album.change(true, &[key]);
+        album.undo(undo);
+        assert_eq!(album.home.store.pending_changes().expect("queue"), 2);
+
+        album.home.refuse();
+
+        assert_eq!(album.home.store.pending_changes().expect("queue"), 0);
+        assert_eq!(album.keys(), [0; 0]);
+    }
+
+    #[test]
+    fn a_change_of_many_goes_in_parts_the_undo_takes_back_from_the_last() {
+        let mut album = Shared::new();
+        let added: Vec<(Uuid, i64)> = (1..=3).map(|day| album.add(day)).collect();
+        album.list(&json!({ "role": "contributor" }));
+        album.read(&[]);
+        let keys: Vec<i64> = added.iter().map(|(_, key)| *key).collect();
+        let undo = album.home.store.enqueue_in_album(&album.id.to_string(), &keys, true, 2).expect("add");
+        let ids: Vec<Vec<String>> = undo.iter().map(|part| part.ids.clone()).collect();
+        assert_eq!(ids, [vec![added[2].0.to_string()], vec![added[0].0.to_string(), added[1].0.to_string()]]);
+        assert_eq!(album.keys(), keys);
+        album.undo(undo);
+        assert_eq!(album.keys(), [0; 0]);
     }
 
     #[test]

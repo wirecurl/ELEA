@@ -206,6 +206,16 @@ pub struct AlbumSummary {
     pub is_read: bool,
 }
 
+/// What adding to an album or taking out of it did.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct AlbumChanged {
+    /// The assets that came into the album or went; those that were as wanted before do not count.
+    pub count: usize,
+    /// Takes it back when it is handed to [`crate::Library::undo_in_album`]. To be kept as it is; empty when there is
+    /// nothing to undo.
+    pub undo: String,
+}
+
 /// What an album says about an asset in it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AlbumEntry {

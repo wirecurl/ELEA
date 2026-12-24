@@ -11,14 +11,15 @@ use tokio::sync::Notify;
 use uuid::Uuid;
 
 use crate::backend::{Backend, elea_id};
+use crate::changes::{AlbumUndo, Change};
 use crate::edits::{Source, bound};
 use crate::elea::{self, code};
 use crate::error::{Error, Result};
 use crate::media::{self, MediaKind};
-use crate::model::{AlbumEntry, AlbumOrder, ImageSize, Rendition};
+use crate::model::{AlbumChanged, AlbumEntry, AlbumOrder, ImageSize, Rendition};
 use crate::stay::Stay;
 use crate::store::{Kept, SeenAsset, rendition_version};
-use crate::{Event, Inner, Library, Scope, Session, lock};
+use crate::{Event, Inner, Library, MAX_COMMAND_ASSETS, Scope, ServerKind, Session, lock};
 
 /// Assets per request, the most the server gives.
 pub(crate) const PAGE: u32 = 500;
@@ -85,6 +86,53 @@ impl Library {
             };
             inner.events.send(Event::AlbumRead(id, problem.map(|error| (error.kind(), error.to_string()))));
         });
+    }
+
+    pub fn add_to_album(&self, album: &str, keys: &[i64]) -> Result<AlbumChanged> {
+        self.change_in_album(album, keys, true)
+    }
+
+    /// Also takes out what others added to an album of the user's.
+    pub fn remove_from_album(&self, album: &str, keys: &[i64]) -> Result<AlbumChanged> {
+        self.change_in_album(album, keys, false)
+    }
+
+    fn change_in_album(&self, album: &str, keys: &[i64], adds: bool) -> Result<AlbumChanged> {
+        self.queue_in_album(|kind| {
+            let most = if kind == ServerKind::Elea { MAX_COMMAND_ASSETS } else { usize::MAX };
+            let undo = self.inner.store.enqueue_in_album(album, keys, adds, most)?;
+            if undo.is_empty() {
+                return Ok(AlbumChanged::default());
+            }
+            let count = undo.iter().map(|part| part.ids.len()).sum();
+            let undo =
+                serde_json::to_string(&undo).map_err(|error| rusqlite::Error::ToSqlConversionFailure(error.into()))?;
+            Ok(AlbumChanged { count, undo })
+        })
+    }
+
+    /// Takes back what [`Library::add_to_album`] or [`Library::remove_from_album`] did.
+    pub fn undo_in_album(&self, undo: &str) -> Result<()> {
+        // Made by this library a moment ago, so one it cannot read is none.
+        let undo: Vec<AlbumUndo> = serde_json::from_str(undo).map_err(|_| Error::Unsupported)?;
+        self.queue_in_album(|kind| {
+            let change = match kind {
+                ServerKind::Elea => Change::UndoInAlbum,
+                // Immich knows no undo.
+                ServerKind::Immich => AlbumUndo::opposite,
+            };
+            self.inner.store.enqueue(&undo.into_iter().map(change).collect::<Vec<_>>())
+        })
+    }
+
+    fn queue_in_album<T>(&self, queue: impl FnOnce(ServerKind) -> Result<T>) -> Result<T> {
+        let session = self.session().ok_or(Error::SignedOut)?;
+        if session.file.read_only {
+            return Err(elea_immich::Error::ReadOnly.into());
+        }
+        let queued = session.stay.keep(|| queue(session.file.kind)).ok_or(Error::SignedOut)??;
+        self.queued();
+        Ok(queued)
     }
 
     /// What an album says about an asset in it; `None` when it says nothing.

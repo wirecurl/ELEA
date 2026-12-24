@@ -127,6 +127,14 @@ pub enum ErrorKind {
     AnotherLibrary,
     /// What was to be undone is too old or gone.
     UndoGone,
+    /// The album was deleted, or is no longer shared with the user.
+    AlbumGone,
+    /// Only the owner of an album may do this, or somebody who may add to it.
+    AlbumForbidden,
+    /// Only who added something to an album or whose album it is takes it out.
+    AlbumEntryForbidden,
+    /// The album fills itself.
+    SmartAlbum,
     /// A capture time is from 1800 to tomorrow.
     ImplausibleTime,
     /// Some of the assets have no capture time to change.
@@ -180,9 +188,16 @@ impl Error {
                 Some(code::TOO_MANY_FACES) => ErrorKind::TooManyFaces,
                 Some(code::FACE_NOT_DRAWN) => ErrorKind::FaceNotDrawn,
                 Some(code::ANOTHER_LIBRARY) => ErrorKind::AnotherLibrary,
-                Some(code::EDIT_NOT_FOUND | code::CORRECTION_NOT_FOUND | code::PHOTO_EDIT_NOT_FOUND) => {
-                    ErrorKind::UndoGone
-                }
+                Some(
+                    code::EDIT_NOT_FOUND
+                    | code::CORRECTION_NOT_FOUND
+                    | code::PHOTO_EDIT_NOT_FOUND
+                    | code::ALBUM_CHANGE_NOT_FOUND,
+                ) => ErrorKind::UndoGone,
+                Some(code::ALBUM_NOT_FOUND) => ErrorKind::AlbumGone,
+                Some(code::ALBUM_FORBIDDEN) => ErrorKind::AlbumForbidden,
+                Some(code::ALBUM_ENTRY_FORBIDDEN) => ErrorKind::AlbumEntryForbidden,
+                Some(code::SMART_ALBUM) => ErrorKind::SmartAlbum,
                 Some(code::INVALID_CAPTURE_TIME) => ErrorKind::ImplausibleTime,
                 Some(code::NO_CAPTURE_TIME) => ErrorKind::NoCaptureTime,
                 Some(code::SEARCH_DISABLED | code::SEARCH_NOT_READY | code::SEARCH_UNAVAILABLE) => {
@@ -297,6 +312,11 @@ mod tests {
         assert_eq!(api(409, code::TOO_MANY_PRESETS).kind(), ErrorKind::TooManyPresets);
         assert_eq!(api(404, code::EDIT_NOT_FOUND).kind(), ErrorKind::UndoGone);
         assert_eq!(api(404, code::PHOTO_EDIT_NOT_FOUND).kind(), ErrorKind::UndoGone);
+        assert_eq!(api(404, code::ALBUM_CHANGE_NOT_FOUND).kind(), ErrorKind::UndoGone);
+        assert_eq!(api(404, code::ALBUM_NOT_FOUND).kind(), ErrorKind::AlbumGone);
+        assert_eq!(api(403, code::ALBUM_FORBIDDEN).kind(), ErrorKind::AlbumForbidden);
+        assert_eq!(api(403, code::ALBUM_ENTRY_FORBIDDEN).kind(), ErrorKind::AlbumEntryForbidden);
+        assert_eq!(api(409, code::SMART_ALBUM).kind(), ErrorKind::SmartAlbum);
         assert_eq!(api(409, code::SEARCH_DISABLED).kind(), ErrorKind::SearchUnavailable);
         assert_eq!(api(409, code::SEARCH_NOT_READY).kind(), ErrorKind::SearchUnavailable);
         // Not offline: the server is there, its model is not.

@@ -1,11 +1,14 @@
 //! What the store knows of albums.
 
 use std::cmp::Reverse;
+use std::collections::HashSet;
 
 use rusqlite::{Connection, OptionalExtension, params};
+use uuid::Uuid;
 
-use super::entries::{BEYOND_SYNC, NOT_SYNCED, SEEN_THROUGH, seen_columns, seen_key};
-use super::{COLUMNS, Store, asset_row, lock};
+use super::entries::{BEYOND_SYNC, ENTRY_KEYS, NOT_SYNCED, SEEN_THROUGH, seen_columns, seen_key};
+use super::{COLUMNS, Store, asset_row, insert_change, lock};
+use crate::changes::AlbumUndo;
 use crate::error::Result;
 use crate::model::{AlbumOrder, AlbumRole, AlbumSummary, AssetRow, flags};
 
@@ -46,6 +49,42 @@ impl AlbumOrder {
             Self::Newest => "local_time DESC, key DESC",
             Self::Added => "place IS NOT NULL, place, added_at IS NOT NULL, added_at DESC, key DESC",
         }
+    }
+}
+
+impl Store {
+    /// Adds the assets with these keys to an album, or takes them out, and queues that in parts of at most `most`.
+    /// Returns what takes it back, the last first; nothing for those it left as they were.
+    pub fn enqueue_in_album(&self, album: &str, keys: &[i64], adds: bool, most: usize) -> Result<Vec<AlbumUndo>> {
+        let mut connection = lock(&self.writer);
+        let transaction = connection.transaction()?;
+        let shown: HashSet<String> = transaction
+            .prepare_cached(&format!(
+                "SELECT asset_id FROM ({}) UNION SELECT o.asset_id FROM online_entries o WHERE {SEEN_THROUGH}",
+                members()
+            ))?
+            .query_map([album], |row| row.get(0))?
+            .collect::<rusqlite::Result<_>>()?;
+        let mut ids = Vec::new();
+        for key in keys {
+            let id: Option<String> = transaction
+                .prepare_cached(
+                    "SELECT id FROM assets WHERE key = ?1
+                     UNION ALL SELECT asset_id FROM online_entries WHERE number = ?1 - ?2 AND album_id = ?3",
+                )?
+                .query_row(params![key, ENTRY_KEYS, album], |row| row.get(0))
+                .optional()?;
+            ids.extend(id.filter(|id| shown.contains(id) != adds));
+        }
+        let mut undo = Vec::new();
+        for part in ids.chunks(most) {
+            let part = AlbumUndo { command: Uuid::now_v7(), album: album.to_owned(), added: adds, ids: part.to_vec() };
+            insert_change(&transaction, &part.clone().change(), Some(part.command))?;
+            undo.push(part);
+        }
+        transaction.commit()?;
+        undo.reverse();
+        Ok(undo)
     }
 }
 

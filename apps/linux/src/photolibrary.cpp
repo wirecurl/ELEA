@@ -185,6 +185,14 @@ PhotoLibrary::Problem toProblem(elea::bridge::ErrorKind kind)
         return PhotoLibrary::Problem::TimedOut;
     case elea::bridge::ErrorKind::SearchUnavailable:
         return PhotoLibrary::Problem::SearchUnavailable;
+    case ErrorKind::AlbumGone:
+        return PhotoLibrary::Problem::AlbumGone;
+    case ErrorKind::AlbumForbidden:
+        return PhotoLibrary::Problem::AlbumForbidden;
+    case ErrorKind::AlbumEntryForbidden:
+        return PhotoLibrary::Problem::AlbumEntryForbidden;
+    case ErrorKind::SmartAlbum:
+        return PhotoLibrary::Problem::SmartAlbum;
     case ErrorKind::Other:
         break;
     }
@@ -719,12 +727,17 @@ void PhotoLibrary::emptyTrash()
 
 void PhotoLibrary::addToAlbum(const QString &albumId, const QList<qint64> &keys)
 {
-    report(m_bridge->add_to_album(toRust(albumId.toUtf8()), toRust(toKeys(keys))));
+    reportFiled(albumId, true, m_bridge->add_to_album(toRust(albumId.toUtf8()), toRust(toKeys(keys))));
 }
 
 void PhotoLibrary::removeFromAlbum(const QString &albumId, const QList<qint64> &keys)
 {
-    report(m_bridge->remove_from_album(toRust(albumId.toUtf8()), toRust(toKeys(keys))));
+    reportFiled(albumId, false, m_bridge->remove_from_album(toRust(albumId.toUtf8()), toRust(toKeys(keys))));
+}
+
+void PhotoLibrary::undoInAlbum(const QString &undo)
+{
+    report(m_bridge->undo_in_album(toRust(undo.toUtf8())));
 }
 
 void PhotoLibrary::setAlbumOrder(const QString &albumId, AlbumOrder order)
@@ -893,6 +906,17 @@ QVariant PhotoLibrary::reportEdited(const elea::bridge::PhotosEdited &edited)
         return QVariantMap{{u"count"_s, edited.count}, {u"undo"_s, toQString(edited.undo)}};
     emit changeFailed(toProblem(edited.error), toQString(edited.message));
     return {};
+}
+
+void PhotoLibrary::reportFiled(const QString &albumId, bool added, const elea::bridge::AlbumChanged &changed)
+{
+    if (changed.error != elea::bridge::ErrorKind::None) {
+        emit changeFailed(toProblem(changed.error), toQString(changed.message));
+        return;
+    }
+    const QVariantList known = albums();
+    const auto album = std::ranges::find(known, albumId, [](const QVariant &entry) { return entry.toMap()[u"id"_s].toString(); });
+    emit filed(album != known.end() ? album->toMap()[u"name"_s].toString() : QString(), added, int(changed.count), toQString(changed.undo));
 }
 
 void PhotoLibrary::readQueue()
@@ -1099,6 +1123,14 @@ QString PhotoLibrary::describe(Problem problem)
         return tr("The browser didn’t answer in time. Try again.");
     case Problem::SearchUnavailable:
         return tr("Smart search is turned off on the server or isn’t ready yet. An admin can check it in the administration of the web app.");
+    case Problem::AlbumGone:
+        return tr("This album no longer exists, or is no longer shared with you.");
+    case Problem::AlbumForbidden:
+        return tr("This album belongs to somebody else, who decides what you can do in it.");
+    case Problem::AlbumEntryForbidden:
+        return tr("Only the album’s owner and whoever added a photo can take it out.");
+    case Problem::SmartAlbum:
+        return tr("A smart album fills itself; nothing can be added to it or taken out by hand.");
     case Problem::Other:
         break;
     }

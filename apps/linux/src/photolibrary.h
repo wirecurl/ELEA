@@ -143,6 +143,10 @@ public:
         Cancelled,
         TimedOut,
         SearchUnavailable,
+        AlbumGone,
+        AlbumForbidden,
+        AlbumEntryForbidden,
+        SmartAlbum,
         Other
     };
     Q_ENUM(Problem)
@@ -176,6 +180,8 @@ public:
     bool report(const elea::bridge::Outcome &outcome);
     // The same for a change of edits; {count, undo} as turn() returns it.
     QVariant reportEdited(const elea::bridge::PhotosEdited &edited);
+    // The same for photos of an album; filed() tells what came of it.
+    void reportFiled(const QString &albumId, bool added, const elea::bridge::AlbumChanged &changed);
 
     // Whose an album is, who else sees it, that it fills itself and whether its criteria need a look.
     static QStringList aboutAlbum(const elea::bridge::AlbumSummary &album);
@@ -254,8 +260,11 @@ public:
     Q_INVOKABLE void deletePermanently(const QList<qint64> &keys);
     // Only once the user confirmed it.
     Q_INVOKABLE void emptyTrash();
+    // Told by filed().
     Q_INVOKABLE void addToAlbum(const QString &albumId, const QList<qint64> &keys);
     Q_INVOKABLE void removeFromAlbum(const QString &albumId, const QList<qint64> &keys);
+    // Takes back what filed() told about.
+    Q_INVOKABLE void undoInAlbum(const QString &undo);
     // On this computer alone; for the albums of an Elea account.
     Q_INVOKABLE void setAlbumOrder(const QString &albumId, PhotoLibrary::AlbumOrder order);
     Q_INVOKABLE void setDescription(qint64 key, const QString &description);
@@ -307,6 +316,9 @@ signals:
     void photosLeftOut(int count);
     // keys are the assets that were not there already, as qint64; reversible when the user can move all of them back.
     void moved(const QVariantList &keys, bool shared, bool reversible);
+    // So many photos were added to the album of this name, or taken out of it; none when all were as wanted already.
+    // undo is what undoInAlbum() takes.
+    void filed(const QString &album, bool added, int count, const QString &undo);
     void noticesChanged();
     void deviceRetired(const QString &name);
     void savingNoticesChanged();
