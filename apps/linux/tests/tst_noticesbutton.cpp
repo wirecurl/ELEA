@@ -132,9 +132,12 @@ private slots:
         QCOMPARE(shown.count(u"Something is wrong"_s), 2);
         QCOMPARE(shown.count(u"This is why. Look there."_s), 2);
         QVERIFY2(shown.contains(u"Ben put 3 of your photo(s) in the trash"_s), qPrintable(shown.join(u'|')));
-        QCOMPARE(shown.count(u"Restore"_s) + shown.count(u"Show in Trash"_s), 0);
+        QCOMPARE(shown.count(u"Restore"_s), 0);
+        QVERIFY(!button(u"Show in Trash"_s)->isVisible());
         QCOMPARE(shown.count(u"No Longer Used"_s), 1);
-        QCOMPARE(shown.count(u"Mark as Seen"_s), 2);
+        QCOMPARE(std::ranges::count_if(below(content()), [](const QQuickItem *item) {
+            return item->isVisible() && item->property("tip") == u"Mark as Seen"_s;
+        }), 2);
 
         QSignalSpy marked(m_button, SIGNAL(markSeen(QString)));
         click(button(u"Mark as Seen"_s));
@@ -196,8 +199,9 @@ private slots:
         QTRY_VERIFY(popup()->property("opened").toBool());
 
         QTest::keyClick(m_window.get(), Qt::Key_Tab);
-        QTRY_VERIFY(button(u"Restore"_s)->hasActiveFocus());
+        QTRY_VERIFY(button(u"Show in Trash"_s)->hasActiveFocus());
         QTest::keyClick(m_window.get(), Qt::Key_Tab);
+        QVERIFY(button(u"Restore"_s)->hasActiveFocus());
         QTest::keyClick(m_window.get(), Qt::Key_Tab);
         QVERIFY(button(u"Mark as Seen"_s)->hasActiveFocus());
         QSignalSpy marked(m_button, SIGNAL(markSeen(QString)));
@@ -276,11 +280,12 @@ private:
 
     QStringList visibleTexts() const { return texts(content()); }
 
-    // The button in the popup that says `text`, visible or not.
+    // The button in the popup that says `text`, or whose tip does, visible or not.
     QQuickItem *button(const QString &text) const
     {
         for (QQuickItem *item : below(content())) {
-            if (item->inherits("QQuickAbstractButton") && item->property("text").toString() == text)
+            if (item->inherits("QQuickAbstractButton")
+                && (item->property("text").toString() == text || item->property("tip").toString() == text))
                 return item;
         }
         qFatal("No button says %s", qPrintable(text));

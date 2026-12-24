@@ -179,7 +179,7 @@ IconButton {
                         spacing: 6
 
                         Label {
-                            width: parent.width
+                            width: parent.width - (seen.visible ? seen.width : 0)
                             wrapMode: Text.Wrap
                             text: entry.worded ? entry.modelData.title
                                   : entry.modelData.people > 1
@@ -216,38 +216,65 @@ IconButton {
                             font.pixelSize: 13
                         }
 
-                        Row {
+                        AbstractButton {
+                            id: pictures
                             visible: entry.inTrash > 0
-                            spacing: 6
+                            hoverEnabled: true
+                            focusPolicy: Qt.TabFocus
+                            text: qsTr("Show in Trash")
+                            ToolTip.text: text
+                            ToolTip.visible: hovered
+                            ToolTip.delay: 700
+                            onClicked: {
+                                popup.close()
+                                root.showInTrash(entry.modelData.id)
+                            }
 
-                            Repeater {
-                                model: entry.previews
+                            contentItem: Row {
+                                spacing: 6
 
-                                RoundedImage {
-                                    required property var modelData
+                                Repeater {
+                                    model: entry.previews
+
+                                    RoundedImage {
+                                        required property var modelData
+                                        width: 44
+                                        height: 44
+                                        radius: 8
+                                        source: Library.imageSource(modelData, "regular")
+                                        sourceSize: Qt.size(88, 88)
+                                    }
+                                }
+                                Rectangle {
+                                    visible: entry.more > 0
                                     width: 44
                                     height: 44
                                     radius: 8
-                                    source: Library.imageSource(modelData, "regular")
-                                    sourceSize: Qt.size(88, 88)
+                                    color: Theme.control
+                                    Accessible.name: qsTr("%Ln more", "", entry.more)
+
+                                    Label {
+                                        anchors.centerIn: parent
+                                        text: qsTr("+%L1").arg(entry.more)
+                                        color: Theme.secondaryText
+                                        font.pixelSize: 12
+                                        font.weight: Font.DemiBold
+                                    }
+                                }
+                                Image {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    source: Theme.icon("next")
+                                    sourceSize: Qt.size(16, 16)
+                                    opacity: Theme.secondaryText.a
                                 }
                             }
-
-                            Rectangle {
-                                visible: entry.more > 0
-                                width: 44
-                                height: 44
-                                radius: 8
-                                color: Theme.control
-                                Accessible.name: qsTr("%Ln more", "", entry.more)
-
-                                Label {
-                                    anchors.centerIn: parent
-                                    text: qsTr("+%L1").arg(entry.more)
-                                    color: Theme.secondaryText
-                                    font.pixelSize: 12
-                                    font.weight: Font.DemiBold
-                                }
+                            background: Rectangle {
+                                anchors.fill: parent
+                                anchors.margins: -4
+                                radius: 12
+                                color: pictures.down ? Theme.controlPressed : pictures.hovered ? Theme.controlHover : "transparent"
+                                border.width: pictures.visualFocus ? 2 : 0
+                                border.color: Theme.accent
                             }
                         }
 
@@ -263,17 +290,6 @@ IconButton {
                                 fill: Theme.control
                                 font.pixelSize: 13
                                 onClicked: root.restore(entry.modelData.keys)
-                            }
-                            IconButton {
-                                height: 32
-                                visible: entry.inTrash > 0
-                                text: qsTr("Show in Trash")
-                                fill: Theme.control
-                                font.pixelSize: 13
-                                onClicked: {
-                                    popup.close()
-                                    root.showInTrash(entry.modelData.id)
-                                }
                             }
                             IconButton {
                                 height: 32
@@ -299,15 +315,19 @@ IconButton {
                                     root.retireDevice(entry.modelData.deviceId, entry.modelData.device)
                                 }
                             }
-                            IconButton {
-                                height: 32
-                                visible: entry.attention
-                                enabled: !root.saving
-                                text: qsTr("Mark as Seen")
-                                font.pixelSize: 13
-                                onClicked: root.markSeen(entry.modelData.id)
-                            }
                         }
+                    }
+                    IconButton {
+                        id: seen
+                        anchors.right: parent.right
+                        anchors.rightMargin: 4
+                        y: 3
+                        height: 32
+                        visible: entry.attention
+                        enabled: !root.saving
+                        iconName: "check"
+                        tip: qsTr("Mark as Seen")
+                        onClicked: root.markSeen(entry.modelData.id)
                     }
                 }
             }
