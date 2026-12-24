@@ -17,6 +17,7 @@ import {
 import { createPortal } from 'react-dom'
 
 import { useHeaderSlots } from '@/components/header-slots'
+import { ActionAlert } from '@/components/action-alert'
 import { focusTile } from '@/components/grid/focus-tile'
 import { timelineShortcuts } from '@/components/grid/grid-shortcuts'
 import { TileContextMenu } from '@/components/grid/tile-context-menu'
@@ -27,7 +28,7 @@ import { AssetMenu } from '@/components/selection/asset-menu'
 import { GridSelectionBar } from '@/components/selection/grid-selection-bar'
 import { WaitingBar } from '@/components/selection/select-all'
 import { GridSlideshow } from '@/components/slideshow/grid-slideshow'
-import { Alert, AlertAction, AlertDescription } from '@/components/ui/alert'
+import { AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 
 import { SelectAllContext, useSelectAllKey } from '@/hooks/use-select-all'
@@ -743,14 +744,16 @@ export function TimelineGrid({
         style={{ top: y, height: last.y + last.height - y }}
       >
         <div className="pointer-events-auto sticky" style={{ top: placement.toolbar + metrics.gap }}>
-          <Alert variant="destructive">
-            <AlertDescription>{m.timeline_part_error()}</AlertDescription>
-            <AlertAction>
+          <ActionAlert
+            variant="destructive"
+            action={
               <Button variant="outline" size="sm" onClick={() => retry(key)}>
                 {m.error_retry()}
               </Button>
-            </AlertAction>
-          </Alert>
+            }
+          >
+            <AlertDescription>{m.timeline_part_error()}</AlertDescription>
+          </ActionAlert>
         </div>
       </div>,
     )

@@ -2,7 +2,8 @@ import { useQuery } from '@tanstack/react-query'
 import { Link, useLocation } from '@tanstack/react-router'
 import { MailIcon } from 'lucide-react'
 
-import { Alert, AlertAction, AlertDescription, AlertTitle } from '@/components/ui/alert'
+import { ActionAlert } from '@/components/action-alert'
+import { AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { librariesQuery, libraryInvitationsQuery, meQuery } from '@/lib/api/endpoints'
 import { m } from '@/paraglide/messages'
@@ -17,15 +18,18 @@ export function InvitationNotice() {
   const invitation = invitations?.find((entry) => entry.user.id === me?.id)
   if (onAccount || member !== false || !invitation) return null
   return (
-    <Alert role="status" className="mb-6">
-      <MailIcon />
-      <AlertTitle>{m.shared_notice_title()}</AlertTitle>
-      <AlertDescription>{m.shared_invited_you({ name: invitation.invitedBy.name })}</AlertDescription>
-      <AlertAction>
+    <ActionAlert
+      role="status"
+      className="mb-6"
+      action={
         <Button size="sm" variant="outline" nativeButton={false} render={<Link to="/account" />}>
           {m.shared_notice_show()}
         </Button>
-      </AlertAction>
-    </Alert>
+      }
+    >
+      <MailIcon />
+      <AlertTitle>{m.shared_notice_title()}</AlertTitle>
+      <AlertDescription>{m.shared_invited_you({ name: invitation.invitedBy.name })}</AlertDescription>
+    </ActionAlert>
   )
 }
