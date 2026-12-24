@@ -73,7 +73,8 @@ class PhotoLibrary : public QObject
     // count 0 on Immich, cover the face to pass to faceSource(), empty without one, and coverVersion changes with its
     // picture. Counting takes long in a large library, so the list follows a change a moment later.
     Q_PROPERTY(QVariantList people READ people NOTIFY peopleChanged)
-    // [{city, country, count, cover}], the most photographed first.
+    // [{city, name, country, cityNames, areaNames, count, cover}], the most photographed first: `city` tells a place
+    // apart, `name` is what it is called in the user's language, and the lists hold what to find it by.
     Q_PROPERTY(QVariantList places READ places NOTIFY changed)
     // [{id, kind, year, days, personName, count, cover}], the newest first: this day in earlier years of an Elea
     // library, the memories due that Immich put together;

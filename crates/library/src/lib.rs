@@ -38,10 +38,10 @@ pub use account::SystemSecrets;
 pub use edits::{EditStatus, EditSummary, Edited, Editor, EditorState, Grip, Originals, Ratio, Rect};
 pub use elea::browser::BrowserPages;
 pub use elea_immich::{AssetDetails, Location};
-pub use elea_protocol::FacePlace;
+pub use elea_protocol::{FacePlace, PlaceNames};
 pub use error::{Error, ErrorKind, Result};
 pub use model::{
-    Account, AlbumSummary, Alert, AlertSubject, AlikePeople, AssetOrigin, AssetRow, CaptureTimes, Corrected,
+    Account, AlbumSummary, Alert, AlertSubject, AlikePeople, AssetOrigin, AssetRow, CaptureTimes, CityNames, Corrected,
     Correction, Details, Face, FaceChoice, FacePerson, FaceSuggestion, FoundPlace, Household, Image, ImageSize,
     Invitation, LibraryFilter, Member, MemoryKind, MemorySummary, Moment, Moved, Notice, Notices, PeopleStatus,
     PeopleSuggestions, Person, PersonSummary, PhotoFaces, PlaceSummary, Queue, Rendition, Scope, ServerKind,
@@ -682,7 +682,7 @@ impl Library {
     }
 
     /// The city where the asset was taken, if the server could name it.
-    pub fn place(&self, key: i64) -> Result<Option<String>> {
+    pub fn place(&self, key: i64) -> Result<Option<CityNames>> {
         self.inner.store.place(key)
     }
 
@@ -696,6 +696,7 @@ impl Library {
                 let asset = self.inner.runtime.block_on(client.asset(&id))?;
                 Details {
                     asset,
+                    german_place: None,
                     suggestions: Vec::new(),
                     drawn: Vec::new(),
                     original_time: None,
@@ -989,6 +990,7 @@ fn elea_details(asset: elea_protocol::Asset, answered: &Answered) -> Details {
     let position =
         |at: elea_protocol::Coordinates| elea_immich::Location { latitude: at.latitude, longitude: at.longitude };
     let original_location = asset.location_correction.map(|correction| correction.original.map(position));
+    let german_place = asset.place.as_ref().and_then(|place| place.de.clone());
     let primary = asset.resources.iter().find(|resource| resource.id == asset.primary_resource_id);
     let asset = AssetDetails {
         id: asset.id.to_string(),
@@ -1014,7 +1016,7 @@ fn elea_details(asset: elea_protocol::Asset, answered: &Answered) -> Details {
         time_zone: None,
         people: Vec::new(),
     };
-    Details { asset, suggestions, drawn, original_time, original_location }
+    Details { asset, german_place, suggestions, drawn, original_time, original_location }
 }
 
 /// Reads the library from the server in the background, unless nobody is signed in or the server signed the install

@@ -175,7 +175,7 @@ void AssetInfo::fetch()
     const qint64 key = m_key;
     const quint64 generation = m_generation;
     library->workers().start([bridge, library, self, key, generation] {
-        auto result = std::make_shared<elea::bridge::DetailsResult>(bridge->details(key));
+        auto result = std::make_shared<elea::bridge::DetailsResult>(bridge->details(key, namesInGerman()));
         // The library outlives its workers; this object may not.
         QMetaObject::invokeMethod(
             library, [self, result, generation] {

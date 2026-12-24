@@ -8,21 +8,21 @@ using namespace Qt::StringLiterals;
 
 namespace {
 
-QVariantMap place(const QString &city, int count, qint64 cover, double latitude, double longitude)
+QVariantMap place(const QString &name, int count, qint64 cover, double latitude, double longitude)
 {
-    return {{u"city"_s, city}, {u"count"_s, count}, {u"cover"_s, cover}, {u"latitude"_s, latitude}, {u"longitude"_s, longitude}};
+    return {{u"city"_s, u"key of "_s + name}, {u"name"_s, name}, {u"count"_s, count}, {u"cover"_s, cover}, {u"latitude"_s, latitude}, {u"longitude"_s, longitude}};
 }
 
-QVariantMap unlocated(const QString &city, int count)
+QVariantMap unlocated(const QString &name, int count)
 {
-    return {{u"city"_s, city}, {u"count"_s, count}, {u"cover"_s, 99}};
+    return {{u"name"_s, name}, {u"count"_s, count}, {u"cover"_s, 99}};
 }
 
-QStringList cities(const QVariantList &clusters)
+QStringList names(const QVariantList &clusters)
 {
     QStringList result;
     for (const QVariant &cluster : clusters)
-        result.append(cluster.toMap().value(u"cities"_s).toStringList().join(u'+'));
+        result.append(cluster.toMap().value(u"names"_s).toStringList().join(u'+'));
     return result;
 }
 
@@ -42,11 +42,11 @@ private slots:
         PlaceClusters clusters;
         clusters.setPlaces({esslingen, lisbon, stuttgart});
         clusters.setZoomLevel(4);
-        QCOMPARE(cities(clusters.clusters()), (QStringList{u"Stuttgart+Esslingen"_s, u"Lisbon"_s}));
+        QCOMPARE(names(clusters.clusters()), (QStringList{u"Stuttgart+Esslingen"_s, u"Lisbon"_s}));
         clusters.setZoomLevel(14);
-        QCOMPARE(cities(clusters.clusters()), (QStringList{u"Stuttgart"_s, u"Esslingen"_s, u"Lisbon"_s}));
+        QCOMPARE(names(clusters.clusters()), (QStringList{u"Stuttgart"_s, u"Esslingen"_s, u"Lisbon"_s}));
         clusters.setZoomLevel(0);
-        QCOMPARE(cities(clusters.clusters()), QStringList{u"Stuttgart+Esslingen+Lisbon"_s});
+        QCOMPARE(names(clusters.clusters()), QStringList{u"Stuttgart+Esslingen+Lisbon"_s});
     }
 
     void showsTheMostPhotographedPlace()
@@ -57,6 +57,7 @@ private slots:
         const QVariantMap cluster = clusters.clusters().value(0).toMap();
         QCOMPARE(cluster.value(u"count"_s).toInt(), 40);
         QCOMPARE(cluster.value(u"cover"_s).toLongLong(), 2);
+        QCOMPARE(cluster.value(u"city"_s).toString(), u"key of Stuttgart"_s);
         QCOMPARE(cluster.value(u"coordinate"_s).value<QGeoCoordinate>(), QGeoCoordinate(48.78, 9.18));
         const auto region = cluster.value(u"region"_s).value<QGeoRectangle>();
         QVERIFY(region.contains(QGeoCoordinate(48.74, 9.31)));
@@ -68,14 +69,14 @@ private slots:
         PlaceClusters clusters;
         clusters.setPlaces({place(u"East"_s, 2, 1, -16.5, 179.99), place(u"West"_s, 1, 2, -16.5, -179.99)});
         clusters.setZoomLevel(10);
-        QCOMPARE(cities(clusters.clusters()), QStringList{u"East+West"_s});
+        QCOMPARE(names(clusters.clusters()), QStringList{u"East+West"_s});
     }
 
     void leavesOutPlacesWithoutALocation()
     {
         PlaceClusters clusters;
         clusters.setPlaces({unlocated(u"Nowhere"_s, 100), lisbon});
-        QCOMPARE(cities(clusters.clusters()), QStringList{u"Lisbon"_s});
+        QCOMPARE(names(clusters.clusters()), QStringList{u"Lisbon"_s});
         QVERIFY(clusters.region().contains(QGeoCoordinate(38.72, -9.14)));
 
         clusters.setPlaces({unlocated(u"Nowhere"_s, 100)});

@@ -51,7 +51,7 @@ CollectionPage {
         tiles: Library.mapTiles()
         // The library keeps those of an Elea account, so signing out removes them.
         emptyCache: root.onElea ? Library.emptyMapCache : ""
-        onPlaceChosen: city => root.opened(Assets.Place, city, city)
+        onPlaceChosen: (city, name) => root.opened(Assets.Place, city, name)
     }
 
     delegate: Card {
@@ -59,9 +59,9 @@ CollectionPage {
         required property var modelData
         width: GridView.view.cellWidth
         source: Library.imageSource(place.modelData.cover, "large")
-        caption: place.modelData.city
+        caption: place.modelData.name
         detail: [place.modelData.country, qsTr("%Ln item(s)", "", place.modelData.count)].filter(part => part !== "").join("  ·  ")
-        onClicked: root.opened(Assets.Place, place.modelData.city, place.modelData.city)
+        onClicked: root.opened(Assets.Place, place.modelData.city, place.modelData.name)
     }
 
     footer: Item {

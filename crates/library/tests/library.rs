@@ -106,7 +106,7 @@ fn signs_in_reads_the_library_and_caches_images() {
     let rows = library.timeline(&Scope::Library).expect("timeline");
     assert_eq!(rows.len(), 1);
     assert_eq!(library.asset_id(rows[0].key).expect("id"), ASSET);
-    assert_eq!(library.place(rows[0].key).expect("place").as_deref(), Some("Esslingen"));
+    assert_eq!(library.place(rows[0].key).expect("place").map(|names| names.city).as_deref(), Some("Esslingen"));
 
     let details = library.details(rows[0].key).expect("details").asset;
     assert_eq!(details.file_name, "IMG_0001.HEIC");

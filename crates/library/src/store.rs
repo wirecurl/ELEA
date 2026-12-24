@@ -5,14 +5,15 @@ use std::sync::atomic::{AtomicI64, Ordering};
 
 use base64ct::{Base64, Encoding};
 use elea_immich::{Album, AssetKind, Location, Memory, Person, TimelineAsset, Visibility};
+use elea_protocol::PlaceNames;
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
 use uuid::Uuid;
 
 use crate::changes::{Change, Undo};
 use crate::error::{Error, Result};
 use crate::model::{
-    AlbumSummary, AssetOrigin, AssetRow, LibraryFilter, Member, MemoryKind, MemorySummary, Moved, PlaceSummary, Scope,
-    SharedLibrary, Whereabouts, flags,
+    AlbumSummary, AssetOrigin, AssetRow, CityNames, LibraryFilter, Member, MemoryKind, MemorySummary, Moved,
+    PlaceSummary, Scope, SharedLibrary, Whereabouts, flags,
 };
 
 mod captures;
@@ -376,6 +377,17 @@ const MIGRATIONS: &[&str] = &[
     ALTER TABLE assets ADD COLUMN untouched_id TEXT;
     ALTER TABLE assets ADD COLUMN untouched_type TEXT;
     CREATE INDEX assets_edited_here ON assets (id) WHERE edit IS NOT server_edit;
+
+    -- The sync left them out until now, so the next one brings everything again.
+    DELETE FROM resync_seen;
+    UPDATE sync_state SET cursor = NULL, resyncing = 1;
+",
+    r"
+    -- The region of the city, and what both are called in German where either has another name there. Places are told
+    -- apart by city alone.
+    ALTER TABLE assets ADD COLUMN region TEXT;
+    ALTER TABLE assets ADD COLUMN city_de TEXT;
+    ALTER TABLE assets ADD COLUMN region_de TEXT;
 
     -- The sync left them out until now, so the next one brings everything again.
     DELETE FROM resync_seen;
@@ -928,8 +940,9 @@ impl Store {
             *newest = if *count == 0 { this } else { this.max(*newest) };
             *count += 1;
         }
-        let mut cover = connection
-            .prepare_cached("SELECT country, country_code, latitude, longitude FROM assets WHERE key = ?1")?;
+        let mut cover = connection.prepare_cached(
+            "SELECT country, country_code, latitude, longitude, region, city_de, region_de FROM assets WHERE key = ?1",
+        )?;
         let mut places = cities
             .into_iter()
             .map(|(city, (count, (_, key)))| {
@@ -940,6 +953,8 @@ impl Store {
                     };
                     Ok(PlaceSummary {
                         city,
+                        region: row.get(4)?,
+                        german: german(row, 5)?,
                         country: row.get(0)?,
                         country_code: row.get(1)?,
                         count,
@@ -986,14 +1001,18 @@ impl Store {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
-    pub fn place(&self, key: i64) -> Result<Option<String>> {
+    pub fn place(&self, key: i64) -> Result<Option<CityNames>> {
         let connection = lock(&self.reader);
-        Ok(connection
-            .prepare_cached("SELECT city FROM assets WHERE key = ?1")?
-            .query_row([key], |row| row.get(0))
-            .optional()?
-            .flatten())
+        let mut statement =
+            connection.prepare_cached("SELECT city, city_de FROM assets WHERE key = ?1 AND city IS NOT NULL")?;
+        Ok(statement.query_row([key], |row| Ok(CityNames { city: row.get(0)?, german: row.get(1)? })).optional()?)
     }
+}
+
+/// The German names of a place, the city in the column `index` and the region in the next.
+fn german(row: &rusqlite::Row<'_>, index: usize) -> rusqlite::Result<Option<PlaceNames>> {
+    let city: Option<String> = row.get(index)?;
+    city.map(|city| Ok(PlaceNames { city, region: row.get(index + 1)? })).transpose()
 }
 
 /// A row as [`COLUMNS`] reads it.
@@ -1748,7 +1767,7 @@ mod tests {
 
     #[test]
     fn syncs_from_the_start_again_after_learning_more_of_the_assets() {
-        for version in [5_u8, 8, 9, 10, 11, 12, 13] {
+        for version in [5_u8, 8, 9, 10, 11, 12, 13, 14, 15] {
             let directory = tempfile::tempdir().expect("temp dir");
             let path = directory.path().join("library.sqlite3");
             {

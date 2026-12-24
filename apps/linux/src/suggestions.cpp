@@ -35,6 +35,25 @@ QVariantList matching(const QVariantList &items, const QString &field, const QSt
     return found;
 }
 
+// Those whose city is called so in any language, then those in a region or country that is.
+QVariantList placesMatching(const QVariantList &places, const QString &query)
+{
+    const auto isCalled = [&](const QVariant &place, const QString &names) {
+        return std::ranges::any_of(place.toMap().value(names).toStringList(),
+                                   [&](const QString &name) { return Suggestions::matches(name, query); });
+    };
+    QVariantList found;
+    for (const QString &names : {u"cityNames"_s, u"areaNames"_s}) {
+        for (const QVariant &place : places) {
+            if (found.size() == kPlaces)
+                return found;
+            if (isCalled(place, names) && !found.contains(place))
+                found.append(place);
+        }
+    }
+    return found;
+}
+
 } // namespace
 
 Suggestions::Suggestions(QObject *parent)
@@ -121,7 +140,7 @@ QVariantList Suggestions::albums() const
 void Suggestions::update()
 {
     m_people = matching(m_allPeople, u"name"_s, m_query, kPeople);
-    m_places = matching(m_allPlaces, u"city"_s, m_query, kPlaces);
+    m_places = placesMatching(m_allPlaces, m_query);
     m_albums = matching(m_allAlbums, u"name"_s, m_query, kAlbums);
     emit changed();
 }

@@ -194,7 +194,7 @@ fn a_corrected_location_brings_its_place() {
     let photos = [server.upload_at(&anna, 1, 48.137, 11.575), server.upload(&anna, 2)];
     let device = Device::new(&server, &anna, 2);
     let [munich, nowhere] = device.keys(photos);
-    let place = |library: &Library, key| library.place(key).expect("place").unwrap_or_default();
+    let place = |library: &Library, key| library.place(key).expect("place").map(|names| names.city).unwrap_or_default();
     device.until(|library| place(library, munich) == "Munich");
 
     let found = device.library.find_places(" basel ").expect("found");

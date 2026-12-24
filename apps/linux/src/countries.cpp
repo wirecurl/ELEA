@@ -20,3 +20,8 @@ QString countryName(const QString &code, const QLocale &locale)
         return code;
     return QString::fromUtf16(name.data(), length);
 }
+
+bool namesInGerman(const QLocale &locale)
+{
+    return locale.language() == QLocale::German;
+}

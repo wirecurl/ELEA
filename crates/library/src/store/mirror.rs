@@ -367,6 +367,7 @@ fn put_asset(transaction: &Transaction<'_>, asset: &AssetSummary, edit: Option<&
     };
     // The sync carries the place, not where exactly the asset was taken, so it stands where the place is.
     let place = asset.place.as_ref();
+    let german = place.and_then(|place| place.de.as_ref());
     let geometry = asset.edit.as_ref().and_then(|edit| edit.rendering.as_ref()?.geometry_id);
     let state = asset.edit.as_ref().map(|edit| match edit.state {
         EditState::Pending => "pending",
@@ -383,10 +384,10 @@ fn put_asset(transaction: &Transaction<'_>, asset: &AssetSummary, edit: Option<&
                 primary_resource_id, city, country_code, latitude, longitude, server_library_id, is_dated, taken_nanos,
                 server_is_favorite, server_visibility, server_is_trashed, geometry_id, server_ratio, edit, server_edit,
                 drawn_edit, rendering_id, edit_state, file_width, file_height, file_thumbhash, made, file_id,
-                untouched_id, untouched_type, key)
+                untouched_id, untouched_type, region, city_de, region_de, key)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21,
                 ?15, ?22, ?23, ?11, ?12, ?13, ?24, ?25, ?26, ?26, ?27, ?28, ?29, ?30, ?31, ?32, ?33,
-                ?34, ?35, ?36,
+                ?34, ?35, ?36, ?37, ?38, ?39,
                 IFNULL((SELECT key FROM departed WHERE id = ?1 AND key NOT IN (SELECT key FROM assets)), {FIRST_KEY}))
              ON CONFLICT (id) DO UPDATE SET owner_id = excluded.owner_id, taken_at = excluded.taken_at,
                 utc_offset = excluded.utc_offset, uploaded_at = excluded.uploaded_at, ratio = excluded.ratio,
@@ -405,7 +406,8 @@ fn put_asset(transaction: &Transaction<'_>, asset: &AssetSummary, edit: Option<&
                 rendering_id = excluded.rendering_id, edit_state = excluded.edit_state,
                 file_width = excluded.file_width, file_height = excluded.file_height,
                 file_thumbhash = excluded.file_thumbhash, made = excluded.made,
-                file_id = excluded.file_id, untouched_id = excluded.untouched_id, untouched_type = excluded.untouched_type",
+                file_id = excluded.file_id, untouched_id = excluded.untouched_id, untouched_type = excluded.untouched_type,
+                region = excluded.region, city_de = excluded.city_de, region_de = excluded.region_de",
         ))?
         .execute(params![
             id,
@@ -444,6 +446,9 @@ fn put_asset(transaction: &Transaction<'_>, asset: &AssetSummary, edit: Option<&
             file.map(|file| file.id.to_string()),
             untouched.map(|file| file.id.to_string()),
             untouched.map(|file| file.mime_type.as_deref().unwrap_or_default()),
+            place.map(|place| &place.region),
+            german.map(|names| &names.city),
+            german.map(|names| &names.region),
         ])?;
     put_resources(transaction, &id, &asset.resources)
 }

@@ -1,4 +1,4 @@
-use elea_protocol::FacePlace;
+use elea_protocol::{FacePlace, PlaceNames};
 
 use crate::error::ErrorKind;
 
@@ -260,6 +260,8 @@ pub struct AlikePeople {
 #[derive(Debug, Clone)]
 pub struct Details {
     pub asset: elea_immich::AssetDetails,
+    /// What city and region of an Elea asset are called in German, unless that is the same.
+    pub german_place: Option<PlaceNames>,
     /// Of an Elea asset.
     pub suggestions: Vec<FaceSuggestion>,
     /// Of an Elea asset, the faces whose frame a user drew.
@@ -326,6 +328,8 @@ pub struct Corrected {
 pub struct FoundPlace {
     pub city: String,
     pub region: Option<String>,
+    /// Missing when both have no other name in German.
+    pub german: Option<PlaceNames>,
     /// As its ISO 3166 code.
     pub country_code: String,
     pub location: elea_immich::Location,
@@ -347,9 +351,20 @@ pub struct FacePerson {
     pub name: String,
 }
 
+/// A city, and what it is called in German when the server says so.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CityNames {
+    pub city: String,
+    pub german: Option<String>,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct PlaceSummary {
+    /// What tells the place apart, too.
     pub city: String,
+    /// Only an Elea server names it, as well as what both are called in German where that differs.
+    pub region: Option<String>,
+    pub german: Option<PlaceNames>,
     pub country: Option<String>,
     /// The country as its ISO 3166 code, as an Elea server sends it instead of the name.
     pub country_code: Option<String>,

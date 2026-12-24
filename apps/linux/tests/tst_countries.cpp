@@ -19,6 +19,13 @@ private slots:
         QCOMPARE(countryName(u"XK"_s, english), u"Kosovo"_s);
     }
 
+    void namesPlacesInGermanWhereverGermanIsSpoken()
+    {
+        QVERIFY(namesInGerman(QLocale(QLocale::German, QLocale::Switzerland)));
+        QVERIFY(!namesInGerman(QLocale(QLocale::English, QLocale::Germany)));
+        QVERIFY(!namesInGerman(QLocale::c()));
+    }
+
     void keepsWhatNamesNoCountry()
     {
         const QLocale english(QLocale::English, QLocale::UnitedKingdom);

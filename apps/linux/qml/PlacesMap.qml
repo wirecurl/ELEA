@@ -20,7 +20,7 @@ Item {
     property bool fromGeoNames: false
     property bool fitted: false
 
-    signal placeChosen(string city)
+    signal placeChosen(string city, string name)
 
     function fit() {
         if (fitted || !located || !map.mapReady || map.width <= 0 || map.height <= 0)
@@ -30,8 +30,8 @@ Item {
     }
 
     function choose(cluster) {
-        if (cluster.cities.length === 1 || map.zoomLevel >= map.maximumZoomLevel - 1)
-            root.placeChosen(cluster.cities[0])
+        if (cluster.names.length === 1 || map.zoomLevel >= map.maximumZoomLevel - 1)
+            root.placeChosen(cluster.city, cluster.names[0])
         else
             map.flyTo(cluster.region, 120)
     }
@@ -77,9 +77,9 @@ Item {
                 Accessible.name: button.ToolTip.text
                 ToolTip.visible: button.hovered
                 ToolTip.delay: 400
-                ToolTip.text: pin.modelData.cities.length > 3
-                              ? qsTr("%1 and %Ln more", "", pin.modelData.cities.length - 3).arg(pin.modelData.cities.slice(0, 3).join(", "))
-                              : pin.modelData.cities.join(", ")
+                ToolTip.text: pin.modelData.names.length > 3
+                              ? qsTr("%1 and %Ln more", "", pin.modelData.names.length - 3).arg(pin.modelData.names.slice(0, 3).join(", "))
+                              : pin.modelData.names.join(", ")
                 onClicked: root.choose(pin.modelData)
 
                 contentItem: Item {

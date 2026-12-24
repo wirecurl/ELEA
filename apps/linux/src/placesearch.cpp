@@ -69,7 +69,7 @@ void PlaceSearch::search()
     PhotoLibrary *library = m_library;
     library->workers().start([bridge, library, self = QPointer<PlaceSearch>(this), name = m_text.toUtf8(),
                               generation = m_generation] {
-        auto result = std::make_shared<elea::bridge::PlacesResult>(bridge->find_places(toRust(name)));
+        auto result = std::make_shared<elea::bridge::PlacesResult>(bridge->find_places(toRust(name), namesInGerman()));
         // The library outlives its workers; this object may not.
         QMetaObject::invokeMethod(
             library, [self, result, generation] {

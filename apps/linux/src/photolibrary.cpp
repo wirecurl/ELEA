@@ -5,6 +5,7 @@
 #include "countries.h"
 #include "memorydays.h"
 
+#include <QCollator>
 #include <QDateTime>
 #include <QDesktopServices>
 #include <QGuiApplication>
@@ -18,6 +19,7 @@
 #include <QTimeZone>
 #include <QTimer>
 
+#include <algorithm>
 #include <chrono>
 #include <cstdint>
 #include <cstring>
@@ -35,6 +37,15 @@ QVariantList toList(const rust::Vec<std::int64_t> &keys)
     list.reserve(qsizetype(keys.size()));
     for (const std::int64_t key : keys)
         list.append(qint64(key));
+    return list;
+}
+
+QStringList namesOf(const rust::Vec<rust::String> &names)
+{
+    QStringList list;
+    list.reserve(qsizetype(names.size()));
+    for (const rust::String &name : names)
+        list.append(toQString(name));
     return list;
 }
 
@@ -550,10 +561,17 @@ QVariantList PhotoLibrary::places() const
 {
     QVariantList result;
     try {
-        for (const auto &place : m_bridge->places()) {
+        for (const auto &place : m_bridge->places(namesInGerman())) {
+            const QString code = toQString(place.country_code);
+            const QString country = code.isEmpty() ? toQString(place.country) : countryName(code);
+            QStringList areas = namesOf(place.region_names) + QStringList{country};
+            if (!code.isEmpty())
+                areas += {countryName(code, QLocale::English), countryName(code, QLocale::German)};
             QVariantMap fields{{u"city"_s, toQString(place.city)},
-                               {u"country"_s, place.country_code.empty() ? toQString(place.country)
-                                                                         : countryName(toQString(place.country_code))},
+                               {u"name"_s, toQString(place.name)},
+                               {u"country"_s, country},
+                               {u"cityNames"_s, namesOf(place.city_names)},
+                               {u"areaNames"_s, areas},
                                {u"count"_s, place.count},
                                {u"cover"_s, qint64(place.cover)}};
             if (place.has_location) {
@@ -565,6 +583,13 @@ QVariantList PhotoLibrary::places() const
     } catch (const rust::Error &) {
         // As in albums().
     }
+    const QCollator collator;
+    std::ranges::sort(result, [&](const QVariant &one, const QVariant &other) {
+        const QVariantMap first = one.toMap();
+        const QVariantMap second = other.toMap();
+        const int more = first.value(u"count"_s).toInt() - second.value(u"count"_s).toInt();
+        return more == 0 ? collator.compare(first.value(u"name"_s).toString(), second.value(u"name"_s).toString()) < 0 : more > 0;
+    });
     return result;
 }
 

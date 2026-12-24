@@ -40,7 +40,7 @@ struct Cluster {
     QGeoCoordinate coordinate;
     Pixel pixel;
     int count;
-    QStringList cities;
+    QStringList names;
     QGeoRectangle region;
 };
 
@@ -138,12 +138,12 @@ void PlaceClusters::update()
             return std::hypot(std::min(across, worldSize - across), cluster.pixel.y - pixel.y) < m_spacing;
         });
         const int count = fields.value(u"count"_s).toInt();
-        const QString city = fields.value(u"city"_s).toString();
+        const QString name = fields.value(u"name"_s).toString();
         if (near == clusters.end()) {
-            clusters.push_back({fields, coordinate, pixel, count, {city}, QGeoRectangle(coordinate, coordinate)});
+            clusters.push_back({fields, coordinate, pixel, count, {name}, QGeoRectangle(coordinate, coordinate)});
         } else {
             near->count += count;
-            near->cities.append(city);
+            near->names.append(name);
             near->region.extendRectangle(coordinate);
         }
     }
@@ -154,7 +154,8 @@ void PlaceClusters::update()
         result.append(QVariantMap{{u"coordinate"_s, QVariant::fromValue(cluster.coordinate)},
                                   {u"cover"_s, cluster.first.value(u"cover"_s)},
                                   {u"count"_s, cluster.count},
-                                  {u"cities"_s, cluster.cities},
+                                  {u"city"_s, cluster.first.value(u"city"_s)},
+                                  {u"names"_s, cluster.names},
                                   {u"region"_s, QVariant::fromValue(widened(cluster.region))}});
     }
     if (result == m_clusters)

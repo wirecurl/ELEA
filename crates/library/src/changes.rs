@@ -128,7 +128,7 @@ impl Undo {
             "INSERT OR IGNORE INTO assets ({ASSET_COLUMNS})
              VALUES ((SELECT ?1 WHERE NOT EXISTS (SELECT 1 FROM assets WHERE key = ?1)), ?2, ?3, ?4, ?5, ?6, ?7, ?8,
                 ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28,
-                ?29, ?30, ?31, ?32, ?33, ?34, ?35, ?36, ?37, ?38, ?39, ?40, ?41, ?42)"
+                ?29, ?30, ?31, ?32, ?33, ?34, ?35, ?36, ?37, ?38, ?39, ?40, ?41, ?42, ?43, ?44, ?45)"
         ))?;
         for row in &self.removed {
             insert.execute(params![
@@ -175,6 +175,9 @@ impl Undo {
                 row.file_id,
                 row.untouched_id,
                 row.untouched_type,
+                row.region,
+                row.city_de,
+                row.region_de,
             ])?;
         }
         Ok(())
@@ -254,6 +257,12 @@ struct StoredAsset {
     untouched_id: Option<String>,
     #[serde(default)]
     untouched_type: Option<String>,
+    #[serde(default)]
+    region: Option<String>,
+    #[serde(default)]
+    city_de: Option<String>,
+    #[serde(default)]
+    region_de: Option<String>,
 }
 
 fn dated() -> bool {
@@ -264,7 +273,7 @@ const ASSET_COLUMNS: &str = "key, id, owner_id, taken_at, utc_offset, uploaded_a
     duration_ms, is_favorite, visibility, is_trashed, live_video_id, city, country, latitude, longitude, library_id,
     stack_id, primary_resource_id, server_library_id, is_dated, taken_nanos, server_is_favorite, server_visibility,
     server_is_trashed, geometry_id, server_ratio, edit, server_edit, drawn_edit, rendering_id, edit_state, file_width,
-    file_height, file_thumbhash, made, file_id, untouched_id, untouched_type";
+    file_height, file_thumbhash, made, file_id, untouched_id, untouched_type, region, city_de, region_de";
 
 impl Change {
     /// Whether the change names no asset, so there is nothing to do.
@@ -522,6 +531,9 @@ fn read_asset(row: &rusqlite::Row<'_>) -> rusqlite::Result<StoredAsset> {
         file_id: row.get(39)?,
         untouched_id: row.get(40)?,
         untouched_type: row.get(41)?,
+        region: row.get(42)?,
+        city_de: row.get(43)?,
+        region_de: row.get(44)?,
     })
 }
 

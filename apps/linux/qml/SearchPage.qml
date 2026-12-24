@@ -101,9 +101,9 @@ LibraryPage {
                     required property var modelData
                     width: 184
                     source: Library.imageSource(modelData.cover, "large")
-                    caption: modelData.city
+                    caption: modelData.name
                     detail: [modelData.country, qsTr("%Ln item(s)", "", modelData.count)].filter(part => part !== "").join("  ·  ")
-                    onClicked: root.opened(Assets.Place, modelData.city, modelData.city)
+                    onClicked: root.opened(Assets.Place, modelData.city, modelData.name)
                 }
             }
 

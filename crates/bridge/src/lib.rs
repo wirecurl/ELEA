@@ -399,7 +399,7 @@ mod ffi {
         count: u32,
     }
 
-    /// A city, town or village; `region` may be empty, and the country is its ISO 3166 code.
+    /// A city, town or village in the language asked for; `region` may be empty, and the country is its ISO 3166 code.
     struct FoundPlace {
         city: String,
         region: String,
@@ -424,7 +424,13 @@ mod ffi {
     }
 
     struct PlaceSummary {
+        /// What tells the place apart, whatever the language.
         city: String,
+        /// The city in the language asked for.
+        name: String,
+        /// Every name of the city, and of its region if it is known.
+        city_names: Vec<String>,
+        region_names: Vec<String>,
         /// Empty when unknown.
         country: String,
         /// The country as its ISO 3166 code, which an Elea server sends instead of the name; empty from Immich.
@@ -802,7 +808,8 @@ mod ffi {
         fn redo(self: &mut Editor);
         /// Whether there is something to send: a change, or an edit to have drawn once more.
         fn is_worth_saving(self: &Editor) -> bool;
-        fn places(self: &Library) -> Result<Vec<PlaceSummary>>;
+        /// Names places in German if `german`, where they have another name there.
+        fn places(self: &Library, german: bool) -> Result<Vec<PlaceSummary>>;
         fn memories(self: &Library) -> Result<Vec<MemorySummary>>;
         /// From left to right; none on Immich, whose details name the people.
         fn faces(self: &Library, key: i64) -> Result<PhotoFaces>;
@@ -814,7 +821,8 @@ mod ffi {
         fn picture(self: &Library) -> Result<Image>;
         fn asset_id(self: &Library, key: i64) -> Result<String>;
         /// Blocks on the network.
-        fn details(self: &Library, key: i64) -> DetailsResult;
+        /// `german` as for `places`.
+        fn details(self: &Library, key: i64, german: bool) -> DetailsResult;
         /// Blocks on the network; the results are read with a search scope.
         fn search(self: &Library, query: &str, language: &str) -> Outcome;
         /// A local address a media player can stream the video from.
@@ -862,14 +870,15 @@ mod ffi {
         /// Blocks on the network.
         fn capture_times(self: &Library, keys: &[i64]) -> CaptureTimes;
         /// Whose names begin with `name`, the best match first. Blocks on the network.
-        fn find_places(self: &Library, name: &str) -> PlacesResult;
+        /// `german` as for `places`.
+        fn find_places(self: &Library, name: &str, german: bool) -> PlacesResult;
         /// Corrections go to the server at once and return when the library shows them; they block.
         fn correct(self: &Library, keys: &[i64], correction: &Correction) -> Corrected;
         fn undo_corrections(self: &Library, commands: Vec<String>) -> Outcome;
         /// Into the shared library, or back into the personal one; all of them or none.
         fn move_to_library(self: &Library, keys: &[i64], shared: bool) -> MoveResult;
-        /// Empty when the city is unknown.
-        fn place(self: &Library, key: i64) -> Result<String>;
+        /// Empty when the city is unknown; `german` as for `places`.
+        fn place(self: &Library, key: i64, german: bool) -> Result<String>;
         /// Empty when the asset has no thumbhash.
         fn placeholder(self: &Library, key: i64) -> Result<Image>;
         /// Changes when the images of the asset do; 0 when it is not there.
@@ -1221,12 +1230,23 @@ impl Library {
         self.0.uncropped(key).map(image)
     }
 
-    fn places(&self) -> elea_library::Result<Vec<ffi::PlaceSummary>> {
+    fn places(&self, german: bool) -> elea_library::Result<Vec<ffi::PlaceSummary>> {
+        let regions = |place: &elea_library::PlaceSummary| {
+            let german = place.german.as_ref().and_then(|names| names.region.clone());
+            place.region.clone().into_iter().chain(german).collect()
+        };
         Ok(self
             .0
             .places()?
             .into_iter()
             .map(|place| ffi::PlaceSummary {
+                region_names: regions(&place),
+                city_names: [&place.city]
+                    .into_iter()
+                    .chain(place.german.as_ref().map(|names| &names.city))
+                    .cloned()
+                    .collect(),
+                name: place.german.filter(|_| german).map_or_else(|| place.city.clone(), |names| names.city),
                 city: place.city,
                 country: place.country.unwrap_or_default(),
                 country_code: place.country_code.unwrap_or_default(),
@@ -1273,12 +1293,12 @@ impl Library {
         self.0.asset_id(key)
     }
 
-    fn details(&self, key: i64) -> ffi::DetailsResult {
+    fn details(&self, key: i64, german: bool) -> ffi::DetailsResult {
         match self.0.details(key) {
             Ok(details) => ffi::DetailsResult {
                 error: ffi::ErrorKind::None,
                 message: String::new(),
-                details: self::details(details),
+                details: self::details(details, german),
             },
             Err(error) => ffi::DetailsResult {
                 error: error_kind(error.kind()),
@@ -1437,17 +1457,20 @@ impl Library {
         capture_times(self.0.capture_times(keys))
     }
 
-    fn find_places(&self, name: &str) -> ffi::PlacesResult {
+    fn find_places(&self, name: &str, german: bool) -> ffi::PlacesResult {
         let (error, message, places) = match self.0.find_places(name) {
             Ok(places) => (ffi::ErrorKind::None, String::new(), places),
             Err(error) => (error_kind(error.kind()), error.to_string(), Vec::new()),
         };
-        let places = places.into_iter().map(|place| ffi::FoundPlace {
-            city: place.city,
-            region: place.region.unwrap_or_default(),
-            country_code: place.country_code,
-            latitude: place.location.latitude,
-            longitude: place.location.longitude,
+        let places = places.into_iter().map(|place| {
+            let (city, region) = in_language(place.german.filter(|_| german), (Some(place.city), place.region));
+            ffi::FoundPlace {
+                city,
+                region,
+                country_code: place.country_code,
+                latitude: place.location.latitude,
+                longitude: place.location.longitude,
+            }
         });
         ffi::PlacesResult { error, message, places: places.collect() }
     }
@@ -1503,8 +1526,9 @@ impl Library {
         }
     }
 
-    fn place(&self, key: i64) -> elea_library::Result<String> {
-        Ok(self.0.place(key)?.unwrap_or_default())
+    fn place(&self, key: i64, german: bool) -> elea_library::Result<String> {
+        let names = self.0.place(key)?;
+        Ok(names.map(|names| names.german.filter(|_| german).unwrap_or(names.city)).unwrap_or_default())
     }
 
     fn placeholder(&self, key: i64) -> elea_library::Result<ffi::Image> {
@@ -1754,7 +1778,13 @@ fn account(account: Option<elea_library::Account>) -> ffi::Account {
     }
 }
 
-fn details(details: elea_library::Details) -> ffi::Details {
+/// City and region by their German names if there are any, else by `names`; empty where unknown.
+fn in_language(german: Option<elea_library::PlaceNames>, names: (Option<String>, Option<String>)) -> (String, String) {
+    let (city, region) = german.map_or(names, |german| (Some(german.city), german.region));
+    (city.unwrap_or_default(), region.unwrap_or_default())
+}
+
+fn details(details: elea_library::Details, german: bool) -> ffi::Details {
     let suggestions = details.suggestions.into_iter().map(|suggestion| ffi::FaceSuggestion {
         face: suggestion.face,
         person: suggestion.person,
@@ -1763,7 +1793,9 @@ fn details(details: elea_library::Details) -> ffi::Details {
     let (original_time, original_location) = (details.original_time, details.original_location);
     let drawn = details.drawn;
     let original_position = original_location.flatten();
+    let german_place = details.german_place.filter(|_| german);
     let details = details.asset;
+    let (city, state) = in_language(german_place, (details.city, details.state));
     ffi::Details {
         file_name: details.file_name,
         mime_type: details.mime_type.unwrap_or_default(),
@@ -1778,8 +1810,8 @@ fn details(details: elea_library::Details) -> ffi::Details {
         exposure_time: details.exposure_time.unwrap_or_default(),
         iso: details.iso.unwrap_or_default(),
         focal_length: details.focal_length.unwrap_or_default(),
-        city: details.city.unwrap_or_default(),
-        state: details.state.unwrap_or_default(),
+        city,
+        state,
         country: details.country.unwrap_or_default(),
         country_code: details.country_code.unwrap_or_default(),
         has_location: details.location.is_some(),

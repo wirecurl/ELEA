@@ -15,6 +15,11 @@ QVariantList named(const QString &field, const QStringList &names)
     return items;
 }
 
+QVariantMap place(const QString &city, const QStringList &otherNames = {}, const QStringList &areas = {})
+{
+    return {{u"city"_s, city}, {u"cityNames"_s, QStringList{city} + otherNames}, {u"areaNames"_s, areas}};
+}
+
 QStringList names(const QVariantList &items, const QString &field)
 {
     QStringList result;
@@ -60,7 +65,7 @@ private slots:
         Suggestions suggestions;
         QSignalSpy changed(&suggestions, &Suggestions::changed);
         suggestions.setAllPeople(named(u"name"_s, {u"Bea Stein"_s, u""_s, u"Stefan"_s}));
-        suggestions.setAllPlaces(named(u"city"_s, {u"Stuttgart"_s, u"Esslingen"_s}));
+        suggestions.setAllPlaces({place(u"Stuttgart"_s), place(u"Esslingen"_s)});
         suggestions.setAllAlbums(named(u"name"_s, {u"Summer"_s, u"Steinbruch"_s}));
         QVERIFY(suggestions.people().isEmpty());
 
@@ -78,13 +83,31 @@ private slots:
 
     void showsAFewOfEach()
     {
-        QStringList cities;
+        QVariantList places;
         for (int i = 0; i < 20; ++i)
-            cities.append(u"Bad %1"_s.arg(i));
+            places.append(place(u"Bad %1"_s.arg(i)));
         Suggestions suggestions;
-        suggestions.setAllPlaces(named(u"city"_s, cities));
+        suggestions.setAllPlaces(places);
         suggestions.setQuery(u"bad"_s);
-        QCOMPARE(names(suggestions.places(), u"city"_s), cities.first(8));
+        QCOMPARE(suggestions.places(), places.first(8));
+    }
+
+    void findsPlacesByEveryNameOfTheCityThenOfItsRegionAndCountry()
+    {
+        const QStringList germany{u"Germany"_s, u"Deutschland"_s};
+        Suggestions suggestions;
+        suggestions.setAllPlaces({place(u"Nuremberg"_s, {u"Nürnberg"_s}, QStringList{u"Bavaria"_s, u"Bayern"_s} + germany),
+                                  place(u"Munich"_s, {u"München"_s}, QStringList{u"Bavaria"_s, u"Bayern"_s} + germany),
+                                  place(u"Bayeux"_s, {}, {u"Normandy"_s}), place(u"Bayern"_s)});
+        const auto found = [&](const QString &query) {
+            suggestions.setQuery(query);
+            return names(suggestions.places(), u"city"_s);
+        };
+        QCOMPARE(found(u"munich"_s), QStringList{u"Munich"_s});
+        QCOMPARE(found(u"munch"_s), QStringList{u"Munich"_s});
+        QCOMPARE(found(u"bavaria"_s), QStringList({u"Nuremberg"_s, u"Munich"_s}));
+        QCOMPARE(found(u"baye"_s), QStringList({u"Bayeux"_s, u"Bayern"_s, u"Nuremberg"_s, u"Munich"_s}));
+        QCOMPARE(found(u"deutschland"_s), QStringList({u"Nuremberg"_s, u"Munich"_s}));
     }
 };
 

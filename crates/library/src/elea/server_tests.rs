@@ -18,12 +18,13 @@ use wiremock::{Mock, MockServer, ResponseTemplate};
 use super::testing::{MemorySecrets, PASSWORD, TestServer, User, open, paths, queue, wait_for, wait_until};
 use super::{Client, Error as EleaError, sync};
 use crate::backend::Backend;
+use crate::changes::Change;
 use crate::map::Tile;
 use crate::stay::Stay;
 use crate::store::{Store, rendition_version};
 use crate::{
-    BrowserPages, EditStatus, Error, ErrorKind, Event, FaceChoice, FacePlace, ImageSize, Library, LibraryFilter,
-    Originals, Ratio, Scope, ServerKind, Whose, flags,
+    BrowserPages, CityNames, EditStatus, Error, ErrorKind, Event, FaceChoice, FacePlace, ImageSize, Library,
+    LibraryFilter, Originals, Ratio, Scope, ServerKind, Whose, flags,
 };
 
 const DEVICE: &str = "test-host";
@@ -403,12 +404,21 @@ fn names_the_place_an_asset_was_taken_as_the_server_found_it() {
         (place.city.as_str(), place.country.as_deref(), place.country_code.as_deref(), place.count),
         ("Munich", None, Some("DE"), 1)
     );
+    let german = elea_protocol::PlaceNames { city: "München".to_owned(), region: Some("Bayern".to_owned()) };
+    assert_eq!((place.region.as_deref(), place.german.as_ref()), (Some("Bavaria"), Some(&german)));
     let location = place.location.expect("where the place is");
     assert!((location.latitude - 48.137).abs() < 0.01 && (location.longitude - 11.575).abs() < 0.01);
     assert_eq!(place.cover, key_of(&library, &Scope::Library, munich));
     assert_eq!(shown(&library, &Scope::Place("Munich".to_owned())), set(&[munich]), "the place finds its assets");
 
-    let details = library.details(key_of(&library, &Scope::Library, munich)).expect("details").asset;
+    let key = key_of(&library, &Scope::Library, munich);
+    let names = CityNames { city: "Munich".to_owned(), german: Some("München".to_owned()) };
+    assert_eq!(library.place(key).expect("place"), Some(names));
+    let details = library.details(key).expect("details");
+    assert_eq!(details.german_place.as_ref(), Some(&german));
+    let found = library.find_places("münch").expect("found").into_iter().next().expect("a place");
+    assert_eq!((found.city.as_str(), found.german.as_ref()), ("Munich", Some(&german)));
+    let details = details.asset;
     assert_eq!(
         (details.city.as_deref(), details.state.as_deref(), details.country.as_deref()),
         (Some("Munich"), Some("Bavaria"), None)
@@ -417,6 +427,106 @@ fn names_the_place_an_asset_was_taken_as_the_server_found_it() {
     assert_eq!(library.place(key_of(&library, &Scope::Library, nowhere)).expect("place"), None);
     let details = library.details(key_of(&library, &Scope::Library, nowhere)).expect("details").asset;
     assert_eq!((details.city, details.country_code), (None, None));
+}
+
+/// Leaves the store in `directory` as an update from before the German names does: without them, and to be read again
+/// from the start.
+fn forget_german_names(directory: &tempfile::TempDir) {
+    let store = walk(directory.path()).into_iter().find(|path| path.ends_with("library.sqlite3")).expect("the store");
+    let connection = rusqlite::Connection::open(store).expect("connection");
+    let update = "UPDATE assets SET region = NULL, city_de = NULL, region_de = NULL;
+        UPDATE sync_state SET cursor = NULL, resyncing = 1;";
+    connection.execute_batch(update).expect("as before");
+}
+
+fn german_names(places: Vec<crate::PlaceSummary>) -> Vec<String> {
+    places.into_iter().filter_map(|place| Some(place.german?.city)).collect()
+}
+
+#[test]
+fn reading_the_library_again_for_the_german_names_loses_nothing() {
+    let mut server = TestServer::start();
+    let anna = server.admin().clone();
+    let munich = server.upload_at(&anna, 1, 48.1374, 11.5755);
+    let other = server.upload(&anna, 2);
+    let (library, events, directory, secrets) = signed_in(&server, &anna, 2);
+    wait_until(&events, || !library.places().expect("places").is_empty());
+    let key = key_of(&library, &Scope::Library, munich);
+    wait_until(&events, || library.image(key, ImageSize::Regular).is_ok());
+    let picture = library.image(key, ImageSize::Regular).expect("the picture").image;
+
+    // Changed while the server is away, just before the update.
+    server.stop();
+    library.set_favorite(&[key], true).expect("favourite");
+    wait_until(&events, || queue(&library).held_up.is_some_and(|(kind, _)| kind == ErrorKind::Offline));
+    drop(library);
+    forget_german_names(&directory);
+
+    let (library, events) = open(&paths(&directory), &secrets);
+    assert_eq!(shown(&library, &Scope::Library), set(&[munich, other]), "all there before the server answers");
+    assert_eq!(shown(&library, &Scope::Favorites), set(&[munich]));
+    assert_eq!(queue(&library).pending, 1);
+    assert_eq!(library.place(key).expect("place"), Some(CityNames { city: "Munich".to_owned(), german: None }));
+    assert_eq!(library.image(key, ImageSize::Regular).expect("kept").image, picture, "without the server");
+
+    server.restart();
+    library.refresh();
+    wait_until(&events, || {
+        german_names(library.places().expect("places")) == ["München"] && queue(&library).pending == 0
+    });
+    assert!(server.asset(&anna, munich).expect("the photo").favourite, "the change reached the server");
+    assert_eq!(shown(&library, &Scope::Library), set(&[munich, other]));
+    assert_eq!(key_of(&library, &Scope::Favorites, munich), key, "the same photo as before");
+}
+
+#[test]
+fn reading_the_library_again_goes_on_where_it_was_interrupted() {
+    let server = TestServer::start();
+    let anna = server.admin().clone();
+    let assets: Vec<Uuid> = (1..=6).map(|seed| server.upload_at(&anna, seed, 48.1374, 11.5755)).collect();
+    let (client, store, directory) = mirror(&server, &anna);
+    wait_until_placed(&server, &anna, &assets);
+    sync_all(&server, &client, &store, 100);
+    let favourite = Change::Favorite { ids: vec![assets[0].to_string()], favorite: true };
+    store.enqueue(&[favourite]).expect("a change");
+    drop(store);
+    forget_german_names(&directory);
+    // Gone on the server while the app was not running.
+    trash_for_good(&server, &anna, assets[5]);
+
+    // Two rows a page, and the app ends after each.
+    let path = directory.path().join("library.sqlite3");
+    let mut pages = 0;
+    loop {
+        let store = Store::open(&path).expect("store");
+        let state = store.sync_state().expect("state");
+        assert!(state.resyncing);
+        assert_eq!(state.cursor.is_some(), pages > 0, "goes on after the page before");
+        let page = server.runtime.block_on(client.sync(state.cursor.as_deref(), 2)).expect("a page");
+        store.apply_page(&page, store.begin_refresh()).expect("apply");
+        pages += 1;
+        if !page.rows.has_more {
+            break;
+        }
+        assert_eq!(ids(&store, &Scope::Library), set(&assets), "nothing is missing meanwhile");
+    }
+    assert!(pages > 3, "{pages} pages");
+
+    let store = Store::open(&path).expect("store");
+    assert!(!store.sync_state().expect("state").resyncing);
+    assert_eq!(ids(&store, &Scope::Library), set(&assets[..5]), "what is gone on the server went at the end");
+    assert_eq!(german_names(store.places(LibraryFilter::All).expect("places")), ["München"]);
+    assert_eq!(store.pending_changes().expect("queue"), 1);
+    assert_eq!(ids(&store, &Scope::Favorites), set(&assets[..1]), "the change is still on top");
+}
+
+/// Waits until the server found where `assets` were taken.
+fn wait_until_placed(server: &TestServer, user: &User, assets: &[Uuid]) {
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while !assets.iter().all(|&id| server.asset(user, id).is_some_and(|asset| asset.place.is_some())) {
+        assert!(Instant::now() < deadline, "the server names no places");
+        std::thread::sleep(Duration::from_millis(50));
+    }
 }
 
 /// Waits until no event came for a second, and returns the events until then.

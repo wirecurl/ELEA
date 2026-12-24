@@ -1,5 +1,6 @@
 #include "assets.h"
 
+#include "countries.h"
 #include "datetexts.h"
 #include "photolibrary.h"
 
@@ -369,7 +370,7 @@ QString Assets::place(int index) const
         return *it;
     QString city;
     try {
-        city = toQString(m_library->bridge().place(key));
+        city = toQString(m_library->bridge().place(key, namesInGerman()));
     } catch (const rust::Error &) {
         // The asset vanished in a refresh; it has no place to show.
     }

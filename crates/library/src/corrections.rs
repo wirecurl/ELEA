@@ -155,6 +155,7 @@ impl From<elea_protocol::Place> for FoundPlace {
         Self {
             city: place.city,
             region: place.region,
+            german: place.de,
             country_code: place.country_code,
             location: elea_immich::Location { latitude: place.latitude, longitude: place.longitude },
         }

@@ -101,13 +101,13 @@ public:
 };
 
 const QVariantList places{
-    QVariantMap{{u"city"_s, u"Esslingen"_s}, {u"count"_s, 10}, {u"cover"_s, 1}, {u"latitude"_s, 48.74}, {u"longitude"_s, 9.31}},
-    QVariantMap{{u"city"_s, u"Lisbon"_s}, {u"count"_s, 5}, {u"cover"_s, 3}, {u"latitude"_s, 38.72}, {u"longitude"_s, -9.14}}};
+    QVariantMap{{u"name"_s, u"Esslingen"_s}, {u"count"_s, 10}, {u"cover"_s, 1}, {u"latitude"_s, 48.74}, {u"longitude"_s, 9.31}},
+    QVariantMap{{u"name"_s, u"Lisbon"_s}, {u"count"_s, 5}, {u"cover"_s, 3}, {u"latitude"_s, 38.72}, {u"longitude"_s, -9.14}}};
 
 const QVariantList farApart{
-    QVariantMap{{u"city"_s, u"San Francisco"_s}, {u"count"_s, 10}, {u"cover"_s, 1}, {u"latitude"_s, 37.77}, {u"longitude"_s, -122.42}},
-    QVariantMap{{u"city"_s, u"Lisbon"_s}, {u"count"_s, 7}, {u"cover"_s, 2}, {u"latitude"_s, 38.72}, {u"longitude"_s, -9.14}},
-    QVariantMap{{u"city"_s, u"Sydney"_s}, {u"count"_s, 5}, {u"cover"_s, 3}, {u"latitude"_s, -33.87}, {u"longitude"_s, 151.21}}};
+    QVariantMap{{u"name"_s, u"San Francisco"_s}, {u"count"_s, 10}, {u"cover"_s, 1}, {u"latitude"_s, 37.77}, {u"longitude"_s, -122.42}},
+    QVariantMap{{u"name"_s, u"Lisbon"_s}, {u"count"_s, 7}, {u"cover"_s, 2}, {u"latitude"_s, 38.72}, {u"longitude"_s, -9.14}},
+    QVariantMap{{u"name"_s, u"Sydney"_s}, {u"count"_s, 5}, {u"cover"_s, 3}, {u"latitude"_s, -33.87}, {u"longitude"_s, 151.21}}};
 
 // How opaque the item below root that says text is, or 0 without one.
 double opacityOf(const QQuickItem *root, const QString &text)
