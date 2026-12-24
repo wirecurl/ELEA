@@ -2950,7 +2950,8 @@ pub enum Command {
     /// Go back to the location of the files.
     ResetLocation(AssetSelection),
     /// Undo one of the user's corrections of capture times or locations while its command is kept, for 30 days. An
-    /// asset corrected again since keeps the later correction.
+    /// asset corrected again since keeps the later correction. Assets the user no longer sees are left out, those in
+    /// the trash are not.
     UndoCorrection(CorrectionUndo),
     /// Edit a photo, instead of any edit it has. The file stays as it is, and an edit that changes nothing is none.
     /// The photo shows what it did until the server has drawn the edit. Videos are refused with `not_a_photo`.
@@ -2962,7 +2963,7 @@ pub enum Command {
     /// Show photos as their files are again.
     ResetPhotoEdit(AssetSelection),
     /// Undo one of the user's edits of photos. A photo edited again since keeps the later edit; undoing that one then
-    /// leads back to before both.
+    /// leads back to before both. Photos the user no longer sees are left out, those in the trash are not.
     UndoPhotoEdit(PhotoEditUndo),
 }
 

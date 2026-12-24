@@ -393,6 +393,80 @@ async fn photos_are_turned_on_top_of_their_edits_and_an_undo_gives_each_its_own_
 }
 
 #[tokio::test]
+async fn an_undo_reaches_the_trash_and_leaves_out_what_is_deleted() {
+    let app = TestApp::new();
+    let anna = app.sign_up("anna", false).await;
+    let (kept, trashed) = (photo(&app, &anna, 0).await, photo(&app, &anna, 1).await);
+    let (deleted, edited_since) = (photo(&app, &anna, 2).await, photo(&app, &anna, 3).await);
+    let all = [kept, trashed, deleted, edited_since];
+    let id = applied(&app, &anna, &json!({ "type": "turnPhotos", "assetIds": all, "quarterTurns": 1 })).await;
+    for asset in all {
+        draw(&app, asset).await;
+    }
+    applied(&app, &anna, &json!({ "type": "trash", "assetIds": [trashed, deleted] })).await;
+    applied(&app, &anna, &json!({ "type": "deletePermanently", "assetIds": [deleted] })).await;
+    applied(&app, &anna, &set(edited_since, &turned(2))).await;
+
+    let response = undo(&app, &anna, id).await;
+
+    assert_eq!(response.status, StatusCode::OK, "{:?}", response.body);
+    assert_eq!(shown(&app, &anna, kept).await["edit"], Value::Null);
+    assert_eq!(shown(&app, &anna, edited_since).await["edit"]["settings"], turned(2));
+    draw(&app, trashed).await;
+    applied(&app, &anna, &json!({ "type": "restore", "assetIds": [trashed] })).await;
+    assert_eq!(shown(&app, &anna, trashed).await["edit"], Value::Null);
+    assert_eq!(thumbnail(&app, &anna, trashed).await, (PHOTO_SIZE, PHOTO), "it comes back as it was before the edit");
+}
+
+#[tokio::test]
+async fn a_photo_undone_to_an_earlier_edit_in_the_trash_is_drawn_by_it() {
+    let app = TestApp::new();
+    let anna = app.sign_up("anna", false).await;
+    let asset = photo(&app, &anna, 0).await;
+    applied(&app, &anna, &set(asset, &turned(1))).await;
+    let id = applied(&app, &anna, &set(asset, &turned(2))).await;
+    draw(&app, asset).await;
+    applied(&app, &anna, &json!({ "type": "trash", "assetIds": [asset] })).await;
+
+    assert_eq!(undo(&app, &anna, id).await.status, StatusCode::OK);
+    draw(&app, asset).await;
+
+    applied(&app, &anna, &json!({ "type": "restore", "assetIds": [asset] })).await;
+    assert_eq!(shown(&app, &anna, asset).await["edit"]["settings"], turned(1));
+    assert_eq!(thumbnail(&app, &anna, asset).await, ((240, 320), TURNED));
+}
+
+#[tokio::test]
+async fn an_undo_leaves_out_what_its_user_no_longer_sees_and_does_not_tell_it_from_deleted() {
+    let app = TestApp::new();
+    let (anna, ben) = (app.sign_up("anna", false).await, app.sign_up("ben", false).await);
+    shared_with(&app, &anna, &[&ben]).await;
+    let (stays, leaves, deleted) =
+        (photo(&app, &anna, 0).await, photo(&app, &anna, 1).await, photo(&app, &anna, 2).await);
+    move_to(&app, &anna, &[stays, leaves, deleted], "shared").await;
+    let turn = |assets: &[Uuid]| json!({ "type": "turnPhotos", "assetIds": assets, "quarterTurns": 1 });
+    let both = applied(&app, &ben, &turn(&[stays, leaves])).await;
+    let taken_back = applied(&app, &ben, &turn(&[leaves])).await;
+    let of_deleted = applied(&app, &ben, &turn(&[deleted])).await;
+    move_to(&app, &anna, &[leaves], "personal").await;
+    applied(&app, &anna, &json!({ "type": "trash", "assetIds": [deleted] })).await;
+    applied(&app, &anna, &json!({ "type": "deletePermanently", "assetIds": [deleted] })).await;
+
+    assert_eq!(undo(&app, &ben, both).await.status, StatusCode::OK);
+
+    assert_eq!(shown(&app, &ben, stays).await["edit"], Value::Null);
+    assert_eq!(shown(&app, &anna, leaves).await["edit"]["settings"], turned(2), "nobody else's photo changes");
+    for (command, photo) in [(taken_back, "taken back"), (of_deleted, "deleted")] {
+        assert_eq!(undo(&app, &ben, command).await.status, StatusCode::OK, "nothing to undo: {photo}");
+    }
+
+    move_to(&app, &anna, &[leaves], "shared").await;
+    assert_eq!(undo(&app, &ben, taken_back).await.status, StatusCode::OK, "seen again, it can still be undone");
+    assert_eq!(undo(&app, &ben, both).await.status, StatusCode::OK);
+    assert_eq!(shown(&app, &anna, leaves).await["edit"], Value::Null);
+}
+
+#[tokio::test]
 async fn an_undo_leaves_the_later_edit_of_another_member_alone() {
     let app = TestApp::new();
     let (anna, ben) = (app.sign_up("anna", false).await, app.sign_up("ben", false).await);

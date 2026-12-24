@@ -120,14 +120,17 @@ pub fn reset_location(conn: &Connection, command: Uuid, assets: &[Uuid]) -> rusq
     Ok(())
 }
 
-/// Undoes the correction `user` made with `command` and returns what it had changed. An asset corrected again since
-/// keeps that; undoing the later correction then leads back to before this one.
+/// Undoes the correction `user` made with `command` for the assets they still see, those in the trash included, and
+/// returns what it had changed. An asset corrected again since keeps that; undoing the later correction then leads back
+/// to before this one.
 pub fn undo(conn: &Connection, user: Uuid, command: Uuid) -> Result<Field, Error> {
     let mut statement = conn.prepare(
         "SELECT r.asset_id, r.field, r.fixed, \
            (SELECT l.command_id FROM replaced_corrections l \
             WHERE l.asset_id = r.asset_id AND l.field = r.field AND l.seq > r.seq ORDER BY l.seq LIMIT 1) \
          FROM replaced_corrections r JOIN commands c ON c.id = r.command_id \
+         JOIN assets a ON a.id = r.asset_id \
+         JOIN library_members m ON m.library_id = a.library_id AND m.user_id = c.user_id \
          WHERE r.command_id = ?1 AND c.user_id = ?2",
     )?;
     let replaced = statement
@@ -144,8 +147,6 @@ pub fn undo(conn: &Connection, user: Uuid, command: Uuid) -> Result<Field, Error
     let Some(&(_, field, ..)) = replaced.first() else {
         return Err(Error::not_found("correction_not_found"));
     };
-    let assets: Vec<Uuid> = replaced.iter().map(|(asset, ..)| *asset).collect();
-    super::assets::check_editable(conn, user, &assets)?;
     let seq = next_seq(conn)?;
     for (asset, field, fixed, later) in replaced {
         match (later, field, fixed) {
@@ -181,8 +182,11 @@ pub fn undo(conn: &Connection, user: Uuid, command: Uuid) -> Result<Field, Error
             (None, Field::Capture, false) => release_capture(conn, asset, seq)?,
             (None, Field::Location, false) => release_location(conn, asset, seq)?,
         }
+        conn.execute(
+            "DELETE FROM replaced_corrections WHERE command_id = ?1 AND asset_id = ?2",
+            (command.to_string(), asset.to_string()),
+        )?;
     }
-    conn.execute("DELETE FROM replaced_corrections WHERE command_id = ?1", [command.to_string()])?;
     Ok(field)
 }
 

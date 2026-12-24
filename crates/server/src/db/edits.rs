@@ -208,15 +208,13 @@ pub fn reset(conn: &Connection, by: &Author, assets: &[Uuid]) -> Result<Vec<Uuid
     change_each(conn, by, assets, EditAction::Reset.into(), |_, _| Ok(None))
 }
 
-/// Undoes what the user did with `command` and returns the photos it changed. A photo edited again since keeps that;
-/// undoing the later edit then leads back to before this one.
+/// Undoes what the user did with `command` and returns the photos it changed, those in the trash included. A photo
+/// edited again since keeps that; undoing the later edit then leads back to before this one.
 pub fn undo(conn: &Connection, by: &Author, command: Uuid) -> Result<Vec<Uuid>, Error> {
     let undone = history::undo(conn, by.user, command)?;
     if undone.is_empty() && !history::changed_nothing(conn, by.user, command)? {
         return Err(Error::not_found("photo_edit_not_found"));
     }
-    let assets: Vec<Uuid> = undone.iter().map(|(asset, _)| *asset).collect();
-    super::assets::check_editable(conn, by.user, &assets)?;
     let seq = next_seq(conn)?;
     let mut changed = Vec::new();
     for (asset, edit) in undone {

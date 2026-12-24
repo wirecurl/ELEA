@@ -94,13 +94,16 @@ fn thin(conn: &Connection, asset: Uuid) -> rusqlite::Result<()> {
     }
 }
 
-/// Marks what `user` did to photos with `command` as undone and returns the photos with what they show without it: the
-/// last edit that is left, be it from before or since. None when there is nothing left to undo.
+/// Marks what `user` did with `command` to photos they still see as undone and returns the photos with what they show
+/// without it: the last edit that is left, be it from before or since. None when there is nothing left to undo.
 pub(super) fn undo(conn: &Connection, user: Uuid, command: Uuid) -> rusqlite::Result<Vec<(Uuid, Option<Shown>)>> {
     let assets: Vec<Uuid> = conn
         .prepare(
             "UPDATE edit_history SET undone = 1 \
-             WHERE command_id = ?1 AND user_id = ?2 AND NOT undone AND action <> 'undone' RETURNING asset_id",
+             WHERE command_id = ?1 AND user_id = ?2 AND NOT undone AND action <> 'undone' \
+               AND EXISTS (SELECT 1 FROM assets a JOIN library_members m ON m.library_id = a.library_id \
+                           WHERE a.id = edit_history.asset_id AND m.user_id = ?2) \
+             RETURNING asset_id",
         )?
         .query_map((command.to_string(), user.to_string()), |row| uuid(row, 0))?
         .collect::<rusqlite::Result<_>>()?;
@@ -117,12 +120,14 @@ pub(super) fn undo(conn: &Connection, user: Uuid, command: Uuid) -> rusqlite::Re
         .collect()
 }
 
-/// Whether `user` edited photos with `command` without changing any, as all of them were like that already.
+/// Whether `user` edited photos with `command` without changing any they still see: all of them were like that already,
+/// or are gone. Whether one is deleted or only out of sight is not told.
 pub(super) fn changed_nothing(conn: &Connection, user: Uuid, command: Uuid) -> rusqlite::Result<bool> {
     conn.query_row(
         "SELECT EXISTS (SELECT 1 FROM commands WHERE id = ?1 AND user_id = ?2 \
              AND kind IN ('setPhotoEdit', 'adjustPhotos', 'turnPhotos', 'resetPhotoEdit')) \
-           AND NOT EXISTS (SELECT 1 FROM edit_history WHERE command_id = ?1)",
+           AND NOT EXISTS (SELECT 1 FROM edit_history h JOIN assets a ON a.id = h.asset_id \
+             JOIN library_members m ON m.library_id = a.library_id WHERE h.command_id = ?1 AND m.user_id = ?2)",
         (command.to_string(), user.to_string()),
         |row| row.get(0),
     )

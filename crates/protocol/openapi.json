@@ -18490,7 +18490,7 @@
             "allOf": [
               {
                 "$ref": "#/components/schemas/CorrectionUndo",
-                "description": "Undo one of the user's corrections of capture times or locations while its command is kept, for 30 days. An\nasset corrected again since keeps the later correction."
+                "description": "Undo one of the user's corrections of capture times or locations while its command is kept, for 30 days. An\nasset corrected again since keeps the later correction. Assets the user no longer sees are left out, those in\nthe trash are not."
               },
               {
                 "type": "object",
@@ -18507,7 +18507,7 @@
                 }
               }
             ],
-            "description": "Undo one of the user's corrections of capture times or locations while its command is kept, for 30 days. An\nasset corrected again since keeps the later correction."
+            "description": "Undo one of the user's corrections of capture times or locations while its command is kept, for 30 days. An\nasset corrected again since keeps the later correction. Assets the user no longer sees are left out, those in\nthe trash are not."
           },
           {
             "allOf": [
@@ -18605,7 +18605,7 @@
             "allOf": [
               {
                 "$ref": "#/components/schemas/PhotoEditUndo",
-                "description": "Undo one of the user's edits of photos. A photo edited again since keeps the later edit; undoing that one then\nleads back to before both."
+                "description": "Undo one of the user's edits of photos. A photo edited again since keeps the later edit; undoing that one then\nleads back to before both. Photos the user no longer sees are left out, those in the trash are not."
               },
               {
                 "type": "object",
@@ -18622,7 +18622,7 @@
                 }
               }
             ],
-            "description": "Undo one of the user's edits of photos. A photo edited again since keeps the later edit; undoing that one then\nleads back to before both."
+            "description": "Undo one of the user's edits of photos. A photo edited again since keeps the later edit; undoing that one then\nleads back to before both. Photos the user no longer sees are left out, those in the trash are not."
           }
         ],
         "description": "What a command changes. Lists of assets hold 1 to 1000 ids, repeated ids count once, and a command applies to all\nof them or to none. Fields are last-writer-wins. Edits of an asset in the trash are refused with `asset_trashed`:\na deletion wins over an edit made at the same time."

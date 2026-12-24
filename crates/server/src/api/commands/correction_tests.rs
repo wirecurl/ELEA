@@ -387,25 +387,49 @@ async fn an_undo_leaves_later_corrections_and_other_fields_alone() {
 }
 
 #[tokio::test]
-async fn an_undo_needs_its_assets_and_ends_with_its_command() {
+async fn an_undo_reaches_the_trash_leaves_out_what_is_deleted_and_ends_with_its_command() {
     let app = TestApp::new();
     let anna = app.sign_up("anna", false).await;
-    let (kept, purged) = (photo(&app, &anna, 1, Some(MAY)).await, photo(&app, &anna, 2, Some(MAY)).await);
-    let shift = json!({ "type": "shiftCaptureTime", "assetIds": [kept, purged], "seconds": 60 });
+    let (kept, trashed) = (photo(&app, &anna, 1, Some(MAY)).await, photo(&app, &anna, 2, Some(MAY)).await);
+    let purged = photo(&app, &anna, 3, Some(MAY)).await;
+    let shift = json!({ "type": "shiftCaptureTime", "assetIds": [kept, trashed, purged], "seconds": 60 });
     let id = applied(&app, &anna, &shift).await;
-    applied(&app, &anna, &json!({ "type": "trash", "assetIds": [purged] })).await;
-
-    let response = undo(&app, &anna, id).await;
-    assert_eq!(refused(&response), (StatusCode::CONFLICT, "asset_trashed".to_owned(), json!([purged])));
-    assert_ne!(shown(&app, &anna, kept).await["captureCorrection"], Value::Null, "nothing is undone");
+    applied(&app, &anna, &json!({ "type": "trash", "assetIds": [trashed, purged] })).await;
     applied(&app, &anna, &json!({ "type": "deletePermanently", "assetIds": [purged] })).await;
-    assert_eq!(undo(&app, &anna, id).await.status, StatusCode::OK, "what is deleted for good is left out");
-    assert_eq!(shown(&app, &anna, kept).await["captureCorrection"], Value::Null);
+
+    assert_eq!(undo(&app, &anna, id).await.status, StatusCode::OK);
+
+    applied(&app, &anna, &json!({ "type": "restore", "assetIds": [trashed] })).await;
+    for asset in [kept, trashed] {
+        let detail = shown(&app, &anna, asset).await;
+        assert_eq!((&detail["captureCorrection"], &detail["capture"]["local"]), (&Value::Null, &json!(NOON)));
+    }
 
     let id = applied(&app, &anna, &json!({ "type": "removeLocation", "assetIds": [kept] })).await;
     app.store().write(|tx| Ok::<_, Error>(db::commands::prune(tx, i64::MAX)?)).await.expect("pruned");
     assert_eq!(app.query_i64("SELECT count(*) FROM replaced_corrections", []).await, 0);
     assert_eq!(undo(&app, &anna, id).await.error(), "correction_not_found");
+}
+
+#[tokio::test]
+async fn an_undo_leaves_out_what_its_user_no_longer_sees() {
+    let app = TestApp::new();
+    let (anna, ben) = (app.sign_up("anna", false).await, app.sign_up("ben", false).await);
+    shared_with(&app, &anna, &[&ben]).await;
+    let (stays, leaves) = (photo(&app, &anna, 1, Some(MAY)).await, photo(&app, &anna, 2, Some(MAY)).await);
+    move_to(&app, &anna, &[stays, leaves], "shared").await;
+    let location = json!({ "type": "setLocation", "assetIds": [stays, leaves], "latitude": 1.5, "longitude": 2.5 });
+    let id = applied(&app, &ben, &location).await;
+    move_to(&app, &anna, &[leaves], "personal").await;
+
+    assert_eq!(undo(&app, &ben, id).await.status, StatusCode::OK);
+
+    assert_eq!(shown(&app, &ben, stays).await["locationCorrection"], Value::Null);
+    assert_eq!(shown(&app, &anna, leaves).await["location"]["latitude"], 1.5, "nobody else's asset changes");
+    assert_eq!(undo(&app, &ben, id).await.error(), "correction_not_found", "nothing left that they see");
+    move_to(&app, &anna, &[leaves], "shared").await;
+    assert_eq!(undo(&app, &ben, id).await.status, StatusCode::OK, "seen again, it can still be undone");
+    assert_eq!(shown(&app, &anna, leaves).await["locationCorrection"], Value::Null);
 }
 
 #[tokio::test]

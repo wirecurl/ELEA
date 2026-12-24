@@ -565,7 +565,8 @@ lights or colour skin. So a style, which is either of them, is fitted to each ph
 - **The steps in the editor are saved with the edit,** one for each change; a drag is one. An edit brings at most 200,
   and a photo keeps 1000: beyond that, every other step of the earlier edits is left out, never what was saved.
 - **Undo** takes back what a command did to photos and leaves its entry, marked. The photo then shows its last edit
-  that was not undone, so an edit made since stays.
+  that was not undone, so an edit made since stays. Photos in the trash are undone too, so they come back as they were;
+  photos the user no longer sees are left out, and nothing tells them from deleted ones.
 - Steps are kept as what differs from the one before, some 90 bytes each, and an edit takes some 400 bytes besides.
 - Members of the library see it, guests of an album link never. It is not synced: `GET /api/assets/{id}/edits` answers
   when it is asked for.
@@ -1306,7 +1307,8 @@ Choices made when building stage 1, with the reason for each.
 - **Corrections** are the columns of the asset with a flag each, `capture_fixed` and `location_fixed`; a fixed location
   that is empty is a removed one. Resources keep what the files say. Each correction is a command that remembers what
   it replaced per asset, so `undoCorrection` restores exactly that for as long as the command is kept. An asset
-  corrected again since keeps the later correction. Times from 1800 to tomorrow and offsets of up to 14 hours are taken.
+  corrected again since keeps the later correction; one in the trash is undone too, one the user no longer sees is left
+  out. Times from 1800 to tomorrow and offsets of up to 14 hours are taken.
   The web app and the desktop app correct from the details, the context menu and the selection (T for the time, L for
   the location), show the first and last result before saving and offer the undo in their message. A stack's tile stands
   for all its assets.
