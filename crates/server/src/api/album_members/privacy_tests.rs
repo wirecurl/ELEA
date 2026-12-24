@@ -26,7 +26,33 @@ const PERSON: &str = "5ec2e700-0000-7000-8000-000000000001";
 /// The table of a look both photos had once.
 const LUT: &str = "5ec2e75ec2e75ec2e75ec2e75ec2e75ec2e75ec2e75ec2e75ec2e75ec2e75ec2";
 /// Nothing of these may reach the member: what the owner wrote and named, and where the photos were taken.
-const PRIVATE: [&str; 6] = ["Secret", "5ec2e700", "47.5", "7.25", "Nikon", "3600"];
+const PRIVATE: [&str; 5] = ["Secret", "5ec2e700", "47.5", "7.25", "Nikon"];
+/// The UTC offset of the photos, which tells where they were taken too.
+const OFFSET: &str = "3600";
+
+/// What `text` tells of Anna's photos.
+fn private_in(text: &str) -> Option<&'static str> {
+    // As a number of its own: an id or a hash has these digits by chance.
+    let is_apart = |next: Option<char>| next.is_none_or(|next| !next.is_ascii_alphanumeric() && next != '-');
+    let offset = || {
+        text.match_indices(OFFSET).any(|(at, _)| {
+            is_apart(text[..at].chars().next_back()) && is_apart(text[at + OFFSET.len()..].chars().next())
+        })
+    };
+    PRIVATE.into_iter().find(|private| text.contains(private)).or_else(|| offset().then_some(OFFSET))
+}
+
+#[test]
+fn an_offset_is_told_by_a_number_of_its_own() {
+    for told in
+        ["3600", r#"{"offsetSeconds":3600}"#, r#"{"offsetSeconds": 3600, "local": 1}"#, "[1000000000,3600]", "+3600"]
+    {
+        assert_eq!(private_in(told), Some(OFFSET), "{told}");
+    }
+    for chance in ["", "5e1f0a3c-3600-7a11-8000-36003600aaaa", "\"a3600\"", "13600", "3600000"] {
+        assert_eq!(private_in(chance), None, "{chance}");
+    }
+}
 
 /// Anna shares an album with Ben. `inside` is in it, `outside` is another photo of hers; they are the same to every
 /// other route: favourites with a caption, a place and a person, duplicates in one stack.
@@ -117,9 +143,9 @@ impl House {
     /// Fails when the answer tells anything of Anna's photos.
     fn tells_nothing(&self, what: &str, response: &TestResponse) {
         let body = String::from_utf8_lossy(&response.body);
-        let (inside, outside) = (self.inside.to_string(), self.outside.to_string());
-        for private in PRIVATE.into_iter().chain([&*inside, &*outside, &*self.stack.to_string()]) {
-            assert!(!body.contains(private), "{what} tells {private}: {body}");
+        assert_eq!(private_in(&body), None, "{what}: {body}");
+        for id in [self.inside, self.outside, self.stack] {
+            assert!(!body.contains(&id.to_string()), "{what} tells {id}: {body}");
         }
     }
 }
@@ -542,9 +568,7 @@ async fn the_album_gives_its_photos_and_no_other() {
         assert_eq!(listed.json()[0]["coverAssetId"], json!(house.inside));
         let sharing = house.ben(Method::GET, &format!("/api/albums/{}/sharing", house.album), None).await;
         let text = [&page, &listed, &sharing].map(|answer| String::from_utf8_lossy(&answer.body).into_owned()).concat();
-        for private in PRIVATE {
-            assert!(!text.contains(private), "{private} shows: {text}");
-        }
+        assert_eq!(private_in(&text), None, "{text}");
         assert!(!text.contains(&house.outside.to_string()));
 
         for media in ["thumbnail", "preview", "original"] {
@@ -657,8 +681,9 @@ async fn a_guest_who_may_add_gets_no_further_than_the_link_shows() {
             if parts.status.is_success() && !shown {
                 let text = String::from_utf8_lossy(&body);
                 let inside = house.inside.to_string();
-                for private in PRIVATE.into_iter().chain([&*house.outside.to_string(), &*house.sent.to_string()]) {
-                    assert!(!text.contains(private), "{what} tells {private}: {text}");
+                assert_eq!(private_in(&text), None, "{what}: {text}");
+                for id in [house.outside, house.sent] {
+                    assert!(!text.contains(&id.to_string()), "{what} tells {id}: {text}");
                 }
                 assert!(token == &both || !text.contains(&inside), "{what} tells of the album: {text}");
                 assert!(!body.starts_with(b"\xff\xd8"), "{what} is a picture");
@@ -763,9 +788,7 @@ async fn a_smart_album_gives_what_matches_and_nothing_of_why() {
     for uri in told {
         text += &String::from_utf8_lossy(&house.ben(Method::GET, &uri, None).await.body);
     }
-    for private in PRIVATE {
-        assert!(!text.contains(private), "{private} shows: {text}");
-    }
+    assert_eq!(private_in(&text), None, "{text}");
     for media in ["thumbnail", "preview"] {
         assert_eq!(house.ben(Method::GET, &own(house.inside, media), None).await.status, StatusCode::OK, "{media}");
     }
