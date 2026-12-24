@@ -66,6 +66,11 @@ describe('looks for a selection', () => {
     const strength = await within(dialog).findByRole('slider', { name: m.edit_look_strength() })
     act(() => strength.focus())
     await user.keyboard('{Shift>}{ArrowLeft}{ArrowLeft}{/Shift}')
+    const wand = within(dialog).getByRole('button', { name: m.edit_look_fit_each() })
+    await user.click(wand)
+    expect(await screen.findByText(m.edit_look_unfitted_each())).toBeTruthy()
+    await user.click(wand)
+    expect(await screen.findByText(m.edit_look_fitted_each())).toBeTruthy()
     await user.click(apply)
 
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())

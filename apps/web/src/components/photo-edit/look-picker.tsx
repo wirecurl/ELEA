@@ -163,7 +163,9 @@ export function LookPicker({
     const next = isFitted ? laidExactlyOn(own, style) : again
     if (!next) return
     onChange({ ...next, strength: style.strength })
-    toast(isFitted ? m.edit_look_unfitted() : m.edit_look_fitted(), { id: 'look-fit', duration: 2500 })
+    const unfitted = forMany ? m.edit_look_unfitted_each() : m.edit_look_unfitted()
+    const refitted = forMany ? m.edit_look_fitted_each() : m.edit_look_fitted()
+    toast(isFitted ? unfitted : refitted, { id: 'look-fit', duration: 2500 })
   }
 
   const tiles = [...(withNone ? [undefined] : []), ...styles]

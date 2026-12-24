@@ -46,7 +46,7 @@ describe('what an edit changed', () => {
     expect(change(plainly, laid({}))).toBe('Auto')
     expect(change(plainly, dusk)).toBe('Look Dusk')
     expect(change(dusk, laid({ ...dusk.style, strength: 59.6 }))).toBe('Look Dusk, 60 %')
-    expect(change(dusk, laid({ ...dusk.style, exact: true }))).toBe('Look Dusk, exact settings')
+    expect(change(dusk, laid({ ...dusk.style, exact: true }))).toBe('Look Dusk, not fitted')
     expect(change(dusk, laid({ name: 'Warm', adjustments: { tint: 5 }, strength: 40 }))).toBe('Preset “Warm”, 40 %')
     expect(change(dusk, plainly)).toBe('Look removed')
     const brighter = withOwnChange(dusk.style, dusk.edit.adjustments ?? {}, { ...dusk.edit.adjustments, exposure: 1 })
