@@ -3,6 +3,7 @@
 //!
 //! Pixels are RGBA with 8 bits each and come as some rows of a photo, for an app gets little memory for arrays.
 
+mod colour;
 mod export;
 mod held;
 
@@ -12,6 +13,7 @@ use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use elea_color::{LightMap, Lut, Space, Survey};
 use elea_editing::draw;
 use elea_protocol::Adjustments;
+use half::f16;
 use jni::Env;
 use jni::objects::{JByteArray, JString};
 use jni::sys::{jboolean, jint, jlong};
@@ -25,6 +27,8 @@ enum Error {
     Java(#[from] jni::errors::Error),
     #[error("no such rows of a photo")]
     Rows,
+    #[error("no such setting")]
+    Setting,
     #[error("it was closed")]
     Closed,
 }
@@ -86,6 +90,13 @@ impl Rows {
     }
 }
 
+/// Texels as four halves each, in rows of `width` that are filled up to the end of the last.
+fn texture(texels: impl Iterator<Item = [f32; 3]>, width: usize) -> Vec<u8> {
+    let mut halves: Vec<f16> = texels.flat_map(|[r, g, b]| [r, g, b, 1.0]).map(f16::from_f32).collect();
+    halves.resize(halves.len().next_multiple_of(width * 4), f16::ONE);
+    halves.into_iter().flat_map(f16::to_ne_bytes).collect()
+}
+
 const fn space(is_display_p3: jboolean) -> Space {
     if is_display_p3 { Space::DisplayP3 } else { Space::Srgb }
 }
@@ -113,6 +124,18 @@ exported! { "elea.engine.Native"
         let mut survey = light.survey.lock().unwrap_or_else(PoisonError::into_inner);
         draw::survey(survey.as_mut().ok_or(Error::Closed)?, &bytes);
         Ok(())
+    }
+
+    /// How many cells the map of a photo has across, once it is known whole.
+    fn map_width<'local>(_env, light: jlong) -> jint {
+        jint::try_from(LIGHTS.get(light)?.map()?.size().0).map_err(|_| Error::Rows)
+    }
+
+    /// The map as a texture.
+    fn map<'local>(env, light: jlong) -> JByteArray<'local> {
+        let light = LIGHTS.get(light)?;
+        let map = light.map()?;
+        Ok(env.byte_array_from_slice(&texture(map.cells().iter().copied(), map.size().0))?)
     }
 
     fn close_light<'local>(_env, light: jlong) -> () {
@@ -164,6 +187,15 @@ exported! { "elea.engine.Native"
         draw::develop_rows(&mut bytes, rows.first, rows.full, adjustments, *space, lut, map);
         pixels.set_region(env, 0, bytemuck::cast_slice(&bytes))?;
         Ok(())
+    }
+
+    /// The table as a texture: the places along a side, then the colours.
+    fn table<'local>(env, development: jlong, width: jint) -> JByteArray<'local> {
+        let width = usize::try_from(width).ok().filter(|width| *width > 0).ok_or(Error::Rows)?;
+        let development = DEVELOPMENTS.get(development)?;
+        #[expect(clippy::cast_possible_truncation, reason = "halves are less exact still")]
+        let shaper = development.lut.shaper().iter().map(|place| [*place as f32; 3]);
+        Ok(env.byte_array_from_slice(&texture(shaper.chain(development.lut.values().iter().copied()), width))?)
     }
 
     fn close_development<'local>(_env, development: jlong) -> () {

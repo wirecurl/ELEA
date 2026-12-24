@@ -8,6 +8,8 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 
 /** Exported only for this test, by a build of `crates/android` for tests. */
 internal object Panics {
@@ -74,6 +76,51 @@ class EngineTest {
                     assertFalse(whole.contentEquals(uneven))
                 }
             }
+        }
+    }
+
+    /** The first three halves of each texel, which are small whole numbers and fractions here. */
+    private fun Texture.colours(): List<List<Float>> {
+        val halves = ByteBuffer.wrap(texels).order(ByteOrder.nativeOrder()).asShortBuffer()
+        return List(width * height) { texel -> List(3) { java.lang.Float.float16ToFloat(halves[texel * 4 + it]) } }
+    }
+
+    @Test
+    fun `a table is a texture of whole rows, with the places along a side before the colours`() {
+        for (detail in Detail.entries) {
+            val texture = checkNotNull(Development.of("{}", Space.SRGB, null, detail)).use { it.texture() }
+            val colours = texture.colours()
+            val size = detail.size
+            assertEquals(256, texture.width)
+            assertEquals((257 + size * size * size + 255) / 256, texture.height)
+            assertEquals(listOf(0f, 0f, 0f), colours[0])
+            assertEquals(listOf(1f, 1f, 1f), colours[256])
+            val table = colours.drop(257)
+            for ((index, colour) in listOf(
+                0 to listOf(0f, 0f, 0f),
+                size - 1 to listOf(1f, 0f, 0f),
+                size * (size - 1) to listOf(0f, 1f, 0f),
+                size * size * (size - 1) to listOf(0f, 0f, 1f),
+            )) {
+                table[index].zip(colour) { actual, expected ->
+                    assertEquals("$detail $index", expected, actual, 0.002f)
+                }
+            }
+        }
+    }
+
+    @Test
+    fun `the map of a photo is a texture of its shape`() {
+        LightMap(512, 256, Space.SRGB).use { light ->
+            val row = ByteArray(512 * 4) { -1 }
+            repeat(256) { light.add(row, Rows(it, 1, 512, 256)) }
+            val texture = light.texture()
+            assertEquals(256 to 128, texture.width to texture.height)
+            val (slope, offset) = texture.colours().first()
+            assertEquals("white is as bright as white", 2.47f, slope * 2.47f + offset, 0.01f)
+        }
+        LightMap(2, 1, Space.SRGB).also { it.close() }.let {
+            assertThrows(RuntimeException::class.java) { it.texture() }
         }
     }
 

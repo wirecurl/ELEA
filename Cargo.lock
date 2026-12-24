@@ -1042,6 +1042,7 @@ dependencies = [
  "elea-color",
  "elea-editing",
  "elea-protocol",
+ "half",
  "jni",
  "serde_json",
  "thiserror 2.0.21",

@@ -15,6 +15,7 @@ bytemuck.workspace = true
 elea-color.workspace = true
 elea-editing.workspace = true
 elea-protocol.workspace = true
+half.workspace = true
 jni.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true

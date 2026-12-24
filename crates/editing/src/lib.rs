@@ -12,7 +12,7 @@ mod picture;
 mod raster;
 mod settings;
 
-pub use colour::{Channel, ColorPart, Section, Setting};
+pub use colour::{Channel, ColorPart, Colour, Section, Setting};
 pub use darkroom::{Darkroom, Development};
 pub use draft::{Grip, Ratio, Rect};
 pub use editor::{CopiedColour, Editor, EditorState, EditorStep};

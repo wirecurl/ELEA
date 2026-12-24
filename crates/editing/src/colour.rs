@@ -6,6 +6,7 @@ use elea_protocol::{
     Adjustments, CURVE_END, ColorRange, ColorRanges, CurvePoint, Curves, EditStyle, Grading, MAX_AMOUNT,
     MAX_CURVE_POINTS, MAX_EXPOSURE, PhotoEdit, Tone,
 };
+use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
 use crate::Settings;
@@ -187,7 +188,7 @@ pub(crate) fn height(points: &[CurvePoint], x: f64) -> f64 {
 
 /// Light and colour of a photo and the style in them.
 #[derive(Debug, Clone, Default, PartialEq)]
-pub(crate) struct Colour {
+pub struct Colour {
     pub adjustments: Adjustments,
     pub style: Option<EditStyle>,
     /// The settings they came from, for what a later version wrote among them.
@@ -211,29 +212,34 @@ impl Origin {
 }
 
 impl Colour {
-    pub fn of(settings: Option<&Settings>) -> Self {
-        let Some(settings) = settings else { return Self::default() };
-        let (adjustments, style, [adjustments_json, style_json]) =
-            (settings.adjustments(), settings.style(), settings.colour());
-        if adjustments_json.is_null() && style_json.is_null() {
+    pub(crate) fn of(settings: Option<&Settings>) -> Self {
+        settings.map(|settings| Self::of_json(settings.colour())).unwrap_or_default()
+    }
+
+    /// Of light and colour and the style in them as [`Settings::colour`] gives them.
+    #[must_use]
+    pub fn of_json([adjustments, style]: [Value; 2]) -> Self {
+        if adjustments.is_null() && style.is_null() {
             return Self::default();
         }
-        let origin =
-            Origin { adjustments: (adjustments_json, adjustments.clone()), style: (style_json, style.clone()) };
-        Self { adjustments, style, origin: Some(Arc::new(origin)) }
+        let known = (Adjustments::deserialize(&adjustments).unwrap_or_default(), EditStyle::deserialize(&style).ok());
+        let origin = Origin { adjustments: (adjustments, known.0.clone()), style: (style, known.1.clone()) };
+        Self { adjustments: known.0, style: known.1, origin: Some(Arc::new(origin)) }
     }
 
     /// The edit with the turn and crop of `geometry`, and with what else only a later version knows in `now`.
-    pub fn settings(&self, now: Option<&Settings>, geometry: &PhotoEdit) -> Option<Settings> {
+    pub(crate) fn settings(&self, now: Option<&Settings>, geometry: &PhotoEdit) -> Option<Settings> {
+        Settings::made(now, geometry, self.json())
+    }
+
+    /// Light and colour and the style in them as they are sent, with all that a later version wrote among them.
+    #[must_use]
+    pub fn json(&self) -> [Value; 2] {
         let Some(origin) = &self.origin else {
-            return Settings::made(
-                now,
-                geometry,
-                [written(&self.adjustments), self.style.as_ref().map(written).unwrap_or_default()],
-            );
+            return [written(&self.adjustments), self.style.as_ref().map(written).unwrap_or_default()];
         };
         let (raw, before) = &origin.adjustments;
-        let colour = match (&origin.style, &self.style) {
+        match (&origin.style, &self.style) {
             ((_, None), None) => [patched(raw, &written(before), &written(&self.adjustments)), Value::Null],
             ((raw_style, Some(old)), Some(style)) if is_same_style(old, style) => [
                 patched(raw, &written(before), &written(&self.adjustments)),
@@ -255,29 +261,28 @@ impl Colour {
                 });
                 [laid(&self.adjustments), style.unwrap_or_default()]
             }
-        };
-        Settings::made(now, geometry, colour)
+        }
     }
 
     /// The style in light and colour, also one that nobody kept beside them.
-    pub fn found_style(&self) -> Option<EditStyle> {
+    pub(crate) fn found_style(&self) -> Option<EditStyle> {
         EditStyle::in_adjustments(&self.adjustments, self.style.as_ref())
     }
 
     /// Light and colour without the style in them.
-    pub fn own(&self) -> Adjustments {
+    pub(crate) fn own(&self) -> Adjustments {
         self.found_style().map_or_else(|| self.adjustments.clone(), |style| style.own)
     }
 
     /// With `style` in the place of the one there was, or none.
-    pub fn with_style(self, style: Option<EditStyle>) -> Self {
+    pub(crate) fn with_style(self, style: Option<EditStyle>) -> Self {
         let adjustments = style.as_ref().map_or_else(|| self.own(), EditStyle::result);
         Self { adjustments, style, origin: self.origin }
     }
 
     /// Whether the strength of the style can be changed: not when a later version wrote something into one end of the
     /// way it goes, of which this one cannot take a part.
-    pub fn is_mixable(&self) -> bool {
+    pub(crate) fn is_mixable(&self) -> bool {
         let Some(origin) = &self.origin else { return true };
         let ((raw, Some(old)), Some(style)) = (&origin.style, &self.style) else { return true };
         let unknown =
@@ -286,13 +291,14 @@ impl Colour {
     }
 
     /// Changes light and colour by hand, which leaves the style as strong as it is.
-    pub fn change(mut self, change: impl FnOnce(&mut Adjustments)) -> Self {
+    pub(crate) fn change(mut self, change: impl FnOnce(&mut Adjustments)) -> Self {
         let before = self.adjustments.clone();
         change(&mut self.adjustments);
         self.style = self.style.map(|style| style.with_own_change(&before, &self.adjustments));
         self
     }
 
+    #[must_use]
     pub fn with_amount(self, setting: Setting, value: f64) -> Self {
         let (low, high) = setting.limits();
         // As fine as any control shows it.
@@ -305,11 +311,11 @@ impl Colour {
         })
     }
 
-    pub fn with_curve(self, channel: Channel, points: Vec<CurvePoint>) -> Self {
+    pub(crate) fn with_curve(self, channel: Channel, points: Vec<CurvePoint>) -> Self {
         self.change(|adjustments| channel.set(adjustments, points))
     }
 
-    pub fn without(self, section: Section) -> Self {
+    pub(crate) fn without(self, section: Section) -> Self {
         self.change(|adjustments| match section {
             Section::Curves => adjustments.curves = Curves::default(),
             Section::Ranges => adjustments.ranges = ColorRanges::default(),

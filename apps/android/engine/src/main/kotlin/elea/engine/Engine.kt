@@ -11,6 +11,18 @@ public data class Rows(
     val height: Int,
 )
 
+/** Numbers for a graphics card: rows of [width] texels, four halves each. */
+public class Texture internal constructor(
+    public val width: Int,
+    public val texels: ByteArray,
+) {
+    public val height: Int get() = texels.size / (width * TEXEL)
+
+    private companion object {
+        const val TEXEL = 8
+    }
+}
+
 /**
  * Where a photo is how bright, for evening out its light. It is told all of the photo with [add], and then only used.
  */
@@ -27,7 +39,24 @@ public class LightMap(
         rows: Rows,
     ): Unit = Native.survey(number, pixels, rows.first, rows.count, rows.width, rows.height)
 
+    /** The map itself, once it was told all of the photo. */
+    public fun texture(): Texture = Texture(Native.mapWidth(number), Native.map(number))
+
     override fun close(): Unit = Native.closeLight(number)
+}
+
+/** How many samples the table of a [Development] has along each side. More are closer to the settings and take longer. */
+public enum class Detail(
+    public val size: Int,
+) {
+    /** For drawing with this code while a finger moves. */
+    QUICK(17),
+
+    /** For a screen. */
+    LIVE(33),
+
+    /** As the server draws. */
+    FINE(65),
 }
 
 /** Light and colour, ready to be drawn by the same code as on the server. */
@@ -40,11 +69,13 @@ public class Development private constructor(
         rows: Rows,
     ): Unit = Native.develop(number, pixels, rows.first, rows.count, rows.width, rows.height)
 
+    /** The table, for drawing on a graphics card: 257 places along a side, then the colours, red first and blue last. */
+    public fun texture(): Texture = Texture(TABLE_WIDTH, Native.table(number, TABLE_WIDTH))
+
     override fun close(): Unit = Native.closeDevelopment(number)
 
     public companion object {
-        /** As exact as the server draws. */
-        private const val FINE = 65
+        private const val TABLE_WIDTH = 256
 
         /** Whether [adjustments] even out light, which needs a [LightMap]. */
         public fun evensLight(adjustments: String): Boolean = Native.evens(adjustments)
@@ -57,9 +88,10 @@ public class Development private constructor(
             adjustments: String,
             space: Space,
             light: LightMap?,
+            detail: Detail = Detail.FINE,
         ): Development? =
             Native
-                .development(adjustments, space.isDisplayP3, FINE, light?.number ?: 0)
+                .development(adjustments, space.isDisplayP3, detail.size, light?.number ?: 0)
                 .takeIf { it != 0L }
                 ?.let(::Development)
     }
@@ -91,6 +123,12 @@ internal object Native {
     )
 
     @JvmStatic
+    external fun mapWidth(light: Long): Int
+
+    @JvmStatic
+    external fun map(light: Long): ByteArray
+
+    @JvmStatic
     external fun closeLight(light: Long)
 
     @JvmStatic
@@ -115,5 +153,27 @@ internal object Native {
     )
 
     @JvmStatic
+    external fun table(
+        development: Long,
+        width: Int,
+    ): ByteArray
+
+    @JvmStatic
     external fun closeDevelopment(development: Long)
+
+    @JvmStatic
+    external fun colour(colour: String): String
+
+    @JvmStatic
+    external fun adjustments(colour: String): String
+
+    @JvmStatic
+    external fun amounts(colour: String): DoubleArray
+
+    @JvmStatic
+    external fun withAmount(
+        colour: String,
+        setting: Int,
+        value: Double,
+    ): String
 }
