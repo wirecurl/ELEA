@@ -132,6 +132,44 @@ fn signs_in_reads_the_library_and_caches_images() {
 }
 
 #[test]
+fn a_kept_image_asks_nothing_of_the_server() {
+    let runtime = tokio::runtime::Runtime::new().expect("runtime");
+    let server = runtime.block_on(async {
+        let server = server().await;
+        let mut small = Vec::new();
+        image::DynamicImage::new_rgb8(30, 20)
+            .write_to(&mut std::io::Cursor::new(&mut small), image::ImageFormat::Jpeg)
+            .expect("encode");
+        Mock::given(method("GET"))
+            .and(path(format!("/api/assets/{ASSET}/thumbnail")))
+            .and(query_param("size", "thumbnail"))
+            .respond_with(ResponseTemplate::new(200).set_body_bytes(small))
+            .mount(&server)
+            .await;
+        server
+    });
+    let directory = tempfile::tempdir().expect("temp dir");
+    let (library, events) = open(&paths(&directory), &MemorySecrets::default());
+    library.sign_in(&server.uri(), "the-key", true).expect("sign in");
+    wait_for(&events, |event| matches!(event, Event::RefreshFinished | Event::RefreshFailed(..)));
+    let key = library.timeline(&Scope::Library).expect("timeline")[0].key;
+    let requests = || runtime.block_on(server.received_requests()).expect("recorded").len();
+    let kept = || {
+        let before = requests();
+        let kept = library.kept_image(key).map(|kept| (kept.image.width, kept.image.height));
+        assert_eq!(requests(), before, "it asked the server");
+        kept
+    };
+
+    assert!(matches!(kept(), Err(elea_library::Error::NotKept)));
+    library.image(key, ImageSize::Regular).expect("the small one");
+    assert_eq!(kept().expect("the small one is kept"), (30, 20));
+    library.image(key, ImageSize::Full).expect("the large one");
+    assert_eq!(kept().expect("both are kept"), (300, 200));
+    assert!(matches!(library.kept_image(key + 1), Err(elea_library::Error::UnknownAsset)));
+}
+
+#[test]
 fn a_rejected_key_leaves_the_library_signed_out() {
     let runtime = tokio::runtime::Runtime::new().expect("runtime");
     let server = runtime.block_on(async {

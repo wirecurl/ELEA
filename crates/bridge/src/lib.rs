@@ -1211,6 +1211,8 @@ mod ffi {
         /// Changes when the images of the asset do; 0 when it is not there.
         fn version(self: &Library, key: i64) -> Result<u32>;
         fn image(self: &Library, key: i64, size: ImageSize) -> Result<Rendition>;
+        /// The largest the cache has; never asks the server.
+        fn kept_image(self: &Library, key: i64) -> Result<Image>;
         fn originals(self: &Library, key: i64) -> Result<Originals>;
         /// A photo without its edit.
         fn original(self: &Library, key: i64) -> Result<Image>;
@@ -1571,6 +1573,10 @@ impl Library {
 
     fn save_edit(&self, key: i64, editor: &Editor) -> ffi::PhotosEdited {
         photos_edited(self.0.save_edit(key, &editor.0))
+    }
+
+    fn kept_image(&self, key: i64) -> elea_library::Result<ffi::Image> {
+        Ok(image(self.0.kept_image(key)?.image))
     }
 
     fn originals(&self, key: i64) -> elea_library::Result<ffi::Originals> {

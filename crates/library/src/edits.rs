@@ -51,6 +51,15 @@ pub(crate) struct Developed {
     missing: HashMap<String, (FittingProblem, Instant)>,
 }
 
+/// Where a picture may come from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Source {
+    /// The cache, or else the server.
+    Anywhere,
+    /// The cache alone; what is not there is an [`Error::NotKept`].
+    Cache,
+}
+
 impl Library {
     /// Turns photos clockwise by quarters, as they are shown. Videos are left out; alone they are refused with
     /// [`Error::NotAPhoto`].
@@ -127,7 +136,11 @@ impl Library {
     #[must_use]
     pub fn development(&self, adjustments: &Adjustments, fine: bool) -> Development {
         let lut = |adjustments: &Adjustments| {
-            if fine { self.lut(adjustments) } else { self.new_lut(adjustments, COARSE).map(Arc::new) }
+            if fine {
+                self.lut(adjustments, Source::Anywhere)
+            } else {
+                self.new_lut(adjustments, COARSE, Source::Anywhere).map(Arc::new)
+            }
         };
         Development::new(adjustments, lut)
     }
@@ -149,7 +162,7 @@ impl Library {
 
     /// The photo without its edit. Blocks; call it from a worker thread.
     pub fn original(&self, key: i64) -> Result<Image> {
-        self.file_picture(&self.photo_source(key)?, ImageSize::Full)
+        self.file_picture(Source::Anywhere, &self.photo_source(key)?, ImageSize::Full)
     }
 
     pub fn originals(&self, key: i64) -> Result<Originals> {
@@ -181,26 +194,39 @@ impl Library {
 
     /// The photo as it is shown.
     pub(crate) fn picture_of(&self, key: i64, size: ImageSize) -> Result<Rendition> {
+        self.picture_from(Source::Anywhere, key, size)
+    }
+
+    /// The largest picture of the photo as it is shown that the cache alone can give.
+    pub(crate) fn kept_picture_of(&self, key: i64) -> Result<Rendition> {
+        match self.picture_from(Source::Cache, key, ImageSize::Full) {
+            Err(Error::NotKept) => self.picture_from(Source::Cache, key, ImageSize::Regular),
+            picture => picture,
+        }
+    }
+
+    fn picture_from(&self, source: Source, key: i64, size: ImageSize) -> Result<Rendition> {
         let photo = self.photo_source(key)?;
-        let drawn = || self.rendition(&photo.id, size, photo.drawn_version, false);
+        let drawn = || self.rendition(source, &photo.id, size, photo.drawn_version, false);
         let image = match photo.edits.picture() {
             Picture::Drawn => drawn()?,
             Picture::Turned(quarters) => draw::turned(drawn()?, quarters)?,
-            Picture::File => self.file_picture(&photo, size)?,
+            Picture::File => self.file_picture(source, &photo, size)?,
             Picture::Made(settings) => {
                 // Of the large picture, since a small part of the small one has few pixels.
-                let mut file = self.file_picture(&photo, ImageSize::Full)?;
+                let of = if source == Source::Cache { size } else { ImageSize::Full };
+                let mut file = self.file_picture(source, &photo, of)?;
                 // It depends on what is where in the whole photo. All else is quicker on what is left of it.
                 let is_even = settings.adjustments().even_light != 0.0;
                 if is_even {
-                    self.develop(&mut file, Some(&settings));
+                    self.develop(source, &mut file, Some(&settings));
                 }
                 let mut picture = draw::cropped(file, &Settings::geometry_of(Some(&settings)))?;
                 // As large as the server makes a thumbnail.
                 let bound = if size == ImageSize::Regular { Some(512) } else { bound(size) };
                 picture = bounded(picture, bound)?;
                 if !is_even {
-                    self.develop(&mut picture, Some(&settings));
+                    self.develop(source, &mut picture, Some(&settings));
                 }
                 picture
             }
@@ -231,19 +257,21 @@ impl Library {
         self.inner.store.photo_source(key)?.ok_or(Error::UnknownAsset)
     }
 
-    fn file_picture(&self, photo: &PhotoSource, size: ImageSize) -> Result<Image> {
+    fn file_picture(&self, source: Source, photo: &PhotoSource, size: ImageSize) -> Result<Image> {
         // Without an edit the two are one, also in the cache.
-        self.rendition(&photo.id, size, photo.file_version, photo.edits.drawn.is_some())
+        self.rendition(source, &photo.id, size, photo.file_version, photo.edits.drawn.is_some())
     }
 
-    /// A picture the server made, from the cache or the server.
-    fn rendition(&self, id: &str, size: ImageSize, version: u32, unedited: bool) -> Result<Image> {
+    /// A picture the server made.
+    fn rendition(&self, source: Source, id: &str, size: ImageSize, version: u32, unedited: bool) -> Result<Image> {
         let (kind, server_size) = match size {
             ImageSize::Small | ImageSize::Regular => (MediaKind::Thumbnail, MediaSize::Thumbnail),
             ImageSize::Large | ImageSize::Full => (MediaKind::Preview, MediaSize::Preview),
         };
         let bytes = if let Some(bytes) = self.inner.media.read(kind, id, Some(version))? {
             bytes
+        } else if source == Source::Cache {
+            return Err(Error::NotKept);
         } else {
             let session = self.live_session()?;
             let bytes = match &session.backend {
@@ -260,37 +288,37 @@ impl Library {
     }
 
     /// Gives a picture the light and colour of an edit, or leaves it as it is when a look for that cannot be had.
-    fn develop(&self, picture: &mut Image, edit: Option<&Settings>) {
+    fn develop(&self, source: Source, picture: &mut Image, edit: Option<&Settings>) {
         let adjustments = edit.map(Settings::adjustments).unwrap_or_default();
         if adjustments != Adjustments::default()
-            && let Some(lut) = self.lut(&adjustments)
+            && let Some(lut) = self.lut(&adjustments, source)
         {
             draw::develop(picture, &adjustments, SPACE, &lut, |photo| draw::of_itself(photo, SPACE));
         }
     }
 
     /// `None` when a look is unknown here or cannot be fetched.
-    fn lut(&self, adjustments: &Adjustments) -> Option<Arc<Lut>> {
+    fn lut(&self, adjustments: &Adjustments, source: Source) -> Option<Arc<Lut>> {
         if let Some((known, lut)) = &lock(&self.inner.developed).lut
             && known == adjustments
         {
             return Some(Arc::clone(lut));
         }
-        let lut = Arc::new(self.new_lut(adjustments, Lut::SIZE)?);
+        let lut = Arc::new(self.new_lut(adjustments, Lut::SIZE, source)?);
         lock(&self.inner.developed).lut = Some((adjustments.clone(), Arc::clone(&lut)));
         Some(lut)
     }
 
-    fn new_lut(&self, adjustments: &Adjustments, size: usize) -> Option<Lut> {
+    fn new_lut(&self, adjustments: &Adjustments, size: usize, source: Source) -> Option<Lut> {
         let look = match adjustments.look.as_ref().and_then(|look| look.lut.as_ref()) {
-            Some(sha256) => Some(self.look(sha256).ok()?),
+            Some(sha256) => Some(self.look(sha256, source).ok()?),
             None => None,
         };
         draw::lut(adjustments, look, SPACE, size)
     }
 
-    /// The table of an imported look, from memory, the cache or the server.
-    fn look(&self, sha256: &str) -> std::result::Result<Arc<Cube>, FittingProblem> {
+    /// The table of an imported look, from memory or `source`.
+    fn look(&self, sha256: &str, source: Source) -> std::result::Result<Arc<Cube>, FittingProblem> {
         let developed = lock(&self.inner.developed);
         if let Some((known, look)) = &developed.look
             && known == sha256
@@ -303,7 +331,7 @@ impl Library {
             return Err(*problem);
         }
         drop(developed);
-        let found = self.fetch_look(sha256).map_err(|error| looks::problem_of(&error));
+        let found = self.fetch_look(sha256, source).map_err(|error| looks::problem_of(&error));
         let mut developed = lock(&self.inner.developed);
         match found {
             Ok(look) => {
@@ -312,16 +340,21 @@ impl Library {
                 Ok(look)
             }
             Err(problem) => {
-                developed.missing.insert(sha256.to_owned(), (problem, Instant::now()));
+                if source == Source::Anywhere {
+                    developed.missing.insert(sha256.to_owned(), (problem, Instant::now()));
+                }
                 Err(problem)
             }
         }
     }
 
-    fn fetch_look(&self, sha256: &str) -> Result<Arc<Cube>> {
+    fn fetch_look(&self, sha256: &str, source: Source) -> Result<Arc<Cube>> {
         let read = |bytes: &[u8]| Cube::from_bytes(bytes).map(Arc::new);
         if let Some(look) = self.inner.media.read(MediaKind::Look, sha256, None)?.as_deref().and_then(read) {
             return Ok(look);
+        }
+        if source == Source::Cache {
+            return Err(Error::NotKept);
         }
         let session = self.live_session()?;
         let Backend::Elea(client) = &session.backend else { return Err(Error::Unsupported) };

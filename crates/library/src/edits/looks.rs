@@ -7,6 +7,7 @@ use elea_editing::{Darkroom, Fitting, FittingProblem, Ground, Image, Offer, Pres
 use elea_protocol::{Adjustments, EditStyle, PresetCreate};
 use serde_json::Value;
 
+use super::Source;
 use crate::model::ImageSize;
 use crate::{Backend, Error, ErrorKind, Event, Inner, Library, Result, elea, lock};
 
@@ -65,14 +66,15 @@ impl Library {
     /// call it from a worker thread.
     #[must_use]
     pub fn sitting(&self, key: i64, ground: &Ground, room: &Darkroom, side: u32) -> Sitting {
-        let thumbnail = self.photo_source(key).and_then(|photo| self.file_picture(&photo, ImageSize::Regular));
+        let thumbnail =
+            self.photo_source(key).and_then(|photo| self.file_picture(Source::Anywhere, &photo, ImageSize::Regular));
         Sitting::new(ground, thumbnail.as_ref().map_err(problem_of), room, side)
     }
 
     /// All of an offer on the photo; `None` when there is no such offer any more. Blocks; call it from a worker thread.
     pub fn fitting(&self, sitting: &Sitting, id: &str) -> Result<Option<Fitting>> {
         let offer = self.offers()?.into_iter().find(|offer| offer.id() == id);
-        Ok(offer.map(|offer| sitting.fitting(&offer, |sha256| self.look(sha256))))
+        Ok(offer.map(|offer| sitting.fitting(&offer, |sha256| self.look(sha256, Source::Anywhere))))
     }
 
     /// The middle of what is shown of a photo as a square, with all of `style` or without any. `room` is that of the

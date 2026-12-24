@@ -1690,6 +1690,8 @@ fn an_edit_made_offline_shows_as_the_server_draws_it_and_keeps_light_and_colour(
     editor.set_amount(Setting::Tint, 1.0);
     let undo = library.save_edit(key, &editor).expect("save").undo;
     assert_eq!(library.edit_summary(key).expect("edit").status, EditStatus::Pending);
+    let full = library.image(key, ImageSize::Full).expect("the photo").image;
+    assert_eq!(library.kept_image(key).expect("in the cache").image, full, "drawn here of what is kept");
     let (here, size) = quarters(&library, key);
     let shown = [before.0[2], before.0[0], before.0[3], before.0[1]];
     assert_eq!(size, (240, 240));
@@ -1785,6 +1787,12 @@ fn styles_are_fitted_as_on_the_server_and_offline_as_well() {
     editor.lay(look.clone(), 100.0);
     editor.set_strength(40.0);
     library.save_edit(key, &editor).expect("save");
+    let cached = paths(&directory).cache.join("media");
+    std::fs::remove_dir_all(cached.join("previews")).expect("the large pictures go");
+    let small = library.kept_image(key).expect("drawn here of the thumbnail").image;
+    assert_eq!((small.width, small.height), (240, 240));
+    std::fs::remove_dir_all(cached.join("thumbnails")).expect("and the small ones");
+    assert!(matches!(library.kept_image(key), Err(Error::NotKept)));
     server.restart();
     library.refresh();
     sent(&library, &events);

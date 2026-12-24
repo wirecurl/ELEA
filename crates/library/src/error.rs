@@ -39,6 +39,8 @@ pub enum Error {
     UnknownCorrection,
     #[error("the notice is not there any more")]
     UnknownNotice,
+    #[error("the picture is not kept on this computer")]
+    NotKept,
     #[error("the user has no profile picture")]
     NoPicture,
     #[error("the face is not there any more")]
