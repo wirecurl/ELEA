@@ -1,5 +1,6 @@
 #include "smartalbumform.h"
 
+#include <QLocale>
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QTest>
@@ -64,6 +65,9 @@ class TestSmartAlbumForm : public QObject
     Q_OBJECT
 
 private slots:
+    // How a list is joined depends on the locale, which is C on a machine without one.
+    void initTestCase() { QLocale::setDefault(QLocale(QLocale::English, QLocale::UnitedStates)); }
+
     void beginsWithNothingChosen()
     {
         SmartAlbumForm form;
