@@ -843,7 +843,7 @@ public class Library private constructor(
     /**
      * Goes back to what the files of the assets with these [keys] say about when they were taken. Only the server knows
      * what that is, and whether they were corrected at all, so nothing could show until it answers: it is asked now
-     * rather than some time later.
+     * rather than some time later. Of those it leaves out as they are gone or in the trash, [refused] tells.
      */
     public suspend fun resetTimes(keys: LongArray): ResetOutcome = reset(ofLocation = false, keys)
 
@@ -857,18 +857,44 @@ public class Library private constructor(
         scope
             .async {
                 val done = ArrayList<CorrectionUndo.Done>()
+                val leftOut = ArrayList<ApiException.Refused>()
                 var failure: ApiException? = null
                 try {
                     database.look { shownOf(it, keys) }.chunked(MAX_COMMAND_ASSETS).forEach { chunk ->
-                        val command = command(resetCommand(ofLocation, chunk.map { it.first }))
-                        done += database.look { doneSince(it, command, chunk) }
+                        resetOthers(ofLocation, chunk, leftOut)?.let { done += it }
                     }
                 } catch (e: ApiException) {
                     failure = e
                 }
+                if (done.isEmpty()) {
+                    failure = failure ?: leftOut.lastOrNull()
+                } else {
+                    leftOut.forEach { refusals.send(RefusedChange(it.code, LeftOut(null, it.assetIds.size))) }
+                }
                 val field = if (ofLocation) Field.LOCATION else Field.CAPTURE_TIME
                 ResetOutcome(if (done.isEmpty()) null else CorrectionUndo(field, done), failure)
             }.await()
+
+    /** Resets the [assets] but those the server says are gone or in the trash, which go to [leftOut]; null without others. */
+    private suspend fun resetOthers(
+        ofLocation: Boolean,
+        assets: List<Pair<String, Taken>>,
+        leftOut: MutableList<ApiException.Refused>,
+    ): CorrectionUndo.Done? {
+        var left = assets
+        while (left.isNotEmpty()) {
+            try {
+                val command = command(resetCommand(ofLocation, left.map { it.first }))
+                return database.look { doneSince(it, command, left) }
+            } catch (e: ApiException.Refused) {
+                val others = left.filterNot { (asset, _) -> asset in e.assetIds }
+                if (!saysGone(e.code) || others.size == left.size) throw e
+                leftOut += e
+                left = others
+            }
+        }
+        return null
+    }
 
     /** When the assets with these [keys] were taken that can be corrected; null for each nobody knows that of. */
     public suspend fun moments(keys: LongArray): List<Moment?> =

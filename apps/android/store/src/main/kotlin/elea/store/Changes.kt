@@ -190,12 +190,13 @@ internal fun newId() = Uuid.generateV7().toString()
 public class RefusedChange(
     /** The server's code for the reason; null when the phone could not keep the change. */
     public val code: String?,
-    /** The photos an album was not given while it got the others of the same change. */
+    /** The assets the change does without while the others of it go on. */
     public val leftOut: LeftOut? = null,
 )
 
 public data class LeftOut(
-    val album: String,
+    /** The album they were on their way into; null for any other change. */
+    val album: String?,
     val count: Int,
 )
 
@@ -509,21 +510,25 @@ internal class Changes(
 
     /**
      * Undoes a [change] the server refused with [code], and says what to tell the user, if anything. The changes after
-     * it keep their effect, except those to an album or a person that is gone. Of assets on their way into an album only the
-     * [refused] ones are left out, and the change goes again without them.
+     * it keep their effect, except those to an album or a person that is gone. When only the [refused] ones of its assets
+     * are in the way, as they are gone, in the trash or not for the album, the change goes again without them.
      */
     fun refused(
         change: QueuedChange,
         code: String,
         refused: List<String> = emptyList(),
     ): RefusedChange? {
-        if (change.isDoneAccordingTo(code)) {
+        val left = change.assetIds - refused.toSet()
+        // Trashing what is gone already is as good as done.
+        val isWished = change.field == Field.TRASHED && change.value && code == ASSETS_NOT_FOUND
+        if (change.isDoneAccordingTo(code) || (isWished && left.isEmpty())) {
             sent(change.id)
             return null
         }
         return database.write { connection ->
-            val left = change.assetIds - refused.toSet()
-            val leavesOut = change.field == Field.ALBUM_ENTRY && left.isNotEmpty() && left.size < change.assetIds.size
+            val leavesOut =
+                (change.field == Field.ALBUM_ENTRY || saysGone(code)) &&
+                    left.isNotEmpty() && left.size < change.assetIds.size
             // What became of an album the user deleted since, or of what they have taken back, no longer matters.
             val told = !isDeletedAfter(connection, change) && undosOf(connection, listOf(change.id)).isEmpty()
             val name = change.album?.let { readAlbumName(connection, it) }
@@ -548,17 +553,25 @@ internal class Changes(
                 }
 
                 leavesOut -> {
-                    connection.prepare("DELETE FROM change_assets WHERE change_id = ? AND asset_id = ?").use { leave ->
-                        refused.forEach { leave.again(change.id, it) }
+                    listOf("change_assets", "change_edits").forEach { table ->
+                        connection.prepare("DELETE FROM $table WHERE change_id = ? AND asset_id = ?").use { leave ->
+                            refused.forEach { leave.again(change.id, it) }
+                        }
                     }
+                    // The next sync takes them away; until then they need not come back.
+                    if (!isWished) apply(connection, refused)
                 }
 
                 else -> {
                     dropRefused(connection, listOf(change.id))
                 }
             }
-            val leftOut = if (leavesOut && name != null) LeftOut(name, change.assetIds.size - left.size) else null
-            if (told) RefusedChange(code, leftOut) else null
+            val leftOut = LeftOut(name, change.assetIds.size - left.size)
+            when {
+                !told || (leavesOut && isWished) -> null
+                leavesOut && (change.album == null || name != null) -> RefusedChange(code, leftOut)
+                else -> RefusedChange(code)
+            }
         }
     }
 
@@ -604,6 +617,11 @@ private fun dependentOn(
         face,
     ) { it.getLong(0) }
 }
+
+internal const val ASSETS_NOT_FOUND = "assets_not_found"
+
+/** Whether the server refuses only for assets that are gone, no longer the user's to see or in the trash. */
+internal fun saysGone(code: String) = code == ASSETS_NOT_FOUND || code == "asset_trashed"
 
 /** Whether no change to the album can succeed any more: there is none, or it could not be made. */
 private fun QueuedChange.takesAllWith(code: String) = code == "album_not_found" || (field == Field.ALBUM && value)

@@ -49,6 +49,14 @@
     <string name="trash_confirm_shared">Items of the shared library disappear for every member. Any member can restore what is in the trash until it is deleted for good.</string>
     <string name="refused_trashed">Not changed: what is in the trash has to be restored first.</string>
     <string name="refused_gone">Not changed: it no longer exists, or you no longer see it.</string>
+    <plurals name="left_out_trashed">
+        <item quantity="one">%1$s item is in the trash and stayed as it was.</item>
+        <item quantity="other">%1$s items are in the trash and stayed as they were.</item>
+    </plurals>
+    <plurals name="left_out_gone">
+        <item quantity="one">%1$s item was not changed: it no longer exists, or you no longer see it.</item>
+        <item quantity="other">%1$s items were not changed: they no longer exist, or you no longer see them.</item>
+    </plurals>
     <string name="refused_move">Nothing was moved: some of it is in the trash, gone, or was added to the shared library by someone else.</string>
     <string name="refused_no_shared_library">Nothing was moved: you are not in a shared library any more.</string>
     <string name="refused_storage">Not changed: there is no room left on this phone.</string>

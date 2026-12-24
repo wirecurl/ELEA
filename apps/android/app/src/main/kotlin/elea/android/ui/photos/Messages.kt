@@ -56,9 +56,15 @@ private fun RefusedChange.text(
     resources: Resources,
     labels: Labels,
 ): String {
-    leftOut?.let {
-        val text = if (code == "asset_trashed") R.plurals.album_left_out_trashed else R.plurals.album_left_out_gone
-        return resources.getQuantityString(text, it.count, labels.number(it.count), it.album)
+    leftOut?.let { (album, count) ->
+        val isTrashed = code == "asset_trashed"
+        return if (album == null) {
+            val text = if (isTrashed) R.plurals.left_out_trashed else R.plurals.left_out_gone
+            resources.getQuantityString(text, count, labels.number(count))
+        } else {
+            val text = if (isTrashed) R.plurals.album_left_out_trashed else R.plurals.album_left_out_gone
+            resources.getQuantityString(text, count, labels.number(count), album)
+        }
     }
     return resources.getString(
         when (code) {

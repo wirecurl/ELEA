@@ -441,6 +441,25 @@ class PhotoEditsTest {
     }
 
     @Test
+    fun `an edit goes to the others when one is gone, and is undone for them`() {
+        val before = asset(1) to asset(2)
+        val undo = checkNotNull(changes.enqueue(EditChange.Turn(1), keys(1, 2)))
+        val turn = next()
+
+        assertEquals(LeftOut(null, 1), changes.refused(turn, "asset_trashed", listOf(id(1)))?.leftOut)
+
+        assertEquals(before.first, asset(1))
+        assertEquals(1, asset(2).edit?.settings?.quarterTurns)
+        assertEquals(turn.commandId to listOf(id(2)), next().let { it.commandId to it.assetIds })
+        changes.enqueue(undo)
+        assertEquals(before, asset(1) to asset(2))
+        sent()
+        sent()
+        sync(page())
+        assertEquals(0L, leftovers())
+    }
+
+    @Test
     fun `a refused edit is taken back with what would undo it`() {
         val before = asset(1)
         val undo = checkNotNull(changes.enqueue(set(half), keys(1)))

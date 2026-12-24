@@ -5,6 +5,7 @@ import elea.core.ApiException
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonArray
@@ -31,6 +32,7 @@ import java.time.LocalDateTime
 import java.time.YearMonth
 import java.time.ZoneOffset
 import java.util.concurrent.CopyOnWriteArrayList
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 
 private fun at(text: String) = LocalDateTime.parse(text).toInstant(ZoneOffset.UTC).toEpochMilli()
@@ -217,6 +219,21 @@ class CorrectionsTest {
         sync(asset(1, taken = "2024-05-01T21:00:00"))
         assertEquals("nothing is left on top", Moment(at("2024-05-01T21:00:00"), 7200), moment(1))
         assertEquals(emptyList<String>(), putAside())
+    }
+
+    @Test
+    fun `a correction goes to the others when one is gone, and is undone for them`() {
+        sync(asset(1), asset(2))
+        val undo = checkNotNull(changes.enqueue(Correction.ShiftTime(HOUR), keys(1, 2)))
+        val shift = next()
+
+        assertEquals(LeftOut(null, 1), changes.refused(shift, "assets_not_found", listOf(id(1)))?.leftOut)
+
+        assertEquals(at("2024-05-01T12:00:00"), seen(1).takenAt)
+        assertEquals(at("2024-05-01T13:00:00"), seen(2).takenAt)
+        assertEquals(shift.commandId to listOf(id(2)), next().let { it.commandId to it.assetIds })
+        changes.enqueue(undo)
+        assertEquals(at("2024-05-01T12:00:00"), seen(2).takenAt)
     }
 
     @Test
@@ -459,10 +476,11 @@ class LibraryCorrectionsTest {
     private fun refusal(
         status: Int,
         code: String,
+        vararg assets: Int,
     ) = MockResponse
         .Builder()
         .code(status)
-        .body("""{"error":"$code","message":""}""")
+        .body("""{"error":"$code","message":"","assetIds":[${assets.joinToString { "\"${id(it)}\"" }}]}""")
         .build()
 
     private fun test(block: suspend (Library) -> Unit) =
@@ -565,6 +583,44 @@ class LibraryCorrectionsTest {
             val nothing = library.resetTimes(keys)
             assertNull(nothing.undo)
             assertTrue(nothing.failure is ApiException.Unreachable)
+        }
+
+    @Test
+    fun `goes back to the files for the others when some are gone or in the trash`() =
+        test { library ->
+            library.sync(*(1..1003).map { asset(it) }.toTypedArray())
+            val timeline = library.timeline(TimelineView.LIBRARY).first()
+            val keys = LongArray(timeline.size, timeline::key)
+            takes = { command ->
+                val asked = command.getValue("assetIds").jsonArray.map { it.jsonPrimitive.content }
+                when {
+                    id(1) in asked -> refusal(404, "assets_not_found", 1)
+                    id(2) in asked -> refusal(409, "asset_trashed", 2)
+                    else -> answer("""{"id":"${id(1)}","seq":1}""")
+                }
+            }
+
+            val outcome = library.resetTimes(keys)
+
+            assertNull(outcome.failure)
+            assertEquals(1001, outcome.undo?.count)
+            val told = listOf(library.refused.first(), library.refused.first())
+            assertEquals(
+                listOf("assets_not_found" to LeftOut(null, 1), "asset_trashed" to LeftOut(null, 1)),
+                told.map { it.code to it.leftOut },
+            )
+        }
+
+    @Test
+    fun `says why when all that should go back to the files is gone`() =
+        test { library ->
+            library.sync(asset(1))
+            takes = { refusal(404, "assets_not_found", 1) }
+            val outcome = library.resetLocations(longArrayOf(library.key(0)))
+            assertNull(outcome.undo)
+            assertEquals("assets_not_found", (outcome.failure as ApiException.Refused).code)
+            assertNull(withTimeoutOrNull(100.milliseconds) { library.refused.first() })
+            assertEquals(1, commands.size)
         }
 
     @Test

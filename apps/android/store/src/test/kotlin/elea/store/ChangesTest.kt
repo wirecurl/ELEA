@@ -246,6 +246,75 @@ class ChangesTest {
     }
 
     @Test
+    fun `what is gone or in the trash is left out and the others keep the change`() {
+        for ((change, field) in listOf(Change.FAVOURITE to "favourite", Change.ARCHIVE to "archived")) {
+            sync(asset(1), asset(2), asset(3), asset(4))
+            changes.enqueue(change, keys(1, 2, 3))
+            val before = next()
+
+            val gone = checkNotNull(changes.refused(before, "assets_not_found", listOf(id(1))))
+
+            assertEquals("assets_not_found" to LeftOut(null, 1), gone.code to gone.leftOut)
+            assertEquals(before.commandId to listOf(id(2), id(3)), next().let { it.commandId to it.assetIds })
+            assertEquals(listOf(2, 3), shown(field))
+            assertEquals(LeftOut(null, 1), changes.refused(next(), "asset_trashed", listOf(id(3)))?.leftOut)
+            assertEquals(listOf(2), shown(field))
+            changes.sent(next().id)
+            assertNull(changes.next())
+        }
+    }
+
+    @Test
+    fun `a change of nothing but what is gone is undone and told`() {
+        sync(asset(1), asset(2))
+        changes.enqueue(Change.FAVOURITE, keys(1, 2))
+        val refused = checkNotNull(changes.refused(next(), "assets_not_found", listOf(id(1), id(2))))
+        assertEquals("assets_not_found" to null, refused.code to refused.leftOut)
+        assertEquals(emptyList<Int>(), shown("favourite"))
+        assertNull(changes.next())
+    }
+
+    @Test
+    fun `a refusal for another reason, or for other assets, is of the whole change`() {
+        sync(asset(1), asset(2))
+        for ((code, asset) in listOf("delete_forbidden" to 1, "assets_not_found" to 9)) {
+            changes.enqueue(Change.FAVOURITE, keys(1, 2))
+            val refused = checkNotNull(changes.refused(next(), code, listOf(id(asset))))
+            assertEquals(code to null, refused.code to refused.leftOut)
+            assertEquals(emptyList<Int>(), shown("favourite"))
+            assertNull(changes.next())
+        }
+    }
+
+    @Test
+    fun `trashing what is gone already is done without a word`() {
+        sync(asset(1), asset(2), asset(3))
+        changes.enqueue(Change.TRASH, keys(1))
+        changes.enqueue(Change.TRASH, keys(2, 3))
+        assertNull(changes.refused(next(), "assets_not_found", listOf(id(1))))
+
+        val before = next()
+        assertNull(changes.refused(before, "assets_not_found", listOf(id(2))))
+
+        assertEquals(before.commandId to listOf(id(3)), next().let { it.commandId to it.assetIds })
+        assertEquals("they stay away until the sync takes them", listOf(1, 2, 3), shown("trashed"))
+        val sync = changes.beginSync()
+        val gone = listOf(gone("asset", id(1)), gone("asset", id(2)))
+        mirror.apply(parsed(page(tombstones = gone)), sync)
+        assertEquals(listOf(3), shown("trashed"))
+    }
+
+    @Test
+    fun `a photo that was deleted while it was to be restored is told of`() {
+        val trashed = "2024-06-02T00:00:00Z"
+        sync(asset(1, trashedAt = trashed), asset(2, trashedAt = trashed))
+        changes.enqueue(Change.RESTORE, keys(1, 2))
+        assertEquals(LeftOut(null, 1), changes.refused(next(), "assets_not_found", listOf(id(1)))?.leftOut)
+        assertEquals(listOf(1), shown("trashed"))
+        assertEquals(listOf(id(2)), next().assetIds)
+    }
+
+    @Test
     fun `the file a pair shows changes at once and goes back when refused`() {
         fun pair(at: Int) = listOf(resource(at), resource(at + 1, "alternatePhoto", raw = true))
         sync(asset(1, resources = pair(0x11)), asset(2, resources = pair(0x21), display = "raw"))
@@ -394,6 +463,22 @@ class MovingTest {
     }
 
     @Test
+    fun `a move goes on without what is gone or in the trash`() {
+        apply(page(assets = listOf(asset(1), asset(2), asset(3))))
+        move(Change.SHARE, 1, 2, 3)
+        assertEquals(
+            LeftOut(null, 1),
+            changes.refused(checkNotNull(changes.next()), "assets_not_found", listOf(id(1)))?.leftOut,
+        )
+        assertEquals(
+            LeftOut(null, 1),
+            changes.refused(checkNotNull(changes.next()), "asset_trashed", listOf(id(2)))?.leftOut,
+        )
+        assertEquals(listOf(3), shared())
+        assertEquals(listOf(id(3)), checkNotNull(changes.next()).assetIds)
+    }
+
+    @Test
     fun `a page from before the move does not take it back, the one that brings it keeps the photo's key`() {
         apply(
             page(assets = listOf(asset(1)), albums = listOf(album(9)), albumAssets = listOf(entry(9, 1))),
@@ -503,12 +588,13 @@ class SendingTest {
     private fun refusal(
         status: Int,
         code: String,
+        vararg assets: Int = intArrayOf(1),
     ): (JsonObject) -> MockResponse =
         {
             MockResponse
                 .Builder()
                 .code(status)
-                .body("""{"error":"$code","message":"","assetIds":["${id(1)}"]}""")
+                .body("""{"error":"$code","message":"","assetIds":[${assets.joinToString { "\"${id(it)}\"" }}]}""")
                 .build()
         }
 
@@ -599,7 +685,7 @@ class SendingTest {
     fun `a refusal undoes the change and says why`() =
         test { library ->
             library.refresh()
-            answer = refusal(409, "asset_trashed")
+            answer = refusal(409, "asset_trashed", 1, 2)
             library.change(Change.FAVOURITE, library.all())
 
             assertEquals("asset_trashed", library.refused.first().code)

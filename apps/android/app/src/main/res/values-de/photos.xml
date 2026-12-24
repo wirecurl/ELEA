@@ -49,6 +49,14 @@
     <string name="trash_confirm_shared">Objekte der geteilten Mediathek verschwinden für alle Mitglieder. Jedes Mitglied kann wiederherstellen, was im Papierkorb liegt, bis es endgültig gelöscht wird.</string>
     <string name="refused_trashed">Nicht geändert: Was im Papierkorb liegt, muss erst wiederhergestellt werden.</string>
     <string name="refused_gone">Nicht geändert: Das gibt es nicht mehr, oder du siehst es nicht mehr.</string>
+    <plurals name="left_out_trashed">
+        <item quantity="one">%1$s Objekt liegt im Papierkorb und blieb, wie es war.</item>
+        <item quantity="other">%1$s Objekte liegen im Papierkorb und blieben, wie sie waren.</item>
+    </plurals>
+    <plurals name="left_out_gone">
+        <item quantity="one">%1$s Objekt wurde nicht geändert: Es existiert nicht mehr, oder du siehst es nicht mehr.</item>
+        <item quantity="other">%1$s Objekte wurden nicht geändert: Sie existieren nicht mehr, oder du siehst sie nicht mehr.</item>
+    </plurals>
     <string name="refused_move">Nichts wurde verschoben: Manches liegt im Papierkorb, gibt es nicht mehr oder hat jemand anderes zur geteilten Mediathek beigetragen.</string>
     <string name="refused_no_shared_library">Nichts wurde verschoben: Du bist in keiner geteilten Mediathek mehr.</string>
     <string name="refused_storage">Nicht geändert: Auf diesem Gerät ist kein Platz mehr.</string>
