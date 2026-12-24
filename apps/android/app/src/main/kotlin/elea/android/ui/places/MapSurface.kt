@@ -47,8 +47,6 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.input.pointer.util.VelocityTracker
-import androidx.compose.ui.input.pointer.util.addPointerInputChange
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -60,6 +58,7 @@ import androidx.compose.ui.unit.dp
 import elea.android.R
 import elea.android.ui.components.EleaIcon
 import elea.android.ui.components.Named
+import elea.android.ui.components.ThrowSpeed
 import elea.store.Tile
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
@@ -137,7 +136,7 @@ private suspend fun PointerInputScope.detectMoves(
 ) = awaitEachGesture {
     awaitFirstDown(requireUnconsumed = false)
     scope.launch { state.hold() }
-    val speed = VelocityTracker()
+    val speed = ThrowSpeed()
     var moving = false
     var way = Offset.Zero
     var enlarged = 1f
@@ -152,15 +151,13 @@ private suspend fun PointerInputScope.detectMoves(
             val spread = abs(1 - enlarged) * event.calculateCentroidSize(useCurrent = false)
             moving = maxOf(way.getDistance(), spread) > viewConfiguration.touchSlop
         }
-        val fingers = event.changes.filter { it.pressed }
-        fingers.singleOrNull()?.let(speed::addPointerInputChange)
-        if (fingers.size > 1) speed.resetTracking()
+        speed.follow(event)
         if (moving) {
             if (centre.isSpecified) state.pinch(centre, event.calculatePan(), event.calculateZoom())
             event.changes.forEach { it.consume() }
         }
-    } while (fingers.isNotEmpty())
-    val velocity = speed.calculateVelocity().let { Offset(it.x, it.y) }
+    } while (event.changes.any { it.pressed })
+    val velocity = speed.velocity(viewConfiguration.maximumFlingVelocity)
     if (moving && velocity.getDistance() > SlowestFling.toPx()) scope.launch { state.fling(velocity, this@detectMoves) }
 }
 

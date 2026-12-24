@@ -22,9 +22,8 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
-import androidx.compose.ui.input.pointer.util.VelocityTracker
-import androidx.compose.ui.input.pointer.util.addPointerInputChange
 import androidx.compose.ui.unit.dp
+import elea.android.ui.components.ThrowSpeed
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import kotlin.math.abs
@@ -131,7 +130,7 @@ private suspend fun PointerInputScope.detectMoves(
     if (!state.isOpen || state.closing) return@awaitEachGesture
     scope.launch { state.hold() }
     var move = if (isTurning()) Move.NOT_OURS else Move.UNDECIDED
-    val speed = VelocityTracker()
+    val speed = ThrowSpeed()
     var distance = Offset.Zero
     do {
         val event = awaitPointerEvent()
@@ -165,14 +164,14 @@ private suspend fun PointerInputScope.detectMoves(
             Move.UNDECIDED, Move.UP, Move.NOT_OURS -> {}
         }
         if (move != Move.UNDECIDED && move != Move.NOT_OURS) {
-            event.changes.firstOrNull { it.pressed }?.let(speed::addPointerInputChange)
+            speed.follow(event)
             event.changes.forEach { if (it.positionChanged()) it.consume() }
         }
     } while (event.changes.any { it.pressed })
 
-    val velocity = speed.calculateVelocity()
+    val velocity = speed.velocity(viewConfiguration.maximumFlingVelocity)
     if (move == Move.PAN && !state.zoom.isFit) {
-        scope.launch { state.fling(Offset(velocity.x, velocity.y), this@detectMoves) }
+        scope.launch { state.fling(velocity, this@detectMoves) }
     }
     if (move == Move.PULL && closes(distance.y, velocity.y, size.height.toFloat(), 1.dp.toPx())) {
         scope.launch { state.close() }
