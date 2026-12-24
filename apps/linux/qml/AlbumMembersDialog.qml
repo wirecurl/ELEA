@@ -56,6 +56,8 @@ AppDialog {
             Label {
                 width: parent.width
                 text: person.name
+                wrapMode: Text.Wrap
+                maximumLineCount: 2
                 elide: Text.ElideRight
                 color: Theme.text
                 font.pixelSize: 15
@@ -73,6 +75,8 @@ AppDialog {
         Row {
             id: trailing
             anchors.right: parent.right
+            // With the icon, not its ground, nearly in line with the text.
+            anchors.rightMargin: -scroll.slack
             anchors.verticalCenter: parent.verticalCenter
             spacing: 4
         }
@@ -96,12 +100,10 @@ AppDialog {
         onClicked: root.shareRequested()
     }
 
-    contentItem: ControlsPage {
+    contentItem: DialogScroll {
         id: scroll
         implicitWidth: 540
-        implicitHeight: Math.min(contentHeight, root.parent.height - 220)
-        // As far to the left as the frame of a switch with the focus reaches.
-        leftPadding: -slack
+        room: root.parent.height
 
         Column {
             x: scroll.slack

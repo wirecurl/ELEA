@@ -115,6 +115,8 @@ AppDialog {
             Label {
                 width: parent.width
                 text: row.name
+                wrapMode: Text.Wrap
+                maximumLineCount: 2
                 elide: Text.ElideRight
                 color: Theme.text
                 font.pixelSize: 15
@@ -157,12 +159,13 @@ AppDialog {
         }
     }
 
-    contentItem: ControlsPage {
+    contentItem: DialogScroll {
         id: scroll
         implicitWidth: 560
-        implicitHeight: Math.min(contentHeight, root.parent.height - 220)
+        room: root.parent.height
 
         Column {
+            x: scroll.slack
             width: scroll.width
             spacing: 16
 

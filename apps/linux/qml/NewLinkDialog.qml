@@ -56,12 +56,10 @@ AppDialog {
         font.pixelSize: 13
     }
 
-    contentItem: ControlsPage {
+    contentItem: DialogScroll {
         id: scroll
         implicitWidth: 440
-        implicitHeight: Math.min(contentHeight, root.parent.height - 220)
-        // As far to the left as the frame of a switch with the focus reaches.
-        leftPadding: -slack
+        room: root.parent.height
 
         Column {
             x: scroll.slack

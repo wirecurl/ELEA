@@ -124,6 +124,7 @@ qt_add_qml_module(eleaui
         qml/LookActions.qml
         qml/LookDialog.qml
         qml/ControlsPage.qml
+        qml/DialogScroll.qml
         qml/EditedPhoto.qml
         qml/HistoryPanel.qml
         qml/SavePresetDialog.qml

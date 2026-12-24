@@ -127,6 +127,24 @@ private slots:
         QVERIFY(shows(u"To change a link or let guests add photos through one, open the album in the browser."_s));
     }
 
+    void whatDoesNotFitIsStillWithinReach()
+    {
+        const QDate today = QDate::currentDate();
+        const QString name = u"For the whole choir and everybody who came along to the summer concert by the lake"_s;
+        show(lake(), links({link(qPrintable(name), today), link("Party", today), link("Grandma", today)}));
+        const QList<QQuickItem *> items = below(m_window->contentItem());
+        const auto label = std::ranges::find_if(items, [&name](const QQuickItem *item) {
+            return item->inherits("QQuickText") && item->property("text") == name;
+        });
+        QVERIFY(label != items.end());
+        QTRY_COMPARE((*label)->property("lineCount").toInt(), 2);
+        QVERIFY(!(*label)->property("truncated").toBool());
+
+        QTRY_VERIFY(!hasScrollBar());
+        m_window->resize(1000, 400);
+        QTRY_VERIFY(hasScrollBar());
+    }
+
     void saysWhatALinkDoesNotShow()
     {
         const QString others =
@@ -399,6 +417,13 @@ private:
     bool shows(const QString &text) const
     {
         return showsText([&text](const QString &shown) { return shown == text; });
+    }
+
+    bool hasScrollBar() const
+    {
+        return std::ranges::any_of(below(m_window->contentItem()), [](const QQuickItem *item) {
+            return item->inherits("QQuickScrollBar") && item->isVisible() && item->property("orientation") == Qt::Vertical;
+        });
     }
 
     // For a message that goes on with details.
