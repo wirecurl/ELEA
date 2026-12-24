@@ -5,8 +5,8 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use elea_color::{Cube, Develop, Lut, Space};
-use elea_protocol::{PhotoEdit, PixelArea};
+use elea_color::{Cube, Develop, EvenLight, Lut, Space};
+use elea_protocol::{Adjustments, PhotoEdit, PixelArea};
 
 use crate::Media;
 use crate::error::Error;
@@ -61,10 +61,16 @@ impl Media {
         let mut steps = Steps { media: self, dir: work.path(), picture: input, count: 0 };
         steps.run("autorot", &[]).await?;
         let Raster { width: source_width, height: source_height, .. } = raster_of(&steps.picture).await?;
-        let develop = match develop {
+        let mut develop = match develop {
             Some(develop) => Some((develop, steps.bring_into_known_space().await?)),
             None => None,
         };
+        // Even light depends on what is where in the whole photo. All else waits until less of it is left.
+        if edit.adjustments.even_light != 0.0
+            && let Some((develop, space)) = develop.take()
+        {
+            steps.develop(develop, &edit.adjustments, space).await?;
+        }
         if edit.mirrored {
             steps.run("flip", &["horizontal"]).await?;
         }
@@ -86,7 +92,7 @@ impl Media {
         let (step, args) = cut(edit, crop, turned_width, turned_height, margin);
         if let Some((develop, space)) = develop {
             steps.run(step, &args.iter().map(String::as_str).collect::<Vec<_>>()).await?;
-            steps.develop(develop, space).await?;
+            steps.develop(develop, &edit.adjustments, space).await?;
             steps.save("copy", &[], &full).await?;
         } else {
             steps.save(step, &args, &full).await?;
@@ -194,13 +200,27 @@ impl Steps<'_> {
         }
     }
 
-    /// Changes light and colour of the picture, which is a file of the steps' own.
-    async fn develop(&self, develop: Develop, space: Space) -> Result<(), Error> {
+    /// Changes light and colour of the picture, which is a file of the steps' own, as `develop` made of `adjustments`
+    /// says.
+    async fn develop(&self, develop: Develop, adjustments: &Adjustments, space: Space) -> Result<(), Error> {
+        let adjustments = adjustments.clone();
         let picture = self.picture.clone();
         let threads = self.media.limits.threads_awaited.get();
         blocking(move || {
             let lut = Lut::new(&develop, space, Lut::SIZE);
-            Raster::read(&picture)?.change(&picture, &lut, threads)
+            let raster = Raster::read(&picture)?;
+            if adjustments.even_light == 0.0 {
+                return raster.change(&picture, threads, |depth, pixels, _| match depth {
+                    Depth::Eight => lut.apply_8(pixels),
+                    Depth::Sixteen => lut.apply_16(pixels),
+                });
+            }
+            let map = raster.survey(&picture, space)?;
+            let light = EvenLight::new(&adjustments, space, &lut, &map, (raster.width, raster.height));
+            raster.change(&picture, threads, |depth, pixels, first| match depth {
+                Depth::Eight => light.apply_8(pixels, first),
+                Depth::Sixteen => light.apply_16(pixels, first),
+            })
         })
         .await
     }

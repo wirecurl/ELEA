@@ -355,3 +355,62 @@ async fn a_look_that_is_not_there_is_not_drawn_without_it() {
     assert!(matches!(result, Err(Error::UnknownLook(_))), "{result:?}");
     assert_eq!(out.files(), 0);
 }
+
+/// A dark room with a bright window at the right, in fields of 40 x 40 pixels.
+fn room(dir: &Path) -> PathBuf {
+    let mut ppm = b"P6\n1200 800\n255\n".to_vec();
+    for (row, column) in (0..800).flat_map(|row| (0..1200).map(move |column| (row, column))) {
+        let light = (row / 40 + column / 40) % 2 == 0;
+        ppm.extend(match (column >= 720, light) {
+            (true, true) => [214, 226, 244],
+            (true, false) => [206, 219, 240],
+            (false, true) => [66, 58, 50],
+            (false, false) => [34, 30, 26],
+        });
+    }
+    let (source, png) = (dir.join("room.ppm"), dir.join("room.png"));
+    std::fs::write(&source, ppm).expect("writable");
+    tool("vips", [OsStr::new("copy"), source.as_os_str(), png.as_os_str()]);
+    png
+}
+
+#[tokio::test]
+async fn even_light_is_that_of_the_whole_photo_however_it_is_cropped_and_stored() {
+    let dir = tempfile::tempdir().expect("a temporary directory");
+    let photo = room(dir.path());
+    let deep = dir.path().join("deep.tif");
+    tool(
+        "vips",
+        ["linear".as_ref(), photo.as_os_str(), dir.path().join("deep.v").as_os_str(), "257".as_ref(), "0".as_ref()],
+    );
+    tool("vips", ["cast".as_ref(), dir.path().join("deep.v").as_os_str(), deep.as_os_str(), OsStr::new("ushort")]);
+    let (media, out) = (media(), Out::new());
+    let adjustments = |light: serde_json::Value| serde_json::from_value(light).expect("adjustments");
+    let even = PhotoEdit {
+        adjustments: adjustments(serde_json::json!({"evenLight": 100, "exposure": -0.4})),
+        ..PhotoEdit::none()
+    };
+
+    out.draw(&media, &photo, &even).await.expect("drawn");
+    let whole = Pixels::read(&out.full);
+    let plain = PhotoEdit { adjustments: adjustments(serde_json::json!({"exposure": -0.4})), ..PhotoEdit::none() };
+    out.draw(&media, &photo, &plain).await.expect("drawn");
+    let plain = Pixels::read(&out.full);
+    let (room, window) = ((300, 420), (980, 420));
+    assert!(whole.at(room)[1] > plain.at(room)[1] + 20, "{:?} {:?}", whole.at(room), plain.at(room));
+    assert!(whole.at(window)[1] + 5 < plain.at(window)[1], "{:?} {:?}", whole.at(window), plain.at(window));
+
+    // The room alone would be as dark everywhere and so gain other light.
+    let crop = CropArea { left: 0.0, top: 0.25, width: 0.5, height: 0.5 };
+    let cropped = PhotoEdit { mirrored: true, crop: CropArea { left: 0.5, ..crop }, ..even.clone() };
+    for (photo, edit, place) in [
+        (&deep, &even, (300, 420)),
+        (&photo, &PhotoEdit { crop, ..even.clone() }, (300, 220)),
+        (&photo, &cropped, (299, 220)),
+    ] {
+        out.draw(&media, photo, edit).await.expect("drawn");
+        let drawn = Pixels::read(&out.full).at(place);
+        let near = drawn.iter().zip(whole.at(room)).all(|(a, b)| a.abs_diff(b) <= 3);
+        assert!(near, "{drawn:?} instead of {:?}: {edit:?}", whole.at(room));
+    }
+}

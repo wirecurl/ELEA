@@ -1,12 +1,12 @@
 //! Pictures in vips' own format, uncompressed: a header of 64 bytes, the pixels row by row, and metadata as XML.
 
 use std::fs::File;
-use std::io;
+use std::io::{self, Read, Seek, SeekFrom};
 use std::os::unix::fs::FileExt;
 use std::path::Path;
 
 use base64ct::{Base64, Encoding};
-use elea_color::{Lut, Space};
+use elea_color::{LightMap, Space, Survey};
 
 use crate::error::{Error, Tool};
 
@@ -101,9 +101,40 @@ impl Raster {
         }))
     }
 
-    /// Looks every pixel up in `lut`, in place and with `threads` threads. The picture has three channels.
-    pub fn change(self, picture: &Path, lut: &Lut, threads: usize) -> Result<(), Error> {
-        let depth = self.depth.filter(|_| self.channels == 3).ok_or_else(|| unexpected("not a picture in colour"))?;
+    /// How the pixels are stored of a picture that has red, green and blue and nothing else.
+    fn colored(self) -> Result<Depth, Error> {
+        self.depth.filter(|_| self.channels == 3).ok_or_else(|| unexpected("not a picture in colour"))
+    }
+
+    /// What the picture has where. It has three channels.
+    pub fn survey(self, picture: &Path, space: Space) -> Result<LightMap, Error> {
+        let depth = self.colored()?;
+        let mut pixels = File::open(picture)?;
+        pixels.seek(SeekFrom::Start(HEADER))?;
+        let mut survey = Survey::new((self.width, self.height), space);
+        let mut buffer = vec![0; CHUNK];
+        let mut left = self.row() * u64::from(self.height);
+        while left > 0 {
+            let part = &mut buffer[..usize::try_from(left.min(CHUNK as u64)).map_err(io::Error::other)?];
+            pixels.read_exact(part)?;
+            match depth {
+                Depth::Eight => survey.add_8(part),
+                Depth::Sixteen => survey.add_16(part),
+            }
+            left -= part.len() as u64;
+        }
+        Ok(survey.map())
+    }
+
+    /// Has `change` work on all pixels, in place and with `threads` threads. It gets some of them at a time and the
+    /// place of the first, counted row by row. The picture has three channels.
+    pub fn change(
+        self,
+        picture: &Path,
+        threads: usize,
+        change: impl Fn(Depth, &mut [u8], usize) + Sync,
+    ) -> Result<(), Error> {
+        let depth = self.colored()?;
         let file = File::options().read(true).write(true).open(picture)?;
         let length = self.row() * u64::from(self.height);
         let chunk = CHUNK as u64;
@@ -115,10 +146,7 @@ impl Raster {
                 let start = index * chunk;
                 let part = &mut buffer[..usize::try_from(chunk.min(length - start)).map_err(io::Error::other)?];
                 file.read_exact_at(part, HEADER + start)?;
-                match depth {
-                    Depth::Eight => lut.apply_8(part),
-                    Depth::Sixteen => lut.apply_16(part),
-                }
+                change(depth, part, usize::try_from(start / self.pixel_size()).map_err(io::Error::other)?);
                 file.write_all_at(part, HEADER + start)?;
             }
             Ok(())
