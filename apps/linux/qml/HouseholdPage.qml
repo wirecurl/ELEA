@@ -152,17 +152,17 @@ LibraryPage {
                             spacing: 8
 
                             IconButton {
+                                text: qsTr("Decline")
+                                enabled: root.canChange
+                                fill: Theme.control
+                                onClicked: root.household.decline(invitation.modelData.id)
+                            }
+                            IconButton {
                                 text: qsTr("Join")
                                 enabled: root.canChange
                                 fill: enabled ? Theme.accent : Theme.control
                                 hoverFill: Qt.lighter(Theme.accent, 1.15)
                                 onClicked: root.household.join(invitation.modelData.id)
-                            }
-                            IconButton {
-                                text: qsTr("Decline")
-                                enabled: root.canChange
-                                fill: Theme.control
-                                onClicked: root.household.decline(invitation.modelData.id)
                             }
                         }
                     }

@@ -279,15 +279,15 @@ Rectangle {
             IconButton {
                 visible: root.waiting
                 fill: Theme.control
-                text: qsTr("Open Browser Again")
-                onClicked: Qt.openUrlExternally(Library.browserPage)
+                text: qsTr("Cancel")
+                onClicked: Library.cancelBrowserSignIn()
             }
 
             IconButton {
                 visible: root.waiting
                 fill: Theme.control
-                text: qsTr("Cancel")
-                onClicked: Library.cancelBrowserSignIn()
+                text: qsTr("Open Browser Again")
+                onClicked: Qt.openUrlExternally(Library.browserPage)
             }
 
             IconButton {

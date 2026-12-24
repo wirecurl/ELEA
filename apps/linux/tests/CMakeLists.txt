@@ -3,7 +3,9 @@ function(elea_test name)
     target_compile_options(${name} PRIVATE ${ELEA_WARNINGS})
     target_link_libraries(${name} PRIVATE eleaui Qt6::Test)
     add_test(NAME ${name} COMMAND ${name})
-    set_tests_properties(${name} PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+    # Without the theme of the desktop they run on, which also changes how some controls behave.
+    set_tests_properties(${name} PROPERTIES ENVIRONMENT
+        "QT_QPA_PLATFORM=offscreen;QT_QPA_PLATFORMTHEME=;QT_QPA_PLATFORMTHEME_QT6=")
 endfunction()
 
 elea_test(tst_alerts)

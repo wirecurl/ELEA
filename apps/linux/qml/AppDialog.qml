@@ -45,26 +45,38 @@ Dialog {
         font.weight: Font.Bold
     }
 
-    footer: DialogButtonBox {
-        alignment: Qt.AlignRight
-        spacing: 8
-        leftPadding: 24
-        rightPadding: 24
-        bottomPadding: 20
-        background: null
+    // Inside an item, as the dialog itself would close whenever the box is accepted.
+    footer: Item {
+        implicitWidth: buttons.implicitWidth
+        implicitHeight: buttons.implicitHeight
 
-        IconButton {
-            text: qsTr("Cancel")
-            enabled: !root.busy
-            fill: Theme.control
-            DialogButtonBox.buttonRole: DialogButtonBox.RejectRole
-        }
-        IconButton {
-            text: root.acceptText
-            enabled: root.acceptable
-            fill: !root.acceptable ? Theme.control : root.destructive ? Theme.danger : Theme.accent
-            hoverFill: Qt.lighter(fill, 1.15)
-            DialogButtonBox.buttonRole: root.waits ? DialogButtonBox.ApplyRole : DialogButtonBox.AcceptRole
+        DialogButtonBox {
+            id: buttons
+            width: parent.width
+            alignment: Qt.AlignRight
+            // Cancel first and the action last, on every desktop.
+            buttonLayout: DialogButtonBox.GnomeLayout
+            spacing: 8
+            leftPadding: 24
+            rightPadding: 24
+            bottomPadding: 20
+            background: null
+            onRejected: root.reject()
+            onAccepted: root.waits ? root.applied() : root.accept()
+
+            IconButton {
+                text: qsTr("Cancel")
+                enabled: !root.busy
+                fill: Theme.control
+                DialogButtonBox.buttonRole: DialogButtonBox.RejectRole
+            }
+            IconButton {
+                text: root.acceptText
+                enabled: root.acceptable
+                fill: !root.acceptable ? Theme.control : root.destructive ? Theme.danger : Theme.accent
+                hoverFill: Qt.lighter(fill, 1.15)
+                DialogButtonBox.buttonRole: DialogButtonBox.AcceptRole
+            }
         }
     }
 }

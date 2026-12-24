@@ -66,6 +66,83 @@ private slots:
         QVERIFY(seen > 20);
     }
 
+    void aDialogEndsWithItsAction_data()
+    {
+        QTest::addColumn<bool>("waits");
+        QTest::newRow("closes") << false;
+        QTest::newRow("waits") << true;
+    }
+
+    void aDialogEndsWithItsAction()
+    {
+        QFETCH(const bool, waits);
+        QObject *root = load(R"(
+            Item {
+                id: root
+                property alias dialog: dialog
+                property int accepted: 0
+                property int applied: 0
+                property int rejected: 0
+                AppDialog {
+                    id: dialog
+                    title: "Rename"
+                    acceptText: "Save"
+                    contentWidth: 300
+                    contentItem: Item {}
+                    onAccepted: ++root.accepted
+                    onApplied: ++root.applied
+                    onRejected: ++root.rejected
+                }
+            })");
+        auto *dialog = root->property("dialog").value<QObject *>();
+        dialog->setProperty("waits", waits);
+        const auto open = [&] {
+            QMetaObject::invokeMethod(dialog, "open");
+            QTRY_VERIFY(dialog->property("opened").toBool());
+        };
+        open();
+        auto *footer = dialog->property("footer").value<QQuickItem *>();
+        QQuickItem *cancel = button(footer, u"Cancel"_s);
+        QQuickItem *save = button(footer, u"Save"_s);
+        QVERIFY(cancel->mapToScene({cancel->width(), 0}).x() < save->mapToScene({0, 0}).x());
+        QCOMPARE(save->mapToItem(footer, {save->width(), 0}).x(), footer->width() - 24);
+
+        QTest::keyClick(m_window.get(), Qt::Key_Tab);
+        QVERIFY(cancel->hasActiveFocus());
+        QTest::keyClick(m_window.get(), Qt::Key_Tab);
+        QVERIFY(save->hasActiveFocus());
+        QTest::keyClick(m_window.get(), Qt::Key_Space);
+        QCOMPARE(root->property("accepted").toInt(), waits ? 0 : 1);
+        QCOMPARE(root->property("applied").toInt(), waits ? 1 : 0);
+        QCOMPARE(dialog->property("opened").toBool(), waits);
+
+        QTRY_VERIFY(waits || !dialog->property("visible").toBool());
+        open();
+        QTest::keyClick(m_window.get(), Qt::Key_Escape);
+        QTRY_VERIFY(!dialog->property("visible").toBool());
+        QCOMPARE(root->property("rejected").toInt(), 1);
+        open();
+        click(cancel);
+        QTRY_VERIFY(!dialog->property("visible").toBool());
+        QCOMPARE(root->property("rejected").toInt(), 2);
+        QCOMPARE(root->property("accepted").toInt() + root->property("applied").toInt(), 1);
+    }
+
+    void everyDialogTakesTheButtonsOfAppDialog()
+    {
+        static const QRegularExpression own(uR"(^ *(?:[\w.]+: )?(?:Dialog|DialogButtonBox) \{)"_s,
+                                            QRegularExpression::MultilineOption);
+        QStringList with;
+        QDirIterator files(QStringLiteral(ELEA_QML_DIR), {u"*.qml"_s});
+        while (files.hasNext()) {
+            QFile file(files.next());
+            QVERIFY(file.open(QIODevice::ReadOnly));
+            if (own.match(QString::fromUtf8(file.readAll())).hasMatch())
+                with.append(files.fileName());
+        }
+        QCOMPARE(with, QStringList{u"AppDialog.qml"_s});
+    }
+
     void aComboBoxIsUsedWithTheKeys()
     {
         QObject *box = load(R"(
@@ -263,6 +340,15 @@ private:
         m_root->setParentItem(m_window->contentItem());
         m_root->setPosition({40, 40});
         return m_root.get();
+    }
+
+    static QQuickItem *button(QQuickItem *parent, const QString &text)
+    {
+        for (auto *found : parent->findChildren<QQuickItem *>()) {
+            if (found->inherits("QQuickAbstractButton") && found->property("text").toString() == text)
+                return found;
+        }
+        qFatal("no button %s", qPrintable(text));
     }
 
     void focus(QObject *control)
