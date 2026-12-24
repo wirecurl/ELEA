@@ -342,6 +342,23 @@ private slots:
         QVERIFY(controls());
     }
 
+    void aFingerThatRestsCallsAndHidesTheControls()
+    {
+        begin();
+        QTRY_COMPARE(show()->shown(), 1);
+        view()->setProperty("controlsShown", false);
+        QPoint at(600, 400);
+        for (const bool shown : {true, false, true}) {
+            QTest::touchEvent(m_window.get(), m_finger.get()).press(1, at);
+            waitForFrames();
+            QTest::touchEvent(m_window.get(), m_finger.get()).release(1, at);
+            QCOMPARE(controls(), shown);
+            waitForFrames();
+            QCOMPARE(controls(), shown);
+            at += QPoint(40, 30);
+        }
+    }
+
     void theControlsAndThePointerHideWhenNothingMoves()
     {
         begin();
