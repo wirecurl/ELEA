@@ -83,4 +83,8 @@
     <string name="album_cover_chosen">Album cover changed</string>
     <string name="refused_album_cover">Not changed: this photo is not in the album any more.</string>
     <string name="album_cover_reset">The album cover is chosen automatically</string>
+    <string name="sort_label">Sort by</string>
+    <string name="sort_oldest">Oldest first</string>
+    <string name="sort_newest">Newest first</string>
+    <string name="sort_added">Date added</string>
 </resources>

@@ -866,7 +866,8 @@ the personal or the shared library and, if they like, to which albums, also a ne
   viewer and the slideshow. A smart album has no moment of adding, so it takes the arrival in the library. A link shows
   the oldest first.
 - **The list of albums** goes by when they were created, by name or by the newest photo, in the sidebar as well.
-- Each is a view of one browser, for every album of its own, and changes nothing for others.
+- Each is a view of one browser or phone, for every album of its own, and changes nothing for others. The Android app has
+  the orders of an album; its photos and its list of albums go by the first one named here.
 
 ### Slideshow
 
@@ -984,6 +985,8 @@ not bring them, and keeps the list and the albums opened before for offline.
   whose rule has a newer version than the app knows can only be changed in the browser.
 - **The cover** is chosen from the menu of a photo, waits offline like other changes and can be left to the server
   again.
+- **The order** of an album is the phone's own. By what was added last it goes without months. For albums the sync does
+  not bring, only the server knows that order: the app asks for it while the album is open and keeps it for offline.
 
 ### Corrections on Android
 

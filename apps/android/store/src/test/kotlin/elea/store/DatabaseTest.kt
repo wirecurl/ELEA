@@ -281,7 +281,10 @@ class DatabaseTest {
 
         Database(file).use { database ->
             val album = database.look(::readAlbums).single()
-            assertEquals(1L to false, album.cover?.key to album.isCoverChosen)
+            assertEquals(
+                Triple(1L, false, AlbumOrder.OLDEST),
+                Triple(album.cover?.key, album.isCoverChosen, album.order),
+            )
         }
     }
 

@@ -602,6 +602,73 @@ class OnlineAlbumsTest {
         }
 
     @Test
+    fun `an album of others goes by what was added last as the server tells it`() =
+        test { library ->
+            sync(assets = listOf(asset(1, taken = "2024-05-03T12:00:00"), asset(5)))
+            albums(told(9, count = 3, role = "contributor"))
+            val all =
+                listOf(
+                    seenItem(2, taken = "2024-05-01T12:00:00"),
+                    seenItem(3, taken = "2024-05-02T12:00:00"),
+                    ownItem(1),
+                )
+            entries(*all.toTypedArray())
+            library.refresh()
+            library.open()
+            val (second, third, first) = library.shown().keys.toList()
+
+            suspend fun shown(order: AlbumOrder) = library.shown(TimelineView.Album(album, order)).keys.toList()
+            assertEquals("the latest first", listOf(first, third, second), shown(AlbumOrder.NEWEST))
+
+            answers["GET /api/albums/$album/assets"] = {
+                val isByAdded = it.url.queryParameter("order") == "added"
+                val offset = checkNotNull(it.url.queryParameter("offset")).toInt()
+                val told = if (isByAdded) listOf(all[1], all[2], all[0]) else all
+                answer(200, items(*told.drop(offset).take(2).toTypedArray(), hasMore = offset == 0))
+            }
+            asked.clear()
+            assertNull(library.reading(album, AlbumOrder.ADDED).first())
+            assertEquals(listOf(third, first, second), shown(AlbumOrder.ADDED))
+            assertEquals("page by page", 2, asked.count { "order=added" in it })
+            assertEquals("the rest stays by time", listOf(second, third, first), shown(AlbumOrder.OLDEST))
+            assertEquals(
+                3,
+                library.shown(TimelineView.Album(album, AlbumOrder.ADDED)).let { added ->
+                    added.all.count { added.entry(it) != null }
+                },
+            )
+
+            takesChanges = false
+            library.change(listOf(AlbumChange.Add(album, longArrayOf(library.key(5)))))
+            assertEquals("on its way", listOf(library.key(5), third, first, second), shown(AlbumOrder.ADDED))
+        }
+
+    @Test
+    fun `an order that cannot be read keeps the photos there`() =
+        test { library ->
+            albums(told(9, count = 1))
+            answers["GET /api/albums/$album/assets"] = {
+                if (it.url.queryParameter("order") == "added") answer(500, "") else answer(200, items(seenItem(2)))
+            }
+            library.refresh()
+            assertTrue(library.reading(album, AlbumOrder.ADDED).first() is ApiException.Unexpected)
+            assertEquals(1, library.shown(TimelineView.Album(album, AlbumOrder.ADDED)).size)
+        }
+
+    @Test
+    fun `the order of an album outlasts the list of albums`() =
+        test { library ->
+            albums(told(9, count = 1))
+            library.refresh()
+            assertTrue(library.setOrder(album, AlbumOrder.NEWEST))
+            assertEquals(AlbumOrder.NEWEST, library.album()?.order)
+            albums(told(9, name = "Other", count = 2))
+            library.refresh()
+            assertEquals("Other" to AlbumOrder.NEWEST, library.album()?.let { it.name to it.order })
+            assertEquals(0, library.status.value.waiting)
+        }
+
+    @Test
     fun `a list that does not come is no reason not to sync`() {
         albums(told(9, name = "Ben's", count = 1))
         test { it.refresh() }

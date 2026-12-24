@@ -219,6 +219,50 @@ class AlbumsTest {
     }
 
     @Test
+    fun `an album is shown in the order chosen for it here, of which the server hears nothing`() {
+        sync(
+            page(
+                assets =
+                    listOf(
+                        asset(1, "2024-05-02T12:00:00"),
+                        asset(2, "2024-04-01T12:00:00"),
+                        asset(3, "2024-05-01T12:00:00"),
+                        asset(4),
+                    ),
+                albums = listOf(album(8), album(9)),
+                albumAssets =
+                    listOf(
+                        entry(9, 1, "2024-06-02T00:00:00Z"),
+                        entry(9, 2, "2024-06-03T00:00:00Z"),
+                        entry(9, 3, "2024-06-01T00:00:00Z"),
+                    ),
+            ),
+        )
+
+        fun orders() = albums().associate { it.id to it.order }
+
+        fun shown(order: AlbumOrder): List<Long> {
+            val timeline = database.scan { readTimeline(it, TimelineView.Album(id(9), order)) }
+            assertEquals(order == AlbumOrder.ADDED, timeline.isRanked)
+            assertEquals(if (order == AlbumOrder.ADDED) 0 else 2, timeline.months.size)
+            return (0 until timeline.size).map(timeline::key)
+        }
+        assertEquals(mapOf(id(8) to AlbumOrder.OLDEST, id(9) to AlbumOrder.OLDEST), orders())
+        changes.setOrder(id(9), AlbumOrder.ADDED)
+        changes.setOrder(id(9), AlbumOrder.NEWEST)
+        assertEquals(mapOf(id(8) to AlbumOrder.OLDEST, id(9) to AlbumOrder.NEWEST), orders())
+        assertNull(changes.next())
+
+        assertEquals(keys(2, 3, 1).toList(), shown(AlbumOrder.OLDEST))
+        assertEquals(keys(1, 3, 2).toList(), shown(AlbumOrder.NEWEST))
+        assertEquals(keys(2, 1, 3).toList(), shown(AlbumOrder.ADDED))
+        change(AlbumChange.Add(id(9), keys(4)))
+        assertEquals("on its way", keys(4, 2, 1, 3).toList(), shown(AlbumOrder.ADDED))
+        change(AlbumChange.Remove(id(9), keys(2)))
+        assertEquals(keys(4, 1, 3).toList(), shown(AlbumOrder.ADDED))
+    }
+
+    @Test
     fun `leaves out what changes nothing`() {
         trip()
         sync(page(assets = listOf(asset(4, trashedAt = "2024-06-02T00:00:00Z"))))

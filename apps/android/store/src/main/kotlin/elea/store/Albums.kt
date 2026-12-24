@@ -27,9 +27,22 @@ public data class Album(
     val isRead: Boolean = true,
     /** Whether the user chose the [cover]. */
     val isCoverChosen: Boolean = false,
+    /** How this phone shows what is in it. */
+    val order: AlbumOrder = AlbumOrder.OLDEST,
 ) {
     /** Whether the user can put photos into it. */
     val takesPhotos: Boolean get() = role != AlbumRole.VIEWER && !isSmart
+}
+
+/** What an album goes by. */
+public enum class AlbumOrder(
+    internal val text: String,
+) {
+    OLDEST("oldest"),
+    NEWEST("newest"),
+
+    /** What came into it last comes first; into one that fills itself, what came into the library last. */
+    ADDED("added"),
 }
 
 /** The photo that stands for an album, a place or a memory. */
@@ -86,7 +99,7 @@ private fun told(album: String) =
  * add, without those they take out. Their assets may be in the trash or not in the store. When something came into an
  * album of somebody else is not known.
  */
-private fun entries(album: String) =
+internal fun entries(album: String) =
     """
     SELECT e.asset_id, e.added_at FROM album_assets e
     WHERE e.album_id = $album AND ${isKept(album, "e.asset_id")}
@@ -140,6 +153,13 @@ internal fun chosenCover(
     return connection.query(told, album) { it.textOrNull(0) }.firstOrNull()
 }
 
+/** Has this phone show the [album] in another [order]. */
+internal fun keepOrder(
+    connection: SQLiteConnection,
+    album: String,
+    order: AlbumOrder,
+) = connection.run("INSERT OR REPLACE INTO album_orders (album_id, shown_by) VALUES (?, ?)", album, order.text)
+
 /** What the album is called now; null when the user has no such album. */
 internal fun readAlbumName(
     connection: SQLiteConnection,
@@ -157,7 +177,7 @@ internal fun readAlbums(connection: SQLiteConnection): List<Album> =
                 (SELECT a.key FROM assets a WHERE a.id = l.cover_asset_id AND a.trashed = 0),
                 (SELECT $ENTRY_KEY FROM online_entries o WHERE o.album_id = l.id AND o.asset_id = l.cover_asset_id),
                 EXISTS (SELECT 1 FROM albums own WHERE own.id = al.id),
-                ifnull(l.cover_chosen, 0)
+                (SELECT s.shown_by FROM album_orders s WHERE s.album_id = al.id), ifnull(l.cover_chosen, 0)
             FROM ($ALBUMS) al LEFT JOIN online_albums l ON l.id = al.id ORDER BY al.created_at DESC, al.id DESC
             """,
             row = rows::album,
@@ -255,6 +275,7 @@ private class AlbumRows(
             lacksCriteria = row.getLong(6) == 1L,
             isRead = isRead,
             isCoverChosen = chosen != null,
+            order = AlbumOrder.entries.firstOrNull { it.text == row.textOrNull(14) } ?: AlbumOrder.OLDEST,
         )
     }
 
@@ -266,7 +287,7 @@ private class AlbumRows(
         row: SQLiteStatement,
         isMirrored: Boolean,
     ): Cover? {
-        if (row.isNull(9) || row.getLong(14) == 1L) return null
+        if (row.isNull(9) || row.getLong(15) == 1L) return null
         val isInLibrary = row.getLong(9) == 1L
         if (isInLibrary && isMirrored) return null
         val key = row.longOrNull(if (isInLibrary) 11 else 12) ?: return null

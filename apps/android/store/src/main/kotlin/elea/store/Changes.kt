@@ -401,6 +401,12 @@ internal class Changes(
         return true
     }
 
+    /** Keeps in which [order] this phone shows the [album], about which the server hears nothing. */
+    fun setOrder(
+        album: String,
+        order: AlbumOrder,
+    ) = database.write { keepOrder(it, album, order) }
+
     /** The assets that [change] puts into its album or takes out of it. */
     private fun affected(
         connection: SQLiteConnection,

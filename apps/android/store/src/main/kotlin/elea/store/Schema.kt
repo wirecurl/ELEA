@@ -36,7 +36,8 @@ package elea.store
  * `read_at` says when all of it was, `stale` that the list has told of changes since. Of an asset in a library of the
  * user (`in_library`) an entry says only what the album adds to it. Any other is seen through the album alone, under a
  * key that comes from its `number`, and must not outlive the entry on the phone. One that is not `listed` is there only as
- * the cover of its album. `added_by` is the name of who added it, null for the user.
+ * the cover of its album. `added_by` is the name of who added it, null for the user. `added_place` says how many came
+ * into the album after it, null as long as nobody wanted to know. `album_orders` is how this phone shows albums.
  */
 internal val MIGRATIONS =
     listOf(
@@ -408,6 +409,12 @@ internal val MIGRATIONS =
         CREATE INDEX online_entries_by_asset ON online_entries (asset_id)
         """,
         """
-        ALTER TABLE online_albums ADD COLUMN cover_chosen INTEGER NOT NULL DEFAULT 0
+        ALTER TABLE online_albums ADD COLUMN cover_chosen INTEGER NOT NULL DEFAULT 0;
+        ALTER TABLE online_entries ADD COLUMN added_place INTEGER;
+
+        CREATE TABLE album_orders (
+            album_id TEXT PRIMARY KEY,
+            shown_by TEXT NOT NULL
+        ) STRICT, WITHOUT ROWID
         """,
     )

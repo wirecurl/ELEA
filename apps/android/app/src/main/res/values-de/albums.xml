@@ -83,4 +83,8 @@
     <string name="album_cover_chosen">Titelbild des Albums geändert</string>
     <string name="refused_album_cover">Nicht geändert: Dieses Foto ist nicht mehr im Album.</string>
     <string name="album_cover_reset">Das Titelbild wird automatisch gewählt</string>
+    <string name="sort_label">Sortieren nach</string>
+    <string name="sort_oldest">Älteste zuerst</string>
+    <string name="sort_newest">Neueste zuerst</string>
+    <string name="sort_added">Hinzugefügt</string>
 </resources>

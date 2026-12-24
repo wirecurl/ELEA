@@ -5,11 +5,9 @@ import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -17,12 +15,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.role
-import androidx.compose.ui.semantics.selected
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.unit.dp
 import elea.android.R
+import elea.android.ui.components.ChoiceItem
 import elea.android.ui.components.EleaIcon
 import elea.store.Scope
 
@@ -54,20 +48,10 @@ internal fun LibraryFilter(
         }
         DropdownMenu(open, onDismissRequest = { open = false }, Modifier.selectableGroup()) {
             Shown.entries.forEach { choice ->
-                val isCurrent = choice == shown
-                DropdownMenuItem(
-                    text = { Text(stringResource(choice.label)) },
-                    onClick = {
-                        open = false
-                        onChange(choice.scope)
-                    },
-                    Modifier.semantics {
-                        role = Role.RadioButton
-                        selected = isCurrent
-                    },
-                    leadingIcon = { EleaIcon(choice.icon, null, size = 20.dp) },
-                    trailingIcon = { if (isCurrent) EleaIcon(R.drawable.lucide_check, null, size = 20.dp) },
-                )
+                ChoiceItem(choice.label, choice.icon, isCurrent = choice == shown) {
+                    open = false
+                    onChange(choice.scope)
+                }
             }
         }
     }

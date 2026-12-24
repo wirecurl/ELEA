@@ -758,6 +758,16 @@ public class Library private constructor(
         caption: String,
     ): Boolean = enqueue { changes.caption(key, captionOf(caption).ifEmpty { null }) }
 
+    /** Has this phone show the [album] in another [order], which is no change to the album. */
+    public suspend fun setOrder(
+        album: String,
+        order: AlbumOrder,
+    ): Boolean =
+        enqueue {
+            changes.setOrder(album, order)
+            true
+        }
+
     /** Changes albums, all or none, as [change] does assets. */
     public suspend fun change(albumChanges: List<AlbumChange>): Boolean = enqueue { changes.enqueue(albumChanges) }
 
@@ -1133,9 +1143,13 @@ public class Library private constructor(
 
     /**
      * Keeps what is in the [album] with this id up to date for as long as this is collected, as far as the sync does
-     * not bring it. Tells after each time what went wrong, or null.
+     * not bring it, also in which [order] things came into it if it is shown by that. Tells after each time what went
+     * wrong, or null.
      */
-    public fun reading(album: String): Flow<ApiException?> =
+    public fun reading(
+        album: String,
+        order: AlbumOrder = AlbumOrder.OLDEST,
+    ): Flow<ApiException?> =
         flow {
             openAlbums += album
             try {
@@ -1143,7 +1157,10 @@ public class Library private constructor(
                     val started = TimeSource.Monotonic.markNow()
                     val problem =
                         try {
-                            answered { read(album) }
+                            answered {
+                                read(album)
+                                if (order == AlbumOrder.ADDED) readAdded(album)
+                            }
                             null
                         } catch (e: ApiException) {
                             e
@@ -1187,13 +1204,33 @@ public class Library private constructor(
             }
         }
 
+    /** Reads in which order things came into an [album], of which [read] knows what they are. */
+    private suspend fun readAdded(album: String) =
+        withContext(Dispatchers.IO) {
+            if (!database.look { isBeyondSync(it, album) }) return@withContext
+            val ids = ArrayList<String>()
+            while (true) {
+                val page = entriesOf(album, offset = ids.size, AlbumOrder.ADDED) ?: return@withContext
+                page.items.mapNotNullTo(ids) { it.asset.picture?.id ?: it.asset.id }
+                if (!page.hasMore || page.items.isEmpty()) break
+            }
+            if (database.write { keepAdded(it, album, ids) }) revision.update { it + 1 }
+        }
+
     /** A page of what is in an [album]; null when it is not there for the user any more, which the store then forgets. */
     private suspend fun entriesOf(
         album: String,
         offset: Int,
+        order: AlbumOrder = AlbumOrder.OLDEST,
     ): ToldEntries? =
         try {
-            api.get<ToldEntries>("api/albums/$album/assets", mapOf("offset" to "$offset", "limit" to "$ENTRY_PAGE"))
+            val query =
+                buildMap {
+                    put("offset", "$offset")
+                    put("limit", "$ENTRY_PAGE")
+                    if (order != AlbumOrder.OLDEST) put("order", order.text)
+                }
+            api.get<ToldEntries>("api/albums/$album/assets", query)
         } catch (e: ApiException.Refused) {
             if (e.code != "album_not_found") throw e
             database.write { forgetAlbum(it, album) }

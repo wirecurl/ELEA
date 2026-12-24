@@ -112,12 +112,11 @@ internal fun seenThrough(album: String) =
     AND ifnull(${queuedEntry(album, "o.asset_id")}, 1) = 1
     """
 
-/** What [TimelineRows] reads of the entries the user sees through the album `?1` alone, with the [ENTRY_COLUMNS]. */
-internal val SEEN_THROUGH_ALBUM =
+/** What [TimelineRows] reads of an entry `o` the user sees through its album alone, with the [ENTRY_COLUMNS]. */
+internal const val SEEN_COLUMNS =
     """
-    SELECT $ENTRY_KEY, o.taken_at, o.width, o.height, o.is_video * ${Timeline.VIDEO} + o.live * ${Timeline.LIVE},
-        ifnull(o.duration_ms, -1), o.thumbhash, -1, 1, o.added_by, o.can_remove, o.can_save
-    FROM online_entries o WHERE ${seenThrough("?1")} ORDER BY o.taken_at, o.asset_id
+    $ENTRY_KEY, o.taken_at, o.width, o.height, o.is_video * ${Timeline.VIDEO} + o.live * ${Timeline.LIVE},
+    ifnull(o.duration_ms, -1), o.thumbhash, -1, 1, o.added_by, o.can_remove, o.can_save
     """
 
 /** What an asset's own entry `o` says of it in the album `l`, if both are there. */
@@ -330,6 +329,26 @@ internal class AlbumReading(
         if (removed) keepCovers(connection)
         return Kept(removed || !wasRead, removed)
     }
+}
+
+/**
+ * Keeps in which order the assets with these [ids] came into the [album], the last one first, which nothing else tells
+ * of what is there. Says whether that is news.
+ */
+internal fun keepAdded(
+    connection: SQLiteConnection,
+    album: String,
+    ids: List<String>,
+): Boolean {
+    connection.run(
+        """
+        UPDATE online_entries SET added_place = told.key FROM json_each(?2) told
+        WHERE album_id = ?1 AND asset_id = told.value AND added_place IS NOT told.key
+        """,
+        album,
+        jsonOf(ids),
+    )
+    return changed(connection)
 }
 
 /** Forgets the [album], which the server says is not there for the user. */

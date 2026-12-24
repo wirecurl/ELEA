@@ -30,9 +30,10 @@ public sealed class TimelineView(
         override fun shown(alias: String): String = "$alias.trashed = 1"
     }
 
-    /** The album with this id, the oldest first. */
+    /** The album with this id. */
     public data class Album(
         val id: String,
+        val order: AlbumOrder = AlbumOrder.OLDEST,
     ) : TimelineView(once = false) {
         override fun shown(alias: String): String = "$alias.trashed = 0 AND $alias.id IN (${entryIds("?2")})"
     }
@@ -108,8 +109,8 @@ public enum class Scope(
 
 /**
  * Everything a timeline draws of its assets, the newest first unless it is [oldestFirst], as the store held it at one
- * moment. Packed in arrays, since a library has a hundred thousand of them and more. What a search found is a timeline
- * as well, in the order of its [ranks] and without months.
+ * moment. Packed in arrays, since a library has a hundred thousand of them and more. What a search found and an album by
+ * when things came into it are timelines as well, in the order of their [ranks] and without months.
  */
 public class Timeline(
     private val keys: LongArray,
@@ -304,7 +305,9 @@ internal fun readTimeline(
     among: List<String>? = null,
 ): Timeline {
     val album = view as? TimelineView.Album
-    val order = if (album == null) "DESC" else "ASC"
+    if (album?.order == AlbumOrder.ADDED) return readAdded(connection, album.id)
+    val isOldestFirst = album?.order == AlbumOrder.OLDEST
+    val order = if (isOldestFirst) "ASC" else "DESC"
     val shows = shownIn(view, scope, subject)
     val isTrash = view == TimelineView.TRASH
     val withEntries = album != null && isBeyondSync(connection, album.id)
@@ -354,9 +357,10 @@ internal fun readTimeline(
         if (withPhone) {
             connection.prepare(phoneTimeline()).use { rows.addByTime(asset, it) }
         } else if (entries != null) {
-            connection.prepare(SEEN_THROUGH_ALBUM).use { shared ->
+            val seen = "SELECT $SEEN_COLUMNS FROM online_entries o WHERE ${seenThrough("?1")}"
+            connection.prepare("$seen ORDER BY o.taken_at $order, o.asset_id $order").use { shared ->
                 shared.bind(album?.id)
-                rows.addByTime(asset, shared, oldestFirst = true) { entries += entryOf(it, TIMELINE_COLUMNS) }
+                rows.addByTime(asset, shared, isOldestFirst) { entries += entryOf(it, TIMELINE_COLUMNS) }
             }
         } else {
             while (asset.step()) {
@@ -369,7 +373,50 @@ internal fun readTimeline(
     connection.query("SELECT DISTINCT place_id, city FROM assets WHERE place_id IS NOT NULL") {
         cities[it.getLong(0)] = it.getText(1)
     }
-    return rows.timeline(cities, oldestFirst = album != null, expiries, entries)
+    return rows.timeline(cities, isOldestFirst, expiries, entries)
+}
+
+/**
+ * The [album] by when things came into it, the last one first. Of what the sync does not bring only the server knows
+ * when that was, which says no more than the order.
+ */
+private fun readAdded(
+    connection: SQLiteConnection,
+    album: String,
+): Timeline {
+    val capacity =
+        connection
+            .query(
+                """
+                SELECT (SELECT count(*) FROM (${entryIds("?1")}))
+                    + (SELECT count(*) FROM online_entries WHERE album_id = ?1)
+                """,
+                album,
+            ) { it.getLong(0).toInt() }
+            .single()
+    val rows = TimelineRows(capacity)
+    val entries = ArrayList<AlbumEntry>().takeIf { isBeyondSync(connection, album) }
+    // What is on its way into the album has no place in the order of the server yet, and came last.
+    connection
+        .prepare(
+            """
+            SELECT ${timelineColumns()}, $ENTRY_COLUMNS, ifnull(o.added_place, -e.added_at) AS place, a.taken_at, a.id
+            FROM (${entries("?2")}) e JOIN assets a ON a.id = e.asset_id LEFT JOIN online_albums l ON l.id = ?2
+                LEFT JOIN online_entries o ON o.album_id = ?2 AND o.asset_id = a.id
+            WHERE a.trashed = 0
+            UNION ALL
+            SELECT $SEEN_COLUMNS, ifnull(o.added_place, 0), o.taken_at, o.asset_id FROM online_entries o
+            WHERE ${seenThrough("?2")}
+            ORDER BY place, 14 DESC, 15 DESC
+            """,
+        ).use {
+            it.bind(sharedLibrary(connection), album)
+            while (it.step()) {
+                rows.add(it)
+                entries?.add(entryOf(it, TIMELINE_COLUMNS))
+            }
+        }
+    return rows.ranked(entries)
 }
 
 /** For how many days the server keeps what is in the trash; null before it has told. */
@@ -503,6 +550,9 @@ internal class TimelineRows(
     )
 
     fun ranked(ranks: IntArray) = packed(emptyList(), ranks = ranks)
+
+    /** In the order they were added in here. */
+    fun ranked(entries: List<AlbumEntry>?) = packed(emptyList(), ranks = IntArray(size) { it }, entries = entries)
 
     private fun packed(
         months: List<Month>,

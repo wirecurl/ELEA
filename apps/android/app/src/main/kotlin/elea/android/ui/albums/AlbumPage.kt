@@ -52,6 +52,7 @@ import elea.android.ui.photos.rememberPhotosState
 import elea.core.ApiException
 import elea.store.Album
 import elea.store.AlbumChange
+import elea.store.AlbumOrder
 import elea.store.AlbumRole
 import elea.store.Library
 import elea.store.TimelineView
@@ -86,9 +87,9 @@ fun AlbumPage(
         }
     }
     var asks by remember { mutableStateOf(false) }
-    val problem by rememberReading(library, id)
+    val problem by rememberReading(library, id, album.order)
     val status by library.status.collectAsStateWithLifecycle()
-    val photos = rememberPhotos(library, TimelineView.Album(id))
+    val photos = rememberPhotos(library, TimelineView.Album(id, album.order))
     val chosenCover by rememberUpdatedState(album.cover?.key.takeIf { album.isCoverChosen })
     val shown =
         remember(photos, album.isSmart, album.role) {
@@ -102,6 +103,13 @@ fun AlbumPage(
         state,
         nav::back,
         actions = {
+            if (album.count > 1) {
+                AlbumOrderMenu(album.order) {
+                    // The photo at the top would else take the page along to where it goes.
+                    state.grid.jumpTo(0f)
+                    scope.launch { library.setOrder(id, it) }
+                }
+            }
             Box {
                 IconButton({ asks = true }) {
                     EleaIcon(R.drawable.lucide_ellipsis_vertical, stringResource(R.string.album_actions))
@@ -175,16 +183,19 @@ private class AlbumPhotos(
         }
 }
 
-/** Keeps the album with this [id] up to date while its page is seen, and tells what keeps it from that. */
+/** Keeps the album with this [id] up to date in its [order] while its page is seen, and tells what prevents that. */
 @Composable
 private fun rememberReading(
     library: Library,
     id: String,
+    order: AlbumOrder,
 ): State<ApiException?> {
     val problem = remember(library, id) { mutableStateOf<ApiException?>(null) }
     val lifecycle = LocalLifecycleOwner.current
-    LaunchedEffect(library, id, lifecycle) {
-        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) { library.reading(id).collect { problem.value = it } }
+    LaunchedEffect(library, id, order, lifecycle) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            library.reading(id, order).collect { problem.value = it }
+        }
     }
     return problem
 }
