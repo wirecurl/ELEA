@@ -39,27 +39,28 @@ pub fn cropped(picture: Image, edit: &PhotoEdit) -> Result<Image, SizeMismatch> 
     })))
 }
 
-/// What settings of light and colour do, sampled `size` times along each side; `None` with a look this version does not
-/// have. `look` is the table of an imported one.
+/// What settings of light and colour do to the numbers of a picture in `space`, sampled `size` times along each side;
+/// `None` with a look this version does not have. `look` is the table of an imported one.
 #[must_use]
-pub fn lut(adjustments: &Adjustments, look: Option<Arc<Cube>>, size: usize) -> Option<Lut> {
+pub fn lut(adjustments: &Adjustments, look: Option<Arc<Cube>>, space: Space, size: usize) -> Option<Lut> {
     let develop = Develop::new(adjustments, look).ok()?;
-    Some(Lut::new(&develop, Space::Srgb, size))
+    Some(Lut::new(&develop, space, size))
 }
 
 /// What is where in a whole photo, to even out its light by.
 #[must_use]
-pub fn light_map(picture: &Image) -> LightMap {
-    let mut survey = Survey::new((picture.width, picture.height), Space::Srgb);
+pub fn light_map(picture: &Image, space: Space) -> LightMap {
+    let mut survey = Survey::new((picture.width, picture.height), space);
     survey.add_8(&colors(picture));
     survey.map()
 }
 
-/// Changes light and colour, which `lut` is the table of. With even light the picture has to show the whole photo, which
-/// `map` is of.
+/// Changes light and colour, which `lut` is the table of in the same `space`. With even light the picture has to show the
+/// whole photo, which `map` is of.
 pub fn develop<'a>(
     picture: &mut Image,
     adjustments: &Adjustments,
+    space: Space,
     lut: &Lut,
     map: impl FnOnce(&Image) -> Cow<'a, LightMap>,
 ) {
@@ -68,7 +69,7 @@ pub fn develop<'a>(
         lut.apply_8(&mut colors);
     } else {
         let (map, full) = (map(picture), (picture.width, picture.height));
-        EvenLight::new(adjustments, Space::Srgb, lut, &map, full).apply_8(&mut colors, 0);
+        EvenLight::new(adjustments, space, lut, &map, full).apply_8(&mut colors, 0);
     }
     for (pixel, color) in picture.pixels.as_chunks_mut::<4>().0.iter_mut().zip(colors.as_chunks::<3>().0) {
         pixel[..3].copy_from_slice(color);
@@ -81,8 +82,8 @@ fn colors(picture: &Image) -> Vec<u8> {
 
 /// For [`develop`], of a photo that is drawn once.
 #[must_use]
-pub fn of_itself<'a>(picture: &Image) -> Cow<'a, LightMap> {
-    Cow::Owned(light_map(picture))
+pub fn of_itself<'a>(picture: &Image, space: Space) -> Cow<'a, LightMap> {
+    Cow::Owned(light_map(picture, space))
 }
 
 /// The bicubic mean of the pixels around a point, where whole numbers are the centres of pixels. Those at the edge
@@ -190,21 +191,41 @@ mod tests {
 
     #[test]
     fn light_and_colour_change_the_colours_alone() {
+        const SPACE: Space = Space::Srgb;
+        let of_itself = |photo: &Image| of_itself(photo, SPACE);
         let mut picture = chart(40, 40);
         let before = picture.clone();
         let brighter = Adjustments { exposure: 1.0, ..Adjustments::default() };
-        develop(&mut picture, &brighter, &lut(&brighter, None, 33).expect("no look"), of_itself);
+        develop(&mut picture, &brighter, SPACE, &lut(&brighter, None, SPACE, 33).expect("no look"), of_itself);
         assert_eq!((picture.width, picture.height, picture.pixels.len()), (40, 40, before.pixels.len()));
         assert!(picture.pixels[0..4] == [0, 0, 0, 255] && picture.pixels[4 * 20] > before.pixels[4 * 20]);
 
         let mut evened = before.clone();
         let even = Adjustments { even_light: 100.0, ..Adjustments::default() };
-        develop(&mut evened, &even, &lut(&even, None, 33).expect("no look"), of_itself);
+        develop(&mut evened, &even, SPACE, &lut(&even, None, SPACE, 33).expect("no look"), of_itself);
         let light = |picture: &Image| picture.pixels.as_chunks::<4>().0[5 * 40 + 5];
         assert!(light(&evened)[0] > light(&before)[0] && light(&evened)[3] == 255);
 
         let look = elea_protocol::Look { name: "Gone".to_owned(), lut: Some("0".repeat(64)), strength: 100.0 };
         let unknown = Adjustments { look: Some(look), ..Adjustments::default() };
-        assert!(lut(&unknown, None, 33).is_none());
+        assert!(lut(&unknown, None, SPACE, 33).is_none());
+    }
+
+    #[test]
+    fn the_numbers_of_a_picture_mean_what_its_space_says() {
+        let picture = Image { width: 2, height: 1, pixels: vec![200, 60, 40, 255, 120, 120, 120, 255] };
+        for vivid in [
+            Adjustments { saturation: 40.0, ..Adjustments::default() },
+            Adjustments { saturation: 40.0, even_light: 60.0, ..Adjustments::default() },
+        ] {
+            let [srgb, p3] = [Space::Srgb, Space::DisplayP3].map(|space| {
+                let mut picture = picture.clone();
+                let lut = lut(&vivid, None, space, 33).expect("no look");
+                develop(&mut picture, &vivid, space, &lut, |photo| of_itself(photo, space));
+                picture.pixels
+            });
+            assert_ne!(srgb[..3], p3[..3]);
+            assert!(srgb[4..].iter().zip(&p3[4..]).all(|(one, other)| one.abs_diff(*other) < 2), "{srgb:?} {p3:?}");
+        }
     }
 }

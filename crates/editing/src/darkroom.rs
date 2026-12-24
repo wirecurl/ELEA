@@ -3,13 +3,15 @@
 use std::borrow::Cow;
 use std::sync::{Arc, OnceLock};
 
-use elea_color::{LightMap, Lut};
+use elea_color::{LightMap, Lut, Space};
 use elea_protocol::{Adjustments, MAX_AMOUNT, PhotoEdit};
 use image::imageops;
 
 use crate::draw;
 use crate::raster::{Image, SizeMismatch, bounded, raster};
 
+/// Of the pictures the server makes.
+const SPACE: Space = Space::Srgb;
 /// The longer side of what is drawn without a graphics card, so that a change stays quick.
 const PLAIN_SIDE: u32 = 1_152;
 /// About as many pixels are enough to count.
@@ -49,7 +51,7 @@ impl Darkroom {
     /// What is where in the photo, for evening out its light. The first call takes a while.
     #[must_use]
     pub fn map(&self) -> &LightMap {
-        self.map.get_or_init(|| draw::light_map(&self.picture))
+        self.map.get_or_init(|| draw::light_map(&self.picture, SPACE))
     }
 
     /// The photo with light and colour, no larger than is quick without a graphics card.
@@ -95,7 +97,8 @@ impl Darkroom {
 
     /// Gives a copy of the whole photo of any size the light and colour.
     fn developed(&self, mut picture: Image, development: &Development) -> Image {
-        draw::develop(&mut picture, &development.adjustments, &development.lut, |_| Cow::Borrowed(self.map()));
+        let Development { adjustments, lut, .. } = development;
+        draw::develop(&mut picture, adjustments, SPACE, lut, |_| Cow::Borrowed(self.map()));
         picture
     }
 
@@ -161,7 +164,7 @@ mod tests {
     }
 
     fn developed(adjustments: &Adjustments) -> Development {
-        Development::new(adjustments, |adjustments| draw::lut(adjustments, None, 33).map(Arc::new))
+        Development::new(adjustments, |adjustments| draw::lut(adjustments, None, SPACE, 33).map(Arc::new))
     }
 
     #[test]
@@ -173,7 +176,7 @@ mod tests {
         let small = room.drawn(&development);
         assert_eq!((small.width, small.height), (1152, 19));
         let mut whole = room.picture().clone();
-        draw::develop(&mut whole, &even, development.lut(), draw::of_itself);
+        draw::develop(&mut whole, &even, SPACE, development.lut(), |photo| draw::of_itself(photo, SPACE));
         for part in [1, 3, 5, 7] {
             let at = |picture: &Image| {
                 let place = usize::try_from((picture.height / 2 * picture.width + picture.width * part / 8) * 4);

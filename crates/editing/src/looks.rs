@@ -265,6 +265,8 @@ fn judged(thumbnail: &Image, ground: &Ground) -> Picture {
 
 #[cfg(test)]
 mod tests {
+    use elea_color::Space;
+
     use super::*;
     use crate::draw;
 
@@ -381,8 +383,9 @@ mod tests {
 
     #[test]
     fn a_tile_is_the_middle_of_what_is_shown_with_the_style() {
-        let develop =
-            |adjustments: &Adjustments| Development::new(adjustments, |all| draw::lut(all, None, 33).map(Arc::new));
+        let develop = |adjustments: &Adjustments| {
+            Development::new(adjustments, |all| draw::lut(all, None, Space::Srgb, 33).map(Arc::new))
+        };
         let pixels = (0..300).flat_map(|_| {
             (0..400).flat_map(|x| if (100..300).contains(&x) { [90, 90, 90, 255] } else { [0, 0, 0, 255] })
         });

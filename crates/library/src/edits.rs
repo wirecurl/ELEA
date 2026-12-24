@@ -7,7 +7,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use elea_color::{Cube, Lut};
+use elea_color::{Cube, Lut, Space};
 use elea_editing::{
     Darkroom, Development, Editor, FittingProblem, Image, Picture, Settings, Stage, Version, bounded, draw, versions,
 };
@@ -265,7 +265,7 @@ impl Library {
         if adjustments != Adjustments::default()
             && let Some(lut) = self.lut(&adjustments)
         {
-            draw::develop(picture, &adjustments, &lut, draw::of_itself);
+            draw::develop(picture, &adjustments, SPACE, &lut, |photo| draw::of_itself(photo, SPACE));
         }
     }
 
@@ -286,7 +286,7 @@ impl Library {
             Some(sha256) => Some(self.look(sha256).ok()?),
             None => None,
         };
-        draw::lut(adjustments, look, size)
+        draw::lut(adjustments, look, SPACE, size)
     }
 
     /// The table of an imported look, from memory, the cache or the server.
@@ -361,6 +361,9 @@ impl crate::Inner {
 /// How long a look that could not be fetched counts as missing, so that moving a slider does not wait for the server
 /// each time.
 const MISSING_FOR: Duration = Duration::from_secs(30);
+
+/// Of the pictures the server makes.
+const SPACE: Space = Space::Srgb;
 
 /// The size of a table while a slider moves.
 const COARSE: usize = 33;
