@@ -171,7 +171,15 @@ function LibraryNavigation({ isAdmin }: { isAdmin: boolean }) {
         </div>
       </SidebarHeader>
       <SidebarContent>
-        <NavGroup label={m.nav_library} destinations={destinations} />
+        <SidebarGroup className="py-0">
+          <SidebarGroupContent>
+            <SidebarMenu aria-label={m.nav_library()}>
+              {destinations.map((destination) => (
+                <NavItem key={destination.to} {...destination} />
+              ))}
+            </SidebarMenu>
+          </SidebarGroupContent>
+        </SidebarGroup>
         <SidebarAlbums />
       </SidebarContent>
       {isAdmin && (
