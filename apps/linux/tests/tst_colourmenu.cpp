@@ -145,14 +145,16 @@ private slots:
         open();
         QTest::keyClick(m_window.get(), Qt::Key_Down);
         QTest::keyClick(m_window.get(), Qt::Key_Return);
-        QCOMPARE(std::pair(copies.count(), pastes.count()), std::pair(1, 0));
+        QCOMPARE(copies.count(), 1);
+        QCOMPARE(pastes.count(), 0);
         QTRY_VERIFY(!m_menu->property("visible").toBool());
 
         pick(2);
         open();
         QTest::keyClick(m_window.get(), Qt::Key_Down);
         QTest::keyClick(m_window.get(), Qt::Key_Return);
-        QCOMPARE(std::pair(copies.count(), pastes.count()), std::pair(1, 1));
+        QCOMPARE(copies.count(), 1);
+        QCOMPARE(pastes.count(), 1);
     }
 
 private:
