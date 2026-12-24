@@ -7,6 +7,7 @@ members = [
   "crates/editing",
   "crates/immich",
   "crates/library",
+  "crates/map",
   "crates/media",
   "crates/ml",
   "crates/ml-protocol",
@@ -33,6 +34,7 @@ elea-color = { path = "crates/color" }
 elea-editing = { path = "crates/editing" }
 elea-immich = { path = "crates/immich" }
 elea-library = { path = "crates/library" }
+elea-map = { path = "crates/map" }
 elea-media = { path = "crates/media" }
 elea-ml-protocol = { path = "crates/ml-protocol" }
 elea-protocol = { path = "crates/protocol" }
@@ -54,11 +56,13 @@ jni = "0.22"
 jsonwebtoken = { version = "12.0", default-features = false, features = ["aws_lc_rs"] }
 oo7 = { version = "0.7", default-features = false, features = ["tokio", "native_crypto"] }
 p256 = "0.14"
+png = "0.18"
 reqwest = { version = "0.13", default-features = false, features = ["http2", "json", "query", "rustls", "stream"] }
 roxmltree = "0.21"
 rusqlite = { version = "0.44", default-features = false, features = ["bundled"] }
 rustix = { version = "1.1", default-features = false, features = ["fs", "std"] }
 rustls = { version = "0.23", default-features = false }
+rustybuzz = { version = "0.20", default-features = false, features = ["std"] }
 serde = { version = "1.0", features = ["derive"] }
 # What is stored and sent comes back as the very same number.
 serde_json = { version = "1.0", features = ["float_roundtrip"] }
@@ -66,6 +70,7 @@ sha2 = "0.11"
 tempfile = "3.27"
 thiserror = "2.0"
 thumbhash = "0.1"
+tiny-skia = { version = "0.12", default-features = false, features = ["simd", "std"] }
 tokio = { version = "1.55", features = ["rt-multi-thread", "macros", "net", "signal"] }
 tower = { version = "0.5", features = ["util"] }
 tower-http = { version = "0.7", features = ["fs", "set-header"] }
@@ -81,6 +86,13 @@ webauthn-rs = { version = "0.6", default-features = false, features = ["conditio
 webauthn-rs-proto = "0.6"
 wiremock = "0.6"
 zip = { version = "9.8", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+
+# Drawing the map takes seconds a tile without.
+[profile.dev.package]
+rustybuzz.opt-level = 3
+tiny-skia.opt-level = 3
+tiny-skia-path.opt-level = 3
+ttf-parser.opt-level = 3
 
 # The library inside the Android app. It keeps unwinding, by which a panic becomes an exception there.
 [profile.phone]

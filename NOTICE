@@ -39,6 +39,17 @@ Places
 crates/server/data/places.bin is made from GeoNames (https://www.geonames.org), licensed under CC BY 4.0
 (https://creativecommons.org/licenses/by/4.0/). How it was made is in the README.
 
+Map
+---
+The server draws the map from vector tiles of OpenFreeMap (https://openfreemap.org), which are not part of this
+repository. They are in the schema of OpenMapTiles (https://openmaptiles.org), licensed under CC BY 4.0
+(https://creativecommons.org/licenses/by/4.0/), and hold data of OpenStreetMap contributors, licensed under the ODbL 1.0
+(https://www.openstreetmap.org/copyright).
+
+crates/map/tests/tiles/*.mvt are four of these tiles, of which all but the names of places and waters was removed. They
+are © OpenMapTiles © OpenStreetMap contributors and stay under the ODbL 1.0
+(https://opendatacommons.org/licenses/odbl/1-0/).
+
 Icons
 -----
 The drawables lucide_*.xml in apps/android are icons of Lucide (https://lucide.dev), ISC licence, some of them from
@@ -47,4 +58,5 @@ Feather (https://feathericons.com), MIT licence. Both texts are in apps/android/
 Fira Sans
 ---------
 apps/linux/fonts and apps/android/app/src/main/res/font hold Fira Sans by the Mozilla Foundation and Telefonica S.A.,
-SIL Open Font License 1.1. Its text is in apps/linux/fonts/OFL.txt.
+SIL Open Font License 1.1. Its text is in apps/linux/fonts/OFL.txt. The server holds the files of apps/linux/fonts too
+and draws the names on the map with them.

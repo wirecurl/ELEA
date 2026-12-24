@@ -1758,6 +1758,7 @@ Choices made when building stage 1, with the reason for each.
 |---|---|
 | `crates/protocol` | `elea-protocol`: API and sync types shared by the server and the Rust clients |
 | `crates/server` | `elea-server`: HTTP, store, storage, uploads, sync, jobs, imports |
+| `crates/map` | `elea-map`: draws the tiles of the map from vector tiles |
 | `crates/color` | `elea-color`: what light and colour settings do to a pixel, looks and tables |
 | `crates/ml` | `elea-ml`: runs the models of search, faces and text on ONNX Runtime in a process beside the server |
 | `crates/ml-protocol` | `elea-ml-protocol`: the messages between the server and `elea-ml` |
@@ -1771,7 +1772,7 @@ Choices made when building stage 1, with the reason for each.
 | `apps/linux` | Desktop app: Qt Quick and C++ on `crates/library` |
 | `apps/android` | Android app: Kotlin and Compose |
 
-`crates/server`, and `crates/ml` and `crates/ml-protocol`, which only the server runs, are AGPL-3.0. The other
+`crates/server`, and `crates/map`, `crates/ml` and `crates/ml-protocol`, which only the server runs, are AGPL-3.0. The other
 crates stay GPL-3.0 like the clients, so linking them does not put the clients under the AGPL.
 
 ## Stages

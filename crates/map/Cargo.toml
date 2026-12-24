@@ -1,0 +1,17 @@
+[package]
+name = "elea-map"
+version = "0.1.0"
+description = "Draws the quiet map of Elea from vector tiles"
+license = "AGPL-3.0-only"
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+png.workspace = true
+rustybuzz.workspace = true
+thiserror.workspace = true
+tiny-skia.workspace = true
+
+[lints]
+workspace = true

@@ -9,6 +9,7 @@ Rules for changes: [CONTRIBUTING.md](CONTRIBUTING.md). Goals, design and the pla
 
 - `crates/protocol`: the API types shared by the server and Rust clients, and the generated `openapi.json`
 - `crates/server`: the server and its HTTP API
+- `crates/map`: draws the tiles of the map from vector tiles
 - `crates/ml`: `elea-ml`, which runs the models of search, faces and text on ONNX Runtime in a process beside the server
 - `crates/ml-protocol`: the messages between the server and `elea-ml`
 - `crates/media`: metadata, thumbnails and video through exiftool, vips and ffmpeg

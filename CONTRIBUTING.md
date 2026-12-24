@@ -96,9 +96,9 @@ These rules hold for every interface.
 
 ## Licences
 
-- `crates/server`, and what only the server runs (`crates/ml`, `crates/ml-protocol`), is AGPL-3.0-only. Everything
-  else, including code shared with the server, is GPL-3.0-only, so clients do not fall under the AGPL. Each crate
-  and package states its licence.
+- `crates/server`, and what only the server runs (`crates/map`, `crates/ml`, `crates/ml-protocol`), is
+  AGPL-3.0-only. Everything else, including code shared with the server, is GPL-3.0-only, so clients do not fall
+  under the AGPL. Each crate and package states its licence.
 
 ## Commits
 
