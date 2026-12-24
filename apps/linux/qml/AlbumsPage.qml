@@ -18,7 +18,7 @@ CollectionPage {
     subtitle: qsTr("%Ln album(s)", "", Library.albums.length)
     model: Library.albums
     emptyText: ""
-    captionHeight: Library.albums.some(album => album.about.length > 0) ? 84 : 66
+    captionHeight: 66 + 18 * Math.max(0, ...Library.albums.map(album => album.about.length))
 
     AlbumActions {
         id: albumActions
@@ -89,7 +89,7 @@ CollectionPage {
                 parts.push(album.modelData.end.toLocaleDateString(Qt.locale(), "MMMM yyyy"))
             return parts.join("  ·  ")
         }
-        note: album.modelData.about.join("  ·  ")
+        notes: album.modelData.about
         onClicked: root.opened(Assets.Album, album.modelData.id, album.modelData.name)
         onMenuRequested: position => {
             if (Library.backend !== Library.Backend.Elea)

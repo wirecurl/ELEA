@@ -66,6 +66,27 @@ private slots:
         QVERIFY(seen > 20);
     }
 
+    void aCardSaysAllOfItsNotesAtItsUsualSize()
+    {
+        QObject *card = load(uR"(
+            Card {
+                width: 224
+                caption: "All my clips"
+                detail: "1 Objekt  ·  Dezember 2026"
+                notes: ["Geteilt von Ben Moser", "Intelligentes Album"]
+            })"_s.toUtf8());
+        QList<QQuickItem *> items{qobject_cast<QQuickItem *>(card)};
+        QStringList lines;
+        for (qsizetype i = 0; i < items.size(); ++i) {
+            items.append(items[i]->childItems());
+            if (!items[i]->inherits("QQuickLabel"))
+                continue;
+            lines.append(items[i]->property("text").toString());
+            QVERIFY2(!items[i]->property("truncated").toBool(), qPrintable(lines.last()));
+        }
+        QCOMPARE(lines.mid(2), (QStringList{u"Geteilt von Ben Moser"_s, u"Intelligentes Album"_s}));
+    }
+
     void aDialogEndsWithItsAction_data()
     {
         QTest::addColumn<bool>("waits");

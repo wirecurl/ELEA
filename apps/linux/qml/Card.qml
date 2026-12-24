@@ -1,3 +1,4 @@
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
 import Elea
@@ -9,8 +10,8 @@ AbstractButton {
     property url source
     property string caption
     property string detail
-    // A second line below the detail.
-    property string note
+    // Lines of their own below the detail.
+    property list<string> notes
     property real pictureRatio: 1
     // A round picture, for faces.
     property bool round: false
@@ -23,7 +24,7 @@ AbstractButton {
     hoverEnabled: true
     padding: 8
     Accessible.name: caption
-    Accessible.description: [detail, note].filter(part => part !== "").join(", ")
+    Accessible.description: [detail, ...notes].filter(part => part !== "").join(", ")
 
     contentItem: Column {
         spacing: 8
@@ -79,16 +80,20 @@ AbstractButton {
             font.pixelSize: 12
         }
 
-        Label {
-            width: parent.width
-            // As one paragraph with the detail.
-            topPadding: -6
-            horizontalAlignment: root.round ? Text.AlignHCenter : Text.AlignLeft
-            text: root.note
-            visible: text !== ""
-            elide: Text.ElideRight
-            color: Theme.secondaryText
-            font.pixelSize: 12
+        Repeater {
+            model: root.notes
+
+            Label {
+                required property string modelData
+                width: parent.width
+                // As one paragraph with the detail.
+                topPadding: -6
+                horizontalAlignment: root.round ? Text.AlignHCenter : Text.AlignLeft
+                text: modelData
+                elide: Text.ElideRight
+                color: Theme.secondaryText
+                font.pixelSize: 12
+            }
         }
     }
 
