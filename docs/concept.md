@@ -1019,8 +1019,9 @@ are shown before saving, and the message after it offers the undo.
 ### Editing on Android
 
 A photo opens in the editor from the viewer; a selection is turned from its menu. The crop stays in the middle while one
-finger moves the photo below it and two enlarge it, its sides and corners are dragged, and a ruler straightens. The
-phone ticks for each degree, at 0° and where a free crop meets one of the usual ratios. A screen reader finds each side
+finger moves the photo below it and two enlarge it, its sides and corners are dragged, and a ruler straightens. Under a
+finger the ruler and the sliders tick at even marks, and stronger where they change nothing and at their ends. So does a
+free crop that meets one of the usual ratios, and a point of a curve that is set, removed or stopped. A screen reader finds each side
 of the crop as a slider and moves the crop with actions. Light and colour have tabs of their own with a slider for each
 setting: one at a time below the photo, which is what one looks at, and all of them beside it on a phone held sideways.
 Two taps on a slider or one on its number set it back. Held, the photo shows without light and colour. The tone curve,

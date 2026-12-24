@@ -18,7 +18,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -33,7 +32,6 @@ import androidx.compose.ui.unit.dp
 import elea.android.R
 import elea.core.MAX_STRAIGHTEN
 import kotlin.math.abs
-import kotlin.math.floor
 import kotlin.math.roundToInt
 
 private val DegreeWidth = 9.dp
@@ -49,7 +47,7 @@ internal fun Ruler(
     degrees: Double,
     text: String,
     onBegin: () -> Unit,
-    onChange: (Double) -> Unit,
+    onChange: (Double) -> Double,
     onEnd: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -99,11 +97,12 @@ internal fun Ruler(
                                 turned = over
                             } ?: return@awaitEachGesture
                         val start = now
+                        var last = start
                         begin()
                         val turn = {
-                            val before = now
-                            change(levelled(start - turned / DegreeWidth.toPx()))
-                            tick(before, now)?.let(haptics::performHapticFeedback)
+                            val next = change(levelled(start - turned / DegreeWidth.toPx()))
+                            EACH_DEGREE.tick(last, next)?.let(haptics::performHapticFeedback)
+                            last = next
                         }
                         turn()
                         horizontalDrag(drag.id) {
@@ -148,14 +147,4 @@ internal fun Ruler(
 internal fun levelled(degrees: Double): Double =
     if (abs(degrees) < LEVEL) 0.0 else ((degrees * 10).roundToInt() / 10.0).coerceIn(-MAX_STRAIGHTEN, MAX_STRAIGHTEN)
 
-/** What a finger feels on the way from one angle to another: each degree, and stronger that it is level. */
-internal fun tick(
-    from: Double,
-    to: Double,
-): HapticFeedbackType? =
-    when {
-        from == to -> null
-        to == 0.0 || from * to < 0 -> HapticFeedbackType.SegmentTick
-        floor(from) != floor(to) -> HapticFeedbackType.SegmentFrequentTick
-        else -> null
-    }
+private val EACH_DEGREE = Marks(-MAX_STRAIGHTEN..MAX_STRAIGHTEN, every = 1.0)

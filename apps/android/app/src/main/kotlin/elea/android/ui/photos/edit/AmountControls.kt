@@ -30,6 +30,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -41,7 +42,9 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.AwaitPointerEventScope
 import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -172,7 +175,7 @@ internal fun Amount(
     AmountSlider(
         state,
         stringResource(setting.label),
-        Amount(value, labels.amount(setting, value), setting.range, setting.step, setting.neutral),
+        Amount(value, labels.amount(setting, value), setting.range, setting.step, setting.neutral, setting.mark),
         change = { state.colour.with(setting, it) },
         modifier,
         isInLine,
@@ -180,7 +183,14 @@ internal fun Amount(
     )
 }
 
-/** A number between the ends of a [range], as the user reads it and in whole steps from [neutral]. */
+/** Steps from one mark on a slider to the next: a finger feels that it moves, and no humming. */
+private const val STEPS_A_MARK = 5
+
+/** The hue of a tone goes all the way round. */
+private val Adjustable.mark: Double
+    get() = if (this is TonePart && part == ColourPart.HUE) 15.0 else step * STEPS_A_MARK
+
+/** A number between the ends of a [range], as the user reads it and in whole steps from [neutral], with its [marks]. */
 @Immutable
 internal class Amount(
     val value: Double,
@@ -188,8 +198,24 @@ internal class Amount(
     val range: ClosedFloatingPointRange<Double>,
     val step: Double,
     val neutral: Double = 0.0,
+    mark: Double = step * STEPS_A_MARK,
 ) {
+    val marks = Marks(range, mark, neutral)
+
     fun stepAt(place: Float): Double = (place / step).roundToInt() * step
+}
+
+/** What is on a slider. Only a finger feels its marks, not what else moves it, such as a screen reader. */
+private class Finger {
+    var isDown = false
+
+    /** What it last set, which may not show yet. */
+    var last: Double? = null
+
+    fun lift() {
+        isDown = false
+        last = null
+    }
 }
 
 /**
@@ -212,6 +238,7 @@ internal fun AmountSlider(
     val back = stringResource(R.string.edit_neutral, name)
     val (value, neutral) = amount.value to amount.neutral
     val haptics = LocalHapticFeedback.current
+    val finger = remember(state) { Finger() }
     val reset = { state.change(change(neutral)) }
     val title: @Composable (Modifier) -> Unit = {
         Text(name, it.semantics { hideFromAccessibility() }, style = MaterialTheme.typography.labelLarge)
@@ -230,13 +257,16 @@ internal fun AmountSlider(
             value = value.toFloat(),
             onValueChange = { place ->
                 val next = amount.stepAt(place)
-                if (next == neutral && value != neutral) haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                if (finger.isDown) {
+                    amount.marks.tick(finger.last ?: value, next)?.let(haptics::performHapticFeedback)
+                    finger.last = next
+                }
                 state.begin()
                 state.show(change(next))
             },
             it
                 .systemGestureExclusion()
-                .onDoubleTap(state, enabled, reset)
+                .touched(state, finger, enabled, reset)
                 .semantics {
                     contentDescription = name
                     stateDescription = amount.told
@@ -250,7 +280,10 @@ internal fun AmountSlider(
                 },
             enabled = enabled,
             valueRange = amount.range.run { start.toFloat()..endInclusive.toFloat() },
-            onValueChangeFinished = state::end,
+            onValueChangeFinished = {
+                state.end()
+                finger.lift()
+            },
             track = { slider -> Track(track, slider, enabled) },
         )
     }
@@ -273,22 +306,31 @@ internal fun AmountSlider(
 }
 
 /**
- * Two taps at once are a [reset], and one step together with what the first of them did to [state]. The second never
- * gets to the slider.
+ * Tells the [finger] when it is on the slider. Two taps at once are a [reset], and one step together with what the first
+ * of them did to [state]. The second never gets to the slider.
  */
 @Composable
-private fun Modifier.onDoubleTap(
+private fun Modifier.touched(
     state: EditorState,
+    finger: Finger,
     enabled: Boolean,
     reset: () -> Unit,
 ): Modifier {
     val act by rememberUpdatedState(reset)
+    val haptics = LocalHapticFeedback.current
     if (!enabled) return this
-    return pointerInput(state) {
+    return pointerInput(state, finger, haptics) {
         awaitEachGesture {
             val first = awaitFirstDown(requireUnconsumed = false, PointerEventPass.Initial)
+            finger.isDown = true
             val before = state.colour
-            val up = waitForUpOrCancellation(PointerEventPass.Initial) ?: return@awaitEachGesture
+            val up = waitForUpOrCancellation(PointerEventPass.Initial)
+            if (up == null) {
+                awaitLift {}
+                // The slider tells the end of what it did, and only of that.
+                if (state.colour == before) finger.lift()
+                return@awaitEachGesture
+            }
             val reach = viewConfiguration.touchSlop
             if ((up.position - first.position).getDistance() > reach) return@awaitEachGesture
             val second =
@@ -296,14 +338,21 @@ private fun Modifier.onDoubleTap(
                     awaitFirstDown(requireUnconsumed = false, PointerEventPass.Initial)
                 } ?: return@awaitEachGesture
             second.consume()
-            do {
-                val event = awaitPointerEvent(PointerEventPass.Initial)
-                event.changes.forEach { it.consume() }
-            } while (event.changes.any { it.pressed })
-            if (state.colour != before) state.undo()
+            awaitLift { it.consume() }
+            val shown = state.colour
+            if (shown != before) state.undo()
             act()
+            if (state.colour != shown) haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
         }
     }
+}
+
+/** Waits until no finger is left, with [onChange] for what they do until then. */
+private suspend fun AwaitPointerEventScope.awaitLift(onChange: (PointerInputChange) -> Unit) {
+    do {
+        val event = awaitPointerEvent(PointerEventPass.Initial)
+        event.changes.forEach(onChange)
+    } while (event.changes.any { it.pressed })
 }
 
 /** The [colours] that a slider goes along, or how far it is from 0. */

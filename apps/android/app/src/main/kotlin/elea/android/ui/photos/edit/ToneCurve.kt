@@ -39,11 +39,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PointMode
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.AwaitPointerEventScope
 import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.contentDescription
@@ -62,7 +64,9 @@ import elea.engine.Channel
 import elea.engine.Colour
 import elea.engine.CurvePoint
 import elea.engine.Section
+import kotlin.math.abs
 import kotlin.math.roundToInt
+import kotlin.math.sign
 
 private val AreaHeight = 180.dp
 
@@ -177,6 +181,27 @@ internal class CurvePlace(
     }
 }
 
+/** On which side a finger is ahead of the point it drags: 1 for right or up, -1 for left or down, else 0. */
+internal data class Stop(
+    val across: Int = 0,
+    val up: Int = 0,
+) {
+    /** Whether the point did not touch there [before]. */
+    fun isNewSince(before: Stop): Boolean = (across != 0 && across != before.across) || (up != 0 && up != before.up)
+
+    companion object {
+        /** What keeps a point at [now] that was to go to [wanted]: the end of the curve or the point next to it. */
+        fun of(
+            wanted: CurvePoint,
+            now: CurvePoint,
+        ): Stop {
+            // Points are at whole numbers.
+            fun side(way: Double) = if (abs(way) > 0.5) way.sign.toInt() else 0
+            return Stop(side(wanted.x - now.x), side(wanted.y - now.y))
+        }
+    }
+}
+
 /** The point at this [index] of a curve, which may be new in this [colour]. */
 internal class Held(
     val colour: Colour,
@@ -205,7 +230,12 @@ private fun Area(
     val grid = MaterialTheme.colorScheme.outlineVariant
     val ground = MaterialTheme.colorScheme.surface
     val line = remember(state.colour, channel) { state.colour.curveLine(channel) }
-    Canvas(Modifier.fillMaxSize().pointerInput(state, channel, scrolls) { bend(state, channel, scrolls, onChoose) }) {
+    val haptics = LocalHapticFeedback.current
+    val touches =
+        Modifier.pointerInput(state, channel, scrolls, haptics) {
+            bend(state, channel, scrolls, onChoose) { haptics.performHapticFeedback(HapticFeedbackType.SegmentTick) }
+        }
+    Canvas(Modifier.fillMaxSize().then(touches)) {
         val place = CurvePlace(size, Margin.toPx())
         drawGrid(place, grid)
         // Lines between each point and the next.
@@ -242,17 +272,19 @@ private fun DrawScope.drawGrid(
 
 /**
  * Drags the point under the finger or, unless that [scrolls], the piece of the curve. A tap sets a point anywhere, and a
- * second one takes it away. Any other drag is left to whatever scrolls.
+ * second one takes it away. Any other drag is left to whatever scrolls. [onTick] is what a finger feels: a point more or
+ * less, or one that goes no further.
  */
 private suspend fun PointerInputScope.bend(
     state: EditorState,
     channel: Channel,
     scrolls: Boolean,
     onChoose: (Int) -> Unit,
+    onTick: () -> Unit,
 ) = awaitEachGesture {
     val place = CurvePlace(size.toSize(), Margin.toPx())
     var down: PointerInputChange? = awaitFirstDown()
-    while (down != null) down = press(down, place, state, channel, scrolls, onChoose)
+    while (down != null) down = press(down, place, state, channel, scrolls, onChoose, onTick)
 }
 
 /** What begins with [down]; what a next one began that belongs to another point. */
@@ -263,6 +295,7 @@ private suspend fun AwaitPointerEventScope.press(
     channel: Channel,
     scrolls: Boolean,
     onChoose: (Int) -> Unit,
+    onTick: () -> Unit,
 ): PointerInputChange? {
     val reach = Reach.toPx()
     val holds = if (scrolls) state.colour.curve(channel) else state.colour.curveLine(channel)
@@ -275,12 +308,18 @@ private suspend fun AwaitPointerEventScope.press(
     val index = held.index
     state.begin()
     try {
+        if (held.colour != state.colour) onTick()
         state.show(held.colour)
         onChoose(index)
         val moved = awaitTouchSlopOrCancellation(down.id) { change, _ -> change.consume() }
         if (moved != null) {
+            var stop = Stop()
             follow(moved, place.of(state.colour.curve(channel)[index])) {
-                state.show(state.colour.withPointMoved(channel, index, place.pointAt(it)))
+                val wanted = place.pointAt(it)
+                state.show(state.colour.withPointMoved(channel, index, wanted))
+                val next = Stop.of(wanted, state.colour.curve(channel)[index])
+                if (next.isNewSince(stop)) onTick()
+                stop = next
             }
             return null
         }
@@ -289,6 +328,7 @@ private suspend fun AwaitPointerEventScope.press(
         next.consume()
         val without = state.colour.withoutPoint(channel, index)
         if (without != state.colour) {
+            onTick()
             state.show(without)
             onChoose(index - 1)
         }

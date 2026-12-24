@@ -3,7 +3,6 @@ package elea.android.ui.photos.edit
 import androidx.compose.runtime.saveable.SaverScope
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import elea.core.Area
 import elea.core.CropBox
 import elea.core.CropGrip
@@ -228,17 +227,6 @@ class EditorStateTest {
         val narrow = Rect(100f, 100f, 130f, 900f)
         assertNull(gripAt(Offset(115f, 500f), narrow, reach = 50f))
         assertEquals(CropGrip(-1, 0), gripAt(Offset(102f, 500f), narrow, reach = 50f))
-    }
-
-    @Test
-    fun `a finger feels each degree, and more so when it is level`() {
-        assertNull(tick(1.2, 1.2))
-        assertNull(tick(1.2, 1.8))
-        assertEquals(HapticFeedbackType.SegmentFrequentTick, tick(1.8, 2.1))
-        assertEquals(HapticFeedbackType.SegmentFrequentTick, tick(-1.8, -2.1))
-        assertEquals(HapticFeedbackType.SegmentTick, tick(0.5, 0.0))
-        assertEquals("past it in one go", HapticFeedbackType.SegmentTick, tick(-0.5, 0.6))
-        assertNull("off again", tick(0.0, 0.5))
     }
 
     @Test

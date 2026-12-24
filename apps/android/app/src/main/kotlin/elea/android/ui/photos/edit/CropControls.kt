@@ -44,7 +44,10 @@ internal fun CropControls(
             state.draft.straighten,
             stringResource(R.string.edit_degrees, labels.degrees(state.draft.straighten)),
             onBegin = state::begin,
-            onChange = { state.show(state.draft.straightenedTo(it)) },
+            onChange = {
+                state.show(state.draft.straightenedTo(it))
+                state.draft.straighten
+            },
             onEnd = state::end,
         )
         Ratios(state)
