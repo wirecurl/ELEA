@@ -89,15 +89,14 @@ export function AlbumLinksDialog({
       toast.success(m.link_saved())
       setView({ name: 'list' })
     },
-    onError: (error) => {
-      if (!isApiError(error, 'link_not_found')) return
-      toast.info(m.link_gone())
-      setView({ name: 'list' })
-    },
     onSettled: refresh,
   })
+  const resetErrors = () => {
+    create.reset()
+    update.reset()
+  }
   const pending = create.isPending || update.isPending
-  const formError = create.error ?? (isApiError(update.error, 'link_not_found') ? null : update.error)
+  const formError = create.error ?? update.error
 
   return (
     <Dialog
@@ -106,8 +105,7 @@ export function AlbumLinksDialog({
       onOpenChangeComplete={(isOpen) => {
         if (isOpen) return
         setView({ name: 'list' })
-        create.reset()
-        update.reset()
+        resetErrors()
       }}
     >
       <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-lg">
@@ -115,11 +113,11 @@ export function AlbumLinksDialog({
           <LinkList
             album={album}
             onCreate={() => {
-              create.reset()
+              resetErrors()
               setView({ name: 'form' })
             }}
             onEdit={(link) => {
-              update.reset()
+              resetErrors()
               setView({ name: 'form', link })
             }}
           />
@@ -130,7 +128,7 @@ export function AlbumLinksDialog({
             link={view.link}
             smart={album.smart}
             pending={pending}
-            error={formError ? errorMessage(formError) : undefined}
+            error={formError ? formErrorText(formError) : undefined}
             onBack={() => setView({ name: 'list' })}
             onCreate={(body) => {
               if (album.smart) setAsked({ open: true, body })
@@ -158,6 +156,8 @@ export function AlbumLinksDialog({
     </Dialog>
   )
 }
+
+const formErrorText = (error: Error) => (isApiError(error, 'link_not_found') ? m.link_gone() : errorMessage(error))
 
 function LinkList({
   album,

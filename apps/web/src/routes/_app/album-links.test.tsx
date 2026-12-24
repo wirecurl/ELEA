@@ -236,6 +236,30 @@ describe('album links', () => {
     ])
   })
 
+  it('keeps what was typed when the link was revoked meanwhile, and says so only there', async () => {
+    let links = [grandma, open]
+    linksApi(() => links, {
+      [`PATCH ${LINKS}/${grandma.id}`]: () => {
+        links = [open]
+        return apiError(404, 'link_not_found')
+      },
+    })
+    const { user, dialog } = await openLinks()
+    await user.click(await within(dialog).findByRole('button', { name: m.link_edit_label({ link: 'Grandma' }) }))
+    await user.type(within(dialog).getByLabelText(m.link_label()), ' and Ben')
+    await user.type(within(dialog).getByLabelText(m.link_password()), 'another secret')
+    await user.click(within(dialog).getByRole('button', { name: m.ui_save() }))
+
+    expect(await within(dialog).findByText(m.link_gone())).toBeTruthy()
+    expect(within(dialog).getByLabelText(m.link_label())).toHaveProperty('value', 'Grandma and Ben')
+    expect(within(dialog).getByLabelText(m.link_password())).toHaveProperty('value', 'another secret')
+
+    await user.click(within(dialog).getByRole('button', { name: m.link_back() }))
+    await waitFor(() => expect(within(dialog).getAllByRole('listitem')).toHaveLength(1))
+    await user.click(within(dialog).getByRole('button', { name: m.link_new() }))
+    expect(within(dialog).queryByText(m.link_gone())).toBeNull()
+  })
+
   it('changes and revokes a link from its context menu', async () => {
     linksApi(() => [grandma, open])
     const { user, dialog } = await openLinks()
