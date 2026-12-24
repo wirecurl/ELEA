@@ -16,18 +16,18 @@ class LinkDraftTest {
 
     private fun draft(
         label: String = "",
-        lastDay: LocalDate? = null,
+        lastDay: LocalDate = suggestedLastDay(today),
         password: String = "",
-        expires: Boolean = lastDay != null,
+        expires: Boolean = true,
         protects: Boolean = password != "",
     ) = LinkDraft(label, expires, lastDay, protects, password, allowDownloads = false)
 
     @Test
-    fun `an empty draft is a link for good without a password`() {
+    fun `a new link works for thirty days without a password`() {
         assertTrue(draft().errors(today).none)
         val link = draft(label = "  ").link(berlin)
         assertNull(link.label)
-        assertNull(link.expiresAt)
+        assertEquals(Instant.parse("2026-04-28T21:59:59Z").toEpochMilli(), link.expiresAt)
         assertNull(link.password)
         assertFalse(link.allowDownloads)
     }
@@ -48,7 +48,6 @@ class LinkDraftTest {
 
     @Test
     fun `needs a day that is not over`() {
-        assertEquals(LinkErrors(lastDay = R.string.link_expiry_missing), draft(expires = true).errors(today))
         assertTrue(draft(lastDay = today).errors(today).none)
         assertEquals(
             LinkErrors(lastDay = R.string.link_expiry_past),

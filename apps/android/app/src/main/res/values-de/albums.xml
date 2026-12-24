@@ -51,8 +51,7 @@
     <string name="link_label_text">Optional. Nur du siehst sie, zum Beispiel, an wen der Link ging.</string>
     <string name="link_expires_toggle">Läuft ab</string>
     <string name="link_expiry_pick">Tag wählen</string>
-    <string name="link_expiry_text">Der Link funktioniert bis zum Ende dieses Tages.</string>
-    <string name="link_expiry_missing">Wähle einen Tag.</string>
+    <string name="link_expiry_text">Vorgeschlagen sind 30 Tage. Der Link funktioniert bis zum Ende dieses Tages. Schalte das aus, wenn er nicht ablaufen soll.</string>
     <string name="link_expiry_past">Wähle heute oder einen späteren Tag.</string>
     <string name="link_password_toggle">Nach einem Passwort fragen</string>
     <string name="link_password_text">Mindestens 10 Zeichen. Schicke es getrennt vom Link.</string>

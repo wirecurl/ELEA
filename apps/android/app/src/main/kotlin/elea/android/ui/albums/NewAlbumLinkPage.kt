@@ -84,8 +84,8 @@ private fun LinkForm(
     nav: Nav,
 ) {
     val label = rememberTextFieldState()
-    var expires by rememberSaveable { mutableStateOf(false) }
-    var lastDay by rememberSaveable { mutableStateOf<LocalDate?>(null) }
+    var expires by rememberSaveable { mutableStateOf(true) }
+    var lastDay by rememberSaveable { mutableStateOf(suggestedLastDay(LocalDate.now())) }
     var protects by rememberSaveable { mutableStateOf(false) }
     var allowsDownloads by rememberSaveable { mutableStateOf(false) }
     // Nothing is wrong yet before the user is done.
@@ -189,7 +189,7 @@ private fun Toggle(
 
 @Composable
 private fun LastDay(
-    day: LocalDate?,
+    day: LocalDate,
     error: Int?,
     onPick: (LocalDate) -> Unit,
 ) {
@@ -197,10 +197,7 @@ private fun LastDay(
     var picking by rememberSaveable { mutableStateOf(false) }
     OutlinedButton({ picking = true }, Modifier.heightIn(min = 52.dp)) {
         EleaIcon(R.drawable.lucide_calendar, null, size = 20.dp)
-        Text(
-            day?.let { labels.day(it.toEpochMillis()) } ?: stringResource(R.string.link_expiry_pick),
-            Modifier.padding(start = 10.dp),
-        )
+        Text(labels.day(day.toEpochMillis()), Modifier.padding(start = 10.dp))
     }
     Text(
         stringResource(error ?: R.string.link_expiry_text),

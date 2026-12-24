@@ -16,8 +16,8 @@ private const val MAX_PASSWORD = 1024
 internal class LinkDraft(
     val label: CharSequence,
     val expires: Boolean,
-    /** The last day the link works on, where the user is; null until one is picked. */
-    val lastDay: LocalDate?,
+    /** The last day the link works on, where the user is. */
+    val lastDay: LocalDate,
     val protects: Boolean,
     val password: CharSequence,
     val allowDownloads: Boolean,
@@ -25,13 +25,7 @@ internal class LinkDraft(
     fun errors(today: LocalDate): LinkErrors =
         LinkErrors(
             label = R.string.name_too_long.takeUnless { fits(nameOf(label)) },
-            lastDay =
-                when {
-                    !expires -> null
-                    lastDay == null -> R.string.link_expiry_missing
-                    lastDay < today -> R.string.link_expiry_past
-                    else -> null
-                },
+            lastDay = R.string.link_expiry_past.takeIf { expires && lastDay < today },
             password = if (protects) passwordProblem(password) else null,
         )
 
@@ -42,7 +36,7 @@ internal class LinkDraft(
     ): NewAlbumLink =
         NewAlbumLink(
             label = nameOf(label).ifEmpty { null },
-            expiresAt = if (expires) lastDay?.let { endOf(it, zone) } else null,
+            expiresAt = if (expires) endOf(lastDay, zone) else null,
             password = if (protects) password.toString() else null,
             allowDownloads = allowDownloads,
             acceptsFuturePhotos = acceptsFuturePhotos,
@@ -57,6 +51,9 @@ internal data class LinkErrors(
 ) {
     val none: Boolean get() = this == LinkErrors()
 }
+
+/** The last day a new link gets, so that none stays open because it was forgotten; the user can choose otherwise. */
+internal fun suggestedLastDay(today: LocalDate): LocalDate = today.plusDays(30)
 
 /** A link works until its last day ends where the user is. */
 private fun endOf(
