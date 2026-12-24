@@ -459,8 +459,8 @@ be changed by hand, with built-in looks and with presets, those of Lightroom inc
   and presets, over a selection as well, offline too, shows the history and has the same key for the original; see
   [Editing](desktop.md#editing). Presets are imported and sorted in the web app.
 - **The Android app** crops, straightens, turns and mirrors with touch, changes light and colour like the web app and
-  lays on looks and presets, all of it offline too; see [Editing on Android](#editing-on-android). The history follows
-  there.
+  lays on looks and presets, all of it offline too, and shows the history; see
+  [Editing on Android](#editing-on-android).
 
 ### Light and colour
 
@@ -1052,6 +1052,11 @@ one takes it away.
   the phone by `crates/editing`, offline too, as soon as a tile comes into sight. They are fitted by the server's
   thumbnail, or by the photo itself where there is none. The list of presets is kept for when the server is away.
   Saving light and colour as a new preset needs it; presets are imported and sorted in the web app.
+- **The history** opens from the menu in place of the controls, so the photo stays in sight and shows what is tapped. It
+  has the same words as on the desktop, from the same crate, and a picture of every state. A step since the photo was
+  opened shows again; something saved earlier becomes a step of its own, which undo takes back, and nothing is saved
+  before "Save". What was saved is asked for each time, so offline there are only the steps. The steps wait with the
+  edit for the server, and an edit the server refuses with them goes again without them.
 - **While a slider moves,** `crates/editing` makes a table with 33 steps a side for each frame, and a shader looks the
   photo up in it. Before Android 13 an app has no such shader: there the processor draws the photo with at most a
   megapixel and a table of 17 steps. Once the finger rests, both use the table of the server. A photo in Display P3 is
@@ -1760,5 +1765,5 @@ crates stay GPL-3.0 like the clients, so linking them does not put the clients u
    people in the web app, on Android and on the desktop, off unless an admin turns them on, and names on the photo in
    the web app, on Android and on the desktop. Text in photos is read on the server and shown in the web app; the apps
    follow. So do faces in videos.
-5. **Editing:** crop, light, colour, looks, presets and the history are done on the server, in the web app and on the
-   desktop; on Android all but the history, which follows there (see Editing).
+5. **Editing:** crop, light, colour, looks, presets and the history are done on the server, in the web app, on the
+   desktop and on Android (see Editing).

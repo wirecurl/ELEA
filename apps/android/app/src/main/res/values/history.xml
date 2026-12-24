@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="history_title">History</string>
+    <string name="history_description">Going back keeps everything: what came later stays in the list.</string>
+    <string name="history_close">Close the history</string>
+    <string name="history_now">Since you opened the editor</string>
+    <string name="history_saved">Saved</string>
+    <string name="history_opened">As it was opened</string>
+    <string name="history_original">Original</string>
+    <string name="history_author_gone">Somebody who has left</string>
+    <string name="history_undone_since">undone since</string>
+    <string name="history_missing">What was saved before can’t be listed right now.</string>
+    <string name="history_steps_hide">Hide the steps</string>
+    <string name="history_more">%1$s and %2$s more</string>
+    <string name="history_nothing">No change</string>
+    <string name="history_unknown">Something only a newer version knows</string>
+    <string name="history_turned">Turned</string>
+    <string name="history_mirrored">Mirrored</string>
+    <string name="history_straightened">Straightened by %1$s</string>
+    <string name="history_straightened_not">No longer straightened</string>
+    <string name="history_cropped">Cropped</string>
+    <string name="history_cropped_to">Cropped to %1$s</string>
+    <string name="history_cropped_not">Crop removed</string>
+    <string name="history_look">Look %1$s</string>
+    <string name="history_look_not">Look removed</string>
+    <string name="history_preset">Preset “%1$s”</string>
+    <string name="history_preset_unnamed">Preset</string>
+    <string name="history_unfitted">not fitted</string>
+    <string name="history_copied">Light and colour of another photo</string>
+    <string name="history_copied_style">%1$s, from another photo</string>
+    <string name="history_reset">Reset</string>
+    <string name="history_undone">Undone</string>
+    <string name="history_taken_over">Taken over from a merged duplicate</string>
+    <string name="history_back">Back to the version of %1$s</string>
+    <plurals name="history_steps">
+        <item quantity="one">%1$s step</item>
+        <item quantity="other">%1$s steps</item>
+    </plurals>
+</resources>

@@ -395,7 +395,7 @@ private val ColourPart.label: Int
             ColourPart.LUMINANCE -> R.string.edit_luminance
         }
 
-private val Adjustable.label: Int
+internal val Adjustable.label: Int
     @StringRes
     get() =
         when (this) {

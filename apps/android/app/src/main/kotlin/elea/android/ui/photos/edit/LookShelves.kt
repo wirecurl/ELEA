@@ -34,13 +34,19 @@ internal fun List<Offer>.shelves(order: Comparator<Any>): List<Shelf> {
         listOfNotNull(groups[null]?.let { Shelf(UNGROUPED, offers = it) })
 }
 
-/** What an offer is called; a look of a later version by its key. */
+/** What an offer is called. */
 internal fun Offer.title(resources: Resources): String =
     when {
         name != null -> name.orEmpty()
         isCorrection -> resources.getString(R.string.look_auto)
-        else -> look.orEmpty().let { key -> LOOKS[key]?.let(resources::getString) ?: key }
+        else -> lookName(look.orEmpty(), resources)
     }
+
+/** What a built-in look is called; one of a later version by its [key]. */
+internal fun lookName(
+    key: String,
+    resources: Resources,
+): String = LOOKS[key]?.let(resources::getString) ?: key
 
 private val LOOKS =
     mapOf(

@@ -740,4 +740,21 @@ class LibraryTest {
                     .isTrashed,
             )
         }
+
+    @Test
+    fun `the history of a photo comes from the server alone`() {
+        val told = """{"entries":[{"id":1,"later":true}]}"""
+        test { library ->
+            sync = { answer(page(assets = listOf(asset(1)))) }
+            library.refresh()
+            val key = library.timeline(TimelineView.LIBRARY).first().key(0)
+            assertNull("it is not there", library.editHistory(key + 1))
+            media = { path -> if (path == "/api/assets/${id(1)}/edits") answer(told) else refusal(404, "not_found") }
+            assertEquals(told, library.editHistory(key))
+            media = { refusal(404, "not_found") }
+            assertThrows(ApiException.Refused::class.java) { runBlocking { library.editHistory(key) } }
+            server.close()
+            assertThrows(ApiException.Unreachable::class.java) { runBlocking { library.editHistory(key) } }
+        }
+    }
 }

@@ -916,6 +916,13 @@ public class Library private constructor(
         return undo
     }
 
+    /**
+     * The edits that the photo with this [key] ever had, oldest first, in the JSON of the server; null for a photo that is
+     * not there. Fails with an [ApiException] when the server cannot be asked.
+     */
+    public suspend fun editHistory(key: Long): String? =
+        idOf(key)?.let { answered { api.get<JsonObject>("api/assets/$it/edits") }.toString() }
+
     /** Takes edits back, as far as the photos were not edited again since, also after the server took them. */
     public suspend fun undo(undo: EditUndo): Boolean =
         enqueue {

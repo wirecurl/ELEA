@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources xmlns:tools="http://schemas.android.com/tools">
+    <string name="history_title">Verlauf</string>
+    <string name="history_description">Zurückgehen verwirft nichts: Alles Spätere bleibt in der Liste.</string>
+    <string name="history_close">Verlauf schließen</string>
+    <!-- Lint takes these two words for "seitdem". -->
+    <string name="history_now" tools:ignore="Typos">Seit dem Öffnen</string>
+    <string name="history_saved">Gespeichert</string>
+    <string name="history_opened">Wie beim Öffnen</string>
+    <string name="history_original">Original</string>
+    <string name="history_author_gone">Jemand, der nicht mehr dabei ist</string>
+    <string name="history_undone_since">inzwischen rückgängig gemacht</string>
+    <string name="history_missing">Früher Gespeichertes lässt sich gerade nicht auflisten.</string>
+    <string name="history_steps_hide">Schritte ausblenden</string>
+    <string name="history_more">%1$s und %2$s weitere</string>
+    <string name="history_nothing">Keine Änderung</string>
+    <string name="history_unknown">Etwas, das nur eine neuere Version kennt</string>
+    <string name="history_turned">Gedreht</string>
+    <string name="history_mirrored">Gespiegelt</string>
+    <string name="history_straightened">Um %1$s ausgerichtet</string>
+    <string name="history_straightened_not">Nicht mehr ausgerichtet</string>
+    <string name="history_cropped">Zugeschnitten</string>
+    <string name="history_cropped_to">Auf %1$s zugeschnitten</string>
+    <string name="history_cropped_not">Zuschnitt entfernt</string>
+    <string name="history_look">Look %1$s</string>
+    <string name="history_look_not">Look entfernt</string>
+    <string name="history_preset">Preset „%1$s“</string>
+    <string name="history_preset_unnamed">Preset</string>
+    <string name="history_unfitted">nicht angepasst</string>
+    <string name="history_copied">Licht und Farbe eines anderen Fotos</string>
+    <string name="history_copied_style">%1$s, von einem anderen Foto</string>
+    <string name="history_reset">Zurückgesetzt</string>
+    <string name="history_undone">Rückgängig gemacht</string>
+    <string name="history_taken_over">Von einem zusammengeführten Duplikat übernommen</string>
+    <string name="history_back">Zurück zur Fassung vom %1$s</string>
+    <plurals name="history_steps">
+        <item quantity="one">%1$s Schritt</item>
+        <item quantity="other">%1$s Schritte</item>
+    </plurals>
+</resources>

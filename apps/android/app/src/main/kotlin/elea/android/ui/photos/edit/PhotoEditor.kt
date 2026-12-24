@@ -2,6 +2,7 @@ package elea.android.ui.photos.edit
 
 import android.content.Context
 import android.graphics.Bitmap
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
@@ -19,6 +20,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
@@ -153,7 +155,24 @@ internal fun PhotoEditor(
                     }
                 DisposableEffect(looks) { onDispose(looks::close) }
                 val presets = retain(library) { NewPresets(create = library.presets::create) }
-                Editor(state, darkroom, looks, presets, labels, edit?.state, edits.isSaving, { back = it }, onClose) {
+                val small = with(LocalDensity.current) { HistoryTile.roundToPx() }
+                val history =
+                    remember(photo, state) {
+                        EditHistory(state, LibraryHistory(library, asset.key), small) { photo.image.toPixels() }
+                    }
+                DisposableEffect(history) { onDispose(history::close) }
+                Editor(
+                    state,
+                    darkroom,
+                    looks,
+                    history,
+                    presets,
+                    labels,
+                    edit?.state,
+                    edits.isSaving,
+                    { back = it },
+                    onClose,
+                ) {
                     state.end()
                     edits.save(asset.key, state.trail)
                 }
@@ -245,6 +264,7 @@ private fun Editor(
     state: EditorState,
     darkroom: Darkroom,
     looks: Looks,
+    history: EditHistory,
     presets: NewPresets,
     labels: Labels,
     saved: EditState?,
@@ -260,6 +280,10 @@ private fun Editor(
     val leave = { if (state.isChanged) asks = true else onClose() }
     // What asks first does not go along with the finger.
     FollowBack({ if (!state.isChanged) onBack(it) }) { if (!isSaving) leave() }
+    var showsHistory by rememberSaveable { mutableStateOf(false) }
+    val closeHistory = { showsHistory = false }
+    BackHandler(showsHistory, closeHistory)
+    val isCrop = tab == EditorTab.CROP && !showsHistory
     val messages = remember { SnackbarHostState() }
     PresetsSaved(presets, messages)
     val scope = rememberCoroutineScope()
@@ -274,62 +298,97 @@ private fun Editor(
         val (width, height) = maxWidth to maxHeight
         if (height < Tall || width > height * 1.2f) {
             Row {
-                Stage(tab, state, darkroom, labels, messages, Modifier.weight(1f).fillMaxHeight())
+                Stage(isCrop, state, darkroom, labels, messages, Modifier.weight(1f).fillMaxHeight())
                 Column(Modifier.width(SidePanel.coerceAtMost(width / 2)).fillMaxHeight()) {
-                    Bar(state, tab, canSave, isSaving, leave, onSave)
+                    Bar(state, isCrop, canSave, isSaving, { showsHistory = true }, leave, onSave)
                     if (darkroom.isLacking) LackingNote()
-                    BoxWithConstraints(Modifier.weight(1f), Alignment.Center) {
-                        val room = Modifier.verticalScroll(rememberScrollState()).padding(vertical = 8.dp)
-                        when (tab) {
-                            EditorTab.CROP -> {
-                                CropControls(state, labels, room)
-                            }
+                    if (showsHistory) {
+                        HistoryPanel(history, labels, closeHistory, Modifier.weight(1f))
+                    } else {
+                        BoxWithConstraints(Modifier.weight(1f), Alignment.Center) {
+                            val room = Modifier.verticalScroll(rememberScrollState()).padding(vertical = 8.dp)
+                            when (tab) {
+                                EditorTab.CROP -> {
+                                    CropControls(state, labels, room)
+                                }
 
-                            EditorTab.LOOKS -> {
-                                if (maxHeight < HighPanel) {
-                                    LookControls(state, looks, labels, presets::open, onTell, LookSpace.BESIDE, room)
-                                } else {
-                                    val whole = Modifier.fillMaxSize().padding(vertical = 8.dp)
-                                    LookControls(
-                                        state,
-                                        looks,
-                                        labels,
-                                        presets::open,
-                                        onTell,
-                                        LookSpace.BESIDE_HIGH,
-                                        whole,
-                                    )
+                                EditorTab.LOOKS -> {
+                                    if (maxHeight < HighPanel) {
+                                        LookControls(
+                                            state,
+                                            looks,
+                                            labels,
+                                            presets::open,
+                                            onTell,
+                                            LookSpace.BESIDE,
+                                            room,
+                                        )
+                                    } else {
+                                        val whole = Modifier.fillMaxSize().padding(vertical = 8.dp)
+                                        LookControls(
+                                            state,
+                                            looks,
+                                            labels,
+                                            presets::open,
+                                            onTell,
+                                            LookSpace.BESIDE_HIGH,
+                                            whole,
+                                        )
+                                    }
+                                }
+
+                                EditorTab.LIGHT -> {
+                                    Amounts(state, LIGHT, LIGHT_SECTIONS, labels, room)
+                                }
+
+                                EditorTab.COLOUR -> {
+                                    Amounts(state, COLOUR, COLOUR_SECTIONS, labels, room)
                                 }
                             }
-
-                            EditorTab.LIGHT -> {
-                                Amounts(state, LIGHT, LIGHT_SECTIONS, labels, room)
-                            }
-
-                            EditorTab.COLOUR -> {
-                                Amounts(state, COLOUR, COLOUR_SECTIONS, labels, room)
-                            }
                         }
+                        Tabs(tab, onSelect = { tab = it }, PaddingValues(start = 12.dp, end = 12.dp, bottom = 4.dp))
                     }
-                    Tabs(tab, onSelect = { tab = it }, PaddingValues(start = 12.dp, end = 12.dp, bottom = 4.dp))
                 }
             }
         } else {
             Column {
-                Bar(state, tab, canSave, isSaving, leave, onSave)
+                Bar(state, isCrop, canSave, isSaving, { showsHistory = true }, leave, onSave)
                 if (darkroom.isLacking) LackingNote()
-                Stage(tab, state, darkroom, labels, messages, Modifier.weight(1f).fillMaxWidth())
-                // Large text must leave some of the photo.
-                val most = Modifier.heightIn(max = height / 2)
-                val room = most.verticalScroll(rememberScrollState()).padding(vertical = 8.dp)
-                val whole = most.padding(vertical = 8.dp)
-                when (tab) {
-                    EditorTab.CROP -> CropControls(state, labels, room)
-                    EditorTab.LOOKS -> LookControls(state, looks, labels, presets::open, onTell, LookSpace.BELOW, room)
-                    EditorTab.LIGHT -> ChosenAmount(state, LIGHT, LIGHT_SECTIONS, labels, whole)
-                    EditorTab.COLOUR -> ChosenAmount(state, COLOUR, COLOUR_SECTIONS, labels, whole)
+                Stage(isCrop, state, darkroom, labels, messages, Modifier.weight(1f).fillMaxWidth())
+                if (showsHistory) {
+                    HistoryPanel(history, labels, closeHistory, Modifier.height(height / 2))
+                } else {
+                    // Large text must leave some of the photo.
+                    val most = Modifier.heightIn(max = height / 2)
+                    val room = most.verticalScroll(rememberScrollState()).padding(vertical = 8.dp)
+                    val whole = most.padding(vertical = 8.dp)
+                    when (tab) {
+                        EditorTab.CROP -> {
+                            CropControls(state, labels, room)
+                        }
+
+                        EditorTab.LOOKS -> {
+                            LookControls(
+                                state,
+                                looks,
+                                labels,
+                                presets::open,
+                                onTell,
+                                LookSpace.BELOW,
+                                room,
+                            )
+                        }
+
+                        EditorTab.LIGHT -> {
+                            ChosenAmount(state, LIGHT, LIGHT_SECTIONS, labels, whole)
+                        }
+
+                        EditorTab.COLOUR -> {
+                            ChosenAmount(state, COLOUR, COLOUR_SECTIONS, labels, whole)
+                        }
+                    }
+                    Tabs(tab, onSelect = { tab = it }, PaddingValues(12.dp, 4.dp, 12.dp, 12.dp))
                 }
-                Tabs(tab, onSelect = { tab = it }, PaddingValues(12.dp, 4.dp, 12.dp, 12.dp))
             }
         }
     }
@@ -350,7 +409,7 @@ private fun Editor(
 
 @Composable
 private fun Stage(
-    tab: EditorTab,
+    isCrop: Boolean,
     state: EditorState,
     darkroom: Darkroom,
     labels: Labels,
@@ -358,7 +417,7 @@ private fun Stage(
     modifier: Modifier,
 ) = Box(modifier) {
     val whole = Modifier.fillMaxSize()
-    if (tab == EditorTab.CROP) CropStage(state, darkroom, labels, whole) else PhotoStage(state, darkroom, whole)
+    if (isCrop) CropStage(state, darkroom, labels, whole) else PhotoStage(state, darkroom, whole)
     SnackbarHost(messages, Modifier.align(Alignment.BottomCenter))
 }
 
@@ -395,9 +454,10 @@ private fun ColumnScope.Tabs(
 @Composable
 private fun Bar(
     state: EditorState,
-    tab: EditorTab,
+    isCrop: Boolean,
     canSave: Boolean,
     isSaving: Boolean,
+    onHistory: () -> Unit,
     onLeave: () -> Unit,
     onSave: () -> Unit,
 ) {
@@ -413,8 +473,8 @@ private fun Bar(
                 enabled = state.canRedo,
                 onClick = state::redo,
             )
-            CompareButton(state, tab)
-            MoreMenu(state)
+            CompareButton(state, isCrop)
+            MoreMenu(state, onHistory)
         }
         // With less at the sides than usual, all of it has room in one line on a narrow phone, in German too.
         val sides = PaddingValues(horizontal = 16.dp, vertical = 8.dp)
@@ -430,11 +490,22 @@ private fun Bar(
 
 /** What is seldom wanted. */
 @Composable
-private fun MoreMenu(state: EditorState) {
+private fun MoreMenu(
+    state: EditorState,
+    onHistory: () -> Unit,
+) {
     var isOpen by remember { mutableStateOf(false) }
     Box {
         IconAction(R.drawable.lucide_ellipsis_vertical, stringResource(R.string.more_actions)) { isOpen = true }
         DropdownMenu(isOpen, onDismissRequest = { isOpen = false }) {
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.history_title)) },
+                onClick = {
+                    isOpen = false
+                    onHistory()
+                },
+                leadingIcon = { EleaIcon(R.drawable.lucide_rotate_ccw_clock, null, size = 20.dp) },
+            )
             DropdownMenuItem(
                 text = { Text(stringResource(R.string.action_reset_edit)) },
                 onClick = {
@@ -489,9 +560,8 @@ private fun LackingNote() =
 @Composable
 private fun CompareButton(
     state: EditorState,
-    tab: EditorTab,
+    isCrop: Boolean,
 ) {
-    val isCrop = tab == EditorTab.CROP
     val label = stringResource(if (isCrop) R.string.edit_compare else R.string.edit_compare_colour)
     val without = if (isCrop) R.string.edit_shows_original else R.string.edit_shows_plain
     val shows = stringResource(if (state.compares) without else R.string.edit_shows_edit)

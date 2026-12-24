@@ -353,7 +353,7 @@ private fun Tile(
     }
 }
 
-private fun Pixels.toBitmap(): Bitmap =
+internal fun Pixels.toBitmap(): Bitmap =
     createBitmap(width, height, hasAlpha = false).also { it.copyPixelsFromBuffer(ByteBuffer.wrap(bytes)) }
 
 /** How strong the look is. Without one it is there as well, so that the photo stays put. */
