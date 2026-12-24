@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use crate::Settings;
 use crate::colour::{Channel, Colour, Section, Setting};
 use crate::draft::{Draft, Grip, Ratio, Rect, Size};
-use crate::history::{Stage, Words};
+use crate::history::{Stage, Words, words_of};
 use crate::looks::Ground;
 use crate::settings::is_same;
 
@@ -339,14 +339,9 @@ impl Editor {
     /// The states since the photo was opened, the first of them as it was then, and what each changed in the one before.
     #[must_use]
     pub fn stages(&self) -> Vec<(Words, Stage)> {
-        let stage =
-            |step: &Step| Stage { geometry: step.draft.edit(self.size), colour: step.colour.clone(), is_known: true };
+        let stage = |step: &Step| Stage::new(step.draft.edit(self.size), step.colour.clone());
         let stages: Vec<Stage> = self.steps.iter().map(stage).collect();
-        let words = |index: usize| {
-            let before = &stages[index.saturating_sub(1)];
-            Words::of_change(before, &stages[index], self.size, None, &[])
-        };
-        (0..stages.len()).map(words).zip(stages.clone()).collect()
+        words_of(&stages, (whole(self.size.width), whole(self.size.height))).into_iter().zip(stages).collect()
     }
 
     /// Which of the [stages](Self::stages) is shown.
@@ -383,30 +378,10 @@ impl Editor {
     pub fn result(&self, now: Option<&Settings>) -> (Option<Settings>, Vec<EditorStep>) {
         let is_touched = self.steps.iter().any(|step| step.colour != self.steps[0].colour);
         let kept = (!is_touched).then(|| Colour::of(now));
-        let state = |step: &Step| (step.draft.edit(self.size), kept.as_ref().unwrap_or(&step.colour).clone());
-        let mut states: Vec<(PhotoEdit, Colour)> = self.steps.iter().map(state).collect();
-        if self.at != states.len() - 1 || states.len() == 1 {
-            states.push(state(&self.steps[self.at]));
-        }
-        let (start, told) = (states.remove(0), &mut states);
-        told.dedup_by(|next, step| is_same(&next.0, &step.0) && next.1 == step.1);
-        // Of two alike the later one was left out, so the last may differ from what is shown by rounding.
-        if let Some(last) = told.last_mut() {
-            *last = state(&self.steps[self.at]);
-        }
-        let mut before = start.1.style;
-        let steps: Vec<EditorStep> = states
-            .iter()
-            .map(|(geometry, colour)| {
-                // Of a preset only the step that laid it on or changed its strength is one of it.
-                let laid = colour.style.as_ref().filter(|style| before.as_ref() != Some(*style));
-                let preset = laid.and_then(|style| style.name.clone());
-                before.clone_from(&colour.style);
-                EditorStep { edit: colour.settings(now, geometry), preset }
-            })
-            .collect();
-        let edit = steps.last().and_then(|step| step.edit.clone());
-        (edit, sendable(&steps))
+        let stage = |step: &Step| Stage::new(step.draft.edit(self.size), kept.as_ref().unwrap_or(&step.colour).clone());
+        let stages: Vec<Stage> = self.steps.iter().map(stage).collect();
+        let steps = steps_of(&stages, self.at, now);
+        (steps.last().and_then(|step| step.edit.clone()), steps)
     }
 
     fn is_colour_as_saved(&self) -> bool {
@@ -456,6 +431,34 @@ impl Editor {
         self.ahead.clear();
         self.joins = if subject.is_some() { Joins::Always } else { Joins::Never };
     }
+}
+
+/// What to send of the `stages` since a photo was opened, the first of them as it was then: how it came to be the one
+/// `at`, which ends them. Further settings are those of `now`, what the photo shows by now. None without any stages.
+#[must_use]
+pub fn steps_of(stages: &[Stage], at: usize, now: Option<&Settings>) -> Vec<EditorStep> {
+    let (Some(start), Some(shown)) = (stages.first(), stages.get(at)) else { return Vec::new() };
+    let mut told: Vec<&Stage> = stages.iter().skip(1).collect();
+    if at != stages.len() - 1 || told.is_empty() {
+        told.push(shown);
+    }
+    told.dedup_by(|next, step| is_same(&next.geometry, &step.geometry) && next.colour == step.colour);
+    // Of two alike the later one was left out, so the last may differ from what is shown by rounding.
+    if let Some(last) = told.last_mut() {
+        *last = shown;
+    }
+    let mut before = &start.colour.style;
+    let steps: Vec<EditorStep> = told
+        .into_iter()
+        .map(|Stage { geometry, colour, .. }| {
+            // Of a preset only the step that laid it on or changed its strength is one of it.
+            let laid = colour.style.as_ref().filter(|style| before.as_ref() != Some(*style));
+            let preset = laid.and_then(|style| style.name.clone());
+            before = &colour.style;
+            EditorStep { edit: colour.settings(now, geometry), preset }
+        })
+        .collect();
+    sendable(&steps)
 }
 
 /// As many steps as the server takes, evenly fewer when there are more, the last always among them.

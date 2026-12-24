@@ -116,6 +116,22 @@ pub struct Version {
 }
 
 impl Stage {
+    /// One that this version made.
+    #[must_use]
+    pub fn new(geometry: PhotoEdit, colour: Colour) -> Self {
+        Self { geometry, colour, is_known: true }
+    }
+
+    #[must_use]
+    pub fn geometry(&self) -> &PhotoEdit {
+        &self.geometry
+    }
+
+    #[must_use]
+    pub fn colour(&self) -> &Colour {
+        &self.colour
+    }
+
     /// The middle of the photo as a square of `side` pixels, in the state it was in. `room` is that of the photo.
     pub fn tile(
         &self,
@@ -297,16 +313,31 @@ fn colour_phrases(before: &Colour, after: &Colour) -> Vec<Phrase> {
         .collect()
 }
 
+/// What each of the `stages` of a photo of `size` pixels as displayed changed in the one before; the first of them
+/// changed nothing.
+#[must_use]
+pub fn words_of(stages: &[Stage], size: (u32, u32)) -> Vec<Words> {
+    let words = |index: usize| {
+        let before = &stages[index.saturating_sub(1)];
+        Words::of_change(before, &stages[index], measured(size), None, &[])
+    };
+    (0..stages.len()).map(words).collect()
+}
+
+fn measured((width, height): (u32, u32)) -> Size {
+    Size { width: f64::from(width.max(1)), height: f64::from(height.max(1)) }
+}
+
 /// The saved edits of a photo of `size` pixels as displayed from the entries of its history as JSON; none when it is not.
 #[must_use]
 pub fn history_of(entries: &str, size: (u32, u32)) -> Vec<Version> {
     versions(&serde_json::from_str::<Vec<Value>>(entries).unwrap_or_default(), size)
 }
 
-/// The saved edits of a photo of `width` x `height` pixels as displayed, from the entries of its history as the server
+/// The saved edits of a photo of `size` pixels as displayed, from the entries of its history as the server
 /// sends them and in their order. What cannot be read of one is left out.
-pub fn versions(entries: &[Value], (width, height): (u32, u32)) -> Vec<Version> {
-    let size = Size { width: f64::from(width.max(1)), height: f64::from(height.max(1)) };
+pub fn versions(entries: &[Value], size: (u32, u32)) -> Vec<Version> {
+    let size = measured(size);
     let mut versions: Vec<Version> = Vec::new();
     for entry in entries {
         let text = |name: &str| entry.get(name).and_then(Value::as_str);
