@@ -19,7 +19,6 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.IconToggleButton
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
@@ -47,13 +46,14 @@ import elea.android.R
 import elea.android.ui.backup.LocalBackup
 import elea.android.ui.backup.unsavedText
 import elea.android.ui.components.EleaIcon
+import elea.android.ui.components.IconAction
+import elea.android.ui.components.IconSwitch
 import elea.android.ui.components.SystemBars
 import elea.android.ui.corrections.CorrectionEdits
 import elea.android.ui.people.OnPhoto
 import elea.android.ui.people.PeopleEdits
 import elea.android.ui.photos.Action
 import elea.android.ui.photos.ActionButtons
-import elea.android.ui.photos.BarButton
 import elea.android.ui.photos.FloatingBar
 import elea.android.ui.photos.Labels
 import elea.android.ui.photos.PhotoSource
@@ -127,7 +127,7 @@ internal fun BoxScope.ViewerBars(
         AnimatedVisibility(state.showsBars, enter = fadeIn(), exit = fadeOut()) {
             Column(Modifier, Arrangement.spacedBy(8.dp), Alignment.CenterHorizontally) {
                 FloatingBar {
-                    BarButton(R.drawable.lucide_x, stringResource(R.string.viewer_close)) {
+                    IconAction(R.drawable.lucide_x, stringResource(R.string.viewer_close)) {
                         scope.launch { state.close() }
                     }
                     Title(
@@ -200,7 +200,7 @@ internal fun BoxScope.ViewerBars(
                 ActionButtons(offers, MOST_BUTTONS) { action ->
                     if (action == Action.TRASH) trashes = true else onAction(action)
                 }
-                BarButton(R.drawable.lucide_info, stringResource(R.string.viewer_info)) { informs = true }
+                IconAction(R.drawable.lucide_info, stringResource(R.string.viewer_info)) { informs = true }
             }
         }
     }
@@ -288,12 +288,8 @@ private fun Title(
 /** Shows who is who on the photos. */
 @Composable
 private fun NamesButton(state: ViewerState) {
-    val label = stringResource(R.string.viewer_names)
-    IconToggleButton(
-        state.names || state.pointed != null,
-        onCheckedChange = { state.toggleNames() },
-        Modifier.semantics { contentDescription = label },
-    ) { EleaIcon(R.drawable.lucide_scan_face, null) }
+    val isOn = state.names || state.pointed != null
+    IconSwitch(R.drawable.lucide_scan_face, stringResource(R.string.viewer_names), isOn) { state.toggleNames() }
 }
 
 /** Says that the photo has motion and plays it once. */
@@ -318,9 +314,9 @@ private fun LiveButton(
 private fun PlaybackBar(playback: Playback) {
     FloatingBar {
         if (playback.isPlaying) {
-            BarButton(R.drawable.lucide_pause, stringResource(R.string.video_pause), playback::toggle)
+            IconAction(R.drawable.lucide_pause, stringResource(R.string.video_pause), onClick = playback::toggle)
         } else {
-            BarButton(R.drawable.lucide_play, stringResource(R.string.video_play), playback::toggle)
+            IconAction(R.drawable.lucide_play, stringResource(R.string.video_play), onClick = playback::toggle)
         }
         val time = "${formatDuration(playback.position)} / ${formatDuration(playback.duration)}"
         val label = stringResource(R.string.video_position)
@@ -343,9 +339,9 @@ private fun PlaybackBar(playback: Playback) {
             style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
         )
         if (playback.isMuted) {
-            BarButton(R.drawable.lucide_volume_x, stringResource(R.string.video_unmute)) { playback.mute(false) }
+            IconAction(R.drawable.lucide_volume_x, stringResource(R.string.video_unmute)) { playback.mute(false) }
         } else {
-            BarButton(R.drawable.lucide_volume_2, stringResource(R.string.video_mute)) { playback.mute(true) }
+            IconAction(R.drawable.lucide_volume_2, stringResource(R.string.video_mute)) { playback.mute(true) }
         }
     }
 }

@@ -27,7 +27,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import elea.android.R
 import elea.android.ui.components.EleaIcon
-import elea.android.ui.photos.BarButton
+import elea.android.ui.components.IconAction
 import elea.android.ui.photos.Labels
 import elea.core.CropRatio
 import kotlinx.coroutines.launch
@@ -67,13 +67,13 @@ internal fun CropControls(
 private fun Turns(state: EditorState) {
     val scope = rememberCoroutineScope()
     Row {
-        BarButton(R.drawable.lucide_rotate_ccw_square, stringResource(R.string.action_turn_left)) {
+        IconAction(R.drawable.lucide_rotate_ccw_square, stringResource(R.string.action_turn_left)) {
             scope.launch { state.turn(-1) }
         }
-        BarButton(R.drawable.lucide_rotate_cw_square, stringResource(R.string.action_turn_right)) {
+        IconAction(R.drawable.lucide_rotate_cw_square, stringResource(R.string.action_turn_right)) {
             scope.launch { state.turn(1) }
         }
-        BarButton(R.drawable.lucide_carets_to_axis_dashed_vertical, stringResource(R.string.edit_mirror)) {
+        IconAction(R.drawable.lucide_carets_to_axis_dashed_vertical, stringResource(R.string.edit_mirror)) {
             scope.launch { state.mirror() }
         }
     }

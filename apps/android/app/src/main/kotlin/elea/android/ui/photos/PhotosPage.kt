@@ -70,6 +70,7 @@ import elea.android.ui.Nav
 import elea.android.ui.PhotosRoute
 import elea.android.ui.SharedLibraryRoute
 import elea.android.ui.albums.AddToAlbum
+import elea.android.ui.components.IconAction
 import elea.android.ui.components.Page
 import elea.android.ui.components.PageScroll
 import elea.android.ui.components.pageBarBottom
@@ -520,7 +521,7 @@ internal fun PhotosPage(
             onBack,
             actions = {
                 if (instead == null && !state.isEmpty && view != TimelineView.TRASH) {
-                    BarButton(R.drawable.lucide_monitor_play, stringResource(R.string.slideshow)) {
+                    IconAction(R.drawable.lucide_monitor_play, stringResource(R.string.slideshow)) {
                         state.startSlideshow()
                     }
                 }

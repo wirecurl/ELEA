@@ -24,7 +24,6 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.IconToggleButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
@@ -55,6 +54,7 @@ import elea.android.R
 import elea.android.ui.Nav
 import elea.android.ui.PeopleReviewRoute
 import elea.android.ui.components.EleaIcon
+import elea.android.ui.components.IconSwitch
 import elea.android.ui.components.Page
 import elea.android.ui.components.PageScroll
 import elea.android.ui.components.ScopeChips
@@ -142,10 +142,8 @@ internal fun PeoplePage(
         onBack = nav::back,
         actions = {
             if (shown?.all?.any { it.person.isHidden } == true) {
-                IconToggleButton(showsHidden, { showsHidden = it }) {
-                    val icon = if (showsHidden) R.drawable.lucide_eye else R.drawable.lucide_eye_off
-                    EleaIcon(icon, stringResource(R.string.people_show_hidden))
-                }
+                val icon = if (showsHidden) R.drawable.lucide_eye else R.drawable.lucide_eye_off
+                IconSwitch(icon, stringResource(R.string.people_show_hidden), showsHidden) { showsHidden = it }
             }
         },
         header = { if (shared || scope != Scope.ALL) ScopeChips(scope) { scope = it } },

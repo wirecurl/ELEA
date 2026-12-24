@@ -67,7 +67,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import elea.android.R
 import elea.android.ui.components.EleaIcon
-import elea.android.ui.photos.BarButton
+import elea.android.ui.components.IconAction
 import elea.android.ui.photos.Labels
 import elea.android.ui.photos.PhoneImages
 import elea.android.ui.photos.showEach
@@ -473,7 +473,9 @@ private fun Absent(
     onClose: () -> Unit,
 ) {
     Box(Modifier.fillMaxSize().safeDrawingPadding()) {
-        Box(Modifier.padding(4.dp)) { BarButton(R.drawable.lucide_x, stringResource(R.string.edit_close), onClose) }
+        Box(Modifier.padding(4.dp)) {
+            IconAction(R.drawable.lucide_x, stringResource(R.string.edit_close), onClick = onClose)
+        }
         if (isMissing) {
             Column(
                 Modifier.align(Alignment.Center).padding(32.dp),

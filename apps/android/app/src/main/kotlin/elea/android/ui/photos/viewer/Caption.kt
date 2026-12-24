@@ -29,8 +29,8 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import elea.android.R
 import elea.android.ui.components.EleaIcon
+import elea.android.ui.components.IconAction
 import elea.android.ui.components.announced
-import elea.android.ui.photos.BarButton
 import elea.android.ui.photos.Labels
 import elea.store.Asset
 import elea.store.Library
@@ -56,7 +56,7 @@ internal fun Caption(
     } else {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(caption, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
-            BarButton(R.drawable.lucide_pencil, stringResource(R.string.caption_edit)) { edits = true }
+            IconAction(R.drawable.lucide_pencil, stringResource(R.string.caption_edit)) { edits = true }
         }
     }
     if (edits) {

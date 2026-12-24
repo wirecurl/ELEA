@@ -31,6 +31,7 @@ import androidx.compose.ui.unit.dp
 import elea.android.R
 import elea.android.ui.backup.LocalBackup
 import elea.android.ui.backup.unsavedText
+import elea.android.ui.components.IconAction
 import elea.android.ui.corrections.CorrectionEdits
 import elea.android.ui.corrections.CorrectionQuestion
 import elea.android.ui.corrections.formatOffset
@@ -42,7 +43,6 @@ import elea.android.ui.corrections.timeInFile
 import elea.android.ui.people.OnPhoto
 import elea.android.ui.people.PeopleEdits
 import elea.android.ui.people.PeopleInPhoto
-import elea.android.ui.photos.BarButton
 import elea.android.ui.photos.Labels
 import elea.android.ui.photos.formatDuration
 import elea.media.MediaKind
@@ -320,7 +320,7 @@ private fun Correctable(
     entry: @Composable ColumnScope.() -> Unit,
 ) = Row {
     Column(Modifier.weight(1f), content = entry)
-    if (onCorrect != null) BarButton(R.drawable.lucide_pencil, stringResource(label), onCorrect)
+    if (onCorrect != null) IconAction(R.drawable.lucide_pencil, stringResource(label), onClick = onCorrect)
 }
 
 @Composable

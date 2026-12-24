@@ -36,7 +36,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import elea.android.R
-import elea.android.ui.photos.BarButton
+import elea.android.ui.components.IconAction
 import elea.android.ui.photos.FloatingBar
 import elea.android.ui.photos.ImageLoader
 import elea.android.ui.photos.Labels
@@ -63,7 +63,7 @@ internal fun StackStrip(
     FloatingBar {
         Thumbnails(stack, images, labels, onShow)
         if (stack.current != stack.keyPhoto) {
-            BarButton(R.drawable.lucide_pin, stringResource(R.string.viewer_make_key_photo), onMakeKeyPhoto)
+            IconAction(R.drawable.lucide_pin, stringResource(R.string.viewer_make_key_photo), onClick = onMakeKeyPhoto)
         }
     }
 }

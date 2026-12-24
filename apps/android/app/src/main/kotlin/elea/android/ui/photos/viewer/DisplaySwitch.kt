@@ -3,7 +3,7 @@ package elea.android.ui.photos.viewer
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.res.stringResource
 import elea.android.R
-import elea.android.ui.photos.BarButton
+import elea.android.ui.components.IconAction
 import elea.store.Asset
 import elea.store.Change
 import java.util.Locale
@@ -22,11 +22,11 @@ internal fun DisplaySwitch(
             } else {
                 stringResource(R.string.viewer_show_format, format)
             }
-        BarButton(R.drawable.lucide_image, label) {
+        IconAction(R.drawable.lucide_image, label) {
             onChange(Change.SHOW_PROCESSED, R.string.viewer_showing_processed)
         }
     } else {
-        BarButton(R.drawable.lucide_aperture, stringResource(R.string.viewer_show_raw)) {
+        IconAction(R.drawable.lucide_aperture, stringResource(R.string.viewer_show_raw)) {
             onChange(Change.SHOW_RAW, R.string.viewer_showing_raw)
         }
     }

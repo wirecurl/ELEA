@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -33,6 +32,7 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
 import elea.android.R
 import elea.android.ui.components.EleaIcon
+import elea.android.ui.components.IconAction
 import elea.android.ui.components.floatingGlass
 import elea.store.Change
 import elea.store.Timeline
@@ -277,17 +277,8 @@ internal fun ActionButtons(
     onAction: (Action) -> Unit,
 ) {
     val (buttons, menu) = arranged(offers, room)
-    buttons.forEach { (action) -> BarButton(action.icon, stringResource(action.label)) { onAction(action) } }
+    buttons.forEach { (action) -> IconAction(action.icon, stringResource(action.label)) { onAction(action) } }
     if (menu.isNotEmpty()) MoreActions(menu, onAction)
-}
-
-@Composable
-internal fun BarButton(
-    @DrawableRes icon: Int,
-    label: String,
-    onClick: () -> Unit,
-) {
-    IconButton(onClick) { EleaIcon(icon, label) }
 }
 
 /** Buttons the bar for picked photos has room for on a phone, next to how many there are. */
@@ -304,7 +295,7 @@ internal fun SelectionBar(
     modifier: Modifier = Modifier,
 ) {
     FloatingBar(modifier) {
-        BarButton(R.drawable.lucide_x, stringResource(R.string.selection_clear), onClear)
+        IconAction(R.drawable.lucide_x, stringResource(R.string.selection_clear), onClick = onClear)
         Count(picked.count, labels, Modifier.weight(1f).padding(horizontal = 4.dp))
         ActionButtons(offers, MOST_BUTTONS, onAction)
     }
@@ -341,7 +332,7 @@ private fun MoreActions(
 ) {
     var open by remember { mutableStateOf(false) }
     Box {
-        BarButton(R.drawable.lucide_ellipsis_vertical, stringResource(R.string.more_actions)) { open = true }
+        IconAction(R.drawable.lucide_ellipsis_vertical, stringResource(R.string.more_actions)) { open = true }
         DropdownMenu(open, onDismissRequest = { open = false }) {
             offers.forEach { offer ->
                 OfferItem(offer) {
