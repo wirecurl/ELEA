@@ -208,6 +208,8 @@ impl Settings {
             curves: self.curves(&mut notes)?,
             ranges: self.ranges(grey)?,
             grading: self.grading()?,
+            // Camera Raw has nothing like it.
+            even_light: 0.0,
             look: None,
         };
         if grey {

@@ -12,6 +12,8 @@
 //!    sRGB. Its strength mixes it with the picture before it.
 //! 6. Colours the photo's own space cannot show move towards the grey of the same brightness until it can.
 //!
+//! Before these steps [`EvenLight`] may brighten dark areas and darken bright ones, by where a pixel is.
+//!
 //! [`Develop`] is that function. Nobody runs it for each pixel: [`Lut`] samples it once and every client only looks
 //! pixels up. `cases.json` beside this crate's manifest holds settings with what they make of single colours, to test
 //! another implementation against.
@@ -22,6 +24,7 @@ mod color;
 mod cube;
 mod curve;
 mod develop;
+mod even;
 mod fit;
 mod looks;
 mod lut;
@@ -30,6 +33,7 @@ mod space;
 pub use cube::{Cube, CubeError, MAX_CUBE_SIZE, MAX_CUBE_TEXT};
 pub use curve::Spline;
 pub use develop::{Develop, UnknownLook};
+pub use even::{EvenLight, LightMap, Survey};
 pub use fit::{Picture, corrected, fitted};
 pub use looks::built_in_looks;
 pub use lut::Lut;

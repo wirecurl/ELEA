@@ -15,8 +15,8 @@ pub const MAX_CURVE_POINTS: usize = 32;
 pub const MAX_LOOK_NAME: usize = 100;
 const DEFAULT_BLENDING: f64 = 50.0;
 
-/// Light and colour of a photo, applied to each pixel on its own. Everything is neutral at 0 and left out then, and
-/// all amounts go from -100 to 100 unless they say otherwise.
+/// Light and colour of a photo, applied to each pixel on its own but for `even_light`. Everything is neutral at 0 and
+/// left out then, and all amounts go from -100 to 100 unless they say otherwise.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Adjustments {
@@ -33,6 +33,9 @@ pub struct Adjustments {
     pub whites: f64,
     #[serde(skip_serializing_if = "is_zero")]
     pub blacks: f64,
+    /// How far dark areas of the photo are brightened and bright ones darkened, 0 to 100.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub even_light: f64,
     /// From blue to yellow.
     #[serde(skip_serializing_if = "is_zero")]
     pub temperature: f64,
@@ -252,14 +255,15 @@ impl Look {
 }
 
 impl Adjustments {
-    /// The sliders with ends at -100 and 100.
-    fn amounts_mut(&mut self) -> [&mut f64; 9] {
+    /// The sliders with ends at 100.
+    fn amounts_mut(&mut self) -> [&mut f64; 10] {
         [
             &mut self.contrast,
             &mut self.highlights,
             &mut self.shadows,
             &mut self.whites,
             &mut self.blacks,
+            &mut self.even_light,
             &mut self.temperature,
             &mut self.tint,
             &mut self.vibrance,
@@ -326,6 +330,7 @@ impl Adjustments {
             && self.ranges.all().into_iter().all(range)
             && self.grading.all().into_iter().all(tone)
             && is_part(self.grading.blending)
+            && is_part(self.even_light)
             && self.look.as_ref().is_none_or(Look::is_valid)
     }
 
@@ -358,9 +363,9 @@ impl Adjustments {
         self
     }
 
-    /// These settings as a style for a photo that has `current`. They replace its light and colour, except that exposure
-    /// and white balance, which are right for that one photo, stay where the style has none of its own. A style that is
-    /// nothing but a look replaces only the look.
+    /// These settings as a style for a photo that has `current`. They replace its light and colour, except that exposure,
+    /// even light and white balance, which are right for that one photo, stay where the style has none of its own. A
+    /// style that is nothing but a look replaces only the look.
     ///
     /// `style-cases.json` beside this crate's manifest holds examples.
     #[must_use]
@@ -369,12 +374,13 @@ impl Adjustments {
             return Self { look: self.look, ..current.clone() };
         }
         let exposure = if self.exposure == 0.0 { current.exposure } else { self.exposure };
+        let even_light = if self.even_light == 0.0 { current.even_light } else { self.even_light };
         let (temperature, tint) = if self.temperature == 0.0 && self.tint == 0.0 {
             (current.temperature, current.tint)
         } else {
             (self.temperature, self.tint)
         };
-        Self { exposure, temperature, tint, ..self }
+        Self { exposure, even_light, temperature, tint, ..self }
     }
 
     /// The settings `strength` percent of the way to `fitted`, which are these with a style and what the photo needs for
@@ -450,6 +456,8 @@ pub(crate) mod strict {
         whites: f64,
         #[serde(default)]
         blacks: f64,
+        #[serde(default)]
+        even_light: f64,
         #[serde(default)]
         temperature: f64,
         #[serde(default)]
@@ -568,7 +576,7 @@ mod tests {
         let curve = json!([{"x": 0.0, "y": 10.0}, {"x": 255.0, "y": 240.0}]);
         json!({
             "exposure": 0.5, "contrast": 1.0, "highlights": 2.0, "shadows": 3.0, "whites": 4.0, "blacks": 5.0,
-            "temperature": 6.0, "tint": 7.0, "vibrance": 8.0, "saturation": 9.0,
+            "evenLight": 12.0, "temperature": 6.0, "tint": 7.0, "vibrance": 8.0, "saturation": 9.0,
             "curves": {"master": curve, "red": curve, "green": curve, "blue": curve},
             "ranges": {
                 "red": range, "orange": range, "yellow": range, "green": range, "aqua": range, "blue": range,
@@ -617,6 +625,8 @@ mod tests {
             ("/exposure", json!(5.01)),
             ("/contrast", json!(-100.5)),
             ("/saturation", json!(101)),
+            ("/evenLight", json!(-1)),
+            ("/evenLight", json!(101)),
             ("/ranges/green/hue", json!(-101)),
             ("/grading/shadows/hue", json!(361)),
             ("/grading/shadows/saturation", json!(-1)),
@@ -749,6 +759,7 @@ mod tests {
         for path in [
             "/exposure",
             "/tint",
+            "/evenLight",
             "/curves/blue/1/y",
             "/ranges/purple/luminance",
             "/grading/global/saturation",

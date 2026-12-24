@@ -2526,8 +2526,8 @@ export interface components {
          */
         AdjustmentMode: "replace" | "style";
         /**
-         * @description Light and colour of a photo, applied to each pixel on its own. Everything is neutral at 0 and left out then, and
-         *     all amounts go from -100 to 100 unless they say otherwise.
+         * @description Light and colour of a photo, applied to each pixel on its own but for `even_light`. Everything is neutral at 0 and
+         *     left out then, and all amounts go from -100 to 100 unless they say otherwise.
          */
         Adjustments: {
             /**
@@ -2542,6 +2542,12 @@ export interface components {
             contrast?: number;
             /** @default {} */
             curves?: components["schemas"]["Curves"];
+            /**
+             * Format: double
+             * @description How far dark areas of the photo are brightened and bright ones darkened, 0 to 100.
+             * @default 0
+             */
+            evenLight?: number;
             /**
              * Format: double
              * @description In stops, -5 to 5.

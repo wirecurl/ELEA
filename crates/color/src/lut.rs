@@ -72,9 +72,13 @@ impl Lut {
     }
 
     /// The places of all channels from 0 to `last`, in steps of the table.
-    #[expect(clippy::cast_possible_truncation, reason = "f32 is precise enough for a place")]
     fn shapes(&self, last: usize) -> Vec<f32> {
-        (0..=last).map(|level| (self.shape(part(level, last)) * part(self.size - 1, 1)) as f32).collect()
+        (0..=last).map(|level| self.place(part(level, last))).collect()
+    }
+
+    /// Where a channel lies, in steps of the table.
+    pub(crate) fn place(&self, channel: f64) -> f32 {
+        narrow(self.shape(channel) * part(self.size - 1, 1))
     }
 
     /// [`at`](Self::at) for millions of pixels.
@@ -84,7 +88,7 @@ impl Lut {
         clippy::cast_sign_loss,
         reason = "places and colours are in range"
     )]
-    fn fast(&self, place: [f32; 3]) -> [u8; 3] {
+    pub(crate) fn fast(&self, place: [f32; 3]) -> [u8; 3] {
         let last = self.size - 2;
         let cells = place.map(|place| (place as usize).min(last));
         let [red, green, blue] = [0, 1, 2].map(|axis| place[axis] - cells[axis] as f32);
@@ -143,7 +147,10 @@ fn part(step: usize, of: usize) -> f64 {
     step as f64 / of as f64
 }
 
-#[expect(clippy::cast_possible_truncation, reason = "f32 holds far more than the 8 bits of the result")]
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "f32 is precise enough for a place and holds far more than the 8 bits of a colour"
+)]
 fn narrow(value: f64) -> f32 {
     value as f32
 }

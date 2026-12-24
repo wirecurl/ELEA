@@ -42,7 +42,9 @@ impl Space {
         }
     }
 
-    fn luminance(self) -> Rgb {
+    /// The light each channel adds.
+    #[must_use]
+    pub fn luminance(self) -> Rgb {
         match self {
             Self::Srgb => SRGB_LUMINANCE,
             Self::DisplayP3 => P3_LUMINANCE,
