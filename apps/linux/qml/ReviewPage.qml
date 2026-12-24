@@ -90,10 +90,8 @@ LibraryPage {
 
         spacing: 8
 
-        IconButton {
+        MainButton {
             text: answers.yes
-            fill: enabled ? Theme.accent : Theme.control
-            hoverFill: Qt.lighter(Theme.accent, 1.15)
             onClicked: answers.answered(true)
         }
         IconButton {

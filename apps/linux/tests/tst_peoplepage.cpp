@@ -113,8 +113,6 @@ private slots:
         QVERIFY(!texts().contains(u"2 suggestion(s)"_s));
         answer(true, false, 2);
         QTRY_VERIFY(texts().contains(u"2 suggestion(s)"_s));
-        // The buttons of the header make room for it.
-        QTest::qWait(50);
         QSignalSpy review(m_page.get(), SIGNAL(reviewRequested()));
         press(u"2 suggestion(s)"_s);
         QCOMPARE(review.count(), 1);
@@ -202,8 +200,10 @@ private:
 
     void press(const QString &name)
     {
+        // The buttons of the header make room for one that just appeared.
+        QTest::qWait(50);
         for (QQuickItem *item : visibleItems()) {
-            if ((item->property("text").toString() == name && item->property("down").isValid())
+            if (((item->property("text").toString() == name || item->property("tip").toString() == name) && item->property("down").isValid())
                 || item->property("caption").toString() == name) {
                 const QPointF centre = item->mapToScene(QPointF(item->width() / 2, item->height() / 2));
                 QTest::mouseClick(m_window.get(), Qt::LeftButton, {}, centre.toPoint());

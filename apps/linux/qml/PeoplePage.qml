@@ -39,15 +39,29 @@ CollectionPage {
     signal reviewRequested()
 
     tools: [
-        IconButton {
-            height: 36
+        LeadingText {
             anchors.verticalCenter: parent?.verticalCenter
             visible: root.suggestionCount > 0
             iconName: "sparkle"
             text: qsTr("%Ln suggestion(s)", "", root.suggestionCount)
-            fill: Theme.accent
-            hoverFill: Qt.lighter(Theme.accent, 1.15)
             onClicked: root.reviewRequested()
+        },
+        IconButton {
+            readonly property bool shown: root.onElea ? root.showHidden : root.showUnnamed
+            anchors.verticalCenter: parent?.verticalCenter
+            visible: root.askedFor > 0
+            iconName: "eye"
+            fill: shown ? Theme.control : "transparent"
+            tip: root.onElea ? (shown ? qsTr("Leave out hidden people")
+                                      : qsTr("Show %Ln hidden people", "", root.askedFor))
+                             : shown ? qsTr("Hide unnamed people")
+                                     : qsTr("Show %Ln unnamed people", "", root.askedFor)
+            onClicked: {
+                if (root.onElea)
+                    root.showHidden = !root.showHidden
+                else
+                    root.showUnnamed = !root.showUnnamed
+            }
         },
         LibraryFilterButton { visible: Library.hasSharedLibrary }
     ]
@@ -82,27 +96,6 @@ CollectionPage {
                 return
             menu.person = person.modelData
             menu.popup(person, position)
-        }
-    }
-
-    footer: Item {
-        width: GridView.view.width
-        height: root.askedFor > 0 ? 72 : 0
-        visible: root.askedFor > 0
-
-        IconButton {
-            anchors.centerIn: parent
-            text: root.onElea ? (root.showHidden ? qsTr("Leave out hidden people")
-                                                 : qsTr("Show %Ln hidden people", "", root.hidden.length))
-                              : root.showUnnamed ? qsTr("Hide unnamed people")
-                                                 : qsTr("Show %Ln unnamed people", "", root.unnamed.length)
-            fill: Theme.control
-            onClicked: {
-                if (root.onElea)
-                    root.showHidden = !root.showHidden
-                else
-                    root.showUnnamed = !root.showUnnamed
-            }
         }
     }
 }
