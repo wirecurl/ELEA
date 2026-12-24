@@ -5,9 +5,9 @@ use base64ct::{Base64, Encoding};
 use elea_media::{Clip, MediaKind};
 use elea_protocol::{
     Asset, AssetDisplay, AssetKind, AssetResource, AssetSummary, Camera, Capture, CaptureCorrection, CaptureSource,
-    Coordinates, LibraryMember, LocationCorrection, Place,
+    Coordinates, LibraryMember, LocationCorrection, Place, PlaceNames,
 };
-use rusqlite::types::{ToSql, Type};
+use rusqlite::types::{ToSql, Type, ValueRef};
 use rusqlite::{Connection, OptionalExtension, Row};
 use uuid::Uuid;
 
@@ -23,7 +23,8 @@ macro_rules! place_columns {
     () => {
         "a.place_id, (SELECT city FROM places WHERE id = a.place_id), \
          (SELECT region FROM places WHERE id = a.place_id), (SELECT country FROM places WHERE id = a.place_id), \
-         (SELECT latitude FROM places WHERE id = a.place_id), (SELECT longitude FROM places WHERE id = a.place_id)"
+         (SELECT latitude FROM places WHERE id = a.place_id), (SELECT longitude FROM places WHERE id = a.place_id), \
+         (SELECT city_de FROM places WHERE id = a.place_id), (SELECT region_de FROM places WHERE id = a.place_id)"
     };
 }
 pub(crate) use place_columns;
@@ -605,7 +606,7 @@ pub fn detail(conn: &Connection, user: Uuid, asset: Uuid) -> rusqlite::Result<Op
                     id: asset,
                     library_id: uuid(row, 0)?,
                     contributor: LibraryMember { id: uuid(row, 1)?, name: row.get(2)? },
-                    guest_name: row.get(38)?,
+                    guest_name: row.get(40)?,
                     kind: asset_kind(row, 3)?,
                     capture: capture(row, 4)?,
                     capture_correction: if capture_fixed {
@@ -620,9 +621,9 @@ pub fn detail(conn: &Connection, user: Uuid, asset: Uuid) -> rusqlite::Result<Op
                     place: place(row, 30)?,
                     width: row.get(8)?,
                     height: row.get(9)?,
-                    thumbhash: thumbhash(row, 37)?,
+                    thumbhash: thumbhash(row, 39)?,
                     duration_ms: optional_unsigned(row, 10)?,
-                    live_photo: row.get(36)?,
+                    live_photo: row.get(38)?,
                     camera_photo: row.get(11)?,
                     favourite: row.get(12)?,
                     archived: row.get(13)?,
@@ -665,25 +666,30 @@ pub const SUMMARY: &str = concat!(
     shown_live_photo!(),
 );
 /// How many columns [`SUMMARY`] names; a query's further columns follow them.
-pub const SUMMARY_COLUMNS: usize = 29;
+pub const SUMMARY_COLUMNS: usize = 31;
 
 fn thumbhash(row: &Row<'_>, index: usize) -> rusqlite::Result<Option<String>> {
     Ok(row.get::<_, Option<Vec<u8>>>(index)?.map(|bytes| Base64::encode_string(&bytes)))
 }
 
-/// The place from the six columns of `place_columns!` starting at `index`.
+/// The place from the columns of `place_columns!` starting at `index`.
 pub(crate) fn place(row: &Row<'_>, index: usize) -> rusqlite::Result<Option<Place>> {
-    let Some(id) = row.get::<_, Option<u32>>(index)? else {
-        return Ok(None);
-    };
-    Ok(Some(Place {
-        id,
+    if row.get_ref(index)? == ValueRef::Null { Ok(None) } else { known_place(row, index).map(Some) }
+}
+
+/// The place from its id, city, region, country, position and German city and region, starting at `index`.
+pub(super) fn known_place(row: &Row<'_>, index: usize) -> rusqlite::Result<Place> {
+    let german: Option<String> = row.get(index + 6)?;
+    let region_de = row.get(index + 7)?;
+    Ok(Place {
+        id: row.get(index)?,
         city: row.get(index + 1)?,
         region: row.get(index + 2)?,
         country_code: row.get(index + 3)?,
         latitude: row.get(index + 4)?,
         longitude: row.get(index + 5)?,
-    }))
+        de: german.map(|city| PlaceNames { city, region: region_de }),
+    })
 }
 
 /// An asset from the columns of [`SUMMARY`], without its edit and resources; [`add_resources`] adds them.
@@ -697,7 +703,7 @@ pub fn summary(row: &Row<'_>) -> rusqlite::Result<AssetSummary> {
         width: row.get(8)?,
         height: row.get(9)?,
         duration_ms: optional_unsigned(row, 10)?,
-        live_photo: row.get(28)?,
+        live_photo: row.get(30)?,
         camera_photo: row.get(11)?,
         favourite: row.get(12)?,
         archived: row.get(13)?,

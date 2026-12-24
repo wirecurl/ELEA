@@ -1269,19 +1269,22 @@ Choices made when building stage 1, with the reason for each.
   seen notices, purging the trash, removing files, looking for duplicates, naming places and looking
   for the videos inside photos stored before.
 - **Places:** the populated places of GeoNames (`cities500` with the regions of `admin1CodesASCII` and the German and
-  English names of `alternateNamesV2`, CC BY 4.0, credited in the README and wherever clients list places) are
-  embedded in the server, about 227,000 in a 5.4 MB
-  file that `scripts/places-dataset.py` builds and that records the date of its download. Parts of a city and places
-  that no longer exist are left out. A grid of 1° cells finds the nearest place to a position in 11 µs on average and
-  takes about 7 MB of memory; nothing is fetched at run time. An asset more than 25 km from every place, or without
-  a position, has none. A job after each upload, merge and corrected location, and hourly for the backlog, looks up
-  assets not yet checked, 200 at a time; a server with another version of the dataset checks every asset again. Places are rows
-  of their own under their GeoNames id (city, region, ISO 3166 country code and position), and an asset refers to
-  one. City and region keep the dataset's names; clients name the country in the user's language. Sync carries an
-  asset's place, album links never. `GET /api/places` lists the places of the timeline of a scope with count and
-  cover, and the timeline filters by place. Each counts what the timeline shows of it: a personal copy steps back only
-  for a shared one from the same place, and a stack across places counts at each. `GET /api/places/search` finds
-  places of the dataset by how a name begins, whatever its case and accents, the most populous first; a region or
+  English names of `alternateNamesV2`, CC BY 4.0, credited in the README and wherever clients list places) are embedded
+  in the server, about 227,000 in a 5.5 MB file that `scripts/places-dataset.py` builds and that records the date of its
+  download. Parts of a city and places that no longer exist are left out. A grid of 1° cells finds the nearest place to
+  a position in 11 µs on average and takes about 7 MB of memory; nothing is fetched at run time. An asset more than 25
+  km from every place, or without a position, has none. A job after each upload, merge and corrected location, and
+  hourly for the backlog, looks up assets not yet checked, 200 at a time; a server with another version of the dataset
+  checks every asset again. Places are rows of their own under their GeoNames id (city, region, ISO 3166 country code
+  and position), and an asset refers to one. City and region are the dataset's names, and `de` beside them has the
+  German ones where a place has others, which is about 2,700 places and 1,270 regions. Everybody gets both, and the
+  client shows those of its language and names the country itself; what is stored, such as the rule of a smart album,
+  names a place by its id. Towns in countries where the dataset lists German names of another time as current ones are
+  shown with them only from 80,000 inhabitants. Sync carries an asset's place, album links never. `GET /api/places`
+  lists the places of the timeline of a scope with count and cover, and the timeline filters by place. Each counts what
+  the timeline shows of it: a personal copy steps back only for a shared one from the same place, and a stack across
+  places counts at each. `GET /api/places/search` finds places of the dataset by how their German or English name
+  begins, whatever its case and accents, the most populous first, then those of the regions of that name; a region or
   country code after a comma narrows them.
 - **Map:** the web app's places open on a map, as the desktop app's do, with a switch to the grid that each browser
   remembers. Places are pinned at their own position, not at the photos'; places whose markers would overlap share one

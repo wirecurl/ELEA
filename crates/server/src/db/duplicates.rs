@@ -559,9 +559,9 @@ pub fn members(conn: &Connection, user: Uuid, group: Uuid) -> rusqlite::Result<(
                     capture,
                     camera: read.camera,
                     exposure: read.exposure,
-                    location: super::assets::location_of(row, 35, read.gps)?,
+                    location: super::assets::location_of(row, 37, read.gps)?,
                     place: super::assets::place(row, 29)?,
-                    edited: row.get(39)?,
+                    edited: row.get(41)?,
                     caption: row.get(11)?,
                     favourite: row.get(12)?,
                     album_count: row.get(19)?,
@@ -577,7 +577,7 @@ pub fn members(conn: &Connection, user: Uuid, group: Uuid) -> rusqlite::Result<(
                 },
                 shared: row.get(2)?,
                 moment,
-                location_fixed: row.get(38)?,
+                location_fixed: row.get(40)?,
             })
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;

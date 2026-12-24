@@ -4908,6 +4908,12 @@ export interface components {
             /** @enum {string} */
             state: "failed";
         });
+        /** @description Where the assets of a month were taken, in one language, as in [`TimelineBucket`]. */
+        MonthPlaces: {
+            /** Format: int32 */
+            morePlaces: number;
+            places: string[];
+        };
         /** @description The user's notices, newest first. */
         NoticePage: {
             /** @description The albums somebody shared with the user lately, on every page, newest first. */
@@ -5415,6 +5421,7 @@ export interface components {
             city: string;
             /** @description ISO 3166-1 alpha-2, such as `DE`; GeoNames adds `XK` for Kosovo. */
             countryCode: string;
+            de?: components["schemas"]["PlaceNames"] | null;
             /**
              * Format: int32
              * @description The place's GeoNames id.
@@ -5428,6 +5435,11 @@ export interface components {
             /** Format: double */
             longitude: number;
             /** @description The first-level division of the country, such as a state or province. */
+            region?: string | null;
+        };
+        /** @description What a place is called in one language. */
+        PlaceNames: {
+            city: string;
             region?: string | null;
         };
         /** @description A place and the assets taken there that the library timeline shows. */
@@ -6172,6 +6184,7 @@ export interface components {
              * @description The assets the month shows; a stack counts once.
              */
             count: number;
+            de?: components["schemas"]["MonthPlaces"] | null;
             /** @description `YYYY-MM`, by local capture date or, in the order by it, by when the assets were added. */
             month: string;
             /**
@@ -6599,6 +6612,7 @@ export type MemoryAssets = components['schemas']['MemoryAssets'];
 export type ModelDownload = components['schemas']['ModelDownload'];
 export type ModelFailure = components['schemas']['ModelFailure'];
 export type ModelState = components['schemas']['ModelState'];
+export type MonthPlaces = components['schemas']['MonthPlaces'];
 export type NoticePage = components['schemas']['NoticePage'];
 export type NoticeSettings = components['schemas']['NoticeSettings'];
 export type NoticesSeen = components['schemas']['NoticesSeen'];
@@ -6658,6 +6672,7 @@ export type PhotoTurn = components['schemas']['PhotoTurn'];
 export type PhotosAdjustment = components['schemas']['PhotosAdjustment'];
 export type PictureSearch = components['schemas']['PictureSearch'];
 export type Place = components['schemas']['Place'];
+export type PlaceNames = components['schemas']['PlaceNames'];
 export type PlaceSummary = components['schemas']['PlaceSummary'];
 export type Preset = components['schemas']['Preset'];
 export type PresetCreate = components['schemas']['PresetCreate'];
@@ -15688,8 +15703,8 @@ export interface operations {
         parameters: {
             query: {
                 /**
-                 * @description How the name of a city begins, at most 100 characters; case and accents do not matter. After a comma, how its
-                 *     region begins, or its country code.
+                 * @description How the name of a city or region begins, at most 100 characters; case and accents do not matter. After a comma,
+                 *     how the region of the city begins, or its country code.
                  */
                 name: string;
             };
@@ -15699,7 +15714,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Up to 20 places of the server's offline dataset whose German or English name begins so: those with exactly that name first, then the most populous */
+            /** @description Up to 20 places of the server's offline dataset whose German or English name begins so: those with exactly that name first, then the most populous, then those of the regions of that name */
             200: {
                 headers: {
                     [name: string]: unknown;

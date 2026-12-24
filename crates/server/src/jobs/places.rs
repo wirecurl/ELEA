@@ -120,6 +120,7 @@ mod tests {
             (&place["id"], &place["city"], &place["region"], &place["countryCode"]),
             (&json!(2_867_714), &json!("Munich"), &json!("Bavaria"), &json!("DE"))
         );
+        assert_eq!(place["de"], json!({ "city": "München", "region": "Bayern" }));
         assert!((place["latitude"].as_f64().expect("latitude") - 48.137).abs() < 0.01);
         assert!(seq(&app, asset).await > before, "the place reaches sync");
         assert_eq!(*app.state().changes().borrow(), seq(&app, asset).await, "event streams wake");
@@ -166,7 +167,7 @@ mod tests {
         let anna = app.sign_up("anna", false).await;
         let asset = located(&app, &anna, Some(MUNICH)).await;
         find(&app).await;
-        app.sql("UPDATE places SET city = 'München', region = NULL WHERE id = 2867714", []).await;
+        app.sql("UPDATE places SET city = 'München', region = NULL, city_de = NULL, region_de = NULL", []).await;
         app.sql("UPDATE place_dataset SET version = 'GeoNames 2020-01-01'", []).await;
         let before = seq(&app, asset).await;
 
@@ -174,9 +175,35 @@ mod tests {
 
         assert_eq!(city(&app, &anna, asset).await, "Munich");
         assert_eq!(shown(&app, &anna, asset).await["region"], "Bavaria");
+        assert_eq!(shown(&app, &anna, asset).await["de"], json!({ "city": "München", "region": "Bayern" }));
         assert!(seq(&app, asset).await > before, "clients learn the new names");
         let version = app.query_text("SELECT version FROM place_dataset").await;
         assert_eq!(version, crate::geocoding::embedded().version());
+    }
+
+    #[tokio::test]
+    async fn looking_up_again_keeps_the_location_a_user_set_and_leaves_places_with_the_same_names_alone() {
+        let app = TestApp::new();
+        let anna = app.sign_up("anna", false).await;
+        let (moved, still) = (located(&app, &anna, Some(ATLANTIC)).await, located(&app, &anna, Some(MUNICH)).await);
+        app.sql(
+            "UPDATE assets SET latitude = ?1, longitude = ?2, location_fixed = 1 WHERE id = ?3",
+            (ESSLINGEN.0, ESSLINGEN.1, moved.to_string()),
+        )
+        .await;
+        find(&app).await;
+        let of = |asset: Uuid| {
+            let (app, anna) = (&app, &anna);
+            async move { app.send(request(Method::GET, &format!("/api/assets/{asset}")).session(anna).empty()).await.json() }
+        };
+        let before = (of(moved).await, of(still).await, seq(&app, moved).await, seq(&app, still).await);
+        assert_eq!(before.0["location"]["latitude"], ESSLINGEN.0);
+        assert_ne!(before.0["locationCorrection"], Value::Null);
+
+        app.sql("UPDATE place_dataset SET version = NULL", []).await;
+        find(&app).await;
+
+        assert_eq!((of(moved).await, of(still).await, seq(&app, moved).await, seq(&app, still).await), before);
     }
 
     #[tokio::test]

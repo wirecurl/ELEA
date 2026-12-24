@@ -58,8 +58,8 @@ impl House {
         let anna = app.sign_up("anna", false).await;
         let ben = app.sign_up("ben", false).await;
         app.sql(
-            "INSERT INTO places (id, city, region, country, latitude, longitude) \
-             VALUES (1, 'Secret Town', 'Secret Region', 'CH', 47.5, 7.25)",
+            "INSERT INTO places (id, city, region, city_de, region_de, country, latitude, longitude) \
+             VALUES (1, 'Secret Town', 'Secret Region', 'Secret Stadt', 'Secret Gebiet', 'CH', 47.5, 7.25)",
             [],
         )
         .await;

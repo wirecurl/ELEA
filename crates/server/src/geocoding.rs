@@ -2,15 +2,17 @@
 //! of GeoNames embedded in the binary.
 //!
 //! `data/places.bin` is written by `scripts/places-dataset.py`. All numbers are little-endian:
-//! - `ELEAPLC2`, then the version: a length byte and UTF-8;
+//! - `ELEAPLC3`, then the version: a length byte and UTF-8;
 //! - the regions: a `u16` count, then each with its country's ISO code in two ASCII letters, a length byte and its
-//!   UTF-8 name, which is empty for the places of a country that have no region;
+//!   UTF-8 name, which is empty for the places of a country that have no region, and its German name in the same way,
+//!   which is empty when it has none of its own;
 //! - the cells of 1° by 1°, numbered `(floor(latitude) + 90) * 360 + floor(longitude) + 180`: a `u32` count, then
 //!   each as its `u16` number and the `u16` count of its places, in ascending order;
 //! - the places in the order of their cells: a `u32` count, then each with its `u32` GeoNames id, its latitude and
 //!   longitude within the cell as `u16` in 1/65535 degree, its `u16` region, ten times the binary logarithm of its
 //!   population plus one as a byte, a length byte and its UTF-8 name; then a byte with the number of its other German
-//!   and English names, and each as a length byte and UTF-8.
+//!   and English names, plus 128 when the first of them is what it is called in German, and each as a length byte and
+//!   UTF-8.
 
 use std::cmp::Reverse;
 use std::collections::HashMap;
@@ -19,7 +21,9 @@ use std::sync::{LazyLock, OnceLock};
 
 use crate::folding::folded;
 
-const MAGIC: &[u8] = b"ELEAPLC2";
+const MAGIC: &[u8] = b"ELEAPLC3";
+/// Set in the number of a place's other names when it has a German one of its own.
+const GERMAN: u8 = 0x80;
 const COLUMNS: usize = 360;
 const CELLS: usize = 180 * COLUMNS;
 /// The mean radius of the earth in metres.
@@ -47,6 +51,8 @@ pub struct Place {
     pub city: &'static str,
     /// The first-level division of the country, such as a state or province.
     pub region: Option<&'static str>,
+    /// What city and region are called in German, when one of them has another name there.
+    pub german: Option<(&'static str, Option<&'static str>)>,
     /// The ISO 3166-1 alpha-2 code; GeoNames adds `XK` for Kosovo.
     pub country: &'static str,
     pub latitude: f64,
@@ -57,13 +63,28 @@ pub struct Place {
 pub struct Gazetteer {
     bytes: &'static [u8],
     version: &'static str,
-    regions: Vec<(&'static str, &'static str)>,
+    regions: Vec<Region>,
     /// Where each cell's places start in `places`, and their end after the last cell.
     cells: Vec<u32>,
     /// Where each place starts in `bytes`.
     places: Vec<u32>,
     /// Every name in the order of its [`folded`] form, made by the first search.
     names: OnceLock<Vec<Name>>,
+}
+
+struct Region {
+    country: &'static str,
+    /// Empty for the places without a region.
+    name: &'static str,
+    /// Empty when it is the same.
+    german: &'static str,
+}
+
+impl Region {
+    /// Whether one of its names begins with `start`, which is [`folded`].
+    fn begins(&self, start: &str) -> bool {
+        [self.name, self.german].iter().any(|name| !name.is_empty() && folded(name).starts_with(start))
+    }
 }
 
 /// One of the names of a place.
@@ -111,7 +132,9 @@ impl Gazetteer {
                 return Err(Invalid("a country code is not two capital letters"));
             }
             let length = reader.u8()?;
-            regions.push((country, reader.text(length)?));
+            let name = reader.text(length)?;
+            let length = reader.u8()?;
+            regions.push(Region { country, name, german: reader.text(length)? });
         }
         let mut counts = vec![0_u32; CELLS];
         let mut previous = None;
@@ -144,7 +167,11 @@ impl Gazetteer {
             reader.u8()?;
             let length = reader.u8()?;
             reader.text(length)?;
-            for _ in 0..reader.u8()? {
+            let others = reader.u8()?;
+            if others == GERMAN {
+                return Err(Invalid("a German name is missing"));
+            }
+            for _ in 0..others & !GERMAN {
                 let length = reader.u8()?;
                 reader.text(length)?;
             }
@@ -198,7 +225,8 @@ impl Gazetteer {
     }
 
     /// Up to [`MAX_FOUND`] places with a name that begins with `query`, whatever its case and accents: those with exactly
-    /// that name first, then the most populous. What follows a comma in `query` begins the region or is the country code.
+    /// that name first, then the most populous, then the most populous of the regions that begin so. What follows a comma
+    /// in `query` begins the region or is the country code. A place or region is found by its German name as well.
     pub fn search(&self, query: &str) -> Vec<Place> {
         let (name, within) = query.split_once(',').unwrap_or((query, ""));
         let (name, within) = (folded(name), folded(within));
@@ -216,17 +244,46 @@ impl Gazetteer {
             let exact = candidate == name;
             found.entry(entry.place).and_modify(|(known, _)| *known |= exact).or_insert((exact, entry));
         }
+        found.retain(|&place, _| {
+            let region = self.region(place);
+            within.is_empty() || folded(region.country) == within || region.begins(&within)
+        });
         let mut found: Vec<_> = found
             .into_values()
-            .map(|(exact, entry)| (exact, self.population(entry), self.place(entry.cell.into(), entry.place as usize)))
-            .filter(|(_, _, place)| {
-                within.is_empty()
-                    || folded(place.country) == within
-                    || place.region.is_some_and(|region| folded(region).starts_with(&within))
+            .map(|(exact, entry)| {
+                (exact, self.population(entry.place), self.place(entry.cell.into(), entry.place as usize))
             })
             .collect();
         found.sort_by_key(|(exact, population, place)| (Reverse(*exact), Reverse(*population), place.id));
-        found.into_iter().take(MAX_FOUND).map(|(_, _, place)| place).collect()
+        let mut found: Vec<Place> = found.into_iter().take(MAX_FOUND).map(|(_, _, place)| place).collect();
+        if within.is_empty() && found.len() < MAX_FOUND {
+            self.add_from_regions(&name, &mut found);
+        }
+        found
+    }
+
+    /// Fills `found` up with the most populous places of the regions that begin with `name`.
+    fn add_from_regions(&self, name: &str, found: &mut Vec<Place>) {
+        let regions: Vec<bool> = self.regions.iter().map(|region| region.begins(name)).collect();
+        if !regions.contains(&true) {
+            return;
+        }
+        let mut places = Vec::new();
+        for (cell, bounds) in self.cells.windows(2).enumerate() {
+            places.extend(
+                (bounds[0]..bounds[1])
+                    .filter(|&place| regions[self.region_index(place)])
+                    .map(|place| (Reverse(self.population(place)), cell, place)),
+            );
+        }
+        // Enough of them for those that are found by their own name already.
+        places.sort_unstable();
+        for (_, cell, place) in places.into_iter().take(2 * MAX_FOUND) {
+            let place = self.place(cell, place as usize);
+            if found.len() < MAX_FOUND && !found.contains(&place) {
+                found.push(place);
+            }
+        }
     }
 
     fn sorted_names(&self) -> Vec<Name> {
@@ -234,7 +291,7 @@ impl Gazetteer {
         for (cell, bounds) in (0_u16..).zip(self.cells.windows(2)) {
             for place in bounds[0]..bounds[1] {
                 let bytes = &self.bytes[self.places[place as usize] as usize..];
-                let others = bytes[12 + usize::from(bytes[11])];
+                let others = bytes[12 + usize::from(bytes[11])] & !GERMAN;
                 names.extend((0..=others).map(|number| Name { cell, place, number }));
             }
         }
@@ -252,24 +309,40 @@ impl Gazetteer {
         std::str::from_utf8(&self.bytes[at + 1..at + 1 + usize::from(self.bytes[at])]).unwrap_or_default()
     }
 
-    fn population(&self, entry: Name) -> u8 {
-        self.bytes[self.places[entry.place as usize] as usize + 10]
+    fn population(&self, place: u32) -> u8 {
+        self.bytes[self.places[place as usize] as usize + 10]
+    }
+
+    fn region_index(&self, place: u32) -> usize {
+        let at = self.places[place as usize] as usize + 8;
+        usize::from(u16::from_le_bytes([self.bytes[at], self.bytes[at + 1]]))
+    }
+
+    fn region(&self, place: u32) -> &Region {
+        &self.regions[self.region_index(place)]
     }
 
     /// The place at `index`, which lies in `cell`. Both come from the parsed index, so the bytes are there.
     fn place(&self, cell: usize, index: usize) -> Place {
         let bytes = &self.bytes[self.places[index] as usize..];
         let word = |at: usize| u16::from_le_bytes([bytes[at], bytes[at + 1]]);
-        let (country, region) = self.regions[usize::from(word(8))];
-        let length = usize::from(bytes[11]);
+        let region = &self.regions[usize::from(word(8))];
+        // Checked to be UTF-8 when parsed.
+        let text = |at: usize| std::str::from_utf8(&bytes[at + 1..=at + usize::from(bytes[at])]).unwrap_or_default();
+        let city = text(11);
+        let others = 12 + city.len();
+        let german_city = (bytes[others] & GERMAN != 0).then(|| text(others + 1));
+        let filled = |name: &'static str| Some(name).filter(|name| !name.is_empty());
+        let german_region = filled(region.german);
         let row = u32::try_from(cell / COLUMNS).unwrap_or(0);
         let column = u32::try_from(cell % COLUMNS).unwrap_or(0);
         Place {
             id: u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]),
-            // Checked to be UTF-8 when parsed.
-            city: std::str::from_utf8(&bytes[12..12 + length]).unwrap_or_default(),
-            region: Some(region).filter(|region| !region.is_empty()),
-            country,
+            city,
+            region: filled(region.name),
+            german: (german_city.is_some() || german_region.is_some())
+                .then(|| (german_city.unwrap_or(city), german_region.or(filled(region.name)))),
+            country: region.country,
             latitude: f64::from(row) - 90.0 + f64::from(word(4)) / 65535.0,
             longitude: f64::from(column) - 180.0 + f64::from(word(6)) / 65535.0,
         }
@@ -334,7 +407,8 @@ mod tests {
     use super::*;
 
     /// A dataset in the file's format: regions as country and name, places as id, name, latitude, longitude and
-    /// region. A name may hold others after bars; the population falls with the id.
+    /// region. A name may hold others after bars, the first of them after an equals sign when it is the German one; the
+    /// population falls with the id.
     fn dataset(regions: &[(&str, &str)], places: &[(u32, &str, f64, f64, u16)]) -> Vec<u8> {
         // As the script places them: a place on the antimeridian in the last column, not wrapped.
         let east = |longitude: f64| if longitude >= 180.0 { COLUMNS - 1 } else { column(longitude) };
@@ -347,8 +421,11 @@ mod tests {
         bytes.extend_from_slice(&u16::try_from(regions.len()).expect("few regions").to_le_bytes());
         for (country, name) in regions {
             bytes.extend_from_slice(country.as_bytes());
-            bytes.push(u8::try_from(name.len()).expect("a short name"));
-            bytes.extend_from_slice(name.as_bytes());
+            let (name, german) = name.split_once('=').unwrap_or((name, ""));
+            for name in [name, german] {
+                bytes.push(u8::try_from(name.len()).expect("a short name"));
+                bytes.extend_from_slice(name.as_bytes());
+            }
         }
         let mut cells: Vec<(usize, u16)> = Vec::new();
         for &(_, _, latitude, longitude, _) in &sorted {
@@ -373,11 +450,12 @@ mod tests {
             bytes.extend_from_slice(&fraction(longitude, west).to_le_bytes());
             bytes.extend_from_slice(&region.to_le_bytes());
             bytes.push(255 - u8::try_from(id).expect("a small id"));
-            let mut names = name.split('|').map(|name| (u8::try_from(name.len()).expect("a short name"), name));
+            let german = if name.contains('=') { GERMAN } else { 0 };
+            let mut names = name.split(['=', '|']).map(|name| (u8::try_from(name.len()).expect("a short name"), name));
             let (length, own) = names.next().expect("a name");
             bytes.push(length);
             bytes.extend_from_slice(own.as_bytes());
-            bytes.push(u8::try_from(names.clone().count()).expect("few names"));
+            bytes.push(u8::try_from(names.clone().count()).expect("few names") | german);
             for (length, other) in names {
                 bytes.push(length);
                 bytes.extend_from_slice(other.as_bytes());
@@ -403,12 +481,18 @@ mod tests {
         assert!(places.version().starts_with("GeoNames 20"), "{}", places.version());
         let munich = places.nearest(48.1372, 11.5755).expect("a place in Munich");
         assert_eq!(
-            (munich.id, munich.city, munich.region, munich.country),
-            (2_867_714, "Munich", Some("Bavaria"), "DE")
+            (munich.id, munich.city, munich.region, munich.german, munich.country),
+            (2_867_714, "Munich", Some("Bavaria"), Some(("München", Some("Bayern"))), "DE")
         );
         assert!((munich.latitude - 48.137_43).abs() < 1e-4 && (munich.longitude - 11.575_49).abs() < 1e-4);
         let esslingen = places.nearest(48.7407, 9.3108).expect("a place in Esslingen");
         assert_eq!((esslingen.city, esslingen.country), ("Esslingen", "DE"));
+        assert_eq!(
+            esslingen.german,
+            Some(("Esslingen", Some("Baden-Württemberg"))),
+            "the region alone has another name"
+        );
+        assert_eq!(places.nearest(51.5074, -0.1278).map(|place| (place.city, place.german)), Some(("London", None)));
         assert_eq!(places.nearest(42.6629, 21.1655).map(|place| place.country), Some("XK"));
         assert_eq!(places.nearest(-18.1416, 178.4419).map(|place| place.city), Some("Suva"));
         assert_eq!(places.nearest(40.0, -40.0), None, "the middle of the Atlantic");
@@ -471,7 +555,7 @@ mod tests {
         let places = parse(dataset(
             &[("DE", "Bavaria"), ("FR", "Île-de-France"), ("PL", "")],
             &[
-                (1, "Munich|München|Muenchen", 48.1, 11.6, 0),
+                (1, "Munich=München|Muenchen", 48.1, 11.6, 0),
                 (2, "Münchberg", 50.2, 11.8, 0),
                 (3, "Saint-Denis", 48.9, 2.4, 1),
                 (4, "L’Haÿ-les-Roses", 48.8, 2.3, 1),
@@ -520,12 +604,38 @@ mod tests {
     }
 
     #[test]
+    fn a_region_is_found_by_both_its_names_and_gives_its_most_populous_places() {
+        let places = parse(dataset(
+            &[("DE", "Bavaria=Bayern"), ("DE", "Hesse=Hessen"), ("AT", "")],
+            &[
+                (3, "Nuremberg=Nürnberg", 49.5, 11.1, 0),
+                (1, "Munich=München", 48.1, 11.6, 0),
+                (9, "Bavaria Village", 47.0, 10.0, 0),
+                (2, "Kassel", 51.3, 9.5, 1),
+                (4, "Hesselbach", 49.6, 9.1, 0),
+                (5, "Wels", 48.2, 14.0, 2),
+            ],
+        ))
+        .expect("valid");
+        assert_eq!(found(&places, "bayern"), [1, 3, 4, 9]);
+        assert_eq!(found(&places, "Bavaria"), [9, 1, 3, 4], "the place of that name first, and only once");
+        assert_eq!(found(&places, "hesse"), [4, 2]);
+        assert_eq!(found(&places, "Nürnberg, Bayern"), [3]);
+        assert_eq!(found(&places, "nuremberg, bav"), [3]);
+        assert_eq!(found(&places, "Bayern, DE"), Vec::<u32>::new(), "before a comma stands a place");
+        assert_eq!(places.search("nürn")[0].german, Some(("Nürnberg", Some("Bayern"))));
+        assert_eq!(places.search("Kassel")[0].german, Some(("Kassel", Some("Hessen"))));
+        assert_eq!(places.search("Wels")[0].german, None);
+    }
+
+    #[test]
     fn the_embedded_dataset_finds_places_by_their_german_and_english_names() {
         let first = |query: &str| embedded().search(query).first().map(|place| (place.city, place.country));
         assert_eq!(first("München"), Some(("Munich", "DE")));
         assert_eq!(first("Wien"), Some(("Vienna", "AT")));
         assert_eq!(first("Cologne"), Some(("Köln", "DE")));
         assert_eq!(first("Mailand"), Some(("Milan", "IT")));
+        assert_eq!(first("Bayern"), Some(("Munich", "DE")));
         assert_eq!(first("Paris"), Some(("Paris", "FR")));
         assert_eq!(first("Paris, Texas"), Some(("Paris", "US")));
         let munich = embedded().search("Munich")[0];
@@ -550,7 +660,7 @@ mod tests {
         let mut lowercase = valid.clone();
         lowercase[region] = b'd';
         assert_eq!(error(lowercase), "a country code is not two capital letters");
-        let cells = region + 3;
+        let cells = region + 4;
         let mut unordered = valid.clone();
         unordered.swap(cells + 4, cells + 8);
         unordered.swap(cells + 5, cells + 9);
@@ -558,6 +668,9 @@ mod tests {
         let mut miscounted = valid.clone();
         miscounted[cells + 6] = 2;
         assert_eq!(error(miscounted), "the cells do not count the places");
+        let mut unnamed = valid.clone();
+        *unnamed.last_mut().expect("the number of other names") = GERMAN;
+        assert_eq!(error(unnamed), "a German name is missing");
         let first = cells + 4 + 8 + 4;
         let mut unknown = valid.clone();
         unknown[first + 8] = 1;

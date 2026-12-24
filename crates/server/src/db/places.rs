@@ -2,7 +2,7 @@
 //! which a new primary resource, a corrected location or another dataset sets again.
 
 use elea_protocol::Coordinates;
-use rusqlite::{Connection, OptionalExtension};
+use rusqlite::{Connection, OptionalExtension, params};
 use uuid::Uuid;
 
 use super::{next_seq, uuid};
@@ -87,25 +87,31 @@ pub fn record(conn: &Connection, checked: &Unchecked, place: Option<&Place>, seq
 
 /// Keeps the dataset's names of a place; when they changed, its assets change for sync.
 fn store(conn: &Connection, place: &Place, seq: &mut Seq) -> rusqlite::Result<()> {
-    let values = (place.city, place.region, place.country, place.latitude, place.longitude);
-    let stored: Option<(String, Option<String>, String, f64, f64)> = conn
-        .query_row("SELECT city, region, country, latitude, longitude FROM places WHERE id = ?1", [place.id], |row| {
-            Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?))
-        })
+    let (city_de, region_de) = place.german.map_or((None, None), |(city, region)| (Some(city), region));
+    let values =
+        params![place.id, place.city, place.region, place.country, place.latitude, place.longitude, city_de, region_de];
+    let known: Option<bool> = conn
+        .query_row(
+            "SELECT (city, region, country, latitude, longitude, city_de, region_de) \
+             IS (?2, ?3, ?4, ?5, ?6, ?7, ?8) FROM places WHERE id = ?1",
+            values,
+            |row| row.get(0),
+        )
         .optional()?;
-    match stored {
+    match known {
         None => {
             conn.execute(
-                "INSERT INTO places (id, city, region, country, latitude, longitude) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-                (place.id, values.0, values.1, values.2, values.3, values.4),
+                "INSERT INTO places (id, city, region, country, latitude, longitude, city_de, region_de) \
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+                values,
             )?;
         }
-        Some((city, region, country, latitude, longitude))
-            if (city.as_str(), region.as_deref(), country.as_str(), latitude, longitude) == values => {}
-        Some(_) => {
+        Some(true) => {}
+        Some(false) => {
             conn.execute(
-                "UPDATE places SET city = ?2, region = ?3, country = ?4, latitude = ?5, longitude = ?6 WHERE id = ?1",
-                (place.id, values.0, values.1, values.2, values.3, values.4),
+                "UPDATE places SET (city, region, country, latitude, longitude, city_de, region_de) \
+                 = (?2, ?3, ?4, ?5, ?6, ?7, ?8) WHERE id = ?1",
+                values,
             )?;
             conn.execute("UPDATE assets SET seq = ?1 WHERE place_id = ?2", (seq.get(conn)?, place.id))?;
         }

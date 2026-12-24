@@ -1,5 +1,5 @@
 use axum::extract::State;
-use elea_protocol::{ErrorBody, Place, PlaceSummary, TimelineScope};
+use elea_protocol::{ErrorBody, Place, PlaceNames, PlaceSummary, TimelineScope};
 use serde::Deserialize;
 use utoipa::IntoParams;
 
@@ -53,8 +53,8 @@ const MAX_NAME: usize = 100;
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 #[into_params(parameter_in = Query)]
 pub(super) struct PlaceSearchQuery {
-    /// How the name of a city begins, at most 100 characters; case and accents do not matter. After a comma, how its
-    /// region begins, or its country code.
+    /// How the name of a city or region begins, at most 100 characters; case and accents do not matter. After a comma,
+    /// how the region of the city begins, or its country code.
     name: String,
 }
 
@@ -66,7 +66,7 @@ pub(super) struct PlaceSearchQuery {
     security(("session" = []), ("device" = [])),
     params(PlaceSearchQuery),
     responses(
-        (status = OK, description = "Up to 20 places of the server's offline dataset whose German or English name begins so: those with exactly that name first, then the most populous", body = [Place]),
+        (status = OK, description = "Up to 20 places of the server's offline dataset whose German or English name begins so: those with exactly that name first, then the most populous, then those of the regions of that name", body = [Place]),
         (status = BAD_REQUEST, description = "`invalid_request`", body = ErrorBody),
         (status = UNAUTHORIZED, description = "`unauthenticated`", body = ErrorBody),
     )
@@ -87,6 +87,9 @@ pub(super) async fn search(_: Auth, Query(query): Query<PlaceSearchQuery>) -> Re
             country_code: place.country.to_owned(),
             latitude: place.latitude,
             longitude: place.longitude,
+            de: place
+                .german
+                .map(|(city, region)| PlaceNames { city: city.to_owned(), region: region.map(ToOwned::to_owned) }),
         })
         .collect();
     Ok(axum::Json(found))
@@ -167,7 +170,10 @@ mod tests {
         assert_eq!(places(&app, &anna, "shared").await, [("Lisbon".to_owned(), 1, shared)]);
         assert_eq!(places(&app, &ben, "all").await, [("Lisbon".to_owned(), 2, bens)], "Anna's own stay hers");
         set(&app, "UPDATE assets SET thumbhash = x'0102' WHERE id = ?1", new).await;
-        let first = &get(&app, &anna, "/api/places?scope=all").await[0];
+        app.sql("UPDATE places SET city_de = 'Lissabon', region_de = NULL WHERE id = ?1", [LISBON]).await;
+        let all = get(&app, &anna, "/api/places?scope=all").await;
+        assert_eq!(all[1]["place"]["de"], json!({ "city": "Lissabon", "region": null }));
+        let first = &all[0];
         assert_eq!(first["coverThumbhash"], "AQI=");
         assert_eq!(
             first["place"],
@@ -279,6 +285,7 @@ mod tests {
             (&found[0]["city"], &found[0]["region"], &found[0]["countryCode"]),
             (&json!("Munich"), &json!("Bavaria"), &json!("DE"))
         );
+        assert_eq!(found[0]["de"], json!({ "city": "München", "region": "Bayern" }));
         assert_eq!(get(&app, &anna, "/api/places/search?name=").await, json!([]));
         assert_eq!(get(&app, &anna, "/api/places/search?name=zzzzz").await, json!([]));
         for uri in [

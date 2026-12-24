@@ -5,12 +5,13 @@
 //! or as its earliest asset the timeline would show when the key is left out. In the view of both libraries a
 //! personal asset is left out when its primary file is in an asset the shared library shows.
 
+use std::collections::hash_map::Entry;
 use std::collections::{HashMap, HashSet};
 
 use base64ct::{Base64, Encoding};
 use elea_media::MediaKind;
 use elea_protocol::{
-    AssetKind, Place, PlaceSummary, StackAssets, TimelineAsset, TimelineBucket, TimelineOrder, TimelineScope,
+    AssetKind, MonthPlaces, PlaceSummary, StackAssets, TimelineAsset, TimelineBucket, TimelineOrder, TimelineScope,
     TimelineStack, TimelineView,
 };
 use rusqlite::{Connection, OptionalExtension, Row, named_params};
@@ -183,7 +184,7 @@ pub fn buckets(
 ) -> rusqlite::Result<Vec<TimelineBucket>> {
     let (placed, newest_first) = placing(order);
     let sql = format!(
-        "SELECT strftime('%Y-%m', {placed}, 'unixepoch'), {width}, {height}, pl.city FROM assets a \
+        "SELECT strftime('%Y-%m', {placed}, 'unixepoch'), {width}, {height}, pl.id, pl.city, pl.city_de FROM assets a \
          LEFT JOIN places pl ON pl.id = a.place_id WHERE {shown} ORDER BY {newest_first}",
         width = edits::shown!("width"),
         height = edits::shown!("height"),
@@ -205,7 +206,7 @@ pub fn buckets(
             month = Some(MonthBucket::new(key));
         }
         if let Some(current) = month.as_mut() {
-            current.add(aspect_ratio(row.get(1)?, row.get(2)?), row.get(3)?);
+            current.add(row)?;
         }
     }
     buckets.extend(month.map(MonthBucket::finish));
@@ -219,29 +220,52 @@ pub(super) const MONTH_ORDER: &str =
 /// A month of [`buckets`] while its assets are read.
 struct MonthBucket {
     bucket: TimelineBucket,
-    cities: HashMap<String, u32>,
+    /// The places by id, with the city, what it is called in German and how many assets were taken there.
+    places: HashMap<u32, (String, Option<String>, u32)>,
 }
 
 impl MonthBucket {
     fn new(month: String) -> Self {
-        let bucket = TimelineBucket { month, count: 0, aspects: String::new(), places: Vec::new(), more_places: 0 };
-        Self { bucket, cities: HashMap::new() }
+        let bucket =
+            TimelineBucket { month, count: 0, aspects: String::new(), places: Vec::new(), more_places: 0, de: None };
+        Self { bucket, places: HashMap::new() }
     }
 
-    fn add(&mut self, aspect_ratio: f64, city: Option<String>) {
+    fn add(&mut self, row: &Row<'_>) -> rusqlite::Result<()> {
         self.bucket.count += 1;
-        self.bucket.aspects.push(aspect_code(aspect_ratio));
-        if let Some(city) = city {
-            *self.cities.entry(city).or_default() += 1;
+        self.bucket.aspects.push(aspect_code(aspect_ratio(row.get(1)?, row.get(2)?)));
+        if let Some(place) = row.get(3)? {
+            match self.places.entry(place) {
+                Entry::Occupied(mut known) => known.get_mut().2 += 1,
+                Entry::Vacant(new) => {
+                    new.insert((row.get(4)?, row.get(5)?, 1));
+                }
+            }
         }
+        Ok(())
     }
 
     fn finish(mut self) -> TimelineBucket {
-        let mut cities: Vec<(String, u32)> = self.cities.into_iter().collect();
-        cities.sort_by(|(a, a_count), (b, b_count)| b_count.cmp(a_count).then_with(|| a.cmp(b)));
-        self.bucket.more_places = u32::try_from(cities.len().saturating_sub(2)).unwrap_or(u32::MAX);
-        self.bucket.places = cities.into_iter().take(2).map(|(city, _)| city).collect();
+        let default = month_places(self.places.values().map(|(city, _, count)| (city, *count)));
+        let german =
+            month_places(self.places.values().map(|(city, german, count)| (german.as_ref().unwrap_or(city), *count)));
+        self.bucket.de = Some(german).filter(|german| *german != default);
+        MonthPlaces { places: self.bucket.places, more_places: self.bucket.more_places } = default;
         self.bucket
+    }
+}
+
+/// The two cities with the most assets and how many others there are, from each place's city and its assets.
+fn month_places<'a>(places: impl Iterator<Item = (&'a String, u32)>) -> MonthPlaces {
+    let mut cities: HashMap<&String, u32> = HashMap::new();
+    for (city, count) in places {
+        *cities.entry(city).or_default() += count;
+    }
+    let mut cities: Vec<_> = cities.into_iter().collect();
+    cities.sort_by(|(a, a_count), (b, b_count)| b_count.cmp(a_count).then_with(|| a.cmp(b)));
+    MonthPlaces {
+        more_places: u32::try_from(cities.len().saturating_sub(2)).unwrap_or(u32::MAX),
+        places: cities.into_iter().take(2).map(|(city, _)| city.clone()).collect(),
     }
 }
 
@@ -285,17 +309,10 @@ pub fn places(conn: &Connection, libraries: Libraries) -> rusqlite::Result<Vec<P
             },
             |row| {
                 Ok(PlaceSummary {
-                    place: Place {
-                        id: row.get(0)?,
-                        city: row.get(1)?,
-                        region: row.get(2)?,
-                        country_code: row.get(3)?,
-                        latitude: row.get(4)?,
-                        longitude: row.get(5)?,
-                    },
-                    asset_count: row.get(6)?,
-                    cover_asset_id: uuid(row, 7)?,
-                    cover_thumbhash: row.get::<_, Option<Vec<u8>>>(8)?.map(|bytes| Base64::encode_string(&bytes)),
+                    place: super::assets::known_place(row, 3)?,
+                    asset_count: row.get(0)?,
+                    cover_asset_id: uuid(row, 1)?,
+                    cover_thumbhash: row.get::<_, Option<Vec<u8>>>(2)?.map(|bytes| Base64::encode_string(&bytes)),
                 })
             },
         )?
@@ -304,7 +321,8 @@ pub fn places(conn: &Connection, libraries: Libraries) -> rusqlite::Result<Vec<P
 
 fn places_sql(everywhere: &Filter) -> String {
     format!(
-        "SELECT p.id, p.city, p.region, p.country, p.latitude, p.longitude, s.count, s.cover, {thumbhash} FROM ( \
+        "SELECT s.count, s.cover, {thumbhash}, \
+           p.id, p.city, p.region, p.country, p.latitude, p.longitude, p.city_de, p.region_de FROM ( \
            SELECT a.place_id AS place, count(*) AS count, a.id AS cover, max({PLACED}) FROM assets a \
            WHERE a.place_id IS NOT NULL AND {shown} GROUP BY a.place_id) AS s \
          JOIN places p ON p.id = s.place JOIN assets a ON a.id = s.cover ORDER BY s.count DESC, p.city, p.id",

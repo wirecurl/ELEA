@@ -396,8 +396,9 @@ mod tests {
     async fn taken(app: &TestApp, session: &Session, seconds: i64) -> Uuid {
         let id = asset(app, session).await;
         app.sql(
-            "INSERT INTO places (id, city, region, country, latitude, longitude) \
-             VALUES (1, 'Secret Town', 'Secret Region', 'CH', 47.5, 7.5) ON CONFLICT DO NOTHING",
+            "INSERT INTO places (id, city, region, city_de, region_de, country, latitude, longitude) \
+             VALUES (1, 'Secret Town', 'Secret Region', 'Secret Stadt', 'Secret Gebiet', 'CH', 47.5, 7.5) \
+             ON CONFLICT DO NOTHING",
             [],
         )
         .await;
@@ -461,9 +462,17 @@ mod tests {
         );
         assert_eq!(first["capturedLocal"], "2001-09-09T01:46:40.000000000");
         let body = String::from_utf8_lossy(&shown.body).into_owned() + &page.to_string();
-        for private in
-            ["Secret caption", "Secret Name", "5ec2e700", "Secret Town", "Secret Region", "47.5", &anna.id, "3600"]
-        {
+        for private in [
+            "Secret caption",
+            "Secret Name",
+            "5ec2e700",
+            "Secret Town",
+            "Secret Region",
+            "Secret Stadt",
+            "47.5",
+            &anna.id,
+            "3600",
+        ] {
             assert!(!body.contains(private), "{private} shows");
         }
         let paged = get(&app, &format!("/api/public/links/{token}/assets?limit=1&offset=1")).await.json();

@@ -1280,9 +1280,19 @@ pub struct Place {
     pub region: Option<String>,
     /// ISO 3166-1 alpha-2, such as `DE`; GeoNames adds `XK` for Kosovo.
     pub country_code: String,
+    /// What the place is called in German; missing when city and region have no other name there.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub de: Option<PlaceNames>,
     /// Where the place lies, in WGS 84 degrees.
     pub latitude: f64,
     pub longitude: f64,
+}
+
+/// What a place is called in one language.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct PlaceNames {
+    pub city: String,
+    pub region: Option<String>,
 }
 
 /// What a corrected capture time replaces.
@@ -2063,6 +2073,17 @@ pub struct TimelineBucket {
     /// The cities the month's assets were taken in, the one with the most first; at most two.
     pub places: Vec<String>,
     /// How many further cities they were taken in.
+    pub more_places: u32,
+    /// The same with the German names; missing when it says nothing else.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub de: Option<MonthPlaces>,
+}
+
+/// Where the assets of a month were taken, in one language, as in [`TimelineBucket`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct MonthPlaces {
+    pub places: Vec<String>,
     pub more_places: u32,
 }
 

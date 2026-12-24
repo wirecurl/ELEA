@@ -11910,7 +11910,7 @@
           {
             "name": "name",
             "in": "query",
-            "description": "How the name of a city begins, at most 100 characters; case and accents do not matter. After a comma, how its\nregion begins, or its country code.",
+            "description": "How the name of a city or region begins, at most 100 characters; case and accents do not matter. After a comma,\nhow the region of the city begins, or its country code.",
             "required": true,
             "schema": {
               "type": "string"
@@ -11919,7 +11919,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Up to 20 places of the server's offline dataset whose German or English name begins so: those with exactly that name first, then the most populous",
+            "description": "Up to 20 places of the server's offline dataset whose German or English name begins so: those with exactly that name first, then the most populous, then those of the regions of that name",
             "content": {
               "application/json": {
                 "schema": {
@@ -21804,6 +21804,27 @@
         ],
         "description": "Where the files of a model stand."
       },
+      "MonthPlaces": {
+        "type": "object",
+        "description": "Where the assets of a month were taken, in one language, as in [`TimelineBucket`].",
+        "required": [
+          "places",
+          "morePlaces"
+        ],
+        "properties": {
+          "morePlaces": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "places": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
       "NoticePage": {
         "type": "object",
         "description": "The user's notices, newest first.",
@@ -23109,6 +23130,17 @@
             "type": "string",
             "description": "ISO 3166-1 alpha-2, such as `DE`; GeoNames adds `XK` for Kosovo."
           },
+          "de": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PlaceNames",
+                "description": "What the place is called in German; missing when city and region have no other name there."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "id": {
             "type": "integer",
             "format": "int32",
@@ -23130,6 +23162,24 @@
               "null"
             ],
             "description": "The first-level division of the country, such as a state or province."
+          }
+        }
+      },
+      "PlaceNames": {
+        "type": "object",
+        "description": "What a place is called in one language.",
+        "required": [
+          "city"
+        ],
+        "properties": {
+          "city": {
+            "type": "string"
+          },
+          "region": {
+            "type": [
+              "string",
+              "null"
+            ]
           }
         }
       },
@@ -25042,6 +25092,17 @@
             "format": "int32",
             "description": "The assets the month shows; a stack counts once.",
             "minimum": 0
+          },
+          "de": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/MonthPlaces",
+                "description": "The same with the German names; missing when it says nothing else."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "month": {
             "type": "string",

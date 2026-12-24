@@ -390,18 +390,22 @@ pub(super) mod tests {
         let edge = add(&app, &anna, "personal", 4, Some(MAY + 1)).await;
         let unknown = add(&app, &anna, "personal", 5, Some(MAY)).await;
         let earlier = add(&app, &anna, "personal", 6, Some(MAY - 20 * DAY)).await;
+        let first = add(&app, &anna, "personal", 7, Some(MAY - 60 * DAY)).await;
+        let second = add(&app, &anna, "personal", 8, Some(MAY - 60 * DAY)).await;
         for (asset, width, height) in [(wide, 1500, 1000), (tall, 600, 1000), (square, 1000, 1000), (edge, 1250, 1000)]
         {
             app.sql("UPDATE assets SET width = ?1, height = ?2 WHERE id = ?3", (width, height, asset.to_string()))
                 .await;
         }
         app.sql(
-            "INSERT INTO places (id, city, country, latitude, longitude) VALUES \
-               (1, 'Basel', 'CH', 47.56, 7.59), (2, 'Bern', 'CH', 46.95, 7.45), (3, 'Chur', 'CH', 46.85, 9.53)",
+            "INSERT INTO places (id, city, city_de, country, latitude, longitude) VALUES \
+               (1, 'Basel', 'Basel', 'CH', 47.56, 7.59), (2, 'Bern', NULL, 'CH', 46.95, 7.45), \
+               (3, 'Chur', NULL, 'CH', 46.85, 9.53), (4, 'Geneva', 'Genf', 'CH', 46.2, 6.15), \
+               (5, 'Geneva', NULL, 'US', 42.87, -76.99)",
             (),
         )
         .await;
-        for (asset, place) in [(wide, 3), (tall, 2), (square, 3), (edge, 1), (earlier, 2)] {
+        for (asset, place) in [(wide, 3), (tall, 2), (square, 3), (edge, 1), (earlier, 2), (first, 4), (second, 5)] {
             app.sql("UPDATE assets SET place_id = ?1 WHERE id = ?2", (place, asset.to_string())).await;
         }
 
@@ -419,6 +423,14 @@ pub(super) mod tests {
                     "morePlaces": 1,
                 },
                 { "month": "2024-04", "count": 1, "aspects": "g", "places": ["Bern"], "morePlaces": 0 },
+                {
+                    "month": "2024-03",
+                    "count": 2,
+                    "aspects": "gg",
+                    "places": ["Geneva"],
+                    "morePlaces": 0,
+                    "de": { "places": ["Geneva", "Genf"], "morePlaces": 0 },
+                },
             ])
         );
     }
