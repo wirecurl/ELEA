@@ -629,6 +629,9 @@ public class Library private constructor(
     /** Whom the user's albums are shared with. */
     public val albumMembers: AlbumMembers = AlbumMembers(api, requests, userId)
 
+    /** What the user's smart albums show. */
+    public val albumRules: AlbumRules = AlbumRules(api, requests, database) { command(it) }
+
     /** Asks the server for what the files of an asset say beyond what is synced; null when it has no such asset. */
     public suspend fun metadata(key: Long): Metadata? {
         val id = idOf(key) ?: return null

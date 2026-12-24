@@ -197,6 +197,8 @@ private val WITH_FACES = setOf("library", "asset", "face", "libraryFaces")
 internal abstract class ParsedText<T>(
     name: String,
     private val parse: (String) -> T,
+    /** How the server wants to read it; null when it is never told. */
+    private val write: ((T) -> String)? = null,
 ) : KSerializer<T> {
     override val descriptor = PrimitiveSerialDescriptor("elea.store.$name", PrimitiveKind.STRING)
 
@@ -214,7 +216,10 @@ internal abstract class ParsedText<T>(
     override fun serialize(
         encoder: Encoder,
         value: T,
-    ): Unit = throw SerializationException("the client only reads these")
+    ) {
+        if (write == null) throw SerializationException("the client only reads these")
+        encoder.encodeString(write(value))
+    }
 }
 
 /** Milliseconds since 1970. */
@@ -226,7 +231,13 @@ internal object WallClockText :
 
 internal object LocalTimeText : ParsedText<LocalDateTime>("LocalTime", LocalDateTime::parse)
 
-internal object DayText : ParsedText<LocalDate>("Day", LocalDate::parse)
+internal object DayText : ParsedText<LocalDate>("Day", LocalDate::parse, LocalDate::toString)
+
+internal object ScopeText :
+    ParsedText<Scope>("Scope", { key -> requireNotNull(Scope.entries.firstOrNull { it.key == key }) }, Scope::key)
+
+internal object KindText :
+    ParsedText<Kind>("Kind", { key -> requireNotNull(Kind.entries.firstOrNull { it.key == key }) }, Kind::key)
 
 internal object Base64Text : ParsedText<ByteArray>("Base64", { Base64.getDecoder().decode(it) })
 

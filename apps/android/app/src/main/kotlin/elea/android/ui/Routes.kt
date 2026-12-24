@@ -93,6 +93,15 @@ data class NewAlbumLinkRoute(
 ) : Route
 
 @Serializable
+data object NewSmartAlbumRoute : Route
+
+/** The criteria of a smart album. */
+@Serializable
+data class CriteriaRoute(
+    val album: String,
+) : Route
+
+@Serializable
 data object SharedLibraryRoute : Route
 
 @Serializable

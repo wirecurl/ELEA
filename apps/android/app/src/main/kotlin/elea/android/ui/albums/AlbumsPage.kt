@@ -18,6 +18,7 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
@@ -44,6 +45,7 @@ import elea.android.R
 import elea.android.ui.AlbumRoute
 import elea.android.ui.AlbumsRoute
 import elea.android.ui.Nav
+import elea.android.ui.NewSmartAlbumRoute
 import elea.android.ui.components.EleaIcon
 import elea.android.ui.components.NameDialog
 import elea.android.ui.components.Page
@@ -90,7 +92,22 @@ fun AlbumsPage(
         stringResource(R.string.albums),
         remember(isEmpty) { if (isEmpty) empty.pageScroll() else grid.pageScroll() },
         actions = {
-            IconButton({ creates = true }) { EleaIcon(R.drawable.lucide_plus, stringResource(R.string.album_new)) }
+            Box {
+                var asks by remember { mutableStateOf(false) }
+                IconButton({ asks = true }) {
+                    EleaIcon(R.drawable.lucide_plus, stringResource(R.string.album_new))
+                }
+                DropdownMenu(asks, { asks = false }) {
+                    MenuItem(R.drawable.lucide_square_plus, R.string.album_new) {
+                        asks = false
+                        creates = true
+                    }
+                    MenuItem(R.drawable.lucide_sparkles, R.string.smart_new) {
+                        asks = false
+                        nav.open(NewSmartAlbumRoute)
+                    }
+                }
+            }
         },
     ) { covered ->
         Box(Modifier.fillMaxSize()) {

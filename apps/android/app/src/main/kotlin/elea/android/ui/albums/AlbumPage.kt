@@ -32,6 +32,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import elea.android.R
+import elea.android.ui.CriteriaRoute
 import elea.android.ui.Nav
 import elea.android.ui.components.EleaIcon
 import elea.android.ui.components.Page
@@ -102,7 +103,7 @@ fun AlbumPage(
                 AlbumMenu(album, asks, onDismiss = { asks = false }, nav) { asked = it }
             }
         },
-        header = { AboutAlbum(album) },
+        header = { AboutAlbum(album) { nav.open(CriteriaRoute(id)) } },
         instead =
             if (album.isRead || photos.timeline?.size != 0) {
                 null
@@ -170,9 +171,12 @@ private fun rememberReading(
     return problem
 }
 
-/** Whose the [album] is, who else sees it, and that it fills itself. */
+/** Whose the [album] is, who else sees it, and that it fills itself; [onEdit] is for criteria that need it. */
 @Composable
-private fun AboutAlbum(album: Album) {
+private fun AboutAlbum(
+    album: Album,
+    onEdit: () -> Unit,
+) {
     val about = rememberLabels().about(album)
     if (about.isEmpty() && !album.lacksCriteria) return
     Column(
@@ -191,6 +195,7 @@ private fun AboutAlbum(album: Album) {
         if (album.lacksCriteria) {
             CriteriaGone()
             Text(stringResource(R.string.smart_criteria_gone_text), style = MaterialTheme.typography.bodyMedium)
+            OutlinedButton(onEdit) { Text(stringResource(R.string.smart_edit)) }
         }
     }
 }

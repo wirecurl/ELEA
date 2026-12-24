@@ -979,7 +979,9 @@ not bring them, and keeps the list and the albums opened before for offline.
 - **Offline:** adding photos to an album and taking them out wait like other changes; a refusal is taken back and said.
   Sharing, roles, downloads and leaving need the server, so nobody believes an album is private while that waits.
 - **Notices** say who shared an album, also to somebody who is in no shared library.
-- The criteria of a smart album are made and changed in the web app. The app says when one no longer holds.
+- **Criteria** of a smart album are made and changed as on the web, with what they would show below them, and need the
+  server. Saving sends back what the app does not know in them as it came, and names it among the criteria. An album
+  whose rule has a newer version than the app knows can only be changed in the browser.
 
 ### Corrections on Android
 

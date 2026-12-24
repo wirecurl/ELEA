@@ -20,6 +20,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import elea.android.R
 import elea.android.ui.AlbumLinksRoute
 import elea.android.ui.AlbumMembersRoute
+import elea.android.ui.CriteriaRoute
 import elea.android.ui.Nav
 import elea.android.ui.components.EleaIcon
 import elea.android.ui.components.NameDialog
@@ -55,6 +56,11 @@ internal fun AlbumMenu(
         val members = { choose { nav.open(AlbumMembersRoute(album.id)) } }
         if (album.role == AlbumRole.OWNER) {
             MenuItem(R.drawable.lucide_pencil, R.string.album_rename) { choose { onAsk(AlbumQuestion.RENAME) } }
+            if (album.isSmart) {
+                MenuItem(R.drawable.lucide_sliders_horizontal, R.string.smart_edit) {
+                    choose { nav.open(CriteriaRoute(album.id)) }
+                }
+            }
             HorizontalDivider()
             MenuItem(R.drawable.lucide_users, R.string.album_members, members)
             MenuItem(R.drawable.lucide_link, R.string.album_share) { choose { nav.open(AlbumLinksRoute(album.id)) } }
@@ -69,7 +75,7 @@ internal fun AlbumMenu(
 }
 
 @Composable
-private fun MenuItem(
+internal fun MenuItem(
     @DrawableRes icon: Int,
     @StringRes label: Int,
     onClick: () -> Unit,

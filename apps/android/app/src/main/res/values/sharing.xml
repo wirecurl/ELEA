@@ -17,7 +17,7 @@
     <string name="album_remove_forbidden">Only who added them or whose album it is can take these out.</string>
     <string name="album_downloads_forbidden">This album doesn’t allow downloads of what others added.</string>
     <string name="smart_criteria_gone">Check the criteria</string>
-    <string name="smart_criteria_gone_text">A person, place or album that it looks for no longer exists or is no longer yours to see, so photos may be missing. You can change the criteria in the browser.</string>
+    <string name="smart_criteria_gone_text">A person, place or album that it looks for no longer exists or is no longer yours to see, so photos may be missing.</string>
     <string name="smart_empty_title">Nothing matches yet</string>
     <string name="smart_empty_text">Photos and videos that meet the criteria appear here by themselves.</string>
     <string name="smart_empty_shared">Photos and videos appear here by themselves.</string>

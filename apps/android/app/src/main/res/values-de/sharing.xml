@@ -17,7 +17,7 @@
     <string name="album_remove_forbidden">Nur wer sie hinzugefügt hat oder wem das Album gehört, kann diese herausnehmen.</string>
     <string name="album_downloads_forbidden">Dieses Album erlaubt keine Downloads von dem, was andere hinzugefügt haben.</string>
     <string name="smart_criteria_gone">Kriterien prüfen</string>
-    <string name="smart_criteria_gone_text">Eine Person, einen Ort oder ein Album, nach dem es sucht, gibt es nicht mehr oder du siehst es nicht mehr. Deshalb können Fotos fehlen. Ändern kannst du die Kriterien im Browser.</string>
+    <string name="smart_criteria_gone_text">Eine Person, einen Ort oder ein Album, nach dem es sucht, gibt es nicht mehr oder du siehst es nicht mehr. Deshalb können Fotos fehlen.</string>
     <string name="smart_empty_title">Noch passt nichts</string>
     <string name="smart_empty_text">Fotos und Videos, die die Kriterien erfüllen, erscheinen hier von selbst.</string>
     <string name="smart_empty_shared">Fotos und Videos erscheinen hier von selbst.</string>
