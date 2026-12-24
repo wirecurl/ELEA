@@ -1,14 +1,9 @@
 import { cn } from 'cn'
 import type { LucideIcon } from 'lucide-react'
 
-import { Button } from '@/components/ui/button'
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
-import { shortcutLabel } from '@/lib/shortcuts'
+import { IconButton } from '@/components/icon-button'
 
-/**
- * An icon button of a toolbar with its label as tooltip. While `blocked` says why it cannot be used, it stays
- * focusable, so the reason can be read.
- */
+/** An icon button of a toolbar, which stays focusable while it cannot be used. */
 export function ActionButton({
   label,
   shortcut,
@@ -23,6 +18,7 @@ export function ActionButton({
   /** The key as `aria-keyshortcuts` names it. */
   shortcut?: string
   icon: LucideIcon
+  /** Why it cannot be used. */
   blocked?: string
   /** Whether there is nothing for it to do right now. */
   inactive?: boolean
@@ -31,30 +27,19 @@ export function ActionButton({
   className?: string
   onClick: () => void
 }) {
-  const hint = shortcut ? `${label} (${shortcutLabel(shortcut)})` : label
   return (
-    <Tooltip>
-      <TooltipTrigger
-        render={
-          <Button
-            variant="ghost"
-            size="icon-lg"
-            aria-label={label}
-            aria-description={blocked}
-            aria-keyshortcuts={shortcut}
-            aria-pressed={pressed}
-            disabled={blocked !== undefined || inactive}
-            focusableWhenDisabled
-            className={cn('aria-disabled:opacity-50 aria-pressed:bg-muted', className)}
-            onClick={onClick}
-          />
-        }
-      >
-        <Icon />
-      </TooltipTrigger>
-      <TooltipContent className={cn(blocked && 'max-w-64 text-pretty')}>
-        {blocked ? `${hint}: ${blocked}` : hint}
-      </TooltipContent>
-    </Tooltip>
+    <IconButton
+      size="icon-lg"
+      label={label}
+      shortcut={shortcut}
+      blocked={blocked}
+      aria-pressed={pressed}
+      disabled={inactive}
+      focusableWhenDisabled
+      className={cn('aria-pressed:bg-muted', className)}
+      onClick={onClick}
+    >
+      <Icon />
+    </IconButton>
   )
 }

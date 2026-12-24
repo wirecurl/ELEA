@@ -1,6 +1,6 @@
 import { ArrowUpDownIcon } from 'lucide-react'
 
-import { Button } from '@/components/ui/button'
+import { IconButton } from '@/components/icon-button'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -10,7 +10,6 @@ import {
   DropdownMenuRadioItem,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { m } from '@/paraglide/messages'
 
 /** A button with the orders a view can be in. */
@@ -25,14 +24,9 @@ export function SortMenu<T extends string>({
 }) {
   return (
     <DropdownMenu>
-      <Tooltip>
-        <TooltipTrigger
-          render={<DropdownMenuTrigger render={<Button variant="ghost" size="icon" aria-label={m.sort_label()} />} />}
-        >
-          <ArrowUpDownIcon />
-        </TooltipTrigger>
-        <TooltipContent>{m.sort_label()}</TooltipContent>
-      </Tooltip>
+      <DropdownMenuTrigger render={<IconButton label={m.sort_label()} />}>
+        <ArrowUpDownIcon />
+      </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-auto">
         <DropdownMenuGroup>
           <DropdownMenuLabel>{m.sort_label()}</DropdownMenuLabel>

@@ -1,10 +1,9 @@
 import { EllipsisIcon } from 'lucide-react'
 import type { ReactElement, ReactNode } from 'react'
 
+import { IconButton } from '@/components/icon-button'
 import { MENU_WIDTH, MenuEntries } from '@/components/menu-entries'
-import { Button } from '@/components/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import type { ActionEntry, EntryGroups, SubmenuEntry } from '@/lib/entries'
 import { m } from '@/paraglide/messages'
 
@@ -62,18 +61,9 @@ function MenuButton({
 }): ReactElement {
   return (
     <DropdownMenu onOpenChange={onOpenChange}>
-      <Tooltip>
-        <TooltipTrigger
-          render={
-            <DropdownMenuTrigger
-              render={<Button variant="ghost" size="icon-lg" aria-label={label} className={className} />}
-            />
-          }
-        >
-          {children}
-        </TooltipTrigger>
-        <TooltipContent>{label}</TooltipContent>
-      </Tooltip>
+      <DropdownMenuTrigger render={<IconButton size="icon-lg" label={label} className={className} />}>
+        {children}
+      </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className={MENU_WIDTH}>
         <MenuEntries kind="dropdown" groups={groups} />
       </DropdownMenuContent>

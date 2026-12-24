@@ -4,13 +4,13 @@ import { ChevronLeftIcon, HistoryIcon, PlayIcon } from 'lucide-react'
 import { useState } from 'react'
 
 import { TimelineAssetGrid } from '@/components/grid/timeline-asset-grid'
+import { IconLink } from '@/components/icon-button'
 import { LoadError } from '@/components/load-error'
 import { PagePlaceholder } from '@/components/page-placeholder'
 import { useSlideshow } from '@/components/slideshow/use-slideshow'
 import { RevealContext, type RevealRequest } from '@/components/timeline/reveal'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { memoriesQuery, memoryAssetsQuery } from '@/lib/api/endpoints'
 import { formatCount, formatDayRange } from '@/lib/format'
 import { type MemoryOf, memoryOf, yearsAgo } from '@/lib/memories'
@@ -34,22 +34,9 @@ function MemoryPage() {
     <RevealContext value={setReveal}>
       <div className="flex flex-1 flex-col gap-4 pt-1">
         <div className="flex items-center gap-2">
-          <Tooltip>
-            <TooltipTrigger
-              render={
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  aria-label={m.memory_back()}
-                  nativeButton={false}
-                  render={<Link to="/" search={searchOf(scope)} />}
-                />
-              }
-            >
-              <ChevronLeftIcon />
-            </TooltipTrigger>
-            <TooltipContent>{m.memory_back()}</TooltipContent>
-          </Tooltip>
+          <IconLink label={m.memory_back()} render={<Link to="/" search={searchOf(scope)} />}>
+            <ChevronLeftIcon />
+          </IconLink>
           {memory && <MemoryHeading memory={memory} />}
         </div>
         {memory ? (

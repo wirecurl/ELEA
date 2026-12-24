@@ -1,6 +1,7 @@
 import { PencilIcon } from 'lucide-react'
 import { type FormEvent, type KeyboardEvent, useId, useState } from 'react'
 
+import { IconButton } from '@/components/icon-button'
 import { Button } from '@/components/ui/button'
 import { Field, FieldDescription, FieldError, FieldLabel } from '@/components/ui/field'
 import { Spinner } from '@/components/ui/spinner'
@@ -30,9 +31,9 @@ export function Caption({ asset }: { asset: Asset }) {
   return (
     <section aria-label={m.info_caption()} className="flex items-start gap-2">
       <p className="min-w-0 flex-1 text-base whitespace-pre-wrap [overflow-wrap:anywhere]">{asset.caption}</p>
-      <Button variant="ghost" size="icon-sm" aria-label={m.caption_edit()} onClick={() => setEditing(true)}>
+      <IconButton size="icon-sm" label={m.caption_edit()} onClick={() => setEditing(true)}>
         <PencilIcon />
-      </Button>
+      </IconButton>
     </section>
   )
 }

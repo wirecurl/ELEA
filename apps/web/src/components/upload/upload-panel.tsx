@@ -13,6 +13,7 @@ import {
 import { useRef, useState } from 'react'
 
 import { EntryContextMenu } from '@/components/entry-menus'
+import { IconButton } from '@/components/icon-button'
 import { Button } from '@/components/ui/button'
 import { Popover, PopoverContent, PopoverDescription, PopoverTitle, PopoverTrigger } from '@/components/ui/popover'
 import { Progress } from '@/components/ui/progress'
@@ -261,9 +262,9 @@ function Row({ item }: { item: UploadItem }) {
         )}
       </div>
       {actions.map(({ key, label, icon: Icon, run }) => (
-        <Button key={key} variant="ghost" size="icon-xs" aria-label={label} onClick={run}>
+        <IconButton key={key} size="icon-xs" label={label} onClick={run}>
           <Icon />
-        </Button>
+        </IconButton>
       ))}
     </EntryContextMenu>
   )

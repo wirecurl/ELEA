@@ -4,6 +4,7 @@ import { type FormEvent, useId, useRef, useState } from 'react'
 import { de, enUS } from 'react-day-picker/locale'
 import { toast } from 'sonner'
 
+import { IconButton } from '@/components/icon-button'
 import { LoadError } from '@/components/load-error'
 import { Section } from '@/components/section'
 import { Button } from '@/components/ui/button'
@@ -270,15 +271,9 @@ function RuleRow({
         <FieldLabel htmlFor={`${id}-camera`}>{m.rules_camera_only()}</FieldLabel>
       </Field>
       <div className="flex-1" />
-      <Button
-        type="button"
-        variant="ghost"
-        size="icon"
-        aria-label={m.rules_remove({ number: String(number) })}
-        onClick={onRemove}
-      >
+      <IconButton label={m.rules_remove({ number: String(number) })} onClick={onRemove}>
         <Trash2Icon />
-      </Button>
+      </IconButton>
     </Item>
   )
 }

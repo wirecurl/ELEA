@@ -18,12 +18,12 @@ import {
   XIcon,
 } from 'lucide-react'
 
+import { IconButton, IconLink } from '@/components/icon-button'
 import { usePhotoEdits } from '@/components/photo-edit/use-photo-edits'
 import { ASSET_KEYS } from '@/components/selection/asset-keys'
-import { Button, buttonVariants } from '@/components/ui/button'
+import { Button } from '@/components/ui/button'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
 import { Skeleton } from '@/components/ui/skeleton'
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { librariesQuery, originalUrl } from '@/lib/api/endpoints'
 import type { Asset, CaptureSource, EditState as EditStateName } from '@/lib/api/schema.gen'
 import { useDrawnEdit } from '@/lib/drawn-edits'
@@ -38,7 +38,6 @@ import {
   formatPlace,
   formatWallClock,
 } from '@/lib/format'
-import { shortcutLabel } from '@/lib/shortcuts'
 import { m } from '@/paraglide/messages'
 
 import { Caption } from './caption'
@@ -86,9 +85,9 @@ export function InfoPanel({
     >
       <div className="flex items-center justify-between gap-2 px-5 pt-4 pb-2">
         <h2 className="text-headline">{m.viewer_info()}</h2>
-        <Button variant="ghost" size="icon" aria-label={m.ui_close()} onClick={onClose}>
+        <IconButton label={m.ui_close()} onClick={onClose}>
           <XIcon />
-        </Button>
+        </IconButton>
       </div>
       {asset ? (
         <Details
@@ -291,14 +290,12 @@ function Files({ asset }: { asset: Asset }) {
               </Detail>
             )}
           </div>
-          <a
-            href={originalUrl(asset.id, resource.id)}
-            download
-            aria-label={m.info_download_file({ name: resourceName(resource) })}
-            className={buttonVariants({ variant: 'ghost', size: 'icon' })}
+          <IconLink
+            label={m.info_download_file({ name: resourceName(resource) })}
+            render={<a href={originalUrl(asset.id, resource.id)} download />}
           >
             <DownloadIcon />
-          </a>
+          </IconLink>
         </li>
       ))}
     </ul>
@@ -412,23 +409,9 @@ function EditButton({
   onClick: () => void
 }) {
   return (
-    <Tooltip>
-      <TooltipTrigger
-        render={
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            aria-label={label}
-            aria-keyshortcuts={shortcut}
-            className="-mt-1.5"
-            onClick={onClick}
-          />
-        }
-      >
-        <Icon />
-      </TooltipTrigger>
-      <TooltipContent>{`${label} (${shortcutLabel(shortcut)})`}</TooltipContent>
-    </Tooltip>
+    <IconButton size="icon-sm" label={label} shortcut={shortcut} className="-mt-1.5" onClick={onClick}>
+      <Icon />
+    </IconButton>
   )
 }
 

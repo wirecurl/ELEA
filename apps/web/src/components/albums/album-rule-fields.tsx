@@ -4,6 +4,7 @@ import { type ReactNode, useId, useState } from 'react'
 
 import { type ChipOption, ChipsField } from '@/components/chips-field'
 import { DatePicker } from '@/components/date-picker'
+import { IconButton } from '@/components/icon-button'
 import { KindToggle } from '@/components/kind-toggle'
 import { NumberField } from '@/components/number-field'
 import { ScopeSwitch } from '@/components/timeline/scope-switch'
@@ -405,9 +406,9 @@ function Day({
           onChange={onChange}
         />
         {day !== undefined && (
-          <Button variant="ghost" size="icon-sm" aria-label={clear} onClick={() => onChange(undefined)}>
+          <IconButton size="icon-sm" label={clear} onClick={() => onChange(undefined)}>
             <XIcon />
-          </Button>
+          </IconButton>
         )}
       </div>
     </Field>

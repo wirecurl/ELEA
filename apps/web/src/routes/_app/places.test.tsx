@@ -121,7 +121,7 @@ describe('places as a grid', () => {
     await waitFor(() => expect(router.state.location.pathname).toBe(`/places/${basel.place.id}`))
     expect(calls.map((call) => call.path)).not.toContain('/api/timeline/buckets?scope=all')
 
-    await user.click(screen.getByRole('button', { name: m.place_back() }))
+    await user.click(screen.getByRole('link', { name: m.place_back() }))
     await waitFor(() => expect(router.state.location.pathname).toBe('/places'))
   }, 10_000)
 
@@ -219,7 +219,7 @@ describe('places on a map', () => {
     await waitFor(() => expect(router.state.location.pathname).toBe(`/places/${basel.place.id}`))
     expect(await screen.findByRole('heading', { level: 2, name: 'Basel' })).toBeTruthy()
 
-    await user.click(screen.getByRole('button', { name: m.place_back() }))
+    await user.click(screen.getByRole('link', { name: m.place_back() }))
     await waitFor(() => expect(router.state.location.pathname).toBe('/places'))
     expect(router.state.location.search).toEqual({ lat: 47.5, lng: 9, zoom: 9 })
     expect(await within(await map()).findByRole('button', { name: label })).toBeTruthy()

@@ -5,6 +5,7 @@ import { type KeyboardEvent, type RefObject, useMemo, useRef, useState } from 'r
 import { toast } from 'sonner'
 
 import { ConfirmDialog } from '@/components/confirm-dialog'
+import { IconButton } from '@/components/icon-button'
 import { LoadError } from '@/components/load-error'
 import { ActionButton } from '@/components/selection/action-button'
 import { ASSET_KEYS } from '@/components/selection/asset-keys'
@@ -13,7 +14,6 @@ import { ShortcutsDialog } from '@/components/shortcuts'
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet'
 import { Spinner } from '@/components/ui/spinner'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { PictureNote } from '@/components/viewer/picture-note'
 import { shownResource } from '@/components/viewer/resource'
 import { useMediaQuery } from '@/hooks/use-media-query'
@@ -427,22 +427,14 @@ function Compare({
   disabled: boolean
 }) {
   return (
-    <Tooltip>
-      <TooltipTrigger
-        render={
-          <Button
-            variant="ghost"
-            size="icon"
-            aria-label={label}
-            disabled={disabled}
-            className="touch-none aria-pressed:bg-muted"
-            {...button}
-          />
-        }
-      >
-        <SquareSplitHorizontalIcon />
-      </TooltipTrigger>
-      <TooltipContent>{m.peek_hint({ label, key: PEEK_KEY })}</TooltipContent>
-    </Tooltip>
+    <IconButton
+      label={label}
+      hint={m.peek_hint({ label, key: PEEK_KEY })}
+      disabled={disabled}
+      className="touch-none aria-pressed:bg-muted"
+      {...button}
+    >
+      <SquareSplitHorizontalIcon />
+    </IconButton>
   )
 }

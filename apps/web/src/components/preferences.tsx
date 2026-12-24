@@ -1,6 +1,6 @@
 import { MonitorIcon, MoonIcon, Settings2Icon, SunIcon } from 'lucide-react'
 
-import { Button } from '@/components/ui/button'
+import { IconButton } from '@/components/icon-button'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -83,7 +83,7 @@ export function PreferencesGroups() {
 export function PreferencesMenu() {
   return (
     <DropdownMenu>
-      <DropdownMenuTrigger render={<Button variant="ghost" size="icon" aria-label={m.preferences_label()} />}>
+      <DropdownMenuTrigger render={<IconButton label={m.preferences_label()} />}>
         <Settings2Icon />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-56">

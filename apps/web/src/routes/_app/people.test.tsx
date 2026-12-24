@@ -288,7 +288,7 @@ describe('a person', () => {
     await screen.findByRole('dialog')
     await user.keyboard('{Escape}')
     await waitFor(() => expect(router.state.location.pathname).toBe(`/people/${ben.id}`))
-    await user.click(screen.getByRole('button', { name: m.person_back() }))
+    await user.click(screen.getByRole('link', { name: m.person_back() }))
     await waitFor(() => expect(router.state.location.pathname).toBe('/people'))
   }, 10_000)
 

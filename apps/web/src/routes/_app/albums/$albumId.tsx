@@ -21,6 +21,7 @@ import { EditSmartAlbumDialog } from '@/components/albums/smart-album-dialog'
 import { useAlbumActions } from '@/components/albums/use-album-actions'
 import { useAlbumCover } from '@/components/albums/use-album-cover'
 import { AssetGrid, type AssetPages } from '@/components/grid/asset-grid'
+import { IconLink } from '@/components/icon-button'
 import { LoadError } from '@/components/load-error'
 import { MediaUrlsContext } from '@/components/media-urls'
 import { MENU_WIDTH, MenuEntries } from '@/components/menu-entries'
@@ -38,7 +39,6 @@ import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { ContextMenuContent } from '@/components/ui/context-menu'
 import { Skeleton } from '@/components/ui/skeleton'
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { FileDropZone } from '@/components/upload/drop-zone'
 import { useAlbumOrder } from '@/hooks/use-orders'
 import { canAddTo, itemMediaUrls, pictureOf, sharedLine } from '@/lib/albums'
@@ -100,22 +100,9 @@ function AlbumPage() {
     <RevealContext value={setReveal}>
       <div className="flex flex-1 flex-col gap-4 pt-1">
         <div className="flex items-center gap-2">
-          <Tooltip>
-            <TooltipTrigger
-              render={
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  aria-label={m.album_back()}
-                  nativeButton={false}
-                  render={<Link to="/albums" />}
-                />
-              }
-            >
-              <ChevronLeftIcon />
-            </TooltipTrigger>
-            <TooltipContent>{m.album_back()}</TooltipContent>
-          </Tooltip>
+          <IconLink label={m.album_back()} render={<Link to="/albums" />}>
+            <ChevronLeftIcon />
+          </IconLink>
           {album && <AlbumHeading album={album} onGone={() => void navigate({ to: '/albums' })} />}
         </div>
         {album?.criteriaGone && <CriteriaGone album={album} />}

@@ -21,6 +21,7 @@ import { focusTile } from '@/components/grid/focus-tile'
 import { timelineShortcuts } from '@/components/grid/grid-shortcuts'
 import { TileContextMenu } from '@/components/grid/tile-context-menu'
 import { useTileDrag } from '@/components/grid/use-tile-drag'
+import { IconButton } from '@/components/icon-button'
 import { usePersonPhotos } from '@/components/people/use-person-photos'
 import { AssetMenu } from '@/components/selection/asset-menu'
 import { GridSelectionBar } from '@/components/selection/grid-selection-bar'
@@ -29,7 +30,6 @@ import { GridSlideshow } from '@/components/slideshow/grid-slideshow'
 import { Alert, AlertAction, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { SelectAllContext, useSelectAllKey } from '@/hooks/use-select-all'
 import { useSelection } from '@/hooks/use-selection'
 import { useShortcutsOf } from '@/hooks/use-shortcuts'
@@ -932,27 +932,18 @@ function MonthPick({
     ? m.timeline_deselect_month({ month: formatMonth(month) })
     : m.timeline_select_month({ month: formatMonth(month) })
   return (
-    <Tooltip>
-      <TooltipTrigger
-        render={
-          <Button
-            variant="ghost"
-            size="icon"
-            aria-label={label}
-            aria-pressed={all}
-            disabled={count === 0}
-            onClick={onPick}
-            className={cn(
-              'shrink-0 rounded-full text-muted-foreground opacity-0 group-hover/month:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100',
-              (active || all) && 'opacity-100',
-              all && 'text-primary',
-            )}
-          />
-        }
-      >
-        {all ? <CircleCheckIcon /> : <CircleIcon />}
-      </TooltipTrigger>
-      <TooltipContent>{label}</TooltipContent>
-    </Tooltip>
+    <IconButton
+      label={label}
+      aria-pressed={all}
+      disabled={count === 0}
+      onClick={onPick}
+      className={cn(
+        'shrink-0 rounded-full text-muted-foreground opacity-0 group-hover/month:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100',
+        (active || all) && 'opacity-100',
+        all && 'text-primary',
+      )}
+    >
+      {all ? <CircleCheckIcon /> : <CircleIcon />}
+    </IconButton>
   )
 }

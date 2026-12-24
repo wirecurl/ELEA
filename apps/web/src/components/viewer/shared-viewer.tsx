@@ -1,11 +1,10 @@
 import { cn } from 'cn'
 import { DownloadIcon, PlayIcon } from 'lucide-react'
 
+import { IconLink } from '@/components/icon-button'
 import { useMediaUrls } from '@/components/media-urls'
 import type { SlideshowOf } from '@/components/slideshow/slides'
 import { useSlideshow } from '@/components/slideshow/use-slideshow'
-import { buttonVariants } from '@/components/ui/button'
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import type { PublicAsset } from '@/lib/api/schema.gen'
 import { formatWallClock } from '@/lib/format'
 import { isShortcut } from '@/lib/shortcuts'
@@ -110,21 +109,14 @@ export function SharedViewer({
             <PlayIcon />
           </ToolbarButton>
           {download !== undefined && asset && (
-            <Tooltip>
-              <TooltipTrigger
-                render={
-                  <a
-                    href={download}
-                    download
-                    aria-label={m.viewer_download()}
-                    className={cn(buttonVariants({ variant: 'ghost', size: 'icon-lg' }), TOOLBAR_BUTTON, GLASS)}
-                  />
-                }
-              >
-                <DownloadIcon />
-              </TooltipTrigger>
-              <TooltipContent>{m.viewer_download()}</TooltipContent>
-            </Tooltip>
+            <IconLink
+              size="icon-lg"
+              label={m.viewer_download()}
+              render={<a href={download} download />}
+              className={cn(TOOLBAR_BUTTON, GLASS)}
+            >
+              <DownloadIcon />
+            </IconLink>
           )}
           {slideshow.dialog}
         </div>

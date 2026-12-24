@@ -119,7 +119,7 @@ describe('a memory', () => {
     expect(
       await screen.findByText(`${formatDay('2023-12-23')} · ${m.timeline_count({ count: 3, shown: '3' })}`),
     ).toBeTruthy()
-    await user.click(screen.getByRole('button', { name: m.memory_back() }))
+    await user.click(screen.getByRole('link', { name: m.memory_back() }))
     await waitFor(() => expect(router.state.location.pathname).toBe('/'))
     expect(router.state.location.search).toEqual({ scope: 'personal' })
   })

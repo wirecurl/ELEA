@@ -2,8 +2,8 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { CircleUserIcon, ImportIcon, KeyboardIcon, LogOutIcon, SettingsIcon } from 'lucide-react'
 
+import { IconButton } from '@/components/icon-button'
 import { PreferencesGroups } from '@/components/preferences'
-import { Button } from '@/components/ui/button'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -39,9 +39,7 @@ export function UserMenu({ me }: { me: Me }) {
 
   return (
     <DropdownMenu>
-      <DropdownMenuTrigger
-        render={<Button variant="ghost" size="icon-lg" className="rounded-full" aria-label={m.user_menu_label()} />}
-      >
+      <DropdownMenuTrigger render={<IconButton size="icon-lg" className="rounded-full" label={m.user_menu_label()} />}>
         <span
           aria-hidden
           className="flex size-9 items-center justify-center rounded-full bg-primary/15 text-sm font-semibold text-primary"

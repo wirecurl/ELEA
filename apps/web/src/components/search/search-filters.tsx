@@ -6,6 +6,7 @@ import { useState } from 'react'
 import { de, enUS } from 'react-day-picker/locale'
 
 import { CreateSmartAlbumDialog } from '@/components/albums/smart-album-dialog'
+import { IconButton } from '@/components/icon-button'
 import { KindToggle } from '@/components/kind-toggle'
 import { PeopleFilter } from '@/components/search/people-filter'
 import { ScopeSwitch } from '@/components/timeline/scope-switch'
@@ -163,15 +164,15 @@ export function SearchFilters({ search }: { search: SearchOf }) {
           </PopoverContent>
         </Popover>
         {dates && (
-          <Button
+          <IconButton
             variant="secondary"
             size="icon-sm"
             className="rounded-l-none border-l border-background"
-            aria-label={m.search_remove_filter({ filter: dates })}
+            label={m.search_remove_filter({ filter: dates })}
             onClick={() => set({ from: undefined, to: undefined })}
           >
             <XIcon />
-          </Button>
+          </IconButton>
         )}
       </div>
       {filtered && (

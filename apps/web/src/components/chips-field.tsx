@@ -2,8 +2,8 @@ import { Combobox as ComboboxPrimitive } from '@base-ui/react'
 import { cn } from 'cn'
 import { UsersIcon, XIcon } from 'lucide-react'
 
+import { IconButton } from '@/components/icon-button'
 import { Face } from '@/components/people/face'
-import { Button } from '@/components/ui/button'
 import {
   Combobox,
   ComboboxChip,
@@ -83,8 +83,7 @@ export function ChipsField<Value extends string | number>({
             {option.faceId !== undefined && <Face id={option.faceId} className="size-4.5" />}
             <span className="max-w-40 truncate">{option.label}</span>
             <ComboboxPrimitive.ChipRemove
-              render={<Button variant="ghost" size="icon-xs" />}
-              aria-label={m.search_remove_filter({ filter: option.label })}
+              render={<IconButton size="icon-xs" label={m.search_remove_filter({ filter: option.label })} />}
               className="-ml-1 opacity-50 hover:opacity-100"
             >
               <XIcon />

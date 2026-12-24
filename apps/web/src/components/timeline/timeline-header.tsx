@@ -2,9 +2,8 @@ import { cn } from 'cn'
 import { ZoomInIcon, ZoomOutIcon } from 'lucide-react'
 import { type ReactNode, useSyncExternalStore } from 'react'
 
+import { IconButton } from '@/components/icon-button'
 import { SortMenu } from '@/components/sort-menu'
-import { Button } from '@/components/ui/button'
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { useTimelineOrder } from '@/hooks/use-orders'
 import type { TimelineBucket } from '@/lib/api/schema.gen'
 import { formatMonth } from '@/lib/format'
@@ -125,13 +124,8 @@ function ZoomButton({
   children: ReactNode
 }) {
   return (
-    <Tooltip>
-      <TooltipTrigger
-        render={<Button variant="ghost" size="icon" aria-label={label} disabled={disabled} onClick={onClick} />}
-      >
-        {children}
-      </TooltipTrigger>
-      <TooltipContent>{label}</TooltipContent>
-    </Tooltip>
+    <IconButton label={label} disabled={disabled} onClick={onClick}>
+      {children}
+    </IconButton>
   )
 }

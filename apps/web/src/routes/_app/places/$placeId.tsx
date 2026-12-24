@@ -2,10 +2,9 @@ import { useQuery } from '@tanstack/react-query'
 import { createFileRoute, Link } from '@tanstack/react-router'
 import { ChevronLeftIcon, MapPinIcon } from 'lucide-react'
 
+import { IconLink } from '@/components/icon-button'
 import { PagePlaceholder } from '@/components/page-placeholder'
 import { TimelinePage } from '@/components/timeline/timeline-page'
-import { Button } from '@/components/ui/button'
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { placesQuery } from '@/lib/api/endpoints'
 import { formatCity, formatCount, formatPlaceArea } from '@/lib/format'
 import { backToPlaces } from '@/lib/places-map'
@@ -29,22 +28,9 @@ function PlacePage() {
   return (
     <div className="flex flex-1 flex-col gap-2 pt-1">
       <div className="flex items-center gap-2">
-        <Tooltip>
-          <TooltipTrigger
-            render={
-              <Button
-                variant="ghost"
-                size="icon"
-                aria-label={m.place_back()}
-                nativeButton={false}
-                render={<Link to="/places" search={backToPlaces(scope)} />}
-              />
-            }
-          >
-            <ChevronLeftIcon />
-          </TooltipTrigger>
-          <TooltipContent>{m.place_back()}</TooltipContent>
-        </Tooltip>
+        <IconLink label={m.place_back()} render={<Link to="/places" search={backToPlaces(scope)} />}>
+          <ChevronLeftIcon />
+        </IconLink>
         {summary && (
           <div className="min-w-0 flex-1">
             <h2 className="truncate text-headline">{formatCity(summary.place)}</h2>

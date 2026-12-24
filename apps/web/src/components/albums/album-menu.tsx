@@ -1,6 +1,6 @@
 import { EllipsisIcon } from 'lucide-react'
 
-import { Button } from '@/components/ui/button'
+import { IconButton } from '@/components/icon-button'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -26,9 +26,7 @@ export function AlbumMenu({
 }) {
   return (
     <DropdownMenu>
-      <DropdownMenuTrigger
-        render={<Button variant="ghost" size="icon" aria-label={m.album_actions()} className={className} />}
-      >
+      <DropdownMenuTrigger render={<IconButton label={m.album_actions()} className={className} />}>
         <EllipsisIcon />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-auto">

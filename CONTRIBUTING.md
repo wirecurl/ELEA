@@ -58,6 +58,8 @@ These rules hold for every interface.
 - **Outlined chips** with a word only choose, they never do anything else. Information is text, not a button, though it
   may lead on.
 - Deleting, revoking, dialogs and "Try again" keep their words.
+- Exceptions: the bar of the viewer holds more than four, trash and info among them; the sidebar of the web and the
+  dock of the desktop have words, and "Back" on the desktop bears the title of the page it leads to.
 
 ## Web UI
 

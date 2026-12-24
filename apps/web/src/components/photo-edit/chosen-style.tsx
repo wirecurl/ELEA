@@ -1,8 +1,8 @@
 import { EllipsisIcon } from 'lucide-react'
 import type { Ref } from 'react'
 
+import { IconButton } from '@/components/icon-button'
 import { Badge } from '@/components/ui/badge'
-import { Button } from '@/components/ui/button'
 import {
   DropdownMenu,
   DropdownMenuCheckboxItem,
@@ -51,9 +51,7 @@ export function ChosenStyle({
         {!isNeutral(style.adjustments) && (
           <DropdownMenu>
             <DropdownMenuTrigger
-              render={
-                <Button variant="ghost" size="icon-sm" aria-label={m.edit_look_menu({ name })} disabled={disabled} />
-              }
+              render={<IconButton size="icon-sm" label={m.edit_look_menu({ name })} disabled={disabled} />}
             >
               <EllipsisIcon />
             </DropdownMenuTrigger>

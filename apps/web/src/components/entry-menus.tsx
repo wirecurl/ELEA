@@ -1,8 +1,8 @@
 import { EllipsisIcon } from 'lucide-react'
 import { type ReactElement, type ReactNode, type SyntheticEvent, useRef, useState } from 'react'
 
+import { IconButton } from '@/components/icon-button'
 import { MENU_WIDTH, MenuEntries } from '@/components/menu-entries'
-import { Button } from '@/components/ui/button'
 import { ContextMenu, ContextMenuContent, ContextMenuTrigger } from '@/components/ui/context-menu'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { inField, inSelectedText, isMenuKey, isTouch, openContextMenu, swallowLift } from '@/lib/context-menu'
@@ -12,7 +12,7 @@ import { entriesOf, type EntryGroups } from '@/lib/entries'
 export function EntryMenu({ label, groups, className }: { label: string; groups: EntryGroups; className?: string }) {
   return (
     <DropdownMenu>
-      <DropdownMenuTrigger render={<Button variant="ghost" size="icon" aria-label={label} className={className} />}>
+      <DropdownMenuTrigger render={<IconButton label={label} className={className} />}>
         <EllipsisIcon />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className={MENU_WIDTH}>

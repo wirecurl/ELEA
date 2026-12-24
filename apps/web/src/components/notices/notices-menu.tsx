@@ -4,6 +4,7 @@ import { BellIcon } from 'lucide-react'
 import { useRef, useState } from 'react'
 import { toast } from 'sonner'
 
+import { IconButton } from '@/components/icon-button'
 import { LoadError } from '@/components/load-error'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -85,11 +86,10 @@ export function NoticesMenu() {
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger
         render={
-          <Button
-            variant="ghost"
+          <IconButton
             size="icon-lg"
             className="relative rounded-full"
-            aria-label={unseen > 0 ? m.notices_label_unseen({ shown: formatCount(unseen) }) : m.notices_title()}
+            label={unseen > 0 ? m.notices_label_unseen({ shown: formatCount(unseen) }) : m.notices_title()}
           />
         }
       >

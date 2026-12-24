@@ -3,6 +3,7 @@ import { CheckIcon, PencilIcon, XIcon } from 'lucide-react'
 import { useEffect, useState } from 'react'
 
 import { EntryContextMenu, EntryMenu } from '@/components/entry-menus'
+import { IconButton } from '@/components/icon-button'
 import { Face } from '@/components/people/face'
 import { Button } from '@/components/ui/button'
 import type { Asset, AssetFace } from '@/lib/api/schema.gen'
@@ -125,24 +126,22 @@ function FaceRow({
       </div>
       {suggestion && (
         <>
-          <Button
+          <IconButton
             variant="outline"
-            size="icon"
             disabled={pending}
-            aria-label={m.face_yes({ name: personName(suggestion) })}
+            label={m.face_yes({ name: personName(suggestion) })}
             onClick={() => void assign(suggestion)}
           >
             <CheckIcon />
-          </Button>
-          <Button
+          </IconButton>
+          <IconButton
             variant="outline"
-            size="icon"
             disabled={pending}
-            aria-label={m.person_not_named({ name: personName(suggestion) })}
+            label={m.person_not_named({ name: personName(suggestion) })}
             onClick={() => reject(suggestion)}
           >
             <XIcon />
-          </Button>
+          </IconButton>
         </>
       )}
       <EntryMenu label={faceActionsLabel(actions, position)} groups={groups} />

@@ -5,8 +5,7 @@ import L from 'leaflet'
 import { MinusIcon, PlusIcon } from 'lucide-react'
 import { type ReactNode, useEffect, useEffectEvent, useRef, useState } from 'react'
 
-import { Button } from '@/components/ui/button'
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
+import { IconButton } from '@/components/icon-button'
 import { MAX_ZOOM, mapMoves, type MapView, MIN_ZOOM } from '@/lib/places-map'
 import { m } from '@/paraglide/messages'
 
@@ -114,22 +113,15 @@ export function MapButton({
   children: ReactNode
 }) {
   return (
-    <Tooltip>
-      <TooltipTrigger
-        render={
-          <Button
-            variant="secondary"
-            size="icon"
-            aria-label={label}
-            disabled={disabled}
-            onClick={onClick}
-            className="shadow-md"
-          />
-        }
-      >
-        {children}
-      </TooltipTrigger>
-      <TooltipContent side="left">{label}</TooltipContent>
-    </Tooltip>
+    <IconButton
+      variant="secondary"
+      label={label}
+      side="left"
+      disabled={disabled}
+      onClick={onClick}
+      className="shadow-md"
+    >
+      {children}
+    </IconButton>
   )
 }
