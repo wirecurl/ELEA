@@ -26,6 +26,7 @@ export function LightControls({ adjustments, disabled, onAdjust, onSettle }: Adj
           label={AMOUNT_NAMES[name]()}
           value={adjustments[name] ?? 0}
           {...(name === 'exposure' && EXPOSURE_RANGE)}
+          {...(name === 'evenLight' && { min: 0 })}
           disabled={disabled}
           onChange={(value) => onAdjust(withAmount(adjustments, name, value), name)}
           onSettle={onSettle}

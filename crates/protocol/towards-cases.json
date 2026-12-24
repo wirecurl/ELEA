@@ -8,5 +8,6 @@
   {"name": "the same look goes from one strength to the other", "own": {"look": {"name": "dusk", "strength": 20}}, "fitted": {"look": {"name": "dusk", "strength": 100}}, "strength": 50, "result": {"look": {"name": "dusk", "strength": 60}}},
   {"name": "another look grows from nothing", "own": {"look": {"name": "dusk", "strength": 20}}, "fitted": {"look": {"name": "ember", "strength": 80}}, "strength": 50, "result": {"look": {"name": "ember", "strength": 40}}},
   {"name": "tables tell two looks of one name apart", "own": {"look": {"name": "A film", "lut": "0000000000000000000000000000000000000000000000000000000000000000", "strength": 20}}, "fitted": {"look": {"name": "A film", "lut": "1111111111111111111111111111111111111111111111111111111111111111", "strength": 100}}, "strength": 50, "result": {"look": {"name": "A film", "lut": "1111111111111111111111111111111111111111111111111111111111111111", "strength": 50}}},
-  {"name": "a look the style does not have goes at once", "own": {"exposure": 1, "look": {"name": "dusk", "strength": 20}}, "fitted": {"exposure": 1, "contrast": 10}, "strength": 10, "result": {"exposure": 1, "contrast": 1}}
+  {"name": "a look the style does not have goes at once", "own": {"exposure": 1, "look": {"name": "dusk", "strength": 20}}, "fitted": {"exposure": 1, "contrast": 10}, "strength": 10, "result": {"exposure": 1, "contrast": 1}},
+  {"name": "evening out light goes part of the way", "own": {"evenLight": 20}, "fitted": {"evenLight": 60, "contrast": 10}, "strength": 50, "result": {"evenLight": 40, "contrast": 5}}
 ]

@@ -7,8 +7,8 @@ import { CURVE_END } from '@/lib/color/curve'
  * protocol crate (`adjustments.rs`).
  */
 
-/** The sliders that are a number of their own, exposure in stops and the others from -100 to 100. */
-export const LIGHT = ['exposure', 'contrast', 'highlights', 'shadows', 'whites', 'blacks'] as const
+/** The sliders that are a number of their own: exposure in stops, even light from 0 to 100, the others from -100. */
+export const LIGHT = ['exposure', 'contrast', 'highlights', 'shadows', 'whites', 'blacks', 'evenLight'] as const
 export const COLOUR = ['temperature', 'tint', 'vibrance', 'saturation'] as const
 export type Amount = (typeof LIGHT)[number] | (typeof COLOUR)[number]
 export const MAX_EXPOSURE = 5
@@ -114,15 +114,16 @@ function mapped<Name extends string, T>(
 export const isOnlyLook = ({ look, ...rest }: Adjustments): boolean => look !== undefined && isNeutral(rest)
 
 /**
- * Settings as a style for a photo that has `current`. They replace its light and colour, except that exposure and white
- * balance, which are right for that one photo, stay where the style has none of its own. A style that is nothing but a
+ * Settings as a style for a photo that has `current`. They replace its light and colour, except that exposure, even
+ * light and white balance, which are right for that one photo, stay where the style has none of its own. A style that is nothing but a
  * look replaces only the look.
  */
 export function styled(settings: Adjustments, current: Adjustments): Adjustments {
   if (isOnlyLook(settings)) return tidy({ ...current, look: settings.look })
   const exposure = settings.exposure || current.exposure
+  const evenLight = settings.evenLight || current.evenLight
   const { temperature, tint } = settings.temperature || settings.tint ? settings : current
-  return tidy({ ...settings, exposure, temperature, tint })
+  return tidy({ ...settings, exposure, evenLight, temperature, tint })
 }
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
@@ -224,6 +225,7 @@ const curvePoints: Check = (value) =>
 const settingsFields = fields({
   ...all([...LIGHT, ...COLOUR], amount),
   exposure: between(-MAX_EXPOSURE, MAX_EXPOSURE),
+  evenLight: between(0, MAX_AMOUNT),
   curves: fields(all(CURVES, curvePoints)),
   ranges: fields(all(RANGES, fields(all(['hue', 'saturation', 'luminance'], amount)))),
   grading: fields({

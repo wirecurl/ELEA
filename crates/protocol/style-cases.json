@@ -1,5 +1,7 @@
 [
   {"name": "exposure and white balance of the photo stay", "settings": {"contrast": -10, "saturation": 15}, "current": {"exposure": 1, "temperature": 10, "tint": -5, "contrast": 20, "vibrance": 5, "look": {"name": "ember", "strength": 60}}, "result": {"exposure": 1, "temperature": 10, "tint": -5, "contrast": -10, "saturation": 15}},
   {"name": "those of the style win, white balance as one", "settings": {"exposure": -0.5, "tint": 8}, "current": {"exposure": 1, "temperature": 10, "tint": -5, "contrast": 20, "vibrance": 5, "look": {"name": "ember", "strength": 60}}, "result": {"exposure": -0.5, "tint": 8}},
-  {"name": "nothing but a look changes nothing but the look", "settings": {"look": {"name": "silver", "strength": 80}}, "current": {"exposure": 1, "temperature": 10, "tint": -5, "contrast": 20, "vibrance": 5, "look": {"name": "ember", "strength": 60}}, "result": {"exposure": 1, "temperature": 10, "tint": -5, "contrast": 20, "vibrance": 5, "look": {"name": "silver", "strength": 80}}}
+  {"name": "nothing but a look changes nothing but the look", "settings": {"look": {"name": "silver", "strength": 80}}, "current": {"exposure": 1, "temperature": 10, "tint": -5, "contrast": 20, "vibrance": 5, "look": {"name": "ember", "strength": 60}}, "result": {"exposure": 1, "temperature": 10, "tint": -5, "contrast": 20, "vibrance": 5, "look": {"name": "silver", "strength": 80}}},
+  {"name": "light that is evened out stays", "settings": {"contrast": -10}, "current": {"shadows": 5, "evenLight": 40}, "result": {"contrast": -10, "evenLight": 40}},
+  {"name": "how far a style evens it out wins", "settings": {"evenLight": 20}, "current": {"evenLight": 40}, "result": {"evenLight": 20}}
 ]

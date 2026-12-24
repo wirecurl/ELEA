@@ -5,7 +5,7 @@ import { isNeutral } from '@/lib/adjustments'
 import type { PhotoEdit } from '@/lib/api/schema.gen'
 import { SMALL_LUT_SIZE } from '@/lib/color/lut'
 import { requestLut } from '@/lib/color/luts'
-import { cutPicture, paint } from '@/lib/color/painter'
+import { paintCut } from '@/lib/color/painter'
 import { draftOf } from '@/lib/photo-edit'
 
 import type { PreviewSource } from './use-preview-source'
@@ -50,12 +50,12 @@ export function EditPreview({
     if (!seen || !source) return
     let current = true
     const settings: PhotoEdit = JSON.parse(key)
-    const picture = cutPicture(source.picture, draftOf(settings, source.size), source.size, side)
     const draw = async () => {
       const { adjustments } = settings
       const plain = !adjustments || isNeutral(adjustments)
       const lut = plain ? undefined : await requestLut(adjustments, SMALL_LUT_SIZE, 'previews')
-      if (current && canvas.current && picture && (plain || lut)) paint(canvas.current, picture, lut)
+      if (!current || !canvas.current || !(plain || lut)) return
+      paintCut(canvas.current, source.picture, draftOf(settings, source.size), source.size, side, lut)
     }
     void draw()
     return () => {

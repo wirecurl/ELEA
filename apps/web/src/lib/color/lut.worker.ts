@@ -1,5 +1,6 @@
 import { type Cube, readCube } from './cube'
 import { develop } from './develop'
+import { evenOf } from './even'
 import { sample } from './lut'
 import type { LutAnswer, LutRequest } from './luts'
 
@@ -23,7 +24,7 @@ function tableOf(hash: string): Promise<Cube | undefined> {
 addEventListener('message', async ({ data: { id, adjustments, size } }: MessageEvent<LutRequest>) => {
   const hash = adjustments.look?.lut
   const pixel = develop(adjustments, hash === undefined ? undefined : await tableOf(hash))
-  const lut = pixel && sample(pixel, size)
+  const lut = pixel && { ...sample(pixel, size), even: evenOf(adjustments) }
   const answer: LutAnswer = { id, lut }
   postMessage(answer, { transfer: lut ? [lut.shaper.buffer, lut.values.buffer] : [] })
 })

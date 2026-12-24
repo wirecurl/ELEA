@@ -1,6 +1,8 @@
 import { cropOf, type Draft, photoMatrix, type Size } from '@/lib/photo-edit'
 
-import { drawThrough, type Lut, SHAPER } from './lut'
+import { BLACK, DEEP, drawPicture, FADE, HIGH, HOLD, LIFT, lightMap, type LightMap, MIDDLE, RELIEF } from './even'
+import { type Lut, SHAPER } from './lut'
+import { SRGB_LUMINANCE } from './space'
 
 /** Draws a photo through the table of its settings into a canvas of its own. */
 export interface Painter {
@@ -22,7 +24,7 @@ void main() {
   gl_Position = vec4(gl_VertexID == 1 ? 3.0 : -1.0, gl_VertexID == 2 ? 3.0 : -1.0, 0.0, 1.0);
 }`
 
-/** The same lookup as `drawThrough`. */
+/** The same as `drawPicture`. */
 const FRAGMENT = `#version 300 es
 precision highp float;
 precision highp int;
@@ -31,6 +33,9 @@ precision highp sampler3D;
 uniform sampler2D photo;
 uniform sampler2D shaper;
 uniform sampler3D table;
+uniform sampler2D map;
+// How far light is evened out, and the exposure.
+uniform vec2 even;
 out vec4 result;
 
 float shape(float channel) {
@@ -41,9 +46,44 @@ float shape(float channel) {
   return mix(low, high, place - float(index));
 }
 
+vec3 decode(vec3 color) {
+  return mix(pow((color + 0.055) / 1.055, vec3(2.4)), color / 12.92, lessThanEqual(color, vec3(0.04045)));
+}
+
+vec3 encode(vec3 light) {
+  return mix(1.055 * pow(light, vec3(1.0 / 2.4)) - 0.055, light * 12.92, lessThanEqual(light, vec3(0.0031308)));
+}
+
+vec3 cellAt(ivec2 at) {
+  ivec2 cells = textureSize(map, 0);
+  vec2 place = (vec2(at) + 0.5) / vec2(textureSize(photo, 0)) * vec2(cells) - 0.5;
+  place = clamp(place, vec2(0), vec2(cells - 1));
+  ivec2 first = ivec2(place);
+  ivec2 second = min(first + 1, cells - 1);
+  vec2 part = place - vec2(first);
+  vec3 above = mix(texelFetch(map, first, 0).rgb, texelFetch(map, ivec2(second.x, first.y), 0).rgb, part.x);
+  vec3 below = mix(texelFetch(map, ivec2(first.x, second.y), 0).rgb, texelFetch(map, second, 0).rgb, part.x);
+  return mix(above, below, part.y);
+}
+
+vec3 evened(vec3 color, ivec2 at) {
+  vec3 light = decode(color);
+  vec3 cell = cellAt(at);
+  float own = log2(dot(light, vec3(${SRGB_LUMINANCE.join()})) + float(${BLACK})) - float(${MIDDLE});
+  float area = cell.x * own + cell.y;
+  float seen = area + even.y;
+  float lift = float(${LIFT}) * smoothstep(0.0, float(${DEEP}), -seen)
+    * (1.0 - smoothstep(float(${DEEP}), float(${DEEP + FADE}), -seen));
+  float shown = (lift + float(${RELIEF}) * clamp(own - area, -1.5, 1.5)) * (1.0 - cell.z);
+  float gain = exp2(even.x * (shown - float(${HOLD}) * smoothstep(0.0, float(${HIGH}), seen)));
+  float most = min(max(light.r, max(light.g, light.b)) * exp2(even.y), 1.0);
+  return encode(min(light * gain / (1.0 + most * (gain - 1.0)), 1.0));
+}
+
 void main() {
-  int height = textureSize(photo, 0).y;
-  vec3 pixel = texelFetch(photo, ivec2(int(gl_FragCoord.x), height - 1 - int(gl_FragCoord.y)), 0).rgb;
+  ivec2 at = ivec2(int(gl_FragCoord.x), textureSize(photo, 0).y - 1 - int(gl_FragCoord.y));
+  vec3 pixel = texelFetch(photo, at, 0).rgb;
+  if (even.x > 0.0) pixel = evened(pixel, at);
   int size = textureSize(table, 0).x;
   vec3 place = vec3(shape(pixel.r), shape(pixel.g), shape(pixel.b)) * float(size - 1);
   ivec3 start = min(ivec3(place), ivec3(size - 2));
@@ -98,6 +138,7 @@ function hardPainter(image: HTMLImageElement): Painter | undefined {
     [0, 'photo', gl.TEXTURE_2D],
     [1, 'shaper', gl.TEXTURE_2D],
     [2, 'table', gl.TEXTURE_3D],
+    [3, 'map', gl.TEXTURE_2D],
   ] as const) {
     gl.uniform1i(gl.getUniformLocation(program, name), unit)
     gl.activeTexture(gl.TEXTURE0 + unit)
@@ -109,9 +150,21 @@ function hardPainter(image: HTMLImageElement): Painter | undefined {
   }
   gl.activeTexture(gl.TEXTURE0)
   gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, image)
+  const evenPlace = gl.getUniformLocation(program, 'even')
+  let isMapped = false
+  const bringMap = () => {
+    const picture = smallPicture(image, Infinity)
+    if (!picture) return
+    const map = lightMap(picture)
+    gl.activeTexture(gl.TEXTURE3)
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB32F, map.width, map.height, 0, gl.RGB, gl.FLOAT, map.cells)
+    isMapped = true
+  }
   return {
     canvas,
-    draw: ({ size, shaper, values }) => {
+    draw: ({ even, size, shaper, values }) => {
+      if (even && !isMapped) bringMap()
+      gl.uniform2f(evenPlace, isMapped && even ? even.amount : 0, even?.exposure ?? 0)
       gl.activeTexture(gl.TEXTURE1)
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.R32F, shaper.length, 1, 0, gl.RED, gl.FLOAT, shaper)
       gl.activeTexture(gl.TEXTURE2)
@@ -126,14 +179,17 @@ function hardPainter(image: HTMLImageElement): Painter | undefined {
 /** A photo in at most `pixels` pixels. */
 export function shrunk(image: HTMLImageElement, pixels: number): HTMLCanvasElement {
   const { naturalWidth: width, naturalHeight: height } = image
-  const scale = Math.min(1, Math.sqrt(pixels / (width * height)))
+  return scaled(image, { width, height }, Math.min(1, Math.sqrt(pixels / (width * height))))
+}
+
+function scaled(source: CanvasImageSource, { width, height }: Size, scale: number): HTMLCanvasElement {
   const canvas = document.createElement('canvas')
   canvas.width = Math.max(1, Math.round(width * scale))
   canvas.height = Math.max(1, Math.round(height * scale))
   const context = canvas.getContext('2d', { willReadFrequently: true })
   if (context) {
     context.imageSmoothingQuality = 'high'
-    context.drawImage(image, 0, 0, canvas.width, canvas.height)
+    context.drawImage(source, 0, 0, canvas.width, canvas.height)
   }
   return canvas
 }
@@ -167,16 +223,53 @@ export function cut(
   return canvas
 }
 
-/** The same as pixels. */
-export function cutPicture(source: HTMLCanvasElement, draft: Draft, size: Size, side: number): ImageData | undefined {
-  const canvas = cut(source, draft, size, side, { willReadFrequently: true })
-  return canvas && pixelsOfCanvas(canvas)
+/** The maps of what previews are drawn from, each for many of them. */
+const maps = new WeakMap<HTMLCanvasElement, LightMap>()
+
+/** Draws what `cut` makes of `source` into a canvas, which takes its size, through a table if there is one. */
+export function paintCut(
+  canvas: HTMLCanvasElement,
+  source: HTMLCanvasElement,
+  draft: Draft,
+  size: Size,
+  side: number,
+  lut?: Lut,
+): void {
+  // Light is evened out by what is where in the whole photo, so this is drawn before it is cut.
+  const whole = lut?.even && paintedWhole(source, draft, size, side, lut)
+  const part = cut(whole ?? source, draft, size, side, { willReadFrequently: true })
+  const picture = part && pixelsOfCanvas(part)
+  if (picture) paint(canvas, picture, whole ? undefined : lut)
+}
+
+/** The whole photo in `source` through a table, no larger than a cut of it with a longer side of `side` pixels needs. */
+function paintedWhole(
+  source: HTMLCanvasElement,
+  draft: Draft,
+  size: Size,
+  side: number,
+  lut: Lut,
+): HTMLCanvasElement | undefined {
+  const crop = cropOf(draft, size)
+  const wanted = (side * size.width) / Math.max(crop.width, crop.height) / source.width
+  const canvas = scaled(source, source, Math.min(1, wanted))
+  const picture = pixelsOfCanvas(canvas)
+  const map = maps.get(source) ?? mapOfCanvas(source)
+  if (!picture || !map) return undefined
+  maps.set(source, map)
+  paint(canvas, picture, lut, map)
+  return canvas
+}
+
+function mapOfCanvas(canvas: HTMLCanvasElement): LightMap | undefined {
+  const picture = pixelsOfCanvas(canvas)
+  return picture && lightMap(picture)
 }
 
 /** Draws a picture into a canvas, which takes the picture's size, through a table if there is one. */
-export function paint(canvas: HTMLCanvasElement, picture: ImageData, lut?: Lut): void {
+function paint(canvas: HTMLCanvasElement, picture: ImageData, lut?: Lut, map?: LightMap): void {
   const drawn = new ImageData(new Uint8ClampedArray(picture.data), picture.width, picture.height)
-  if (lut) drawThrough(lut, drawn.data)
+  if (lut) drawPicture(lut, drawn, map)
   canvas.width = picture.width
   canvas.height = picture.height
   canvas.getContext('2d')?.putImageData(drawn, 0, 0)
@@ -186,5 +279,10 @@ function softPainter(image: HTMLImageElement): Painter | undefined {
   const picture = smallPicture(image, SOFT_PIXELS)
   if (!picture) return undefined
   const canvas = document.createElement('canvas')
-  return { canvas, draw: (lut) => paint(canvas, picture, lut), dispose: () => {} }
+  let map: LightMap | undefined
+  const draw = (lut: Lut) => {
+    if (lut.even) map ??= lightMap(picture)
+    paint(canvas, picture, lut, map)
+  }
+  return { canvas, draw, dispose: () => {} }
 }

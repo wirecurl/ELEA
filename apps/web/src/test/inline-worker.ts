@@ -1,4 +1,5 @@
 import { develop } from '@/lib/color/develop'
+import { evenOf } from '@/lib/color/even'
 import { sample } from '@/lib/color/lut'
 import type { LutAnswer, LutRequest } from '@/lib/color/luts'
 import { thumbhashBlobUrl } from '@/lib/thumbhash'
@@ -20,5 +21,5 @@ const thumbhashes = ({ id, hashes }: { id: number; hashes: string[] }) => ({ id,
 /** Imported looks have no table here. */
 function lut({ id, adjustments }: LutRequest): LutAnswer {
   const pixel = develop(adjustments)
-  return { id, lut: pixel && sample(pixel, 2) }
+  return { id, lut: pixel && { ...sample(pixel, 2), even: evenOf(adjustments) } }
 }

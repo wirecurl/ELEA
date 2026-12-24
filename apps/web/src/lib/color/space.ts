@@ -19,7 +19,7 @@ export const WORKING_TO_CONES: Matrix = [
 ]
 /** The light each channel adds. */
 const WORKING_LUMINANCE: Rgb = [0.268321843578572, 0.7151152566617912, 0.016562899759636852]
-const SRGB_LUMINANCE: Rgb = [0.21263900587151036, 0.7151686787677559, 0.07219231536073371]
+export const SRGB_LUMINANCE: Rgb = [0.21263900587151036, 0.7151686787677559, 0.07219231536073371]
 
 export const dot = (a: Rgb, b: Rgb): number => a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 

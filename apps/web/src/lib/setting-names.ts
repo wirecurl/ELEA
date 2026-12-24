@@ -9,6 +9,7 @@ export const AMOUNT_NAMES: Record<Amount, () => string> = {
   shadows: m.edit_shadows,
   whites: m.edit_whites,
   blacks: m.edit_blacks,
+  evenLight: m.edit_even_light,
   temperature: m.edit_temperature,
   tint: m.edit_tint,
   vibrance: m.edit_vibrance,

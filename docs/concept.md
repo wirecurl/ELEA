@@ -459,18 +459,24 @@ be changed by hand, with built-in looks and with presets, those of Lightroom inc
 
 ### Light and colour
 
-- **Settings:** exposure, contrast, highlights, shadows, whites, blacks, temperature, tint, vibrance, saturation, a
-  curve for all channels and one for each, hue, saturation and luminance of eight colour ranges, grading of shadows,
-  midtones, highlights and everything, and a look with a strength. What is neutral is left out, so an edit made before
-  these existed means what it did.
-- **One definition:** all of them say what happens to a pixel by its colour alone. `crates/color` defines that function
-  and samples it into one table, 65 steps a side with a curve in front that puts the steps where the function bends.
-  The server, and every client on its graphics card, only look pixels up in such a table, so they need no colour
+- **Settings:** exposure, contrast, highlights, shadows, whites, blacks, even light, temperature, tint, vibrance,
+  saturation, a curve for all channels and one for each, hue, saturation and luminance of eight colour ranges, grading
+  of shadows, midtones, highlights and everything, and a look with a strength. What is neutral is left out, so an edit
+  made before these existed means what it did.
+- **One definition:** all but even light say what happens to a pixel by its colour alone. `crates/color` defines that
+  function and samples it into one table, 65 steps a side with a curve in front that puts the steps where the function
+  bends. The server, and every client on its graphics card, only look pixels up in such a table, so they need no colour
   mathematics while they draw, and a look costs no more than a slider.
 - **Colour space:** the numbers are linear light with the primaries of ProPhoto RGB and the white of D65, wide enough
   for Display P3. Exposure and white balance multiply light, and what rises above white is rolled off. Tone bends one
   curve that keeps hues; ranges, vibrance, saturation and grading work in Oklab, where grey stays grey. The result is
   brought back into the space of the photo, a wide one stays wide.
+- **Even light** brightens dark areas and darkens bright ones, which goes by the place of a pixel and comes before the
+  table. A map of at most 256 cells a side tells how bright the area around each place is, sharp at edges, so no light
+  bleeds around a person. A dark area without any differences in it, such as an outline against the sky or a night,
+  stays dark. The map is of the whole photo, so a crop changes nothing in it, and the light is the same in every size.
+  It is off unless someone moves its slider: no style and no correction chooses it. `even-cases.json` holds a picture
+  and what becomes of it.
 - **How exact the table is:** 99 % of all colours are less than 0.2 hundredths of the Oklab scale from the function
   itself. Only strong brightening of dark photos reaches 1.1, up to one of 255 steps in greys. Gradients as in skies
   show no steps that the photo does not have.

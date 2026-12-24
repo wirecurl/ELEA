@@ -50,6 +50,7 @@ describe('settings', () => {
     ]
     const everything = {
       exposure: -5,
+      evenLight: 100,
       saturation: 100,
       curves: { master: ends },
       ranges: { aqua: { hue: -100, luminance: 3 } },
@@ -63,6 +64,7 @@ describe('settings', () => {
       [],
       'deep',
       { exposure: 5.1 },
+      { evenLight: -1 },
       { contrast: '20' },
       { contrast: NaN },
       { toString: 1 },
