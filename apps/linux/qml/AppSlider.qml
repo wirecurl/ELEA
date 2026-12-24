@@ -38,7 +38,7 @@ Slider {
         width: root.availableWidth
         height: root.track.length > 0 ? 6 : 4
         radius: height / 2
-        color: Qt.rgba(1, 1, 1, 0.22)
+        color: Theme.track
 
         Rectangle {
             anchors.fill: parent

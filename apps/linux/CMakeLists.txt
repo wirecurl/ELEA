@@ -141,6 +141,17 @@ qt_add_qml_module(eleaui
         qml/AppMenuSeparator.qml
         qml/AppSettings.qml
         qml/AppSlider.qml
+        qml/AppBusyIndicator.qml
+        qml/AppComboBox.qml
+        qml/AppRadioButton.qml
+        qml/AppSpinBox.qml
+        qml/AppSwitch.qml
+        qml/AppTextField.qml
+        qml/ChoiceRow.qml
+        qml/FieldGround.qml
+        qml/RadioMark.qml
+        qml/RaisedPanel.qml
+        qml/TextMenu.qml
         qml/Avatar.qml
         qml/SignInView.qml
         qml/Theme.qml

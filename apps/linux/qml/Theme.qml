@@ -10,6 +10,9 @@ QtObject {
     readonly property color control: Qt.rgba(1, 1, 1, 0.09)
     readonly property color controlHover: Qt.rgba(1, 1, 1, 0.14)
     readonly property color controlPressed: Qt.rgba(1, 1, 1, 0.2)
+    // What a slider or a switch runs in.
+    readonly property color track: Qt.rgba(1, 1, 1, 0.22)
+    readonly property color trackHover: Qt.rgba(1, 1, 1, 0.3)
     // Menus and dialogs, raised above the page.
     readonly property color surface: "#1c1c20"
     readonly property color surfaceBorder: Qt.rgba(1, 1, 1, 0.1)
