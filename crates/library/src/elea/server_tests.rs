@@ -1882,6 +1882,44 @@ fn a_photo_is_not_judged_by_a_thumbnail_that_shows_its_edit() {
 }
 
 #[test]
+fn a_tile_of_a_whole_photo_is_drawn_of_its_thumbnail_as_the_server_draws_it() {
+    let mut server = TestServer::start();
+    let anna = server.admin().clone();
+    let asset = server.upload_quarters(&anna);
+    let (library, events, directory, _secrets) = signed_in(&server, &anna, 1);
+    let key = key_of(&library, &Scope::Library, asset);
+    let tile = |library: &Library| library.image(key, ImageSize::Regular).map(|tile| tile.image);
+    tile(&library).expect("the thumbnail");
+    settle(&events);
+    server.stop();
+
+    assert_eq!(library.editor(key).expect_err("no large picture").kind(), ErrorKind::Offline);
+    server.restart();
+    let mut editor = library.editor(key).expect("the editor");
+    std::fs::remove_dir_all(paths(&directory).cache.join("media/previews")).expect("the large picture goes");
+    server.stop();
+    editor.set_amount(Setting::Exposure, -0.7);
+    editor.turn(1);
+    library.save_edit(key, &editor).expect("save");
+    let here = tile(&library).expect("drawn of the thumbnail");
+    assert_eq!((here.width, here.height), (240, 320));
+
+    editor.set_ratio(Ratio::Square);
+    library.save_edit(key, &editor).expect("save");
+    assert_eq!(tile(&library).expect_err("a part needs the large picture").kind(), ErrorKind::Offline);
+    editor.set_ratio(Ratio::Original);
+    library.save_edit(key, &editor).expect("save");
+
+    server.restart();
+    library.refresh();
+    wait_until(&events, || library.edit_summary(key).expect("edit").status == EditStatus::Ready);
+    let there = tile(&library).expect("the server's");
+    assert_eq!((there.width, there.height), (here.width, here.height));
+    let off = here.pixels.iter().zip(&there.pixels).map(|(one, other)| u64::from(one.abs_diff(*other))).sum::<u64>();
+    assert!(off / u64::try_from(here.pixels.len()).expect("a count") < 3, "it does not jump: {off}");
+}
+
+#[test]
 fn an_undo_leaves_what_someone_made_of_the_photo_since() {
     let server = TestServer::start();
     let anna = server.admin().clone();

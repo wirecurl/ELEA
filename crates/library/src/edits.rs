@@ -12,7 +12,7 @@ use elea_editing::{
     Darkroom, Development, Editor, FittingProblem, Image, Picture, Settings, Stage, Version, bounded, draw, versions,
 };
 use elea_immich::MediaSize;
-use elea_protocol::Adjustments;
+use elea_protocol::{Adjustments, CropArea};
 
 use crate::changes::{EditRequest, EditUndo};
 use crate::media::{self, MediaKind};
@@ -213,15 +213,17 @@ impl Library {
             Picture::Turned(quarters) => draw::turned(drawn()?, quarters)?,
             Picture::File => self.file_picture(source, &photo, size)?,
             Picture::Made(settings) => {
-                // Of the large picture, since a small part of the small one has few pixels.
-                let of = if source == Source::Cache { size } else { ImageSize::Full };
+                let geometry = Settings::geometry_of(Some(&settings));
+                let shows_all = geometry.crop == CropArea::WHOLE && geometry.straighten == 0.0;
+                // Of the large picture where a small part of the small one has few pixels.
+                let of = if source == Source::Cache || shows_all { size } else { ImageSize::Full };
                 let mut file = self.file_picture(source, &photo, of)?;
                 // It depends on what is where in the whole photo. All else is quicker on what is left of it.
                 let is_even = settings.adjustments().even_light != 0.0;
                 if is_even {
                     self.develop(source, &mut file, Some(&settings));
                 }
-                let mut picture = draw::cropped(file, &Settings::geometry_of(Some(&settings)))?;
+                let mut picture = draw::cropped(file, &geometry)?;
                 // As large as the server makes a thumbnail.
                 let bound = if size == ImageSize::Regular { Some(512) } else { bound(size) };
                 picture = bounded(picture, bound)?;
