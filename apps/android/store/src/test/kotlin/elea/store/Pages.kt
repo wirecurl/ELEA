@@ -185,12 +185,13 @@ internal fun told(
     criteriaGone: Boolean = false,
     cover: Int? = null,
     coverInLibrary: Boolean = false,
+    coverChosen: Boolean = false,
     thumbhash: String? = "3OcRJYB4d3h/iIeHeEh3eIhw+j3A",
     createdAt: String = "2024-06-01T00:00:00Z",
 ) = """
     {"id":"${id(number)}","name":"$name","createdAt":"$createdAt","assetCount":$count,
      "coverAssetId":${quoted(cover?.let(::id))},"coverThumbhash":${quoted(thumbhash.takeIf { cover != null })},
-     "coverInLibrary":$coverInLibrary,"owner":$owner,"role":"$role","memberCount":$members,"smart":$smart,
+     "coverInLibrary":$coverInLibrary,"coverChosen":$coverChosen,"owner":$owner,"role":"$role","memberCount":$members,"smart":$smart,
      "criteriaGone":$criteriaGone}
     """
 

@@ -982,6 +982,8 @@ not bring them, and keeps the list and the albums opened before for offline.
 - **Criteria** of a smart album are made and changed as on the web, with what they would show below them, and need the
   server. Saving sends back what the app does not know in them as it came, and names it among the criteria. An album
   whose rule has a newer version than the app knows can only be changed in the browser.
+- **The cover** is chosen from the menu of a photo, waits offline like other changes and can be left to the server
+  again.
 
 ### Corrections on Android
 

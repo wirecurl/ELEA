@@ -259,6 +259,9 @@ internal interface PhotoSource {
     /** Whether they can be taken out of what they are shown in, which is an album somebody fills by hand. */
     val takesOut: Boolean get() = view is TimelineView.Album
 
+    /** What the user can do about the photo with this [key] being the cover of what they are shown in; null for nothing. */
+    fun ofCover(key: Long): Action? = null
+
     /** What to say when there are none. */
     val absence: Absence get() = view.absence
 
@@ -598,6 +601,15 @@ internal fun PhotosPage(
                     deletion.asked = keys
                 }
 
+                view is TimelineView.Album && (action == Action.USE_AS_COVER || action == Action.RESET_COVER) -> {
+                    val chooses = action == Action.USE_AS_COVER
+                    val done = if (chooses) R.string.album_cover_chosen else R.string.album_cover_reset
+                    scope.launch {
+                        val change = AlbumChange.Cover(view.id, if (chooses) keys.single() else null)
+                        if (library.change(listOf(change))) messages.showSnackbar(resources.getString(done))
+                    }
+                }
+
                 view is TimelineView.Album -> {
                     scope.launch { library.change(listOf(AlbumChange.Remove(view.id, keys))) }
                 }
@@ -861,7 +873,14 @@ private fun BoxScope.Selected(
     }
 
     val offersOf = { shown: Picked ->
-        actionsFor(photos.view, shown, isMember, ofPerson = photos.person != null, takenOut = photos.takesOut)
+        actionsFor(
+            photos.view,
+            shown,
+            isMember,
+            ofPerson = photos.person != null,
+            takenOut = photos.takesOut,
+            cover = keys.singleOrNull()?.let(photos::ofCover),
+        )
     }
     val ask = { action: Action -> if (action == Action.TRASH) trashing = true else act(action) }
 

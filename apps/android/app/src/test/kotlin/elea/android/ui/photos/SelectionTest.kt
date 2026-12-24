@@ -229,6 +229,25 @@ class SelectionTest {
     }
 
     @Test
+    fun `a single photo can be the cover of the album, also one of somebody else`() {
+        fun offers(
+            picked: Picked,
+            cover: Action? = Action.USE_AS_COVER,
+        ) = actionsFor(TimelineView.Album("a"), picked, isMember = false, cover = cover).map { it.action }
+
+        val ofCover = setOf(Action.USE_AS_COVER, Action.RESET_COVER)
+        assertEquals(Action.USE_AS_COVER, offers(picked(1)).single { it in ofCover })
+        assertEquals(Action.RESET_COVER, offers(picked(1), Action.RESET_COVER).single { it in ofCover })
+        assertEquals(
+            listOf(Action.SEND, Action.USE_AS_COVER, Action.REMOVE_FROM_ALBUM, Action.SLIDESHOW),
+            offers(picked(1).copy(onlyInAlbum = 1)),
+        )
+        assertTrue("of several there is none", offers(picked(2)).none { it in ofCover })
+        assertTrue("others than the owner choose none", offers(picked(1), cover = null).none { it in ofCover })
+        assertTrue("the server does not have it", offers(picked(1, onlyOnPhone = 1)).none { it in ofCover })
+    }
+
+    @Test
     fun `on the page of a person photos can be said to show somebody else`() {
         val offers = actionsFor(TimelineView.LIBRARY, picked(2), isMember = false, ofPerson = true)
         assertEquals(

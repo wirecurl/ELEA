@@ -543,6 +543,65 @@ class OnlineAlbumsTest {
         }
 
     @Test
+    fun `the owner chooses what others added for the cover, until the server says otherwise`() =
+        test { library ->
+            sync(assets = listOf(asset(1)), albums = listOf(album(9)), entries = listOf(entry(9, 1)))
+
+            fun tell(
+                cover: Int,
+                chosen: Boolean,
+            ) = albums(
+                told(9, count = 2, role = "owner", cover = cover, coverInLibrary = cover == 1, coverChosen = chosen),
+            )
+            tell(cover = 1, chosen = false)
+            entries(ownItem(1), seenItem(2, canRemove = true))
+            library.refresh()
+            library.open()
+            val shown = library.shown()
+            val (theirs, own) =
+                shown.keys.partition { it >= ALBUM_KEYS }.let {
+                    it.first.single() to it.second.single()
+                }
+
+            suspend fun cover() = library.album()?.let { it.cover?.key to it.isCoverChosen }
+            takesChanges = false
+            assertTrue(library.change(listOf(AlbumChange.Cover(album, theirs))))
+            assertEquals(theirs to true, cover())
+            assertEquals(listOf(id(2)), store().use { Changes(it).next() }?.assetIds)
+
+            takesChanges = true
+            tell(cover = 2, chosen = true)
+            library.refresh()
+            library.status.first { it.waiting == 0 }
+            library.refresh()
+            assertEquals(theirs to true, cover())
+            library.change(listOf(AlbumChange.Cover(album, theirs)))
+            assertEquals("it is already", 0, library.status.value.waiting)
+
+            tell(cover = 1, chosen = false)
+            library.refresh()
+            assertEquals("chosen anew elsewhere", own to false, cover())
+        }
+
+    @Test
+    fun `a cover chosen elsewhere shows before the album is opened`() =
+        test { library ->
+            sync(
+                assets = listOf(asset(1), asset(3)),
+                albums = listOf(album(9)),
+                entries = listOf(entry(9, 1), entry(9, 3)),
+            )
+            albums(told(9, count = 3, role = "owner", cover = 1, coverInLibrary = true, coverChosen = true))
+            library.refresh()
+            assertEquals(library.key(1) to true, library.album()?.let { it.cover?.key to it.isCoverChosen })
+
+            albums(told(9, count = 3, role = "owner", cover = 2, coverChosen = true))
+            library.refresh()
+            val album = checkNotNull(library.album())
+            assertTrue("one of somebody else", checkNotNull(album.cover).key >= ALBUM_KEYS && album.isCoverChosen)
+        }
+
+    @Test
     fun `a list that does not come is no reason not to sync`() {
         albums(told(9, name = "Ben's", count = 1))
         test { it.refresh() }

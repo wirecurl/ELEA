@@ -263,6 +263,29 @@ class DatabaseTest {
     }
 
     @Test
+    fun `a store from before covers were chosen keeps its albums, whose covers the server picks`() {
+        Database(file, MIGRATIONS.take(12)).use { old ->
+            old.write {
+                it.insertAsset(1, PERSONAL)
+                it.execSQL("INSERT INTO albums VALUES ('${id(9)}', 'Trip', 0, 0)")
+                it.execSQL("INSERT INTO album_assets VALUES ('${id(9)}', '${id(1)}', 0, 0)")
+                it.execSQL(
+                    """
+                    INSERT INTO online_albums (id, name, created_at, role, owner, members, smart, criteria_gone, count,
+                        cover_asset_id, cover_in_library)
+                    VALUES ('${id(9)}', 'Trip', 0, 'owner', 'Anna', 1, 0, 0, 1, '${id(1)}', 1)
+                    """,
+                )
+            }
+        }
+
+        Database(file).use { database ->
+            val album = database.look(::readAlbums).single()
+            assertEquals(1L to false, album.cover?.key to album.isCoverChosen)
+        }
+    }
+
+    @Test
     fun `a store from before stacks showed once shows them so, and keeps what waits`() {
         val raw = "INSERT INTO resources (id, asset_key, role, sha256, size, camera_raw) VALUES (?, ?, ?, ?, 10, 1)"
         Database(file, MIGRATIONS.take(6)).use { old ->

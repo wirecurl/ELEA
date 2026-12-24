@@ -47,6 +47,7 @@ internal class ToldAlbum(
     val coverAssetId: String? = null,
     @Serializable(Base64Text::class) val coverThumbhash: ByteArray? = null,
     val coverInLibrary: Boolean,
+    val coverChosen: Boolean,
     val owner: User,
     val role: String,
     val memberCount: Int,
@@ -178,17 +179,18 @@ internal fun keepAlbums(
         .prepare(
             """
             INSERT INTO online_albums (id, name, created_at, role, owner, members, smart, criteria_gone, count,
-                cover_asset_id, cover_thumbhash, cover_in_library) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                cover_asset_id, cover_thumbhash, cover_in_library, cover_chosen)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT (id) DO UPDATE SET name = excluded.name, created_at = excluded.created_at,
                 role = excluded.role, owner = excluded.owner, members = excluded.members, smart = excluded.smart,
                 criteria_gone = excluded.criteria_gone, count = excluded.count,
                 cover_asset_id = excluded.cover_asset_id, cover_thumbhash = excluded.cover_thumbhash,
-                cover_in_library = excluded.cover_in_library, stale = 1
+                cover_in_library = excluded.cover_in_library, cover_chosen = excluded.cover_chosen, stale = 1
             WHERE (name, created_at, role, owner, members, smart, criteria_gone, count, cover_asset_id,
-                cover_thumbhash, cover_in_library)
+                cover_thumbhash, cover_in_library, cover_chosen)
                 IS NOT (excluded.name, excluded.created_at, excluded.role, excluded.owner, excluded.members,
                 excluded.smart, excluded.criteria_gone, excluded.count, excluded.cover_asset_id,
-                excluded.cover_thumbhash, excluded.cover_in_library)
+                excluded.cover_thumbhash, excluded.cover_in_library, excluded.cover_chosen)
             """,
         ).use { put ->
             told.forEach {
@@ -205,6 +207,7 @@ internal fun keepAlbums(
                     it.coverAssetId,
                     it.coverThumbhash,
                     it.coverInLibrary,
+                    it.coverChosen,
                 )
                 changed = changed(connection) || changed
             }

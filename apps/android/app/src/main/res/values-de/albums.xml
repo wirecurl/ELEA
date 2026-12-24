@@ -78,4 +78,9 @@
         <item quantity="one">%1$s Objekt gibt es nicht mehr, es wurde nicht zu %2$s hinzugefügt.</item>
         <item quantity="other">%1$s Objekte gibt es nicht mehr, sie wurden nicht zu %2$s hinzugefügt.</item>
     </plurals>
+    <string name="album_cover_choose">Als Titelbild des Albums verwenden</string>
+    <string name="album_cover_automatic">Titelbild automatisch wählen</string>
+    <string name="album_cover_chosen">Titelbild des Albums geändert</string>
+    <string name="refused_album_cover">Nicht geändert: Dieses Foto ist nicht mehr im Album.</string>
+    <string name="album_cover_reset">Das Titelbild wird automatisch gewählt</string>
 </resources>

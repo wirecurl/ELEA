@@ -407,4 +407,7 @@ internal val MIGRATIONS =
         ) STRICT;
         CREATE INDEX online_entries_by_asset ON online_entries (asset_id)
         """,
+        """
+        ALTER TABLE online_albums ADD COLUMN cover_chosen INTEGER NOT NULL DEFAULT 0
+        """,
     )

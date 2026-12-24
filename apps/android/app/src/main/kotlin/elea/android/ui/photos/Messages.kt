@@ -68,6 +68,7 @@ private fun RefusedChange.text(
             "album_not_found" -> R.string.refused_album_gone
             "album_forbidden" -> R.string.refused_album_forbidden
             "album_entry_forbidden" -> R.string.refused_album_entry
+            "asset_not_in_album" -> R.string.refused_album_cover
             "smart_album" -> R.string.refused_album_smart
             "asset_not_stacked" -> R.string.refused_not_stacked
             "no_raw" -> R.string.refused_no_raw

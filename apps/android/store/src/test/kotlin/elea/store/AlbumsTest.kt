@@ -166,6 +166,59 @@ class AlbumsTest {
     }
 
     @Test
+    fun `the user chooses the cover, and leaves it to the server again`() {
+        trip()
+        val (first, second) = keys(1, 2).toList()
+        change(AlbumChange.Cover(id(9), first))
+        assertEquals(first to true, albums().single().let { it.cover?.key to it.isCoverChosen })
+        change(AlbumChange.Add(id(9), keys(3)))
+        assertEquals("what is added stays behind it", first, albums().single().cover?.key)
+        assertFalse("it is already", change(AlbumChange.Cover(id(9), first)))
+
+        change(AlbumChange.Cover(id(9), null))
+        assertEquals(keys(3).single() to false, albums().single().let { it.cover?.key to it.isCoverChosen })
+        assertFalse("nobody chose one", change(AlbumChange.Cover(id(9), null)))
+        assertFalse("not in the album", change(AlbumChange.Cover(id(9), 4711)))
+        assertFalse("no such album", change(AlbumChange.Cover(id(8), second)))
+
+        assertEquals(
+            listOf(
+                """{"type":"setAlbumCover","albumId":"${id(9)}","assetId":"${id(1)}"}""",
+                """{"type":"addToAlbum","albumId":"${id(9)}","assetIds":["${id(3)}"]}""",
+                """{"type":"setAlbumCover","albumId":"${id(9)}"}""",
+            ),
+            commands().map { it.toString() },
+        )
+    }
+
+    @Test
+    fun `a chosen cover that leaves the album stands for it no more, until it is back`() {
+        trip()
+        change(AlbumChange.Cover(id(9), keys(1).single()))
+
+        fun shown() = albums().single().let { it.cover?.key to it.isCoverChosen }
+        change(AlbumChange.Remove(id(9), keys(1)))
+        assertEquals(keys(2).single() to false, shown())
+        assertFalse("nor can it be chosen", change(AlbumChange.Cover(id(9), keys(1).single())))
+        change(AlbumChange.Add(id(9), keys(1)))
+        assertEquals(keys(1).single() to true, shown())
+        changes.enqueue(Change.TRASH, keys(1))
+        assertEquals(keys(2).single() to false, shown())
+    }
+
+    @Test
+    fun `a cover the server refuses is the one before again`() {
+        trip()
+        change(AlbumChange.Cover(id(9), keys(1).single()), AlbumChange.Rename(id(9), "Lisbon"))
+        assertEquals("asset_not_in_album", changes.refused(next(), "asset_not_in_album")?.code)
+        val album = albums().single()
+        assertEquals(
+            Triple(keys(2).single(), false, "Lisbon"),
+            Triple(album.cover?.key, album.isCoverChosen, album.name),
+        )
+    }
+
+    @Test
     fun `leaves out what changes nothing`() {
         trip()
         sync(page(assets = listOf(asset(4, trashedAt = "2024-06-02T00:00:00Z"))))

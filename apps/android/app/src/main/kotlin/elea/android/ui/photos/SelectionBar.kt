@@ -135,6 +135,8 @@ internal enum class Action(
     SEND(R.drawable.lucide_share_2, R.string.action_send),
     EDIT(R.drawable.lucide_sliders_horizontal, R.string.action_edit),
     ADD_TO_ALBUM(R.drawable.lucide_square_plus, R.string.album_add_title),
+    USE_AS_COVER(R.drawable.lucide_image, R.string.album_cover_choose, onlyInMenu = true),
+    RESET_COVER(R.drawable.lucide_images, R.string.album_cover_automatic, onlyInMenu = true),
     REMOVE_FROM_ALBUM(R.drawable.lucide_image_minus, R.string.album_remove),
     NOT_THIS_PERSON(R.drawable.lucide_user_x, R.string.person_not_them),
     SOMEBODY_ELSE(R.drawable.lucide_user_pen, R.string.person_somebody_else, onlyInMenu = true),
@@ -179,7 +181,7 @@ internal data class Offer(
  * [ofPerson] when all of them are there for showing one. The server does not know what is only on the phone, so with any
  * of that among them there is only what works without it. When the photo is open [alone], its information has what
  * corrects it, and one that [isEdited] can go back to its original. Of an album photos can be [takenOut] unless it fills
- * itself.
+ * itself, and [cover] is what a single one can do for its cover.
  */
 internal fun actionsFor(
     view: TimelineView,
@@ -190,14 +192,17 @@ internal fun actionsFor(
     alone: Boolean = false,
     isEdited: Boolean = false,
     takenOut: Boolean = view is TimelineView.Album,
+    cover: Action? = null,
 ): List<Offer> {
     if (view == TimelineView.TRASH) return listOf(Offer(Action.RESTORE))
     val removal =
         Offer(Action.REMOVE_FROM_ALBUM, R.string.album_remove_forbidden.takeUnless { picked.allRemovable })
             .takeIf { takenOut }
+    val ofCover = cover?.takeIf { picked.count == 1 }?.let { Offer(it) }
     if (picked.onlyInAlbum > 0) {
         return listOfNotNull(
             Offer(Action.SEND, R.string.album_downloads_forbidden.takeUnless { picked.allSavable }),
+            ofCover,
             removal,
             Offer(Action.SLIDESHOW),
         )
@@ -224,6 +229,7 @@ internal fun actionsFor(
         Offer(Action.SEND),
         Offer(Action.EDIT).takeIf { alone && !onlyVideos },
         Offer(Action.ADD_TO_ALBUM),
+        ofCover,
         removal,
         Offer(if (picked.allArchived) Action.UNARCHIVE else Action.ARCHIVE),
         Offer(Action.TRASH),

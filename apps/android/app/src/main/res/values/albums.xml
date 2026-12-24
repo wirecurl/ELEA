@@ -78,4 +78,9 @@
         <item quantity="one">%1$s item no longer exists and was not added to %2$s.</item>
         <item quantity="other">%1$s items no longer exist and were not added to %2$s.</item>
     </plurals>
+    <string name="album_cover_choose">Use as album cover</string>
+    <string name="album_cover_automatic">Choose album cover automatically</string>
+    <string name="album_cover_chosen">Album cover changed</string>
+    <string name="refused_album_cover">Not changed: this photo is not in the album any more.</string>
+    <string name="album_cover_reset">The album cover is chosen automatically</string>
 </resources>

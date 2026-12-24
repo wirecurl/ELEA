@@ -195,6 +195,7 @@ internal fun BoxScope.ViewerBars(
                         alone = true,
                         isEdited = asset?.edit != null,
                         takenOut = photos.takesOut,
+                        cover = photos.ofCover(key),
                     )
                 ActionButtons(offers, MOST_BUTTONS) { action ->
                     if (action == Action.TRASH) trashes = true else onAction(action)

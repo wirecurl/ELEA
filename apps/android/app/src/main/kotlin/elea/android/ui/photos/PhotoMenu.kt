@@ -31,7 +31,14 @@ internal data class MenuAt(
 private val Groups =
     listOf(
         listOf(Action.SLIDESHOW),
-        listOf(Action.FAVOURITE, Action.UNFAVOURITE, Action.ADD_TO_ALBUM, Action.REMOVE_FROM_ALBUM),
+        listOf(
+            Action.FAVOURITE,
+            Action.UNFAVOURITE,
+            Action.ADD_TO_ALBUM,
+            Action.USE_AS_COVER,
+            Action.RESET_COVER,
+            Action.REMOVE_FROM_ALBUM,
+        ),
         listOf(Action.EDIT, Action.TURN_LEFT, Action.TURN_RIGHT, Action.RESET_EDIT),
         listOf(Action.CORRECT_TIME, Action.CORRECT_LOCATION, Action.NOT_THIS_PERSON, Action.SOMEBODY_ELSE),
         listOf(Action.ARCHIVE, Action.UNARCHIVE, Action.SHARE, Action.UNSHARE, Action.SEND),

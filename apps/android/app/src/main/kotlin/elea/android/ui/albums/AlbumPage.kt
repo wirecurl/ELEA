@@ -22,6 +22,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -38,6 +39,7 @@ import elea.android.ui.components.EleaIcon
 import elea.android.ui.components.Page
 import elea.android.ui.components.pageScroll
 import elea.android.ui.photos.Absence
+import elea.android.ui.photos.Action
 import elea.android.ui.photos.Notice
 import elea.android.ui.photos.PhotoSource
 import elea.android.ui.photos.Photos
@@ -87,7 +89,11 @@ fun AlbumPage(
     val problem by rememberReading(library, id)
     val status by library.status.collectAsStateWithLifecycle()
     val photos = rememberPhotos(library, TimelineView.Album(id))
-    val shown = remember(photos, album.isSmart, album.role) { AlbumPhotos(photos, album.isSmart, album.role) }
+    val chosenCover by rememberUpdatedState(album.cover?.key.takeIf { album.isCoverChosen })
+    val shown =
+        remember(photos, album.isSmart, album.role) {
+            AlbumPhotos(photos, album.isSmart, album.role, chosenCover = { chosenCover })
+        }
     val state = rememberPhotosState()
     val refresh: () -> Unit = { scope.launch { library.refresh() } }
     PhotosPage(
@@ -133,13 +139,25 @@ fun AlbumPage(
     }
 }
 
-/** The photos of an album, which can only be taken out of one that somebody fills by hand. */
+/**
+ * The photos of an album, which can only be taken out of one that somebody fills by hand. [chosenCover] tells which one
+ * its owner chose.
+ */
 private class AlbumPhotos(
     photos: Photos,
     isSmart: Boolean,
-    role: AlbumRole,
+    private val role: AlbumRole,
+    private val chosenCover: () -> Long?,
 ) : PhotoSource by photos {
     override val takesOut = !isSmart
+
+    override fun ofCover(key: Long) =
+        when {
+            role != AlbumRole.OWNER -> null
+            key == chosenCover() -> Action.RESET_COVER
+            else -> Action.USE_AS_COVER
+        }
+
     override val absence =
         when {
             isSmart -> {

@@ -45,6 +45,9 @@ internal enum class Field(
     ALBUM_NAME("album_name"),
     ALBUM_ENTRY("album_entry"),
 
+    /** Whether the asset of the change stands for the album; else the server picks one. */
+    ALBUM_COVER("album_cover"),
+
     /** Whether there is a person at all, whom some faces are given to. */
     PERSON("person"),
     PERSON_NAME("person_name"),
@@ -172,6 +175,12 @@ public sealed class AlbumChange(
         album: String,
         keys: LongArray,
     ) : Entries(album, keys, value = false)
+
+    /** Has the asset with this [key], which is in it, stand for the user's own album; null for the one that would. */
+    public class Cover(
+        override val album: String,
+        public val key: Long?,
+    ) : AlbumChange(Field.ALBUM_COVER, key != null)
 }
 
 @OptIn(ExperimentalUuidApi::class)
@@ -239,7 +248,8 @@ internal class QueuedChange(
             album?.let { put("albumId", it) }
             if (field == Field.CAPTION) put("caption", name) else name?.let { put("name", it) }
             if (field.takesOne) {
-                put("assetId", assetIds.single())
+                // Without one it is about no asset, as an album whose cover the server picks.
+                assetIds.singleOrNull()?.let { put("assetId", it) }
             } else if (assetIds.isNotEmpty()) {
                 putJsonArray("assetIds") { assetIds.forEach { add(it) } }
             }
@@ -254,6 +264,7 @@ internal class QueuedChange(
                 Field.ALBUM -> if (value) "createAlbum" else "deleteAlbum"
                 Field.ALBUM_NAME -> "renameAlbum"
                 Field.ALBUM_ENTRY -> if (value) "addToAlbum" else "removeFromAlbum"
+                Field.ALBUM_COVER -> "setAlbumCover"
                 Field.DISPLAY -> "setDisplay"
                 Field.STACK_KEY -> "setStackKey"
                 Field.CAPTION -> "setCaption"
@@ -265,7 +276,8 @@ internal class QueuedChange(
 internal const val MAX_COMMAND_ASSETS = 1000
 
 /** Whether its command is for one asset only. */
-private val Field.takesOne: Boolean get() = this == Field.STACK_KEY || this == Field.CAPTION
+private val Field.takesOne: Boolean
+    get() = this == Field.STACK_KEY || this == Field.CAPTION || this == Field.ALBUM_COVER
 
 /** The changes on their way to the server, in the order they were made. */
 internal class Changes(
@@ -378,6 +390,12 @@ internal class Changes(
                 val ids = affected(connection, change)
                 ids.chunked(MAX_COMMAND_ASSETS).forEach { insert(ids = it) }
                 return ids.isNotEmpty()
+            }
+
+            is AlbumChange.Cover -> {
+                val chosen = change.key?.let { entryId(connection, change.album, it) ?: return false }
+                if (chosen == chosenCover(connection, change.album)) return false
+                insert(ids = listOfNotNull(chosen))
             }
         }
         return true
