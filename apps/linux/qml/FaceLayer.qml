@@ -27,6 +27,7 @@ Item {
     property string held
 
     readonly property bool offered: root.onElea && root.photoViewer.active && !root.photoViewer.video
+                                    && !root.photoViewer.albumOnly
     readonly property bool canDraw: root.offered && root.canChange
     property bool named: false
     readonly property bool drawing: editor.active

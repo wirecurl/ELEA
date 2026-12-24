@@ -45,12 +45,27 @@ int Selection::count() const
     return int(m_keys.size());
 }
 
-bool Selection::allFavorite() const
+bool Selection::all(bool (Assets::*trait)(int) const) const
 {
     if (!m_assets || m_keys.isEmpty())
         return false;
-    return std::all_of(m_keys.begin(), m_keys.end(),
-                       [this](qint64 key) { return m_assets->isFavorite(m_assets->indexOfKey(key)); });
+    return std::ranges::all_of(m_keys, [this, trait](qint64 key) { return (m_assets->*trait)(m_assets->indexOfKey(key)); });
+}
+
+bool Selection::allFavorite() const
+{
+    return all(&Assets::isFavorite);
+}
+
+bool Selection::anyAlbumOnly() const
+{
+    return m_assets
+        && std::ranges::any_of(m_keys, [this](qint64 key) { return m_assets->isAlbumOnly(m_assets->indexOfKey(key)); });
+}
+
+bool Selection::allRemovable() const
+{
+    return all(&Assets::isRemovable);
 }
 
 bool Selection::contains(qint64 key) const

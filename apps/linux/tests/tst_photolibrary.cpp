@@ -158,6 +158,25 @@ private slots:
         QVERIFY(!library.noticeSettingsKnown());
     }
 
+    void saysWhatIsSpecialAboutAnAlbum()
+    {
+        elea::bridge::AlbumSummary album{};
+        album.role = elea::bridge::AlbumRole::Owner;
+        QCOMPARE(PhotoLibrary::aboutAlbum(album), QStringList());
+        // All that Immich tells.
+        album.shared = true;
+        QCOMPARE(PhotoLibrary::aboutAlbum(album), QStringList{u"Shared"_s});
+        album.members = 2;
+        album.smart = true;
+        album.lacks_criteria = true;
+        QCOMPARE(PhotoLibrary::aboutAlbum(album),
+                 (QStringList{u"Check the criteria"_s, u"Shared with 2 person(s)"_s, u"Smart album"_s}));
+        album.role = elea::bridge::AlbumRole::Viewer;
+        album.owner = "Ben %1";
+        album.lacks_criteria = false;
+        QCOMPARE(PhotoLibrary::aboutAlbum(album), (QStringList{u"Shared by Ben %1"_s, u"Smart album"_s}));
+    }
+
     void describesEveryProblem()
     {
         const QMetaEnum problems = QMetaEnum::fromType<PhotoLibrary::Problem>();

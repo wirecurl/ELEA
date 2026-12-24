@@ -27,8 +27,8 @@ Frost {
     property string markedFace
     readonly property bool hasPhoto: index >= 0 && index < assets.count
     // A reload is when these change, so reading the count ties them to it.
-    readonly property string date: assets.count > 0 ? assets.longDateText(index) : ""
-    readonly property string time: assets.count > 0 ? assets.timeText(index) : ""
+    readonly property string date: info.undated ? qsTr("No capture time") : assets.count > 0 ? assets.longDateText(index) : ""
+    readonly property string time: assets.count > 0 && !info.undated ? assets.timeText(index) : ""
     readonly property string storedPlace: assets.count > 0 ? assets.place(index) : ""
     // The height that shows everything without scrolling.
     readonly property real contentHeight: content.implicitHeight + 2 * scroll.anchors.margins
@@ -130,9 +130,13 @@ Frost {
                         onClicked: root.timeRequested()
                     }
                 }
-                Label {
-                    Layout.fillWidth: true
+                Value {
                     text: root.time
+                    color: Theme.secondaryText
+                    font.pixelSize: 13
+                }
+                Value {
+                    text: root.info.addedToAlbum
                     color: Theme.secondaryText
                     font.pixelSize: 13
                 }
@@ -220,6 +224,20 @@ Frost {
                 color: Theme.secondaryText
                 wrapMode: Text.Wrap
                 font.pixelSize: 13
+            }
+
+            Group {
+                visible: root.info.albumOnly
+
+                Value {
+                    text: [root.info.megapixels, root.info.dimensions, root.assets.count > 0 ? root.assets.durationText(root.index) : ""]
+                          .filter(part => part !== "").join("  ·  ")
+                }
+                Value {
+                    text: qsTr("You see this through the album alone. Where and with what it was taken stays with whoever added it.")
+                    color: Theme.secondaryText
+                    font.pixelSize: 13
+                }
             }
 
             Group {

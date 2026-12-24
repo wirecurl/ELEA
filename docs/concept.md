@@ -381,9 +381,10 @@ Clients keep a full local store and read only from it; the server is the source 
 - **Shared albums** are not mirrored. Sync delivers a user's own albums with the entries whose assets are in their
   libraries, so an app that does not know shared albums shows its user no album of somebody else and none of the
   photos others added to theirs. To offer them, an app reads `GET /api/albums` and `GET /api/albums/{id}/assets`
-  online, as the web app and the [Android app](#shared-and-smart-albums-on-android) do: each album says whose it is
-  and what the user may do, each entry whether its asset is in the user's libraries. Pictures of the others come from
-  below `/api/albums/{id}/assets`. To show them offline, sync needs kinds of rows and tombstones of its own for them.
+  online, as the web app, the [Android app](#shared-and-smart-albums-on-android) and the
+  [desktop app](desktop.md#shared-and-smart-albums) do: each album says whose it is and what the user may do, each entry
+  whether its asset is in the user's libraries. Pictures of the others come from below `/api/albums/{id}/assets`. To
+  show them offline without having read them, sync needs kinds of rows and tombstones of its own for them.
 - **Smart albums** are not mirrored either, so an app that does not know them shows none and breaks nothing. To offer
   them, an app reads them online like shared albums; `smart` marks them and `criteriaGone` says that a criterion no
   longer holds. `GET /api/albums/{id}/criteria` answers the owner with the rule as it stands and what in it is gone,

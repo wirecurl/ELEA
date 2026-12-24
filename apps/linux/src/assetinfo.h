@@ -11,6 +11,7 @@
 #include <QtQml/qqmlregistration.h>
 
 #include <optional>
+#include <utility>
 
 // What the server knows about one asset beyond the timeline, formatted for the info panel.
 // Fetched in the background whenever the asset or the library changes; texts are empty where
@@ -22,6 +23,8 @@ class AssetInfo : public QObject
     Q_PROPERTY(PhotoLibrary *library READ library WRITE setLibrary NOTIFY libraryChanged)
     // -1 for none.
     Q_PROPERTY(qint64 key READ key WRITE setKey NOTIFY keyChanged)
+    // The album the asset is shown in, which says more of it than the library; empty for none.
+    Q_PROPERTY(QString album READ album WRITE setAlbum NOTIFY albumChanged)
     // Off, the server is only asked about an asset with faces, for what it knows about those.
     Q_PROPERTY(bool detailed READ detailed WRITE setDetailed NOTIFY detailedChanged)
     Q_PROPERTY(Status status READ status NOTIFY changed)
@@ -53,6 +56,12 @@ class AssetInfo : public QObject
     Q_PROPERTY(QString libraryName READ libraryName NOTIFY changed)
     // Who added the asset to the shared library; empty for a personal one or when unknown.
     Q_PROPERTY(QString contributor READ contributor NOTIFY changed)
+    // Who put the asset into the album; empty if that was the user, or nobody has told.
+    Q_PROPERTY(QString addedToAlbum READ addedToAlbum NOTIFY changed)
+    // Whether the user sees it through the album alone. Then nothing is known but its size, who added it and when it
+    // was taken, unless it is undated; the server is not asked.
+    Q_PROPERTY(bool albumOnly READ isAlbumOnly NOTIFY changed)
+    Q_PROPERTY(bool undated READ isUndated NOTIFY changed)
     // [{id, name}] of the named people in the photo; empty on Elea, whose library knows the faces.
     Q_PROPERTY(QVariantList people READ people NOTIFY changed)
     // [{id, person, name, suggested, suggestedName, place, drawn, cutAway, geometry}], from left to right, those with a
@@ -83,6 +92,8 @@ public:
     void setLibrary(PhotoLibrary *library);
     qint64 key() const;
     void setKey(qint64 key);
+    QString album() const;
+    void setAlbum(const QString &album);
     bool detailed() const;
     void setDetailed(bool detailed);
     Status status() const;
@@ -107,6 +118,9 @@ public:
     QUrl mapUrl() const;
     QString libraryName() const;
     QString contributor() const;
+    QString addedToAlbum() const;
+    bool isAlbumOnly() const;
+    bool isUndated() const;
     QVariantList people() const;
     QVariantList faces() const;
     QString geometry() const;
@@ -123,12 +137,14 @@ public:
     // Shows what the library returned; fetching ends here.
     void setResult(const elea::bridge::DetailsResult &result);
     void setOrigin(const elea::bridge::Origin &origin);
+    void setAlbumEntry(const elea::bridge::AlbumEntry &entry);
     void setFaces(const elea::bridge::PhotoFaces &faces);
     void setEdit(const elea::bridge::EditSummary &edit);
 
 signals:
     void libraryChanged();
     void keyChanged();
+    void albumChanged();
     void detailedChanged();
     void changed();
     // Only when they differ, so what shows them is not made anew by every change of the library.
@@ -140,9 +156,12 @@ private:
     void readLocal();
     void clear(Status status);
     void updateFaces();
+    // In pixels, width first; 0 when unknown.
+    std::pair<quint32, quint32> size() const;
 
     QPointer<PhotoLibrary> m_library;
     qint64 m_key = -1;
+    QString m_album;
     bool m_detailed = true;
     // Skips answers to requests that were overtaken while they ran.
     quint64 m_generation = 0;
@@ -151,6 +170,7 @@ private:
     PhotoLibrary::Problem m_problem = PhotoLibrary::Problem::None;
     elea::bridge::Details m_details;
     elea::bridge::Origin m_origin;
+    elea::bridge::AlbumEntry m_entry;
     elea::bridge::PhotoFaces m_found;
     elea::bridge::EditSummary m_edit;
     QVariantList m_faces;

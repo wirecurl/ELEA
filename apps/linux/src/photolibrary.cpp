@@ -243,11 +243,11 @@ public:
     }
 
     void deliver(elea::bridge::EventKind kind, elea::bridge::ErrorKind error, rust::Str message,
-                 std::uint32_t count) const override
+                 std::uint32_t count, rust::Str album) const override
     {
         QMetaObject::invokeMethod(
-            m_library, [library = m_library, kind, error, text = toQString(message), count] {
-                library->deliver(kind, error, text, int(count));
+            m_library, [library = m_library, kind, error, text = toQString(message), count, id = toQString(album)] {
+                library->deliver(kind, error, text, int(count), id);
             },
             Qt::QueuedConnection);
     }
@@ -516,21 +516,43 @@ QString PhotoLibrary::problemDetails() const
     return m_problemDetails;
 }
 
+QStringList PhotoLibrary::aboutAlbum(const elea::bridge::AlbumSummary &album)
+{
+    QStringList about;
+    // First, as a card cuts the line off.
+    if (album.lacks_criteria)
+        about.append(tr("Check the criteria"));
+    if (!album.owner.empty())
+        about.append(tr("Shared by %1").arg(toQString(album.owner)));
+    else if (album.members > 0)
+        about.append(tr("Shared with %Ln person(s)", nullptr, int(album.members)));
+    else if (album.shared)
+        about.append(tr("Shared"));
+    if (album.smart)
+        about.append(tr("Smart album"));
+    return about;
+}
+
 QVariantList PhotoLibrary::albums() const
 {
     QVariantList result;
     try {
         for (const auto &album : m_bridge->albums()) {
-            const auto date = [](qint64 seconds) {
-                return QDateTime::fromSecsSinceEpoch(seconds, QTimeZone::UTC).date();
+            const auto date = [](bool known, qint64 seconds) {
+                return known ? QVariant(QDateTime::fromSecsSinceEpoch(seconds, QTimeZone::UTC).date()) : QVariant();
             };
+            const bool viewer = album.role == elea::bridge::AlbumRole::Viewer;
             result.append(QVariantMap{{u"id"_s, toQString(album.id)},
                                       {u"name"_s, toQString(album.name)},
                                       {u"count"_s, album.count},
                                       {u"cover"_s, qint64(album.cover)},
-                                      {u"start"_s, album.dated ? QVariant(date(album.start)) : QVariant()},
-                                      {u"end"_s, album.dated ? QVariant(date(album.end)) : QVariant()},
-                                      {u"shared"_s, album.shared}});
+                                      {u"start"_s, date(album.has_start, album.start)},
+                                      {u"end"_s, date(album.has_end, album.end)},
+                                      {u"about"_s, aboutAlbum(album)},
+                                      {u"takesPhotos"_s, !viewer && !album.smart},
+                                      {u"smart"_s, album.smart},
+                                      {u"viewer"_s, viewer},
+                                      {u"read"_s, album.read}});
         }
     } catch (const rust::Error &) {
         // The store is unreadable; the list stays empty until the next change.
@@ -1081,7 +1103,8 @@ QString PhotoLibrary::describe(Problem problem)
     return tr("Something went wrong.");
 }
 
-void PhotoLibrary::deliver(elea::bridge::EventKind kind, elea::bridge::ErrorKind error, const QString &message, int count)
+void PhotoLibrary::deliver(elea::bridge::EventKind kind, elea::bridge::ErrorKind error, const QString &message,
+                           int count, const QString &album)
 {
     using elea::bridge::EventKind;
     switch (kind) {
@@ -1125,6 +1148,9 @@ void PhotoLibrary::deliver(elea::bridge::EventKind kind, elea::bridge::ErrorKind
         break;
     case EventKind::PresetsChanged:
         emit presetsChanged();
+        break;
+    case EventKind::AlbumRead:
+        emit albumRead(album, toProblem(error));
         break;
     }
 }

@@ -1,6 +1,8 @@
 #include "assets.h"
 
+#include <QJSEngine>
 #include <QSignalSpy>
+#include <QTemporaryDir>
 #include <QTest>
 
 using namespace Qt::StringLiterals;
@@ -196,6 +198,58 @@ private slots:
         assets.setAlbumOrder(PhotoLibrary::AlbumOrder::Added);
         assets.setScope(Assets::Scope::Library);
         QVERIFY(assets.chronological());
+    }
+
+    void tellsWhatOthersShowInAnAlbum()
+    {
+        Assets assets;
+        assets.setRows(rows({row(1, at(2026, 1, 1), 1 << 8 | 1 << 9), row(2, at(2026, 1, 1), 1 << 7),
+                             row(3, at(2026, 1, 1), 1 << 7 | 1 << 8)}));
+        QVERIFY(!assets.isAlbumOnly(0) && assets.isRemovable(0));
+        QVERIFY(assets.isAlbumOnly(1) && !assets.isRemovable(1));
+        QVERIFY(assets.isAlbumOnly(2) && assets.isRemovable(2));
+        QVERIFY(!assets.isAlbumOnly(3) && !assets.isRemovable(-1));
+    }
+
+    void theKeysOfWhatOthersShowPassThroughScripts()
+    {
+        // Where the library begins to count them: neighbours must not become one as numbers of a script.
+        constexpr qint64 first = qint64(1) << 52;
+        Assets assets;
+        assets.setRows(rows({row(first, at(2026, 1, 1)), row(first + 1, at(2026, 1, 2)), row(first + 2, at(2026, 1, 3))}));
+        QJSEngine engine;
+        engine.globalObject().setProperty(u"assets"_s, engine.newQObject(&assets));
+        QJSEngine::setObjectOwnership(&assets, QJSEngine::CppOwnership);
+
+        const QJSValue keys = engine.evaluate(uR"(
+            const keys = [0, 1, 2].map(index => Number(String(assets.assetKey(index))))
+            const again = assets.withStacks(keys)
+            again.map(key => assets.indexOfKey(key)).concat(again)
+        )"_s);
+        QVERIFY2(!keys.isError(), qPrintable(keys.toString()));
+        QCOMPARE(qjsvalue_cast<QList<qint64>>(keys), (QList<qint64>{0, 1, 2, first, first + 1, first + 2}));
+    }
+
+    void tellsHowReadingItsAlbumWent()
+    {
+        const QTemporaryDir directory;
+        PhotoLibrary library(directory.filePath(u"data"_s), directory.filePath(u"cache"_s));
+        Assets assets;
+        assets.setScope(Assets::Scope::Album);
+        assets.setScopeId(u"a"_s);
+        QSignalSpy read(&assets, &Assets::albumRead);
+        assets.setLibrary(&library);
+        // Nobody is signed in who could be asked for it.
+        QTRY_COMPARE(read.count(), 1);
+        QCOMPARE(read.first().first().value<PhotoLibrary::Problem>(), PhotoLibrary::Problem::Other);
+
+        emit library.albumRead(u"b"_s, PhotoLibrary::Problem::Offline);
+        QCOMPARE(read.count(), 1);
+        emit library.albumRead(u"a"_s, PhotoLibrary::Problem::Offline);
+        QCOMPARE(read.last().first().value<PhotoLibrary::Problem>(), PhotoLibrary::Problem::Offline);
+        assets.setScopeId({});
+        emit library.albumRead(u"a"_s, PhotoLibrary::Problem::None);
+        QCOMPARE(read.count(), 2);
     }
 };
 

@@ -77,6 +77,10 @@ public:
     Q_INVOKABLE bool isLivePhoto(int index) const;
     // Whether an edit made on Elea changes what it shows, drawn or not.
     Q_INVOKABLE bool isEdited(int index) const;
+    // Whether the user sees it through the album of the scope alone: it is in none of their libraries.
+    Q_INVOKABLE bool isAlbumOnly(int index) const;
+    // Whether the user may take it out of the album of the scope.
+    Q_INVOKABLE bool isRemovable(int index) const;
     // Whether it is in the shared library of an Elea account.
     Q_INVOKABLE bool isShared(int index) const;
     // Photos in the stack the asset stands for; 0 when it stands for itself.
@@ -111,6 +115,8 @@ signals:
     void libraryChanged();
     void scopeChanged();
     void orderChanged();
+    // The album was asked for what is in it when the scope was set: None, or why that is not known.
+    void albumRead(PhotoLibrary::Problem problem);
     // The assets were replaced; indices from before no longer apply.
     void reset();
 
@@ -136,6 +142,7 @@ private:
     void changeScope();
     // Shows what is stored and, for an album or a person, fetches its members.
     void load();
+    void closeAlbum();
     bool valid(int index) const;
     int spanKey(size_t index, Span span) const;
     elea::bridge::Scope bridgeScope() const;
@@ -144,6 +151,8 @@ private:
     Scope m_scope = Scope::Library;
     QString m_scopeId;
     PhotoLibrary::AlbumOrder m_albumOrder = PhotoLibrary::AlbumOrder::Oldest;
+    // The album the library keeps up to date for this; empty for none.
+    QString m_openAlbum;
     std::vector<Asset> m_assets;
     int m_videoCount = 0;
     mutable QHash<qint64, QString> m_places;

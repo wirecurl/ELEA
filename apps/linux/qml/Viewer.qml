@@ -34,12 +34,16 @@ Item {
     readonly property bool live: shown.isLivePhoto(shownIndex) && !video
     // The motion of a Live Photo is fetched only once it is asked for.
     property bool motionWanted: false
+    // Somebody else shows it through the album, so it is in no library of the user.
+    readonly property bool albumOnly: shown.count > 0 && shown.isAlbumOnly(shownIndex)
     // Shown instead when the photo leaves, such as to the trash: the next or the previous of its stack, then of the
     // timeline. Untyped: QML has no list of 64-bit keys.
     property var successors: []
     readonly property MediaPlayer player: mediaPlayer
     // The photo as it was before it was edited. Immich does not tell.
     property bool onElea: Library.backend === Library.Backend.Elea
+    // Whether there is something to tell of the photo before it was edited.
+    readonly property bool knowsOriginal: onElea && !video && !albumOnly
     readonly property alias original: before
     // It takes the place of the photo.
     property bool originalShown: false
@@ -366,7 +370,7 @@ Item {
                 objectName: "original"
                 anchors.fill: parent
                 visible: root.originalShown
-                photo: root.visible && root.onElea && !root.video ? root.key : ""
+                photo: root.visible && root.knowsOriginal ? root.key : ""
                 picture: before.photo !== "" ? root.sourceOf("full") : ""
                 known: before.photo !== "" && root.shown.count > 0 ? Library.originals(Number(before.photo)) : undefined
                 onReadyChanged: root.switchPicture(ready)

@@ -213,6 +213,25 @@ everything or of what the user added. The last member dissolves it and keeps eve
 - **An open invitation** shows as a message with a way to the page, once per start of the app, and as a badge on the
   account button until it is answered.
 
+## Shared and smart albums
+
+Albums somebody shares with the user and albums that fill themselves stand among the others, and say whose they are,
+with how many people they are shared, and that they are smart (see [Concept](concept.md#shared-albums)).
+
+- **Beside the sync.** The sync does not bring them, so the list is read with each refresh and an album when it is
+  opened, in pages, and again whenever the server tells of a change. Those opened before are read again once the list
+  says that something in them changed. The list and what was read are kept for offline; an album never opened says there
+  that it is not loaded yet.
+- **In tables of their own,** `online_albums` and `online_entries`, so a photo of somebody else never is an asset: no
+  timeline, search, place, person or count finds it. Its key is from 2^52 on, above those of all assets and still exact
+  as a number in QML.
+- **What the album alone leads to** shows when it was taken and who added it, never where or with what. The owner and who
+  added it can take it out; nothing else is offered. A photo that is in one of the user's libraries as well is an
+  ordinary one.
+- **Once sharing ends,** the entries and all pictures fetched for them are deleted as soon as the app hears of it, also
+  while a picture is still on its way, and a viewer that shows one moves on or closes. Pictures of albums are in a
+  directory of the cache apart from those of the libraries.
+
 ## People
 
 The people of an Elea account can be named, merged, hidden and corrected, by anyone who sees their library (see

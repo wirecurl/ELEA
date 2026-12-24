@@ -378,6 +378,16 @@
     </message>
 </context>
 <context>
+    <name>PhotoLibrary</name>
+    <message numerus="yes">
+        <source>Shared with %Ln person(s)</source>
+        <translation>
+            <numerusform>Shared with %Ln person</numerusform>
+            <numerusform>Shared with %Ln people</numerusform>
+        </translation>
+    </message>
+</context>
+<context>
     <name>PlacesMap</name>
     <message numerus="yes">
         <source>%1 and %Ln more</source>

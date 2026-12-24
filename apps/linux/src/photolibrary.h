@@ -66,8 +66,9 @@ class PhotoLibrary : public QObject
     // Why the last refresh failed; None once one succeeds.
     Q_PROPERTY(Problem problem READ problem NOTIFY problemChanged)
     Q_PROPERTY(QString problemDetails READ problemDetails NOTIFY problemChanged)
-    // [{id, name, count, cover, start, end, shared}], the most recent first; cover is -1
-    // without one, start and end are dates or undefined.
+    // [{id, name, count, cover, start, end, about, takesPhotos, smart, viewer, read}], the most recent first; cover is
+    // -1 without one, start and end are dates or undefined. about is what aboutAlbum() says, and
+    // takesPhotos says whether the user may add any. What is in one that is not read is not known here.
     Q_PROPERTY(QVariantList albums READ albums NOTIFY changed)
     // [{id, name, favorite, hidden, shared, count, cover, coverVersion}]; name is empty for people nobody named yet,
     // count 0 on Immich, cover the face to pass to faceSource(), empty without one, and coverVersion changes with its
@@ -173,6 +174,9 @@ public:
     bool report(const elea::bridge::Outcome &outcome);
     // The same for a change of edits; {count, undo} as turn() returns it.
     QVariant reportEdited(const elea::bridge::PhotosEdited &edited);
+
+    // Whose an album is, who else sees it, that it fills itself and whether its criteria need a look.
+    static QStringList aboutAlbum(const elea::bridge::AlbumSummary &album);
 
     bool signedIn() const;
     Backend backend() const;
@@ -308,6 +312,8 @@ signals:
     void sharingChanged();
     // The user has other presets than before.
     void presetsChanged();
+    // How asking the server for what is in an album went: None, or why that failed.
+    void albumRead(const QString &id, PhotoLibrary::Problem problem);
 
 private:
     class Events;
@@ -315,7 +321,8 @@ private:
     class Opener;
     friend class Opener;
 
-    void deliver(elea::bridge::EventKind kind, elea::bridge::ErrorKind error, const QString &message, int count);
+    void deliver(elea::bridge::EventKind kind, elea::bridge::ErrorKind error, const QString &message, int count,
+                 const QString &album);
     void setAccount(const elea::bridge::Account &account);
     void setProblem(Problem problem, const QString &details);
     void readQueue();

@@ -123,10 +123,6 @@
             <numerusform>%Ln Objekte</numerusform>
         </translation>
     </message>
-    <message>
-        <source>Shared</source>
-        <translation>Geteilt</translation>
-    </message>
 </context>
 <context>
     <name>Alerts</name>
@@ -1351,12 +1347,20 @@
         <translation>Datum und Uhrzeit anpassen …</translation>
     </message>
     <message>
+        <source>No capture time</source>
+        <translation>Keine Aufnahmezeit</translation>
+    </message>
+    <message>
         <source>Add a description</source>
         <translation>Beschreibung hinzufügen</translation>
     </message>
     <message>
         <source>Details are not available.</source>
         <translation>Details sind nicht verfügbar.</translation>
+    </message>
+    <message>
+        <source>You see this through the album alone. Where and with what it was taken stays with whoever added it.</source>
+        <translation>Du siehst das nur über das Album. Wo und womit es aufgenommen wurde, bleibt bei der Person, die es hinzugefügt hat.</translation>
     </message>
     <message>
         <source>Unknown camera</source>
@@ -2374,6 +2378,29 @@
 <context>
     <name>PhotoLibrary</name>
     <message>
+        <source>Shared by %1</source>
+        <translation>Geteilt von %1</translation>
+    </message>
+    <message numerus="yes">
+        <source>Shared with %Ln person(s)</source>
+        <translation>
+            <numerusform>Mit %Ln Person geteilt</numerusform>
+            <numerusform>Mit %Ln Personen geteilt</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Shared</source>
+        <translation>Geteilt</translation>
+    </message>
+    <message>
+        <source>Smart album</source>
+        <translation>Intelligentes Album</translation>
+    </message>
+    <message>
+        <source>Check the criteria</source>
+        <translation>Kriterien prüfen</translation>
+    </message>
+    <message>
         <source>You can close this tab and return to %1.</source>
         <translation>Du kannst diesen Tab schließen und zu %1 zurückkehren.</translation>
     </message>
@@ -3210,6 +3237,10 @@
             <numerusform>Die Objekte werden vom Server und aus allen Alben entfernt. Das lässt sich nicht rückgängig machen.</numerusform>
         </translation>
     </message>
+    <message>
+        <source>No capture time</source>
+        <translation>Keine Aufnahmezeit</translation>
+    </message>
     <message numerus="yes">
         <source>Turned %Ln photo(s).</source>
         <translation>
@@ -3220,6 +3251,10 @@
     <message>
         <source>Back to the original.</source>
         <translation>Es gilt wieder das Original.</translation>
+    </message>
+    <message>
+        <source>The album may not be up to date.</source>
+        <translation>Das Album ist vielleicht nicht aktuell.</translation>
     </message>
     <message numerus="yes">
         <source>This server keeps no trash, so the item(s) will be removed from the server and from every album for good. This can’t be undone.</source>
@@ -3266,6 +3301,26 @@
         <translation>Synchronisiert mit %1</translation>
     </message>
     <message>
+        <source>Album not found</source>
+        <translation>Album nicht gefunden</translation>
+    </message>
+    <message>
+        <source>Not loaded yet</source>
+        <translation>Noch nicht geladen</translation>
+    </message>
+    <message>
+        <source>Loading the album</source>
+        <translation>Album wird geladen</translation>
+    </message>
+    <message>
+        <source>Nothing matches yet</source>
+        <translation>Noch passt nichts</translation>
+    </message>
+    <message>
+        <source>This album is empty</source>
+        <translation>Dieses Album ist leer</translation>
+    </message>
+    <message>
         <source>Loading your library…</source>
         <translation>Deine Mediathek wird geladen …</translation>
     </message>
@@ -3284,6 +3339,34 @@
     <message>
         <source>Nothing here</source>
         <translation>Hier ist nichts</translation>
+    </message>
+    <message>
+        <source>It may have been deleted, or is no longer shared with you.</source>
+        <translation>Es wurde vielleicht gelöscht oder ist nicht mehr mit dir geteilt.</translation>
+    </message>
+    <message>
+        <source>What is in this album comes from your server, which can’t be reached right now.</source>
+        <translation>Was in diesem Album ist, kommt vom Server, und der ist gerade nicht erreichbar.</translation>
+    </message>
+    <message>
+        <source>What is in it comes from your server.</source>
+        <translation>Was darin ist, kommt vom Server.</translation>
+    </message>
+    <message>
+        <source>Photos and videos appear here by themselves.</source>
+        <translation>Fotos und Videos erscheinen hier von selbst.</translation>
+    </message>
+    <message>
+        <source>Photos and videos that meet the criteria appear here by themselves.</source>
+        <translation>Fotos und Videos, die die Kriterien erfüllen, erscheinen hier von selbst.</translation>
+    </message>
+    <message>
+        <source>Photos and videos appear here once somebody adds them.</source>
+        <translation>Fotos und Videos erscheinen hier, sobald jemand sie hinzufügt.</translation>
+    </message>
+    <message>
+        <source>Select photos in the library and add them to this album.</source>
+        <translation>Wähle Fotos in der Mediathek aus und füge sie diesem Album hinzu.</translation>
     </message>
     <message>
         <source>They were restored or deleted permanently.</source>
@@ -3308,6 +3391,10 @@
     <message>
         <source>Show Whole Trash</source>
         <translation>Ganzen Papierkorb zeigen</translation>
+    </message>
+    <message>
+        <source>Try Again</source>
+        <translation>Erneut versuchen</translation>
     </message>
     <message>
         <source>Search is not available</source>

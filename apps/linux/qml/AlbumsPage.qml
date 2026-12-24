@@ -18,6 +18,7 @@ CollectionPage {
     subtitle: qsTr("%Ln album(s)", "", Library.albums.length)
     model: Library.albums
     emptyText: ""
+    captionHeight: Library.albums.some(album => album.about.length > 0) ? 84 : 66
 
     header: Flow {
         width: GridView.view.width
@@ -51,10 +52,9 @@ CollectionPage {
             const parts = [qsTr("%Ln item(s)", "", album.modelData.count)]
             if (album.modelData.end !== undefined)
                 parts.push(album.modelData.end.toLocaleDateString(Qt.locale(), "MMMM yyyy"))
-            if (album.modelData.shared)
-                parts.push(qsTr("Shared"))
             return parts.join("  ·  ")
         }
+        note: album.modelData.about.join("  ·  ")
         onClicked: root.opened(Assets.Album, album.modelData.id, album.modelData.name)
     }
 }

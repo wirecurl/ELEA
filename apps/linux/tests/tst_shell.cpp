@@ -1,5 +1,6 @@
 #include "assets.h"
 #include "photolibrary.h"
+#include "selection.h"
 
 #include <QQmlComponent>
 #include <QQmlEngine>
@@ -188,6 +189,57 @@ private slots:
         QCOMPARE(message->property("details").toString(), alone);
         QVERIFY(!undo.isEmpty());
         QCOMPARE(message->property("action").toString(), undo);
+    }
+
+    void aPhotoOthersShowCanOnlyBeLookedAt()
+    {
+        const QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        PhotoLibrary library(directory.filePath(u"data"_s), directory.filePath(u"cache"_s));
+        PhotoLibrary::setInstance(&library);
+        QQmlEngine engine;
+        QQuickWindow window;
+        window.resize(1200, 800);
+        QQmlComponent component(&engine);
+        component.setData("import Elea\nShell { width: 1200; height: 800 }", {});
+        const std::unique_ptr<QQuickItem> shell(qobject_cast<QQuickItem *>(component.create()));
+        QVERIFY2(shell, qPrintable(component.errorString()));
+        shell->setParentItem(window.contentItem());
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+
+        auto *page = shell->property("page").value<QQuickItem *>();
+        auto *viewer = shell->findChild<QQuickItem *>(u"viewer"_s);
+        QVERIFY(page && viewer);
+        page->setProperty("scope", QVariant::fromValue(Assets::Scope::Album));
+        rust::Vec<elea::bridge::AssetRow> rows;
+        rows.push_back({7, 1'714'572'300, 1.5F, 0x808080, 1 << 8 | 1 << 9, 0, 0, 0});
+        rows.push_back({(qint64(1) << 52) + 1, 1'714'572'300, 1.5F, 0x808080, 1 << 7, 0, 0, 0});
+        page->findChild<Assets *>()->setRows(rows);
+
+        const auto offers = [page](const QString &name) {
+            const auto *button = page->findChild<QQuickItem *>(name);
+            if (!button)
+                qFatal("No button %s", qPrintable(name));
+            return button->isVisible() && button->isEnabled();
+        };
+        QVERIFY(QMetaObject::invokeMethod(viewer, "show", QVariant(0)));
+        for (const QString &name : {u"favoriteButton"_s, u"trashButton"_s, u"exportButton"_s})
+            QTRY_VERIFY2(offers(name), qPrintable(name));
+        QVERIFY(QMetaObject::invokeMethod(viewer, "step", QVariant(1)));
+        for (const QString &name : {u"favoriteButton"_s, u"trashButton"_s, u"exportButton"_s})
+            QVERIFY2(!offers(name), qPrintable(name));
+
+        // As much as all of the picked ones allow.
+        QVERIFY(QMetaObject::invokeMethod(viewer, "close"));
+        QTRY_VERIFY(!viewer->isVisible());
+        auto *picked = page->findChild<Selection *>();
+        QVERIFY(picked);
+        picked->toggle(0);
+        QTRY_VERIFY(offers(u"removeFromAlbumAction"_s));
+        picked->toggle(1);
+        QVERIFY(!offers(u"removeFromAlbumAction"_s));
+        QVERIFY(!page->property("ownsTarget").toBool());
     }
 
     void theInfoOfAPhotoOpensItsHistoryInTheEditor()

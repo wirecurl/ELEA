@@ -8,6 +8,8 @@ namespace {
 
 constexpr qint64 kStart = 1'797'681'600;
 constexpr quint32 kFavorite = 1;
+constexpr quint32 kAlbumOnly = 1 << 7;
+constexpr quint32 kRemovable = 1 << 8;
 
 // Keys firstKey, firstKey + 1, … newest first; favourites as given.
 rust::Vec<elea::bridge::AssetRow> rows(const QList<qint64> &keys, const QSet<qint64> &favorites = {})
@@ -167,6 +169,22 @@ private slots:
         QVERIFY(m_selection->allFavorite());
         m_selection->toggle(3);
         QVERIFY(!m_selection->allFavorite());
+    }
+
+    void tellsWhatMayBeDoneWithAllThatIsPicked()
+    {
+        QVERIFY(!m_selection->anyAlbumOnly() && !m_selection->allRemovable());
+        auto shown = rows({10, 11, 12});
+        shown[0].flags = kRemovable;
+        shown[1].flags = kRemovable | kAlbumOnly;
+        shown[2].flags = kAlbumOnly;
+        m_assets->setRows(shown);
+        m_selection->toggle(0);
+        QVERIFY(!m_selection->anyAlbumOnly() && m_selection->allRemovable());
+        m_selection->toggle(1);
+        QVERIFY(m_selection->anyAlbumOnly() && m_selection->allRemovable());
+        m_selection->toggle(2);
+        QVERIFY(m_selection->anyAlbumOnly() && !m_selection->allRemovable());
     }
 
     void assetsThatLeaveDropOut()

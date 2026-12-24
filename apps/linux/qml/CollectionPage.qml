@@ -16,6 +16,8 @@ LibraryPage {
     property real minimumCardWidth: 200
     // Height of a card's picture relative to its width.
     property real pictureRatio: 1
+    // Room for what a card says below its picture.
+    property real captionHeight: 66
     property string emptyText
     property alias gridVisible: grid.visible
     // What scrolls beneath the header, if not the grid.
@@ -32,7 +34,7 @@ LibraryPage {
         topMargin: Theme.headerHeight + 8
         bottomMargin: 130
         cellWidth: Math.floor(width / root.columns)
-        cellHeight: cellWidth * root.pictureRatio + 66
+        cellHeight: cellWidth * root.pictureRatio + root.captionHeight
         focus: true
         keyNavigationEnabled: true
         boundsBehavior: Flickable.StopAtBounds

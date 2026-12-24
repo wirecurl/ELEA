@@ -20,6 +20,10 @@ class Selection : public QObject
     Q_PROPERTY(int count READ count NOTIFY changed)
     // Whether every picked asset is a favourite.
     Q_PROPERTY(bool allFavorite READ allFavorite NOTIFY changed)
+    // Whether the user sees some of them through an album alone, so that nothing of them can be changed.
+    Q_PROPERTY(bool anyAlbumOnly READ anyAlbumOnly NOTIFY changed)
+    // Whether the user may take all of them out of the album.
+    Q_PROPERTY(bool allRemovable READ allRemovable NOTIFY changed)
 
 public:
     explicit Selection(QObject *parent = nullptr);
@@ -31,6 +35,8 @@ public:
     void setActive(bool active);
     int count() const;
     bool allFavorite() const;
+    bool anyAlbumOnly() const;
+    bool allRemovable() const;
     Q_INVOKABLE bool contains(qint64 key) const;
 
     // In display order.
@@ -53,6 +59,7 @@ signals:
     void changed();
 
 private:
+    bool all(bool (Assets::*trait)(int) const) const;
     void prune();
     void replace(QSet<qint64> keys);
 

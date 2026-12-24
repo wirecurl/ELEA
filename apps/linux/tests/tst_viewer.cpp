@@ -25,6 +25,9 @@ namespace {
 
 constexpr quint32 kFavorite = 1;
 constexpr quint32 kVideo = 1 << 1;
+constexpr quint32 kAlbumOnly = 1 << 7;
+// The first the library gives to what others show in an album.
+constexpr qint64 kFirstShown = qint64(1) << 52;
 
 elea::bridge::AssetRow photo(qint64 key, quint32 flags = 0, float ratio = 1.5F)
 {
@@ -219,6 +222,33 @@ private slots:
         QVERIFY(m_viewer->isVisible());
         m_view->show({});
         QVERIFY(!m_viewer->isVisible());
+    }
+
+    void leavesWhatIsNoLongerShared()
+    {
+        const auto shared = [](qint64 index) { return View::Pile{{photo(kFirstShown + index, kAlbumOnly)}, -1}; };
+        m_view->show({shared(0), shared(1), shared(2)});
+        open(1);
+        QCOMPARE(shown(), kFirstShown + 1);
+        // Another change of the album leaves the photo open.
+        m_view->show({single(5), shared(0), shared(1), shared(2)});
+        QCOMPARE(shown(), kFirstShown + 1);
+        QCOMPARE(m_viewer->property("index").toInt(), 2);
+        m_view->show({single(5), shared(0), shared(2)});
+        QCOMPARE(shown(), kFirstShown + 2);
+        m_view->show({single(5)});
+        QVERIFY(!m_viewer->isVisible());
+    }
+
+    void knowsNoOriginalOfWhatOthersShow()
+    {
+        m_view->show({single(5), {{photo(kFirstShown, kAlbumOnly)}, -1}});
+        m_viewer->setProperty("onElea", true);
+        open(0);
+        QVERIFY(m_viewer->property("knowsOriginal").toBool());
+        call("step", 1);
+        QVERIFY(m_viewer->property("albumOnly").toBool());
+        QVERIFY(!m_viewer->property("knowsOriginal").toBool());
     }
 
     void takesTheShapeOfAPhotoTurnedElsewhere()
@@ -490,9 +520,9 @@ private:
         return original()->property("note").toString();
     }
 
-    int shown() const
+    qint64 shown() const
     {
-        return m_viewer->property("key").toString().toInt();
+        return m_viewer->property("key").toString().toLongLong();
     }
 
     int member() const

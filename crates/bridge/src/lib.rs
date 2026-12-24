@@ -154,17 +154,51 @@ mod ffi {
         Added,
     }
 
-    /// `cover` is -1 when the cover is not in the library; `start` and `end` are meaningful only
-    /// when `dated`.
+    enum AlbumRole {
+        /// Made it: names, shares and deletes it, and takes any photo out.
+        Owner,
+        /// Adds photos and takes out those they added.
+        Contributor,
+        Viewer,
+    }
+
+    /// `cover` is -1 when it cannot be shown; `start` and `end` are meaningful only when `has_start` and `has_end`.
     struct AlbumSummary {
         id: String,
         name: String,
         count: u32,
         cover: i64,
-        dated: bool,
+        has_start: bool,
         start: i64,
+        has_end: bool,
         end: i64,
+        /// Others see it as well, or it is somebody else's.
         shared: bool,
+        role: AlbumRole,
+        /// The name of whose it is; empty if that is the user.
+        owner: String,
+        /// With how many people the owner shares it; 0 on Immich, which only says whether it is shared.
+        members: u32,
+        smart: bool,
+        /// Something in the criteria of the user's own smart album is gone.
+        lacks_criteria: bool,
+        /// What is in it is known here.
+        read: bool,
+    }
+
+    /// What an album says about an asset in it; nothing unless `known`. `taken_at` is the local wall clock read as UTC,
+    /// `width` and `height` are 0 when nobody knows.
+    #[derive(Default)]
+    struct AlbumEntry {
+        known: bool,
+        /// The user sees it through the album alone.
+        album_only: bool,
+        /// Empty if that was the user, or nobody has told.
+        added_by: String,
+        dated: bool,
+        taken_at: i64,
+        width: u32,
+        height: u32,
     }
 
     struct PersonSummary {
@@ -915,14 +949,16 @@ mod ffi {
         /// The invitations into the shared library or the rules for sharing.
         SharingChanged,
         PresetsChanged,
+        /// How reading an album went that `open_album` opened.
+        AlbumRead,
     }
 
     unsafe extern "C++" {
         include!("bridge/events.h");
 
         type EventSink;
-        /// `count` is meaningful only for `LeftOut`.
-        fn deliver(self: &EventSink, kind: EventKind, error: ErrorKind, message: &str, count: u32);
+        /// `count` is meaningful only for `LeftOut`, `album` only for `AlbumRead`.
+        fn deliver(self: &EventSink, kind: EventKind, error: ErrorKind, message: &str, count: u32, album: &str);
 
         include!("bridge/browser.h");
 
@@ -993,6 +1029,10 @@ mod ffi {
         /// The codecs the app's player decodes, comma-separated: `h264`, `hevc`, `vp9`, `av1`, `aac`, `mp3`, `opus`.
         fn set_video_codecs(self: &Library, codecs: &str);
         fn albums(self: &Library) -> Result<Vec<AlbumSummary>>;
+        /// Keeps what is in an album up to date until `close_album`.
+        fn open_album(self: &Library, id: &str);
+        fn close_album(self: &Library, id: &str);
+        fn album_entry(self: &Library, album: &str, key: i64) -> Result<AlbumEntry>;
         fn album_order(self: &Library, id: &str) -> Result<AlbumOrder>;
         fn set_album_order(self: &Library, id: &str, order: AlbumOrder) -> Outcome;
         fn people(self: &Library) -> Result<Vec<PersonSummary>>;
@@ -1318,6 +1358,7 @@ fn open_library(data: &str, cache: &str, sink: cxx::UniquePtr<ffi::EventSink>) -
     let paths = elea_library::Paths { data: PathBuf::from(data), cache: PathBuf::from(cache) };
     let events: elea_library::EventSink = Box::new(move |event| {
         let Some(sink) = sink.as_ref() else { return };
+        let mut read = "";
         let (kind, error, message) = match &event {
             elea_library::Event::Changed => (ffi::EventKind::Changed, ffi::ErrorKind::None, ""),
             elea_library::Event::RefreshStarted => (ffi::EventKind::RefreshStarted, ffi::ErrorKind::None, ""),
@@ -1334,10 +1375,16 @@ fn open_library(data: &str, cache: &str, sink: cxx::UniquePtr<ffi::EventSink>) -
             elea_library::Event::NoticesChanged => (ffi::EventKind::NoticesChanged, ffi::ErrorKind::None, ""),
             elea_library::Event::SharingChanged => (ffi::EventKind::SharingChanged, ffi::ErrorKind::None, ""),
             elea_library::Event::PresetsChanged => (ffi::EventKind::PresetsChanged, ffi::ErrorKind::None, ""),
-            elea_library::Event::AlbumRead(..) => return,
+            elea_library::Event::AlbumRead(album, problem) => {
+                read = album;
+                let (error, message) = problem
+                    .as_ref()
+                    .map_or((ffi::ErrorKind::None, ""), |(kind, message)| (error_kind(*kind), message.as_str()));
+                (ffi::EventKind::AlbumRead, error, message)
+            }
         };
-        let count = if let elea_library::Event::LeftOut(count) = event { count } else { 0 };
-        sink.deliver(kind, error, message, u32::try_from(count).unwrap_or(u32::MAX));
+        let count = if let elea_library::Event::LeftOut(count) = &event { *count } else { 0 };
+        sink.deliver(kind, error, message, u32::try_from(count).unwrap_or(u32::MAX), read);
     });
     let library = elea_library::Library::open(paths, Box::new(elea_library::SystemSecrets), events)?;
     Ok(Box::new(Library(library)))
@@ -1449,12 +1496,42 @@ impl Library {
                 name: album.name,
                 count: album.count,
                 cover: album.cover.unwrap_or(-1),
-                dated: album.start.is_some() && album.end.is_some(),
+                has_start: album.start.is_some(),
                 start: album.start.unwrap_or_default(),
+                has_end: album.end.is_some(),
                 end: album.end.unwrap_or_default(),
                 shared: album.shared,
+                role: album_role(album.role),
+                owner: album.owner.unwrap_or_default(),
+                members: album.members,
+                smart: album.is_smart,
+                lacks_criteria: album.lacks_criteria,
+                read: album.is_read,
             })
             .collect())
+    }
+
+    fn open_album(&self, id: &str) {
+        self.0.open_album(id);
+    }
+
+    fn close_album(&self, id: &str) {
+        self.0.close_album(id);
+    }
+
+    fn album_entry(&self, album: &str, key: i64) -> elea_library::Result<ffi::AlbumEntry> {
+        Ok(self.0.album_entry(album, key)?.map_or_else(ffi::AlbumEntry::default, |entry| {
+            let (width, height) = entry.size.unwrap_or_default();
+            ffi::AlbumEntry {
+                known: true,
+                album_only: entry.is_album_only,
+                added_by: entry.added_by.unwrap_or_default(),
+                dated: entry.taken_at.is_some(),
+                taken_at: entry.taken_at.unwrap_or_default(),
+                width,
+                height,
+            }
+        }))
     }
 
     fn album_order(&self, id: &str) -> elea_library::Result<ffi::AlbumOrder> {
@@ -2916,6 +2993,14 @@ fn sign_in_result(result: elea_library::Result<elea_library::Account>) -> ffi::S
             message: error.to_string(),
             account: self::account(None),
         },
+    }
+}
+
+fn album_role(role: elea_library::AlbumRole) -> ffi::AlbumRole {
+    match role {
+        elea_library::AlbumRole::Owner => ffi::AlbumRole::Owner,
+        elea_library::AlbumRole::Contributor => ffi::AlbumRole::Contributor,
+        elea_library::AlbumRole::Viewer => ffi::AlbumRole::Viewer,
     }
 }
 

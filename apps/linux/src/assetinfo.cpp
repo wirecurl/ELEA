@@ -113,6 +113,21 @@ void AssetInfo::setKey(qint64 key)
     m_delay.start();
 }
 
+QString AssetInfo::album() const
+{
+    return m_album;
+}
+
+void AssetInfo::setAlbum(const QString &album)
+{
+    if (m_album == album)
+        return;
+    m_album = album;
+    emit albumChanged();
+    // Tells the same asset anew, as this album shows it.
+    setKey(std::exchange(m_key, -1));
+}
+
 bool AssetInfo::detailed() const
 {
     return m_detailed;
@@ -133,11 +148,17 @@ void AssetInfo::readLocal()
 {
     try {
         const elea::bridge::Library &bridge = m_library->bridge();
+        setAlbumEntry(m_album.isEmpty() ? elea::bridge::AlbumEntry{}
+                                        : bridge.album_entry(toRust(m_album.toUtf8()), m_key));
+        // The library knows nothing else of it.
+        if (m_entry.album_only)
+            return;
         setOrigin(bridge.origin(m_key));
         setFaces(bridge.faces(m_key));
         setEdit(bridge.edit_summary(m_key));
     } catch (const rust::Error &) {
         // The asset went away; the next change clears the key.
+        setAlbumEntry({});
         setOrigin({});
         setFaces({});
         setEdit({});
@@ -147,6 +168,14 @@ void AssetInfo::readLocal()
 void AssetInfo::setOrigin(const elea::bridge::Origin &origin)
 {
     m_origin = origin;
+    emit changed();
+}
+
+void AssetInfo::setAlbumEntry(const elea::bridge::AlbumEntry &entry)
+{
+    m_entry = entry;
+    if (m_entry.album_only)
+        m_status = Status::None;
     emit changed();
 }
 
@@ -167,7 +196,7 @@ void AssetInfo::setEdit(const elea::bridge::EditSummary &edit)
 
 void AssetInfo::fetch()
 {
-    if (!m_library || m_key < 0 || (!m_detailed && m_found.faces.empty()))
+    if (!m_library || m_key < 0 || m_entry.album_only || (!m_detailed && m_found.faces.empty()))
         return;
     const elea::bridge::Library *bridge = &m_library->bridge();
     PhotoLibrary *library = m_library;
@@ -199,6 +228,7 @@ void AssetInfo::clear(Status status)
 {
     m_details = {};
     m_origin = {};
+    m_entry = {};
     m_edit = {};
     m_problem = PhotoLibrary::Problem::None;
     m_status = status;
@@ -233,6 +263,21 @@ QString AssetInfo::contributor() const
     return tr("Added by %1").arg(toQString(m_origin.contributor));
 }
 
+QString AssetInfo::addedToAlbum() const
+{
+    return m_entry.added_by.empty() ? QString() : tr("Added by %1").arg(toQString(m_entry.added_by));
+}
+
+bool AssetInfo::isAlbumOnly() const
+{
+    return m_entry.album_only;
+}
+
+bool AssetInfo::isUndated() const
+{
+    return m_entry.album_only && !m_entry.dated;
+}
+
 QString AssetInfo::fileName() const
 {
     return toQString(m_details.file_name);
@@ -243,16 +288,21 @@ QString AssetInfo::format() const
     return QFileInfo(fileName()).suffix().toUpper();
 }
 
+std::pair<quint32, quint32> AssetInfo::size() const
+{
+    return m_entry.album_only ? std::pair(m_entry.width, m_entry.height) : std::pair(m_details.width, m_details.height);
+}
+
 QString AssetInfo::dimensions() const
 {
-    if (m_details.width == 0 || m_details.height == 0)
-        return {};
-    return u"%1 × %2"_s.arg(m_details.width).arg(m_details.height);
+    const auto [width, height] = size();
+    return width > 0 && height > 0 ? u"%1 × %2"_s.arg(width).arg(height) : QString();
 }
 
 QString AssetInfo::megapixels() const
 {
-    const double pixels = double(m_details.width) * m_details.height / 1e6;
+    const auto [width, height] = size();
+    const double pixels = double(width) * height / 1e6;
     if (pixels <= 0)
         return {};
     const double rounded = pixels >= 10 ? std::round(pixels) : std::round(pixels * 10) / 10;

@@ -23,6 +23,8 @@ constexpr quint32 kVideo = 1 << 1;
 constexpr quint32 kLivePhoto = 1 << 2;
 constexpr quint32 kShared = 1 << 5;
 constexpr quint32 kEdited = 1 << 6;
+constexpr quint32 kAlbumOnly = 1 << 7;
+constexpr quint32 kRemovable = 1 << 8;
 
 constexpr unsigned kDecoderThreads = 4;
 
@@ -64,7 +66,10 @@ Assets::Assets(QObject *parent)
 {
 }
 
-Assets::~Assets() = default;
+Assets::~Assets()
+{
+    closeAlbum();
+}
 
 void Assets::useLibrary(PhotoLibrary *library)
 {
@@ -80,6 +85,7 @@ void Assets::setLibrary(PhotoLibrary *library)
 {
     if (m_library == library)
         return;
+    closeAlbum();
     if (m_library)
         disconnect(m_library, nullptr, this, nullptr);
     m_library = library;
@@ -89,6 +95,10 @@ void Assets::setLibrary(PhotoLibrary *library)
         connect(m_library, &PhotoLibrary::noticesChanged, this, [this] {
             if (m_scope == Scope::Notice)
                 reload();
+        });
+        connect(m_library, &PhotoLibrary::albumRead, this, [this](const QString &id, PhotoLibrary::Problem problem) {
+            if (id == m_openAlbum)
+                emit albumRead(problem);
         });
         const elea::bridge::Library *bridge = &m_library->bridge();
         m_loader = std::make_unique<ThumbnailLoader>(
@@ -142,10 +152,24 @@ void Assets::changeScope()
 
 void Assets::load()
 {
+    closeAlbum();
     reload();
     // Members of albums and people are fetched when they are opened, not with every refresh.
-    if (m_library && (m_scope == Scope::Album || m_scope == Scope::Person) && !m_scopeId.isEmpty())
+    if (!m_library || m_scopeId.isEmpty())
+        return;
+    if (m_scope == Scope::Album) {
+        m_openAlbum = m_scopeId;
+        m_library->bridge().open_album(toRust(m_openAlbum.toUtf8()));
+    } else if (m_scope == Scope::Person) {
         m_library->bridge().refresh_members(bridgeScope());
+    }
+}
+
+void Assets::closeAlbum()
+{
+    if (m_library && !m_openAlbum.isEmpty())
+        m_library->bridge().close_album(toRust(m_openAlbum.toUtf8()));
+    m_openAlbum.clear();
 }
 
 int Assets::count() const
@@ -326,6 +350,16 @@ bool Assets::isLivePhoto(int index) const
 bool Assets::isEdited(int index) const
 {
     return valid(index) && (m_assets[size_t(index)].flags & kEdited);
+}
+
+bool Assets::isAlbumOnly(int index) const
+{
+    return valid(index) && (m_assets[size_t(index)].flags & kAlbumOnly);
+}
+
+bool Assets::isRemovable(int index) const
+{
+    return valid(index) && (m_assets[size_t(index)].flags & kRemovable);
 }
 
 bool Assets::isShared(int index) const

@@ -3,7 +3,7 @@ import QtQuick
 import QtQuick.Controls.Basic
 import Elea
 
-// The albums to add photos to, all but the one they are shown from.
+// The albums the user may add photos to, all but the one they are shown from.
 AppMenu {
     id: root
 
@@ -13,7 +13,7 @@ AppMenu {
     title: qsTr("Add to Album")
 
     Instantiator {
-        model: Library.albums.filter(album => album.id !== root.excluded)
+        model: Library.albums.filter(album => album.takesPhotos && album.id !== root.excluded)
         delegate: AppMenuItem {
             id: album
             required property var modelData

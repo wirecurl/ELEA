@@ -95,6 +95,33 @@ private slots:
                  QUrl(u"https://www.openstreetmap.org/?mlat=48.740000&mlon=-9.307500#map=15/48.740000/-9.307500"_s));
     }
 
+    void tellsOnlyWhatAnAlbumSaysOfWhatOthersShow()
+    {
+        AssetInfo info;
+        info.setAlbumEntry({true, true, text("Ben %1"), true, 1'714'572'300, 4000, 3000});
+        QCOMPARE(info.status(), AssetInfo::Status::None);
+        QVERIFY(info.isAlbumOnly() && !info.isUndated());
+        QCOMPARE(info.addedToAlbum(), u"Added by Ben %1"_s);
+        QCOMPARE(info.dimensions(), u"4000 × 3000"_s);
+        QCOMPARE(info.megapixels(), u"12 MP"_s);
+        info.setAlbumEntry({true, true, text(""), false, 0, 0, 0});
+        QVERIFY(info.isUndated());
+        QCOMPARE(info.addedToAlbum(), QString());
+        QCOMPARE(info.dimensions(), QString());
+        QCOMPARE(info.megapixels(), QString());
+    }
+
+    void tellsWhoAddedWhatIsInALibraryAsWell()
+    {
+        AssetInfo info;
+        info.setResult(found(photo()));
+        info.setAlbumEntry({true, false, text("Ben"), false, 0, 1, 1});
+        QCOMPARE(info.status(), AssetInfo::Status::Ready);
+        QVERIFY(!info.isAlbumOnly() && !info.isUndated());
+        QCOMPARE(info.addedToAlbum(), u"Added by Ben"_s);
+        QCOMPARE(info.dimensions(), u"4032 × 3024"_s);
+    }
+
     void listsOnlyNamedPeople()
     {
         AssetInfo info;
