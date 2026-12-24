@@ -1914,6 +1914,9 @@ fn a_style_cannot_be_fitted_without_the_thumbnail_and_is_refused_as_a_whole_only
     assert_eq!(styled.edited, Edited::default());
     assert_eq!(styled.missed, [0, 1, 2].map(|index| (keys[index], FittingProblem::Offline)));
     assert_eq!(queue(&library).pending, 0);
+    // The one it was offered on was shown.
+    assert_eq!(library.kept_photo(&[4711, keys[1], keys[0]]).expect("photos"), Some(keys[0]));
+    assert_eq!(library.kept_photo(&keys[1..]).expect("photos"), None);
 
     let exact = EditStyle { exact: true, ..clear };
     assert_eq!((lay(&exact).edited.count, queue(&library).pending), (3, 1));

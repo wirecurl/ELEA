@@ -77,6 +77,12 @@ impl Library {
         Ok(offer.map(|offer| sitting.fitting(&offer, |sha256| self.look(sha256, Source::Anywhere))))
     }
 
+    /// As [`Self::fitting`], for a photo that only stands for others, each of which is fitted on its own.
+    pub fn example(&self, sitting: &Sitting, id: &str) -> Result<Option<Fitting>> {
+        let offer = self.offers()?.into_iter().find(|offer| offer.id() == id);
+        Ok(offer.map(|offer| sitting.example(&offer, |sha256| self.look(sha256, Source::Anywhere))))
+    }
+
     /// The middle of what is shown of a photo as a square, with all of `style` or without any. `room` is that of the
     /// photo. Blocks; call it from a worker thread.
     pub fn tile(&self, room: &Darkroom, sitting: &Sitting, style: Option<&EditStyle>) -> Result<Image> {

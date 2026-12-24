@@ -133,6 +133,17 @@ impl Library {
         Ok(Darkroom::new(self.original(key)?))
     }
 
+    /// The first of some photos that can be edited without the server, as far as pictures go.
+    pub fn kept_photo(&self, keys: &[i64]) -> Result<Option<i64>> {
+        for &key in keys {
+            let Some(photo) = self.inner.store.photo_source(key)? else { continue };
+            if self.inner.media.has(MediaKind::Preview, &photo.id, Some(photo.file_version))? {
+                return Ok(Some(key));
+            }
+        }
+        Ok(None)
+    }
+
     /// What light and colour make of any photo, coarsely unless `fine`, which takes several times as long. An imported
     /// look has to be fetched. Blocks; call it from a worker thread.
     #[must_use]

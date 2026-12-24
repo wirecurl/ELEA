@@ -96,6 +96,11 @@ impl MediaCache {
         }
     }
 
+    /// Whether [`Self::read`] would find something.
+    pub fn has(&self, kind: MediaKind, id: &str, version: Option<u32>) -> Result<bool> {
+        Ok(self.path(kind, id, version)?.exists())
+    }
+
     pub fn write(&self, kind: MediaKind, id: &str, version: Option<u32>, bytes: &[u8]) -> Result<()> {
         self.keep(&self.path(kind, id, version)?, bytes)
     }
