@@ -1,11 +1,12 @@
 pragma ComponentBehavior: Bound
 import QtQuick
-import QtQuick.Controls.Basic
+import QtQuick.Effects
 import QtLocation
 import QtPositioning
 import Elea
 
-// A map to move and zoom with the mouse, a touchpad or by touch, with the credit its tiles ask for.
+// A map to move and zoom with the mouse, a touchpad or by touch, with the credit its tiles ask for. It shows nothing but
+// what is put on it; the tiles are a map of their own below, so that only they lose their colour.
 Map {
     id: map
 
@@ -46,6 +47,12 @@ Map {
         glide.start()
     }
 
+    // The tiles stop there by themselves, which this map, having none, does not.
+    function stayInWorld() {
+        if (map.zoomLevel < map.minimumZoomLevel)
+            map.zoomLevel = map.minimumZoomLevel
+    }
+
     function stopMoving() {
         glide.stop()
         flightAnimation.stop()
@@ -53,10 +60,34 @@ Map {
     }
 
     copyrightsVisible: false
-    color: Theme.control
-    plugin: map.emptyCache !== "" ? passing : keeping
-    // The custom host serves the last map type.
-    activeMapType: supportedMapTypes[supportedMapTypes.length - 1]
+    color: "transparent"
+    plugin: Plugin { name: "itemsoverlay" }
+    minimumZoomLevel: ground.minimumZoomLevel
+    maximumZoomLevel: ground.maximumZoomLevel
+    onZoomLevelChanged: map.stayInWorld()
+    onMinimumZoomLevelChanged: map.stayInWorld()
+
+    Map {
+        id: ground
+        objectName: "ground"
+        z: -1
+        anchors.fill: parent
+        // The map above takes the gestures.
+        enabled: false
+        center: map.center
+        zoomLevel: map.zoomLevel
+        copyrightsVisible: false
+        color: Theme.control
+        plugin: map.emptyCache !== "" ? passing : keeping
+        // The custom host serves the last map type.
+        activeMapType: supportedMapTypes[supportedMapTypes.length - 1]
+        layer.enabled: true
+        layer.effect: MultiEffect {
+            autoPaddingEnabled: false
+            // Keeps 35 %, so that the photos on the map stand out.
+            saturation: -0.65
+        }
+    }
 
     FrameAnimation {
         id: glide
@@ -192,43 +223,12 @@ Map {
         PluginParameter { name: "osm.mapping.cache.directory"; value: map.emptyCache }
     }
 
-    Row {
+    MapCredit {
+        objectName: "credit"
         z: 1
         anchors.right: parent.right
         anchors.bottom: parent.bottom
         anchors.margins: 8
-        spacing: 6
-
-        PlaceNamesCredit {
-            visible: map.fromGeoNames
-            padding: 6
-            leftPadding: 10
-            rightPadding: 10
-            color: "#202020"
-            pixelSize: 11
-            background: Rectangle {
-                radius: height / 2
-                color: Qt.rgba(1, 1, 1, 0.8)
-            }
-        }
-
-        AbstractButton {
-            id: attribution
-            padding: 6
-            leftPadding: 10
-            rightPadding: 10
-            hoverEnabled: true
-            onClicked: Qt.openUrlExternally("https://www.openstreetmap.org/copyright")
-            contentItem: Label {
-                text: qsTr("© OpenStreetMap contributors")
-                color: "#202020"
-                font.pixelSize: 11
-                font.underline: attribution.hovered
-            }
-            background: Rectangle {
-                radius: height / 2
-                color: Qt.rgba(1, 1, 1, 0.8)
-            }
-        }
+        fromGeoNames: map.fromGeoNames
     }
 }

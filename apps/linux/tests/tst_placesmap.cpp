@@ -1,4 +1,6 @@
-#include <QBuffer>
+#include "tileserver.h"
+
+#include <QDesktopServices>
 #include <QDirIterator>
 #include <QGeoCoordinate>
 #include <QImage>
@@ -9,8 +11,6 @@
 #include <QQuickItem>
 #include <QQuickWindow>
 #include <QSignalSpy>
-#include <QTcpServer>
-#include <QTcpSocket>
 #include <QTemporaryDir>
 #include <QTest>
 #include <QtQml/QQmlExtensionPlugin>
@@ -41,47 +41,6 @@ public:
 
 private:
     QStringList *const m_elsewhere;
-};
-
-// Serves the same tile for every path.
-class TileServer : public QTcpServer
-{
-    Q_OBJECT
-
-public:
-    TileServer()
-    {
-        QImage image(256, 256, QImage::Format_RGB32);
-        image.fill(Qt::darkGreen);
-        QBuffer buffer(&m_png);
-        buffer.open(QIODevice::WriteOnly);
-        image.save(&buffer, "PNG");
-        connect(this, &QTcpServer::newConnection, this, [this] {
-            while (QTcpSocket *socket = nextPendingConnection())
-                connect(socket, &QTcpSocket::readyRead, socket, [this, socket] { answer(socket); });
-        });
-        listen(QHostAddress::LocalHost);
-    }
-
-    QString url() const { return u"http://127.0.0.1:%1/secret/tiles/"_s.arg(serverPort()); }
-
-signals:
-    void asked(const QString &path);
-
-private:
-    void answer(QTcpSocket *socket)
-    {
-        while (socket->canReadLine()) {
-            const QByteArray line = socket->readLine();
-            if (line.startsWith("GET "))
-                emit asked(QString::fromLatin1(line.split(' ').at(1)));
-            if (line == "\r\n")
-                socket->write("HTTP/1.1 200 OK\r\nContent-Type: image/png\r\nContent-Length: "
-                              + QByteArray::number(m_png.size()) + "\r\n\r\n" + m_png);
-        }
-    }
-
-    QByteArray m_png;
 };
 
 class Blank : public QQuickImageProvider
@@ -234,12 +193,98 @@ private slots:
         QTRY_VERIFY(map->property("zoomLevel").toReal() < zoom + 0.1);
     }
 
+    void saysWhoseItIsAndAllAboutItOnceAsked_data()
+    {
+        QTest::addColumn<bool>("fromGeoNames");
+        QTest::addColumn<QStringList>("links");
+        const QString map = u"https://www.openstreetmap.org/copyright"_s;
+        QTest::newRow("of an Elea server") << true << QStringList{map, u"https://www.geonames.org/"_s, u"https://creativecommons.org/licenses/by/4.0/"_s};
+        QTest::newRow("of Immich") << false << QStringList{map};
+    }
+
+    void saysWhoseItIsAndAllAboutItOnceAsked()
+    {
+        QFETCH(const bool, fromGeoNames);
+        QFETCH(const QStringList, links);
+        TileServer server;
+        QQuickItem *map = showPin(server.url());
+        map->setProperty("fromGeoNames", fromGeoNames);
+        auto *credit = map->findChild<QQuickItem *>(u"credit"_s);
+        QVERIFY(credit);
+        QVERIFY(credit->isVisible());
+        QCOMPARE(credit->property("text").toString(), u"© OpenStreetMap"_s);
+        QVERIFY(QRectF(0, 0, 800, 600).contains(credit->mapRectToScene(credit->boundingRect())));
+
+        const QPoint button = credit->mapToScene(credit->boundingRect().center()).toPoint();
+        auto *about = credit->findChild<QObject *>(u"about"_s);
+        QVERIFY(about);
+        QDesktopServices::setUrlHandler(u"https"_s, this, "open");
+        for (qsizetype row = 0; row < links.size(); ++row) {
+            QTest::mouseClick(m_window.get(), Qt::LeftButton, {}, button);
+            QTRY_VERIFY(about->property("opened").toBool());
+            QQuickItem *source = nullptr;
+            QMetaObject::invokeMethod(about, "itemAt", Q_RETURN_ARG(QQuickItem *, source), Q_ARG(int, int(row)));
+            QVERIFY(source);
+            QVERIFY2(source->width() >= source->implicitWidth(), "cut off");
+            // The arrow keys reach every row that shows and no other.
+            for (qsizetype press = 0; press <= row; ++press)
+                QTest::keyClick(m_window.get(), Qt::Key_Down);
+            QTest::keyClick(m_window.get(), Qt::Key_Return);
+            QTRY_VERIFY(!about->property("visible").toBool());
+        }
+        QDesktopServices::unsetUrlHandler(u"https"_s);
+        QCOMPARE(m_opened, links);
+
+        QTest::mouseClick(m_window.get(), Qt::LeftButton, {}, button);
+        QTRY_VERIFY(about->property("opened").toBool());
+        QTest::keyClick(m_window.get(), Qt::Key_Escape);
+        QTRY_VERIFY(!about->property("visible").toBool());
+
+        // A click beside it only closes it.
+        QTest::mouseClick(m_window.get(), Qt::LeftButton, {}, button);
+        QTRY_VERIFY(about->property("opened").toBool());
+        QTest::mouseClick(m_window.get(), Qt::LeftButton, {}, QPoint(200, 200));
+        QTRY_VERIFY(!about->property("visible").toBool());
+        QVERIFY(!map->property("pin").value<QGeoCoordinate>().isValid());
+    }
+
+    // The tiles are a map of their own, which must stay below what is put on them.
+    void movesTheTilesWithTheMap()
+    {
+        TileServer server;
+        QQuickItem *map = showPin(server.url());
+        auto *ground = map->findChild<QQuickItem *>(u"ground"_s);
+        QVERIFY(ground);
+        const auto places = [](QQuickItem *of) {
+            QPointF point;
+            QMetaObject::invokeMethod(of, "fromCoordinate", Q_RETURN_ARG(QPointF, point),
+                                      Q_ARG(QGeoCoordinate, QGeoCoordinate(48.1, 11.5)), Q_ARG(bool, false));
+            return point;
+        };
+        // Also where the world would not fill the map, and further in than there are tiles.
+        for (const double zoom : {3.0, 7.4, 30.0, 0.0}) {
+            map->setProperty("zoomLevel", zoom);
+            QMetaObject::invokeMethod(map, "pan", Q_ARG(int, 35), Q_ARG(int, -20));
+            QCOMPARE(ground->property("zoomLevel"), map->property("zoomLevel"));
+            QCOMPARE(places(ground), places(map));
+        }
+        const double least = map->property("zoomLevel").toDouble();
+        map->setSize(QSizeF(1600, 1200));
+        QVERIFY(map->property("zoomLevel").toDouble() > least);
+        QCOMPARE(ground->property("zoomLevel"), map->property("zoomLevel"));
+        QCOMPARE(places(ground), places(map));
+    }
+
     void cleanup()
     {
+        m_opened.clear();
         m_root.reset();
         m_window.reset();
         m_engine.reset();
     }
+
+public slots:
+    void open(const QUrl &url) { m_opened.append(url.toString()); }
 
 private:
     void show(const QString &tiles, bool kept, const QVariantList &shown = places)
@@ -299,6 +344,7 @@ private:
 
     QTemporaryDir m_cache;
     QStringList m_elsewhere;
+    QStringList m_opened;
     std::unique_ptr<QQmlEngine> m_engine;
     std::unique_ptr<QQuickWindow> m_window;
     std::unique_ptr<QQuickItem> m_root;

@@ -89,6 +89,7 @@ qt_add_qml_module(eleaui
         qml/PlaceNamesCredit.qml
         qml/PlacesMap.qml
         qml/TileMap.qml
+        qml/MapCredit.qml
         qml/PinMap.qml
         qml/RoundedImage.qml
         qml/MemoriesPage.qml

@@ -170,6 +170,9 @@ The store holds assets with their metadata, albums and their assets, people, mem
   image cache, within the same limit, until the account signs out; Qt keeps none on disk. A tile seen before shows at
   once, offline as well, and one older than a day is fetched again behind it. On Immich, which serves no tiles, the map
   asks OpenStreetMap and Qt keeps them.
+- The tiles keep 35 % of their colour, as in the other apps. They are a map of their own below the one that takes the
+  gestures and holds the pins, which an effect on a single map would lose their colour with. A corner of the map names
+  OpenStreetMap at all times and opens the credits.
 - A thumbnail the server has not made yet is asked for again when the library next changes.
 
 ## Slideshow

@@ -2541,6 +2541,25 @@
     </message>
 </context>
 <context>
+    <name>MapCredit</name>
+    <message>
+        <source>About this map</source>
+        <translation>Zu dieser Karte</translation>
+    </message>
+    <message>
+        <source>© OpenStreetMap contributors</source>
+        <translation>© OpenStreetMap-Mitwirkende</translation>
+    </message>
+    <message>
+        <source>Place names from GeoNames</source>
+        <translation>Ortsnamen von GeoNames</translation>
+    </message>
+    <message>
+        <source>Licence of the names: CC BY 4.0</source>
+        <translation>Lizenz der Namen: CC BY 4.0</translation>
+    </message>
+</context>
+<context>
     <name>MemoriesPage</name>
     <message numerus="yes">
         <source>%Ln year(s) ago</source>
@@ -4212,13 +4231,6 @@
     <message>
         <source>Select all</source>
         <translation>Alles auswählen</translation>
-    </message>
-</context>
-<context>
-    <name>TileMap</name>
-    <message>
-        <source>© OpenStreetMap contributors</source>
-        <translation>© OpenStreetMap-Mitwirkende</translation>
     </message>
 </context>
 <context>
