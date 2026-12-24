@@ -28,6 +28,7 @@ mod even;
 mod fit;
 mod looks;
 mod lut;
+mod share;
 mod space;
 
 pub use cube::{Cube, CubeError, MAX_CUBE_SIZE, MAX_CUBE_TEXT};
@@ -37,4 +38,5 @@ pub use even::{EvenLight, LightMap, Survey};
 pub use fit::{Picture, corrected, fitted, with_style};
 pub use looks::{built_in_look_keys, built_in_looks};
 pub use lut::Lut;
+pub use share::shared;
 pub use space::Space;

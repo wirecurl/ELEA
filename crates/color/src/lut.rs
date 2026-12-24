@@ -2,6 +2,7 @@
 
 use crate::cube::{cell, tetrahedral};
 use crate::develop::Develop;
+use crate::share::shared;
 use crate::space::{Rgb, Space};
 
 /// The steps the table's sides are measured in.
@@ -22,18 +23,20 @@ impl Lut {
     /// The size every client draws a photo with. Smaller ones serve while a slider moves.
     pub const SIZE: usize = 65;
 
-    /// Samples the settings `size` times along each side.
+    /// Samples the settings `size` times along each side, on a few cores, for mostly somebody waits for it.
     #[must_use]
     pub fn new(develop: &Develop, space: Space, size: usize) -> Self {
         let function = develop.in_space(space);
         let shaper = shaper(&function);
         let steps: Vec<f64> = (0..size).map(|step| place_of(&shaper, part(step, size - 1))).collect();
-        let mut values = Vec::with_capacity(size * size * size);
-        for blue in &steps {
-            for green in &steps {
-                values.extend(steps.iter().map(|red| function([*red, *green, *blue]).map(narrow)));
+        let mut values = vec![[0.0; 3]; size * size * size];
+        shared(values.chunks_mut(size * size).zip(&steps), |(layer, blue)| {
+            for (row, green) in layer.chunks_mut(size).zip(&steps) {
+                for (value, red) in row.iter_mut().zip(&steps) {
+                    *value = function([*red, *green, *blue]).map(narrow);
+                }
             }
-        }
+        });
         Self { size, shaper, values }
     }
 

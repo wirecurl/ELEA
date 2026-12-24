@@ -1,10 +1,9 @@
 //! Drawing an edit here, by the definition of [`PhotoEdit`], for the time until the server has drawn it.
 
 use std::borrow::Cow;
-use std::sync::{Arc, Mutex, PoisonError};
-use std::thread::{available_parallelism, scope};
+use std::sync::Arc;
 
-use elea_color::{Cube, Develop, EvenLight, LightMap, Lut, Space, Survey};
+use elea_color::{Cube, Develop, EvenLight, LightMap, Lut, Space, Survey, shared};
 use elea_protocol::{Adjustments, PhotoEdit};
 use image::{Rgba, RgbaImage, imageops};
 
@@ -12,9 +11,8 @@ use crate::raster::{Image, SizeMismatch, raster};
 
 /// How many rows are drawn at a time, few enough to stay in the cache.
 const ROWS: usize = 16;
-/// The most cores that draw one picture, and the bytes below which one is done sooner by itself.
-const THREADS: usize = 4;
-const SHARED: usize = 1 << 18;
+/// The bytes below which one core is done sooner by itself.
+const SMALL: usize = 1 << 18;
 
 /// Turns a picture clockwise by quarters.
 pub fn turned(picture: Image, quarters: u8) -> Result<Image, SizeMismatch> {
@@ -93,7 +91,8 @@ pub fn develop_rows(
     map: Option<&LightMap>,
 ) {
     let even = map.map(|map| EvenLight::new(adjustments, space, lut, map, full));
-    let draw = |index: usize, part: &mut [u8]| {
+    let is_small = pixels.len() < SMALL;
+    let draw = |(index, part): (usize, &mut [u8])| {
         let mut colors = colors(part);
         match &even {
             Some(even) => even.apply_8(&mut colors, (row + index * ROWS) * full.0 as usize),
@@ -103,22 +102,12 @@ pub fn develop_rows(
             pixel[..3].copy_from_slice(color);
         }
     };
-    let threads = if pixels.len() < SHARED { 1 } else { available_parallelism().map_or(1, usize::from).min(THREADS) };
-    // Some cores of a phone are much faster than others, so each takes the next part when it is done with one.
-    let parts = Mutex::new(pixels.chunks_mut((full.0 as usize * 4 * ROWS).max(1)).enumerate());
-    let work = || {
-        loop {
-            let next = parts.lock().unwrap_or_else(PoisonError::into_inner).next();
-            let Some((index, part)) = next else { break };
-            draw(index, part);
-        }
-    };
-    scope(|scope| {
-        for _ in 1..threads {
-            scope.spawn(work);
-        }
-        work();
-    });
+    let parts = pixels.chunks_mut((full.0 as usize * 4 * ROWS).max(1)).enumerate();
+    if is_small {
+        parts.for_each(draw);
+    } else {
+        shared(parts, draw);
+    }
 }
 
 fn colors(pixels: &[u8]) -> Vec<u8> {
