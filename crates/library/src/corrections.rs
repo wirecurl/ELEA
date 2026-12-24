@@ -8,7 +8,7 @@ use elea_protocol::{
 use time::{OffsetDateTime, PrimitiveDateTime};
 use uuid::Uuid;
 
-use crate::model::{CaptureTimes, Corrected, Correction, FoundPlace, Moment};
+use crate::model::{CaptureTimes, Corrected, Correction, FoundPlace, Moment, RulePlace};
 use crate::{Error, Library, MAX_COMMAND_ASSETS, Result, elea, elea_id};
 
 impl Library {
@@ -159,6 +159,12 @@ impl From<elea_protocol::Place> for FoundPlace {
             country_code: place.country_code,
             location: elea_immich::Location { latitude: place.latitude, longitude: place.longitude },
         }
+    }
+}
+
+impl From<elea_protocol::PlaceSummary> for RulePlace {
+    fn from(summary: elea_protocol::PlaceSummary) -> Self {
+        Self { id: summary.place.id, place: summary.place.into() }
     }
 }
 

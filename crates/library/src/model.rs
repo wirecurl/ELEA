@@ -427,6 +427,13 @@ pub struct FoundPlace {
     pub location: elea_immich::Location,
 }
 
+/// A place the criteria of an album can name, by its `GeoNames` id.
+#[derive(Debug, Clone, PartialEq)]
+pub struct RulePlace {
+    pub id: u32,
+    pub place: FoundPlace,
+}
+
 /// Who a face may be, for the user to say.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FaceSuggestion {

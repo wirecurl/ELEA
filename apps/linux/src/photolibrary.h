@@ -150,6 +150,8 @@ public:
         SmartAlbum,
         NotAlbumMember,
         AlbumNotShareable,
+        FuturePhotosNotAccepted,
+        CriteriaGone,
         NotInAlbum,
         DownloadsForbidden,
         Other

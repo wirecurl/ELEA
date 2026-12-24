@@ -18,7 +18,9 @@ impl Library {
         let mut albums = self.albums()?.into_iter();
         // Only the owner may read the criteria.
         let has_criteria = albums.any(|own| own.id == album && own.is_smart && own.role == AlbumRole::Owner);
-        let leaves_out = async { if has_criteria { client.album_leaves_out(id).await } else { Ok(false) } };
+        let leaves_out = async {
+            if has_criteria { client.album_criteria(id).await.map(|criteria| criteria.leaves_out()) } else { Ok(false) }
+        };
         let found = self.inner.runtime.block_on(async { tokio::try_join!(client.album_sharing(id), leaves_out) });
         let (sharing, leaves_out) = self.inner.noting(&client, found)?;
         let user = self.user()?;

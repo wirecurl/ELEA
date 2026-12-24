@@ -197,6 +197,10 @@ PhotoLibrary::Problem toProblem(elea::bridge::ErrorKind kind)
         return PhotoLibrary::Problem::NotAlbumMember;
     case ErrorKind::AlbumNotShareable:
         return PhotoLibrary::Problem::AlbumNotShareable;
+    case ErrorKind::FuturePhotosNotAccepted:
+        return PhotoLibrary::Problem::FuturePhotosNotAccepted;
+    case ErrorKind::CriteriaGone:
+        return PhotoLibrary::Problem::CriteriaGone;
     case ErrorKind::NotInAlbum:
         return PhotoLibrary::Problem::NotInAlbum;
     case ErrorKind::DownloadsForbidden:
@@ -1169,6 +1173,10 @@ QString PhotoLibrary::describe(Problem problem)
         return tr("The album is not shared with this person any more.");
     case Problem::AlbumNotShareable:
         return tr("This album leaves people or places out, so it can’t be shared.");
+    case Problem::FuturePhotosNotAccepted:
+        return tr("Others see this album, and first you have to accept that they see whatever it shows later.");
+    case Problem::CriteriaGone:
+        return tr("A person, place or album among the criteria no longer exists or is no longer yours to see. Choose others.");
     case Problem::NotInAlbum:
         return tr("This photo is not in the album any more.");
     case Problem::DownloadsForbidden:

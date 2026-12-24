@@ -2812,6 +2812,14 @@
         <translation>Dieses Album schließt Personen oder Orte aus und lässt sich deshalb nicht teilen.</translation>
     </message>
     <message>
+        <source>Others see this album, and first you have to accept that they see whatever it shows later.</source>
+        <translation>Andere sehen dieses Album. Erst musst du zustimmen, dass sie alles sehen, was es später zeigt.</translation>
+    </message>
+    <message>
+        <source>A person, place or album among the criteria no longer exists or is no longer yours to see. Choose others.</source>
+        <translation>Eine Person, einen Ort oder ein Album unter den Kriterien gibt es nicht mehr oder du siehst es nicht mehr. Wähle andere.</translation>
+    </message>
+    <message>
         <source>This photo is not in the album any more.</source>
         <translation>Dieses Foto ist nicht mehr im Album.</translation>
     </message>

@@ -5,19 +5,20 @@ use std::time::Duration;
 
 use elea_protocol::{
     Album, AlbumItemPage, AlbumMemberUpdate, AlbumOrder, AlbumSharing, AlbumSharingUpdate, AppSignInStart,
-    AppSignInStarted, Asset, AssetMove, CommandResult, ContributionRule, ContributionRules, DeviceCodeExchange,
-    DeviceCreate, DeviceCreated, DevicePlatform, DeviceUse, ErrorBody, LeaveKeep, Library, LibraryMember, Me,
-    NoticePage, NoticeSettings, NoticesSeen, PeopleList, PeopleSuggestions, Place, PresetCreate, SearchQuery,
-    SearchResults, SharedLibraryInvitation, SharedLibraryInvitationCreate, SharedLibraryLeave, SharedLibraryName,
-    TimelineScope,
+    AppSignInStarted, Asset, AssetMove, CameraSummary, CommandResult, ContributionRule, ContributionRules,
+    DeviceCodeExchange, DeviceCreate, DeviceCreated, DevicePlatform, DeviceUse, ErrorBody, LeaveKeep, Library,
+    LibraryMember, Me, NoticePage, NoticeSettings, NoticesSeen, PeopleList, PeopleSuggestions, Place, PlaceSummary,
+    PresetCreate, SearchQuery, SearchResults, SharedLibraryInvitation, SharedLibraryInvitationCreate,
+    SharedLibraryLeave, SharedLibraryName, TimelineScope,
 };
 use reqwest::header::{AUTHORIZATION, CONTENT_TYPE, RANGE};
 use reqwest::{Method, RequestBuilder, Response, StatusCode, Url, redirect};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{Map, Value};
 use uuid::Uuid;
 
+use crate::criteria::{CriteriaAnswer, PreviewAnswer};
 use crate::map::Tile;
 use sync::SyncedPage;
 
@@ -78,6 +79,8 @@ pub(crate) mod code {
     pub const SMART_ALBUM: &str = "smart_album";
     pub const ALBUM_MEMBER_NOT_FOUND: &str = "album_member_not_found";
     pub const ALBUM_NOT_SHAREABLE: &str = "album_not_shareable";
+    pub const FUTURE_PHOTOS_NOT_ACCEPTED: &str = "future_photos_not_accepted";
+    pub const CRITERIA_GONE: &str = "criteria_gone";
     pub const ASSET_NOT_IN_ALBUM: &str = "asset_not_in_album";
     pub const DOWNLOADS_NOT_ALLOWED: &str = "downloads_not_allowed";
     pub const SEARCH_DISABLED: &str = "search_disabled";
@@ -429,23 +432,25 @@ impl Client {
         self.send(self.request(Method::DELETE, &format!("albums/{id}/members/{user}"))).await.map(drop)
     }
 
-    /// Whether the criteria of a smart album leave people or places out. Reads those of later versions too.
-    pub async fn album_leaves_out(&self, id: Uuid) -> Result<bool> {
-        #[derive(Deserialize)]
-        struct Criteria {
-            rule: Rule,
-        }
-        #[derive(Deserialize)]
-        #[serde(rename_all = "camelCase")]
-        struct Rule {
-            #[serde(default)]
-            without_people: Vec<Value>,
-            #[serde(default)]
-            without_places: Vec<Value>,
-        }
-        let request = self.request(Method::GET, &format!("albums/{id}/criteria"));
-        let Rule { without_people, without_places } = json::<Criteria>(self.send(request).await?).await?.rule;
-        Ok(!without_people.is_empty() || !without_places.is_empty())
+    /// The criteria of a smart album of the user's.
+    pub async fn album_criteria(&self, id: Uuid) -> Result<CriteriaAnswer> {
+        json(self.send(self.request(Method::GET, &format!("albums/{id}/criteria"))).await?).await
+    }
+
+    /// What an album with these criteria would show.
+    pub async fn preview_album(&self, rule: &Map<String, Value>) -> Result<PreviewAnswer> {
+        let request = self.request(Method::POST, "albums/preview").json(&serde_json::json!({ "rule": rule }));
+        json(self.send(request).await?).await
+    }
+
+    /// The cameras of what the user sees in their libraries, the one with the most first.
+    pub async fn cameras(&self) -> Result<Vec<CameraSummary>> {
+        json(self.send(self.request(Method::GET, "cameras").query(&[("scope", "all")])).await?).await
+    }
+
+    /// The places of what the user sees in their libraries, the one with the most first.
+    pub async fn places(&self) -> Result<Vec<PlaceSummary>> {
+        json(self.send(self.request(Method::GET, "places").query(&[("scope", "all")])).await?).await
     }
 
     /// A page of what an album shows the user.

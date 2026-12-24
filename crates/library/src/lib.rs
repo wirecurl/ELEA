@@ -9,6 +9,7 @@ mod albums;
 mod backend;
 mod changes;
 mod corrections;
+mod criteria;
 mod edits;
 mod elea;
 mod error;
@@ -39,6 +40,7 @@ use uuid::Uuid;
 pub use account::Secrets;
 #[cfg(target_os = "linux")]
 pub use account::SystemSecrets;
+pub use criteria::{AlbumCriteria, CriteriaPreview, Criterion, RuleChoices, rule_dates, rule_days};
 pub use edits::{EditStatus, EditSummary, Edited, Originals, Stylable, Styled, Styling};
 pub use elea::browser::BrowserPages;
 pub use elea_editing::{
@@ -46,15 +48,18 @@ pub use elea_editing::{
     Offer, Phrase, Preset, Ratio, Rect, Section, Setting, Sitting, Stage, StyleWords, Version, Words, history_of,
 };
 pub use elea_immich::{AssetDetails, Location};
-pub use elea_protocol::{Adjustments, EditStyle, FacePlace, PlaceNames, PresetNote, PresetNoteKind};
+pub use elea_protocol::{
+    Adjustments, AlbumRule, AssetKind, EditStyle, FacePlace, PeopleMatch, PlaceNames, PresetNote, PresetNoteKind,
+    RuleCamera, RuleDates, RuleSpan, RuleTime, RuleYear, SpanUnit, TimelineScope,
+};
 pub use error::{Error, ErrorKind, Result};
 pub use model::{
     Account, AlbumChanged, AlbumEntry, AlbumMember, AlbumOrder, AlbumRole, AlbumSharing, AlbumSummary, Alert,
     AlertSubject, AlikePeople, AssetOrigin, AssetRow, CaptureTimes, CityNames, Corrected, Correction, Details, Face,
     FaceChoice, FacePerson, FaceSuggestion, FoundPlace, Household, ImageSize, Invitation, LibraryFilter, Member,
     MemoryKind, MemorySummary, Moment, Moved, Notice, Notices, PeopleStatus, PeopleSuggestions, Person, PersonSummary,
-    PhotoFaces, PlaceSummary, Queue, Rendition, Scope, ServerKind, SharedAlbum, SharedLibrary, SharingRule, Shortage,
-    StackMember, SuggestedFaces, Whereabouts, Whose, flags,
+    PhotoFaces, PlaceSummary, Queue, Rendition, RulePlace, Scope, ServerKind, SharedAlbum, SharedLibrary, SharingRule,
+    Shortage, StackMember, SuggestedFaces, Whereabouts, Whose, flags,
 };
 
 pub use people::PeopleUndo;

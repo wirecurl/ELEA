@@ -3,6 +3,12 @@
 
 use std::path::PathBuf;
 
+use elea_library::AlbumCriteria;
+
+use criteria::{criteria_are_set, new_criteria};
+
+mod criteria;
+
 #[cxx::bridge(namespace = "elea::bridge")]
 mod ffi {
     struct AssetRow {
@@ -154,6 +160,123 @@ mod ffi {
         allows_downloads: bool,
         /// Whether the user can share the album with more people.
         shareable: bool,
+    }
+
+    #[derive(Clone, Copy, PartialEq, Eq)]
+    enum RuleScope {
+        All,
+        Personal,
+        Shared,
+    }
+
+    #[derive(Clone, Copy, PartialEq, Eq)]
+    enum RuleTime {
+        Any,
+        Year,
+        Dates,
+        Last,
+    }
+
+    #[derive(Clone, Copy, PartialEq, Eq)]
+    enum RuleKind {
+        Any,
+        Photos,
+        Videos,
+    }
+
+    #[derive(Clone, Copy, PartialEq, Eq)]
+    enum Criterion {
+        Scope,
+        People,
+        WithoutPeople,
+        Time,
+        Places,
+        WithoutPlaces,
+        Kind,
+        Favourites,
+        Cameras,
+        Contributors,
+        Albums,
+    }
+
+    /// The criteria of a smart album. The lists hold ids, as `RuleChoices` names them.
+    #[derive(Clone, PartialEq)]
+    struct AlbumCriteria {
+        /// What the server said, also what this version does not know.
+        json: String,
+        /// They named somebody or something that is gone.
+        lacks_something: bool,
+        /// There are more than this version knows.
+        has_unknown: bool,
+        /// They are in a form this version cannot change.
+        newer: bool,
+        /// Those that say something this version cannot read; the fields have nothing of them.
+        unreadable: Vec<Criterion>,
+        scope: RuleScope,
+        people: Vec<String>,
+        /// A photo with any of the people is enough.
+        any_person: bool,
+        without_people: Vec<String>,
+        time: RuleTime,
+        /// Meaningful for `Year`.
+        year: i32,
+        /// The days are Julian days, meaningful for `Dates`; one of them may be missing.
+        has_first_day: bool,
+        first_day: i32,
+        has_last_day: bool,
+        last_day: i32,
+        /// So many months or days, meaningful for `Last`.
+        count: u32,
+        in_months: bool,
+        places: Vec<String>,
+        without_places: Vec<String>,
+        kind: RuleKind,
+        favourites: bool,
+        cameras: Vec<String>,
+        contributors: Vec<String>,
+        albums: Vec<String>,
+    }
+
+    /// The criteria are meaningful only when `error` is `None`.
+    struct CriteriaResult {
+        error: ErrorKind,
+        message: String,
+        criteria: AlbumCriteria,
+    }
+
+    struct RulePlace {
+        id: String,
+        /// In the language asked for; `region` may be empty.
+        city: String,
+        region: String,
+        country_code: String,
+        /// What city and region are called in every language.
+        names: Vec<String>,
+    }
+
+    /// `make` may be empty.
+    struct RuleCamera {
+        id: String,
+        make: String,
+        model: String,
+    }
+
+    /// What criteria can name beside albums; meaningful only when `error` is `None`.
+    struct RuleChoices {
+        error: ErrorKind,
+        message: String,
+        people: Vec<PersonSummary>,
+        places: Vec<RulePlace>,
+        cameras: Vec<RuleCamera>,
+        users: Vec<Person>,
+    }
+
+    /// How many assets meet the criteria, and the keys of the newest; meaningful only when `error` is `None`.
+    struct CriteriaPreview {
+        error: ErrorKind,
+        message: String,
+        count: u32,
+        newest: Vec<i64>,
     }
 
     enum ScopeKind {
@@ -902,6 +1025,8 @@ mod ffi {
         SmartAlbum,
         NotAlbumMember,
         AlbumNotShareable,
+        FuturePhotosNotAccepted,
+        CriteriaGone,
         NotInAlbum,
         DownloadsForbidden,
         Other,
@@ -1347,6 +1472,23 @@ mod ffi {
         fn delete_permanently(self: &Library, keys: &[i64]) -> Outcome;
         /// Only for an action the user confirmed.
         fn empty_trash(self: &Library) -> Outcome;
+        /// Those of a new album, none.
+        fn new_criteria() -> AlbumCriteria;
+        /// Whether there is any; no smart album can be without.
+        fn criteria_are_set(criteria: &AlbumCriteria) -> bool;
+        /// Of a smart album of the user's. Blocks on the network, as whatever takes criteria.
+        fn album_criteria(self: &Library, album: &str) -> CriteriaResult;
+        /// Names also who is in the criteria already; `german` as for `places`.
+        fn rule_choices(self: &Library, criteria: &AlbumCriteria, german: bool) -> RuleChoices;
+        fn preview_criteria(self: &Library, criteria: &AlbumCriteria) -> CriteriaPreview;
+        fn create_smart_album(self: &Library, name: &str, criteria: &AlbumCriteria) -> AlbumCreated;
+        /// When others see the album, the user has to have accepted that they see whatever meets the criteria.
+        fn set_album_criteria(
+            self: &Library,
+            album: &str,
+            criteria: &AlbumCriteria,
+            accepts_future_photos: bool,
+        ) -> Outcome;
         /// Elea only, like renaming and deleting.
         fn create_album(self: &Library, name: &str) -> AlbumCreated;
         fn rename_album(self: &Library, album_id: &str, name: &str) -> Outcome;
@@ -2173,6 +2315,33 @@ impl Library {
 
     fn empty_trash(&self) -> ffi::Outcome {
         outcome(self.0.empty_trash())
+    }
+
+    fn album_criteria(&self, album: &str) -> ffi::CriteriaResult {
+        criteria::told(self.0.album_criteria(album))
+    }
+
+    fn rule_choices(&self, criteria: &ffi::AlbumCriteria, german: bool) -> ffi::RuleChoices {
+        let found = AlbumCriteria::try_from(criteria).and_then(|criteria| self.0.rule_choices(&criteria.rule));
+        criteria::choices(found, german)
+    }
+
+    fn preview_criteria(&self, criteria: &ffi::AlbumCriteria) -> ffi::CriteriaPreview {
+        criteria::preview(criteria.try_into().and_then(|criteria| self.0.preview_criteria(&criteria)))
+    }
+
+    fn create_smart_album(&self, name: &str, criteria: &ffi::AlbumCriteria) -> ffi::AlbumCreated {
+        album_created(criteria.try_into().and_then(|criteria| self.0.create_smart_album(name, &criteria)))
+    }
+
+    fn set_album_criteria(
+        &self,
+        album: &str,
+        criteria: &ffi::AlbumCriteria,
+        accepts_future_photos: bool,
+    ) -> ffi::Outcome {
+        let criteria = criteria.try_into();
+        outcome(criteria.and_then(|criteria| self.0.set_album_criteria(album, &criteria, accepts_future_photos)))
     }
 
     fn create_album(&self, name: &str) -> ffi::AlbumCreated {
@@ -3284,6 +3453,8 @@ fn error_kind(kind: elea_library::ErrorKind) -> ffi::ErrorKind {
         elea_library::ErrorKind::SmartAlbum => ffi::ErrorKind::SmartAlbum,
         elea_library::ErrorKind::NotAlbumMember => ffi::ErrorKind::NotAlbumMember,
         elea_library::ErrorKind::AlbumNotShareable => ffi::ErrorKind::AlbumNotShareable,
+        elea_library::ErrorKind::FuturePhotosNotAccepted => ffi::ErrorKind::FuturePhotosNotAccepted,
+        elea_library::ErrorKind::CriteriaGone => ffi::ErrorKind::CriteriaGone,
         elea_library::ErrorKind::NotInAlbum => ffi::ErrorKind::NotInAlbum,
         elea_library::ErrorKind::DownloadsForbidden => ffi::ErrorKind::DownloadsForbidden,
         elea_library::ErrorKind::Other => ffi::ErrorKind::Other,

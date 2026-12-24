@@ -937,6 +937,15 @@ impl Store {
         Ok(keys)
     }
 
+    /// The keys of the assets with these ids, in the same order; those not in the library are left out.
+    pub fn keys_of(&self, ids: &[String]) -> Result<Vec<i64>> {
+        let connection = lock(&self.reader);
+        let mut statement = connection
+            .prepare_cached("SELECT a.key FROM json_each(?1) i JOIN assets a ON a.id = i.value ORDER BY i.key")?;
+        let keys = statement.query_map([json_list(ids)], |row| row.get(0))?.collect::<rusqlite::Result<_>>()?;
+        Ok(keys)
+    }
+
     pub fn asset_id(&self, key: i64) -> Result<Option<String>> {
         let connection = lock(&self.reader);
         Ok(connection
