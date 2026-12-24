@@ -112,8 +112,11 @@ AppDialog {
                 id: scroll
                 width: columns.width - matches.width - columns.spacing
                 height: Math.min(contentHeight, content.room)
+                // As far to the left as the frame of a switch with the focus reaches.
+                leftPadding: -slack
 
                 Column {
+                    x: scroll.slack
                     // Beside the scroll bar.
                     width: scroll.width - 12
                     spacing: 18

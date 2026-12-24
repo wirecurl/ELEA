@@ -99,6 +99,23 @@ private slots:
         QVERIFY(!button(u"Create"_s)->isEnabled());
     }
 
+    void theFrameOfASwitchWithTheFocusIsWhole()
+    {
+        askNew(1);
+        QQuickItem *favourites = named(u"favourites"_s);
+        favourites->forceActiveFocus(Qt::TabFocusReason);
+        const auto *indicator = favourites->property("indicator").value<QQuickItem *>();
+        const QList<QQuickItem *> parts = indicator->childItems();
+        const auto frame = std::ranges::find_if(parts, [](const QQuickItem *part) { return part->width() > 40; });
+        QVERIFY(frame != parts.end());
+        QTRY_VERIFY((*frame)->isVisible());
+        const QQuickItem *view = favourites;
+        while (view != nullptr && !view->clip())
+            view = view->parentItem();
+        QVERIFY(view);
+        QTRY_VERIFY(view->boundingRect().contains((*frame)->mapRectToItem(view, (*frame)->boundingRect())));
+    }
+
     void noMoreAreChosenThanTheServerTakes()
     {
         askNew(12);

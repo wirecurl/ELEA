@@ -60,11 +60,12 @@ AppDialog {
         id: scroll
         implicitWidth: 440
         implicitHeight: Math.min(contentHeight, root.parent.height - 220)
+        // As far to the left as the frame of a switch with the focus reaches.
+        leftPadding: -slack
 
         Column {
-            // Room for the frames of what has the focus.
-            x: 2
-            width: scroll.width - 4
+            x: scroll.slack
+            width: scroll.width
             spacing: 18
             enabled: !root.busy
 
