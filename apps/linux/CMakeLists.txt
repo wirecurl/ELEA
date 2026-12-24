@@ -6,10 +6,10 @@ set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
-find_package(Qt6 6.9 REQUIRED COMPONENTS DBus Location Multimedia Network OpenGL Positioning Quick QuickControls2 ShaderTools Test)
-find_package(Qt6 6.9 QUIET COMPONENTS LinguistTools)
+find_package(Qt6 6.12 REQUIRED COMPONENTS DBus Location Multimedia Network OpenGL Positioning Quick QuickControls2 ShaderTools Test)
+find_package(Qt6 6.12 QUIET COMPONENTS LinguistTools)
 find_package(ICU REQUIRED COMPONENTS i18n uc)
-qt_standard_project_setup(REQUIRES 6.9 I18N_SOURCE_LANGUAGE en I18N_TRANSLATED_LANGUAGES de)
+qt_standard_project_setup(REQUIRES 6.12 I18N_SOURCE_LANGUAGE en I18N_TRANSLATED_LANGUAGES de)
 
 include(FetchContent)
 FetchContent_Declare(Corrosion
@@ -89,6 +89,8 @@ qt_add_qml_module(eleaui
         qml/MemoriesPage.qml
         qml/PeriodsView.qml
         qml/SearchPage.qml
+        qml/Slide.qml
+        qml/SlideshowView.qml
         qml/StackStrip.qml
         qml/Viewer.qml
         qml/InfoPanel.qml
@@ -177,7 +179,7 @@ qt_add_qml_module(eleaui
     RESOURCES
         icons/album.svg icons/archive.svg icons/back.svg icons/clock.svg icons/heart.svg icons/info.svg icons/map.svg
         icons/minus.svg icons/next.svg icons/pause.svg icons/people.svg icons/photos.svg icons/pin.svg icons/play.svg icons/plus.svg icons/previous.svg
-        icons/sound.svg icons/sparkle.svg icons/stack.svg icons/trash.svg icons/video.svg
+        icons/slideshow.svg icons/sound.svg icons/sparkle.svg icons/stack.svg icons/trash.svg icons/video.svg
         icons/muted.svg icons/search.svg icons/export.svg icons/live.svg icons/bell.svg
         icons/check.svg icons/close.svg icons/more.svg icons/names.svg icons/person-add.svg
         icons/across.svg icons/compare.svg icons/edit.svg icons/history.svg icons/mirror.svg icons/redo.svg icons/reset.svg

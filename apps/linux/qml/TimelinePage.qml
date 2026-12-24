@@ -39,9 +39,11 @@ LibraryPage {
     property bool chromeVisible: true
     // Nothing is in the way while a frame is drawn around a face.
     readonly property bool controlsShown: chromeVisible && !faceLayer.drawing
-    // Whether the keys of the page apply: not while they adjust such a frame, nor under the editor.
-    readonly property bool takesKeys: root.current && !faceLayer.drawing && !root.editing
+    // Whether the keys of the page apply: not while they adjust such a frame, nor under the editor or a
+    // slideshow.
+    readonly property bool takesKeys: root.current && !faceLayer.drawing && !root.editing && !root.showingSlides
     readonly property bool editing: photoEditor.active
+    readonly property bool showingSlides: slideshow.active
     // The info panel beside the photo; it stays open from one photo to the next.
     property bool infoShown: false
 
@@ -80,6 +82,10 @@ LibraryPage {
     signal back()
 
     function stepBack(): bool {
+        if (root.showingSlides) {
+            (slideshow.item as SlideshowView).end()
+            return true
+        }
         if (root.editing) {
             (photoEditor.item as PhotoEditorView).leave()
             return true
@@ -192,6 +198,18 @@ LibraryPage {
             photoEditor.open(target.keys[0], history)
     }
 
+    // Of several picked photos only those; else from the one in the viewer, the picked one or the one under the keyboard
+    // cursor on, or from the first in view.
+    function showSlides(target = root.target()) {
+        const cursor = timelineView.selectedIndex
+        const cursorInView = cursor >= 0 && timelineView.tileRect(cursor).y < timelineView.height
+                             && timelineView.tileRect(cursor).y + timelineView.tileRect(cursor).height > timelineView.topInset
+        const from = viewer.active ? viewer.index
+                     : target.keys.length > 0 ? libraryAssets.indexOfKey(target.keys[0])
+                     : cursorInView ? cursor : timelineView.topIndex
+        slideshow.open(from, target.picked && target.keys.length > 1 ? target.keys : [])
+    }
+
     // Of a stack all photos that are shown, as they were taken together.
     function correctTime(target = root.target()) {
         correctionActions.askTime(root.whole(target).keys, () => root.finish(target))
@@ -238,7 +256,7 @@ LibraryPage {
     }
 
     timeline: root.period === TimelinePage.AllPhotos ? timelineView : null
-    viewing: viewer.active || root.editing
+    viewing: viewer.active || root.editing || root.showingSlides
     picking: picked.active
     onPeriodChanged: picked.active = false
     ground: Theme.ground(timelineView.ambientColor)
@@ -396,7 +414,7 @@ LibraryPage {
             // Takes the keys back from the years and months when they close.
             focus: root.period === TimelinePage.AllPhotos
             activeFocusOnTab: true
-            enabled: !viewer.active && !root.editing
+            enabled: !viewer.active && !root.editing && !root.showingSlides
             // Rendered once into a texture that both the screen and the frosted panels reuse.
             layer.enabled: true
             layer.smooth: true
@@ -409,6 +427,7 @@ LibraryPage {
             objectName: "viewer"
             anchors.fill: parent
             timeline: timelineView
+            enabled: !root.showingSlides
             covered: Qt.point(editBadge.needed ? editBadge.x + editBadge.width + 8 : 0, editBadge.y + 3)
             rightInset: root.infoShown && viewer.active ? infoPanel.width + 2 * infoPanel.anchors.rightMargin : 0
             onActiveChanged: {
@@ -916,6 +935,13 @@ LibraryPage {
                 onClicked: root.remove()
             }
             IconButton {
+                objectName: "slideshowButton"
+                height: 44
+                iconName: "slideshow"
+                tip: qsTr("Slideshow (%1)").arg(slideshowKey.nativeText)
+                onClicked: root.showSlides()
+            }
+            IconButton {
                 height: 44
                 iconName: "export"
                 tip: qsTr("Export Original…")
@@ -997,6 +1023,15 @@ LibraryPage {
                 text: qsTr("Show Whole Trash")
                 fill: Theme.control
                 onClicked: root.showWholeTrash()
+            }
+            IconButton {
+                objectName: "pageSlideshowButton"
+                height: 36
+                visible: libraryAssets.count > 0 && !picked.active
+                iconName: "slideshow"
+                tip: qsTr("Slideshow (%1)").arg(slideshowKey.nativeText)
+                fill: Theme.control
+                onClicked: root.showSlides()
             }
             IconButton {
                 height: 36
@@ -1219,6 +1254,13 @@ LibraryPage {
                 font.weight: Font.Medium
             }
             Action {
+                objectName: "slideshowAction"
+                enabled: picked.count > 0
+                iconName: "slideshow"
+                label: qsTr("Slideshow")
+                onClicked: root.showSlides()
+            }
+            Action {
                 visible: !root.inTrash
                 iconName: "heart"
                 color: picked.allFavorite ? Theme.favorite : Theme.text
@@ -1360,6 +1402,12 @@ LibraryPage {
             text: qsTr("Open")
             hint: openKey.nativeText
             onTriggered: viewer.show(photoMenu.index)
+        }
+        AppMenuItem {
+            objectName: "slideshowItem"
+            text: qsTr("Slideshow")
+            hint: slideshowKey.nativeText
+            onTriggered: root.showSlides(photoMenu.target)
         }
         AppMenuSeparator {}
         AppMenuItem {
@@ -1556,6 +1604,45 @@ LibraryPage {
         }
     }
 
+    Loader {
+        id: slideshow
+        objectName: "slideshow"
+        z: 4
+        anchors.fill: parent
+        active: false
+        focus: active
+
+        function open(from: int, only) {
+            viewer.original.peek.end()
+            viewer.player.pause()
+            slideshow.active = true;
+            (slideshow.item as SlideshowView).start(libraryAssets, from, only)
+        }
+
+        sourceComponent: SlideshowView {
+            source: root.blurSource
+            backdrop: root.backdrop
+            tint: root.frostTint
+            onEnded: index => {
+                Qt.callLater(slideshow.close)
+                if (index < 0)
+                    return
+                if (viewer.active) {
+                    viewer.step(index - viewer.index)
+                } else {
+                    timelineView.reveal(index)
+                    timelineView.selectedIndex = index
+                }
+            }
+        }
+
+        function close() {
+            slideshow.active = false
+            if (!viewer.active)
+                timelineView.forceActiveFocus()
+        }
+    }
+
     Shortcut { sequences: [StandardKey.Cancel]; enabled: root.takesKeys && viewer.active; onActivated: viewer.close() }
     Shortcut { sequences: [StandardKey.Cancel]; enabled: root.takesKeys && !viewer.active && picked.active; onActivated: picked.active = false }
     Shortcut { sequences: [StandardKey.Cancel]; enabled: root.takesKeys && !viewer.active && !picked.active && root.backTitle !== ""; onActivated: root.back() }
@@ -1567,6 +1654,7 @@ LibraryPage {
     Shortcut { id: timeKey; sequence: "T"; enabled: root.takesKeys && root.canCorrect && (viewer.active || picked.count > 0); onActivated: root.correctTime() }
     Shortcut { id: locationKey; sequence: "L"; enabled: root.takesKeys && root.canCorrect && (viewer.active || picked.count > 0); onActivated: root.correctLocation() }
     Shortcut { id: editKey; sequence: "E"; enabled: root.takesKeys && (root.canEditViewed || (root.canEdit && !viewer.active && picked.count === 1)); onActivated: root.edit() }
+    Shortcut { id: slideshowKey; sequence: "S"; enabled: root.takesKeys && libraryAssets.count > 0 && (viewer.active || root.period === TimelinePage.AllPhotos); onActivated: root.showSlides() }
     Shortcut { id: turnRightKey; sequence: "R"; enabled: root.takesKeys && (root.canEditViewed || (root.canEdit && !viewer.active && picked.count > 0)); onActivated: root.turn(1) }
     Shortcut { id: turnLeftKey; sequence: "Shift+R"; enabled: turnRightKey.enabled; onActivated: root.turn(3) }
     Shortcut { id: originalKey; sequence: "O"; autoRepeat: false; enabled: root.takesKeys && viewer.active && viewer.onElea && !viewer.video; onActivated: viewer.original.peek.press() }

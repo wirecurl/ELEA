@@ -2919,6 +2919,65 @@
     </message>
 </context>
 <context>
+    <name>SlideshowView</name>
+    <message>
+        <source>Slideshow</source>
+        <translation>Diashow</translation>
+    </message>
+    <message>
+        <source>The photos cannot be loaded</source>
+        <translation>Die Fotos lassen sich nicht laden</translation>
+    </message>
+    <message>
+        <source>There is nothing to show here.</source>
+        <translation>Hier gibt es nichts zu zeigen.</translation>
+    </message>
+    <message>
+        <source>Several in a row could not be shown. Check your connection and try again.</source>
+        <translation>Mehrere hintereinander ließen sich nicht zeigen. Prüfe die Verbindung und versuche es noch einmal.</translation>
+    </message>
+    <message>
+        <source>Try again</source>
+        <translation>Erneut versuchen</translation>
+    </message>
+    <message>
+        <source>Close</source>
+        <translation>Schließen</translation>
+    </message>
+    <message>
+        <source>Previous</source>
+        <translation>Zurück</translation>
+    </message>
+    <message>
+        <source>Go on</source>
+        <translation>Weiter abspielen</translation>
+    </message>
+    <message>
+        <source>Pause</source>
+        <translation>Anhalten</translation>
+    </message>
+    <message>
+        <source>Next</source>
+        <translation>Weiter</translation>
+    </message>
+    <message>
+        <source>Sound on (%1)</source>
+        <translation>Ton an (%1)</translation>
+    </message>
+    <message>
+        <source>Sound off (%1)</source>
+        <translation>Ton aus (%1)</translation>
+    </message>
+    <message>
+        <source>%1 s</source>
+        <translation>%1 s</translation>
+    </message>
+    <message>
+        <source>Time for each photo</source>
+        <translation>Zeit für jedes Foto</translation>
+    </message>
+</context>
+<context>
     <name>StackStrip</name>
     <message>
         <source>%L1 of %L2</source>
@@ -3178,6 +3237,10 @@
         <translation>Löschen …</translation>
     </message>
     <message>
+        <source>Slideshow (%1)</source>
+        <translation>Diashow (%1)</translation>
+    </message>
+    <message>
         <source>Export Original…</source>
         <translation>Original exportieren …</translation>
     </message>
@@ -3240,6 +3303,10 @@
     <message>
         <source>This account is read-only.</source>
         <translation>Dieses Konto ist nur lesend.</translation>
+    </message>
+    <message>
+        <source>Slideshow</source>
+        <translation>Diashow</translation>
     </message>
     <message>
         <source>Add to Album</source>

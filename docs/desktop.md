@@ -168,6 +168,17 @@ The store holds assets with their metadata, albums and their assets, people, mem
   asks OpenStreetMap and Qt keeps them.
 - A thumbnail the server has not made yet is asked for again when the library next changes.
 
+## Slideshow
+
+- It works as on the web (see [Concept](concept.md#slideshow)), in the app's own window, which goes full screen for it
+  and back to what it was. Leaving full screen with the desktop's own key ends it.
+- The next two pictures are decoded in the background at the size of the screen and lie on the graphics card before
+  their turn, below what shows; at most five are held. None is added while one fades in, so that no frame is late.
+- A picture the server does not give is taken from the cache, the thumbnail if need be. After three such it asks only
+  the cache, and the server once a minute whether it is there again.
+- While it plays, it asks the desktop through `org.freedesktop.ScreenSaver` on the session bus to keep the screen on.
+  Without that service the screen turns off as always.
+
 ## Libraries
 
 On an Elea server the user has a personal library and may be a member of the shared library.

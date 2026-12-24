@@ -72,6 +72,8 @@ elea_test(tst_signinview)
 # Loads the view from the QML module; a socket stands in for the server and the browser.
 target_link_libraries(tst_signinview PRIVATE eleauiplugin Qt6::Network)
 elea_test(tst_slideshow)
+elea_test(tst_slideshowview)
+target_link_libraries(tst_slideshowview PRIVATE eleauiplugin)
 elea_test(tst_smoothscroll)
 elea_test(tst_suggestions)
 elea_test(tst_thumbnailloader)

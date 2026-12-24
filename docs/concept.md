@@ -874,16 +874,18 @@ the personal or the shared library and, if they like, to which albums, also a ne
 
 ### Slideshow
 
-The web app and the Android app show the photos and videos of a timeline, an album, a person, a memory or a search one
-after the other on the whole screen, in the order of that place; the web app those of an album link as well. On the web,
-S starts it from the photo in the viewer or in focus, or else from the first one in view; of several picked ones it shows
-only those. It is in the menus as well. On Android a button at the top of the page and the menus start it the same way.
+The web app, the desktop app and the Android app show the photos and videos of a timeline, an album, a person, a memory
+or a search one after the other on the whole screen, in the order of that place; the web app those of an album link as
+well. On the web and the desktop, S starts it from the photo in the viewer or in focus, or else from the first one in
+view; of several picked ones it shows only those. It is in the menus as well. On Android and the desktop a button at the
+top of the page starts it the same way, and on Android the menus.
 
-- A photo stays for 5 seconds unless another time is chosen, which the browser or phone remembers. The next one fades in
-  once it is decoded, or simply appears with reduced motion. After the last it starts over where it began.
+- A photo stays for 5 seconds unless another time is chosen, which the browser, computer or phone remembers. The next one
+  fades in once it is decoded, or simply appears with reduced motion. After the last it starts over where it began.
 - A video plays to its end with its sound, or without where the browser asks for a click first. A Live Photo moves once,
   but not with reduced motion. A video that is not ready yet shows its still like a photo. Edited photos show edited.
-- What cannot be loaded is passed over; after three in a row it stops and says so.
+- What cannot be loaded is passed over; after three in a row it stops and says so. The desktop app goes on with the
+  pictures it keeps, small ones as well, and says so only when it has none.
 - It keeps the screen on while it plays and waits while its tab or the app is hidden. When it ends, the viewer or the
   grid is at the photo shown last.
 - On Android a tap pauses it and goes on, a swipe to the side leads to the next or the previous one, and a swipe down or

@@ -23,7 +23,7 @@ Rules for changes: [CONTRIBUTING.md](CONTRIBUTING.md). Goals, design and the pla
 ## Development
 
 Needs [mise](https://mise.jdx.dev); it brings the toolchains, lefthook and exiftool. The media tests also need vips
-(with HEIC and AVIF support) and ffmpeg from the system's packages, the desktop app Qt 6.9 or later with Qt Quick,
+(with HEIC and AVIF support) and ffmpeg from the system's packages, the desktop app Qt 6.12 or later with Qt Quick,
 Qt Multimedia, Qt Shader Tools, Qt Location, Qt Positioning, Qt D-Bus and Qt Linguist, ICU with its headers,
 dbus-daemon, CMake, Ninja and a C++20 compiler.
 
