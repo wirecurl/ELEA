@@ -1,6 +1,7 @@
 //! Corrections of when and where assets were taken. Elea only. They need the server and are not queued: only there is
 //! known what a file says, which place lies at a location and which times are taken.
 
+use elea_immich::Location;
 use elea_protocol::{
     AssetSelection, CaptureOffsetChange, CaptureTimeChange, CaptureTimeShift, Command, CommandRequest, CorrectionUndo,
     LocationChange,
@@ -54,9 +55,9 @@ impl Library {
         Ok(self.inner.noting(&client, found)?.into_iter().map(FoundPlace::from).collect())
     }
 
-    /// Corrects the assets and returns once the library shows it. More than a command takes go in several; when the
-    /// server refuses a later one, the others stay and [`Corrected::failed`] says why. Blocks; call it from a worker
-    /// thread.
+    /// Corrects the assets and returns once the library shows it. Those that are gone or in the trash are left out,
+    /// unless all of them are. More than a command takes go in several; when the server refuses a later one, the others
+    /// stay and [`Corrected::failed`] says why. Blocks; call it from a worker thread.
     pub fn correct(&self, keys: &[i64], correction: Correction) -> Result<Corrected> {
         self.correct_in_parts(keys, correction, MAX_COMMAND_ASSETS)
     }
@@ -67,17 +68,20 @@ impl Library {
         if ids.is_empty() {
             return Err(Error::UnknownAsset);
         }
-        let commands = ids
-            .chunks(most)
-            .map(|ids| correction.command(ids.to_vec()).map(|command| (ids.len(), request(command))))
-            .collect::<Result<Vec<_>>>()?;
+        let command = correction.command()?;
         self.arrange(async |client| {
-            let mut corrected = Corrected { commands: Vec::new(), count: 0, failed: None };
-            for (count, request) in commands {
-                match client.command(&request).await {
-                    Ok(_) => {
-                        corrected.commands.push(request.id.to_string());
+            let mut corrected = Corrected { commands: Vec::new(), count: 0, left_out: 0, failed: None };
+            let mut all_left_out = None;
+            for ids in ids.chunks(most) {
+                match correct_others(client, &command, ids).await {
+                    Ok((id, count)) => {
+                        corrected.commands.push(id.to_string());
                         corrected.count += count;
+                        corrected.left_out += ids.len() - count;
+                    }
+                    Err(error) if !error.in_the_way().is_empty() => {
+                        corrected.left_out += ids.len();
+                        all_left_out = Some(error);
                     }
                     Err(error) if corrected.count == 0 => return Err(error),
                     Err(error) => {
@@ -86,7 +90,10 @@ impl Library {
                     }
                 }
             }
-            Ok(corrected)
+            match all_left_out {
+                Some(error) if corrected.count == 0 => Err(error),
+                _ => Ok(corrected),
+            }
         })
     }
 
@@ -98,10 +105,19 @@ impl Library {
             .map(|id| Uuid::parse_str(id).map_err(|_| Error::UnknownCorrection))
             .collect::<Result<Vec<_>>>()?;
         self.arrange(async |client| {
+            let (mut undone, mut nothing_left) = (false, None);
             for command_id in commands {
-                client.command(&request(Command::UndoCorrection(CorrectionUndo { command_id }))).await?;
+                match client.command(&request(Command::UndoCorrection(CorrectionUndo { command_id }))).await {
+                    Ok(_) => undone = true,
+                    // All it corrected is gone, which need not be so for the next.
+                    Err(error) if error.code() == Some(elea::code::CORRECTION_NOT_FOUND) => nothing_left = Some(error),
+                    Err(error) => return Err(error),
+                }
             }
-            Ok(())
+            match nothing_left {
+                Some(error) if !undone => Err(error),
+                _ => Ok(()),
+            }
         })
     }
 }
@@ -110,24 +126,49 @@ fn request(command: Command) -> CommandRequest {
     CommandRequest { id: Uuid::now_v7(), command }
 }
 
+/// Sends what `command` makes of `ids`, without those in the way when there are others. Returns its id and how many it
+/// went to.
+async fn correct_others(
+    client: &elea::Client,
+    command: &CommandFor,
+    ids: &[Uuid],
+) -> std::result::Result<(Uuid, usize), elea::Error> {
+    let mut left = ids.to_vec();
+    loop {
+        let request = request(command(left.clone()));
+        let Err(error) = client.command(&request).await else { return Ok((request.id, left.len())) };
+        let named = left.len();
+        left.retain(|id| !error.in_the_way().contains(id));
+        if left.is_empty() || left.len() == named {
+            return Err(error);
+        }
+    }
+}
+
+/// Makes the command for some assets.
+type CommandFor = dyn Fn(Vec<Uuid>) -> Command;
+
 impl Correction {
-    fn command(self, asset_ids: Vec<Uuid>) -> Result<Command> {
+    fn command(self) -> Result<Box<CommandFor>> {
         Ok(match self {
-            Self::Time(moment) => Command::SetCaptureTime(CaptureTimeChange {
-                asset_ids,
-                local: moment.clock()?,
-                offset_seconds: moment.offset,
-            }),
-            Self::Shift(seconds) => Command::ShiftCaptureTime(CaptureTimeShift { asset_ids, seconds }),
+            Self::Time(moment) => {
+                let (local, offset_seconds) = (moment.clock()?, moment.offset);
+                Box::new(move |asset_ids| {
+                    Command::SetCaptureTime(CaptureTimeChange { asset_ids, local, offset_seconds })
+                })
+            }
+            Self::Shift(seconds) => {
+                Box::new(move |asset_ids| Command::ShiftCaptureTime(CaptureTimeShift { asset_ids, seconds }))
+            }
             Self::Offset(offset_seconds) => {
-                Command::SetCaptureOffset(CaptureOffsetChange { asset_ids, offset_seconds })
+                Box::new(move |asset_ids| Command::SetCaptureOffset(CaptureOffsetChange { asset_ids, offset_seconds }))
             }
-            Self::OriginalTime => Command::ResetCaptureTime(AssetSelection { asset_ids }),
-            Self::Location(at) => {
-                Command::SetLocation(LocationChange { asset_ids, latitude: at.latitude, longitude: at.longitude })
+            Self::OriginalTime => Box::new(|asset_ids| Command::ResetCaptureTime(AssetSelection { asset_ids })),
+            Self::Location(Location { latitude, longitude }) => {
+                Box::new(move |asset_ids| Command::SetLocation(LocationChange { asset_ids, latitude, longitude }))
             }
-            Self::NoLocation => Command::RemoveLocation(AssetSelection { asset_ids }),
-            Self::OriginalLocation => Command::ResetLocation(AssetSelection { asset_ids }),
+            Self::NoLocation => Box::new(|asset_ids| Command::RemoveLocation(AssetSelection { asset_ids })),
+            Self::OriginalLocation => Box::new(|asset_ids| Command::ResetLocation(AssetSelection { asset_ids })),
         })
     }
 }
@@ -157,7 +198,7 @@ impl From<elea_protocol::Place> for FoundPlace {
             region: place.region,
             german: place.de,
             country_code: place.country_code,
-            location: elea_immich::Location { latitude: place.latitude, longitude: place.longitude },
+            location: Location { latitude: place.latitude, longitude: place.longitude },
         }
     }
 }

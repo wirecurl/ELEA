@@ -169,12 +169,15 @@ fn a_correction_the_server_refuses_changes_nothing() {
     assert_eq!(device.refusal(&[], Correction::OriginalTime), ErrorKind::Other);
     assert_eq!(device.taken(dated), NOON);
 
-    // Another device puts one in the trash. In parts, what went before stays and can be undone.
+    // Another device puts one in the trash.
     server.command(&anna, Command::Trash(AssetSelection { asset_ids: vec![trashed] }));
-    assert_eq!(device.refusal(&[dated, gone], Correction::Shift(HOUR)), ErrorKind::AssetTrashed);
-    let corrected = device.library.correct_in_parts(&[dated, gone], Correction::Shift(HOUR), 1).expect("one of them");
-    assert_eq!((corrected.count, corrected.commands.len()), (1, 1));
-    assert_eq!(corrected.failed.expect("the other").kind(), ErrorKind::AssetTrashed);
+    assert_eq!(device.refusal(&[gone], Correction::Shift(HOUR)), ErrorKind::AssetTrashed);
+    assert_eq!(device.refusal(&[undated, gone], Correction::Shift(HOUR)), ErrorKind::NoCaptureTime);
+    // In parts, what went before stays and can be undone.
+    let parts = [dated, gone, undated];
+    let corrected = device.library.correct_in_parts(&parts, Correction::Shift(HOUR), 1).expect("one of them");
+    assert_eq!((corrected.count, corrected.left_out, corrected.commands.len()), (1, 1, 1));
+    assert_eq!(corrected.failed.expect("the other").kind(), ErrorKind::NoCaptureTime);
     assert_eq!(device.taken(dated), NOON + HOUR);
     device.library.undo_corrections(&corrected.commands).expect("undo");
     assert_eq!(device.taken(dated), NOON);
@@ -185,6 +188,58 @@ fn a_correction_the_server_refuses_changes_nothing() {
     assert_eq!(device.library.find_places("Bas").expect_err("offline").kind(), ErrorKind::Offline);
     assert_eq!(device.taken(dated), NOON);
     assert_eq!(device.library.queue().expect("queue").pending, 0, "nothing is kept for later");
+}
+
+#[test]
+fn photos_that_are_gone_or_in_the_trash_do_not_keep_a_correction_from_the_others() {
+    let server = TestServer::start();
+    let anna = server.admin().clone();
+    let photos = [1, 2, 3, 4].map(|seed| server.upload_taken(&anna, seed, "2024:05:01 12:00:00"));
+    let device = Device::new(&server, &anna, 4);
+    let keys = device.keys(photos);
+    let of = |ids: &[Uuid]| AssetSelection { asset_ids: ids.to_vec() };
+    server.command(&anna, Command::Trash(of(&photos[..2])));
+    server.command(&anna, Command::DeletePermanently(of(&photos[..1])));
+
+    // The one that is gone is not in the library any more after the first.
+    for (most, left_out) in [(4, 2), (2, 1), (1, 1)] {
+        let corrected = device.library.correct_in_parts(&keys, Correction::Shift(HOUR), most).expect("the others");
+        let done = (corrected.count, corrected.left_out, corrected.failed.is_none());
+        assert_eq!(done, (2, left_out, true), "by {most}");
+        assert_eq!(keys[2..].iter().map(|&key| device.taken(key)).collect::<Vec<_>>(), [NOON + HOUR; 2]);
+        device.library.undo_corrections(&corrected.commands).expect("undo");
+        assert_eq!(keys[2..].iter().map(|&key| device.taken(key)).collect::<Vec<_>>(), [NOON; 2]);
+    }
+}
+
+#[test]
+fn an_undo_goes_on_after_a_part_of_which_nothing_is_left() {
+    let server = TestServer::start();
+    let anna = server.admin().clone();
+    let photos = [1, 2].map(|seed| server.upload_taken(&anna, seed, "2024:05:01 12:00:00"));
+    let device = Device::new(&server, &anna, 2);
+    let keys = device.keys(photos);
+    let commands = device.library.correct_in_parts(&keys, Correction::Shift(HOUR), 1).expect("both").commands;
+    let gone = AssetSelection { asset_ids: photos[..1].to_vec() };
+    server.command(&anna, Command::Trash(gone.clone()));
+    server.command(&anna, Command::DeletePermanently(gone));
+
+    device.library.undo_corrections(&commands).expect("the other");
+    assert_eq!(device.taken(keys[1]), NOON);
+    assert_eq!(device.library.undo_corrections(&commands).expect_err("nothing").kind(), ErrorKind::UndoGone);
+}
+
+#[test]
+fn a_correction_of_nothing_but_what_is_gone_says_so() {
+    let server = TestServer::start();
+    let anna = server.admin().clone();
+    let photo = server.upload_taken(&anna, 1, "2024:05:01 12:00:00");
+    let device = Device::new(&server, &anna, 1);
+    let key = device.key(photo);
+    let gone = AssetSelection { asset_ids: vec![photo] };
+    server.command(&anna, Command::Trash(gone.clone()));
+    server.command(&anna, Command::DeletePermanently(gone));
+    assert_eq!(device.refusal(&[key], Correction::Shift(HOUR)), ErrorKind::AssetsGone);
 }
 
 #[test]

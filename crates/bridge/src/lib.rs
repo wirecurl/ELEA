@@ -871,12 +871,14 @@ mod ffi {
         longitude: f64,
     }
 
-    /// `count` assets were corrected, which `commands` takes back; `error` says why the others were not.
+    /// `count` assets were corrected, which `commands` takes back; `left_out` were not, as they are gone or in the
+    /// trash, and `error` says why the others were not.
     struct Corrected {
         error: ErrorKind,
         message: String,
         commands: Vec<String>,
         count: u32,
+        left_out: u32,
     }
 
     /// A city, town or village in the language asked for; `region` may be empty, and the country is its ISO 3166 code.
@@ -3349,15 +3351,16 @@ fn capture_times(times: elea_library::Result<elea_library::CaptureTimes>) -> ffi
 }
 
 fn corrected(corrected: elea_library::Result<elea_library::Corrected>) -> ffi::Corrected {
-    let (commands, count, error) = match corrected {
-        Ok(corrected) => (corrected.commands, corrected.count, corrected.failed),
-        Err(error) => (Vec::new(), 0, Some(error)),
+    let (commands, count, left_out, error) = match corrected {
+        Ok(corrected) => (corrected.commands, corrected.count, corrected.left_out, corrected.failed),
+        Err(error) => (Vec::new(), 0, 0, Some(error)),
     };
     ffi::Corrected {
         error: error.as_ref().map_or(ffi::ErrorKind::None, |error| error_kind(error.kind())),
         message: error.map(|error| error.to_string()).unwrap_or_default(),
         commands,
         count: u32::try_from(count).unwrap_or(u32::MAX),
+        left_out: u32::try_from(left_out).unwrap_or(u32::MAX),
     }
 }
 

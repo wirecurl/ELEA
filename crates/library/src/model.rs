@@ -460,6 +460,8 @@ pub struct Corrected {
     pub commands: Vec<String>,
     /// How many assets it corrected.
     pub count: usize,
+    /// How many it did not, as they are gone or in the trash.
+    pub left_out: usize,
     /// Why it stopped before all were.
     pub failed: Option<crate::Error>,
 }

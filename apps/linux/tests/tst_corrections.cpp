@@ -116,6 +116,23 @@ private slots:
         QCOMPARE(told[1][2], u"c1,c2"_s);
     }
 
+    void whatWasLeftOutIsToldAfterWhatWasDone()
+    {
+        QStringList order;
+        connect(m_corrections, &Corrections::done, this, [&order] { order.append(u"done"_s); });
+        QSignalSpy leftOut(m_library.get(), &PhotoLibrary::photosLeftOut);
+        connect(m_library.get(), &PhotoLibrary::photosLeftOut, this, [&order] { order.append(u"left out"_s); });
+        askTime({1, 2, 3});
+        elea::bridge::Corrected answer = corrected(2);
+        m_corrections->setResult(Corrections::Change::Time, answer);
+        QVERIFY(leftOut.isEmpty());
+        order.clear();
+        answer.left_out = 1;
+        m_corrections->setResult(Corrections::Change::Time, answer);
+        QCOMPARE(order, QStringList({u"done"_s, u"left out"_s}));
+        QCOMPARE(leftOut[0], QVariantList({1}));
+    }
+
     void aRefusalStaysInTheDialog()
     {
         QSignalSpy told(m_actions, SIGNAL(corrected(QString, QString, QString)));

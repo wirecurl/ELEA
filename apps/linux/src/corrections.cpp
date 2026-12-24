@@ -108,6 +108,8 @@ void Corrections::setResult(Change change, const elea::bridge::Corrected &correc
     for (const rust::String &command : corrected.commands)
         commands.append(toQString(command));
     emit done(change, int(corrected.count), commands.join(u','), problem, details);
+    if (corrected.left_out > 0 && m_library)
+        emit m_library->photosLeftOut(int(corrected.left_out));
 }
 
 template<typename Result>
