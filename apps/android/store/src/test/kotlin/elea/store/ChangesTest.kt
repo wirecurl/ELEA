@@ -836,6 +836,7 @@ class SendingTest {
         assertTrue(refused(500).passes())
         assertTrue(refused(429).passes())
         assertTrue(refused(401, "unauthenticated").passes())
+        assertTrue(refused(409, "photos_changed").passes())
         assertFalse(refused(403, "delete_forbidden").passes())
         assertFalse(refused(404, "assets_not_found").passes())
         assertFalse(refused(409, "command_conflict").passes())

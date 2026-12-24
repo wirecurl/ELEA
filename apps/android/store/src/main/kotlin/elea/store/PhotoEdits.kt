@@ -44,6 +44,42 @@ public sealed class EditChange {
     public data object Reset : EditChange()
 }
 
+/** Which of some photos a style can be laid on, in their order, and how many of the others there are. */
+public class Stylable(
+    public val keys: List<Long>,
+    public val videos: Int,
+    /** Photos with an edit only a later app knows. */
+    public val later: Int,
+)
+
+/** What a style is laid on: a photo with the [edit] and the [colour] it has, which is as [AssetEdit.colour]. */
+public class Unstyled(
+    public val key: Long,
+    public val edit: PhotoEdit,
+    public val colour: String,
+    /** The size of its file; null when nobody knows it. */
+    public val size: PhotoSize?,
+)
+
+/** A photo and its [colour] with a style that was laid on it [before]. */
+public class Restyled(
+    public val before: Unstyled,
+    public val colour: String,
+)
+
+/** What came of laying a style on photos. */
+public sealed interface Restyling {
+    /** All of them have it; [undo] is null when that changed nothing. */
+    public class Done(
+        public val undo: EditUndo?,
+    ) : Restyling
+
+    /** None of them has it, as those with these [keys] were edited since. */
+    public class Overtaken(
+        public val keys: List<Long>,
+    ) : Restyling
+}
+
 /** Whether the server shows an edit. */
 public enum class EditState(
     internal val text: String,
@@ -471,7 +507,7 @@ internal fun enqueue(
     keys: LongArray,
 ): EditUndo? {
     val replaced =
-        photosAmong(connection, keys).mapNotNull { id ->
+        photosAmong(connection, keys).mapNotNull { (_, id) ->
             val editing = readEditing(connection, id) ?: return@mapNotNull null
             val before = editing.wanted
             val after = change.of(before)?.orNull()
@@ -479,32 +515,119 @@ internal fun enqueue(
             val again = change is EditChange.Set && !editing.isQueued && editing.state == EditState.FAILED
             if (after.orNone().isLike(before.orNone()) && !again) null else EditUndo.Replaced(id, before, after)
         }
-    val done =
-        replaced.chunked(MAX_COMMAND_ASSETS).map { photos ->
-            val command =
-                insert(
-                    connection,
-                    change.field(photos),
-                    value = true,
-                    assetIds = photos.map { it.asset },
-                    quarterTurns = (change as? EditChange.Turn)?.quarters?.mod(4),
-                    edits = photos.map { it.asset to it.after },
-                    steps = (change as? EditChange.Set)?.steps,
-                )
-            EditUndo.Done(command, photos)
-        }
-    apply(connection, replaced.map { it.asset })
+    return queue(connection, replaced, MAX_COMMAND_ASSETS) { photos ->
+        insert(
+            connection,
+            change.field(photos),
+            value = true,
+            assetIds = photos.map { it.asset },
+            quarterTurns = (change as? EditChange.Turn)?.quarters?.mod(4),
+            edits = photos.map { it.asset to it.after },
+            steps = (change as? EditChange.Set)?.steps,
+        )
+    }
+}
+
+/** Shows [photos] as they are after a change that [insert] queues, for so many at once; null for none. */
+private fun queue(
+    connection: SQLiteConnection,
+    photos: List<EditUndo.Replaced>,
+    atOnce: Int,
+    insert: (List<EditUndo.Replaced>) -> String,
+): EditUndo? {
+    val done = photos.chunked(atOnce).map { EditUndo.Done(insert(it), it) }
+    apply(connection, photos.map { it.asset })
     return if (done.isEmpty()) null else EditUndo(done)
 }
 
+/** So few photos to a command that the server, which fits a style to each, does not keep other changes waiting. */
+internal const val STYLED_AT_ONCE = 100
+
+/** Those in the trash are not counted. */
+internal fun stylableAmong(
+    connection: SQLiteConnection,
+    keys: LongArray,
+): Stylable {
+    val photos = photosAmong(connection, keys)
+    val (known, later) = photos.partition { (_, id) -> readEditing(connection, id)?.wanted?.isKnown != false }
+    val videos =
+        connection.prepare("SELECT 1 FROM assets WHERE key = ? AND is_video = 1 AND trashed = 0").use { find ->
+            keys.distinct().count { key ->
+                find.reset()
+                find.bind(key).step()
+            }
+        }
+    return Stylable(known.map { it.first }, videos, later.size)
+}
+
+/** The photo with this [key] for a style; null when it is gone, in the trash or edited by a later app. */
+internal fun readUnstyled(
+    connection: SQLiteConnection,
+    key: Long,
+): Unstyled? {
+    val (_, id) = photosAmong(connection, longArrayOf(key)).singleOrNull() ?: return null
+    val settings = readEditing(connection, id)?.wanted.orNone()
+    return if (settings.isKnown) Unstyled(key, settings.edit, settings.colour, readFileSize(connection, id)) else null
+}
+
+/**
+ * Shows [photos] with the [style] that was laid on each, an `EditStyle` of the server on any photo, and queues that, all
+ * or none. Those that are gone or in the trash by now, and those it changes nothing about, are left out.
+ */
+internal fun restyle(
+    connection: SQLiteConnection,
+    photos: List<Restyled>,
+    style: String,
+): Restyling {
+    val there =
+        photos.mapNotNull { photo ->
+            photosAmong(connection, longArrayOf(photo.before.key)).singleOrNull()?.let { (_, id) ->
+                Triple(id, readEditing(connection, id)?.wanted, photo)
+            }
+        }
+    val overtaken =
+        there.filterNot { (_, now, photo) ->
+            now.orNone().isLike(photo.before.run { EditSettings.of(edit).with(colour) })
+        }
+    if (overtaken.isNotEmpty()) return Restyling.Overtaken(overtaken.map { (_, _, photo) -> photo.before.key })
+    val replaced =
+        there.mapNotNull { (id, before, photo) ->
+            val after = before.orNone().with(photo.colour)
+            val isSame = after.isLike(before.orNone()) || (after.isNone && before.orNone().isNone)
+            if (isSame) null else EditUndo.Replaced(id, before, after.orNull())
+        }
+    val asked = asked(Json.parseToJsonElement(style).jsonObject)
+    val undo =
+        queue(connection, replaced, STYLED_AT_ONCE) { some ->
+            insert(
+                connection,
+                Field.PHOTO_STYLE,
+                value = true,
+                assetIds = some.map { it.asset },
+                edits = some.map { it.asset to it.after },
+                style = asked,
+            )
+        }
+    return Restyling.Done(undo)
+}
+
+/** What `adjustPhotos` needs of a [style] beside the photos, each of which the server fits it to itself. */
+private fun asked(style: JsonObject): String =
+    buildJsonObject {
+        put("adjustments", style["adjustments"] ?: JsonObject(emptyMap()))
+        listOf("strength", "exact", "name").forEach { field -> style[field]?.let { put(field, it) } }
+        put("mode", "style")
+    }.toString()
+
+/** The keys and ids of those that are no videos and not in the trash. */
 private fun photosAmong(
     connection: SQLiteConnection,
     keys: LongArray,
-): List<String> =
+): List<Pair<Long, String>> =
     connection.prepare("SELECT id FROM assets WHERE key = ? AND is_video = 0 AND trashed = 0").use { find ->
         keys.distinct().mapNotNull { key ->
             find.reset()
-            if (find.bind(key).step()) find.getText(0) else null
+            if (find.bind(key).step()) key to find.getText(0) else null
         }
     }
 
@@ -608,6 +731,12 @@ internal fun QueuedChange.editCommand(): JsonObject =
                 put("edit", settings)
                 style?.let { put("style", it) }
                 steps?.let { put("steps", endingWith(it, settings, style)) }
+            }
+
+            Field.PHOTO_STYLE -> {
+                put("type", "adjustPhotos")
+                putJsonArray("assetIds") { assetIds.forEach { add(it) } }
+                Json.parseToJsonElement(checkNotNull(style)).jsonObject.forEach { (field, value) -> put(field, value) }
             }
 
             Field.PHOTO_UNDO -> {

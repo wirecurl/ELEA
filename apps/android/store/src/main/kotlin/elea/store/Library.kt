@@ -324,6 +324,20 @@ public class Library private constructor(
     ): File? = withContext(Dispatchers.IO) { obtain(database.look { wantedOfFile(it, key, rendition) }, fetch) }
 
     /**
+     * The thumbnail of the photo with this [key] without its edit, by which the server fits looks to it. Null when there
+     * is no such photo, or without [fetch] none here. Fails with an [ApiException] when the server cannot be asked, and
+     * with its `not_ready` while it is still making one.
+     */
+    public suspend fun thumbnailOfFile(
+        key: Long,
+        fetch: Boolean,
+    ): File? =
+        withContext(Dispatchers.IO) {
+            val wanted = database.look { wantedOfFile(it, key, Rendition.THUMBNAIL) } ?: return@withContext null
+            kept(wanted) ?: if (fetch) answered { fetchExisting(wanted) } else null
+        }
+
+    /**
      * A rendition of the photo with this [key] as it was taken, as [image] has that of what it shows; null when it shows
      * as that. Some are made when somebody first asks for them, for which this waits about a minute.
      */
@@ -438,16 +452,19 @@ public class Library private constructor(
             }
         }
 
+    private fun requestOf(wanted: WantedFile) = Request.Builder().url(api.url(wanted.path, wanted.query)).build()
+
+    /** One of the user's own libraries; fails when it is not there. */
+    private suspend fun fetchExisting(wanted: WantedFile): File =
+        download(requestOf(wanted)) { media.write(wanted.rendition, wanted.id, wanted.version, it) }
+
     private suspend fun fetch(wanted: WantedFile): File? {
-        val request = Request.Builder().url(api.url(wanted.path, wanted.query)).build()
         if (wanted.shared == null) {
-            return unlessMissing {
-                download(request) { media.write(wanted.rendition, wanted.id, wanted.version, it) }
-            }
+            return unlessMissing { fetchExisting(wanted) }
         }
         val file =
             unlessMissing {
-                download(request) { media.writeShared(wanted.rendition, wanted.id, wanted.version, it) }
+                download(requestOf(wanted)) { media.writeShared(wanted.rendition, wanted.id, wanted.version, it) }
             } ?: return null
         // What somebody else shows must not outlive that they stopped meanwhile.
         if (database.look { albumPicture(it, wanted.shared) } != null) return file
@@ -916,6 +933,31 @@ public class Library private constructor(
         return undo
     }
 
+    /** Which of the photos with these [keys] a style can be laid on. */
+    public suspend fun stylable(keys: LongArray): Stylable =
+        withContext(Dispatchers.IO) { database.look { stylableAmong(it, keys) } }
+
+    /** The photo with this [key] for a style; null when there is none it could be laid on. */
+    public suspend fun unstyled(key: Long): Unstyled? =
+        withContext(Dispatchers.IO) { database.look { readUnstyled(it, key) } }
+
+    /**
+     * Shows [photos] with the [style] that was laid on each and queues that for the server, which lays it on them itself:
+     * an `EditStyle` of the server on any photo. All or none; null when that was not possible, about which [refused]
+     * tells.
+     */
+    public suspend fun restyle(
+        photos: List<Restyled>,
+        style: String,
+    ): Restyling? {
+        var restyling: Restyling? = null
+        enqueue {
+            restyling = changes.restyle(photos, style)
+            (restyling as? Restyling.Done)?.undo != null
+        }
+        return restyling
+    }
+
     /**
      * The edits that the photo with this [key] ever had, oldest first, in the JSON of the server; null for a photo that is
      * not there. Fails with an [ApiException] when the server cannot be asked.
@@ -1302,8 +1344,8 @@ public class Library private constructor(
 
                 e is ApiException.Unreachable -> it.copy(problem = Problem.OFFLINE)
 
-                // Not a problem: the user has as many streams open as the server allows.
-                e is ApiException.Refused && e.code == "too_many_streams" -> it
+                // Not a problem: the user has as many streams open as the server allows, or somebody else was quicker.
+                e is ApiException.Refused && e.code in setOf("too_many_streams", PHOTOS_CHANGED) -> it
 
                 else -> it.copy(problem = Problem.SERVER)
             }

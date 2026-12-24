@@ -226,6 +226,25 @@ class PicturesTest {
     }
 
     @Test
+    fun `looks are fitted by the thumbnail of the untouched photo, for which nobody waits`() {
+        assets += photo(edit(rendering = 0x900, settings = settings(quarterTurns = 1)))
+        making = 1
+        test { library, key ->
+            assertNull(library.thumbnailOfFile(key, fetch = false))
+            val refusal =
+                assertThrows(ApiException.Refused::class.java) {
+                    runBlocking { library.thumbnailOfFile(key, fetch = true) }
+                }
+            assertEquals("not_ready", refusal.code)
+            val file = library.thumbnailOfFile(key, fetch = true)
+            online = false
+            assertEquals(file, library.thumbnailOfFile(key, fetch = false))
+            assertEquals(library.unedited(key, Rendition.THUMBNAIL, fetch = false), file)
+            assertNull(library.thumbnailOfFile(4711, fetch = true))
+        }
+    }
+
+    @Test
     fun `an original that is gone or cannot be had now is not waited for`() {
         assets = listOf(asset(1, resources = listOf(resource(0x1001), resource(0x1002, "fullSizePhoto"))))
         refuses = "resource_not_found"

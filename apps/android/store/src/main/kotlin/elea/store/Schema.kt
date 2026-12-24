@@ -444,4 +444,6 @@ internal val MIGRATIONS =
         """,
         // The steps that led to an edit, which go with it.
         "ALTER TABLE change_edits ADD COLUMN steps TEXT",
+        // The look that is laid on photos, or the light and colour of another, as the server takes it.
+        "ALTER TABLE changes ADD COLUMN style TEXT",
     )

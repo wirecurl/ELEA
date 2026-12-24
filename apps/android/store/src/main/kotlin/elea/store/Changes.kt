@@ -85,6 +85,9 @@ internal enum class Field(
     PHOTO_TURN("photo_turn"),
     PHOTO_RESET("photo_reset"),
 
+    /** A style on photos. */
+    PHOTO_STYLE("photo_style"),
+
     /** Whether the edit still holds whose command has the change's name as its id. */
     PHOTO_UNDO("photo_undo"),
     ;
@@ -99,7 +102,7 @@ internal enum class Field(
         get() = this in setOf(CAPTURE_TIME, CAPTURE_SHIFT, CAPTURE_OFFSET, LOCATION, CAPTURE_UNDO, LOCATION_UNDO)
 
     /** Whether it is about how photos are shown. */
-    val isOfEdits: Boolean get() = this in setOf(PHOTO_EDIT, PHOTO_TURN, PHOTO_RESET, PHOTO_UNDO)
+    val isOfEdits: Boolean get() = this in setOf(PHOTO_EDIT, PHOTO_TURN, PHOTO_RESET, PHOTO_STYLE, PHOTO_UNDO)
 }
 
 /** What the last queued change of a [field] sets for the asset of the table `assets`; null without one. */
@@ -225,6 +228,8 @@ internal class QueuedChange(
     /** The settings the one photo gets, null for those of its file, and the steps that led there. */
     val edit: EditSettings? = null,
     val steps: String? = null,
+    /** What is laid on photos, as `adjustPhotos` takes it. */
+    val style: String? = null,
 ) {
     /** The change as `POST /api/assets/move` takes it. It has no id, since what is there already just stays. */
     fun move(): JsonObject =
@@ -457,6 +462,12 @@ internal class Changes(
         keys: LongArray,
     ): EditUndo? = database.write { enqueue(it, change, keys) }
 
+    /** Shows [photos] with a [style] and queues that, see [elea.store.restyle]. */
+    fun restyle(
+        photos: List<Restyled>,
+        style: String,
+    ): Restyling = database.write { restyle(it, photos, style) }
+
     /** Takes edits back. */
     fun enqueue(undo: EditUndo) = database.write { undo(it, undo) }
 
@@ -466,7 +477,7 @@ internal class Changes(
             connection
                 .query(
                     """
-                    SELECT c.id, command_id, field, value, album_id, name, person_id, photos_of, quarter_turns,
+                    SELECT c.id, command_id, field, value, album_id, name, person_id, photos_of, quarter_turns, style,
                         $CORRECTION_COLUMNS
                     FROM changes c $WITH_CORRECTION
                     WHERE sent_before_sync IS NULL ORDER BY c.id LIMIT 1
@@ -485,11 +496,12 @@ internal class Changes(
                         person = row.textOrNull(6),
                         photosOf = row.textOrNull(7),
                         faceIds = facesOf(connection, id),
-                        correction = correctionOf(row, 9),
+                        correction = correctionOf(row, 10),
                         place = placeOf(connection, id),
                         quarterTurns = row.intOrNull(8),
                         edit = if (field == Field.PHOTO_EDIT) editOf(connection, id) else null,
                         steps = if (field == Field.PHOTO_EDIT) stepsOf(connection, id) else null,
+                        style = row.textOrNull(9),
                     )
                 }.firstOrNull()
         }
@@ -513,8 +525,8 @@ internal class Changes(
     /**
      * Undoes a [change] the server refused with [code], and says what to tell the user, if anything. The changes after
      * it keep their effect, except those to an album or a person that is gone. When only the [refused] ones of its assets
-     * are in the way, as they are gone, in the trash or not for the album, the change goes again without them. So
-     * does an edit without the steps that led to it, for they are not worth losing it.
+     * are in the way, as they are gone, in the trash, not for the album or without the thumbnail a style is fitted by,
+     * the change goes again without them. So does an edit without the steps that led to it, for they are not worth losing it.
      */
     fun refused(
         change: QueuedChange,
@@ -534,7 +546,7 @@ internal class Changes(
         }
         return database.write { connection ->
             val leavesOut =
-                (change.field == Field.ALBUM_ENTRY || saysGone(code)) &&
+                (change.field == Field.ALBUM_ENTRY || saysGone(code) || code == PHOTOS_NOT_READY) &&
                     left.isNotEmpty() && left.size < change.assetIds.size
             // What became of an album the user deleted since, or of what they have taken back, no longer matters.
             val told = !isDeletedAfter(connection, change) && undosOf(connection, listOf(change.id)).isEmpty()
@@ -627,6 +639,12 @@ private fun dependentOn(
 
 internal const val ASSETS_NOT_FOUND = "assets_not_found"
 
+/** The server has no thumbnail of some photos yet to fit a style by. */
+internal const val PHOTOS_NOT_READY = "photos_not_ready"
+
+/** Somebody edited one of the photos while the server fitted a style to them, which it does anew if asked again. */
+internal const val PHOTOS_CHANGED = "photos_changed"
+
 /** Whether the server refuses only for assets that are gone, no longer the user's to see or in the trash. */
 internal fun saysGone(code: String) = code == ASSETS_NOT_FOUND || code == "asset_trashed"
 
@@ -670,12 +688,14 @@ internal fun insert(
     quarterTurns: Int? = null,
     edits: List<Pair<String, EditSettings?>> = emptyList(),
     steps: String? = null,
+    style: String? = null,
 ): String {
     val command = newId()
     connection.run(
         """
-        INSERT INTO changes (command_id, field, value, album_id, name, made_at, person_id, photos_of, quarter_turns)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+        INSERT INTO changes
+            (command_id, field, value, album_id, name, made_at, person_id, photos_of, quarter_turns, style)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """,
         command,
         field.text,
@@ -686,6 +706,7 @@ internal fun insert(
         person,
         photosOf,
         quarterTurns,
+        style,
     )
     val queued = connection.query("SELECT last_insert_rowid()") { it.getLong(0) }.single()
     correction?.let { describe(connection, queued, it) }
@@ -848,7 +869,7 @@ internal fun ApiException.passes(): Boolean =
     when (this) {
         is ApiException.Unreachable -> true
 
-        is ApiException.Refused -> status >= 500 || status == 429 || code == "unauthenticated"
+        is ApiException.Refused -> status >= 500 || status == 429 || code in setOf("unauthenticated", PHOTOS_CHANGED)
 
         // Not an answer of an Elea server but, say, of a hotel's Wi-Fi, so it says nothing about the change.
         is ApiException.Unexpected -> true

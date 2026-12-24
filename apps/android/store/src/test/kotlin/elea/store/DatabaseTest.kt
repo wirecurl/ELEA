@@ -609,6 +609,36 @@ class DatabaseTest {
     }
 
     @Test
+    fun `what waits while a store learns to lay looks on many photos is sent as it was made`() {
+        val lit = """{"adjustments":{"exposure":1.0}}"""
+        Database(file, MIGRATIONS.take(17)).use { old ->
+            old.write {
+                it.insertAsset(1, PERSONAL)
+                it
+                    .execSQL(
+                        "INSERT INTO changes (command_id, field, value, quarter_turns) VALUES ('c1', 'photo_turn', 1, 3)",
+                    )
+                it.run("INSERT INTO change_assets VALUES (?, 1)", id(1))
+                it.run("INSERT INTO change_edits VALUES (?, 1, ?, NULL)", id(1), settings(quarterTurns = 3))
+                it.execSQL("UPDATE sync_state SET cursor = 'end', complete = 1")
+            }
+        }
+        Database(file).use { database ->
+            assertEquals("end", Mirror(database).cursor())
+            val changes = Changes(database)
+            val laid = Restyled(checkNotNull(database.look { readUnstyled(it, 1) }), lit)
+            assertTrue((changes.restyle(listOf(laid), lit) as Restyling.Done).undo != null)
+            val waiting = checkNotNull(changes.next())
+            assertEquals(
+                Json.parseToJsonElement("""{"type":"turnPhotos","assetIds":["${id(1)}"],"quarterTurns":3}"""),
+                waiting.command(),
+            )
+            changes.sent(waiting.id)
+            assertEquals(Field.PHOTO_STYLE, changes.next()?.field)
+        }
+    }
+
+    @Test
     fun `a store learns of presets without reading everything again`() {
         Database(file, MIGRATIONS.take(15)).use { old ->
             old.write { it.execSQL("UPDATE sync_state SET cursor = 'end', complete = 1") }

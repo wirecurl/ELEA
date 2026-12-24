@@ -524,6 +524,169 @@ class PhotoEditsTest {
         assertEquals(0L, leftovers())
     }
 
+    /** A look as it was chosen on another photo. */
+    private fun look(more: String = "") = """{"adjustments":{"contrast":20.0},"name":"Warm","strength":50.0$more}"""
+
+    /** [look] on a photo, on which it became this much [contrast]. */
+    private fun laid(
+        number: Int,
+        contrast: Int,
+    ) = """{"adjustments":{"contrast":$contrast.0},"style":${look(""","fitted":{"contrast":$number.0}""")}}"""
+
+    private fun unstyled(number: Int) = checkNotNull(database.look { readUnstyled(it, key(number)) })
+
+    private fun restyle(vararg numbers: Int) =
+        changes.restyle(numbers.map { Restyled(unstyled(it), laid(it, contrast = it)) }, look())
+
+    private fun undoOf(restyling: Restyling) = (restyling as Restyling.Done).undo
+
+    /** What asks the server to lay [look] on these. */
+    private fun adjust(numbers: Iterable<Int>) =
+        json(
+            """
+            {"type":"adjustPhotos","assetIds":[${numbers.joinToString { "\"${id(it)}\"" }}],
+             "adjustments":{"contrast":20.0},"strength":50.0,"name":"Warm","mode":"style"}
+            """,
+        )
+
+    @Test
+    fun `a look is laid on many photos at once, each fitted, and goes to the server in parts`() {
+        val lit = settings(crop = """{"left":0.0,"top":0.0,"width":0.5,"height":1.0}""", more = light)
+        val many = (10..<260).toList()
+        sync(
+            page(
+                assets =
+                    many.map { photo(it) } + photo(1, 200 to 300, edit(rendering = 0x900, settings = lit)),
+            ),
+        )
+        assertEquals(
+            "{${light.drop(1)}}" to (400 to 300),
+            unstyled(1).let { it.colour to it.size?.run { width to height } },
+        )
+        assertEquals(251, undoOf(restyle(1, *many.toIntArray()))?.count)
+        assertEquals(half to laid(1, 1), asset(1).edit?.let { it.settings to it.colour })
+        assertEquals("""{"contrast":17.0}""", redrawn(17)?.third)
+
+        val all = listOf(1) + many
+        for (part in all.chunked(100)) {
+            assertEquals(adjust(part), json(command()))
+            sent()
+        }
+        assertEquals(0, changes.waiting())
+    }
+
+    @Test
+    fun `undoing a look takes back what the server has and what still waits`() {
+        val many = (10..<260).toList()
+        sync(page(assets = many.map { photo(it) }))
+        val undo = checkNotNull(undoOf(restyle(*many.toIntArray())))
+        val first = sent().commandId
+        changes.enqueue(undo)
+        assertTrue(many.all { asset(it).edit == null })
+        val left = generateSequence { changes.next()?.also { changes.sent(it.id) } }.toList()
+        assertEquals(
+            listOf(Field.PHOTO_STYLE to true, Field.PHOTO_STYLE to true) + List(3) { Field.PHOTO_UNDO to false },
+            left.map { it.field to it.value },
+        )
+        assertEquals(
+            "the last goes first",
+            listOf(left[1].commandId, left[0].commandId, first),
+            left.drop(2).map { it.name },
+        )
+        sync(page(assets = many.map { photo(it) }))
+        assertEquals(0L, leftovers())
+    }
+
+    @Test
+    fun `a look is left out where the server has no thumbnail yet, and the user is told`() {
+        val before = asset(1)
+        val undo = checkNotNull(undoOf(restyle(1, 2)))
+        val first = next()
+        val told = changes.refused(first, "photos_not_ready", listOf(id(1)))
+        assertEquals("photos_not_ready" to LeftOut(null, 1), told?.let { it.code to it.leftOut })
+        assertEquals(before, asset(1))
+        assertEquals(laid(2, 2), asset(2).edit?.colour)
+        val again = next()
+        assertEquals("the same command, which the server applies once", first.commandId, again.commandId)
+        assertEquals(adjust(listOf(2)), again.command())
+
+        val none = changes.refused(again, "photos_not_ready", listOf(id(2)))
+        assertEquals("photos_not_ready" to null, none?.let { it.code to it.leftOut })
+        assertNull(asset(2).edit)
+        changes.enqueue(undo)
+        assertNull(asset(2).edit)
+    }
+
+    @Test
+    fun `nothing is saved of a look when a photo was edited while it was fitted`() {
+        val fitted = listOf(1, 2).map { Restyled(unstyled(it), laid(it, it)) }
+        changes.enqueue(EditChange.Turn(1), keys(2))
+        val restyling = changes.restyle(fitted, look())
+        assertEquals(listOf(key(2)), (restyling as Restyling.Overtaken).keys)
+        assertNull(asset(1).edit)
+        assertEquals("only the turn", 1, changes.waiting())
+    }
+
+    @Test
+    fun `an edit that only came back from the server does not get in the way of a look`() {
+        changes.enqueue(EditChange.Set(half, """{"adjustments":{"contrast":1.0,"tint":2.0}}"""), keys(1))
+        val fitted = Restyled(unstyled(1), laid(1, 1))
+        sent()
+        val stored =
+            """{"crop":{"height":1.0,"left":0.0,"top":0.0,"width":0.5},"quarterTurns":0,"mirrored":false,
+                "straighten":0.0,"adjustments":{"tint":2.0,"contrast":1.0}}"""
+        sync(page(assets = listOf(photo(1, 200 to 300, edit(rendering = 0x900, settings = stored)))))
+        assertEquals(1, undoOf(changes.restyle(listOf(fitted), look()))?.count)
+    }
+
+    @Test
+    fun `videos, the trash and edits of a later app get no look`() {
+        sync(
+            page(
+                assets =
+                    listOf(
+                        photo(2, 200 to 300, edit(rendering = 0x900, settings = unknown)),
+                        photo(4, trashedAt = "2024-06-01T00:00:00Z"),
+                    ),
+            ),
+        )
+        val stylable = database.look { stylableAmong(it, keys(1, 2, 3, 4, 1) + 4711) }
+        assertEquals(Triple(listOf(key(1)), 1, 1), stylable.run { Triple(keys, videos, later) })
+        for (number in 2..4) assertNull("$number", database.look { readUnstyled(it, key(number)) })
+        assertNull(database.look { readUnstyled(it, 4711) })
+
+        val fitted = Restyled(unstyled(1), laid(1, 1))
+        sync(page(assets = listOf(photo(1, trashedAt = "2024-06-01T00:00:00Z"))))
+        assertNull("it is in the trash by now", undoOf(changes.restyle(listOf(fitted), look())))
+        assertEquals(0, changes.waiting())
+    }
+
+    @Test
+    fun `a look a photo has already is not saved again, nor one that does nothing to it`() {
+        restyle(1)
+        assertNull(undoOf(restyle(1)))
+        assertEquals(1, changes.waiting())
+        sent()
+
+        val idle = """{"adjustments":{},"style":${look()}}"""
+        assertNull(undoOf(changes.restyle(listOf(Restyled(unstyled(2), idle)), look())))
+        assertEquals(0, changes.waiting())
+        assertEquals(
+            "but it takes away what was there",
+            1,
+            undoOf(changes.restyle(listOf(Restyled(unstyled(1), idle)), look()))?.count,
+        )
+        assertNull(asset(1).edit)
+    }
+
+    @Test
+    fun `a look is sent as exact as it was laid on`() {
+        changes.restyle(listOf(Restyled(unstyled(1), laid(1, 1))), look(""","exact":true,"own":{},"fitted":{}"""))
+        val sent = next().command()
+        assertEquals("true", sent["exact"].toString())
+        assertEquals(setOf("type", "assetIds", "adjustments", "strength", "exact", "name", "mode"), sent.keys)
+    }
+
     @Test
     fun `faces are where the picture drawn here has them`() {
         sync(page(faces = listOf(face(30, asset = 1, size = 0.2), face(31, asset = 1, size = 0.0))))

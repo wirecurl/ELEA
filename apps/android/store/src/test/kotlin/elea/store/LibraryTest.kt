@@ -637,6 +637,33 @@ class LibraryTest {
         }
 
     @Test
+    fun `a look somebody else's edit overtook is laid on again by the server, without a problem`() =
+        test { library ->
+            val key = library.with(asset(1))
+            val tries = CopyOnWriteArrayList<String>()
+            media =
+                { path ->
+                    tries += path
+                    if (tries.size == 1) refusal(409, "photos_changed") else answer("{}")
+                }
+            val before = checkNotNull(library.unstyled(key))
+            val style = """{"adjustments":{"contrast":20.0},"strength":100.0}"""
+            val colour = """{"adjustments":{"contrast":20.0},"style":$style}"""
+            val restyling = library.restyle(listOf(Restyled(before, colour)), style)
+            assertEquals(1, (restyling as? Restyling.Done)?.undo?.count)
+            library.status.first { it.waiting == 0 }
+            assertEquals(listOf("/api/commands", "/api/commands"), tries)
+            assertEquals(
+                colour,
+                library
+                    .asset(key)
+                    .first()
+                    ?.edit
+                    ?.colour,
+            )
+        }
+
+    @Test
     fun `a search asks the server and passes on why it does not search`() =
         test { library ->
             media = { answer("""{"assets":[{"id":"b","libraryId":"l"},{"id":"a"}],"total":7}""") }
