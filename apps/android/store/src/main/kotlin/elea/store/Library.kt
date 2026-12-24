@@ -758,21 +758,22 @@ public class Library private constructor(
         }
 
     /**
-     * The file with a [tile] of the map. The server gets it from OpenStreetMap; the phone keeps it and shows an old one
-     * when there is no newer one to be had. Without [fetch], null unless the phone has one that is not old. Fails with
+     * The file with a [tile] of the map in this [look]. The server draws it; the phone keeps it and shows an old one when
+     * there is no newer one to be had. Without [fetch], null unless the phone has one that is not old. Fails with
      * an [ApiException] when there is none.
      */
     public suspend fun tile(
         tile: Tile,
+        look: TileLook,
         fetch: Boolean = true,
     ): File? =
         withContext(Dispatchers.IO) {
-            val kept = media.find(tile)
-            if (kept != null && !media.isOld(tile)) return@withContext kept
+            val kept = media.find(tile, look)
+            if (kept != null && !media.isOld(tile, look)) return@withContext kept
             if (!fetch) return@withContext null
-            val request = Request.Builder().url(api.url("api/map/tiles/${tile.path}")).build()
+            val request = Request.Builder().url(api.url("api/map/tiles/${tile.path}", look.query)).build()
             try {
-                answered { download(request) { media.write(tile, it) } }
+                answered { download(request) { media.write(tile, look, it) } }
             } catch (e: ApiException) {
                 kept ?: throw e
             }

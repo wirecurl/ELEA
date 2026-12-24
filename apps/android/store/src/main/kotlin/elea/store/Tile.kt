@@ -1,5 +1,19 @@
 package elea.store
 
+/** How the server draws the map: for a [dark] interface or a light one, with names in [german] or English. */
+public data class TileLook(
+    val dark: Boolean,
+    val german: Boolean,
+) {
+    private val theme = if (dark) "dark" else "light"
+    private val language = if (german) "de" else "en"
+
+    internal val directory: String get() = "$theme-$language"
+
+    /** Twice as many pixels as a tile is long, since the screens of phones are dense. */
+    internal val query: Map<String, String> get() = mapOf("theme" to theme, "language" to language, "scale" to "2")
+}
+
 /** A square of the map at a zoom level: column [x] and row [y] of 2 to the power of [z] each. */
 public data class Tile(
     val z: Int,

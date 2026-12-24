@@ -28,8 +28,8 @@ private const val MERCATOR_LIMIT = 85.05112878
 /** A single place is shown about as wide as a city. */
 internal const val FITTED_ZOOM = 12.0
 
-/** From this share of the way to the next zoom level on, its tiles are shown: sharp ones, whose names can be read. */
-private const val NEXT_TILES = 0.2
+/** From this share of the way to the next zoom level on, its tiles are shown, so that names keep about their size. */
+private const val NEXT_TILES = 0.5
 
 /** A point on the square map of the world, from 0 to 1 eastwards from the date line and southwards from the top. */
 internal data class WorldPoint(

@@ -80,6 +80,7 @@ import elea.store.PlaceNames
 import elea.store.PlaceSummary
 import elea.store.Problem
 import elea.store.Subject
+import elea.store.TileLook
 import elea.store.TimelineView
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -110,10 +111,11 @@ private const val LAYOUT = "layout"
 private class PlacesImages(
     context: Context,
     library: Library,
+    look: TileLook,
 ) : RetainObserver {
     private val work = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     val covers: ImageLoader<Bitmap> = thumbnails(context, library, work, most = 64L shl 20)
-    val tiles = Tiles(work, library)
+    val tiles = Tiles(work, library, look)
 
     fun retry() {
         covers.retry()
@@ -146,7 +148,8 @@ internal fun PlacesPage(
     val scope = libraries.scope
     val places by remember(library, scope) { library.places(scope) }.collectAsStateWithLifecycle(null)
     val status by library.status.collectAsStateWithLifecycle()
-    val images = retain(library) { PlacesImages(context, library) }
+    val look = tileLook()
+    val images = retain(library, look) { PlacesImages(context, library, look) }
     val map = rememberSaveable(scope, saver = MapState.Saver) { MapState() }
     val list = rememberLazyListState()
     val empty = rememberScrollState()

@@ -1763,10 +1763,11 @@ Choices made when building stage 1, with the reason for each.
 - **Android map:** the places come from the store, so the list works offline. The map is drawn by little code of our
   own: projection, gestures and markers around the image loader of the timeline, which gets the tiles from the server
   with the device token. A library would earn too little: the server draws the map already, MapLibre would add a native
-  renderer of many megabytes, osmdroid is archived. Tiles are kept in the media cache and count towards its limit; after a day
-  the app asks the server again and shows the old one while it cannot be reached. They are coloured and credited as in the
-  web app; the credits are a menu, whose rows are easier to hit than links in a text. Once the user moves the map, its
-  name goes and the (i) that opens them stays, as the attribution guidelines of OpenStreetMap allow.
+  renderer of many megabytes, osmdroid is archived. Tiles are kept in the media cache and count towards its limit; after
+  a day the app asks the server again and shows the old one while it cannot be reached. It asks for them light or dark
+  and with German or English names, as the interface is, and at twice the scale, since the screens of phones are dense.
+  The credits are a menu, whose rows are easier to hit than links in a text. Once the user moves the map, its names go
+  and the (i) that opens them stays, as the attribution guidelines of OpenStreetMap allow.
 
 ## Layout
 

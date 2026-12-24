@@ -44,10 +44,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.isSpecified
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
@@ -87,7 +85,6 @@ internal fun MapSurface(
     content: @Composable BoxScope.() -> Unit,
 ) {
     val scope = rememberCoroutineScope()
-    val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     val tapped by rememberUpdatedState(onTap)
     LaunchedEffect(state, tiles) {
         snapshotFlow { state.frame.tiles(state.view).map { it.tile } }.collect { tiles.want(it) }
@@ -108,8 +105,7 @@ internal fun MapSurface(
         Canvas(Modifier.fillMaxSize()) {
             // Draws again when a tile arrives.
             tiles.arrivals
-            val colours = if (dark) Dimmed else Quiet
-            state.frame.tiles(state.view).forEach { if (drawTile(it, tiles, colours)) drawBeyond(it, colours) }
+            state.frame.tiles(state.view).forEach { if (drawTile(it, tiles)) drawBeyond(it, tiles.look.dark) }
         }
         content()
         MapFoot(state.isMoved, notice, corner, Modifier.align(Alignment.BottomCenter))
@@ -191,26 +187,25 @@ private suspend fun PointerInputScope.detectMoves(
     if (moving && velocity.getDistance() > SlowestFling.toPx()) scope.launch { state.fling(velocity, this@detectMoves) }
 }
 
-private val Quiet = ColorFilter.colorMatrix(tileColours(dark = false))
-private val Dimmed = ColorFilter.colorMatrix(tileColours(dark = true))
-
-/** The colours OpenStreetMap's tiles have at the northern and the southern edge of the map: the sea and Antarctica. */
-private val Sea = Color(0xffaad3df)
-private val Land = Color(0xfff2efe9)
+/** The colours the server gives the northern and the southern edge of the map: the sea and the ice of Antarctica. */
+private val Sea = Color(0xffc3cbcf)
+private val Ice = Color(0xfffafbfb)
+private val DarkSea = Color(0xff1b2125)
+private val DarkIce = Color(0xff37393b)
 
 /** Continues a tile at the northern or southern edge of the map up to the edge of the screen. */
 private fun DrawScope.drawBeyond(
     placed: PlacedTile,
-    colours: ColorFilter,
+    dark: Boolean,
 ) {
     val left = placed.left.toFloat()
     val width = (placed.right - placed.left).toFloat()
     if (placed.tile.y == 0 && placed.top > 0) {
-        drawRect(Sea, Offset(left, 0f), Size(width, placed.top.toFloat()), colorFilter = colours)
+        drawRect(if (dark) DarkSea else Sea, Offset(left, 0f), Size(width, placed.top.toFloat()))
     }
     if (placed.tile.y == (1 shl placed.tile.z) - 1 && placed.bottom < size.height) {
         val top = placed.bottom.toFloat()
-        drawRect(Land, Offset(left, top), Size(width, size.height - top), colorFilter = colours)
+        drawRect(if (dark) DarkIce else Ice, Offset(left, top), Size(width, size.height - top))
     }
 }
 
@@ -218,22 +213,21 @@ private fun DrawScope.drawBeyond(
 private fun DrawScope.drawTile(
     placed: PlacedTile,
     tiles: Tiles,
-    colours: ColorFilter,
 ): Boolean {
     val tile = placed.tile
     val area = IntSize(placed.right - placed.left, placed.bottom - placed.top)
     val corner = IntOffset(placed.left, placed.top)
     tiles[tile]?.let {
-        drawImage(it.asImageBitmap(), dstOffset = corner, dstSize = area, colorFilter = colours)
+        drawImage(it.asImageBitmap(), dstOffset = corner, dstSize = area)
         return true
     }
     var drawn = false
     for (levels in 1..minOf(tile.z, STAND_INS)) {
         val above = tiles[Tile(tile.z - levels, tile.x shr levels, tile.y shr levels)] ?: continue
-        val side = TILE_PIXELS shr levels
+        val side = above.width shr levels
         val within = (1 shl levels) - 1
         val from = IntOffset((tile.x and within) * side, (tile.y and within) * side)
-        drawImage(above.asImageBitmap(), from, IntSize(side, side), corner, area, colorFilter = colours)
+        drawImage(above.asImageBitmap(), from, IntSize(side, side), corner, area)
         drawn = true
         break
     }
@@ -247,7 +241,6 @@ private fun DrawScope.drawTile(
             below.asImageBitmap(),
             dstOffset = corner + start,
             dstSize = IntSize(end.x - start.x, end.y - start.y),
-            colorFilter = colours,
         )
         drawn = true
     }

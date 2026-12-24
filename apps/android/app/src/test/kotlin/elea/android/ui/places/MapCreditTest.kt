@@ -9,6 +9,8 @@ class MapCreditTest {
         assertEquals(
             listOf(
                 "https://www.openstreetmap.org/copyright",
+                "https://openmaptiles.org/",
+                "https://openfreemap.org/",
                 "https://www.geonames.org/",
                 "https://creativecommons.org/licenses/by/4.0/",
             ),

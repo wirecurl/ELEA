@@ -1,10 +1,14 @@
 package elea.android.ui.places
 
 import android.graphics.Bitmap
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.platform.LocalResources
 import elea.android.ui.photos.ImageLoader
 import elea.android.ui.photos.ImageSource
 import elea.android.ui.photos.Wanted
@@ -12,14 +16,25 @@ import elea.android.ui.photos.decode
 import elea.core.ApiException
 import elea.store.Library
 import elea.store.Tile
+import elea.store.TileLook
 import kotlinx.coroutines.CoroutineScope
 import java.io.File
+import java.util.Locale
 
 /** The side of a tile in pixels. */
-internal const val TILE_PIXELS = 256
+private const val TILE_PIXELS = 512
 
-/** Room for about two hundred tiles, which are a few screens. */
-private const val MEMORY = 48L shl 20
+/** How the map is drawn for this interface. */
+@Composable
+internal fun tileLook(): TileLook {
+    val german =
+        LocalResources.current.configuration.locales[0]
+            .language == Locale.GERMAN.language
+    return TileLook(MaterialTheme.colorScheme.background.luminance() < 0.5f, german)
+}
+
+/** Room for about sixty tiles, which are two screens at least. */
+private const val MEMORY = 64L shl 20
 
 /** Why parts of the map are missing. */
 internal enum class MapProblem {
@@ -30,11 +45,12 @@ internal enum class MapProblem {
     UNAVAILABLE,
 }
 
-/** The tiles of the map, which all come from the server of the [library]. */
+/** The tiles of the map in one [look], which all come from the server of the [library]. */
 @Stable
 internal class Tiles(
     scope: CoroutineScope,
     private val library: Library,
+    val look: TileLook,
 ) : ImageSource<Bitmap> {
     private val loader = ImageLoader(scope, this, MEMORY) { it.allocationByteCount }
 
@@ -60,14 +76,14 @@ internal class Tiles(
     override suspend fun find(
         key: Long,
         pixels: Int,
-    ): Bitmap? = library.tile(Tile.of(key), fetch = false)?.let { read(it) }
+    ): Bitmap? = library.tile(Tile.of(key), look, fetch = false)?.let { read(it) }
 
     override suspend fun fetch(
         key: Long,
         pixels: Int,
     ): Bitmap? =
         try {
-            library.tile(Tile.of(key))?.let { read(it) }.also { problem = null }
+            library.tile(Tile.of(key), look)?.let { read(it) }.also { problem = null }
         } catch (e: ApiException) {
             problem = if (e is ApiException.Unreachable) MapProblem.OFFLINE else MapProblem.UNAVAILABLE
             null

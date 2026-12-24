@@ -103,15 +103,22 @@ internal class MediaCache(
         .forEach { it.delete() }
 
     /** The file of a map tile, however old it is. Reading it does not count as a use: its time says when it came. */
-    fun find(tile: Tile): File? = file(tile).takeIf(File::exists)
+    fun find(
+        tile: Tile,
+        look: TileLook,
+    ): File? = file(tile, look).takeIf(File::exists)
 
     /** Whether a [tile] that is there came so long ago that the server may have a newer one. */
-    fun isOld(tile: Tile): Boolean = now() - file(tile).lastModified() > TILE_KEEPS
+    fun isOld(
+        tile: Tile,
+        look: TileLook,
+    ): Boolean = now() - file(tile, look).lastModified() > TILE_KEEPS
 
     fun write(
         tile: Tile,
+        look: TileLook,
         content: BufferedSource,
-    ): File = write(file(tile), content)
+    ): File = write(file(tile, look), content)
 
     private fun write(
         file: File,
@@ -185,7 +192,10 @@ internal class MediaCache(
         return root.resolve(directory).resolve(name.takeLast(2)).resolve("$name.${version.toHexString()}")
     }
 
-    private fun file(tile: Tile) = root.resolve("tiles").resolve(tile.path)
+    private fun file(
+        tile: Tile,
+        look: TileLook,
+    ) = root.resolve("tiles").resolve(look.directory).resolve(tile.path)
 
     private companion object {
         /** As long as the server lets a tile be kept. */

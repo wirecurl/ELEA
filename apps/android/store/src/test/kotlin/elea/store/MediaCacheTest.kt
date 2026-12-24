@@ -41,19 +41,22 @@ class MediaCacheTest {
     fun `a map tile grows old from when it came, also in use, and leaves with the rest`() {
         val cache = cache()
         val tile = Tile(3, 4, 5)
-        assertNull(cache.find(tile))
-        cache.write(tile, Buffer().writeUtf8("map"))
-        assertEquals("map", cache.find(tile)?.readText())
-        assertNull(cache.find(Tile(3, 5, 4)))
-        assertFalse(cache.isOld(tile))
+        val look = TileLook(dark = true, german = false)
+        assertNull(cache.find(tile, look))
+        cache.write(tile, look, Buffer().writeUtf8("map"))
+        assertEquals("map", cache.find(tile, look)?.readText())
+        assertNull(cache.find(Tile(3, 5, 4), look))
+        assertNull(cache.find(tile, look.copy(dark = false)))
+        assertNull(cache.find(tile, look.copy(german = true)))
+        assertFalse(cache.isOld(tile, look))
 
         now += TimeUnit.HOURS.toMillis(25)
-        assertNotNull(cache.find(tile))
-        assertTrue(cache.isOld(tile))
+        assertNotNull(cache.find(tile, look))
+        assertTrue(cache.isOld(tile, look))
 
         cache.write(1, 990)
         cache.write(2, 9)
-        assertNull(cache.find(tile))
+        assertNull(cache.find(tile, look))
     }
 
     @Test

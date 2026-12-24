@@ -37,12 +37,14 @@ internal enum class MapSource(
     val link: String,
 ) {
     MAP(R.string.places_map_osm, "https://www.openstreetmap.org/copyright"),
+    TILES(R.string.places_map_openmaptiles, "https://openmaptiles.org/"),
+    SERVICE(R.string.places_map_openfreemap, "https://openfreemap.org/"),
     NAMES(R.string.places_map_names, "https://www.geonames.org/"),
     NAMES_LICENCE(R.string.places_map_names_licence, "https://creativecommons.org/licenses/by/4.0/"),
 }
 
 /**
- * Whose map it is, small in its corner, and all about it once asked. OpenStreetMap wants its name to be seen without
+ * Whose map it is, small in its corner, and all about it once asked. OpenStreetMap wants to be named without
  * asking, but allows for it to go once the map was moved: [short] leaves the button alone.
  */
 @Composable
@@ -69,7 +71,7 @@ internal fun MapCredit(
                     exit = fadeOut(Motion.fadeOut()) + shrinkHorizontally(Motion.control()),
                 ) {
                     Text(
-                        "© OpenStreetMap",
+                        "© OpenMapTiles © OpenStreetMap",
                         Modifier.padding(horizontal = 4.dp),
                         maxLines = 1,
                         softWrap = false,

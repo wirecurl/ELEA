@@ -91,7 +91,7 @@ class WorldMapTest {
     fun `tiles cover the screen without gaps at any zoom`() {
         for (density in listOf(1f, 2.625f)) {
             val frame = MapFrame(1080, 1700, density)
-            for (zoom in listOf(2.8, 3.0, 5.19, 5.21, 11.77, 19.0)) {
+            for (zoom in listOf(2.8, 3.0, 5.49, 5.51, 11.77, 19.0)) {
                 val view = frame.clamped(MapView(WorldPoint(0.0003, 0.41), zoom))
                 val tiles = frame.tiles(view)
                 assertTrue(tiles.minOf { it.left } <= 0 && tiles.maxOf { it.right } >= frame.width)

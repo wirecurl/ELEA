@@ -65,6 +65,7 @@ import elea.android.ui.places.MapState
 import elea.android.ui.places.MapSurface
 import elea.android.ui.places.Tiles
 import elea.android.ui.places.coordinates
+import elea.android.ui.places.tileLook
 import elea.android.ui.places.worldPoint
 import elea.store.Coordinates
 import elea.store.Correction
@@ -73,6 +74,7 @@ import elea.store.Library
 import elea.store.Place
 import elea.store.PlaceSummary
 import elea.store.Scope
+import elea.store.TileLook
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -85,9 +87,10 @@ import kotlin.math.sqrt
 @Stable
 private class PinTiles(
     library: Library,
+    look: TileLook,
 ) : RetainObserver {
     private val work = CoroutineScope(SupervisorJob() + Dispatchers.Main)
-    val tiles = Tiles(work, library)
+    val tiles = Tiles(work, library, look)
 
     override fun onRetained() = Unit
 
@@ -137,7 +140,9 @@ internal fun LocationSheet(
             question.pin = Pin(place.position, place)
             scope.launch { question.map.goTo(worldPoint(place.position.latitude, place.position.longitude)) }
         }
-        PinMap(question.map, retain(library) { PinTiles(library) }.tiles, pin?.at ?: now) { question.pin = Pin(it) }
+        val look = tileLook()
+        val tiles = retain(library, look) { PinTiles(library, look) }.tiles
+        PinMap(question.map, tiles, pin?.at ?: now) { question.pin = Pin(it) }
         if (pin != null) {
             val before =
                 asset?.let { whereabouts(it.place, now, labels) ?: noLocation(it, metadata) }

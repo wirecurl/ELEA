@@ -40,6 +40,7 @@ import java.io.File
 import java.time.LocalDate
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.time.Duration.Companion.seconds
 
@@ -742,21 +743,24 @@ class LibraryTest {
             val asked = CopyOnWriteArrayList<String>()
             media = { path -> image("map").also { asked += path } }
             val tile = Tile(3, 4, 5)
-            assertNull(library.tile(tile, fetch = false))
-            repeat(2) { assertEquals("map", library.tile(tile)?.readText()) }
+            val look = TileLook(dark = true, german = true)
+            assertNull(library.tile(tile, look, fetch = false))
+            repeat(2) { assertEquals("map", library.tile(tile, look)?.readText()) }
             assertEquals(listOf("/api/map/tiles/3/4/5"), asked)
+            val address = generateSequence { server.takeRequest(0, TimeUnit.SECONDS) }.last().url
+            assertEquals("theme=dark&language=de&scale=2", address.encodedQuery)
 
-            checkNotNull(library.tile(tile)).setLastModified(System.currentTimeMillis() - 2 * 86_400_000L)
-            assertNull("the server may have a newer one", library.tile(tile, fetch = false))
+            checkNotNull(library.tile(tile, look)).setLastModified(System.currentTimeMillis() - 2 * 86_400_000L)
+            assertNull("the server may have a newer one", library.tile(tile, look, fetch = false))
             media = { image("new") }
-            assertEquals("new", library.tile(tile)?.readText())
+            assertEquals("new", library.tile(tile, look)?.readText())
 
-            checkNotNull(library.tile(tile)).setLastModified(System.currentTimeMillis() - 2 * 86_400_000L)
+            checkNotNull(library.tile(tile, look)).setLastModified(System.currentTimeMillis() - 2 * 86_400_000L)
             media = { refusal(502, "map_unavailable") }
-            assertEquals("new", library.tile(tile)?.readText())
-            assertThrows(ApiException.Refused::class.java) { runBlocking { library.tile(Tile(3, 0, 0)) } }
+            assertEquals("new", library.tile(tile, look)?.readText())
+            assertThrows(ApiException.Refused::class.java) { runBlocking { library.tile(Tile(3, 0, 0), look) } }
             media = { answer("<html>Sign in to the Wi-Fi</html>") }
-            assertThrows(ApiException.Unexpected::class.java) { runBlocking { library.tile(Tile(3, 0, 0)) } }
+            assertThrows(ApiException.Unexpected::class.java) { runBlocking { library.tile(Tile(3, 0, 0), look) } }
         }
 
     @Test

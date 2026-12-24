@@ -10,6 +10,8 @@
     <string name="places_map_zoom_out">Verkleinern</string>
     <string name="places_map_about">Zu dieser Karte</string>
     <string name="places_map_osm">© OpenStreetMap-\u200BMitwirkende</string>
+    <string name="places_map_openmaptiles">© OpenMapTiles</string>
+    <string name="places_map_openfreemap">Bereitgestellt von OpenFreeMap</string>
     <string name="places_map_names">Ortsnamen von GeoNames</string>
     <string name="places_map_names_licence">Lizenz der Namen: CC BY 4.0</string>
     <string name="places_map_offline">Offline, Teile der Karte können fehlen</string>
