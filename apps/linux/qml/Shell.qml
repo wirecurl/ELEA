@@ -472,7 +472,7 @@ FocusScope {
                 message.fail(qsTr("The change was not saved."), problem, details)
             }
             function onPhotosLeftOut(count) {
-                message.add(qsTr("%Ln photo(s) stayed as they were: gone, in the trash or not ready on the server yet.", "", count))
+                message.add(qsTr("%Ln item(s) stayed as they were: gone, in the trash or not ready on the server yet.", "", count))
             }
             function onSignOutFailed(problem, details) {
                 message.fail(qsTr("Could not sign out."), problem, details)

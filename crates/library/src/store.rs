@@ -662,6 +662,27 @@ impl Store {
         Ok(())
     }
 
+    /// Takes the assets in `gone` out of a queued change of several. They show as the server has them, unless the change
+    /// was to take them away. False when it names none of them or nothing else; then it stays as it is.
+    pub fn leave_out(&self, id: i64, gone: &[Uuid]) -> Result<bool> {
+        let mut connection = lock(&self.writer);
+        let transaction = connection.transaction()?;
+        let queued: Option<(Change, Undo)> = transaction
+            .query_row("SELECT change, undo FROM changes WHERE id = ?1", [id], |row| Ok((row.get(0)?, row.get(1)?)))
+            .optional()?;
+        let Some((change, mut undo)) = queued else { return Ok(false) };
+        let Some(left) = change.without(gone) else { return Ok(false) };
+        if change.removes() {
+            undo.forget(|id, _| Ok(Uuid::parse_str(id).is_ok_and(|id| gone.contains(&id))))?;
+        } else {
+            show_as_on_the_server(&transaction, "id = ?1", id)?;
+        }
+        transaction.execute("UPDATE changes SET change = ?2, undo = ?3 WHERE id = ?1", params![id, left, undo])?;
+        replay(&transaction)?;
+        transaction.commit()?;
+        Ok(true)
+    }
+
     /// Undoes a change the server rejected and removes it from the queue; the changes after it
     /// keep their effect.
     pub fn reject(&self, id: i64) -> Result<()> {
@@ -1172,9 +1193,17 @@ fn insert_change(transaction: &Transaction<'_>, change: &Change, command: Option
     Ok(())
 }
 
-/// Drops the changes that meet a condition on their row and shows what they changed as the server has it, which may be
-/// something else since. The changes that stay must be applied again after it.
+/// Drops the changes that meet a condition on their row and shows what they changed as the server has it. The changes
+/// that stay must be applied again after it.
 fn drop_changes(transaction: &Transaction<'_>, condition: &str, parameter: i64) -> Result<()> {
+    show_as_on_the_server(transaction, condition, parameter)?;
+    transaction.execute(&format!("DELETE FROM changes WHERE {condition}"), [parameter])?;
+    Ok(())
+}
+
+/// Shows what the changes that meet a condition on their row changed as the server has it, which may be something else
+/// since. The changes in the queue must be applied again after it.
+fn show_as_on_the_server(transaction: &Transaction<'_>, condition: &str, parameter: i64) -> Result<()> {
     transaction.execute(
         &format!(
             "UPDATE assets SET is_favorite = server_is_favorite, visibility = server_visibility,
@@ -1193,7 +1222,6 @@ fn drop_changes(transaction: &Transaction<'_>, condition: &str, parameter: i64) 
     transaction.execute("UPDATE online_entries SET is_shown = 1 WHERE is_shown = 0", [])?;
     people::show_as_on_the_server(transaction)?;
     edits::show_as_on_the_server(transaction)?;
-    transaction.execute(&format!("DELETE FROM changes WHERE {condition}"), [parameter])?;
     Ok(())
 }
 
@@ -2110,6 +2138,91 @@ mod tests {
             assert_eq!(state(&store), before, "{change:?} is undone");
             assert_eq!(store.pending_changes().expect("pending"), 0);
         }
+    }
+
+    /// A store with four assets, the first in the trash and the second in the album `album`, their ids and the snapshot.
+    fn numbered() -> (tempfile::TempDir, Store, [String; 4], Snapshot) {
+        let ids = [1, 2, 3, 4].map(|number| Uuid::from_u128(number).to_string());
+        let mut assets = ids.clone().map(|id| asset(&id, "2026-01-01T10:00:00Z"));
+        assets[0].is_trashed = true;
+        let snapshot = Snapshot {
+            assets: assets.to_vec(),
+            albums: vec![album("album", "Trip", None, None)],
+            ..Snapshot::default()
+        };
+        let (directory, store) = store();
+        store.apply(&snapshot, store.begin_refresh()).expect("apply");
+        store.set_members(Collection::Album("album"), &ids[1..2], 1).expect("members");
+        (directory, store, ids, snapshot)
+    }
+
+    #[test]
+    fn what_is_left_out_of_a_change_shows_as_on_the_server_and_the_others_keep_it() {
+        type Make<'a> = dyn Fn(Vec<String>) -> Change + 'a;
+        let album = "album".to_owned();
+        let cases: [(&Make<'_>, Scope, Vec<usize>); 5] = [
+            (&|ids| Change::Favorite { ids, favorite: true }, Scope::Favorites, vec![2]),
+            (&|ids| Change::Archive { ids, archived: true }, Scope::Archive, vec![2]),
+            (&|ids| Change::AddToAlbum { album: album.clone(), ids }, Scope::Album(album.clone()), vec![1, 2]),
+            (&|ids| Change::RemoveFromAlbum { album: album.clone(), ids }, Scope::Album(album.clone()), vec![1]),
+            (&|ids| Change::Trash { ids }, Scope::Trash, vec![0, 1, 2]),
+        ];
+        for (make, scope, expected) in cases {
+            let (_directory, store, all, _) = numbered();
+            store.enqueue(&[make(all[1..3].to_vec())]).expect("enqueue");
+            let (id, change) = store.next_change().expect("next").expect("queued");
+            let command = store.command_id(id).expect("command");
+            let (gone, other) = (Uuid::from_u128(2), Uuid::from_u128(3));
+            assert!(!store.leave_out(id, &[]).expect("none"), "{change:?}");
+            assert!(!store.leave_out(id, &[Uuid::from_u128(4)]).expect("not in it"), "{change:?}");
+            assert!(!store.leave_out(id, &[gone, other]).expect("all"), "{change:?}");
+            assert_eq!(store.next_change().expect("next"), Some((id, change.clone())));
+
+            assert!(store.leave_out(id, &[gone]).expect("one"), "{change:?}");
+
+            assert_eq!(store.next_change().expect("next"), Some((id, make(vec![all[2].clone()]))));
+            assert_eq!(store.command_id(id).expect("command"), command);
+            let mut shown = ids(&store, &scope);
+            shown.sort();
+            assert_eq!(shown, expected.iter().map(|&index| all[index].clone()).collect::<Vec<_>>(), "{change:?}");
+        }
+    }
+
+    #[test]
+    fn a_restored_asset_that_is_gone_goes_back_to_the_trash_until_a_refresh_takes_it() {
+        let (_directory, store, all, mut snapshot) = numbered();
+        snapshot.assets[1].is_trashed = true;
+        store.apply(&snapshot, store.begin_refresh()).expect("apply");
+        store.enqueue(&[Change::Restore { ids: all[..2].to_vec() }]).expect("enqueue");
+        let (id, _) = store.next_change().expect("next").expect("queued");
+        assert!(store.leave_out(id, &[Uuid::from_u128(1)]).expect("one"));
+        assert_eq!(ids(&store, &Scope::Trash), all[..1]);
+    }
+
+    #[test]
+    fn a_deletion_refused_after_one_was_left_out_does_not_bring_that_one_back() {
+        let (_directory, store, all, _) = numbered();
+        store.enqueue(&[Change::Delete { ids: all[1..].to_vec() }]).expect("enqueue");
+        let (id, _) = store.next_change().expect("next").expect("queued");
+        assert!(store.leave_out(id, &[Uuid::from_u128(2)]).expect("one"));
+        assert_eq!(ids(&store, &Scope::Library), Vec::<String>::new(), "it stays away");
+        assert_eq!(store.next_change().expect("next"), Some((id, Change::Delete { ids: all[2..].to_vec() })));
+        store.reject(id).expect("reject");
+        let mut back = ids(&store, &Scope::Library);
+        back.sort();
+        assert_eq!(back, all[2..]);
+    }
+
+    #[test]
+    fn only_what_takes_assets_away_is_done_without_them() {
+        let [first, second] = [1, 2].map(Uuid::from_u128);
+        let of = |ids: &[Uuid]| ids.iter().map(Uuid::to_string).collect::<Vec<_>>();
+        let both = [first, second];
+        assert!(Change::Trash { ids: of(&both) }.is_done_without(&both));
+        assert!(Change::Delete { ids: of(&both) }.is_done_without(&both));
+        assert!(!Change::Delete { ids: of(&both) }.is_done_without(&[first]), "the other is there");
+        assert!(!Change::Restore { ids: of(&both) }.is_done_without(&both));
+        assert!(!Change::Favorite { ids: of(&both), favorite: false }.is_done_without(&both));
     }
 
     #[test]

@@ -1285,7 +1285,7 @@ fn a_move_made_offline_reaches_the_server_after_a_restart() {
 }
 
 #[test]
-fn a_move_the_server_refuses_is_undone_as_a_whole() {
+fn a_move_of_what_others_added_is_refused_and_one_leaves_out_what_was_trashed_since() {
     let mut server = TestServer::start();
     let anna = server.admin().clone();
     let bob = server.add_user("bob");
@@ -1309,11 +1309,10 @@ fn a_move_the_server_refuses_is_undone_as_a_whole() {
     server.restart();
     library.refresh();
 
-    let failed = wait_for(&events, |event| matches!(event, Event::ChangeFailed(..)));
-    assert!(matches!(failed, Event::ChangeFailed(ErrorKind::AssetTrashed, _)), "{failed:?}");
+    wait_for(&events, |event| matches!(event, Event::LeftOut(1)));
     settle(&events);
-    assert_eq!(within(&library, LibraryFilter::Personal), HashSet::new());
-    assert_eq!(within(&library, LibraryFilter::Shared), set(&[annas[1], bobs]));
+    assert_eq!(within(&library, LibraryFilter::Personal), set(&annas[1..]));
+    assert_eq!(within(&library, LibraryFilter::Shared), set(&[bobs]));
     assert_eq!(shown(&library, &Scope::Trash), set(&annas[..1]));
 }
 
@@ -2209,6 +2208,126 @@ fn photos_that_are_gone_or_in_the_trash_do_not_keep_an_edit_from_the_others() {
     let seen = settle(&events);
     assert!(!seen.iter().any(|event| matches!(event, Event::ChangeFailed(..) | Event::LeftOut(_))), "{seen:?}");
     assert_eq!(turned(&server, &anna, &photos), [None, Some(false), Some(false), Some(false)]);
+}
+
+/// Whether the sync tells the user of each of the photos, and if so whether `is` holds.
+fn told(server: &TestServer, user: &User, photos: &[Uuid], is: impl Fn(&AssetSummary) -> bool) -> Vec<Option<bool>> {
+    photos.iter().map(|id| server.asset(user, *id).map(|asset| is(&asset))).collect()
+}
+
+#[test]
+fn photos_that_are_gone_or_in_the_trash_do_not_keep_any_change_from_the_others() {
+    let mut server = TestServer::start();
+    let anna = server.admin().clone();
+    let shared = server.share(&anna, &[]);
+    let album = Uuid::now_v7();
+    let name = "Trip".to_owned();
+    assert_eq!(server.command(&anna, Command::CreateAlbum(AlbumName { album_id: album, name })), 200);
+    let photos: Vec<Uuid> = (1..=4).map(|seed| server.upload(&anna, seed)).collect();
+    let (library, events, directory, secrets) = signed_in(&server, &anna, 4);
+    let keys: Vec<i64> = photos.iter().map(|id| key_of(&library, &Scope::Library, *id)).collect();
+    quit(library, &events);
+    trash_for_good(&server, &anna, photos[0]);
+    assert_eq!(server.command(&anna, Command::Trash(AssetSelection { asset_ids: vec![photos[1]] })), 200);
+    server.stop();
+
+    let (library, events) = open(&paths(&directory), &secrets);
+    let album = album.to_string();
+    library.set_favorite(&keys, true).expect("favourite");
+    library.set_archived(&keys, true).expect("archive");
+    let added = library.add_to_album(&album, &keys).expect("add");
+    assert_eq!(library.move_to_library(&keys, true).expect("move").keys.len(), 4, "nobody knows yet");
+    server.restart();
+    library.refresh();
+    let seen = settle(&events);
+    sent(&library, &events);
+
+    let told_of: Vec<_> =
+        seen.iter().filter(|event| matches!(event, Event::ChangeFailed(..) | Event::LeftOut(_))).collect();
+    assert!(matches!(told_of[..], [Event::LeftOut(2)]), "once for all of them: {told_of:?}");
+    let others = [None, Some(false), Some(true), Some(true)];
+    assert_eq!(told(&server, &anna, &photos, |asset| asset.favourite), others);
+    assert_eq!(told(&server, &anna, &photos, |asset| asset.archived), others);
+    assert_eq!(told(&server, &anna, &photos, |asset| asset.library_id == shared.id), others);
+    let trashed = [None, Some(true), Some(false), Some(false)];
+    assert_eq!(told(&server, &anna, &photos, |asset| asset.trashed_at.is_some()), trashed);
+    let in_album = Scope::Album(album);
+    assert_eq!(ids(&library.inner.store, &in_album), set(&photos[2..]));
+    assert_eq!(ids(&library.inner.store, &Scope::Favorites), HashSet::new(), "the archive is not among them");
+    assert_eq!(ids(&library.inner.store, &Scope::Trash), set(&photos[1..2]));
+
+    library.undo_in_album(&added.undo).expect("undo");
+    assert_eq!(ids(&library.inner.store, &in_album), HashSet::new());
+    sent(&library, &events);
+    library.refresh();
+    let seen = settle(&events);
+    assert!(!seen.iter().any(|event| matches!(event, Event::ChangeFailed(..) | Event::LeftOut(_))), "{seen:?}");
+    assert_eq!(ids(&library.inner.store, &in_album), HashSet::new());
+}
+
+#[test]
+fn photos_that_are_gone_already_are_trashed_and_deleted_without_a_word() {
+    let mut server = TestServer::start();
+    let anna = server.admin().clone();
+    let photos: Vec<Uuid> = (1..=5).map(|seed| server.upload(&anna, seed)).collect();
+    let trash = |photos: &[Uuid]| Command::Trash(AssetSelection { asset_ids: photos.to_vec() });
+    assert_eq!(server.command(&anna, trash(&photos[2..])), 200);
+    let (library, events, directory, secrets) = signed_in(&server, &anna, 2);
+    let key = |scope: &Scope, index: usize| key_of(&library, scope, photos[index]);
+    let shown = [key(&Scope::Library, 0), key(&Scope::Library, 1)];
+    let binned = [key(&Scope::Trash, 2), key(&Scope::Trash, 3)];
+    quit(library, &events);
+    trash_for_good(&server, &anna, photos[0]);
+    let delete = Command::DeletePermanently(AssetSelection { asset_ids: vec![photos[2]] });
+    assert_eq!(server.command(&anna, delete), 200);
+    server.stop();
+
+    let (library, events) = open(&paths(&directory), &secrets);
+    library.trash(&shown[..1]).expect("the one that is gone");
+    library.trash(&shown).expect("both");
+    library.delete_permanently(&binned[..1]).expect("the one that is gone");
+    library.delete_permanently(&binned).expect("both");
+    server.restart();
+    library.refresh();
+    let seen = settle(&events);
+    sent(&library, &events);
+
+    assert!(!seen.iter().any(|event| matches!(event, Event::ChangeFailed(..) | Event::LeftOut(_))), "{seen:?}");
+    let trashed = [None, Some(true), None, None, Some(true)];
+    assert_eq!(told(&server, &anna, &photos, |asset| asset.trashed_at.is_some()), trashed, "only what was asked for");
+    assert_eq!(ids(&library.inner.store, &Scope::Library), HashSet::new());
+    assert_eq!(ids(&library.inner.store, &Scope::Trash), set(&[photos[1], photos[4]]));
+}
+
+#[test]
+fn a_photo_restored_elsewhere_is_not_deleted_and_keeps_the_others() {
+    let mut server = TestServer::start();
+    let anna = server.admin().clone();
+    let photos: Vec<Uuid> = (1..=3).map(|seed| server.upload(&anna, seed)).collect();
+    assert_eq!(server.command(&anna, Command::Trash(AssetSelection { asset_ids: photos.clone() })), 200);
+    let (library, events, directory, secrets) = signed_in(&server, &anna, 0);
+    wait_until(&events, || library.timeline(&Scope::Trash).expect("trash").len() == 3);
+    let keys: Vec<i64> = photos.iter().map(|id| key_of(&library, &Scope::Trash, *id)).collect();
+    quit(library, &events);
+    let one = |id: Uuid| AssetSelection { asset_ids: vec![id] };
+    assert_eq!(server.command(&anna, Command::DeletePermanently(one(photos[0]))), 200);
+    assert_eq!(server.command(&anna, Command::Restore(one(photos[1]))), 200);
+    server.stop();
+
+    let (library, events) = open(&paths(&directory), &secrets);
+    library.delete_permanently(&keys).expect("all three");
+    server.restart();
+    library.refresh();
+    wait_for(&events, |event| matches!(event, Event::ChangeFailed(..)));
+    sent(&library, &events);
+
+    assert_eq!(
+        told(&server, &anna, &photos, |asset| asset.trashed_at.is_some()),
+        [None, Some(false), Some(true)],
+        "nothing is deleted"
+    );
+    assert_eq!(ids(&library.inner.store, &Scope::Library), set(&photos[1..2]));
+    assert_eq!(ids(&library.inner.store, &Scope::Trash), set(&photos[2..]));
 }
 
 #[test]

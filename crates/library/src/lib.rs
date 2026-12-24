@@ -1236,7 +1236,7 @@ struct Sending {
     sent: bool,
     /// The photos taken out of the change that is sent now.
     leaving: Vec<Uuid>,
-    /// Those that others got an edit without.
+    /// Those that changes went to the others without.
     left_out: HashSet<Uuid>,
     /// Whose photos these are.
     stay: Stay,
@@ -1299,11 +1299,16 @@ async fn send_next(inner: &Arc<Inner>, sending: &mut Sending) -> Next {
             Some(Err(error)) => return sending.wait(inner, &error),
         },
     };
+    let sent = match sent {
+        Err(Error::Elea(error)) if change.is_done_without(error.gone()) => Ok(()),
+        sent => sent,
+    };
     let in_the_way = match &sent {
         // Someone edited a photo while the server fitted a style to it; it fits it once more.
         Err(Error::Elea(error)) if error.code() == Some(elea::code::PHOTOS_CHANGED) => {
             return Next::Later(Duration::from_secs(1));
         }
+        Err(Error::Elea(error)) if change.removes() => error.gone(),
         Err(Error::Elea(error)) => error.in_the_way(),
         _ => &[],
     };
@@ -1319,7 +1324,9 @@ async fn send_next(inner: &Arc<Inner>, sending: &mut Sending) -> Next {
         (None, _) => return Next::Now,
         (Some(Err(error)), _) => return sending.wait(inner, &error),
         (Some(Ok(true)), _) => {
-            sending.leaving.extend(in_the_way);
+            if !change.removes() {
+                sending.leaving.extend(in_the_way);
+            }
             inner.events.send(Event::Changed);
             return Next::Now;
         }

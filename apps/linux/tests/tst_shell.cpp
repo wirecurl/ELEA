@@ -166,7 +166,7 @@ private slots:
         QTRY_VERIFY(apart({u"viewerBack"_s, u"viewerDates"_s, u"viewerTools"_s}));
     }
 
-    void photosLeftOutOfAnEditAreToldBesideItsUndo()
+    void photosLeftOutOfAChangeAreToldBesideItsUndo()
     {
         const QTemporaryDir directory;
         QVERIFY(directory.isValid());

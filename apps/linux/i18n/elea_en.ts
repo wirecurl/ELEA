@@ -537,10 +537,10 @@
         </translation>
     </message>
     <message numerus="yes">
-        <source>%Ln photo(s) stayed as they were: gone, in the trash or not ready on the server yet.</source>
+        <source>%Ln item(s) stayed as they were: gone, in the trash or not ready on the server yet.</source>
         <translation>
-            <numerusform>%Ln photo stayed as it was: gone, in the trash or not ready on the server yet.</numerusform>
-            <numerusform>%Ln photos stayed as they were: gone, in the trash or not ready on the server yet.</numerusform>
+            <numerusform>%Ln item stayed as it was: gone, in the trash or not ready on the server yet.</numerusform>
+            <numerusform>%Ln items stayed as they were: gone, in the trash or not ready on the server yet.</numerusform>
         </translation>
     </message>
     <message numerus="yes">

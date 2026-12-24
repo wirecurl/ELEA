@@ -133,6 +133,16 @@ impl Error {
         }
     }
 
+    /// The assets the server says are not there, or not for this user, when nothing but them kept it from doing what it
+    /// was asked.
+    #[must_use]
+    pub fn gone(&self) -> &[Uuid] {
+        match self {
+            Self::Api { code, asset_ids, .. } if code == code::ASSETS_NOT_FOUND => asset_ids,
+            _ => &[],
+        }
+    }
+
     /// The assets that are gone, in the trash or not ready to have a style fitted to them, when nothing but them kept
     /// the server from doing what it was asked.
     #[must_use]

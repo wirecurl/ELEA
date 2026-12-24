@@ -3742,6 +3742,13 @@
             <numerusform>%Ln Objekte in deine persönliche Mediathek verschoben.</numerusform>
         </translation>
     </message>
+    <message numerus="yes">
+        <source>%Ln item(s) stayed as they were: gone, in the trash or not ready on the server yet.</source>
+        <translation>
+            <numerusform>%Ln Objekt blieb, wie es war: nicht mehr da, im Papierkorb oder auf dem Server noch nicht bereit.</numerusform>
+            <numerusform>%Ln Objekte blieben, wie sie waren: nicht mehr da, im Papierkorb oder auf dem Server noch nicht bereit.</numerusform>
+        </translation>
+    </message>
     <message>
         <source>Undo</source>
         <translation>Rückgängig</translation>
@@ -3768,13 +3775,6 @@
     <message>
         <source>The change was not saved.</source>
         <translation>Die Änderung wurde nicht gespeichert.</translation>
-    </message>
-    <message numerus="yes">
-        <source>%Ln photo(s) stayed as they were: gone, in the trash or not ready on the server yet.</source>
-        <translation>
-            <numerusform>%Ln Foto blieb, wie es war: gelöscht, im Papierkorb oder auf dem Server noch nicht bereit.</numerusform>
-            <numerusform>%Ln Fotos blieben, wie sie waren: gelöscht, im Papierkorb oder auf dem Server noch nicht bereit.</numerusform>
-        </translation>
     </message>
     <message>
         <source>Could not sign out.</source>

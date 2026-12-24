@@ -809,6 +809,39 @@ mod tests {
     }
 
     #[test]
+    fn what_is_left_out_of_a_change_shows_as_the_server_has_it_with_its_undo_behind_it() {
+        let mut album = Shared::new();
+        let ((had, _), (gone, gone_key), (_, new_key)) = (album.add(1), album.add(2), album.add(3));
+        let seen = Uuid::now_v7();
+        album.list(&json!({ "role": "contributor" }));
+        album.read(&[album.own(had), album.seen(seen, Some(4))]);
+        let before = album.keys();
+        let store = &album.home.store;
+        let leave_out = |left: Uuid| {
+            let (id, _) = store.next_change().expect("next").expect("queued");
+            assert!(store.leave_out(id, &[left]).expect("leave out"));
+        };
+
+        for (left, shown) in [(seen, before[1]), (had, before[0])] {
+            album.queue(false, &[had, seen]);
+            assert_eq!(album.keys(), [0; 0]);
+            leave_out(left);
+            assert_eq!((album.keys(), album.summary().count), (vec![shown], 1));
+            album.home.refuse();
+            assert_eq!(album.keys(), before);
+        }
+
+        let undo = album.change(true, &[gone_key, new_key]);
+        leave_out(gone);
+        assert_eq!(album.keys(), [before[0], new_key, before[1]]);
+        album.undo(undo);
+        assert_eq!(album.keys(), before);
+        album.home.send();
+        album.home.send();
+        assert_eq!((album.keys(), album.summary().count), (before, 2));
+    }
+
+    #[test]
     fn a_change_of_many_goes_in_parts_the_undo_takes_back_from_the_last() {
         let mut album = Shared::new();
         let added: Vec<(Uuid, i64)> = (1..=3).map(|day| album.add(day)).collect();

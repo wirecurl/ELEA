@@ -331,7 +331,7 @@ signals:
     void queueChanged();
     // A change was refused, or undone because the server rejected it: why, and the details.
     void changeFailed(PhotoLibrary::Problem problem, const QString &details);
-    // Others got an edit without these, which are gone or in the trash.
+    // A change went to the others without these, which are gone, in the trash or not ready for it.
     void photosLeftOut(int count);
     // keys are the assets that were not there already, as qint64; reversible when the user can move all of them back.
     void moved(const QVariantList &keys, bool shared, bool reversible);

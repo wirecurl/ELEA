@@ -5,7 +5,7 @@ use rusqlite::{Connection, OptionalExtension, Transaction, params};
 use uuid::Uuid;
 
 use super::entries::ENTRY_KEYS;
-use super::{Store, fnv1a, insert_change, lock, rendition_version, replay};
+use super::{Store, fnv1a, insert_change, lock, rendition_version};
 use crate::changes::{Change, EditChange, EditRequest, EditUndo, EditedPhoto, Json, read_edit};
 use crate::edits::Stylable;
 use crate::error::{Error, Result};
@@ -231,31 +231,6 @@ impl Store {
         }
         transaction.commit()?;
         Ok(())
-    }
-
-    /// Takes the photos in `gone` out of a queued edit of several and shows them as the server has them. False when it
-    /// names none of them or nothing else; then it stays as it is.
-    pub fn leave_out(&self, id: i64, gone: &[Uuid]) -> Result<bool> {
-        let mut connection = lock(&self.writer);
-        let transaction = connection.transaction()?;
-        let queued =
-            transaction.query_row("SELECT change FROM changes WHERE id = ?1", [id], |row| row.get(0)).optional()?;
-        let Some(Change::Edit(EditChange { request, photos })) = queued else { return Ok(false) };
-        if matches!(request, EditRequest::Undo { .. }) {
-            return Ok(false);
-        }
-        let named = photos.len();
-        let is_gone = |photo: &EditedPhoto| Uuid::parse_str(&photo.id).is_ok_and(|id| gone.contains(&id));
-        let left: Vec<_> = photos.into_iter().filter(|photo| !is_gone(photo)).collect();
-        if left.is_empty() || left.len() == named {
-            return Ok(false);
-        }
-        let change = Change::Edit(EditChange { request, photos: left });
-        transaction.execute("UPDATE changes SET change = ?2 WHERE id = ?1", params![id, change])?;
-        show_as_on_the_server(&transaction)?;
-        replay(&transaction)?;
-        transaction.commit()?;
-        Ok(true)
     }
 }
 
