@@ -27,8 +27,8 @@ internal fun Messages(
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     LaunchedEffect(library, resources, lifecycle) {
         library.refused.showEach(lifecycle) {
-            // It may be the very change the one before says was made.
-            host.currentSnackbarData?.dismiss()
+            // It may be the very change the one before says was made. That of the other photos can still be undone there.
+            if (it.leftOut == null) host.currentSnackbarData?.dismiss()
             host.showSnackbar(it.text(resources, labels))
         }
     }
