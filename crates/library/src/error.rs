@@ -89,6 +89,8 @@ pub enum ErrorKind {
     Tls,
     /// What answers at the address is not an Elea server.
     AnotherServer,
+    /// The assets no longer exist, or the user no longer sees them.
+    AssetsGone,
     /// Someone moved the asset to the trash, which wins over edits.
     AssetTrashed,
     /// The asset is in no stack any more, so none can show as it.
@@ -188,6 +190,7 @@ impl Error {
             Self::Elea(error) => match error.code() {
                 Some(code::INVALID_CREDENTIALS) => ErrorKind::InvalidCredentials,
                 Some(code::TOO_MANY_ATTEMPTS) => ErrorKind::TooManyAttempts,
+                Some(code::ASSETS_NOT_FOUND) => ErrorKind::AssetsGone,
                 Some(code::ASSET_TRASHED) => ErrorKind::AssetTrashed,
                 Some(code::ASSET_NOT_STACKED) => ErrorKind::NotStacked,
                 Some(code::DELETE_FORBIDDEN) => ErrorKind::NotContributor,
@@ -320,6 +323,7 @@ mod tests {
         assert_eq!(Error::Elea(Elea::SignedOut).kind(), ErrorKind::SignedOut);
         assert_eq!(api(401, code::INVALID_CREDENTIALS).kind(), ErrorKind::InvalidCredentials);
         assert_eq!(api(429, code::TOO_MANY_ATTEMPTS).kind(), ErrorKind::TooManyAttempts);
+        assert_eq!(api(404, code::ASSETS_NOT_FOUND).kind(), ErrorKind::AssetsGone);
         assert_eq!(api(409, code::ASSET_TRASHED).kind(), ErrorKind::AssetTrashed);
         assert_eq!(api(409, code::ASSET_NOT_STACKED).kind(), ErrorKind::NotStacked);
         assert_eq!(api(403, code::DELETE_FORBIDDEN).kind(), ErrorKind::NotContributor);

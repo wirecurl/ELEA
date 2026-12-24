@@ -116,6 +116,7 @@ public:
         TooManyAttempts,
         Tls,
         AnotherServer,
+        AssetsGone,
         AssetTrashed,
         NotStacked,
         NotContributor,

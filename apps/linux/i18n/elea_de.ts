@@ -3168,6 +3168,10 @@
         <translation>Unter dieser Adresse gibt es keinen %1-Server. Prüfe sie und, falls sie einen hat, den Port.</translation>
     </message>
     <message>
+        <source>It no longer exists, or you no longer see it.</source>
+        <translation>Das gibt es nicht mehr, oder du siehst es nicht mehr.</translation>
+    </message>
+    <message>
         <source>Someone moved the photo to the trash in the meantime.</source>
         <translation>Jemand hat das Foto inzwischen in den Papierkorb gelegt.</translation>
     </message>

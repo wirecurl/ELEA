@@ -129,6 +129,8 @@ PhotoLibrary::Problem toProblem(elea::bridge::ErrorKind kind)
         return PhotoLibrary::Problem::Tls;
     case ErrorKind::AnotherServer:
         return PhotoLibrary::Problem::AnotherServer;
+    case ErrorKind::AssetsGone:
+        return PhotoLibrary::Problem::AssetsGone;
     case ErrorKind::AssetTrashed:
         return PhotoLibrary::Problem::AssetTrashed;
     case ErrorKind::NotStacked:
@@ -1109,6 +1111,8 @@ QString PhotoLibrary::describe(Problem problem)
         return tr("The server’s certificate isn’t trusted, or the server doesn’t use HTTPS at this address.");
     case Problem::AnotherServer:
         return tr("There is no %1 server at this address. Check it, and the port if it has one.").arg(QGuiApplication::applicationDisplayName());
+    case Problem::AssetsGone:
+        return tr("It no longer exists, or you no longer see it.");
     case Problem::AssetTrashed:
         return tr("Someone moved the photo to the trash in the meantime.");
     case Problem::NotStacked:
