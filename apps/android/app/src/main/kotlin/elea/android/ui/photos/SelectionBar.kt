@@ -143,6 +143,8 @@ internal enum class Action(
     TURN_LEFT(R.drawable.lucide_rotate_ccw_square, R.string.action_turn_left, onlyInMenu = true),
     TURN_RIGHT(R.drawable.lucide_rotate_cw_square, R.string.action_turn_right, onlyInMenu = true),
     LOOK(R.drawable.lucide_swatch_book, R.string.action_look, onlyInMenu = true),
+    COPY_COLOUR(R.drawable.lucide_copy, R.string.action_colour_copy, onlyInMenu = true),
+    PASTE_COLOUR(R.drawable.lucide_clipboard_paste, R.string.action_colour_paste, onlyInMenu = true),
     RESET_EDIT(R.drawable.lucide_undo_2, R.string.action_reset_edit, onlyInMenu = true),
     SLIDESHOW(R.drawable.lucide_monitor_play, R.string.slideshow, onlyInMenu = true),
     CORRECT_TIME(R.drawable.lucide_calendar_clock, R.string.action_correct_time, onlyInMenu = true),
@@ -182,7 +184,8 @@ internal data class Offer(
  * [ofPerson] when all of them are there for showing one. The server does not know what is only on the phone, so with any
  * of that among them there is only what works without it. When the photo is open [alone], its information has what
  * corrects it, and one that [isEdited] can go back to its original. Of an album photos can be [takenOut] unless it fills
- * itself, and [cover] is what a single one can do for its cover.
+ * itself, and [cover] is what a single one can do for its cover. Light and colour can be pasted once they were copied,
+ * which [hasColour] tells.
  */
 internal fun actionsFor(
     view: TimelineView,
@@ -194,6 +197,7 @@ internal fun actionsFor(
     isEdited: Boolean = false,
     takenOut: Boolean = view is TimelineView.Album,
     cover: Action? = null,
+    hasColour: Boolean = false,
 ): List<Offer> {
     if (view == TimelineView.TRASH) return listOf(Offer(Action.RESTORE))
     val removal =
@@ -219,6 +223,8 @@ internal fun actionsFor(
             Offer(Action.TURN_LEFT, R.string.edit_not_backed_up).takeIf { !alone },
             Offer(Action.TURN_RIGHT, R.string.edit_not_backed_up).takeIf { !alone },
             Offer(Action.LOOK, R.string.edit_not_backed_up).takeIf { !alone },
+            Offer(Action.COPY_COLOUR, R.string.edit_not_backed_up).takeIf { !alone },
+            Offer(Action.PASTE_COLOUR, R.string.edit_not_backed_up).takeIf { !alone },
             Offer(Action.CORRECT_TIME, R.string.correct_not_backed_up).takeIf { !alone },
             Offer(Action.CORRECT_LOCATION, R.string.correct_not_backed_up).takeIf { !alone },
             Offer(Action.SHARE, R.string.move_not_backed_up).takeIf { isMember && !picked.allShared },
@@ -241,6 +247,8 @@ internal fun actionsFor(
         Offer(Action.TURN_RIGHT, R.string.edit_only_photos.takeIf { onlyVideos }).takeIf { !onlyVideos || !alone },
         // The editor has the looks for the photo that is open.
         Offer(Action.LOOK, R.string.look_only_photos.takeIf { onlyVideos }).takeIf { !alone },
+        Offer(Action.COPY_COLOUR, picked.keepsFromCopying).takeIf { !onlyVideos || !alone },
+        Offer(Action.PASTE_COLOUR, picked.keepsFromPasting(hasColour)).takeIf { !onlyVideos || !alone },
         Offer(Action.RESET_EDIT).takeIf { isEdited },
         Offer(Action.CORRECT_TIME).takeIf { !alone },
         Offer(Action.CORRECT_LOCATION).takeIf { !alone },
@@ -249,6 +257,22 @@ internal fun actionsFor(
             .takeIf { isMember && picked.anyShared },
     )
 }
+
+/** What keeps light and colour from being copied, for which there has to be exactly one photo. */
+private val Picked.keepsFromCopying: Int?
+    get() =
+        when (count - videos) {
+            0 -> R.string.colour_only_photos
+            1 -> null
+            else -> R.string.colour_copy_several
+        }
+
+private fun Picked.keepsFromPasting(hasColour: Boolean): Int? =
+    when {
+        count == videos -> R.string.colour_only_photos
+        hasColour -> null
+        else -> R.string.colour_paste_none
+    }
 
 /** Which of the offers are buttons of a bar, and which are behind the last one of it, in a menu. */
 internal data class Arranged(

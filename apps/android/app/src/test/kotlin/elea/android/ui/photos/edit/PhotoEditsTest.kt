@@ -35,6 +35,8 @@ class PhotoEditsTest {
     private class Store : EditStore {
         val done = mutableListOf<String>()
         var changes = true
+        var hasColour = true
+        var pastes: Int? = 3
         var drawing = CompletableDeferred(Unit)
 
         override suspend fun edit(
@@ -45,6 +47,11 @@ class PhotoEditsTest {
             done += what
             return if (changes) keys.size to suspend { done += "undo $what" } else null
         }
+
+        override suspend fun copyColour(keys: LongArray): Boolean = hasColour.also { done += "copy ${keys.toList()}" }
+
+        override suspend fun pasteColour(keys: LongArray): Pair<Int, suspend () -> Unit>? =
+            pastes?.let { it to suspend { done += "undo paste into ${keys.toList()}" } }
 
         override suspend fun draw(key: Long) {
             drawing.await()
@@ -84,6 +91,40 @@ class PhotoEditsTest {
             told.asReversed().forEach(edits::undo)
             runCurrent()
             assertTrue(isUndone)
+        }
+
+    @Test
+    fun `copying light and colour is told, also when there are none`() =
+        runTest {
+            val edits = edits()
+            edits.copyColour(longArrayOf(1))
+            runCurrent()
+            store.hasColour = false
+            edits.copyColour(longArrayOf(2))
+            runCurrent()
+            assertEquals(listOf(Edited.COPIED, Edited.NO_COLOUR), told.map { it.what })
+            assertEquals(listOf(null, null), told.map { it.undo })
+            assertEquals(listOf("copy [1]", "copy [2]"), store.done)
+        }
+
+    @Test
+    fun `pasting light and colour is told with how many it was, and can be undone`() =
+        runTest {
+            val edits = edits()
+            edits.pasteColour(longArrayOf(1, 2, 3))
+            runCurrent()
+            edits.undo(told.single())
+            store.pastes = 0
+            edits.pasteColour(longArrayOf(4))
+            runCurrent()
+            assertEquals(listOf(Edited.STYLED to 3, Edited.UNCHANGED to 0), told.map { it.what to it.count })
+            assertEquals("nothing to take back", null, told.last().undo)
+            assertEquals(listOf("undo paste into [1, 2, 3]"), store.done)
+
+            store.pastes = null
+            edits.pasteColour(longArrayOf(5))
+            runCurrent()
+            assertEquals("why it failed is told elsewhere", 2, told.size)
         }
 
     @Test

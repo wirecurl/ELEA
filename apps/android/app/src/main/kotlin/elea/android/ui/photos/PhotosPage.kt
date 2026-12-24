@@ -607,6 +607,14 @@ internal fun PhotosPage(
                     lookRun.ask(keys)
                 }
 
+                action == Action.COPY_COLOUR -> {
+                    photoEdits.copyColour(keys)
+                }
+
+                action == Action.PASTE_COLOUR -> {
+                    photoEdits.pasteColour(keys)
+                }
+
                 action == Action.RESET_EDIT -> {
                     photoEdits.reset(keys)
                 }
@@ -882,6 +890,7 @@ private fun BoxScope.Selected(
     val timeline = state.grid.timeline
     val keys = selection.keys
     val picked = remember(timeline, keys) { timeline?.let { all -> pickedOf(all) { all.key(it) in keys } } }
+    val colour by photos.library.copiedColour.collectAsStateWithLifecycle()
     var trashing by remember { mutableStateOf(false) }
     val act = { action: Action ->
         timeline?.let { onAction(action, keys.toLongArray(), it) }
@@ -896,6 +905,7 @@ private fun BoxScope.Selected(
             ofPerson = photos.person != null,
             takenOut = photos.takesOut,
             cover = keys.singleOrNull()?.let(photos::ofCover),
+            hasColour = colour != null,
         )
     }
     val ask = { action: Action -> if (action == Action.TRASH) trashing = true else act(action) }

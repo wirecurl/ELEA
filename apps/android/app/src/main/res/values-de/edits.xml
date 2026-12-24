@@ -86,6 +86,13 @@
     <string name="edit_unknown_text">Dieses Foto hat Einstellungen, die diese Version der App nicht kennt und verlieren würde. Beim Drehen bleiben sie erhalten. Um es hier zuzuschneiden, kehre erst zum Original zurück.</string>
     <string name="action_turn_left">Nach links drehen</string>
     <string name="action_turn_right">Nach rechts drehen</string>
+    <string name="action_colour_copy">Licht und Farbe kopieren</string>
+    <string name="action_colour_paste">Licht und Farbe einsetzen</string>
+    <string name="colour_copied">Licht und Farbe kopiert. Über das Menü in andere Fotos einsetzen.</string>
+    <string name="colour_copy_none">Dieses Foto hat keine eigenen Einstellungen für Licht und Farbe.</string>
+    <string name="colour_copy_several">Lässt sich nur von einem einzelnen Foto kopieren.</string>
+    <string name="colour_paste_none">Zuerst von einem Foto kopieren.</string>
+    <string name="colour_only_photos">Videos haben keine Einstellungen für Licht und Farbe.</string>
     <string name="action_reset_edit">Zurück zum Original</string>
     <string name="edit_not_backed_up">Nur was gesichert ist, lässt sich bearbeiten.</string>
     <string name="edit_only_photos">Nur Fotos lassen sich drehen.</string>

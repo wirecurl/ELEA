@@ -459,8 +459,8 @@ be changed by hand, with built-in looks and with presets, those of Lightroom inc
   and presets, over a selection as well, offline too, shows the history and has the same key for the original; see
   [Editing](desktop.md#editing). Presets are imported and sorted in the web app.
 - **The Android app** crops, straightens, turns and mirrors with touch, changes light and colour like the web app and
-  lays on looks and presets, over a selection as well, all of it offline too, and shows the history; see
-  [Editing on Android](#editing-on-android).
+  lays on looks and presets, over a selection as well, copies and pastes light and colour, all of it offline too, and
+  shows the history; see [Editing on Android](#editing-on-android).
 
 ### Light and colour
 
@@ -1059,6 +1059,10 @@ a tap sets a point and a second one takes it away.
   a newer version are counted as left out. Photos whose thumbnail nobody has are named and can be tried again; those the
   server has none of yet leave the command, which goes again for the rest. Where a photo cannot be turned, for being only
   on the phone or somebody else's in an album, it gets no look either.
+- **Light and colour are copied and pasted** from the menus of a photo and of a selection, with the style in them and
+  never with crop or turn. What was copied is kept in memory until the app ends or the user signs out, as somebody else
+  of the household may sign in next. Nothing is fitted, so a command to the server holds up to 1,000 photos, and a photo
+  edited by a newer version keeps the settings this one does not know. The desktop app is to get the same.
 - **The history** opens from the menu in place of the controls, so the photo stays in sight and shows what is tapped. It
   has the same words as on the desktop, from the same crate, and a picture of every state. A step since the photo was
   opened shows again; something saved earlier becomes a step of its own, which undo takes back, and nothing is saved

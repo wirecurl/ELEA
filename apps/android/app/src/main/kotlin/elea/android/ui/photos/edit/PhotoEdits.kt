@@ -40,11 +40,15 @@ internal enum class Edited {
     TURNED,
     RESET,
 
-    /** They got a look. */
+    /** They got a look, or the light and colour of another photo. */
     STYLED,
 
-    /** They have the look already. */
+    /** They have it already. */
     UNCHANGED,
+
+    /** The light and colour of one were copied, or it has none of its own. */
+    COPIED,
+    NO_COLOUR,
 
     /** There are no photos to edit, or only a newer app can edit them. */
     NO_PHOTOS,
@@ -66,6 +70,12 @@ internal interface EditStore {
         keys: LongArray,
     ): Pair<Int, suspend () -> Unit>?
 
+    /** Copies the light and colour of the photo among these [keys]; false when it has none of its own. */
+    suspend fun copyColour(keys: LongArray): Boolean
+
+    /** Gives photos what was copied, as [edit] does; it changed none when their number is 0. Null when it failed. */
+    suspend fun pasteColour(keys: LongArray): Pair<Int, suspend () -> Unit>?
+
     /** Draws what the photo with this [key] shows now, as far as that takes nothing from the server. */
     suspend fun draw(key: Long)
 }
@@ -78,6 +88,13 @@ private class LibraryEdits(
         keys: LongArray,
     ): Pair<Int, suspend () -> Unit>? =
         library.edit(change, keys)?.let { undo -> undo.count to suspend { library.undo(undo) } }
+
+    override suspend fun copyColour(keys: LongArray): Boolean = library.copyColour(keys)
+
+    override suspend fun pasteColour(keys: LongArray): Pair<Int, suspend () -> Unit>? =
+        library.pasteColour(keys)?.let { done ->
+            (done.undo?.count ?: 0) to suspend { done.undo?.let { library.undo(it) } }
+        }
 
     override suspend fun draw(key: Long) {
         try {
@@ -116,6 +133,17 @@ internal class PhotoEdits(
 
     fun reset(keys: LongArray) {
         work.launch { change(Edited.RESET, EditChange.Reset, keys)?.let(told::trySend) }
+    }
+
+    fun copyColour(keys: LongArray) {
+        work.launch { tell(EditMade(if (store.copyColour(keys)) Edited.COPIED else Edited.NO_COLOUR)) }
+    }
+
+    fun pasteColour(keys: LongArray) {
+        work.launch {
+            val (count, undo) = store.pasteColour(keys) ?: return@launch
+            tell(if (count == 0) EditMade(Edited.UNCHANGED) else EditMade(Edited.STYLED, count, undo))
+        }
     }
 
     /** Has the photo with this [key] look as the [trail] shows it. That lasts until there is a picture of it. */
@@ -173,11 +201,13 @@ private fun EditMade.text(
         Edited.RESET -> resources.getString(R.string.edit_reset_done)
         Edited.STYLED -> labels.count(R.plurals.look_applied, count)
         Edited.UNCHANGED -> resources.getString(R.string.look_unchanged)
+        Edited.COPIED -> resources.getString(R.string.colour_copied)
+        Edited.NO_COLOUR -> resources.getString(R.string.colour_copy_none)
         Edited.NO_PHOTOS -> resources.getString(R.string.look_only_photos)
         Edited.LATER -> resources.getString(R.string.refused_edit_unknown)
     }
 
-/** Tells in [messages] what the [edits] did, and takes one back if the user wants that; [onStyled] after a look. */
+/** Tells in [messages] what the [edits] did, and takes one back if the user wants that; [onStyled] after [Edited.STYLED]. */
 @Composable
 internal fun EditOutcomes(
     edits: PhotoEdits,

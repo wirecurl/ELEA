@@ -86,6 +86,13 @@
     <string name="edit_unknown_text">This photo has settings that this version of the app does not know and would lose. They stay when you turn the photo. To crop it here, go back to the original first.</string>
     <string name="action_turn_left">Turn left</string>
     <string name="action_turn_right">Turn right</string>
+    <string name="action_colour_copy">Copy light and colour</string>
+    <string name="action_colour_paste">Paste light and colour</string>
+    <string name="colour_copied">Light and colour copied. Paste it into other photos from their menu.</string>
+    <string name="colour_copy_none">This photo has no light and colour of its own to copy.</string>
+    <string name="colour_copy_several">Can only be copied from a single photo.</string>
+    <string name="colour_paste_none">Copy it from a photo first.</string>
+    <string name="colour_only_photos">Videos have no settings for light and colour.</string>
     <string name="action_reset_edit">Back to the original</string>
     <string name="edit_not_backed_up">Only what is backed up can be edited.</string>
     <string name="edit_only_photos">Only photos can be turned.</string>

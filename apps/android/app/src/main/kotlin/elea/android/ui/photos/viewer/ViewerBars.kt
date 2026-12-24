@@ -99,6 +99,7 @@ internal fun BoxScope.ViewerBars(
     // What is done here is done to this photo alone, also if a stack shows as it.
     val picked = pickedOf(timeline, index..index) { true }?.copy(photos = 1) ?: return
     val isMember by library.hasSharedLibrary.collectAsState(false)
+    val colour by library.copiedColour.collectAsState()
     val asset = (subject as? Subject.OnServer)?.asset
     val file = (subject as? Subject.OnPhone)?.file
     val isPhoto = asset != null && !timeline.isVideo(index)
@@ -190,6 +191,7 @@ internal fun BoxScope.ViewerBars(
                         isEdited = asset?.edit != null,
                         takenOut = photos.takesOut,
                         cover = photos.ofCover(key),
+                        hasColour = colour != null,
                     )
                 ActionButtons(offers, MOST_BUTTONS) { action ->
                     if (action == Action.TRASH) trashes = true else onAction(action)

@@ -128,7 +128,7 @@ class SelectionTest {
     private val ofEdits = setOf(Action.EDIT, Action.TURN_LEFT, Action.TURN_RIGHT)
 
     /** What has tests of its own. */
-    private val others = ofEdits + Action.SLIDESHOW
+    private val others = ofEdits + setOf(Action.SLIDESHOW, Action.COPY_COLOUR, Action.PASTE_COLOUR)
 
     private fun offered(
         view: TimelineView,
@@ -263,6 +263,8 @@ class SelectionTest {
                 Action.TURN_LEFT,
                 Action.TURN_RIGHT,
                 Action.LOOK,
+                Action.COPY_COLOUR,
+                Action.PASTE_COLOUR,
                 Action.CORRECT_TIME,
                 Action.CORRECT_LOCATION,
             ),
@@ -292,6 +294,35 @@ class SelectionTest {
         assertEquals(emptyList<Offer>(), looks(picked(2), TimelineView.TRASH))
         val seen = picked(2).copy(onlyInAlbum = 1)
         assertEquals("nor can they be turned", emptyList<Offer>(), looks(seen, TimelineView.Album("a")))
+    }
+
+    @Test
+    fun `light and colour are copied from one photo and pasted into any number, or the menu says why not`() {
+        fun colours(
+            picked: Picked,
+            alone: Boolean = false,
+            hasColour: Boolean = true,
+        ) = actionsFor(TimelineView.LIBRARY, picked, isMember = true, alone = alone, hasColour = hasColour)
+            .filter { it.action == Action.COPY_COLOUR || it.action == Action.PASTE_COLOUR }
+            .map { it.obstacle }
+
+        val (several, none) = R.string.colour_copy_several to R.string.colour_paste_none
+        val (videos, phone) = R.string.colour_only_photos to R.string.edit_not_backed_up
+        for (alone in listOf(true, false)) {
+            assertEquals(listOf(null, null), colours(picked(1), alone))
+            assertEquals(listOf(null, none), colours(picked(1), alone, hasColour = false))
+        }
+        assertEquals(listOf(several, null), colours(picked(3)))
+        assertEquals("the one photo among videos", listOf(null, null), colours(picked(3, videos = 2)))
+        assertEquals(listOf(videos, videos), colours(picked(2, videos = 2), hasColour = false))
+        assertEquals(
+            "a video that is open has neither",
+            emptyList<Int?>(),
+            colours(picked(1, videos = 1), alone = true),
+        )
+        assertEquals(listOf(phone, phone), colours(picked(2, onlyOnPhone = 1)))
+        val seen = picked(2).copy(onlyInAlbum = 1)
+        assertEquals("nor can they be turned", emptyList<Int?>(), colours(seen))
     }
 
     @Test
