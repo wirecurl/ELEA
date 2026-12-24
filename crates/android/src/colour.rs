@@ -1,18 +1,18 @@
 //! Light and colour of a photo while they are changed, as JSON: `adjustments` and `style` as the server has them, either
 //! left out when there is none. Kotlin keeps them, for that is what outlasts the end of the app.
 
-use elea_editing::{Colour, Setting};
-use elea_protocol::Adjustments;
+use elea_editing::{Channel, ColorPart, Colour, Section, Setting};
+use elea_protocol::{Adjustments, CurvePoint};
 use jni::Env;
 use jni::objects::{JDoubleArray, JString};
-use jni::sys::{jdouble, jint};
+use jni::sys::{jboolean, jdouble, jint};
 use serde_json::{Map, Value, json};
 
 use crate::Error;
 use crate::export::exported;
 
-/// In the order of `elea.engine.Setting`.
-const SETTINGS: [Setting; 11] = [
+/// In the order of `elea.engine.Setting`. After them come the parts of the ranges and then those of the tones.
+const SETTINGS: [Setting; 13] = [
     Setting::Exposure,
     Setting::Contrast,
     Setting::Highlights,
@@ -24,9 +24,41 @@ const SETTINGS: [Setting; 11] = [
     Setting::Tint,
     Setting::Vibrance,
     Setting::Saturation,
+    Setting::Balance,
+    Setting::Blending,
 ];
+const PARTS: [ColorPart; 3] = [ColorPart::Hue, ColorPart::Saturation, ColorPart::Luminance];
+const RANGES: usize = 8;
+const TONES: usize = 4;
 
 const FIELDS: [&str; 2] = ["adjustments", "style"];
+
+fn settings() -> impl Iterator<Item = Setting> {
+    let ranges = (0..RANGES).flat_map(|index| PARTS.map(|part| Setting::Range(index, part)));
+    let tones = (0..TONES).flat_map(|index| PARTS.map(|part| Setting::Tone(index, part)));
+    SETTINGS.into_iter().chain(ranges).chain(tones)
+}
+
+/// The one of `all` that Kotlin counts as `number`.
+fn counted<T>(all: impl IntoIterator<Item = T>, number: jint) -> Result<T, Error> {
+    usize::try_from(number).ok().and_then(|index| all.into_iter().nth(index)).ok_or(Error::Setting)
+}
+
+fn channel(number: jint) -> Result<Channel, Error> {
+    counted([Channel::All, Channel::Red, Channel::Green, Channel::Blue], number)
+}
+
+fn section(number: jint) -> Result<Section, Error> {
+    counted([Section::Curves, Section::Ranges, Section::Grading], number)
+}
+
+/// A point has two numbers.
+fn numbers<'local>(env: &mut Env<'local>, points: &[CurvePoint]) -> Result<JDoubleArray<'local>, Error> {
+    let numbers: Vec<_> = points.iter().flat_map(|point| [point.x, point.y]).collect();
+    let array = env.new_double_array(numbers.len())?;
+    array.set_region(env, 0, &numbers)?;
+    Ok(array)
+}
 
 /// What cannot be read is none.
 pub(crate) fn read(text: &str) -> Colour {
@@ -73,15 +105,69 @@ exported! { "elea.engine.Native"
 
     fn amounts<'local>(env, colour: JString<'local>) -> JDoubleArray<'local> {
         let adjustments = read(&text(env, &colour)?).adjustments;
-        let amounts = env.new_double_array(SETTINGS.len())?;
-        amounts.set_region(env, 0, &SETTINGS.map(|setting| setting.of(&adjustments)))?;
+        let values: Vec<_> = settings().map(|setting| setting.of(&adjustments)).collect();
+        let amounts = env.new_double_array(values.len())?;
+        amounts.set_region(env, 0, &values)?;
         Ok(amounts)
     }
 
     /// With another value of one setting, which leaves the style as strong as it is.
     fn with_amount<'local>(env, colour: JString<'local>, setting: jint, value: jdouble) -> JString<'local> {
-        let setting = usize::try_from(setting).ok().and_then(|index| SETTINGS.get(index)).ok_or(Error::Setting)?;
-        let colour = read(&text(env, &colour)?).with_amount(*setting, value);
+        let colour = read(&text(env, &colour)?).with_amount(counted(settings(), setting)?, value);
+        Ok(env.new_string(written(&colour))?)
+    }
+
+    fn curve<'local>(env, colour: JString<'local>, channel: jint) -> JDoubleArray<'local> {
+        let points = read(&text(env, &colour)?).curve(self::channel(channel)?);
+        numbers(env, &points)
+    }
+
+    fn curve_line<'local>(env, colour: JString<'local>, channel: jint) -> JDoubleArray<'local> {
+        let points = read(&text(env, &colour)?).curve_line(self::channel(channel)?);
+        numbers(env, &points)
+    }
+
+    fn with_point_moved<'local>(
+        env,
+        colour: JString<'local>,
+        channel: jint,
+        index: jint,
+        x: jdouble,
+        y: jdouble,
+    ) -> JString<'local> {
+        let index = usize::try_from(index).map_err(|_| Error::Setting)?;
+        let colour = read(&text(env, &colour)?).with_point_moved(self::channel(channel)?, index, x, y);
+        Ok(env.new_string(written(&colour))?)
+    }
+
+    /// Null when there is no room for it.
+    fn with_point<'local>(env, colour: JString<'local>, channel: jint, x: jdouble, y: jdouble) -> JString<'local> {
+        match read(&text(env, &colour)?).with_point(self::channel(channel)?, x, y) {
+            Some((colour, _)) => Ok(env.new_string(written(&colour))?),
+            None => Ok(JString::null()),
+        }
+    }
+
+    /// Null when there is no room for one more point.
+    fn with_curve_split<'local>(env, colour: JString<'local>, channel: jint) -> JString<'local> {
+        match read(&text(env, &colour)?).with_curve_split(self::channel(channel)?) {
+            Some((colour, _)) => Ok(env.new_string(written(&colour))?),
+            None => Ok(JString::null()),
+        }
+    }
+
+    fn without_point<'local>(env, colour: JString<'local>, channel: jint, index: jint) -> JString<'local> {
+        let index = usize::try_from(index).map_err(|_| Error::Setting)?;
+        let colour = read(&text(env, &colour)?).without_point(self::channel(channel)?, index);
+        Ok(env.new_string(written(&colour))?)
+    }
+
+    fn has<'local>(env, colour: JString<'local>, section: jint) -> jboolean {
+        Ok(read(&text(env, &colour)?).has(self::section(section)?))
+    }
+
+    fn without<'local>(env, colour: JString<'local>, section: jint) -> JString<'local> {
+        let colour = read(&text(env, &colour)?).without(self::section(section)?);
         Ok(env.new_string(written(&colour))?)
     }
 }

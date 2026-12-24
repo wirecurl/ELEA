@@ -457,9 +457,9 @@ be changed by hand, with built-in looks and with presets, those of Lightroom inc
 - **The desktop app** turns, crops, straightens, mirrors and changes light and colour like the web app, with looks
   and presets, over a selection as well, offline too, shows the history and has the same key for the original; see
   [Editing](desktop.md#editing). Presets are imported and sorted in the web app.
-- **The Android app** crops, straightens, turns and mirrors with touch, changes light and colour with sliders and lays
-  on looks and presets, all of it offline too; see [Editing on Android](#editing-on-android). Curves, ranges, grading and
-  the history follow there.
+- **The Android app** crops, straightens, turns and mirrors with touch, changes light and colour like the web app and
+  lays on looks and presets, all of it offline too; see [Editing on Android](#editing-on-android). The history follows
+  there.
 
 ### Light and colour
 
@@ -1022,7 +1022,9 @@ finger moves the photo below it and two enlarge it, its sides and corners are dr
 phone ticks for each degree, at 0° and where a free crop meets one of the usual ratios. A screen reader finds each side
 of the crop as a slider and moves the crop with actions. Light and colour have tabs of their own with a slider for each
 setting: one at a time below the photo, which is what one looks at, and all of them beside it on a phone held sideways.
-Two taps on a slider or one on its number set it back. Held, the photo shows without light and colour.
+Two taps on a slider or one on its number set it back. Held, the photo shows without light and colour. The tone curve,
+the colour ranges and the grading come after the sliders. A finger drags a point of the curve or, where nothing
+has to scroll, the curve itself; a tap sets a point and a second one takes it away.
 
 - **Offline:** edits, turns and the way back to the original wait for the server like other changes, and so do their
   undos. The phone draws the picture itself meanwhile, by the same numbers as the server: from the server's picture
@@ -1744,4 +1746,4 @@ crates stay GPL-3.0 like the clients, so linking them does not put the clients u
    the web app, on Android and on the desktop. Text in photos is read on the server and shown in the web app; the apps
    follow. So do faces in videos.
 5. **Editing:** crop, light, colour, looks, presets and the history are done on the server, in the web app and on the
-   desktop; on Android the crop, the sliders for light and colour, looks and presets. The rest follows there (see Editing).
+   desktop; on Android all but the history, which follows there (see Editing).

@@ -20,7 +20,7 @@ import androidx.compose.ui.platform.LocalResources
 import elea.android.R
 import elea.android.ui.corrections.formatOffset
 import elea.android.ui.people.plain
-import elea.engine.Setting
+import elea.engine.Adjustable
 import elea.store.Album
 import elea.store.CityName
 import elea.store.Expiry
@@ -168,7 +168,7 @@ internal class Labels(
 
     /** The value of a slider for light and colour, with its sign where it can have one. */
     fun amount(
-        setting: Setting,
+        setting: Adjustable,
         value: Double,
     ): String {
         val number = (if (setting.step < 1) hundredths else numbers).format(value)

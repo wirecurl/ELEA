@@ -1,10 +1,18 @@
 package elea.engine
 
-/** A number of light and colour, in the order of `crates/android`: exposure in stops, the others in percent. */
+/** A number of light and colour, which changes nothing while it is [neutral]. */
+public sealed interface Adjustable {
+    public val range: ClosedFloatingPointRange<Double>
+    public val step: Double
+    public val neutral: Double
+}
+
+/** In the order of `crates/android`, as are the others here: exposure in stops, the rest in percent. */
 public enum class Setting(
-    public val range: ClosedFloatingPointRange<Double> = -100.0..100.0,
-    public val step: Double = 1.0,
-) {
+    override val range: ClosedFloatingPointRange<Double> = -100.0..100.0,
+    override val step: Double = 1.0,
+    override val neutral: Double = 0.0,
+) : Adjustable {
     EXPOSURE(-5.0..5.0, step = 0.05),
     CONTRAST,
     HIGHLIGHTS,
@@ -16,6 +24,100 @@ public enum class Setting(
     TINT,
     VIBRANCE,
     SATURATION,
+
+    /** Whether the grading takes more for shadows or for highlights. */
+    BALANCE,
+
+    /** How far the tones of the grading reach into one another. */
+    BLENDING(0.0..100.0, neutral = 50.0),
+}
+
+public enum class ColourPart {
+    HUE,
+    SATURATION,
+    LUMINANCE,
+}
+
+/** The colours around a hue. */
+public enum class ColourRange {
+    RED,
+    ORANGE,
+    YELLOW,
+    GREEN,
+    AQUA,
+    BLUE,
+    PURPLE,
+    MAGENTA,
+}
+
+/** What the grading gives a colour to. */
+public enum class Tone {
+    SHADOWS,
+    MIDTONES,
+    HIGHLIGHTS,
+    ALL,
+}
+
+public data class RangePart(
+    val of: ColourRange,
+    val part: ColourPart,
+) : Adjustable {
+    override val range: ClosedFloatingPointRange<Double> get() = -100.0..100.0
+    override val step: Double get() = 1.0
+    override val neutral: Double get() = 0.0
+}
+
+/** Its hue is an angle on the colour wheel, which shows only with some saturation. */
+public data class TonePart(
+    val of: Tone,
+    val part: ColourPart,
+) : Adjustable {
+    override val range: ClosedFloatingPointRange<Double>
+        get() =
+            when (part) {
+                ColourPart.HUE -> 0.0..360.0
+                ColourPart.SATURATION -> 0.0..100.0
+                ColourPart.LUMINANCE -> -100.0..100.0
+            }
+    override val step: Double get() = 1.0
+    override val neutral: Double get() = 0.0
+}
+
+private val Adjustable.number: Int
+    get() =
+        when (this) {
+            is Setting -> ordinal
+            is RangePart -> Setting.entries.size + of.ordinal * PARTS + part.ordinal
+            is TonePart -> Setting.entries.size + (ColourRange.entries.size + of.ordinal) * PARTS + part.ordinal
+        }
+
+private val PARTS = ColourPart.entries.size
+
+/** What a tone curve bends. */
+public enum class Channel {
+    ALL,
+    RED,
+    GREEN,
+    BLUE,
+}
+
+/** A point a tone curve goes through, both from 0 to [END]. */
+public data class CurvePoint(
+    val x: Double,
+    val y: Double,
+) {
+    public companion object {
+        public const val END: Double = 255.0
+    }
+}
+
+private fun DoubleArray.toPoints() = asList().chunked(2) { (x, y) -> CurvePoint(x, y) }
+
+/** Settings that belong together and are taken back together. */
+public enum class Section {
+    CURVES,
+    RANGES,
+    GRADING,
 }
 
 /**
@@ -31,14 +133,46 @@ public class Colour private constructor(
     /** The part of it that is drawn. */
     public val adjustments: String by lazy { Native.adjustments(text) }
 
-    /** The value of a [setting], 0 when it changes nothing. */
-    public operator fun get(setting: Setting): Double = amounts[setting.ordinal]
+    public operator fun get(setting: Adjustable): Double = amounts[setting.number]
 
     /** With another [value] of a [setting]. The style stays as strong as it is. */
     public fun with(
-        setting: Setting,
+        setting: Adjustable,
         value: Double,
-    ): Colour = Colour(Native.withAmount(text, setting.ordinal, value))
+    ): Colour = Colour(Native.withAmount(text, setting.number, value))
+
+    /** The points of a tone curve, at least those at its ends. */
+    public fun curve(channel: Channel): List<CurvePoint> = Native.curve(text, channel.ordinal).toPoints()
+
+    /** Points of a tone curve close enough to be joined by straight lines. */
+    public fun curveLine(channel: Channel): List<CurvePoint> = Native.curveLine(text, channel.ordinal).toPoints()
+
+    /** With the point of a curve at this [index] at [to], or as near as its neighbours allow. */
+    public fun withPointMoved(
+        channel: Channel,
+        index: Int,
+        to: CurvePoint,
+    ): Colour = Colour(Native.withPointMoved(text, channel.ordinal, index, to.x, to.y))
+
+    /** With one [point] more on a curve; null when there is no room for it. */
+    public fun withPoint(
+        channel: Channel,
+        point: CurvePoint,
+    ): Colour? = Native.withPoint(text, channel.ordinal, point.x, point.y)?.let(::Colour)
+
+    /** With one point more where a curve has the most room between two, which bends it no further; null without room. */
+    public fun withCurveSplit(channel: Channel): Colour? = Native.withCurveSplit(text, channel.ordinal)?.let(::Colour)
+
+    /** Without the point of a curve at this [index], unless it is one of its ends. */
+    public fun withoutPoint(
+        channel: Channel,
+        index: Int,
+    ): Colour = Colour(Native.withoutPoint(text, channel.ordinal, index))
+
+    /** Whether anything in this [section] changes light and colour. */
+    public fun has(section: Section): Boolean = Native.has(text, section.ordinal)
+
+    public fun without(section: Section): Colour = Colour(Native.without(text, section.ordinal))
 
     /** The look, preset or correction in it; null without one. */
     public val style: Style? by lazy(LazyThreadSafetyMode.NONE) {

@@ -7,6 +7,7 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -17,6 +18,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.systemGestureExclusion
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
@@ -47,6 +49,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -54,8 +57,13 @@ import androidx.compose.ui.unit.dp
 import elea.android.R
 import elea.android.ui.photos.Labels
 import elea.android.ui.theme.EleaTheme
+import elea.engine.Adjustable
 import elea.engine.Colour
+import elea.engine.ColourPart
+import elea.engine.RangePart
+import elea.engine.Section
 import elea.engine.Setting
+import elea.engine.TonePart
 import kotlin.math.abs
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -70,19 +78,28 @@ internal val LIGHT =
         Setting.BLACKS,
         Setting.EVEN_LIGHT,
     )
+internal val LIGHT_SECTIONS = listOf(Section.CURVES)
 internal val COLOUR = listOf(Setting.TEMPERATURE, Setting.TINT, Setting.VIBRANCE, Setting.SATURATION)
+internal val COLOUR_SECTIONS = listOf(Section.RANGES, Section.GRADING)
 
-/** One slider for the one of the [settings] that is chosen below it. */
+/** One slider for the one of the [settings] that is chosen below it, or the controls of one of the [sections]. */
 @Composable
 internal fun ChosenAmount(
     state: EditorState,
     settings: List<Setting>,
+    sections: List<Section>,
     labels: Labels,
     modifier: Modifier = Modifier,
 ) {
-    var chosen by rememberSaveable(settings) { mutableStateOf(settings.first()) }
+    var chosen by rememberSaveable(settings) { mutableStateOf<Enum<*>>(settings.first()) }
     Column(modifier, Arrangement.spacedBy(8.dp)) {
-        Amount(state, chosen, labels, Modifier.padding(horizontal = 24.dp))
+        // What is chosen among stays in sight, however large the text makes the controls.
+        Box(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
+            when (val shown = chosen) {
+                is Section -> SectionControls(state, shown, labels, scrolls = false)
+                is Setting -> Amount(state, shown, labels, Modifier.padding(horizontal = 24.dp))
+            }
+        }
         Row(
             Modifier
                 .fillMaxWidth()
@@ -95,11 +112,18 @@ internal fun ChosenAmount(
                 val name = stringResource(setting.label)
                 val value = state.colour[setting]
                 // That of the chosen one stands above the slider, and here would move the others while it changes.
-                val told = if (value == 0.0 || setting == chosen) "" else labels.amount(setting, value)
+                val told = if (value == setting.neutral || setting == chosen) "" else labels.amount(setting, value)
                 FilterChip(
                     selected = setting == chosen,
                     onClick = { chosen = setting },
                     label = { Text("$name $told".trim(), maxLines = 1) },
+                )
+            }
+            sections.forEach { section ->
+                FilterChip(
+                    selected = section == chosen,
+                    onClick = { chosen = section },
+                    label = { Text(stringResource(section.label), maxLines = 1) },
                 )
             }
         }
@@ -108,37 +132,51 @@ internal fun ChosenAmount(
 
 /** Whether names beside their sliders leave those enough of the line. */
 @Composable
-internal fun fitsInLine(): Boolean = LocalDensity.current.fontScale <= 1.3f
+internal fun fitsInLine(): Boolean = LocalDensity.current.fontScale <= 1.15f
 
-/** A slider for each of the [settings], where there is room for them. */
+/** A slider for each of the [settings] and then the [sections], where there is room for them. */
 @Composable
 internal fun Amounts(
     state: EditorState,
     settings: List<Setting>,
+    sections: List<Section>,
     labels: Labels,
     modifier: Modifier = Modifier,
 ) {
-    val isInLine = fitsInLine()
-    Column(modifier.padding(horizontal = 16.dp)) { settings.forEach { Amount(state, it, labels, isInLine = isInLine) } }
+    Column(modifier) {
+        val isInLine = fitsInLine()
+        Column(Modifier.padding(horizontal = 16.dp)) {
+            settings.forEach { Amount(state, it, labels, isInLine = isInLine) }
+        }
+        sections.forEach { section ->
+            Text(
+                stringResource(section.label),
+                Modifier.padding(start = 16.dp, top = 16.dp, end = 16.dp).semantics { heading() },
+                style = MaterialTheme.typography.titleSmall,
+            )
+            SectionControls(state, section, labels, scrolls = true)
+        }
+    }
 }
 
 @Composable
-private fun Amount(
+internal fun Amount(
     state: EditorState,
-    setting: Setting,
+    setting: Adjustable,
     labels: Labels,
     modifier: Modifier = Modifier,
     isInLine: Boolean = false,
+    track: List<Color>? = (setting as? Setting)?.track(),
 ) {
     val value = state.colour[setting]
     AmountSlider(
         state,
         stringResource(setting.label),
-        Amount(value, labels.amount(setting, value), setting.range, setting.step),
+        Amount(value, labels.amount(setting, value), setting.range, setting.step, setting.neutral),
         change = { state.colour.with(setting, it) },
         modifier,
         isInLine,
-        ends = setting.ends(),
+        track = track,
     )
 }
 
@@ -156,8 +194,8 @@ internal class Amount(
 
 /**
  * The [name] of an [amount] and its value, which is a button that sets it back, over its slider or with that [isInLine].
- * Two taps on the slider set it back too. [change] is what light and colour are with another one, and [ends] show what
- * those of the slider stand for.
+ * Two taps on the slider set it back too. [change] is what light and colour are with another one, and the colours of the
+ * [track] show what the places on it stand for.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -169,7 +207,7 @@ internal fun AmountSlider(
     modifier: Modifier = Modifier,
     isInLine: Boolean = false,
     enabled: Boolean = true,
-    ends: Pair<Color, Color>? = null,
+    track: List<Color>? = null,
 ) {
     val back = stringResource(R.string.edit_neutral, name)
     val (value, neutral) = amount.value to amount.neutral
@@ -213,14 +251,15 @@ internal fun AmountSlider(
             enabled = enabled,
             valueRange = amount.range.run { start.toFloat()..endInclusive.toFloat() },
             onValueChangeFinished = state::end,
-            track = { slider -> Track(ends, slider, enabled) },
+            track = { slider -> Track(track, slider, enabled) },
         )
     }
     if (isInLine) {
         Row(modifier, verticalAlignment = Alignment.CenterVertically) {
-            title(Modifier.width(104.dp))
+            val scale = LocalDensity.current.fontScale
+            title(Modifier.width(104.dp * scale))
             slider(Modifier.weight(1f))
-            number(Modifier.width(72.dp))
+            number(Modifier.width(72.dp * scale))
         }
     } else {
         Column(modifier) {
@@ -267,20 +306,19 @@ private fun Modifier.onDoubleTap(
     }
 }
 
-/** What the [ends] of the slider stand for, or how far it is from 0. */
+/** The [colours] that a slider goes along, or how far it is from 0. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun Track(
-    ends: Pair<Color, Color>?,
+    colours: List<Color>?,
     slider: SliderState,
     enabled: Boolean,
 ) {
-    val marks = EleaTheme.colors
     val ground = MaterialTheme.colorScheme.outlineVariant
     val filling = if (enabled) MaterialTheme.colorScheme.primary else ground
     Canvas(Modifier.fillMaxWidth().height(6.dp).clip(CircleShape)) {
-        if (ends != null) {
-            drawRect(Brush.horizontalGradient(listOf(ends.first, marks.uncoloured, ends.second)))
+        if (colours != null) {
+            drawRect(Brush.horizontalGradient(colours))
         } else {
             drawRect(ground)
             val range = slider.valueRange
@@ -292,14 +330,23 @@ private fun Track(
 }
 
 @Composable
-private fun Setting.ends(): Pair<Color, Color>? =
+private fun Setting.track(): List<Color>? =
     when (this) {
-        Setting.TEMPERATURE -> EleaTheme.colors.run { cold to warm }
-        Setting.TINT -> EleaTheme.colors.run { green to magenta }
+        Setting.TEMPERATURE -> EleaTheme.colors.run { listOf(cold, uncoloured, warm) }
+        Setting.TINT -> EleaTheme.colors.run { listOf(green, uncoloured, magenta) }
         else -> null
     }
 
-private val Setting.label: Int
+private val ColourPart.label: Int
+    @StringRes
+    get() =
+        when (this) {
+            ColourPart.HUE -> R.string.edit_hue
+            ColourPart.SATURATION -> R.string.edit_saturation
+            ColourPart.LUMINANCE -> R.string.edit_luminance
+        }
+
+private val Adjustable.label: Int
     @StringRes
     get() =
         when (this) {
@@ -314,4 +361,8 @@ private val Setting.label: Int
             Setting.TINT -> R.string.edit_tint
             Setting.VIBRANCE -> R.string.edit_vibrance
             Setting.SATURATION -> R.string.edit_saturation
+            Setting.BALANCE -> R.string.edit_balance
+            Setting.BLENDING -> R.string.edit_blending
+            is RangePart -> part.label
+            is TonePart -> part.label
         }

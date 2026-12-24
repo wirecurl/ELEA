@@ -220,6 +220,60 @@ internal object Native {
     external fun tableName(adjustments: String): String?
 
     @JvmStatic
+    external fun curve(
+        colour: String,
+        channel: Int,
+    ): DoubleArray
+
+    @JvmStatic
+    external fun curveLine(
+        colour: String,
+        channel: Int,
+    ): DoubleArray
+
+    @JvmStatic
+    external fun withPointMoved(
+        colour: String,
+        channel: Int,
+        index: Int,
+        x: Double,
+        y: Double,
+    ): String
+
+    @JvmStatic
+    external fun withPoint(
+        colour: String,
+        channel: Int,
+        x: Double,
+        y: Double,
+    ): String?
+
+    @JvmStatic
+    external fun withCurveSplit(
+        colour: String,
+        channel: Int,
+    ): String?
+
+    @JvmStatic
+    external fun withoutPoint(
+        colour: String,
+        channel: Int,
+        index: Int,
+    ): String
+
+    @JvmStatic
+    external fun has(
+        colour: String,
+        section: Int,
+    ): Boolean
+
+    @JvmStatic
+    external fun without(
+        colour: String,
+        section: Int,
+    ): String
+
+    @JvmStatic
     external fun withoutLook(colour: String): String
 
     @JvmStatic

@@ -12,6 +12,7 @@ import elea.core.PhotoDraft
 import elea.core.PhotoEdit
 import elea.core.PhotoSize
 import elea.engine.Colour
+import elea.engine.Section
 import elea.engine.Setting
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -187,7 +188,8 @@ class EditorStateTest {
         assertEquals(0.0, amount(Setting.EXPOSURE).stepAt(-0.02f), 0.0)
         assertEquals(-12.0, amount(Setting.TINT).stepAt(-12.4f), 0.0)
         assertEquals(100.0, amount(Setting.EVEN_LIGHT).stepAt(100f), 0.0)
-        assertEquals(Setting.entries, LIGHT + COLOUR)
+        assertEquals(Setting.entries - Setting.BALANCE - Setting.BLENDING, LIGHT + COLOUR)
+        assertEquals(Section.entries, LIGHT_SECTIONS + COLOUR_SECTIONS)
     }
 
     @Test

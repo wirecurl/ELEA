@@ -278,11 +278,11 @@ private fun Editor(
                             }
 
                             EditorTab.LIGHT -> {
-                                Amounts(state, LIGHT, labels, room)
+                                Amounts(state, LIGHT, LIGHT_SECTIONS, labels, room)
                             }
 
                             EditorTab.COLOUR -> {
-                                Amounts(state, COLOUR, labels, room)
+                                Amounts(state, COLOUR, COLOUR_SECTIONS, labels, room)
                             }
                         }
                     }
@@ -294,16 +294,14 @@ private fun Editor(
                 if (darkroom.isLacking) LackingNote()
                 Stage(tab, state, darkroom, labels, messages, Modifier.weight(1f).fillMaxWidth())
                 // Large text must leave some of the photo.
-                val room =
-                    Modifier
-                        .heightIn(max = height / 2)
-                        .verticalScroll(rememberScrollState())
-                        .padding(vertical = 8.dp)
+                val most = Modifier.heightIn(max = height / 2)
+                val room = most.verticalScroll(rememberScrollState()).padding(vertical = 8.dp)
+                val whole = most.padding(vertical = 8.dp)
                 when (tab) {
                     EditorTab.CROP -> CropControls(state, labels, room)
                     EditorTab.LOOKS -> LookControls(state, looks, labels, presets::open, LookSpace.BELOW, room)
-                    EditorTab.LIGHT -> ChosenAmount(state, LIGHT, labels, room)
-                    EditorTab.COLOUR -> ChosenAmount(state, COLOUR, labels, room)
+                    EditorTab.LIGHT -> ChosenAmount(state, LIGHT, LIGHT_SECTIONS, labels, whole)
+                    EditorTab.COLOUR -> ChosenAmount(state, COLOUR, COLOUR_SECTIONS, labels, whole)
                 }
                 Tabs(tab, onSelect = { tab = it })
             }

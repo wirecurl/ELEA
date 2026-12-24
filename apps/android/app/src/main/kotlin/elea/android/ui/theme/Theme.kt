@@ -9,6 +9,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 
 /** Roles of the web app's design that Material has none for. */
 @Immutable
@@ -27,7 +28,19 @@ data class EleaColors(
     val green: Color = Color(0xFF38D138),
     val magenta: Color = Color(0xFFD138D1),
     val uncoloured: Color = Color(0xFF8C8C8C),
-)
+    val dark: Color = Color(0xFF141414),
+    val light: Color = Color(0xFFF0F0F0),
+    /** Of the curves for one channel. */
+    val redChannel: Color,
+    val greenChannel: Color,
+    val blueChannel: Color,
+) {
+    /** The colour at so many [degrees] on the wheel, or a [part] of it. */
+    fun wheel(
+        degrees: Float,
+        part: Float,
+    ): Color = lerp(uncoloured, Color.hsv(degrees.mod(360f), 1f, 1f), part)
+}
 
 // The colours of the web app: neutral greys without a hue, so the ground never tints the photos, and blue as the
 // one accent. Every role is set, since Material's own defaults are tinted.
@@ -110,10 +123,24 @@ private val Dark =
     )
 
 private val LightExtras =
-    EleaColors(frosted = Color(0xB8F7F7F7), glass = Color(0xB8FFFFFF), glassBorder = Color(0x14000000))
+    EleaColors(
+        frosted = Color(0xB8F7F7F7),
+        glass = Color(0xB8FFFFFF),
+        glassBorder = Color(0x14000000),
+        redChannel = Color(0xFFCB3A36),
+        greenChannel = Color(0xFF2B8038),
+        blueChannel = Color(0xFF1F6DB9),
+    )
 
 private val DarkExtras =
-    EleaColors(frosted = Color(0xB80C0C0C), glass = Color(0x9E1F1F1F), glassBorder = Color(0x1AFFFFFF))
+    EleaColors(
+        frosted = Color(0xB80C0C0C),
+        glass = Color(0x9E1F1F1F),
+        glassBorder = Color(0x1AFFFFFF),
+        redChannel = Color(0xFFF75D59),
+        greenChannel = Color(0xFF57C665),
+        blueChannel = Color(0xFF539AF2),
+    )
 
 private val LocalEleaColors = staticCompositionLocalOf { LightExtras }
 

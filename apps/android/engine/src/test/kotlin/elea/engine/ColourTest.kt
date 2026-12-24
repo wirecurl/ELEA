@@ -1,32 +1,46 @@
 package elea.engine
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ColourTest {
+    private val ranges = ColourRange.entries.flatMap { of -> ColourPart.entries.map { RangePart(of, it) } }
+    private val tones = Tone.entries.flatMap { of -> ColourPart.entries.map { TonePart(of, it) } }
+    private val all = Setting.entries + ranges + tones
+
     @Test
     fun `each setting is the one of its name`() {
-        val names =
-            listOf("exposure", "contrast", "highlights", "shadows", "whites", "blacks", "evenLight") +
-                listOf("temperature", "tint", "vibrance", "saturation")
-        Setting.entries.zip(names) { setting, name ->
+        fun fields(vararg names: String) = names.map { """{"$it":3.0}""" }
+        val plain =
+            fields("exposure", "contrast", "highlights", "shadows", "whites", "blacks", "evenLight") +
+                fields("temperature", "tint", "vibrance", "saturation")
+        val parts = fields("hue", "saturation", "luminance")
+        val colours = listOf("red", "orange", "yellow", "green", "aqua", "blue", "purple", "magenta")
+        val expected =
+            plain + fields("balance", "blending").map { """{"grading":$it}""" } +
+                colours.flatMap { name -> parts.map { """{"ranges":{"$name":$it}}""" } } +
+                listOf("shadows", "midtones", "highlights", "global")
+                    .flatMap { name -> parts.map { """{"grading":{"$name":$it}}""" } }
+        assertEquals(expected.size, all.size)
+        all.zip(expected) { setting, adjustments ->
             val colour = Colour.PLAIN.with(setting, 3.0)
-            assertEquals("""{"$name":3.0}""", colour.adjustments)
-            assertEquals(3.0, colour[setting], 0.0)
-            assertEquals(3.0, Setting.entries.sumOf { colour[it] }, 0.0)
-            assertEquals(Colour.PLAIN, colour.with(setting, 0.0))
+            assertEquals(adjustments, colour.adjustments)
+            for (each in all) assertEquals("$each", if (each == setting) 3.0 else each.neutral, colour[each], 0.0)
+            assertEquals(Colour.PLAIN, colour.with(setting, setting.neutral))
         }
-        assertEquals(names.size, Setting.entries.size)
     }
 
     @Test
     fun `values stay within what the settings and the server allow`() {
-        for (setting in Setting.entries) {
+        for (setting in all) {
             assertEquals(setting.range.start, Colour.PLAIN.with(setting, -1000.0)[setting], 0.0)
             assertEquals(setting.range.endInclusive, Colour.PLAIN.with(setting, 1000.0)[setting], 0.0)
-            assertEquals(0.0, Colour.PLAIN.with(setting, Double.NaN)[setting], 0.0)
+            assertEquals(setting.neutral, Colour.PLAIN.with(setting, Double.NaN)[setting], 0.0)
         }
     }
 
@@ -62,8 +76,52 @@ class ColourTest {
 
     @Test
     fun `a setting there is not is refused`() {
-        for (setting in listOf(-1, Setting.entries.size)) {
+        for (setting in listOf(-1, all.size)) {
             assertThrows(RuntimeException::class.java) { Native.withAmount("{}", setting, 1.0) }
         }
+        assertThrows(RuntimeException::class.java) { Native.curve("{}", Channel.entries.size) }
+        assertThrows(RuntimeException::class.java) { Native.has("{}", Section.entries.size) }
+        assertThrows(RuntimeException::class.java) {
+            Colour.PLAIN.withPointMoved(Channel.ALL, -1, CurvePoint(1.0, 1.0))
+        }
+    }
+
+    @Test
+    fun `a curve is bent by its points, each channel for itself`() {
+        val ends = listOf(CurvePoint(0.0, 0.0), CurvePoint(255.0, 255.0))
+        Channel.entries.zip(listOf("master", "red", "green", "blue")) { channel, name ->
+            assertEquals(ends, Colour.PLAIN.curve(channel))
+            val bent = checkNotNull(Colour.PLAIN.withPoint(channel, CurvePoint(100.0, 150.0)))
+            val points = """[{"x":0.0,"y":0.0},{"x":100.0,"y":150.0},{"x":255.0,"y":255.0}]"""
+            assertEquals("""{"curves":{"$name":$points}}""", bent.adjustments)
+            assertEquals(1, Channel.entries.count { bent.curve(it) != ends })
+        }
+
+        val bent = checkNotNull(Colour.PLAIN.withPoint(Channel.ALL, CurvePoint(100.0, 150.0)))
+        val line = bent.curveLine(Channel.ALL)
+        assertEquals(ends, listOf(line.first(), line.last()))
+        assertTrue(line.any { it.y > it.x + 40 })
+        assertNull("too close to another", bent.withPoint(Channel.ALL, CurvePoint(102.0, 9.0)))
+        val moved = bent.withPointMoved(Channel.ALL, 1, CurvePoint(300.0, 60.0)).curve(Channel.ALL)
+        assertEquals("up to the next one", CurvePoint(251.0, 60.0), moved[1])
+        val split = checkNotNull(bent.withCurveSplit(Channel.ALL))
+        assertEquals(4, split.curve(Channel.ALL).size)
+        assertEquals(bent, split.withoutPoint(Channel.ALL, 2))
+        for (end in listOf(0, 2)) assertEquals(bent, bent.withoutPoint(Channel.ALL, end))
+        assertEquals(Colour.PLAIN, bent.withoutPoint(Channel.ALL, 1))
+    }
+
+    @Test
+    fun `a section is taken back as a whole and leaves the others`() {
+        val bent = checkNotNull(Colour.PLAIN.with(Setting.CONTRAST, 5.0).withPoint(Channel.RED, CurvePoint(90.0, 80.0)))
+        val ranged = bent.with(RangePart(ColourRange.AQUA, ColourPart.HUE), 4.0)
+        val whole = ranged.with(TonePart(Tone.ALL, ColourPart.LUMINANCE), 4.0).with(Setting.BLENDING, 0.0)
+        for (section in Section.entries) {
+            assertTrue(whole.has(section))
+            val without = whole.without(section)
+            assertEquals(Section.entries - section, Section.entries.filter { without.has(it) })
+        }
+        assertEquals(ranged, whole.without(Section.GRADING))
+        assertFalse(Colour.PLAIN.with(Setting.TINT, 1.0).has(Section.RANGES))
     }
 }
