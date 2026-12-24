@@ -2,6 +2,7 @@
 #include "photolibrary.h"
 #include "stackassets.h"
 
+#include <QMutex>
 #include <QQmlComponent>
 #include <QQmlEngine>
 #include <QQuickImageProvider>
@@ -23,6 +24,9 @@ using namespace Qt::StringLiterals;
 
 namespace {
 
+// Image.Ready and Image.Error.
+constexpr int kReady = 1;
+constexpr int kFailed = 3;
 constexpr quint32 kFavorite = 1;
 constexpr quint32 kVideo = 1 << 1;
 constexpr quint32 kAlbumOnly = 1 << 7;
@@ -77,9 +81,16 @@ private:
     std::vector<Pile> m_piles;
 };
 
+// Has all pictures, square ones, but untouched files and those in the sizes it is told not to have.
 class Blank : public QQuickImageProvider
 {
 public:
+    void miss(const QStringList &sizes)
+    {
+        const QMutexLocker lock(&m_mutex);
+        m_missing = sizes;
+    }
+
     Blank()
         : QQuickImageProvider(Image)
     {
@@ -87,12 +98,17 @@ public:
 
     QImage requestImage(const QString &id, QSize *, const QSize &) override
     {
-        if (id.contains(u"untouched"))
+        const QMutexLocker lock(&m_mutex);
+        if (m_missing.contains(id.section(u'/', 1, 1)))
             return {};
         QImage image(8, 8, QImage::Format_RGB32);
         image.fill(Qt::gray);
         return image;
     }
+
+private:
+    QMutex m_mutex;
+    QStringList m_missing{u"untouched"_s};
 };
 
 } // namespace
@@ -109,7 +125,8 @@ private slots:
         m_library = std::make_unique<PhotoLibrary>(m_directory.filePath(u"data"_s), m_directory.filePath(u"cache"_s));
         PhotoLibrary::setInstance(m_library.get());
         m_engine = std::make_unique<QQmlEngine>();
-        m_engine->addImageProvider(u"asset"_s, new Blank);
+        m_pictures = new Blank;
+        m_engine->addImageProvider(u"asset"_s, m_pictures);
         m_view = std::make_unique<View>();
         m_window = std::make_unique<QQuickWindow>();
         m_window->resize(1000, 700);
@@ -262,6 +279,27 @@ private slots:
         QCOMPARE(shown(), 20);
         QTRY_COMPARE(m_viewer->property("aspect").toReal(), 0.5);
         QCOMPARE(m_viewer->property("zoom").toReal(), 1.0);
+    }
+
+    void showsWhatStandsInWholeUntilTheServerIsBack()
+    {
+        m_pictures->miss({u"full"_s});
+        // What is kept of it is square, as before it was cropped to this.
+        m_view->show({{{photo(5, 0, 2.0F)}, -1}});
+        open(0);
+        auto *kept = m_viewer->findChild<QQuickItem *>(u"preview"_s);
+        auto *full = m_viewer->findChild<QQuickItem *>(u"full"_s);
+        QTRY_COMPARE(full->property("status").toInt(), kFailed);
+        QCOMPARE(kept->property("status").toInt(), kReady);
+        QTRY_VERIFY(m_viewer->property("settled").toBool());
+        QCOMPARE(kept->width(), 2 * kept->height());
+        QCOMPARE(kept->property("paintedWidth").toReal(), kept->height());
+        QCOMPARE(kept->property("paintedHeight").toReal(), kept->height());
+
+        m_pictures->miss({});
+        emit m_library->problemChanged();
+        QTRY_COMPARE(full->property("status").toInt(), kReady);
+        QTRY_COMPARE(full->opacity(), 1.0);
     }
 
     void switchesToTheOriginalAndBack()
@@ -565,6 +603,7 @@ private:
 
     const QTemporaryDir m_directory;
     std::unique_ptr<PhotoLibrary> m_library;
+    Blank *m_pictures = nullptr; // the engine's
     std::unique_ptr<QQmlEngine> m_engine;
     std::unique_ptr<View> m_view;
     std::unique_ptr<QQuickWindow> m_window;

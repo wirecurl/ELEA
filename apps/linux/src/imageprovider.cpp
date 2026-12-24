@@ -106,12 +106,22 @@ QQuickImageResponse *AssetImageProvider::requestImageResponse(const QString &id,
         return serve([&bridge] { return toQImage(bridge.picture()); });
     bool valid = parts.size() == 3;
     const qint64 key = valid ? parts[0].toLongLong(&valid) : 0;
-    static const QHash<QString, elea::bridge::ImageSize> kSizes{{u"small"_s, elea::bridge::ImageSize::Small},
-                                                                  {u"regular"_s, elea::bridge::ImageSize::Regular},
-                                                                  {u"large"_s, elea::bridge::ImageSize::Large},
-                                                                  {u"full"_s, elea::bridge::ImageSize::Full}};
+    using elea::bridge::ImageSize;
+    static const QHash<QString, ImageSize> kSizes{{u"small"_s, ImageSize::Small},
+                                                  {u"regular"_s, ImageSize::Regular},
+                                                  {u"large"_s, ImageSize::Large},
+                                                  {u"full"_s, ImageSize::Full}};
     if (valid && parts[1] == u"kept"_s)
-        return serve([&bridge, key] { return toQImage(bridge.kept_image(key, elea::bridge::ImageSize::Full).image); });
+        return serve([&bridge, key] { return toQImage(bridge.kept_image(key, ImageSize::Full).image); });
+    if (valid && parts[1] == u"first"_s) {
+        return serve([&bridge, key] {
+            try {
+                return toQImage(bridge.kept_image(key, ImageSize::Regular).image);
+            } catch (const rust::Error &) {
+                return toQImage(bridge.image(key, ImageSize::Regular).image);
+            }
+        });
+    }
     if (valid && parts[1] == u"unedited"_s)
         return serve([&bridge, key] { return toQImage(bridge.original(key)); });
     if (valid && parts[1] == u"untouched"_s)
@@ -123,5 +133,14 @@ QQuickImageResponse *AssetImageProvider::requestImageResponse(const QString &id,
                                   Qt::QueuedConnection);
         return response;
     }
-    return serve([&bridge, key, size = *size] { return toQImage(bridge.image(key, size).image); });
+    return serve([&bridge, key, size = *size] {
+        try {
+            return toQImage(bridge.image(key, size).image);
+        } catch (const rust::Error &) {
+            // Whoever shows a full one has to know, to try again.
+            if (size == ImageSize::Full)
+                throw;
+            return toQImage(bridge.kept_image(key, size).image);
+        }
+    });
 }

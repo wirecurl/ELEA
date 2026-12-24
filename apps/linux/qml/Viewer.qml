@@ -306,7 +306,7 @@ Item {
         Image {
             id: ambientSource
             visible: false
-            source: root.sourceOf("small")
+            source: root.sourceOf("first")
             retainWhileLoading: true
             sourceSize: Qt.size(24, 24)
             smooth: true
@@ -349,21 +349,37 @@ Item {
 
             Image {
                 id: preview
+                objectName: "preview"
                 anchors.fill: parent
-                source: root.sourceOf("regular")
+                // How far its shape is from that of the photo. It is another one while it stands in for a new crop.
+                readonly property real off: implicitHeight > 0 ? Math.abs(implicitWidth / implicitHeight / root.shape - 1) : 0
+                source: root.sourceOf("first")
                 // An edited photo changes without a gap; another photo clears this first.
                 retainWhileLoading: true
-                fillMode: Image.PreserveAspectCrop
+                fillMode: full.status === Image.Error && off > 0.02 ? Image.PreserveAspectFit : Image.PreserveAspectCrop
                 onStatusChanged: root.reshape()
             }
 
             Image {
+                id: full
+                objectName: "full"
+                property bool again: false
                 anchors.fill: parent
-                source: root.visible ? root.sourceOf("full") : ""
+                source: root.visible && !again ? root.sourceOf("full") : ""
                 asynchronous: true
                 fillMode: Image.PreserveAspectCrop
                 opacity: status === Image.Ready ? 1 : 0
                 Behavior on opacity { NumberAnimation { duration: 160 } }
+            }
+
+            Connections {
+                target: Library
+                function onProblemChanged() {
+                    if (Library.problem !== Library.Problem.None || full.status !== Image.Error)
+                        return
+                    full.again = true
+                    full.again = false
+                }
             }
 
             OriginalPicture {
