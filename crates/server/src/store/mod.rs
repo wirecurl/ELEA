@@ -150,6 +150,7 @@ pub fn migrate(conn: &mut Connection) -> Result<(), Error> {
 /// Brings the database of `conn` to schema version `target`, up or down.
 #[cfg(test)]
 pub fn migrate_to(conn: &mut Connection, target: usize) -> Result<(), Error> {
+    configure(conn)?;
     migrate::migrate_to(conn, migrate::MIGRATIONS, target)
 }
 
