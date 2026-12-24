@@ -28,49 +28,13 @@ constexpr std::uint32_t kSide = 192;
 // How long the settings may not change until the looks are fitted to them.
 constexpr auto kRest = 150ms;
 
-// What a built-in look is called; its key for one of a later version.
-QString lookName(const QString &key)
-{
-    if (key == "clear"_L1)
-        return EditLooks::tr("Clear", "look");
-    if (key == "portrait"_L1)
-        return EditLooks::tr("Portrait", "look");
-    if (key == "golden"_L1)
-        return EditLooks::tr("Golden light", "look");
-    if (key == "soft"_L1)
-        return EditLooks::tr("Soft", "look");
-    if (key == "faded"_L1)
-        return EditLooks::tr("Faded", "look");
-    if (key == "deep"_L1)
-        return EditLooks::tr("Deep", "look");
-    if (key == "dusk"_L1)
-        return EditLooks::tr("Dusk", "look");
-    if (key == "nordic"_L1)
-        return EditLooks::tr("Nordic", "look");
-    if (key == "meadow"_L1)
-        return EditLooks::tr("Meadow", "look");
-    if (key == "slate"_L1)
-        return EditLooks::tr("Slate", "look");
-    if (key == "ember"_L1)
-        return EditLooks::tr("Ember", "look");
-    if (key == "silver"_L1)
-        return EditLooks::tr("Silver", "look");
-    if (key == "charcoal"_L1)
-        return EditLooks::tr("Charcoal", "look");
-    if (key == "mist"_L1)
-        return EditLooks::tr("Mist", "look");
-    if (key == "umber"_L1)
-        return EditLooks::tr("Umber", "look");
-    return key;
-}
-
 QString nameOf(const QString &preset, const QString &look, bool correction)
 {
     if (!preset.isEmpty())
         return preset;
     if (correction)
         return EditLooks::tr("Auto", "look");
-    return look.isEmpty() ? EditLooks::tr("Preset") : lookName(look);
+    return look.isEmpty() ? EditLooks::tr("Preset") : EditLooks::lookName(look);
 }
 
 bool isPreset(const StyleOffer &offer)
@@ -161,6 +125,41 @@ EditLooks::Problem toReason(elea::bridge::FittingProblem problem)
 }
 
 } // namespace
+
+QString EditLooks::lookName(const QString &key)
+{
+    if (key == "clear"_L1)
+        return tr("Clear", "look");
+    if (key == "portrait"_L1)
+        return tr("Portrait", "look");
+    if (key == "golden"_L1)
+        return tr("Golden light", "look");
+    if (key == "soft"_L1)
+        return tr("Soft", "look");
+    if (key == "faded"_L1)
+        return tr("Faded", "look");
+    if (key == "deep"_L1)
+        return tr("Deep", "look");
+    if (key == "dusk"_L1)
+        return tr("Dusk", "look");
+    if (key == "nordic"_L1)
+        return tr("Nordic", "look");
+    if (key == "meadow"_L1)
+        return tr("Meadow", "look");
+    if (key == "slate"_L1)
+        return tr("Slate", "look");
+    if (key == "ember"_L1)
+        return tr("Ember", "look");
+    if (key == "silver"_L1)
+        return tr("Silver", "look");
+    if (key == "charcoal"_L1)
+        return tr("Charcoal", "look");
+    if (key == "mist"_L1)
+        return tr("Mist", "look");
+    if (key == "umber"_L1)
+        return tr("Umber", "look");
+    return key;
+}
 
 EditLooks::EditLooks(QObject *parent)
     : QAbstractListModel(parent)

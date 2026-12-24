@@ -43,6 +43,7 @@ Frost {
     signal opened(int scope, string id, string title)
     signal timeRequested()
     signal locationRequested()
+    signal historyRequested()
     signal resetRequested()
     signal faceMenuRequested(var face, Item button)
 
@@ -524,6 +525,14 @@ Frost {
                     text: Library.describe(Library.Problem.LaterEdit)
                     color: Theme.secondaryText
                     font.pixelSize: 13
+                }
+                Button {
+                    objectName: "editHistory"
+                    Layout.topMargin: 6
+                    visible: root.canChange && !Library.readOnly && !root.info.editedLater
+                    flat: true
+                    text: qsTr("History")
+                    onClicked: root.historyRequested()
                 }
                 Button {
                     objectName: "resetEdit"

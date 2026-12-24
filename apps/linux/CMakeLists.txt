@@ -44,6 +44,7 @@ qt_add_qml_module(eleaui
         src/darkroom.cpp src/darkroom.h
         src/datetexts.cpp src/datetexts.h
         src/editcontrols.cpp src/editcontrols.h
+        src/edithistory.cpp src/edithistory.h
         src/editlooks.cpp src/editlooks.h
         src/exporter.cpp src/exporter.h
         src/faceframes.cpp src/faceframes.h
@@ -111,6 +112,7 @@ qt_add_qml_module(eleaui
         qml/LightControls.qml
         qml/ColourControls.qml
         qml/LookControls.qml
+        qml/HistoryPanel.qml
         qml/SavePresetDialog.qml
         qml/AmountSlider.qml
         qml/ToneCurve.qml
@@ -164,7 +166,7 @@ qt_add_qml_module(eleaui
         icons/sound.svg icons/sparkle.svg icons/stack.svg icons/trash.svg icons/video.svg
         icons/muted.svg icons/search.svg icons/export.svg icons/live.svg icons/bell.svg
         icons/check.svg icons/close.svg icons/more.svg icons/names.svg icons/person-add.svg
-        icons/across.svg icons/compare.svg icons/edit.svg icons/mirror.svg icons/redo.svg icons/reset.svg
+        icons/across.svg icons/compare.svg icons/edit.svg icons/history.svg icons/mirror.svg icons/redo.svg icons/reset.svg
         icons/turn-left.svg icons/turn-right.svg icons/undo.svg icons/upright.svg icons/warning.svg
         fonts/FiraSans-Regular.ttf fonts/FiraSans-Italic.ttf fonts/FiraSans-Medium.ttf fonts/FiraSans-SemiBold.ttf
         fonts/FiraSans-Bold.ttf fonts/FiraSans-ExtraBold.ttf fonts/OFL.txt

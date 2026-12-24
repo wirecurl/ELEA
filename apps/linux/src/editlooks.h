@@ -74,6 +74,9 @@ public:
     explicit EditLooks(QObject *parent = nullptr);
     ~EditLooks() override;
 
+    // What a built-in look is called; its key for one of a later version.
+    static QString lookName(const QString &key);
+
     int rowCount(const QModelIndex &parent = {}) const override;
     QVariant data(const QModelIndex &index, int role) const override;
     QHash<int, QByteArray> roleNames() const override;

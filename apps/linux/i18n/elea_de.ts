@@ -641,6 +641,173 @@
     </message>
 </context>
 <context>
+    <name>EditHistory</name>
+    <message>
+        <source>Contrast</source>
+        <translation>Kontrast</translation>
+    </message>
+    <message>
+        <source>Highlights</source>
+        <translation>Lichter</translation>
+    </message>
+    <message>
+        <source>Shadows</source>
+        <translation>Tiefen</translation>
+    </message>
+    <message>
+        <source>Whites</source>
+        <translation>Weiß</translation>
+    </message>
+    <message>
+        <source>Blacks</source>
+        <translation>Schwarz</translation>
+    </message>
+    <message>
+        <source>Even light</source>
+        <translation>Lichtausgleich</translation>
+    </message>
+    <message>
+        <source>Temperature</source>
+        <translation>Temperatur</translation>
+    </message>
+    <message>
+        <source>Tint</source>
+        <translation>Tönung</translation>
+    </message>
+    <message>
+        <source>Vibrance</source>
+        <translation>Dynamik</translation>
+    </message>
+    <message>
+        <source>Saturation</source>
+        <translation>Sättigung</translation>
+    </message>
+    <message>
+        <source>Exposure</source>
+        <translation>Belichtung</translation>
+    </message>
+    <message>
+        <source>Auto</source>
+        <comment>look</comment>
+        <translation>Automatik</translation>
+    </message>
+    <message>
+        <source>Look %1</source>
+        <translation>Look %1</translation>
+    </message>
+    <message>
+        <source>Preset “%1”</source>
+        <translation>Preset „%1“</translation>
+    </message>
+    <message>
+        <source>Preset</source>
+        <translation>Preset</translation>
+    </message>
+    <message>
+        <source>exact settings</source>
+        <translation>exakte Einstellungen</translation>
+    </message>
+    <message>
+        <source>%1, from another photo</source>
+        <translation>%1, von einem anderen Foto</translation>
+    </message>
+    <message>
+        <source>No change</source>
+        <translation>Keine Änderung</translation>
+    </message>
+    <message>
+        <source>Something only a newer version knows</source>
+        <translation>Etwas, das nur eine neuere Version kennt</translation>
+    </message>
+    <message>
+        <source>Reset</source>
+        <translation>Zurückgesetzt</translation>
+    </message>
+    <message>
+        <source>Undone</source>
+        <translation>Rückgängig gemacht</translation>
+    </message>
+    <message>
+        <source>Taken over from a merged duplicate</source>
+        <translation>Von einem zusammengeführten Duplikat übernommen</translation>
+    </message>
+    <message>
+        <source>Light and colour of another photo</source>
+        <translation>Licht und Farbe eines anderen Fotos</translation>
+    </message>
+    <message>
+        <source>Back to the version of %1</source>
+        <translation>Zurück zur Fassung vom %1</translation>
+    </message>
+    <message>
+        <source>Mirrored</source>
+        <translation>Gespiegelt</translation>
+    </message>
+    <message>
+        <source>Turned</source>
+        <translation>Gedreht</translation>
+    </message>
+    <message>
+        <source>Straightened by %1°</source>
+        <translation>Um %1° ausgerichtet</translation>
+    </message>
+    <message>
+        <source>No longer straightened</source>
+        <translation>Nicht mehr ausgerichtet</translation>
+    </message>
+    <message>
+        <source>Cropped</source>
+        <translation>Zugeschnitten</translation>
+    </message>
+    <message>
+        <source>Cropped to %1</source>
+        <translation>Auf %1 zugeschnitten</translation>
+    </message>
+    <message>
+        <source>Crop removed</source>
+        <translation>Zuschnitt entfernt</translation>
+    </message>
+    <message>
+        <source>Look removed</source>
+        <translation>Look entfernt</translation>
+    </message>
+    <message>
+        <source>Tone curve</source>
+        <translation>Gradationskurve</translation>
+    </message>
+    <message>
+        <source>Colour ranges</source>
+        <translation>Farbbereiche</translation>
+    </message>
+    <message>
+        <source>Colour grading</source>
+        <translation>Color Grading</translation>
+    </message>
+    <message numerus="yes">
+        <source>%1 and %n more</source>
+        <translation>
+            <numerusform>%1 und %n weitere</numerusform>
+            <numerusform>%1 und %n weitere</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>As it was opened</source>
+        <translation>Wie beim Öffnen</translation>
+    </message>
+    <message>
+        <source>Somebody who has left</source>
+        <translation>Jemand, der nicht mehr dabei ist</translation>
+    </message>
+    <message>
+        <source>undone since</source>
+        <translation>inzwischen rückgängig gemacht</translation>
+    </message>
+    <message>
+        <source>Original</source>
+        <translation>Original</translation>
+    </message>
+</context>
+<context>
     <name>EditLooks</name>
     <message>
         <source>Clear</source>
@@ -978,6 +1145,52 @@
     </message>
 </context>
 <context>
+    <name>HistoryPanel</name>
+    <message>
+        <source>History</source>
+        <translation>Verlauf</translation>
+    </message>
+    <message>
+        <source>Close the history</source>
+        <translation>Verlauf schließen</translation>
+    </message>
+    <message>
+        <source>Going back keeps everything: what came later stays in the list.</source>
+        <translation>Zurückgehen verwirft nichts: Alles Spätere bleibt in der Liste.</translation>
+    </message>
+    <message>
+        <source>Saved</source>
+        <translation>Gespeichert</translation>
+    </message>
+    <message>
+        <source>Since you opened the editor</source>
+        <translation>Seit dem Öffnen</translation>
+    </message>
+    <message>
+        <source>Shown now</source>
+        <translation>Wird gerade gezeigt</translation>
+    </message>
+    <message>
+        <source>Hide the steps</source>
+        <translation>Schritte ausblenden</translation>
+    </message>
+    <message numerus="yes">
+        <source>%Ln step(s)</source>
+        <translation>
+            <numerusform>%Ln Schritt</numerusform>
+            <numerusform>%Ln Schritte</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>What was saved before cannot be listed.</source>
+        <translation>Früher Gespeichertes lässt sich gerade nicht auflisten.</translation>
+    </message>
+    <message>
+        <source>Try Again</source>
+        <translation>Erneut versuchen</translation>
+    </message>
+</context>
+<context>
     <name>HouseholdPage</name>
     <message>
         <source>Shared Library</source>
@@ -1192,6 +1405,10 @@
     <message>
         <source>The server is still drawing the edit; the photo shows as before until then.</source>
         <translation>Der Server berechnet die Bearbeitung noch; bis dahin erscheint das Foto wie zuvor.</translation>
+    </message>
+    <message>
+        <source>History</source>
+        <translation>Verlauf</translation>
     </message>
     <message>
         <source>Back to the original</source>
@@ -1923,6 +2140,10 @@
     <message>
         <source>Edit photo</source>
         <translation>Foto bearbeiten</translation>
+    </message>
+    <message>
+        <source>History (%1)</source>
+        <translation>Verlauf (%1)</translation>
     </message>
     <message>
         <source>Undo (%1)</source>

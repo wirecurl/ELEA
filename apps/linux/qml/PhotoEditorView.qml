@@ -15,7 +15,9 @@ FocusScope {
     // What the panel shows, in the order of its tabs.
     enum Part { Crop, Light, Colour, Looks }
     property alias part: tabs.currentIndex
-    readonly property bool cropping: root.part === PhotoEditorView.Part.Crop
+    // In the place of the controls.
+    property bool historyShown: false
+    readonly property bool cropping: root.part === PhotoEditorView.Part.Crop && !root.historyShown
 
     signal closed()
     // Undo is what Library.undoEdits() takes; empty when there is nothing to undo.
@@ -51,6 +53,15 @@ FocusScope {
             note.say(qsTr("Copy light and colour from a photo first (%1).").arg(copyKey.nativeText))
     }
 
+    // By a key, which goes on in what it opened.
+    function toggleHistory() {
+        root.historyShown = !root.historyShown
+        if (root.historyShown)
+            history.forceActiveFocus(Qt.TabFocusReason)
+        else
+            canvas.forceActiveFocus()
+    }
+
     // Whether the key did something.
     function take(event: var): bool {
         const plain = !(event.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier))
@@ -70,6 +81,8 @@ FocusScope {
             draft.turn(shift ? 3 : 1)
         else if (plain && !shift && event.key === Qt.Key_M)
             draft.mirror()
+        else if (plain && !shift && event.key === Qt.Key_H)
+            root.toggleHistory()
         else if (letter && event.key === Qt.Key_C)
             root.copyColour()
         else if (letter && event.key === Qt.Key_V)
@@ -123,6 +136,7 @@ FocusScope {
     Shortcut { id: redoKey; enabled: false; sequence: "Ctrl+Shift+Z" }
     Shortcut { id: saveKey; enabled: false; sequence: "Ctrl+S" }
     Shortcut { id: originalKey; enabled: false; sequence: "O" }
+    Shortcut { id: historyKey; enabled: false; sequence: "H" }
     Shortcut { id: copyKey; enabled: false; sequence: "C" }
     Shortcut { id: pasteKey; enabled: false; sequence: "V" }
 
@@ -152,6 +166,16 @@ FocusScope {
             color: Theme.text
             font.pixelSize: 17
             font.weight: Font.Bold
+        }
+        Tool {
+            objectName: "showHistory"
+            iconName: "history"
+            tip: qsTr("History (%1)").arg(historyKey.nativeText)
+            fill: root.historyShown ? Theme.accent : "transparent"
+            hoverFill: root.historyShown ? Qt.lighter(Theme.accent, 1.15) : Theme.controlHover
+            Accessible.checkable: true
+            Accessible.checked: root.historyShown
+            onClicked: root.historyShown = !root.historyShown
         }
         Tool {
             objectName: "undo"
@@ -338,6 +362,7 @@ FocusScope {
         anchors.bottom: parent.bottom
         width: 340
         spacing: 0
+        visible: !root.historyShown
         enabled: root.ready
 
         TabBar {
@@ -481,12 +506,23 @@ FocusScope {
                     y: x
                     width: lookPage.availableWidth - 2 * x
                     editor: draft
-                    active: root.part === PhotoEditorView.Part.Looks
+                    active: root.part === PhotoEditorView.Part.Looks && !root.historyShown
                     onSaid: text => note.say(text)
                     onOpened: item => lookPage.show(item)
                 }
             }
         }
+    }
+
+    HistoryPanel {
+        id: history
+        objectName: "historyPanel"
+        anchors.fill: panel
+        visible: root.historyShown
+        enabled: root.ready
+        editor: draft
+        active: root.historyShown
+        onClosed: root.historyShown = false
     }
 
     ConfirmDialog {

@@ -1,4 +1,5 @@
 #include "editcontrols.h"
+#include "edithistory.h"
 #include "editlooks.h"
 #include "photoeditor.h"
 
@@ -29,6 +30,20 @@ elea::bridge::OpenedEditor photo(quint32 width, quint32 height)
         pixels.push_back(pixel % 4 == 3 ? 255 : 128);
     return {elea::bridge::ErrorKind::None, {}, elea::bridge::new_editor(width, height),
             elea::bridge::new_darkroom(width, height, std::move(pixels))};
+}
+
+// Two edits of a photo of 300 x 200 pixels, the second of which set the first one back.
+elea::bridge::OpenedHistory twoEdits()
+{
+    const QByteArray plain = R"("mirrored":false,"quarterTurns":0,"straighten":0,"crop":{"left":0,"top":0,"width":1,"height":1})";
+    const QByteArray bright = "{" + plain + R"(,"adjustments":{"exposure":1}})";
+    const QByteArray both = "{" + plain + R"(,"adjustments":{"exposure":1,"contrast":-10}})";
+    const QByteArray author = R"("author":{"id":"a","name":"Anna"})";
+    const QByteArray entries = R"([{"id":1,"action":"edited",)" + author + R"(,"createdAt":"2026-12-01T10:00:00Z","edit":)" + both
+        + R"(,"steps":[{"edit":)" + bright + R"(},{"edit":)" + both + R"(}],"undone":true},{"id":2,"action":"undone",)"
+        + R"("author":null,"createdAt":"2026-12-02T10:00:00Z","edit":null,"steps":[],"undone":false}])";
+    return {elea::bridge::ErrorKind::None, {},
+            elea::bridge::history_of({entries.constData(), size_t(entries.size())}, 300, 200)};
 }
 
 elea::bridge::OpenedEditor refusal(elea::bridge::ErrorKind error)
@@ -603,6 +618,86 @@ private slots:
         QTRY_COMPARE(grey(), 128);
     }
 
+    void theHistoryGoesToEveryStateThereWas()
+    {
+        show(photo(300, 200));
+        editor()->change([](elea::bridge::Editor &settings) { settings.set_amount(LightSetting::EvenLight, 0, 30); });
+        editor()->settle();
+        editor()->turn(1);
+        click("showHistory");
+        auto *history = m_view->findChild<EditHistory *>(u"history"_s);
+        QVERIFY(part("historyPanel")->isVisible() && !part("parts")->isVisible());
+        // Here the photo is known to no server.
+        QTRY_VERIFY(!history->isLoading());
+        QVERIFY(part("historyProblem")->isVisible());
+        QCOMPARE(titles(), (QStringList{u"Turned"_s, u"Even light +30"_s, u"As it was opened"_s}));
+        settleLayout();
+        QVERIFY(part("state0")->property("current").toBool());
+
+        history->setResult(twoEdits());
+        QVERIFY(!part("historyProblem")->isVisible());
+        QCOMPARE(titles(), (QStringList{u"Turned"_s, u"Even light +30"_s, u"Undone"_s, u"Exposure +1, Contrast -10"_s, u"Original"_s}));
+        const auto detail = [&](int row) { return history->data(history->index(row), EditHistory::DetailRole).toString(); };
+        QVERIFY(detail(3).startsWith(u"Anna · "_s) && detail(3).endsWith(u"undone since"_s));
+        QVERIFY(detail(2).startsWith(u"Somebody who has left"_s));
+        QTRY_VERIFY(!history->data(history->index(4), EditHistory::PictureRole).value<QImage>().isNull());
+
+        // The photo as it was opened is that of the last edit, not a step more.
+        settleLayout();
+        click("state2");
+        QVERIFY(editor()->isPlain() && !editor()->canUndo() && !editor()->isUnsaved());
+        QVERIFY(part("state2")->property("current").toBool() && !part("state0")->property("current").toBool());
+
+        click("steps", part("state3"));
+        QCOMPARE(titles().mid(3), (QStringList{u"Exposure +1, Contrast -10"_s, u"Contrast -10"_s, u"Exposure +1"_s, u"Original"_s}));
+        settleLayout();
+        click("state5");
+        QCOMPARE(value(LightSetting::Exposure), 1.0);
+        QCOMPARE(value(LightSetting::Contrast), 0.0);
+        QCOMPARE(titles().mid(0, 4), (QStringList{u"Exposure +1"_s, u"Reset"_s, u"Turned"_s, u"Even light +30"_s}));
+        settleLayout();
+        QVERIFY(part("state0")->property("current").toBool() && editor()->canUndo());
+        editor()->undo();
+        QVERIFY(editor()->isPlain());
+    }
+
+    void theHistoryIsReachedByKeys()
+    {
+        show(photo(300, 200));
+        editor()->mirror();
+        QTest::keyClick(m_window.get(), Qt::Key_H);
+        auto *history = m_view->findChild<EditHistory *>(u"history"_s);
+        QTRY_VERIFY(!history->isLoading());
+        history->setResult(twoEdits());
+        settleLayout();
+        QVERIFY(part("state0")->hasActiveFocus());
+        QTest::keyClick(m_window.get(), Qt::Key_Down);
+        QTest::keyClick(m_window.get(), Qt::Key_Down);
+        QTest::keyClick(m_window.get(), Qt::Key_Right);
+        QCOMPARE(history->rowCount(), 6);
+        QVERIFY(part("state2")->hasActiveFocus());
+        QTest::keyClick(m_window.get(), Qt::Key_Tab);
+        QVERIFY(find(part("state2"), u"steps"_s)->hasActiveFocus());
+        QTest::keyClick(m_window.get(), Qt::Key_Space);
+        QCOMPARE(history->rowCount(), 4);
+        QTest::keyClick(m_window.get(), Qt::Key_Backtab, Qt::ShiftModifier);
+        QVERIFY(part("state2")->hasActiveFocus());
+        QTest::keyClick(m_window.get(), Qt::Key_Backtab, Qt::ShiftModifier);
+        QVERIFY(part("closeHistory")->hasActiveFocus());
+        QTest::keyClick(m_window.get(), Qt::Key_Tab);
+        QVERIFY(part("state2")->hasActiveFocus());
+        QTest::keyClick(m_window.get(), Qt::Key_Return);
+        QCOMPARE(value(LightSetting::Contrast), -10.0);
+        QVERIFY(!editor()->isMirrored());
+        // It has moved down by the step this was, and keeps the focus.
+        QVERIFY(part("state3")->hasActiveFocus());
+
+        QTest::keyClick(m_window.get(), Qt::Key_H);
+        QVERIFY(!part("historyPanel")->isVisible() && part("parts")->isVisible());
+        QTest::keyClick(m_window.get(), Qt::Key_R);
+        QCOMPARE(editor()->turned(), 90.0);
+    }
+
     void aPresetThatCannotBeSavedStaysInTheDialog()
     {
         show(photo(300, 200));
@@ -813,6 +908,15 @@ private:
     }
 
     // Whether the panel shows all of it.
+    QStringList titles() const
+    {
+        const auto *history = m_view->findChild<EditHistory *>(u"history"_s);
+        QStringList titles;
+        for (int row = 0; row < history->rowCount(); ++row)
+            titles.append(history->data(history->index(row), EditHistory::TitleRole).toString());
+        return titles;
+    }
+
     bool isInView(const QQuickItem *item) const
     {
         for (const QQuickItem *view = item->parentItem(); view; view = view->parentItem()) {

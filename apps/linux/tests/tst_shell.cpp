@@ -88,6 +88,38 @@ private slots:
         QCOMPARE(shown(before), 0);
         QCOMPARE(shown(assets->longDateText(0)), 2);
     }
+
+    void theInfoOfAPhotoOpensItsHistoryInTheEditor()
+    {
+        const QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        PhotoLibrary library(directory.filePath(u"data"_s), directory.filePath(u"cache"_s));
+        PhotoLibrary::setInstance(&library);
+        QQmlEngine engine;
+        QQuickWindow window;
+        QQmlComponent component(&engine);
+        component.setData("import Elea\nShell { width: 1200; height: 800 }", {});
+        const std::unique_ptr<QQuickItem> shell(qobject_cast<QQuickItem *>(component.create()));
+        QVERIFY2(shell, qPrintable(component.errorString()));
+        shell->setParentItem(window.contentItem());
+
+        auto *page = shell->property("page").value<QQuickItem *>();
+        auto *viewer = shell->findChild<QQuickItem *>(u"viewer"_s);
+        QVERIFY(page && viewer);
+        rust::Vec<elea::bridge::AssetRow> rows;
+        rows.push_back({7, 1'714'572'300, 1.5F, 0x808080, 0, 0, 0, 0});
+        page->findChild<Assets *>()->setRows(rows);
+        QVERIFY(QMetaObject::invokeMethod(viewer, "show", QVariant(0)));
+        auto *editor = page->findChild<QObject *>(u"photoEditor"_s);
+        auto *button = page->findChild<QObject *>(u"editHistory"_s);
+        QVERIFY(editor && button);
+        QVERIFY(!editor->property("active").toBool());
+        QVERIFY(QMetaObject::invokeMethod(button, "click"));
+        QVERIFY(editor->property("active").toBool());
+        auto *view = editor->property("item").value<QObject *>();
+        QVERIFY(view && view->property("historyShown").toBool());
+        QCOMPARE(view->property("editor").value<QObject *>()->property("key").toLongLong(), 7);
+    }
 };
 
 QTEST_MAIN(TestShell)

@@ -187,9 +187,9 @@ LibraryPage {
             root.edited(qsTr("Back to the original."), done.undo)
     }
 
-    function edit(target = root.target()) {
+    function edit(target = root.target(), history = false) {
         if (target.keys.length === 1)
-            photoEditor.open(target.keys[0])
+            photoEditor.open(target.keys[0], history)
     }
 
     // Of a stack all photos that are shown, as they were taken together.
@@ -1451,6 +1451,7 @@ LibraryPage {
         onOpened: (scope, id, title) => root.opened(scope, id, title)
         onTimeRequested: root.correctTime()
         onLocationRequested: root.correctLocation()
+        onHistoryRequested: root.edit(root.target(), true)
         onResetRequested: root.resetEdit()
         onFaceMenuRequested: (face, button) => faceMenu.show(face, button, true)
     }
@@ -1493,11 +1494,12 @@ LibraryPage {
         active: false
         focus: active
 
-        function open(photo: real) {
+        function open(photo: real, history: bool) {
             viewer.original.peek.end()
             photoEditor.active = true
             const view = photoEditor.item as PhotoEditorView
             view.editor.key = photo
+            view.historyShown = history
             view.forceActiveFocus()
         }
 

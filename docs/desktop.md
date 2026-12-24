@@ -245,7 +245,7 @@ with T and L. A tile stands for its whole stack; in the viewer only the photo sh
 Photos of an Elea account are turned, cropped, straightened and mirrored and get their light and colour as on the web
 (see [Concept](concept.md#editing)): `E` opens the editor, `R` and `Shift+R` turn the photo shown or a selection, `O`
 shows the original, in the parts for light and colour the photo without those. `C` and `V` copy light and colour from
-one photo to another until the user signs out. The file never changes. The history follows.
+one photo to another until the user signs out, `H` shows the history. The file never changes.
 
 - **Offline.** An edit is queued like every other change, and so is its undo. What the user sees follows at once: the
   app draws the picture itself, by the numbers of the server and the examples every client is tested against, and the
@@ -264,6 +264,11 @@ one photo to another until the user signs out. The file never changes. The histo
   and the editor says why; there is no correction then. The presets come with every refresh and are kept in the store.
   The table of an imported look is named by its content, so the cache keeps it as it is; a look without its table cannot
   be chosen. Signing out removes both. A preset with settings only a newer version knows is counted, not offered.
+- **The history** takes the place of the controls: the steps since the photo was opened, every edit that was ever saved
+  with the steps that led to it, and the original, each with a picture and in words. The library finds out what changed
+  and the app puts it into words. Going back to one is a step of its own, so nothing is lost. What was saved is asked for
+  each time, so offline there are only the steps. A state only a newer version knows is listed, but cannot be gone back
+  to.
 - **What it does not know stays.** Turning or cropping keeps light, colour and the style that made them, down to
   settings of a newer version. What a newer version set beyond them can be turned and taken back, but not opened in the
   editor. When the table of a look cannot be loaded, the editor shows everything else and says so.

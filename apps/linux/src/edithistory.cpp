@@ -1,0 +1,484 @@
+#include "edithistory.h"
+
+#include "datetexts.h"
+#include "editlooks.h"
+
+#include <QDateTime>
+#include <QLocale>
+#include <QThreadPool>
+
+#include <algorithm>
+#include <cmath>
+#include <utility>
+
+using namespace Qt::StringLiterals;
+
+namespace {
+
+using elea::bridge::LightSetting;
+using elea::bridge::Phrase;
+using elea::bridge::PhraseKind;
+using elea::bridge::Words;
+
+// Of a picture in pixels: enough for a screen of twice the density.
+constexpr std::uint32_t kSide = 96;
+
+QString nameOf(LightSetting setting)
+{
+    switch (setting) {
+    case LightSetting::Contrast:
+        return EditHistory::tr("Contrast");
+    case LightSetting::Highlights:
+        return EditHistory::tr("Highlights");
+    case LightSetting::Shadows:
+        return EditHistory::tr("Shadows");
+    case LightSetting::Whites:
+        return EditHistory::tr("Whites");
+    case LightSetting::Blacks:
+        return EditHistory::tr("Blacks");
+    case LightSetting::EvenLight:
+        return EditHistory::tr("Even light");
+    case LightSetting::Temperature:
+        return EditHistory::tr("Temperature");
+    case LightSetting::Tint:
+        return EditHistory::tr("Tint");
+    case LightSetting::Vibrance:
+        return EditHistory::tr("Vibrance");
+    case LightSetting::Saturation:
+        return EditHistory::tr("Saturation");
+    // The parts of ranges and tones are told as a whole.
+    default:
+        return EditHistory::tr("Exposure");
+    }
+}
+
+QString number(double value, int digits)
+{
+    const double scale = std::pow(10, digits);
+    return QLocale().toString(std::round(value * scale) / scale, 'g', QLocale::FloatingPointShortest);
+}
+
+QString momentOf(qint64 seconds)
+{
+    const QLocale locale;
+    const QDateTime moment = QDateTime::fromSecsSinceEpoch(seconds);
+    return locale.toString(moment.date(), dateFormat(locale)) + u", "_s
+        + locale.toString(moment.time(), QLocale::ShortFormat);
+}
+
+QString styleOf(const Phrase &phrase)
+{
+    const QString text = toQString(phrase.text);
+    QStringList parts;
+    switch (phrase.kind) {
+    case PhraseKind::Correction:
+        parts.append(EditHistory::tr("Auto", "look"));
+        break;
+    case PhraseKind::Look:
+        parts.append(EditHistory::tr("Look %1").arg(EditLooks::lookName(text)));
+        break;
+    case PhraseKind::ImportedLook:
+        parts.append(EditHistory::tr("Look %1").arg(text));
+        break;
+    case PhraseKind::Preset:
+        parts.append(EditHistory::tr("Preset “%1”").arg(text));
+        break;
+    default:
+        parts.append(EditHistory::tr("Preset"));
+        break;
+    }
+    if (phrase.value < 100)
+        parts.append(number(phrase.value, 0) + u" %"_s);
+    if (phrase.is_exact)
+        parts.append(EditHistory::tr("exact settings"));
+    const QString style = parts.join(u", "_s);
+    return phrase.is_copied ? EditHistory::tr("%1, from another photo").arg(style) : style;
+}
+
+QString toText(const Phrase &phrase)
+{
+    switch (phrase.kind) {
+    case PhraseKind::Nothing:
+        return EditHistory::tr("No change");
+    case PhraseKind::Unknown:
+        return EditHistory::tr("Something only a newer version knows");
+    case PhraseKind::Reset:
+        return EditHistory::tr("Reset");
+    case PhraseKind::Undone:
+        return EditHistory::tr("Undone");
+    case PhraseKind::TakenOver:
+        return EditHistory::tr("Taken over from a merged duplicate");
+    case PhraseKind::Copied:
+        return EditHistory::tr("Light and colour of another photo");
+    case PhraseKind::Back:
+        return EditHistory::tr("Back to the version of %1").arg(momentOf(phrase.time));
+    case PhraseKind::Mirrored:
+        return EditHistory::tr("Mirrored");
+    case PhraseKind::Turned:
+        return EditHistory::tr("Turned");
+    case PhraseKind::Straightened:
+        return EditHistory::tr("Straightened by %1°").arg(number(phrase.value, 1));
+    case PhraseKind::StraightenedNot:
+        return EditHistory::tr("No longer straightened");
+    case PhraseKind::Cropped:
+        return EditHistory::tr("Cropped");
+    case PhraseKind::CroppedTo:
+        return EditHistory::tr("Cropped to %1").arg(toQString(phrase.text));
+    case PhraseKind::CroppedNot:
+        return EditHistory::tr("Crop removed");
+    case PhraseKind::Correction:
+    case PhraseKind::Look:
+    case PhraseKind::ImportedLook:
+    case PhraseKind::Preset:
+    case PhraseKind::UnnamedPreset:
+        return styleOf(phrase);
+    case PhraseKind::StyleRemoved:
+        return EditHistory::tr("Look removed");
+    case PhraseKind::Amount:
+        return nameOf(phrase.setting) + u' ' + (phrase.value > 0 ? QLocale().positiveSign() : QString())
+            + number(phrase.value, 2);
+    case PhraseKind::Curve:
+        return EditHistory::tr("Tone curve");
+    case PhraseKind::Ranges:
+        return EditHistory::tr("Colour ranges");
+    case PhraseKind::Grading:
+        return EditHistory::tr("Colour grading");
+    }
+    return {};
+}
+
+QString toText(const Words &words)
+{
+    QStringList phrases;
+    for (const Phrase &phrase : words.phrases)
+        phrases.append(toText(phrase));
+    const QString text = phrases.join(u", "_s);
+    return words.more > 0 ? EditHistory::tr("%1 and %n more", nullptr, int(words.more)).arg(text) : text;
+}
+
+} // namespace
+
+EditHistory::EditHistory(QObject *parent)
+    : QAbstractListModel(parent)
+{
+}
+
+EditHistory::~EditHistory()
+{
+    if (m_stopped)
+        *m_stopped = true;
+}
+
+int EditHistory::rowCount(const QModelIndex &parent) const
+{
+    return parent.isValid() ? 0 : int(m_rows.size());
+}
+
+QHash<int, QByteArray> EditHistory::roleNames() const
+{
+    return {{TitleRole, "title"}, {DetailRole, "detail"}, {SavedRole, "saved"}, {PictureRole, "picture"},
+            {CurrentRole, "current"}, {UsableRole, "usable"}, {StepRole, "isStep"}, {StepsRole, "steps"}, {OpenRole, "open"}};
+}
+
+QVariant EditHistory::data(const QModelIndex &index, int role) const
+{
+    if (!checkIndex(index, CheckIndexOption::IndexIsValid))
+        return {};
+    const Row &row = m_rows[size_t(index.row())];
+    switch (role) {
+    case TitleRole:
+        return row.title;
+    case DetailRole:
+        return row.detail;
+    case SavedRole:
+        return row.saved;
+    case PictureRole:
+        return row.picture;
+    case CurrentRole:
+        return row.current;
+    case UsableRole:
+        return (*row.stage)->is_known();
+    case StepRole:
+        return row.isStep;
+    case StepsRole:
+        return row.steps;
+    case OpenRole:
+        return row.open;
+    default:
+        return {};
+    }
+}
+
+PhotoEditor *EditHistory::editor() const
+{
+    return m_editor;
+}
+
+void EditHistory::setEditor(PhotoEditor *editor)
+{
+    if (m_editor == editor)
+        return;
+    if (m_editor)
+        m_editor->disconnect(this);
+    m_editor = editor;
+    if (m_editor) {
+        connect(m_editor, &PhotoEditor::opened, this, &EditHistory::reopen);
+        connect(m_editor, &PhotoEditor::changed, this, &EditHistory::list);
+    }
+    emit editorChanged();
+    reopen();
+}
+
+bool EditHistory::isActive() const
+{
+    return m_active;
+}
+
+void EditHistory::setActive(bool active)
+{
+    if (m_active == active)
+        return;
+    m_active = active;
+    emit activeChanged();
+    if (!m_active && m_stopped)
+        *m_stopped = true;
+    if (m_active && !m_history)
+        load();
+    // The photo may have changed since.
+    list();
+}
+
+bool EditHistory::isLoading() const
+{
+    return m_loading;
+}
+
+PhotoLibrary::Problem EditHistory::problem() const
+{
+    return m_problem;
+}
+
+// Another photo, or none.
+void EditHistory::reopen()
+{
+    if (PhotoLibrary *library = m_editor ? m_editor->library() : nullptr; m_library != library) {
+        if (m_library)
+            m_library->disconnect(this);
+        m_library = library;
+        if (m_library)
+            connect(m_library, &PhotoLibrary::refreshingChanged, this, &EditHistory::retry);
+    }
+    ++m_generation;
+    m_loading = false;
+    m_problem = PhotoLibrary::Problem::None;
+    m_history.reset();
+    m_open.clear();
+    beginResetModel();
+    m_rows.clear();
+    endResetModel();
+    emit loaded();
+    if (m_active) {
+        load();
+        list();
+    }
+}
+
+void EditHistory::load()
+{
+    if (m_loading || !m_library || !m_editor || m_editor->status() != PhotoEditor::Status::Ready)
+        return;
+    m_loading = true;
+    m_problem = PhotoLibrary::Problem::None;
+    emit loaded();
+    PhotoLibrary *library = m_library;
+    const elea::bridge::Library *bridge = &library->bridge();
+    const QSize size = m_editor->photo().toSize();
+    library->workers().start([bridge, library, self = QPointer<EditHistory>(this), key = m_editor->key(), size,
+                              generation = m_generation] {
+        auto result = std::make_shared<elea::bridge::OpenedHistory>(
+            bridge->edit_history(key, std::uint32_t(size.width()), std::uint32_t(size.height())));
+        // The library outlives its workers; this object may not.
+        QMetaObject::invokeMethod(
+            library, [self, result, generation] {
+                if (self && self->m_generation == generation)
+                    self->setResult(std::move(*result));
+            },
+            Qt::QueuedConnection);
+    });
+}
+
+void EditHistory::setResult(elea::bridge::OpenedHistory opened)
+{
+    m_loading = false;
+    m_problem = toProblem(opened.error);
+    if (m_problem == PhotoLibrary::Problem::None)
+        m_history = std::move(opened.history);
+    emit loaded();
+    list();
+}
+
+// The server may be back.
+void EditHistory::retry()
+{
+    if (m_active && m_problem != PhotoLibrary::Problem::None && !m_library->refreshing()
+        && m_library->problem() == PhotoLibrary::Problem::None)
+        load();
+}
+
+std::vector<EditHistory::Row> EditHistory::build() const
+{
+    const auto steps = m_editor->settings().steps();
+    const auto words = steps->words();
+    const std::uint32_t at = m_editor->settings().step();
+    const auto keep = [](Stage stage) { return std::make_shared<const Stage>(std::move(stage)); };
+
+    std::vector<Row> rows;
+    for (std::uint32_t step = std::uint32_t(words.size()) - 1; step > 0; --step) {
+        rows.push_back({.id = u"step:%1"_s.arg(step), .title = toText(words[step]), .current = at == step, .step = step,
+                        .stage = keep(steps->stage(step))});
+    }
+    const auto opened = keep(steps->stage(0));
+    const auto original = keep(elea::bridge::original_stage());
+    const auto versions = m_history ? (*m_history)->versions() : rust::Vec<elea::bridge::HistoryVersion>();
+    // What the photo was opened with is the first step at the same time, unless it is not on the server yet.
+    const auto newest = versions.empty() ? original : keep((*m_history)->stage_of(std::uint32_t(versions.size()) - 1, -1));
+    const bool isNewest = m_history && (*newest)->is_same(**opened);
+    if (!isNewest && !m_loading)
+        rows.push_back({.id = u"step:0"_s, .title = tr("As it was opened"), .current = at == 0, .step = 0, .stage = opened});
+    if (!m_history)
+        return rows;
+
+    const auto first = isNewest ? std::optional<std::uint32_t>(0) : std::nullopt;
+    for (std::uint32_t index = std::uint32_t(versions.size()); index-- > 0;) {
+        const auto &version = versions[index];
+        const bool isLast = index == versions.size() - 1;
+        const QString author = toQString(version.author);
+        QStringList detail{author.isEmpty() ? tr("Somebody who has left") : author, momentOf(version.created_at)};
+        if (version.is_undone)
+            detail.append(tr("undone since"));
+        const bool open = m_open.contains(version.id);
+        const QString id = u"version:%1"_s.arg(version.id);
+        rows.push_back({.id = id, .title = toText(version.words), .detail = detail.join(u" · "_s), .saved = true,
+                        .current = at == 0 && isLast && isNewest, .steps = int(version.steps.size()), .open = open,
+                        .step = isLast ? first : std::nullopt, .version = version.id,
+                        .stage = keep((*m_history)->stage_of(index, -1))});
+        for (std::size_t step = open ? version.steps.size() : 0; step-- > 0;) {
+            rows.push_back({.id = u"%1/%2"_s.arg(id).arg(step), .title = toText(version.steps[step]), .saved = true,
+                            .isStep = true, .version = version.id,
+                            .stage = keep((*m_history)->stage_of(index, std::int32_t(step)))});
+        }
+    }
+    rows.push_back({.id = u"original"_s, .title = tr("Original"), .saved = true,
+                    .current = at == 0 && versions.empty() && isNewest,
+                    .step = versions.empty() ? first : std::nullopt, .stage = original});
+    return rows;
+}
+
+// Brings the rows up to date. Those that stay keep their place, and with it the focus.
+void EditHistory::list()
+{
+    if (!m_active || !m_editor || m_editor->status() != PhotoEditor::Status::Ready)
+        return;
+    std::vector<Row> rows = build();
+    QHash<QString, const Row *> before;
+    for (const Row &row : m_rows)
+        before.insert(row.id, &row);
+    for (Row &row : rows) {
+        if (const Row *known = before.value(row.id); known && (*known->stage)->is_same(**row.stage))
+            row.picture = known->picture;
+    }
+
+    const auto isSame = [](const Row &one, const Row &other) { return one.id == other.id; };
+    const auto start = std::ranges::mismatch(m_rows, rows, isSame).in1 - m_rows.begin();
+    std::ptrdiff_t end = 0;
+    const std::ptrdiff_t most = std::min(std::ssize(m_rows), std::ssize(rows)) - start;
+    while (end < most && isSame(*(m_rows.end() - end - 1), *(rows.end() - end - 1)))
+        ++end;
+    if (const auto last = std::ssize(m_rows) - end; last > start) {
+        beginRemoveRows({}, int(start), int(last) - 1);
+        m_rows.erase(m_rows.begin() + start, m_rows.begin() + last);
+        endRemoveRows();
+    }
+    if (const auto last = std::ssize(rows) - end; last > start) {
+        beginInsertRows({}, int(start), int(last) - 1);
+        m_rows = std::move(rows);
+        endInsertRows();
+    } else {
+        m_rows = std::move(rows);
+    }
+    if (!m_rows.empty())
+        emit dataChanged(index(0), index(int(m_rows.size()) - 1));
+    draw();
+}
+
+// Draws what has no picture yet.
+void EditHistory::draw()
+{
+    if (m_stopped)
+        *m_stopped = true;
+    const auto room = m_editor->darkroom()->room();
+    std::vector<std::pair<QString, std::shared_ptr<const Stage>>> missing;
+    for (const Row &row : m_rows) {
+        if (row.picture.isNull() && (*row.stage)->is_known())
+            missing.emplace_back(row.id, row.stage);
+    }
+    if (!room || missing.empty())
+        return;
+    m_stopped = std::make_shared<std::atomic_bool>(false);
+    PhotoLibrary *library = m_library;
+    const elea::bridge::Library *bridge = &library->bridge();
+    library->workers().start([bridge, library, self = QPointer<EditHistory>(this), missing, room, stopped = m_stopped] {
+        for (const auto &[id, stage] : missing) {
+            if (*stopped)
+                return;
+            QImage picture;
+            try {
+                picture = toQImage(bridge->stage_tile(**room, **stage, kSide));
+            } catch (const rust::Error &) {
+                // It can still be gone back to without one.
+                continue;
+            }
+            QMetaObject::invokeMethod(
+                library, [self, stopped, id, picture] {
+                    if (!self || *stopped)
+                        return;
+                    const auto row = std::ranges::find(self->m_rows, id, &Row::id);
+                    if (row == self->m_rows.end())
+                        return;
+                    row->picture = picture;
+                    const QModelIndex changed = self->index(int(row - self->m_rows.begin()));
+                    emit self->dataChanged(changed, changed, {PictureRole});
+                },
+                Qt::QueuedConnection);
+        }
+    });
+}
+
+void EditHistory::choose(int row)
+{
+    if (!m_editor || row < 0 || row >= rowCount())
+        return;
+    const auto step = m_rows[size_t(row)].step;
+    // The change lists the rows anew.
+    const auto stage = m_rows[size_t(row)].stage;
+    m_editor->change([&](elea::bridge::Editor &editor) {
+        if (step)
+            editor.go_to(*step);
+        else
+            editor.go_back_to(**stage);
+    });
+}
+
+void EditHistory::setOpen(int row, bool open)
+{
+    if (row < 0 || row >= rowCount())
+        return;
+    const Row &version = m_rows[size_t(row)];
+    if (version.steps == 0 || version.open == open)
+        return;
+    if (open)
+        m_open.insert(version.version);
+    else
+        m_open.remove(version.version);
+    list();
+}
