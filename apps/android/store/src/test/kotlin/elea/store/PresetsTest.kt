@@ -93,7 +93,7 @@ class PresetsTest {
             store.write {
                 it.run("INSERT INTO changes (id, command_id, field, value) VALUES (1, 'c1', 'photo_edit', 1)")
                 val settings = settings(more = ""","adjustments":$look""")
-                it.run("INSERT INTO change_edits VALUES (?, 1, ?)", id(1), settings)
+                it.run("INSERT INTO change_edits (asset_id, change_id, settings) VALUES (?, 1, ?)", id(1), settings)
             }
         }
         test {

@@ -323,12 +323,12 @@ private fun Modifier.touched(
         awaitEachGesture {
             val first = awaitFirstDown(requireUnconsumed = false, PointerEventPass.Initial)
             finger.isDown = true
-            val before = state.colour
+            val before = state.trail
             val up = waitForUpOrCancellation(PointerEventPass.Initial)
             if (up == null) {
                 awaitLift {}
                 // The slider tells the end of what it did, and only of that.
-                if (state.colour == before) finger.lift()
+                if (state.colour == before.shown.colour) finger.lift()
                 return@awaitEachGesture
             }
             val reach = viewConfiguration.touchSlop
@@ -340,7 +340,7 @@ private fun Modifier.touched(
             second.consume()
             awaitLift { it.consume() }
             val shown = state.colour
-            if (shown != before) state.undo()
+            state.takeBack(before)
             act()
             if (state.colour != shown) haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
         }

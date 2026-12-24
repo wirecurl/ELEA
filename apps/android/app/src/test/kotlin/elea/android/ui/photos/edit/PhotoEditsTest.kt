@@ -1,12 +1,15 @@
 package elea.android.ui.photos.edit
 
+import elea.core.PhotoDraft
 import elea.core.PhotoEdit
+import elea.core.PhotoSize
 import elea.engine.Colour
 import elea.engine.Setting
 import elea.store.EditChange
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -19,6 +22,15 @@ import org.junit.Test
 class PhotoEditsTest {
     private val turned = PhotoEdit(quarterTurns = 1)
     private val brighter = Colour.PLAIN.with(Setting.EXPOSURE, 1.0)
+
+    /** From a photo turned the other way to [edit] and [colour]. */
+    private fun trail(
+        edit: PhotoEdit,
+        colour: Colour = Colour.PLAIN,
+    ): Trail {
+        val (from, to) = listOf(PhotoEdit(quarterTurns = 3), edit).map { PhotoDraft.of(it, PhotoSize(400, 300)) }
+        return Trail(Step(from)).with(Step(to, colour))
+    }
 
     private class Store : EditStore {
         val done = mutableListOf<String>()
@@ -44,7 +56,7 @@ class PhotoEditsTest {
     private val told = mutableListOf<EditMade>()
 
     private fun TestScope.edits() =
-        PhotoEdits(store, backgroundScope).also { edits ->
+        PhotoEdits(store, backgroundScope, StandardTestDispatcher(testScheduler)).also { edits ->
             backgroundScope.launch { edits.made.collect { told += it } }
         }
 
@@ -66,7 +78,7 @@ class PhotoEditsTest {
             store.changes = false
             val edits = edits()
             edits.reset(longArrayOf(1))
-            edits.save(1, turned, Colour.PLAIN)
+            edits.save(1, trail(turned))
             runCurrent()
             assertEquals(emptyList<EditMade>(), told)
             assertFalse("the editor closes all the same", edits.isSaving)
@@ -77,13 +89,13 @@ class PhotoEditsTest {
         runTest {
             store.drawing = CompletableDeferred()
             val edits = edits()
-            edits.save(1, turned, Colour.PLAIN)
+            edits.save(1, trail(turned))
             assertTrue(edits.isSaving)
-            edits.save(1, PhotoEdit.NONE, Colour.PLAIN)
+            edits.save(1, trail(PhotoEdit.NONE))
             runCurrent()
             assertEquals(
                 "a second tap is not another edit",
-                listOf("${EditChange.Set(turned, "{}")} of [1]"),
+                listOf("${EditChange.Set(turned, "{}", trail(turned).toSend())} of [1]"),
                 store.done,
             )
             assertEquals(emptyList<EditMade>(), told)
@@ -98,7 +110,7 @@ class PhotoEditsTest {
     fun `saving a photo as its file is goes back to the original`() =
         runTest {
             val edits = edits()
-            edits.save(1, PhotoEdit.NONE, Colour.PLAIN)
+            edits.save(1, trail(PhotoEdit.NONE))
             edits.reset(longArrayOf(2))
             runCurrent()
             assertEquals(listOf(Edited.RESET, Edited.RESET), told.map { it.what })
@@ -107,7 +119,7 @@ class PhotoEditsTest {
     @Test
     fun `a photo whose light and colour stay is not the original again`() =
         runTest {
-            edits().save(1, PhotoEdit.NONE, brighter)
+            edits().save(1, trail(PhotoEdit.NONE, brighter))
             runCurrent()
             assertEquals(listOf(Edited.SAVED), told.map { it.what })
         }

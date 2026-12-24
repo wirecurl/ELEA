@@ -442,4 +442,6 @@ internal val MIGRATIONS =
         CREATE TABLE presets (list TEXT NOT NULL) STRICT;
         CREATE TABLE look_tables (sha256 TEXT PRIMARY KEY, content BLOB NOT NULL) STRICT
         """,
+        // The steps that led to an edit, which go with it.
+        "ALTER TABLE change_edits ADD COLUMN steps TEXT",
     )

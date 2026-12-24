@@ -19,16 +19,12 @@ import elea.core.CropBox
 import elea.core.CropGrip
 import elea.core.CropRatio
 import elea.core.PhotoDraft
-import elea.core.PhotoEdit
 import elea.core.PhotoSize
 import elea.engine.Colour
 import java.io.ByteArrayOutputStream
 import java.util.zip.DeflaterOutputStream
 import java.util.zip.InflaterInputStream
 import kotlin.math.min
-
-/** Steps that can be undone in the editor. */
-private const val MOST_STEPS = 50
 
 /** Where the pixels of the turned photo are on the screen. */
 internal data class Placement(
@@ -72,27 +68,23 @@ internal data class Swing(
     fun after(part: Float) = Swing(lerp(degrees, 0f, part), lerp(scaleX, 1f, part), lerp(scale, 1f, part))
 }
 
-/** An edit on its way: how the photo is turned and cropped, and its light and colour. */
-internal data class Step(
-    val draft: PhotoDraft,
-    val colour: Colour = Colour.PLAIN,
-)
-
-/** The edit a user makes of a photo: as it was at the [start], as it is [now], and the steps in between. */
+/** The edit a user makes of a photo: the [trail] of its steps, and what a gesture makes of the last one meanwhile. */
 @Stable
 internal class EditorState(
-    val start: Step,
-    now: Step = start,
-    private var past: List<Step> = emptyList(),
-    private var future: List<Step> = emptyList(),
+    trail: Trail,
 ) {
-    private var now by mutableStateOf(now)
+    var trail by mutableStateOf(trail)
+        private set
+
+    /** What a gesture shows until it ends and is a step. */
+    private var live: Step? by mutableStateOf(null)
+    private val now: Step get() = live ?: trail.shown
     val draft: PhotoDraft get() = now.draft
     val colour: Colour get() = now.colour
-    var canUndo by mutableStateOf(past.isNotEmpty())
-        private set
-    var canRedo by mutableStateOf(future.isNotEmpty())
-        private set
+    val canUndo: Boolean get() = trail.canUndo
+    val canRedo: Boolean get() = trail.canRedo
+
+    constructor(start: Step) : this(Trail(start))
 
     /** Whether the photo shows without the edit, or without its light and colour where those are changed. */
     var compares by mutableStateOf(false)
@@ -107,15 +99,12 @@ internal class EditorState(
     private var held: Placement? by mutableStateOf(null)
     private var settled by mutableFloatStateOf(0f)
 
-    /** What a gesture began with. */
-    private var before: Step? = null
-
     /** Only one thing moves the photo at a time, the last one that wants to. */
     private val moves = MutatorMutex()
 
-    val isChanged: Boolean get() = !draft.edit.isLike(start.draft.edit) || colour != start.colour
+    val isChanged: Boolean get() = !now.isLike(trail.steps.first())
 
-    val isOriginal: Boolean get() = draft.edit.isLike(PhotoEdit.NONE) && isPlain
+    val isOriginal: Boolean get() = now.isOriginal
 
     /** Whether light and colour are those of the file. */
     val isPlain: Boolean get() = colour == Colour.PLAIN
@@ -128,32 +117,20 @@ internal class EditorState(
 
     /** Begins what counts as one step, however long it takes, until [end]. */
     fun begin() {
-        if (before == null) before = now
+        live = now
     }
 
     fun show(draft: PhotoDraft) {
-        now = now.copy(draft = draft)
+        live = now.copy(draft = draft)
     }
 
     fun show(colour: Colour) {
-        now = now.copy(colour = colour)
+        live = now.copy(colour = colour)
     }
 
     fun end() {
-        val from = before ?: return
-        before = null
-        if (from != now) record(from)
-    }
-
-    private fun record(from: Step) {
-        past = (past + from).takeLast(MOST_STEPS)
-        future = emptyList()
-        tell()
-    }
-
-    private fun tell() {
-        canUndo = past.isNotEmpty()
-        canRedo = future.isNotEmpty()
+        live?.let { trail = trail.with(it) }
+        live = null
     }
 
     /** Goes on to [draft] in one step. */
@@ -162,29 +139,22 @@ internal class EditorState(
     /** Goes on to [colour] in one step. */
     fun change(colour: Colour) = change(now.copy(colour = colour))
 
-    private fun change(to: Step) {
-        end()
-        begin()
-        now = to
-        end()
-    }
+    /** Goes on to [step], once what a gesture made is one, too. */
+    fun change(step: Step) = move { it.with(step) }
 
-    fun undo() {
-        end()
-        val to = past.lastOrNull() ?: return
-        past = past.dropLast(1)
-        future = future + now
-        now = to
-        tell()
-    }
+    fun undo() = move(Trail::undone)
 
-    fun redo() {
+    fun redo() = move(Trail::redone)
+
+    /** Shows one of the steps of the [trail] again. */
+    fun goTo(step: Int) = move { it.to(step) }
+
+    /** As if nothing had been done since the [trail] was this one. */
+    fun takeBack(trail: Trail) = move { trail }
+
+    private fun move(on: (Trail) -> Trail) {
         end()
-        val to = future.lastOrNull() ?: return
-        future = future.dropLast(1)
-        past = past + now
-        now = to
-        tell()
+        trail = on(trail)
     }
 
     /** Back to the photo as its file is. */
@@ -236,19 +206,20 @@ internal class EditorState(
         val Saver: Saver<EditorState, Any> =
             listSaver(
                 save = { state ->
-                    val steps = listOf(state.start, state.now) + state.past + state.future
+                    val trail = state.trail
                     listOf(
-                        state.past.size,
-                        steps.flatMap { it.draft.numbers() }.toDoubleArray(),
-                        packed(steps.map { it.colour.text }),
+                        trail.at,
+                        trail.before.toIntArray(),
+                        trail.ahead.toIntArray(),
+                        trail.steps.flatMap { it.draft.numbers() }.toDoubleArray(),
+                        packed(trail.steps.map { it.colour.text }),
                     )
                 },
-                restore = { (past, numbers, colours) ->
+                restore = { (at, before, ahead, numbers, colours) ->
                     val drafts = (numbers as DoubleArray).toList().chunked(NUMBERS).map(::draftOf)
                     val steps =
                         drafts.zip(unpacked(colours as ByteArray)) { draft, text -> Step(draft, Colour.of(text)) }
-                    val others = steps.drop(2)
-                    EditorState(steps[0], steps[1], others.take(past as Int), others.drop(past))
+                    EditorState(Trail(steps, (before as IntArray).toList(), at as Int, (ahead as IntArray).toList()))
                 },
             )
 

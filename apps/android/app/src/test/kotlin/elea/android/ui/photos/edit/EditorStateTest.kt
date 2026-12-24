@@ -82,13 +82,15 @@ class EditorStateTest {
 
     @Test
     fun `only so many steps are kept`() {
-        repeat(60) { state.change(state.draft.turned(1)) }
+        repeat(500) { state.change(state.draft.turned(1)) }
+        assertEquals(200, state.trail.steps.size)
         var undone = 0
         while (state.canUndo) {
             state.undo()
             undone += 1
         }
-        assertEquals(50, undone)
+        assertEquals(199, undone)
+        assertEquals("the photo as it was opened stays", start, state.draft)
     }
 
     @Test
@@ -129,7 +131,7 @@ class EditorStateTest {
         repeat(2) { state.undo() }
         val saved = with(EditorState.Saver) { SaverScope { true }.save(state) }
         val back = checkNotNull(EditorState.Saver.restore(checkNotNull(saved)))
-        assertEquals(Step(start), back.start)
+        assertEquals(state.trail, back.trail)
         assertEquals(drafts[1], back.draft)
         assertTrue(back.canRedo)
         back.redo()
@@ -172,11 +174,42 @@ class EditorStateTest {
         val curve = (0..31).joinToString(",", "[", "]", transform = point)
         val curves = listOf("master", "red", "green", "blue").joinToString(",") { "\"$it\":$curve" }
         state.change(Colour.of("""{"adjustments":{"curves":{$curves}}}"""))
-        repeat(60) { state.change(state.colour.with(Setting.CONTRAST, it + 1.0)) }
+        repeat(250) { state.change(state.colour.with(Setting.CONTRAST, it + 1.0)) }
         val saved = with(EditorState.Saver) { SaverScope { true }.save(state) } as List<*>
         assertTrue("${state.colour.text.length}", state.colour.text.length > 2_000)
         assertTrue("${(saved.last() as ByteArray).size}", (saved.last() as ByteArray).size < 20_000)
         assertEquals(state.colour, checkNotNull(EditorState.Saver.restore(saved)).colour)
+    }
+
+    @Test
+    fun `going to a step ends a gesture first, and an undo leads on from there`() {
+        val level = start.straightenedTo(5.0)
+        state.change(start.turned(1))
+        state.begin()
+        state.show(level)
+        state.goTo(1)
+        assertEquals(start.turned(1), state.draft)
+        assertEquals(
+            "the gesture is not lost",
+            level,
+            state.trail.steps
+                .last()
+                .draft,
+        )
+        state.undo()
+        assertEquals(start, state.draft)
+    }
+
+    @Test
+    fun `what is taken back leaves nothing behind`() {
+        state.change(start.turned(1))
+        val before = state.trail
+        state.change(brighter)
+        state.begin()
+        state.show(Colour.PLAIN.with(Setting.EXPOSURE, 2.0))
+        state.takeBack(before)
+        assertEquals(before, state.trail)
+        assertEquals(Colour.PLAIN, state.colour)
     }
 
     private fun amount(setting: Setting) = Amount(0.0, "", setting.range, setting.step)

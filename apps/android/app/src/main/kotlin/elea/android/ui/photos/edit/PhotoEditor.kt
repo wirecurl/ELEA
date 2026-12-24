@@ -154,7 +154,8 @@ internal fun PhotoEditor(
                 DisposableEffect(looks) { onDispose(looks::close) }
                 val presets = retain(library) { NewPresets(create = library.presets::create) }
                 Editor(state, darkroom, looks, presets, labels, edit?.state, edits.isSaving, { back = it }, onClose) {
-                    edits.save(asset.key, state.draft.edit, state.colour)
+                    state.end()
+                    edits.save(asset.key, state.trail)
                 }
             }
 

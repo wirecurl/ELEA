@@ -222,8 +222,9 @@ internal class QueuedChange(
     val correction: Correction? = null,
     val place: QueuedPlace? = null,
     val quarterTurns: Int? = null,
-    /** The settings the one photo gets. */
+    /** The settings the one photo gets, null for those of its file, and the steps that led there. */
     val edit: EditSettings? = null,
+    val steps: String? = null,
 ) {
     /** The change as `POST /api/assets/move` takes it. It has no id, since what is there already just stays. */
     fun move(): JsonObject =
@@ -488,6 +489,7 @@ internal class Changes(
                         place = placeOf(connection, id),
                         quarterTurns = row.intOrNull(8),
                         edit = if (field == Field.PHOTO_EDIT) editOf(connection, id) else null,
+                        steps = if (field == Field.PHOTO_EDIT) stepsOf(connection, id) else null,
                     )
                 }.firstOrNull()
         }
@@ -511,7 +513,8 @@ internal class Changes(
     /**
      * Undoes a [change] the server refused with [code], and says what to tell the user, if anything. The changes after
      * it keep their effect, except those to an album or a person that is gone. When only the [refused] ones of its assets
-     * are in the way, as they are gone, in the trash or not for the album, the change goes again without them.
+     * are in the way, as they are gone, in the trash or not for the album, the change goes again without them. So
+     * does an edit without the steps that led to it, for they are not worth losing it.
      */
     fun refused(
         change: QueuedChange,
@@ -523,6 +526,10 @@ internal class Changes(
         val isWished = change.field == Field.TRASHED && change.value && code == ASSETS_NOT_FOUND
         if (change.isDoneAccordingTo(code) || (isWished && left.isEmpty())) {
             sent(change.id)
+            return null
+        }
+        if (change.steps != null && !saysGone(code)) {
+            database.write { dropSteps(it, change.id) }
             return null
         }
         return database.write { connection ->
@@ -646,7 +653,7 @@ private fun QueuedChange.isDoneAccordingTo(code: String) =
 
 /**
  * Queues a change and answers with the id of its command. The [faces] each come with the person they are after it, and the
- * photos of [edits] with the settings they have then.
+ * photos of [edits] with the settings they have then, to which the [steps] led.
  */
 internal fun insert(
     connection: SQLiteConnection,
@@ -662,6 +669,7 @@ internal fun insert(
     places: List<QueuedPlace> = emptyList(),
     quarterTurns: Int? = null,
     edits: List<Pair<String, EditSettings?>> = emptyList(),
+    steps: String? = null,
 ): String {
     val command = newId()
     connection.run(
@@ -687,8 +695,8 @@ internal fun insert(
     connection.prepare("INSERT INTO change_faces (face_id, change_id, person_id) VALUES (?, ?, ?)").use { insert ->
         faces.forEach { (face, whose) -> insert.again(face, queued, whose) }
     }
-    connection.prepare("INSERT INTO change_edits (asset_id, change_id, settings) VALUES (?, ?, ?)").use { insert ->
-        edits.forEach { (asset, settings) -> insert.again(asset, queued, settings?.text) }
+    connection.prepare("INSERT INTO change_edits VALUES (?, ?, ?, ?)").use { insert ->
+        edits.forEach { (asset, settings) -> insert.again(asset, queued, settings?.text, steps) }
     }
     places.forEach { (face, area, geometry) ->
         connection.run(

@@ -586,6 +586,29 @@ class DatabaseTest {
     }
 
     @Test
+    fun `an edit that waits while a store learns of steps is sent without any`() {
+        val turned = settings(quarterTurns = 1)
+        Database(file, MIGRATIONS.take(16)).use { old ->
+            old.write {
+                it.insertAsset(1, PERSONAL)
+                it.execSQL("INSERT INTO changes (command_id, field, value) VALUES ('c1', 'photo_edit', 1)")
+                it.run("INSERT INTO change_assets VALUES (?, 1)", id(1))
+                it.run("INSERT INTO change_edits VALUES (?, 1, ?)", id(1), turned)
+                it.execSQL("UPDATE sync_state SET cursor = 'end', complete = 1")
+            }
+        }
+        Database(file).use { database ->
+            assertEquals("end", Mirror(database).cursor())
+            val waiting = checkNotNull(Changes(database).next())
+            assertEquals("c1" to null, waiting.commandId to waiting.steps)
+            assertEquals(
+                Json.parseToJsonElement("""{"type":"setPhotoEdit","assetId":"${id(1)}","edit":$turned}"""),
+                waiting.command(),
+            )
+        }
+    }
+
+    @Test
     fun `a store learns of presets without reading everything again`() {
         Database(file, MIGRATIONS.take(15)).use { old ->
             old.write { it.execSQL("UPDATE sync_state SET cursor = 'end', complete = 1") }

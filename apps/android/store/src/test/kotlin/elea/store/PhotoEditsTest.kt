@@ -3,6 +3,8 @@ package elea.store
 import elea.core.Area
 import elea.core.PhotoEdit
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -474,6 +476,52 @@ class PhotoEditsTest {
         assertEquals(0L, leftovers())
         changes.enqueue(undo)
         assertEquals("photo_edit_not_found", changes.refused(next(), "photo_edit_not_found")?.code)
+    }
+
+    private fun stepsOf(command: String) =
+        Json
+            .parseToJsonElement(command)
+            .jsonObject["steps"]
+            ?.jsonArray
+            ?.map { it.toString() }
+
+    @Test
+    fun `an edit tells the steps that led to it, the last of them as it is sent itself`() {
+        val turned = """{"edit":${settings(quarterTurns = 1)},"style":null,"name":null}"""
+        val crop = """{"left":0.0,"top":0.0,"width":0.499,"height":1.0}"""
+        val rounded = """{"edit":${settings(crop = crop)},"name":"Warm"}"""
+        changes.enqueue(set(half).copy(steps = "[$turned,$rounded]"), keys(1))
+        val steps = checkNotNull(stepsOf(command()))
+        assertEquals(listOf(turned, """{"edit":$halfSettings,"name":"Warm"}"""), steps)
+        sent()
+
+        changes.enqueue(set(half, 2), keys(2))
+        assertNull("nothing to tell", stepsOf(command()))
+    }
+
+    @Test
+    fun `an edit back to the file tells its steps, too`() {
+        sync(page(assets = listOf(photo(1, 200 to 300, edit(rendering = 0x900, settings = halfSettings)))))
+        val none = """{"edit":${settings()},"style":null,"name":null}"""
+        changes.enqueue(EditChange.Set(PhotoEdit.NONE, PLAIN, "[$none]"), keys(1))
+        assertNull(asset(1).edit)
+        val file = """"edit":${settings()}"""
+        assertEquals("""{"type":"setPhotoEdit","assetId":"${id(1)}",$file,"steps":[{$file,"name":null}]}""", command())
+    }
+
+    @Test
+    fun `an edit refused with its steps goes again without them`() {
+        val none = """{"edit":${settings()}}"""
+        changes.enqueue(set(half).copy(steps = "[$none,$none]"), keys(1))
+        val first = next()
+        assertNull(changes.refused(first, "invalid_request"))
+        assertEquals("it still shows", half, asset(1).edit?.settings)
+        val again = next()
+        assertEquals(first.commandId, again.commandId)
+        assertNull(stepsOf(again.command().toString()))
+        assertEquals("invalid_request", changes.refused(again, "invalid_request")?.code)
+        assertNull(asset(1).edit)
+        assertEquals(0L, leftovers())
     }
 
     @Test

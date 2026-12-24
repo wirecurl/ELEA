@@ -19,11 +19,10 @@ import androidx.lifecycle.repeatOnLifecycle
 import elea.android.R
 import elea.android.ui.photos.Labels
 import elea.core.ApiException
-import elea.core.PhotoEdit
-import elea.engine.Colour
 import elea.store.EditChange
 import elea.store.Library
 import elea.store.Rendition
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -32,6 +31,7 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** What was done to how photos look. */
 internal enum class Edited {
@@ -82,6 +82,7 @@ private class LibraryEdits(
 internal class PhotoEdits(
     private val store: EditStore,
     private val work: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main),
+    private val desk: CoroutineDispatcher = Dispatchers.Default,
 ) : RetainObserver {
     /** Whether an edit is being saved. */
     var isSaving by mutableStateOf(false)
@@ -101,18 +102,19 @@ internal class PhotoEdits(
         work.launch { change(Edited.RESET, EditChange.Reset, keys)?.let(told::trySend) }
     }
 
-    /** Has the photo with this [key] look as [edit] and [colour] say. That lasts until there is a picture of it. */
+    /** Has the photo with this [key] look as the [trail] shows it. That lasts until there is a picture of it. */
     fun save(
         key: Long,
-        edit: PhotoEdit,
-        colour: Colour,
+        trail: Trail,
     ) {
         if (isSaving) return
         isSaving = true
         work.launch {
             try {
-                val what = if (edit.isLike(PhotoEdit.NONE) && colour == Colour.PLAIN) Edited.RESET else Edited.SAVED
-                val made = change(what, EditChange.Set(edit, colour.text), longArrayOf(key))
+                val (draft, colour) = trail.shown
+                val steps = withContext(desk) { trail.toSend() }
+                val what = if (trail.shown.isOriginal) Edited.RESET else Edited.SAVED
+                val made = change(what, EditChange.Set(draft.edit, colour.text, steps), longArrayOf(key))
                 store.draw(key)
                 made?.let(told::trySend)
             } finally {

@@ -8,6 +8,7 @@ import elea.core.PhotoSize
 import elea.core.photoSizeOf
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -16,6 +17,7 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.encodeToJsonElement
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
@@ -29,6 +31,8 @@ public sealed class EditChange {
     public data class Set(
         val edit: PhotoEdit,
         val colour: String,
+        /** What led there since the edit the photo had, as the server takes it, for its history; null for nothing to tell. */
+        val steps: String? = null,
     ) : EditChange()
 
     /** Turns photos as they are shown clockwise by so many [quarters], on top of the edits they have. */
@@ -485,6 +489,7 @@ internal fun enqueue(
                     assetIds = photos.map { it.asset },
                     quarterTurns = (change as? EditChange.Turn)?.quarters?.mod(4),
                     edits = photos.map { it.asset to it.after },
+                    steps = (change as? EditChange.Set)?.steps,
                 )
             EditUndo.Done(command, photos)
         }
@@ -522,7 +527,12 @@ private fun EditChange.of(before: EditSettings?): EditSettings? =
 private fun EditChange.field(photos: List<EditUndo.Replaced>) =
     when {
         this is EditChange.Turn -> Field.PHOTO_TURN
+
+        // Only an edit can tell its steps, also one that ends at the file as it is.
+        this is EditChange.Set && steps != null -> Field.PHOTO_EDIT
+
         photos.all { it.after == null } -> Field.PHOTO_RESET
+
         else -> Field.PHOTO_EDIT
     }
 
@@ -557,6 +567,36 @@ internal fun editOf(
         .firstOrNull()
         ?.let(EditSettings::of)
 
+/** The steps that go with the queued [change], if any. */
+internal fun stepsOf(
+    connection: SQLiteConnection,
+    change: Long,
+): String? =
+    connection.query("SELECT steps FROM change_edits WHERE change_id = ?", change) { it.textOrNull(0) }.firstOrNull()
+
+/** Has the queued [change] go without its steps. */
+internal fun dropSteps(
+    connection: SQLiteConnection,
+    change: Long,
+): Unit = connection.run("UPDATE change_edits SET steps = NULL WHERE change_id = ?", change)
+
+/** [steps] whose last one is the edit itself, by which the server knows that they belong to it. */
+private fun endingWith(
+    steps: String,
+    edit: JsonObject,
+    style: JsonElement?,
+): JsonArray {
+    val told = Json.parseToJsonElement(steps).jsonArray
+    val name = (told.lastOrNull() as? JsonObject)?.get("name")
+    val last =
+        buildJsonObject {
+            put("edit", edit)
+            style?.let { put("style", it) }
+            name?.let { put("name", it) }
+        }
+    return JsonArray(told.dropLast(1) + last)
+}
+
 /** The queued edit as the command `POST /api/commands` takes. */
 internal fun QueuedChange.editCommand(): JsonObject =
     buildJsonObject {
@@ -564,9 +604,10 @@ internal fun QueuedChange.editCommand(): JsonObject =
             Field.PHOTO_EDIT -> {
                 put("type", "setPhotoEdit")
                 put("assetId", assetIds.single())
-                val (settings, style) = checkNotNull(edit).toSend
+                val (settings, style) = edit.orNone().toSend
                 put("edit", settings)
                 style?.let { put("style", it) }
+                steps?.let { put("steps", endingWith(it, settings, style)) }
             }
 
             Field.PHOTO_UNDO -> {
