@@ -55,6 +55,7 @@ PhotoEditor::PhotoEditor(QObject *parent)
     , m_editor(elea::bridge::new_editor(1, 1))
     , m_state(m_editor->state())
 {
+    connect(&m_darkroom, &Darkroom::developed, this, &PhotoEditor::developed);
 }
 
 qint64 PhotoEditor::key() const
@@ -68,11 +69,11 @@ void PhotoEditor::setKey(qint64 key)
         return;
     m_key = key;
     ++m_generation;
-    m_picture.clear();
     m_original.clear();
     m_problem = PhotoLibrary::Problem::None;
     m_status = m_key < 0 || !m_library ? Status::Closed : Status::Loading;
     m_editor = elea::bridge::new_editor(1, 1);
+    m_darkroom.close();
     emit opened();
     setState();
     if (m_status == Status::Closed)
@@ -97,11 +98,10 @@ void PhotoEditor::setResult(elea::bridge::OpenedEditor opened)
 {
     m_problem = toProblem(opened.error);
     m_status = m_problem == PhotoLibrary::Problem::None ? Status::Ready : Status::Failed;
-    m_developed = opened.developed;
     m_editor = std::move(opened.editor);
     if (m_library && m_status == Status::Ready) {
-        m_picture = m_library->imageSource(m_key, u"uncropped"_s);
         m_original = m_library->imageSource(m_key, u"unedited"_s);
+        m_darkroom.open(m_library, std::move(opened.room), m_editor->light());
     }
     // The photo first, so nothing shows it as it was before.
     setState();
@@ -111,6 +111,7 @@ void PhotoEditor::setResult(elea::bridge::OpenedEditor opened)
 void PhotoEditor::setState()
 {
     m_state = m_editor->state();
+    m_darkroom.setLight(m_editor->light());
     emit changed();
 }
 
@@ -124,19 +125,20 @@ PhotoLibrary::Problem PhotoEditor::problem() const
     return m_problem;
 }
 
-QString PhotoEditor::picture() const
-{
-    return m_picture;
-}
-
 QString PhotoEditor::original() const
 {
     return m_original;
 }
 
-bool PhotoEditor::isDeveloped() const
+bool PhotoEditor::isComplete() const
 {
-    return m_developed;
+    const auto photo = m_darkroom.photo();
+    return !photo || photo->complete;
+}
+
+Darkroom *PhotoEditor::darkroom()
+{
+    return &m_darkroom;
 }
 
 QSizeF PhotoEditor::photo() const

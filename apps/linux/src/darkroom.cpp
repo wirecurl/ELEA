@@ -1,0 +1,144 @@
+#include "darkroom.h"
+
+#include <QThreadPool>
+
+#include <chrono>
+#include <utility>
+
+using namespace std::chrono_literals;
+
+namespace {
+
+// How long nothing may move until a table is made as finely as on the server.
+constexpr auto kRest = 200ms;
+
+template<typename T>
+void drop(void *kept)
+{
+    delete static_cast<T *>(kept);
+}
+
+QImage toImage(elea::bridge::Texels texels)
+{
+    using Values = rust::Vec<float>;
+    const int width = int(texels.width);
+    const int height = int(texels.height);
+    auto *values = new Values(std::move(texels.values));
+    return {reinterpret_cast<const uchar *>(values->data()), width, height, width * qsizetype(4 * sizeof(float)),
+            QImage::Format_RGBA32FPx4_Premultiplied, drop<Values>, values};
+}
+
+QImage picture(const std::shared_ptr<const rust::Box<elea::bridge::Darkroom>> &room)
+{
+    using Room = std::shared_ptr<const rust::Box<elea::bridge::Darkroom>>;
+    const auto &darkroom = **room;
+    const int width = int(darkroom.width());
+    return {darkroom.pixels().data(), width, int(darkroom.height()), width * qsizetype(4), QImage::Format_RGBX8888,
+            drop<Room>, new Room(room)};
+}
+
+} // namespace
+
+Darkroom::Darkroom(QObject *parent)
+    : QObject(parent)
+{
+    m_rest.setSingleShot(true);
+    m_rest.setInterval(kRest);
+    connect(&m_rest, &QTimer::timeout, this, [this] { develop(true); });
+}
+
+void Darkroom::open(PhotoLibrary *library, rust::Box<elea::bridge::Darkroom> room, rust::Box<elea::bridge::Light> light)
+{
+    close();
+    m_library = library;
+    m_room = std::make_shared<const rust::Box<elea::bridge::Darkroom>>(std::move(room));
+    m_light = std::make_shared<const rust::Box<elea::bridge::Light>>(std::move(light));
+    develop(true);
+}
+
+void Darkroom::close()
+{
+    ++m_generation;
+    m_rest.stop();
+    m_room.reset();
+    m_light.reset();
+    m_busy = false;
+    m_stale = false;
+    if (std::exchange(m_photo, nullptr))
+        emit developed();
+}
+
+void Darkroom::setLight(rust::Box<elea::bridge::Light> light)
+{
+    if (!m_room || light->is_same(**m_light))
+        return;
+    m_light = std::make_shared<const rust::Box<elea::bridge::Light>>(std::move(light));
+    m_stale = true;
+    m_rest.start();
+    develop(false);
+}
+
+void Darkroom::setDrawing(bool drawing)
+{
+    if (m_drawing == drawing)
+        return;
+    m_drawing = drawing;
+    if (!m_room)
+        return;
+    m_stale = true;
+    m_rest.start();
+    develop(false);
+}
+
+std::shared_ptr<const DevelopedPhoto> Darkroom::photo() const
+{
+    return m_photo;
+}
+
+void Darkroom::develop(bool fine)
+{
+    if (!m_room || !m_library)
+        return;
+    if (m_busy) {
+        // Comes back once that one is made; the fine one after another rest.
+        if (fine)
+            m_rest.start();
+        return;
+    }
+    m_busy = true;
+    m_stale = false;
+    PhotoLibrary *library = m_library;
+    const elea::bridge::Library *bridge = &library->bridge();
+    QPointer<Darkroom> self(this);
+    library->workers().start([bridge, library, self, room = m_room, light = m_light, fine, drawing = m_drawing,
+                              known = m_photo ? m_photo->lightMap : QImage(), generation = m_generation] {
+        const auto development = bridge->develop(**light, fine);
+        auto photo = std::make_shared<DevelopedPhoto>();
+        photo->complete = development->is_complete();
+        if (drawing) {
+            photo->drawn = toQImage((*room)->drawn(*development));
+        } else {
+            photo->photo = picture(room);
+            photo->table = toImage(development->table());
+            photo->tableSize = int(development->table_size());
+            photo->evenLight = development->even_light();
+            photo->exposure = development->exposure();
+            // The same for as long as the photo is open.
+            photo->lightMap = known;
+            if (photo->evenLight > 0 && known.isNull())
+                photo->lightMap = toImage((*room)->light_map());
+        }
+        // The library outlives its workers; this object may not.
+        QMetaObject::invokeMethod(
+            library, [self, photo, generation] {
+                if (!self || self->m_generation != generation)
+                    return;
+                self->m_busy = false;
+                self->m_photo = photo;
+                emit self->developed();
+                if (self->m_stale)
+                    self->develop(false);
+            },
+            Qt::QueuedConnection);
+    });
+}

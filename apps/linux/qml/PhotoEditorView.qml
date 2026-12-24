@@ -4,12 +4,12 @@ import QtQuick.Controls.Basic
 import QtQuick.Layouts
 import Elea
 
-// Turns and crops a photo on the whole window. The file stays as it is.
+// Edits a photo on the whole window. The file stays as it is.
 FocusScope {
     id: root
 
     property alias editor: draft
-    readonly property bool ready: draft.status === PhotoEditor.Status.Ready && picture.status === Image.Ready
+    readonly property bool ready: draft.status === PhotoEditor.Status.Ready && picture.ready
     // Around the photo, so the handles at its edges can be taken.
     readonly property real margin: 32
 
@@ -194,18 +194,21 @@ FocusScope {
             width: canvas.shown.width * canvas.scaling
             height: canvas.shown.height * canvas.scaling
 
-            Image {
+            PhotoPreview {
                 id: picture
                 objectName: "picture"
                 anchors.centerIn: parent
                 width: draft.photo.width * canvas.scaling
                 height: draft.photo.height * canvas.scaling
                 visible: root.ready && !comparing.on
-                source: draft.picture
+                editor: draft
                 mirror: draft.mirrored
                 rotation: draft.turned
-                asynchronous: true
                 antialiasing: true
+                // Each pixel is developed once, whatever moves.
+                layer.enabled: ready
+                layer.textureSize: pixels
+                layer.smooth: true
             }
             Image {
                 objectName: "original"
@@ -226,15 +229,14 @@ FocusScope {
         BusyIndicator {
             anchors.centerIn: parent
             running: draft.status === PhotoEditor.Status.Loading
-                     || (draft.status === PhotoEditor.Status.Ready && picture.status === Image.Loading)
+                     || (draft.status === PhotoEditor.Status.Ready && !picture.ready)
         }
 
         Label {
             anchors.centerIn: parent
             width: Math.min(420, parent.width - 48)
-            visible: draft.status === PhotoEditor.Status.Failed || picture.status === Image.Error
-            text: draft.status === PhotoEditor.Status.Failed ? Library.describeLive(draft.problem)
-                                                               : qsTr("The photo can’t be shown right now.")
+            visible: draft.status === PhotoEditor.Status.Failed
+            text: visible ? Library.describeLive(draft.problem) : ""
             wrapMode: Text.Wrap
             horizontalAlignment: Text.AlignHCenter
             color: Theme.secondaryText
@@ -262,7 +264,7 @@ FocusScope {
         bottomPadding: 9
         text: !root.ready ? ""
               : [qsTr("%1 × %2 pixels").arg(draft.pixels.width).arg(draft.pixels.height),
-                 draft.developed ? "" : qsTr("The look of this photo cannot be loaded, so its light and colour are not shown here.")]
+                 draft.complete ? "" : qsTr("The look of this photo cannot be loaded, so it is not shown here.")]
                 .filter(part => part !== "").join("  ·  ")
         wrapMode: Text.Wrap
         horizontalAlignment: Text.AlignHCenter

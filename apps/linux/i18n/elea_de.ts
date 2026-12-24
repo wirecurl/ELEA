@@ -1531,6 +1531,10 @@
         <translation>Zurück zum Original</translation>
     </message>
     <message>
+        <source>The look of this photo cannot be loaded, so it is not shown here.</source>
+        <translation>Der Look dieses Fotos lässt sich nicht laden, darum erscheint er hier nicht.</translation>
+    </message>
+    <message>
         <source>Save</source>
         <translation>Speichern</translation>
     </message>
@@ -1539,20 +1543,12 @@
         <translation>Speichern (%1)</translation>
     </message>
     <message>
-        <source>The photo can’t be shown right now.</source>
-        <translation>Das Foto lässt sich gerade nicht zeigen.</translation>
-    </message>
-    <message>
         <source>Original</source>
         <translation>Original</translation>
     </message>
     <message>
         <source>%1 × %2 pixels</source>
         <translation>%1 × %2 Pixel</translation>
-    </message>
-    <message>
-        <source>The look of this photo cannot be loaded, so its light and colour are not shown here.</source>
-        <translation>Der Look dieses Fotos lässt sich nicht laden, darum erscheinen Licht und Farbe hier nicht.</translation>
     </message>
     <message>
         <source>Discard your changes?</source>

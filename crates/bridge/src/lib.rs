@@ -274,6 +274,37 @@ mod ffi {
         SixteenToNine,
     }
 
+    /// A number of light and colour. Those of a range and of a tone go with an index: the ranges in the order of their
+    /// hues from red, the tones as dark, middle, light and all.
+    enum LightSetting {
+        Exposure,
+        Contrast,
+        Highlights,
+        Shadows,
+        Whites,
+        Blacks,
+        EvenLight,
+        Temperature,
+        Tint,
+        Vibrance,
+        Saturation,
+        RangeHue,
+        RangeSaturation,
+        RangeLuminance,
+        ToneHue,
+        ToneSaturation,
+        ToneLuminance,
+        Balance,
+        Blending,
+    }
+
+    /// How far a setting goes and where it changes nothing.
+    struct Limits {
+        least: f64,
+        greatest: f64,
+        neutral: f64,
+    }
+
     /// What an editor shows. The crop is in pixels of the photo after its quarter turns, as the frame is.
     struct EditorState {
         /// Of the photo as displayed.
@@ -294,7 +325,7 @@ mod ffi {
         ratio: CropRatio,
         upright: bool,
         has_orientation: bool,
-        /// Whether it neither turns nor crops.
+        /// Whether the photo shows as its file is.
         plain: bool,
         /// Whether closing would lose something.
         unsaved: bool,
@@ -302,13 +333,19 @@ mod ffi {
         can_redo: bool,
     }
 
-    /// `editor` and `developed`, whether its picture shows the light and colour of the photo, are meaningful only when
-    /// `error` is `None`.
+    /// `editor` and `room` are meaningful only when `error` is `None`.
     struct OpenedEditor {
         error: ErrorKind,
         message: String,
         editor: Box<Editor>,
-        developed: bool,
+        room: Box<Darkroom>,
+    }
+
+    /// Texels of four numbers, row by row.
+    struct Texels {
+        width: u32,
+        height: u32,
+        values: Vec<f32>,
     }
 
     /// Whether the server looks for faces, whether the user may change that, and how many suggestions wait for an
@@ -698,8 +735,14 @@ mod ffi {
 
     extern "Rust" {
         type Library;
-        /// One photo being turned and cropped, with every step since it was opened.
+        /// One photo being edited, with every step since it was opened.
         type Editor;
+        /// The light and colour an editor has at a moment.
+        type Light;
+        /// The picture a photo is edited on, without its edit.
+        type Darkroom;
+        /// Light and colour, ready for any photo to be drawn with.
+        type Development;
 
         fn open_library(data: &str, cache: &str, sink: UniquePtr<EventSink>) -> Result<Box<Library>>;
         fn account(self: &Library) -> Account;
@@ -802,8 +845,36 @@ mod ffi {
         fn drag(self: &mut Editor, side_x: i8, side_y: i8, x: f64, y: f64);
         /// The end of a drag or of a key press.
         fn settle(self: &mut Editor);
-        /// Takes turn and crop away.
+        /// Shows the photo as its file is.
         fn reset(self: &mut Editor);
+        fn limits(setting: LightSetting) -> Limits;
+        fn amount(self: &Editor, setting: LightSetting, index: u8) -> f64;
+        /// As far towards `value` as the setting goes.
+        fn set_amount(self: &mut Editor, setting: LightSetting, index: u8, value: f64);
+        fn light(self: &Editor) -> Box<Light>;
+        fn is_same(self: &Light, other: &Light) -> bool;
+        /// Coarsely unless `fine`, which takes several times as long. Blocks on the network for an imported look.
+        fn develop(self: &Library, light: &Light, fine: bool) -> Box<Development>;
+        /// Whether the look of the light and colour is in it; otherwise all else is.
+        fn is_complete(self: &Development) -> bool;
+        /// How far light is evened out, 0 to 1.
+        fn even_light(self: &Development) -> f32;
+        /// In stops.
+        fn exposure(self: &Development) -> f32;
+        /// How many samples the table has along each side.
+        fn table_size(self: &Development) -> u32;
+        /// The shaper of the table and then its samples, red changing first and blue last.
+        fn table(self: &Development) -> Texels;
+        /// For a picture from elsewhere; a single black pixel when it has not that many `pixels`.
+        fn new_darkroom(width: u32, height: u32, pixels: Vec<u8>) -> Box<Darkroom>;
+        fn width(self: &Darkroom) -> u32;
+        fn height(self: &Darkroom) -> u32;
+        /// RGBA with 8 bits per channel and no padding between rows.
+        fn pixels(self: &Darkroom) -> &[u8];
+        /// What is where in the photo, for evening out its light. The first call takes a while.
+        fn light_map(self: &Darkroom) -> Texels;
+        /// The photo in light and colour, no larger than is quick without a graphics card.
+        fn drawn(self: &Darkroom, development: &Development) -> Image;
         fn undo(self: &mut Editor);
         fn redo(self: &mut Editor);
         /// Whether there is something to send: a change, or an edit to have drawn once more.
@@ -889,8 +960,6 @@ mod ffi {
         fn original(self: &Library, key: i64) -> Result<Image>;
         /// The file a photo came with an edit of, as it was taken.
         fn untouched(self: &Library, key: i64) -> Result<File>;
-        /// A photo with its light and colour, but neither turned nor cropped.
-        fn uncropped(self: &Library, key: i64) -> Result<Image>;
     }
 }
 
@@ -903,6 +972,12 @@ unsafe impl Sync for ffi::EventSink {}
 pub struct Library(elea_library::Library);
 
 pub struct Editor(elea_library::Editor);
+
+pub struct Light(elea_library::Adjustments);
+
+pub struct Darkroom(elea_library::Darkroom);
+
+pub struct Development(elea_library::Development);
 
 fn open_library(data: &str, cache: &str, sink: cxx::UniquePtr<ffi::EventSink>) -> elea_library::Result<Box<Library>> {
     let paths = elea_library::Paths { data: PathBuf::from(data), cache: PathBuf::from(cache) };
@@ -1190,19 +1265,18 @@ impl Library {
     }
 
     fn open_editor(&self, key: i64) -> ffi::OpenedEditor {
-        let opened = self.0.editor(key).and_then(|editor| Ok((editor, self.0.can_develop(key)?)));
-        match opened {
-            Ok((editor, developed)) => ffi::OpenedEditor {
+        match self.0.editor(key).and_then(|editor| Ok((editor, self.0.darkroom(key)?))) {
+            Ok((editor, room)) => ffi::OpenedEditor {
                 error: ffi::ErrorKind::None,
                 message: String::new(),
                 editor: Box::new(Editor(editor)),
-                developed,
+                room: Box::new(Darkroom(room)),
             },
             Err(error) => ffi::OpenedEditor {
                 error: error_kind(error.kind()),
                 message: error.to_string(),
                 editor: new_editor(1, 1),
-                developed: false,
+                room: new_darkroom(0, 0, Vec::new()),
             },
         }
     }
@@ -1226,8 +1300,8 @@ impl Library {
         Ok(ffi::File { bytes, mime_type })
     }
 
-    fn uncropped(&self, key: i64) -> elea_library::Result<ffi::Image> {
-        self.0.uncropped(key).map(image)
+    fn develop(&self, light: &Light, fine: bool) -> Box<Development> {
+        Box::new(Development(self.0.development(&light.0, fine)))
     }
 
     fn places(&self, german: bool) -> elea_library::Result<Vec<ffi::PlaceSummary>> {
@@ -1637,8 +1711,127 @@ impl Editor {
         self.0.redo();
     }
 
+    fn amount(&self, setting: ffi::LightSetting, index: u8) -> f64 {
+        self.0.amount(of_index(setting, index))
+    }
+
+    fn set_amount(&mut self, setting: ffi::LightSetting, index: u8, value: f64) {
+        self.0.set_amount(of_index(setting, index), value);
+    }
+
+    fn light(&self) -> Box<Light> {
+        Box::new(Light(self.0.adjustments().clone()))
+    }
+
     fn is_worth_saving(&self) -> bool {
         self.0.is_worth_saving()
+    }
+}
+
+fn limits(setting: ffi::LightSetting) -> ffi::Limits {
+    let setting = of_index(setting, 0);
+    let (least, greatest) = setting.limits();
+    ffi::Limits { least, greatest, neutral: setting.neutral() }
+}
+
+fn of_index(setting: ffi::LightSetting, index: u8) -> elea_library::Setting {
+    use elea_library::{ColorPart, Setting};
+    let index = index.into();
+    match setting {
+        ffi::LightSetting::Contrast => Setting::Contrast,
+        ffi::LightSetting::Highlights => Setting::Highlights,
+        ffi::LightSetting::Shadows => Setting::Shadows,
+        ffi::LightSetting::Whites => Setting::Whites,
+        ffi::LightSetting::Blacks => Setting::Blacks,
+        ffi::LightSetting::EvenLight => Setting::EvenLight,
+        ffi::LightSetting::Temperature => Setting::Temperature,
+        ffi::LightSetting::Tint => Setting::Tint,
+        ffi::LightSetting::Vibrance => Setting::Vibrance,
+        ffi::LightSetting::Saturation => Setting::Saturation,
+        ffi::LightSetting::RangeHue => Setting::Range(index, ColorPart::Hue),
+        ffi::LightSetting::RangeSaturation => Setting::Range(index, ColorPart::Saturation),
+        ffi::LightSetting::RangeLuminance => Setting::Range(index, ColorPart::Luminance),
+        ffi::LightSetting::ToneHue => Setting::Tone(index, ColorPart::Hue),
+        ffi::LightSetting::ToneSaturation => Setting::Tone(index, ColorPart::Saturation),
+        ffi::LightSetting::ToneLuminance => Setting::Tone(index, ColorPart::Luminance),
+        ffi::LightSetting::Balance => Setting::Balance,
+        ffi::LightSetting::Blending => Setting::Blending,
+        // C++ sees an enum of numbers, so any may come; exposure is the first of them.
+        _ => Setting::Exposure,
+    }
+}
+
+/// How many texels a row of a table has.
+const TABLE_ROW: usize = 512;
+
+fn new_darkroom(width: u32, height: u32, pixels: Vec<u8>) -> Box<Darkroom> {
+    let is_whole = !pixels.is_empty() && u64::from(width) * u64::from(height) * 4 == pixels.len() as u64;
+    let picture = if is_whole {
+        elea_library::Image { width, height, pixels }
+    } else {
+        elea_library::Image { width: 1, height: 1, pixels: vec![0, 0, 0, 255] }
+    };
+    Box::new(Darkroom(elea_library::Darkroom::new(picture)))
+}
+
+#[expect(clippy::cast_possible_truncation, reason = "sides of tables and maps, all small")]
+fn texels(width: usize, texels: impl Iterator<Item = [f32; 3]>) -> ffi::Texels {
+    let mut values: Vec<f32> = texels.flat_map(|[red, green, blue]| [red, green, blue, 1.0]).collect();
+    let height = (values.len() / 4).div_ceil(width);
+    values.resize(width * height * 4, 0.0);
+    ffi::Texels { width: width as u32, height: height as u32, values }
+}
+
+impl Darkroom {
+    fn width(&self) -> u32 {
+        self.0.picture().width
+    }
+
+    fn height(&self) -> u32 {
+        self.0.picture().height
+    }
+
+    fn pixels(&self) -> &[u8] {
+        &self.0.picture().pixels
+    }
+
+    fn light_map(&self) -> ffi::Texels {
+        let map = self.0.map();
+        texels(map.size().0, map.cells().iter().copied())
+    }
+
+    fn drawn(&self, development: &Development) -> ffi::Image {
+        image(self.0.drawn(&development.0))
+    }
+}
+
+impl Light {
+    fn is_same(&self, other: &Self) -> bool {
+        self.0 == other.0
+    }
+}
+
+#[expect(clippy::cast_possible_truncation, reason = "a graphics card counts in f32, and a table is small")]
+impl Development {
+    fn is_complete(&self) -> bool {
+        self.0.complete
+    }
+
+    fn even_light(&self) -> f32 {
+        self.0.even_light() as f32
+    }
+
+    fn exposure(&self) -> f32 {
+        self.0.exposure() as f32
+    }
+
+    fn table_size(&self) -> u32 {
+        self.0.lut().size() as u32
+    }
+
+    fn table(&self) -> ffi::Texels {
+        let shaper = self.0.lut().shaper().iter().map(|place| [*place as f32; 3]);
+        texels(TABLE_ROW, shaper.chain(self.0.lut().values().iter().copied()))
     }
 }
 

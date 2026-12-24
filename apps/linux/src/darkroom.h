@@ -1,0 +1,65 @@
+#pragma once
+
+#include "photolibrary.h"
+
+#include <QImage>
+#include <QObject>
+#include <QPointer>
+#include <QTimer>
+
+#include <memory>
+
+// What light and colour make of a photo, for a PhotoPreview. The images share their pixels with whoever has them.
+struct DevelopedPhoto
+{
+    // The photo without its edit.
+    QImage photo;
+    // Four numbers a texel: the shaper of the table and then its samples, as Development::table has them.
+    QImage table;
+    int tableSize = 0;
+    // 0 to 1, and in stops.
+    float evenLight = 0;
+    float exposure = 0;
+    // As Darkroom::light_map has it; null when light is not evened out.
+    QImage lightMap;
+    // The photo in its light and colour in place of all that, when it is drawn without the graphics card.
+    QImage drawn;
+    // Whether the look is in it, which may be out of reach.
+    bool complete = true;
+};
+
+// Develops one photo on the workers while its light and colour change: coarsely at once, finely as soon as they rest.
+// What changed while one was made is skipped but for the last.
+class Darkroom : public QObject
+{
+    Q_OBJECT
+
+public:
+    explicit Darkroom(QObject *parent = nullptr);
+
+    void open(PhotoLibrary *library, rust::Box<elea::bridge::Darkroom> room, rust::Box<elea::bridge::Light> light);
+    void close();
+    void setLight(rust::Box<elea::bridge::Light> light);
+    // Whether photos are drawn here instead of on the graphics card.
+    void setDrawing(bool drawing);
+    // Null until the photo was developed once.
+    std::shared_ptr<const DevelopedPhoto> photo() const;
+
+signals:
+    void developed();
+
+private:
+    void develop(bool fine);
+
+    QPointer<PhotoLibrary> m_library;
+    // Skips what was made of a photo that was closed since.
+    quint64 m_generation = 0;
+    std::shared_ptr<const rust::Box<elea::bridge::Darkroom>> m_room;
+    std::shared_ptr<const rust::Box<elea::bridge::Light>> m_light;
+    bool m_drawing = false;
+    bool m_busy = false;
+    // Whether something changed since the last one was begun.
+    bool m_stale = false;
+    QTimer m_rest;
+    std::shared_ptr<const DevelopedPhoto> m_photo;
+};

@@ -2,6 +2,7 @@
 //! change; until the server has drawn it, the photo is drawn here.
 
 mod colour;
+mod darkroom;
 mod draft;
 mod draw;
 mod editor;
@@ -15,6 +16,7 @@ use elea_immich::MediaSize;
 use elea_protocol::Adjustments;
 
 pub use colour::{Channel, ColorPart, Section, Setting};
+pub use darkroom::{Darkroom, Development};
 pub use draft::{Grip, Ratio, Rect};
 pub use editor::{CopiedColour, Editor, EditorState};
 pub(crate) use picture::{Edits, Picture, file_size};
@@ -48,9 +50,12 @@ pub struct Originals {
     pub corners: [(f64, f64); 3],
 }
 
-/// The table of the light and colour a picture was drawn with last.
+/// The table of the light and colour a picture was drawn with last, and that of the last imported look by its hash.
 #[derive(Debug, Default)]
-pub(crate) struct Developed(Option<(Adjustments, Arc<Lut>)>);
+pub(crate) struct Developed {
+    lut: Option<(Adjustments, Arc<Lut>)>,
+    look: Option<(String, Arc<Cube>)>,
+}
 
 impl Library {
     /// Turns photos clockwise by quarters, as they are shown. Videos are left out; alone they are refused with
@@ -101,11 +106,19 @@ impl Library {
         Ok(Editor::new(size, photo.edits.shown, summary.status == EditStatus::Failed))
     }
 
-    /// Whether the light and colour of a photo can be shown; an imported look has to be fetched. Blocks; call it from a
-    /// worker thread.
-    pub fn can_develop(&self, key: i64) -> Result<bool> {
-        let photo = self.photo_source(key)?;
-        Ok(photo.edits.shown.is_none_or(|edit| self.lut(&edit.adjustments()).is_some()))
+    /// The picture to edit a photo on. Blocks; call it from a worker thread.
+    pub fn darkroom(&self, key: i64) -> Result<Darkroom> {
+        Ok(Darkroom::new(self.original(key)?))
+    }
+
+    /// What light and colour make of any photo, coarsely unless `fine`, which takes several times as long. An imported
+    /// look has to be fetched. Blocks; call it from a worker thread.
+    #[must_use]
+    pub fn development(&self, adjustments: &Adjustments, fine: bool) -> Development {
+        let lut = |adjustments: &Adjustments| {
+            if fine { self.lut(adjustments) } else { self.new_lut(adjustments, COARSE).map(Arc::new) }
+        };
+        Development::new(adjustments, lut)
     }
 
     /// The photo without its edit. Blocks; call it from a worker thread.
@@ -138,14 +151,6 @@ impl Library {
         let bytes = self.inner.runtime.block_on(client.file(elea_id(&photo.id)?, elea_id(&file)?));
         let bytes = self.inner.noting(client, bytes)?;
         Ok((self.keep_media(&session, MediaKind::Original, &file, None, bytes)?, mime_type))
-    }
-
-    /// The photo with its light and colour, but neither turned nor cropped. Blocks; call it from a worker thread.
-    pub fn uncropped(&self, key: i64) -> Result<Image> {
-        let photo = self.photo_source(key)?;
-        let mut picture = self.file_picture(&photo, ImageSize::Full)?;
-        self.develop(&mut picture, photo.edits.shown.as_ref());
-        Ok(picture)
     }
 
     /// The photo as it is shown.
@@ -234,31 +239,42 @@ impl Library {
         if adjustments != Adjustments::default()
             && let Some(lut) = self.lut(&adjustments)
         {
-            draw::develop(picture, &adjustments, &lut);
+            draw::develop(picture, &adjustments, &lut, draw::of_itself);
         }
     }
 
     /// `None` when a look is unknown here or cannot be fetched.
     fn lut(&self, adjustments: &Adjustments) -> Option<Arc<Lut>> {
-        if let Some((known, lut)) = &lock(&self.inner.developed).0
+        if let Some((known, lut)) = &lock(&self.inner.developed).lut
             && known == adjustments
         {
             return Some(Arc::clone(lut));
         }
-        let table = match adjustments.look.as_ref().and_then(|look| look.lut.as_ref()) {
-            Some(sha256) => Some(Arc::new(self.look(sha256)?)),
-            None => None,
-        };
-        let lut = Arc::new(draw::lut(adjustments, table)?);
-        lock(&self.inner.developed).0 = Some((adjustments.clone(), Arc::clone(&lut)));
+        let lut = Arc::new(self.new_lut(adjustments, Lut::SIZE)?);
+        lock(&self.inner.developed).lut = Some((adjustments.clone(), Arc::clone(&lut)));
         Some(lut)
     }
 
+    fn new_lut(&self, adjustments: &Adjustments, size: usize) -> Option<Lut> {
+        let look = match adjustments.look.as_ref().and_then(|look| look.lut.as_ref()) {
+            Some(sha256) => Some(self.look(sha256)?),
+            None => None,
+        };
+        draw::lut(adjustments, look, size)
+    }
+
     /// The table of an imported look.
-    fn look(&self, sha256: &str) -> Option<Cube> {
+    fn look(&self, sha256: &str) -> Option<Arc<Cube>> {
+        if let Some((known, look)) = &lock(&self.inner.developed).look
+            && known == sha256
+        {
+            return Some(Arc::clone(look));
+        }
         let Backend::Elea(client) = self.backend().ok()? else { return None };
         let fetched = self.inner.runtime.block_on(client.look(sha256));
-        Cube::from_bytes(&self.inner.noting(&client, fetched).ok()?)
+        let look = Arc::new(Cube::from_bytes(&self.inner.noting(&client, fetched).ok()?)?);
+        lock(&self.inner.developed).look = Some((sha256.to_owned(), Arc::clone(&look)));
+        Some(look)
     }
 
     fn edit(
@@ -278,6 +294,9 @@ impl Library {
         })
     }
 }
+
+/// The size of a table while a slider moves.
+const COARSE: usize = 33;
 
 /// The most pixels a side has where the server's picture may have more.
 fn bound(size: ImageSize) -> Option<u32> {

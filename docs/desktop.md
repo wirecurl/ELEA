@@ -253,10 +253,12 @@ shows the original. The file never changes.
 - **What it draws from.** An edit that only turns the server's picture turns that; any other is drawn from the preview
   of the photo without its edit, with light and colour as they are set. Previews of either kind come from the cache,
   else from the server. Frames around faces can be drawn once the server's picture is there.
-- **Light and colour** stay as they are when a photo is turned or cropped, down to settings this version does not know.
-  The style that made them is kept in the store beside them, since a change by hand belongs to what is under it.
-  The editor shows them; when the table of a look cannot be loaded, it says that they are missing. What a newer version
-  of Elea set beyond light and colour can be turned and taken back, but not opened in the editor.
+- **Light and colour** are developed as on the server, by the crate they share. The editor draws them on the graphics
+  card, from a table of all colours and a map of the light; without one, or without OpenGL 3, the workers draw a smaller
+  picture. A test compares the picture of the shader with that of the crate.
+- **What it does not know stays.** Turning or cropping keeps light, colour and the style that made them, down to
+  settings of a newer version. What a newer version set beyond them can be turned and taken back, but not opened in the
+  editor. When the table of a look cannot be loaded, the editor shows everything else and says so.
 - **One command.** The editor saves once, with every step since it was opened, and closes. For a photo somebody put in
   the trash meanwhile it says so and stays open with everything in it. Leaving with changes asks first.
 - **Undo** follows every edit, for as long as the message shows. What somebody else changed since stays.

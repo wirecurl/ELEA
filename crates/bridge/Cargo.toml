@@ -25,3 +25,5 @@ unsafe_code = "allow"
 pedantic = { level = "warn", priority = -1 }
 module_name_repetitions = "allow"
 missing_errors_doc = "allow"
+# The only way Rust types get to C++.
+unnecessary_box_returns = "allow"

@@ -6,7 +6,7 @@ set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
-find_package(Qt6 6.9 REQUIRED COMPONENTS Location Multimedia Network Positioning Quick QuickControls2 ShaderTools Test)
+find_package(Qt6 6.9 REQUIRED COMPONENTS Location Multimedia Network OpenGL Positioning Quick QuickControls2 ShaderTools Test)
 find_package(Qt6 6.9 QUIET COMPONENTS LinguistTools)
 find_package(ICU REQUIRED COMPONENTS i18n uc)
 qt_standard_project_setup(REQUIRES 6.9 I18N_SOURCE_LANGUAGE en I18N_TRANSLATED_LANGUAGES de)
@@ -41,6 +41,7 @@ qt_add_qml_module(eleaui
         src/contentsearch.cpp src/contentsearch.h
         src/corrections.cpp src/corrections.h
         src/countries.cpp src/countries.h
+        src/darkroom.cpp src/darkroom.h
         src/datetexts.cpp src/datetexts.h
         src/exporter.cpp src/exporter.h
         src/faceframes.cpp src/faceframes.h
@@ -52,6 +53,7 @@ qt_add_qml_module(eleaui
         src/people.cpp src/people.h
         src/photoeditor.cpp src/photoeditor.h
         src/photolibrary.cpp src/photolibrary.h
+        src/photopreview.cpp src/photopreview.h
         src/placeclusters.cpp src/placeclusters.h
         src/placesearch.cpp src/placesearch.h
         src/scrollmotion.cpp src/scrollmotion.h
@@ -158,6 +160,13 @@ qt_add_qml_module(eleaui
 qt_add_shaders(eleaui "shaders"
     PREFIX "/"
     FILES shaders/frost.frag shaders/ambient.frag shaders/rounded.frag
+)
+# These look numbers up in tables, which older dialects cannot. They belong to a material of the scene graph.
+qt_add_shaders(eleaui "tables"
+    BATCHABLE
+    PREFIX "/"
+    GLSL "300es,330"
+    FILES shaders/develop.vert shaders/develop.frag
 )
 
 set(ELEA_WARNINGS -Wall -Wextra -Wpedantic -Werror)

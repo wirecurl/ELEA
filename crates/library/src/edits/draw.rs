@@ -1,8 +1,9 @@
 //! Drawing an edit here, by the definition of [`PhotoEdit`], for the time until the server has drawn it.
 
+use std::borrow::Cow;
 use std::sync::Arc;
 
-use elea_color::{Cube, Develop, EvenLight, Lut, Space, Survey};
+use elea_color::{Cube, Develop, EvenLight, LightMap, Lut, Space, Survey};
 use elea_protocol::{Adjustments, PhotoEdit};
 use image::{Rgba, RgbaImage, imageops};
 
@@ -40,27 +41,47 @@ pub(crate) fn cropped(picture: Image, edit: &PhotoEdit) -> Result<Image> {
     })))
 }
 
-/// What settings of light and colour do; `None` with a look this version does not have. `look` is the table of an
-/// imported one.
-pub(crate) fn lut(adjustments: &Adjustments, look: Option<Arc<Cube>>) -> Option<Lut> {
+/// What settings of light and colour do, sampled `size` times along each side; `None` with a look this version does not
+/// have. `look` is the table of an imported one.
+pub(crate) fn lut(adjustments: &Adjustments, look: Option<Arc<Cube>>, size: usize) -> Option<Lut> {
     let develop = Develop::new(adjustments, look).ok()?;
-    Some(Lut::new(&develop, Space::Srgb, Lut::SIZE))
+    Some(Lut::new(&develop, Space::Srgb, size))
 }
 
-/// Changes light and colour, which `lut` is the table of. With even light the picture has to show the whole photo.
-pub(crate) fn develop(picture: &mut Image, adjustments: &Adjustments, lut: &Lut) {
-    let mut colors: Vec<u8> = picture.pixels.as_chunks::<4>().0.iter().flat_map(|[r, g, b, _]| [*r, *g, *b]).collect();
+/// What is where in a whole photo, to even out its light by.
+pub(crate) fn light_map(picture: &Image) -> LightMap {
+    let mut survey = Survey::new((picture.width, picture.height), Space::Srgb);
+    survey.add_8(&colors(picture));
+    survey.map()
+}
+
+/// Changes light and colour, which `lut` is the table of. With even light the picture has to show the whole photo, which
+/// `map` is of.
+pub(crate) fn develop<'a>(
+    picture: &mut Image,
+    adjustments: &Adjustments,
+    lut: &Lut,
+    map: impl FnOnce(&Image) -> Cow<'a, LightMap>,
+) {
+    let mut colors = colors(picture);
     if adjustments.even_light == 0.0 {
         lut.apply_8(&mut colors);
     } else {
-        let full = (picture.width, picture.height);
-        let mut survey = Survey::new(full, Space::Srgb);
-        survey.add_8(&colors);
-        EvenLight::new(adjustments, Space::Srgb, lut, &survey.map(), full).apply_8(&mut colors, 0);
+        let (map, full) = (map(picture), (picture.width, picture.height));
+        EvenLight::new(adjustments, Space::Srgb, lut, &map, full).apply_8(&mut colors, 0);
     }
     for (pixel, color) in picture.pixels.as_chunks_mut::<4>().0.iter_mut().zip(colors.as_chunks::<3>().0) {
         pixel[..3].copy_from_slice(color);
     }
+}
+
+fn colors(picture: &Image) -> Vec<u8> {
+    picture.pixels.as_chunks::<4>().0.iter().flat_map(|[r, g, b, _]| [*r, *g, *b]).collect()
+}
+
+/// For [`develop`], of a photo that is drawn once.
+pub(crate) fn of_itself<'a>(picture: &Image) -> Cow<'a, LightMap> {
+    Cow::Owned(light_map(picture))
 }
 
 /// The bicubic mean of the pixels around a point, where whole numbers are the centres of pixels. Those at the edge
@@ -175,18 +196,18 @@ mod tests {
         let mut picture = chart(40, 40);
         let before = picture.clone();
         let brighter = Adjustments { exposure: 1.0, ..Adjustments::default() };
-        develop(&mut picture, &brighter, &lut(&brighter, None).expect("no look"));
+        develop(&mut picture, &brighter, &lut(&brighter, None, 33).expect("no look"), of_itself);
         assert_eq!((picture.width, picture.height, picture.pixels.len()), (40, 40, before.pixels.len()));
         assert!(picture.pixels[0..4] == [0, 0, 0, 255] && picture.pixels[4 * 20] > before.pixels[4 * 20]);
 
         let mut evened = before.clone();
         let even = Adjustments { even_light: 100.0, ..Adjustments::default() };
-        develop(&mut evened, &even, &lut(&even, None).expect("no look"));
+        develop(&mut evened, &even, &lut(&even, None, 33).expect("no look"), of_itself);
         let light = |picture: &Image| picture.pixels.as_chunks::<4>().0[5 * 40 + 5];
         assert!(light(&evened)[0] > light(&before)[0] && light(&evened)[3] == 255);
 
         let look = elea_protocol::Look { name: "Gone".to_owned(), lut: Some("0".repeat(64)), strength: 100.0 };
         let unknown = Adjustments { look: Some(look), ..Adjustments::default() };
-        assert!(lut(&unknown, None).is_none());
+        assert!(lut(&unknown, None, 33).is_none());
     }
 }

@@ -37,6 +37,25 @@ impl Lut {
         Self { size, shaper, values }
     }
 
+    /// How many samples there are along each side.
+    #[must_use]
+    pub fn size(&self) -> usize {
+        self.size
+    }
+
+    /// The places along a side of channels at equal distances from 0 to 1, for drawing on a graphics card; between them
+    /// they are mixed.
+    #[must_use]
+    pub fn shaper(&self) -> &[f64] {
+        &self.shaper
+    }
+
+    /// The samples, red changing first and blue last.
+    #[must_use]
+    pub fn values(&self) -> &[[f32; 3]] {
+        &self.values
+    }
+
     /// Where a channel, 0 to 1, lies along a side, 0 to 1.
     #[must_use]
     pub fn shape(&self, channel: f64) -> f64 {

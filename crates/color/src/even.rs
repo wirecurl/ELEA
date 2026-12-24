@@ -184,6 +184,18 @@ fn covered(pixel: usize, of: usize, cells: usize) -> [(usize, f32); 2] {
 }
 
 impl LightMap {
+    /// How many cells there are across and down.
+    #[must_use]
+    pub fn size(&self) -> (usize, usize) {
+        (self.width, self.height)
+    }
+
+    /// The cells row by row, for drawing on a graphics card.
+    #[must_use]
+    pub fn cells(&self) -> &[[f32; 3]] {
+        &self.cells
+    }
+
     /// Of the light of its cells, in stops from middle grey.
     fn of(lights: &[f32], (width, height): (usize, usize)) -> Self {
         let radius = (width.max(height) / AREA).max(2);

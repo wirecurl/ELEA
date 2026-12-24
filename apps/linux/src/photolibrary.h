@@ -212,9 +212,9 @@ public:
     // signOutFailed.
     Q_INVOKABLE void signOut();
     Q_INVOKABLE void refresh();
-    // Where an Image shows an asset from, in size small, regular, large or full, or from before it was edited: unedited,
-    // untouched or uncropped, as AssetImageProvider has them; empty for the key -1. It changes with the picture, as when
-    // the photo is edited, but only once it is asked for again.
+    // Where an Image shows an asset from, in size small, regular, large or full, or from before it was edited: unedited
+    // or untouched, as AssetImageProvider has them; empty for the key -1. It changes with the picture, as when the photo
+    // is edited, but only once it is asked for again.
     Q_INVOKABLE QString imageSource(qint64 key, const QString &size) const;
     // The same for the picture of a face, or of a person on Immich; empty for none.
     Q_INVOKABLE QString faceSource(const QString &id) const;

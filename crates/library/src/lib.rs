@@ -36,12 +36,12 @@ pub use account::Secrets;
 #[cfg(target_os = "linux")]
 pub use account::SystemSecrets;
 pub use edits::{
-    Channel, ColorPart, CopiedColour, EditStatus, EditSummary, Edited, Editor, EditorState, Grip, Originals, Ratio,
-    Rect, Section, Setting,
+    Channel, ColorPart, CopiedColour, Darkroom, Development, EditStatus, EditSummary, Edited, Editor, EditorState,
+    Grip, Originals, Ratio, Rect, Section, Setting,
 };
 pub use elea::browser::BrowserPages;
 pub use elea_immich::{AssetDetails, Location};
-pub use elea_protocol::{FacePlace, PlaceNames};
+pub use elea_protocol::{Adjustments, FacePlace, PlaceNames};
 pub use error::{Error, ErrorKind, Result};
 pub use model::{
     Account, AlbumSummary, Alert, AlertSubject, AlikePeople, AssetOrigin, AssetRow, CaptureTimes, CityNames, Corrected,

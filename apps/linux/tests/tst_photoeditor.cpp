@@ -18,14 +18,20 @@ using namespace Qt::StringLiterals;
 
 namespace {
 
-elea::bridge::OpenedEditor photo(quint32 width, quint32 height, bool developed = true)
+// A grey photo, whose picture is as large.
+elea::bridge::OpenedEditor photo(quint32 width, quint32 height)
 {
-    return {elea::bridge::ErrorKind::None, {}, elea::bridge::new_editor(width, height), developed};
+    rust::Vec<std::uint8_t> pixels;
+    pixels.reserve(size_t(width) * height * 4);
+    for (size_t pixel = 0; pixel < size_t(width) * height * 4; ++pixel)
+        pixels.push_back(pixel % 4 == 3 ? 255 : 128);
+    return {elea::bridge::ErrorKind::None, {}, elea::bridge::new_editor(width, height),
+            elea::bridge::new_darkroom(width, height, std::move(pixels))};
 }
 
 elea::bridge::OpenedEditor refusal(elea::bridge::ErrorKind error)
 {
-    return {error, {}, elea::bridge::new_editor(1, 1), false};
+    return {error, {}, elea::bridge::new_editor(1, 1), elea::bridge::new_darkroom(1, 1, {})};
 }
 
 class Blank : public QQuickImageProvider
@@ -150,7 +156,7 @@ private slots:
         // Nobody is signed in.
         QTRY_COMPARE(editor.status(), PhotoEditor::Status::Failed);
         QVERIFY(editor.problem() != PhotoLibrary::Problem::None);
-        QVERIFY(editor.picture().isEmpty());
+        QVERIFY(editor.original().isEmpty() && !editor.darkroom()->photo());
         QVERIFY(!editor.save().isValid());
 
         editor.setResult(refusal(elea::bridge::ErrorKind::LaterEdit));
