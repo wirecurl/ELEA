@@ -491,7 +491,10 @@ export function ViewerSurface({
                   <ChevronLeftIcon />
                 </ToolbarButton>
               </div>
-              <div data-viewer-control className={`${CONTROL} ${SWIPED} flex self-center [grid-area:next]`}>
+              <div
+                data-viewer-control
+                className={`${CONTROL} ${SWIPED} flex self-center justify-self-end [grid-area:next]`}
+              >
                 <ToolbarButton
                   label={m.viewer_next()}
                   shortcut="ArrowRight"
