@@ -109,7 +109,7 @@ pub(super) fn problem_of(error: &Error) -> FittingProblem {
     match error {
         Error::Elea(error) if error.code() == Some(elea::code::NOT_READY) => FittingProblem::NotReady,
         // Until the user signs in again. The app tells them of that elsewhere.
-        Error::SignedOut => FittingProblem::Offline,
+        Error::SignedOut | Error::NotKept => FittingProblem::Offline,
         _ if matches!(error.kind(), ErrorKind::Offline | ErrorKind::Tls | ErrorKind::SignedOut) => {
             FittingProblem::Offline
         }

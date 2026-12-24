@@ -2,6 +2,7 @@
 //! change; until the server has drawn it, the photo is drawn here.
 
 mod looks;
+mod styling;
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -20,6 +21,7 @@ use crate::model::{ImageSize, Rendition};
 use crate::store::PhotoSource;
 pub use crate::store::{EditStatus, EditSummary};
 use crate::{Backend, Error, Library, MAX_COMMAND_ASSETS, Result, elea_id, lock};
+pub use styling::{Stylable, Styled, Styling};
 
 /// What a change of edits did.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -371,17 +373,17 @@ impl Library {
         keys: &[i64],
         next: impl Fn(Option<&Settings>) -> (Option<Settings>, EditRequest),
     ) -> Result<Edited> {
-        self.keep_decision(|| {
-            let undo = self.inner.store.enqueue_edits(keys, MAX_COMMAND_ASSETS, next)?;
-            if undo.is_empty() {
-                return Ok(Edited::default());
-            }
-            let count = undo.iter().map(|undo| undo.before.len()).sum();
-            let undo =
-                serde_json::to_string(&undo).map_err(|error| rusqlite::Error::ToSqlConversionFailure(error.into()))?;
-            Ok(Edited { count, undo })
-        })
+        self.keep_decision(|| edited(&self.inner.store.enqueue_edits(keys, MAX_COMMAND_ASSETS, next)?))
     }
+}
+
+fn edited(undo: &[EditUndo]) -> Result<Edited> {
+    if undo.is_empty() {
+        return Ok(Edited::default());
+    }
+    let count = undo.iter().map(|undo| undo.before.len()).sum();
+    let undo = serde_json::to_string(undo).map_err(|error| rusqlite::Error::ToSqlConversionFailure(error.into()))?;
+    Ok(Edited { count, undo })
 }
 
 impl crate::Inner {

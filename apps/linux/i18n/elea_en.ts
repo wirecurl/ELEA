@@ -428,10 +428,10 @@
         </translation>
     </message>
     <message numerus="yes">
-        <source>%Ln photo(s) stayed as they were, because they are gone or in the trash.</source>
+        <source>%Ln photo(s) stayed as they were: gone, in the trash or not ready on the server yet.</source>
         <translation>
-            <numerusform>%Ln photo stayed as it was, because it is gone or in the trash.</numerusform>
-            <numerusform>%Ln photos stayed as they were, because they are gone or in the trash.</numerusform>
+            <numerusform>%Ln photo stayed as it was: gone, in the trash or not ready on the server yet.</numerusform>
+            <numerusform>%Ln photos stayed as they were: gone, in the trash or not ready on the server yet.</numerusform>
         </translation>
     </message>
 </context>

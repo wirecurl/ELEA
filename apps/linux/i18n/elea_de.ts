@@ -2789,10 +2789,10 @@
         <translation>Die Änderung wurde nicht gespeichert.</translation>
     </message>
     <message numerus="yes">
-        <source>%Ln photo(s) stayed as they were, because they are gone or in the trash.</source>
+        <source>%Ln photo(s) stayed as they were: gone, in the trash or not ready on the server yet.</source>
         <translation>
-            <numerusform>%Ln Foto blieb, wie es war, weil es gelöscht oder im Papierkorb ist.</numerusform>
-            <numerusform>%Ln Fotos blieben, wie sie waren, weil sie gelöscht oder im Papierkorb sind.</numerusform>
+            <numerusform>%Ln Foto blieb, wie es war: gelöscht, im Papierkorb oder auf dem Server noch nicht bereit.</numerusform>
+            <numerusform>%Ln Fotos blieben, wie sie waren: gelöscht, im Papierkorb oder auf dem Server noch nicht bereit.</numerusform>
         </translation>
     </message>
     <message>

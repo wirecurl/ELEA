@@ -60,6 +60,8 @@ pub(crate) mod code {
     pub const NOT_A_PHOTO: &str = "not_a_photo";
     pub const INVALID_EDIT: &str = "invalid_edit";
     pub const NOT_READY: &str = "not_ready";
+    pub const PHOTOS_NOT_READY: &str = "photos_not_ready";
+    pub const PHOTOS_CHANGED: &str = "photos_changed";
     pub const TOO_MANY_PRESETS: &str = "too_many_presets";
     pub const PHOTO_EDIT_NOT_FOUND: &str = "photo_edit_not_found";
     pub const EDIT_NOT_FOUND: &str = "edit_not_found";
@@ -114,12 +116,13 @@ impl Error {
         }
     }
 
-    /// The assets that are gone or in the trash, when nothing but them kept the server from doing what it was asked.
+    /// The assets that are gone, in the trash or not ready to have a style fitted to them, when nothing but them kept
+    /// the server from doing what it was asked.
     #[must_use]
-    pub fn gone(&self) -> &[Uuid] {
+    pub fn in_the_way(&self) -> &[Uuid] {
         match self {
             Self::Api { code, asset_ids, .. }
-                if matches!(code.as_str(), code::ASSETS_NOT_FOUND | code::ASSET_TRASHED) =>
+                if matches!(code.as_str(), code::ASSETS_NOT_FOUND | code::ASSET_TRASHED | code::PHOTOS_NOT_READY) =>
             {
                 asset_ids
             }

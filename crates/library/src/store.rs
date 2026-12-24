@@ -25,7 +25,7 @@ mod people;
 mod stacks;
 
 pub use edits::{EditStatus, EditSummary};
-pub(crate) use edits::{PhotoSource, show_edit};
+pub(crate) use edits::{MadeEdit, PhotoSource, show_edit};
 pub(crate) use people::FacePicture;
 
 use stacks::STACK_COLUMNS;

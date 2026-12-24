@@ -2,7 +2,10 @@
 //! applied and whatever the server has of it already.
 
 use elea_editing::{EditorStep, Settings};
-use elea_protocol::{AssetSelection, Command, CommandRequest, PhotoEdit, PhotoEditUndo, PhotoTurn};
+use elea_protocol::{
+    AdjustmentMode, Adjustments, AssetSelection, Command, CommandRequest, PhotoEdit, PhotoEditUndo, PhotoTurn,
+    PhotosAdjustment,
+};
 use rusqlite::Transaction;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -33,6 +36,13 @@ pub(crate) enum EditRequest {
         steps: Vec<PhotoEdit>,
     },
     Reset,
+    /// Lays a look or the correction over the photos, fitted to each of them unless it is exact.
+    Style {
+        adjustments: Box<Adjustments>,
+        name: Option<String>,
+        strength: f64,
+        exact: bool,
+    },
     Undo {
         command: Uuid,
     },
@@ -60,6 +70,17 @@ impl EditChange {
         let command = match &self.request {
             EditRequest::Turn { quarters } => {
                 Command::TurnPhotos(PhotoTurn { asset_ids: ids()?, quarter_turns: *quarters })
+            }
+            EditRequest::Style { adjustments, name, strength, exact } => {
+                Command::AdjustPhotos(Box::new(PhotosAdjustment {
+                    asset_ids: ids()?,
+                    adjustments: (**adjustments).clone(),
+                    strength: *strength,
+                    mode: AdjustmentMode::Style,
+                    exact: *exact,
+                    style: None,
+                    name: name.clone(),
+                }))
             }
             EditRequest::Reset => Command::ResetPhotoEdit(AssetSelection { asset_ids: ids()? }),
             EditRequest::Undo { command } => Command::UndoPhotoEdit(PhotoEditUndo { command_id: *command }),
@@ -144,6 +165,30 @@ mod tests {
         assert_eq!(edit, shown);
         assert_eq!(steps.last().map(|step| &step.edit), Some(&edit), "the server refuses other steps");
         assert_eq!(steps[0].edit.adjustments, shown.adjustments);
+    }
+
+    #[test]
+    fn a_style_goes_to_all_photos_in_one_command() {
+        let photos = [Uuid::now_v7(), Uuid::now_v7()];
+        let adjustments = Adjustments { contrast: 0.1 + 0.2, ..Adjustments::default() };
+        let request = EditRequest::Style {
+            adjustments: Box::new(adjustments.clone()),
+            name: Some("Mine".to_owned()),
+            strength: 40.0,
+            exact: true,
+        };
+        let edited =
+            photos.map(|id| EditedPhoto { id: id.to_string(), edit: edit(json!({ "tint": 4.0 }), json!(null)) });
+        let change = EditChange { request, photos: edited.to_vec() };
+        let kept: EditChange = serde_json::from_str(&json!(change).to_string()).expect("as the store keeps it");
+        let Some(Request::Command(CommandRequest { command: Command::AdjustPhotos(sent), .. })) =
+            kept.request(Uuid::now_v7())
+        else {
+            panic!("a style")
+        };
+        assert_eq!((sent.asset_ids, sent.adjustments), (photos.to_vec(), adjustments));
+        assert_eq!((sent.strength, sent.mode, sent.exact), (40.0, AdjustmentMode::Style, true));
+        assert_eq!((sent.style, sent.name.as_deref()), (None, Some("Mine")));
     }
 
     #[test]

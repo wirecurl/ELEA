@@ -23,8 +23,9 @@ use crate::map::Tile;
 use crate::stay::Stay;
 use crate::store::{Store, rendition_version};
 use crate::{
-    BrowserPages, CityNames, EditStatus, Error, ErrorKind, Event, FaceChoice, FacePlace, FittingProblem, ImageSize,
-    Library, LibraryFilter, Originals, Phrase, Ratio, Scope, ServerKind, Setting, Stage, Whose, flags,
+    BrowserPages, CityNames, EditStatus, Edited, Error, ErrorKind, Event, FaceChoice, FacePlace, FittingProblem,
+    ImageSize, Library, LibraryFilter, Originals, Phrase, Ratio, Scope, ServerKind, Setting, Stage, Styled, Styling,
+    Whose, flags,
 };
 
 const DEVICE: &str = "test-host";
@@ -1807,6 +1808,201 @@ fn styles_are_fitted_as_on_the_server_and_offline_as_well() {
     assert!(library.offers().expect("offers").iter().all(|offer| offer.id() != swap.to_string()));
     library.sign_out().expect("sign out");
     assert_eq!(library.offers().expect("offers").len(), offers.len() - 2);
+}
+
+/// What an offer lays over many photos: how it was fitted to the photo it is taken of says nothing about them.
+fn offered(library: &Library, key: i64, id: &str, strength: f64) -> EditStyle {
+    let ground = library.editor(key).expect("the editor").ground();
+    let sitting = library.sitting(key, &ground, &library.darkroom(key).expect("the photo"), 8);
+    let style = library.fitting(&sitting, id).expect("offers").expect("the offer").style.expect("a style");
+    EditStyle { strength, ..style }
+}
+
+#[test]
+fn a_style_over_many_photos_is_fitted_to_each_as_on_the_server() {
+    const SWAP: &str = "TITLE \"Swap\"\nLUT_3D_SIZE 2\n0 0 0\n0 0 1\n0 1 0\n0 1 1\n1 0 0\n1 0 1\n1 1 0\n1 1 1\n";
+    let mut server = TestServer::start();
+    let anna = server.admin().clone();
+    let mut assets = vec![server.upload_quarters(&anna)];
+    assets.extend((1..=3).map(|seed| server.upload(&anna, seed * 60)));
+    let video = server.upload_video(&anna);
+    let swap = server.import_look(&anna, "Swap.cube", SWAP).to_string();
+    let (library, events, _directory, _secrets) = signed_in(&server, &anna, 5);
+    let photos: Vec<i64> = assets.iter().map(|id| key_of(&library, &Scope::Library, *id)).collect();
+    let mut keys = photos.clone();
+    keys.insert(1, key_of(&library, &Scope::Library, video));
+    let lay = |style: &EditStyle| {
+        let run = Styling::default();
+        let styled = library.style_photos(&keys, style, &run).expect("laid").expect("not stopped");
+        assert_eq!((run.done(), &styled.missed[..]), (4, &[][..]));
+        styled.edited
+    };
+
+    let mut editor = library.editor(photos[0]).expect("the editor");
+    editor.set_ratio(Ratio::Square);
+    editor.turn(1);
+    editor.settle();
+    editor.set_amount(Setting::Exposure, -0.4);
+    library.save_edit(photos[0], &editor).expect("save");
+    let mut editor = library.editor(photos[1]).expect("the editor");
+    editor.set_amount(Setting::Shadows, 30.0);
+    editor.lay(offered(&library, photos[1], "look:umber", 100.0), 80.0);
+    library.save_edit(photos[1], &editor).expect("save");
+    let styles = [
+        offered(&library, photos[0], "auto", 100.0),
+        offered(&library, photos[0], "look:clear", 40.0),
+        offered(&library, photos[0], &swap, 60.0),
+        EditStyle { exact: true, ..offered(&library, photos[0], &swap, 60.0) },
+    ];
+    sent(&library, &events);
+    // Has what is needed later here.
+    let first = lay(&styles[2]);
+    library.undo_edits(&first.undo).expect("undo");
+    sent(&library, &events);
+    let edits = |library: &Library| -> Vec<_> {
+        let editors = photos.iter().map(|key| library.editor(*key).expect("the editor"));
+        editors.map(|editor| (editor.adjustments().clone(), editor.style())).collect()
+    };
+    let there = |server: &TestServer| -> Vec<Option<PhotoEdit>> {
+        let edit = |id: &Uuid| server.asset(&anna, *id).expect("the asset").edit.map(|edit| edit.settings);
+        assets.iter().map(edit).collect()
+    };
+    let (before, before_there) = (edits(&library), there(&server));
+
+    for style in styles {
+        server.stop();
+        let edited = lay(&style);
+        assert_eq!(edited.count, 4);
+        let here = edits(&library);
+        let laid = here.iter().map(|(_, laid)| laid.as_ref().expect("a style"));
+        assert!(laid.clone().all(|laid| (laid.strength, laid.exact) == (style.strength, style.exact)));
+        assert!(style.exact || laid.clone().any(|laid| laid.fitted != here[0].1.as_ref().expect("a style").fitted));
+        assert_eq!(laid.map(|laid| laid.own.exposure).collect::<Vec<_>>(), [-0.4, 0.0, 0.0, 0.0]);
+        server.restart();
+        library.refresh();
+        sent(&library, &events);
+        for (id, (adjustments, laid)) in assets.iter().zip(&here) {
+            let edit = server.asset(&anna, *id).expect("the asset").edit.expect("an edit");
+            assert_eq!((&edit.settings.adjustments, &edit.style), (adjustments, laid));
+        }
+        let cropped = there(&server)[0].clone().expect("an edit");
+        let was = before_there[0].clone().expect("an edit");
+        assert_eq!((cropped.quarter_turns, cropped.crop), (1, was.crop));
+        library.undo_edits(&edited.undo).expect("undo");
+        assert_eq!(edits(&library), before);
+        sent(&library, &events);
+        assert_eq!(there(&server), before_there);
+    }
+}
+
+#[test]
+fn a_style_cannot_be_fitted_without_the_thumbnail_and_is_refused_as_a_whole_only_for_what_it_is() {
+    let mut server = TestServer::start();
+    let anna = server.admin().clone();
+    let assets: Vec<Uuid> = (1..=3).map(|seed| server.upload(&anna, seed)).collect();
+    let (library, events, directory, _secrets) = signed_in(&server, &anna, 3);
+    let keys: Vec<i64> = assets.iter().map(|id| key_of(&library, &Scope::Library, *id)).collect();
+    let clear = offered(&library, keys[0], "look:clear", 100.0);
+    let lay = |style: &EditStyle| {
+        library.style_photos(&keys, style, &Styling::default()).expect("laid").expect("not stopped")
+    };
+    settle(&events);
+    server.stop();
+    std::fs::remove_dir_all(paths(&directory).cache.join("media/thumbnails")).expect("nothing is kept");
+
+    let styled = lay(&clear);
+    assert_eq!(styled.edited, Edited::default());
+    assert_eq!(styled.missed, [0, 1, 2].map(|index| (keys[index], FittingProblem::Offline)));
+    assert_eq!(queue(&library).pending, 0);
+
+    let exact = EditStyle { exact: true, ..clear };
+    assert_eq!((lay(&exact).edited.count, queue(&library).pending), (3, 1));
+    server.restart();
+    assert_eq!(server.command(&anna, Command::Trash(AssetSelection { asset_ids: vec![assets[1]] })), 200);
+    library.refresh();
+    wait_for(&events, |event| matches!(event, Event::LeftOut(1)));
+    sent(&library, &events);
+    let there = || -> Vec<bool> {
+        let edits = assets.iter().map(|id| server.asset(&anna, *id).expect("the asset").edit);
+        edits.map(|edit| edit.is_some_and(|edit| edit.style.is_some())).collect()
+    };
+    assert_eq!(there(), [true, false, true]);
+
+    // A look the server does not have.
+    let mut unknown = exact;
+    unknown.adjustments.look =
+        Some(elea_protocol::Look { name: "Gone".to_owned(), lut: Some("ab".repeat(32)), strength: 50.0 });
+    assert_eq!(lay(&unknown).edited.count, 2, "one is in the trash");
+    let failed = wait_for(&events, |event| matches!(event, Event::ChangeFailed(..)));
+    settle(&events);
+    assert_eq!((there(), queue(&library).pending), (vec![true, false, true], 0), "{failed:?}");
+    let shown = library.editor(keys[0]).expect("the editor").style().expect("the one before");
+    assert_eq!(shown.adjustments.look.map(|look| look.name).as_deref(), Some("clear"));
+}
+
+/// A library of one photo whose thumbnail is on its way while `meanwhile` runs, and what came of laying a look over it.
+fn styled_while(
+    meanwhile: impl FnOnce(&Library, i64, &Styling, &MockServer),
+) -> (Result<Option<Styled>, Error>, Library, i64) {
+    let mut photo = Vec::new();
+    let image =
+        image::RgbImage::from_fn(4, 3, |x, y| image::Rgb([60 * x.to_le_bytes()[0], 80, 90 * y.to_le_bytes()[0]]));
+    image.write_to(&mut std::io::Cursor::new(&mut photo), image::ImageFormat::Jpeg).expect("a picture");
+    let runtime = tokio::runtime::Runtime::new().expect("runtime");
+    let answer = ResponseTemplate::new(200).set_body_raw(photo, "image/jpeg");
+    let (server, asked, go) = runtime.block_on(holding_back(format!("/api/assets/{ASSET}/thumbnail"), answer.clone()));
+    let (next, ..) = runtime.block_on(holding_back(String::new(), answer));
+    // What is queued stays queued.
+    let busy = Mock::given(path("/api/commands")).respond_with(ResponseTemplate::new(503));
+    runtime.block_on(busy.mount(&server));
+    let directory = tempfile::tempdir().expect("temp dir");
+    let (library, events) = open(&paths(&directory), &MemorySecrets::default());
+    library.sign_in_elea(&server.uri(), "anna", PASSWORD, DEVICE).expect("sign in");
+    wait_for(&events, |event| *event == Event::RefreshFinished);
+    let key = library.timeline(&Scope::Library).expect("timeline")[0].key;
+    let look = Adjustments { contrast: 20.0, ..Adjustments::default() };
+    let none = Adjustments::default;
+    let style = EditStyle { adjustments: look, name: None, strength: 100.0, exact: false, own: none(), fitted: none() };
+    let run = Styling::default();
+    let laid = std::thread::scope(|scope| {
+        let laying = scope.spawn(|| library.style_photos(&[key], &style, &run));
+        asked.recv_timeout(Duration::from_secs(10)).expect("on its way");
+        meanwhile(&library, key, &run, &next);
+        drop(go);
+        laying.join().expect("no panic")
+    });
+    (laid, library, key)
+}
+
+#[test]
+fn a_style_stopped_or_signed_out_of_while_it_is_fitted_changes_nothing() {
+    let (stopped, library, key) = styled_while(|_, _, run, _| run.stop());
+    assert_eq!(stopped.expect("no error"), None);
+    assert_eq!((queue(&library).pending, library.edit_summary(key).expect("edit").status), (0, EditStatus::None));
+
+    // The next account has the same photo.
+    let (signed_out, library, _) = styled_while(|library, _, _, next| {
+        library.sign_in_elea(&next.uri(), "anna", PASSWORD, DEVICE).expect("sign in");
+    });
+    assert!(matches!(signed_out, Err(Error::SignedOut)), "{signed_out:?}");
+    assert_eq!(queue(&library).pending, 0);
+}
+
+#[test]
+fn a_style_keeps_what_was_made_of_a_photo_while_it_was_fitted() {
+    let (styled, library, key) = styled_while(|library, key, _, _| {
+        library.turn(&[key], 1).expect("turn");
+    });
+    let edited = styled.expect("laid").expect("not stopped").edited;
+    assert_eq!((edited.count, queue(&library).pending), (1, 2));
+    let shown = || library.inner.store.photo_source(key).expect("source").expect("the photo").edits.shown;
+    let turned = |style: bool| {
+        let edit = serde_json::to_value(shown()).expect("json");
+        assert_eq!((&edit["quarterTurns"], edit["style"].is_object()), (&json!(1), style), "{edit}");
+    };
+    turned(true);
+    library.undo_edits(&edited.undo).expect("undo");
+    turned(false);
 }
 
 #[test]

@@ -6,6 +6,7 @@ use uuid::Uuid;
 
 use super::{Store, fnv1a, insert_change, lock, rendition_version, replay};
 use crate::changes::{Change, EditChange, EditRequest, EditUndo, EditedPhoto, Json, read_edit};
+use crate::edits::Stylable;
 use crate::error::{Error, Result};
 
 /// Reads [`Edits`] of asset `a` from [`EDIT_COLUMNS`] at `first`.
@@ -56,6 +57,14 @@ pub struct EditSummary {
     pub later: bool,
     /// Whether what it shows is drawn already, here or by the server.
     pub shown: bool,
+}
+
+/// What a photo shows and what it is to show.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct MadeEdit {
+    pub key: i64,
+    pub before: Option<Settings>,
+    pub after: Option<Settings>,
 }
 
 impl Store {
@@ -129,33 +138,21 @@ impl Store {
         let mut undo = Vec::new();
         let (mut has_photos, mut has_videos) = (false, false);
         for part in keys.chunks(most) {
-            let (mut before, mut after) = (Vec::new(), Vec::new());
+            let mut photos = Vec::new();
             let mut request = None;
-            for key in part {
-                let Some((id, is_video, edit)) = transaction
-                    .prepare_cached("SELECT id, is_video, edit FROM assets WHERE key = ?1 AND is_trashed = 0")?
-                    .query_row([key], |row| Ok((row.get::<_, String>(0)?, row.get::<_, bool>(1)?, read_edit(row, 2)?)))
-                    .optional()?
-                else {
-                    continue;
-                };
+            for &key in part {
+                let Some((is_video, before)) = editable(&transaction, key)? else { continue };
                 if is_video {
                     has_videos = true;
                     continue;
                 }
-                let (edited, asked) = next(edit.as_ref());
-                after.push(EditedPhoto { id: id.clone(), edit: edited });
-                before.push(EditedPhoto { id, edit });
+                let (after, asked) = next(before.edit.as_ref());
+                photos.push((before, after));
                 request = Some(asked);
             }
             let Some(request) = request else { continue };
             has_photos = true;
-            let command = Uuid::now_v7();
-            let change = EditChange { request, photos: after.clone() };
-            insert_change(&transaction, &Change::Edit(change), Some(command))?;
-            if before != after {
-                undo.push(EditUndo { command, before, after });
-            }
+            undo.extend(insert_edits(&transaction, request, photos)?);
         }
         if has_videos && !has_photos {
             return Err(Error::NotAPhoto);
@@ -163,6 +160,57 @@ impl Store {
         transaction.commit()?;
         undo.reverse();
         Ok(undo)
+    }
+
+    /// Shows photos by the edits made for them and queues `request` for them, in parts of at most `most`. Those gone or
+    /// in the trash are left out. When some show another edit by now than theirs was made of, those are returned and
+    /// nothing is changed.
+    pub fn enqueue_made(
+        &self,
+        photos: &[MadeEdit],
+        most: usize,
+        request: &EditRequest,
+    ) -> Result<std::result::Result<Vec<EditUndo>, Vec<i64>>> {
+        let mut connection = lock(&self.writer);
+        let transaction = connection.transaction()?;
+        let mut undo = Vec::new();
+        let mut changed = Vec::new();
+        for part in photos.chunks(most) {
+            let mut there = Vec::new();
+            for MadeEdit { key, before, after } in part {
+                match editable(&transaction, *key)? {
+                    Some((false, now)) if now.edit == *before => there.push((now, after.clone())),
+                    Some((false, _)) => changed.push(*key),
+                    _ => {}
+                }
+            }
+            if !there.is_empty() && changed.is_empty() {
+                undo.extend(insert_edits(&transaction, request.clone(), there)?);
+            }
+        }
+        if !changed.is_empty() {
+            return Ok(Err(changed));
+        }
+        transaction.commit()?;
+        undo.reverse();
+        Ok(Ok(undo))
+    }
+
+    /// Which of some assets the editor here can give another look. Those gone or in the trash are not counted.
+    pub fn stylable(&self, keys: &[i64]) -> Result<Stylable> {
+        let connection = lock(&self.reader);
+        let mut found = Stylable::default();
+        for &key in keys {
+            match editable(&connection, key)? {
+                Some((true, _)) => found.videos += 1,
+                Some((_, photo)) if photo.edit.as_ref().is_some_and(Settings::is_of_a_later_version) => {
+                    found.later += 1;
+                }
+                Some(_) => found.photos.push(key),
+                None => {}
+            }
+        }
+        Ok(found)
     }
 
     /// Takes back what changes of edits did, except to photos edited again since.
@@ -207,6 +255,33 @@ impl Store {
         transaction.commit()?;
         Ok(true)
     }
+}
+
+/// Whether an asset is a video, and what it shows. `None` when it is gone or in the trash.
+fn editable(connection: &Connection, key: i64) -> rusqlite::Result<Option<(bool, EditedPhoto)>> {
+    connection
+        .prepare_cached("SELECT id, is_video, edit FROM assets WHERE key = ?1 AND is_trashed = 0")?
+        .query_row([key], |row| Ok((row.get(1)?, EditedPhoto { id: row.get(0)?, edit: read_edit(row, 2)? })))
+        .optional()
+}
+
+/// Queues an edit of photos, each with what it shows then. Returns how to undo it, unless nothing shows differently.
+fn insert_edits(
+    transaction: &Transaction<'_>,
+    request: EditRequest,
+    photos: Vec<(EditedPhoto, Option<Settings>)>,
+) -> Result<Option<EditUndo>> {
+    let command = Uuid::now_v7();
+    let (before, after): (Vec<_>, Vec<_>) = photos
+        .into_iter()
+        .map(|(before, edit)| {
+            let after = EditedPhoto { id: before.id.clone(), edit };
+            (before, after)
+        })
+        .unzip();
+    let change = EditChange { request, photos: after.clone() };
+    insert_change(transaction, &Change::Edit(change), Some(command))?;
+    Ok((before != after).then_some(EditUndo { command, before, after }))
 }
 
 /// Whether a photo is there and still shows an edit.
@@ -532,6 +607,53 @@ mod tests {
         album.home.store.enqueue(&[Change::Trash { ids: vec![id] }]).expect("trash");
         assert_eq!(album.home.store.enqueue_edits(&[album.key, 4711], 1000, turned).expect("none"), []);
         assert_eq!(album.home.store.pending_changes().expect("pending"), 1);
+    }
+
+    #[test]
+    fn edits_made_for_photos_are_queued_in_parts_or_not_at_all_when_one_was_edited_since() {
+        let album = Album::new();
+        let others = [(); 3].map(|()| album.home.add(false, album.home.anna).1);
+        let keys = [album.key, others[0], others[1], others[2]];
+        let after = Settings::turned_by(None, 1);
+        let made = |key| MadeEdit { key, before: None, after: after.clone() };
+        let photos: Vec<_> = keys.into_iter().chain([4711]).map(made).collect();
+        let store = &album.home.store;
+        store.enqueue(&[Change::Trash { ids: vec![album.home.id(others[2]).to_string()] }]).expect("trash");
+        album.home.send();
+        let shows = |key| store.photo_source(key).expect("source").expect("the photo").edits.shown;
+
+        album.turn(2);
+        let changed = store.enqueue_made(&photos, 1, &EditRequest::Reset).expect("queue");
+        assert_eq!(changed, Err(vec![album.key]));
+        assert_eq!((shows(others[0]), store.pending_changes().expect("pending")), (None, 1), "none of them");
+        album.home.refuse();
+
+        let undo = store.enqueue_made(&photos, 2, &EditRequest::Reset).expect("queue").expect("nothing changed");
+        assert_eq!(undo.iter().map(|undo| undo.before.len()).collect::<Vec<_>>(), [1, 2], "without what is not there");
+        assert_eq!((shows(album.key), shows(others[1])), (after.clone(), after));
+        assert_eq!((shows(others[2]), store.pending_changes().expect("pending")), (None, 2));
+        store.undo_edits(undo).expect("undo");
+        assert!(keys.iter().all(|key| shows(*key).is_none()));
+    }
+
+    #[test]
+    fn a_style_is_for_photos_whose_edit_this_version_knows() {
+        let album = Album::new();
+        let mut video = album.home.asset(Uuid::now_v7(), false, album.home.anna);
+        video["kind"] = json!("video");
+        album.home.sync(&json!({ "assets": [video] }));
+        let video = album.home.key(Uuid::parse_str(video["id"].as_str().expect("an id")).expect("an id"));
+        let (id, trashed) = album.home.add(false, album.home.anna);
+        album.home.store.enqueue(&[Change::Trash { ids: vec![id.to_string()] }]).expect("trash");
+        let keys = [trashed, video, album.key, 4711];
+        let stylable = || album.home.store.stylable(&keys).expect("which");
+        // Light and colour it does not know stay under the style.
+        album.sync("ready", &settings(), Some((Uuid::now_v7(), 200, 300)));
+        assert_eq!(stylable(), Stylable { photos: vec![album.key], videos: 1, later: 0 });
+        let mut later = settings();
+        later["perspective"] = json!(3);
+        album.sync("ready", &later, Some((Uuid::now_v7(), 200, 300)));
+        assert_eq!(stylable(), Stylable { photos: vec![], videos: 1, later: 1 });
     }
 
     #[test]

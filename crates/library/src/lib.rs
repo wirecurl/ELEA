@@ -37,7 +37,7 @@ use uuid::Uuid;
 pub use account::Secrets;
 #[cfg(target_os = "linux")]
 pub use account::SystemSecrets;
-pub use edits::{EditStatus, EditSummary, Edited, Originals};
+pub use edits::{EditStatus, EditSummary, Edited, Originals, Stylable, Styled, Styling};
 pub use elea::browser::BrowserPages;
 pub use elea_editing::{
     Channel, ColorPart, Darkroom, Development, Editor, EditorState, Fitting, FittingProblem, Grip, Ground, Image,
@@ -105,7 +105,8 @@ pub enum Event {
     QueueChanged,
     /// The server rejected a change and the library undid it: why, and the details.
     ChangeFailed(ErrorKind, String),
-    /// The server took edits but for so many photos, which are gone or in the trash and show as it has them.
+    /// The server took edits but for so many photos, which show as it has them: they are gone, in the trash or, for a
+    /// style, not ready there.
     LeftOut(usize),
     /// The notices or their settings changed; see [`Library::notices`].
     NoticesChanged,
@@ -1253,15 +1254,19 @@ async fn send_next(inner: &Arc<Inner>, sending: &mut Sending) -> Next {
             Some(Err(error)) => return sending.wait(inner, &error),
         },
     };
-    let gone = match &sent {
-        Err(Error::Elea(error)) => error.gone(),
+    let in_the_way = match &sent {
+        // Someone edited a photo while the server fitted a style to it; it fits it once more.
+        Err(Error::Elea(error)) if error.code() == Some(elea::code::PHOTOS_CHANGED) => {
+            return Next::Later(Duration::from_secs(1));
+        }
+        Err(Error::Elea(error)) => error.in_the_way(),
         _ => &[],
     };
     let settled = session.stay.keep(|| match &sent {
         Ok(()) => inner.store.complete(id).map(|()| false),
         Err(error) if waits(error) => Ok(false),
         // Each time there are fewer photos, so this ends.
-        Err(_) if inner.store.leave_out(id, gone)? => Ok(true),
+        Err(_) if inner.store.leave_out(id, in_the_way)? => Ok(true),
         Err(_) => inner.store.reject(id).map(|()| false),
     });
     match (settled, &sent) {
@@ -1269,7 +1274,7 @@ async fn send_next(inner: &Arc<Inner>, sending: &mut Sending) -> Next {
         (None, _) => return Next::Now,
         (Some(Err(error)), _) => return sending.wait(inner, &error),
         (Some(Ok(true)), _) => {
-            sending.leaving.extend(gone);
+            sending.leaving.extend(in_the_way);
             inner.events.send(Event::Changed);
             return Next::Now;
         }
