@@ -169,7 +169,8 @@ impl TestServer {
         self.upload_file(user, jpeg(seed), role, &format!("IMG_{seed:04}.jpg"), "image/jpeg", Some(cloud_id))
     }
 
-    /// Uploads a photo of 320 by 240 pixels whose quarters differ in colour and returns its asset.
+    /// Uploads a photo of 320 by 240 pixels whose quarters differ in colour and returns its asset, once the server has
+    /// its thumbnail.
     pub fn upload_quarters(&self, user: &User) -> Uuid {
         let colour = |x, y| match (x < 160, y < 120) {
             (true, true) => [200, 40, 40],
@@ -178,7 +179,13 @@ impl TestServer {
             (false, false) => [190, 190, 60],
         };
         let image = image::RgbImage::from_fn(320, 240, |x, y| image::Rgb(colour(x, y)));
-        self.upload_file(user, encoded(&image), "photo", "QUARTERS.jpg", "image/jpeg", None)
+        let asset = self.upload_file(user, encoded(&image), "photo", "QUARTERS.jpg", "image/jpeg", None);
+        let deadline = Instant::now() + Duration::from_secs(60);
+        while self.status(user, reqwest::Method::GET, &format!("assets/{asset}/thumbnail"), None) != 200 {
+            assert!(Instant::now() < deadline, "the server makes the thumbnail");
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        asset
     }
 
     /// What the server makes of the photo with each style.
