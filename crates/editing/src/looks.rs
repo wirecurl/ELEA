@@ -175,11 +175,16 @@ fn preset(value: &Value) -> Option<Preset> {
 }
 
 impl Ground {
+    /// What styles are laid on of a photo that shows `geometry` of its file, which is of `size` as displayed.
+    #[must_use]
+    pub fn new(own: Adjustments, geometry: PhotoEdit, (width, height): (u32, u32)) -> Self {
+        Self { own, geometry, size: Size { width: f64::from(width), height: f64::from(height) } }
+    }
+
     /// Of a photo of `size` pixels as displayed that shows `edit`.
     #[must_use]
-    pub fn of(edit: Option<&Settings>, (width, height): (u32, u32)) -> Self {
-        let size = Size { width: f64::from(width), height: f64::from(height) };
-        Self { own: Colour::of(edit).own(), geometry: Settings::geometry_of(edit), size }
+    pub fn of(edit: Option<&Settings>, size: (u32, u32)) -> Self {
+        Self::new(Colour::of(edit).own(), Settings::geometry_of(edit), size)
     }
 
     /// Light and colour of the photo without a style.

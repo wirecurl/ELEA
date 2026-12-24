@@ -265,24 +265,51 @@ impl Colour {
     }
 
     /// The style in light and colour, also one that nobody kept beside them.
-    pub(crate) fn found_style(&self) -> Option<EditStyle> {
+    #[must_use]
+    pub fn found_style(&self) -> Option<EditStyle> {
         EditStyle::in_adjustments(&self.adjustments, self.style.as_ref())
     }
 
     /// Light and colour without the style in them.
-    pub(crate) fn own(&self) -> Adjustments {
+    #[must_use]
+    pub fn own(&self) -> Adjustments {
         self.found_style().map_or_else(|| self.adjustments.clone(), |style| style.own)
     }
 
     /// With `style` in the place of the one there was, or none.
-    pub(crate) fn with_style(self, style: Option<EditStyle>) -> Self {
+    #[must_use]
+    pub fn with_style(self, style: Option<EditStyle>) -> Self {
         let adjustments = style.as_ref().map_or_else(|| self.own(), EditStyle::result);
         Self { adjustments, style, origin: self.origin }
     }
 
+    /// With so many percent of `style` in the place of the one there was. It has to be made for what these are
+    /// [without that](Self::own).
+    #[must_use]
+    pub fn laid(self, style: EditStyle, strength: f64) -> Self {
+        self.with_style(Some(EditStyle { strength: strength.round().clamp(0.0, MAX_AMOUNT), ..style }))
+    }
+
+    /// With the style exactly as it is instead of fitted, as strong as it was.
+    #[must_use]
+    pub fn laid_exactly(self) -> Self {
+        let Some(EditStyle { adjustments, name, strength, own, .. }) = self.found_style() else { return self };
+        self.laid(EditStyle::exactly(adjustments, name, own), strength)
+    }
+
+    /// With so many percent of the style there is, if that [can be changed](Self::is_mixable).
+    #[must_use]
+    pub fn with_strength(self, strength: f64) -> Self {
+        match self.found_style().filter(|_| self.is_mixable() && !strength.is_nan()) {
+            Some(style) => self.laid(style, strength),
+            None => self,
+        }
+    }
+
     /// Whether the strength of the style can be changed: not when a later version wrote something into one end of the
     /// way it goes, of which this one cannot take a part.
-    pub(crate) fn is_mixable(&self) -> bool {
+    #[must_use]
+    pub fn is_mixable(&self) -> bool {
         let Some(origin) = &self.origin else { return true };
         let ((raw, Some(old)), Some(style)) = (&origin.style, &self.style) else { return true };
         let unknown =

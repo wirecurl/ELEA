@@ -292,8 +292,7 @@ impl Editor {
     /// Lays so many percent of a style on the photo in the place of the one there was. It has to be made for the
     /// [ground](Self::ground) the photo has now.
     pub fn lay(&mut self, style: EditStyle, strength: f64) {
-        let style = EditStyle { strength: strength.round().clamp(0.0, MAX_AMOUNT), ..style };
-        self.change_colour(self.colour().clone().with_style(Some(style)), None);
+        self.change_colour(self.colour().clone().laid(style, strength), None);
     }
 
     pub fn remove_style(&mut self) {
@@ -302,9 +301,7 @@ impl Editor {
 
     /// Lays the style on exactly as it is instead of fitted, as strong as it was.
     pub fn lay_exactly(&mut self) {
-        if let Some(EditStyle { adjustments, name, strength, own, .. }) = self.style() {
-            self.lay(EditStyle::exactly(adjustments, name, own), strength);
-        }
+        self.change_colour(self.colour().clone().laid_exactly(), None);
     }
 
     /// Whether [`Self::set_strength`] can do it: not for what a later version laid on in a way only it knows.
@@ -321,10 +318,7 @@ impl Editor {
 
     /// Sets how much there is of the style, in percent.
     pub fn set_strength(&mut self, strength: f64) {
-        if let Some(style) = self.style().filter(|_| self.can_change_strength() && !strength.is_nan()) {
-            let style = EditStyle { strength: strength.round().clamp(0.0, MAX_AMOUNT), ..style };
-            self.change_colour(self.colour().clone().with_style(Some(style)), Some(Subject::Strength));
-        }
+        self.change_colour(self.colour().clone().with_strength(strength), Some(Subject::Strength));
     }
 
     /// `None` when the photo has the light and colour of its file.
