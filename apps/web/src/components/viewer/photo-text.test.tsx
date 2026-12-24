@@ -41,6 +41,7 @@ async function open(lines: AssetTextLine[], { find, asset }: { find?: string; as
     'GET /api/timeline/buckets?scope=all': () => json(200, [bucket('2024-06', 2)]),
     'GET /api/timeline?scope=all&month=2024-06': () => json(200, [photo, other]),
     'POST /api/search': () => json(200, { assets: [photo, other], total: 2, pictures: 'searched' }),
+    'GET /api/search/progress': () => json(200, {}),
     'GET /api/assets/a': () => json(200, detail(photo, asset)),
     'GET /api/assets/b': () => json(200, detail(other)),
     'GET /api/assets/a/text': () => json(200, { lines }),

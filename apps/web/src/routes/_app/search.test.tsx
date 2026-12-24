@@ -1,4 +1,4 @@
-import { screen, waitFor } from '@testing-library/react'
+import { act, cleanup, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type {
@@ -6,8 +6,10 @@ import type {
   PersonSummary,
   PictureSearch,
   PlaceSummary,
+  SearchProgress,
   SearchQuery,
   SearchResults,
+  TimelineAsset,
 } from '@/lib/api/schema.gen'
 import { formatDay, formatPlace } from '@/lib/format'
 import { m } from '@/paraglide/messages'
@@ -24,6 +26,7 @@ beforeEach(() => {
 
 afterEach(() => {
   restoreWidth()
+  vi.useRealTimers()
   vi.unstubAllGlobals()
 })
 
@@ -46,6 +49,7 @@ function searchApi(overrides: Handlers = {}, answer: (call: ApiCall) => Response
     'GET /api/places?scope=all': () => json(200, [basel]),
     'GET /api/people?scope=all': () => json(200, peopleList([])),
     'POST /api/search': answer,
+    'GET /api/search/progress': () => json(200, {}),
     ...Object.fromEntries(found.map((asset) => [`GET /api/assets/${asset.id}`, () => json(200, detail(asset))])),
     ...overrides,
   })
@@ -332,6 +336,56 @@ describe('search', () => {
     renderApp('/search?q=%22unicorn%22')
 
     expect(await screen.findByText(m.search_empty_title())).toBeTruthy()
+  })
+
+  it('says how far reading is when nothing is found yet, and looks again until all is read', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    let progress: SearchProgress = { pictures: { read: 1200, total: 5000 }, texts: { read: 7, total: 4000 } }
+    let matches: TimelineAsset[] = []
+    const calls = searchApi({ 'GET /api/search/progress?scope=all': () => json(200, progress) }, () => results(matches))
+    renderApp('/search?q=%22unicorn%22')
+
+    expect(await screen.findByText(m.search_unread_title())).toBeTruthy()
+    const note = [
+      m.search_unread(),
+      m.search_unread_pictures({ read: '1,200', total: '5,000' }),
+      m.search_unread_texts({ read: '7', total: '4,000' }),
+    ]
+    expect(screen.getByText(note.join(' '))).toBeTruthy()
+
+    progress = {}
+    matches = found
+    await act(() => vi.advanceTimersByTimeAsync(40_000))
+    await tile('a')
+    expect(screen.queryByText(m.search_unread(), { exact: false })).toBeNull()
+    const asked = calls.length
+    await act(() => vi.advanceTimersByTimeAsync(120_000))
+    expect(calls.length).toBe(asked)
+  })
+
+  it('says beside results what they may lack, unless only a few photos are still to be read', async () => {
+    let progress: SearchProgress = { pictures: { read: 990, total: 1000 }, texts: { read: 989, total: 1000 } }
+    searchApi({ 'GET /api/search/progress?scope=all': () => json(200, progress) })
+    renderApp('/search?q=%22cake%22')
+    const texts = m.search_unread_texts({ read: '989', total: '1,000' })
+    expect(await screen.findByText(`${m.search_unread()} ${texts}`)).toBeTruthy()
+    cleanup()
+
+    progress = { texts: { read: 990, total: 1000 } }
+    renderApp('/search?q=%22cake%22')
+    await tile('a')
+    expect(screen.queryByText(m.search_unread(), { exact: false })).toBeNull()
+  })
+
+  it.each([
+    ['search_disabled', m.search_disabled_description],
+    ['search_not_ready', m.search_not_ready_description],
+  ])('says with %s that texts are still being read, too', async (code, description) => {
+    const progress = { pictures: { read: 0, total: 5 }, texts: { read: 1, total: 5 } }
+    searchApi({ 'GET /api/search/progress?scope=all': () => json(200, progress) }, () => apiError(409, code))
+    renderApp('/search?q=%22dog%22')
+    const note = `${description()} ${m.search_unread()} ${m.search_unread_texts({ read: '1', total: '5' })}`
+    expect(await screen.findByText(note)).toBeTruthy()
   })
 
   it('says when smart search is off, and leads an admin to its settings', async () => {

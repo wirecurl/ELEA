@@ -131,7 +131,10 @@ describe('creating a smart album', () => {
   })
 
   it('starts from the filters of a search and says that the words stay behind', async () => {
-    const calls = smartApi({ 'POST /api/search': () => json(200, { assets: [], total: 0 }) })
+    const calls = smartApi({
+      'POST /api/search': () => json(200, { assets: [], total: 0 }),
+      'GET /api/search/progress': () => json(200, {}),
+    })
     const { user } = renderApp('/search?q=%22cake%22')
     await user.click(await screen.findByRole('button', { name: m.search_kind_video() }))
     await user.click(await screen.findByRole('button', { name: m.smart_save_search() }))
@@ -149,7 +152,10 @@ describe('creating a smart album', () => {
   })
 
   it('does not offer to save a search without filters', async () => {
-    smartApi({ 'POST /api/search': () => json(200, { assets: [], total: 0 }) })
+    smartApi({
+      'POST /api/search': () => json(200, { assets: [], total: 0 }),
+      'GET /api/search/progress': () => json(200, {}),
+    })
     renderApp('/search?q=%22cake%22')
     await screen.findByText(m.search_empty_title())
     expect(screen.queryByRole('button', { name: m.smart_save_search() })).toBeNull()

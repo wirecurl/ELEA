@@ -806,6 +806,16 @@ export const searchQuery = (search: SearchOf) =>
     },
   })
 
+const PROGRESS_INTERVAL = 30_000
+
+/** How far reading what a search goes by is, asked for again until all is read. */
+export const searchProgressQuery = (scope: TimelineScope) =>
+  queryOptions({
+    queryKey: ['search-progress', scope],
+    queryFn: ({ signal }) => request('get', '/api/search/progress', { query: { scope }, signal }),
+    refetchInterval: ({ state: { data } }) => (data?.pictures || data?.texts ? PROGRESS_INTERVAL : false),
+  })
+
 /** The user's own presets; nobody else sees them. */
 export const presetsQuery = queryOptions({
   queryKey: ['presets'],

@@ -1438,7 +1438,10 @@ Choices made when building stage 1, with the reason for each.
   where it is from and split into what was found and what stands around it. When what photos show cannot be searched, the
   answer says why beside these photos; without any it is the error `search_disabled` while an admin has turned smart
   search off, which also stops downloads and indexing, `search_not_ready` until the model is in place or
-  `search_unavailable` when it cannot run. Album links never reach it. The web app searches from the header (`/` or
+  `search_unavailable` when it cannot run. `GET /api/search/progress` tells how many photos and videos of a scope have
+  been looked at and in how many the text has been read, for as long as that goes on; a file that cannot be shown does not
+  count. The web app says so beside the results until all but one in a hundred are read. While nothing is found it always
+  does, and searches again as more is read. Album links never reach either. The web app searches from the header (`/` or
   Ctrl+K) and shows the results in the grid and viewer, with each filter above them as a control of its own; the desktop
   app sends its search to the server when signed in to one.
 - **Text of a photo:** `GET /api/assets/{id}/text` answers with the lines and words at their place in the photo as edited,
