@@ -32,6 +32,9 @@ const TRANSCODE_WAIT: Duration = Duration::from_secs(600);
 /// What the path of a tile names where that of a video names the asset.
 const TILES: &str = "tiles";
 
+/// What comes there before the album and the asset the user sees through it alone.
+const ALBUMS: &str = "albums";
+
 #[derive(Debug)]
 pub(crate) struct Proxy {
     address: SocketAddr,
@@ -74,6 +77,11 @@ impl Proxy {
         format!("http://{}/{}/{asset_id}", self.address, self.token)
     }
 
+    /// Where the player finds the video of an asset the user sees through the album alone.
+    pub fn album_video_url(&self, album: &str, asset_id: &str) -> String {
+        format!("http://{}/{}/{ALBUMS}/{album}/{asset_id}", self.address, self.token)
+    }
+
     /// Where the map finds its tiles, up to `{z}/{x}/{y}.png`.
     pub fn tiles_url(&self) -> String {
         format!("http://{}/{}/{TILES}/", self.address, self.token)
@@ -89,16 +97,9 @@ async fn answer(request: Request<Incoming>, token: &str, library: &Weak<Inner>) 
         return status(StatusCode::SERVICE_UNAVAILABLE);
     };
     match parts[..] {
-        [given, id] if given == token && elea_immich::is_id(id) => {
-            let range = request.headers().get(header::RANGE).and_then(|value| value.to_str().ok());
-            // The library may close while a video plays.
-            let backend = library.live_session().map(|session| session.backend);
-            let codecs = lock(&library.codecs).clone();
-            drop(library);
-            match backend {
-                Some(backend) => video(backend, id, &codecs, range).await,
-                None => status(StatusCode::SERVICE_UNAVAILABLE),
-            }
+        [given, id] if given == token && elea_immich::is_id(id) => play(library, id, None, request.headers()).await,
+        [given, ALBUMS, album, id] if given == token && elea_immich::is_id(album) && elea_immich::is_id(id) => {
+            play(library, id, Some(album), request.headers()).await
         }
         [given, TILES, z, x, y] if given == token => match Tile::parse(z, x, y) {
             Some(tile) => match map::tile(&library, tile).await {
@@ -117,14 +118,22 @@ fn png(bytes: Vec<u8>) -> Response<reqwest::Body> {
     response
 }
 
-/// The video of the asset, for a player that decodes `codecs`, as the Elea API names them.
-async fn video(backend: Backend, id: &str, codecs: &str, range: Option<&str>) -> Response<reqwest::Body> {
+/// The video of the asset, which the user may see through `album` alone.
+async fn play(library: Arc<Inner>, id: &str, album: Option<&str>, headers: &HeaderMap) -> Response<reqwest::Body> {
+    let range = headers.get(header::RANGE).and_then(|value| value.to_str().ok());
+    let backend = library.live_session().map(|session| session.backend);
+    let codecs = lock(&library.codecs).clone();
+    // The library may close while a video plays.
+    drop(library);
     let client = match backend {
-        Backend::Immich(client) => client,
-        Backend::Elea(client) => match Uuid::parse_str(id) {
-            Ok(id) => return elea_video(&client, id, codecs, range).await,
-            Err(_) => return status(StatusCode::NOT_FOUND),
-        },
+        Some(Backend::Immich(client)) => client,
+        Some(Backend::Elea(client)) => {
+            let (Ok(id), Ok(album)) = (Uuid::parse_str(id), album.map(Uuid::parse_str).transpose()) else {
+                return status(StatusCode::NOT_FOUND);
+            };
+            return elea_video(&client, id, album, &codecs, range).await;
+        }
+        None => return status(StatusCode::SERVICE_UNAVAILABLE),
     };
     match client.video(id, range).await {
         Ok(download) => forward(download.into_response()),
@@ -136,11 +145,18 @@ async fn video(backend: Backend, id: &str, codecs: &str, range: Option<&str>) ->
     }
 }
 
-/// The video from an Elea server, waiting while it makes a transcode the player can decode.
-async fn elea_video(client: &elea::Client, id: Uuid, codecs: &str, range: Option<&str>) -> Response<reqwest::Body> {
+/// The video from an Elea server for a player that decodes `codecs`, as the API names them, waiting while the server
+/// makes a transcode.
+async fn elea_video(
+    client: &elea::Client,
+    id: Uuid,
+    album: Option<Uuid>,
+    codecs: &str,
+    range: Option<&str>,
+) -> Response<reqwest::Body> {
     let started = Instant::now();
     loop {
-        match client.video(id, codecs, range).await {
+        match client.video(id, album, codecs, range).await {
             Ok(response) if response.status() == StatusCode::ACCEPTED => {
                 let wait = retry_after(response.headers());
                 if started.elapsed() + wait > TRANSCODE_WAIT {

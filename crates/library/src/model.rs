@@ -40,6 +40,12 @@ pub mod flags {
     pub const SHARED: u32 = 1 << 5;
     /// Shown another way than its file.
     pub const EDITED: u32 = 1 << 6;
+    /// The user sees it through the album alone: it is in none of their libraries.
+    pub const ALBUM_ONLY: u32 = 1 << 7;
+    /// The user may take it out of the album it is shown in.
+    pub const REMOVABLE: u32 = 1 << 8;
+    /// Its file may leave the album it is shown in; always so for what is in a library of the user.
+    pub const SAVABLE: u32 = 1 << 9;
 }
 
 /// A part of the library shown as one timeline.
@@ -162,18 +168,55 @@ pub enum AlbumOrder {
     Added,
 }
 
+/// What the user is in an album.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AlbumRole {
+    /// Made it: names, shares and deletes it, and takes any photo out.
+    Owner,
+    /// Adds photos and takes out those they added.
+    Contributor,
+    Viewer,
+}
+
+/// An album of the user's or one shared with them.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[expect(clippy::struct_excessive_bools, reason = "independent facts of the album")]
 pub struct AlbumSummary {
     pub id: String,
     pub name: String,
     /// As the server counts, including assets this library does not show.
     pub count: u32,
-    /// Key of the cover asset, when it is in the library.
+    /// Key of the cover asset, when it can be shown.
     pub cover: Option<i64>,
     /// Seconds since 1970 of the oldest and the newest asset.
     pub start: Option<i64>,
     pub end: Option<i64>,
+    /// Others see it as well, or it is somebody else's.
     pub shared: bool,
+    pub role: AlbumRole,
+    /// The name of whose it is; `None` if that is the user.
+    pub owner: Option<String>,
+    /// With how many people the owner shares it; 0 on Immich, which only says whether it is shared.
+    pub members: u32,
+    /// It fills itself by criteria, so nobody adds anything to it or takes it out.
+    pub is_smart: bool,
+    /// Something in the criteria of the user's own smart album is gone.
+    pub lacks_criteria: bool,
+    /// What is in it is known here; else that is still to be read from the server.
+    pub is_read: bool,
+}
+
+/// What an album says about an asset in it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AlbumEntry {
+    /// The user sees it through the album alone.
+    pub is_album_only: bool,
+    /// The name of who added it; `None` if that was the user, or nobody has told.
+    pub added_by: Option<String>,
+    /// The wall clock where it was taken, in seconds as if it were UTC; `None` when nobody knows.
+    pub taken_at: Option<i64>,
+    /// In pixels, width first.
+    pub size: Option<(u32, u32)>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

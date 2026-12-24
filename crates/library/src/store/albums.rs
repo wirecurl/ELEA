@@ -1,14 +1,32 @@
 //! What the store knows of albums.
 
+use std::cmp::Reverse;
+
 use rusqlite::{Connection, OptionalExtension, params};
 
-use super::{Store, lock};
+use super::entries::{BEYOND_SYNC, NOT_SYNCED, SEEN_THROUGH, seen_columns, seen_key};
+use super::{COLUMNS, Store, asset_row, lock};
 use crate::error::Result;
-use crate::model::AlbumOrder;
+use crate::model::{AlbumOrder, AlbumRole, AlbumSummary, AssetRow, flags};
 
-/// Orders the assets `a` of an album by their entries `m`, the one added last first. One on its way to the server has
-/// no time yet.
-pub(super) const ADDED_LAST_FIRST: &str = "ORDER BY m.added_at IS NOT NULL, m.added_at DESC, a.key DESC";
+/// The assets of the user's libraries in the album `?1` with when they were added: what the server told and queued
+/// changes add, without what they take out. What is on its way to the server has neither time nor place. The place,
+/// from the one added last on, is told alone of albums beyond the sync.
+fn members() -> String {
+    format!(
+        "SELECT m.asset_id, m.added_at, (
+            SELECT o.added_place FROM online_entries o WHERE o.album_id = ?1 AND o.asset_id = m.asset_id) AS place
+         FROM members m WHERE m.collection = 'album:' || ?1 AND m.is_shown = 1
+         UNION ALL
+         SELECT o.asset_id, NULL, o.added_place FROM online_entries o JOIN online_albums l ON l.id = o.album_id
+         WHERE o.album_id = ?1 AND o.is_listed = 1 AND o.is_shown = 1 AND {NOT_SYNCED}
+            AND NOT EXISTS (
+                SELECT 1 FROM members m WHERE m.collection = 'album:' || ?1 AND m.asset_id = o.asset_id)"
+    )
+}
+
+/// What tells which of the [`members`] `m` was added later.
+const ADDED: &str = "m.place IS NOT NULL, m.place, m.added_at IS NOT NULL, m.added_at DESC";
 
 impl AlbumOrder {
     const ALL: [Self; 3] = [Self::Oldest, Self::Newest, Self::Added];
@@ -21,13 +39,38 @@ impl AlbumOrder {
         }
     }
 
-    pub(super) fn clause(self) -> &'static str {
+    /// For the rows [`Store::album`] reads.
+    fn clause(self) -> &'static str {
         match self {
-            Self::Oldest => "ORDER BY a.taken_at + a.utc_offset, a.key",
-            Self::Newest => super::BY_TIME,
-            Self::Added => ADDED_LAST_FIRST,
+            Self::Oldest => "local_time, key",
+            Self::Newest => "local_time DESC, key DESC",
+            Self::Added => "place IS NOT NULL, place, added_at IS NOT NULL, added_at DESC, key DESC",
         }
     }
+}
+
+/// What the list of albums on the server says of one.
+#[expect(clippy::struct_excessive_bools, reason = "independent facts of the album")]
+struct Told {
+    role: AlbumRole,
+    owner: String,
+    members: u32,
+    is_smart: bool,
+    lacks_criteria: bool,
+    count: u32,
+    newest_at: Option<i64>,
+    cover: Option<String>,
+    is_cover_in_library: bool,
+    is_cover_chosen: bool,
+    is_read: bool,
+}
+
+/// What of an album is known here: how many assets, and when the first and the last were taken.
+#[derive(Default)]
+struct Known {
+    count: u32,
+    start: Option<i64>,
+    end: Option<i64>,
 }
 
 impl Store {
@@ -44,6 +87,214 @@ impl Store {
         )?;
         Ok(())
     }
+
+    /// What the album shows, with what the user may do with it there. What it alone leads to is in none of the user's
+    /// libraries, so no other part of the store knows it.
+    pub(super) fn album(&self, id: &str) -> Result<Vec<AssetRow>> {
+        let connection = lock(&self.reader);
+        let order = order_of(&connection, id)?.clause();
+        let sql = format!(
+            "WITH shown(key, local_time, c2, c3, c4, c5, c6, c7, c8, c9, c10, c11, c12, c13, may, place, added_at) AS (
+                SELECT {COLUMNS}, {} + {} * CASE WHEN l.id IS NULL THEN 1 WHEN l.is_smart = 1 THEN 0
+                    WHEN l.role = 'owner' THEN 1 ELSE IFNULL(o.can_remove, 1) END, m.place, m.added_at
+                FROM ({}) m JOIN assets a ON a.id = m.asset_id
+                LEFT JOIN online_albums l ON l.id = ?1
+                LEFT JOIN online_entries o ON o.album_id = ?1 AND o.asset_id = m.asset_id AND o.is_listed = 1
+                WHERE a.is_trashed = 0
+                UNION ALL
+                SELECT {}, o.added_place, NULL FROM online_entries o WHERE {SEEN_THROUGH})
+             SELECT * FROM shown ORDER BY {order}",
+            flags::SAVABLE,
+            flags::REMOVABLE,
+            members(),
+            seen_columns(),
+        );
+        let mut statement = connection.prepare_cached(&sql)?;
+        let rows = statement.query_map([id], |row| {
+            let mut asset = asset_row(row)?;
+            asset.flags |= row.get::<_, u32>(14)?;
+            Ok(asset)
+        })?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// The user's albums and those shared with them, the one with the newest photo first.
+    pub fn albums(&self) -> Result<Vec<AlbumSummary>> {
+        let connection = lock(&self.reader);
+        let mut albums = albums_of_immich(&connection)?;
+        // Of the user's own ones, only the sync tells for sure whether they are still there, except for smart albums.
+        let mirrored: Vec<(String, String, bool)> = connection
+            .prepare_cached(&format!(
+                "SELECT id, name, 1 FROM albums WHERE summarized_here = 1
+                 UNION ALL
+                 SELECT l.id, l.name, 0 FROM online_albums l
+                 WHERE {NOT_SYNCED} AND l.id NOT IN (SELECT id FROM albums)"
+            ))?
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?
+            .collect::<rusqlite::Result<_>>()?;
+        for (id, name, is_mirrored) in mirrored {
+            albums.push(summary(&connection, id, name, is_mirrored)?);
+        }
+        albums.sort_by_cached_key(|album| (album.end.is_none(), Reverse(album.end), album.name.to_lowercase()));
+        Ok(albums)
+    }
+}
+
+/// Immich counts its albums itself.
+fn albums_of_immich(connection: &Connection) -> rusqlite::Result<Vec<AlbumSummary>> {
+    connection
+        .prepare_cached(
+            "SELECT al.id, al.name, al.asset_count, a.key, al.start_at, al.end_at, al.shared
+             FROM albums al LEFT JOIN assets a ON a.id = al.cover_id WHERE al.summarized_here = 0",
+        )?
+        .query_map([], |row| {
+            Ok(AlbumSummary {
+                id: row.get(0)?,
+                name: row.get(1)?,
+                count: row.get(2)?,
+                cover: row.get(3)?,
+                start: row.get(4)?,
+                end: row.get(5)?,
+                shared: row.get(6)?,
+                role: AlbumRole::Owner,
+                owner: None,
+                members: 0,
+                is_smart: false,
+                lacks_criteria: false,
+                is_read: true,
+            })
+        })?
+        .collect()
+}
+
+fn summary(connection: &Connection, id: String, name: String, is_mirrored: bool) -> rusqlite::Result<AlbumSummary> {
+    let told = told(connection, &id)?;
+    let own = connection
+        .prepare_cached(&format!(
+            "SELECT COUNT(*), MIN(a.taken_at + a.utc_offset), MAX(a.taken_at + a.utc_offset)
+             FROM ({}) m JOIN assets a ON a.id = m.asset_id WHERE a.is_trashed = 0",
+            members()
+        ))?
+        .query_row([&id], known)?;
+    let is_read = told.as_ref().is_none_or(|told| told.is_read);
+    let others = if is_read {
+        let sql =
+            format!("SELECT COUNT(*), MIN(o.taken_at), MAX(o.taken_at) FROM online_entries o WHERE {SEEN_THROUGH}");
+        connection.prepare_cached(&sql)?.query_row([&id], known)?
+    } else {
+        // As many as the server says it has beside those known here.
+        let synced: u32 = connection
+            .prepare_cached(
+                "SELECT COUNT(*) FROM assets a WHERE a.server_is_trashed = 0 AND a.id IN (
+                    SELECT asset_id FROM members WHERE collection = 'album:' || ?1 AND on_server = 1
+                    UNION SELECT asset_id FROM online_entries WHERE album_id = ?1 AND is_listed = 1)",
+            )?
+            .query_row([&id], |row| row.get(0))?;
+        let told = told.as_ref();
+        Known {
+            count: told.map_or(0, |told| told.count.saturating_sub(synced)),
+            start: None,
+            end: told.and_then(|told| told.newest_at),
+        }
+    };
+    let cover = cover(connection, &id, told.as_ref(), is_mirrored)?;
+    let role = told.as_ref().map_or(AlbumRole::Owner, |told| told.role);
+    let members = told.as_ref().map_or(0, |told| told.members);
+    Ok(AlbumSummary {
+        id,
+        name,
+        count: own.count + others.count,
+        cover,
+        start: if is_read { own.start.into_iter().chain(others.start).min() } else { None },
+        end: own.end.max(others.end),
+        shared: role != AlbumRole::Owner || members > 0,
+        role,
+        members,
+        is_smart: told.as_ref().is_some_and(|told| told.is_smart),
+        lacks_criteria: told.as_ref().is_some_and(|told| told.lacks_criteria),
+        owner: told.filter(|_| role != AlbumRole::Owner).map(|told| told.owner),
+        is_read,
+    })
+}
+
+fn known(row: &rusqlite::Row<'_>) -> rusqlite::Result<Known> {
+    Ok(Known { count: row.get(0)?, start: row.get(1)?, end: row.get(2)? })
+}
+
+fn told(connection: &Connection, id: &str) -> rusqlite::Result<Option<Told>> {
+    connection
+        .prepare_cached(&format!(
+            "SELECT role, owner, members, is_smart, lacks_criteria, count, newest_at, cover_asset_id,
+                is_cover_in_library, is_cover_chosen, read_at IS NOT NULL OR NOT {BEYOND_SYNC}
+             FROM online_albums l WHERE id = ?1"
+        ))?
+        .query_row([id], |row| {
+            Ok(Told {
+                role: match row.get_ref(0)?.as_str()? {
+                    "owner" => AlbumRole::Owner,
+                    "contributor" => AlbumRole::Contributor,
+                    _ => AlbumRole::Viewer,
+                },
+                owner: row.get(1)?,
+                members: row.get(2)?,
+                is_smart: row.get(3)?,
+                lacks_criteria: row.get(4)?,
+                count: row.get(5)?,
+                newest_at: row.get(6)?,
+                cover: row.get(7)?,
+                is_cover_in_library: row.get(8)?,
+                is_cover_chosen: row.get(9)?,
+                is_read: row.get(10)?,
+            })
+        })
+        .optional()
+}
+
+/// The one its owner chose, else the one the server picked, else the one added last. The sync knows better than the list
+/// of albums what was added last of the user's own libraries, and what is on its way into the album came after either.
+fn cover(connection: &Connection, id: &str, told: Option<&Told>, is_mirrored: bool) -> rusqlite::Result<Option<i64>> {
+    let last: Option<(i64, bool)> = connection
+        .prepare_cached(&format!(
+            "SELECT a.key, m.place IS NULL AND m.added_at IS NULL AND EXISTS (
+                SELECT 1 FROM members w
+                WHERE w.collection = 'album:' || ?1 AND w.asset_id = m.asset_id AND w.on_server = 0)
+             FROM ({}) m JOIN assets a ON a.id = m.asset_id
+             WHERE a.is_trashed = 0 ORDER BY {ADDED}, a.key DESC LIMIT 1",
+            members()
+        ))?
+        .query_row([id], |row| Ok((row.get(0)?, row.get(1)?)))
+        .optional()?;
+    let told_cover = match told {
+        Some(Told { cover: Some(asset), is_cover_in_library, is_cover_chosen, .. })
+            if *is_cover_chosen || !(*is_cover_in_library && is_mirrored) =>
+        {
+            shown_key(connection, id, asset)?.map(|key| (key, *is_cover_chosen))
+        }
+        _ => None,
+    };
+    Ok(match (told_cover, last) {
+        (Some((key, true)), _) => Some(key),
+        (Some(_), Some((waiting, true))) => Some(waiting),
+        (Some((key, false)), _) => Some(key),
+        (None, last) => last.map(|(key, _)| key),
+    })
+}
+
+/// The key of the asset `id` as `album` shows it. While the album is not read, the server knows best whether it does.
+fn shown_key(connection: &Connection, album: &str, id: &str) -> rusqlite::Result<Option<i64>> {
+    let own: Option<i64> = connection
+        .prepare_cached(
+            "SELECT a.key FROM assets a WHERE a.id = ?2 AND a.is_trashed = 0
+                AND NOT EXISTS (
+                    SELECT 1 FROM members m
+                    WHERE m.collection = 'album:' || ?1 AND m.asset_id = ?2 AND m.is_shown = 0)
+                AND NOT EXISTS (
+                    SELECT 1 FROM online_entries o
+                    WHERE o.album_id = ?1 AND o.asset_id = ?2 AND o.is_shown = 0)",
+        )?
+        .query_row([album, id], |row| row.get(0))
+        .optional()?;
+    if own.is_some() { Ok(own) } else { seen_key(connection, album, id) }
 }
 
 fn order_of(connection: &Connection, id: &str) -> Result<AlbumOrder> {

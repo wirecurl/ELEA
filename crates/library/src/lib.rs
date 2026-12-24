@@ -5,6 +5,7 @@
 //! threads and reports back through [`Event`]s.
 
 mod account;
+mod albums;
 mod backend;
 mod changes;
 mod corrections;
@@ -47,9 +48,9 @@ pub use elea_immich::{AssetDetails, Location};
 pub use elea_protocol::{Adjustments, EditStyle, FacePlace, PlaceNames, PresetNote, PresetNoteKind};
 pub use error::{Error, ErrorKind, Result};
 pub use model::{
-    Account, AlbumOrder, AlbumSummary, Alert, AlertSubject, AlikePeople, AssetOrigin, AssetRow, CaptureTimes,
-    CityNames, Corrected, Correction, Details, Face, FaceChoice, FacePerson, FaceSuggestion, FoundPlace, Household,
-    ImageSize, Invitation, LibraryFilter, Member, MemoryKind, MemorySummary, Moment, Moved, Notice, Notices,
+    Account, AlbumEntry, AlbumOrder, AlbumRole, AlbumSummary, Alert, AlertSubject, AlikePeople, AssetOrigin, AssetRow,
+    CaptureTimes, CityNames, Corrected, Correction, Details, Face, FaceChoice, FacePerson, FaceSuggestion, FoundPlace,
+    Household, ImageSize, Invitation, LibraryFilter, Member, MemoryKind, MemorySummary, Moment, Moved, Notice, Notices,
     PeopleStatus, PeopleSuggestions, Person, PersonSummary, PhotoFaces, PlaceSummary, Queue, Rendition, Scope,
     ServerKind, SharedLibrary, SharingRule, Shortage, StackMember, SuggestedFaces, Whereabouts, Whose, flags,
 };
@@ -57,6 +58,7 @@ pub use model::{
 pub use people::PeopleUndo;
 
 use account::AccountFile;
+use albums::Albums;
 use backend::{Backend, Download, elea_id};
 use changes::{Answered, Change, Request};
 use media::{MediaCache, MediaKind};
@@ -108,6 +110,9 @@ pub enum Event {
     /// The server took edits but for so many photos, which show as it has them: they are gone, in the trash or, for a
     /// style, not ready there.
     LeftOut(usize),
+    /// What is in an album that was opened was read from the server, or why it could not be, and the details; see
+    /// [`Library::open_album`].
+    AlbumRead(String, Option<(ErrorKind, String)>),
     /// The notices or their settings changed; see [`Library::notices`].
     NoticesChanged,
     /// The invitations into the shared library or the rules for sharing changed; see [`Library::household`]. Its
@@ -182,6 +187,7 @@ struct Inner {
     runtime: Runtime,
     store: Store,
     media: MediaCache,
+    albums: Arc<Albums>,
     paths: Paths,
     secrets: Box<dyn Secrets>,
     events: Events,
@@ -248,6 +254,7 @@ impl Library {
             runtime,
             store,
             media,
+            albums: Arc::default(),
             paths,
             secrets,
             events: Events(RwLock::new(Some(events))),
@@ -266,8 +273,11 @@ impl Library {
             held_up: Mutex::new(None),
             notices: Mutex::new(HeldNotices::default()),
         };
+        // Left by an app that ended before it could.
+        inner.drop_unseen_pictures()?;
         let inner = Arc::new(inner);
         start_sending(&inner);
+        albums::start_reading(&inner);
         follow(&inner);
         Ok(Self { inner })
     }
@@ -628,6 +638,10 @@ impl Library {
         }
         session.stay.keep(|| self.inner.store.set_album_order(id, order)).ok_or(Error::SignedOut)??;
         self.inner.events.send(Event::Changed);
+        if order == AlbumOrder::Added {
+            // Which of the photos came last is known only once an album is shown by that.
+            self.read_album(id);
+        }
         Ok(())
     }
 
@@ -787,7 +801,10 @@ impl Library {
     }
 
     pub fn remove_from_album(&self, album_id: &str, keys: &[i64]) -> Result<()> {
-        self.change_assets(keys, |ids| Change::RemoveFromAlbum { album: album_id.to_owned(), ids })
+        self.enqueue(|_| {
+            let ids = self.inner.store.entry_ids(album_id, keys)?;
+            Ok(Change::RemoveFromAlbum { album: album_id.to_owned(), ids })
+        })
     }
 
     /// Gives an asset a description; an empty one removes it.
@@ -921,6 +938,9 @@ impl Library {
     /// Where a media player streams the video of an asset from. Valid while the library is open;
     /// call it outside the library's threads.
     pub fn video_url(&self, key: i64) -> Result<String> {
+        if let Some(seen) = self.inner.store.seen_asset(key)? {
+            return Ok(self.proxy()?.album_video_url(&seen.album, &seen.id));
+        }
         let id = self.asset_id(key)?;
         Ok(self.proxy()?.video_url(&id))
     }
@@ -928,6 +948,9 @@ impl Library {
     /// Where a media player streams the motion of a Live Photo from; `None` for other assets.
     /// Valid while the library is open; call it outside the library's threads.
     pub fn live_video_url(&self, key: i64) -> Result<Option<String>> {
+        if let Some(seen) = self.inner.store.seen_asset(key)? {
+            return if seen.is_live { self.video_url(key).map(Some) } else { Ok(None) };
+        }
         self.asset_id(key)?;
         self.inner.store.live_video_id(key)?.map(|id| Ok(self.proxy()?.video_url(&id))).transpose()
     }
@@ -1095,6 +1118,7 @@ fn refresh(inner: &Arc<Inner>) -> Option<u64> {
                     let epoch = lock(&inner.notices).epoch;
                     let (notices, sharing, presets) =
                         tokio::try_join!(elea::notices::fetch(client), elea::sharing::fetch(client), client.presets())?;
+                    inner.fetch_albums(&session).await?;
                     elea::sync::run(client, &inner.store, stay, begun, elea::sync::PAGE_ROWS).await?;
                     stay.keep(|| inner.keep_presets(&presets)).transpose()?;
                     keep_sharing(&inner, stay, epoch, sharing);
@@ -1113,6 +1137,7 @@ fn refresh(inner: &Arc<Inner>) -> Option<u64> {
             Ok(()) => {
                 inner.events.send(Event::Changed);
                 inner.events.send(Event::RefreshFinished);
+                inner.albums_may_be_outdated();
                 // The server answers again; changes that waited for it need not wait any longer.
                 inner.wake.notify_one();
             }

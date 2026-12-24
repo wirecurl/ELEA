@@ -4,11 +4,11 @@
 use std::time::Duration;
 
 use elea_protocol::{
-    AppSignInStart, AppSignInStarted, Asset, AssetMove, CommandResult, ContributionRule, ContributionRules,
-    DeviceCodeExchange, DeviceCreate, DeviceCreated, DevicePlatform, DeviceUse, ErrorBody, LeaveKeep, Library,
-    LibraryMember, Me, NoticePage, NoticeSettings, NoticesSeen, PeopleList, PeopleSuggestions, Place, PresetCreate,
-    SearchQuery, SearchResults, SharedLibraryInvitation, SharedLibraryInvitationCreate, SharedLibraryLeave,
-    SharedLibraryName, TimelineScope,
+    Album, AlbumItemPage, AlbumOrder, AppSignInStart, AppSignInStarted, Asset, AssetMove, CommandResult,
+    ContributionRule, ContributionRules, DeviceCodeExchange, DeviceCreate, DeviceCreated, DevicePlatform, DeviceUse,
+    ErrorBody, LeaveKeep, Library, LibraryMember, Me, NoticePage, NoticeSettings, NoticesSeen, PeopleList,
+    PeopleSuggestions, Place, PresetCreate, SearchQuery, SearchResults, SharedLibraryInvitation,
+    SharedLibraryInvitationCreate, SharedLibraryLeave, SharedLibraryName, TimelineScope,
 };
 use reqwest::header::{AUTHORIZATION, CONTENT_TYPE, RANGE};
 use reqwest::{Method, RequestBuilder, Response, StatusCode, Url, redirect};
@@ -20,6 +20,8 @@ use uuid::Uuid;
 use crate::map::Tile;
 use sync::SyncedPage;
 
+#[cfg(test)]
+mod album_tests;
 pub(crate) mod browser;
 pub(crate) mod events;
 pub(crate) mod notices;
@@ -68,6 +70,7 @@ pub(crate) mod code {
     pub const CORRECTION_NOT_FOUND: &str = "correction_not_found";
     pub const INVALID_CAPTURE_TIME: &str = "invalid_capture_time";
     pub const NO_CAPTURE_TIME: &str = "no_capture_time";
+    pub const ALBUM_NOT_FOUND: &str = "album_not_found";
     pub const SEARCH_DISABLED: &str = "search_disabled";
     pub const SEARCH_NOT_READY: &str = "search_not_ready";
     pub const SEARCH_UNAVAILABLE: &str = "search_unavailable";
@@ -393,10 +396,34 @@ impl Client {
         Ok(response.bytes().await.map_err(Error::Network)?.to_vec())
     }
 
+    /// The user's albums and those shared with them.
+    pub async fn albums(&self) -> Result<Vec<Album>> {
+        json(self.send(self.request(Method::GET, "albums")).await?).await
+    }
+
+    /// A page of what an album shows the user.
+    pub async fn album_items(&self, id: Uuid, order: AlbumOrder, offset: u32, limit: u32) -> Result<AlbumItemPage> {
+        let request = self.request(Method::GET, &format!("albums/{id}/assets"));
+        let request = request.query(&[("order", order)]).query(&[("offset", offset), ("limit", limit)]);
+        json(self.send(request).await?).await
+    }
+
+    /// Like [`Client::rendition`], of what the user sees through an album alone.
+    pub async fn album_rendition(&self, album: Uuid, id: Uuid, preview: bool) -> Result<Vec<u8>> {
+        let name = if preview { "preview" } else { "thumbnail" };
+        let response = self.send(self.request(Method::GET, &format!("albums/{album}/assets/{id}/{name}"))).await?;
+        Ok(response.bytes().await.map_err(Error::Network)?.to_vec())
+    }
+
     /// The video an asset plays, in a form the player decodes: `codecs` lists them as the API names them. Answers
-    /// `202 Accepted` while the server makes a transcode; `range` is the player's `Range` header.
-    pub async fn video(&self, id: Uuid, codecs: &str, range: Option<&str>) -> Result<Response> {
-        let mut request = self.request(Method::GET, &format!("assets/{id}/video")).query(&[("codecs", codecs)]);
+    /// `202 Accepted` while the server makes a transcode; `range` is the player's `Range` header. `album` is the one
+    /// the user sees the asset through if it is in none of their libraries.
+    pub async fn video(&self, id: Uuid, album: Option<Uuid>, codecs: &str, range: Option<&str>) -> Result<Response> {
+        let path = match album {
+            Some(album) => format!("albums/{album}/assets/{id}/video"),
+            None => format!("assets/{id}/video"),
+        };
+        let mut request = self.request(Method::GET, &path).query(&[("codecs", codecs)]);
         if let Some(range) = range {
             request = request.header(RANGE, range);
         }

@@ -55,7 +55,7 @@ pub(crate) struct Developed {
 
 /// Where a picture may come from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Source {
+pub(crate) enum Source {
     /// The cache, or else the server.
     Anywhere,
     /// The cache alone; what is not there is an [`Error::NotKept`].
@@ -219,6 +219,9 @@ impl Library {
     }
 
     fn picture_from(&self, source: Source, key: i64, size: ImageSize) -> Result<Rendition> {
+        if let Some(seen) = self.inner.store.seen_asset(key)? {
+            return self.seen_picture(source, key, &seen, size);
+        }
         let photo = self.photo_source(key)?;
         let drawn = || self.rendition(source, &photo.id, size, photo.drawn_version, false);
         let image = match photo.edits.picture() {
@@ -251,6 +254,9 @@ impl Library {
 
     /// A tiny blurred picture of the photo as it is shown.
     pub(crate) fn placeholder_of(&self, key: i64) -> Result<Option<Image>> {
+        if let Some(seen) = self.inner.store.seen_asset(key)? {
+            return Ok(Self::seen_placeholder(&seen));
+        }
         let Some(photo) = self.inner.store.photo_source(key)? else { return Ok(None) };
         let of = |thumbhash: Option<&String>| thumbhash.and_then(|thumbhash| media::placeholder(thumbhash));
         let of_file =
@@ -417,7 +423,7 @@ const SPACE: Space = Space::Srgb;
 const COARSE: usize = 33;
 
 /// The most pixels a side has where the server's picture may have more.
-fn bound(size: ImageSize) -> Option<u32> {
+pub(crate) fn bound(size: ImageSize) -> Option<u32> {
     match size {
         ImageSize::Small => Some(64),
         ImageSize::Large => Some(768),

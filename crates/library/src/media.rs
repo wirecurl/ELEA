@@ -18,6 +18,9 @@ use crate::map::Tile;
 pub(crate) enum MediaKind {
     Thumbnail,
     Preview,
+    /// Of what the user sees through an album alone, apart so that it goes when they do not any more.
+    SeenThumbnail,
+    SeenPreview,
     /// A file as it was uploaded.
     Original,
     Face,
@@ -28,12 +31,23 @@ pub(crate) enum MediaKind {
 }
 
 impl MediaKind {
-    const ALL: [Self; 6] = [Self::Thumbnail, Self::Preview, Self::Original, Self::Face, Self::Picture, Self::Look];
+    const ALL: [Self; 8] = [
+        Self::Thumbnail,
+        Self::Preview,
+        Self::SeenThumbnail,
+        Self::SeenPreview,
+        Self::Original,
+        Self::Face,
+        Self::Picture,
+        Self::Look,
+    ];
 
     fn directory(self) -> &'static str {
         match self {
             Self::Thumbnail => "thumbnails",
             Self::Preview => "previews",
+            Self::SeenThumbnail => "album-thumbnails",
+            Self::SeenPreview => "album-previews",
             Self::Original => "originals",
             Self::Face => "faces",
             Self::Picture => "pictures",
@@ -151,6 +165,27 @@ impl MediaCache {
         };
         fs::remove_file(&path)?;
         self.used.fetch_sub(size.min(self.used.load(Ordering::Relaxed)), Ordering::Relaxed);
+        Ok(())
+    }
+
+    /// Deletes the pictures of assets seen through an album but for those whose id `is_seen` still.
+    pub fn keep_seen(&self, is_seen: impl Fn(&str) -> Result<bool>) -> Result<()> {
+        for kind in [MediaKind::SeenThumbnail, MediaKind::SeenPreview] {
+            for file in files(&self.root.join(kind.directory()))? {
+                let name = file.path.file_name().unwrap_or_default().to_string_lossy();
+                if is_seen(name.split('.').next().unwrap_or_default())? {
+                    continue;
+                }
+                match fs::remove_file(&file.path) {
+                    // Evicted meanwhile.
+                    Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+                    Err(error) => return Err(error.into()),
+                    Ok(()) => {
+                        self.used.fetch_sub(file.size.min(self.used.load(Ordering::Relaxed)), Ordering::Relaxed);
+                    }
+                }
+            }
+        }
         Ok(())
     }
 

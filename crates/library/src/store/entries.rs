@@ -1,0 +1,890 @@
+//! What the server tells of albums beyond the sync: those shared with the user and those that fill themselves, and what
+//! others put into the user's own. An asset the user sees through an album alone never becomes one of the library's.
+
+use elea_protocol::{Album, AlbumAsset, AlbumItem, AlbumRole, AssetKind};
+use rusqlite::{Connection, OptionalExtension, Transaction, params};
+
+use super::{Store, average_color, json_list, lock, replay};
+use crate::error::Result;
+use crate::model::{AlbumEntry, flags};
+
+/// The key of the first entry; those before are of assets. Apart for good, since assets count up from one, and the
+/// highest the interface can take: QML holds keys as doubles, which are exact up to twice this.
+pub(crate) const ENTRY_KEYS: i64 = 1 << 52;
+
+/// How long an album nobody opens is taken to be as it was read, unless the list of albums tells otherwise.
+const READ_KEEPS: i64 = 24 * 3600;
+
+/// The condition for the sync to leave out what is in an album `l`, also of the user's own libraries.
+pub(crate) const NOT_SYNCED: &str = "(l.role <> 'owner' OR l.is_smart = 1)";
+
+/// The condition for an album `l` to hold more than the sync brings.
+pub(super) const BEYOND_SYNC: &str = "(l.role <> 'owner' OR l.is_smart = 1 OR l.members > 0)";
+
+/// The condition for an entry `o` to be one the user sees through the album `?1` alone.
+pub(super) const SEEN_THROUGH: &str = "o.album_id = ?1 AND o.is_listed = 1 AND o.is_shown = 1 AND o.in_library = 0
+    AND NOT EXISTS (SELECT 1 FROM assets s WHERE s.id = o.asset_id)";
+
+/// An asset the user sees through an album.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct SeenAsset {
+    pub album: String,
+    pub id: String,
+    pub is_video: bool,
+    pub is_live: bool,
+    pub thumbhash: Option<String>,
+}
+
+/// What keeping something the server told changed.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Kept {
+    pub changed: bool,
+    /// Assets of others may be out of the user's sight now, and with them the right to keep their pictures.
+    pub removed: bool,
+}
+
+/// What an entry `o` seen through its album is as a row of the timeline, in place of [`super::COLUMNS`].
+pub(super) fn seen_columns() -> String {
+    format!(
+        "o.number + {ENTRY_KEYS}, o.taken_at, IFNULL(1.0 * o.width / NULLIF(o.height, 0), 1.0), o.color, 0, o.is_video,
+            o.is_live, 0, 0, o.duration_ms, o.thumbhash, 0, 0, 0,
+            {} + o.can_remove * {} + o.can_save * {}",
+        flags::ALBUM_ONLY,
+        flags::REMOVABLE,
+        flags::SAVABLE
+    )
+}
+
+impl Store {
+    /// Replaces the list of albums by the one the server told `user`. What is in an album that is no longer there goes
+    /// with it.
+    pub fn keep_albums(&self, told: &[Album], user: &str) -> Result<Kept> {
+        let mut connection = lock(&self.writer);
+        let transaction = connection.transaction()?;
+        let ids: Vec<String> = told.iter().map(|album| album.id.to_string()).collect();
+        let mut removed = transaction.execute(
+            "DELETE FROM online_albums WHERE id NOT IN (SELECT value FROM json_each(?1))",
+            [json_list(&ids)],
+        )? > 0;
+        let mut changed = removed;
+        for album in told {
+            changed |= put_album(&transaction, album, user)?;
+        }
+        // Nobody is left in the album who could have added something.
+        removed |= transaction.execute(
+            &format!(
+                "DELETE FROM online_entries WHERE is_listed = 1
+                 AND album_id IN (SELECT l.id FROM online_albums l WHERE NOT {BEYOND_SYNC})"
+            ),
+            [],
+        )? > 0;
+        transaction.execute(&format!("UPDATE online_albums AS l SET read_at = NULL WHERE NOT {BEYOND_SYNC}"), [])?;
+        if changed {
+            keep_covers(&transaction)?;
+            removed |= transaction.execute(
+                "DELETE FROM online_entries WHERE is_listed = 0 AND NOT EXISTS (
+                    SELECT 1 FROM online_albums l
+                    WHERE l.id = album_id AND l.cover_asset_id = asset_id AND l.is_cover_in_library = 0)",
+                [],
+            )? > 0;
+        }
+        transaction.commit()?;
+        Ok(Kept { changed: changed || removed, removed })
+    }
+
+    /// Keeps a page of what is in `album`, adding the ids to `seen`; `None` when the album is no longer among those of
+    /// the user. `taken_at` is the time of the asset before, which one without a time follows.
+    pub fn keep_entries(
+        &self,
+        album: &str,
+        items: &[AlbumItem],
+        user: &str,
+        seen: &mut Vec<String>,
+        taken_at: &mut Option<i64>,
+    ) -> Result<Option<Kept>> {
+        let mut connection = lock(&self.writer);
+        let transaction = connection.transaction()?;
+        let made: Option<i64> = transaction
+            .query_row("SELECT created_at FROM online_albums WHERE id = ?1", [album], |row| row.get(0))
+            .optional()?;
+        let Some(made) = made else { return Ok(None) };
+        let mut changed = false;
+        for item in items {
+            let own = match &item.asset {
+                AlbumAsset::Library(asset) => asset.capture.as_ref().map(|capture| capture.local),
+                AlbumAsset::Album(shared) => shared.picture.captured_local,
+            };
+            let own = own.map(|local| local.assume_utc().unix_timestamp());
+            let at = own.or(*taken_at).unwrap_or(made);
+            *taken_at = Some(at);
+            let (id, is_new) = put_entry(&transaction, album, item, user, at, own.is_some())?;
+            changed |= is_new;
+            seen.push(id);
+        }
+        transaction.commit()?;
+        Ok(Some(Kept { changed, removed: false }))
+    }
+
+    /// After the last page of an album: what none of them brought is gone.
+    pub fn keep_read(&self, album: &str, seen: &[String], now: i64) -> Result<Kept> {
+        let mut connection = lock(&self.writer);
+        let transaction = connection.transaction()?;
+        let removed = transaction.execute(
+            "DELETE FROM online_entries
+             WHERE album_id = ?1 AND is_listed = 1 AND asset_id NOT IN (SELECT value FROM json_each(?2))",
+            params![album, json_list(seen)],
+        )? > 0;
+        let was_read: Option<bool> = transaction
+            .query_row("SELECT read_at IS NOT NULL FROM online_albums WHERE id = ?1", [album], |row| row.get(0))
+            .optional()?;
+        transaction
+            .execute("UPDATE online_albums SET read_at = ?2, is_stale = 0 WHERE id = ?1", params![album, now])?;
+        if removed {
+            // It may still be the cover of the album.
+            keep_covers(&transaction)?;
+        }
+        replay(&transaction)?;
+        transaction.commit()?;
+        Ok(Kept { changed: removed || was_read == Some(false), removed })
+    }
+
+    /// Keeps in which order the assets with these `ids` came into the album, the last one first. Whether that is news.
+    pub fn keep_added(&self, album: &str, ids: &[String]) -> Result<bool> {
+        Ok(lock(&self.writer).execute(
+            "UPDATE online_entries SET added_place = told.key FROM json_each(?2) told
+             WHERE album_id = ?1 AND asset_id = told.value AND added_place IS NOT told.key",
+            params![album, json_list(ids)],
+        )? > 0)
+    }
+
+    /// Forgets an album the server says is not there for the user.
+    pub fn forget_album(&self, album: &str) -> Result<Kept> {
+        let gone = lock(&self.writer).execute("DELETE FROM online_albums WHERE id = ?1", [album])? > 0;
+        Ok(Kept { changed: gone, removed: gone })
+    }
+
+    /// Whether the server has to be asked for what is in the album, since the sync does not bring all of it.
+    pub fn is_beyond_sync(&self, album: &str) -> Result<bool> {
+        let connection = lock(&self.reader);
+        let sql = format!("SELECT EXISTS (SELECT 1 FROM online_albums l WHERE l.id = ?1 AND {BEYOND_SYNC})");
+        Ok(connection.prepare_cached(&sql)?.query_row([album], |row| row.get(0))?)
+    }
+
+    /// The albums to read again: those read before that changed since, or were read too long before `now`.
+    pub fn outdated_albums(&self, now: i64) -> Result<Vec<String>> {
+        let connection = lock(&self.reader);
+        let mut statement = connection.prepare_cached(&format!(
+            "SELECT l.id FROM online_albums l
+             WHERE l.read_at IS NOT NULL AND (l.is_stale = 1 OR l.read_at < ?1) AND {BEYOND_SYNC}"
+        ))?;
+        let ids = statement.query_map([now - READ_KEEPS], |row| row.get(0))?.collect::<rusqlite::Result<_>>()?;
+        Ok(ids)
+    }
+
+    /// The asset with this `key`, which the user sees through an album alone.
+    pub fn seen_asset(&self, key: i64) -> Result<Option<SeenAsset>> {
+        if key < ENTRY_KEYS {
+            return Ok(None);
+        }
+        let connection = lock(&self.reader);
+        Ok(connection
+            .prepare_cached(
+                "SELECT album_id, asset_id, is_video, is_live, thumbhash FROM online_entries
+                 WHERE number = ?1 AND in_library = 0",
+            )?
+            .query_row([key - ENTRY_KEYS], |row| {
+                Ok(SeenAsset {
+                    album: row.get(0)?,
+                    id: row.get(1)?,
+                    is_video: row.get(2)?,
+                    is_live: row.get(3)?,
+                    thumbhash: row.get(4)?,
+                })
+            })
+            .optional()?)
+    }
+
+    /// The server ids of these assets as the album shows them, in the given order; what it no longer has is left out.
+    pub fn entry_ids(&self, album: &str, keys: &[i64]) -> Result<Vec<String>> {
+        let connection = lock(&self.reader);
+        let mut asset = connection.prepare_cached("SELECT id FROM assets WHERE key = ?1")?;
+        let mut entry =
+            connection.prepare_cached("SELECT asset_id FROM online_entries WHERE number = ?1 AND album_id = ?2")?;
+        let mut ids = Vec::with_capacity(keys.len());
+        for &key in keys {
+            let id = if key < ENTRY_KEYS {
+                asset.query_row([key], |row| row.get(0)).optional()?
+            } else {
+                entry.query_row(params![key - ENTRY_KEYS, album], |row| row.get(0)).optional()?
+            };
+            ids.extend(id);
+        }
+        Ok(ids)
+    }
+
+    /// Whether an album shows the user an asset with this id that is not in their libraries.
+    pub fn is_seen(&self, id: &str) -> Result<bool> {
+        let connection = lock(&self.reader);
+        Ok(connection
+            .prepare_cached("SELECT EXISTS (SELECT 1 FROM online_entries WHERE asset_id = ?1 AND in_library = 0)")?
+            .query_row([id], |row| row.get(0))?)
+    }
+
+    /// What the album says about the asset with this `key`; `None` when it says nothing.
+    pub fn album_entry(&self, album: &str, key: i64) -> Result<Option<AlbumEntry>> {
+        let connection = lock(&self.reader);
+        let entry = |row: &rusqlite::Row<'_>| {
+            let (width, height): (Option<u32>, Option<u32>) = (row.get(2)?, row.get(3)?);
+            Ok(AlbumEntry {
+                is_album_only: key >= ENTRY_KEYS,
+                added_by: row.get(0)?,
+                taken_at: row.get(1)?,
+                size: width.zip(height),
+            })
+        };
+        let columns = "o.added_by, CASE WHEN o.is_dated THEN o.taken_at END, o.width, o.height";
+        let (condition, value) = if key < ENTRY_KEYS {
+            ("o.asset_id = (SELECT id FROM assets WHERE key = ?2)", key)
+        } else {
+            ("o.number = ?2", key - ENTRY_KEYS)
+        };
+        Ok(connection
+            .prepare_cached(&format!(
+                "SELECT {columns} FROM online_entries o WHERE o.album_id = ?1 AND o.is_listed = 1 AND {condition}"
+            ))?
+            .query_row(params![album, value], entry)
+            .optional()?)
+    }
+}
+
+/// Whether the album is new or other than before.
+fn put_album(transaction: &Transaction<'_>, album: &Album, user: &str) -> rusqlite::Result<bool> {
+    const TOLD: [&str; 13] = [
+        "name",
+        "created_at",
+        "role",
+        "owner",
+        "members",
+        "is_smart",
+        "lacks_criteria",
+        "count",
+        "newest_at",
+        "cover_asset_id",
+        "cover_thumbhash",
+        "is_cover_in_library",
+        "is_cover_chosen",
+    ];
+    let columns = TOLD.join(", ");
+    let sent = TOLD.map(|column| format!("excluded.{column}")).join(", ");
+    let role = match album.role {
+        _ if album.owner.id.to_string() == user => "owner",
+        AlbumRole::Owner => "owner",
+        AlbumRole::Contributor => "contributor",
+        AlbumRole::Viewer => "viewer",
+    };
+    let put = transaction
+        .prepare_cached(&format!(
+            "INSERT INTO online_albums (id, {columns})
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)
+             ON CONFLICT (id) DO UPDATE SET ({columns}, is_stale) = ({sent}, 1) WHERE ({columns}) IS NOT ({sent})"
+        ))?
+        .execute(params![
+            album.id.to_string(),
+            album.name,
+            album.created_at.unix_timestamp(),
+            role,
+            album.owner.name,
+            album.member_count,
+            album.smart,
+            album.criteria_gone,
+            album.asset_count,
+            album.newest_local.map(|local| local.assume_utc().unix_timestamp()),
+            album.cover_asset_id.map(|id| id.to_string()),
+            album.cover_thumbhash,
+            album.cover_in_library,
+            album.cover_chosen,
+        ])?;
+    Ok(put > 0)
+}
+
+/// Gives the covers a key that are seen through their album alone and that were not read with it.
+fn keep_covers(transaction: &Transaction<'_>) -> rusqlite::Result<()> {
+    let covers: Vec<(String, String, Option<String>)> = transaction
+        .prepare_cached(
+            "SELECT id, cover_asset_id, cover_thumbhash FROM online_albums
+             WHERE cover_asset_id IS NOT NULL AND is_cover_in_library = 0",
+        )?
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?
+        .collect::<rusqlite::Result<_>>()?;
+    let mut put = transaction.prepare_cached(
+        "INSERT INTO online_entries (album_id, asset_id, is_listed, in_library, thumbhash, color)
+         VALUES (?1, ?2, 0, 0, ?3, ?4)
+         ON CONFLICT (album_id, asset_id) DO UPDATE SET thumbhash = excluded.thumbhash, color = excluded.color",
+    )?;
+    for (album, asset, thumbhash) in covers {
+        put.execute(params![album, asset, thumbhash, average_color(thumbhash.as_deref())])?;
+    }
+    Ok(())
+}
+
+/// The id of what `item` is about, and whether the entry is new or other than before.
+fn put_entry(
+    transaction: &Transaction<'_>,
+    album: &str,
+    item: &AlbumItem,
+    user: &str,
+    taken_at: i64,
+    is_dated: bool,
+) -> rusqlite::Result<(String, bool)> {
+    const TOLD: [&str; 14] = [
+        "is_listed",
+        "in_library",
+        "added_by",
+        "can_remove",
+        "can_save",
+        "is_video",
+        "is_live",
+        "taken_at",
+        "is_dated",
+        "width",
+        "height",
+        "duration_ms",
+        "thumbhash",
+        "color",
+    ];
+    let columns = TOLD.join(", ");
+    let sent = TOLD.map(|column| format!("excluded.{column}")).join(", ");
+    let (id, seen) = match &item.asset {
+        AlbumAsset::Library(asset) => (asset.id, None),
+        AlbumAsset::Album(shared) => (shared.picture.id, Some(shared)),
+    };
+    let id = id.to_string();
+    let picture = seen.map(|shared| &shared.picture);
+    let thumbhash = picture.and_then(|picture| picture.thumbhash.as_deref());
+    let put = transaction
+        .prepare_cached(&format!(
+            "INSERT INTO online_entries (album_id, asset_id, {columns})
+             VALUES (?1, ?2, 1, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)
+             ON CONFLICT (album_id, asset_id) DO UPDATE SET ({columns}) = ({sent}) WHERE ({columns}) IS NOT ({sent})"
+        ))?
+        .execute(params![
+            album,
+            id,
+            seen.is_none(),
+            (item.added_by.id.to_string() != user).then_some(&item.added_by.name),
+            item.can_remove,
+            seen.is_none_or(|shared| shared.can_download),
+            picture.is_some_and(|picture| picture.kind == AssetKind::Video),
+            picture.is_some_and(|picture| picture.live_photo),
+            taken_at,
+            is_dated,
+            picture.and_then(|picture| picture.width),
+            picture.and_then(|picture| picture.height),
+            picture.and_then(|picture| picture.duration_ms).and_then(|duration| i64::try_from(duration).ok()),
+            thumbhash,
+            average_color(thumbhash),
+        ])?;
+    Ok((id, put > 0))
+}
+
+/// The key of the asset `id` as the user sees it through `album`; `None` when they do not.
+pub(super) fn seen_key(connection: &Connection, album: &str, id: &str) -> rusqlite::Result<Option<i64>> {
+    connection
+        .prepare_cached(
+            "SELECT number FROM online_entries WHERE album_id = ?1 AND asset_id = ?2 AND in_library = 0 AND is_shown = 1",
+        )?
+        .query_row([album, id], |row| row.get::<_, i64>(0))
+        .optional()
+        .map(|number| number.map(|number| number + ENTRY_KEYS))
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::{Value, json};
+    use uuid::Uuid;
+
+    use super::*;
+    use crate::changes::Change;
+    use crate::model::{AlbumOrder, AlbumRole, AlbumSummary, AssetRow, LibraryFilter, Scope};
+    use crate::store::mirror::tests::Household;
+
+    /// An album of Ben's that he shares with Anna.
+    struct Shared {
+        home: Household,
+        id: Uuid,
+        /// As the list of albums tells it.
+        told: Value,
+    }
+
+    impl Shared {
+        fn new() -> Self {
+            let (home, id) = (Household::new(), Uuid::now_v7());
+            let told = json!({
+                "id": id, "name": "Lake", "createdAt": "2026-12-01T10:00:00Z", "assetCount": 0, "coverAssetId": null,
+                "coverThumbhash": null, "coverInLibrary": false, "coverChosen": false,
+                "owner": { "id": home.ben, "name": "Ben" }, "role": "viewer", "memberCount": 1, "smart": false,
+                "criteriaGone": false, "newestLocal": null,
+            });
+            Self { home, id, told }
+        }
+
+        /// The list tells `changes` of it, and nothing of any other album.
+        fn list(&mut self, changes: &Value) -> Kept {
+            for (name, value) in changes.as_object().expect("fields") {
+                self.told[name] = value.clone();
+            }
+            keep(&self.home, &[&self.told])
+        }
+
+        /// The album is read, and holds these.
+        fn read(&self, items: &[Value]) -> Kept {
+            read(&self.home, self.id, items)
+        }
+
+        fn rows(&self) -> Vec<AssetRow> {
+            rows(&self.home, self.id)
+        }
+
+        fn keys(&self) -> Vec<i64> {
+            self.rows().into_iter().map(|row| row.key).collect()
+        }
+
+        fn summary(&self) -> AlbumSummary {
+            summary(&self.home, self.id)
+        }
+
+        /// What somebody else shows Anna, taken at noon of `day` in May.
+        fn seen(&self, id: Uuid, day: Option<u32>) -> Value {
+            self.item(
+                &json!({
+                    "source": "album", "canDownload": false,
+                    "picture": {
+                        "id": id, "kind": "image", "capturedLocal": day.map(|day| format!("2026-05-{day:02}T12:00:00.000000000")),
+                        "width": 4, "height": 3, "durationMs": null, "livePhoto": false, "thumbhash": null,
+                    },
+                }),
+                self.home.ben,
+            )
+        }
+
+        /// What Anna has in a library herself.
+        fn own(&self, id: Uuid) -> Value {
+            let mut asset = self.home.asset(id, false, self.home.anna);
+            asset["source"] = json!("library");
+            self.item(&asset, self.home.anna)
+        }
+
+        fn item(&self, asset: &Value, added_by: Uuid) -> Value {
+            let name = if added_by == self.home.ben { "Ben" } else { "Anna" };
+            json!({
+                "asset": asset, "addedBy": { "id": added_by, "name": name }, "canRemove": added_by == self.home.anna,
+            })
+        }
+
+        /// A photo of Anna's own library taken at noon of `day` in May.
+        fn add(&self, day: u32) -> (Uuid, i64) {
+            let id = Uuid::now_v7();
+            let mut asset = self.home.asset(id, false, self.home.anna);
+            asset["capture"] = json!({ "local": format!("2026-05-{day:02}T12:00:00.000000000"), "offsetSeconds": null, "source": "offset" });
+            self.home.sync(&json!({ "assets": [asset] }));
+            (id, self.home.key(id))
+        }
+
+        fn queue(&self, holds: bool, ids: &[Uuid]) {
+            let (album, ids) = (self.id.to_string(), ids.iter().map(Uuid::to_string).collect());
+            let change = if holds { Change::AddToAlbum { album, ids } } else { Change::RemoveFromAlbum { album, ids } };
+            self.home.store.enqueue(&[change]).expect("enqueue");
+        }
+    }
+
+    fn keep(home: &Household, told: &[&Value]) -> Kept {
+        let albums: Vec<Album> = serde_json::from_value(json!(told)).expect("albums");
+        home.store.keep_albums(&albums, &home.anna.to_string()).expect("keep")
+    }
+
+    fn read(home: &Household, album: Uuid, items: &[Value]) -> Kept {
+        let items: Vec<AlbumItem> = serde_json::from_value(json!(items)).expect("items");
+        let (album, mut seen, mut taken_at) = (album.to_string(), Vec::new(), None);
+        let user = home.anna.to_string();
+        let page = home.store.keep_entries(&album, &items, &user, &mut seen, &mut taken_at).expect("keep");
+        let whole = home.store.keep_read(&album, &seen, 1).expect("read");
+        Kept { changed: page.is_some_and(|page| page.changed) || whole.changed, removed: whole.removed }
+    }
+
+    fn rows(home: &Household, album: Uuid) -> Vec<AssetRow> {
+        home.store.timeline(&Scope::Album(album.to_string()), LibraryFilter::All, 0).expect("album")
+    }
+
+    fn summary(home: &Household, album: Uuid) -> AlbumSummary {
+        let albums = home.store.albums().expect("albums");
+        albums.into_iter().find(|summary| summary.id == album.to_string()).expect("the album")
+    }
+
+    const NOT_CHANGED: Kept = Kept { changed: false, removed: false };
+
+    #[test]
+    fn lists_what_others_share_and_what_fills_itself() {
+        let mut album = Shared::new();
+        let kept = album.list(&json!({ "assetCount": 7, "newestLocal": "2026-05-03T12:00:00.000000000" }));
+        assert_eq!(kept, Kept { changed: true, removed: false });
+        assert_eq!(album.list(&json!({})), NOT_CHANGED);
+
+        let shared = album.summary();
+        assert_eq!(
+            (shared.name.as_str(), shared.owner.as_deref(), shared.role),
+            ("Lake", Some("Ben"), AlbumRole::Viewer)
+        );
+        assert_eq!((shared.count, shared.start, shared.end), (7, None, Some(1_777_809_600)));
+        assert!(shared.shared && !shared.is_smart && !shared.is_read);
+
+        let owner = json!({ "id": album.home.anna, "name": "Anna" });
+        album.list(&json!({ "owner": owner, "role": "owner", "memberCount": 0, "smart": true, "criteriaGone": true }));
+        let smart = album.summary();
+        assert_eq!((smart.owner, smart.role, smart.shared), (None, AlbumRole::Owner, false));
+        assert!(smart.is_smart && smart.lacks_criteria);
+
+        assert_eq!(keep(&album.home, &[]), Kept { changed: true, removed: true });
+        assert_eq!(album.home.store.albums().expect("albums"), []);
+    }
+
+    #[test]
+    fn an_own_album_the_server_buried_does_not_come_back_with_an_older_list() {
+        let mut album = Shared::new();
+        album
+            .home
+            .sync(&json!({ "albums": [{ "id": album.id, "name": "Lake", "createdAt": "2026-12-01T10:00:00Z" }] }));
+        album.list(&json!({ "owner": { "id": album.home.anna, "name": "Anna" }, "role": "owner" }));
+        assert!(album.summary().shared);
+        assert_eq!(album.summary().members, 1);
+
+        album.home.sync(&json!({ "tombstones": [{ "kind": "album", "id": album.id }] }));
+
+        assert_eq!(album.home.store.albums().expect("albums"), []);
+    }
+
+    #[test]
+    fn shows_what_others_added_among_the_users_own_and_nowhere_else() {
+        let mut album = Shared::new();
+        let (own, own_key) = album.add(2);
+        let [first, undated, last] = std::array::from_fn(|_| Uuid::now_v7());
+        album.list(&json!({ "assetCount": 4 }));
+        let items = [
+            album.seen(first, Some(1)),
+            album.own(own),
+            album.seen(last, Some(3)),
+            // The server lists it last; here it stays beside the one before.
+            album.seen(undated, None),
+        ];
+        assert_eq!(album.read(&items), Kept { changed: true, removed: false });
+        assert_eq!(album.read(&items), NOT_CHANGED);
+
+        let shown = album.rows();
+        let is_foreign = |row: &AssetRow| row.flags & flags::ALBUM_ONLY != 0;
+        assert_eq!(shown.iter().map(is_foreign).collect::<Vec<_>>(), [true, false, true, true]);
+        assert_eq!(shown[1].key, own_key);
+        let days: Vec<i64> = shown.iter().map(|row| (row.local_time - 1_777_636_800) / 86400).collect();
+        assert_eq!(days, [0, 1, 2, 2]);
+        let summary = album.summary();
+        assert_eq!((summary.count, summary.is_read), (4, true));
+        assert_eq!((summary.start, summary.end), (Some(1_777_636_800), Some(1_777_809_600)));
+
+        let store = &album.home.store;
+        for scope in [Scope::Library, Scope::Favorites, Scope::RecentlyAdded, Scope::Trash, Scope::Archive] {
+            let keys = store.timeline(&scope, LibraryFilter::All, 0).expect("timeline");
+            assert!(keys.iter().all(|row| row.key == own_key), "{scope:?}");
+        }
+        store.set_search_results("lake", &[first.to_string(), own.to_string()], 0).expect("search");
+        let found = store.timeline(&Scope::Search("lake".to_owned()), LibraryFilter::All, 0).expect("found");
+        assert_eq!(found.iter().map(|row| row.key).collect::<Vec<_>>(), [own_key]);
+        let foreign = shown[0].key;
+        assert_eq!(store.asset_id(foreign).expect("id"), None, "no way to the original");
+        assert_eq!(store.asset_ids(&[foreign, own_key]).expect("ids"), [own.to_string()], "no change of it either");
+        assert_eq!(store.photo_source(foreign).expect("source"), None);
+    }
+
+    #[test]
+    fn says_what_the_user_may_do_with_each() {
+        let mut album = Shared::new();
+        let (own, _) = album.add(1);
+        let mut savable = album.seen(Uuid::now_v7(), Some(2));
+        savable["asset"]["canDownload"] = json!(true);
+        let items = [album.own(own), savable, album.seen(Uuid::now_v7(), Some(3))];
+        album.list(&json!({}));
+        album.read(&items);
+        let may = |album: &Shared| -> Vec<(bool, bool)> {
+            let has = |row: &AssetRow, flag| row.flags & flag != 0;
+            album.rows().iter().map(|row| (has(row, flags::REMOVABLE), has(row, flags::SAVABLE))).collect()
+        };
+        assert_eq!(may(&album), [(true, true), (false, true), (false, false)]);
+
+        let anna = json!({ "id": album.home.anna, "name": "Anna" });
+        album.list(&json!({ "owner": anna, "role": "owner", "smart": true }));
+        assert_eq!(may(&album)[0], (false, true), "a smart album fills itself");
+    }
+
+    #[test]
+    fn tells_who_added_what() {
+        let mut album = Shared::new();
+        let (own, own_key) = album.add(1);
+        album.list(&json!({}));
+        album.read(&[album.own(own), album.seen(Uuid::now_v7(), Some(2)), album.seen(Uuid::now_v7(), None)]);
+        let entry = |key| album.home.store.album_entry(&album.id.to_string(), key).expect("entry");
+
+        let keys = album.keys();
+        let own = entry(own_key).expect("own");
+        assert_eq!((own.added_by, own.is_album_only), (None, false));
+        let seen = AlbumEntry {
+            is_album_only: true,
+            added_by: Some("Ben".to_owned()),
+            taken_at: Some(1_777_723_200),
+            size: Some((4, 3)),
+        };
+        assert_eq!(entry(keys[1]), Some(seen));
+        assert_eq!(entry(keys[2]).expect("undated").taken_at, None);
+        assert_eq!(entry(own_key + 100), None);
+        assert_eq!(album.home.store.album_entry(&Uuid::now_v7().to_string(), keys[1]).expect("entry"), None);
+    }
+
+    #[test]
+    fn an_asset_that_comes_into_a_library_of_the_user_shows_once() {
+        let mut album = Shared::new();
+        let id = Uuid::now_v7();
+        album.list(&json!({}));
+        album.read(&[album.seen(id, Some(1))]);
+        assert!(album.keys()[0] >= ENTRY_KEYS);
+
+        album.home.sync(&json!({ "assets": [album.home.asset(id, false, album.home.anna)] }));
+        assert_eq!(album.keys(), [album.home.key(id)], "before the server says so of the album");
+        album.read(&[album.own(id)]);
+        assert_eq!(album.keys(), [album.home.key(id)]);
+        assert_eq!(album.summary().count, 1);
+    }
+
+    #[test]
+    fn what_ends_is_forgotten_and_its_key_never_used_again() {
+        let mut album = Shared::new();
+        let (first, second) = (Uuid::now_v7(), Uuid::now_v7());
+        album.list(&json!({}));
+        album.read(&[album.seen(first, Some(1)), album.seen(second, Some(2))]);
+        let before = album.keys();
+        let store = &album.home.store;
+        assert_eq!(store.seen_asset(before[0]).expect("seen").map(|seen| seen.id), Some(first.to_string()));
+
+        assert_eq!(album.read(&[album.seen(second, Some(2))]), Kept { changed: true, removed: true });
+        assert_eq!(album.keys(), before[1..]);
+        assert_eq!(store.seen_asset(before[0]).expect("seen"), None);
+        assert!(!store.is_seen(&first.to_string()).expect("seen"));
+
+        let gone = store.forget_album(&album.id.to_string()).expect("forget");
+        assert_eq!(gone, Kept { changed: true, removed: true });
+        assert_eq!(store.seen_asset(before[1]).expect("seen"), None);
+        assert_eq!(album.keys(), [0; 0]);
+
+        album.list(&json!({}));
+        album.read(&[album.seen(first, Some(1))]);
+        assert!(album.keys()[0] > before[1]);
+    }
+
+    #[test]
+    fn nothing_is_kept_of_an_album_that_ended_while_it_was_read() {
+        let album = Shared::new();
+        assert_eq!(album.read(&[album.seen(Uuid::now_v7(), Some(1))]), NOT_CHANGED);
+        assert_eq!(album.keys(), [0; 0]);
+    }
+
+    #[test]
+    fn what_others_added_goes_once_the_user_shares_their_album_no_longer() {
+        let mut album = Shared::new();
+        let anna = json!({ "id": album.home.anna, "name": "Anna" });
+        let (own, own_key) = album.add(1);
+        let seen = Uuid::now_v7();
+        album.home.sync(&json!({
+            "albums": [{ "id": album.id, "name": "Lake", "createdAt": "2026-12-01T10:00:00Z" }],
+            "albumAssets": [{ "albumId": album.id, "assetId": own, "addedAt": "2026-12-20T10:00:00Z" }],
+        }));
+        album.list(&json!({ "owner": anna, "role": "owner", "assetCount": 2 }));
+        assert_eq!(album.summary().count, 2);
+        album.read(&[album.own(own), album.seen(seen, Some(2))]);
+        assert_eq!(album.keys().len(), 2);
+        assert_eq!(album.summary().count, 2);
+
+        assert_eq!(album.list(&json!({ "memberCount": 0, "assetCount": 1 })), Kept { changed: true, removed: true });
+
+        assert_eq!(album.keys(), [own_key]);
+        assert!(!album.home.store.is_seen(&seen.to_string()).expect("seen"));
+        assert!(!album.home.store.is_beyond_sync(&album.id.to_string()).expect("beyond"));
+    }
+
+    #[test]
+    fn a_resync_leaves_albums_of_others_as_they_are() {
+        let mut album = Shared::new();
+        let (own, own_key) = album.add(1);
+        album.list(&json!({ "role": "contributor" }));
+        album.read(&[album.own(own), album.seen(Uuid::now_v7(), Some(2))]);
+        let before = album.keys();
+
+        album.home.store.begin_resync().expect("resync");
+        album.home.sync(&json!({ "assets": [album.home.asset(own, false, album.home.anna)] }));
+
+        assert_eq!(before, [own_key, before[1]]);
+        assert_eq!(album.keys().len(), 2);
+    }
+
+    #[test]
+    fn what_the_user_adds_shows_once_before_and_after_the_server_has_it() {
+        let mut album = Shared::new();
+        let ((own, own_key), seen) = (album.add(1), Uuid::now_v7());
+        album.list(&json!({ "role": "contributor", "assetCount": 1 }));
+        album.queue(true, &[own]);
+        assert_eq!((album.keys(), album.summary().count), (vec![own_key], 2), "in an album nobody opened");
+
+        // Read while the change is on its way, once before the server had it and once after.
+        album.read(&[album.seen(seen, Some(2))]);
+        assert_eq!((album.keys().len(), album.summary().count), (2, 2));
+        album.read(&[album.own(own), album.seen(seen, Some(2))]);
+        assert_eq!((album.keys().len(), album.summary().count), (2, 2));
+
+        album.home.send();
+        assert_eq!((album.keys().len(), album.summary().count), (2, 2));
+        album.home.sync(&json!({}));
+        assert_eq!((album.keys().len(), album.summary().count), (2, 2), "the change is let go of");
+
+        album.queue(false, &[own]);
+        assert_eq!((album.keys().len(), album.summary().count), (1, 1));
+        album.home.send();
+        album.home.sync(&json!({}));
+        assert_eq!((album.keys().len(), album.summary().count), (1, 1));
+
+        album.queue(true, &[own]);
+        assert_eq!(album.keys()[0], own_key);
+        album.home.refuse();
+        assert_eq!(album.keys().len(), 1);
+        assert_ne!(album.keys()[0], own_key);
+    }
+
+    #[test]
+    fn a_sent_addition_stays_when_the_album_was_read_just_before() {
+        let mut album = Shared::new();
+        let (own, own_key) = album.add(1);
+        album.list(&json!({ "role": "contributor" }));
+        album.queue(true, &[own]);
+        album.home.send();
+        album.read(&[]);
+        assert_eq!(album.keys(), [own_key]);
+    }
+
+    #[test]
+    fn a_refused_removal_shows_the_asset_again() {
+        let mut album = Shared::new();
+        let (own, own_key) = album.add(1);
+        album.list(&json!({ "role": "contributor" }));
+        album.read(&[album.own(own)]);
+        album.queue(false, &[own]);
+        assert_eq!(album.keys(), [0; 0]);
+        album.home.refuse();
+        assert_eq!(album.keys(), [own_key]);
+    }
+
+    #[test]
+    fn goes_by_what_the_server_says_was_added_last() {
+        let mut album = Shared::new();
+        let ((own, own_key), (new, new_key)) = (album.add(1), album.add(2));
+        let [first, second] = std::array::from_fn(|_| Uuid::now_v7());
+        album.list(&json!({ "role": "contributor" }));
+        album.read(&[album.own(own), album.seen(first, Some(2)), album.seen(second, Some(3))]);
+        let id = album.id.to_string();
+        let store = &album.home.store;
+        let keys = album.keys();
+        store.set_album_order(&id, AlbumOrder::Added).expect("order");
+        let told = [first, own, second].map(|id| id.to_string());
+        assert!(store.keep_added(&id, &told).expect("added"));
+        assert!(!store.keep_added(&id, &told).expect("added"), "nothing new");
+        assert_eq!(album.keys(), [keys[1], own_key, keys[2]]);
+
+        album.queue(true, &[new]);
+        assert_eq!(album.keys(), [new_key, keys[1], own_key, keys[2]]);
+        assert_eq!(album.summary().cover, Some(new_key));
+    }
+
+    #[test]
+    fn a_cover_only_the_album_shows_is_there_before_it_is_read() {
+        let mut album = Shared::new();
+        let (cover, other) = (Uuid::now_v7(), Uuid::now_v7());
+        album.list(&json!({ "assetCount": 2, "coverAssetId": cover }));
+        let key = album.summary().cover.expect("a cover");
+        assert_eq!(album.home.store.seen_asset(key).expect("seen").map(|seen| seen.id), Some(cover.to_string()));
+        assert_eq!(album.keys(), [0; 0], "it is not read");
+        assert_eq!(album.summary().count, 2);
+
+        album.read(&[album.seen(cover, Some(1)), album.seen(other, Some(2))]);
+        assert_eq!(album.summary().cover, Some(key), "the same as it was");
+        assert_eq!(album.keys()[0], key);
+
+        let kept = album.list(&json!({ "coverAssetId": other, "coverChosen": true }));
+        assert_eq!(kept, Kept { changed: true, removed: false });
+        assert_eq!(album.summary().cover, Some(album.keys()[1]));
+    }
+
+    #[test]
+    fn the_cover_of_an_unread_album_goes_with_the_next() {
+        let mut album = Shared::new();
+        let (first, second) = (Uuid::now_v7(), Uuid::now_v7());
+        album.list(&json!({ "coverAssetId": first }));
+        assert_eq!(album.list(&json!({ "coverAssetId": second })), Kept { changed: true, removed: true });
+        assert!(!album.home.store.is_seen(&first.to_string()).expect("seen"));
+        assert!(album.home.store.is_seen(&second.to_string()).expect("seen"));
+    }
+
+    #[test]
+    fn reads_again_what_was_read_and_changed_or_is_old() {
+        let mut album = Shared::new();
+        let outdated = |album: &Shared, now| album.home.store.outdated_albums(now).expect("outdated");
+        album.list(&json!({ "assetCount": 1 }));
+        assert_eq!(outdated(&album, i64::MAX / 2), [""; 0], "never read");
+        album.read(&[album.seen(Uuid::now_v7(), Some(1))]);
+        assert_eq!(outdated(&album, 2), [""; 0]);
+        assert_eq!(outdated(&album, READ_KEEPS + 2), [album.id.to_string()]);
+        album.list(&json!({ "assetCount": 2 }));
+        assert_eq!(outdated(&album, 2), [album.id.to_string()]);
+    }
+
+    #[test]
+    fn signing_out_leaves_nothing_of_others() {
+        let mut album = Shared::new();
+        let (cover, seen) = (Uuid::now_v7(), Uuid::now_v7());
+        album.list(&json!({ "coverAssetId": cover }));
+        album.read(&[album.seen(seen, Some(1))]);
+        let key = album.keys()[0];
+
+        album.home.store.clear().expect("clear");
+
+        assert_eq!(album.home.store.albums().expect("albums"), []);
+        assert_eq!(album.home.store.seen_asset(key).expect("seen"), None);
+        let connection = lock(&album.home.store.reader);
+        let left = "SELECT (SELECT COUNT(*) FROM online_albums) + (SELECT COUNT(*) FROM online_entries)";
+        assert_eq!(connection.query_row(left, [], |row| row.get::<_, i64>(0)).expect("count"), 0);
+    }
+
+    /// QML holds a key as a double, and both kinds are told apart by it.
+    #[test]
+    #[expect(clippy::cast_precision_loss, clippy::cast_possible_truncation, reason = "what QML does with a key")]
+    fn keys_of_assets_and_entries_never_meet_and_survive_the_interface() {
+        let mut album = Shared::new();
+        // As high as a store could ever count its assets.
+        let highest = ENTRY_KEYS - 1;
+        let (own, _) = album.add(1);
+        lock(&album.home.store.writer)
+            .execute("UPDATE assets SET key = ?1 WHERE id = ?2", params![highest, own.to_string()])
+            .expect("key");
+        album.list(&json!({}));
+        album.read(&[album.own(own), album.seen(Uuid::now_v7(), Some(2))]);
+
+        let keys = album.keys();
+        assert_eq!(keys, [highest, ENTRY_KEYS + 2], "entries count from one");
+        assert_eq!(album.home.store.seen_asset(highest).expect("seen"), None);
+        for key in [highest, ENTRY_KEYS, ENTRY_KEYS + 1, 2 * ENTRY_KEYS] {
+            assert_eq!(key as f64 as i64, key);
+        }
+        assert_ne!((2 * ENTRY_KEYS + 1) as f64 as i64, 2 * ENTRY_KEYS + 1, "the end of what a double can tell apart");
+    }
+}

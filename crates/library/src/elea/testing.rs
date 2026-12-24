@@ -12,8 +12,9 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use elea_protocol::{
-    AssetSummary, Command, CommandRequest, ContributionRule, ContributionRules, FittedStyles, LibraryKind, Me,
-    NoticePage, NoticeSettings, PresetImport, SharedLibraryInvitation, StylesToFit, SyncPage,
+    AlbumAssets, AlbumMemberRole, AlbumMemberUpdate, AlbumName, AssetSummary, Command, CommandRequest,
+    ContributionRule, ContributionRules, FittedStyles, LibraryKind, Me, NoticePage, NoticeSettings, PresetImport,
+    SharedLibraryInvitation, StylesToFit, SyncPage,
 };
 use reqwest::header::{CONTENT_TYPE, COOKIE, ORIGIN, SET_COOKIE};
 use serde_json::{Value, json};
@@ -385,6 +386,29 @@ impl TestServer {
         }
         assert_eq!(library.kind, LibraryKind::Shared);
         library
+    }
+
+    /// Creates an album of `user` that holds `assets`.
+    pub fn album(&self, user: &User, name: &str, assets: &[Uuid]) -> Uuid {
+        let album = Uuid::now_v7();
+        assert_eq!(self.command(user, Command::CreateAlbum(AlbumName { album_id: album, name: name.to_owned() })), 200);
+        self.put_into_album(user, album, assets);
+        album
+    }
+
+    pub fn put_into_album(&self, user: &User, album: Uuid, assets: &[Uuid]) {
+        let entries = AlbumAssets { album_id: album, asset_ids: assets.to_vec() };
+        assert_eq!(self.command(user, Command::AddToAlbum(entries)), 200);
+    }
+
+    /// Has `owner` share their album with `user`, or change what `user` may do.
+    pub fn share_album(&self, owner: &User, album: Uuid, user: &User, role: AlbumMemberRole) {
+        let body = serde_json::to_value(AlbumMemberUpdate { role, accepts_future_photos: true }).expect("json");
+        self.call(owner, reqwest::Method::PUT, &format!("albums/{album}/members/{}", user.id), Some(body));
+    }
+
+    pub fn unshare_album(&self, owner: &User, album: Uuid, user: &User) {
+        self.call(owner, reqwest::Method::DELETE, &format!("albums/{album}/members/{}", user.id), None);
     }
 
     /// Invites `user` into the shared library of `member`; nothing changes for them until they accept.

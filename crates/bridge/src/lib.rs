@@ -1334,6 +1334,7 @@ fn open_library(data: &str, cache: &str, sink: cxx::UniquePtr<ffi::EventSink>) -
             elea_library::Event::NoticesChanged => (ffi::EventKind::NoticesChanged, ffi::ErrorKind::None, ""),
             elea_library::Event::SharingChanged => (ffi::EventKind::SharingChanged, ffi::ErrorKind::None, ""),
             elea_library::Event::PresetsChanged => (ffi::EventKind::PresetsChanged, ffi::ErrorKind::None, ""),
+            elea_library::Event::AlbumRead(..) => return,
         };
         let count = if let elea_library::Event::LeftOut(count) = event { count } else { 0 };
         sink.deliver(kind, error, message, u32::try_from(count).unwrap_or(u32::MAX));

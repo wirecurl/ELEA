@@ -13,13 +13,14 @@ use uuid::Uuid;
 use crate::changes::{Change, Undo, from_json};
 use crate::error::{Error, Result};
 use crate::model::{
-    AlbumSummary, AssetOrigin, AssetRow, CityNames, LibraryFilter, Member, MemoryKind, MemorySummary, Moved,
-    PlaceSummary, Scope, SharedLibrary, Whereabouts, flags,
+    AssetOrigin, AssetRow, CityNames, LibraryFilter, Member, MemoryKind, MemorySummary, Moved, PlaceSummary, Scope,
+    SharedLibrary, Whereabouts, flags,
 };
 
 mod albums;
 mod captures;
 mod edits;
+mod entries;
 mod memories;
 mod mirror;
 mod people;
@@ -27,9 +28,9 @@ mod stacks;
 
 pub use edits::{EditStatus, EditSummary};
 pub(crate) use edits::{MadeEdit, PhotoSource, show_edit};
+pub(crate) use entries::{Kept, NOT_SYNCED, SeenAsset};
 pub(crate) use people::FacePicture;
 
-use albums::ADDED_LAST_FIRST;
 use stacks::STACK_COLUMNS;
 
 /// What [`asset_row`] reads of asset `a`.
@@ -416,6 +417,58 @@ const MIGRATIONS: &[&str] = &[
         shown_by TEXT NOT NULL
     ) STRICT, WITHOUT ROWID;
 ",
+    r"
+    -- The albums as the server lists them: the user's own and those shared with them. The sync knows only the former, and
+    -- not who else is in them.
+    CREATE TABLE online_albums (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        created_at INTEGER NOT NULL,
+        role TEXT NOT NULL,
+        owner TEXT NOT NULL,
+        members INTEGER NOT NULL,
+        is_smart INTEGER NOT NULL,
+        lacks_criteria INTEGER NOT NULL,
+        count INTEGER NOT NULL,
+        newest_at INTEGER,
+        cover_asset_id TEXT,
+        cover_thumbhash TEXT,
+        is_cover_in_library INTEGER NOT NULL,
+        is_cover_chosen INTEGER NOT NULL,
+        -- When what is in it was read, if ever, and whether the list says that something changed since.
+        read_at INTEGER,
+        is_stale INTEGER NOT NULL DEFAULT 0
+    ) STRICT, WITHOUT ROWID;
+    -- What is in them beyond the sync. An asset outside the libraries of the user has its key from the number, which is
+    -- never used again.
+    CREATE TABLE online_entries (
+        number INTEGER PRIMARY KEY AUTOINCREMENT,
+        album_id TEXT NOT NULL REFERENCES online_albums (id) ON DELETE CASCADE,
+        asset_id TEXT NOT NULL,
+        -- 0 for the cover of an album that is not read, and for what the user took out until the album is read again.
+        is_listed INTEGER NOT NULL,
+        -- 0 while a queued change takes it out.
+        is_shown INTEGER NOT NULL DEFAULT 1,
+        in_library INTEGER NOT NULL,
+        added_by TEXT,
+        can_remove INTEGER NOT NULL DEFAULT 0,
+        can_save INTEGER NOT NULL DEFAULT 0,
+        is_video INTEGER NOT NULL DEFAULT 0,
+        is_live INTEGER NOT NULL DEFAULT 0,
+        -- The wall clock where it was taken. Without one, it follows the entry before.
+        taken_at INTEGER NOT NULL DEFAULT 0,
+        is_dated INTEGER NOT NULL DEFAULT 0,
+        width INTEGER,
+        height INTEGER,
+        duration_ms INTEGER,
+        thumbhash TEXT,
+        color INTEGER NOT NULL,
+        -- 0 for the one added last; null until the server told.
+        added_place INTEGER,
+        UNIQUE (album_id, asset_id)
+    ) STRICT;
+    CREATE INDEX online_entries_by_asset ON online_entries (asset_id);
+",
 ];
 
 /// The key of the first asset of an empty store, which [`Store::clear`] moves on; null for any other, which gets the
@@ -799,8 +852,8 @@ impl Store {
             "UPDATE first_key SET key = max(key, (SELECT IFNULL(MAX(key), 0) + 1 FROM assets));
              DELETE FROM changes; DELETE FROM search_results; DELETE FROM memory_assets; DELETE FROM memories;
              DELETE FROM members; DELETE FROM faces; DELETE FROM dismissed_faces; DELETE FROM people;
-             DELETE FROM albums; DELETE FROM album_orders; DELETE FROM assets; DELETE FROM presets;
-             DELETE FROM resources; DELETE FROM stacks; DELETE FROM libraries; DELETE FROM users;
+             DELETE FROM albums; DELETE FROM album_orders; DELETE FROM online_albums; DELETE FROM assets;
+             DELETE FROM presets; DELETE FROM resources; DELETE FROM stacks; DELETE FROM libraries; DELETE FROM users;
              DELETE FROM resync_seen; UPDATE sync_state SET cursor = NULL, resyncing = 0;",
         )?;
         Ok(())
@@ -817,14 +870,7 @@ impl Store {
             Scope::Trash => {
                 (format!("SELECT {COLUMNS} FROM assets a WHERE a.is_trashed = 1 {libraries} {BY_TIME}"), None)
             }
-            Scope::Album(id) => (
-                format!(
-                    "SELECT {COLUMNS} FROM assets a JOIN members m ON m.asset_id = a.id
-                     WHERE m.collection = ?1 AND m.is_shown = 1 AND a.is_trashed = 0 {}",
-                    self.album_order(id)?.clause()
-                ),
-                Some(Collection::Album(id).key()),
-            ),
+            Scope::Album(id) => return self.album(id),
             Scope::Memory(id) => (
                 format!(
                     "SELECT {COLUMNS} FROM assets a JOIN memory_assets m ON m.asset_id = a.id
@@ -901,6 +947,9 @@ impl Store {
 
     /// The [`AssetRow::version`] of an asset; `None` when it is not there.
     pub fn version(&self, key: i64) -> Result<Option<u32>> {
+        if let Some(seen) = self.seen_asset(key)? {
+            return Ok(Some(rendition_version(seen.thumbhash.as_deref())));
+        }
         let connection = lock(&self.reader);
         Ok(connection
             .prepare_cached("SELECT thumbhash, made FROM assets WHERE key = ?1")?
@@ -934,43 +983,6 @@ impl Store {
             .query_row([key], |row| row.get(0))
             .optional()?
             .flatten())
-    }
-
-    /// Albums, the most recent first.
-    pub fn albums(&self) -> Result<Vec<AlbumSummary>> {
-        let connection = lock(&self.reader);
-        // Albums summarized here are counted from their members that are not in the trash, with the one added last
-        // as the cover.
-        let mut statement = connection.prepare_cached(&format!(
-            "WITH summaries AS (
-                SELECT al.id, al.name, al.asset_count AS count, al.cover_id, al.start_at, al.end_at, al.shared
-                FROM albums al WHERE al.summarized_here = 0
-                UNION ALL
-                SELECT al.id, al.name, COUNT(a.key), (
-                    SELECT m.asset_id FROM members m JOIN assets a ON a.id = m.asset_id AND a.is_trashed = 0
-                    WHERE m.collection = 'album:' || al.id AND m.is_shown = 1
-                    {ADDED_LAST_FIRST} LIMIT 1),
-                    MIN(a.taken_at), MAX(a.taken_at), al.shared
-                FROM albums al
-                LEFT JOIN members m ON m.collection = 'album:' || al.id AND m.is_shown = 1
-                LEFT JOIN assets a ON a.id = m.asset_id AND a.is_trashed = 0
-                WHERE al.summarized_here = 1 GROUP BY al.id)
-             SELECT s.id, s.name, s.count, a.key, s.start_at, s.end_at, s.shared
-             FROM summaries s LEFT JOIN assets a ON a.id = s.cover_id
-             ORDER BY s.end_at IS NULL, s.end_at DESC, s.name COLLATE NOCASE",
-        ))?;
-        let rows = statement.query_map([], |row| {
-            Ok(AlbumSummary {
-                id: row.get(0)?,
-                name: row.get(1)?,
-                count: row.get(2)?,
-                cover: row.get(3)?,
-                start: row.get(4)?,
-                end: row.get(5)?,
-                shared: row.get(6)?,
-            })
-        })?;
-        Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
     /// Cities of what the timeline shows from the libraries the filter lets through, the one with the most first.
@@ -1169,6 +1181,7 @@ fn drop_changes(transaction: &Transaction<'_>, condition: &str, parameter: i64) 
     )?;
     transaction.execute("DELETE FROM members WHERE on_server = 0", [])?;
     transaction.execute("UPDATE members SET is_shown = 1 WHERE is_shown = 0", [])?;
+    transaction.execute("UPDATE online_entries SET is_shown = 1 WHERE is_shown = 0", [])?;
     people::show_as_on_the_server(transaction)?;
     edits::show_as_on_the_server(transaction)?;
     transaction.execute(&format!("DELETE FROM changes WHERE {condition}"), [parameter])?;

@@ -1,0 +1,296 @@
+//! Albums shared with the user, against a real server.
+
+use std::path::PathBuf;
+use std::sync::mpsc::Receiver;
+use std::time::Duration;
+
+use elea_protocol::{AlbumMemberRole, AlbumSelection, Command};
+use serde_json::{Value, json};
+use uuid::Uuid;
+use wiremock::matchers::path;
+use wiremock::{Mock, MockServer, ResponseTemplate};
+
+use super::server_tests::{DEVICE, holding_back, quit, set, shown, signed_in, walk};
+use super::testing::{MemorySecrets, PASSWORD, TestServer, User, open, paths, wait_for, wait_until};
+use crate::{AlbumOrder, AlbumRole, AlbumSummary, AssetRow, Error, ErrorKind, Event, ImageSize, Library, Scope, flags};
+
+fn listed(library: &Library, album: Uuid) -> Option<AlbumSummary> {
+    library.albums().expect("albums").into_iter().find(|summary| summary.id == album.to_string())
+}
+
+fn rows(library: &Library, album: Uuid) -> Vec<AssetRow> {
+    library.timeline(&Scope::Album(album.to_string())).expect("album")
+}
+
+/// Opens the album and waits until the library shows `count` assets in it, each with a picture and the placeholder the
+/// server tells of a moment later.
+fn opened(library: &Library, events: &Receiver<Event>, album: Uuid, count: usize) -> Vec<AssetRow> {
+    wait_until(events, || listed(library, album).is_some());
+    library.open_album(&album.to_string());
+    wait_until(events, || {
+        let rows = rows(library, album);
+        let is_there = |key| {
+            library.image(key, ImageSize::Regular).is_ok()
+                && library.placeholder(key).is_ok_and(|image| image.is_some())
+        };
+        rows.len() == count && rows.iter().all(|row| is_there(row.key))
+    });
+    rows(library, album)
+}
+
+/// The files of pictures the library keeps of what the user sees through albums alone.
+fn seen_files(directory: &tempfile::TempDir) -> Vec<PathBuf> {
+    let files = walk(&paths(directory).cache).into_iter();
+    files
+        .filter(|file| file.components().any(|part| part.as_os_str().to_string_lossy().starts_with("album-")))
+        .collect()
+}
+
+/// A server where `ben` shares an album of two photos with `anna`, the admin.
+fn sharing() -> (TestServer, User, User, Uuid, [Uuid; 2]) {
+    let server = TestServer::start();
+    let (anna, ben) = (server.admin().clone(), server.add_user("ben"));
+    let photos =
+        [server.upload_taken(&ben, 1, "2024:05:01 12:00:00"), server.upload_taken(&ben, 2, "2024:05:02 12:00:00")];
+    let album = server.album(&ben, "Lake", &photos);
+    server.share_album(&ben, album, &anna, AlbumMemberRole::Viewer);
+    (server, anna, ben, album, photos)
+}
+
+#[test]
+fn shows_what_others_share_and_keeps_it_for_offline() {
+    let (mut server, anna, ben, album, _) = sharing();
+    let video = server.upload_video(&ben);
+    server.put_into_album(&ben, album, &[video]);
+    let own = server.upload(&anna, 9);
+    let (library, events, directory, _secrets) = signed_in(&server, &anna, 1);
+
+    wait_until(&events, || listed(&library, album).is_some_and(|album| album.count == 3));
+    let summary = listed(&library, album).expect("the album");
+    assert_eq!(
+        (summary.name.as_str(), summary.owner.as_deref(), summary.role),
+        ("Lake", Some("BEN"), AlbumRole::Viewer)
+    );
+    assert!(!summary.is_read);
+
+    let shared = opened(&library, &events, album, 3);
+    assert!(listed(&library, album).expect("the album").is_read);
+    assert!(shared.iter().all(|row| row.flags & flags::ALBUM_ONLY != 0));
+    assert_eq!(shown(&library, &Scope::Library), set(&[own]));
+
+    let key = shared[0].key;
+    assert_eq!(library.version(key).expect("version"), shared[0].version);
+    assert!(library.placeholder(key).expect("placeholder").is_some());
+    let full = library.image(key, ImageSize::Full).expect("the preview");
+    assert_eq!(full.version, shared[0].version);
+    let added = library.album_entry(&album.to_string(), key).expect("entry").expect("the entry");
+    assert_eq!(added.added_by.as_deref(), Some("BEN"));
+
+    let clip = shared.iter().find(|row| row.flags & flags::VIDEO != 0).expect("the video").key;
+    let url = library.video_url(clip).expect("url");
+    let answer = server.runtime.block_on(async {
+        let answer = reqwest::get(url).await.expect("the proxy answers");
+        (answer.status().as_u16(), answer.bytes().await.expect("body"))
+    });
+    assert_eq!(answer.0, 200);
+    assert_eq!(&answer.1[4..8], b"ftyp");
+    assert_eq!(library.live_video_url(key).expect("url"), None);
+
+    // Every way to the file of an asset or to what the server knows of it goes by its id, which these do not have.
+    assert!(matches!(library.export_original(key, directory.path()), Err(Error::UnknownAsset)));
+    assert!(matches!(library.details(key), Err(Error::UnknownAsset)));
+    assert!(matches!(library.untouched(key), Err(Error::UnknownAsset)));
+
+    server.stop();
+    assert_eq!(rows(&library, album), shared);
+    library.image(key, ImageSize::Regular).expect("the thumbnail seen before");
+    let cached = paths(&directory).cache.join("media");
+    for kept in ["album-previews", "album-thumbnails"] {
+        library.kept_image(key).expect(kept);
+        std::fs::remove_dir_all(cached.join(kept)).expect(kept);
+    }
+    assert!(matches!(library.kept_image(key), Err(Error::NotKept)));
+    library.close_album(&album.to_string());
+    library.open_album(&album.to_string());
+    let Event::AlbumRead(id, problem) = wait_for(&events, |event| matches!(event, Event::AlbumRead(_, Some(_)))) else {
+        unreachable!("it was waited for")
+    };
+    assert_eq!((id, problem.map(|(kind, _)| kind)), (album.to_string(), Some(ErrorKind::Offline)));
+    assert_eq!(rows(&library, album), shared);
+}
+
+#[test]
+fn an_album_that_ends_while_it_is_open_goes_with_its_pictures() {
+    type End = fn(&TestServer, &User, &User, Uuid);
+    let ends: [End; 2] = [
+        |server, anna, ben, album| server.unshare_album(ben, album, anna),
+        |server, _, ben, album| {
+            assert_eq!(server.command(ben, Command::DeleteAlbum(AlbumSelection { album_id: album })), 200);
+        },
+    ];
+    for end in ends {
+        let (server, anna, ben, album, _) = sharing();
+        let (library, events, directory, _secrets) = signed_in(&server, &anna, 0);
+        let shared = opened(&library, &events, album, 2);
+        assert_eq!(seen_files(&directory).len(), 2);
+
+        end(&server, &anna, &ben, album);
+        wait_until(&events, || listed(&library, album).is_none() && seen_files(&directory).is_empty());
+
+        assert_eq!(rows(&library, album), []);
+        assert!(matches!(library.image(shared[0].key, ImageSize::Regular), Err(Error::UnknownAsset)));
+        assert!(matches!(library.kept_image(shared[0].key), Err(Error::UnknownAsset)));
+        assert!(matches!(library.video_url(shared[0].key), Err(Error::UnknownAsset)));
+        assert_eq!(library.version(shared[0].key).expect("version"), 0);
+    }
+}
+
+#[test]
+fn an_open_album_follows_what_others_do_to_it() {
+    let (server, anna, ben, album, photos) = sharing();
+    let (library, events, directory, _secrets) = signed_in(&server, &anna, 0);
+    let before = opened(&library, &events, album, 2);
+
+    let third = server.upload_taken(&ben, 3, "2024:05:03 12:00:00");
+    server.put_into_album(&ben, album, &[third]);
+    wait_until(&events, || rows(&library, album).len() == 3);
+    let gone = elea_protocol::AlbumAssets { album_id: album, asset_ids: vec![photos[0]] };
+    assert_eq!(server.command(&ben, Command::RemoveFromAlbum(gone)), 200);
+    let gone = photos[0].to_string();
+    let is_deleted = || seen_files(&directory).iter().all(|file| !file.to_string_lossy().contains(&gone));
+    wait_until(&events, || rows(&library, album).len() == 2 && is_deleted());
+
+    assert_eq!(rows(&library, album)[0].key, before[1].key);
+
+    library.set_album_order(&album.to_string(), AlbumOrder::Added).expect("order");
+    wait_until(&events, || rows(&library, album)[1].key == before[1].key);
+}
+
+#[test]
+fn the_owner_takes_out_what_others_added() {
+    let server = TestServer::start();
+    let (anna, ben) = (server.admin().clone(), server.add_user("ben"));
+    let photos =
+        [server.upload_taken(&ben, 1, "2024:05:01 12:00:00"), server.upload_taken(&ben, 2, "2024:05:02 12:00:00")];
+    let own = server.upload_taken(&anna, 3, "2024:05:03 12:00:00");
+    let album = server.album(&anna, "Lake", &[own]);
+    server.share_album(&anna, album, &ben, AlbumMemberRole::Contributor);
+    server.put_into_album(&ben, album, &photos);
+    let (library, events, directory, _secrets) = signed_in(&server, &anna, 1);
+    let shown = opened(&library, &events, album, 3);
+
+    library.remove_from_album(&album.to_string(), &[shown[0].key]).expect("queued");
+    assert_eq!(rows(&library, album), shown[1..]);
+    wait_until(&events, || library.queue().expect("queue").pending == 0);
+    let gone = photos[0].to_string();
+    wait_until(&events, || seen_files(&directory).iter().all(|file| !file.to_string_lossy().contains(&gone)));
+    assert_eq!(rows(&library, album), shown[1..]);
+
+    let (theirs, others, _directory, _secrets) = signed_in(&server, &ben, 2);
+    opened(&theirs, &others, album, 2);
+}
+
+#[test]
+fn what_may_not_be_taken_out_comes_back() {
+    let (server, anna, _ben, album, _photos) = sharing();
+    let (library, events, _directory, _secrets) = signed_in(&server, &anna, 0);
+    let shown = opened(&library, &events, album, 2);
+
+    library.remove_from_album(&album.to_string(), &[shown[0].key]).expect("queued");
+    wait_for(&events, |event| matches!(event, Event::ChangeFailed(..)));
+    assert_eq!(rows(&library, album), shown);
+}
+
+#[test]
+fn signing_out_leaves_nothing_of_what_others_share() {
+    let (server, anna, _, album, _) = sharing();
+    let (library, events, directory, _secrets) = signed_in(&server, &anna, 0);
+    opened(&library, &events, album, 2);
+
+    library.sign_out().expect("sign out");
+
+    assert_eq!(library.albums().expect("albums"), []);
+    assert_eq!(seen_files(&directory), Vec::<PathBuf>::new());
+}
+
+#[test]
+fn what_an_app_that_ended_too_early_left_goes_with_the_next_start() {
+    let (server, anna, _, album, _) = sharing();
+    let (library, events, directory, secrets) = signed_in(&server, &anna, 0);
+    opened(&library, &events, album, 2);
+    let kept = seen_files(&directory);
+    let left = kept[0].with_file_name(format!("{}.00000001", Uuid::now_v7()));
+    std::fs::write(&left, "of an album that is gone").expect("write");
+    quit(library, &events);
+
+    let (_library, _events) = open(&paths(&directory), &secrets);
+
+    assert_eq!(seen_files(&directory), kept);
+}
+
+/// The answers of a server where `owner` shares the album `album` of one photo.
+fn answers(album: Uuid, photo: Uuid) -> (Value, Value) {
+    let owner = json!({ "id": Uuid::now_v7(), "name": "Ben" });
+    let list = json!([{
+        "id": album, "name": "Lake", "createdAt": "2026-12-01T10:00:00Z", "assetCount": 1, "coverAssetId": photo,
+        "coverThumbhash": null, "coverInLibrary": false, "coverChosen": false, "owner": owner, "role": "viewer",
+        "memberCount": 1, "smart": false, "criteriaGone": false, "newestLocal": null,
+    }]);
+    let picture = json!({
+        "id": photo, "kind": "image", "capturedLocal": null, "width": 4, "height": 3, "durationMs": null,
+        "livePhoto": false, "thumbhash": null,
+    });
+    let asset = json!({ "source": "album", "picture": picture, "canDownload": false });
+    (list, json!({ "items": [{ "asset": asset, "addedBy": owner, "canRemove": false }], "hasMore": false }))
+}
+
+async fn answer(server: &MockServer, address: &str, body: Value) {
+    Mock::given(path(address)).respond_with(ResponseTemplate::new(200).set_body_json(body)).mount(server).await;
+}
+
+#[test]
+fn a_picture_that_arrives_after_sharing_ended_is_not_kept() {
+    let (album, photo) = (Uuid::now_v7(), Uuid::now_v7());
+    let runtime = tokio::runtime::Runtime::new().expect("runtime");
+    let png = ResponseTemplate::new(200).set_body_raw("png", "image/png");
+    let thumbnail = format!("/api/albums/{album}/assets/{photo}/thumbnail");
+    let (server, asked, go) = runtime.block_on(holding_back(thumbnail, png));
+    let (list, items) = answers(album, photo);
+    runtime.block_on(async {
+        answer(&server, "/api/albums", list).await;
+        answer(&server, &format!("/api/albums/{album}/assets"), items).await;
+    });
+    let directory = tempfile::tempdir().expect("temp dir");
+    let (library, events) = open(&paths(&directory), &MemorySecrets::default());
+    library.sign_in_elea(&server.uri(), "anna", PASSWORD, DEVICE).expect("sign in");
+    wait_until(&events, || listed(&library, album).is_some());
+    library.open_album(&album.to_string());
+    wait_until(&events, || rows(&library, album).len() == 1);
+    let key = rows(&library, album)[0].key;
+
+    std::thread::scope(|scope| {
+        let fetching = scope.spawn(|| library.image(key, ImageSize::Regular));
+        asked.recv_timeout(Duration::from_secs(10)).expect("on its way");
+        // The server that is asked answers nothing else meanwhile.
+        library.inner.store.forget_album(&album.to_string()).expect("forget");
+        library.inner.drop_unseen_pictures().expect("drop");
+        drop(go);
+        let fetched = fetching.join().expect("no panic");
+        assert!(matches!(fetched, Err(Error::UnknownAsset)), "{fetched:?}");
+    });
+
+    assert_eq!(seen_files(&directory), Vec::<PathBuf>::new());
+}
+
+#[test]
+fn a_list_of_albums_that_does_not_come_is_no_reason_not_to_sync() {
+    let runtime = tokio::runtime::Runtime::new().expect("runtime");
+    let broken = ResponseTemplate::new(500);
+    let (server, _asked, go) = runtime.block_on(holding_back("/api/albums".to_owned(), broken));
+    drop(go);
+    let directory = tempfile::tempdir().expect("temp dir");
+    let (library, events) = open(&paths(&directory), &MemorySecrets::default());
+    library.sign_in_elea(&server.uri(), "anna", PASSWORD, DEVICE).expect("sign in");
+    wait_for(&events, |event| *event == Event::RefreshFinished);
+    assert_eq!(library.timeline(&Scope::Library).expect("timeline").len(), 1);
+}

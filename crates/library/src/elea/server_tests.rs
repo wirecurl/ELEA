@@ -28,7 +28,7 @@ use crate::{
     Whose, flags,
 };
 
-const DEVICE: &str = "test-host";
+pub(super) const DEVICE: &str = "test-host";
 const ASSET: &str = "0b6c9a3e-8f2d-4a71-9c55-1e2f3a4b5c6d";
 
 /// A device of `user` and a store of its own, for syncing without a library around them.
@@ -53,7 +53,7 @@ fn ids(store: &Store, scope: &Scope) -> HashSet<String> {
     rows.into_iter().map(|row| store.asset_id(row.key).expect("id").expect("an asset")).collect()
 }
 
-fn shown(library: &Library, scope: &Scope) -> HashSet<String> {
+pub(super) fn shown(library: &Library, scope: &Scope) -> HashSet<String> {
     let rows = library.timeline(scope).expect("timeline");
     rows.into_iter().map(|row| library.asset_id(row.key).expect("id")).collect()
 }
@@ -63,7 +63,7 @@ fn key_of(library: &Library, scope: &Scope, id: Uuid) -> i64 {
     rows.into_iter().find(|row| library.asset_id(row.key).expect("id") == id.to_string()).expect("the asset").key
 }
 
-fn set(ids: &[Uuid]) -> HashSet<String> {
+pub(super) fn set(ids: &[Uuid]) -> HashSet<String> {
     ids.iter().map(Uuid::to_string).collect()
 }
 
@@ -73,7 +73,7 @@ fn trash_for_good(server: &TestServer, user: &User, id: Uuid) {
 }
 
 /// Opens a library and signs `user` in, then waits for the first sync to show `expected` assets.
-fn signed_in(
+pub(super) fn signed_in(
     server: &TestServer,
     user: &User,
     expected: usize,
@@ -241,7 +241,7 @@ fn a_sign_in_through_the_browser_can_be_cancelled_in_the_app() {
     assert!(library.account().is_none());
 }
 
-fn walk(directory: &std::path::Path) -> Vec<std::path::PathBuf> {
+pub(super) fn walk(directory: &std::path::Path) -> Vec<std::path::PathBuf> {
     let mut files = Vec::new();
     for entry in std::fs::read_dir(directory).expect("directory") {
         let path = entry.expect("entry").path();
@@ -542,7 +542,7 @@ fn settle(events: &std::sync::mpsc::Receiver<Event>) -> Vec<Event> {
 }
 
 /// Drops the library once no refresh runs, which would end in its store after the drop and see what happens then.
-fn quit(library: Library, events: &std::sync::mpsc::Receiver<Event>) {
+pub(super) fn quit(library: Library, events: &std::sync::mpsc::Receiver<Event>) {
     settle(events);
     drop(library);
 }
@@ -664,7 +664,7 @@ fn the_tiles_of_the_map_come_through_the_server_and_stay_for_offline() {
 
 /// An Elea server of one user that holds back its answer at `address` until the sender is dropped; the receiver tells
 /// when it was asked for one.
-async fn holding_back(address: String, answer: ResponseTemplate) -> (MockServer, Receiver<()>, Sender<()>) {
+pub(super) async fn holding_back(address: String, answer: ResponseTemplate) -> (MockServer, Receiver<()>, Sender<()>) {
     let server = MockServer::start().await;
     let (ask, asked) = channel();
     let (go, gone) = channel::<()>();

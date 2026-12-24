@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::error::Error;
-use crate::store::Collection;
+use crate::store::{Collection, NOT_SYNCED};
 
 mod edits;
 mod frames;
@@ -416,14 +416,24 @@ impl Change {
             }
             Self::AddToAlbum { album, ids } => {
                 let collection = Collection::Album(album).key();
-                let sql = "INSERT INTO members (asset_id, collection, on_server) VALUES (?1, ?2, 0)
-                    ON CONFLICT (collection, asset_id) DO UPDATE SET is_shown = 1";
-                each(transaction, sql, ids, |run, id| run.execute([id, &collection]))?;
+                let sql = "UPDATE online_entries SET is_shown = 1 WHERE asset_id = ?1 AND album_id = ?2";
+                each(transaction, sql, ids, |run, id| run.execute([id, album]))?;
+                // What an album the sync leaves out holds already is among its entries.
+                let sql = format!(
+                    "INSERT INTO members (asset_id, collection, on_server)
+                     SELECT ?1, ?2, 0 WHERE NOT EXISTS (
+                        SELECT 1 FROM online_entries o JOIN online_albums l ON l.id = o.album_id
+                        WHERE o.asset_id = ?1 AND o.album_id = ?3 AND o.is_listed = 1 AND {NOT_SYNCED})
+                     ON CONFLICT (collection, asset_id) DO UPDATE SET is_shown = 1"
+                );
+                each(transaction, &sql, ids, |run, id| run.execute([id, &collection, album]))?;
             }
             Self::RemoveFromAlbum { album, ids } => {
                 let collection = Collection::Album(album).key();
                 let sql = "UPDATE members SET is_shown = 0 WHERE asset_id = ?1 AND collection = ?2";
                 each(transaction, sql, ids, |run, id| run.execute([id, &collection]))?;
+                let sql = "UPDATE online_entries SET is_shown = 0 WHERE asset_id = ?1 AND album_id = ?2";
+                each(transaction, sql, ids, |run, id| run.execute([id, album]))?;
             }
             // The description lives on the server; details show the pending one meanwhile.
             Self::Describe { .. } => {}
@@ -458,13 +468,31 @@ impl Change {
         Ok(undo)
     }
 
-    /// Notes that the server has the change, where the store keeps what the server has and no refresh of an Immich
-    /// account brings it: which assets an album holds.
+    /// Notes that the server has the change, where the store keeps what the server has and the refresh that lets go of
+    /// the change may not bring it: which assets an album holds.
     pub fn settle(&self, transaction: &Transaction<'_>) -> rusqlite::Result<()> {
         let (Self::AddToAlbum { album, ids } | Self::RemoveFromAlbum { album, ids }) = self else { return Ok(()) };
         let (collection, holds) = (Collection::Album(album).key(), matches!(self, Self::AddToAlbum { .. }));
         let sql = "UPDATE members SET on_server = ?3 WHERE asset_id = ?1 AND collection = ?2";
-        each(transaction, sql, ids, |run, id| run.execute(params![id, collection, holds]))
+        each(transaction, sql, ids, |run, id| run.execute(params![id, collection, holds]))?;
+        if holds {
+            let sql = format!(
+                "INSERT INTO online_entries (asset_id, album_id, is_listed, in_library, can_remove, can_save, color)
+                 SELECT ?1, l.id, 1, 1, 1, 1, 0 FROM online_albums l WHERE l.id = ?2 AND {NOT_SYNCED}
+                 ON CONFLICT (album_id, asset_id) DO UPDATE SET is_listed = 1"
+            );
+            each(transaction, &sql, ids, |run, id| run.execute([id, album]))?;
+            // No sync would ever take them out of such an album again.
+            let sql = format!(
+                "DELETE FROM members WHERE asset_id = ?1 AND collection = ?2
+                    AND EXISTS (SELECT 1 FROM online_albums l WHERE l.id = ?3 AND {NOT_SYNCED})"
+            );
+            each(transaction, &sql, ids, |run, id| run.execute([id, &collection, album]))
+        } else {
+            let sql =
+                "UPDATE online_entries SET is_listed = 0, added_place = NULL WHERE asset_id = ?1 AND album_id = ?2";
+            each(transaction, sql, ids, |run, id| run.execute([id, album]))
+        }
     }
 }
 
