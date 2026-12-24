@@ -122,38 +122,12 @@ AppDialog {
                 spacing: 6
 
                 Caption { text: qsTr("Date") }
-                IconButton {
-                    id: dayButton
-                    objectName: "day"
+                DayField {
                     Layout.fillWidth: true
-                    fill: Theme.control
+                    label: qsTr("Date")
+                    day: times.day
                     text: times.day !== "" ? times.dayText : qsTr("Choose a date…")
-                    Accessible.name: qsTr("Date") + ": " + text
-                    onClicked: dayPopup.open()
-
-                    Popup {
-                        id: dayPopup
-                        y: dayButton.height + 4
-                        padding: 16
-                        modal: false
-                        focus: true
-                        onAboutToShow: {
-                            if (times.day === "")
-                                times.day = Qt.formatDate(new Date(), Qt.ISODate)
-                            picker.chooseIso(times.day)
-                        }
-                        background: Rectangle {
-                            radius: 14
-                            color: Theme.surface
-                            border.width: 1
-                            border.color: Theme.surfaceBorder
-                        }
-                        contentItem: DayPicker {
-                            id: picker
-                            focus: true
-                            onIsoDateChanged: if (dayPopup.visible) times.day = picker.isoDate
-                        }
-                    }
+                    onChosen: day => times.day = day
                 }
             }
 

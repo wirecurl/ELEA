@@ -180,6 +180,7 @@ qt_add_qml_module(eleaui
         qml/UserList.qml
         qml/LeaveDialog.qml
         qml/RuleDialog.qml
+        qml/DayField.qml
         qml/DayPicker.qml
         qml/Initials.qml
         qml/AppDialog.qml
