@@ -28,6 +28,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.SearchBarDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -58,7 +59,9 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import elea.android.R
 import elea.android.ui.Nav
+import elea.android.ui.SearchAsAlbumRoute
 import elea.android.ui.SearchRoute
+import elea.android.ui.albums.rule
 import elea.android.ui.components.EleaIcon
 import elea.android.ui.components.GroupRow
 import elea.android.ui.components.RowGroup
@@ -156,6 +159,7 @@ internal fun SearchTab(
                     if (!editing) search.ask(search.query.copy(text = ""))
                 }
                 SearchFilters(search.query, search.library, onChange = search::ask)
+                if (search.query.rule() != null) SaveAsAlbum { nav.open(SearchAsAlbumRoute) }
                 if (standIn == null) Count(results)
             }
         },
@@ -301,6 +305,13 @@ private fun SearchField(
         )
     }
 }
+
+@Composable
+private fun SaveAsAlbum(onClick: () -> Unit) =
+    TextButton(onClick, Modifier.padding(horizontal = 8.dp)) {
+        EleaIcon(R.drawable.lucide_sparkles, null, size = 18.dp)
+        Text(stringResource(R.string.smart_save_search), Modifier.padding(start = 8.dp))
+    }
 
 /** How many were found, and how many of those the store does not have yet. */
 @Composable

@@ -3,6 +3,7 @@ package elea.android.ui.albums
 import elea.store.AlbumRule
 import elea.store.PersonSummary
 import elea.store.RuleTime
+import elea.store.SearchQuery
 import elea.store.SpanUnit
 import java.time.LocalDate
 
@@ -67,6 +68,24 @@ internal data class TimeDraft(
             }
         }
     }
+}
+
+/**
+ * What a smart album can take over of a search: its filters. Its words put photos in an order and leave none out, and no
+ * album shows the archive. Null when that leaves nothing to go by; a library alone is no filter.
+ */
+internal fun SearchQuery.rule(): AlbumRule? {
+    val isFiltered =
+        kind != null || favourites || subject.place != null || subject.people.isNotEmpty() || from != null || to != null
+    if (archived || !isFiltered) return null
+    return AlbumRule(
+        scope = scope,
+        people = subject.people,
+        time = if (from != null || to != null) RuleTime.Dates(from, to) else null,
+        places = listOfNotNull(subject.place),
+        kind = kind,
+        favourites = favourites,
+    )
 }
 
 /** What someone types as a number, as far as it can be part of one. */

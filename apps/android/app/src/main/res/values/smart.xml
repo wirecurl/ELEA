@@ -2,6 +2,8 @@
 <resources>
     <string name="smart_new">New smart album</string>
     <string name="smart_new_text">It fills itself with everything in your library that meets all criteria, now and later.</string>
+    <string name="smart_save_search">Save as smart album</string>
+    <string name="smart_search_words">The words you searched for are not part of it: they put photos in order and leave none out.</string>
     <string name="smart_edit">Edit criteria</string>
     <string name="smart_edit_title">Criteria of “%1$s”</string>
     <string name="smart_edit_text">The album shows what meets all of them.</string>

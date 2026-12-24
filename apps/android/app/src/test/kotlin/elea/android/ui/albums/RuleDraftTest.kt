@@ -1,8 +1,13 @@
 package elea.android.ui.albums
 
 import elea.android.ui.people.person
+import elea.store.AlbumRule
+import elea.store.Kind
 import elea.store.RuleTime
+import elea.store.Scope
+import elea.store.SearchQuery
 import elea.store.SpanUnit
+import elea.store.Subject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -88,5 +93,47 @@ class RuleDraftTest {
             offered("Ben", "x").toSet(),
         )
         assertEquals("also both", setOf("Anna", "shared", "Cleo"), offered("Anna", "shared").toSet())
+    }
+
+    @Test
+    fun `an album takes over the filters of a search and not its words`() {
+        val search =
+            SearchQuery(
+                "beach",
+                Scope.SHARED,
+                Kind.VIDEO,
+                favourites = true,
+                subject = Subject(place = 7, people = listOf("anna", "ben")),
+                from = day,
+            )
+        assertEquals(
+            AlbumRule(
+                Scope.SHARED,
+                people = listOf("anna", "ben"),
+                time = RuleTime.Dates(day, null),
+                places = listOf(7),
+                kind = Kind.VIDEO,
+                favourites = true,
+            ),
+            search.rule(),
+        )
+    }
+
+    @Test
+    fun `each filter alone is enough for an album`() {
+        listOf(
+            SearchQuery("", kind = Kind.IMAGE) to AlbumRule(kind = Kind.IMAGE),
+            SearchQuery("", favourites = true) to AlbumRule(favourites = true),
+            SearchQuery("", subject = Subject(place = 0)) to AlbumRule(places = listOf(0)),
+            SearchQuery("", subject = Subject(people = listOf("anna"))) to AlbumRule(people = listOf("anna")),
+            SearchQuery("", to = day) to AlbumRule(time = RuleTime.Dates(null, day)),
+        ).forEach { (search, rule) -> assertEquals(rule, search.rule()) }
+    }
+
+    @Test
+    fun `a search without a filter or in the archive is no album`() {
+        assertNull(SearchQuery("beach").rule())
+        assertNull(SearchQuery("beach", Scope.SHARED).rule())
+        assertNull(SearchQuery("beach", favourites = true, archived = true).rule())
     }
 }

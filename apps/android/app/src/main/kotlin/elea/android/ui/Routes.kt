@@ -97,6 +97,10 @@ data class NewAlbumLinkRoute(
 @Serializable
 data object NewSmartAlbumRoute : Route
 
+/** A new smart album from what the search is set to. */
+@Serializable
+data object SearchAsAlbumRoute : Route
+
 /** The criteria of a smart album. */
 @Serializable
 data class CriteriaRoute(

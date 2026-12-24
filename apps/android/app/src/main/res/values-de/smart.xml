@@ -2,6 +2,8 @@
 <resources>
     <string name="smart_new">Neues intelligentes Album</string>
     <string name="smart_new_text">Es füllt sich selbst mit allem aus deiner Mediathek, was alle Kriterien erfüllt, jetzt und später.</string>
+    <string name="smart_save_search">Als intelligentes Album speichern</string>
+    <string name="smart_search_words">Die Suchwörter gehören nicht dazu: Sie bringen Fotos in eine Reihenfolge und schließen keines aus.</string>
     <string name="smart_edit">Kriterien bearbeiten</string>
     <string name="smart_edit_title">Kriterien von „%1$s“</string>
     <string name="smart_edit_text">Das Album zeigt, was sie alle erfüllt.</string>

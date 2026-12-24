@@ -247,6 +247,7 @@ private fun SignedInApp(
                     NewAlbumLinkPage(albums, it.toRoute<NewAlbumLinkRoute>().album, nav)
                 }
                 composable<NewSmartAlbumRoute> { NewSmartAlbumPage(albums, nav) }
+                composable<SearchAsAlbumRoute> { NewSmartAlbumPage(albums, nav, search.query) }
                 composable<CriteriaRoute> { CriteriaPage(albums, it.toRoute<CriteriaRoute>().album, nav) }
                 composable<SearchRoute> { SearchTab(search, nav, onCover = { covered = it }) }
                 composable<LibraryRoute> { LibraryPage(library, account, nav) }

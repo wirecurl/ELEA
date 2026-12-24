@@ -56,6 +56,7 @@ import elea.android.ui.photos.wantCovers
 import elea.core.ApiException
 import elea.store.AlbumCriteria
 import elea.store.AlbumPreview
+import elea.store.SearchQuery
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
@@ -63,15 +64,17 @@ import java.time.LocalDate
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 
-/** Makes a smart album. */
+/** Makes a smart album, which begins with what it can take over of a [search]. */
 @Composable
-fun NewSmartAlbumPage(
+internal fun NewSmartAlbumPage(
     albums: Albums,
     nav: Nav,
+    search: SearchQuery? = null,
 ) {
     val model =
         viewModel {
-            SmartAlbumModel(AlbumCriteria.NONE, isNew = true, LocalDate.now()) { name, criteria, _ ->
+            val criteria = search?.rule()?.let(AlbumCriteria.NONE::with) ?: AlbumCriteria.NONE
+            SmartAlbumModel(criteria, isNew = true, LocalDate.now()) { name, criteria, _ ->
                 albums.library.albumRules.create(name, criteria)
             }
         }
@@ -87,7 +90,10 @@ fun NewSmartAlbumPage(
         albums,
         model,
         stringResource(R.string.smart_new),
-        stringResource(R.string.smart_new_text),
+        listOfNotNull(
+            stringResource(R.string.smart_new_text),
+            if (search?.text.isNullOrBlank()) null else stringResource(R.string.smart_search_words),
+        ).joinToString(" "),
         stringResource(R.string.album_create),
         nav,
     )

@@ -988,7 +988,8 @@ not bring them, and keeps the list and the albums opened before for offline.
 - **Notices** say who shared an album, also to somebody who is in no shared library.
 - **Criteria** of a smart album are made and changed as on the web, with what they would show below them, and need the
   server. Saving sends back what the app does not know in them as it came, and names it among the criteria. An album
-  whose rule has a newer version than the app knows can only be changed in the browser.
+  whose rule has a newer version than the app knows can only be changed in the browser. The filters of a search begin
+  a new album as on the web, which leaves its words behind and says so.
 - **Links** are made, listed and revoked with the server alone. The page of an own album says how many there are and how
   many have expired, once the server has answered.
 - **The cover** is chosen from the menu of a photo, waits offline like other changes and can be left to the server
