@@ -36,6 +36,7 @@ import elea.android.R
 import elea.android.ui.components.Choice
 import elea.android.ui.components.ChoiceSheet
 import elea.android.ui.components.EleaIcon
+import elea.android.ui.components.IconAction
 import elea.android.ui.people.label
 import elea.android.ui.photos.Labels
 import elea.android.ui.photos.isCalled
@@ -115,8 +116,8 @@ internal fun SearchFilters(
             asks = Asks.DATES
         }
         if (query != SearchQuery(query.text, query.scope)) {
-            TextButton({ onChange(SearchQuery(query.text, query.scope)) }) {
-                Text(stringResource(R.string.search_clear_filters))
+            IconAction(R.drawable.lucide_x, stringResource(R.string.search_clear_filters)) {
+                onChange(SearchQuery(query.text, query.scope))
             }
         }
     }
