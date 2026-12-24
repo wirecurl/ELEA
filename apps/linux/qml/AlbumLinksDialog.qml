@@ -12,6 +12,7 @@ AppDialog {
     property var album: null
     readonly property bool smart: root.album?.smart === true
     readonly property bool ready: shared.status === AlbumLinks.Status.Ready
+    readonly property bool empty: root.ready && shared.links.length === 0
     // Why the last link was not revoked; empty for none.
     property string failure
 
@@ -36,6 +37,14 @@ AppDialog {
     // Nobody should leave in the belief that a link is revoked.
     acceptable: !shared.busy
     busy: shared.busy
+    leads: !firstLink.visible
+    tools: IconButton {
+        visible: root.ready && shared.shareable && !root.empty
+        enabled: !shared.busy
+        iconName: "plus"
+        tip: qsTr("New link…")
+        onClicked: newDialog.open()
+    }
 
     AlbumLinks {
         id: shared
@@ -190,7 +199,7 @@ AppDialog {
             }
             Column {
                 width: parent.width
-                visible: root.ready && shared.links.length > 0
+                visible: root.ready && !root.empty
 
                 Repeater {
                     model: shared.links
@@ -202,20 +211,19 @@ AppDialog {
                 }
             }
             Paragraph {
-                visible: root.ready && shared.links.length === 0
+                visible: root.empty
                 text: qsTr("No links yet.")
                 color: Theme.text
             }
-            IconButton {
-                visible: root.ready && shared.shareable
+            MainButton {
+                id: firstLink
+                visible: root.empty && shared.shareable
                 enabled: !shared.busy
-                iconName: "plus"
                 text: qsTr("New link…")
-                fill: Theme.control
                 onClicked: newDialog.open()
             }
             Paragraph {
-                visible: root.ready && (!root.smart || shared.links.length > 0)
+                visible: root.ready && (!root.smart || !root.empty)
                 text: root.smart ? qsTr("To change a link, open the album in the browser.")
                                  : qsTr("To change a link or let guests add photos through one, open the album in the browser.")
                 font.pixelSize: 13

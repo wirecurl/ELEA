@@ -27,7 +27,7 @@ AppDialog {
         }
         Rectangle {
             width: parent.width
-            height: address.implicitHeight + 24
+            height: Math.max(copy.height + 8, address.implicitHeight + 24)
             radius: 12
             color: Theme.control
 
@@ -36,23 +36,25 @@ AppDialog {
                 id: address
                 objectName: "address"
                 x: 14
-                y: 12
-                width: parent.width - 28
+                anchors.verticalCenter: parent.verticalCenter
+                width: copy.x - 22
                 text: root.links.address
                 textFormat: Text.PlainText
                 wrapMode: Text.WrapAnywhere
                 color: Theme.text
                 font.pixelSize: 14
             }
-        }
-        IconButton {
-            id: copy
-            iconName: root.copied ? "check" : "link"
-            text: root.copied ? qsTr("Copied") : qsTr("Copy link")
-            fill: Theme.control
-            onClicked: {
-                root.links.copyAddress()
-                root.copied = true
+            IconButton {
+                id: copy
+                anchors.right: parent.right
+                anchors.rightMargin: 4
+                anchors.verticalCenter: parent.verticalCenter
+                iconName: root.copied ? "check" : "copy"
+                tip: root.copied ? qsTr("Copied") : qsTr("Copy link")
+                onClicked: {
+                    root.links.copyAddress()
+                    root.copied = true
+                }
             }
         }
     }

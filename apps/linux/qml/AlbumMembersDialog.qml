@@ -15,6 +15,7 @@ AppDialog {
     readonly property bool own: root.album?.own === true
     readonly property bool smart: root.album?.smart === true
     readonly property bool ready: root.members.status === AlbumMembers.Status.Ready
+    readonly property bool empty: root.ready && root.members.members.length === 0
 
     // Whether somebody may add to the album, as options.
     readonly property var roles: [
@@ -84,7 +85,16 @@ AppDialog {
     title: (root.own ? qsTr("Share “%1”") : qsTr("Who is in “%1”")).arg(root.album?.name ?? "")
     acceptText: qsTr("Done")
     cancellable: false
+    leads: !firstShare.visible
     onAboutToShow: failure = ""
+
+    tools: IconButton {
+        visible: root.ready && root.members.shareable && !root.empty
+        enabled: !root.members.busy
+        iconName: "person-add"
+        tip: qsTr("Share with somebody…")
+        onClicked: root.shareRequested()
+    }
 
     contentItem: ControlsPage {
         id: scroll
@@ -177,15 +187,14 @@ AppDialog {
                 }
             }
             Paragraph {
-                visible: root.ready && root.members.members.length === 0
+                visible: root.empty
                 text: qsTr("Nobody else sees this album.")
             }
-            IconButton {
-                visible: root.ready && root.members.shareable
+            MainButton {
+                id: firstShare
+                visible: root.empty && root.members.shareable
                 enabled: !root.members.busy
-                iconName: "person-add"
                 text: qsTr("Share with somebody…")
-                fill: Theme.control
                 onClicked: root.shareRequested()
             }
             Column {

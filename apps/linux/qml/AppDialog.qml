@@ -17,6 +17,10 @@ Dialog {
     property bool waits: false
     // Something was asked for and is on its way, which closing the dialog would not stop.
     property bool busy: false
+    // Whether accepting is the main step, and not something the dialog holds.
+    property bool leads: true
+    // Icons at the right end of the title.
+    property alias tools: tools.data
 
     parent: Overlay.overlay
     anchors.centerIn: parent
@@ -38,14 +42,30 @@ Dialog {
         border.color: Theme.surfaceBorder
     }
 
-    header: Label {
-        leftPadding: 24
-        rightPadding: 24
-        topPadding: 22
-        text: root.title
-        color: Theme.text
-        font.pixelSize: 18
-        font.weight: Font.Bold
+    header: Item {
+        implicitWidth: titleLabel.implicitWidth + (tools.width > 0 ? tools.width + 14 : 0) + 48
+        implicitHeight: 22 + titleLabel.implicitHeight
+
+        Label {
+            id: titleLabel
+            anchors.left: parent.left
+            anchors.leftMargin: 24
+            anchors.right: tools.left
+            anchors.rightMargin: tools.width > 0 ? 14 : 0
+            y: 22
+            text: root.title
+            elide: Text.ElideRight
+            color: Theme.text
+            font.pixelSize: 18
+            font.weight: Font.Bold
+        }
+        Row {
+            id: tools
+            anchors.right: parent.right
+            // With the icon, not its ground, in line with what is below.
+            anchors.rightMargin: width > 0 ? 14 : 24
+            anchors.verticalCenter: titleLabel.verticalCenter
+        }
     }
 
     // Inside an item, as the dialog itself would close whenever the box is accepted.
@@ -77,8 +97,8 @@ Dialog {
             IconButton {
                 text: root.acceptText
                 enabled: root.acceptable
-                fill: !root.acceptable ? Theme.control : root.destructive ? Theme.danger : Theme.accent
-                hoverFill: Qt.lighter(fill, 1.15)
+                fill: !root.acceptable || !root.leads ? Theme.control : root.destructive ? Theme.danger : Theme.accent
+                hoverFill: root.leads ? Qt.lighter(fill, 1.15) : Theme.controlHover
                 DialogButtonBox.buttonRole: DialogButtonBox.AcceptRole
             }
         }

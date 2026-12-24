@@ -375,6 +375,7 @@ private:
     void askNew(const QVariantMap &album)
     {
         show(album, links({}));
+        QVERIFY2(button(u"New link…"_s)->property("tip").toString().isEmpty(), "an empty list begins with a word");
         click(button(u"New link…"_s));
         QTRY_VERIFY(shows(u"Allow downloads"_s));
     }
@@ -406,17 +407,26 @@ private:
         return showsText([&text](const QString &shown) { return shown.startsWith(text); });
     }
 
-    QQuickItem *find(const char *property, const QString &value) const
+    // One that shows, if there are several.
+    QQuickItem *find(std::initializer_list<const char *> properties, const QString &value) const
     {
+        QQuickItem *hidden = nullptr;
         for (QQuickItem *item : below(m_window->contentItem())) {
-            if (item->property(property) == value && (item->inherits("QQuickControl") || item->inherits("QQuickTextField")))
+            if (!item->inherits("QQuickControl") && !item->inherits("QQuickTextField"))
+                continue;
+            if (std::ranges::none_of(properties, [&](const char *property) { return item->property(property) == value; }))
+                continue;
+            if (item->isVisible())
                 return item;
+            hidden = item;
         }
-        qFatal("Nothing with the %s %s", property, qPrintable(value));
+        if (!hidden)
+            qFatal("Nothing called %s", qPrintable(value));
+        return hidden;
     }
 
-    QQuickItem *button(const QString &text) const { return find("text", text); }
-    QQuickItem *named(const QString &name) const { return find("objectName", name); }
+    QQuickItem *button(const QString &text) const { return find({"text", "tip"}, text); }
+    QQuickItem *named(const QString &name) const { return find({"objectName"}, name); }
 
     void click(QQuickItem *item) const
     {

@@ -70,8 +70,42 @@ private slots:
         QVERIFY(shows(u"You  ·  Owner"_s));
         QVERIFY(shows(u"Added 3 item(s)"_s));
         QCOMPARE(named(u"role"_s)->property("currentValue").toBool(), true);
-        QVERIFY(button(u"Share with somebody…"_s)->isVisible());
+        QVERIFY(tipped(u"Share with somebody…"_s)->isVisible());
         QVERIFY(named(u"downloads"_s)->isVisible());
+    }
+
+    void sharingWithNobodyYetBeginsWithAWord()
+    {
+        auto nobody = sharing(true, true);
+        nobody.members.clear();
+        QMetaObject::invokeMethod(m_root.get(), "askSharing", Q_ARG(QVariant, lake(true, false)));
+        settle();
+        m_members->setSharing(nobody);
+        QTRY_VERIFY(shows(u"Nobody else sees this album."_s));
+        QVERIFY(!tipped(u"Share with somebody…"_s)->isVisible());
+        QVERIFY(button(u"Share with somebody…"_s)->isVisible());
+        // One filled button at a time.
+        QVERIFY(button(u"Done"_s)->property("fill") != button(u"Share with somebody…"_s)->property("fill"));
+    }
+
+    void onItsPageAnAlbumOffersToPickInsteadOfItsLinks()
+    {
+        QQmlComponent component(m_engine.get());
+        component.setData("import Elea\nAlbumActionsMenu { actions: AlbumActions {} }", {});
+        const std::unique_ptr<QObject> menu(component.create());
+        QVERIFY2(menu, qPrintable(component.errorString()));
+        menu->setProperty("parent", QVariant::fromValue(m_window->contentItem()));
+        menu->setProperty("album", lake(true, false));
+        QMetaObject::invokeMethod(menu.get(), "open");
+        QTRY_VERIFY(shows(u"Links…"_s));
+        QVERIFY(!shows(u"Select"_s));
+
+        menu->setProperty("onPage", true);
+        menu->setProperty("canPick", true);
+        QTRY_VERIFY(shows(u"Select"_s) && !shows(u"Links…"_s));
+        QSignalSpy picks(menu.get(), SIGNAL(pickRequested()));
+        click(button(u"Select"_s));
+        QCOMPARE(picks.count(), 1);
     }
 
     void whatTheServerRefusesIsNotShownAsDone()
@@ -88,7 +122,7 @@ private slots:
         }
         QVERIFY(failed.wait());
         QTRY_VERIFY(shows(PhotoLibrary::describeLive(m_members->problem())));
-        QVERIFY(!button(u"Share with somebody…"_s)->isVisible());
+        QVERIFY(!tipped(u"Share with somebody…"_s)->isVisible());
 
         m_members->setSharing(sharing(true, true));
         QTRY_VERIFY(downloads->isVisible());
@@ -119,7 +153,7 @@ private slots:
         QVERIFY(shows(u"You  ·  Can look and add  ·  Added 3 item(s)"_s));
         QVERIFY(!named(u"role"_s)->isVisible());
         QVERIFY(!named(u"downloads"_s)->isVisible());
-        QVERIFY(!button(u"Share with somebody…"_s)->isVisible());
+        QVERIFY(!tipped(u"Share with somebody…"_s)->isVisible());
         QVERIFY(!tipped(u"Stop sharing with Ben"_s)->isVisible());
     }
 
@@ -132,14 +166,14 @@ private slots:
 
         m_members->setSharing(sharing(true, false));
         QTRY_VERIFY(shows(u"This album can’t be shared"_s));
-        QVERIFY(!button(u"Share with somebody…"_s)->isVisible());
+        QVERIFY(!tipped(u"Share with somebody…"_s)->isVisible());
         QVERIFY(tipped(u"Stop sharing with Ben"_s)->isVisible());
     }
 
     void aSmartAlbumAsksBeforeItShowsWhatComesLater()
     {
         showSharing(lake(true, true), sharing(true, true));
-        click(button(u"Share with somebody…"_s));
+        click(tipped(u"Share with somebody…"_s));
         settle();
         elea::bridge::PeopleResult people{};
         people.people.push_back({rust::String(benId.toStdString()), rust::String("Dora")});
@@ -261,13 +295,20 @@ private:
         });
     }
 
+    // One that shows, if there are several.
     QQuickItem *find(const char *property, const QString &value) const
     {
+        QQuickItem *hidden = nullptr;
         for (QQuickItem *item : below(m_window->contentItem())) {
-            if (item->property(property) == value && item->inherits("QQuickControl"))
+            if (item->property(property) != value || !item->inherits("QQuickControl"))
+                continue;
+            if (item->isVisible())
                 return item;
+            hidden = item;
         }
-        qFatal("Nothing with the %s %s", property, qPrintable(value));
+        if (!hidden)
+            qFatal("Nothing with the %s %s", property, qPrintable(value));
+        return hidden;
     }
 
     QQuickItem *button(const QString &text) const { return find("text", text); }
