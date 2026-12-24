@@ -74,7 +74,7 @@ private slots:
                 caption: "All my clips"
                 detail: "1 Objekt  ·  Dezember 2026"
                 mark: "zap"
-                markText: "Intelligentes Album"
+                markText: "Smartes Album"
                 notes: ["Kriterien prüfen", "Geteilt von Ben Moser"]
             })"_s.toUtf8());
         QList<QQuickItem *> items{qobject_cast<QQuickItem *>(card)};

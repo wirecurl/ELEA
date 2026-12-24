@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="smart_new">Neues intelligentes Album</string>
+    <string name="smart_new">Neues smartes Album</string>
     <string name="smart_new_text">Es füllt sich selbst mit allem aus deiner Mediathek, was alle Kriterien erfüllt, jetzt und später.</string>
-    <string name="smart_save_search">Als intelligentes Album speichern</string>
+    <string name="smart_save_search">Als smartes Album speichern</string>
     <string name="smart_search_words">Die Suchwörter gehören nicht dazu: Sie bringen Fotos in eine Reihenfolge und schließen keines aus.</string>
     <string name="smart_edit">Kriterien bearbeiten</string>
     <string name="smart_edit_title">Kriterien von „%1$s“</string>
@@ -55,7 +55,7 @@
     <string name="smart_albums_any">Egal</string>
     <string name="smart_albums_find">Album suchen</string>
     <string name="smart_albums_empty">Kein Album gefunden</string>
-    <string name="smart_albums_none">Es gibt kein Album zur Auswahl. Intelligente Alben lassen sich nicht wählen.</string>
+    <string name="smart_albums_none">Es gibt kein Album zur Auswahl. Smarte Alben lassen sich nicht wählen.</string>
     <string name="smart_without_people">Ohne diese Personen</string>
     <string name="smart_without_people_any">Niemanden ausschließen</string>
     <string name="smart_without_places">Nicht an diesen Orten</string>

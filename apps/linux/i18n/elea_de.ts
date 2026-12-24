@@ -440,7 +440,7 @@
     </message>
     <message>
         <source>New smart album…</source>
-        <translation>Neues intelligentes Album …</translation>
+        <translation>Neues smartes Album …</translation>
     </message>
     <message numerus="yes">
         <source>%Ln item(s)</source>
@@ -451,7 +451,7 @@
     </message>
     <message>
         <source>Smart album</source>
-        <translation>Intelligentes Album</translation>
+        <translation>Smartes Album</translation>
     </message>
 </context>
 <context>
@@ -1108,7 +1108,7 @@
     </message>
     <message>
         <source>There is no album to choose. Smart albums can’t be chosen.</source>
-        <translation>Es gibt kein Album zur Auswahl. Intelligente Alben lassen sich nicht wählen.</translation>
+        <translation>Es gibt kein Album zur Auswahl. Smarte Alben lassen sich nicht wählen.</translation>
     </message>
     <message>
         <source>Without these people</source>
@@ -3325,7 +3325,7 @@
     </message>
     <message>
         <source>A smart album fills itself; nothing can be added to it or taken out by hand.</source>
-        <translation>Ein intelligentes Album füllt sich selbst; von Hand lässt sich nichts hinzufügen oder entfernen.</translation>
+        <translation>Ein smartes Album füllt sich selbst; von Hand lässt sich nichts hinzufügen oder entfernen.</translation>
     </message>
     <message>
         <source>The album is not shared with this person any more.</source>
@@ -4005,7 +4005,7 @@
     </message>
     <message>
         <source>New smart album</source>
-        <translation>Neues intelligentes Album</translation>
+        <translation>Neues smartes Album</translation>
     </message>
     <message>
         <source>Criteria of “%1”</source>

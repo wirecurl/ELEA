@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="album_shared_by">Geteilt von %1$s</string>
-    <string name="album_smart">Intelligentes Album</string>
+    <string name="album_smart">Smartes Album</string>
     <string name="album_members">Teilen</string>
     <string name="album_members_show">Wer dabei ist</string>
     <string name="album_leave">Album verlassen</string>
