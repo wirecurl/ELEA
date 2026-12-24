@@ -1,5 +1,4 @@
 import QtQuick
-import QtQuick.Controls.Basic
 import Elea
 
 // Adds or changes a rule by which new photos go into the shared library on their own.
@@ -37,30 +36,24 @@ AppDialog {
     contentItem: Column {
         spacing: 6
 
-        RadioButton {
+        AppRadioButton {
             id: always
-            leftPadding: 0
-            font.pixelSize: 14
             text: qsTr("Whenever they were taken")
         }
-        RadioButton {
+        AppRadioButton {
             id: since
-            leftPadding: 0
-            font.pixelSize: 14
             text: qsTr("Taken from a day on")
         }
         DayPicker {
             id: day
             objectName: "day"
-            leftPadding: 28
+            leftPadding: since.indicator.width + since.spacing
             bottomPadding: 6
             visible: since.checked
         }
-        Switch {
+        AppSwitch {
             id: camera
             objectName: "camera"
-            leftPadding: 0
-            font.pixelSize: 14
             text: qsTr("Only camera photos")
         }
     }

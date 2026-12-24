@@ -48,12 +48,11 @@ ColumnLayout {
         font.pixelSize: 12
     }
 
-    ComboBox {
+    AppComboBox {
         id: collection
         objectName: "collection"
         Layout.fillWidth: true
         visible: looks.collections.length > 1
-        font.pixelSize: 14
         textRole: "label"
         valueRole: "value"
         model: looks.collections
@@ -167,7 +166,7 @@ ColumnLayout {
                             color: Theme.viewerBackground
                             opacity: tile.awaited ? 0.5 : 0
                         }
-                        BusyIndicator {
+                        AppBusyIndicator {
                             anchors.centerIn: parent
                             running: tile.awaited
                         }
@@ -231,13 +230,11 @@ ColumnLayout {
                     label: qsTr("Strength")
                     labelWidth: 60
                 }
-                Switch {
+                AppSwitch {
                     id: exact
                     objectName: "exact"
                     visible: !looks.correction
-                    leftPadding: 0
                     enabled: looks.canChangeExact
-                    font.pixelSize: 14
                     text: qsTr("Exact settings")
                     checked: looks.exact
                     Accessible.description: qsTr("Takes the settings as they are instead of fitting them to this photo.")

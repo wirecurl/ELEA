@@ -27,12 +27,11 @@ Rectangle {
         anchors.centerIn: parent
         spacing: 8
 
-        BusyIndicator {
+        AppBusyIndicator {
             id: spinner
             anchors.verticalCenter: parent.verticalCenter
             width: 20
             height: 20
-            padding: 0
             running: root.busy
             visible: running
         }

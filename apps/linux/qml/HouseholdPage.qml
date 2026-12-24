@@ -395,7 +395,7 @@ LibraryPage {
             anchors.verticalCenter: parent.verticalCenter
             title: root.title
         }
-        BusyIndicator {
+        AppBusyIndicator {
             anchors.right: parent.right
             anchors.rightMargin: Theme.margin + root.accountSpace
             anchors.verticalCenter: parent.verticalCenter

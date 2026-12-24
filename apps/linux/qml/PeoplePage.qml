@@ -1,6 +1,5 @@
 pragma ComponentBehavior: Bound
 import QtQuick
-import QtQuick.Controls.Basic
 import Elea
 
 // The people of the library: those with a name first and, of an Elea library, the others after them and the hidden ones
@@ -91,13 +90,13 @@ CollectionPage {
         height: root.askedFor > 0 ? 72 : 0
         visible: root.askedFor > 0
 
-        Button {
+        IconButton {
             anchors.centerIn: parent
             text: root.onElea ? (root.showHidden ? qsTr("Leave out hidden people")
                                                  : qsTr("Show %Ln hidden people", "", root.hidden.length))
                               : root.showUnnamed ? qsTr("Hide unnamed people")
                                                  : qsTr("Show %Ln unnamed people", "", root.unnamed.length)
-            flat: true
+            fill: Theme.control
             onClicked: {
                 if (root.onElea)
                     root.showHidden = !root.showHidden

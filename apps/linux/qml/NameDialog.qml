@@ -1,5 +1,4 @@
 import QtQuick
-import QtQuick.Controls.Basic
 import Elea
 
 // Asks for the name of the shared library.
@@ -19,10 +18,9 @@ AppDialog {
     }
     onAccepted: chosen(field.text.trim())
 
-    TextField {
+    AppTextField {
         id: field
         implicitWidth: 380
-        font.pixelSize: 14
         // As long as the server takes.
         maximumLength: 100
         placeholderText: qsTr("Name")

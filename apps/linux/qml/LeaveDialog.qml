@@ -9,11 +9,10 @@ AppDialog {
     required property Household household
     readonly property bool last: household.members.length < 2
 
-    component Choice: RadioButton {
+    component Choice: AppRadioButton {
         id: choice
         property string description
         width: 420
-        leftPadding: 0
 
         contentItem: Column {
             leftPadding: choice.indicator.width + choice.spacing

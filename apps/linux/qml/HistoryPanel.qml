@@ -209,7 +209,7 @@ FocusScope {
                 width: ListView.view.width
                 spacing: 8
 
-                BusyIndicator {
+                AppBusyIndicator {
                     Layout.alignment: Qt.AlignHCenter
                     Layout.topMargin: 8
                     visible: history.loading

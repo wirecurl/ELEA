@@ -53,11 +53,10 @@ Item {
             anchors.centerIn: parent
             spacing: 6
 
-            BusyIndicator {
+            AppBusyIndicator {
                 anchors.verticalCenter: parent.verticalCenter
                 width: 16
                 height: 16
-                padding: 0
                 running: root.pending && root.visible
                 visible: root.pending
             }

@@ -69,7 +69,7 @@ ColumnLayout {
             }
             background: Rectangle {
                 radius: 10
-                color: opener.hovered ? Theme.controlHover : "transparent"
+                color: opener.down ? Theme.controlPressed : opener.hovered ? Theme.controlHover : "transparent"
                 border.width: opener.visualFocus ? 2 : 0
                 border.color: Theme.accent
             }

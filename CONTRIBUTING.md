@@ -61,6 +61,8 @@ clients for desktop, web and phones. These rules apply to every change.
 ## Desktop UI
 
 - Wherever Qt Quick Controls has a component, use it: menus, dialogs, text fields, switches, combo boxes.
+  Take it in the look of the app (`AppMenu`, `AppDialog`, `AppTextField`, `AppSwitch`, `AppComboBox` and the rest);
+  a test finds those that look as Qt draws them.
 - Options carry a value and a label, as on the web; a control never shows the raw value.
 - Rendering stays within the frame budget of a 240 Hz display. `elea --bench` measures the timeline; a change
   that makes it slower says so in its commit message.

@@ -293,7 +293,7 @@ FocusScope {
             }
         }
 
-        BusyIndicator {
+        AppBusyIndicator {
             anchors.centerIn: parent
             running: draft.status === PhotoEditor.Status.Loading
                      || (draft.status === PhotoEditor.Status.Ready && !picture.ready)

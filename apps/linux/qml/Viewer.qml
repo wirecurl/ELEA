@@ -432,7 +432,7 @@ Item {
             }
         }
 
-        BusyIndicator {
+        AppBusyIndicator {
             anchors.centerIn: parent
             running: root.video && (mediaPlayer.mediaStatus === MediaPlayer.LoadingMedia
                                     || mediaPlayer.mediaStatus === MediaPlayer.StalledMedia)

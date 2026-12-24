@@ -273,7 +273,7 @@ LibraryPage {
         spacing: 10
         visible: !content.visible
 
-        BusyIndicator {
+        AppBusyIndicator {
             anchors.horizontalCenter: parent.horizontalCenter
             visible: running
             running: actions.people.status === People.Status.Asking

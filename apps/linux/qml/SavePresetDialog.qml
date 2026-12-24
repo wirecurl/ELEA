@@ -45,9 +45,8 @@ AppDialog {
     }
 
     // As long as the server takes.
-    component Name: TextField {
+    component Name: AppTextField {
         Layout.fillWidth: true
-        font.pixelSize: 14
         maximumLength: 100
         onAccepted: if (root.acceptable) root.applied()
     }
@@ -73,7 +72,7 @@ AppDialog {
             Layout.topMargin: 8
             text: qsTr("Group")
         }
-        ComboBox {
+        AppComboBox {
             id: groupBox
             objectName: "presetGroup"
             readonly property var choices: [
@@ -82,7 +81,6 @@ AppDialog {
                 { value: "new", label: qsTr("New group…") }
             ]
             Layout.fillWidth: true
-            font.pixelSize: 14
             textRole: "label"
             valueRole: "value"
             model: choices
@@ -99,13 +97,11 @@ AppDialog {
             placeholderText: qsTr("Name of the group")
             Accessible.name: qsTr("Name of the group")
         }
-        Switch {
+        AppSwitch {
             id: whole
             objectName: "presetWhole"
             Layout.topMargin: 8
-            leftPadding: 0
             enabled: root.hasMoreThanExposure
-            font.pixelSize: 14
             text: qsTr("With exposure and white balance")
             Accessible.description: hint.text
         }

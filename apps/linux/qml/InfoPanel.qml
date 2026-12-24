@@ -163,6 +163,8 @@ Frost {
                     wrapMode: TextEdit.Wrap
                     color: Theme.text
                     selectionColor: Theme.accent
+                    selectedTextColor: Theme.text
+                    ContextMenu.menu: TextMenu { editor: description }
                     font.pixelSize: 14
                     font.italic: text !== ""
                     background: Rectangle {
@@ -201,7 +203,7 @@ Frost {
                 }
             }
 
-            BusyIndicator {
+            AppBusyIndicator {
                 Layout.alignment: Qt.AlignHCenter
                 Layout.preferredWidth: 32
                 Layout.preferredHeight: 32
@@ -399,9 +401,11 @@ Frost {
                         }
                     }
                 }
-                Button {
+                IconButton {
                     visible: root.faces.length < root.info.faces.length
-                    flat: true
+                    implicitHeight: 32
+                    font.pixelSize: 13
+                    fill: Theme.control
                     text: qsTr("%Ln more face(s)", "", root.info.faces.length - root.faces.length)
                     onClicked: root.allFaces = true
                 }
@@ -447,7 +451,9 @@ Frost {
 
                             background: Rectangle {
                                 radius: height / 2
-                                color: person.hovered ? Theme.controlHover : Theme.control
+                                color: person.down ? Theme.controlPressed : person.hovered ? Theme.controlHover : Theme.control
+                                border.width: person.visualFocus ? 2 : 0
+                                border.color: Theme.accent
                             }
                         }
                     }
@@ -496,10 +502,12 @@ Frost {
                     color: Theme.secondaryText
                     font.pixelSize: 13
                 }
-                Button {
+                IconButton {
                     Layout.topMargin: 6
                     visible: root.info.mapUrl.toString() !== ""
-                    flat: true
+                    implicitHeight: 32
+                    font.pixelSize: 13
+                    fill: Theme.control
                     text: qsTr("Show on Map")
                     onClicked: Qt.openUrlExternally(root.info.mapUrl)
                 }
@@ -526,19 +534,23 @@ Frost {
                     color: Theme.secondaryText
                     font.pixelSize: 13
                 }
-                Button {
+                IconButton {
                     objectName: "editHistory"
                     Layout.topMargin: 6
                     visible: root.canChange && !Library.readOnly && !root.info.editedLater
-                    flat: true
+                    implicitHeight: 32
+                    font.pixelSize: 13
+                    fill: Theme.control
                     text: qsTr("History")
                     onClicked: root.historyRequested()
                 }
-                Button {
+                IconButton {
                     objectName: "resetEdit"
                     Layout.topMargin: 6
                     visible: root.canChange && !Library.readOnly
-                    flat: true
+                    implicitHeight: 32
+                    font.pixelSize: 13
+                    fill: Theme.control
                     text: qsTr("Back to the original")
                     onClicked: root.resetRequested()
                 }

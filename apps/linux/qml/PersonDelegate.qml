@@ -14,6 +14,12 @@ RadioDelegate {
     enabled: root.choice
     padding: 8
 
+    indicator: RadioMark {
+        x: root.width - width - root.rightPadding
+        y: (root.height - height) / 2
+        visible: root.choice
+        button: root
+    }
     contentItem: Row {
         spacing: 12
 
@@ -46,10 +52,5 @@ RadioDelegate {
     background: Rectangle {
         radius: 10
         color: root.hovered || root.visualFocus ? Theme.controlHover : "transparent"
-    }
-    Binding {
-        target: root.indicator
-        property: "visible"
-        value: root.choice
     }
 }

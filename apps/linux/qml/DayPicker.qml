@@ -44,7 +44,7 @@ Column {
     Row {
         spacing: 8
 
-        ComboBox {
+        AppComboBox {
             id: months
             width: 160
             textRole: "label"
@@ -59,13 +59,12 @@ Column {
             }
         }
 
-        SpinBox {
+        AppSpinBox {
             id: years
             width: 140
             // The years the server takes.
             from: 1
             to: 9999
-            editable: true
             value: root.year
             // A year has no thousands separator.
             textFromValue: value => String(value)

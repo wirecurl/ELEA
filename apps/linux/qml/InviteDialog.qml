@@ -31,7 +31,7 @@ AppDialog {
             font.pixelSize: 14
         }
 
-        BusyIndicator {
+        AppBusyIndicator {
             anchors.horizontalCenter: parent.horizontalCenter
             visible: running
             running: root.household.peopleLoading === Household.Loading.Running
@@ -69,6 +69,11 @@ AppDialog {
                 checked: person.modelData.value === root.chosen
                 onClicked: root.chosen = person.modelData.value
 
+                indicator: RadioMark {
+                    x: person.width - width - person.rightPadding
+                    y: (person.height - height) / 2
+                    button: person
+                }
                 contentItem: Row {
                     spacing: 12
 

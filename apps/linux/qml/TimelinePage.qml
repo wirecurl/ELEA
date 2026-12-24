@@ -532,7 +532,7 @@ LibraryPage {
         visible: libraryAssets.count === 0 && !viewer.active && root.scope !== Assets.Search
         width: Math.min(420, parent.width - 2 * Theme.margin)
 
-        BusyIndicator {
+        AppBusyIndicator {
             anchors.horizontalCenter: parent.horizontalCenter
             running: Library.refreshing
             visible: running
@@ -584,7 +584,7 @@ LibraryPage {
         visible: libraryAssets.count === 0 && !viewer.active && root.scope === Assets.Search
         width: Math.min(420, parent.width - 2 * Theme.margin)
 
-        BusyIndicator {
+        AppBusyIndicator {
             anchors.horizontalCenter: parent.horizontalCenter
             running: contentSearch.status === ContentSearch.Status.Searching
             visible: running
@@ -1082,7 +1082,7 @@ LibraryPage {
             anchors.centerIn: parent
             spacing: 10
 
-            BusyIndicator {
+            AppBusyIndicator {
                 anchors.verticalCenter: parent.verticalCenter
                 width: 24
                 height: 24

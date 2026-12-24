@@ -1,9 +1,12 @@
+#include <QDirIterator>
+#include <QFile>
 #include <QGuiApplication>
 #include <QClipboard>
 #include <QQmlComponent>
 #include <QQmlEngine>
 #include <QQuickItem>
 #include <QQuickWindow>
+#include <QRegularExpression>
 #include <QTest>
 #include <QtQml/QQmlExtensionPlugin>
 
@@ -19,6 +22,50 @@ class TestControls : public QObject
     Q_OBJECT
 
 private slots:
+    void noneHasTheLookOfQt()
+    {
+        // What draws each control, which one without a look of its own takes from the style of Qt.
+        static const QHash<QString, QString> looks = [] {
+            QHash<QString, QString> looks;
+            for (const char *type : {"Button", "ComboBox", "Dialog", "Frame", "GroupBox", "ItemDelegate", "Menu", "MenuItem",
+                                     "Pane", "Popup", "RangeSlider", "RoundButton", "Slider", "SpinBox", "TabButton",
+                                     "TextArea", "TextField", "ToolBar", "ToolButton"})
+                looks.insert(QLatin1StringView(type), u"background"_s);
+            for (const char *type : {"CheckBox", "CheckDelegate", "RadioButton", "RadioDelegate", "Switch", "SwitchDelegate"})
+                looks.insert(QLatin1StringView(type), u"indicator"_s);
+            for (const char *type : {"BusyIndicator", "MenuSeparator", "ProgressBar"})
+                looks.insert(QLatin1StringView(type), u"contentItem"_s);
+            return looks;
+        }();
+        static const QRegularExpression control(
+            QString::fromLatin1(R"(^( *)(?:component \w+: |[\w.]+: )?(\w+) \{(.*))"));
+
+        int seen = 0;
+        QDirIterator files(QStringLiteral(ELEA_QML_DIR), {u"*.qml"_s});
+        while (files.hasNext()) {
+            QFile file(files.next());
+            QVERIFY(file.open(QIODevice::ReadOnly));
+            const QStringList lines = QString::fromUtf8(file.readAll()).split(u'\n');
+            for (qsizetype line = 0; line < lines.size(); ++line) {
+                const QRegularExpressionMatch match = control.match(lines[line]);
+                const QString look = looks.value(match.captured(2));
+                if (look.isEmpty())
+                    continue;
+                ++seen;
+                const QString indent = match.captured(1);
+                const QString own = indent + u"    "_s + look + u':';
+                bool found = false;
+                if (match.captured(3).isEmpty()) {
+                    for (qsizetype inner = line + 1; inner < lines.size() && lines[inner] != indent + u'}'; ++inner)
+                        found = found || lines[inner].startsWith(own);
+                }
+                QVERIFY2(found, qPrintable(u"%1:%2: a %3 without a look of the app"_s
+                                               .arg(file.fileName(), QString::number(line + 1), match.captured(2))));
+            }
+        }
+        QVERIFY(seen > 20);
+    }
+
     void aComboBoxIsUsedWithTheKeys()
     {
         QObject *box = load(R"(

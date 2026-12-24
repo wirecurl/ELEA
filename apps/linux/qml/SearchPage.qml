@@ -144,7 +144,7 @@ LibraryPage {
             font.letterSpacing: -0.5
         }
 
-        TextField {
+        AppTextField {
             id: field
             x: Theme.margin
             y: Theme.headerHeight
@@ -154,20 +154,15 @@ LibraryPage {
             leftPadding: 46
             rightPadding: 16
             placeholderText: qsTr("Photos, people, places, albums")
-            placeholderTextColor: Theme.tertiaryText
-            color: Theme.text
-            selectionColor: Theme.accent
-            selectedTextColor: Theme.text
             font.pixelSize: 16
             Accessible.name: qsTr("Search")
             onAccepted: root.searchPhotos()
             Keys.onEscapePressed: clear()
 
-            background: Rectangle {
+            background: FieldGround {
                 radius: 12
-                color: Theme.control
-                border.width: field.activeFocus ? 2 : 0
-                border.color: Theme.accent
+                hovered: field.hovered && !field.activeFocus
+                focused: field.activeFocus
 
                 Image {
                     x: 15

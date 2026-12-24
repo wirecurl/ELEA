@@ -61,11 +61,9 @@ AppDialog {
         spacing: 6
 
         Caption { text: amount.label }
-        SpinBox {
+        AppSpinBox {
             id: box
-            font.pixelSize: 14
             Layout.fillWidth: true
-            editable: true
             textFromValue: value => String(value)
             valueFromText: text => parseInt(text, 10)
             Accessible.name: amount.label
@@ -91,7 +89,7 @@ AppDialog {
             font.pixelSize: 14
         }
 
-        BusyIndicator {
+        AppBusyIndicator {
             Layout.alignment: Qt.AlignHCenter
             visible: running
             running: times.status === CaptureTimes.Asking
@@ -165,13 +163,13 @@ AppDialog {
                 spacing: 6
 
                 Caption { text: qsTr("Time") }
-                TextField {
+                AppTextField {
                     id: time
                     objectName: "time"
                     Layout.fillWidth: true
-                    font.pixelSize: 14
                     maximumLength: 20
                     text: times.time
+                    invalid: !times.timeValid
                     Accessible.name: qsTr("Time")
                     onTextEdited: times.time = text
                     onEditingFinished: times.time = times.readable()
@@ -196,9 +194,8 @@ AppDialog {
                 spacing: 6
 
                 Caption { text: qsTr("Direction") }
-                ComboBox {
+                AppComboBox {
                     id: direction
-                    font.pixelSize: 14
                     Layout.fillWidth: true
                     textRole: "label"
                     valueRole: "value"
@@ -221,9 +218,8 @@ AppDialog {
             spacing: 6
 
             Caption { text: qsTr("Time zone") }
-            ComboBox {
+            AppComboBox {
                 id: zone
-                font.pixelSize: 14
                 objectName: "zone"
                 // Set together with a time, the zone may stay unknown.
                 readonly property var choices: (times.mode === CaptureTimes.Set ? [{ value: null, label: qsTr("Unknown") }] : [])

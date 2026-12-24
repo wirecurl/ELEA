@@ -85,11 +85,10 @@ AppDialog {
                 visible: root.face !== ""
                 face: root.face
             }
-            TextField {
+            AppTextField {
                 id: field
                 anchors.verticalCenter: parent.verticalCenter
                 width: 400 - (root.face !== "" ? 56 + parent.spacing : 0)
-                font.pixelSize: 14
                 // As long as the server takes.
                 maximumLength: 100
                 placeholderText: root.takesNames ? qsTr("Name or person") : qsTr("Find a person")

@@ -94,7 +94,7 @@ Rectangle {
                 font.weight: Font.DemiBold
             }
 
-            TextField {
+            AppTextField {
                 id: server
                 Layout.fillWidth: true
                 text: Library.expired ? Library.server : ""
@@ -114,7 +114,7 @@ Rectangle {
                 font.weight: Font.DemiBold
             }
 
-            TextField {
+            AppTextField {
                 id: username
                 Layout.fillWidth: true
                 visible: root.elea
@@ -133,7 +133,7 @@ Rectangle {
                 font.weight: Font.DemiBold
             }
 
-            TextField {
+            AppTextField {
                 id: password
                 Layout.fillWidth: true
                 visible: root.elea
@@ -144,10 +144,10 @@ Rectangle {
                 onAccepted: root.connect()
             }
 
-            Button {
+            IconButton {
                 Layout.topMargin: 4
                 visible: root.elea
-                flat: true
+                fill: Theme.control
                 text: qsTr("Sign In with Browser…")
                 enabled: !root.busy && server.text.trim() !== ""
                 onClicked: root.connectWithBrowser()
@@ -171,7 +171,7 @@ Rectangle {
                 font.weight: Font.DemiBold
             }
 
-            TextField {
+            AppTextField {
                 id: key
                 Layout.fillWidth: true
                 visible: !root.elea
@@ -182,7 +182,7 @@ Rectangle {
                 onAccepted: root.connect()
             }
 
-            Switch {
+            AppSwitch {
                 id: allowChanges
                 Layout.topMargin: 4
                 visible: !root.elea
@@ -234,7 +234,7 @@ Rectangle {
                 font.pixelSize: 12
             }
 
-            TextField {
+            AppTextField {
                 Layout.fillWidth: true
                 text: Library.browserPage.toString()
                 readOnly: true
@@ -259,15 +259,15 @@ Rectangle {
             spacing: 12
 
             // Without signing in again, the copy of the library can only be removed.
-            Button {
+            IconButton {
                 visible: Library.expired && !root.waiting
-                flat: true
+                fill: Theme.control
                 text: qsTr("Sign Out…")
                 enabled: !root.busy
                 onClicked: signOut.open()
             }
 
-            BusyIndicator {
+            AppBusyIndicator {
                 Layout.preferredWidth: 28
                 Layout.preferredHeight: 28
                 running: root.busy
@@ -276,24 +276,26 @@ Rectangle {
 
             Item { Layout.fillWidth: true }
 
-            Button {
+            IconButton {
                 visible: root.waiting
-                flat: true
+                fill: Theme.control
                 text: qsTr("Open Browser Again")
                 onClicked: Qt.openUrlExternally(Library.browserPage)
             }
 
-            Button {
+            IconButton {
                 visible: root.waiting
+                fill: Theme.control
                 text: qsTr("Cancel")
                 onClicked: Library.cancelBrowserSignIn()
             }
 
-            Button {
+            IconButton {
                 visible: !root.waiting
                 text: qsTr("Connect")
-                highlighted: true
                 enabled: !root.busy && root.complete
+                fill: enabled ? Theme.accent : Theme.control
+                hoverFill: Qt.lighter(fill, 1.15)
                 onClicked: root.connect()
             }
         }

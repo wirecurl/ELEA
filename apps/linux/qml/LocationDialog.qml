@@ -83,11 +83,10 @@ AppDialog {
             font.pixelSize: 14
         }
 
-        TextField {
+        AppTextField {
             id: field
             objectName: "field"
             Layout.fillWidth: true
-            font.pixelSize: 14
             // As long as the server takes.
             maximumLength: 100
             placeholderText: qsTr("City or town, such as Basel")
@@ -140,14 +139,13 @@ AppDialog {
                         model: search.places
                         ScrollBar.vertical: ScrollBar {}
 
-                        delegate: ItemDelegate {
+                        delegate: ChoiceRow {
                             required property var modelData
                             required property int index
                             width: ListView.view.width
                             focusPolicy: Qt.NoFocus
                             highlighted: ListView.isCurrentItem
                             text: modelData.label
-                            font.pixelSize: 14
                             onClicked: root.choose(modelData)
                         }
                     }
