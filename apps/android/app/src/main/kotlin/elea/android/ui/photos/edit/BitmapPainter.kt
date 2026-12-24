@@ -9,22 +9,34 @@ import android.graphics.ImageDecoder
 import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Shader
+import android.util.Size
 import androidx.core.graphics.createBitmap
 import elea.android.ui.photos.PhoneImages
 import elea.android.ui.photos.decoding
 import elea.android.ui.photos.unlessUnreadable
 import elea.core.PhotoEdit
 import elea.core.PhotoSize
+import elea.engine.Engine
+import elea.engine.Space
 import elea.store.EditPainter
 import elea.store.PhoneFile
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.nio.ByteBuffer
+import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
+import kotlin.math.sqrt
 
 private const val QUALITY = 90
+
+/** Four are drawn at once, each with copies of its pixels in the memory of the app. */
+private const val LIT_PIXELS = 8_000_000
+
+private val SRGB = ColorSpace.get(ColorSpace.Named.SRGB)
+private val DISPLAY_P3 = ColorSpace.get(ColorSpace.Named.DISPLAY_P3)
 
 /** Draws edits with Android's own means, from pictures that need not be larger than what comes of them. */
 internal class BitmapPainter(
@@ -35,22 +47,26 @@ internal class BitmapPainter(
     override suspend fun draw(
         file: File,
         edit: PhotoEdit,
+        light: String?,
         side: Int,
-    ) = draw(ImageDecoder.createSource(file), edit, side)
+    ) = draw(ImageDecoder.createSource(file), edit, light, side)
 
     override suspend fun draw(
         file: PhoneFile,
         edit: PhotoEdit,
+        light: String?,
         side: Int,
-    ) = draw(PhoneImages.sourceOf(resolver, file), edit, side)
+    ) = draw(PhoneImages.sourceOf(resolver, file), edit, light, side)
 
     private suspend fun draw(
         source: ImageDecoder.Source,
         edit: PhotoEdit,
+        light: String?,
         side: Int,
     ): ByteArray? =
         withContext(decoding) {
-            unlessUnreadable { decode(source, edit, side) }?.let { photo ->
+            unlessUnreadable { decode(source, edit, side, isLit = light != null) }?.let { decoded ->
+                val photo = if (light == null) decoded else lit(decoded, light)
                 val jpeg = ByteArrayOutputStream()
                 paint(photo, edit, side).compress(Bitmap.CompressFormat.JPEG, QUALITY, jpeg)
                 jpeg.toByteArray()
@@ -62,13 +78,37 @@ internal class BitmapPainter(
         source: ImageDecoder.Source,
         edit: PhotoEdit,
         side: Int,
+        isLit: Boolean,
     ): Bitmap =
         ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
             val picture = edit.sizeOf(PhotoSize(info.size.width, info.size.height))
-            decoder.setTargetSampleSize(max(max(picture.width, picture.height) / side, 1))
+            val sample = max(max(picture.width, picture.height) / side, 1)
+            if (isLit) {
+                decoder.setTargetSampleSize(max(sample, sampleWithin(LIT_PIXELS, info.size)))
+                decoder.setTargetColorSpace(info.colorSpace.toDraw())
+                decoder.isMutableRequired = true
+            } else {
+                decoder.setTargetSampleSize(sample)
+            }
             // A canvas of the phone's memory cannot draw what lies in that of the graphics chip.
             decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
         }
+
+    /** All of a photo, which even light goes by, in the light and colour of an edit. */
+    private fun lit(
+        decoded: Bitmap,
+        light: String,
+    ): Bitmap {
+        val isPlain = decoded.config == Bitmap.Config.ARGB_8888
+        val photo = if (isPlain) decoded else decoded.copy(Bitmap.Config.ARGB_8888, true)
+        val pixels = ByteArray(photo.byteCount)
+        photo.copyPixelsToBuffer(ByteBuffer.wrap(pixels))
+        val space = if (photo.colorSpace == DISPLAY_P3) Space.DISPLAY_P3 else Space.SRGB
+        if (Engine.develop(pixels, photo.width, photo.height, space, light)) {
+            photo.copyPixelsFromBuffer(ByteBuffer.wrap(pixels))
+        }
+        return photo
+    }
 
     private fun paint(
         photo: Bitmap,
@@ -79,7 +119,7 @@ internal class BitmapPainter(
         val crop = edit.cropOf(size.turned(edit.quarterTurns))
         val scale = min(side / max(crop.width, crop.height).toFloat(), 1f)
         val (width, height) = listOf(crop.width, crop.height).map { max((it * scale).roundToInt(), 1) }
-        val space = photo.colorSpace ?: ColorSpace.get(ColorSpace.Named.SRGB)
+        val space = photo.colorSpace ?: SRGB
         val picture = createBitmap(width, height, hasAlpha = false, colorSpace = space)
         val matrix = edit.matrix(size).toMatrix()
         matrix.postTranslate(-crop.left.toFloat(), -crop.top.toFloat())
@@ -93,6 +133,15 @@ internal class BitmapPainter(
         return picture
     }
 }
+
+/** By how much to shrink each side of an image of this [size] so that no more than [pixels] are left. */
+private fun sampleWithin(
+    pixels: Int,
+    size: Size,
+): Int = ceil(sqrt(size.width.toDouble() * size.height / pixels)).toInt()
+
+/** The space in which light and colour are drawn, which for a wide one is Display P3 as on the server. */
+private fun ColorSpace?.toDraw() = if (this?.isWideGamut == true) DISPLAY_P3 else SRGB
 
 /** The matrix that [PhotoEdit.matrix] describes. */
 internal fun DoubleArray.toMatrix(): Matrix {

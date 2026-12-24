@@ -373,9 +373,9 @@ public class Library private constructor(
             }
         val own = if (redrawn.isOfFile) phone.unedited(key) else null
         val picture =
-            sources.firstNotNullOfOrNull(::kept)?.let { painter.draw(it, redrawn.edit, side) }
-                ?: own?.let { painter.draw(it, redrawn.edit, side) }
-                ?: obtain(sources.firstOrNull(), fetch)?.let { painter.draw(it, redrawn.edit, side) }
+            sources.firstNotNullOfOrNull(::kept)?.let { painter.draw(it, redrawn.edit, redrawn.light, side) }
+                ?: own?.let { painter.draw(it, redrawn.edit, redrawn.light, side) }
+                ?: obtain(sources.firstOrNull(), fetch)?.let { painter.draw(it, redrawn.edit, redrawn.light, side) }
                 ?: return null
         return try {
             media.write(rendition, drawing.id, drawing.version, Buffer().write(picture))

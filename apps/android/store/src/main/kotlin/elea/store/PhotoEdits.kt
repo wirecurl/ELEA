@@ -8,6 +8,7 @@ import elea.core.PhotoSize
 import elea.core.photoSizeOf
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.add
 import kotlinx.serialization.json.buildJsonObject
@@ -53,7 +54,7 @@ public data class AssetEdit(
     val settings: PhotoEdit,
     /** Whether [settings] are all there are. A newer app may have made others, which must not get lost. */
     val isKnown: Boolean,
-    /** Whether light or colour are changed too. The app keeps that and leaves drawing it to the server. */
+    /** Whether light or colour are changed too, which the app keeps. */
     val isAdjusted: Boolean,
     val state: EditState,
 )
@@ -80,10 +81,14 @@ public class EditUndo internal constructor(
 
 /** Draws photos as they are edited, which the phone does itself until the server has. */
 public interface EditPainter {
-    /** The photo in [file] after [edit], as a JPEG that fits [side] pixels; null when it cannot be read. */
+    /**
+     * The photo in [file] after [edit], as a JPEG that fits [side] pixels; null when it cannot be read. [light] is what
+     * changes its light and colour, in the JSON of the server.
+     */
     public suspend fun draw(
         file: File,
         edit: PhotoEdit,
+        light: String?,
         side: Int,
     ): ByteArray?
 
@@ -91,6 +96,7 @@ public interface EditPainter {
     public suspend fun draw(
         file: PhoneFile,
         edit: PhotoEdit,
+        light: String?,
         side: Int,
     ): ByteArray?
 }
@@ -109,6 +115,9 @@ internal class EditSettings private constructor(
     val isKnown: Boolean get() = others.first.isEmpty() && others.second.isEmpty()
 
     val isAdjusted: Boolean get() = adjustments != null
+
+    /** The light and colour the phone can draw. It does not have the table of an imported look. */
+    val drawable: String? get() = adjustments?.takeUnless { LUT in it.member(LOOK) }?.toString()
 
     val text: String get() = json.toString()
 
@@ -132,6 +141,8 @@ internal class EditSettings private constructor(
     companion object {
         private const val CROP = "crop"
         private const val ADJUSTMENTS = "adjustments"
+        private const val LOOK = "look"
+        private const val LUT = "lut"
         private val KNOWN = setOf("mirrored", "quarterTurns", "straighten", CROP)
         private val OF_CROP = setOf("left", "top", "width", "height")
         private val format =
@@ -140,7 +151,16 @@ internal class EditSettings private constructor(
                 encodeDefaults = true
             }
 
-        fun of(edit: PhotoEdit): EditSettings = EditSettings(JsonObject(emptyMap()), edit).with(edit)
+        private fun JsonElement.member(name: String) = ((this as? JsonObject)?.get(name) as? JsonObject).orEmpty()
+
+        /** [light] is as [drawable] gives it. */
+        fun of(
+            edit: PhotoEdit,
+            light: String? = null,
+        ): EditSettings {
+            val adjustments = light?.let { mapOf(ADJUSTMENTS to Json.parseToJsonElement(it)) }.orEmpty()
+            return EditSettings(JsonObject(adjustments), edit).with(edit)
+        }
 
         /** Settings in no form this app can read are ones it does not know. */
         fun of(text: String): EditSettings {
@@ -164,6 +184,8 @@ internal class Redrawn(
     val edit: PhotoEdit,
     /** Whether [edit] is about the photo's file, rather than about the picture the server shows of it. */
     val isOfFile: Boolean,
+    /** The light and colour to give the file; null for none or what the phone cannot draw. */
+    val light: String? = null,
 )
 
 /** What a photo should show and what the server shows of it. */
@@ -181,24 +203,24 @@ private class Editing(
         // The photo keeps what it shows when the server cannot do it.
         if (!isQueued && state == EditState.FAILED) return null
         val wanted = wanted.orNone()
-        // Other light and colour can only be taken away here.
-        val turns = shown?.takeIf { wanted.isAdjusted || wanted.hasLightOf(it) }?.let(wanted::turnsFrom)
+        val light = wanted.drawable
+        val lacksLight = wanted.isAdjusted && light == null
+        val turns = shown?.takeIf { lacksLight || wanted.hasLightOf(it) }?.let(wanted::turnsFrom)
         return when {
             turns == 0 -> null
             turns != null -> Redrawn(PhotoEdit(quarterTurns = turns), isOfFile = !isRendered)
             !wanted.isKnown -> null
-            !wanted.isAdjusted -> Redrawn(wanted.edit, isOfFile = true)
-            shown == null -> null
-            else -> litFrom(shown, wanted) ?: Redrawn(wanted.edit, isOfFile = true)
+            lacksLight && shown == null -> null
+            else -> litFrom(shown, wanted) ?: Redrawn(wanted.edit, isOfFile = true, light)
         }
     }
 
     /** Has the light and colour of the picture the server shows, where that has them and all of the photo. */
     private fun litFrom(
-        shown: EditSettings,
+        shown: EditSettings?,
         wanted: EditSettings,
     ): Redrawn? =
-        if (isRendered && wanted.hasLightOf(shown)) {
+        if (isRendered && shown != null && wanted.isAdjusted && wanted.hasLightOf(shown)) {
             wanted.edit.after(shown.edit)?.let { Redrawn(it, isOfFile = false) }
         } else {
             null
@@ -249,7 +271,8 @@ internal fun readRedrawn(
 ): Redrawn? =
     connection
         .query("SELECT settings, of_file FROM redrawn WHERE asset_id = ?", id) {
-            Redrawn(EditSettings.of(it.getText(0)).edit, isOfFile = it.getLong(1) == 1L)
+            val settings = EditSettings.of(it.getText(0))
+            Redrawn(settings.edit, isOfFile = it.getLong(1) == 1L, settings.drawable)
         }.firstOrNull()
 
 /** The size the server gives the picture of an asset. */
@@ -370,7 +393,7 @@ internal class EditOverlay(
                 .rows(::editingOf)
                 .firstOrNull()
                 ?.redrawn() ?: return
-        val settings = EditSettings.of(redrawn.edit).text
+        val settings = EditSettings.of(redrawn.edit, redrawn.light).text
         val size = (if (redrawn.isOfFile) readFileSize(connection, assetId) else readShownSize(connection, assetId))
         val shown = size?.let(redrawn.edit::sizeOf)
         putAside.again(assetId, settings, redrawn.isOfFile)

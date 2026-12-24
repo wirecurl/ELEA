@@ -28,6 +28,7 @@ class PhotoEditsTest {
     private val half = PhotoEdit(crop = Area(0.0, 0.0, 0.5, 1.0))
     private val halfSettings = settings(crop = """{"left":0.0,"top":0.0,"width":0.5,"height":1.0}""")
     private val light = ""","adjustments":{"exposure":0.5,"sparkle":{"amount":3}}"""
+    private val imported = ""","adjustments":{"look":{"name":"Fjord","lut":"${"ab".repeat(32)}","strength":50.0}}"""
     private val unknown = settings(crop = """{"left":0.0,"top":0.0,"width":0.5,"height":1.0}""", more = ""","glow":2""")
 
     @Before
@@ -85,6 +86,10 @@ class PhotoEditsTest {
     private fun command() = next().command().toString()
 
     private fun sent() = next().also { changes.sent(it.id) }
+
+    /** What is drawn here: the edit, whether that is of the file, and the light and colour it gets. */
+    private fun redrawn(number: Int) =
+        database.look { readRedrawn(it, id(number)) }?.let { Triple(it.edit, it.isOfFile, it.light) }
 
     private fun leftovers() =
         database.look { store ->
@@ -220,11 +225,10 @@ class PhotoEditsTest {
             json("""{"type":"setPhotoEdit","assetId":"${id(1)}","edit":$cropped}"""),
             json(command()),
         )
-        val redrawn = checkNotNull(database.look { readRedrawn(it, id(1)) })
         assertEquals(
             "cut from the picture that has them",
-            half.copy(quarterTurns = 3) to false,
-            redrawn.edit to redrawn.isOfFile,
+            Triple(half.copy(quarterTurns = 3), false, null),
+            redrawn(1),
         )
         assertFalse(asset(1).lacksLight)
 
@@ -233,32 +237,69 @@ class PhotoEditsTest {
     }
 
     @Test
-    fun `without its crop a photo with other light is not its original`() {
+    fun `without its crop a photo gets its light and colour anew`() {
         val lit = settings(crop = """{"left":0.0,"top":0.0,"width":0.5,"height":1.0}""", more = light)
         sync(page(assets = listOf(photo(1, 200 to 300, edit(rendering = 0x900, settings = lit)))))
         changes.enqueue(EditChange.Set(PhotoEdit.NONE), keys(1))
         assertEquals(PhotoEdit.NONE to true, asset(1).edit?.let { it.settings to it.isAdjusted })
         assertEquals("""{"type":"setPhotoEdit"""", command().take(22))
         assertEquals(400 to 300, sizeOf(1))
-        assertTrue("the server's picture shows too little of it", asset(1).lacksLight)
+        assertEquals(
+            "the server's picture shows too little of it",
+            Triple(PhotoEdit.NONE, true, """{"exposure":0.5,"sparkle":{"amount":3}}"""),
+            redrawn(1),
+        )
+        assertFalse(asset(1).lacksLight)
 
         changes.enqueue(EditChange.Reset, keys(1))
         assertNull(asset(1).edit)
-        assertFalse("nor is there any now", asset(1).lacksLight)
+        assertEquals("nor is there any now", Triple(PhotoEdit.NONE, true, null), redrawn(1))
     }
 
     @Test
-    fun `while only light and colour change, the server's picture stays`() {
+    fun `light and colour from elsewhere show at once`() {
         sync(page(assets = listOf(photo(1, 200 to 300, edit(rendering = 0x900, settings = halfSettings)))))
         val before = versionOf(1)
         val lit = settings(crop = """{"left":0.0,"top":0.0,"width":0.5,"height":1.0}""", more = light)
         sync(page(assets = listOf(photo(1, 200 to 300, edit("pending", rendering = 0x900, settings = lit)))))
+        assertEquals(Triple(half, true, """{"exposure":0.5,"sparkle":{"amount":3}}"""), redrawn(1))
+        assertEquals(200 to 300, sizeOf(1))
+        val plain = versionOf(1)
+        assertNotEquals("it is another picture", before, plain)
+
+        val brighter = lit.replace("0.5,\"sparkle\"", "0.75,\"sparkle\"")
+        sync(page(assets = listOf(photo(1, 200 to 300, edit("pending", rendering = 0x900, settings = brighter)))))
+        assertNotEquals("and again with other light", plain, versionOf(1))
+
+        sync(page(assets = listOf(photo(1, 200 to 300, edit("failed", rendering = 0x900, settings = lit)))))
+        assertNull("the photo keeps what it shows", redrawn(1))
+        assertEquals(before, versionOf(1))
+    }
+
+    @Test
+    fun `a photo without a picture of the server gets its light and colour here`() {
+        val lit = settings(quarterTurns = 1, more = light)
+        sync(page(assets = listOf(photo(1, edit = edit("pending", settings = lit)))))
+        assertEquals(PhotoEdit(quarterTurns = 1) to true, redrawn(1)?.let { it.first to (it.third != null) })
+        assertEquals(300 to 400, sizeOf(1))
+    }
+
+    @Test
+    fun `an imported look waits for the server, whose picture stays`() {
+        sync(page(assets = listOf(photo(1, 200 to 300, edit(rendering = 0x900, settings = halfSettings)))))
+        val before = versionOf(1)
+        val looks = settings(crop = """{"left":0.0,"top":0.0,"width":0.5,"height":1.0}""", more = imported)
+        sync(page(assets = listOf(photo(1, 200 to 300, edit("pending", rendering = 0x900, settings = looks)))))
         assertEquals(false to EditState.PENDING, asset(1).let { it.isRedrawn to it.edit?.state })
         assertEquals(before, versionOf(1))
         changes.enqueue(EditChange.Turn(1), keys(1))
         assertEquals("and is turned", 300 to 200, sizeOf(1))
         assertFalse(asset(1).lacksLight)
         assertEquals("""{"type":"turnPhotos"""", command().take(20))
+
+        changes.enqueue(EditChange.Set(PhotoEdit.NONE), keys(1))
+        assertEquals("nothing shows more of it but the file", Triple(PhotoEdit.NONE, true, null), redrawn(1))
+        assertTrue(asset(1).lacksLight)
     }
 
     @Test
@@ -266,8 +307,7 @@ class PhotoEditsTest {
         val lit = settings(more = light)
         sync(page(assets = listOf(photo(1, edit = edit(rendering = 0x900, settings = lit)))))
         changes.enqueue(EditChange.Reset, keys(1))
-        val redrawn = checkNotNull(database.look { readRedrawn(it, id(1)) })
-        assertEquals(PhotoEdit.NONE to true, redrawn.edit to redrawn.isOfFile)
+        assertEquals(Triple(PhotoEdit.NONE, true, null), redrawn(1))
     }
 
     @Test

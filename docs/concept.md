@@ -458,7 +458,7 @@ be changed by hand, with built-in looks and with presets, those of Lightroom inc
   and presets, offline too, shows the history and has the same key for the original; see
   [Editing](desktop.md#editing). Presets are imported and sorted in the web app.
 - **The Android app** crops, straightens, turns and mirrors with touch, and offline; see
-  [Editing on Android](#editing-on-android). Light, colour and the history follow there.
+  [Editing on Android](#editing-on-android). Changing light and colour and the history follow there.
 
 ### Light and colour
 
@@ -1023,8 +1023,10 @@ of the crop as a slider and moves the crop with actions.
 - **What the phone drew is a preview.** Sharing such a photo waits for the server, whose file would still show what the
   edit takes away, and so do adding and moving frames of faces.
 - **Light and colour** set elsewhere stay when a photo is turned, cropped or straightened here, down to settings the app
-  does not know. It cannot draw them, so the editor shows the photo without them and says so. A new crop is cut from the
-  server's picture, which has them, if that shows all of the photo; else they are missing until the server has drawn it.
+  does not know. A new crop is cut from the server's picture, which has them, if that shows all of it; else the phone
+  gives them to the photo itself, at no more than 8 megapixels. It has no table of an imported look: such a photo is
+  drawn without light and colour until the server has drawn it, and says so. The editor does not show them yet, and says
+  that too.
 - **Other settings of a newer version** stay too. Turning keeps them, as the server adds the turn to what it has. The
   editor does not open such a photo, since it could not show what it saves; it says so and offers the way back to the
   original.

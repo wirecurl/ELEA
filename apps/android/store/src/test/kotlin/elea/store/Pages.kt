@@ -124,14 +124,18 @@ internal object WritingPainter : EditPainter {
     override suspend fun draw(
         file: File,
         edit: PhotoEdit,
+        light: String?,
         side: Int,
-    ) = "${file.readText()} by ${edit.quarterTurns} within ${edit.crop.width} at $side".encodeToByteArray()
+    ) = "${file.readText()} by ${edit.quarterTurns} within ${edit.crop.width} at $side${lit(light)}".encodeToByteArray()
 
     override suspend fun draw(
         file: PhoneFile,
         edit: PhotoEdit,
+        light: String?,
         side: Int,
-    ) = "${file.media} by ${edit.quarterTurns} within ${edit.crop.width} at $side".encodeToByteArray()
+    ) = "${file.media} by ${edit.quarterTurns} within ${edit.crop.width} at $side${lit(light)}".encodeToByteArray()
+
+    private fun lit(light: String?) = light?.let { " in $it" }.orEmpty()
 }
 
 internal fun stack(

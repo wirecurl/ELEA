@@ -295,7 +295,7 @@ internal fun readAsset(
                 geometry = row.textOrNull(18),
                 edit = edit,
                 isRedrawn = redrawn != null,
-                lacksLight = redrawn?.isOfFile == true && edit?.isAdjusted == true,
+                lacksLight = redrawn?.isOfFile == true && redrawn.light == null && edit?.isAdjusted == true,
                 file = shownOf(files, isVideo, showsRaw, row.getText(14)) ?: return@query null,
             )
         }.firstOrNull()

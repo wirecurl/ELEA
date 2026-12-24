@@ -163,6 +163,22 @@ class PicturesTest {
     }
 
     @Test
+    fun `light and colour are given to the untouched photo`() {
+        assets = listOf(photo(edit("pending", settings = settings(more = ""","adjustments":{"exposure":0.5}"""))))
+        test { library, key ->
+            assertEquals(
+                "thumbnail by 0 within 1.0 at 512 in {\"exposure\":0.5}",
+                library.image(key, Rendition.THUMBNAIL).text(),
+            )
+            library.edit(EditChange.Turn(1), longArrayOf(key))
+            assertEquals(
+                "preview by 1 within 1.0 at 2048 in {\"exposure\":0.5}",
+                library.image(key, Rendition.PREVIEW).text(),
+            )
+        }
+    }
+
+    @Test
     fun `without its photo an edit cannot be drawn until the server is back`() =
         test { library, key ->
             online = false
