@@ -10,6 +10,9 @@
 #include <functional>
 #include <vector>
 
+// People as options to choose from, [{value, label}] by name.
+QVariantList toChoices(const rust::Vec<elea::bridge::Person> &people);
+
 // The shared library of the household and the user's part in it. The members show offline; every change needs the
 // server and ends in done() or failed().
 class Household : public QObject

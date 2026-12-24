@@ -25,6 +25,23 @@ QVariantList toList(const rust::Vec<elea::bridge::Invitation> &invitations)
 
 } // namespace
 
+QVariantList toChoices(const rust::Vec<elea::bridge::Person> &people)
+{
+    std::vector<std::pair<QString, QString>> sorted;
+    for (const auto &person : people)
+        sorted.emplace_back(toQString(person.name), toQString(person.id));
+    QCollator collator;
+    // Without a language set, upper case would come before all lower case.
+    collator.setCaseSensitivity(Qt::CaseInsensitive);
+    std::ranges::sort(sorted, [&collator](const auto &one, const auto &other) {
+        return collator.compare(one.first, other.first) < 0;
+    });
+    QVariantList choices;
+    for (const auto &[name, id] : sorted)
+        choices.append(QVariantMap{{u"value"_s, id}, {u"label"_s, name}});
+    return choices;
+}
+
 Household::Household(QObject *parent)
     : QObject(parent)
 {
@@ -282,17 +299,6 @@ void Household::setPeople(const elea::bridge::PeopleResult &result)
 {
     m_peopleProblem = toProblem(result.error);
     m_peopleLoading = m_peopleProblem == PhotoLibrary::Problem::None ? Loading::Done : Loading::Failed;
-    std::vector<std::pair<QString, QString>> people;
-    for (const auto &person : result.people)
-        people.emplace_back(toQString(person.name), toQString(person.id));
-    QCollator collator;
-    // Without a language set, upper case would come before all lower case.
-    collator.setCaseSensitivity(Qt::CaseInsensitive);
-    std::ranges::sort(people, [&collator](const auto &one, const auto &other) {
-        return collator.compare(one.first, other.first) < 0;
-    });
-    m_people.clear();
-    for (const auto &[name, id] : people)
-        m_people.append(QVariantMap{{u"value"_s, id}, {u"label"_s, name}});
+    m_people = toChoices(result.people);
     emit peopleChanged();
 }

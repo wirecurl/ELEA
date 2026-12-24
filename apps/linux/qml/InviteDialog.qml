@@ -1,4 +1,3 @@
-pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
 import Elea
@@ -8,17 +7,14 @@ AppDialog {
     id: root
 
     required property Household household
-    // The id of who is chosen.
-    property string chosen
-
     title: qsTr("Invite someone")
     acceptText: qsTr("Invite")
-    acceptable: chosen !== ""
+    acceptable: people.chosen !== ""
     onAboutToShow: {
-        chosen = ""
+        people.chosen = ""
         household.loadPeople()
     }
-    onAccepted: household.invite(chosen, household.people.find(person => person.value === chosen).label)
+    onAccepted: household.invite(people.chosen, household.people.find(person => person.value === people.chosen).label)
 
     contentItem: Column {
         spacing: 14
@@ -51,53 +47,9 @@ AppDialog {
             font.pixelSize: 14
         }
 
-        ListView {
+        UserList {
             id: people
-            width: 380
-            height: Math.min(contentHeight, 264)
-            visible: count > 0
-            clip: true
-            boundsBehavior: Flickable.StopAtBounds
-            model: root.household.people
-            ScrollBar.vertical: ScrollBar {}
-
-            delegate: RadioDelegate {
-                id: person
-                required property var modelData
-                width: people.width
-                text: person.modelData.label
-                checked: person.modelData.value === root.chosen
-                onClicked: root.chosen = person.modelData.value
-
-                indicator: RadioMark {
-                    x: person.width - width - person.rightPadding
-                    y: (person.height - height) / 2
-                    button: person
-                }
-                contentItem: Row {
-                    spacing: 12
-
-                    Initials {
-                        width: 32
-                        height: 32
-                        name: person.text
-                        color: Theme.accent
-                    }
-                    Label {
-                        anchors.verticalCenter: parent.verticalCenter
-                        width: person.availableWidth - person.indicator.width - 32 - 2 * parent.spacing
-                        text: person.text
-                        elide: Text.ElideRight
-                        color: Theme.text
-                        font.pixelSize: 14
-                        font.weight: Font.Medium
-                    }
-                }
-                background: Rectangle {
-                    radius: 10
-                    color: person.hovered || person.visualFocus ? Theme.controlHover : "transparent"
-                }
-            }
+            people: root.household.people
         }
     }
 }

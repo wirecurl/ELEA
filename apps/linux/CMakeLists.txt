@@ -171,6 +171,7 @@ qt_add_qml_module(eleaui
         qml/HouseholdPage.qml
         qml/NameDialog.qml
         qml/InviteDialog.qml
+        qml/UserList.qml
         qml/LeaveDialog.qml
         qml/RuleDialog.qml
         qml/DayPicker.qml
