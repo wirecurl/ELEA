@@ -361,7 +361,8 @@ private class Rows(
             if (it == null) {
                 noEdit.again(row.id)
             } else {
-                edit.again(row.id, it.settings.toString(), it.state, it.rendering?.id, it.rendering?.geometryId)
+                val settings = EditSettings.textOf(it.settings, it.style)
+                edit.again(row.id, settings, it.state, it.rendering?.id, it.rendering?.geometryId)
             }
         }
         noResources.again(key)

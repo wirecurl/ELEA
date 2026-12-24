@@ -91,7 +91,8 @@ internal fun edit(
     rendering: Int? = null,
     settings: String = settings(quarterTurns = 1),
     geometry: Int? = rendering,
-) = """{"settings":$settings,"state":"$state","rendering":${rendering?.let {
+    style: String? = null,
+) = """{"settings":$settings,"state":"$state","style":$style,"rendering":${rendering?.let {
     """{"id":"${id(it)}","geometryId":${geometry?.let { name -> "\"${id(name)}\"" }},"width":3,"height":4,"size":10}"""
 }}}"""
 

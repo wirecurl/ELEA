@@ -29,7 +29,8 @@ package elea.store
  * `geometry_id`, and nothing for one that is gone; `unplaced` has what the server said meanwhile. A face only this phone
  * knows, which a user drew here, has the generation -1 until the server sends it; the sync does not say who else drew
  * which, so `drawn` tells it only of those. `edits` has the edits of photos: `settings` as the server wrote them, with
- * what this app does not know, and `rendered`, the settings of the picture the server shows meanwhile, if known.
+ * what this app does not know and with the style beside them as their `style`, and `rendered`, the settings of the
+ * picture the server shows meanwhile, if known.
  *
  * `online_albums` is the list of all albums as the server told it last, also those the sync does not bring: smart ones
  * and those of others. `online_entries` has what is in one of these, and in one the user shares, as far as it was read:
@@ -428,5 +429,10 @@ internal val MIGRATIONS =
             region TEXT
         ) STRICT;
         UPDATE sync_state SET cursor = NULL, resyncing = 1, generation = generation + 1 WHERE cursor IS NOT NULL
+        """,
+        // Styles were skipped so far. An edit whose light and colour are those of the file can have one, too.
+        """
+        UPDATE sync_state SET cursor = NULL, resyncing = 1, generation = generation + 1
+        WHERE cursor IS NOT NULL AND EXISTS (SELECT 1 FROM edits)
         """,
     )

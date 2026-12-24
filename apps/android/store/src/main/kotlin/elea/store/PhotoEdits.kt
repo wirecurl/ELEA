@@ -101,13 +101,16 @@ public interface EditPainter {
     ): ByteArray?
 }
 
-/** The settings of an edit as the server has them, also those this app does not know. */
+/**
+ * The settings of an edit as the server has them, also those this app does not know, and among them the style that is in
+ * the light and colour, which the server keeps beside them.
+ */
 internal class EditSettings private constructor(
     private val json: JsonObject,
     val edit: PhotoEdit,
 ) {
     private val others =
-        json - KNOWN - ADJUSTMENTS to json[CROP]?.let { (it as? JsonObject)?.minus(OF_CROP) }.orEmpty()
+        json - KNOWN - ADJUSTMENTS - STYLE to json[CROP]?.let { (it as? JsonObject)?.minus(OF_CROP) }.orEmpty()
 
     /** Light and colour, as they came. */
     private val adjustments = json[ADJUSTMENTS]?.takeUnless { it == JsonObject(emptyMap()) }
@@ -120,6 +123,12 @@ internal class EditSettings private constructor(
     val drawable: String? get() = adjustments?.takeUnless { LUT in it.member(LOOK) }?.toString()
 
     val text: String get() = json.toString()
+
+    /** The settings and the style as the server takes them. */
+    val toSend: Pair<JsonObject, JsonElement?> get() = JsonObject(json - STYLE) to json[STYLE]
+
+    /** Whether the photo shows as its file is, with nothing left of a style either. */
+    val isNone: Boolean get() = of(PhotoEdit.NONE).let { turnsFrom(it) == 0 && hasLightOf(it) }
 
     /** The same with another [edit], the light and colour it has, and what this app does not know. */
     fun with(edit: PhotoEdit): EditSettings {
@@ -136,11 +145,13 @@ internal class EditSettings private constructor(
 
     fun hasLightOf(other: EditSettings): Boolean = adjustments == other.adjustments
 
-    fun isLike(other: EditSettings): Boolean = turnsFrom(other) == 0 && hasLightOf(other)
+    fun isLike(other: EditSettings): Boolean =
+        turnsFrom(other) == 0 && hasLightOf(other) && json[STYLE] == other.json[STYLE]
 
     companion object {
         private const val CROP = "crop"
         private const val ADJUSTMENTS = "adjustments"
+        private const val STYLE = "style"
         private const val LOOK = "look"
         private const val LUT = "lut"
         private val KNOWN = setOf("mirrored", "quarterTurns", "straighten", CROP)
@@ -162,6 +173,12 @@ internal class EditSettings private constructor(
             return EditSettings(JsonObject(adjustments), edit).with(edit)
         }
 
+        /** The [settings] and the [style] of the server as [of] takes them. */
+        fun textOf(
+            settings: JsonObject,
+            style: JsonObject?,
+        ): String = JsonObject(if (style == null) settings else settings + (STYLE to style)).toString()
+
         /** Settings in no form this app can read are ones it does not know. */
         fun of(text: String): EditSettings {
             val json = Json.parseToJsonElement(text).jsonObject
@@ -177,7 +194,7 @@ internal class EditSettings private constructor(
 /** No settings are those that change nothing. */
 private fun EditSettings?.orNone() = this ?: EditSettings.of(PhotoEdit.NONE)
 
-private fun EditSettings.orNull() = takeUnless { it.isLike(EditSettings.of(PhotoEdit.NONE)) }
+private fun EditSettings.orNull() = takeUnless { it.isNone }
 
 /** What the phone draws of a photo itself while the server shows another picture than its edit asks for. */
 internal class Redrawn(
@@ -513,7 +530,9 @@ internal fun QueuedChange.editCommand(): JsonObject =
             Field.PHOTO_EDIT -> {
                 put("type", "setPhotoEdit")
                 put("assetId", assetIds.single())
-                put("edit", Json.parseToJsonElement(checkNotNull(edit).text))
+                val (settings, style) = checkNotNull(edit).toSend
+                put("edit", settings)
+                style?.let { put("style", it) }
             }
 
             Field.PHOTO_UNDO -> {

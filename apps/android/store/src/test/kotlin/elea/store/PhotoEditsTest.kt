@@ -237,6 +237,33 @@ class PhotoEditsTest {
     }
 
     @Test
+    fun `the style beside light and colour goes back with them`() {
+        val style = """{"adjustments":{"contrast":20},"fitted":{"exposure":1.0},"strength":50.0,"sparkle":1}"""
+        val lit = settings(quarterTurns = 1, more = light)
+        sync(page(assets = listOf(photo(1, 300 to 400, edit(rendering = 0x900, settings = lit, style = style)))))
+        val before = asset(1)
+        assertTrue(before.edit?.isKnown == true)
+        assertNull("it shows already", changes.enqueue(EditChange.Set(PhotoEdit(quarterTurns = 1)), keys(1)))
+        val undo = checkNotNull(changes.enqueue(EditChange.Set(half), keys(1)))
+        val cropped = settings(crop = """{"left":0.0,"top":0.0,"width":0.5,"height":1.0}""", more = light)
+        assertEquals(
+            json("""{"type":"setPhotoEdit","assetId":"${id(1)}","edit":$cropped,"style":$style}"""),
+            json(command()),
+        )
+        changes.enqueue(undo)
+        assertEquals(before.copy(edit = before.edit?.copy(state = EditState.PENDING)), asset(1))
+    }
+
+    @Test
+    fun `a style that does nothing any more is no edit`() {
+        val style = """{"adjustments":{"contrast":20},"strength":0.0}"""
+        sync(page(assets = listOf(photo(1, 300 to 400, edit(rendering = 0x900, style = style)))))
+        changes.enqueue(EditChange.Turn(3), keys(1))
+        assertNull(asset(1).edit)
+        assertEquals(400 to 300, sizeOf(1))
+    }
+
+    @Test
     fun `without its crop a photo gets its light and colour anew`() {
         val lit = settings(crop = """{"left":0.0,"top":0.0,"width":0.5,"height":1.0}""", more = light)
         sync(page(assets = listOf(photo(1, 200 to 300, edit(rendering = 0x900, settings = lit)))))

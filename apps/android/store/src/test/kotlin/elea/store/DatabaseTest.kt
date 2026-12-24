@@ -5,6 +5,7 @@ import androidx.sqlite.SQLiteException
 import androidx.sqlite.SQLiteStatement
 import androidx.sqlite.execSQL
 import elea.core.Area
+import elea.core.PhotoEdit
 import elea.media.CAMERA_FOLDER
 import elea.media.Clip
 import elea.media.Clock
@@ -12,6 +13,7 @@ import elea.media.FakePhone
 import elea.media.FileHash
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -514,6 +516,72 @@ class DatabaseTest {
             assertEquals(before - 3L, shown(database))
             assertEquals(1, Changes(database).waiting())
             assertEquals(listOf(german), database.scan { readPlaces(it, Scope.ALL) }.map { it.place.german })
+        }
+    }
+
+    @Test
+    fun `a store from before styles reads everything again, if a photo is edited`() {
+        fun afterwards(settings: String?): String? {
+            file.delete()
+            Database(file, MIGRATIONS.take(14)).use { old ->
+                old.write {
+                    it.insertAsset(1, PERSONAL)
+                    settings?.let { edit ->
+                        it.run("INSERT INTO edits (asset_id, settings, state) VALUES (?, ?, 'ready')", id(1), edit)
+                    }
+                    it.execSQL("UPDATE sync_state SET cursor = 'end', complete = 1")
+                }
+            }
+            return Database(file).use { Mirror(it).cursor() }
+        }
+        assertEquals("end", afterwards(null))
+        assertNull("may have a style of strength 0", afterwards(settings(quarterTurns = 1)))
+        assertNull(afterwards(settings(more = ""","adjustments":{"exposure":1.0}""")))
+    }
+
+    @Test
+    fun `an edit that waits while a store learns of styles stays on show and is sent as it was made`() {
+        val lit = settings(more = ""","adjustments":{"exposure":1.0}""")
+        val turned = settings(quarterTurns = 1, more = ""","adjustments":{"exposure":1.0}""")
+        val style = """{"adjustments":{"exposure":2.0},"strength":50.0}"""
+        Database(file, MIGRATIONS.take(14)).use { old ->
+            old.write {
+                it.insertAsset(1, PERSONAL)
+                it.execSQL("UPDATE assets SET width = 300, height = 400")
+                it.execSQL(
+                    "INSERT INTO resources (id, asset_key, role, sha256, size, camera_raw) VALUES ('r', 1, 'photo', x'01', 10, 0)",
+                )
+                it.run("INSERT INTO edits (asset_id, settings, state) VALUES (?, ?, 'ready')", id(1), lit)
+                it.execSQL("INSERT INTO changes (command_id, field, value) VALUES ('c1', 'photo_edit', 1)")
+                it.run("INSERT INTO change_assets VALUES (?, 1)", id(1))
+                it.run("INSERT INTO change_edits VALUES (?, 1, ?)", id(1), turned)
+                it.run("INSERT INTO redrawn VALUES (?, 400, 300, NULL, 0, ?, 1)", id(1), turned)
+                it.execSQL("UPDATE sync_state SET cursor = 'end', complete = 1")
+            }
+        }
+
+        Database(file).use { database ->
+            val mirror = Mirror(database)
+            val changes = Changes(database)
+
+            fun shown() = checkNotNull(database.look { readAsset(it, 1) })
+            assertNull(mirror.cursor())
+            assertTrue("shows what it has meanwhile", mirror.isComplete())
+            val before = shown()
+            assertEquals(PhotoEdit(quarterTurns = 1) to EditState.PENDING, before.edit?.let { it.settings to it.state })
+            assertTrue(before.isRedrawn)
+
+            val fromServer = asset(1, size = 400 to 300, edit = edit(rendering = 0x900, settings = lit, style = style))
+            mirror.apply(parsed(page(libraries = listOf(library()), assets = listOf(fromServer))), changes.beginSync())
+            assertEquals(before.edit to (300 to 400), shown().let { it.edit to (it.width to it.height) })
+            assertTrue(shown().isRedrawn)
+            val waiting = checkNotNull(changes.next())
+            assertEquals("c1", waiting.commandId)
+            // Without a style, which has the server keep the one it has.
+            assertEquals(
+                Json.parseToJsonElement("""{"type":"setPhotoEdit","assetId":"${id(1)}","edit":$turned}"""),
+                waiting.command(),
+            )
         }
     }
 

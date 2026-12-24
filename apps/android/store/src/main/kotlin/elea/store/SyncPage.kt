@@ -103,6 +103,8 @@ internal class SyncPage(
         val settings: JsonObject,
         val state: String,
         val rendering: Rendering? = null,
+        /** The look, preset or correction in the settings, as it is; null for none. */
+        val style: JsonObject? = null,
     )
 
     @Serializable
