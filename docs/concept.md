@@ -999,8 +999,13 @@ not bring them, and keeps the list and the albums opened before for offline.
   whose rule has a newer version than the app knows can only be changed in the browser. The filters of a search begin
   a new album as on the web, which leaves its words behind and says so.
 - **Links** are made, listed, changed and revoked with the server alone. The page of an own album says how many there
-  are and how many have expired, once the server has answered. Guests can be let add photos; the owner looks through
-  those in the browser, which the form says.
+  are and how many have expired, once the server has answered. Guests can be let add photos.
+- **What guests sent** has a page in the library, by batch as on the web, once guests may add photos or something is
+  left of theirs. Accepting, declining, putting back and deleting need the server and never wait on the phone: when an
+  answer gets lost, the app asks for the list again and shows what the server says. The pictures are kept in memory
+  alone, so nothing of a stranger's outlasts the app or a sign-out. Unlike on the web, a video shows as a still with its
+  length until it is accepted: the web leaves the guest's file to the browser, which seals it off, while a player on the
+  phone would open it with the rights of the app.
 - **The cover** is chosen from the menu of a photo, waits offline like other changes and can be left to the server
   again.
 - **The order** of an album is the phone's own. By what was added last it goes without months. For albums the sync does

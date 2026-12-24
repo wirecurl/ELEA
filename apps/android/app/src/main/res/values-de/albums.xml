@@ -64,9 +64,9 @@
     <string name="link_access_view">Das Album ansehen</string>
     <string name="link_access_view_text">Niemand kann etwas hinzufügen.</string>
     <string name="link_access_both">Das Album ansehen und Fotos hinzufügen</string>
-    <string name="link_access_both_text">Was Gäste schicken, siehst zuerst nur du, im Browser. Was du dort übernimmst, kommt ins Album.</string>
+    <string name="link_access_both_text">Was Gäste schicken, siehst zuerst nur du. Was du übernimmst, kommt ins Album.</string>
     <string name="link_access_add">Nur Fotos hinzufügen</string>
-    <string name="link_access_add_text">Gäste sehen den Namen des Albums, aber keine Fotos daraus. Was sie schicken, wartet im Browser auf dich.</string>
+    <string name="link_access_add_text">Gäste sehen den Namen des Albums, aber keine Fotos daraus. Was sie schicken, wartet auf dich.</string>
     <string name="link_guests_disabled">Gäste können auf diesem Server keine Fotos hinzufügen. Jemand aus der Verwaltung kann es im Browser erlauben.</string>
     <string name="link_expires_toggle">Läuft ab</string>
     <string name="link_expiry_pick">Tag wählen</string>

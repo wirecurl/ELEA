@@ -64,9 +64,9 @@
     <string name="link_access_view">See the album</string>
     <string name="link_access_view_text">Nobody can add anything.</string>
     <string name="link_access_both">See the album and add photos</string>
-    <string name="link_access_both_text">What guests send, only you see at first, in the browser. What you accept there goes into the album.</string>
+    <string name="link_access_both_text">What guests send, only you see at first. What you accept goes into the album.</string>
     <string name="link_access_add">Only add photos</string>
-    <string name="link_access_add_text">Guests see the name of the album, but none of the photos in it. What they send waits for you in the browser.</string>
+    <string name="link_access_add_text">Guests see the name of the album, but none of the photos in it. What they send waits for you.</string>
     <string name="link_guests_disabled">Guests can’t add photos on this server. An administrator can allow it in the browser.</string>
     <string name="link_expires_toggle">Expires</string>
     <string name="link_expiry_pick">Pick a day</string>
