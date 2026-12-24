@@ -1293,6 +1293,7 @@
   "link_expiry": "Letzter Tag",
   "link_expiry_description": "Der Link funktioniert bis zum Ende dieses Tages.",
   "link_expiry_suggested": "Vorgeschlagen sind 30 Tage. Der Link funktioniert bis zum Ende dieses Tages. Schalte das aus, wenn er nicht ablaufen soll.",
+  "link_expiry_over": "Der Link funktioniert nicht mehr. Er funktioniert wieder, wenn du einen späteren Tag wählst oder das ausschaltest.",
   "link_expiry_past": "Wähle heute oder einen späteren Tag.",
   "link_password_toggle": "Nach einem Passwort fragen",
   "link_password": "Passwort",

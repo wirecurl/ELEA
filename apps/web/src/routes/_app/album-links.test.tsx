@@ -236,6 +236,24 @@ describe('album links', () => {
     ])
   })
 
+  it('says that a link has expired, until another day is picked for it', async () => {
+    const now = new Date()
+    const expired = { ...grandma, expiresAt: new Date(now.getFullYear(), now.getMonth() - 1, 15).toISOString() }
+    const calls = linksApi(() => [expired], { [`PATCH ${LINKS}/${grandma.id}`]: () => json(200, expired) })
+    const { user, dialog } = await openLinks()
+    await user.click(await within(dialog).findByRole('button', { name: m.link_edit_label({ link: 'Grandma' }) }))
+    expect(within(dialog).getByText(m.link_expiry_over())).toBeTruthy()
+
+    await user.click(within(dialog).getByLabelText(m.link_expiry()))
+    await user.click(await screen.findByRole('button', { name: /today/i }))
+    expect(within(dialog).queryByText(m.link_expiry_over())).toBeNull()
+    expect(within(dialog).getByText(m.link_expiry_description())).toBeTruthy()
+    await user.click(within(dialog).getByRole('button', { name: m.ui_save() }))
+    await waitFor(() =>
+      expect(callsTo(calls, 'PATCH').map((call) => call.body)).toEqual([{ expiresAt: expiryOf(localDay(now)) }]),
+    )
+  })
+
   it('keeps what was typed when the link was revoked meanwhile, and says so only there', async () => {
     let links = [grandma, open]
     linksApi(() => links, {

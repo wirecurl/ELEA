@@ -332,10 +332,19 @@ function LinkForm({
   onUpdate: (link: AlbumLink, body: AlbumLinkUpdate) => void
 }) {
   const id = useId()
-  const [draft, setDraft] = useState<LinkDraft>(() => draftOf(link, new Date()))
+  const [now] = useState(() => new Date())
+  const [draft, setDraft] = useState<LinkDraft>(() => draftOf(link, now))
   const [errors, setErrors] = useState<LinkErrors>({})
   const change = (next: Partial<LinkDraft>) => setDraft((current) => ({ ...current, ...next }))
   const keepsPassword = link?.hasPassword === true
+  const hasEnded =
+    link?.expiresAt != null &&
+    expiryState(link, now) === 'expired' &&
+    draft.expiryDay === localDay(new Date(link.expiresAt))
+  const expiryHint = () => {
+    if (!link) return m.link_expiry_suggested()
+    return hasEnded ? m.link_expiry_over() : m.link_expiry_description()
+  }
 
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
@@ -391,7 +400,7 @@ function LinkForm({
             <ExpiryPicker
               id={`${id}-expiry`}
               day={draft.expiryDay}
-              hint={link ? m.link_expiry_description() : m.link_expiry_suggested()}
+              hint={expiryHint()}
               error={errors.expiryDay}
               onChange={(expiryDay) => change({ expiryDay })}
             />
