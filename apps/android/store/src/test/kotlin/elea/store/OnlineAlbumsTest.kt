@@ -435,6 +435,7 @@ class OnlineAlbumsTest {
                     launch { library.albums().collect { all -> counts.send(all.single().count to -1) } }
                     launch { library.timeline(inAlbum).collect { counts.send(null to it.size) } }
                 }
+            val before = listOf(counts.receive(), counts.receive())
 
             val own = library.key(1)
             assertTrue(library.change(listOf(AlbumChange.Add(album, longArrayOf(own)))))
@@ -448,7 +449,7 @@ class OnlineAlbumsTest {
             assertEquals(2, library.shown().size)
             assertEquals(2, library.album()?.count)
             following.cancel()
-            val seen = generateSequence { counts.tryReceive().getOrNull() }.toList()
+            val seen = before + generateSequence { counts.tryReceive().getOrNull() }
             assertTrue("$seen", seen.dropWhile { it.first != 2 && it.second != 2 }.none { it.second == 1 })
             assertEquals(listOf(1, 2), seen.mapNotNull { it.first }.distinct())
         }
