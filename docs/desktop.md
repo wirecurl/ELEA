@@ -328,7 +328,8 @@ colour, `H` shows the history. The file never changes.
   the others, exactly and with the style in them, and never turn or crop. Nothing has to be fitted, so a command holds
   up to 1,000 photos, and all of it has one undo. Photos a newer version edited keep what this one does not know. What
   was copied is in memory alone: it goes when the user signs out or quits. The menu says what keeps either from being
-  done.
+  done. Offline, a photo edited before shows blurred or empty when the picture of its file is not kept here, until the
+  server is back.
 - **The history** takes the place of the controls: the steps since the photo was opened, every edit that was ever saved
   with the steps that led to it, and the original, each with a picture and in words. The library finds out what changed
   and the app puts it into words. Going back to one is a step of its own, so nothing is lost. What was saved is asked for
