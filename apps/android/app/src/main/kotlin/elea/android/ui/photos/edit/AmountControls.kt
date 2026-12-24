@@ -25,6 +25,7 @@ import androidx.compose.material3.SliderState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberUpdatedState
@@ -36,6 +37,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
@@ -52,6 +54,7 @@ import androidx.compose.ui.unit.dp
 import elea.android.R
 import elea.android.ui.photos.Labels
 import elea.android.ui.theme.EleaTheme
+import elea.engine.Colour
 import elea.engine.Setting
 import kotlin.math.abs
 import kotlin.math.min
@@ -103,6 +106,10 @@ internal fun ChosenAmount(
     }
 }
 
+/** Whether names beside their sliders leave those enough of the line. */
+@Composable
+internal fun fitsInLine(): Boolean = LocalDensity.current.fontScale <= 1.3f
+
 /** A slider for each of the [settings], where there is room for them. */
 @Composable
 internal fun Amounts(
@@ -111,16 +118,10 @@ internal fun Amounts(
     labels: Labels,
     modifier: Modifier = Modifier,
 ) {
-    // Large names leave a slider too little of the line.
-    val isInLine = LocalDensity.current.fontScale <= 1.3f
+    val isInLine = fitsInLine()
     Column(modifier.padding(horizontal = 16.dp)) { settings.forEach { Amount(state, it, labels, isInLine = isInLine) } }
 }
 
-/**
- * The name of a [setting] and its value, which is a button that sets it back, over its slider or with that [isInLine].
- * Two taps on the slider set it back too.
- */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun Amount(
     state: EditorState,
@@ -129,35 +130,78 @@ private fun Amount(
     modifier: Modifier = Modifier,
     isInLine: Boolean = false,
 ) {
-    val name = stringResource(setting.label)
-    val back = stringResource(R.string.edit_neutral, name)
     val value = state.colour[setting]
-    val told = labels.amount(setting, value)
+    AmountSlider(
+        state,
+        stringResource(setting.label),
+        Amount(value, labels.amount(setting, value), setting.range, setting.step),
+        change = { state.colour.with(setting, it) },
+        modifier,
+        isInLine,
+        ends = setting.ends(),
+    )
+}
+
+/** A number between the ends of a [range], as the user reads it and in whole steps from [neutral]. */
+@Immutable
+internal class Amount(
+    val value: Double,
+    val told: String,
+    val range: ClosedFloatingPointRange<Double>,
+    val step: Double,
+    val neutral: Double = 0.0,
+) {
+    fun stepAt(place: Float): Double = (place / step).roundToInt() * step
+}
+
+/**
+ * The [name] of an [amount] and its value, which is a button that sets it back, over its slider or with that [isInLine].
+ * Two taps on the slider set it back too. [change] is what light and colour are with another one, and [ends] show what
+ * those of the slider stand for.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun AmountSlider(
+    state: EditorState,
+    name: String,
+    amount: Amount,
+    change: (Double) -> Colour,
+    modifier: Modifier = Modifier,
+    isInLine: Boolean = false,
+    enabled: Boolean = true,
+    ends: Pair<Color, Color>? = null,
+) {
+    val back = stringResource(R.string.edit_neutral, name)
+    val (value, neutral) = amount.value to amount.neutral
     val haptics = LocalHapticFeedback.current
-    val reset = { state.change(state.colour.with(setting, 0.0)) }
+    val reset = { state.change(change(neutral)) }
     val title: @Composable (Modifier) -> Unit = {
         Text(name, it.semantics { hideFromAccessibility() }, style = MaterialTheme.typography.labelLarge)
     }
     val number: @Composable (Modifier) -> Unit = {
-        TextButton(reset, it.semantics { contentDescription = back }, enabled = value != 0.0) {
-            Text(told, maxLines = 1, style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"))
+        TextButton(reset, it.semantics { contentDescription = back }, enabled = enabled && value != neutral) {
+            Text(
+                amount.told,
+                maxLines = 1,
+                style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
+            )
         }
     }
     val slider: @Composable (Modifier) -> Unit = {
         Slider(
             value = value.toFloat(),
             onValueChange = { place ->
-                val next = setting.stepAt(place)
-                if (next == 0.0 && value != 0.0) haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                val next = amount.stepAt(place)
+                if (next == neutral && value != neutral) haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
                 state.begin()
-                state.show(state.colour.with(setting, next))
+                state.show(change(next))
             },
             it
                 .systemGestureExclusion()
-                .onDoubleTap(state, reset)
+                .onDoubleTap(state, enabled, reset)
                 .semantics {
                     contentDescription = name
-                    stateDescription = told
+                    stateDescription = amount.told
                     customActions =
                         listOf(
                             CustomAccessibilityAction(back) {
@@ -166,9 +210,10 @@ private fun Amount(
                             },
                         )
                 },
-            valueRange = setting.range.run { start.toFloat()..endInclusive.toFloat() },
+            enabled = enabled,
+            valueRange = amount.range.run { start.toFloat()..endInclusive.toFloat() },
             onValueChangeFinished = state::end,
-            track = { slider -> Track(setting, slider) },
+            track = { slider -> Track(ends, slider, enabled) },
         )
     }
     if (isInLine) {
@@ -188,9 +233,6 @@ private fun Amount(
     }
 }
 
-/** The value of the slider at [place] in whole steps. */
-internal fun Setting.stepAt(place: Float): Double = (place / step).roundToInt() * step
-
 /**
  * Two taps at once are a [reset], and one step together with what the first of them did to [state]. The second never
  * gets to the slider.
@@ -198,9 +240,11 @@ internal fun Setting.stepAt(place: Float): Double = (place / step).roundToInt() 
 @Composable
 private fun Modifier.onDoubleTap(
     state: EditorState,
+    enabled: Boolean,
     reset: () -> Unit,
 ): Modifier {
     val act by rememberUpdatedState(reset)
+    if (!enabled) return this
     return pointerInput(state) {
         awaitEachGesture {
             val first = awaitFirstDown(requireUnconsumed = false, PointerEventPass.Initial)
@@ -223,22 +267,17 @@ private fun Modifier.onDoubleTap(
     }
 }
 
-/** What the ends of the slider stand for, or how far it is from where it changes nothing. */
+/** What the [ends] of the slider stand for, or how far it is from 0. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun Track(
-    setting: Setting,
+    ends: Pair<Color, Color>?,
     slider: SliderState,
+    enabled: Boolean,
 ) {
     val marks = EleaTheme.colors
     val ground = MaterialTheme.colorScheme.outlineVariant
-    val filling = MaterialTheme.colorScheme.primary
-    val ends =
-        when (setting) {
-            Setting.TEMPERATURE -> marks.cold to marks.warm
-            Setting.TINT -> marks.green to marks.magenta
-            else -> null
-        }
+    val filling = if (enabled) MaterialTheme.colorScheme.primary else ground
     Canvas(Modifier.fillMaxWidth().height(6.dp).clip(CircleShape)) {
         if (ends != null) {
             drawRect(Brush.horizontalGradient(listOf(ends.first, marks.uncoloured, ends.second)))
@@ -251,6 +290,14 @@ private fun Track(
         }
     }
 }
+
+@Composable
+private fun Setting.ends(): Pair<Color, Color>? =
+    when (this) {
+        Setting.TEMPERATURE -> EleaTheme.colors.run { cold to warm }
+        Setting.TINT -> EleaTheme.colors.run { green to magenta }
+        else -> null
+    }
 
 private val Setting.label: Int
     @StringRes

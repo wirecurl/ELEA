@@ -29,11 +29,14 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.PrimaryScrollableTabRow
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -51,6 +54,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -60,11 +64,13 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import elea.android.R
 import elea.android.ui.components.EleaIcon
 import elea.android.ui.photos.BarButton
 import elea.android.ui.photos.Labels
 import elea.android.ui.photos.PhoneImages
+import elea.android.ui.photos.showEach
 import elea.android.ui.photos.uneditedOf
 import elea.core.ApiException
 import elea.core.PhotoDraft
@@ -83,6 +89,9 @@ import kotlin.math.max
 private val Tall = 480.dp
 
 private val SidePanel = 380.dp
+
+/** From this height on the panel has room for several rows of looks. */
+private val HighPanel = 420.dp
 
 /** Changes how the photo of [asset] is shown, over everything else, until [onClose]. */
 @Composable
@@ -122,9 +131,21 @@ internal fun PhotoEditor(
                         EditorState(Step(draft, edit?.colour?.let(Colour::of) ?: Colour.PLAIN))
                     }
                 val resources = LocalResources.current
-                val darkroom = remember(photo) { darkroomOf(photo.image, resources) }
+                val darkroom =
+                    remember(photo) {
+                        darkroomOf(photo.image, resources) { sha256, fetch ->
+                            unlessRefused { library.presets.table(sha256, fetch) }
+                        }
+                    }
                 LaunchedEffect(darkroom, state) { darkroom.develop(snapshotFlow { state.colour }) }
-                Editor(state, darkroom, labels, edit?.state, edits.isSaving, onBack = { back = it }, onClose) {
+                val side = with(LocalDensity.current) { TileSide.roundToPx() }
+                val looks =
+                    remember(photo, state) {
+                        Looks(state, LibraryLooks(library, asset.key), side) { photo.image.toPixels() }
+                    }
+                DisposableEffect(looks) { onDispose(looks::close) }
+                val presets = retain(library) { NewPresets(create = library.presets::create) }
+                Editor(state, darkroom, looks, presets, labels, edit?.state, edits.isSaving, { back = it }, onClose) {
                     edits.save(asset.key, state.draft.edit, state.colour)
                 }
             }
@@ -204,6 +225,7 @@ private enum class EditorTab(
     @StringRes val label: Int,
 ) {
     CROP(R.string.edit_crop),
+    LOOKS(R.string.looks),
     LIGHT(R.string.edit_light),
     COLOUR(R.string.edit_colour),
 }
@@ -212,6 +234,8 @@ private enum class EditorTab(
 private fun Editor(
     state: EditorState,
     darkroom: Darkroom,
+    looks: Looks,
+    presets: NewPresets,
     labels: Labels,
     saved: EditState?,
     isSaving: Boolean,
@@ -226,21 +250,40 @@ private fun Editor(
     val leave = { if (state.isChanged) asks = true else onClose() }
     // What asks first does not go along with the finger.
     FollowBack({ if (!state.isChanged) onBack(it) }) { if (!isSaving) leave() }
+    val messages = remember { SnackbarHostState() }
+    PresetsSaved(presets, messages)
     BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding()) {
         val (width, height) = maxWidth to maxHeight
         if (height < Tall || width > height * 1.2f) {
             Row {
-                Stage(tab, state, darkroom, labels, Modifier.weight(1f).fillMaxHeight())
+                Stage(tab, state, darkroom, labels, messages, Modifier.weight(1f).fillMaxHeight())
                 Column(Modifier.width(SidePanel.coerceAtMost(width / 2)).fillMaxHeight()) {
                     Bar(state, tab, canSave, isSaving, leave, onSave)
                     if (darkroom.isLacking) LackingNote()
                     Tabs(tab, onSelect = { tab = it })
-                    Box(Modifier.weight(1f), Alignment.Center) {
+                    BoxWithConstraints(Modifier.weight(1f), Alignment.Center) {
                         val room = Modifier.verticalScroll(rememberScrollState()).padding(vertical = 8.dp)
                         when (tab) {
-                            EditorTab.CROP -> CropControls(state, labels, room)
-                            EditorTab.LIGHT -> Amounts(state, LIGHT, labels, room)
-                            EditorTab.COLOUR -> Amounts(state, COLOUR, labels, room)
+                            EditorTab.CROP -> {
+                                CropControls(state, labels, room)
+                            }
+
+                            EditorTab.LOOKS -> {
+                                if (maxHeight < HighPanel) {
+                                    LookControls(state, looks, labels, presets::open, LookSpace.BESIDE, room)
+                                } else {
+                                    val whole = Modifier.fillMaxSize().padding(vertical = 8.dp)
+                                    LookControls(state, looks, labels, presets::open, LookSpace.BESIDE_HIGH, whole)
+                                }
+                            }
+
+                            EditorTab.LIGHT -> {
+                                Amounts(state, LIGHT, labels, room)
+                            }
+
+                            EditorTab.COLOUR -> {
+                                Amounts(state, COLOUR, labels, room)
+                            }
                         }
                     }
                 }
@@ -249,7 +292,7 @@ private fun Editor(
             Column {
                 Bar(state, tab, canSave, isSaving, leave, onSave)
                 if (darkroom.isLacking) LackingNote()
-                Stage(tab, state, darkroom, labels, Modifier.weight(1f).fillMaxWidth())
+                Stage(tab, state, darkroom, labels, messages, Modifier.weight(1f).fillMaxWidth())
                 // Large text must leave some of the photo.
                 val room =
                     Modifier
@@ -258,12 +301,17 @@ private fun Editor(
                         .padding(vertical = 8.dp)
                 when (tab) {
                     EditorTab.CROP -> CropControls(state, labels, room)
+                    EditorTab.LOOKS -> LookControls(state, looks, labels, presets::open, LookSpace.BELOW, room)
                     EditorTab.LIGHT -> ChosenAmount(state, LIGHT, labels, room)
                     EditorTab.COLOUR -> ChosenAmount(state, COLOUR, labels, room)
                 }
                 Tabs(tab, onSelect = { tab = it })
             }
         }
+    }
+    if (presets.isOpen) {
+        val groups = remember(looks.offers) { looks.offers.shelves(labels.sorting()).mapNotNull { it.group } }
+        PresetDialog(presets, state.colour.adjustments, groups)
     }
     if (asks) {
         DiscardDialog(
@@ -282,8 +330,26 @@ private fun Stage(
     state: EditorState,
     darkroom: Darkroom,
     labels: Labels,
+    messages: SnackbarHostState,
     modifier: Modifier,
-) = if (tab == EditorTab.CROP) CropStage(state, darkroom, labels, modifier) else PhotoStage(state, darkroom, modifier)
+) = Box(modifier) {
+    val whole = Modifier.fillMaxSize()
+    if (tab == EditorTab.CROP) CropStage(state, darkroom, labels, whole) else PhotoStage(state, darkroom, whole)
+    SnackbarHost(messages, Modifier.align(Alignment.BottomCenter))
+}
+
+/** Tells in [messages] which presets were saved. */
+@Composable
+private fun PresetsSaved(
+    presets: NewPresets,
+    messages: SnackbarHostState,
+) {
+    val resources = LocalResources.current
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(presets, messages, resources, lifecycle) {
+        presets.saved.showEach(lifecycle) { messages.showSnackbar(resources.getString(R.string.preset_saved, it)) }
+    }
+}
 
 @Composable
 private fun Tabs(

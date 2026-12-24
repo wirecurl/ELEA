@@ -4,8 +4,10 @@ import android.graphics.Canvas
 import android.graphics.Matrix
 import androidx.compose.runtime.BroadcastFrameClock
 import elea.engine.Colour
+import elea.engine.LookTable
 import elea.engine.Setting
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -20,6 +22,8 @@ import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class DarkroomTest {
@@ -42,11 +46,13 @@ class DarkroomTest {
 
         override fun develop(
             colour: Colour,
+            table: LookTable?,
             isExact: Boolean,
         ): Shown? {
             val drawn = Drawn(colour[Setting.EXPOSURE], isExact)
             made += drawn
-            return drawn.takeIf { it.exposure < 5 }
+            val lacksTable = LookTable.neededBy(colour.adjustments) != table?.sha256
+            return drawn.takeIf { it.exposure < 5 && !lacksTable }
         }
 
         override fun close() {
@@ -55,16 +61,31 @@ class DarkroomTest {
     }
 
     private val plain = Drawn(0.0)
+
+    /** What the phone has of the tables of looks, and what the server has. */
+    private val here = mutableMapOf<String, ByteArray>()
+    private val there = mutableMapOf<String, ByteArray>()
     private val developer = Fake()
     private var opened = 0
     private val frames = BroadcastFrameClock()
     private val colours = MutableStateFlow(Colour.PLAIN)
 
+    private suspend fun find(
+        sha256: String,
+        fetch: Boolean,
+    ): ByteArray? {
+        if (fetch) {
+            delay(1000)
+            there[sha256]?.let { here[sha256] = it }
+        }
+        return here[sha256]
+    }
+
     private fun exposure(stops: Double) = Colour.PLAIN.with(Setting.EXPOSURE, stops)
 
     private fun TestScope.darkroom(): Darkroom {
         val room =
-            Darkroom(plain, StandardTestDispatcher(testScheduler)) {
+            Darkroom(plain, ::find, StandardTestDispatcher(testScheduler)) {
                 opened += 1
                 developer
             }
@@ -122,6 +143,7 @@ class DarkroomTest {
                 object : Developer by developer {
                     override fun develop(
                         colour: Colour,
+                        table: LookTable?,
                         isExact: Boolean,
                     ): Shown? {
                         // The finger moves on while it is drawn.
@@ -129,10 +151,10 @@ class DarkroomTest {
                             colours.value = exposure(3.0)
                             runCurrent()
                         }
-                        return developer.develop(colour, isExact)
+                        return developer.develop(colour, table, isExact)
                     }
                 }
-            val room = Darkroom(plain, StandardTestDispatcher(testScheduler)) { slow }
+            val room = Darkroom(plain, ::find, StandardTestDispatcher(testScheduler)) { slow }
             backgroundScope.launch(frames) { room.develop(colours) }
             runCurrent()
             frame()
@@ -154,9 +176,41 @@ class DarkroomTest {
         }
 
     @Test
+    fun `the table of an imported look comes from the server once the finger rests, and until then the rest shows`() =
+        runTest {
+            val sha256 = "ab".repeat(32)
+            there[sha256] = table()
+            val look = """{"look":{"name":"Swap","lut":"$sha256","strength":100.0},"exposure":%s}"""
+            colours.value = Colour.of("""{"adjustments":${look.format("1.0")}}""")
+            val room = darkroom()
+            assertEquals(Drawn(1.0), room.shown)
+            assertTrue(room.isLacking)
+            advanceTimeBy(1100)
+            assertTrue(room.isLacking)
+            advanceTimeBy(100)
+            assertEquals(Drawn(1.0, isExact = true), room.shown)
+            assertFalse(room.isLacking)
+
+            frame()
+            colours.value = Colour.of("""{"adjustments":${look.format("2.0")}}""")
+            runCurrent()
+            assertEquals("now the phone has it", Drawn(2.0) to false, room.shown to room.isLacking)
+        }
+
+    /** Of a look that changes nothing. */
+    private fun table(): ByteArray {
+        val corners = (0..7).flatMap { listOf(it and 1, it shr 1 and 1, it shr 2 and 1) }
+        val numbers = listOf(0, 0, 0, 1, 1, 1) + corners
+        val bytes = ByteBuffer.allocate(12 + numbers.size * 4).order(ByteOrder.LITTLE_ENDIAN)
+        bytes.put("ELUT".toByteArray()).putInt(3).putInt(2)
+        numbers.forEach { bytes.putFloat(it.toFloat()) }
+        return bytes.array()
+    }
+
+    @Test
     fun `nothing is left open`() =
         runTest {
-            val room = Darkroom(plain, StandardTestDispatcher(testScheduler)) { developer }
+            val room = Darkroom(plain, ::find, StandardTestDispatcher(testScheduler)) { developer }
             assertNull(room.shown)
             colours.value = exposure(1.0)
             val work = backgroundScope.launch(frames) { room.develop(colours) }

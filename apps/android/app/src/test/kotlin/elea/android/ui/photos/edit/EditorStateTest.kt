@@ -179,12 +179,14 @@ class EditorStateTest {
         assertEquals(state.colour, checkNotNull(EditorState.Saver.restore(saved)).colour)
     }
 
+    private fun amount(setting: Setting) = Amount(0.0, "", setting.range, setting.step)
+
     @Test
     fun `a slider goes in the steps of its setting`() {
-        assertEquals(0.35, Setting.EXPOSURE.stepAt(0.362f), 1e-9)
-        assertEquals(0.0, Setting.EXPOSURE.stepAt(-0.02f), 0.0)
-        assertEquals(-12.0, Setting.TINT.stepAt(-12.4f), 0.0)
-        assertEquals(100.0, Setting.EVEN_LIGHT.stepAt(100f), 0.0)
+        assertEquals(0.35, amount(Setting.EXPOSURE).stepAt(0.362f), 1e-9)
+        assertEquals(0.0, amount(Setting.EXPOSURE).stepAt(-0.02f), 0.0)
+        assertEquals(-12.0, amount(Setting.TINT).stepAt(-12.4f), 0.0)
+        assertEquals(100.0, amount(Setting.EVEN_LIGHT).stepAt(100f), 0.0)
         assertEquals(Setting.entries, LIGHT + COLOUR)
     }
 

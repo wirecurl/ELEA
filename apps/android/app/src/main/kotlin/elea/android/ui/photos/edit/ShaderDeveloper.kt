@@ -16,6 +16,7 @@ import elea.android.R
 import elea.engine.Colour
 import elea.engine.Detail
 import elea.engine.Development
+import elea.engine.LookTable
 import elea.engine.Setting
 import elea.engine.Space
 import elea.engine.Texture
@@ -40,10 +41,11 @@ internal class ShaderDeveloper(
 
     override fun develop(
         colour: Colour,
+        table: LookTable?,
         isExact: Boolean,
     ): Shown? {
         val detail = if (isExact) Detail.FINE else Detail.LIVE
-        val development = Development.of(colour.adjustments, photo.space, light = null, detail = detail)
+        val development = Development.of(colour.adjustments, photo.space, light = null, table, detail)
         return development
             ?.use {
                 it.texture().toBitmap()

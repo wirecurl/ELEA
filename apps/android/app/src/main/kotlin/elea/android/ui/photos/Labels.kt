@@ -2,10 +2,12 @@ package elea.android.ui.photos
 
 import android.content.Context
 import android.content.res.Resources
+import android.icu.text.Collator
 import android.icu.text.DateIntervalFormat
 import android.icu.text.DecimalFormatSymbols
 import android.icu.text.ListFormatter
 import android.icu.text.NumberFormat
+import android.icu.text.RuleBasedCollator
 import android.icu.util.DateInterval
 import android.icu.util.TimeZone
 import android.text.format.DateFormat
@@ -27,7 +29,6 @@ import elea.store.Month
 import elea.store.Place
 import elea.store.PlaceNames
 import elea.store.Timeline
-import java.text.Collator
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
@@ -153,8 +154,9 @@ internal class Labels(
     /** All of [names], such as "Anna, Ben and Cleo". */
     fun list(names: List<String>): String = ListFormatter.getInstance(locale).format(names)
 
-    /** Sorts texts as the user's language does. */
-    fun sorting(): Collator = Collator.getInstance(locale)
+    /** Sorts texts as the user's language does, and numbers in them by what they count. */
+    fun sorting(): Comparator<Any> =
+        Collator.getInstance(locale).also { (it as? RuleBasedCollator)?.numericCollation = true }
 
     /** A day in a few characters, such as "31 May 2024". */
     fun shortDay(day: LocalDate): String = shortDays.format(day)

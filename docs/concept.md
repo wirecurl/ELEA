@@ -457,9 +457,9 @@ be changed by hand, with built-in looks and with presets, those of Lightroom inc
 - **The desktop app** turns, crops, straightens, mirrors and changes light and colour like the web app, with looks
   and presets, over a selection as well, offline too, shows the history and has the same key for the original; see
   [Editing](desktop.md#editing). Presets are imported and sorted in the web app.
-- **The Android app** crops, straightens, turns and mirrors with touch, changes light and colour with sliders, and does
-  so offline; see [Editing on Android](#editing-on-android). Curves, ranges, grading, looks and the history follow
-  there.
+- **The Android app** crops, straightens, turns and mirrors with touch, changes light and colour with sliders and lays
+  on looks and presets, all of it offline too; see [Editing on Android](#editing-on-android). Curves, ranges, grading and
+  the history follow there.
 
 ### Light and colour
 
@@ -1029,13 +1029,18 @@ Two taps on a slider or one on its number set it back. Held, the photo shows wit
   edit takes away, and so do adding and moving frames of faces.
 - **Light and colour** set elsewhere stay when a photo is turned, cropped or straightened here, down to settings the app
   does not know. A new crop is cut from the server's picture, which has them, if that shows all of it; else the phone
-  gives them to the photo itself, which it reads at no more than 12.6 megapixels. It has no table of an imported look:
-  such a photo is drawn without light and colour until the server has drawn it, and says so, as does the editor.
+  gives them to the photo itself, which it reads at no more than 12.6 megapixels. It keeps the tables of imported
+  looks that it has shown. Without the table, or with a look only a newer version knows, the photo is drawn without light
+  and colour until the server has drawn it, and says so; the editor shows it without the look.
+- **Looks and presets** have a tab with a tile of the very photo for each, one group of presets at a time, as on the
+  desktop: fitted on the phone by `crates/editing`, offline too, as soon as a tile comes into sight. They are fitted by
+  the server's thumbnail, or by the photo itself where there is none. The list of presets is kept for when the server is
+  away. Saving light and colour as a new preset needs it; presets are imported and sorted in the web app.
 - **While a slider moves,** `crates/editing` makes a table with 33 steps a side for each frame, and a shader looks the
   photo up in it. Before Android 13 an app has no such shader: there the processor draws the photo with at most a
   megapixel and a table of 17 steps. Once the finger rests, both use the table of the server. A photo in Display P3 is
   developed as such from the phone's own file; the server's preview of one is in sRGB, so the strongest colours of a
-  photo that is not on the phone show less exactly until it is saved.
+  photo that is not on the phone show less exactly until it is saved. That is still open.
 - **Other settings of a newer version** stay too. Turning keeps them, as the server adds the turn to what it has. The
   editor does not open such a photo, since it could not show what it saves; it says so and offers the way back to the
   original.
@@ -1736,4 +1741,4 @@ crates stay GPL-3.0 like the clients, so linking them does not put the clients u
    the web app, on Android and on the desktop. Text in photos is read on the server and shown in the web app; the apps
    follow. So do faces in videos.
 5. **Editing:** crop, light, colour, looks, presets and the history are done on the server, in the web app and on the
-   desktop; on Android the crop and the sliders for light and colour. The rest follows there (see Editing).
+   desktop; on Android the crop, the sliders for light and colour, looks and presets. The rest follows there (see Editing).

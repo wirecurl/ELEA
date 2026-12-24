@@ -16,6 +16,7 @@ import androidx.core.graphics.scale
 import elea.engine.Colour
 import elea.engine.Detail
 import elea.engine.Development
+import elea.engine.LookTable
 import elea.engine.Rows
 import elea.engine.Setting
 import kotlinx.coroutines.Dispatchers
@@ -37,7 +38,7 @@ private const val SETTLED = 150L
 /** As many pixels as an older phone draws while a finger moves. */
 private const val QUICK_PIXELS = 1_000_000f
 
-private val smooth = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
+internal val smooth = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
 
 /** A photo the way the screen shows it. */
 internal interface Shown {
@@ -52,7 +53,7 @@ internal interface Shown {
     )
 }
 
-internal class Pixels(
+internal class Picture(
     private val bitmap: Bitmap,
 ) : Shown {
     override val width get() = bitmap.width
@@ -64,10 +65,39 @@ internal class Pixels(
     ) = canvas.drawBitmap(bitmap, matrix, smooth)
 }
 
+/** Finds the bytes of the table of an imported look, on the server only if it is to `fetch` them. */
+internal typealias FindTable = suspend (sha256: String, fetch: Boolean) -> ByteArray?
+
+/** The table of the last look, which is mostly that of the next one too. For one at a time. */
+private class LastTable(
+    private val find: FindTable,
+) : AutoCloseable {
+    private var table: LookTable? = null
+
+    suspend fun of(
+        colour: Colour,
+        fetch: Boolean,
+    ): LookTable? {
+        val sha256 = LookTable.neededBy(colour.adjustments)
+        if (sha256 != table?.sha256) {
+            val next = sha256?.let { name -> find(name, fetch)?.let { LookTable.of(name, it) } }
+            close()
+            table = next
+        }
+        return table
+    }
+
+    override fun close() {
+        table?.close()
+        table = null
+    }
+}
+
 /** Shows a photo in other light and colour while they are changed; [plain] is the photo as its file is. */
 @Stable
 internal class Darkroom(
     val plain: Shown,
+    private val find: FindTable,
     private val work: CoroutineContext = Dispatchers.Default,
     private val open: () -> Developer,
 ) {
@@ -75,7 +105,7 @@ internal class Darkroom(
     var shown: Shown? by mutableStateOf(null)
         private set
 
-    /** Whether the photo shows plain because this app cannot draw its light and colour. */
+    /** Whether the photo shows without its look because this phone cannot draw that. */
     var isLacking by mutableStateOf(false)
         private set
 
@@ -90,18 +120,22 @@ internal class Darkroom(
             try {
                 coroutineScope {
                     launch {
-                        colours.conflate().collect {
-                            await(it)
-                            show(it, developer, isExact = false)
-                            // More than the screen shows would only make the phone warm.
-                            withFrameNanos {}
+                        LastTable(find).use { table ->
+                            colours.conflate().collect {
+                                await(it)
+                                show(it, developer, table, isExact = false)
+                                // More than the screen shows would only make the phone warm.
+                                withFrameNanos {}
+                            }
                         }
                     }
                     // Beside the other one, which must not wait for it when the finger moves on.
                     launch {
-                        colours.collectLatest {
-                            delay(SETTLED)
-                            show(it, developer, isExact = true)
+                        LastTable(find).use { table ->
+                            colours.collectLatest {
+                                delay(SETTLED)
+                                show(it, developer, table, isExact = true)
+                            }
                         }
                     }
                 }
@@ -116,18 +150,24 @@ internal class Darkroom(
         isExact = false
     }
 
-    private fun show(
+    private suspend fun show(
         colour: Colour,
         developer: Lazy<Developer>,
+        table: LastTable,
         isExact: Boolean,
     ) {
-        val isPlain = colour == Colour.PLAIN
-        val developed = if (isPlain) null else developer.value.develop(colour, isExact)
+        fun developed(
+            colour: Colour,
+            table: LookTable?,
+        ) = if (colour == Colour.PLAIN) plain else developer.value.develop(colour, table, isExact)
+
+        val whole = developed(colour, table.of(colour, fetch = isExact))
+        val picture = whole ?: developed(colour.withoutLook(), null) ?: plain
         synchronized(this) {
             if (newest != colour || this.isExact) return
             this.isExact = isExact
-            isLacking = !isPlain && developed == null
-            shown = developed ?: plain
+            isLacking = whole == null
+            shown = picture
         }
     }
 }
@@ -135,7 +175,8 @@ internal class Darkroom(
 internal fun darkroomOf(
     photo: Bitmap,
     resources: Resources,
-) = Darkroom(Pixels(photo)) {
+    find: FindTable,
+) = Darkroom(Picture(photo), find) {
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
         ShaderDeveloper(photo.drawable(), resources)
     } else {
@@ -144,7 +185,7 @@ internal fun darkroomOf(
 }
 
 /** This photo in the memory of the app and in a space that light and colour are drawn in. */
-private fun Bitmap.drawable(): Bitmap {
+internal fun Bitmap.drawable(): Bitmap {
     val own = if (config == Bitmap.Config.ARGB_8888) this else copy(Bitmap.Config.ARGB_8888, false)
     val space = colorSpace.toDraw()
     if (own.colorSpace == space) return own
@@ -153,9 +194,10 @@ private fun Bitmap.drawable(): Bitmap {
 
 /** Gives one photo different light and colour. */
 internal interface Developer : AutoCloseable {
-    /** Null when this app cannot draw [colour]. Rough ones are asked for one after the other. */
+    /** Null when it cannot draw [colour] with the [table] there is. Rough ones are asked for one after the other. */
     fun develop(
         colour: Colour,
+        table: LookTable?,
         isExact: Boolean,
     ): Shown?
 }
@@ -178,12 +220,13 @@ internal class PixelDeveloper(
 
     override fun develop(
         colour: Colour,
+        table: LookTable?,
         isExact: Boolean,
     ): Shown? {
         val detail = if (isExact) Detail.FINE else Detail.QUICK
         val map = if (colour.evensLight) light.value else null
-        return Development.of(colour.adjustments, photo.space, map, detail = detail)?.use {
-            Pixels(if (isExact) whole(it) else quick(it))
+        return Development.of(colour.adjustments, photo.space, map, table, detail)?.use {
+            Picture(if (isExact) whole(it) else quick(it))
         }
     }
 
