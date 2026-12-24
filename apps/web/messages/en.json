@@ -2287,6 +2287,7 @@
   "edit_blending": "Blending",
   "history_title": "History",
   "history_description": "Going back keeps everything: what came later stays in the list.",
+  "history_opened": "As it was opened",
   "history_now": "Since you opened the editor",
   "history_saved": "Saved",
   "history_original": "Original",

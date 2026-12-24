@@ -80,6 +80,7 @@ describe('the history of a photo', () => {
     expect(texts[1]).toContain('Contrast +20Anna')
     expect(texts[1]).toContain(m.history_undone_since())
     expect(texts[2]).toBe(m.history_original())
+    expect(screen.queryByRole('region', { name: m.history_now() })).toBeNull()
     expect(current()).toBe(texts[0])
 
     await user.click(within(list).getByRole('button', { name: m.history_steps({ count: 2, shown: '2' }) }))
@@ -163,6 +164,35 @@ describe('the history of a photo', () => {
     await user.keyboard('hr')
 
     expect(await within(editor).findByRole('button', { name: m.error_retry() })).toBeTruthy()
-    expect(states(screen.getByRole('region', { name: m.history_now() }))).toHaveLength(1)
+    const now = screen.getByRole('region', { name: m.history_now() })
+    expect(states(now).map((state) => state.textContent)).toEqual([m.history_turned(), m.history_opened()])
+  })
+
+  it('goes back to how the photo was opened, which is not among what was saved', async () => {
+    wideWindow(true)
+    api(edited({ settings: contrast(30) }), { 'GET /api/assets/a/edits': () => json(200, { entries }) })
+    const { user } = renderApp('/photos/a')
+    const editor = await openEditor(user)
+    await showHistory(user)
+    const now = screen.getByRole('region', { name: m.history_now() })
+    expect(states(now).map((state) => state.textContent)).toEqual([m.history_opened()])
+    expect(current()).toBe(m.history_opened())
+
+    await user.keyboard('r')
+    expect(current()).toBe(m.history_turned())
+    await user.click(within(now).getByRole('button', { name: m.history_opened() }))
+    expect(current()).toBe(m.history_opened())
+    // The step is not lost, and going back made none.
+    expect(states(now)).toHaveLength(2)
+    expect(pixels(editor)).toBe(m.info_pixels({ width: 3000, height: 2000 }))
+  })
+
+  it('does not say how it was opened while it is not known whether that was saved', async () => {
+    wideWindow(true)
+    api(null, { 'GET /api/assets/a/edits': () => new Promise<Response>(() => undefined) })
+    const { user } = renderApp('/photos/a')
+    await openEditor(user)
+    await user.keyboard('hr')
+    expect(states(await screen.findByRole('region', { name: m.history_now() }))).toHaveLength(1)
   })
 })

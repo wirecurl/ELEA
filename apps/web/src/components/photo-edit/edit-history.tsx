@@ -18,8 +18,8 @@ import { EditPreview } from './edit-preview'
 import type { PreviewSource } from './use-preview-source'
 
 /**
- * Every state of the photo, the newest first: the steps since it was opened, all that was ever saved with the steps
- * that led to it, and the original.
+ * Every state of the photo, the newest first: the steps since it was opened, how it was opened unless that was saved,
+ * all that was ever saved with the steps that led to it, and the original.
  */
 export function EditHistory({
   assetId,
@@ -47,10 +47,12 @@ export function EditHistory({
   const saved = (state: EditState, last: boolean) => () => (isOpened(state, last) ? onStep(0) : onEdit(state))
   const isCurrent = (state: EditState, last: boolean) => session.at === 0 && isOpened(state, last)
   const original = { edit: UNEDITED }
+  // Left out until it is known whether that was saved, which it is not while it waits to be sent.
+  const showsOpened = !history.isPending && (history.isError || !sameState(newest ?? original, opened))
 
   return (
     <div className="flex flex-col gap-4">
-      {steps.length > 0 && (
+      {(steps.length > 0 || showsOpened) && (
         <Part name={m.history_now()}>
           {steps
             .map((step, index) => (
@@ -63,6 +65,14 @@ export function EditHistory({
               />
             ))
             .toReversed()}
+          {showsOpened && (
+            <State
+              source={source}
+              step={{ ...opened, title: m.history_opened() }}
+              current={session.at === 0}
+              onChoose={() => onStep(0)}
+            />
+          )}
         </Part>
       )}
       {history.isError ? (
