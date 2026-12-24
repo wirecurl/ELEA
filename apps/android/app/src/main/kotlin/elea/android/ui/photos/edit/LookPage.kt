@@ -38,11 +38,13 @@ import androidx.compose.runtime.retain.retain
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
@@ -243,13 +245,24 @@ private fun Notes(
     labels: Labels,
 ) = Column(Modifier.padding(horizontal = 24.dp, vertical = 4.dp)) {
     listOfNotNull(
-        stringResource(R.string.look_each).takeIf { state.colour.style?.isExact == false },
         question.videos.takeIf { it > 0 }?.let { labels.count(R.plurals.look_leaves_videos, it) },
         question.later.takeIf { it > 0 }?.let { labels.count(R.plurals.look_leaves_later, it) },
-    ).forEach {
-        Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
-    }
+    ).forEach { Note(it) }
+    // It keeps its room, or the photo would move with the first look.
+    val isFitted = state.colour.style?.isExact == false
+    Note(stringResource(R.string.look_each), if (isFitted) Modifier else Modifier.alpha(0f).clearAndSetSemantics {})
 }
+
+@Composable
+private fun Note(
+    text: String,
+    modifier: Modifier = Modifier,
+) = Text(
+    text,
+    modifier,
+    color = MaterialTheme.colorScheme.onSurfaceVariant,
+    style = MaterialTheme.typography.bodySmall,
+)
 
 @Composable
 private fun Progress(
