@@ -1,6 +1,7 @@
 package elea.android.ui.albums
 
 import elea.android.R
+import elea.store.LinkAccess
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -20,7 +21,9 @@ class LinkDraftTest {
         password: String = "",
         expires: Boolean = true,
         protects: Boolean = password != "",
-    ) = LinkDraft(label, expires, lastDay, protects, password, allowDownloads = false)
+        allowDownloads: Boolean = false,
+        access: LinkAccess = LinkAccess.VIEW,
+    ) = LinkDraft(label, expires, lastDay, protects, password, allowDownloads, access)
 
     @Test
     fun `a new link works for thirty days without a password`() {
@@ -30,6 +33,15 @@ class LinkDraftTest {
         assertEquals(Instant.parse("2026-04-28T21:59:59Z").toEpochMilli(), link.expiresAt)
         assertNull(link.password)
         assertFalse(link.allowDownloads)
+        assertEquals(LinkAccess.VIEW, link.access)
+    }
+
+    @Test
+    fun `allows no downloads where nothing is shown, whatever was switched on before`() {
+        fun link(access: LinkAccess) = draft(allowDownloads = true, access = access).link(berlin)
+        assertTrue(link(LinkAccess.VIEW_AND_ADD).allowDownloads)
+        assertFalse(link(LinkAccess.ADD).allowDownloads)
+        assertEquals(LinkAccess.ADD, link(LinkAccess.ADD).access)
     }
 
     @Test

@@ -18,10 +18,14 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import elea.android.R
+
+/** How much Material leaves of what cannot be used. */
+private const val DISABLED = 0.38f
 
 /** [value] is what is stored, [label] the translated text. */
 data class Choice<T>(
@@ -29,6 +33,7 @@ data class Choice<T>(
     val label: String,
     /** What it means, where the label alone does not say it. */
     val detail: String? = null,
+    val canBeChosen: Boolean = true,
 )
 
 /** Asks for one of [choices]; choosing one closes the dialog. */
@@ -64,17 +69,18 @@ fun <T> ChoiceRows(
 ) {
     Column(modifier.selectableGroup()) {
         choices.forEach { choice ->
+            val offered = enabled && choice.canBeChosen
             Row(
                 Modifier
-                    .selectable(choice.value == current, enabled, Role.RadioButton) { onChoose(choice.value) }
+                    .selectable(choice.value == current, offered, Role.RadioButton) { onChoose(choice.value) }
                     .fillMaxWidth()
                     .heightIn(min = 48.dp)
                     .padding(vertical = if (choice.detail == null) 0.dp else 8.dp),
                 Arrangement.spacedBy(16.dp),
                 Alignment.CenterVertically,
             ) {
-                RadioButton(choice.value == current, onClick = null, enabled = enabled)
-                Column {
+                RadioButton(choice.value == current, onClick = null, enabled = offered)
+                Column(if (choice.canBeChosen) Modifier else Modifier.alpha(DISABLED)) {
                     Text(
                         choice.label,
                         color = MaterialTheme.colorScheme.onSurface,

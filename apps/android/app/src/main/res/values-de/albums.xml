@@ -29,7 +29,7 @@
     <string name="name_too_long">Höchstens 100 Zeichen.</string>
     <string name="done">Fertig</string>
     <string name="links_title">Links zu „%1$s“</string>
-    <string name="links_text">Wer einen Link hat, sieht dieses Album ohne Konto: seine Fotos und Videos und wann sie aufgenommen wurden, auch wenn sich das Album ändert. Sonst nichts aus deiner Mediathek.</string>
+    <string name="links_text">Ein Link braucht kein Konto. Wer das Album darüber ansehen kann, sieht seine Fotos und Videos und wann sie aufgenommen wurden, auch wenn sich das Album ändert. Sonst nichts aus deiner Mediathek.</string>
     <string name="links_edited">Bearbeitete Fotos erscheinen bearbeitet. Ihre Originale sind über einen Link nicht zu erreichen.</string>
     <string name="links_empty">Noch keine Links.</string>
     <string name="links_album_unknown">Der Server hat dieses Album noch nicht oder nicht mehr.</string>
@@ -47,6 +47,8 @@
     <string name="link_expires_soon">Läuft bald ab</string>
     <string name="link_has_password">Passwort</string>
     <string name="link_has_downloads">Downloads</string>
+    <string name="link_adds">Gäste können hinzufügen</string>
+    <string name="link_only_adds">Nur zum Hinzufügen</string>
     <string name="link_revoke">Widerrufen</string>
     <string name="link_revoke_label">%1$s widerrufen</string>
     <string name="link_revoke_title">Diesen Link widerrufen?</string>
@@ -56,6 +58,14 @@
     <string name="link_gone">Diesen Link gibt es nicht mehr.</string>
     <string name="link_label">Bezeichnung</string>
     <string name="link_label_text">Optional. Nur du siehst sie, zum Beispiel, an wen der Link ging.</string>
+    <string name="link_access">Wer den Link hat, kann</string>
+    <string name="link_access_view">Das Album ansehen</string>
+    <string name="link_access_view_text">Niemand kann etwas hinzufügen.</string>
+    <string name="link_access_both">Das Album ansehen und Fotos hinzufügen</string>
+    <string name="link_access_both_text">Was Gäste schicken, siehst zuerst nur du, im Browser. Was du dort übernimmst, kommt ins Album.</string>
+    <string name="link_access_add">Nur Fotos hinzufügen</string>
+    <string name="link_access_add_text">Gäste sehen den Namen des Albums, aber keine Fotos daraus. Was sie schicken, wartet im Browser auf dich.</string>
+    <string name="link_guests_disabled">Gäste können auf diesem Server keine Fotos hinzufügen. Jemand aus der Verwaltung kann es im Browser erlauben.</string>
     <string name="link_expires_toggle">Läuft ab</string>
     <string name="link_expiry_pick">Tag wählen</string>
     <string name="link_expiry_text">Vorgeschlagen sind 30 Tage. Der Link funktioniert bis zum Ende dieses Tages. Schalte das aus, wenn er nicht ablaufen soll.</string>

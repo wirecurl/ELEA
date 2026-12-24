@@ -56,7 +56,9 @@ class AlbumLinksTest {
             [{"id":"${id(1)}","label":"Grandma","createdAt":"2026-01-01T00:00:00Z",
               "expiresAt":"2026-02-01T22:59:59Z","hasPassword":true,"allowDownloads":true},
              {"id":"${id(2)}","label":null,"createdAt":"2026-01-01T00:00:00Z","expiresAt":null,"hasPassword":false,
-              "allowDownloads":false}]
+              "allowDownloads":false,"access":"viewAndAdd"},
+             {"id":"${id(3)}","label":null,"createdAt":"2026-01-01T00:00:00Z","expiresAt":null,"hasPassword":false,
+              "allowDownloads":false,"access":"add"}]
             """,
         )
         val links = runBlocking { api.albumLinks(id(9)) }
@@ -66,7 +68,8 @@ class AlbumLinksTest {
         assertEquals(
             listOf(
                 AlbumLink(id(1), "Grandma", made, ends, hasPassword = true, allowDownloads = true),
-                AlbumLink(id(2), null, made, null, hasPassword = false, allowDownloads = false),
+                AlbumLink(id(2), null, made, null, false, allowDownloads = false, LinkAccess.VIEW_AND_ADD),
+                AlbumLink(id(3), null, made, null, false, allowDownloads = false, LinkAccess.ADD),
             ),
             links,
         )
@@ -82,7 +85,14 @@ class AlbumLinksTest {
                 api
                     .createAlbumLink(
                         id(9),
-                        NewAlbumLink("Grandma", ends, "correct horse", true, acceptsFuturePhotos = true),
+                        NewAlbumLink(
+                            "Grandma",
+                            ends,
+                            "correct horse",
+                            true,
+                            LinkAccess.VIEW_AND_ADD,
+                            acceptsFuturePhotos = true,
+                        ),
                     )
             }
 
@@ -93,7 +103,7 @@ class AlbumLinksTest {
             Json.parseToJsonElement(
                 """
                 {"label":"Grandma","expiresAt":"2026-02-01T22:59:59Z","password":"correct horse",
-                 "allowDownloads":true,"acceptsFuturePhotos":true}
+                 "allowDownloads":true,"access":"viewAndAdd","acceptsFuturePhotos":true}
                 """,
             ),
             Json.parseToJsonElement(request.body?.utf8().orEmpty()),
@@ -106,8 +116,19 @@ class AlbumLinksTest {
         val address = runBlocking { api.createAlbumLink(id(9), NewAlbumLink(null, null, null, false)) }
         assertEquals(server.url("/elea/s/tok_en-1").toString(), address)
         assertEquals(
-            """{"label":null,"expiresAt":null,"password":null,"allowDownloads":false,"acceptsFuturePhotos":false}""",
-            server.takeRequest().body?.utf8(),
+            Json.parseToJsonElement(
+                """
+                {"label":null,"expiresAt":null,"password":null,"allowDownloads":false,"access":"view",
+                 "acceptsFuturePhotos":false}
+                """,
+            ),
+            Json.parseToJsonElement(
+                server
+                    .takeRequest()
+                    .body
+                    ?.utf8()
+                    .orEmpty(),
+            ),
         )
     }
 
@@ -123,6 +144,15 @@ class AlbumLinksTest {
         val request = server.takeRequest()
         assertEquals("DELETE", request.method)
         assertEquals("/elea/api/albums/${id(9)}/links/${id(1)}", request.url.encodedPath)
+    }
+
+    @Test
+    fun `asks whether guests may add photos, without fetching what they sent`() {
+        answer(200, """{"enabled":true,"waiting":3,"refused":0,"files":[],"batches":[],"hasMore":true}""")
+        assertTrue(runBlocking { api.guestsMayAdd() })
+        assertEquals("/elea/api/guest-files?limit=1", server.takeRequest().target)
+        answer(200, """{"enabled":false,"waiting":0,"refused":0,"files":[],"batches":[],"hasMore":false}""")
+        assertFalse(runBlocking { api.guestsMayAdd() })
     }
 
     @Test

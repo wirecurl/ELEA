@@ -623,6 +623,9 @@ public class Library private constructor(
         link: String,
     ): Unit = answered { api.revokeAlbumLink(album, link) }
 
+    /** Whether an admin lets links to albums take photos of guests. */
+    public suspend fun guestsMayAdd(): Boolean = answered { api.guestsMayAdd() }
+
     private val requests =
         object : Requests {
             override val scope = this@Library.scope

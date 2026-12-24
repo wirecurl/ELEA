@@ -1,5 +1,6 @@
 package elea.android.ui.albums
 
+import androidx.annotation.DrawableRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -100,6 +101,7 @@ fun AlbumLinksPage(
             } else if (links == null) {
                 Box(Modifier.fillMaxWidth().padding(vertical = 24.dp), Alignment.Center) { Progress() }
             }
+            if (links.orEmpty().any { it.access.adds } && rememberGuestsMayAdd(library) == false) GuestsDisabled()
             if (links?.isEmpty() == true) {
                 Text(stringResource(R.string.links_empty), style = MaterialTheme.typography.bodyLarge)
             } else if (links != null) {
@@ -153,18 +155,29 @@ private fun LinkRow(
                         stringResource(R.string.link_created, day(link.createdAt)),
                         expiry(link, state).takeIf { state != LinkState.EXPIRED },
                         stringResource(R.string.link_has_password).takeIf { link.hasPassword },
-                        stringResource(R.string.link_has_downloads).takeIf { link.allowDownloads },
+                        stringResource(R.string.link_has_downloads).takeIf { link.allowDownloads && link.access.shows },
                     ).joinToString(" · "),
                 )
+                if (link.access.adds) {
+                    Mark(
+                        R.drawable.lucide_image_plus,
+                        stringResource(if (link.access.shows) R.string.link_adds else R.string.link_only_adds),
+                        MaterialTheme.colorScheme.onSurface,
+                    )
+                }
                 when (state) {
                     LinkState.WORKS -> {}
 
                     LinkState.SOON -> {
-                        Mark(stringResource(R.string.link_expires_soon), MaterialTheme.colorScheme.onSurface)
+                        Mark(
+                            R.drawable.lucide_clock_alert,
+                            stringResource(R.string.link_expires_soon),
+                            MaterialTheme.colorScheme.onSurface,
+                        )
                     }
 
                     LinkState.EXPIRED -> {
-                        Mark(expiry(link, state), MaterialTheme.colorScheme.error)
+                        Mark(R.drawable.lucide_clock_alert, expiry(link, state), MaterialTheme.colorScheme.error)
                     }
                 }
             }
@@ -179,13 +192,14 @@ private fun LinkRow(
     )
 }
 
-/** What the user should notice about when a link ends. */
+/** What the user should notice about a link. */
 @Composable
 private fun Mark(
+    @DrawableRes icon: Int,
     text: String,
     color: Color,
 ) = Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-    EleaIcon(R.drawable.lucide_clock_alert, null, size = 16.dp, tint = color)
+    EleaIcon(icon, null, size = 16.dp, tint = color)
     Text(text, color = color)
 }
 
@@ -229,6 +243,8 @@ internal fun LinkProblem(failure: ApiException) {
             failure.isAbout("album_not_found") -> stringResource(R.string.links_album_unknown)
 
             failure.isAbout("invalid_link_expiry") -> stringResource(R.string.link_expiry_past)
+
+            failure.isAbout("guest_uploads_disabled") -> stringResource(R.string.link_guests_disabled)
 
             failure.isAbout("album_not_shareable") -> stringResource(R.string.smart_blocked_text)
 

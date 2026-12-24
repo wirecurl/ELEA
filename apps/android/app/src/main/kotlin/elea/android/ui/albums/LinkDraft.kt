@@ -4,6 +4,7 @@ import androidx.annotation.StringRes
 import elea.android.R
 import elea.android.ui.components.fits
 import elea.android.ui.components.nameOf
+import elea.store.LinkAccess
 import elea.store.NewAlbumLink
 import java.time.LocalDate
 import java.time.ZoneId
@@ -21,6 +22,7 @@ internal class LinkDraft(
     val protects: Boolean,
     val password: CharSequence,
     val allowDownloads: Boolean,
+    val access: LinkAccess,
 ) {
     fun errors(today: LocalDate): LinkErrors =
         LinkErrors(
@@ -38,7 +40,8 @@ internal class LinkDraft(
             label = nameOf(label).ifEmpty { null },
             expiresAt = if (expires) endOf(lastDay, zone) else null,
             password = if (protects) password.toString() else null,
-            allowDownloads = allowDownloads,
+            allowDownloads = allowDownloads && access.shows,
+            access = access,
             acceptsFuturePhotos = acceptsFuturePhotos,
         )
 }

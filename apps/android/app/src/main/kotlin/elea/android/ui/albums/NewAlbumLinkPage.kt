@@ -27,6 +27,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -42,6 +43,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentType
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -51,13 +53,18 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import elea.android.R
 import elea.android.ui.Nav
+import elea.android.ui.components.Choice
+import elea.android.ui.components.ChoiceRows
 import elea.android.ui.components.DayDialog
 import elea.android.ui.components.EleaIcon
 import elea.android.ui.components.Form
 import elea.android.ui.components.MainButton
 import elea.android.ui.components.announced
 import elea.android.ui.components.toEpochMillis
+import elea.android.ui.household.Asked
 import elea.android.ui.photos.rememberLabels
+import elea.store.Library
+import elea.store.LinkAccess
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.time.ZoneId
@@ -73,17 +80,20 @@ fun NewAlbumLinkPage(
     val model = viewModel { NewAlbumLinkModel { library.createAlbumLink(album, it) } }
     val all by albums.all.collectAsStateWithLifecycle()
     val isSmart = all?.firstOrNull { it.id == album }?.isSmart == true
+    val guestsMayAdd = rememberGuestsMayAdd(library)
     val address = model.address
-    if (address == null) LinkForm(model, isSmart, nav) else CreatedLink(address, nav)
+    if (address == null) LinkForm(model, isSmart, guestsMayAdd, nav) else CreatedLink(address, nav)
 }
 
 @Composable
 private fun LinkForm(
     model: NewAlbumLinkModel,
     isSmart: Boolean,
+    guestsMayAdd: Boolean?,
     nav: Nav,
 ) {
     val label = rememberTextFieldState()
+    var access by rememberSaveable { mutableStateOf(LinkAccess.VIEW) }
     var expires by rememberSaveable { mutableStateOf(true) }
     var lastDay by rememberSaveable { mutableStateOf(suggestedLastDay(LocalDate.now())) }
     var protects by rememberSaveable { mutableStateOf(false) }
@@ -92,7 +102,7 @@ private fun LinkForm(
     var tried by rememberSaveable { mutableStateOf(false) }
     var confirms by rememberSaveable { mutableStateOf(false) }
 
-    val draft = LinkDraft(label.text, expires, lastDay, protects, model.password.text, allowsDownloads)
+    val draft = LinkDraft(label.text, expires, lastDay, protects, model.password.text, allowsDownloads, access)
     val errors = if (tried) draft.errors(LocalDate.now()) else LinkErrors()
     val submit = {
         tried = true
@@ -131,22 +141,86 @@ private fun LinkForm(
             lineLimits = TextFieldLineLimits.SingleLine,
             shape = MaterialTheme.shapes.large,
         )
+        // Nobody adds to an album that fills itself.
+        if (!isSmart) Access(access, guestsMayAdd) { access = it }
         Toggle(stringResource(R.string.link_expires_toggle), expires, { expires = it }) {
             LastDay(lastDay, errors.lastDay) { lastDay = it }
         }
         Toggle(stringResource(R.string.link_password_toggle), protects, { protects = it }) {
             Password(model.password, errors.password, submit)
         }
-        Toggle(
-            stringResource(R.string.link_downloads_toggle),
-            allowsDownloads,
-            { allowsDownloads = it },
-            text = stringResource(R.string.link_downloads_text),
-        )
+        if (access.shows) {
+            Toggle(
+                stringResource(R.string.link_downloads_toggle),
+                allowsDownloads,
+                { allowsDownloads = it },
+                text = stringResource(R.string.link_downloads_text),
+            )
+        }
         model.failure?.let { LinkProblem(it) }
         MainButton(stringResource(R.string.link_create), busy = model.busy, onClick = submit)
     }
 }
+
+/** What whoever has the link can do. Adding can only be chosen unless the server is known to refuse it. */
+@Composable
+private fun Access(
+    access: LinkAccess,
+    guestsMayAdd: Boolean?,
+    onChange: (LinkAccess) -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(
+            stringResource(R.string.link_access),
+            Modifier.semantics { heading() },
+            style = MaterialTheme.typography.titleMedium,
+        )
+        val choices =
+            LinkAccess.entries.map {
+                Choice(
+                    it,
+                    stringResource(it.title),
+                    stringResource(it.text),
+                    canBeChosen = !it.adds || guestsMayAdd != false,
+                )
+            }
+        ChoiceRows(choices, access, onChoose = onChange)
+        if (guestsMayAdd == false) GuestsDisabled()
+    }
+}
+
+/** Whether the server lets guests add photos through links; null as long as it has not said so. */
+@Composable
+internal fun rememberGuestsMayAdd(library: Library): Boolean? {
+    val told = viewModel(key = "guests") { Asked { library.guestsMayAdd() } }
+    LaunchedEffect(told) { told.load() }
+    return told.value
+}
+
+/** Says that nobody can add through a link, whatever it is for. */
+@Composable
+internal fun GuestsDisabled() =
+    Text(
+        stringResource(R.string.link_guests_disabled),
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        style = MaterialTheme.typography.bodyMedium,
+    )
+
+private val LinkAccess.title: Int
+    get() =
+        when (this) {
+            LinkAccess.VIEW -> R.string.link_access_view
+            LinkAccess.VIEW_AND_ADD -> R.string.link_access_both
+            LinkAccess.ADD -> R.string.link_access_add
+        }
+
+private val LinkAccess.text: Int
+    get() =
+        when (this) {
+            LinkAccess.VIEW -> R.string.link_access_view_text
+            LinkAccess.VIEW_AND_ADD -> R.string.link_access_both_text
+            LinkAccess.ADD -> R.string.link_access_add_text
+        }
 
 /** What is wrong with a field, else what it is for. */
 @Composable

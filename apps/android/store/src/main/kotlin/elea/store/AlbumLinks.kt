@@ -1,9 +1,12 @@
 package elea.store
 
 import elea.core.ApiClient
+import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.encodeToJsonElement
 import kotlinx.serialization.json.put
 import java.time.Instant
 
@@ -18,7 +21,27 @@ public data class AlbumLink(
     @Serializable(InstantText::class) val expiresAt: Long? = null,
     val hasPassword: Boolean,
     val allowDownloads: Boolean,
+    /** A server from before guests could add photos says nothing about it. */
+    val access: LinkAccess = LinkAccess.VIEW,
 )
+
+/** What a link is for. While the server lets no guests add photos, one that only adds shows nothing. */
+@Serializable
+public enum class LinkAccess {
+    @SerialName("view")
+    VIEW,
+
+    @SerialName("viewAndAdd")
+    VIEW_AND_ADD,
+
+    /** Shows nothing of the album but its name. */
+    @SerialName("add")
+    ADD,
+    ;
+
+    public val shows: Boolean get() = this != ADD
+    public val adds: Boolean get() = this != VIEW
+}
 
 /** What a new link is to be. Not a data class, whose text would show the password. */
 public class NewAlbumLink(
@@ -27,8 +50,15 @@ public class NewAlbumLink(
     public val expiresAt: Long?,
     public val password: String?,
     public val allowDownloads: Boolean,
+    /** Guests can only add to an album filled by hand. */
+    public val access: LinkAccess = LinkAccess.VIEW,
     /** Needed for a smart album: the user knows that the link goes on to show whatever matches it later. */
     public val acceptsFuturePhotos: Boolean = false,
+)
+
+@Serializable
+private class GuestFiles(
+    val enabled: Boolean,
 )
 
 @Serializable
@@ -50,6 +80,7 @@ internal suspend fun ApiClient.createAlbumLink(
             put("expiresAt", link.expiresAt?.let { Instant.ofEpochMilli(it).toString() })
             put("password", link.password)
             put("allowDownloads", link.allowDownloads)
+            put("access", Json.encodeToJsonElement(link.access))
             put("acceptsFuturePhotos", link.acceptsFuturePhotos)
         }
     val created = send<JsonObject, CreatedLink>("POST", "api/albums/$album/links", request)
@@ -61,3 +92,6 @@ internal suspend fun ApiClient.revokeAlbumLink(
     album: String,
     link: String,
 ): Unit = send("DELETE", "api/albums/$album/links/$link")
+
+internal suspend fun ApiClient.guestsMayAdd(): Boolean =
+    get<GuestFiles>("api/guest-files", mapOf("limit" to "1")).enabled
