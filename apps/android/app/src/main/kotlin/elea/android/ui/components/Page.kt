@@ -194,6 +194,8 @@ private fun BigTitle(
         Modifier
             .windowInsetsPadding(BarInsets)
             .padding(start = 20.dp, top = below, end = 8.dp, bottom = 12.dp)
+            // Actions that come and go must not move what is below.
+            .heightIn(min = if (actions == null) 0.dp else 48.dp)
             .fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
     ) {
