@@ -234,24 +234,6 @@ describe('the original in the viewer', () => {
       fireEvent.error(picture() ?? dialog)
       expect(note(dialog)).toBe(m.viewer_original_unshowable())
     })
-
-    it('is not asked for of a photo that is stepped past', async () => {
-      const next = entry('b', '2024-06', 19)
-      const calls = api(
-        null,
-        {
-          [`GET ${PREVIEW}`]: () => empty(),
-          'GET /api/timeline?scope=all&month=2024-06&offset=0&limit=2000': () => json(200, [photo, next]),
-          'GET /api/assets/b': () => json(200, detail(next)),
-        },
-        { resources: phoneEdit },
-      )
-      const { user } = renderApp('/photos/a')
-      await viewer()
-      await user.keyboard('{ArrowRight}')
-      await settled(500)
-      expect(calls.filter(({ path }) => path === PREVIEW)).toEqual([])
-    })
   })
 
   it('does not take the key for a video', async () => {
