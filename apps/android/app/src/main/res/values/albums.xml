@@ -32,6 +32,11 @@
     <string name="links_text">People with a link see this album without an account: its photos and videos and when they were taken, as the album changes. Nothing else from your library.</string>
     <string name="links_empty">No links yet.</string>
     <string name="links_album_unknown">The server doesn’t have this album yet, or no longer has it.</string>
+    <plurals name="album_links">
+        <item quantity="one">%1$s link</item>
+        <item quantity="other">%1$s links</item>
+    </plurals>
+    <string name="album_links_expired">%1$s expired</string>
     <string name="link_new">New link</string>
     <string name="link_unnamed">Link from %1$s</string>
     <string name="link_created">Created %1$s</string>

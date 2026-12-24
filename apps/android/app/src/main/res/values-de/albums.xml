@@ -32,6 +32,11 @@
     <string name="links_text">Wer einen Link hat, sieht dieses Album ohne Konto: seine Fotos und Videos und wann sie aufgenommen wurden, auch wenn sich das Album ändert. Sonst nichts aus deiner Mediathek.</string>
     <string name="links_empty">Noch keine Links.</string>
     <string name="links_album_unknown">Der Server hat dieses Album noch nicht oder nicht mehr.</string>
+    <plurals name="album_links">
+        <item quantity="one">%1$s Link</item>
+        <item quantity="other">%1$s Links</item>
+    </plurals>
+    <string name="album_links_expired">%1$s abgelaufen</string>
     <string name="link_new">Neuer Link</string>
     <string name="link_unnamed">Link vom %1$s</string>
     <string name="link_created">Erstellt am %1$s</string>

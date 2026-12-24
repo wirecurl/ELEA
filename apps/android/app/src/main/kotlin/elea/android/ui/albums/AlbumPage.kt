@@ -11,6 +11,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.AssistChipDefaults
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -32,12 +34,15 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
 import elea.android.R
+import elea.android.ui.AlbumLinksRoute
 import elea.android.ui.CriteriaRoute
 import elea.android.ui.Nav
 import elea.android.ui.components.EleaIcon
 import elea.android.ui.components.Page
 import elea.android.ui.components.pageScroll
+import elea.android.ui.household.Asked
 import elea.android.ui.photos.Absence
 import elea.android.ui.photos.Action
 import elea.android.ui.photos.Notice
@@ -57,6 +62,7 @@ import elea.store.AlbumRole
 import elea.store.Library
 import elea.store.TimelineView
 import kotlinx.coroutines.launch
+import java.time.ZonedDateTime
 
 /** The photos and videos of the album with this [id]. */
 @Composable
@@ -117,7 +123,11 @@ fun AlbumPage(
                 AlbumMenu(album, asks, onDismiss = { asks = false }, nav) { asked = it }
             }
         },
-        header = { AboutAlbum(album) { nav.open(CriteriaRoute(id)) } },
+        header = {
+            AboutAlbum(album, onEdit = { nav.open(CriteriaRoute(id)) }) {
+                if (album.role == AlbumRole.OWNER) LinksOfAlbum(library, id) { nav.open(AlbumLinksRoute(id)) }
+            }
+        },
         instead =
             if (album.isRead || photos.timeline?.size != 0) {
                 null
@@ -200,18 +210,22 @@ private fun rememberReading(
     return problem
 }
 
-/** Whose the [album] is, who else sees it, and that it fills itself; [onEdit] is for criteria that need it. */
+/**
+ * Whose the [album] is, who else sees it, and that it fills itself; [onEdit] is for criteria that need it. The [links]
+ * follow.
+ */
 @Composable
 private fun AboutAlbum(
     album: Album,
     onEdit: () -> Unit,
+    links: @Composable () -> Unit,
 ) {
     val about = rememberLabels().about(album)
-    if (about.isEmpty() && !album.lacksCriteria) return
+    val saysSomething = about.isNotEmpty() || album.lacksCriteria
     Column(
         Modifier
             .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
-            .padding(start = 20.dp, end = 20.dp, bottom = 12.dp),
+            .padding(start = 20.dp, end = 20.dp, bottom = if (saysSomething) 12.dp else 0.dp),
         Arrangement.spacedBy(8.dp),
     ) {
         if (about.isNotEmpty()) {
@@ -226,7 +240,40 @@ private fun AboutAlbum(
             Text(stringResource(R.string.smart_criteria_gone_text), style = MaterialTheme.typography.bodyMedium)
             OutlinedButton(onEdit) { Text(stringResource(R.string.smart_edit)) }
         }
+        links()
     }
+}
+
+/** How many links show the album with this [id] and how many of them have expired, as far as the server can be asked. */
+@Composable
+private fun LinksOfAlbum(
+    library: Library,
+    id: String,
+    onOpen: () -> Unit,
+) {
+    val told = viewModel(key = "links") { Asked { library.albumLinks(id) } }
+    // Also after some were made or revoked on the page above.
+    LaunchedEffect(told) { told.load() }
+    val links = told.value.orEmpty()
+    if (links.isEmpty()) return
+    val labels = rememberLabels()
+    val expired = remember(links) { links.count { it.stateAt(ZonedDateTime.now()) == LinkState.EXPIRED } }
+    val texts =
+        listOfNotNull(
+            labels.count(R.plurals.album_links, links.size),
+            if (expired > 0) stringResource(R.string.album_links_expired, labels.number(expired)) else null,
+        )
+    AssistChip(
+        onOpen,
+        label = { Text(texts.joinToString(" · ")) },
+        leadingIcon = {
+            EleaIcon(
+                if (expired > 0) R.drawable.lucide_clock_alert else R.drawable.lucide_link,
+                null,
+                size = AssistChipDefaults.IconSize,
+            )
+        },
+    )
 }
 
 /** Stands for the photos of an album that has yet to be read for the first time. */
