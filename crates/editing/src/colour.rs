@@ -13,6 +13,8 @@ use crate::Settings;
 
 /// The least distance between two points of a curve, so that a new one can be taken apart from its neighbours.
 const GAP: f64 = 4.0;
+/// Into how many parts the line of a curve is cut.
+const CURVE_PARTS: u8 = 64;
 
 /// A number of light and colour. Ranges are counted in the order of their hues from red, tones as dark, middle, light
 /// and all.
@@ -152,7 +154,7 @@ fn straight() -> Vec<CurvePoint> {
 }
 
 /// The points with the one at `index` moved, between its neighbours.
-pub(crate) fn moved(mut points: Vec<CurvePoint>, index: usize, x: f64, y: f64) -> Vec<CurvePoint> {
+fn moved(mut points: Vec<CurvePoint>, index: usize, x: f64, y: f64) -> Vec<CurvePoint> {
     let low = index.checked_sub(1).and_then(|before| points.get(before)).map_or(0.0, |before| before.x + GAP);
     let high = points.get(index + 1).map_or(CURVE_END, |after| after.x - GAP);
     if let Some(point) = points.get_mut(index)
@@ -165,7 +167,7 @@ pub(crate) fn moved(mut points: Vec<CurvePoint>, index: usize, x: f64, y: f64) -
 }
 
 /// The points with one more at `x`, on the curve unless `y` says where, and its index; `None` when there is no room.
-pub(crate) fn with_point(mut points: Vec<CurvePoint>, x: f64, y: Option<f64>) -> Option<(Vec<CurvePoint>, usize)> {
+fn with_point(mut points: Vec<CurvePoint>, x: f64, y: Option<f64>) -> Option<(Vec<CurvePoint>, usize)> {
     let index = points.iter().position(|point| point.x > x).filter(|index| *index > 0)?;
     if points.len() >= MAX_CURVE_POINTS || x - points[index - 1].x < GAP || points[index].x - x < GAP {
         return None;
@@ -176,13 +178,13 @@ pub(crate) fn with_point(mut points: Vec<CurvePoint>, x: f64, y: Option<f64>) ->
 }
 
 /// The middle of the widest gap between two points.
-pub(crate) fn widest_gap(points: &[CurvePoint]) -> f64 {
+fn widest_gap(points: &[CurvePoint]) -> f64 {
     let gaps = points.windows(2).map(|pair| (pair[1].x - pair[0].x, f64::midpoint(pair[0].x, pair[1].x)));
     gaps.reduce(|best, gap| if gap.0 > best.0 { gap } else { best }).map_or(0.0, |(_, middle)| middle)
 }
 
 /// How high a curve is at `x`, both from 0 to 1.
-pub(crate) fn height(points: &[CurvePoint], x: f64) -> f64 {
+fn height(points: &[CurvePoint], x: f64) -> f64 {
     elea_color::Spline::through(points).map_or(x, |spline| spline.at(x))
 }
 
@@ -338,11 +340,69 @@ impl Colour {
         })
     }
 
-    pub(crate) fn with_curve(self, channel: Channel, points: Vec<CurvePoint>) -> Self {
+    /// The points of a tone curve, both 0 to 255, at least those at its ends.
+    #[must_use]
+    pub fn curve(&self, channel: Channel) -> Vec<CurvePoint> {
+        channel.points(&self.adjustments)
+    }
+
+    /// Points of a tone curve at equal distances, close enough to be joined by straight lines.
+    #[must_use]
+    pub fn curve_line(&self, channel: Channel) -> Vec<CurvePoint> {
+        let points = self.curve(channel);
+        let at = |part: u8| {
+            let x = f64::from(part) / f64::from(CURVE_PARTS);
+            CurvePoint::new(x * CURVE_END, height(&points, x) * CURVE_END)
+        };
+        (0..=CURVE_PARTS).map(at).collect()
+    }
+
+    /// With a point of a curve moved, as far as its neighbours leave room.
+    #[must_use]
+    pub fn with_point_moved(self, channel: Channel, index: usize, x: f64, y: f64) -> Self {
+        let points = moved(self.curve(channel), index, x, y);
+        self.with_curve(channel, points)
+    }
+
+    /// With a point more on a curve at `x`, at the height `y`, and its index; `None` when there is no room for it.
+    #[must_use]
+    pub fn with_point(self, channel: Channel, x: f64, y: f64) -> Option<(Self, usize)> {
+        let (points, index) = with_point(self.curve(channel), x, Some(y))?;
+        Some((self.with_curve(channel, points), index))
+    }
+
+    /// With a point in the middle of the widest gap, where the curve is, and its index.
+    #[must_use]
+    pub fn with_curve_split(self, channel: Channel) -> Option<(Self, usize)> {
+        let points = self.curve(channel);
+        let middle = widest_gap(&points);
+        let (points, index) = with_point(points, middle, None)?;
+        Some((self.with_curve(channel, points), index))
+    }
+
+    /// Without a point of a curve, unless it is one of its ends.
+    #[must_use]
+    pub fn without_point(self, channel: Channel, index: usize) -> Self {
+        let mut points = self.curve(channel);
+        if index == 0 || index + 1 >= points.len() {
+            return self;
+        }
+        points.remove(index);
+        self.with_curve(channel, points)
+    }
+
+    fn with_curve(self, channel: Channel, points: Vec<CurvePoint>) -> Self {
         self.change(|adjustments| channel.set(adjustments, points))
     }
 
-    pub(crate) fn without(self, section: Section) -> Self {
+    /// Whether there is anything to take back in a section.
+    #[must_use]
+    pub fn has(&self, section: Section) -> bool {
+        self.clone().without(section).adjustments != self.adjustments
+    }
+
+    #[must_use]
+    pub fn without(self, section: Section) -> Self {
         self.change(|adjustments| match section {
             Section::Curves => adjustments.curves = Curves::default(),
             Section::Ranges => adjustments.ranges = ColorRanges::default(),

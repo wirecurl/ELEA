@@ -2,11 +2,11 @@
 
 use std::time::{Duration, Instant};
 
-use elea_protocol::{Adjustments, CURVE_END, CurvePoint, EditStyle, MAX_AMOUNT, PhotoEdit};
+use elea_protocol::{Adjustments, CurvePoint, EditStyle, MAX_AMOUNT, PhotoEdit};
 use serde::{Deserialize, Serialize};
 
 use crate::Settings;
-use crate::colour::{self, Channel, Colour, Section, Setting};
+use crate::colour::{Channel, Colour, Section, Setting};
 use crate::draft::{Draft, Grip, Ratio, Rect, Size};
 use crate::history::{Stage, Words};
 use crate::looks::Ground;
@@ -17,8 +17,6 @@ const PAUSE: Duration = Duration::from_secs(1);
 /// The most steps the server takes with one edit, and the most bytes of them that surely fit into a request.
 const MAX_STEPS: usize = 200;
 const MAX_BYTES: usize = 800_000;
-/// Into how many parts the line of a curve is cut.
-const CURVE_PARTS: u8 = 64;
 
 /// What was changed: one change after the other of the same thing is one step.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -218,7 +216,7 @@ impl Editor {
     /// Whether there is anything to reset in a section.
     #[must_use]
     pub fn has_section(&self, section: Section) -> bool {
-        self.colour().clone().without(section).adjustments != *self.adjustments()
+        self.colour().has(section)
     }
 
     pub fn reset_section(&mut self, section: Section) {
@@ -228,53 +226,39 @@ impl Editor {
     /// The points of a tone curve, both 0 to 255, at least those at its ends.
     #[must_use]
     pub fn curve(&self, channel: Channel) -> Vec<CurvePoint> {
-        channel.points(self.adjustments())
+        self.colour().curve(channel)
     }
 
     /// Points of a tone curve at equal distances, close enough to be joined by straight lines.
     #[must_use]
     pub fn curve_line(&self, channel: Channel) -> Vec<CurvePoint> {
-        let points = self.curve(channel);
-        let at = |part: u8| {
-            let x = f64::from(part) / f64::from(CURVE_PARTS);
-            CurvePoint::new(x * CURVE_END, colour::height(&points, x) * CURVE_END)
-        };
-        (0..=CURVE_PARTS).map(at).collect()
+        self.colour().curve_line(channel)
     }
 
     /// Moves a point of a curve, as far as its neighbours leave room.
     pub fn move_point(&mut self, channel: Channel, index: usize, x: f64, y: f64) {
-        self.bend(channel, colour::moved(self.curve(channel), index, x, y), Some(Subject::Curve(channel)));
+        let colour = self.colour().clone().with_point_moved(channel, index, x, y);
+        self.change_colour(colour, Some(Subject::Curve(channel)));
     }
 
     /// Puts a point on a curve at `x`, at the height `y`; its index, or `None` when there is no room for it. What a drag
     /// makes of the point still belongs to the same step.
     pub fn add_point(&mut self, channel: Channel, x: f64, y: f64) -> Option<usize> {
-        let (points, index) = colour::with_point(self.curve(channel), x, Some(y))?;
-        self.bend(channel, points, Some(Subject::Curve(channel)));
+        let (colour, index) = self.colour().clone().with_point(channel, x, y)?;
+        self.change_colour(colour, Some(Subject::Curve(channel)));
         Some(index)
     }
 
     /// Puts a point in the middle of the widest gap, where the curve is.
     pub fn split_curve(&mut self, channel: Channel) -> Option<usize> {
-        let points = self.curve(channel);
-        let middle = colour::widest_gap(&points);
-        let (points, index) = colour::with_point(points, middle, None)?;
-        self.bend(channel, points, None);
+        let (colour, index) = self.colour().clone().with_curve_split(channel)?;
+        self.change_colour(colour, None);
         Some(index)
     }
 
     /// Takes a point off a curve, unless it is one of its ends.
     pub fn remove_point(&mut self, channel: Channel, index: usize) {
-        let mut points = self.curve(channel);
-        if index > 0 && index + 1 < points.len() {
-            points.remove(index);
-            self.bend(channel, points, None);
-        }
-    }
-
-    fn bend(&mut self, channel: Channel, points: Vec<CurvePoint>, subject: Option<Subject>) {
-        self.change_colour(self.colour().clone().with_curve(channel, points), subject);
+        self.change_colour(self.colour().clone().without_point(channel, index), None);
     }
 
     /// The look or preset in light and colour, or the correction.
@@ -501,6 +485,7 @@ pub(crate) fn whole(side: f64) -> u32 {
 
 #[cfg(test)]
 mod tests {
+    use elea_protocol::CURVE_END;
     use serde_json::json;
 
     use super::*;
