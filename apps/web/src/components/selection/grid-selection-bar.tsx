@@ -27,7 +27,7 @@ export function GridSelectionBar({
   /** Where the grid's tiles open, whose photos and videos a slideshow goes through. */
   place: SlideshowOf
   onClear: () => void
-  /** What only this grid offers, such as removing from an album. */
+  /** What only this grid offers, such as removing from an album; it takes the place of the favourites in the bar. */
   here?: readonly ActionEntry[]
 }) {
   const [menuOpen, setMenuOpen] = useState(false)
@@ -49,7 +49,7 @@ export function GridSelectionBar({
         if (runShortcut(keys, event)) event.preventDefault()
       }}
     >
-      {[entries.favourite, entries.album, ...here, entries.archived, entries.zip, entries.trash].map((entry) => (
+      {[...(here.length > 0 ? here : [entries.favourite]), entries.album, entries.trash].map((entry) => (
         <EntryButton key={entry.key} entry={entry} />
       ))}
       <MoreButton groups={groups} onOpenChange={setMenuOpen} />

@@ -237,6 +237,23 @@ describe('an album', () => {
     expect(commandsIn(calls)).toEqual([{ type: 'removeFromAlbum', albumId: summer.id, assetIds: ['b'] }])
   })
 
+  it('has removing in place of the favourites in the bar, which the menu and the key still set', async () => {
+    const calls = albumsApi({ 'GET /api/assets/b': () => json(200, detail(entry('b', '2024-05', 2))) })
+    const { user } = renderApp(`/albums/${summer.id}`)
+    const tile = await waitFor(() => document.querySelector<HTMLElement>('[data-asset-id="b"]') ?? Promise.reject())
+    await user.click(within(tile.parentElement ?? document.body).getByRole('button', { name: m.tile_select() }))
+    const bar = await screen.findByRole('toolbar', { name: m.selection_label() })
+    expect(within(bar).getByRole('button', { name: m.album_remove() })).toBeTruthy()
+    expect(within(bar).queryByRole('button', { name: m.action_favourite() })).toBeNull()
+
+    await user.click(within(bar).getByRole('button', { name: m.menu_more() }))
+    expect(await screen.findByRole('menuitem', { name: m.action_favourite() })).toBeTruthy()
+    await user.keyboard('{Escape}')
+    await waitFor(() => expect(screen.queryByRole('menu')).toBeNull())
+    await user.keyboard('f')
+    await waitFor(() => expect(commandsIn(calls)).toEqual([{ type: 'setFavourite', assetIds: ['b'], favourite: true }]))
+  })
+
   it('removes the asset of a tile from the album through its context menu', async () => {
     const calls = albumsApi(
       Object.fromEntries(entries.map((asset) => [`GET /api/assets/${asset.id}`, () => json(200, detail(asset))])),

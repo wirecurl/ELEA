@@ -48,6 +48,12 @@ const circle = (id: string) =>
 const bar = () => screen.findByRole('toolbar', { name: m.selection_label() })
 const count = (shown: number) => m.selection_count({ shown: String(shown) })
 
+/** Does what stands behind the last button of the bar. */
+async function chooseMore(user: ReturnType<typeof renderApp>['user'], name: string) {
+  await user.click(within(await bar()).getByRole('button', { name: m.menu_more() }))
+  await user.click(await screen.findByRole('menuitem', { name }))
+}
+
 /** The targets of a move, which are behind the last button of the bar. */
 async function openMove(user: ReturnType<typeof renderApp>['user']) {
   await user.click(within(await bar()).getByRole('button', { name: m.menu_more() }))
@@ -183,6 +189,7 @@ describe('selection', () => {
   it('archives what is picked and lets go of it', async () => {
     let archived = false
     const calls = gridApi({
+      'GET /api/assets/a': () => json(200, detail(entry('a', '2024-06', 20))),
       'GET /api/timeline?scope=all&month=2024-06&offset=0&limit=2000': () => json(200, archived ? june.slice(1) : june),
       'POST /api/commands': (call) => {
         archived = true
@@ -193,7 +200,19 @@ describe('selection', () => {
     await ready()
     await user.click(circle('a'))
 
-    await user.click(within(await bar()).getByRole('button', { name: m.action_archive() }))
+    expect(
+      within(await bar())
+        .getAllByRole('button')
+        .map((button) => button.getAttribute('aria-label')),
+    ).toEqual([
+      m.selection_clear(),
+      m.selection_all(),
+      m.action_unfavourite(),
+      m.action_add_to_album(),
+      m.action_trash(),
+      m.menu_more(),
+    ])
+    await chooseMore(user, m.action_archive())
 
     await waitFor(() => expect(document.querySelector('[data-asset-id="a"]')).toBeNull())
     expect(commandsIn(calls)).toEqual([{ type: 'setArchived', assetIds: ['a'], archived: true }])
@@ -277,14 +296,14 @@ describe('selection', () => {
     await user.click(circle('a'))
     await user.click(tile('c'))
 
-    await user.click(within(await bar()).getByRole('button', { name: m.action_download() }))
+    await chooseMore(user, m.action_download())
 
     await waitFor(() => expect(saved).toEqual(['/api/downloads/zip-1']))
     expect(calls.find((call) => call.path === '/api/downloads')?.body).toEqual({ assetIds: ['a', 'c'] })
     expect(within(await bar()).getByText(count(2))).toBeTruthy()
 
     refuse = true
-    await user.click(within(await bar()).getByRole('button', { name: m.action_download() }))
+    await chooseMore(user, m.action_download())
     expect(await screen.findByText(m.error_download_too_large())).toBeTruthy()
     expect(saved).toHaveLength(1)
   })

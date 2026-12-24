@@ -262,8 +262,6 @@ export function useAssetEntries({
       favourite,
       album,
       editor: editor && { ...editor, label: m.action_edit() },
-      archived,
-      zip,
       trash: { ...trash, label: m.action_trash() },
     },
     groups,

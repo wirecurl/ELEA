@@ -420,7 +420,8 @@ describe('timeline', () => {
 
     tile('d')?.focus()
     await user.keyboard(' ')
-    await user.click(await screen.findByRole('button', { name: m.action_unarchive() }))
+    await user.click(await screen.findByRole('button', { name: m.menu_more() }))
+    await user.click(await screen.findByRole('menuitem', { name: m.action_unarchive() }))
 
     expect(commandsIn(calls)).toEqual([{ type: 'setArchived', assetIds: ['d'], archived: false }])
     await waitFor(() => expect(tile('d')).toBeNull())
