@@ -181,7 +181,10 @@ describe('the photo editor', () => {
     const { user } = renderApp('/photos/a')
     const editor = await openEditor(user)
 
-    await user.click(within(editor).getByRole('button', { name: m.edit_reset() }))
+    const more = within(editor).getByRole('button', { name: m.menu_more() })
+    await user.click(more)
+    await user.click(await screen.findByRole('menuitem', { name: m.info_edit_reset() }))
+    await waitFor(() => expect(document.activeElement).toBe(more))
     expect(pixels(editor)).toBe(m.info_pixels({ width: 3000, height: 2000 }))
     const cancel = () => user.click(within(editor).getByRole('button', { name: m.ui_cancel() }))
     await cancel()
@@ -196,7 +199,8 @@ describe('the photo editor', () => {
 
     const again = await openEditor(user)
     expect(pixels(again)).toBe(m.info_pixels({ width: 2000, height: 3000 }))
-    await user.click(within(again).getByRole('button', { name: m.edit_reset() }))
+    await user.click(within(again).getByRole('button', { name: m.menu_more() }))
+    await user.click(await screen.findByRole('menuitem', { name: m.info_edit_reset() }))
     await save(user, again)
     await waitFor(() =>
       expect(commandsIn(calls)).toEqual([

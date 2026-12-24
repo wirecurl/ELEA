@@ -1,10 +1,21 @@
 import { Dialog as DialogPrimitive } from '@base-ui/react/dialog'
 import { useQuery } from '@tanstack/react-query'
-import { HistoryIcon, Redo2Icon, RotateCcwIcon, SquareSplitHorizontalIcon, Undo2Icon, XIcon } from 'lucide-react'
+import {
+  CropIcon,
+  HistoryIcon,
+  PaletteIcon,
+  Redo2Icon,
+  SquareSplitHorizontalIcon,
+  SunIcon,
+  SwatchBookIcon,
+  Undo2Icon,
+  XIcon,
+} from 'lucide-react'
 import { type KeyboardEvent, type RefObject, useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
 
 import { ConfirmDialog } from '@/components/confirm-dialog'
+import { EntryMenu } from '@/components/entry-menus'
 import { IconButton } from '@/components/icon-button'
 import { LoadError } from '@/components/load-error'
 import { ActionButton } from '@/components/selection/action-button'
@@ -14,6 +25,7 @@ import { ShortcutsDialog } from '@/components/shortcuts'
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet'
 import { Spinner } from '@/components/ui/spinner'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { PictureNote } from '@/components/viewer/picture-note'
 import { shownResource } from '@/components/viewer/resource'
 import { useMediaQuery } from '@/hooks/use-media-query'
@@ -72,10 +84,10 @@ import { usePreviewSource } from './use-preview-source'
 const COUNTED_PIXELS = 20_000
 
 const PARTS = [
-  { value: 'crop', label: m.edit_crop },
-  { value: 'light', label: m.edit_light },
-  { value: 'colour', label: m.edit_colour },
-  { value: 'looks', label: m.edit_looks },
+  { value: 'crop', label: m.edit_crop, icon: CropIcon },
+  { value: 'looks', label: m.edit_looks, icon: SwatchBookIcon },
+  { value: 'light', label: m.edit_light, icon: SunIcon },
+  { value: 'colour', label: m.edit_colour, icon: PaletteIcon },
 ] as const
 type Part = (typeof PARTS)[number]['value']
 
@@ -253,6 +265,7 @@ function Editor({
     event.preventDefault()
   }
 
+  const isOriginal = size !== undefined && draft !== undefined && sameState(stateOf(draft, size), { edit: UNEDITED })
   const states = now && source && (
     <EditHistory
       assetId={assetId}
@@ -272,21 +285,13 @@ function Editor({
   return (
     <div ref={ref} tabIndex={-1} className="flex min-h-0 flex-1 flex-col outline-none" onKeyDown={onKeyDown}>
       <header className="flex shrink-0 items-center gap-0.5 border-b px-2 py-2 pt-[max(--spacing(2),env(safe-area-inset-top))] sm:gap-2 sm:px-3">
-        <Button variant="ghost" onClick={onCancel} aria-label={m.ui_cancel()} className="max-sm:size-9 max-sm:px-0">
-          <XIcon className="sm:hidden" />
-          <span className="max-sm:hidden">{m.ui_cancel()}</span>
-        </Button>
+        <IconButton size="icon-lg" label={m.ui_cancel()} onClick={onCancel}>
+          <XIcon />
+        </IconButton>
         <DialogPrimitive.Title className="min-w-0 flex-1 truncate text-center font-medium max-sm:sr-only">
           {m.edit_title()}
         </DialogPrimitive.Title>
         <span className="flex-1 sm:hidden" />
-        <ActionButton
-          label={m.history_title()}
-          shortcut={EDITOR_KEYS.history}
-          icon={HistoryIcon}
-          pressed={showsHistory}
-          onClick={() => setShowsHistory((shown) => !shown)}
-        />
         <ActionButton
           label={m.edit_undo()}
           shortcut={EDITOR_KEYS.undo}
@@ -306,10 +311,28 @@ function Editor({
           button={peek.button}
           disabled={!ready}
         />
-        <ActionButton
-          label={m.edit_reset()}
-          icon={RotateCcwIcon}
-          onClick={() => change((_, whole) => draftOf(UNEDITED, whole))}
+        <EntryMenu
+          label={m.menu_more()}
+          groups={[
+            [
+              {
+                key: 'history',
+                label: showsHistory ? m.edit_history_hide() : m.edit_history_show(),
+                icon: HistoryIcon,
+                shortcut: EDITOR_KEYS.history,
+                run: () => setShowsHistory((shown) => !shown),
+              },
+            ],
+            [
+              {
+                key: 'reset',
+                label: m.info_edit_reset(),
+                icon: Undo2Icon,
+                blocked: isOriginal ? m.edit_is_original() : undefined,
+                run: () => change((_, whole) => draftOf(UNEDITED, whole)),
+              },
+            ],
+          ]}
         />
         <ShortcutsDialog open={helpOpen} onOpenChange={setHelpOpen} sections={[editorShortcuts()]} />
         <Button onClick={() => void save()} disabled={!settings || edits.pending}>
@@ -374,15 +397,21 @@ function Editor({
           <Tabs
             value={part}
             onValueChange={(next) => setPart(PARTS.find(({ value }) => value === next)?.value ?? 'crop')}
-            className="min-h-0 shrink-0 gap-0 border-t max-lg:max-h-[46svh] lg:w-88 lg:border-t-0 lg:border-l"
+            className="min-h-0 shrink-0 gap-0 border-t max-lg:max-h-[50svh] lg:w-88 lg:border-t-0 lg:border-l"
           >
-            <TabsList aria-label={m.edit_parts()} variant="line" className="w-full shrink-0 border-b px-2">
-              {PARTS.map(({ value, label }) => (
-                <TabsTrigger key={value} value={value}>
-                  {label()}
-                </TabsTrigger>
-              ))}
-            </TabsList>
+            {/* Below the parts on phones: above them it would move with their height. */}
+            <div className="flex shrink-0 justify-center p-2 max-lg:order-last max-lg:pb-[max(--spacing(3),env(safe-area-inset-bottom))] lg:pt-4">
+              <TabsList aria-label={m.edit_parts()} className="group-data-horizontal/tabs:h-11">
+                {PARTS.map(({ value, label, icon: Icon }) => (
+                  <Tooltip key={value}>
+                    <TooltipTrigger render={<TabsTrigger value={value} aria-label={label()} className="px-4.5" />}>
+                      <Icon />
+                    </TooltipTrigger>
+                    <TooltipContent>{label()}</TooltipContent>
+                  </Tooltip>
+                ))}
+              </TabsList>
+            </div>
             <TabsContent value="crop" className={PANEL}>
               <CropControls draft={draft} size={size} onChange={change} onSettle={settle} />
             </TabsContent>
@@ -413,8 +442,9 @@ function Editor({
 }
 
 const NEUTRAL: Adjustments = {}
+// The part that is left goes at once, or both would share the height for a moment and the new one scroll.
 const PANEL =
-  'flex min-h-0 flex-col gap-3 overflow-y-auto p-3 pb-[max(--spacing(3),env(safe-area-inset-bottom))] lg:p-4'
+  'flex min-h-0 data-ending-style:hidden flex-col gap-3 overflow-y-auto p-3 lg:p-4 lg:pb-[max(--spacing(4),env(safe-area-inset-bottom))]'
 
 /** Switches to the photo without its edit, or shows it for as long as it is held. */
 function Compare({

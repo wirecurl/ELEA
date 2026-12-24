@@ -1,9 +1,12 @@
 import { Radio } from '@base-ui/react/radio'
 import { useQuery } from '@tanstack/react-query'
 import { cn } from 'cn'
-import { useEffect, useEffectEvent, useRef, useState } from 'react'
+import { WandSparklesIcon } from 'lucide-react'
+import { type ReactNode, useEffect, useEffectEvent, useRef, useState } from 'react'
+import { toast } from 'sonner'
 
 import { LoadError } from '@/components/load-error'
+import { ActionButton } from '@/components/selection/action-button'
 import { RadioGroup } from '@/components/ui/radio-group'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -80,6 +83,7 @@ export function LookPicker({
   forMany = false,
   disabled,
   layout,
+  action,
   onChange,
   onSettle,
 }: {
@@ -94,6 +98,8 @@ export function LookPicker({
   forMany?: boolean
   disabled: boolean
   layout: keyof typeof LAYOUTS
+  /** What else there is to do, at the end of the line of the collection. */
+  action?: ReactNode
   /** With `subject` it is one change with those before it of the same subject. */
   onChange: (style: EditStyle | undefined, subject?: string) => void
   onSettle: () => void
@@ -148,12 +154,16 @@ export function LookPicker({
   }, [hasArrived])
 
   const again = chosen && lay(chosen)
-  const canChange = style !== undefined && (!style.exact || (again !== undefined && !again.exact))
+  const isFitted = !style?.exact
+  // The correction is nothing but fitted, and what is gone could not be fitted again.
+  const canChange = chosen !== undefined && chosen.id !== auto.id && (isFitted || (again !== undefined && !again.exact))
   /** Exchanges the chosen style for the same one laid on exactly or fitted, as strong as it was. */
-  const changeExact = (exact: boolean) => {
+  const changeFit = () => {
     if (!style) return
-    const next = exact ? laidExactlyOn(own, style) : again
-    if (next) onChange({ ...next, strength: style.strength })
+    const next = isFitted ? laidExactlyOn(own, style) : again
+    if (!next) return
+    onChange({ ...next, strength: style.strength })
+    toast(isFitted ? m.edit_look_unfitted() : m.edit_look_fitted(), { id: 'look-fit', duration: 2500 })
   }
 
   const tiles = [...(withNone ? [undefined] : []), ...styles]
@@ -177,20 +187,33 @@ export function LookPicker({
 
   return (
     <div className="flex min-w-0 flex-col gap-3">
-      {collections.length > 1 && (
-        <Select items={collections} value={collection} onValueChange={(next) => next !== null && setOpened(next)}>
-          <SelectTrigger aria-label={m.edit_looks_collection()} className="w-full">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            {collections.map(({ value, label }) => (
-              <SelectItem key={value} value={value}>
-                {label}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-      )}
+      <div className="flex items-center gap-1">
+        {collections.length > 1 ? (
+          <Select items={collections} value={collection} onValueChange={(next) => next !== null && setOpened(next)}>
+            <SelectTrigger aria-label={m.edit_looks_collection()} className="mr-1 min-w-0 flex-1">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {collections.map(({ value, label }) => (
+                <SelectItem key={value} value={value}>
+                  {label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        ) : (
+          <p className="min-w-0 flex-1 truncate pl-1 text-sm font-medium">{m.edit_looks_built_in()}</p>
+        )}
+        <ActionButton
+          label={forMany ? m.edit_look_fit_each() : m.edit_look_fit()}
+          icon={WandSparklesIcon}
+          pressed={isFitted}
+          inactive={disabled || !canChange}
+          className="aria-pressed:text-primary"
+          onClick={changeFit}
+        />
+        {action}
+      </div>
       {query.isError && <LoadError error={query.error} onRetry={() => void query.refetch()} />}
       <div role="status" className="text-xs text-pretty text-muted-foreground empty:hidden">
         {problem && (forMany ? m.style_preview_exact() : PROBLEMS[problem]())}
@@ -226,7 +249,6 @@ export function LookPicker({
             disabled={disabled}
             onStrength={(strength) => onChange({ ...style, strength }, 'strength')}
             onSettle={onSettle}
-            onExact={canChange ? changeExact : undefined}
             order={{ '--after-3': endOfRow(place, 3), '--after-5': endOfRow(place, 5) }}
             className={cn('flex flex-col gap-2 rounded-xl bg-muted/60 p-3 pt-2', chosenLayout)}
           />

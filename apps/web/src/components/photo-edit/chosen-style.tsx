@@ -1,22 +1,12 @@
-import { EllipsisIcon } from 'lucide-react'
 import type { Ref } from 'react'
 
-import { IconButton } from '@/components/icon-button'
-import { Badge } from '@/components/ui/badge'
-import {
-  DropdownMenu,
-  DropdownMenuCheckboxItem,
-  DropdownMenuContent,
-  DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu'
-import { isNeutral } from '@/lib/adjustments'
 import type { EditStyle } from '@/lib/api/schema.gen'
 import { styleName } from '@/lib/presets'
 import { m } from '@/paraglide/messages'
 
 import { AmountSlider } from './amount-slider'
 
-/** How strong the chosen look or preset is, and whether it is fitted to the photo. */
+/** How strong the chosen look or preset is. */
 export function ChosenStyle({
   ref,
   style,
@@ -24,7 +14,6 @@ export function ChosenStyle({
   disabled,
   onStrength,
   onSettle,
-  onExact,
   className,
   order,
 }: {
@@ -35,44 +24,14 @@ export function ChosenStyle({
   disabled: boolean
   onStrength: (strength: number) => void
   onSettle: () => void
-  /** Missing while it cannot be fitted. */
-  onExact: ((exact: boolean) => void) | undefined
   className: string
   /** Its places in the grid of the looks, by the number of columns. */
   order: Readonly<Record<string, number>>
 }) {
   const name = styleName(style)
-  const exact = style.exact ?? false
   return (
     <div ref={ref} role="group" aria-label={name} style={order} className={className}>
-      <div className="flex min-h-8 items-center gap-2">
-        <span className="min-w-0 flex-1 truncate text-sm font-medium">{name}</span>
-        {exact && <Badge variant="outline">{m.edit_look_exact()}</Badge>}
-        {!isNeutral(style.adjustments) && (
-          <DropdownMenu>
-            <DropdownMenuTrigger
-              render={<IconButton size="icon-sm" label={m.edit_look_menu({ name })} disabled={disabled} />}
-            >
-              <EllipsisIcon />
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="w-72">
-              <DropdownMenuCheckboxItem
-                checked={exact}
-                disabled={!onExact}
-                closeOnClick
-                onCheckedChange={(next) => onExact?.(next)}
-              >
-                <span className="flex flex-col gap-0.5">
-                  {m.edit_look_exact()}
-                  <span className="text-xs font-normal text-pretty text-muted-foreground">
-                    {m.edit_look_exact_hint()}
-                  </span>
-                </span>
-              </DropdownMenuCheckboxItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
-        )}
-      </div>
+      <span className="truncate text-sm leading-8 font-medium">{name}</span>
       <AmountSlider
         label={m.edit_look_strength()}
         value={style.strength}

@@ -140,6 +140,21 @@ describe('the history of a photo', () => {
     expect(within(editor).getByRole('button', { name: m.edit_undo() }).getAttribute('aria-disabled')).not.toBe('true')
   })
 
+  it('opens and closes from the menu', async () => {
+    wideWindow(true)
+    withHistory()
+    const { user } = renderApp('/photos/a')
+    const editor = await openEditor(user)
+    const choose = async (name: string) => {
+      await user.click(within(editor).getByRole('button', { name: m.menu_more() }))
+      await user.click(await screen.findByRole('menuitem', { name }))
+    }
+    await choose(m.edit_history_show())
+    expect(await within(editor).findByRole('region', { name: m.history_saved() })).toBeTruthy()
+    await choose(m.edit_history_hide())
+    await waitFor(() => expect(within(editor).queryByRole('region', { name: m.history_saved() })).toBeNull())
+  })
+
   it('says when it cannot be loaded, and still shows the steps', async () => {
     wideWindow(true)
     api(null, { 'GET /api/assets/a/edits': () => apiError(500, 'internal') })

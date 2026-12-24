@@ -439,7 +439,7 @@ be changed by hand, with built-in looks and with presets, those of Lightroom inc
   holds the edited picture as `NAME-edited.jpg`. An export holds the original and the edited picture, with the settings
   and the history in the sidecar and the tables of imported looks. Snapshots hold all of it, and a restored server
   draws the pictures again. The Immich import takes originals only.
-- **The web app** edits from the viewer and the context menu (E), in the parts Crop, Light, Colour and Looks, and turns
+- **The web app** edits from the viewer and the context menu (E), in the parts Crop, Looks, Light and Colour, and turns
   a selection without the editor (R and Shift+R). Over a selection it also lays a look or preset, and the light and
   colour copied from one photo (C and V). It draws the edit itself while it is made; the server's picture is the
   reference. What it has drawn goes on showing after saving, in the viewer and on the tiles, until the server's picture
@@ -526,7 +526,8 @@ lights or colour skin. So a style, which is either of them, is fitted to each ph
   and take their style along, so its strength can be changed there as well.
 - **In the editor** the correction heads the looks as "Auto". Each tile shows the photo with all of its look, and the
   strength appears with the one that is chosen, always at 100 % to begin with. While the server cannot be reached or
-  the photo is not ready, styles are laid on exactly and the editor says so.
+  the photo is not ready, styles are laid on exactly and the editor says so. A wand beside the collection says whether
+  the chosen style is fitted, and switches it.
 - **Over a selection** the clients send a style in batches of 100 photos, which are one change to undo. Photos without a
   thumbnail are left out, named, and can be tried again.
 

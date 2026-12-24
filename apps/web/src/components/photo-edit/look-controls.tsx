@@ -1,7 +1,7 @@
 import { BookmarkPlusIcon } from 'lucide-react'
 import { type ComponentProps, useState } from 'react'
 
-import { Button } from '@/components/ui/button'
+import { ActionButton } from '@/components/selection/action-button'
 import { isNeutral } from '@/lib/adjustments'
 import { m } from '@/paraglide/messages'
 
@@ -20,16 +20,18 @@ export function LookControls(
   const adjustments = edit?.adjustments ?? {}
   return (
     <>
-      <LookPicker {...props} layout="panel" />
-      <Button
-        variant="outline"
-        disabled={disabled || isNeutral(adjustments)}
-        onClick={() => setSaving(true)}
-        className="shrink-0"
-      >
-        <BookmarkPlusIcon data-icon="inline-start" />
-        {m.edit_look_save()}
-      </Button>
+      <LookPicker
+        {...props}
+        layout="panel"
+        action={
+          <ActionButton
+            label={m.edit_look_save()}
+            icon={BookmarkPlusIcon}
+            inactive={disabled || isNeutral(adjustments)}
+            onClick={() => setSaving(true)}
+          />
+        }
+      />
       <SavePresetDialog open={saving} onOpenChange={setSaving} adjustments={adjustments} />
     </>
   )

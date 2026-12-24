@@ -36,6 +36,7 @@ async function showCollection(user: User, editor: HTMLElement, name: string) {
 
 const look = (editor: HTMLElement, name: string) => within(editor).getByRole('radio', { name })
 const strength = (editor: HTMLElement) => within(editor).getByRole('slider', { name: m.edit_look_strength() })
+const wand = (editor: HTMLElement) => within(editor).getByRole('button', { name: m.edit_look_fit() })
 
 /** The edit that was saved last. */
 function savedEdit(calls: ApiCall[]) {
@@ -118,7 +119,8 @@ describe('looks in the editor', () => {
     const number = await within(editor).findByRole('textbox', { name: m.edit_look_strength() })
     await user.clear(number)
     await user.type(number, '40{Enter}')
-    expect(within(editor).queryByRole('button', { name: m.edit_look_menu({ name: m.look_auto() }) })).toBeNull()
+    // The correction is nothing but fitted.
+    expect(wand(editor).getAttribute('aria-disabled')).toBe('true')
     await save(user, editor)
 
     await waitFor(() => expect(commandsIn(calls)).toHaveLength(1))
@@ -233,14 +235,15 @@ describe('looks in the editor', () => {
     await user.click(look(editor, 'Preset 1'))
     act(() => strength(editor).focus())
     await user.keyboard('{Shift>}{ArrowLeft}{ArrowLeft}{ArrowLeft}{ArrowLeft}{ArrowLeft}{/Shift}')
-    const toggle = async () => {
-      await user.click(within(editor).getByRole('button', { name: m.edit_look_menu({ name: 'Preset 1' }) }))
-      await user.click(await screen.findByRole('menuitemcheckbox', { name: new RegExp(m.edit_look_exact()) }))
-    }
-    await toggle()
+    expect(wand(editor).getAttribute('aria-pressed')).toBe('true')
+    await user.click(wand(editor))
+    expect(wand(editor).getAttribute('aria-pressed')).toBe('false')
+    expect(await screen.findByText(m.edit_look_unfitted())).toBeTruthy()
     expect(strength(editor).getAttribute('aria-valuenow')).toBe('50')
-    await toggle()
-    await toggle()
+    await user.click(wand(editor))
+    expect(wand(editor).getAttribute('aria-pressed')).toBe('true')
+    expect(await screen.findByText(m.edit_look_fitted())).toBeTruthy()
+    await user.click(wand(editor))
     await save(user, editor)
 
     await waitFor(() => expect(commandsIn(calls)).toHaveLength(1))
@@ -288,13 +291,24 @@ describe('looks in the editor', () => {
     expect(look(editor, m.look_auto()).getAttribute('aria-disabled')).toBe('true')
 
     await user.click(look(editor, m.look_deep()))
-    expect(within(editor).getByText(m.edit_look_exact())).toBeTruthy()
+    expect(wand(editor).getAttribute('aria-pressed')).toBe('false')
+    expect(wand(editor).getAttribute('aria-disabled')).toBe('true')
     await save(user, editor)
     await waitFor(() => expect(commandsIn(calls)).toHaveLength(1))
     expect(savedEdit(calls)).toMatchObject({
       edit: { adjustments: { look: { name: 'deep', strength: 100 } } },
       style: { exact: true, strength: 100 },
     })
+  })
+
+  it('leaves the values of a preset alone that is gone', async () => {
+    const adjustments = { contrast: 40 }
+    const style = { name: 'Gone', strength: 100, adjustments, fitted: adjustments }
+    api(edited({ settings: { ...UNEDITED, adjustments }, style }))
+    const { user } = renderApp('/photos/a')
+    const editor = await openLooks(user)
+    expect(within(editor).getByText('Gone')).toBeTruthy()
+    expect(wand(editor).getAttribute('aria-disabled')).toBe('true')
   })
 
   it('gives a pasted style its strength', async () => {
@@ -390,6 +404,6 @@ describe('saving a preset', () => {
     api()
     const { user } = renderApp('/photos/a')
     const editor = await openLooks(user)
-    expect(within(editor).getByRole('button', { name: m.edit_look_save() }).hasAttribute('disabled')).toBe(true)
+    expect(within(editor).getByRole('button', { name: m.edit_look_save() }).getAttribute('aria-disabled')).toBe('true')
   })
 })
