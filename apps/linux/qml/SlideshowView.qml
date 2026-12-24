@@ -176,6 +176,14 @@ FocusScope {
         }
     }
 
+    // Only for what others show through an album, as nothing else can be without a time.
+    AssetInfo {
+        id: info
+        library: Library
+        album: slides.assets?.scope === Assets.Album ? slides.assets.scopeId : ""
+        key: slides.assets?.isAlbumOnly(slides.shownIndex) ? slides.shown : -1
+    }
+
     ScreenAwake {
         active: root.playing
         reason: qsTr("Slideshow")
@@ -383,7 +391,8 @@ FocusScope {
                 id: caption
                 objectName: "caption"
                 anchors.centerIn: parent
-                text: slides.shownIndex < 0 ? "" : slides.assets.longDateText(slides.shownIndex) + "  ·  " + slides.assets.timeText(slides.shownIndex)
+                text: slides.shownIndex < 0 ? "" : info.undated ? qsTr("No capture time")
+                      : slides.assets.longDateText(slides.shownIndex) + "  ·  " + slides.assets.timeText(slides.shownIndex)
                 color: Theme.text
                 font.pixelSize: 14
                 font.weight: Font.Medium

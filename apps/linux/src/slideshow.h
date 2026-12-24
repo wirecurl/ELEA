@@ -121,6 +121,8 @@ private:
     void take(qint64 photo, bool there);
     void follow();
     void choose();
+    // Whether the user still has a photo, in the view or elsewhere.
+    bool has(qint64 photo) const;
     int size() const;
     qint64 photoAt(int place) const;
     int placeOf(const Position &position) const;

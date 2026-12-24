@@ -3922,6 +3922,10 @@
         <translation>Schließen</translation>
     </message>
     <message>
+        <source>No capture time</source>
+        <translation>Keine Aufnahmezeit</translation>
+    </message>
+    <message>
         <source>Previous</source>
         <translation>Zurück</translation>
     </message>

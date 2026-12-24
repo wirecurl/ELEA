@@ -1,7 +1,9 @@
 #include "assets.h"
+#include "photolibrary.h"
 #include "slideshow.h"
 
 #include <QSignalSpy>
+#include <QTemporaryDir>
 #include <QTest>
 
 using namespace Qt::StringLiterals;
@@ -301,6 +303,33 @@ private slots:
         QVERIFY(m_show->waiting());
         give(1);
         QCOMPARE(m_show->shown(), 1);
+    }
+
+    void leavesAtOnceWhatTheUserMayNotSeeAnyMore()
+    {
+        const QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        // It has none of them, so whatever goes from the view is out of the user's sight.
+        PhotoLibrary library(directory.filePath(u"data"_s), directory.filePath(u"cache"_s));
+        m_assets->setLibrary(&library);
+        m_assets->setRows(rows({1, 2, 3, 4, 5}));
+        start(0);
+        giveAll();
+        m_show->next();
+        QCOMPARE(m_show->shown(), 2);
+        QCOMPARE(m_show->under(), 1);
+        m_assets->setRows(rows({2, 3, 4, 5}));
+        QCOMPARE(m_show->under(), -1);
+        QCOMPARE(m_show->shown(), 2);
+        m_assets->setRows(rows({4, 5}));
+        QCOMPARE(m_show->shown(), -1);
+        QCOMPARE(wanted(), (QList<qint64>{4, 5}));
+        QVERIFY(m_show->waiting());
+        give(4);
+        QCOMPARE(m_show->shown(), 4);
+        QCOMPARE(m_show->under(), -1);
+        m_show.reset();
+        m_assets.reset();
     }
 
     void takesTheNewPictureOfAnEditedPhoto()

@@ -179,6 +179,7 @@ The store holds assets with their metadata, albums and their assets, people, mem
   their turn, below what shows; at most five are held. None is added while one fades in, so that no frame is late.
 - A picture the server does not give is taken from the cache, the thumbnail if need be. After three such it asks only
   the cache, and the server once a minute whether it is there again.
+- A photo the user may no longer see goes at once, without waiting for the next to be there.
 - While it plays, it asks the desktop through `org.freedesktop.ScreenSaver` on the session bus to keep the screen on.
   Without that service the screen turns off as always.
 

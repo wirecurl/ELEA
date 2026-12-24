@@ -261,6 +261,11 @@ void Slideshow::follow()
         m_shown = m_under = -1;
     else
         m_goal.place = placeOf(m_goal);
+    // One that is only gone from the view stays until the next is there.
+    if (!has(m_shown))
+        m_shown = -1;
+    if (!has(m_under))
+        m_under = -1;
     for (qsizetype row = 0; row < m_slides.size(); ++row) {
         Slide &slide = m_slides[row];
         // One that is gone keeps its picture while it shows.
@@ -288,6 +293,18 @@ void Slideshow::choose()
     std::ranges::sort(indexes);
     for (const int index : std::as_const(indexes))
         m_chosen.append(m_assets->assetKey(index));
+}
+
+bool Slideshow::has(qint64 photo) const
+{
+    const PhotoLibrary *library = m_assets ? m_assets->library() : nullptr;
+    if (!library || m_assets->indexOfKey(photo) >= 0)
+        return true;
+    try {
+        return library->bridge().version(photo) != 0;
+    } catch (const rust::Error &) {
+        return false;
+    }
 }
 
 int Slideshow::size() const
