@@ -8,12 +8,15 @@ Menu {
 
     // As a submenu: whether the menu above shows a row for it.
     property bool offered: true
+    // The key that opens it at once, named in that row.
+    property string key
 
     padding: 6
     margins: 8
     // Rows of submenus.
     delegate: AppMenuItem {
         visible: (subMenu as AppMenu)?.offered ?? true
+        hint: (subMenu as AppMenu)?.key ?? ""
     }
     transformOrigin: Item.TopRight
 

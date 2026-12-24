@@ -226,19 +226,34 @@ private slots:
                 qFatal("No button %s", qPrintable(name));
             return button->isVisible() && button->isEnabled();
         };
+        // What is behind the button of a menu shows once that is open.
+        const auto offersIn = [page, &offers](const QString &button, const QString &menu, const QString &name) {
+            QMetaObject::invokeMethod(page->findChild<QQuickItem *>(button), "click");
+            auto *popup = page->findChild<QObject *>(menu);
+            if (!popup || !QTest::qWaitFor([popup] { return popup->property("opened").toBool(); }))
+                qFatal("%s does not open %s", qPrintable(button), qPrintable(menu));
+            const bool offered = offers(name);
+            QMetaObject::invokeMethod(popup, "close");
+            if (!QTest::qWaitFor([popup] { return !popup->property("visible").toBool(); }))
+                qFatal("%s stays open", qPrintable(menu));
+            return offered;
+        };
+        const auto exports = [&offersIn] { return offersIn(u"viewerMoreButton"_s, u"viewerMenu"_s, u"exportItem"_s); };
         QVERIFY(QMetaObject::invokeMethod(viewer, "show", QVariant(0)));
-        for (const QString &name : {u"favoriteButton"_s, u"trashButton"_s, u"exportButton"_s})
+        for (const QString &name : {u"favoriteButton"_s, u"trashButton"_s})
             QTRY_VERIFY2(offers(name), qPrintable(name));
+        QVERIFY(exports());
         QVERIFY(QMetaObject::invokeMethod(viewer, "step", QVariant(1)));
-        for (const QString &name : {u"favoriteButton"_s, u"trashButton"_s, u"exportButton"_s})
+        for (const QString &name : {u"favoriteButton"_s, u"trashButton"_s})
             QVERIFY2(!offers(name), qPrintable(name));
+        QVERIFY(!exports());
         QTest::keyClick(&window, Qt::Key_E, Qt::ControlModifier | Qt::ShiftModifier);
         const QString why = PhotoLibrary::describe(PhotoLibrary::Problem::DownloadsForbidden);
         QTRY_VERIFY(std::ranges::any_of(shell->findChildren<QQuickItem *>(), [&why](const QQuickItem *item) {
             return item->isVisible() && item->property("text") == why;
         }));
         QVERIFY(QMetaObject::invokeMethod(viewer, "step", QVariant(1)));
-        QTRY_VERIFY(offers(u"exportButton"_s));
+        QVERIFY(exports());
         QVERIFY(!offers(u"favoriteButton"_s) && !offers(u"trashButton"_s));
 
         // As much as all of the picked ones allow.

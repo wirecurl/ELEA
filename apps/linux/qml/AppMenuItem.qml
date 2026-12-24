@@ -8,7 +8,7 @@ MenuItem {
     id: root
 
     property string hint
-    readonly property string trailing: subMenu !== null ? "›" : checkable ? (checked ? "✓" : "") : hint
+    readonly property string trailing: checkable ? (checked ? "✓" : "") : hint
 
     implicitHeight: 38
     height: visible ? implicitHeight : 0
@@ -20,7 +20,7 @@ MenuItem {
     font.weight: Font.Medium
 
     contentItem: Item {
-        implicitWidth: label.implicitWidth + (root.trailing !== "" ? hintLabel.implicitWidth + 24 : 0) + (root.subMenu !== null ? 24 : 0)
+        implicitWidth: label.implicitWidth + (root.trailing !== "" ? hintLabel.implicitWidth + 24 : 0) + (root.subMenu !== null ? pointer.implicitWidth + 24 : 0)
         implicitHeight: label.implicitHeight
 
         Label {
@@ -37,16 +37,28 @@ MenuItem {
 
         Label {
             id: hintLabel
-            anchors.right: parent.right
+            anchors.right: root.subMenu !== null ? pointer.left : parent.right
+            anchors.rightMargin: root.subMenu !== null ? 10 : 0
             anchors.verticalCenter: parent.verticalCenter
             text: root.trailing
-            font.pixelSize: root.subMenu !== null ? 18 : 13
+            font.pixelSize: 13
             color: root.checkable ? Theme.accent : Theme.tertiaryText
+        }
+
+        Label {
+            id: pointer
+            anchors.right: parent.right
+            anchors.verticalCenter: parent.verticalCenter
+            visible: root.subMenu !== null
+            text: "›"
+            font.pixelSize: 18
+            color: Theme.tertiaryText
         }
     }
 
-    // The check mark shows at the end instead.
+    // The check mark and the pointer show at the end instead.
     indicator: null
+    arrow: null
 
     background: Rectangle {
         radius: 8

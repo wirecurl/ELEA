@@ -178,26 +178,33 @@ private slots:
     void allEntriesStartIt_data()
     {
         QTest::addColumn<QString>("name");
+        // The button of the menu it is in, if it is in one.
+        QTest::addColumn<QString>("menu");
         QTest::addColumn<bool>("viewed");
         QTest::addColumn<bool>("picked");
-        QTest::newRow("page") << u"pageSlideshowButton"_s << false << false;
-        QTest::newRow("viewer") << u"slideshowButton"_s << true << false;
-        QTest::newRow("picked") << u"slideshowAction"_s << false << true;
+        QTest::newRow("page") << u"pageSlideshowButton"_s << QString() << false << false;
+        QTest::newRow("viewer") << u"viewerSlideshowItem"_s << u"viewerMoreButton"_s << true << false;
+        QTest::newRow("picked") << u"slideshowAction"_s << QString() << false << true;
     }
 
     void allEntriesStartIt()
     {
         QFETCH(const QString, name);
+        QFETCH(const QString, menu);
         QFETCH(const bool, viewed);
         QFETCH(const bool, picked);
         if (viewed)
             QVERIFY(QMetaObject::invokeMethod(m_viewer, "show", QVariant(1)));
         if (picked)
             m_picked->toggle(1);
-        auto *button = m_page->findChild<QQuickItem *>(name);
-        QVERIFY(button);
-        QTRY_VERIFY(button->isVisible() && button->isEnabled());
-        QVERIFY(QMetaObject::invokeMethod(button, "click"));
+        for (const QString &step : {menu, name}) {
+            if (step.isEmpty())
+                continue;
+            auto *button = m_page->findChild<QQuickItem *>(step);
+            QVERIFY(button);
+            QTRY_VERIFY(button->isVisible() && button->isEnabled());
+            QVERIFY(QMetaObject::invokeMethod(button, "click"));
+        }
         QVERIFY(view());
         QTRY_COMPARE(show()->shown(), viewed || picked ? 2 : 1);
     }

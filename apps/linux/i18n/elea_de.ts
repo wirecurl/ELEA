@@ -4395,20 +4395,12 @@
         <translation>Bearbeiten (%1)</translation>
     </message>
     <message>
-        <source>Turn right (%1)</source>
-        <translation>Nach rechts drehen (%1)</translation>
-    </message>
-    <message>
         <source>Unfavorite</source>
         <translation>Kein Favorit mehr</translation>
     </message>
     <message>
         <source>Favorite</source>
         <translation>Favorisieren</translation>
-    </message>
-    <message>
-        <source>Move to Library (%1)</source>
-        <translation>In Mediathek verschieben (%1)</translation>
     </message>
     <message>
         <source>Restore</source>
@@ -4501,6 +4493,10 @@
     <message>
         <source>Add to Album</source>
         <translation>Zu Album hinzufügen</translation>
+    </message>
+    <message>
+        <source>More</source>
+        <translation>Mehr</translation>
     </message>
     <message>
         <source>Remove from Album</source>

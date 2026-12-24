@@ -814,7 +814,8 @@ LibraryPage {
         readonly property real toolsStart: libraryFilterButton.visible ? libraryFilterButton.x
                                            : selectRow.visible ? selectRow.x : selectRow.x + selectRow.width
         // Only the viewer hides its chrome; a timer left over from it must not hide the header.
-        opacity: !viewer.active || root.controlsShown || viewerMoveMenu.visible ? 1 : 0
+        opacity: !viewer.active || root.controlsShown || viewerMenu.visible || viewerMoveMenu.visible
+                 || viewerAlbumMenu.visible ? 1 : 0
         visible: opacity > 0
         Behavior on opacity { NumberAnimation { duration: Theme.slow } }
 
@@ -957,33 +958,6 @@ LibraryPage {
                 onClicked: faceLayer.draw(null)
             }
             IconButton {
-                objectName: "namesButton"
-                height: 44
-                visible: faceLayer.offered
-                iconName: "names"
-                fill: faceLayer.named ? Qt.rgba(1, 1, 1, 0.16) : "transparent"
-                tip: qsTr("Names in the photo (%1)").arg(namesKey.nativeText)
-                Accessible.checkable: true
-                Accessible.checked: faceLayer.named
-                onClicked: faceLayer.toggleNames()
-            }
-            IconButton {
-                objectName: "editButton"
-                height: 44
-                visible: root.canEditViewed
-                iconName: "edit"
-                tip: qsTr("Edit (%1)").arg(editKey.nativeText)
-                onClicked: root.edit()
-            }
-            IconButton {
-                objectName: "turnButton"
-                height: 44
-                visible: root.canEditViewed
-                iconName: "turn-right"
-                tip: qsTr("Turn right (%1)").arg(turnRightKey.nativeText)
-                onClicked: root.turn(1)
-            }
-            IconButton {
                 objectName: "favoriteButton"
                 height: 44
                 visible: !root.inTrash && !viewer.albumOnly
@@ -995,20 +969,41 @@ LibraryPage {
                 onClicked: root.toggleFavorite()
             }
             IconButton {
-                id: moveButton
+                objectName: "editButton"
                 height: 44
-                visible: root.canMove && !viewer.albumOnly
-                iconName: "people"
-                tip: qsTr("Move to Library (%1)").arg(moveKey.nativeText)
-                ToolTip.visible: hovered && !viewerMoveMenu.visible
-                onClicked: viewerMoveMenu.open()
+                visible: root.canEditViewed
+                iconName: "edit"
+                tip: qsTr("Edit (%1)").arg(editKey.nativeText)
+                onClicked: root.edit()
+            }
+            IconButton {
+                objectName: "namesButton"
+                height: 44
+                visible: faceLayer.offered
+                iconName: "names"
+                fill: faceLayer.named ? Qt.rgba(1, 1, 1, 0.16) : "transparent"
+                tip: qsTr("Names in the photo (%1)").arg(namesKey.nativeText)
+                Accessible.checkable: true
+                Accessible.checked: faceLayer.named
+                onClicked: faceLayer.toggleNames()
+            }
+            IconButton {
+                id: viewerAlbumButton
+                objectName: "albumButton"
+                height: 44
+                visible: !faceLayer.offered && !root.inTrash && !viewer.albumOnly
+                enabled: root.canChange
+                iconName: "album"
+                tip: qsTr("Add to Album")
+                ToolTip.visible: hovered && !viewerAlbumMenu.visible
+                onClicked: viewerAlbumMenu.open()
 
-                MoveMenu {
-                    id: viewerMoveMenu
-                    x: moveButton.width - width
-                    y: moveButton.height + 6
-                    keys: () => root.whole(root.target()).keys
-                    onChosen: shared => root.move(shared)
+                AlbumMenu {
+                    id: viewerAlbumMenu
+                    x: viewerAlbumButton.width - width
+                    y: viewerAlbumButton.height + 6
+                    excluded: root.inAlbum ? root.scopeId : ""
+                    onChosen: id => root.addToAlbum(id)
                 }
             }
             IconButton {
@@ -1028,20 +1023,64 @@ LibraryPage {
                 onClicked: root.remove()
             }
             IconButton {
-                objectName: "slideshowButton"
+                id: viewerMoreButton
+                objectName: "viewerMoreButton"
                 height: 44
-                iconName: "slideshow"
-                tip: qsTr("Slideshow (%1)").arg(slideshowKey.nativeText)
-                onClicked: root.showSlides()
-            }
-            IconButton {
-                objectName: "exportButton"
-                height: 44
-                visible: viewer.savable
-                iconName: "export"
-                tip: qsTr("Export Original…")
-                enabled: exporter.status !== Exporter.Status.Exporting
-                onClicked: root.exportOriginal()
+                iconName: "more"
+                tip: qsTr("More")
+                ToolTip.visible: hovered && !viewerMenu.visible && !viewerMoveMenu.visible
+                onClicked: viewerMenu.open()
+
+                AppMenu {
+                    id: viewerMenu
+                    objectName: "viewerMenu"
+                    // For the longest row in German with its key.
+                    width: 312
+                    x: viewerMoreButton.width - width
+                    y: viewerMoreButton.height + 6
+
+                    AppMenuItem {
+                        objectName: "viewerSlideshowItem"
+                        text: qsTr("Slideshow")
+                        hint: slideshowKey.nativeText
+                        onTriggered: root.showSlides()
+                    }
+                    AlbumMenu {
+                        offered: faceLayer.offered && !root.inTrash && !viewer.albumOnly
+                        enabled: root.canChange
+                        excluded: root.inAlbum ? root.scopeId : ""
+                        onChosen: id => root.addToAlbum(id)
+                    }
+                    TurnMenu {
+                        offered: root.canEditViewed
+                        leftKey: turnLeftKey.nativeText
+                        rightKey: turnRightKey.nativeText
+                        onChosen: quarters => root.turn(quarters)
+                    }
+                    MoveMenu {
+                        offered: root.canMove && !viewer.albumOnly
+                        key: moveKey.nativeText
+                        keys: () => root.whole(root.target()).keys
+                        onChosen: shared => root.move(shared)
+                    }
+                    AppMenuItem {
+                        objectName: "exportItem"
+                        visible: viewer.savable
+                        enabled: exporter.status !== Exporter.Status.Exporting
+                        text: qsTr("Export Original…")
+                        hint: exportKey.nativeText
+                        onTriggered: root.exportOriginal()
+                    }
+                }
+
+                // What the key opens at once.
+                MoveMenu {
+                    id: viewerMoveMenu
+                    x: viewerMoreButton.width - width
+                    y: viewerMoreButton.height + 6
+                    keys: () => root.whole(root.target()).keys
+                    onChosen: shared => root.move(shared)
+                }
             }
         }
 
@@ -1838,7 +1877,7 @@ LibraryPage {
     // As in the grid, the space bar opens and closes a photo; a video it plays and pauses.
     Shortcut { sequence: "Space"; enabled: root.takesKeys && viewer.active; onActivated: viewer.video ? viewer.togglePlayback() : viewer.close() }
     Shortcut { sequences: ["I", "Ctrl+I"]; enabled: root.takesKeys && viewer.active; onActivated: root.infoShown = !root.infoShown }
-    Shortcut { sequence: "Ctrl+Shift+E"; enabled: root.takesKeys && viewer.active && exporter.status !== Exporter.Status.Exporting; onActivated: root.exportOriginal() }
+    Shortcut { id: exportKey; sequence: "Ctrl+Shift+E"; enabled: root.takesKeys && viewer.active && exporter.status !== Exporter.Status.Exporting; onActivated: root.exportOriginal() }
     Shortcut { sequence: "Left"; enabled: root.takesKeys && viewer.active; onActivated: viewer.step(-1) }
     Shortcut { sequence: "Right"; enabled: root.takesKeys && viewer.active; onActivated: viewer.step(1) }
     // Through the photos of a stack, the earliest at the top.
