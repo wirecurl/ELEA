@@ -889,11 +889,14 @@ pub(crate) mod tests {
         let single = asset(&app, &anna).await;
         app.sql("INSERT INTO blobs (sha256, size, created_at) VALUES (?1, 3, 0)", ["b".repeat(64)]).await;
         app.sql(
-            "INSERT INTO resources (id, asset_id, blob_sha256, role, metadata, metadata_version, kind, camera_raw, created_at) \
-             VALUES (?1, ?2, ?3, 'alternate_photo', '{}', 1, 'image', 1, 0)",
+            "INSERT INTO resources (id, asset_id, blob_sha256, role, metadata, metadata_version, kind, camera_raw, width, \
+               height, created_at) \
+             VALUES (?1, ?2, ?3, 'alternate_photo', '{}', 1, 'image', 1, 6000, 4000, 0)",
             [Uuid::now_v7().to_string(), pair.to_string(), "b".repeat(64)],
         )
         .await;
+        app.sql("UPDATE resources SET width = 4000, height = 3000 WHERE role = 'photo'", []).await;
+        let size = |shown: &Value| (shown["width"].clone(), shown["height"].clone());
 
         let refused_raw =
             command(&app, &anna, &json!({ "type": "setDisplay", "assetIds": [pair, single], "display": "raw" })).await;
@@ -902,7 +905,8 @@ pub(crate) mod tests {
 
         let raw = command(&app, &anna, &json!({ "type": "setDisplay", "assetIds": [pair], "display": "raw" })).await;
         assert_eq!(raw.status, StatusCode::OK);
-        assert_eq!(shown(&app, &anna, pair).await["display"], "raw");
+        let raw = shown(&app, &anna, pair).await;
+        assert_eq!((&raw["display"], size(&raw)), (&json!("raw"), (json!(6000), json!(4000))));
         let queued = "SELECT count(*) FROM jobs WHERE kind = 'derive' AND priority = 0 AND payload = ?1";
         assert_eq!(
             app.query_i64(queued, [format!(r#"{{"asset":"{pair}"}}"#)]).await,
@@ -914,7 +918,8 @@ pub(crate) mod tests {
             command(&app, &anna, &json!({ "type": "setDisplay", "assetIds": [pair, single], "display": "processed" }))
                 .await;
         assert_eq!(processed.status, StatusCode::OK);
-        assert_eq!(shown(&app, &anna, pair).await["display"], "processed");
+        let processed = shown(&app, &anna, pair).await;
+        assert_eq!((&processed["display"], size(&processed)), (&json!("processed"), (json!(4000), json!(3000))));
     }
 
     #[tokio::test]

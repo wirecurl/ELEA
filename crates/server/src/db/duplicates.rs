@@ -516,7 +516,7 @@ pub fn members(conn: &Connection, user: Uuid, group: Uuid) -> rusqlite::Result<(
     let place = super::assets::place_columns!();
     let live_photo = super::assets::LIVE_PHOTO;
     let mut statement = conn.prepare(&format!(
-        "SELECT a.id, a.library_id, l.kind = 'shared', a.kind, a.width, a.height, a.duration_ms, a.captured_local, \
+        "SELECT a.id, a.library_id, l.kind = 'shared', a.kind, p.width, p.height, p.duration_ms, a.captured_local, \
            a.captured_nanos, a.captured_offset, a.capture_source, a.caption, a.favourite, a.thumbhash, \
            a.created_at, p.mime_type, p.metadata, b.size, \
            EXISTS (SELECT 1 FROM resources r WHERE r.asset_id = a.id AND r.camera_raw = 1 AND r.metadata IS NOT NULL), \

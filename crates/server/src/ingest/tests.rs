@@ -844,3 +844,60 @@ async fn an_asset_shows_its_edit_or_on_request_its_raw() {
     assert_eq!(shown(asset).await.expect("read").map(|source| source.sha256), Some(Sha256::of(b"raw")));
     assert_eq!(shown(raw_only).await.expect("read").map(|source| source.sha256), Some(Sha256::of(b"raw only")));
 }
+
+/// The size and duration of the asset.
+async fn size(app: &TestApp, asset: Uuid) -> String {
+    text(app, "SELECT concat_ws(' ', width, height, duration_ms) FROM assets WHERE id = ?1", asset).await
+}
+
+fn sized(media: MediaFacts, width: u32, height: u32) -> MediaFacts {
+    MediaFacts { width: Some(width), height: Some(height), ..media }
+}
+
+#[tokio::test]
+async fn an_asset_has_the_size_of_what_it_shows_whatever_comes_first() {
+    let app = TestApp::new();
+    let raw = MediaFacts { camera_raw: true, ..sized(image(), 6000, 4000) };
+    let files = [
+        photo("original"),
+        upload("edit", ResourceRole::FullSizePhoto, Some(sized(image(), 2000, 2500))),
+        upload("raw", ResourceRole::AlternatePhoto, Some(raw)),
+        upload("motion", ResourceRole::PairedVideo, Some(sized(video(), 1920, 1080))),
+        upload("changes", ResourceRole::AdjustmentData, None),
+    ];
+    for first in 0..files.len() {
+        for step in 1..files.len() {
+            // Each in a library of its own, as a file comes into one only once.
+            let user = app.sign_up(&format!("user-{first}-{step}"), false).await.id;
+            let device = Uuid::now_v7().to_string();
+            let mut asset = None;
+            for place in 0..files.len() {
+                let file = files[(first + place * step) % files.len()].clone();
+                asset = Some(file.local_id(&device, "L1").ok(&app, &user).await.asset);
+            }
+            assert_eq!(size(&app, asset.expect("an asset")).await, "2000 2500", "from {first} in steps of {step}");
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_later_edit_gives_the_asset_its_size() {
+    let Household { app, anna, .. } = household().await;
+    let device = Uuid::now_v7().to_string();
+    let asset = photo("original").local_id(&device, "L1").ok(&app, &anna).await.asset;
+    assert_eq!(size(&app, asset).await, "4000 3000");
+    let clip = upload("clip", ResourceRole::Video, Some(video())).local_id(&device, "L2").ok(&app, &anna).await.asset;
+    assert_eq!(size(&app, clip).await, "4000 3000 2500");
+
+    for (bytes, width, height) in [("first", 2000, 2500), ("second", 1000, 3000)] {
+        let edit = upload(bytes, ResourceRole::FullSizePhoto, Some(sized(image(), width, height)));
+        edit.local_id(&device, "L1").ok(&app, &anna).await;
+        assert_eq!(size(&app, asset).await, format!("{width} {height}"));
+    }
+    upload("unreadable", ResourceRole::FullSizePhoto, None).local_id(&device, "L1").ok(&app, &anna).await;
+    assert_eq!(size(&app, asset).await, "1000 3000", "a file nobody could read is not shown");
+
+    let trimmed = MediaFacts { duration_ms: Some(900), ..sized(video(), 1080, 1080) };
+    upload("trimmed", ResourceRole::FullSizeVideo, Some(trimmed)).local_id(&device, "L2").ok(&app, &anna).await;
+    assert_eq!(size(&app, clip).await, "1080 1080 900");
+}

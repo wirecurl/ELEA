@@ -232,6 +232,8 @@ holds for every way in: phone, folder import on the desktop, the imports from Im
   Photo's photo and video pair by their content identifier the same way.
 - A pair shows the processed image (JPEG or HEIC) by default, with a RAW badge. The user can switch
   the asset to show the RAW and export either file.
+- The size and duration of an asset are those of the file it shows: of what a phone or another
+  program made of the original, once that is there, and of the RAW while that is chosen.
 - **Stacks** are separate exposures that belong together: bursts and exposure brackets. Each stays
   its own asset; the stack is shown as one with its key photo and opens to the rest. Bursts are
   stacked automatically from the burst id the camera writes, per library. The key photo is the
@@ -260,13 +262,13 @@ without the user unless no information can be lost.
    of their poster frame. Such matches are only suggested, in a review list.
    - Pairs, members of one stack or burst, shots the camera numbered apart, edits of one asset and
      assets a user already merged or dismissed together are never suggested.
-   - Merging keeps the best file: the shared library's over a personal copy, then most pixels, then
-     the original format (RAW, HEIC, AVIF, PNG, TIFF, MOV) over JPEG or MP4 over the rest, then more
-     metadata, the larger file, the earlier arrival. The user may pick another. The kept asset takes
-     over what the others add: favourite if any was, every album entry whose owner sees it, a
-     location and a caption or capture time it lacks, and a corrected location where its own is only
-     the file's. Differing captions or capture times must be picked in the review; the server
-     refuses the merge otherwise.
+   - Merging keeps the best original, whatever was cut from it since: the shared library's over a
+     personal copy, then most pixels, then the original format (RAW, HEIC, AVIF, PNG, TIFF, MOV)
+     over JPEG or MP4 over the rest, then more metadata, the larger file, the earlier arrival. The
+     user may pick another. The kept asset takes over what the others add: favourite if any was,
+     every album entry whose owner sees it, a location and a caption or capture time it lacks, and a
+     corrected location where its own is only the file's. Differing captions or capture times must
+     be picked in the review; the server refuses the merge otherwise.
    - The other assets go to the trash. Restoring them undoes the trashing, not the takeover: the
      kept asset keeps the caption, time, location and album entries it took over.
    - A merge names the assets the user reviewed and is refused when the group shows others by then.

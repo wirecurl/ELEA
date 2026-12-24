@@ -113,8 +113,8 @@ pub struct Refreshed {
 }
 
 /// Picks the asset's primary resource and takes the asset's fields from it, or from its first media resource while
-/// the primary one is missing. A corrected capture time stays. A new primary resource leaves the asset's place to be
-/// looked up again.
+/// the primary one is missing; size and duration are those of the resource it shows. A corrected capture time stays.
+/// A new primary resource leaves the asset's place to be looked up again.
 ///
 /// The primary resource is the asset's photo, else its video; among several, a processed photo before a RAW, then
 /// the earliest.
@@ -143,7 +143,7 @@ pub fn refresh(conn: &Connection, asset: Uuid) -> rusqlite::Result<Refreshed> {
     conn.execute(
         "UPDATE assets SET primary_resource_id = ?2, kind = coalesce(s.kind, assets.kind), \
          place_checked = assets.place_checked AND assets.primary_resource_id IS ?2, \
-         width = s.width, height = s.height, duration_ms = s.duration_ms, burst_id = s.burst_id, \
+         burst_id = s.burst_id, \
          camera_photo = coalesce(s.camera_report, s.camera_make IS NOT NULL OR s.camera_model IS NOT NULL), \
          seq = ?4 \
          FROM (SELECT * FROM resources WHERE id = ?3) AS s WHERE assets.id = ?1",
@@ -158,8 +158,22 @@ pub fn refresh(conn: &Connection, asset: Uuid) -> rusqlite::Result<Refreshed> {
             (&id, source),
         )?;
     }
+    measure(conn, asset)?;
     let new_burst = conn.query_row("SELECT burst_id FROM assets WHERE id = ?1", [&id], |row| row.get(0))?;
     Ok(Refreshed { library, old_burst, new_burst, visible: primary.is_some() })
+}
+
+/// Takes the size and duration of the asset from the resource it shows, as [`display_source`] chooses it.
+fn measure(conn: &Connection, asset: Uuid) -> rusqlite::Result<()> {
+    conn.execute(
+        &format!(
+            "UPDATE assets AS a SET (width, height, duration_ms) = \
+             (SELECT r.width, r.height, r.duration_ms FROM resources r WHERE r.asset_id = a.id \
+               ORDER BY r.metadata IS NULL, {SHOWN_FIRST} LIMIT 1) WHERE a.id = ?1"
+        ),
+        [asset.to_string()],
+    )?;
+    Ok(())
 }
 
 /// Marks the asset as changed.
@@ -278,7 +292,11 @@ pub fn set_display(conn: &Connection, assets: &[Uuid], display: AssetDisplay) ->
         AssetDisplay::Processed => "processed",
         AssetDisplay::Raw => "raw",
     };
-    set(conn, assets, "display", name)
+    let changed = set(conn, assets, "display", name)?;
+    for &asset in &changed {
+        measure(conn, asset)?;
+    }
+    Ok(changed)
 }
 
 /// Sets `column` of the assets where it differs, all at one sequence number, and returns those it changed.

@@ -1,6 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
+use axum::http::Method;
 use serde_json::json;
 use uuid::Uuid;
 
@@ -8,7 +9,7 @@ use super::corpus::{convert, photo, reencode, video};
 use super::run;
 use crate::api::{answer, command, invite, move_to, shared_with};
 use crate::error::Error;
-use crate::testing::{Session, TestApp};
+use crate::testing::{Session, TestApp, request};
 
 const TAKEN: &str = "-DateTimeOriginal=2024:05:01 12:00:00";
 const CAMERA: [&str; 5] = ["-OffsetTimeOriginal=+02:00", "-Make=Elea", "-Model=Test Camera", "-FNumber=4", "-ISO=100"];
@@ -139,6 +140,38 @@ async fn the_corpus_suggests_copies_and_never_bursts_brackets_neighbouring_shots
             .map(|group| group.into_iter().collect())
             .collect();
     assert_eq!(found, expected);
+}
+
+#[tokio::test]
+async fn a_crop_or_cut_made_on_a_phone_is_compared_as_shown_and_what_holds_the_original_is_kept() {
+    let app = TestApp::new();
+    let anna = app.sign_up("anna", false).await;
+    let (_, token) = app.device("anna").await;
+    let dir = tempfile::tempdir().expect("temporary directory");
+    let d = dir.path();
+    let picture = photo(d, "picture", 12, (0, 0), &[]);
+    let cropped = convert(d, &picture, "cropped.jpg[Q=90]", &["crop", "100", "20", "500", "700"]);
+    let sent = convert(d, &cropped, "sent.jpg[Q=60]", &["copy"]);
+    let clip = video(d, "clip", 13, 3.0, 20, 640);
+    let cut = reencode(d, &clip, "cut.mp4", &["-t", "1.5", "-c:v", "libx264"]);
+    let sent_cut = reencode(d, &cut, "sent-cut.mp4", &["-c:v", "libx264", "-crf", "35"]);
+    let edited = async |role: &str, original: &Path, edit_role: &str, edit: &Path| {
+        let asset = app.upload_from_app(&token, role, role, original).await;
+        assert_eq!(app.upload_from_app(&token, edit_role, role, edit).await, asset);
+        super::super::derive::run(app.state(), asset).await.expect("derive");
+        asset
+    };
+    let photos = [edited("photo", &picture, "fullSizePhoto", &cropped).await, add(&app, &anna, &sent).await];
+    let clips = [edited("video", &clip, "fullSizeVideo", &cut).await, add(&app, &anna, &sent_cut).await];
+
+    find(&app).await;
+
+    assert_eq!(groups(&app, "open").await, BTreeSet::from([set(photos), set(clips)]));
+    let page = app.send(request(Method::GET, "/api/duplicates").session(&anna).empty()).await.json();
+    let suggested = page["groups"].as_array().expect("groups");
+    for [whole, _] in [photos, clips] {
+        assert!(suggested.iter().any(|group| group["assets"][0]["id"] == json!(whole)), "{whole} comes first");
+    }
 }
 
 /// A visible image asset with a perceptual hash and thumbhash, for testing the grouping without media tools.

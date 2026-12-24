@@ -534,6 +534,52 @@ async fn lost_pictures_are_drawn_again_when_somebody_asks_for_them() {
 }
 
 #[tokio::test]
+async fn a_photo_cropped_on_a_phone_has_that_size_everywhere_and_can_be_cropped_further() {
+    let app = TestApp::new();
+    let anna = app.sign_up("anna", false).await;
+    let (_, token) = app.device("anna").await;
+    let dir = tempfile::tempdir().expect("temporary directory");
+    let original = quarters(dir.path(), 0);
+    let cropped = dir.path().join("cropped.jpg");
+    image::open(&original).expect("the photo").crop_imm(60, 20, 200, 100).save(&cropped).expect("a crop");
+    let asset = app.upload_from_app(&token, "photo", "L1/001", &original).await;
+    derive(&app, asset).await;
+    let album = album(&app, &anna, &[asset]).await;
+    let (_, link) = link(&app, &anna, album, &json!({})).await;
+    let everywhere = async || {
+        let bucket = get(&app, &anna, "/api/timeline/buckets?scope=all").await.json()[0].clone();
+        let month = format!("/api/timeline?scope=all&month={}", bucket["month"].as_str().expect("a month"));
+        let visited = app.send(request(Method::GET, &format!("/api/public/links/{link}/assets")).empty()).await.json();
+        let rows = [shown(&app, &anna, asset).await, synced(&app, &anna, asset).await, visited["assets"][0].clone()];
+        let sizes = rows.map(|row| (row["width"].clone(), row["height"].clone()));
+        assert!(sizes.iter().all(|size| *size == sizes[0]), "{sizes:?}");
+        let [(width, height), ..] = sizes;
+        let ratio = get(&app, &anna, &month).await.json()[0]["aspectRatio"].clone();
+        (width, height, ratio)
+    };
+    let size = |width: u32, height: u32| (json!(width), json!(height), json!(f64::from(width) / f64::from(height)));
+    assert_eq!(everywhere().await, size(320, 240));
+    let cursor = get(&app, &anna, "/api/sync").await.json()["cursor"].as_str().expect("a cursor").to_owned();
+
+    app.upload_from_app(&token, "fullSizePhoto", "L1/001", &cropped).await;
+
+    assert_eq!(everywhere().await, size(200, 100));
+    let changes = get(&app, &anna, &format!("/api/sync?after={cursor}")).await.json();
+    assert_eq!(changes["assets"][0]["width"], 200, "clients that were up to date hear of it");
+    derive(&app, asset).await;
+    assert_eq!(thumbnail(&app, &anna, asset).await.0, (200, 100));
+
+    applied(&app, &anna, &set(asset, &edit(0, (0.0, 0.0, 0.5, 1.0)))).await;
+    assert_eq!(everywhere().await, size(200, 100), "until the edit is drawn");
+    draw(&app, asset).await;
+    assert_eq!(everywhere().await, size(100, 100));
+    assert_eq!(thumbnail(&app, &anna, asset).await.0, (100, 100));
+
+    applied(&app, &anna, &json!({ "type": "resetPhotoEdit", "assetIds": [asset] })).await;
+    assert_eq!(everywhere().await, size(200, 100), "back to the crop of the phone");
+}
+
+#[tokio::test]
 async fn a_visitor_of_a_link_never_gets_what_an_edit_took_away() {
     let app = TestApp::new();
     let anna = app.sign_up("anna", false).await;

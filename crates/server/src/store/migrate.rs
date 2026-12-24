@@ -62,6 +62,7 @@ pub(super) const MIGRATIONS: &[Migration] = &[
     migration!("0036_guest_files"),
     migration!("0037_search_words"),
     migration!("0038_german_places"),
+    migration!("0039_shown_size"),
 ];
 
 /// Brings the schema to `target` (at most `migrations.len()`), up or down one migration at a time.
@@ -710,6 +711,138 @@ mod tests {
 
         migrate_to(&mut conn, MIGRATIONS, after - 1).expect("down");
         assert_eq!(rows(&conn, after - 1), before);
+    }
+
+    /// Assets with files of other sizes than the primary one, whose size they have.
+    fn assets_edited_elsewhere(conn: &Connection) {
+        // Per asset: what it shows, then per file its role, whether it was read, whether it is a RAW, and its size.
+        type File = (&'static str, bool, bool, [Option<i64>; 3]);
+        const PHOTO: File = ("photo", true, false, [Some(40), Some(30), None]);
+        const RAW: File = ("alternate_photo", true, true, [Some(60), Some(45), None]);
+        const ASSETS: [(&str, &str, &str, &[File]); 8] = [
+            ("plain", "image", "processed", &[PHOTO, RAW]),
+            ("cropped", "image", "processed", &[PHOTO, ("full_size_photo", true, false, [Some(20), Some(20), None])]),
+            (
+                "twice",
+                "image",
+                "processed",
+                &[
+                    ("full_size_photo", true, false, [Some(20), Some(20), None]),
+                    ("full_size_photo", true, false, [Some(10), Some(30), None]),
+                    PHOTO,
+                ],
+            ),
+            ("unread", "image", "processed", &[PHOTO, ("full_size_photo", false, false, [None, None, None])]),
+            ("raw", "image", "raw", &[PHOTO, RAW, ("full_size_photo", true, false, [Some(20), Some(20), None])]),
+            (
+                "live",
+                "image",
+                "processed",
+                &[PHOTO, ("full_size_paired_video", true, false, [Some(8), Some(6), Some(2000)])],
+            ),
+            (
+                "trimmed",
+                "video",
+                "processed",
+                &[
+                    ("video", true, false, [Some(40), Some(30), Some(9000)]),
+                    ("full_size_video", true, false, [Some(30), Some(30), Some(2500)]),
+                ],
+            ),
+            ("hidden", "image", "processed", &[("full_size_photo", true, false, [Some(20), Some(20), None])]),
+        ];
+        conn.execute_batch(
+            "INSERT INTO users (id, username, name, password_hash, is_admin, created_at, seq) \
+               VALUES ('u', 'anna', 'Anna', 'x', 1, 0, 1); \
+             INSERT INTO libraries (id, kind, owner_id, created_at, seq) VALUES ('l', 'personal', 'u', 0, 1); \
+             UPDATE sequence SET value = 9;",
+        )
+        .expect("a library");
+        let mut blob = 0;
+        for (asset, kind, display, files) in ASSETS {
+            conn.execute(
+                "INSERT INTO assets (id, library_id, contributor_id, kind, display, camera_photo, created_at, seq) \
+                 VALUES (?1, 'l', 'u', ?2, ?3, 0, 0, 5)",
+                (asset, kind, display),
+            )
+            .expect("an asset");
+            conn.execute(
+                "INSERT INTO duplicate_checks (asset_id, phash, library_id, checked_at) VALUES (?1, 0, 'l', 0)",
+                [asset],
+            )
+            .expect("checked");
+            for &(role, is_read, is_raw, [width, height, duration]) in files {
+                blob += 1;
+                let id = format!("{blob:03}");
+                let sha256 = format!("{blob:064}");
+                conn.execute("INSERT INTO blobs (sha256, size, created_at) VALUES (?1, 1, 0)", [&sha256])
+                    .expect("a blob");
+                conn.execute(
+                    "INSERT INTO resources (id, asset_id, blob_sha256, role, kind, metadata, metadata_version, \
+                       camera_raw, width, height, duration_ms, created_at) \
+                     VALUES (?1, ?2, ?3, ?4, iif(?5, iif(?4 LIKE '%video', 'video', 'image'), NULL), \
+                       iif(?5, '{}', NULL), iif(?5, 1, NULL), ?6, ?7, ?8, ?9, 0)",
+                    (&id, asset, &sha256, role, is_read, is_raw, width, height, duration),
+                )
+                .expect("a file");
+                if matches!(role, "photo" | "video") {
+                    conn.execute(
+                        "UPDATE assets SET primary_resource_id = ?1, width = ?2, height = ?3, duration_ms = ?4 \
+                         WHERE id = ?5",
+                        (&id, width, height, duration, asset),
+                    )
+                    .expect("the primary file");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn assets_get_the_size_of_the_file_they_show_and_only_the_changed_ones_are_told() {
+        let after =
+            MIGRATIONS.iter().position(|migration| migration.name.ends_with("_shown_size")).expect("listed") + 1;
+        let mut conn = database_at(after - 1);
+        assets_edited_elsewhere(&conn);
+        let sizes = |conn: &Connection| -> Vec<String> {
+            let mut statement = conn
+                .prepare(
+                    "SELECT concat_ws(' ', id, width, height, duration_ms, 'seq', seq, \
+                       iif(EXISTS (SELECT 1 FROM duplicate_checks c WHERE c.asset_id = a.id), 'checked', NULL)) \
+                     FROM assets a ORDER BY rowid",
+                )
+                .expect("prepare");
+            statement.query_map([], |row| row.get(0)).expect("query").collect::<Result<_, _>>().expect("sizes")
+        };
+
+        migrate_to(&mut conn, MIGRATIONS, after).expect("up");
+        assert_eq!(
+            sizes(&conn),
+            [
+                "plain 40 30 seq 5 checked",
+                "cropped 20 20 seq 10",
+                "twice 10 30 seq 10",
+                "unread 40 30 seq 5 checked",
+                "raw 60 45 seq 10",
+                "live 40 30 seq 5 checked",
+                "trimmed 30 30 2500 seq 10",
+                "hidden seq 5 checked",
+            ]
+        );
+
+        migrate_to(&mut conn, MIGRATIONS, after - 1).expect("down");
+        assert_eq!(
+            sizes(&conn),
+            [
+                "plain 40 30 seq 5 checked",
+                "cropped 40 30 seq 11",
+                "twice 40 30 seq 11",
+                "unread 40 30 seq 5 checked",
+                "raw 40 30 seq 11",
+                "live 40 30 seq 5 checked",
+                "trimmed 40 30 9000 seq 11",
+                "hidden seq 5 checked",
+            ]
+        );
     }
 
     #[test]

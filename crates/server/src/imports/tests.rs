@@ -450,6 +450,14 @@ fn picture(seed: u32, tags: &[&str]) -> Vec<u8> {
     std::fs::read(path).expect("the picture")
 }
 
+/// A picture cropped to a third of its width.
+fn upright(seed: u32) -> Vec<u8> {
+    let cropped = image::load_from_memory(&picture(seed, &[])).expect("the picture").crop_imm(0, 0, 100, 240);
+    let mut bytes = std::io::Cursor::new(Vec::new());
+    cropped.write_to(&mut bytes, image::ImageFormat::Jpeg).expect("a crop");
+    bytes.into_inner()
+}
+
 fn clip() -> Vec<u8> {
     let dir = tempfile::tempdir().expect("a directory");
     std::fs::read(fixtures::video(dir.path(), "clip.mp4")).expect("the video")
@@ -518,7 +526,7 @@ fn family() -> Family {
     let parts = [
         vec![
             file(&format!("{year}/Strand.jpg"), beach.clone()),
-            file(&format!("{year}/Strand-bearbeitet.jpg"), picture(11, &[])),
+            file(&format!("{year}/Strand-bearbeitet.jpg"), upright(11)),
             file(&format!("{year}/Datum.jpg"), dated),
             file(&format!("{year}/Live.HEIC"), live),
             file("Urlaub/Metadaten.json", album("Urlaub am Meer")),
@@ -570,7 +578,7 @@ async fn preview_family(app: &TestApp, session: &Session, family: &Family) -> Va
 const ASSETS: &str = "SELECT p.original_filename || '|' || coalesce(a.caption, '') || '|' || a.favourite || a.archived \
      || '|' || coalesce(strftime('%Y-%m-%dT%H:%M', a.captured_local, 'unixepoch'), '') || coalesce(a.captured_offset, '') || '|' \
      || coalesce(a.latitude, '') || '|' || (SELECT group_concat(role, ' ') FROM (SELECT role FROM resources \
-       WHERE asset_id = a.id ORDER BY role)) \
+       WHERE asset_id = a.id ORDER BY role)) || '|' || a.width || 'x' || a.height \
      FROM assets a JOIN resources p ON p.id = a.primary_resource_id ORDER BY 1";
 const ALBUMS: &str = "SELECT l.name || ': ' || (SELECT group_concat(name, ' ') FROM (SELECT p.original_filename AS name \
        FROM album_assets e JOIN assets a ON a.id = e.asset_id JOIN resources p ON p.id = a.primary_resource_id \
@@ -592,9 +600,9 @@ async fn a_takeout_comes_in_with_everything_google_knew() {
         rows(&app, ASSETS).await,
         [
             // The file knows better, and Google's other day is told.
-            "Datum.jpg||01|2019-07-01T14:007200||photo",
-            "Live.HEIC||00|2019-07-01T01:013600|51.5|paired_video photo",
-            "Strand.jpg|Am Strand|10|2019-07-02T00:307200|54.4|full_size_photo photo",
+            "Datum.jpg||01|2019-07-01T14:007200||photo|320x240",
+            "Live.HEIC||00|2019-07-01T01:013600|51.5|paired_video photo|320x240",
+            "Strand.jpg|Am Strand|10|2019-07-02T00:307200|54.4|full_size_photo photo|100x240",
         ]
     );
     assert_eq!(rows(&app, ALBUMS).await, ["Urlaub am Meer: Live.HEIC", "Urlaub am Meer: Strand.jpg"]);
@@ -705,8 +713,8 @@ async fn a_part_that_comes_later_completes_what_the_first_ones_brought() {
     assert_eq!(progress(&done), expected);
     let assets = rows(&app, ASSETS).await;
     assert_eq!(assets.len(), 4);
-    assert_eq!(assets[1], "Live.HEIC||00|2019-07-01T01:013600|51.5|paired_video photo");
-    assert_eq!(assets[3], "Strand.jpg|Am Strand|10|2019-07-02T00:307200|54.4|photo");
+    assert_eq!(assets[1], "Live.HEIC||00|2019-07-01T01:013600|51.5|paired_video photo|320x240");
+    assert_eq!(assets[3], "Strand.jpg|Am Strand|10|2019-07-02T00:307200|54.4|photo|320x240");
     assert_eq!(rows(&app, ALBUMS).await, ["Urlaub am Meer: Live.HEIC", "Urlaub am Meer: Strand.jpg"]);
 }
 
