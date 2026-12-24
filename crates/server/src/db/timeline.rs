@@ -11,8 +11,8 @@ use std::collections::{HashMap, HashSet};
 use base64ct::{Base64, Encoding};
 use elea_media::MediaKind;
 use elea_protocol::{
-    AssetKind, MonthPlaces, PlaceSummary, StackAssets, TimelineAsset, TimelineBucket, TimelineOrder, TimelineScope,
-    TimelineStack, TimelineView,
+    AssetKind, MonthPlaces, PlaceSummary, StackAssets, TimelineAsset, TimelineBucket, TimelineOrder, TimelinePosition,
+    TimelineScope, TimelineStack, TimelineView,
 };
 use rusqlite::{Connection, OptionalExtension, Row, named_params};
 use time::{Date, Month, OffsetDateTime, PrimitiveDateTime};
@@ -332,27 +332,24 @@ fn places_sql(everywhere: &Filter) -> String {
     )
 }
 
-/// The assets of one month, newest first.
+/// The part of a month's list to read: `limit` assets from the one at `offset`, or all from there.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Part {
+    pub offset: u32,
+    pub limit: Option<u32>,
+}
+
+/// The assets of one month, or a part of them, newest first.
 pub fn month(
     conn: &Connection,
     libraries: Libraries,
     filter: &Filter,
     order: TimelineOrder,
-    (year, month): (i32, Month),
+    month: (i32, Month),
+    part: Part,
 ) -> rusqlite::Result<Vec<TimelineAsset>> {
-    let from = Date::from_calendar_date(year, month, 1)
-        .map_err(|error| rusqlite::Error::ToSqlConversionFailure(error.into()))?
-        .midnight()
-        .assume_utc()
-        .unix_timestamp();
-    let to = from + i64::from(month.length(year)) * 86_400;
-    let (placed, newest_first) = placing(order);
-    let sql = format!(
-        "SELECT {columns} FROM assets a WHERE {placed} >= :from AND {placed} < :to AND {shown} \
-         ORDER BY {newest_first}",
-        columns = columns(filter),
-        shown = shown(filter),
-    );
+    let (from, to) = span(month)?;
+    let sql = format!("{} LIMIT :limit OFFSET :offset", month_sql(&columns(filter), filter, order));
     let mut statement = conn.prepare(&sql)?;
     statement
         .query_map(
@@ -363,10 +360,87 @@ pub fn month(
                 ":people": filter.people()?,
                 ":from": from,
                 ":to": to,
+                // SQLite reads a negative limit as none.
+                ":limit": part.limit.map_or(-1, i64::from),
+                ":offset": part.offset,
             },
             timeline_asset,
         )?
         .collect()
+}
+
+/// Lists `columns` of the assets a month shows, from `:from` to before `:to`, newest first.
+fn month_sql(columns: &str, filter: &Filter, order: TimelineOrder) -> String {
+    let (placed, newest_first) = placing(order);
+    format!(
+        "SELECT {columns} FROM assets a WHERE {placed} >= :from AND {placed} < :to AND {shown} \
+         ORDER BY {newest_first}",
+        shown = shown(filter),
+    )
+}
+
+/// The first second of a month and that of the next one.
+fn span((year, month): (i32, Month)) -> rusqlite::Result<(i64, i64)> {
+    let from = Date::from_calendar_date(year, month, 1)
+        .map_err(|error| rusqlite::Error::ToSqlConversionFailure(error.into()))?
+        .midnight()
+        .assume_utc()
+        .unix_timestamp();
+    Ok((from, from + i64::from(month.length(year)) * 86_400))
+}
+
+/// Where the timeline shows `asset`, or the asset its stack is shown as; `None` when it shows neither.
+pub fn position(
+    conn: &Connection,
+    libraries: Libraries,
+    filter: &Filter,
+    order: TimelineOrder,
+    asset: Uuid,
+) -> rusqlite::Result<Option<TimelinePosition>> {
+    let (placed, _) = placing(order);
+    let sql = format!(
+        "SELECT a.id, {placed} FROM assets a \
+         WHERE (a.id = :asset OR a.stack_id = (SELECT stack_id FROM assets WHERE id = :asset)) AND {shown}",
+        shown = shown(filter),
+    );
+    let found = conn
+        .query_row(
+            &sql,
+            named_params! {
+                ":personal": libraries.personal(),
+                ":shared": libraries.shared(),
+                ":place": filter.place,
+                ":people": filter.people()?,
+                ":asset": asset.to_string(),
+            },
+            |row| Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?)),
+        )
+        .optional()?;
+    let Some((id, seconds)) = found else {
+        return Ok(None);
+    };
+    let date = OffsetDateTime::from_unix_timestamp(seconds)
+        .map_err(|_| rusqlite::Error::IntegralValueOutOfRange(1, seconds))?
+        .date();
+    let (from, to) = span((date.year(), date.month()))?;
+    let mut statement = conn.prepare(&month_sql("a.id", filter, order))?;
+    let mut rows = statement.query(named_params! {
+        ":personal": libraries.personal(),
+        ":shared": libraries.shared(),
+        ":place": filter.place,
+        ":people": filter.people()?,
+        ":from": from,
+        ":to": to,
+    })?;
+    let mut index = 0;
+    while let Some(row) = rows.next()? {
+        if row.get_ref(0)?.as_str()? == id {
+            let month = format!("{:04}-{:02}", date.year(), u8::from(date.month()));
+            return Ok(Some(TimelinePosition { month, index }));
+        }
+        index += 1;
+    }
+    Ok(None)
 }
 
 /// A stack's assets the timeline would show with `filter`, earliest first; `None` when it shows none of them.

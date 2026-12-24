@@ -1,6 +1,8 @@
+use std::num::NonZeroU32;
+
 use axum::extract::State;
 use elea_protocol::{
-    ErrorBody, StackAssets, TimelineAsset, TimelineBucket, TimelineOrder, TimelineScope, TimelineView,
+    ErrorBody, StackAssets, TimelineAsset, TimelineBucket, TimelineOrder, TimelinePosition, TimelineScope, TimelineView,
 };
 use serde::Deserialize;
 use time::Month;
@@ -9,7 +11,7 @@ use uuid::Uuid;
 
 use crate::auth::Auth;
 use crate::db;
-use crate::db::timeline::{Filter, Libraries};
+use crate::db::timeline::{Filter, Libraries, Part};
 use crate::error::Error;
 use crate::extract::{Path, Query};
 use crate::state::AppState;
@@ -73,6 +75,13 @@ pub(super) struct MonthQuery {
     order: TimelineOrder,
     /// `YYYY-MM`.
     month: String,
+    /// How many of the month's assets to skip, for a client that reads a large month in parts.
+    #[serde(default)]
+    #[param(required = false)]
+    offset: u32,
+    /// The most assets to list, at least 1; all when left out.
+    #[param(value_type = Option<u32>, minimum = 1)]
+    limit: Option<NonZeroU32>,
 }
 
 #[utoipa::path(
@@ -112,7 +121,7 @@ pub(super) async fn buckets(
     security(("session" = []), ("device" = [])),
     params(MonthQuery),
     responses(
-        (status = OK, description = "The assets of the month in the scope and view, newest first", body = [TimelineAsset]),
+        (status = OK, description = "The assets of the month in the scope and view, or the part asked for, newest first", body = [TimelineAsset]),
         (status = BAD_REQUEST, description = "`invalid_request`", body = ErrorBody),
         (status = UNAUTHORIZED, description = "`unauthenticated`", body = ErrorBody),
     )
@@ -123,15 +132,47 @@ pub(super) async fn month(
     Query(query): Query<MonthQuery>,
 ) -> Result<axum::Json<Vec<TimelineAsset>>, Error> {
     let month = parse_month(&query.month).ok_or_else(|| Error::invalid_request("month is YYYY-MM"))?;
+    let part = Part { offset: query.offset, limit: query.limit.map(NonZeroU32::get) };
     let assets = state
         .store()
         .read(move |conn| {
             let libraries = Libraries::of(conn, auth.user, query.scope)?;
             let filter = Filter::view(query.view, query.place, query.person);
-            Ok::<_, Error>(db::timeline::month(conn, libraries, &filter, query.order, month)?)
+            Ok::<_, Error>(db::timeline::month(conn, libraries, &filter, query.order, month, part)?)
         })
         .await?;
     Ok(axum::Json(assets))
+}
+
+#[utoipa::path(
+    get,
+    operation_id = "timeline_position",
+    path = "/api/timeline/positions/{id}",
+    tag = "timeline",
+    security(("session" = []), ("device" = [])),
+    params(("id" = Uuid, Path, description = "The asset"), BucketsQuery),
+    responses(
+        (status = OK, description = "Where the timeline shows the asset, or the one its stack is shown as", body = TimelinePosition),
+        (status = BAD_REQUEST, description = "`invalid_request`", body = ErrorBody),
+        (status = UNAUTHORIZED, description = "`unauthenticated`", body = ErrorBody),
+        (status = NOT_FOUND, description = "`asset_not_found` when the scope and view show neither", body = ErrorBody),
+    )
+)]
+pub(super) async fn position(
+    State(state): State<AppState>,
+    auth: Auth,
+    Path(id): Path<Uuid>,
+    Query(query): Query<BucketsQuery>,
+) -> Result<axum::Json<TimelinePosition>, Error> {
+    let position = state
+        .store()
+        .read(move |conn| {
+            let libraries = Libraries::of(conn, auth.user, query.scope)?;
+            let filter = Filter::view(query.view, query.place, query.person);
+            Ok::<_, Error>(db::timeline::position(conn, libraries, &filter, query.order, id)?)
+        })
+        .await?;
+    position.map(axum::Json).ok_or_else(|| Error::not_found("asset_not_found"))
 }
 
 #[utoipa::path(
@@ -332,6 +373,87 @@ pub(super) mod tests {
             get(&app, &anna, "/api/timeline/buckets?scope=all&order=captured").await,
             get(&app, &anna, "/api/timeline/buckets?scope=all").await
         );
+    }
+
+    #[tokio::test]
+    async fn a_large_month_is_read_in_parts() {
+        let app = TestApp::new();
+        let anna = app.sign_up("anna", false).await;
+        let mut added = Vec::new();
+        // All arrive in the same second, as in an import; only one of them was taken in the month they arrived in.
+        for blob in 1..=5 {
+            added.push(add(&app, &anna, "personal", blob, (blob == 1).then_some(MAY + 40 * DAY)).await);
+        }
+        added.reverse();
+
+        for month in ["month=2024-06&order=added", "month=2024-06"] {
+            let whole = format!("/api/timeline?scope=all&{month}");
+            assert_eq!(ids_in(&app, &anna, &whole).await, added);
+            for (part, expected) in [
+                ("&limit=2", &added[..2]),
+                ("&offset=2&limit=2", &added[2..4]),
+                ("&offset=4&limit=2", &added[4..]),
+                ("&offset=3", &added[3..]),
+                ("&offset=5&limit=2", &[]),
+            ] {
+                assert_eq!(ids_in(&app, &anna, &format!("{whole}{part}")).await, expected, "{part}");
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn tells_where_it_shows_an_asset() {
+        let app = TestApp::new();
+        let anna = app.sign_up("anna", false).await;
+        let ben = app.sign_up("ben", false).await;
+        let first = add(&app, &anna, "personal", 1, Some(MAY)).await;
+        let burst = add(&app, &anna, "personal", 2, Some(MAY + 1)).await;
+        let key = add(&app, &anna, "personal", 3, Some(MAY + 40 * DAY)).await;
+        let last = add(&app, &anna, "personal", 4, Some(MAY + 2)).await;
+        let archived = add(&app, &anna, "personal", 5, Some(MAY + 3)).await;
+        let bens = add(&app, &ben, "personal", 6, Some(MAY)).await;
+        shared_with(&app, &anna, &[&ben]).await;
+        let shared = add(&app, &ben, "shared", 7, Some(MAY + 4)).await;
+        stack(&app, &[burst, key], key).await;
+        set(&app, "UPDATE assets SET favourite = 1 WHERE id = ?1", first).await;
+        set(&app, "UPDATE assets SET archived = 1 WHERE id = ?1", archived).await;
+        let position = |asset: Uuid, more: &str| format!("/api/timeline/positions/{asset}?scope=all{more}");
+
+        for (asset, more, month, index) in [
+            (shared, "", "2024-05", 0),
+            (last, "", "2024-05", 1),
+            (first, "", "2024-05", 2),
+            (first, "&view=favourites", "2024-05", 0),
+            (key, "", "2024-06", 0),
+            // Shown as the key photo of its stack, which is of another month.
+            (burst, "", "2024-06", 0),
+            (archived, "&view=archive", "2024-05", 0),
+            (first, "&order=added", "2024-06", 3),
+        ] {
+            assert_eq!(
+                get(&app, &anna, &position(asset, more)).await,
+                json!({ "month": month, "index": index }),
+                "{asset} {more}"
+            );
+        }
+        assert_eq!(
+            get(&app, &ben, &format!("/api/timeline/positions/{shared}?scope=shared")).await,
+            json!({ "month": "2024-05", "index": 0 })
+        );
+        for (asset, more) in [
+            (archived, ""),
+            (first, "&view=archive"),
+            (last, "&view=favourites"),
+            (first, "&place=1"),
+            (first, "&person=01890a5d-ac96-774b-bcce-b302099a8059"),
+            (bens, ""),
+            (Uuid::now_v7(), ""),
+        ] {
+            let response = app.send(request(Method::GET, &position(asset, more)).session(&anna).empty()).await;
+            assert_eq!((response.status, response.error()), (StatusCode::NOT_FOUND, "asset_not_found".to_owned()));
+        }
+        let signed_out = app.send(request(Method::GET, &position(first, "")).empty()).await;
+        assert_eq!(signed_out.status, StatusCode::UNAUTHORIZED);
     }
 
     #[tokio::test]
@@ -662,6 +784,8 @@ pub(super) mod tests {
             "/api/timeline?scope=all&month=%2B024-05",
             "/api/timeline?scope=all&month=2024-05&place=Basel",
             "/api/timeline?scope=all&month=2024-05&place=-1",
+            "/api/timeline?scope=all&month=2024-05&limit=0",
+            "/api/timeline?scope=all&month=2024-05&offset=-1",
             "/api/timeline/buckets?scope=all&place=4294967296",
         ] {
             let response = app.send(request(Method::GET, uri).session(&anna).empty()).await;

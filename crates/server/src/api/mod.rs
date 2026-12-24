@@ -233,6 +233,7 @@ fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(assets::preview))
         .routes(routes!(timeline::buckets))
         .routes(routes!(timeline::month))
+        .routes(routes!(timeline::position))
         .routes(routes!(timeline::stack))
         .routes(routes!(memories::list))
         .routes(routes!(memories::assets))

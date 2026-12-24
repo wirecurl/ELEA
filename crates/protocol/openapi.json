@@ -14059,11 +14059,33 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "description": "How many of the month's assets to skip, for a client that reads a large month in parts.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "The most assets to list, at least 1; all when left out.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 1
+            }
           }
         ],
         "responses": {
           "200": {
-            "description": "The assets of the month in the scope and view, newest first",
+            "description": "The assets of the month in the scope and view, or the part asked for, newest first",
             "content": {
               "application/json": {
                 "schema": {
@@ -14187,6 +14209,123 @@
           },
           "401": {
             "description": "`unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "device": []
+          }
+        ]
+      }
+    },
+    "/api/timeline/positions/{id}": {
+      "get": {
+        "tags": [
+          "timeline"
+        ],
+        "operationId": "timeline_position",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The asset",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "scope",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/TimelineScope"
+            }
+          },
+          {
+            "name": "view",
+            "in": "query",
+            "description": "`library` when left out.",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/TimelineView"
+            }
+          },
+          {
+            "name": "place",
+            "in": "query",
+            "description": "Only the assets taken at the place with this id.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "person",
+            "in": "query",
+            "description": "Only the assets that show the person with this id.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "order",
+            "in": "query",
+            "description": "`captured` when left out.",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/TimelineOrder"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Where the timeline shows the asset, or the one its stack is shown as",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TimelinePosition"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_request`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`asset_not_found` when the scope and view show neither",
             "content": {
               "application/json": {
                 "schema": {
@@ -25236,6 +25375,26 @@
           "captured",
           "added"
         ]
+      },
+      "TimelinePosition": {
+        "type": "object",
+        "description": "Where a timeline view shows an asset.",
+        "required": [
+          "month",
+          "index"
+        ],
+        "properties": {
+          "index": {
+            "type": "integer",
+            "format": "int32",
+            "description": "How many assets the month lists before it.",
+            "minimum": 0
+          },
+          "month": {
+            "type": "string",
+            "description": "The month as [`TimelineBucket`] names it."
+          }
+        }
       },
       "TimelineScope": {
         "type": "string",

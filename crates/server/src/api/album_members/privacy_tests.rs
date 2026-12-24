@@ -195,10 +195,11 @@ enum Route {
 
 fn route(house: &House, path: &str) -> Route {
     let guess = Uuid::now_v7();
-    let of_asset = |tail: &str| Route::ById {
-        real: [house.inside, house.outside].map(|id| format!("/api/assets/{id}{tail}")).to_vec(),
-        guessed: format!("/api/assets/{guess}{tail}"),
+    let of_either = |uri: &dyn Fn(Uuid) -> String| Route::ById {
+        real: [house.inside, house.outside].map(uri).to_vec(),
+        guessed: uri(guess),
     };
+    let of_asset = |tail: &str| of_either(&|id| format!("/api/assets/{id}{tail}"));
     let one = |uri: &dyn Fn(String) -> String, real: String| Route::ById {
         real: vec![uri(real)],
         guessed: uri(guess.to_string()),
@@ -228,6 +229,7 @@ fn route(house: &House, path: &str) -> Route {
         "/api/timeline/stacks/{id}" => {
             one(&|id| format!("/api/timeline/stacks/{id}?scope=all"), house.stack.to_string())
         }
+        "/api/timeline/positions/{id}" => of_either(&|id| format!("/api/timeline/positions/{id}?scope=all")),
         "/api/imports/{id}" => one(&|id| format!("/api/imports/{id}"), house.import.clone()),
         "/api/imports/{id}/files" => one(&|id| format!("/api/imports/{id}/files"), house.import.clone()),
         "/api/imports/{id}/report" => one(&|id| format!("/api/imports/{id}/report"), house.import.clone()),

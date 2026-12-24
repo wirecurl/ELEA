@@ -2320,6 +2320,16 @@ pub struct AssetTextWord {
     pub found: bool,
 }
 
+/// Where a timeline view shows an asset.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct TimelinePosition {
+    /// The month as [`TimelineBucket`] names it.
+    pub month: String,
+    /// How many assets the month lists before it.
+    pub index: u32,
+}
+
 /// A stack's assets as a timeline view shows them.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]

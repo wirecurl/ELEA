@@ -2420,6 +2420,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/timeline/positions/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["timeline_position"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/timeline/stacks/{id}": {
         parameters: {
             query?: never;
@@ -6230,6 +6246,16 @@ export interface components {
          * @enum {string}
          */
         TimelineOrder: "captured" | "added";
+        /** @description Where a timeline view shows an asset. */
+        TimelinePosition: {
+            /**
+             * Format: int32
+             * @description How many assets the month lists before it.
+             */
+            index: number;
+            /** @description The month as [`TimelineBucket`] names it. */
+            month: string;
+        };
         /**
          * @description Which of the user's libraries a timeline shows.
          * @enum {string}
@@ -6768,6 +6794,7 @@ export type TextRecognitionUpdate = components['schemas']['TextRecognitionUpdate
 export type TimelineAsset = components['schemas']['TimelineAsset'];
 export type TimelineBucket = components['schemas']['TimelineBucket'];
 export type TimelineOrder = components['schemas']['TimelineOrder'];
+export type TimelinePosition = components['schemas']['TimelinePosition'];
 export type TimelineScope = components['schemas']['TimelineScope'];
 export type TimelineStack = components['schemas']['TimelineStack'];
 export type TimelineView = components['schemas']['TimelineView'];
@@ -17256,6 +17283,10 @@ export interface operations {
                 order?: components["schemas"]["TimelineOrder"];
                 /** @description `YYYY-MM`. */
                 month: string;
+                /** @description How many of the month's assets to skip, for a client that reads a large month in parts. */
+                offset?: number;
+                /** @description The most assets to list, at least 1; all when left out. */
+                limit?: number;
             };
             header?: never;
             path?: never;
@@ -17263,7 +17294,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The assets of the month in the scope and view, newest first */
+            /** @description The assets of the month in the scope and view, or the part asked for, newest first */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -17331,6 +17362,66 @@ export interface operations {
             };
             /** @description `unauthenticated` */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    timeline_position: {
+        parameters: {
+            query: {
+                scope: components["schemas"]["TimelineScope"];
+                /** @description `library` when left out. */
+                view?: components["schemas"]["TimelineView"];
+                /** @description Only the assets taken at the place with this id. */
+                place?: number;
+                /** @description Only the assets that show the person with this id. */
+                person?: string;
+                /** @description `captured` when left out. */
+                order?: components["schemas"]["TimelineOrder"];
+            };
+            header?: never;
+            path: {
+                /** @description The asset */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Where the timeline shows the asset, or the one its stack is shown as */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TimelinePosition"];
+                };
+            };
+            /** @description `invalid_request` */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `unauthenticated` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `asset_not_found` when the scope and view show neither */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };
