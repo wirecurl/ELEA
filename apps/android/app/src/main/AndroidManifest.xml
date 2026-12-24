@@ -7,6 +7,9 @@
     <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
     <!-- Keeps the app running while the person signs in in the browser. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <!-- Tells of the day's memories if the person wants that, also after the phone was off. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
     <!-- No backup by the system: it would copy the sign-in of this device to another one. -->
     <application
@@ -59,6 +62,15 @@
                 <data android:scheme="${applicationId}" />
             </intent-filter>
         </activity>
+        <receiver
+            android:name=".memories.MemoryReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.TIME_SET" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+            </intent-filter>
+        </receiver>
         <service
             android:name=".session.SignInService"
             android:exported="false"

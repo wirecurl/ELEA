@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="memories">Memories</string>
+    <string name="memory_notification_public">This day in earlier years</string>
+    <plurals name="memory_notification_more">
+        <item quantity="one">%1$s more year</item>
+        <item quantity="other">%1$s more years</item>
+    </plurals>
+    <string name="reminder_offer">Get a notification on days with memories?</string>
+    <string name="reminder_accept">Turn on</string>
+    <string name="reminder_decline">No, thanks</string>
+    <string name="reminder_title">Notify me of memories</string>
+    <string name="reminder_summary">Once a day, when there are photos from this day in earlier years</string>
+    <string name="reminder_time">Time of day</string>
+    <string name="reminder_time_summary">From %1$s. Android may deliver it up to an hour later.</string>
+    <string name="reminder_blocked">Android is blocking this notification</string>
+    <string name="reminder_blocked_summary">It isn’t shown until you allow it in Android’s settings.</string>
+</resources>

@@ -34,6 +34,7 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
 import elea.android.EleaApp
 import elea.android.R
+import elea.android.memories.LocalReminders
 import elea.android.session.rememberLocalNetworkAccess
 import elea.android.ui.albums.AlbumLinksPage
 import elea.android.ui.albums.AlbumMembersPage
@@ -84,12 +85,17 @@ import elea.media.mediaChanges
 import elea.store.Library
 import elea.store.TimelineView
 import elea.store.networks
+import kotlinx.coroutines.channels.ReceiveChannel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 
-/** Shows the library to who is signed in and the sign-in to everyone else. */
+/** Shows the library, and in it the [openings], to who is signed in and the sign-in to everyone else. */
 @Composable
-fun AppRoot(app: EleaApp) {
+fun AppRoot(
+    app: EleaApp,
+    openings: ReceiveChannel<MemoryRoute>,
+) {
     val session by app.session.state.collectAsStateWithLifecycle()
     GlassGround {
         Surface(color = MaterialTheme.colorScheme.background) {
@@ -115,7 +121,7 @@ fun AppRoot(app: EleaApp) {
 
                     is SessionState.Expired -> SignInFlow(app, state)
 
-                    is SessionState.SignedIn -> WithLibrary(app, state) { SignedInApp(app, state, it) }
+                    is SessionState.SignedIn -> WithLibrary(app, state) { SignedInApp(app, state, it, openings) }
                 }
             }
         }
@@ -158,11 +164,18 @@ private fun SignedInApp(
     app: EleaApp,
     account: SessionState.SignedIn,
     library: Library,
+    openings: ReceiveChannel<MemoryRoute>,
 ) {
     val controller = rememberNavController()
     val nav = remember(controller) { Nav(controller) }
     val entry by controller.currentBackStackEntryAsState()
     val current = Tab.entries.firstOrNull { entry?.destination?.hasRoute(it.route::class) == true }
+
+    LaunchedEffect(nav, openings) {
+        // There is nothing to open a page above before the first one is there.
+        controller.currentBackStackEntryFlow.first()
+        for (memory in openings) nav.openMemory(memory)
+    }
 
     // The name of the server may have come to lead to the local network since the sign-in.
     val localNetwork = rememberLocalNetworkAccess()
@@ -209,6 +222,7 @@ private fun SignedInApp(
             LocalBackup provides app.backup,
             LocalFaces provides faces,
             LocalOpenPerson provides nav::openPerson,
+            LocalReminders provides app.reminders,
         ) {
             PageHost(controller, PhotosRoute, Tab.entries.map { it.route::class }) {
                 composable<PhotosRoute> { PhotosTab(photos, nav, onCover = { covered = it }) }

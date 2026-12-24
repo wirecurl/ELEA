@@ -152,6 +152,14 @@ class Nav(
         if (!isOpen) controller.navigate(PersonRoute(id))
     }
 
+    /** Opens a memory from outside the app, in place of one that is open. */
+    fun openMemory(memory: MemoryRoute) {
+        val current = controller.currentBackStackEntry?.takeIf { it.destination.hasRoute<MemoryRoute>() }
+        if (current?.toRoute<MemoryRoute>() == memory) return
+        if (current != null) controller.popBackStack()
+        controller.navigate(memory)
+    }
+
     /** Switches to a tab, which keeps its place while another one is open. Back leads to the first tab. */
     fun tab(
         route: Route,

@@ -78,6 +78,7 @@ import elea.android.ui.corrections.CorrectionQuestions
 import elea.android.ui.corrections.rememberCorrectionEdits
 import elea.android.ui.household.InvitationRow
 import elea.android.ui.household.rememberReceived
+import elea.android.ui.memories.ReminderOffer
 import elea.android.ui.people.PeopleEdits
 import elea.android.ui.people.PeopleOutcomes
 import elea.android.ui.people.PersonQuestions
@@ -365,8 +366,11 @@ internal fun PhotosTab(
             }
         },
         lead = {
-            MemoriesRow(photos.memories, covers, labels) { memories, memory, picks ->
-                nav.open(MemoryRoute(memories.day.toString(), memory.year, memories.scope.key, picks))
+            Column {
+                MemoriesRow(photos.memories, covers, labels) { memories, memory, picks ->
+                    nav.open(MemoryRoute(memories.day.toString(), memory.year, memories.scope.key, picks))
+                }
+                if (photos.memories?.all?.isNotEmpty() == true) ReminderOffer(Modifier.padding(bottom = 16.dp))
             }
         },
     )

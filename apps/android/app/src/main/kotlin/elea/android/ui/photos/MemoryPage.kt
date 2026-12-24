@@ -18,6 +18,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import elea.android.R
+import elea.android.memories.LocalReminders
 import elea.android.ui.MemoryRoute
 import elea.store.Library
 import elea.store.Scope
@@ -41,6 +42,8 @@ internal fun MemoryPage(
     val memory = MemoryOf(LocalDate.parse(route.day), route.year)
     val photos = rememberPhotos(library, TimelineView.LIBRARY, scope, memory = memory)
     val state = rememberPhotosState()
+    val reminders = LocalReminders.current
+    LaunchedEffect(reminders, memory.day) { reminders.opened(memory.day) }
     val labels = rememberLabels()
     var picks by rememberSaveable { mutableStateOf(route.picks) }
     val all = state.grid.timeline

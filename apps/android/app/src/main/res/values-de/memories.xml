@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="memories">Rückblicke</string>
+    <string name="memory_notification_public">Dieser Tag in früheren Jahren</string>
+    <plurals name="memory_notification_more">
+        <item quantity="one">%1$s weiteres Jahr</item>
+        <item quantity="other">%1$s weitere Jahre</item>
+    </plurals>
+    <string name="reminder_offer">An Tagen mit Rückblicken benachrichtigt werden?</string>
+    <string name="reminder_accept">Einschalten</string>
+    <string name="reminder_decline">Nein, danke</string>
+    <string name="reminder_title">Über Rückblicke benachrichtigen</string>
+    <string name="reminder_summary">Einmal am Tag, wenn es Fotos von diesem Tag aus früheren Jahren gibt</string>
+    <string name="reminder_time">Uhrzeit</string>
+    <string name="reminder_time_summary">Ab %1$s. Android stellt sie manchmal bis zu einer Stunde später zu.</string>
+    <string name="reminder_blocked">Android blockiert diese Benachrichtigung</string>
+    <string name="reminder_blocked_summary">Sie erscheint erst, wenn du sie in den Einstellungen von Android zulässt.</string>
+</resources>

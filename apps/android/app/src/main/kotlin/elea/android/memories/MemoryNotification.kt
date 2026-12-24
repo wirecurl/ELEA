@@ -1,0 +1,106 @@
+package elea.android.memories
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.Context
+import android.graphics.Bitmap
+import elea.android.EleaApp
+import elea.android.MainActivity
+import elea.android.R
+import elea.android.ui.MemoryRoute
+import elea.android.ui.photos.Labels
+import elea.store.Memory
+import elea.store.Scope
+import java.time.LocalDate
+
+internal class MemoryNotification(
+    private val app: EleaApp,
+) : MemoryNotice {
+    private val manager = app.getSystemService(NotificationManager::class.java)
+
+    override suspend fun show(
+        day: LocalDate,
+        memories: List<Memory>,
+    ) {
+        val library = app.library() ?: return
+        val memory = memories.first()
+        val picture = memory.cover.firstOrNull()?.let { pictureOf(app, library, it.key, PICTURE_PIXELS) }
+        // They may have signed out meanwhile.
+        if (app.libraries.current.value !== library) return
+        val name = app.getString(R.string.memories)
+        manager.createNotificationChannel(
+            NotificationChannel(CHANNEL, name, NotificationManager.IMPORTANCE_DEFAULT),
+        )
+        manager.notify(NOTIFICATION, notification(day, memory, others = memories.size - 1, picture))
+    }
+
+    override fun withdraw() = manager.cancel(NOTIFICATION)
+
+    private fun notification(
+        day: LocalDate,
+        memory: Memory,
+        others: Int,
+        picture: Bitmap?,
+    ): Notification {
+        val labels = Labels(app, app.resources)
+        val text =
+            "${labels.days(memory.firstDay, memory.lastDay)} · ${labels.count(R.plurals.timeline_count, memory.count)}"
+        val open = MainActivity.opening(app, MemoryRoute(day.toString(), memory.year, Scope.ALL.key))
+        val builder =
+            builder()
+                .setContentTitle(labels.yearsAgo(day.year - memory.year))
+                .setContentText(text)
+                .setContentIntent(
+                    PendingIntent.getActivity(
+                        app,
+                        0,
+                        open,
+                        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+                    ),
+                ).setAutoCancel(true)
+                // On a locked screen the user decides in the system's settings which of the two shows.
+                .setVisibility(Notification.VISIBILITY_PRIVATE)
+                .setPublicVersion(
+                    builder()
+                        .setContentTitle(app.getString(R.string.memories))
+                        .setContentText(app.getString(R.string.memory_notification_public))
+                        .build(),
+                )
+        if (others > 0) builder.setSubText(labels.count(R.plurals.memory_notification_more, others))
+        if (picture != null) {
+            builder
+                .setLargeIcon(picture)
+                .setStyle(
+                    Notification
+                        .BigPictureStyle()
+                        .bigPicture(picture)
+                        .bigLargeIcon(null as Bitmap?)
+                        .setSummaryText(text),
+                )
+        }
+        return builder.build()
+    }
+
+    private fun builder() =
+        Notification
+            .Builder(app, CHANNEL)
+            .setSmallIcon(R.drawable.lucide_rotate_ccw_clock)
+            .setCategory(Notification.CATEGORY_RECOMMENDATION)
+
+    companion object {
+        private const val CHANNEL = "memories"
+        private const val NOTIFICATION = 2
+
+        /** Wide enough for the large form, which is about as wide as the screen of a phone. */
+        private const val PICTURE_PIXELS = 720
+
+        /** Whether Android would show it; the user can also turn off all of the app's notifications or this one kind. */
+        fun isAllowed(context: Context): Boolean {
+            val manager = context.getSystemService(NotificationManager::class.java)
+            return manager.areNotificationsEnabled() &&
+                manager.getNotificationChannel(CHANNEL)?.importance != NotificationManager.IMPORTANCE_NONE
+        }
+    }
+}

@@ -1649,6 +1649,12 @@ Choices made when building stage 1, with the reason for each.
   above them and asks for a sync. The pages go by offset, so each begins with the last result of the one before: when
   another stands there, the library changed meanwhile and the app asks again from the start. The last 20 texts are
   kept in the store and go with it.
+- **Android notification of memories:** off until the user turns it on. The phone finds the memories of the day in its
+  store at the chosen time and asks nobody but, for five seconds, its own server for changes and the picture. It is an
+  inexact alarm, which needs no permission, works in Doze and comes within the hour. The day counts as told before
+  anything is looked up, and the last seven such days are kept, so neither a reboot nor a clock or time zone that is
+  changed brings one twice; a day whose memories were opened in the app is silent. A locked screen shows it without
+  photo and year where the user hides sensitive content. Signing out turns it off.
 - **Android map:** the places come from the store, so the list works offline. The map is drawn by little code of our
   own: projection, gestures and markers around the image loader of the timeline, which gets the tiles from the server
   with the device token. A library would earn too little: MapLibre is made for vector tiles and adds a native renderer
