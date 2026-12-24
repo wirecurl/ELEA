@@ -241,30 +241,48 @@ private slots:
     void takesDegreesAndGivesTheKeysBack_data()
     {
         QTest::addColumn<QLocale>("locale");
-        QTest::addColumn<char>("separator");
-        QTest::newRow("English") << QLocale(QLocale::English) << '.';
-        QTest::newRow("German") << QLocale(QLocale::German) << ',';
-        QTest::newRow("German, typed on a number pad") << QLocale(QLocale::German) << '.';
+        QTest::addColumn<QString>("typed");
+        QTest::addColumn<double>("read");
+        QTest::newRow("English") << QLocale(QLocale::English) << u"12.5"_s << 12.5;
+        QTest::newRow("English, with a comma") << QLocale(QLocale::English) << u"12,5"_s << 12.5;
+        QTest::newRow("German") << QLocale(QLocale::German) << u"12,5"_s << 12.5;
+        QTest::newRow("German, typed on a number pad") << QLocale(QLocale::German) << u"12.5"_s << 12.5;
+        QTest::newRow("with a plus") << QLocale(QLocale::English) << u"+3.5°"_s << 3.5;
+        QTest::newRow("with a minus") << QLocale(QLocale::German) << u"-3,5"_s << -3.5;
+        QTest::newRow("with a real minus sign") << QLocale(QLocale::German) << u"−3,5"_s << -3.5;
     }
 
     void takesDegreesAndGivesTheKeysBack()
     {
         QFETCH(const QLocale, locale);
-        QFETCH(const char, separator);
+        QFETCH(const QString, typed);
+        QFETCH(const double, read);
         QLocale::setDefault(locale);
         show(photo(3000, 2000));
         auto *degrees = part("degrees");
         QTest::mouseClick(m_window.get(), Qt::LeftButton, {}, middleOf(degrees));
         QTest::keyClick(m_window.get(), Qt::Key_A, Qt::ControlModifier);
-        for (const char typed : {'1', '2', separator, '5'})
-            QTest::keyClick(m_window.get(), typed);
+        for (const QChar sign : typed)
+            QTest::sendKeyEvent(QTest::Click, m_window.get(), Qt::Key_unknown, QString(sign), Qt::NoModifier);
         QCOMPARE(editor()->straightened(), 0.0);
         QTest::keyClick(m_window.get(), Qt::Key_Return);
-        QCOMPARE(editor()->straightened(), 12.5);
+        QCOMPARE(editor()->straightened(), read);
         QTest::keyClick(m_window.get(), Qt::Key_Z, Qt::ControlModifier);
         QCOMPARE(editor()->straightened(), 0.0);
         QCOMPARE(degrees->property("value").toInt(), 0);
         QCOMPARE(part("straighten")->property("value").toReal(), 0.0);
+    }
+
+    void takesDegreesFromTheSignsBesideThem()
+    {
+        show(photo(3000, 2000));
+        auto *degrees = part("degrees");
+        const auto at = [&](qreal x) { return degrees->mapToScene({x, degrees->height() / 2}).toPoint(); };
+        QTest::mouseClick(m_window.get(), Qt::LeftButton, {}, at(degrees->width() - 14));
+        QTest::mouseClick(m_window.get(), Qt::LeftButton, {}, at(degrees->width() - 14));
+        QCOMPARE(editor()->straightened(), 0.2);
+        QTest::mouseClick(m_window.get(), Qt::LeftButton, {}, at(14));
+        QCOMPARE(editor()->straightened(), 0.1);
     }
 
     void showsTheOriginalForATapOrWhileHeld()

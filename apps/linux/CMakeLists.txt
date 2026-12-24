@@ -114,6 +114,7 @@ qt_add_qml_module(eleaui
         qml/LookControls.qml
         qml/HistoryPanel.qml
         qml/SavePresetDialog.qml
+        qml/AmountField.qml
         qml/AmountSlider.qml
         qml/ToneCurve.qml
         qml/Histogram.qml

@@ -74,39 +74,23 @@ ColumnLayout {
                 Layout.fillWidth: true
                 text: qsTr("Straighten")
             }
-            SpinBox {
+            AmountField {
                 id: degrees
                 objectName: "degrees"
-                // In tenths of a degree, as it takes whole numbers only.
-                from: -450
-                to: 450
-                editable: true
-                Layout.preferredWidth: 128
-                font.pixelSize: 14
-                value: Math.round(root.editor.straightened * 10)
-                textFromValue: (value, locale) => qsTr("%1°").arg(Number(value / 10).toLocaleString(locale, "f", 1))
-                valueFromText: (text, locale) => {
-                    try {
-                        return Math.round(Number.fromLocaleString(locale, text.replace(/[°\s]/g, "").replace(/[.,]/, locale.decimalPoint)) * 10)
-                    } catch (error) {
-                        return Math.round(root.editor.straightened * 10)
-                    }
-                }
+                parts: 10
+                from: -45 * parts
+                to: 45 * parts
+                Layout.preferredWidth: 116
+                value: Math.round(root.editor.straightened * parts)
+                textFromValue: (value, locale) => qsTr("%1°").arg(Number(value / degrees.parts).toLocaleString(locale, "f", 1))
+                valueFromText: (text, locale) => degrees.read(text, locale, root.editor.straightened)
                 validator: RegularExpressionValidator { regularExpression: /[-+−]?\d{0,2}([.,]\d?)?\s?°?/ }
                 Accessible.name: qsTr("Straighten")
                 onValueModified: {
-                    root.editor.straighten(value / 10)
+                    root.editor.straighten(value / parts)
                     root.editor.settle()
                     // The photo may be too small for that much; and changing it replaced the binding.
-                    value = Qt.binding(() => Math.round(root.editor.straightened * 10))
-                }
-
-                Connections {
-                    target: degrees.contentItem as TextInput
-                    // The keys belong to the editor again.
-                    function onAccepted() {
-                        degrees.focus = false
-                    }
+                    value = Qt.binding(() => Math.round(root.editor.straightened * parts))
                 }
             }
         }

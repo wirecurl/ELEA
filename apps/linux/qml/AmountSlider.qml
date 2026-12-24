@@ -77,44 +77,31 @@ RowLayout {
             event.accepted = true
         }
     }
-    SpinBox {
+    AmountField {
         id: field
         objectName: "field"
-
-        // It takes whole numbers only.
-        readonly property int parts: root.step < 1 ? 100 : 1
 
         function follow() {
             field.value = Qt.binding(() => Math.round(amount.value * field.parts))
         }
 
         Layout.preferredWidth: 54
-        implicitHeight: 32
         leftPadding: 6
         rightPadding: 8
+        parts: root.step < 1 ? 100 : 1
         from: amount.least * field.parts
         to: amount.greatest * field.parts
         stepSize: root.step * field.parts
-        editable: true
         value: Math.round(amount.value * field.parts)
         textFromValue: (value, locale) => {
             const digits = field.parts > 1 && value % field.parts !== 0 ? 2 : 0
             const text = Number(value / field.parts).toLocaleString(locale, "f", digits)
             return amount.least < 0 && value > 0 ? "+" + text : text
         }
-        valueFromText: (text, locale) => {
-            // An emptied field sets it back.
-            if (text.trim() === "")
-                return Math.round(amount.neutral * field.parts)
-            try {
-                const plain = text.replace(/[\s+]/g, "").replace("−", "-").replace(/[.,]/, locale.decimalPoint)
-                return Math.round(Number.fromLocaleString(locale, plain) * field.parts)
-            } catch (error) {
-                return Math.round(amount.value * field.parts)
-            }
-        }
+        // An emptied field sets it back.
+        valueFromText: (text, locale) => text.trim() === "" ? Math.round(amount.neutral * field.parts)
+                                                            : field.read(text, locale, amount.value)
         validator: RegularExpressionValidator { regularExpression: /[-+−]?\d{0,3}([.,]\d{0,2})?/ }
-        font.pixelSize: 13
         up.indicator: null
         down.indicator: null
         Accessible.name: root.label
@@ -123,26 +110,6 @@ RowLayout {
             root.editor.settle()
             // Changing it replaced the binding.
             field.follow()
-        }
-
-        contentItem: TextInput {
-            text: field.displayText
-            font: field.font
-            color: field.enabled ? Theme.text : Theme.tertiaryText
-            selectionColor: Theme.accent
-            selectedTextColor: Theme.text
-            horizontalAlignment: Text.AlignRight
-            verticalAlignment: Text.AlignVCenter
-            validator: field.validator
-            inputMethodHints: Qt.ImhFormattedNumbersOnly
-            // The keys belong to the editor again.
-            onAccepted: field.focus = false
-        }
-        background: Rectangle {
-            radius: 8
-            color: Theme.control
-            border.width: field.activeFocus ? 2 : 0
-            border.color: Theme.accent
         }
     }
 }
