@@ -89,6 +89,22 @@ describe('album links', () => {
     expect(within(second).getByText(m.link_has_downloads())).toBeTruthy()
   })
 
+  it('tells on the page of the album how many there are and how many have expired, and leads to them', async () => {
+    linksApi(() => [grandma, open, { ...open, id: 'old', expiresAt: '2026-11-30T22:59:59Z' }])
+    const { user } = renderApp(`/albums/${album.id}`)
+    const text = `${m.album_links({ count: 3, shown: '3' })} · ${m.album_links_expired({ shown: '1' })}`
+    await user.click(await screen.findByRole('button', { name: text }))
+    expect(await within(await screen.findByRole('dialog')).findAllByRole('listitem')).toHaveLength(3)
+  })
+
+  it('says nothing of links on the page of an album without any', async () => {
+    const calls = linksApi(() => [])
+    renderApp(`/albums/${album.id}`)
+    await waitFor(() => expect(callsTo(calls, 'GET')).toHaveLength(1))
+    await screen.findByRole('button', { name: m.album_share() })
+    expect(screen.queryByRole('button', { name: m.album_links({ count: 0, shown: '0' }) })).toBeNull()
+  })
+
   it('marks the links that expire soon, not those that have expired', async () => {
     const inDays = (days: number) => new Date(Date.now() + days * 24 * 60 * 60 * 1000).toISOString()
     linksApi(() => [

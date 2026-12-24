@@ -46,6 +46,8 @@ export function mockApi(handlers: Record<string, Handler>): ApiCall[] {
       const handler = handlers[`${method} ${path}`] ?? handlers[`${method} ${route}`]
       // The viewer asks for the text of every photo, and most have none.
       if (!handler && method === 'GET' && /^\/api\/assets\/[^/]+\/text$/.test(route)) return json(200, { lines: [] })
+      // The page of an album tells how many links it has, and most have none.
+      if (!handler && method === 'GET' && /^\/api\/albums\/[^/]+\/links$/.test(route)) return json(200, [])
       if (!handler) {
         unanswered.push(`${method} ${path}`)
         throw new Error(`unexpected request: ${method} ${path}`)

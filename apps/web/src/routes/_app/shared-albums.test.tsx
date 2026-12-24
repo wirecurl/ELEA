@@ -100,7 +100,6 @@ describe('shared albums', () => {
     expect(screen.queryByRole('button', { name: m.album_share() })).toBeNull()
     await user.click(screen.getByRole('button', { name: m.album_actions() }))
     expect((await screen.findAllByRole('menuitem')).map((entry) => entry.textContent)).toEqual([
-      m.slideshow(),
       m.album_members_show(),
       m.menu_album_leave(),
     ])
@@ -265,7 +264,8 @@ describe('shared albums', () => {
 describe('sharing an album', () => {
   const open = async () => {
     const rendered = renderApp(`/albums/${mine.id}`)
-    await rendered.user.click(await screen.findByRole('button', { name: m.album_members() }))
+    await rendered.user.click(await screen.findByRole('button', { name: m.album_actions() }))
+    await rendered.user.click(await screen.findByRole('menuitem', { name: m.menu_album_members() }))
     return { ...rendered, dialog: await screen.findByRole('dialog') }
   }
 
@@ -340,7 +340,8 @@ describe('sharing an album', () => {
   it('shows a member who is in it, without a way to change that', async () => {
     albumsApi()
     const { user } = renderApp(`/albums/${bens.id}`)
-    await user.click(await screen.findByRole('button', { name: m.album_members_show() }))
+    await user.click(await screen.findByRole('button', { name: m.album_actions() }))
+    await user.click(await screen.findByRole('menuitem', { name: m.album_members_show() }))
 
     const dialog = await screen.findByRole('dialog')
     const [owner, member] = await within(dialog).findAllByRole('listitem')

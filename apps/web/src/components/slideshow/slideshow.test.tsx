@@ -499,8 +499,7 @@ describe('the ways into a slideshow', () => {
         }),
     })
     const { user } = renderApp(`/albums/${lake.id}`)
-    await user.click(await screen.findByRole('button', { name: m.album_actions() }))
-    await user.click(await entryOf())
+    await user.click(await screen.findByRole('button', { name: m.slideshow() }))
     await slideshow()
     await waitFor(() => expect(waiting()).toEqual(['x', 'a']))
     expect(slide('x')?.querySelector('img')?.getAttribute('src')).toBe(`/api/albums/${lake.id}/assets/x/preview`)
@@ -514,8 +513,7 @@ describe('the ways into a slideshow', () => {
       [`GET /api/albums/${lake.id}/assets`]: () => json(200, { items: [], hasMore: false }),
     })
     const { user } = renderApp(`/albums/${lake.id}`)
-    await user.click(await screen.findByRole('button', { name: m.album_actions() }))
-    await user.click(await entryOf())
+    await user.click(await screen.findByRole('button', { name: m.slideshow() }))
     expect(await screen.findByText(m.slideshow_empty())).toBeTruthy()
   })
 

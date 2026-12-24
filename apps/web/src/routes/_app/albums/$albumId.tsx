@@ -7,21 +7,22 @@ import {
   ImagesIcon,
   Link2Icon,
   MaximizeIcon,
+  PlayIcon,
   SquareLibraryIcon,
   TriangleAlertIcon,
-  UsersIcon,
   ZapIcon,
 } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { toast } from 'sonner'
 
 import { AlbumContextMenu } from '@/components/albums/album-context-menu'
+import { AlbumLinkCount } from '@/components/albums/album-link-count'
 import { AlbumMenu } from '@/components/albums/album-menu'
 import { EditSmartAlbumDialog } from '@/components/albums/smart-album-dialog'
 import { useAlbumActions } from '@/components/albums/use-album-actions'
 import { useAlbumCover } from '@/components/albums/use-album-cover'
 import { AssetGrid, type AssetPages } from '@/components/grid/asset-grid'
-import { IconLink } from '@/components/icon-button'
+import { IconButton, IconLink } from '@/components/icon-button'
 import { LoadError } from '@/components/load-error'
 import { MediaUrlsContext } from '@/components/media-urls'
 import { MENU_WIDTH, MenuEntries } from '@/components/menu-entries'
@@ -99,7 +100,7 @@ function AlbumPage() {
   return (
     <RevealContext value={setReveal}>
       <div className="flex flex-1 flex-col gap-4 pt-1">
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 max-sm:items-start">
           <IconLink label={m.album_back()} render={<Link to="/albums" />}>
             <ChevronLeftIcon />
           </IconLink>
@@ -124,10 +125,15 @@ function AlbumHeading({ album, onGone }: { album: Album; onGone: () => void }) {
   const [order, setOrder] = useAlbumOrder(album.id)
   return (
     <>
-      <AlbumContextMenu actions={actions} opened render={<div className="flex min-w-0 flex-1 items-center gap-2" />}>
-        <div className="min-w-0 flex-1">
-          <h2 className="truncate text-headline">{album.name}</h2>
-          <p className="text-sm text-muted-foreground">
+      <AlbumContextMenu
+        actions={actions}
+        opened
+        // The line below the name is as wide as the page on phones, where the icons leave the name little room.
+        render={<div className="grid min-w-0 flex-1 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2" />}
+      >
+        <h2 className="line-clamp-2 text-headline break-words sm:line-clamp-1">{album.name}</h2>
+        <div className="flex flex-wrap items-center gap-x-1.5 text-sm text-muted-foreground max-sm:col-span-2 sm:col-start-1">
+          <p>
             {album.smart && (
               <ZapIcon role="img" aria-label={m.smart_album()} className="me-1.5 inline size-3.5 align-[-0.125em]" />
             )}
@@ -135,29 +141,32 @@ function AlbumHeading({ album, onGone }: { album: Album; onGone: () => void }) {
               .filter(Boolean)
               .join(' · ')}
           </p>
+          {actions.owned && <AlbumLinkCount album={album} onOpen={actions.shareLink} />}
         </div>
-        <Button variant="outline" onClick={actions.showMembers}>
-          <UsersIcon data-icon="inline-start" />
-          <span className="max-sm:sr-only">{actions.owned ? m.album_members() : m.album_members_show()}</span>
-        </Button>
-        {actions.owned && (
-          <Button variant="outline" onClick={actions.shareLink}>
-            <Link2Icon data-icon="inline-start" />
-            <span className="max-sm:sr-only">{m.album_share()}</span>
-          </Button>
-        )}
-        {album.assetCount > 1 && (
-          <SortMenu
-            items={[
-              { value: 'oldest', label: m.sort_oldest() },
-              { value: 'newest', label: m.sort_newest() },
-              { value: 'added', label: m.sort_added() },
-            ]}
-            value={order}
-            onChange={setOrder}
-          />
-        )}
-        <AlbumMenu actions={actions} opened />
+        <div className="col-start-2 row-start-1 flex items-center sm:row-end-3 sm:gap-1">
+          {actions.showSlides && (
+            <IconButton label={m.slideshow()} onClick={actions.showSlides}>
+              <PlayIcon />
+            </IconButton>
+          )}
+          {album.assetCount > 1 && (
+            <SortMenu
+              items={[
+                { value: 'oldest', label: m.sort_oldest() },
+                { value: 'newest', label: m.sort_newest() },
+                { value: 'added', label: m.sort_added() },
+              ]}
+              value={order}
+              onChange={setOrder}
+            />
+          )}
+          {actions.owned && (
+            <IconButton label={m.album_share()} onClick={actions.shareLink}>
+              <Link2Icon />
+            </IconButton>
+          )}
+          <AlbumMenu actions={actions} opened />
+        </div>
       </AlbumContextMenu>
       {actions.dialogs}
     </>
@@ -173,7 +182,7 @@ function CriteriaGone({ album }: { album: Album }) {
       <AlertTitle>{m.smart_gone_title()}</AlertTitle>
       <AlertDescription className="flex flex-col items-start gap-3">
         {m.smart_gone()}
-        <Button variant="outline" size="sm" onClick={() => setEditing(true)}>
+        <Button size="sm" onClick={() => setEditing(true)}>
           <ZapIcon data-icon="inline-start" />
           {m.smart_edit()}
         </Button>

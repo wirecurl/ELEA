@@ -126,7 +126,21 @@ describe('albums', () => {
 
     await waitFor(() => expect(router.state.location.pathname).toBe(`/albums/${summer.id}`))
     await user.click(await screen.findByRole('button', { name: m.album_actions() }))
-    expect(await entries()).toEqual(all.slice(1))
+    // What the page has buttons for is not repeated.
+    expect(await entries()).toEqual([m.menu_album_rename(), m.menu_album_members(), m.menu_album_delete()])
+    await closeMenu()
+    expect(screen.getByRole('button', { name: m.album_share() })).toBeTruthy()
+    await user.click(screen.getByRole('button', { name: m.slideshow() }))
+    expect(await screen.findByRole('dialog', { name: m.slideshow() })).toBeTruthy()
+  })
+
+  it('has no slideshow and no order for an album without photos', async () => {
+    albumsApi()
+    renderApp(`/albums/${empty.id}`)
+    await screen.findByRole('heading', { level: 2, name: 'Empty' })
+    expect(screen.getByRole('button', { name: m.album_share() })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: m.slideshow() })).toBeNull()
+    expect(screen.queryByRole('button', { name: m.sort_label() })).toBeNull()
   })
 
   it('renames and, once confirmed, deletes an album from its menu', async () => {

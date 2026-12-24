@@ -1199,7 +1199,6 @@
   "album_actions": "Albumaktionen",
   "album_back": "Alle Alben",
   "album_share": "Link teilen",
-  "album_members": "Teilen",
   "album_members_show": "Wer dabei ist",
   "album_shared_by": "Geteilt von {name}",
   "album_shared_with": [
@@ -1263,6 +1262,17 @@
   "sharing_downloads_description": "Mitglieder können Originale herunterladen. Heruntergeladene Dateien behalten alle Metadaten, auch den Aufnahmeort. Das gilt für alles, was du hinzugefügt hast, und für das, was andere hinzufügen, während es erlaubt ist.",
   "sharing_downloads_on": "Mitglieder können Originale herunterladen, mit allen Metadaten wie dem Aufnahmeort. Das gilt für alles, was die Person hinzugefügt hat, der das Album gehört, und für das, was andere hinzufügen, während es erlaubt ist.",
   "sharing_downloads_off": "Mitglieder können keine Originale herunterladen. Wird es später erlaubt, gilt das nicht für das, was andere bis dahin hinzugefügt haben.",
+  "album_links": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "{shown} Link",
+        "category=*": "{shown} Links"
+      }
+    }
+  ],
+  "album_links_expired": "{shown} abgelaufen",
   "links_title": "Links zu „{album}“",
   "links_description": "Ein Link braucht kein Konto. Wer das Album darüber ansehen kann, sieht seine Fotos und Videos und wann sie aufgenommen wurden, auch wenn sich das Album ändert. Sonst nichts aus deiner Mediathek.",
   "links_empty": "Noch keine Links.",

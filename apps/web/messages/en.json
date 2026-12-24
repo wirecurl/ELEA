@@ -1199,7 +1199,6 @@
   "album_actions": "Album actions",
   "album_back": "All albums",
   "album_share": "Share link",
-  "album_members": "Share",
   "album_members_show": "Who is in it",
   "album_shared_by": "Shared by {name}",
   "album_shared_with": [
@@ -1263,6 +1262,17 @@
   "sharing_downloads_description": "Members can download originals. Downloaded files keep all their metadata, including where they were taken. This covers what you added and what others add while it is on.",
   "sharing_downloads_on": "Members can download originals, with all their metadata such as where they were taken. This covers what the owner added and what others add while it is on.",
   "sharing_downloads_off": "Members can't download originals. If the owner allows it later, that doesn't cover what others added until then.",
+  "album_links": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "{shown} link",
+        "category=*": "{shown} links"
+      }
+    }
+  ],
+  "album_links_expired": "{shown} expired",
   "links_title": "Links to “{album}”",
   "links_description": "A link needs no account. Whoever can see the album through it sees its photos and videos and when they were taken, as the album changes. Nothing else from your library.",
   "links_empty": "No links yet.",

@@ -13,7 +13,7 @@ export function AlbumMenuItems({
   Separator,
 }: {
   actions: AlbumActions
-  /** Whether the menu is on the album's own page. */
+  /** Whether the menu is on the album's own page, which has buttons for the slideshow and the links. */
   opened?: boolean
   Item: ComponentType<{ onClick: () => void; variant?: 'destructive'; children: ReactNode }>
   Separator: ComponentType
@@ -21,18 +21,20 @@ export function AlbumMenuItems({
   return (
     <>
       {!opened && (
-        <Item onClick={actions.open}>
-          <MaximizeIcon />
-          {m.menu_open()}
-        </Item>
+        <>
+          <Item onClick={actions.open}>
+            <MaximizeIcon />
+            {m.menu_open()}
+          </Item>
+          {actions.showSlides && (
+            <Item onClick={actions.showSlides}>
+              <PlayIcon />
+              {m.slideshow()}
+            </Item>
+          )}
+          <Separator />
+        </>
       )}
-      {actions.showSlides && (
-        <Item onClick={actions.showSlides}>
-          <PlayIcon />
-          {m.slideshow()}
-        </Item>
-      )}
-      {(!opened || actions.showSlides) && <Separator />}
       {actions.owned ? (
         <>
           <Item onClick={actions.rename}>
@@ -50,10 +52,12 @@ export function AlbumMenuItems({
             <UsersIcon />
             {m.menu_album_members()}
           </Item>
-          <Item onClick={actions.shareLink}>
-            <Link2Icon />
-            {m.menu_album_share()}
-          </Item>
+          {!opened && (
+            <Item onClick={actions.shareLink}>
+              <Link2Icon />
+              {m.menu_album_share()}
+            </Item>
+          )}
           <Separator />
           <Item variant="destructive" onClick={actions.askDelete}>
             <Trash2Icon />
