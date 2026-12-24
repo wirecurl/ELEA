@@ -7,7 +7,7 @@ import { TimelinePage } from '@/components/timeline/timeline-page'
 import { Button } from '@/components/ui/button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { placesQuery } from '@/lib/api/endpoints'
-import { formatCount, formatPlaceArea } from '@/lib/format'
+import { formatCity, formatCount, formatPlaceArea } from '@/lib/format'
 import { backToPlaces } from '@/lib/places-map'
 import { placeIdOf, validatePhotosSearch } from '@/lib/timeline/views'
 import { m } from '@/paraglide/messages'
@@ -47,7 +47,7 @@ function PlacePage() {
         </Tooltip>
         {summary && (
           <div className="min-w-0 flex-1">
-            <h2 className="truncate text-headline">{summary.place.city}</h2>
+            <h2 className="truncate text-headline">{formatCity(summary.place)}</h2>
             <p className="truncate text-sm text-muted-foreground">
               {[
                 formatPlaceArea(summary.place),

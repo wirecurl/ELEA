@@ -127,6 +127,11 @@ describe('media formats', () => {
     overwriteGetLocale(() => 'de')
     expect(formatCountry('DE')).toBe('Deutschland')
     expect(formatPlace({ city: 'Basel', region: 'Basel-City', countryCode: 'CH' })).toBe('Basel, Basel-City, Schweiz')
+    const munich = { city: 'Munich', region: 'Bavaria', de: { city: 'München', region: 'Bayern' }, countryCode: 'DE' }
+    expect(formatPlace(munich)).toBe('München, Bayern, Deutschland')
+    expect(formatPlace(munich, 'en')).toBe('Munich, Bavaria, Germany')
+    const vienna = { city: 'Vienna', region: 'Vienna', de: { city: 'Wien', region: 'Wien' }, countryCode: 'AT' }
+    expect(formatPlace(vienna)).toBe('Wien, Österreich')
   })
 
   it('keeps a code no language names', () => {

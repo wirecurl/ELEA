@@ -1,5 +1,5 @@
-import type { TimelineBucket } from '@/lib/api/schema.gen'
-import { formatCount, formatList, formatMonth, formatWallClock } from '@/lib/format'
+import type { MonthPlaces, TimelineBucket } from '@/lib/api/schema.gen'
+import { formatCount, formatList, formatMonth, formatWallClock, inLocale } from '@/lib/format'
 import type { GridAsset } from '@/lib/timeline/layout'
 import type { TimelineOf } from '@/lib/timeline/views'
 import { m } from '@/paraglide/messages'
@@ -31,7 +31,9 @@ export const monthTitle = (month: string, order: TimelineOf['order']) =>
   order === 'added' ? m.timeline_added({ month: formatMonth(month) }) : formatMonth(month)
 
 /** What a month holds, such as "Lisbon, Porto and 2 more places · 312 items". */
-export function monthDetail({ count, places, morePlaces }: TimelineBucket, withPlaces = true): string {
+export function monthDetail(bucket: TimelineBucket, withPlaces = true): string {
+  const { count } = bucket
+  const { places, morePlaces } = inLocale<MonthPlaces>(bucket)
   const where = [
     ...places,
     ...(morePlaces > 0 ? [m.timeline_more_places({ count: morePlaces, shown: formatCount(morePlaces) })] : []),

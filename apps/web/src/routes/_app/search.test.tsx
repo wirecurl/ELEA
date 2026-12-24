@@ -173,7 +173,8 @@ describe('search', () => {
     await user.click(screen.getByRole('button', { name: m.search_favourites() }))
     await waitFor(() => expect(router.state.location.search).toEqual({ q: 'cake', favourites: true }))
     await user.click(screen.getByRole('button', { name: m.search_kind_video() }))
-    await user.click(screen.getByRole('combobox', { name: m.search_place() }))
+    // A place is found by its names in the other language too.
+    await user.type(screen.getByRole('combobox', { name: m.search_place() }), 'schweiz')
     await user.click(await screen.findByRole('option', { name: formatPlace(basel.place) }))
 
     await waitFor(() =>

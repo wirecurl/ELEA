@@ -10,7 +10,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { librariesQuery, placesQuery, thumbnailUrl } from '@/lib/api/endpoints'
 import type { PlaceSummary, TimelineScope } from '@/lib/api/schema.gen'
-import { formatCount, regionOf } from '@/lib/format'
+import { formatCity, formatCount, regionOf } from '@/lib/format'
 import { byCountry } from '@/lib/places'
 import {
   loadPlacesLayout,
@@ -173,7 +173,7 @@ function PlaceCard({ summary, scope }: { summary: PlaceSummary; scope: TimelineS
           />
         </span>
         <span className="flex min-w-0 flex-col px-1">
-          <span className="truncate font-medium">{place.city}</span>
+          <span className="truncate font-medium">{formatCity(place)}</span>
           <span className="truncate text-sm text-muted-foreground">
             {[regionOf(place), m.timeline_count({ count: assetCount, shown: formatCount(assetCount) })]
               .filter(Boolean)

@@ -6,7 +6,7 @@ import { MapSurface } from '@/components/map/map-surface'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { thumbnailUrl } from '@/lib/api/endpoints'
 import type { PlaceSummary } from '@/lib/api/schema.gen'
-import { formatCount } from '@/lib/format'
+import { formatCity, formatCount } from '@/lib/format'
 import { type Cluster, clusterPlaces, mapMoves, MAX_ZOOM, type MapView, MIN_ZOOM } from '@/lib/places-map'
 import { m } from '@/paraglide/messages'
 import { getLocale } from '@/paraglide/runtime'
@@ -174,7 +174,7 @@ function PlacePin({
 /** The first three cities, and how many more there are. */
 function namesOf(places: readonly PlaceSummary[]): string {
   const cities = new Intl.ListFormat(getLocale(), { type: 'conjunction' })
-  const names = places.map(({ place }) => place.city)
+  const names = places.map(({ place }) => formatCity(place))
   if (names.length <= 3) return cities.format(names)
   const rest = names.length - 3
   return m.places_map_more({ places: names.slice(0, 3).join(', '), count: rest, shown: formatCount(rest) })

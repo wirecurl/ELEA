@@ -25,7 +25,7 @@ import {
 import type { PeopleMatch, PersonSummary, RuleCamera } from '@/lib/api/schema.gen'
 import { FIRST_YEAR } from '@/lib/capture-time'
 import { cameraName } from '@/lib/duplicates/facts'
-import { formatPlace } from '@/lib/format'
+import { placeOptions } from '@/lib/places'
 import { personName } from '@/lib/people'
 import { m } from '@/paraglide/messages'
 
@@ -79,7 +79,7 @@ export function AlbumRuleFields({
     label: personName(person),
     faceId: person.coverFaceId ?? null,
   }))
-  const placeOptions = places.map(({ place }) => ({ value: place.id, label: formatPlace(place) }))
+  const toChoose = placeOptions(places)
   const camerasByKey = new Map(
     [...cameras.map(({ camera }) => camera), ...draft.cameras].map((camera) => [cameraKey(camera), camera]),
   )
@@ -109,7 +109,7 @@ export function AlbumRuleFields({
         label={m.smart_places()}
         placeholder={m.search_place_pick()}
         empty={m.search_place_empty()}
-        options={placeOptions}
+        options={toChoose}
         chosen={draft.places}
         onChange={(places) => set({ places })}
       />
@@ -182,7 +182,7 @@ export function AlbumRuleFields({
               label={m.smart_without_places()}
               placeholder={m.smart_without_places_pick()}
               empty={m.search_place_empty()}
-              options={placeOptions}
+              options={toChoose}
               chosen={draft.withoutPlaces}
               onChange={(withoutPlaces) => set({ withoutPlaces })}
             />

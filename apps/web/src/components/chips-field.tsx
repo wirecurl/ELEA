@@ -15,11 +15,14 @@ import {
   ComboboxList,
   useComboboxAnchor,
 } from '@/components/ui/combobox'
+import { useOptionFilter } from '@/hooks/use-option-filter'
 import { m } from '@/paraglide/messages'
 
 export interface ChipOption<Value extends string | number> {
   value: Value
   label: string
+  /** What it is found by, where that is more than its label. */
+  foundBy?: string
   /** The face to show for a person, `null` for one without; left out for anything else. */
   faceId?: string | null
   /** Marks what is in the shared library. */
@@ -57,12 +60,14 @@ export function ChipsField<Value extends string | number>({
   inputClassName?: string
 }) {
   const anchor = useComboboxAnchor()
+  const filter = useOptionFilter()
   const full = chosen.length >= limit
   return (
     <Combobox
       multiple
       autoHighlight
       items={options}
+      filter={filter}
       value={[...chosen]}
       isItemEqualToValue={(item: ChipOption<Value>, value: ChipOption<Value>) => item.value === value.value}
       onValueChange={(next: ChipOption<Value>[]) => onChange(next.map((option) => option.value))}

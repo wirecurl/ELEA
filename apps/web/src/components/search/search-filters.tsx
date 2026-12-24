@@ -21,19 +21,16 @@ import {
 } from '@/components/ui/combobox'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { Toggle } from '@/components/ui/toggle'
+import { useOptionFilter } from '@/hooks/use-option-filter'
 import { ruleOfSearch } from '@/lib/album-rules'
 import { dateOfDay, localDay } from '@/lib/album-links'
 import { librariesQuery, peopleQuery, placesQuery } from '@/lib/api/endpoints'
 import type { TimelineScope } from '@/lib/api/schema.gen'
-import { formatDay, formatPlace } from '@/lib/format'
+import { formatDay } from '@/lib/format'
+import { type PlaceOption, placeOptions } from '@/lib/places'
 import type { SearchOf } from '@/lib/search'
 import { m } from '@/paraglide/messages'
 import { getLocale } from '@/paraglide/runtime'
-
-interface PlaceOption {
-  value: number
-  label: string
-}
 
 /** The text of a date range, either end of which may be open. */
 function datesLabel({ from, to }: SearchOf): string | undefined {
@@ -52,11 +49,9 @@ export function SearchFilters({ search }: { search: SearchOf }) {
   const libraries = useQuery(librariesQuery)
   const places = useQuery(placesQuery(scope))
   const people = useQuery(peopleQuery(scope))
-  const placeOptions: PlaceOption[] = (places.data ?? []).map(({ place }) => ({
-    value: place.id,
-    label: formatPlace(place),
-  }))
-  const chosenPlace = placeOptions.find((option) => option.value === search.place) ?? null
+  const filterPlaces = useOptionFilter()
+  const options = placeOptions(places.data ?? [])
+  const chosenPlace = options.find((option) => option.value === search.place) ?? null
 
   const change = (next: SearchOf) =>
     void navigate({
@@ -115,7 +110,8 @@ export function SearchFilters({ search }: { search: SearchOf }) {
         onChange={(ids) => set({ people: ids.length === 0 ? undefined : ids })}
       />
       <Combobox
-        items={placeOptions}
+        items={options}
+        filter={filterPlaces}
         value={chosenPlace}
         onValueChange={(option: PlaceOption | null) => set({ place: option?.value })}
       >

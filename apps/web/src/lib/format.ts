@@ -1,5 +1,5 @@
 import type { Place } from '@/lib/api/schema.gen'
-import { getLocale } from '@/paraglide/runtime'
+import { getLocale, type Locale } from '@/paraglide/runtime'
 
 /** A date and time from the API, such as "22 Dec 2026, 14:05", in the interface language. */
 export const formatDateTime = (iso: string) =>
@@ -101,21 +101,32 @@ export function formatCoordinates(latitude: number, longitude: number): string {
 }
 
 /** A country by its ISO 3166 code, such as "Germany" for `DE`, in the interface language; else the code. */
-export const formatCountry = (code: string) =>
-  new Intl.DisplayNames(getLocale(), { type: 'region', fallback: 'code' }).of(code) ?? code
+export const formatCountry = (code: string, locale: Locale = getLocale()) =>
+  new Intl.DisplayNames(locale, { type: 'region', fallback: 'code' }).of(code) ?? code
 
-type PlaceName = Pick<Place, 'city' | 'region' | 'countryCode'>
+type PlaceName = Pick<Place, 'city' | 'region' | 'de' | 'countryCode'>
+
+/** What `names` holds of places in the interface language: city and region of one, or the cities of a month. */
+export const inLocale = <Names>(names: Names & { de?: Names | null }, locale: Locale = getLocale()): Names =>
+  (locale === 'de' && names.de) || names
+
+/** A city in the interface language, such as "Munich". */
+export const formatCity = (place: Pick<Place, 'city' | 'de'>, locale: Locale = getLocale()) =>
+  inLocale<{ city: string }>(place, locale).city
 
 /** A place's region, unless it bears the city's name, as Vienna's or Zürich's (Zurich) does. */
-export const regionOf = ({ city, region }: Pick<Place, 'city' | 'region'>) =>
-  region && region.localeCompare(city, undefined, { sensitivity: 'base' }) !== 0 ? region : undefined
+export function regionOf(place: Pick<Place, 'city' | 'region' | 'de'>, locale: Locale = getLocale()) {
+  const { city, region } = inLocale<Pick<Place, 'city' | 'region'>>(place, locale)
+  return region && region.localeCompare(city, undefined, { sensitivity: 'base' }) !== 0 ? region : undefined
+}
 
 /** Where a place lies, such as "Bavaria, Germany". */
-export const formatPlaceArea = (place: PlaceName) =>
-  [regionOf(place), formatCountry(place.countryCode)].filter(Boolean).join(', ')
+export const formatPlaceArea = (place: PlaceName, locale: Locale = getLocale()) =>
+  [regionOf(place, locale), formatCountry(place.countryCode, locale)].filter(Boolean).join(', ')
 
 /** A place such as "Munich, Bavaria, Germany". */
-export const formatPlace = (place: PlaceName) => `${place.city}, ${formatPlaceArea(place)}`
+export const formatPlace = (place: PlaceName, locale: Locale = getLocale()) =>
+  `${formatCity(place, locale)}, ${formatPlaceArea(place, locale)}`
 
 /** A count in the interface language, such as "1,234". */
 export const formatCount = (count: number) => countFormat().format(count)
