@@ -428,6 +428,85 @@ mod ffi {
         Failed,
     }
 
+    /// What a change of a photo did, or a part of that.
+    enum PhraseKind {
+        Nothing,
+        /// Something only a later version knows.
+        Unknown,
+        Reset,
+        Undone,
+        TakenOver,
+        /// Light and colour of another photo.
+        Copied,
+        /// Back to the version of `time`.
+        Back,
+        Mirrored,
+        Turned,
+        /// By `value` degrees.
+        Straightened,
+        StraightenedNot,
+        Cropped,
+        /// To the ratio in `text`.
+        CroppedTo,
+        CroppedNot,
+        /// The correction. For it and the styles that follow `value` is the strength.
+        Correction,
+        /// The built-in look with the key in `text`.
+        Look,
+        /// The look with the title in `text`.
+        ImportedLook,
+        /// The one named `text`.
+        Preset,
+        UnnamedPreset,
+        StyleRemoved,
+        /// `setting` is `value` by now.
+        Amount,
+        Curve,
+        Ranges,
+        Grading,
+    }
+
+    /// Only what its kind names is meaningful.
+    struct Phrase {
+        kind: PhraseKind,
+        text: String,
+        setting: LightSetting,
+        value: f64,
+        /// In seconds since 1970.
+        time: i64,
+        /// Whether a style is laid on as it is instead of fitted.
+        is_exact: bool,
+        /// Whether a style came with the light and colour of another photo.
+        is_copied: bool,
+    }
+
+    /// The few phrases that say most of a change, and how many more there would be.
+    struct Words {
+        phrases: Vec<Phrase>,
+        more: u32,
+    }
+
+    /// A saved edit of a photo.
+    struct HistoryVersion {
+        id: i64,
+        words: Words,
+        /// Empty when nobody knows any more.
+        author: String,
+        /// In seconds since 1970.
+        created_at: i64,
+        /// Whether it was undone since.
+        is_undone: bool,
+        /// What it went through before it was saved, the last of them the version, unless that was a single step.
+        steps: Vec<Words>,
+    }
+
+    /// `history` is meaningful only when `error` is `None`.
+    struct OpenedHistory {
+        error: ErrorKind,
+        message: String,
+        history: Box<History>,
+    }
+
     /// Texels of four numbers, row by row.
     struct Texels {
         width: u32,
@@ -838,6 +917,12 @@ mod ffi {
         type Sitting;
         /// A style as it would be laid on a photo.
         type Fitting;
+        /// Every edit a photo ever had.
+        type History;
+        /// The states of a photo since it was opened in an editor.
+        type Steps;
+        /// A state a photo was in.
+        type Stage;
 
         fn open_library(data: &str, cache: &str, sink: UniquePtr<EventSink>) -> Result<Box<Library>>;
         fn account(self: &Library) -> Account;
@@ -1023,6 +1108,31 @@ mod ffi {
         fn lay_exactly(self: &mut Editor);
         fn undo(self: &mut Editor);
         fn redo(self: &mut Editor);
+        /// The first is the photo as it was opened.
+        fn steps(self: &Editor) -> Box<Steps>;
+        /// What each of them changed.
+        fn words(self: &Steps) -> Vec<Words>;
+        fn stage(self: &Steps, index: u32) -> Box<Stage>;
+        /// Which of them is shown.
+        fn step(self: &Editor) -> u32;
+        fn go_to(self: &mut Editor, index: u32);
+        /// Shows the photo as it was once, unless only a later version knows how.
+        fn go_back_to(self: &mut Editor, stage: &Stage);
+        /// Of a photo of this size. Blocks on the network.
+        fn edit_history(self: &Library, key: i64, width: u32, height: u32) -> OpenedHistory;
+        /// Of what the server sends as JSON; empty when that is none.
+        fn history_of(entries: &str, width: u32, height: u32) -> Box<History>;
+        /// The oldest first.
+        fn versions(self: &History) -> Vec<HistoryVersion>;
+        /// The state of a version, or with a `step` that is not -1 of one of its steps. The original without such a one.
+        fn stage_of(self: &History, version: u32, step: i32) -> Box<Stage>;
+        /// The file as it is.
+        fn original_stage() -> Box<Stage>;
+        fn is_same(self: &Stage, other: &Stage) -> bool;
+        /// Whether this version knows all that shows.
+        fn is_known(self: &Stage) -> bool;
+        /// The middle of the photo as a square. `room` is that of the photo. Blocks on the network for an imported look.
+        fn stage_tile(self: &Library, room: &Darkroom, stage: &Stage, side: u32) -> Result<Image>;
         /// Whether there is something to send: a change, or an edit to have drawn once more.
         fn is_worth_saving(self: &Editor) -> bool;
         /// Names places in German if `german`, where they have another name there.
@@ -1130,6 +1240,12 @@ pub struct Ground(elea_library::Ground);
 pub struct Sitting(elea_library::Sitting);
 
 pub struct Fitting(elea_library::Fitting);
+
+pub struct History(Vec<elea_library::Version>);
+
+pub struct Steps(Vec<(elea_library::Words, elea_library::Stage)>);
+
+pub struct Stage(elea_library::Stage);
 
 fn open_library(data: &str, cache: &str, sink: cxx::UniquePtr<ffi::EventSink>) -> elea_library::Result<Box<Library>> {
     let paths = elea_library::Paths { data: PathBuf::from(data), cache: PathBuf::from(cache) };
@@ -1432,6 +1548,25 @@ impl Library {
                 room: new_darkroom(0, 0, Vec::new()),
             },
         }
+    }
+
+    fn edit_history(&self, key: i64, width: u32, height: u32) -> ffi::OpenedHistory {
+        match self.0.edit_history(key, (width, height)) {
+            Ok(versions) => ffi::OpenedHistory {
+                error: ffi::ErrorKind::None,
+                message: String::new(),
+                history: Box::new(History(versions)),
+            },
+            Err(error) => ffi::OpenedHistory {
+                error: error_kind(error.kind()),
+                message: error.to_string(),
+                history: Box::new(History(Vec::new())),
+            },
+        }
+    }
+
+    fn stage_tile(&self, room: &Darkroom, stage: &Stage, side: u32) -> elea_library::Result<ffi::Image> {
+        Ok(image(self.0.stage_tile(&room.0, &stage.0, side)?))
     }
 
     fn save_edit(&self, key: i64, editor: &Editor) -> ffi::PhotosEdited {
@@ -1919,6 +2054,22 @@ impl Editor {
         self.0.redo();
     }
 
+    fn steps(&self) -> Box<Steps> {
+        Box::new(Steps(self.0.stages()))
+    }
+
+    fn step(&self) -> u32 {
+        u32::try_from(self.0.stage()).unwrap_or(u32::MAX)
+    }
+
+    fn go_to(&mut self, index: u32) {
+        self.0.go_to(at(index));
+    }
+
+    fn go_back_to(&mut self, stage: &Stage) {
+        self.0.go_back_to(&stage.0);
+    }
+
     fn has_more_than_exposure(&self) -> bool {
         self.0.has_more_than_exposure()
     }
@@ -2125,6 +2276,146 @@ impl Fitting {
 
     fn has_style(&self) -> bool {
         self.0.style.is_some()
+    }
+}
+
+impl History {
+    fn versions(&self) -> Vec<ffi::HistoryVersion> {
+        let version = |version: &elea_library::Version| ffi::HistoryVersion {
+            id: version.id,
+            words: words(&version.words),
+            author: version.author.clone().unwrap_or_default(),
+            created_at: version.created_at,
+            is_undone: version.undone,
+            steps: version.steps.iter().map(|(told, _)| words(told)).collect(),
+        };
+        self.0.iter().map(version).collect()
+    }
+
+    fn stage_of(&self, version: u32, step: i32) -> Box<Stage> {
+        let stage = self.0.get(at(version)).and_then(|version| match usize::try_from(step) {
+            Ok(step) => version.steps.get(step).map(|(_, stage)| stage),
+            Err(_) => Some(&version.stage),
+        });
+        Box::new(Stage(stage.cloned().unwrap_or_else(elea_library::Stage::original)))
+    }
+}
+
+impl Steps {
+    fn words(&self) -> Vec<ffi::Words> {
+        self.0.iter().map(|(told, _)| words(told)).collect()
+    }
+
+    fn stage(&self, index: u32) -> Box<Stage> {
+        let stage = self.0.get(at(index)).map(|(_, stage)| stage.clone());
+        Box::new(Stage(stage.unwrap_or_else(elea_library::Stage::original)))
+    }
+}
+
+impl Stage {
+    fn is_same(&self, other: &Self) -> bool {
+        self.0.is_same(&other.0)
+    }
+
+    fn is_known(&self) -> bool {
+        self.0.is_known
+    }
+}
+
+fn history_of(entries: &str, width: u32, height: u32) -> Box<History> {
+    Box::new(History(elea_library::history_of(entries, (width, height))))
+}
+
+fn original_stage() -> Box<Stage> {
+    Box::new(Stage(elea_library::Stage::original()))
+}
+
+fn at(index: u32) -> usize {
+    usize::try_from(index).unwrap_or(usize::MAX)
+}
+
+fn words(words: &elea_library::Words) -> ffi::Words {
+    ffi::Words {
+        phrases: words.phrases.iter().map(phrase).collect(),
+        more: u32::try_from(words.more).unwrap_or(u32::MAX),
+    }
+}
+
+fn phrase(phrase: &elea_library::Phrase) -> ffi::Phrase {
+    use elea_library::Phrase;
+    let plain = |kind| ffi::Phrase {
+        kind,
+        text: String::new(),
+        setting: ffi::LightSetting::Exposure,
+        value: 100.0,
+        time: 0,
+        is_exact: false,
+        is_copied: false,
+    };
+    match phrase {
+        Phrase::Nothing => plain(ffi::PhraseKind::Nothing),
+        Phrase::Unknown => plain(ffi::PhraseKind::Unknown),
+        Phrase::Reset => plain(ffi::PhraseKind::Reset),
+        Phrase::Undone => plain(ffi::PhraseKind::Undone),
+        Phrase::TakenOver => plain(ffi::PhraseKind::TakenOver),
+        Phrase::Copied => plain(ffi::PhraseKind::Copied),
+        Phrase::CopiedStyle(style) => ffi::Phrase { is_copied: true, ..style_phrase(style, plain) },
+        Phrase::Back(time) => ffi::Phrase { time: *time, ..plain(ffi::PhraseKind::Back) },
+        Phrase::Mirrored => plain(ffi::PhraseKind::Mirrored),
+        Phrase::Turned => plain(ffi::PhraseKind::Turned),
+        Phrase::Straightened(degrees) => ffi::Phrase { value: *degrees, ..plain(ffi::PhraseKind::Straightened) },
+        Phrase::StraightenedNot => plain(ffi::PhraseKind::StraightenedNot),
+        Phrase::Cropped => plain(ffi::PhraseKind::Cropped),
+        Phrase::CroppedTo(width, height) => {
+            ffi::Phrase { text: format!("{width}:{height}"), ..plain(ffi::PhraseKind::CroppedTo) }
+        }
+        Phrase::CroppedNot => plain(ffi::PhraseKind::CroppedNot),
+        Phrase::Style(style) => style_phrase(style, plain),
+        Phrase::Preset(name) => ffi::Phrase { text: name.clone(), ..plain(ffi::PhraseKind::Preset) },
+        Phrase::StyleRemoved => plain(ffi::PhraseKind::StyleRemoved),
+        Phrase::Amount(setting, value) => {
+            ffi::Phrase { setting: light_setting(*setting), value: *value, ..plain(ffi::PhraseKind::Amount) }
+        }
+        Phrase::Curve => plain(ffi::PhraseKind::Curve),
+        Phrase::Ranges => plain(ffi::PhraseKind::Ranges),
+        Phrase::Grading => plain(ffi::PhraseKind::Grading),
+    }
+}
+
+fn style_phrase(style: &elea_library::StyleWords, plain: impl Fn(ffi::PhraseKind) -> ffi::Phrase) -> ffi::Phrase {
+    let (kind, text) = match (&style.preset, &style.look) {
+        (Some(name), _) => (ffi::PhraseKind::Preset, name.as_str()),
+        (None, Some(title)) if style.is_imported => (ffi::PhraseKind::ImportedLook, title.as_str()),
+        (None, Some(key)) => (ffi::PhraseKind::Look, key.as_str()),
+        (None, None) if style.is_correction => (ffi::PhraseKind::Correction, ""),
+        (None, None) => (ffi::PhraseKind::UnnamedPreset, ""),
+    };
+    ffi::Phrase { text: text.to_owned(), value: style.strength, is_exact: style.exact, ..plain(kind) }
+}
+
+/// The way back from [`of_index`], without the index.
+fn light_setting(setting: elea_library::Setting) -> ffi::LightSetting {
+    use elea_library::{ColorPart, Setting};
+    match setting {
+        Setting::Exposure => ffi::LightSetting::Exposure,
+        Setting::Contrast => ffi::LightSetting::Contrast,
+        Setting::Highlights => ffi::LightSetting::Highlights,
+        Setting::Shadows => ffi::LightSetting::Shadows,
+        Setting::Whites => ffi::LightSetting::Whites,
+        Setting::Blacks => ffi::LightSetting::Blacks,
+        Setting::EvenLight => ffi::LightSetting::EvenLight,
+        Setting::Temperature => ffi::LightSetting::Temperature,
+        Setting::Tint => ffi::LightSetting::Tint,
+        Setting::Vibrance => ffi::LightSetting::Vibrance,
+        Setting::Saturation => ffi::LightSetting::Saturation,
+        Setting::Range(_, ColorPart::Hue) => ffi::LightSetting::RangeHue,
+        Setting::Range(_, ColorPart::Saturation) => ffi::LightSetting::RangeSaturation,
+        Setting::Range(_, ColorPart::Luminance) => ffi::LightSetting::RangeLuminance,
+        Setting::Tone(_, ColorPart::Hue) => ffi::LightSetting::ToneHue,
+        Setting::Tone(_, ColorPart::Saturation) => ffi::LightSetting::ToneSaturation,
+        Setting::Tone(_, ColorPart::Luminance) => ffi::LightSetting::ToneLuminance,
+        Setting::Balance => ffi::LightSetting::Balance,
+        Setting::Blending => ffi::LightSetting::Blending,
     }
 }
 

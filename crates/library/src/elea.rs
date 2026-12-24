@@ -12,8 +12,8 @@ use elea_protocol::{
 };
 use reqwest::header::{AUTHORIZATION, CONTENT_TYPE, RANGE};
 use reqwest::{Method, RequestBuilder, Response, StatusCode, Url, redirect};
-use serde::Serialize;
 use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use uuid::Uuid;
 
@@ -326,6 +326,16 @@ impl Client {
         }
         let response = self.send(request).await?;
         Ok(response.bytes().await.map_err(Error::Network)?.to_vec())
+    }
+
+    /// Every edit a photo ever had, as they are sent, since a later version may have added to them.
+    pub async fn edits(&self, id: Uuid) -> Result<Vec<Value>> {
+        #[derive(Deserialize)]
+        struct History {
+            entries: Vec<Value>,
+        }
+        let history: History = json(self.send(self.request(Method::GET, &format!("assets/{id}/edits"))).await?).await?;
+        Ok(history.entries)
     }
 
     /// The table of an imported look.

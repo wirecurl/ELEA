@@ -266,12 +266,25 @@ impl Library {
     /// photo. Blocks; call it from a worker thread.
     pub fn tile(&self, room: &Darkroom, sitting: &Sitting, style: Option<&EditStyle>) -> Result<Image> {
         let Sitting { ground, shown, side, .. } = sitting;
-        let development = self.development(style.map_or(&ground.own, |style| &style.fitted), false);
-        let shown = media::raster(draw::cropped(room.developed(shown.clone(), &development), &ground.geometry)?)?;
+        let adjustments = style.map_or(&ground.own, |style| &style.fitted);
+        self.square(room, shown.clone(), &ground.geometry, adjustments, *side)
+    }
+
+    /// The middle of what `geometry` shows of `picture`, which is all of the photo in any size.
+    pub(super) fn square(
+        &self,
+        room: &Darkroom,
+        picture: Image,
+        geometry: &PhotoEdit,
+        adjustments: &Adjustments,
+        side: u32,
+    ) -> Result<Image> {
+        let development = self.development(adjustments, false);
+        let shown = media::raster(draw::cropped(room.developed(picture, &development), geometry)?)?;
         let edge = shown.width().min(shown.height());
         let (left, top) = ((shown.width() - edge) / 2, (shown.height() - edge) / 2);
         let square = imageops::crop_imm(&shown, left, top, edge, edge).to_image();
-        Ok(draw::image(imageops::thumbnail(&square, *side, *side)))
+        Ok(draw::image(imageops::thumbnail(&square, side, side)))
     }
 
     fn presets(&self) -> Result<Arc<Presets>> {

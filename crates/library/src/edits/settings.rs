@@ -121,12 +121,17 @@ impl Settings {
 
 /// Whether two edits turn and crop alike, but for rounding.
 pub(super) fn is_same(one: &PhotoEdit, other: &PhotoEdit) -> bool {
+    is_near(one, other, SAME)
+}
+
+/// Whether two edits turn and crop alike, but for numbers less than `distance` apart.
+pub(super) fn is_near(one: &PhotoEdit, other: &PhotoEdit, distance: f64) -> bool {
     let numbers = |edit: &PhotoEdit| {
         let CropArea { left, top, width, height } = edit.crop;
         [edit.straighten, left, top, width, height]
     };
     (one.mirrored, one.quarter_turns) == (other.mirrored, other.quarter_turns)
-        && numbers(one).iter().zip(numbers(other)).all(|(one, other)| (one - other).abs() < SAME)
+        && numbers(one).iter().zip(numbers(other)).all(|(one, other)| (one - other).abs() < distance)
 }
 
 impl ToSql for Settings {

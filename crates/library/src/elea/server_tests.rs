@@ -24,7 +24,7 @@ use crate::stay::Stay;
 use crate::store::{Store, rendition_version};
 use crate::{
     BrowserPages, CityNames, EditStatus, Error, ErrorKind, Event, FaceChoice, FacePlace, FittingProblem, ImageSize,
-    Library, LibraryFilter, Originals, Ratio, Scope, ServerKind, Setting, Whose, flags,
+    Library, LibraryFilter, Originals, Phrase, Ratio, Scope, ServerKind, Setting, Stage, Whose, flags,
 };
 
 const DEVICE: &str = "test-host";
@@ -1799,6 +1799,52 @@ fn styles_are_fitted_as_on_the_server_and_offline_as_well() {
     assert!(library.offers().expect("offers").iter().all(|offer| offer.id() != swap.to_string()));
     library.sign_out().expect("sign out");
     assert_eq!(library.offers().expect("offers").len(), offers.len() - 2);
+}
+
+#[test]
+fn a_photo_goes_back_to_what_it_was_before() {
+    let mut server = TestServer::start();
+    let anna = server.admin().clone();
+    let asset = server.upload_quarters(&anna);
+    let (library, events, _directory, _secrets) = signed_in(&server, &anna, 1);
+    let key = key_of(&library, &Scope::Library, asset);
+    let size = (320, 240);
+    assert!(library.edit_history(key, size).expect("the history").is_empty());
+
+    let mut editor = library.editor(key).expect("the editor");
+    editor.set_amount(Setting::Exposure, 0.5);
+    editor.turn(1);
+    library.save_edit(key, &editor).expect("save");
+    sent(&library, &events);
+    library.reset_edits(&[key]).expect("reset");
+    sent(&library, &events);
+
+    let versions = library.edit_history(key, size).expect("the history");
+    let phrases: Vec<_> = versions.iter().map(|version| version.words.phrases.clone()).collect();
+    let exposure = Phrase::Amount(Setting::Exposure, 0.5);
+    assert_eq!(phrases, [vec![Phrase::Turned, exposure.clone()], vec![Phrase::Reset]]);
+    let steps: Vec<_> = versions[0].steps.iter().map(|(words, _)| words.phrases.clone()).collect();
+    assert_eq!(steps, [[exposure], [Phrase::Turned]]);
+    assert_eq!(versions[0].author.as_deref(), Some("ANNA"));
+    assert!(versions[0].created_at > 1_700_000_000 && !versions[0].undone);
+
+    let mut editor = library.editor(key).expect("the editor");
+    let room = library.darkroom(key).expect("the photo");
+    editor.go_back_to(&versions[0].steps[0].1);
+    let (_, shown) = editor.stages().pop().expect("a step");
+    let tile = |stage| library.stage_tile(&room, stage, 8).expect("a tile");
+    let (before, after) = (tile(&Stage::original()), tile(&shown));
+    assert_eq!((after.width, after.height), (8, 8));
+    assert!(after.pixels[0] > before.pixels[0], "it is brighter");
+    library.save_edit(key, &editor).expect("save");
+    sent(&library, &events);
+    assert_eq!(
+        drawn(&server, &anna, asset),
+        PhotoEdit { adjustments: editor.adjustments().clone(), ..PhotoEdit::none() }
+    );
+
+    server.stop();
+    assert_eq!(library.edit_history(key, size).expect_err("offline").kind(), ErrorKind::Offline);
 }
 
 #[test]

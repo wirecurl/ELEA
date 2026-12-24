@@ -38,7 +38,8 @@ pub use account::Secrets;
 pub use account::SystemSecrets;
 pub use edits::{
     Channel, ColorPart, Darkroom, Development, EditStatus, EditSummary, Edited, Editor, EditorState, Fitting,
-    FittingProblem, Grip, Ground, Offer, Originals, Preset, Ratio, Rect, Section, Setting, Sitting,
+    FittingProblem, Grip, Ground, Offer, Originals, Phrase, Preset, Ratio, Rect, Section, Setting, Sitting, Stage,
+    StyleWords, Version, Words, history_of,
 };
 pub use elea::browser::BrowserPages;
 pub use elea_immich::{AssetDetails, Location};

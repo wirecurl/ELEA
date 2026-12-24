@@ -7,6 +7,7 @@ use elea_protocol::{Adjustments, CURVE_END, CurvePoint, EditStyle, MAX_AMOUNT, P
 use super::Settings;
 use super::colour::{self, Channel, Colour, Section, Setting};
 use super::draft::{Draft, Grip, Ratio, Rect, Size};
+use super::history::{Stage, Words};
 use super::looks::Ground;
 use super::settings::is_same;
 use crate::changes::EditorStep;
@@ -346,6 +347,41 @@ impl Editor {
         }
     }
 
+    /// The states since the photo was opened, the first of them as it was then, and what each changed in the one before.
+    #[must_use]
+    pub fn stages(&self) -> Vec<(Words, Stage)> {
+        let stage =
+            |step: &Step| Stage { geometry: step.draft.edit(self.size), colour: step.colour.clone(), is_known: true };
+        let stages: Vec<Stage> = self.steps.iter().map(stage).collect();
+        let words = |index: usize| {
+            let before = &stages[index.saturating_sub(1)];
+            Words::of_change(before, &stages[index], self.size, None, &[])
+        };
+        (0..stages.len()).map(words).zip(stages.clone()).collect()
+    }
+
+    /// Which of the [stages](Self::stages) is shown.
+    #[must_use]
+    pub fn stage(&self) -> usize {
+        self.at
+    }
+
+    /// Goes to one of the [stages](Self::stages); an undo leads on from there.
+    pub fn go_to(&mut self, stage: usize) {
+        if stage != self.at && stage < self.steps.len() {
+            self.at = stage;
+            self.ahead.clear();
+            self.joins = Joins::Never;
+        }
+    }
+
+    /// Shows the photo as it was once, which is a step of its own. Not when a later version made it so.
+    pub fn go_back_to(&mut self, stage: &Stage) {
+        if stage.is_known {
+            self.change_to(Draft::of(&stage.geometry, self.size), stage.colour.clone(), None);
+        }
+    }
+
     /// Whether there is something to send: a change, or an edit to have drawn once more.
     #[must_use]
     pub fn is_worth_saving(&self) -> bool {
@@ -461,6 +497,7 @@ pub(super) fn whole(side: f64) -> u32 {
 mod tests {
     use serde_json::json;
 
+    use super::super::history::Phrase;
     use super::super::settings::tests::settings;
     use super::*;
 
@@ -540,6 +577,33 @@ mod tests {
         assert!(!editor.state().unsaved && !editor.state().can_redo);
         editor.undo();
         assert_eq!(editor.state().quarter_turns, 1);
+    }
+
+    #[test]
+    fn any_stage_can_be_gone_to_and_nothing_after_it_is_lost() {
+        let mut editor = Editor::new(SIZE, None, false);
+        editor.turn(1);
+        editor.set_amount(Setting::Tint, 5.0);
+        editor.settle();
+        editor.undo();
+        editor.go_to(2);
+        assert!(editor.state().unsaved && !editor.state().can_redo && editor.stage() == 2);
+        editor.go_to(0);
+        assert!(editor.state().plain && !editor.state().can_undo);
+        editor.go_to(9);
+        editor.mirror();
+        let phrases: Vec<Phrase> = editor.stages().into_iter().flat_map(|(words, _)| words.phrases).collect();
+        let tint = Phrase::Amount(Setting::Tint, 5.0);
+        assert_eq!(phrases, [Phrase::Nothing, Phrase::Turned, tint.clone(), Phrase::Reset, Phrase::Mirrored]);
+
+        let (_, tinted) = editor.stages().swap_remove(2);
+        editor.go_back_to(&tinted);
+        assert!(editor.stage() == 5 && editor.stages()[5].1.is_same(&tinted));
+        assert_eq!(editor.stages()[5].0, Words { phrases: vec![Phrase::Mirrored, Phrase::Turned], more: 1 });
+        editor.undo();
+        assert!(editor.state().mirrored);
+        editor.go_back_to(&editor.stages()[4].1);
+        assert_eq!(editor.stages().len(), 6, "it is so already");
     }
 
     #[test]
