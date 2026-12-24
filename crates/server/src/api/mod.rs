@@ -44,6 +44,7 @@ mod log;
 mod map;
 mod me;
 mod memories;
+mod navigation;
 mod notices;
 mod oidc;
 mod passkeys;
@@ -203,6 +204,7 @@ fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(users::list))
         .routes(routes!(contribution_rules::show, contribution_rules::replace))
         .routes(routes!(deleted_files::show, deleted_files::forget))
+        .routes(routes!(navigation::show, navigation::replace))
         .routes(routes!(notices::list))
         .routes(routes!(notices::mark_seen))
         .routes(routes!(notices::show_settings, notices::replace_settings))

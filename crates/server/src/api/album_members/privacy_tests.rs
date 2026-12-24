@@ -279,6 +279,7 @@ fn route(house: &House, path: &str) -> Route {
         | "/api/libraries/shared/invitations"
         | "/api/map/tiles/{z}/{x}/{y}"
         | "/api/me/contribution-rules"
+        | "/api/me/navigation"
         | "/api/me/notice-settings"
         | "/api/me/passkeys"
         | "/api/me/sign-in-methods"

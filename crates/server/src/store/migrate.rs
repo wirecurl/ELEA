@@ -64,6 +64,7 @@ pub(super) const MIGRATIONS: &[Migration] = &[
     migration!("0038_german_places"),
     migration!("0039_shown_size"),
     migration!("0040_added_order"),
+    migration!("0041_navigation"),
 ];
 
 /// Brings the schema to `target` (at most `migrations.len()`), up or down one migration at a time.

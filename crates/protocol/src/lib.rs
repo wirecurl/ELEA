@@ -71,6 +71,28 @@ pub struct Me {
     pub personal_library_id: Uuid,
 }
 
+/// A page the navigation of the library leads to. The photos themselves are not among them, as they always stay.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub enum NavigationEntry {
+    Albums,
+    People,
+    Places,
+    Favourites,
+    Archive,
+    Duplicates,
+    GuestPhotos,
+    Trash,
+}
+
+/// How the user has the navigation, in every browser.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct NavigationSettings {
+    /// What the navigation leaves out. The pages themselves stay as they are.
+    pub hidden: Vec<NavigationEntry>,
+}
+
 /// What an invitation link grants, shown before it is accepted.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]

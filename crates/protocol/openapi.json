@@ -10383,6 +10383,110 @@
         ]
       }
     },
+    "/api/me/navigation": {
+      "get": {
+        "tags": [
+          "account"
+        ],
+        "operationId": "show_navigation_settings",
+        "responses": {
+          "200": {
+            "description": "What the user hid from the navigation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NavigationSettings"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "device": []
+          }
+        ]
+      },
+      "put": {
+        "tags": [
+          "account"
+        ],
+        "operationId": "replace_navigation_settings",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NavigationSettings"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The settings now in force",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NavigationSettings"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_request`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`origin_not_allowed`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "device": []
+          }
+        ]
+      }
+    },
     "/api/me/notice-settings": {
       "get": {
         "tags": [
@@ -22021,6 +22125,37 @@
             }
           }
         }
+      },
+      "NavigationEntry": {
+        "type": "string",
+        "description": "A page the navigation of the library leads to. The photos themselves are not among them, as they always stay.",
+        "enum": [
+          "albums",
+          "people",
+          "places",
+          "favourites",
+          "archive",
+          "duplicates",
+          "guestPhotos",
+          "trash"
+        ]
+      },
+      "NavigationSettings": {
+        "type": "object",
+        "description": "How the user has the navigation, in every browser.",
+        "required": [
+          "hidden"
+        ],
+        "properties": {
+          "hidden": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/NavigationEntry"
+            },
+            "description": "What the navigation leaves out. The pages themselves stay as they are."
+          }
+        },
+        "additionalProperties": false
       },
       "NoticePage": {
         "type": "object",

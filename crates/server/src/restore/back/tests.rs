@@ -1455,6 +1455,7 @@ async fn every_table_is_decided_about() {
         "invitations",
         "jobs",
         "library_invitations",
+        "navigation_hidden",
         "nightly",
         "notices_off",
         "oidc_identities",

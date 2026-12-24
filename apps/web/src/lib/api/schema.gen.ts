@@ -1796,6 +1796,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/me/navigation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["show_navigation_settings"];
+        put: operations["replace_navigation_settings"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/me/notice-settings": {
         parameters: {
             query?: never;
@@ -4946,6 +4962,16 @@ export interface components {
             morePlaces: number;
             places: string[];
         };
+        /**
+         * @description A page the navigation of the library leads to. The photos themselves are not among them, as they always stay.
+         * @enum {string}
+         */
+        NavigationEntry: "albums" | "people" | "places" | "favourites" | "archive" | "duplicates" | "guestPhotos" | "trash";
+        /** @description How the user has the navigation, in every browser. */
+        NavigationSettings: {
+            /** @description What the navigation leaves out. The pages themselves stay as they are. */
+            hidden: components["schemas"]["NavigationEntry"][];
+        };
         /** @description The user's notices, newest first. */
         NoticePage: {
             /** @description The albums somebody shared with the user lately, on every page, newest first. */
@@ -6669,6 +6695,8 @@ export type ModelDownload = components['schemas']['ModelDownload'];
 export type ModelFailure = components['schemas']['ModelFailure'];
 export type ModelState = components['schemas']['ModelState'];
 export type MonthPlaces = components['schemas']['MonthPlaces'];
+export type NavigationEntry = components['schemas']['NavigationEntry'];
+export type NavigationSettings = components['schemas']['NavigationSettings'];
 export type NoticePage = components['schemas']['NoticePage'];
 export type NoticeSettings = components['schemas']['NoticeSettings'];
 export type NoticesSeen = components['schemas']['NoticesSeen'];
@@ -14646,6 +14674,86 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description `unauthenticated` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `origin_not_allowed` */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    show_navigation_settings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description What the user hid from the navigation */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NavigationSettings"];
+                };
+            };
+            /** @description `unauthenticated` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    replace_navigation_settings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NavigationSettings"];
+            };
+        };
+        responses: {
+            /** @description The settings now in force */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NavigationSettings"];
+                };
+            };
+            /** @description `invalid_request` */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
             };
             /** @description `unauthenticated` */
             401: {
