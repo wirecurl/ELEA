@@ -25,6 +25,7 @@ import type {
   InvitationAccept,
   InvitationCreate,
   LeaveKeep,
+  NavigationSettings,
   NoticeSettings,
   OidcConfirmationStart,
   OidcInvitationAccept,
@@ -776,6 +777,16 @@ export const noticesQuery = infiniteQueryOptions({
 
 export const markNoticesSeen = (noticeIds: readonly string[]) =>
   request('post', '/api/me/notices/seen', { body: { noticeIds: [...noticeIds] } })
+
+/** What the user hid from the sidebar. Not worth a wait when it fails, as the sidebar then shows everything. */
+export const navigationQuery = queryOptions({
+  queryKey: ['navigation'],
+  queryFn: ({ signal }) => request('get', '/api/me/navigation', { signal }),
+  retry: false,
+})
+
+export const replaceNavigation = (settings: NavigationSettings) =>
+  request('put', '/api/me/navigation', { body: settings })
 
 export const noticeSettingsQuery = queryOptions({
   queryKey: ['notices', 'settings'],

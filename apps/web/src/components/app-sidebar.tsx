@@ -2,25 +2,17 @@ import { useQuery } from '@tanstack/react-query'
 import { Link, type LinkProps, useMatchRoute } from '@tanstack/react-router'
 import { cn } from 'cn'
 import {
-  ArchiveIcon,
   ArrowLeftIcon,
-  ContactRoundIcon,
-  CopyIcon,
   DatabaseBackupIcon,
   HardDriveIcon,
-  HeartIcon,
-  ImagesIcon,
   ImportIcon,
-  InboxIcon,
   KeyRoundIcon,
   type LucideIcon,
-  MapPinIcon,
   ScanFaceIcon,
   ScanSearchIcon,
   ScanTextIcon,
   SettingsIcon,
   ShieldCheckIcon,
-  SquareLibraryIcon,
   Trash2Icon,
   UserPlusIcon,
   UsersIcon,
@@ -47,9 +39,10 @@ import {
 } from '@/components/ui/sidebar'
 import { useUploadPickers } from '@/components/upload/use-upload-pickers'
 import { useEmptyTrash } from '@/components/use-empty-trash'
-import { guestSummaryQuery } from '@/lib/api/endpoints'
+import { guestSummaryQuery, navigationQuery } from '@/lib/api/endpoints'
 import type { EntryGroups } from '@/lib/entries'
 import { formatCount } from '@/lib/format'
+import { useLibraryDestinations } from '@/lib/library-navigation'
 import { PRODUCT_NAME } from '@/lib/product'
 import { m } from '@/paraglide/messages'
 
@@ -67,18 +60,6 @@ interface DestinationGroup {
   label: () => string
   destinations: Destination[]
 }
-
-const LIBRARY: Destination[] = [
-  { to: '/', label: m.nav_photos, icon: ImagesIcon },
-  { to: '/albums', label: m.nav_albums, icon: SquareLibraryIcon },
-  { to: '/people', label: m.nav_people, icon: ContactRoundIcon },
-  { to: '/places', label: m.nav_places, icon: MapPinIcon },
-  { to: '/favourites', label: m.nav_favourites, icon: HeartIcon },
-  { to: '/archive', label: m.nav_archive, icon: ArchiveIcon },
-  { to: '/duplicates', label: m.nav_duplicates, icon: CopyIcon },
-  { to: '/guest-photos', label: m.nav_guests, icon: InboxIcon },
-  { to: '/trash', label: m.nav_trash, icon: Trash2Icon },
-]
 
 const ADMIN: DestinationGroup[] = [
   {
@@ -149,14 +130,10 @@ function LibraryNavigation({ isAdmin }: { isAdmin: boolean }) {
     '/albums': [[newAlbum.byHand, newAlbum.smart]],
     '/trash': [[emptying.entry]],
   }
-  const guests = useQuery(guestSummaryQuery).data
-  // Most households never let guests add anything.
-  const hasGuests = guests !== undefined && (guests.enabled || guests.waiting + guests.refused > 0)
-  const destinations = LIBRARY.filter(({ to }) => to !== '/guest-photos' || hasGuests).map((destination) => ({
-    ...destination,
-    menu: menus[destination.to ?? ''],
-    waiting: destination.to === '/guest-photos' ? guests?.waiting : undefined,
-  }))
+  const waiting = useQuery(guestSummaryQuery).data?.waiting
+  // Everything is shown when what the user hid cannot be loaded.
+  const hidden = useQuery(navigationQuery).data?.hidden ?? []
+  const destinations = useLibraryDestinations().filter(({ entry }) => !entry || !hidden.includes(entry))
   return (
     <>
       <SidebarHeader>
@@ -174,8 +151,13 @@ function LibraryNavigation({ isAdmin }: { isAdmin: boolean }) {
         <SidebarGroup className="py-0">
           <SidebarGroupContent>
             <SidebarMenu aria-label={m.nav_library()}>
-              {destinations.map((destination) => (
-                <NavItem key={destination.to} {...destination} />
+              {destinations.map(({ entry, ...destination }) => (
+                <NavItem
+                  key={destination.to}
+                  {...destination}
+                  menu={menus[destination.to ?? '']}
+                  waiting={entry === 'guestPhotos' ? waiting : undefined}
+                />
               ))}
             </SidebarMenu>
           </SidebarGroupContent>

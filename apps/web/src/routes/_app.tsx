@@ -19,7 +19,7 @@ import { UploadSync } from '@/components/upload/upload-sync'
 import { UserMenu } from '@/components/user-menu'
 import { useDocumentTitle } from '@/hooks/use-document-title'
 import { isApiError } from '@/lib/api/client'
-import { meQuery } from '@/lib/api/endpoints'
+import { meQuery, navigationQuery } from '@/lib/api/endpoints'
 import { useLiveUpdates } from '@/lib/live-updates'
 import { m } from '@/paraglide/messages'
 
@@ -27,7 +27,10 @@ import { m } from '@/paraglide/messages'
 export const Route = createFileRoute('/_app')({
   beforeLoad: async ({ context: { queryClient }, location }) => {
     try {
-      return { me: await queryClient.ensureQueryData(meQuery) }
+      const me = await queryClient.ensureQueryData(meQuery)
+      // Before the sidebar is drawn, so that nothing hidden shows for a moment.
+      await queryClient.ensureQueryData(navigationQuery).catch(() => undefined)
+      return { me }
     } catch (error) {
       if (isApiError(error, 'unauthenticated')) {
         throw redirect({ to: '/sign-in', search: { redirect: location.href } })

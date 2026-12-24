@@ -4,6 +4,7 @@ import { createFileRoute } from '@tanstack/react-router'
 import { DeletedFilesSection } from '@/components/account/deleted-files-section'
 import { DevicesSection } from '@/components/account/devices-section'
 import { ExportSection } from '@/components/account/export-section'
+import { NavigationSection } from '@/components/account/navigation-section'
 import { NoticeSettingsSection } from '@/components/account/notice-settings-section'
 import { OidcSection } from '@/components/account/oidc-section'
 import { PasskeySection } from '@/components/account/passkey-section'
@@ -30,6 +31,7 @@ function Account() {
     <SectionPage>
       <SharedLibrarySection />
       <PresetsSection />
+      <NavigationSection />
       <NoticeSettingsSection />
       <PasswordSection username={me.username} />
       <PasskeySection username={me.username} />

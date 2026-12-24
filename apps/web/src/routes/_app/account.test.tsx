@@ -6,7 +6,7 @@ import { formatDate, formatDateTime } from '@/lib/format'
 import { defaultPasskeyName } from '@/lib/passkeys'
 import { m } from '@/paraglide/messages'
 import { apiError, empty, json, mockApi } from '@/test/api'
-import { me, renderApp, shellApi } from '@/test/app'
+import { me, noGuests, renderApp, shellApi } from '@/test/app'
 import { personal } from '@/test/timeline'
 import {
   assertion,
@@ -77,6 +77,77 @@ describe('account', () => {
 
     expect(await accountShown()).toBeTruthy()
     expect(router.state.location.pathname).toBe('/account')
+  })
+})
+
+describe('the sidebar', () => {
+  const navigation = () => within(screen.getByRole('list', { name: m.nav_library() }))
+  const links = () =>
+    navigation()
+      .getAllByRole('link')
+      .map((link) => link.textContent)
+  const toggle = (name: string) => screen.findByRole('switch', { name })
+  const all = [
+    m.nav_photos(),
+    m.nav_albums(),
+    m.nav_people(),
+    m.nav_places(),
+    m.nav_favourites(),
+    m.nav_archive(),
+    m.nav_duplicates(),
+    m.nav_trash(),
+  ]
+
+  it('hides a page and shows it again, and never offers to hide the photos', async () => {
+    let hidden: unknown = []
+    const { calls, user } = await openAccount({
+      'GET /api/me/navigation': () => json(200, { hidden }),
+      'PUT /api/me/navigation': (call) => {
+        hidden = (call.body as { hidden: unknown }).hidden
+        return json(200, call.body)
+      },
+    })
+    expect(links()).toEqual(all)
+    expect((await toggle(m.nav_archive())).getAttribute('aria-checked')).toBe('true')
+    expect(screen.queryByRole('switch', { name: m.nav_photos() })).toBeNull()
+    expect(screen.queryByRole('switch', { name: m.nav_guests() })).toBeNull()
+
+    await user.click(await toggle(m.nav_archive()))
+    await waitFor(() => expect(links()).toEqual(all.filter((name) => name !== m.nav_archive())))
+    await user.click(await toggle(m.nav_trash()))
+    await waitFor(() => expect(links()).not.toContain(m.nav_trash()))
+    await user.click(await toggle(m.nav_archive()))
+    await waitFor(() => expect(links()).toEqual(all.filter((name) => name !== m.nav_trash())))
+
+    expect(calls.filter((call) => call.method === 'PUT').map((call) => call.body)).toEqual([
+      { hidden: ['archive'] },
+      { hidden: ['archive', 'trash'] },
+      { hidden: ['trash'] },
+    ])
+  })
+
+  it('offers the photos of guests once there may be some', async () => {
+    await openAccount({ 'GET /api/guest-files?limit=1': () => json(200, { ...noGuests, enabled: true }) })
+
+    expect(await toggle(m.nav_guests())).toBeTruthy()
+    expect(links()).toContain(m.nav_guests())
+  })
+
+  it('stays as it was when saving fails and says why', async () => {
+    const { user } = await openAccount({ 'PUT /api/me/navigation': () => apiError(500, 'internal') })
+
+    await user.click(await toggle(m.nav_places()))
+
+    expect(await screen.findByText(m.error_internal())).toBeTruthy()
+    expect((await toggle(m.nav_places())).getAttribute('aria-checked')).toBe('true')
+    expect(links()).toEqual(all)
+  })
+
+  it('shows everything when the choice cannot be loaded', async () => {
+    await openAccount({ 'GET /api/me/navigation': () => apiError(500, 'internal') })
+
+    expect(links()).toEqual(all)
+    expect(await screen.findByText(m.error_internal())).toBeTruthy()
   })
 })
 
