@@ -34,6 +34,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -42,9 +43,9 @@ import elea.android.ui.EditAlbumLinkRoute
 import elea.android.ui.Nav
 import elea.android.ui.NewAlbumLinkRoute
 import elea.android.ui.components.EleaIcon
+import elea.android.ui.components.FirstStep
 import elea.android.ui.components.Form
 import elea.android.ui.components.IconAction
-import elea.android.ui.components.MainButton
 import elea.android.ui.components.Progress
 import elea.android.ui.components.announced
 import elea.android.ui.photos.Messages
@@ -81,11 +82,16 @@ fun AlbumLinksPage(
     var asked by rememberSaveable { mutableStateOf<String?>(null) }
     // Also after one was made or changed on the page above.
     LaunchedEffect(model) { model.refresh() }
+    val make = { nav.open(NewAlbumLinkRoute(album)) }
+    val canMake = model.links != null && !isBlocked
 
     Box(Modifier.fillMaxSize()) {
         Form(
             if (name == null) stringResource(R.string.album_share) else stringResource(R.string.links_title, name),
             nav::back,
+            actions = {
+                if (canMake) IconAction(R.drawable.lucide_plus, stringResource(R.string.link_new), onClick = make)
+            },
         ) {
             Text(
                 "${stringResource(R.string.links_text)} ${stringResource(R.string.links_edited)}",
@@ -101,7 +107,13 @@ fun AlbumLinksPage(
             if (failure != null || links == null) LinksToCome(failure, model::refresh)
             if (links.orEmpty().any { it.access.adds } && rememberGuestsMayAdd(library) == false) GuestsDisabled()
             if (links?.isEmpty() == true) {
-                Text(stringResource(R.string.links_empty), style = MaterialTheme.typography.bodyLarge)
+                Text(
+                    stringResource(R.string.links_empty),
+                    Modifier.fillMaxWidth(),
+                    textAlign = TextAlign.Center,
+                    style = MaterialTheme.typography.bodyLarge,
+                )
+                if (canMake) FirstStep(stringResource(R.string.link_new), make)
             } else if (links != null) {
                 Column(Modifier.clip(MaterialTheme.shapes.extraLarge), Arrangement.spacedBy(2.dp)) {
                     links.forEach { link ->
@@ -114,8 +126,6 @@ fun AlbumLinksPage(
                     }
                 }
             }
-            val canMake = links != null && !isBlocked
-            if (canMake) MainButton(stringResource(R.string.link_new)) { nav.open(NewAlbumLinkRoute(album)) }
         }
         Messages(library, messages, Modifier.align(Alignment.BottomCenter).safeDrawingPadding())
     }
