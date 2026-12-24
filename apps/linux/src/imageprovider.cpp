@@ -82,8 +82,12 @@ QQuickImageResponse *AssetImageProvider::requestImageResponse(const QString &id,
                 QImage image = load();
                 if (image.isNull())
                     throw std::runtime_error("The image cannot be decoded");
-                if (requestedSize.isValid())
+                // The graphics card enlarges just as well, without a large picture in memory.
+                if (const QSize size = image.size(); requestedSize.isValid()
+                    && (size.width() > requestedSize.width() || size.height() > requestedSize.height()))
                     image = image.scaled(requestedSize, Qt::KeepAspectRatio, Qt::SmoothTransformation);
+                // As the graphics card takes it, or else the render thread converts it within a frame.
+                image.convertTo(QImage::Format_RGBA8888_Premultiplied);
                 response->finish(std::move(image), {});
             } catch (const std::exception &error) {
                 response->finish({}, QString::fromUtf8(error.what()));
@@ -106,6 +110,8 @@ QQuickImageResponse *AssetImageProvider::requestImageResponse(const QString &id,
                                                                   {u"regular"_s, elea::bridge::ImageSize::Regular},
                                                                   {u"large"_s, elea::bridge::ImageSize::Large},
                                                                   {u"full"_s, elea::bridge::ImageSize::Full}};
+    if (valid && parts[1] == u"kept"_s)
+        return serve([&bridge, key] { return toQImage(bridge.kept_image(key)); });
     if (valid && parts[1] == u"unedited"_s)
         return serve([&bridge, key] { return toQImage(bridge.original(key)); });
     if (valid && parts[1] == u"untouched"_s)

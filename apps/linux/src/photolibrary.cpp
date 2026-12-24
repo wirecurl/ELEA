@@ -340,6 +340,11 @@ QString PhotoLibrary::imageSource(qint64 key, const QString &size) const
     } catch (const rust::Error &) {
         // The store is unreadable; so is the picture, which says so.
     }
+    return imageAddress(key, size, version);
+}
+
+QString PhotoLibrary::imageAddress(qint64 key, const QString &size, quint32 version)
+{
     return u"image://asset/%1/%2/%3"_s.arg(QString::number(key), size, QString::number(version));
 }
 

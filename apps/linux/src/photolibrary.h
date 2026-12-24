@@ -217,6 +217,8 @@ public:
     // or untouched, as AssetImageProvider has them; empty for the key -1. It changes with the picture, as when the photo
     // is edited, but only once it is asked for again.
     Q_INVOKABLE QString imageSource(qint64 key, const QString &size) const;
+    // The same for a version that is known already.
+    static QString imageAddress(qint64 key, const QString &size, quint32 version);
     // The same for the picture of a face, or of a person on Immich; empty for none.
     Q_INVOKABLE QString faceSource(const QString &id) const;
     // Where a media player streams the video of an asset from; empty when it cannot.
