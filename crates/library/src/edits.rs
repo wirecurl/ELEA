@@ -245,7 +245,8 @@ impl Library {
             return self.seen_picture(source, key, &seen, size);
         }
         let photo = self.photo_source(key)?;
-        let drawn = || self.rendition(source, &photo.id, size, photo.drawn_version, false);
+        // The server may have an edit by now that is not known here. Its picture must not pass for the file's.
+        let drawn = || self.rendition(source, &photo.id, size, photo.drawn_version, !photo.is_rendered);
         let image = match photo.edits.picture() {
             Picture::Drawn => drawn()?,
             Picture::Turned(quarters) => draw::turned(drawn()?, quarters)?,
@@ -301,8 +302,7 @@ impl Library {
     }
 
     fn file_picture(&self, source: Source, photo: &PhotoSource, size: ImageSize) -> Result<Image> {
-        // Without an edit the two are one, also in the cache.
-        self.rendition(source, &photo.id, size, photo.file_version, photo.edits.drawn.is_some())
+        self.rendition(source, &photo.id, size, photo.file_version, true)
     }
 
     /// A picture the server made.

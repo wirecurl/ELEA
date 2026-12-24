@@ -2477,3 +2477,27 @@ fn an_edit_of_a_photo_trashed_meanwhile_is_not_saved() {
     library.delete_permanently(&[key]).expect("delete");
     assert_eq!(library.save_edit(key, &editor).expect_err("gone").kind(), ErrorKind::AssetTrashed);
 }
+
+#[test]
+fn a_picture_of_an_edit_not_heard_of_does_not_pass_for_that_of_the_file() {
+    let server = TestServer::start();
+    let anna = server.admin().clone();
+    let asset = server.upload_quarters(&anna);
+    let edit = PhotoEdit { quarter_turns: 1, ..PhotoEdit::none() };
+    let change = PhotoEditChange { asset_id: asset, edit, style: None, steps: Vec::new() };
+    assert_eq!(server.command(&anna, Command::SetPhotoEdit(Box::new(change))), 200);
+    drawn(&server, &anna, asset);
+    let (library, events, directory, secrets) = signed_in(&server, &anna, 1);
+    let key = key_of(&library, &Scope::Library, asset);
+    assert_eq!(library.timeline(&Scope::Library).expect("timeline")[0].ratio, 0.75);
+    quit(library, &events);
+    // As it was before the sync told of the edit.
+    let store = rusqlite::Connection::open(paths(&directory).data.join("library.sqlite3")).expect("the store");
+    let forget = "UPDATE assets SET edit = NULL, server_edit = NULL, drawn_edit = NULL, rendering_id = NULL";
+    assert_eq!(store.execute(forget, []).expect("forgotten"), 1);
+    drop(store);
+
+    let (library, _events) = open(&paths(&directory), &secrets);
+    let image = library.image(key, ImageSize::Regular).expect("the photo").image;
+    assert!(image.width > image.height, "{} by {}", image.width, image.height);
+}
