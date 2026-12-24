@@ -21,11 +21,11 @@ export interface BlockProps {
   /** The tiles of the block, as indices `[from, to)` of the grid. */
   from: number
   to: number
-  /** The grid index of the first asset of the block's month. */
+  /** The grid index of the first asset of the block's part. */
   first: number
-  /** The assets of the month, once loaded. */
+  /** The assets of the part, once loaded. */
   assets: readonly TimelineAsset[] | undefined
-  /** Whether the month's blurred placeholders are decoded and wanted; else tiles show their colour. */
+  /** Whether the part's blurred placeholders are decoded and wanted; else tiles show their colour. */
   placeholders: boolean
   picked: ReadonlySet<string>
   /** Some asset is picked, so the pick buttons show without hovering. */
@@ -38,7 +38,7 @@ export interface BlockProps {
 }
 
 /**
- * A run of tiles of one month. Blocks are the unit the grid mounts as it scrolls, so a block that stays on screen does
+ * A run of tiles of one part. Blocks are the unit the grid mounts as it scrolls, so a block that stays on screen does
  * no work while the page moves.
  */
 export const GridBlock = memo(function GridBlock({

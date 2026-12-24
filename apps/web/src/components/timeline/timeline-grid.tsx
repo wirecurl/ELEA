@@ -30,10 +30,11 @@ import { Alert, AlertAction, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
-import { SelectAllContext, useSelectAll } from '@/hooks/use-select-all'
+import { SelectAllContext, useSelectAllKey } from '@/hooks/use-select-all'
 import { useSelection } from '@/hooks/use-selection'
 import { useShortcutsOf } from '@/hooks/use-shortcuts'
-import { timelineMonthQuery } from '@/lib/api/endpoints'
+import { useWaitingPick } from '@/hooks/use-waiting-pick'
+import { timelinePartQuery } from '@/lib/api/endpoints'
 import type { TimelineAsset, TimelineBucket } from '@/lib/api/schema.gen'
 import { inPopup } from '@/lib/context-menu'
 import { type DrawnEdits, inDrawnShape, useDrawnEdits } from '@/lib/drawn-edits'
@@ -48,7 +49,6 @@ import {
   type GridSection,
   levelCount,
   monthAt,
-  monthOfIndex,
   monthsIn,
   neighbourOf,
   rectOf,
@@ -56,6 +56,7 @@ import {
   tilesIn,
 } from '@/lib/timeline/grid'
 import type { Direction } from '@/lib/timeline/layout'
+import { aspectsOf, type MonthPart, partsIn, partsOf, placeParts } from '@/lib/timeline/parts'
 import { showsEverything, type TimelineOf } from '@/lib/timeline/views'
 import { durationToken, easingToken } from '@/lib/tokens'
 import { awaitsThumbnail } from '@/lib/upload'
@@ -69,7 +70,7 @@ import { TimelineScrubber } from './scrubber'
 import { tileLink, timelineAssetLink } from './tile-link'
 import { HeaderTitle, type Placement, TimelineOrderMenu, ZoomControls } from './timeline-header'
 
-type MonthState =
+type PartState =
   | {
       status: 'loaded'
       /** As the server lists them. */
@@ -81,16 +82,16 @@ type MonthState =
   | { status: 'pending' }
   | { status: 'error' }
 
-const PENDING: MonthState = { status: 'pending' }
+const PENDING: PartState = { status: 'pending' }
 const THUMBNAIL_POLL_MS = 3_000
-/** To pick everything, this many months are asked for at a time, so that thumbnails still get through. */
-const MONTHS_AT_ONCE = 3
+/** To pick what is not loaded, this many parts are asked for at a time, so that thumbnails still get through. */
+const PARTS_AT_ONCE = 3
 /**
  * Tiles are mounted in blocks of this many, the same at every zoom level, so a zoom moves the tiles a block holds
  * instead of making them anew.
  */
 const BLOCK = 64
-/** Cells at least this large show blurred placeholders, which are decoded a month at a time. */
+/** Cells at least this large show blurred placeholders, which are decoded a part at a time. */
 const BLURRED_FROM = 40
 /** Ctrl and the wheel, or a pinch on a touchpad, zoom a level per this much wheel movement: a notch of a mouse wheel. */
 const WHEEL_STEP = 100
@@ -103,26 +104,29 @@ const ARROWS: Partial<Record<string, Direction>> = {
   ArrowDown: 'down',
 }
 
-/** A month holding a file just uploaded from this page is asked for again until its thumbnail is made. */
-const polledMonthQuery = (of: TimelineOf, month: string) =>
+/** What to pick: everything, a month, or all from the anchor of the selection, else from `from`, to a photo. */
+type Pick = 'all' | { month: string } | { to: string; from?: string }
+
+/** A part holding a file just uploaded from this page is asked for again until its thumbnail is made. */
+const polledPartQuery = (of: TimelineOf, part: MonthPart) =>
   queryOptions({
-    ...timelineMonthQuery(of, month),
+    ...timelinePartQuery(of, part),
     refetchInterval: (query) =>
       query.state.data?.some((asset) => asset.thumbhash === null && awaitsThumbnail(asset.id))
         ? THUMBNAIL_POLL_MS
         : false,
   })
 
-const aspectsOfMonth = new WeakMap<readonly TimelineAsset[], string>()
+const aspectsOfAssets = new WeakMap<readonly TimelineAsset[], string>()
 
-function monthState(result: QueryObserverResult<TimelineAsset[]>, drawn: DrawnEdits): MonthState {
+function partState(result: QueryObserverResult<TimelineAsset[]>, drawn: DrawnEdits): PartState {
   const listed = result.data
   if (listed) {
     const assets = inDrawnShape(listed, drawn)
-    let aspects = aspectsOfMonth.get(assets)
+    let aspects = aspectsOfAssets.get(assets)
     if (aspects === undefined) {
       aspects = assets.map((asset) => aspectCode(asset.aspectRatio)).join('')
-      aspectsOfMonth.set(assets, aspects)
+      aspectsOfAssets.set(assets, aspects)
     }
     return { status: 'loaded', listed, assets, aspects }
   }
@@ -172,7 +176,8 @@ function covers(range: Range, top: number, height: number, cell: number) {
 
 interface Block {
   key: string
-  month: number
+  /** The index of its part. */
+  part: number
   from: number
   to: number
 }
@@ -226,32 +231,41 @@ export function TimelineGrid({
     return () => observer.disconnect()
   }, [slots.header])
 
+  const parts = useMemo(() => new Map(buckets.flatMap(partsOf).map((part) => [part.key, part])), [buckets])
+  // By their keys, which stay when the months change.
   const [wanted, setWanted] = useState<readonly string[]>([])
+  const asked = useMemo(() => wanted.flatMap((key) => parts.get(key) ?? []), [wanted, parts])
   const drawn = useDrawnEdits()
   const combine = useCallback(
     (results: QueryObserverResult<TimelineAsset[]>[]) =>
-      new Map(wanted.map((month, index) => [month, results[index] ? monthState(results[index], drawn) : PENDING])),
-    [wanted, drawn],
+      new Map(asked.map(({ key }, index) => [key, results[index] ? partState(results[index], drawn) : PENDING])),
+    [asked, drawn],
   )
-  const months = useQueries({ queries: wanted.map((month) => polledMonthQuery(of, month)), combine })
+  const states = useQueries({ queries: asked.map((part) => polledPartQuery(of, part)), combine })
 
-  // Laid out by the aspect ratios of the loaded months, else those the buckets promise; the same until a month changes.
+  // Laid out by the aspect ratios of the loaded parts, else those the buckets promise; the same until a part changes.
   const sectionsKey = buckets
-    .map(({ month, aspects }) => {
-      const state = months.get(month)
-      return `${month}:${state?.status === 'loaded' ? state.aspects : aspects}`
+    .map((bucket) => {
+      const shapes = partsOf(bucket).map((part) => {
+        const state = states.get(part.key)
+        return state?.status === 'loaded' ? state.aspects : aspectsOf(part, bucket.aspects)
+      })
+      return `${bucket.month}:${shapes.join('.')}`
     })
     .join(',')
-  const sections = useMemo(
-    (): GridSection[] =>
+  const { sections, placed } = useMemo(() => {
+    const months =
       sectionsKey === ''
         ? []
         : sectionsKey.split(',').map((section) => {
-            const [month = '', aspects = ''] = section.split(':')
-            return { month, aspects }
-          }),
-    [sectionsKey],
-  )
+            const [month = '', shapes = ''] = section.split(':')
+            return { month, shapes: shapes.split('.') }
+          })
+    return {
+      sections: months.map(({ month, shapes }): GridSection => ({ month, aspects: shapes.join('') })),
+      placed: placeParts(months),
+    }
+  }, [sectionsKey])
   const layoutAt = useMemo(() => layoutsOf(sections, width), [sections, width])
   const levels = levelCount(width)
   const [chosen, setChosen] = useState(chosenLevel)
@@ -296,7 +310,7 @@ export function TimelineGrid({
           ? current
           : rangeAround(top, height, scrollDirection(), grid.metrics.cell),
       )
-      const [from, to] = monthsIn(grid, top, top + height)
+      const [from, to] = partsIn(placed, ...tilesIn(grid, top, top + height))
       setInView((current) => (current[0] === from && current[1] === to ? current : [from, to]))
     }
     const onChange = () => update()
@@ -309,54 +323,55 @@ export function TimelineGrid({
       window.removeEventListener('resize', onChange)
       unsubscribe()
     }
-  }, [grid, placement.top])
+  }, [grid, placed, placement.top])
 
-  // The months in reach are asked for; while the page flies past, only those on screen.
+  // The parts in reach are asked for; while the page flies past, only those on screen.
   const [rangeFrom, rangeTo] = monthsIn(grid, range.top, range.bottom)
-  const reachable = fast ? inView : [rangeFrom, rangeTo]
-  const missing = buckets
+  const [tileFrom, tileTo] = tilesIn(grid, range.top, range.bottom)
+  const [partFrom, partTo] = partsIn(placed, tileFrom, tileTo)
+  const reachable = fast ? inView : [partFrom, partTo]
+  const missing = placed
     .slice(reachable[0], reachable[1])
-    .map((bucket) => bucket.month)
-    .filter((month) => !wanted.includes(month))
+    .map((part) => part.key)
+    .filter((key) => !wanted.includes(key))
 
-  // Placeholders are decoded a month at a time, off the main thread, as months arrive.
+  // Placeholders are decoded a part at a time, off the main thread, as parts arrive.
   const [decoded, setDecoded] = useState<ReadonlyMap<string, TimelineAsset[]>>(new Map())
   const decoding = useRef(new WeakSet<TimelineAsset[]>())
   const blurred = metrics.cell >= BLURRED_FROM
   useEffect(() => {
     if (!blurred) return
-    for (const [month, state] of months) {
+    for (const [key, state] of states) {
       if (state.status !== 'loaded' || decoding.current.has(state.listed)) continue
       const { listed } = state
       decoding.current.add(listed)
       const hashes = listed.flatMap((asset) => (asset.thumbhash ? [asset.thumbhash] : []))
-      void decodeThumbhashes(hashes).then(() => setDecoded((current) => new Map(current).set(month, listed)))
+      void decodeThumbhashes(hashes).then(() => setDecoded((current) => new Map(current).set(key, listed)))
     }
-  }, [months, blurred])
+  }, [states, blurred])
 
   const blocks = useMemo(() => {
-    const [from, to] = tilesIn(grid, range.top, range.bottom)
     const found: Block[] = []
-    for (let month = rangeFrom; month < rangeTo; month += 1) {
-      const section = grid.months[month]
-      if (!section) continue
-      const low = Math.max(from, section.first)
-      const high = Math.min(to, section.first + section.count)
-      for (let chunk = Math.floor((low - section.first) / BLOCK); section.first + chunk * BLOCK < high; chunk += 1) {
-        const start = section.first + chunk * BLOCK
+    for (let part = partFrom; part < partTo; part += 1) {
+      const place = placed[part]
+      if (!place) continue
+      const low = Math.max(tileFrom, place.first)
+      const high = Math.min(tileTo, place.first + place.count)
+      for (let chunk = Math.floor((low - place.first) / BLOCK); place.first + chunk * BLOCK < high; chunk += 1) {
+        const start = place.first + chunk * BLOCK
         found.push({
-          key: `${section.month}:${chunk}`,
-          month,
+          key: `${place.key}:${chunk}`,
+          part,
           from: Math.max(start, low),
           to: Math.min(start + BLOCK, high),
         })
       }
     }
     return found
-  }, [grid, range, rangeFrom, rangeTo])
+  }, [placed, partFrom, partTo, tileFrom, tileTo])
 
-  const loadedMonth = (month: number) => {
-    const state = months.get(buckets[month]?.month ?? '')
+  const loadedPart = (part: number) => {
+    const state = states.get(placed[part]?.key ?? '')
     return state?.status === 'loaded' ? state : undefined
   }
 
@@ -365,39 +380,68 @@ export function TimelineGrid({
     const ids: string[] = []
     const indexOf = new Map<string, number>()
     const byId = new Map<string, TimelineAsset>()
-    grid.months.forEach(({ month, first }) => {
-      const state = months.get(month)
-      if (state?.status !== 'loaded') return
+    for (const { key, first } of placed) {
+      const state = states.get(key)
+      if (state?.status !== 'loaded') continue
       state.assets.forEach((asset, local) => {
         ids.push(asset.id)
         indexOf.set(asset.id, first + local)
         byId.set(asset.id, asset)
       })
-    })
+    }
     return { ids, indexOf, byId }
-  }, [grid, months])
+  }, [placed, states])
   const idAt = (index: number) => {
-    const month = monthOfIndex(grid, index)
-    return loadedMonth(month)?.assets[index - (grid.months[month]?.first ?? 0)]?.id
+    const [part] = partsIn(placed, index, index + 1)
+    return loadedPart(part)?.assets[index - (placed[part]?.first ?? 0)]?.id
   }
 
   const { selection, pick, pickAll, pickEverything, clear: clearSelection } = useSelection(loaded.ids)
-  const complete = buckets.every((bucket) => months.get(bucket.month)?.status === 'loaded')
-  // The months shown before the others were loaded to be picked; without a selection only they are kept up to date.
+  /** The parts that hold what is to be picked. */
+  const partsFor = (what: Pick) => {
+    if (what === 'all') return placed
+    if ('month' in what) return placed.filter((part) => grid.months[part.section]?.month === what.month)
+    const ends = [selection.anchor ?? what.from ?? what.to, what.to].map((id) => loaded.indexOf.get(id))
+    const [start, end] = ends
+    if (start === undefined || end === undefined) return []
+    return placed.slice(...partsIn(placed, Math.min(start, end), Math.max(start, end) + 1))
+  }
+  const statusOf = ({ key }: { key: string }) => states.get(key)?.status ?? 'pending'
+  const retry = (key: string) => {
+    const part = parts.get(key)
+    if (part) void queryClient.refetchQueries({ queryKey: timelinePartQuery(of, part).queryKey })
+  }
+  /** The loaded assets of a month. */
+  const idsOf = (month: string) =>
+    partsFor({ month }).flatMap(({ key }) => {
+      const state = states.get(key)
+      return state?.status === 'loaded' ? state.assets.map((asset) => asset.id) : []
+    })
+  const complete = placed.every((part) => statusOf(part) === 'loaded')
+  // The parts shown before others were loaded to be picked; without a selection only they are kept up to date.
   const [wantedBefore, setWantedBefore] = useState<readonly string[]>()
-  const all = useSelectAll({
-    grid: containerRef,
-    enabled: buckets.length > 0,
-    complete,
-    failed: [...months.values()].some((state) => state.status === 'error'),
-    onWait: () => {
-      setWantedBefore((before) => before ?? wanted)
-      for (const [month, { status }] of months) {
-        if (status === 'error') void queryClient.refetchQueries({ queryKey: timelineMonthQuery(of, month).queryKey })
-      }
+  const {
+    waiting,
+    start: startPick,
+    stop: stopPick,
+  } = useWaitingPick<Pick>({
+    stateOf: (what) => {
+      const statuses = partsFor(what).map(statusOf)
+      if (statuses.includes('error')) return 'failed'
+      return statuses.includes('pending') ? 'pending' : 'loaded'
     },
-    onPick: pickEverything,
+    onWait: (what) => {
+      setWantedBefore((before) => before ?? wanted)
+      for (const part of partsFor(what)) if (statusOf(part) === 'error') retry(part.key)
+    },
+    onPick: (what) => {
+      if (what === 'all') pickEverything()
+      else if ('month' in what) pickAll(idsOf(what.month))
+      else if (loaded.indexOf.has(what.to)) pick(what.to, true, what.from)
+    },
   })
+  const selectAll = () => startPick('all')
+  useSelectAllKey({ grid: containerRef, enabled: buckets.length > 0, start: selectAll })
   const picked = useMemo(() => [...selection.ids], [selection.ids])
   const actionAssets = useCallback(
     (ids: readonly string[]) =>
@@ -468,27 +512,30 @@ export function TimelineGrid({
     const frame = requestAnimationFrame(() => latestFinishReveal.current(revealIndex))
     return () => cancelAnimationFrame(frame)
   }, [revealIndex])
-  // The viewer may have shown an asset of a month the grid never loaded; its data is in the cache.
-  const revealMonth =
+  // The viewer may have shown an asset of a part the grid never loaded; its data is in the cache.
+  const revealPart =
     revealing === undefined || revealIndex !== undefined
       ? undefined
-      : buckets.find(({ month }) =>
-          queryClient.getQueryData(timelineMonthQuery(of, month).queryKey)?.some((asset) => asset.id === revealing),
-        )?.month
-  if (revealMonth !== undefined && !wanted.includes(revealMonth) && !missing.includes(revealMonth)) {
-    missing.push(revealMonth)
+      : [...parts.values()].find((part) =>
+          queryClient.getQueryData(timelinePartQuery(of, part).queryKey)?.some((asset) => asset.id === revealing),
+        )?.key
+  if (revealPart !== undefined && !wanted.includes(revealPart) && !missing.includes(revealPart)) {
+    missing.push(revealPart)
   }
-  if (all.waiting) {
-    const pending = [...months.values()].filter((state) => state.status === 'pending').length + missing.length
-    const asked = new Set([...wanted, ...missing])
-    const rest = buckets.map((bucket) => bucket.month).filter((month) => !asked.has(month))
-    missing.push(...rest.slice(0, Math.max(0, MONTHS_AT_ONCE - pending)))
+  const loadedOf = (of: typeof placed) =>
+    of.reduce((sum, part) => sum + (statusOf(part) === 'loaded' ? part.count : 0), 0)
+  const awaited = waiting === undefined ? [] : partsFor(waiting)
+  if (awaited.length > 0) {
+    const pending = asked.filter((part) => statusOf(part) === 'pending').length + missing.length
+    const known = new Set([...wanted, ...missing])
+    const rest = awaited.map((part) => part.key).filter((key) => !known.has(key))
+    missing.push(...rest.slice(0, Math.max(0, PARTS_AT_ONCE - pending)))
   }
   if (missing.length > 0) setWanted([...wanted, ...missing])
-  else if (wantedBefore && !all.waiting && selection.ids.size === 0) {
-    const shown = buckets.slice(rangeFrom, rangeTo).map((bucket) => bucket.month)
+  else if (wantedBefore && waiting === undefined && selection.ids.size === 0) {
+    const shown = placed.slice(partFrom, partTo).map((part) => part.key)
     setWantedBefore(undefined)
-    setWanted(wanted.filter((month) => wantedBefore.includes(month) || shown.includes(month)))
+    setWanted(wanted.filter((key) => wantedBefore.includes(key) || shown.includes(key)))
   }
 
   // Zoom: the photo under the pointer, or the focused one, stays where it is while the tiles morph.
@@ -579,16 +626,20 @@ export function TimelineGrid({
     const id = index === undefined ? undefined : idAt(index)
     return index === undefined || id === undefined ? undefined : { index, id }
   }
+  const pickTile = (id: string, range: boolean) => {
+    if (range) startPick({ to: id })
+    else pick(id, false)
+  }
   const onClick = (event: MouseEvent) => {
     const tile = tileOf(event.target)
     if (!tile || !(event.target instanceof Element)) return
     if (event.target.closest('[data-pick]')) {
-      pick(tile.id, event.shiftKey)
+      pickTile(tile.id, event.shiftKey)
       return
     }
     if (selection.ids.size > 0 || event.shiftKey) {
       event.preventDefault()
-      pick(tile.id, event.shiftKey)
+      pickTile(tile.id, event.shiftKey)
       return
     }
     if (event.button !== 0 || event.metaKey || event.ctrlKey || event.altKey) return
@@ -608,7 +659,7 @@ export function TimelineGrid({
     if (!tile || !plain) return
     if (event.key === ' ') {
       event.preventDefault()
-      pick(tile.id, event.shiftKey)
+      pickTile(tile.id, event.shiftKey)
       return
     }
     const direction = ARROWS[event.key]
@@ -618,10 +669,10 @@ export function TimelineGrid({
     const targetId = target === undefined ? undefined : idAt(target)
     if (target === undefined || targetId === undefined) return
     moveTo(target)
-    if (event.shiftKey) pick(targetId, true, tile.id)
+    if (event.shiftKey) startPick({ to: targetId, from: tile.id })
   }
 
-  const firstLoaded = blocks.find((block) => loadedMonth(block.month))?.from
+  const firstLoaded = blocks.find((block) => loadedPart(block.part))?.from
   const tabbable =
     focusIndex !== undefined && blocks.some((block) => block.from <= focusIndex && focusIndex < block.to)
       ? focusIndex
@@ -665,38 +716,38 @@ export function TimelineGrid({
         </div>
         <MonthPick
           month={section.month}
-          assets={loadedMonth(index)?.assets}
+          ids={idsOf(section.month)}
+          count={section.count}
           picked={selection.ids}
           active={selection.ids.size > 0}
-          onPick={pickAll}
+          onPick={() => startPick({ month: section.month })}
         />
       </div>,
     )
   }
   const errors = []
-  for (let index = rangeFrom; index < rangeTo; index += 1) {
-    const section = grid.months[index]
-    if (!section || months.get(section.month)?.status !== 'error') continue
+  for (const { key, first, count } of placed.slice(partFrom, partTo)) {
+    if (states.get(key)?.status !== 'error') continue
+    const { y } = rectOf(grid, first)
+    const last = rectOf(grid, first + count - 1)
     errors.push(
-      <Alert
-        key={section.month}
-        variant="destructive"
-        className="absolute inset-x-3 z-[1] w-auto md:inset-x-4"
-        style={{ top: section.rowsTop }}
+      // As tall as the part, whose beginning may be far up, so that the message stays in view.
+      <div
+        key={key}
+        className="pointer-events-none absolute inset-x-3 z-[1] md:inset-x-4"
+        style={{ top: y, height: last.y + last.height - y }}
       >
-        <AlertDescription>{m.timeline_month_error()}</AlertDescription>
-        <AlertAction>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() =>
-              void queryClient.refetchQueries({ queryKey: timelineMonthQuery(of, section.month).queryKey })
-            }
-          >
-            {m.error_retry()}
-          </Button>
-        </AlertAction>
-      </Alert>,
+        <div className="pointer-events-auto sticky" style={{ top: placement.toolbar + metrics.gap }}>
+          <Alert variant="destructive">
+            <AlertDescription>{m.timeline_part_error()}</AlertDescription>
+            <AlertAction>
+              <Button variant="outline" size="sm" onClick={() => retry(key)}>
+                {m.error_retry()}
+              </Button>
+            </AlertAction>
+          </Alert>
+        </div>
+      </div>,
     )
   }
 
@@ -748,10 +799,10 @@ export function TimelineGrid({
             </div>
           </div>
         )}
-        {all.waiting ? (
-          <WaitingBar loaded={loaded.ids.length} onStop={all.stop} />
+        {waiting !== undefined ? (
+          <WaitingBar loaded={loadedOf(awaited)} onStop={stopPick} />
         ) : (
-          <SelectAllContext value={{ start: all.start, done: complete && picked.length === loaded.ids.length }}>
+          <SelectAllContext value={{ start: selectAll, done: complete && picked.length === loaded.ids.length }}>
             {selected.length > 0 && (
               <GridSelectionBar
                 assets={selected}
@@ -767,17 +818,17 @@ export function TimelineGrid({
           <div className="absolute inset-0 [contain:layout_style]">
             {headings}
             {blocks.map((block) => {
-              const section = grid.months[block.month]
-              const month = loadedMonth(block.month)
-              const placeholders = blurred && month !== undefined && decoded.get(section?.month ?? '') === month.listed
+              const place = placed[block.part]
+              const part = loadedPart(block.part)
+              const placeholders = blurred && part !== undefined && decoded.get(place?.key ?? '') === part.listed
               return (
                 <GridBlock
                   key={block.key}
                   grid={grid}
                   from={block.from}
                   to={block.to}
-                  first={section?.first ?? 0}
-                  assets={month?.assets}
+                  first={place?.first ?? 0}
+                  assets={part?.assets}
                   placeholders={placeholders}
                   picked={selection.ids}
                   picking={selection.ids.size > 0}
@@ -860,20 +911,23 @@ function animateMorph(container: HTMLElement | null, morph: Morph, grid: Grid, t
 /** Picks every asset of a month, or puts them back. */
 function MonthPick({
   month,
-  assets,
+  ids,
+  count,
   picked,
   active,
   onPick,
 }: {
   month: string
-  assets: readonly TimelineAsset[] | undefined
+  /** Its assets, as far as they are loaded. */
+  ids: readonly string[]
+  /** How many it has. */
+  count: number
   picked: ReadonlySet<string>
   /** Some asset is picked, so the control shows without hovering. */
   active: boolean
-  onPick: (ids: readonly string[]) => void
+  onPick: () => void
 }) {
-  const ids = assets?.map((asset) => asset.id) ?? []
-  const all = ids.length > 0 && ids.every((id) => picked.has(id))
+  const all = count > 0 && ids.length === count && ids.every((id) => picked.has(id))
   const label = all
     ? m.timeline_deselect_month({ month: formatMonth(month) })
     : m.timeline_select_month({ month: formatMonth(month) })
@@ -886,8 +940,8 @@ function MonthPick({
             size="icon"
             aria-label={label}
             aria-pressed={all}
-            disabled={ids.length === 0}
-            onClick={() => onPick(ids)}
+            disabled={count === 0}
+            onClick={onPick}
             className={cn(
               'shrink-0 rounded-full text-muted-foreground opacity-0 group-hover/month:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100',
               (active || all) && 'opacity-100',

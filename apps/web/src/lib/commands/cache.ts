@@ -44,7 +44,7 @@ const queriesOf = (ids: ReadonlySet<unknown>): QueryFilters => ({
 
 const isMonthKey = (
   key: QueryKey,
-): key is ['timeline', TimelineView, string, number | null, string | null, string | null, 'month', string] =>
+): key is ['timeline', TimelineView, string, number | null, string | null, string | null, 'month', string, number] =>
   key[0] === 'timeline' && key[6] === 'month'
 
 /**

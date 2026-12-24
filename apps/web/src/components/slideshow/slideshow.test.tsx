@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { IDLE_MS } from '@/components/viewer/controls'
 import type { PublicAsset } from '@/lib/api/schema.gen'
+import { PART_SIZE } from '@/lib/timeline/parts'
 import { m } from '@/paraglide/messages'
 import { albumOf, ownItem, sharedItem } from '@/test/albums'
 import { apiError, json, mockApi } from '@/test/api'
@@ -48,8 +49,11 @@ const timelineApi = (months: Record<string, typeof june> = { '2024-06': june, '2
         200,
         Object.entries(months).map(([month, assets]) => bucket(month, assets.length)),
       ),
-    'GET /api/timeline': ({ path }) =>
-      json(200, months[new URL(path, 'http://test').searchParams.get('month') ?? ''] ?? []),
+    'GET /api/timeline': ({ path }) => {
+      const query = new URL(path, 'http://test').searchParams
+      const offset = Number(query.get('offset'))
+      return json(200, (months[query.get('month') ?? ''] ?? []).slice(offset, offset + Number(query.get('limit'))))
+    },
     ...Object.fromEntries(
       Object.values(months)
         .flat()
@@ -125,7 +129,10 @@ describe('a slideshow', () => {
   it('goes on into the next month and starts over at the end where it began', async () => {
     const calls = timelineApi()
     const { user } = await start('c')
-    const months = () => calls.filter(({ path }) => path.startsWith('/api/timeline?')).map(({ path }) => path.slice(-7))
+    const months = () =>
+      calls
+        .filter(({ path }) => path.startsWith('/api/timeline?'))
+        .map(({ path }) => new URL(path, 'http://test').searchParams.get('month'))
     for (const id of ['c', 'd', 'e']) {
       await picture(id)
       expect(shown()).toBe(id)
@@ -144,6 +151,31 @@ describe('a slideshow', () => {
     expect(shown()).toBe('c')
     await user.keyboard('{ArrowRight}')
     expect(shown()).toBe('d')
+  })
+
+  it.each([
+    { from: 2 * PART_SIZE - 1, key: '{ArrowRight}', to: 2 * PART_SIZE, what: 'on into the third' },
+    { from: PART_SIZE, key: '{ArrowLeft}', to: PART_SIZE - 1, what: 'back into the first' },
+  ])('goes from the second part of a large month $what', async ({ from, key, to }) => {
+    const many = Array.from({ length: 2 * PART_SIZE + 2 }, (_, index) => entry(`p${index}`, '2024-06', 20))
+    const calls = timelineApi(
+      { '2024-06': many },
+      {
+        [`GET /api/timeline/positions/p${from}?scope=all`]: () => json(200, { month: '2024-06', index: from }),
+      },
+    )
+    const { user } = renderApp(`/photos/p${from}`)
+    await within(await screen.findByRole('dialog')).findByRole('button', { name: m.action_edit() })
+    await user.keyboard('s')
+    await slideshow()
+    await picture(`p${from}`)
+    await user.keyboard(key)
+    await picture(`p${to}`)
+    expect(shown()).toBe(`p${to}`)
+    await user.keyboard(key === '{ArrowRight}' ? '{ArrowLeft}' : '{ArrowRight}')
+    expect(shown()).toBe(`p${from}`)
+    const offsets = calls.flatMap(({ path }) => /^\/api\/timeline\?.*offset=(\d+)/.exec(path)?.[1] ?? [])
+    expect(offsets).toContain(String(Math.floor(to / PART_SIZE) * PART_SIZE))
   })
 
   it('pauses with the space bar, a click and its button, and with the page hidden', async () => {
@@ -252,7 +284,8 @@ describe('a slideshow', () => {
   it('says why the next month did not load, once it is there, and tries again', async () => {
     let broken = true
     timelineApi(undefined, {
-      'GET /api/timeline?scope=all&month=2024-05': () => (broken ? apiError(500, 'internal') : json(200, may)),
+      'GET /api/timeline?scope=all&month=2024-05&offset=0&limit=2000': () =>
+        broken ? apiError(500, 'internal') : json(200, may),
     })
     const { user } = await start('c')
     await picture('c')

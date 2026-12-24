@@ -43,7 +43,7 @@ async function open(faces: AssetFace[], extra: Partial<Asset> = {}, answer = app
     'GET /api/me': () => json(200, me),
     'GET /api/libraries': () => json(200, [personal]),
     'GET /api/timeline/buckets?scope=all': () => json(200, [bucket('2024-06', 2)]),
-    'GET /api/timeline?scope=all&month=2024-06': () => json(200, [photo, other]),
+    'GET /api/timeline?scope=all&month=2024-06&offset=0&limit=2000': () => json(200, [photo, other]),
     'GET /api/assets/a': () => json(200, shown),
     'GET /api/assets/b': () => json(200, detail(other, { faces: [face(9, { person: refTo(ben) })] })),
     'GET /api/people?scope=all': () => json(200, { enabled: false, people: [anna, ben], suggestionCount: 0 }),

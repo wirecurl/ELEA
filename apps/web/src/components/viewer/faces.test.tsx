@@ -22,7 +22,7 @@ async function openInfo(faces: AssetFace[]) {
     'GET /api/libraries': () => json(200, [personal]),
     ...shellApi(),
     'GET /api/timeline/buckets?scope=all': () => json(200, [bucket('2024-06', 1)]),
-    'GET /api/timeline?scope=all&month=2024-06': () => json(200, [photo]),
+    'GET /api/timeline?scope=all&month=2024-06&offset=0&limit=2000': () => json(200, [photo]),
     'GET /api/assets/a': () => json(200, detail(photo, { faces })),
     'GET /api/people?scope=all': () => json(200, { enabled: true, people: [anna, ben, group], suggestionCount: 0 }),
     'POST /api/commands': applied,

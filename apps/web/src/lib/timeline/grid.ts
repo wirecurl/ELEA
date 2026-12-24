@@ -265,19 +265,6 @@ export function monthAt(grid: Grid, y: number): number {
   return low - 1
 }
 
-/** The month of the asset at `index`. */
-export function monthOfIndex(grid: Grid, index: number): number {
-  const { months } = grid
-  let low = 0
-  let high = months.length
-  while (low < high) {
-    const middle = (low + high) >> 1
-    if ((months[middle]?.first ?? 0) <= index) low = middle + 1
-    else high = middle
-  }
-  return low - 1
-}
-
 const centre = (rect: Rect) => rect.x + rect.width / 2
 
 /** Of the tiles `[from, to)` that cover height `y`, the one nearest across to `x`; `undefined` without any. */

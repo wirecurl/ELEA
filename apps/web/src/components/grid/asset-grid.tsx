@@ -6,9 +6,10 @@ import { WaitingBar } from '@/components/selection/select-all'
 import { GridSlideshow } from '@/components/slideshow/grid-slideshow'
 import type { RevealRequest } from '@/components/timeline/reveal'
 import { Tile, type TileNote, type TileOpen } from '@/components/timeline/tile'
-import { SelectAllContext, useSelectAll } from '@/hooks/use-select-all'
+import { SelectAllContext, useSelectAllKey } from '@/hooks/use-select-all'
 import { useSelection } from '@/hooks/use-selection'
 import { type ShortcutsOf, useShortcutsOf } from '@/hooks/use-shortcuts'
+import { useWaitingPick } from '@/hooks/use-waiting-pick'
 import { inDrawnShape, useDrawnEdits } from '@/lib/drawn-edits'
 import { flatLayout, type GridAsset, largeMetricsFor, metricsFor, type Sections } from '@/lib/timeline/layout'
 
@@ -86,11 +87,15 @@ export function AssetGrid<A extends GridAsset>({
   )
   const order = useMemo(() => assets.map((asset) => asset.id), [assets])
   const { selection, pick, pickAll, pickEverything, clear } = useSelection(order)
-  const all = useSelectAll({
+  const { waiting, start, stop } = useWaitingPick<'all'>({
+    stateOf: () => (hasNextPage ? 'pending' : 'loaded'),
+    onPick: pickEverything,
+  })
+  const selectAll = () => start('all')
+  useSelectAllKey({
     grid: containerRef,
     enabled: selectionBar !== undefined && order.length > 0,
-    complete: !hasNextPage,
-    onPick: pickEverything,
+    start: selectAll,
   })
 
   // The app does not use the React Compiler, and the virtualizer is read afresh on every render.
@@ -106,9 +111,9 @@ export function AssetGrid<A extends GridAsset>({
 
   const atEnd = virtualItems.at(-1)?.index === grid.items.length - 1
   useEffect(() => {
-    if ((atEnd || all.waiting) && hasNextPage && !isFetchingNextPage) void fetchNextPage({ cancelRefetch: false })
+    if ((atEnd || waiting) && hasNextPage && !isFetchingNextPage) void fetchNextPage({ cancelRefetch: false })
     // A page may arrive before its loading was ever rendered; only `listed` tells then that the next one is due.
-  }, [atEnd, all.waiting, listed, hasNextPage, isFetchingNextPage, fetchNextPage])
+  }, [atEnd, waiting, listed, hasNextPage, isFetchingNextPage, fetchNextPage])
 
   const keys = useGridKeys({ grid, virtualizer, container: containerRef, reveal, pick })
   const picked = order.filter((id) => selection.ids.has(id))
@@ -126,10 +131,10 @@ export function AssetGrid<A extends GridAsset>({
       onPointerDown={draggable ? drag.onPointerDown : undefined}
       onDragStart={draggable ? drag.onDragStart : undefined}
     >
-      {all.waiting ? (
-        <WaitingBar loaded={order.length} onStop={all.stop} />
+      {waiting ? (
+        <WaitingBar loaded={order.length} onStop={stop} />
       ) : (
-        <SelectAllContext value={{ start: all.start, done: !hasNextPage && picked.length === order.length }}>
+        <SelectAllContext value={{ start: selectAll, done: !hasNextPage && picked.length === order.length }}>
           {selectionBar && picked.length > 0 && selectionBar(picked, clear)}
         </SelectAllContext>
       )}

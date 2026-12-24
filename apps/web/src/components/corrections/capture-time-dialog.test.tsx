@@ -28,7 +28,7 @@ function api(assets: readonly TimelineAsset[] = june, overrides: Parameters<type
     'GET /api/me': () => json(200, me),
     'GET /api/libraries': () => json(200, [personal]),
     'GET /api/timeline/buckets?scope=all': () => json(200, [bucket('2024-06', assets.length)]),
-    'GET /api/timeline?scope=all&month=2024-06': () => json(200, assets),
+    'GET /api/timeline?scope=all&month=2024-06&offset=0&limit=2000': () => json(200, assets),
     ...Object.fromEntries(
       assets.slice(0, 3).map((asset) => [`GET /api/assets/${asset.id}`, () => json(200, detail(asset))]),
     ),

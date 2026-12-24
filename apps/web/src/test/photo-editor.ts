@@ -74,7 +74,7 @@ export function api(
     'GET /api/me': () => json(200, me),
     'GET /api/libraries': () => json(200, [personal]),
     'GET /api/timeline/buckets?scope=all': () => json(200, [bucket('2024-06', 2)]),
-    'GET /api/timeline?scope=all&month=2024-06': () => json(200, [photo, film]),
+    'GET /api/timeline?scope=all&month=2024-06&offset=0&limit=2000': () => json(200, [photo, film]),
     'GET /api/assets/a': () => json(200, detail(photo, { edit, ...extra })),
     'GET /api/assets/v': () => json(200, detail(film)),
     'GET /api/assets/a/preview?unedited=true&v=a-r': () => empty(),

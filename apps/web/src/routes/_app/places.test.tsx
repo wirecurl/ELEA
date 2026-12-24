@@ -55,7 +55,7 @@ function placesApi(overrides: Parameters<typeof mockApi>[0] = {}) {
     ...shellApi(),
     'GET /api/places?scope=all': () => json(200, [basel, munich, zurich]),
     [`GET /api/timeline/buckets?scope=all&place=${basel.place.id}`]: () => json(200, [bucket('2024-06', 2)]),
-    [`GET /api/timeline?scope=all&place=${basel.place.id}&month=2024-06`]: () => json(200, here),
+    [`GET /api/timeline?scope=all&place=${basel.place.id}&month=2024-06&offset=0&limit=2000`]: () => json(200, here),
     'GET /api/assets/a': () => json(200, detail(here[0] ?? entry('a', '2024-06'))),
     'GET /api/assets/b': () => json(200, detail(here[1] ?? entry('b', '2024-06'))),
     ...overrides,

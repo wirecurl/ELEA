@@ -295,7 +295,7 @@
       }
     }
   ],
-  "timeline_month_error": "This month couldn't be loaded.",
+  "timeline_part_error": "These photos couldn't be loaded.",
   "timeline_more_places": [
     {
       "declarations": ["input count", "input shown", "local category = count: plural"],

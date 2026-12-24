@@ -8,7 +8,6 @@ import {
   gridMetrics,
   levelCount,
   monthAt,
-  monthOfIndex,
   monthsIn,
   neighbourOf,
   type Rect,
@@ -281,9 +280,6 @@ describe('finding tiles', () => {
     expect(monthAt(grid, metrics.headingHeight)).toBe(0)
     expect(monthAt(grid, (may?.top ?? 0) + 1)).toBe(0)
     expect(monthAt(grid, may?.rowsTop ?? 0)).toBe(1)
-    expect(monthOfIndex(grid, 25)).toBe(0)
-    expect(monthOfIndex(grid, 26)).toBe(1)
-    expect(monthOfIndex(grid, 31)).toBe(2)
   })
 
   it('finds the tile under a point, or the nearest below over a heading', () => {

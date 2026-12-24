@@ -1,5 +1,6 @@
-import type { Asset, TimelineAsset, TimelineBucket } from '@/lib/api/schema.gen'
+import type { Asset, TimelineAsset } from '@/lib/api/schema.gen'
 
+import type { MonthPart } from './parts'
 import type { TimelineOf } from './views'
 
 /** The month the timeline places an asset in: by its local capture date, else by when it arrived, or always by that. */
@@ -9,32 +10,32 @@ export const monthOf = ({ capture, createdAt }: Pick<Asset, 'capture' | 'created
 export interface Neighbours {
   /** The asset as the timeline lists it; absent when the timeline does not show it. */
   current?: TimelineAsset
-  /** The month before and after in the timeline's order, newest first. */
-  newerMonth?: string
-  olderMonth?: string
-  /** The asset before and after in the timeline's order; absent at the ends and while a month loads. */
+  /** The part before and after in the timeline's order, newest first. */
+  newer?: MonthPart
+  older?: MonthPart
+  /** The asset before and after in the timeline's order; absent at the ends and while a part loads. */
   previous?: TimelineAsset
   next?: TimelineAsset
 }
 
-/** Where `id` sits in `month` of the timeline, with the assets beside it, across month boundaries. */
+/** Where `id` sits in `part` of the timeline's `parts`, with the assets beside it, across parts and months. */
 export function neighbours(
-  buckets: readonly TimelineBucket[],
-  assetsOf: (month: string) => readonly TimelineAsset[] | undefined,
-  month: string,
+  parts: readonly MonthPart[],
+  assetsOf: (part: MonthPart) => readonly TimelineAsset[] | undefined,
+  part: MonthPart,
   id: string,
 ): Neighbours {
-  const bucket = buckets.findIndex((entry) => entry.month === month)
-  const newerMonth = buckets[bucket - 1]?.month
-  const olderMonth = bucket < 0 ? undefined : buckets[bucket + 1]?.month
-  const assets = assetsOf(month) ?? []
+  const at = parts.findIndex(({ key }) => key === part.key)
+  const newer = parts[at - 1]
+  const older = at < 0 ? undefined : parts[at + 1]
+  const assets = assetsOf(part) ?? []
   const index = assets.findIndex((asset) => asset.id === id)
   if (index < 0) return {}
   return {
     current: assets[index],
-    newerMonth,
-    olderMonth,
-    previous: assets[index - 1] ?? (newerMonth === undefined ? undefined : assetsOf(newerMonth)?.at(-1)),
-    next: assets[index + 1] ?? (olderMonth === undefined ? undefined : assetsOf(olderMonth)?.[0]),
+    newer,
+    older,
+    previous: assets[index - 1] ?? (newer && assetsOf(newer)?.at(-1)),
+    next: assets[index + 1] ?? (older && assetsOf(older)?.[0]),
   }
 }

@@ -59,8 +59,8 @@ function viewerApi(overrides: Parameters<typeof mockApi>[0] = {}) {
     'GET /api/me': () => json(200, me),
     'GET /api/libraries': () => json(200, [personal, shared]),
     'GET /api/timeline/buckets?scope=all': () => json(200, [bucket('2024-06', 2), bucket('2024-05', 1)]),
-    'GET /api/timeline?scope=all&month=2024-06': () => json(200, june),
-    'GET /api/timeline?scope=all&month=2024-05': () => json(200, may),
+    'GET /api/timeline?scope=all&month=2024-06&offset=0&limit=2000': () => json(200, june),
+    'GET /api/timeline?scope=all&month=2024-05&offset=0&limit=2000': () => json(200, may),
     'GET /api/assets/a': () => json(200, detail(june[0] ?? entry('a', '2024-06'))),
     'GET /api/assets/b': () => json(200, detail(june[1] ?? entry('b', '2024-06'))),
     'GET /api/assets/c': () => json(200, rawPair),
@@ -94,7 +94,7 @@ describe('viewer', () => {
     const [first = entry('a', '2024-06'), second = entry('b', '2024-06')] = june
     let thumbhash = 'AAAA'
     viewerApi({
-      'GET /api/timeline?scope=all&month=2024-06': () =>
+      'GET /api/timeline?scope=all&month=2024-06&offset=0&limit=2000': () =>
         json(200, [
           { ...first, thumbhash: 'CCCC' },
           { ...second, thumbhash },
@@ -797,12 +797,12 @@ describe('the photo on the stage', () => {
   })
 
   const unlisted = {
-    'GET /api/timeline?scope=all&month=2024-06': () => json(200, [june[0]]),
+    'GET /api/timeline?scope=all&month=2024-06&offset=0&limit=2000': () => json(200, [june[0]]),
     'GET /api/assets/b': () => json(200, detail(june[1] ?? entry('b', '2024-06'), { width: null, height: null })),
   }
 
   it('lays out a photo the grid does not list by its size once the asset has loaded', async () => {
-    viewerApi({ 'GET /api/timeline?scope=all&month=2024-06': () => json(200, [june[0]]) })
+    viewerApi({ 'GET /api/timeline?scope=all&month=2024-06&offset=0&limit=2000': () => json(200, [june[0]]) })
     renderApp('/photos/b')
     const viewer = await dialog()
     await waitFor(() => expect(Number.parseFloat(frameOf(viewer)?.style.height ?? '')).toBeCloseTo(1000 / 1.5))
@@ -1071,7 +1071,8 @@ describe('a stack in the viewer', () => {
   ]
   const stackApi = (overrides: Parameters<typeof mockApi>[0] = {}) =>
     viewerApi({
-      'GET /api/timeline?scope=all&month=2024-06': () => json(200, [june[0], { ...june[1], stack: burst }]),
+      'GET /api/timeline?scope=all&month=2024-06&offset=0&limit=2000': () =>
+        json(200, [june[0], { ...june[1], stack: burst }]),
       'GET /api/timeline/stacks/stack-1?scope=all': () =>
         json(200, { id: 'stack-1', keyAssetId: 'b', assets: members }),
       'GET /api/assets/b': () => json(200, detail(members[1] ?? entry('b', '2024-06'), { stackId: 'stack-1' })),

@@ -33,7 +33,7 @@ function gridApi(overrides: Record<string, Parameters<typeof mockApi>[0][string]
     'GET /api/me': () => json(200, me),
     'GET /api/libraries': () => json(200, [personal, shared]),
     'GET /api/timeline/buckets?scope=all': () => json(200, [bucket('2024-06', 4)]),
-    'GET /api/timeline?scope=all&month=2024-06': () => json(200, june),
+    'GET /api/timeline?scope=all&month=2024-06&offset=0&limit=2000': () => json(200, june),
     'GET /api/assets/b': () => json(200, detail(entry('b', '2024-06', 10))),
     'POST /api/commands': applied,
     ...overrides,
@@ -117,7 +117,7 @@ describe('selection', () => {
     const many = Array.from({ length: 1001 }, (_, index) => entry(`m${index}`, '2024-06', 20))
     const calls = gridApi({
       'GET /api/timeline/buckets?scope=all': () => json(200, [bucket('2024-06', many.length)]),
-      'GET /api/timeline?scope=all&month=2024-06': () => json(200, many),
+      'GET /api/timeline?scope=all&month=2024-06&offset=0&limit=2000': () => json(200, many),
     })
     const { user } = renderApp('/')
     await waitFor(() => expect(document.querySelector('[data-asset-id="m0"]')).toBeTruthy())
@@ -148,7 +148,7 @@ describe('selection', () => {
   it('favourites what is picked at once, and with F', async () => {
     const favourites = new Set(['a'])
     const calls = gridApi({
-      'GET /api/timeline?scope=all&month=2024-06': () =>
+      'GET /api/timeline?scope=all&month=2024-06&offset=0&limit=2000': () =>
         json(
           200,
           june.map((asset) => ({ ...asset, favourite: favourites.has(asset.id) })),
@@ -183,7 +183,7 @@ describe('selection', () => {
   it('archives what is picked and lets go of it', async () => {
     let archived = false
     const calls = gridApi({
-      'GET /api/timeline?scope=all&month=2024-06': () => json(200, archived ? june.slice(1) : june),
+      'GET /api/timeline?scope=all&month=2024-06&offset=0&limit=2000': () => json(200, archived ? june.slice(1) : june),
       'POST /api/commands': (call) => {
         archived = true
         return applied(call)
@@ -290,7 +290,7 @@ describe('selection', () => {
     const burst = { id: 'stack-1', size: 3 }
     const stacked = [entry('a', '2024-06', 20, { stack: burst }), ...june.slice(1)]
     const calls = gridApi({
-      'GET /api/timeline?scope=all&month=2024-06': () => json(200, stacked),
+      'GET /api/timeline?scope=all&month=2024-06&offset=0&limit=2000': () => json(200, stacked),
       'GET /api/timeline/stacks/stack-1?scope=all': () =>
         json(200, {
           id: 'stack-1',

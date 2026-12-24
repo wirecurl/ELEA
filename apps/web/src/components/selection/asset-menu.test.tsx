@@ -34,7 +34,7 @@ function gridApi(overrides: Parameters<typeof mockApi>[0] = {}) {
     'GET /api/libraries': () => json(200, [personal]),
     'GET /api/albums': () => json(200, [lake]),
     'GET /api/timeline/buckets?scope=all': () => json(200, [bucket('2024-06', 3)]),
-    'GET /api/timeline?scope=all&month=2024-06': () => json(200, june),
+    'GET /api/timeline?scope=all&month=2024-06&offset=0&limit=2000': () => json(200, june),
     ...Object.fromEntries(june.map((asset) => [`GET /api/assets/${asset.id}`, () => json(200, detail(asset))])),
     'POST /api/commands': applied,
     ...overrides,
@@ -112,7 +112,7 @@ describe('the context menu of a tile', () => {
     let shown = june
     const calls = gridApi({
       'GET /api/timeline/buckets?scope=all': () => json(200, [bucket('2024-06', shown.length)]),
-      'GET /api/timeline?scope=all&month=2024-06': () => json(200, shown),
+      'GET /api/timeline?scope=all&month=2024-06&offset=0&limit=2000': () => json(200, shown),
     })
     const { user } = await ready()
     act(() => FakeEventSource.opened[0]?.change(1))
@@ -220,7 +220,7 @@ describe('the context menu of a tile', () => {
     const left = () => june.filter((asset) => !trashed.has(asset.id))
     gridApi({
       'GET /api/timeline/buckets?scope=all': () => json(200, [bucket('2024-06', left().length)]),
-      'GET /api/timeline?scope=all&month=2024-06': () => json(200, left()),
+      'GET /api/timeline?scope=all&month=2024-06&offset=0&limit=2000': () => json(200, left()),
       'POST /api/commands': (call) => {
         const command = commandOf(call).command
         if (command.type === 'trash') for (const id of command.assetIds) trashed.add(id)

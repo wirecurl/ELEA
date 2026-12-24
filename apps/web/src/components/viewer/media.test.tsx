@@ -49,7 +49,7 @@ function mediaApi(overrides: Record<string, () => Response>) {
     'GET /api/libraries': () => json(200, [personal]),
     ...shellApi(),
     'GET /api/timeline/buckets?scope=all': () => json(200, [bucket('2024-06', 3)]),
-    'GET /api/timeline?scope=all&month=2024-06': () => json(200, [clip, live, still]),
+    'GET /api/timeline?scope=all&month=2024-06&offset=0&limit=2000': () => json(200, [clip, live, still]),
     'GET /api/assets/v': () => json(200, detail(clip, { resources: [resource('v-r')] })),
     'GET /api/assets/l': () => json(200, detail(live, { livePhoto: true })),
     'GET /api/assets/s': () => json(200, detail(still)),

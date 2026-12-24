@@ -49,6 +49,7 @@ import type {
 import type { MemoryOf } from '@/lib/memories'
 import { isRestoring } from '@/lib/snapshots'
 import { type SearchOf, searchBody } from '@/lib/search'
+import { type MonthPart, PART_SIZE } from '@/lib/timeline/parts'
 import type { TimelineOf } from '@/lib/timeline/views'
 
 /** How often to ask how far a restore is. */
@@ -407,12 +408,33 @@ export const timelineBucketsQuery = (timeline: TimelineOf) =>
       }),
   })
 
-/** The assets of a month, `YYYY-MM`, newest first. */
-export const timelineMonthQuery = (timeline: TimelineOf, month: string) =>
+/** The assets of a part of a month, newest first. */
+export const timelinePartQuery = (timeline: TimelineOf, { month, index }: Omit<MonthPart, 'key'>) =>
   queryOptions({
-    queryKey: [...timelineKey(timeline), 'month', month],
+    queryKey: [...timelineKey(timeline), 'month', month, index],
     queryFn: ({ signal }) =>
-      request('get', '/api/timeline', { query: { ...timelineParams(timeline), order: timeline.order, month }, signal }),
+      request('get', '/api/timeline', {
+        query: {
+          ...timelineParams(timeline),
+          order: timeline.order,
+          month,
+          offset: index * PART_SIZE,
+          limit: PART_SIZE,
+        },
+        signal,
+      }),
+  })
+
+/** Where a timeline shows an asset, or the one its stack is shown as. */
+export const timelinePositionQuery = (timeline: TimelineOf, id: string) =>
+  queryOptions({
+    queryKey: [...timelineKey(timeline), 'position', id],
+    queryFn: ({ signal }) =>
+      request('get', '/api/timeline/positions/{id}', {
+        params: { id },
+        query: { ...timelineParams(timeline), order: timeline.order },
+        signal,
+      }),
   })
 
 /** The assets of a stack that the timeline shows, earliest first, and its key photo. */

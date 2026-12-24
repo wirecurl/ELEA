@@ -42,8 +42,8 @@ function peopleApi(overrides: Parameters<typeof mockApi>[0] = {}) {
     ...Object.fromEntries(everybody.map((one) => [`GET /api/people/${one.id}`, () => json(200, one)])),
     [`GET /api/timeline/buckets?scope=all&person=${ben.id}`]: () =>
       json(200, [bucket('2024-06', 2), bucket('2024-05', 1)]),
-    [`GET /api/timeline?scope=all&person=${ben.id}&month=2024-06`]: () => json(200, shown),
-    [`GET /api/timeline?scope=all&person=${ben.id}&month=2024-05`]: () => json(200, [stacked]),
+    [`GET /api/timeline?scope=all&person=${ben.id}&month=2024-06&offset=0&limit=2000`]: () => json(200, shown),
+    [`GET /api/timeline?scope=all&person=${ben.id}&month=2024-05&offset=0&limit=2000`]: () => json(200, [stacked]),
     [`GET /api/timeline/stacks/burst?scope=all&person=${ben.id}`]: () =>
       json(200, { id: 'burst', kind: 'burst', keyAssetId: 'c', assets: [stacked, entry('d', '2024-05', 3)] }),
     'GET /api/assets/a': () => json(200, detail(entry('a', '2024-06', 20))),

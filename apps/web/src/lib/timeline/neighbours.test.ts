@@ -4,6 +4,7 @@ import type { TimelineAsset } from '@/lib/api/schema.gen'
 import { bucket } from '@/test/timeline'
 
 import { monthOf, neighbours } from './neighbours'
+import { type MonthPart, PART_SIZE, partsOf } from './parts'
 
 const asset = (id: string): TimelineAsset => ({
   id,
@@ -16,41 +17,49 @@ const asset = (id: string): TimelineAsset => ({
   raw: false,
 })
 
-const buckets = [bucket('2024-06', 2), bucket('2024-05', 1), bucket('2024-04', 2)]
+const parts = [bucket('2024-06', 2), bucket('2024-05', PART_SIZE + 1), bucket('2024-04', 2)].flatMap(partsOf)
+const [june, may, restOfMay, april] = parts
 const loaded: Record<string, TimelineAsset[]> = {
-  '2024-06': [asset('a'), asset('b')],
-  '2024-05': [asset('c')],
-  '2024-04': [asset('d'), asset('e')],
+  '2024-06/0': [asset('a'), asset('b')],
+  '2024-05/0': [asset('c'), asset('d')],
+  '2024-05/1': [asset('e')],
+  '2024-04/0': [asset('f'), asset('g')],
 }
+const assetsOf = ({ key }: MonthPart) => loaded[key]
 
 describe('neighbours', () => {
-  it('finds the assets beside one within its month', () => {
-    expect(neighbours(buckets, (month) => loaded[month], '2024-04', 'd')).toMatchObject({
-      current: { id: 'd' },
-      previous: { id: 'c' },
-      next: { id: 'e' },
-      newerMonth: '2024-05',
-      olderMonth: undefined,
+  if (!june || !may || !restOfMay || !april) throw new Error('four parts')
+
+  it('finds the assets beside one within its part', () => {
+    expect(neighbours(parts, assetsOf, april, 'g')).toEqual({
+      current: asset('g'),
+      previous: asset('f'),
+      next: undefined,
+      newer: restOfMay,
+      older: undefined,
     })
   })
 
-  it('crosses into the months before and after', () => {
-    const result = neighbours(buckets, (month) => loaded[month], '2024-05', 'c')
-    expect([result.previous?.id, result.next?.id]).toEqual(['b', 'd'])
+  it('crosses into the parts and months before and after', () => {
+    const beside = (part: MonthPart, id: string) => {
+      const { previous, next } = neighbours(parts, assetsOf, part, id)
+      return [previous?.id, next?.id]
+    }
+    expect(beside(may, 'c')).toEqual(['b', 'd'])
+    expect(beside(may, 'd')).toEqual(['c', 'e'])
+    expect(beside(restOfMay, 'e')).toEqual(['d', 'f'])
   })
 
-  it('stops at the ends of the timeline and where a month is still loading', () => {
-    expect(neighbours(buckets, (month) => loaded[month], '2024-06', 'a').previous).toBeUndefined()
-    expect(neighbours(buckets, (month) => loaded[month], '2024-04', 'e').next).toBeUndefined()
-    const loading = neighbours(buckets, (month) => (month === '2024-05' ? loaded[month] : undefined), '2024-05', 'c')
-    expect(loading).toMatchObject({ current: { id: 'c' }, newerMonth: '2024-06', olderMonth: '2024-04' })
-    expect([loading.previous, loading.next]).toEqual([undefined, undefined])
+  it('stops at the ends of the timeline and where a part is still loading', () => {
+    expect(neighbours(parts, assetsOf, june, 'a').previous).toBeUndefined()
+    expect(neighbours(parts, assetsOf, april, 'g').next).toBeUndefined()
+    const loading = neighbours(parts, (part) => (part === restOfMay ? assetsOf(part) : undefined), restOfMay, 'e')
+    expect(loading).toEqual({ current: asset('e'), newer: may, older: april, previous: undefined, next: undefined })
   })
 
   it('knows nothing of an asset the timeline does not show', () => {
-    expect(neighbours(buckets, (month) => loaded[month], '2024-05', 'archived')).toEqual({})
-    expect(neighbours(buckets, () => undefined, '2024-05', 'c')).toEqual({})
-    expect(neighbours(buckets, (month) => loaded[month], '2023-01', 'c')).toEqual({})
+    expect(neighbours(parts, assetsOf, may, 'archived')).toEqual({})
+    expect(neighbours(parts, () => undefined, may, 'c')).toEqual({})
   })
 })
 

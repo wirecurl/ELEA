@@ -132,7 +132,7 @@ describe('the original in the viewer', () => {
     const { user, router, dialog } = await open([
       edited(),
       {
-        'GET /api/timeline?scope=all&month=2024-06': () => json(200, [photo, next]),
+        'GET /api/timeline?scope=all&month=2024-06&offset=0&limit=2000': () => json(200, [photo, next]),
         'GET /api/assets/b': () => json(200, detail(next)),
       },
     ])
@@ -241,7 +241,7 @@ describe('the original in the viewer', () => {
         null,
         {
           [`GET ${PREVIEW}`]: () => empty(),
-          'GET /api/timeline?scope=all&month=2024-06': () => json(200, [photo, next]),
+          'GET /api/timeline?scope=all&month=2024-06&offset=0&limit=2000': () => json(200, [photo, next]),
           'GET /api/assets/b': () => json(200, detail(next)),
         },
         { resources: phoneEdit },

@@ -56,7 +56,7 @@ function slowServer(assets: TimelineAsset[] = [photo, other], extra: Partial<Ass
     'GET /api/libraries': () => json(200, [personal]),
     'GET /api/assets/a/preview': () => empty(),
     'GET /api/timeline/buckets?scope=all': () => json(200, [bucket('2024-06', assets.length)]),
-    'GET /api/timeline?scope=all&month=2024-06': () => json(200, [...pictures.values()]),
+    'GET /api/timeline?scope=all&month=2024-06&offset=0&limit=2000': () => json(200, [...pictures.values()]),
     'POST /api/commands': (call) => {
       const { command } = commandOf(call)
       const ids =

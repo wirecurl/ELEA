@@ -29,8 +29,8 @@ function timelineApi(overrides: Record<string, () => Response> = {}) {
     'GET /api/libraries': () => json(200, [personal]),
     ...shellApi(),
     'GET /api/timeline/buckets?scope=all': () => json(200, [bucket('2024-06', 3), bucket('2024-05', 2)]),
-    'GET /api/timeline?scope=all&month=2024-06': () => json(200, june),
-    'GET /api/timeline?scope=all&month=2024-05': () => json(200, may),
+    'GET /api/timeline?scope=all&month=2024-06&offset=0&limit=2000': () => json(200, june),
+    'GET /api/timeline?scope=all&month=2024-05&offset=0&limit=2000': () => json(200, may),
     ...overrides,
   })
 }
@@ -84,9 +84,9 @@ describe('timeline', () => {
     timelineApi({
       'GET /api/libraries': () => json(200, [personal, shared]),
       'GET /api/timeline/buckets?scope=all': () => json(200, [bucket('2024-06', 2)]),
-      'GET /api/timeline?scope=all&month=2024-06': () => json(200, mixed),
+      'GET /api/timeline?scope=all&month=2024-06&offset=0&limit=2000': () => json(200, mixed),
       'GET /api/timeline/buckets?scope=shared': () => json(200, [bucket('2024-06', 1)]),
-      'GET /api/timeline?scope=shared&month=2024-06': () => json(200, mixed.slice(0, 1)),
+      'GET /api/timeline?scope=shared&month=2024-06&offset=0&limit=2000': () => json(200, mixed.slice(0, 1)),
     })
     const { user } = renderApp('/')
     const marks = (id: string) =>
@@ -129,11 +129,12 @@ describe('timeline', () => {
   it('offers to try again when a month cannot be loaded', async () => {
     let fail = true
     timelineApi({
-      'GET /api/timeline?scope=all&month=2024-05': () => (fail ? apiError(400, 'invalid_request') : json(200, may)),
+      'GET /api/timeline?scope=all&month=2024-05&offset=0&limit=2000': () =>
+        fail ? apiError(400, 'invalid_request') : json(200, may),
     })
     const { user } = renderApp('/')
 
-    expect(await screen.findByText(m.timeline_month_error())).toBeTruthy()
+    expect(await screen.findByText(m.timeline_part_error())).toBeTruthy()
     expect(tile('a')).toBeTruthy()
     fail = false
     await user.click(screen.getByRole('button', { name: m.error_retry() }))
@@ -168,7 +169,8 @@ describe('timeline', () => {
       'GET /api/me': () => json(200, me),
       'GET /api/libraries': () => json(200, [personal, shared]),
       'GET /api/timeline/buckets?scope=all&view=favourites': () => json(200, [bucket('2024-06', 1)]),
-      'GET /api/timeline?scope=all&view=favourites&month=2024-06': () => json(200, june.slice(0, 1)),
+      'GET /api/timeline?scope=all&view=favourites&month=2024-06&offset=0&limit=2000': () =>
+        json(200, june.slice(0, 1)),
       'GET /api/timeline/buckets?scope=shared&view=favourites': () => json(200, []),
       'GET /api/assets/a': () => json(200, detail(june[0] ?? entry('a', '2024-06'))),
     })
@@ -192,7 +194,7 @@ describe('timeline', () => {
     const added = [entry('c', '2020-01', 2), entry('a', '2024-06', 20)]
     const calls = timelineApi({
       'GET /api/timeline/buckets?scope=all&order=added': () => json(200, [bucket('2026-01', 2)]),
-      'GET /api/timeline?scope=all&order=added&month=2026-01': () => json(200, added),
+      'GET /api/timeline?scope=all&order=added&month=2026-01&offset=0&limit=2000': () => json(200, added),
       'GET /api/assets/c': () => json(200, detail(added[0] ?? entry('c', '2020-01'))),
       'GET /api/assets/a': () => json(200, detail(added[1] ?? entry('a', '2024-06'))),
     })
@@ -214,14 +216,15 @@ describe('timeline', () => {
     )
     await user.keyboard('{ArrowRight}')
     await waitFor(() => expect(router.state.location.pathname).toBe('/photos/a'))
-    expect(calls.map((call) => call.path)).not.toContain('/api/timeline?scope=all&month=2020-01')
+    expect(calls.map((call) => call.path)).not.toContain('/api/timeline?scope=all&month=2020-01&offset=0&limit=2000')
   })
 
   it('offers no other order for a part of the photos', async () => {
     localStorage.setItem('elea-timeline-order', 'added')
     timelineApi({
       'GET /api/timeline/buckets?scope=all&view=favourites': () => json(200, [bucket('2024-06', 1)]),
-      'GET /api/timeline?scope=all&view=favourites&month=2024-06': () => json(200, june.slice(0, 1)),
+      'GET /api/timeline?scope=all&view=favourites&month=2024-06&offset=0&limit=2000': () =>
+        json(200, june.slice(0, 1)),
     })
     renderApp('/favourites')
 
@@ -405,7 +408,8 @@ describe('timeline', () => {
       'GET /api/libraries': () => json(200, [personal]),
       ...shellApi(),
       'GET /api/timeline/buckets?scope=all&view=archive': () => json(200, [bucket('2024-05', 2)]),
-      'GET /api/timeline?scope=all&view=archive&month=2024-05': () => json(200, restored ? may.slice(1) : may),
+      'GET /api/timeline?scope=all&view=archive&month=2024-05&offset=0&limit=2000': () =>
+        json(200, restored ? may.slice(1) : may),
       'POST /api/commands': (call) => {
         restored = true
         return applied(call)

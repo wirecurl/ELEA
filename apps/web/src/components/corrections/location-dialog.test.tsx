@@ -52,7 +52,7 @@ function api(asset: Partial<Asset> = {}, overrides: Parameters<typeof mockApi>[0
     'GET /api/me': () => json(200, me),
     'GET /api/libraries': () => json(200, [personal]),
     'GET /api/timeline/buckets?scope=all': () => json(200, [bucket('2024-06', 2)]),
-    'GET /api/timeline?scope=all&month=2024-06': () => json(200, june),
+    'GET /api/timeline?scope=all&month=2024-06&offset=0&limit=2000': () => json(200, june),
     'GET /api/assets/a': () => json(200, detail(first, asset)),
     'GET /api/places/search': (call) => json(200, call.path.endsWith('=bas') ? [basel] : [basel, baden]),
     'POST /api/commands': applied,

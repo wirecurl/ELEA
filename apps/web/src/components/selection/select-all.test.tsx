@@ -23,7 +23,7 @@ afterEach(() => {
 const MONTHS = ['2024-08', '2024-07', '2024-06', '2024-05', '2024-04', '2024-03', '2024-02', '2024-01']
 const PER_MONTH = 150
 const TOTAL = MONTHS.length * PER_MONTH
-const OLDEST = '/api/timeline?scope=all&month=2024-01'
+const OLDEST = '/api/timeline?scope=all&month=2024-01&offset=0&limit=2000'
 const assetsOf = (month: string) =>
   Array.from({ length: PER_MONTH }, (_, index) => entry(`${month}-${index}`, month, 20))
 
@@ -40,7 +40,10 @@ const libraryApi = (overrides: Handlers = {}) =>
         MONTHS.map((month) => bucket(month, PER_MONTH)),
       ),
     ...Object.fromEntries(
-      MONTHS.map((month) => [`GET /api/timeline?scope=all&month=${month}`, () => json(200, assetsOf(month))]),
+      MONTHS.map((month) => [
+        `GET /api/timeline?scope=all&month=${month}&offset=0&limit=2000`,
+        () => json(200, assetsOf(month)),
+      ]),
     ),
     'GET /api/assets/2024-08-0': () => json(200, detail(entry('2024-08-0', '2024-08', 20))),
     'POST /api/commands': applied,
@@ -52,7 +55,9 @@ const bar = () => screen.findByRole('toolbar', { name: m.selection_label() })
 const noBar = () => expect(screen.queryByRole('toolbar', { name: m.selection_label() })).toBeNull()
 const count = (selected: number) => m.selection_count({ shown: formatCount(selected) })
 const monthsAsked = (calls: ReturnType<typeof mockApi>) =>
-  calls.filter(({ path }) => path.startsWith('/api/timeline?')).map(({ path }) => path.slice(-7))
+  calls
+    .filter(({ path }) => path.startsWith('/api/timeline?'))
+    .map(({ path }) => new URL(path, 'http://test').searchParams.get('month'))
 
 describe('selecting all', () => {
   it('waits for the months not loaded yet, then acts on every photo and fetches them again once', async () => {

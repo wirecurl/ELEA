@@ -39,7 +39,7 @@ async function open(lines: AssetTextLine[], { find, asset }: { find?: string; as
     'GET /api/places?scope=all': () => json(200, []),
     'GET /api/people?scope=all': () => json(200, { enabled: false, people: [], suggestionCount: 0 }),
     'GET /api/timeline/buckets?scope=all': () => json(200, [bucket('2024-06', 2)]),
-    'GET /api/timeline?scope=all&month=2024-06': () => json(200, [photo, other]),
+    'GET /api/timeline?scope=all&month=2024-06&offset=0&limit=2000': () => json(200, [photo, other]),
     'POST /api/search': () => json(200, { assets: [photo, other], total: 2, pictures: 'searched' }),
     'GET /api/search/progress': () => json(200, {}),
     'GET /api/assets/a': () => json(200, detail(photo, asset)),

@@ -1468,6 +1468,11 @@ Choices made when building stage 1, with the reason for each.
   an asset holding its primary file. The favourites outside the archive and the archive itself are views of the same
   timeline, with the same months and stacks.
   The library can also go by when assets were added, by month in UTC and the last first, to find what arrived just now.
+  An import can put a whole library into one month, so the web app loads every month in parts of 2,000 assets (`offset`
+  and `limit`), those in view, and lays out all of it from the bucket as ever. An index by arrival lets the server stop
+  after the part. A change in the library has every loaded part read again, so parts from before and after it do not
+  stay side by side. For a photo opened by its address, `GET /api/timeline/positions/{id}` tells the month and how many
+  assets are listed before it.
 - **Originals** are served as stored, with ranges, cached for good. Only photos, videos and audio
   keep their media type; anything else is plain bytes, and a sandboxing content security policy
   keeps a file from running as a page of the server.

@@ -1,9 +1,7 @@
-import { createContext, type RefObject, useEffect, useRef, useState } from 'react'
-import { toast } from 'sonner'
+import { createContext, type RefObject, useEffect, useRef } from 'react'
 
 import { SELECT_ALL_KEY } from '@/lib/selection'
 import { isForText, isShortcut, ownsKeys } from '@/lib/shortcuts'
-import { m } from '@/paraglide/messages'
 
 /** Whether the marked text spans every photo. The grid itself is no measure: browsers end the mark at its last text. */
 const isMarked = (grid: HTMLElement | null) => {
@@ -15,48 +13,16 @@ const isMarked = (grid: HTMLElement | null) => {
 /** Picks everything the grid around it shows; `done` once all of it is picked. Missing where nothing can be picked. */
 export const SelectAllContext = createContext<{ start: () => void; done: boolean } | undefined>(undefined)
 
-/**
- * Picks everything a grid shows, by its key too. While the grid is not `complete`, nothing is picked: `waiting` then
- * asks it to load the rest, and only all of it is picked, so a selection is never less than it says.
- */
-export function useSelectAll({
+/** Has the key to select all call `start`, except where it is for text. */
+export function useSelectAllKey({
   grid,
   enabled,
-  complete,
-  failed = false,
-  onWait,
-  onPick,
+  start,
 }: {
   grid: RefObject<HTMLElement | null>
   enabled: boolean
-  complete: boolean
-  /** Whether something could not be loaded, which ends the waiting; for a grid that then stays. */
-  failed?: boolean
-  /** Called when the waiting begins, to try again what failed before. */
-  onWait?: () => void
-  onPick: () => void
+  start: () => void
 }) {
-  const [waiting, setWaiting] = useState(false)
-  if (waiting && complete) {
-    setWaiting(false)
-    onPick()
-  }
-  const [failures, setFailures] = useState(0)
-  if (waiting && !complete && failed) {
-    setWaiting(false)
-    setFailures(failures + 1)
-  }
-  useEffect(() => {
-    if (failures > 0) toast.error(m.selection_all_failed())
-  }, [failures])
-
-  const start = () => {
-    if (complete) onPick()
-    else if (!waiting) {
-      onWait?.()
-      setWaiting(true)
-    }
-  }
   const take = useRef<(event: KeyboardEvent) => void>(undefined)
   useEffect(() => {
     take.current = (event) => {
@@ -75,5 +41,4 @@ export function useSelectAll({
     document.addEventListener('keydown', onKey)
     return () => document.removeEventListener('keydown', onKey)
   }, [])
-  return { waiting, start, stop: () => setWaiting(false) }
 }

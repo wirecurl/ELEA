@@ -14,13 +14,14 @@ import {
   searchQuery,
   timelineBucketsQuery,
   timelineKey,
-  timelineMonthQuery,
+  timelinePartQuery,
 } from '@/lib/api/endpoints'
 import type { TimelineAsset } from '@/lib/api/schema.gen'
 import { itemTileOf, publicTileOf } from '@/lib/assets'
 import type { MemoryOf } from '@/lib/memories'
 import type { SearchOf } from '@/lib/search'
 import type { Slide } from '@/lib/slideshow'
+import { partsOf } from '@/lib/timeline/parts'
 import type { TimelineOf } from '@/lib/timeline/views'
 
 /** The places a slideshow can run in; what guests sent is looked through by hand. */
@@ -132,31 +133,31 @@ function SearchSlides({ search, shown, children }: { search: SearchOf; shown: Sh
   return children(pagedSlides(query, query.data?.pages.flatMap((page) => page.assets) ?? [], shown.only))
 }
 
-/** A timeline, a month at a time in both directions from the one it starts in. */
+/** A timeline, a month or a part of one at a time in both directions from the one it starts in. */
 function TimelineSlides({ of, shown, children }: { of: TimelineOf; shown: Shown; children: Render }) {
   const queryClient = useQueryClient()
   const buckets = useQuery(timelineBucketsQuery(of))
-  // The grid or the viewer it was started from has loaded the months of the assets it names.
+  // The grid or the viewer it was started from has loaded the parts with the assets it names.
   const [named] = useState(() => {
     const ids = new Set(shown.only ?? (shown.from === undefined ? [] : [shown.from]))
     return new Set(
       queryClient
         .getQueriesData<TimelineAsset[]>({ queryKey: [...timelineKey(of), 'month'] })
         .filter(([, assets]) => assets?.some((asset) => ids.has(asset.id)))
-        .map(([key]) => key.at(-1)),
+        .map(([key]) => key.slice(-2).join('/')),
     )
   })
   const [reach, setReach] = useState({ earlier: 0, later: 0 })
 
-  const all = buckets.data?.map((bucket) => bucket.month) ?? []
+  const all = useMemo(() => buckets.data?.flatMap(partsOf) ?? [], [buckets.data])
   const start = Math.max(
-    all.findIndex((month) => named.has(month)),
+    all.findIndex((part) => named.has(part.key)),
     0,
   )
   const [first, last] = [Math.max(start - reach.earlier, 0), start + reach.later]
-  const months = shown.only ? all.filter((month) => named.has(month)) : all.slice(first, last + 1)
+  const parts = shown.only ? all.filter((part) => named.has(part.key)) : all.slice(first, last + 1)
   const loaded = useQueries({
-    queries: months.map((month) => timelineMonthQuery(of, month)),
+    queries: parts.map((part) => timelinePartQuery(of, part)),
     combine: useCallback(
       (results: UseQueryResult<TimelineAsset[]>[]) => ({
         assets: results.flatMap((result) => result.data ?? []),
