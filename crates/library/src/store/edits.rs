@@ -1,10 +1,10 @@
 //! What photos show instead of their files.
 
+use elea_editing::{Edits, Picture, Settings};
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
 
 use super::{Store, fnv1a, insert_change, lock, rendition_version};
-use crate::changes::{Change, EditChange, EditRequest, EditUndo, EditedPhoto};
-use crate::edits::{Edits, Picture, Settings};
+use crate::changes::{Change, EditChange, EditRequest, EditUndo, EditedPhoto, Json, read_edit};
 use crate::error::{Error, Result};
 
 /// Reads [`Edits`] of asset `a` from [`EDIT_COLUMNS`] at `first`.
@@ -12,7 +12,7 @@ pub(super) const EDIT_COLUMNS: &str = "a.edit, a.drawn_edit, a.file_width, a.fil
 
 pub(super) fn read_edits(row: &rusqlite::Row<'_>, first: usize) -> rusqlite::Result<Edits> {
     let file = row.get::<_, Option<u32>>(first + 2)?.zip(row.get(first + 3)?);
-    Ok(Edits { shown: row.get(first)?, drawn: row.get(first + 1)?, file })
+    Ok(Edits { shown: read_edit(row, first)?, drawn: read_edit(row, first + 1)?, file })
 }
 
 /// Where the picture of an asset comes from.
@@ -133,9 +133,7 @@ impl Store {
             for key in part {
                 let Some((id, is_video, edit)) = transaction
                     .prepare_cached("SELECT id, is_video, edit FROM assets WHERE key = ?1 AND is_trashed = 0")?
-                    .query_row([key], |row| {
-                        Ok((row.get::<_, String>(0)?, row.get::<_, bool>(1)?, row.get::<_, Option<Settings>>(2)?))
-                    })
+                    .query_row([key], |row| Ok((row.get::<_, String>(0)?, row.get::<_, bool>(1)?, read_edit(row, 2)?)))
                     .optional()?
                 else {
                     continue;
@@ -189,7 +187,7 @@ impl Store {
 fn is_shown(connection: &Connection, EditedPhoto { id, edit }: &EditedPhoto) -> rusqlite::Result<bool> {
     let shown = connection
         .prepare_cached("SELECT edit FROM assets WHERE id = ?1")?
-        .query_row([id], |row| row.get::<_, Option<Settings>>(0))
+        .query_row([id], |row| read_edit(row, 0))
         .optional()?;
     Ok(shown.is_some_and(|shown| Settings::quarters_between(edit.as_ref(), shown.as_ref()) == Some(0)))
 }
@@ -205,7 +203,7 @@ pub(crate) fn show_edit(transaction: &Transaction<'_>, id: &str, edit: Option<&S
     let edits = Edits { shown: edit.cloned(), ..edits };
     transaction
         .prepare_cached("UPDATE assets SET edit = ?2, ratio = ?3, made = ?4 WHERE id = ?1")?
-        .execute(params![id, edits.shown, edits.ratio(ratio), made(&edits)])
+        .execute(params![id, edits.shown.as_ref().map(Json), edits.ratio(ratio), made(&edits)])
         .map(drop)
 }
 
@@ -213,7 +211,7 @@ pub(crate) fn show_edit(transaction: &Transaction<'_>, id: &str, edit: Option<&S
 pub(super) fn show_as_on_the_server(transaction: &Transaction<'_>) -> rusqlite::Result<()> {
     let edited: Vec<(String, Option<Settings>)> = transaction
         .prepare_cached("SELECT id, server_edit FROM assets WHERE edit IS NOT server_edit")?
-        .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
+        .query_map([], |row| Ok((row.get(0)?, read_edit(row, 1)?)))?
         .collect::<rusqlite::Result<_>>()?;
     edited.iter().try_for_each(|(id, edit)| show_edit(transaction, id, edit.as_ref()))
 }
@@ -237,12 +235,12 @@ pub(super) fn shown_version(thumbhash: Option<&str>, made: u32) -> u32 {
 
 #[cfg(test)]
 mod tests {
+    use elea_editing::EditorStep;
     use elea_protocol::{CropArea, FacePlace, PhotoEdit};
     use serde_json::{Value, json};
     use uuid::Uuid;
 
     use super::*;
-    use crate::changes::EditorStep;
     use crate::model::{AssetRow, LibraryFilter, Scope, flags};
     use crate::store::mirror::tests::Household;
 

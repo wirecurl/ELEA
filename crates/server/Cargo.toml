@@ -24,7 +24,7 @@ getrandom.workspace = true
 half.workspace = true
 http-range-header.workspace = true
 icu_normalizer.workspace = true
-image.workspace = true
+image = { workspace = true, features = ["jpeg", "webp"] }
 ipnet.workspace = true
 jiff.workspace = true
 jsonwebtoken.workspace = true

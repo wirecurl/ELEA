@@ -3,14 +3,14 @@
 use std::time::{Duration, Instant};
 
 use elea_protocol::{Adjustments, CURVE_END, CurvePoint, EditStyle, MAX_AMOUNT, PhotoEdit};
+use serde::{Deserialize, Serialize};
 
-use super::Settings;
-use super::colour::{self, Channel, Colour, Section, Setting};
-use super::draft::{Draft, Grip, Ratio, Rect, Size};
-use super::history::{Stage, Words};
-use super::looks::Ground;
-use super::settings::is_same;
-use crate::changes::EditorStep;
+use crate::Settings;
+use crate::colour::{self, Channel, Colour, Section, Setting};
+use crate::draft::{Draft, Grip, Ratio, Rect, Size};
+use crate::history::{Stage, Words};
+use crate::looks::Ground;
+use crate::settings::is_same;
 
 /// Pauses this short between two changes of the same thing, as with an arrow key, do not make two steps.
 const PAUSE: Duration = Duration::from_secs(1);
@@ -65,9 +65,17 @@ pub struct Editor {
     held: Option<Draft>,
 }
 
+/// A state of a photo in the editor; its file as it is without an edit.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct EditorStep {
+    pub edit: Option<Settings>,
+    /// The preset that was laid on it with this step.
+    pub preset: Option<String>,
+}
+
 /// The light and colour of a photo, to be given to another one.
 #[derive(Debug, Clone)]
-pub(crate) struct CopiedColour(Colour);
+pub struct CopiedColour(Colour);
 
 /// What an [`Editor`] shows. The crop is in pixels of the photo after its quarter turns, as the frame is.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -103,7 +111,9 @@ impl Editor {
         Self::new((size.0.max(1), size.1.max(1)), None, false)
     }
 
-    pub(super) fn new((width, height): (u32, u32), saved: Option<Settings>, failed: bool) -> Self {
+    /// Of a photo of a size as displayed, with the edit it has. `failed` when the server could not draw that.
+    #[must_use]
+    pub fn new((width, height): (u32, u32), saved: Option<Settings>, failed: bool) -> Self {
         let size = Size { width: f64::from(width), height: f64::from(height) };
         let draft = Draft::of(&Settings::geometry_of(saved.as_ref()), size);
         let steps = vec![Step { draft, colour: Colour::of(saved.as_ref()), subject: None, before: 0 }];
@@ -318,12 +328,13 @@ impl Editor {
     }
 
     /// `None` when the photo has the light and colour of its file.
-    pub(crate) fn copy_colour(&self) -> Option<CopiedColour> {
+    #[must_use]
+    pub fn copy_colour(&self) -> Option<CopiedColour> {
         (*self.adjustments() != Adjustments::default()).then(|| CopiedColour(self.colour().clone()))
     }
 
     /// Gives the photo the light and colour of another, and its style.
-    pub(crate) fn paste_colour(&mut self, CopiedColour(colour): &CopiedColour) {
+    pub fn paste_colour(&mut self, CopiedColour(colour): &CopiedColour) {
         self.change_colour(colour.clone(), None);
     }
 
@@ -390,7 +401,8 @@ impl Editor {
 
     /// The edit to save, none for the file as it is, and how it came to be; the last step is the edit. When nobody
     /// touched light and colour here they stay as `now` has them, what the photo shows by now.
-    pub(super) fn result(&self, now: Option<&Settings>) -> (Option<Settings>, Vec<EditorStep>) {
+    #[must_use]
+    pub fn result(&self, now: Option<&Settings>) -> (Option<Settings>, Vec<EditorStep>) {
         let is_touched = self.steps.iter().any(|step| step.colour != self.steps[0].colour);
         let kept = (!is_touched).then(|| Colour::of(now));
         let state = |step: &Step| (step.draft.edit(self.size), kept.as_ref().unwrap_or(&step.colour).clone());
@@ -489,7 +501,7 @@ fn spread(of: usize, count: usize) -> Vec<usize> {
 
 /// A side of a photo, which was whole to begin with.
 #[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "it came from a u32")]
-pub(super) fn whole(side: f64) -> u32 {
+pub(crate) fn whole(side: f64) -> u32 {
     side as u32
 }
 
@@ -497,9 +509,9 @@ pub(super) fn whole(side: f64) -> u32 {
 mod tests {
     use serde_json::json;
 
-    use super::super::history::Phrase;
-    use super::super::settings::tests::settings;
     use super::*;
+    use crate::history::Phrase;
+    use crate::settings::tests::settings;
 
     const SIZE: (u32, u32) = (4000, 3000);
     const RIGHT: Grip = Grip { x: 1, y: 0 };

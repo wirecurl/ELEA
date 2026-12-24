@@ -27,7 +27,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::Duration;
 
-use edits::{CopiedColour, Presets};
+use elea_editing::{CopiedColour, Presets};
 use elea_immich::{Access, ApiKey, BucketFilter};
 use tokio::sync::Notify;
 use tokio::task::JoinHandle;
@@ -36,21 +36,21 @@ use uuid::Uuid;
 pub use account::Secrets;
 #[cfg(target_os = "linux")]
 pub use account::SystemSecrets;
-pub use edits::{
-    Channel, ColorPart, Darkroom, Development, EditStatus, EditSummary, Edited, Editor, EditorState, Fitting,
-    FittingProblem, Grip, Ground, Offer, Originals, Phrase, Preset, Ratio, Rect, Section, Setting, Sitting, Stage,
-    StyleWords, Version, Words, history_of,
-};
+pub use edits::{EditStatus, EditSummary, Edited, Originals};
 pub use elea::browser::BrowserPages;
+pub use elea_editing::{
+    Channel, ColorPart, Darkroom, Development, Editor, EditorState, Fitting, FittingProblem, Grip, Ground, Image,
+    Offer, Phrase, Preset, Ratio, Rect, Section, Setting, Sitting, Stage, StyleWords, Version, Words, history_of,
+};
 pub use elea_immich::{AssetDetails, Location};
 pub use elea_protocol::{Adjustments, EditStyle, FacePlace, PlaceNames, PresetNote, PresetNoteKind};
 pub use error::{Error, ErrorKind, Result};
 pub use model::{
     Account, AlbumSummary, Alert, AlertSubject, AlikePeople, AssetOrigin, AssetRow, CaptureTimes, CityNames, Corrected,
-    Correction, Details, Face, FaceChoice, FacePerson, FaceSuggestion, FoundPlace, Household, Image, ImageSize,
-    Invitation, LibraryFilter, Member, MemoryKind, MemorySummary, Moment, Moved, Notice, Notices, PeopleStatus,
-    PeopleSuggestions, Person, PersonSummary, PhotoFaces, PlaceSummary, Queue, Rendition, Scope, ServerKind,
-    SharedLibrary, SharingRule, Shortage, StackMember, SuggestedFaces, Whereabouts, Whose, flags,
+    Correction, Details, Face, FaceChoice, FacePerson, FaceSuggestion, FoundPlace, Household, ImageSize, Invitation,
+    LibraryFilter, Member, MemoryKind, MemorySummary, Moment, Moved, Notice, Notices, PeopleStatus, PeopleSuggestions,
+    Person, PersonSummary, PhotoFaces, PlaceSummary, Queue, Rendition, Scope, ServerKind, SharedLibrary, SharingRule,
+    Shortage, StackMember, SuggestedFaces, Whereabouts, Whose, flags,
 };
 
 pub use people::PeopleUndo;

@@ -7,14 +7,12 @@ use elea_color::{Cube, Develop, EvenLight, LightMap, Lut, Space, Survey};
 use elea_protocol::{Adjustments, PhotoEdit};
 use image::{Rgba, RgbaImage, imageops};
 
-use crate::error::Result;
-use crate::media::raster;
-use crate::model::Image;
+use crate::raster::{Image, SizeMismatch, raster};
 
 /// Turns a picture clockwise by quarters.
-pub(crate) fn turned(picture: Image, quarters: u8) -> Result<Image> {
+pub fn turned(picture: Image, quarters: u8) -> Result<Image, SizeMismatch> {
     let picture = raster(picture)?;
-    Ok(image(match quarters % 4 {
+    Ok(Image::from(match quarters % 4 {
         0 => picture,
         1 => imageops::rotate90(&picture),
         2 => imageops::rotate180(&picture),
@@ -23,18 +21,18 @@ pub(crate) fn turned(picture: Image, quarters: u8) -> Result<Image> {
 }
 
 /// Turns, mirrors, straightens and crops the picture of a file.
-pub(crate) fn cropped(picture: Image, edit: &PhotoEdit) -> Result<Image> {
+pub fn cropped(picture: Image, edit: &PhotoEdit) -> Result<Image, SizeMismatch> {
     let mut picture = raster(picture)?;
     if edit.mirrored {
         imageops::flip_horizontal_in_place(&mut picture);
     }
-    let picture = raster(turned(image(picture), edit.quarter_turns)?)?;
+    let picture = raster(turned(picture.into(), edit.quarter_turns)?)?;
     let crop = edit.crop_of(picture.width(), picture.height());
     if edit.straighten == 0.0 {
-        return Ok(image(imageops::crop_imm(&picture, crop.left, crop.top, crop.width, crop.height).to_image()));
+        return Ok(Image::from(imageops::crop_imm(&picture, crop.left, crop.top, crop.width, crop.height).to_image()));
     }
     let size = (f64::from(picture.width()), f64::from(picture.height()));
-    Ok(image(RgbaImage::from_fn(crop.width, crop.height, |x, y| {
+    Ok(Image::from(RgbaImage::from_fn(crop.width, crop.height, |x, y| {
         let (x, y) = (f64::from(crop.left + x) + 0.5, f64::from(crop.top + y) + 0.5);
         let (x, y) = edit.source_of(x, y, size);
         sample(&picture, x - 0.5, y - 0.5)
@@ -43,13 +41,15 @@ pub(crate) fn cropped(picture: Image, edit: &PhotoEdit) -> Result<Image> {
 
 /// What settings of light and colour do, sampled `size` times along each side; `None` with a look this version does not
 /// have. `look` is the table of an imported one.
-pub(crate) fn lut(adjustments: &Adjustments, look: Option<Arc<Cube>>, size: usize) -> Option<Lut> {
+#[must_use]
+pub fn lut(adjustments: &Adjustments, look: Option<Arc<Cube>>, size: usize) -> Option<Lut> {
     let develop = Develop::new(adjustments, look).ok()?;
     Some(Lut::new(&develop, Space::Srgb, size))
 }
 
 /// What is where in a whole photo, to even out its light by.
-pub(crate) fn light_map(picture: &Image) -> LightMap {
+#[must_use]
+pub fn light_map(picture: &Image) -> LightMap {
     let mut survey = Survey::new((picture.width, picture.height), Space::Srgb);
     survey.add_8(&colors(picture));
     survey.map()
@@ -57,7 +57,7 @@ pub(crate) fn light_map(picture: &Image) -> LightMap {
 
 /// Changes light and colour, which `lut` is the table of. With even light the picture has to show the whole photo, which
 /// `map` is of.
-pub(crate) fn develop<'a>(
+pub fn develop<'a>(
     picture: &mut Image,
     adjustments: &Adjustments,
     lut: &Lut,
@@ -80,7 +80,8 @@ fn colors(picture: &Image) -> Vec<u8> {
 }
 
 /// For [`develop`], of a photo that is drawn once.
-pub(crate) fn of_itself<'a>(picture: &Image) -> Cow<'a, LightMap> {
+#[must_use]
+pub fn of_itself<'a>(picture: &Image) -> Cow<'a, LightMap> {
     Cow::Owned(light_map(picture))
 }
 
@@ -112,10 +113,6 @@ fn weights(part: f64) -> [f64; 4] {
     let twice =
         [-part + 2.0 * square - cube, 2.0 - 5.0 * square + 3.0 * cube, part + 4.0 * square - 3.0 * cube, cube - square];
     twice.map(|weight| weight / 2.0)
-}
-
-pub(super) fn image(picture: RgbaImage) -> Image {
-    Image { width: picture.width(), height: picture.height(), pixels: picture.into_raw() }
 }
 
 #[cfg(test)]
@@ -150,7 +147,7 @@ mod tests {
     /// Each pixel says where it is: four steps of red a column, four of green a row.
     fn chart(width: u32, height: u32) -> Image {
         let color = |x: u32, y: u32| [x * 4, y * 4].map(|channel| u8::try_from(channel).expect("a small picture"));
-        image(RgbaImage::from_fn(width, height, |x, y| {
+        Image::from(RgbaImage::from_fn(width, height, |x, y| {
             let [red, green] = color(x, y);
             Rgba([red, green, 0, 255])
         }))
@@ -159,7 +156,7 @@ mod tests {
     #[test]
     fn draws_what_the_shared_cases_say() {
         let cases: Vec<Case> =
-            serde_json::from_str(include_str!("../../../protocol/edit-cases.json")).expect("the cases are readable");
+            serde_json::from_str(include_str!("../../protocol/edit-cases.json")).expect("the cases are readable");
         assert!(!cases.is_empty());
         for Case { width, height, edit, result, points } in cases {
             let drawn = raster(cropped(chart(width, height), &edit).expect("draw")).expect("raster");

@@ -6,13 +6,11 @@ use serde_json::Value;
 use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
 
-use super::colour::{Channel, Colour, Setting};
-use super::draft::{Draft, Size};
-use super::editor::whole;
-use super::settings::is_near;
-use super::{Darkroom, Settings};
-use crate::model::Image;
-use crate::{Backend, Error, Library, Result, elea_id};
+use crate::colour::{Channel, Colour, Setting};
+use crate::draft::{Draft, Size};
+use crate::editor::whole;
+use crate::settings::is_near;
+use crate::{Darkroom, Development, Image, Settings, SizeMismatch};
 
 /// How far the numbers of one crop may be apart: every client adds them up in its own way.
 const NEAR: f64 = 1e-6;
@@ -38,8 +36,8 @@ const AMOUNTS: [Setting; 11] = [
 /// A state a photo was in.
 #[derive(Debug, Clone)]
 pub struct Stage {
-    pub(super) geometry: PhotoEdit,
-    pub(super) colour: Colour,
+    pub(crate) geometry: PhotoEdit,
+    pub(crate) colour: Colour,
     /// Whether this version knows all that shows; otherwise nobody can go back to it here.
     pub is_known: bool,
 }
@@ -118,6 +116,18 @@ pub struct Version {
 }
 
 impl Stage {
+    /// The middle of the photo as a square of `side` pixels, in the state it was in. `room` is that of the photo.
+    pub fn tile(
+        &self,
+        room: &Darkroom,
+        side: u32,
+        development: impl FnOnce(&Adjustments) -> Development,
+    ) -> Result<Image, SizeMismatch> {
+        let side = side.max(1);
+        let shown = room.for_squares(&self.geometry, side);
+        room.square(shown, &self.geometry, &development(&self.colour.adjustments), side)
+    }
+
     /// The file as it is.
     #[must_use]
     pub fn original() -> Self {
@@ -171,7 +181,7 @@ impl Words {
     /// What was changed in a photo of `size`. `name` is the preset the edit applied, which says all there is of one that
     /// keeps no style. A change of several things at once that leads to one of the `earlier` versions was a way back to
     /// it.
-    pub(super) fn of_change(
+    pub(crate) fn of_change(
         before: &Stage,
         after: &Stage,
         size: Size,
@@ -295,7 +305,7 @@ pub fn history_of(entries: &str, size: (u32, u32)) -> Vec<Version> {
 
 /// The saved edits of a photo of `width` x `height` pixels as displayed, from the entries of its history as the server
 /// sends them and in their order. What cannot be read of one is left out.
-fn versions(entries: &[Value], (width, height): (u32, u32)) -> Vec<Version> {
+pub fn versions(entries: &[Value], (width, height): (u32, u32)) -> Vec<Version> {
     let size = Size { width: f64::from(width.max(1)), height: f64::from(height.max(1)) };
     let mut versions: Vec<Version> = Vec::new();
     for entry in entries {
@@ -345,30 +355,12 @@ fn steps(steps: &[Value], mut before: Stage, size: Size) -> Vec<(Words, Stage)> 
     told
 }
 
-impl Library {
-    /// Every edit a photo of `size` pixels as displayed ever had, the oldest first. The first was made of the photo as
-    /// its file is. Blocks; call it from a worker thread.
-    pub fn edit_history(&self, key: i64, size: (u32, u32)) -> Result<Vec<Version>> {
-        let id = elea_id(&self.photo_source(key)?.id)?;
-        let Backend::Elea(client) = self.backend()? else { return Err(Error::Unsupported) };
-        let entries = self.inner.noting(&client, self.inner.runtime.block_on(client.edits(id)))?;
-        Ok(versions(&entries, size))
-    }
-
-    /// The middle of the photo as a square of `side` pixels, in the state it was in. `room` is that of the photo. Blocks;
-    /// call it from a worker thread.
-    pub fn stage_tile(&self, room: &Darkroom, stage: &Stage, side: u32) -> Result<Image> {
-        let shown = room.for_squares(&stage.geometry, side.max(1));
-        self.square(room, shown, &stage.geometry, &stage.colour.adjustments, side.max(1))
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use serde_json::json;
 
-    use super::super::Ratio;
     use super::*;
+    use crate::Ratio;
 
     const SIZE: Size = Size { width: 3000.0, height: 2000.0 };
 

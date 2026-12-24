@@ -2,13 +2,13 @@
 
 use std::collections::HashMap;
 
+use elea_editing::Settings;
 use elea_protocol::SyncPage;
 use serde::Deserialize;
 use serde_json::Value;
 use uuid::Uuid;
 
 use super::{Client, Error, code};
-use crate::edits::Settings;
 use crate::stay::Stay;
 use crate::store::Store;
 

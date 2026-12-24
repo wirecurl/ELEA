@@ -1,6 +1,7 @@
 //! The people of an Elea account and their faces, as the sync brings them. Of an Immich account the store holds the
 //! people alone, whose assets it knows as members of a collection.
 
+use elea_editing::{Edits, Picture};
 use elea_protocol::{FacePlace, SyncFace, SyncPerson};
 use rusqlite::{OptionalExtension, Transaction, params};
 use uuid::Uuid;
@@ -8,7 +9,6 @@ use uuid::Uuid;
 use super::edits::{EDIT_COLUMNS, read_edits};
 use super::{Store, fnv1a, insert_change, lock, visible};
 use crate::changes::{Answered, Change, EditChange, EditRequest, FACE_COLUMNS, PeopleChange, read_place};
-use crate::edits::{Edits, Picture};
 use crate::error::{Error, Result};
 use crate::model::{Face, FacePerson, LibraryFilter, PersonSummary, PhotoFaces};
 

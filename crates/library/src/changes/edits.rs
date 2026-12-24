@@ -1,15 +1,14 @@
 //! Edits of photos. The server keeps the last one, so each change notes what its photos show then, however often it is
 //! applied and whatever the server has of it already.
 
+use elea_editing::{EditorStep, Settings};
+use elea_protocol::{AssetSelection, Command, CommandRequest, PhotoEdit, PhotoEditUndo, PhotoTurn};
 use rusqlite::Transaction;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use uuid::Uuid;
 
-use elea_protocol::{AssetSelection, Command, CommandRequest, PhotoEdit, PhotoEditUndo, PhotoTurn};
-
 use super::Request;
-use crate::edits::Settings;
 use crate::store::show_edit;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -37,14 +36,6 @@ pub(crate) enum EditRequest {
     Undo {
         command: Uuid,
     },
-}
-
-/// A state of a photo in the editor; its file as it is without an edit.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub(crate) struct EditorStep {
-    pub edit: Option<Settings>,
-    /// The preset that was laid on it with this step.
-    pub preset: Option<String>,
 }
 
 /// What a photo shows after a change; its file as it is without an edit.

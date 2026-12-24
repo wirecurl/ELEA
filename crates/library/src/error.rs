@@ -55,6 +55,12 @@ pub enum Error {
     SignInTimedOut,
 }
 
+impl From<elea_editing::SizeMismatch> for Error {
+    fn from(error: elea_editing::SizeMismatch) -> Self {
+        Self::Decode(error.to_string())
+    }
+}
+
 /// What the user is told about an [`Error`]; the message adds the details.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ErrorKind {

@@ -1,3 +1,4 @@
+use elea_editing::Image;
 use elea_protocol::{FacePlace, PlaceNames};
 
 use crate::error::ErrorKind;
@@ -537,25 +538,11 @@ pub struct Queue {
     pub held_up: Option<(ErrorKind, String)>,
 }
 
-/// Decoded pixels, RGBA with 8 bits per channel and no padding between rows.
-#[derive(Clone, PartialEq, Eq)]
-pub struct Image {
-    pub width: u32,
-    pub height: u32,
-    pub pixels: Vec<u8>,
-}
-
 /// An asset's image with the version of the rendition it was made from; see [`AssetRow::version`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Rendition {
     pub image: Image,
     pub version: u32,
-}
-
-impl std::fmt::Debug for Image {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "Image({}x{})", self.width, self.height)
-    }
 }
 
 /// Sizes the UI asks for. Small and regular come from the server's thumbnail, large and full

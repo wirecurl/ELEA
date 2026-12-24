@@ -10,12 +10,13 @@ publish.workspace = true
 [dependencies]
 base64ct.workspace = true
 elea-color.workspace = true
+elea-editing.workspace = true
 elea-immich.workspace = true
 elea-protocol.workspace = true
 getrandom.workspace = true
 hyper.workspace = true
 hyper-util.workspace = true
-image.workspace = true
+image = { workspace = true, features = ["jpeg", "webp"] }
 jiff.workspace = true
 reqwest.workspace = true
 rusqlite = { workspace = true, features = ["cache"] }

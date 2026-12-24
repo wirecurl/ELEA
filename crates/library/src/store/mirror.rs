@@ -3,6 +3,7 @@
 use std::cmp::Reverse;
 use std::collections::HashSet;
 
+use elea_editing::{Edits, Settings, file_size};
 use elea_protocol::{
     AlbumEntry, AssetDisplay, AssetKind, AssetResource, AssetSummary, EditState, Library, LibraryKind, ResourceRole,
     Stack, Tombstone,
@@ -12,7 +13,7 @@ use rusqlite::{OptionalExtension, Transaction, params};
 use super::edits::{EDIT_COLUMNS, made, read_edits};
 use super::people::{put_face, put_person};
 use super::{FIRST_KEY, Store, average_color, drop_changes, forget_deleted, lock, people, replay};
-use crate::edits::{Edits, Settings, file_size};
+use crate::changes::Json;
 use crate::elea::sync::SyncedPage;
 use crate::error::Result;
 
@@ -435,8 +436,8 @@ fn put_asset(transaction: &Transaction<'_>, asset: &AssetSummary, edit: Option<&
             taken_nanos,
             geometry.map(|geometry| geometry.to_string()),
             ratio,
-            edits.shown,
-            edits.drawn,
+            edits.shown.as_ref().map(Json),
+            edits.drawn.as_ref().map(Json),
             rendering,
             state,
             edits.file.map(|(width, _)| width),

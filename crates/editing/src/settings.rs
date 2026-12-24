@@ -1,12 +1,8 @@
 //! The settings of an edit as the server sent them, with whatever a later version of it added.
 
 use elea_protocol::{Adjustments, CropArea, EditStyle, PhotoEdit};
-use rusqlite::ToSql;
-use rusqlite::types::{Assign, FromSql, FromSqlResult, ValueRef};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
-
-use crate::changes::{from_json, to_json};
 
 /// How far two numbers of one edit may be apart: far below a pixel, far above what adding them up another way does.
 const SAME: f64 = 1e-9;
@@ -17,10 +13,11 @@ const STYLE: &str = "style";
 /// Never holds settings that show the file as it is: those are no edit.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(transparent)]
-pub(crate) struct Settings(Map<String, Value>);
+pub struct Settings(Map<String, Value>);
 
 impl Settings {
     /// `None` for what is no edit, or none that shows anything else than the file.
+    #[must_use]
     pub fn of(value: Value) -> Option<Self> {
         let Value::Object(fields) = value else { return None };
         let settings = Self(fields);
@@ -29,6 +26,7 @@ impl Settings {
     }
 
     /// As [`Self::of`], with the style the server has beside the settings.
+    #[must_use]
     pub fn with_style(value: Value, style: Option<Value>) -> Option<Self> {
         let mut settings = Self::of(value)?;
         if let Some(style @ Value::Object(_)) = style {
@@ -38,11 +36,13 @@ impl Settings {
     }
 
     /// This edit, or none, with the turn and crop of `edit` in place of its own.
+    #[must_use]
     pub fn with_geometry(this: Option<&Self>, edit: &PhotoEdit) -> Option<Self> {
         Self::of(Value::Object(Self::placed(this, edit)))
     }
 
     /// The settings and the style of an edit, or of none, as the server takes them.
+    #[must_use]
     pub fn to_send(this: Option<&Self>) -> (Value, Option<Value>) {
         let mut fields = Self::placed(this, &Self::geometry_of(this));
         let style = fields.remove(STYLE);
@@ -60,6 +60,7 @@ impl Settings {
     }
 
     /// This edit, or none, with its result turned clockwise by quarters.
+    #[must_use]
     pub fn turned_by(this: Option<&Self>, quarters: u8) -> Option<Self> {
         Self::with_geometry(this, &Self::geometry_of(this).turned_by(quarters))
     }
@@ -69,20 +70,24 @@ impl Settings {
         this.and_then(Self::known).unwrap_or_else(PhotoEdit::none)
     }
 
+    #[must_use]
     pub fn adjustments(&self) -> Adjustments {
         self.known().map(|edit| edit.adjustments).unwrap_or_default()
     }
 
+    #[must_use]
     pub fn style(&self) -> Option<EditStyle> {
         serde_json::from_value(self.0.get(STYLE)?.clone()).ok()
     }
 
     /// Light and colour and the style in them as they came; null where there is none.
+    #[must_use]
     pub fn colour(&self) -> [Value; 2] {
         ["adjustments", STYLE].map(|name| self.0.get(name).cloned().unwrap_or_default())
     }
 
     /// This edit, or none, with the turn and crop of `edit` and light and colour as [`Self::colour`] gives them.
+    #[must_use]
     pub fn made(this: Option<&Self>, edit: &PhotoEdit, [adjustments, style]: [Value; 2]) -> Option<Self> {
         let mut fields = Self::placed(this, edit);
         fields.remove(STYLE);
@@ -120,30 +125,18 @@ impl Settings {
 }
 
 /// Whether two edits turn and crop alike, but for rounding.
-pub(super) fn is_same(one: &PhotoEdit, other: &PhotoEdit) -> bool {
+pub(crate) fn is_same(one: &PhotoEdit, other: &PhotoEdit) -> bool {
     is_near(one, other, SAME)
 }
 
 /// Whether two edits turn and crop alike, but for numbers less than `distance` apart.
-pub(super) fn is_near(one: &PhotoEdit, other: &PhotoEdit, distance: f64) -> bool {
+pub(crate) fn is_near(one: &PhotoEdit, other: &PhotoEdit, distance: f64) -> bool {
     let numbers = |edit: &PhotoEdit| {
         let CropArea { left, top, width, height } = edit.crop;
         [edit.straighten, left, top, width, height]
     };
     (one.mirrored, one.quarter_turns) == (other.mirrored, other.quarter_turns)
         && numbers(one).iter().zip(numbers(other)).all(|(one, other)| (one - other).abs() < distance)
-}
-
-impl ToSql for Settings {
-    fn to_sql(&self, out: Assign<'_>) -> rusqlite::Result<()> {
-        to_json(self, out)
-    }
-}
-
-impl FromSql for Settings {
-    fn column_result(value: ValueRef<'_>) -> FromSqlResult<Self> {
-        from_json(value)
-    }
 }
 
 #[cfg(test)]

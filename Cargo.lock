@@ -1054,6 +1054,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "elea-editing"
+version = "0.1.0"
+dependencies = [
+ "elea-color",
+ "elea-protocol",
+ "image",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "time",
+]
+
+[[package]]
 name = "elea-immich"
 version = "0.1.0"
 dependencies = [
@@ -1074,6 +1087,7 @@ version = "0.1.0"
 dependencies = [
  "base64ct",
  "elea-color",
+ "elea-editing",
  "elea-immich",
  "elea-protocol",
  "getrandom 0.4.4",

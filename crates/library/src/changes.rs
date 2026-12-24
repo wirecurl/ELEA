@@ -1,6 +1,7 @@
 //! Changes the user makes. Each one is applied to the store at once and waits in a queue until the
 //! server has it; when the server rejects it, its effect on the store is undone.
 
+use elea_editing::Settings;
 use elea_immich::{AssetChanges, Client, Visibility};
 use elea_protocol::{
     AlbumAssets, ArchiveChange, AssetMove, AssetSelection, CaptionChange, Command, CommandRequest, FavouriteChange,
@@ -11,7 +12,6 @@ use rusqlite::{CachedStatement, OptionalExtension, ToSql, Transaction, params};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use crate::edits::Settings;
 use crate::error::Error;
 use crate::store::Collection;
 
@@ -19,7 +19,7 @@ mod edits;
 mod frames;
 mod people;
 
-pub(crate) use edits::{EditChange, EditRequest, EditUndo, EditedPhoto, EditorStep};
+pub(crate) use edits::{EditChange, EditRequest, EditUndo, EditedPhoto};
 pub(crate) use frames::{FACE_COLUMNS, read_place};
 pub(crate) use people::{Answered, Faces, PeopleChange};
 
@@ -163,9 +163,9 @@ impl Undo {
                 row.server_is_trashed.unwrap_or(row.is_trashed),
                 row.geometry_id,
                 row.server_ratio.unwrap_or(row.ratio),
-                row.edit,
-                row.server_edit,
-                row.drawn_edit,
+                row.edit.as_ref().map(Json),
+                row.server_edit.as_ref().map(Json),
+                row.drawn_edit.as_ref().map(Json),
                 row.rendering_id,
                 row.edit_state,
                 row.file_width,
@@ -519,9 +519,9 @@ fn read_asset(row: &rusqlite::Row<'_>) -> rusqlite::Result<StoredAsset> {
         server_is_trashed: row.get(27)?,
         geometry_id: row.get(28)?,
         server_ratio: row.get(29)?,
-        edit: row.get(30)?,
-        server_edit: row.get(31)?,
-        drawn_edit: row.get(32)?,
+        edit: read_edit(row, 30)?,
+        server_edit: read_edit(row, 31)?,
+        drawn_edit: read_edit(row, 32)?,
         rendering_id: row.get(33)?,
         edit_state: row.get(34)?,
         file_width: row.get(35)?,
@@ -546,6 +546,27 @@ pub(crate) fn to_json(value: &impl Serialize, out: Assign<'_>) -> rusqlite::Resu
 
 pub(crate) fn from_json<T: for<'de> Deserialize<'de>>(value: ValueRef<'_>) -> FromSqlResult<T> {
     serde_json::from_str(value.as_str()?).map_err(|error| FromSqlError::Other(Box::new(error)))
+}
+
+/// An edit from a column that holds [`Json`]; none where the file shows as it is.
+pub(crate) fn read_edit(row: &rusqlite::Row<'_>, column: usize) -> rusqlite::Result<Option<Settings>> {
+    Ok(row.get::<_, Option<Json<_>>>(column)?.map(|Json(edit)| edit))
+}
+
+/// Keeps a type of another crate as JSON.
+#[derive(Debug)]
+pub(crate) struct Json<T>(pub T);
+
+impl<T: Serialize> ToSql for Json<T> {
+    fn to_sql(&self, out: Assign<'_>) -> rusqlite::Result<()> {
+        to_json(&self.0, out)
+    }
+}
+
+impl<T: for<'de> Deserialize<'de>> FromSql for Json<T> {
+    fn column_result(value: ValueRef<'_>) -> FromSqlResult<Self> {
+        from_json(value).map(Self)
+    }
 }
 
 impl ToSql for Change {

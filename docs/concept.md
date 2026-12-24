@@ -1696,6 +1696,7 @@ Choices made when building stage 1, with the reason for each.
 | `crates/ml-protocol` | `elea-ml-protocol`: the messages between the server and `elea-ml` |
 | `crates/media` | `elea-media`: metadata, thumbnails and video through the media tools |
 | `crates/immich` | `elea-immich`: read-only Immich API client |
+| `crates/editing` | `elea-editing`: editing a photo without a store or a network, for every client in Rust |
 | `crates/library` | `elea-library`: the desktop app's local library (store, sync, media cache, changes, search) |
 | `crates/bridge` | `elea-bridge`: C++ bindings of the local library for the desktop app (`cxx`) |
 | `apps/web` | Web app |

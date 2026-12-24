@@ -9,7 +9,7 @@ publish.workspace = true
 
 [dependencies]
 elea-ml-protocol.workspace = true
-image.workspace = true
+image = { workspace = true, features = ["jpeg", "webp"] }
 ort = { version = "=2.0.0-rc.15", default-features = false, features = ["api-31", "load-dynamic", "std"] }
 sha2.workspace = true
 tokenizers = { version = "=0.23.2", default-features = false, features = ["fancy-regex"] }

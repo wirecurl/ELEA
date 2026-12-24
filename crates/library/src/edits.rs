@@ -1,38 +1,22 @@
 //! Editing photos: their turn, crop, light and colour. Elea only. An edit is settings that are queued like any other
 //! change; until the server has drawn it, the photo is drawn here.
 
-mod colour;
-mod darkroom;
-mod draft;
-mod draw;
-mod editor;
-mod history;
 mod looks;
-mod picture;
-mod settings;
 
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use elea_color::{Cube, Lut};
+use elea_editing::{
+    Darkroom, Development, Editor, FittingProblem, Image, Picture, Settings, Stage, Version, bounded, draw, versions,
+};
 use elea_immich::MediaSize;
 use elea_protocol::Adjustments;
 
-pub use colour::{Channel, ColorPart, Section, Setting};
-pub use darkroom::{Darkroom, Development};
-pub use draft::{Grip, Ratio, Rect};
-pub(crate) use editor::CopiedColour;
-pub use editor::{Editor, EditorState};
-pub use history::{Phrase, Stage, StyleWords, Version, Words, history_of};
-pub(crate) use looks::Presets;
-pub use looks::{Fitting, FittingProblem, Ground, Offer, Preset, Sitting};
-pub(crate) use picture::{Edits, Picture, file_size};
-pub(crate) use settings::Settings;
-
 use crate::changes::{EditRequest, EditUndo};
 use crate::media::{self, MediaKind};
-use crate::model::{Image, ImageSize, Rendition};
+use crate::model::{ImageSize, Rendition};
 use crate::store::PhotoSource;
 pub use crate::store::{EditStatus, EditSummary};
 use crate::{Backend, Error, Library, MAX_COMMAND_ASSETS, Result, elea_id, lock};
@@ -148,6 +132,21 @@ impl Library {
         Development::new(adjustments, lut)
     }
 
+    /// Every edit a photo of `size` pixels as displayed ever had, the oldest first. The first was made of the photo as
+    /// its file is. Blocks; call it from a worker thread.
+    pub fn edit_history(&self, key: i64, size: (u32, u32)) -> Result<Vec<Version>> {
+        let id = elea_id(&self.photo_source(key)?.id)?;
+        let Backend::Elea(client) = self.backend()? else { return Err(Error::Unsupported) };
+        let entries = self.inner.noting(&client, self.inner.runtime.block_on(client.edits(id)))?;
+        Ok(versions(&entries, size))
+    }
+
+    /// The middle of the photo as a square of `side` pixels, in the state it was in. `room` is that of the photo. Blocks;
+    /// call it from a worker thread.
+    pub fn stage_tile(&self, room: &Darkroom, stage: &Stage, side: u32) -> Result<Image> {
+        Ok(stage.tile(room, side, |adjustments| self.development(adjustments, false))?)
+    }
+
     /// The photo without its edit. Blocks; call it from a worker thread.
     pub fn original(&self, key: i64) -> Result<Image> {
         self.file_picture(&self.photo_source(key)?, ImageSize::Full)
@@ -199,7 +198,7 @@ impl Library {
                 let mut picture = draw::cropped(file, &Settings::geometry_of(Some(&settings)))?;
                 // As large as the server makes a thumbnail.
                 let bound = if size == ImageSize::Regular { Some(512) } else { bound(size) };
-                picture = media::bounded(picture, bound)?;
+                picture = bounded(picture, bound)?;
                 if !is_even {
                     self.develop(&mut picture, Some(&settings));
                 }

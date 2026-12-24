@@ -5,13 +5,13 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Duration, SystemTime};
 
 use base64ct::{Base64, Encoding};
+use elea_editing::{Image, raster, scaled};
 use elea_protocol::FacePlace;
 use image::imageops::FilterType;
-use image::{DynamicImage, ImageReader, RgbaImage};
+use image::{DynamicImage, ImageReader};
 
 use crate::error::{Error, Result};
 use crate::map::Tile;
-use crate::model::Image;
 
 /// What a cached file holds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -258,24 +258,7 @@ pub(crate) fn decode(bytes: &[u8], bound: Option<u32>) -> Result<Image> {
         .with_guessed_format()?
         .decode()
         .map_err(|error| Error::Decode(error.to_string()))?;
-    Ok(into_image(scaled(decoded, bound)))
-}
-
-/// An image scaled down as by [`decode`].
-pub(crate) fn bounded(image: Image, bound: Option<u32>) -> Result<Image> {
-    Ok(into_image(scaled(raster(image)?.into(), bound)))
-}
-
-fn scaled(image: DynamicImage, bound: Option<u32>) -> DynamicImage {
-    match bound {
-        Some(bound) if image.width() > bound || image.height() > bound => image.thumbnail(bound, bound),
-        _ => image,
-    }
-}
-
-pub(crate) fn raster(image: Image) -> Result<RgbaImage> {
-    RgbaImage::from_raw(image.width, image.height, image.pixels)
-        .ok_or_else(|| Error::Decode("the photo has another size than its pixels".to_owned()))
+    Ok(scaled(decoded, bound).into())
 }
 
 /// The side of the picture of a face in pixels, and how much larger it is than the frame: as the server cuts them.
@@ -298,12 +281,7 @@ pub(crate) fn cut_out(photo: Image, place: FacePlace) -> Result<Image> {
     };
     let (left, top) = (at(place.left, place.width, width), at(place.top, place.height, height));
     let face = DynamicImage::from(photo).crop_imm(left, top, side as u32, side as u32);
-    Ok(into_image(face.resize_exact(FACE_SIDE, FACE_SIDE, FilterType::Triangle)))
-}
-
-fn into_image(image: DynamicImage) -> Image {
-    let rgba = image.into_rgba8();
-    Image { width: rgba.width(), height: rgba.height(), pixels: rgba.into_raw() }
+    Ok(face.resize_exact(FACE_SIDE, FACE_SIDE, FilterType::Triangle).into())
 }
 
 /// The tiny blurred preview a thumbhash encodes, about 32 pixels on the long side.
@@ -315,6 +293,8 @@ pub(crate) fn placeholder(thumbhash: &str) -> Option<Image> {
 
 #[cfg(test)]
 mod tests {
+    use image::RgbaImage;
+
     use super::*;
 
     fn encoded_jpeg(width: u32, height: u32) -> Vec<u8> {

@@ -1370,12 +1370,12 @@ pub(crate) fn average_color(thumbhash: Option<&str>) -> u32 {
 mod tests {
     use std::str::FromStr;
 
+    use elea_editing::Settings;
     use elea_immich::{AssetKind, MemoryKind};
     use jiff::Timestamp;
 
     use super::*;
     use crate::changes::{Change, EditRequest};
-    use crate::edits::Settings;
     use crate::store::mirror::SyncState;
 
     fn asset(id: &str, taken: &str) -> TimelineAsset {

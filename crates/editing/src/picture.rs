@@ -2,11 +2,11 @@
 
 use elea_protocol::{CropArea, FacePlace, PhotoEdit};
 
-use super::Settings;
+use crate::Settings;
 
 /// How the picture of a photo comes about.
 #[derive(Debug, Clone, PartialEq)]
-pub(crate) enum Picture {
+pub enum Picture {
     /// It is the server's.
     Drawn,
     /// It is the server's, turned clockwise by quarters.
@@ -19,7 +19,7 @@ pub(crate) enum Picture {
 
 /// The edit a photo shows and the one of the server's picture; none for the file as it is.
 #[derive(Debug, Clone, Default, PartialEq)]
-pub(crate) struct Edits {
+pub struct Edits {
     pub shown: Option<Settings>,
     pub drawn: Option<Settings>,
     /// The size of the file as displayed, in pixels, as far as it is known.
@@ -28,6 +28,7 @@ pub(crate) struct Edits {
 
 impl Edits {
     /// The server's when nothing here can draw the edit.
+    #[must_use]
     pub fn picture(&self) -> Picture {
         match Settings::quarters_between(self.drawn.as_ref(), self.shown.as_ref()) {
             Some(0) => Picture::Drawn,
@@ -41,6 +42,7 @@ impl Edits {
     }
 
     /// The width of what the photo shows over its height, that of the server's picture being `drawn`.
+    #[must_use]
     pub fn ratio(&self, drawn: f64) -> f64 {
         match (self.picture(), self.file) {
             (Picture::Turned(1 | 3), _) => 1.0 / drawn,
@@ -56,6 +58,7 @@ impl Edits {
     }
 
     /// Where the top left, the top right and the bottom left corner of what is shown lie in the file, in parts of it.
+    #[must_use]
     pub fn corners(&self) -> [(f64, f64); 3] {
         let shown = if self.picture() == Picture::Drawn { &self.drawn } else { &self.shown };
         let edit = Settings::geometry_of(shown.as_ref());
@@ -68,6 +71,7 @@ impl Edits {
     }
 
     /// Where something is that the server has at `place` in its picture; an empty place at the edge when it is cut away.
+    #[must_use]
     pub fn place(&self, place: FacePlace) -> FacePlace {
         if self.picture() == Picture::Drawn {
             return place;
@@ -91,7 +95,8 @@ impl Edits {
 /// The size of the file that an edit was made of, as far as the size of the server's picture of it tells. `told` is what
 /// the file says, which may be before its orientation, or of a RAW that shows another shape.
 #[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "a rounded size, which casting limits")]
-pub(crate) fn file_size(edit: &PhotoEdit, (width, height): (u32, u32), told: Option<(u32, u32)>) -> Option<(u32, u32)> {
+#[must_use]
+pub fn file_size(edit: &PhotoEdit, (width, height): (u32, u32), told: Option<(u32, u32)>) -> Option<(u32, u32)> {
     /// How much a crop rounded to whole pixels may change a ratio.
     const SAME_RATIO: f64 = 0.02;
     let whole = |side: u32, part: f64| (f64::from(side) / part).round() as u32;
@@ -112,8 +117,8 @@ pub(crate) fn file_size(edit: &PhotoEdit, (width, height): (u32, u32), told: Opt
 mod tests {
     use serde_json::json;
 
-    use super::super::settings::tests::settings;
     use super::*;
+    use crate::settings::tests::settings;
 
     fn crop(left: f64, top: f64, width: f64, height: f64) -> PhotoEdit {
         PhotoEdit { crop: CropArea { left, top, width, height }, ..PhotoEdit::none() }

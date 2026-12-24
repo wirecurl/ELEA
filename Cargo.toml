@@ -3,6 +3,7 @@ resolver = "3"
 members = [
   "crates/bridge",
   "crates/color",
+  "crates/editing",
   "crates/immich",
   "crates/library",
   "crates/media",
@@ -27,6 +28,7 @@ crc32fast = "1.5"
 cxx = "1.0"
 cxx-build = "1.0"
 elea-color = { path = "crates/color" }
+elea-editing = { path = "crates/editing" }
 elea-immich = { path = "crates/immich" }
 elea-library = { path = "crates/library" }
 elea-media = { path = "crates/media" }
@@ -43,7 +45,7 @@ http-range-header = "0.4"
 hyper = { version = "1.9", features = ["http1", "server"] }
 hyper-util = { version = "0.1", features = ["tokio"] }
 icu_normalizer = { version = "2.4", default-features = false, features = ["compiled_data"] }
-image = { version = "0.25", default-features = false, features = ["jpeg", "webp"] }
+image = { version = "0.25", default-features = false }
 ipnet = "2.12"
 jiff = "1.1"
 jsonwebtoken = { version = "12.0", default-features = false, features = ["aws_lc_rs"] }

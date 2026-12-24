@@ -1,0 +1,23 @@
+//! Editing photos: their turn, crop, light and colour, without a store, a network or a file. The desktop app and the
+//! phone share it, so both find the settings the server would.
+
+mod colour;
+mod darkroom;
+mod draft;
+pub mod draw;
+mod editor;
+mod history;
+mod looks;
+mod picture;
+mod raster;
+mod settings;
+
+pub use colour::{Channel, ColorPart, Section, Setting};
+pub use darkroom::{Darkroom, Development};
+pub use draft::{Grip, Ratio, Rect};
+pub use editor::{CopiedColour, Editor, EditorState, EditorStep};
+pub use history::{Phrase, Stage, StyleWords, Version, Words, history_of, versions};
+pub use looks::{Fitting, FittingProblem, Ground, Offer, Preset, Presets, Sitting, without_exposure};
+pub use picture::{Edits, Picture, file_size};
+pub use raster::{Image, SizeMismatch, bounded, raster, scaled};
+pub use settings::Settings;

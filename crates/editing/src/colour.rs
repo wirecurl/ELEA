@@ -8,7 +8,7 @@ use elea_protocol::{
 };
 use serde_json::{Map, Value, json};
 
-use super::Settings;
+use crate::Settings;
 
 /// The least distance between two points of a curve, so that a new one can be taken apart from its neighbours.
 const GAP: f64 = 4.0;
@@ -122,7 +122,7 @@ impl ColorPart {
 
 impl Channel {
     /// The points of the curve, at least the two ends of a straight line.
-    pub(super) fn points(self, adjustments: &Adjustments) -> Vec<CurvePoint> {
+    pub(crate) fn points(self, adjustments: &Adjustments) -> Vec<CurvePoint> {
         let curves = &adjustments.curves;
         let points = match self {
             Self::All => &curves.master,
@@ -151,7 +151,7 @@ fn straight() -> Vec<CurvePoint> {
 }
 
 /// The points with the one at `index` moved, between its neighbours.
-pub(super) fn moved(mut points: Vec<CurvePoint>, index: usize, x: f64, y: f64) -> Vec<CurvePoint> {
+pub(crate) fn moved(mut points: Vec<CurvePoint>, index: usize, x: f64, y: f64) -> Vec<CurvePoint> {
     let low = index.checked_sub(1).and_then(|before| points.get(before)).map_or(0.0, |before| before.x + GAP);
     let high = points.get(index + 1).map_or(CURVE_END, |after| after.x - GAP);
     if let Some(point) = points.get_mut(index)
@@ -164,7 +164,7 @@ pub(super) fn moved(mut points: Vec<CurvePoint>, index: usize, x: f64, y: f64) -
 }
 
 /// The points with one more at `x`, on the curve unless `y` says where, and its index; `None` when there is no room.
-pub(super) fn with_point(mut points: Vec<CurvePoint>, x: f64, y: Option<f64>) -> Option<(Vec<CurvePoint>, usize)> {
+pub(crate) fn with_point(mut points: Vec<CurvePoint>, x: f64, y: Option<f64>) -> Option<(Vec<CurvePoint>, usize)> {
     let index = points.iter().position(|point| point.x > x).filter(|index| *index > 0)?;
     if points.len() >= MAX_CURVE_POINTS || x - points[index - 1].x < GAP || points[index].x - x < GAP {
         return None;
@@ -175,19 +175,19 @@ pub(super) fn with_point(mut points: Vec<CurvePoint>, x: f64, y: Option<f64>) ->
 }
 
 /// The middle of the widest gap between two points.
-pub(super) fn widest_gap(points: &[CurvePoint]) -> f64 {
+pub(crate) fn widest_gap(points: &[CurvePoint]) -> f64 {
     let gaps = points.windows(2).map(|pair| (pair[1].x - pair[0].x, f64::midpoint(pair[0].x, pair[1].x)));
     gaps.reduce(|best, gap| if gap.0 > best.0 { gap } else { best }).map_or(0.0, |(_, middle)| middle)
 }
 
 /// How high a curve is at `x`, both from 0 to 1.
-pub(super) fn height(points: &[CurvePoint], x: f64) -> f64 {
+pub(crate) fn height(points: &[CurvePoint], x: f64) -> f64 {
     elea_color::Spline::through(points).map_or(x, |spline| spline.at(x))
 }
 
 /// Light and colour of a photo and the style in them.
 #[derive(Debug, Clone, Default, PartialEq)]
-pub(super) struct Colour {
+pub(crate) struct Colour {
     pub adjustments: Adjustments,
     pub style: Option<EditStyle>,
     /// The settings they came from, for what a later version wrote among them.
@@ -319,7 +319,7 @@ impl Colour {
 }
 
 /// Whether both are the same look or preset, whatever is changed beside it.
-pub(super) fn is_same_style(one: &EditStyle, other: &EditStyle) -> bool {
+pub(crate) fn is_same_style(one: &EditStyle, other: &EditStyle) -> bool {
     one.adjustments == other.adjustments && one.name == other.name
 }
 

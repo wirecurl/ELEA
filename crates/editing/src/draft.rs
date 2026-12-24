@@ -36,13 +36,13 @@ pub struct Rect {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub(super) struct Size {
+pub(crate) struct Size {
     pub width: f64,
     pub height: f64,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub(super) struct Draft {
+pub(crate) struct Draft {
     pub mirrored: bool,
     pub quarter_turns: u8,
     pub straighten: f64,

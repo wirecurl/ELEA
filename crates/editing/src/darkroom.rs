@@ -5,10 +5,10 @@ use std::sync::{Arc, OnceLock};
 
 use elea_color::{LightMap, Lut};
 use elea_protocol::{Adjustments, MAX_AMOUNT, PhotoEdit};
+use image::imageops;
 
-use super::draw;
-use crate::media;
-use crate::model::Image;
+use crate::draw;
+use crate::raster::{Image, SizeMismatch, bounded, raster};
 
 /// The longer side of what is drawn without a graphics card, so that a change stays quick.
 const PLAIN_SIDE: u32 = 1_152;
@@ -80,11 +80,11 @@ impl Darkroom {
 
     fn shrunk(&self, side: u32) -> Image {
         // The picture has as many pixels as its size says, or there would be none to shrink.
-        media::bounded(self.picture.clone(), Some(side)).unwrap_or_else(|_| self.picture.clone())
+        bounded(self.picture.clone(), Some(side)).unwrap_or_else(|_| self.picture.clone())
     }
 
     /// The photo, shrunk so far that the shorter side of what `edit` shows of it is about `side` pixels long.
-    pub(super) fn for_squares(&self, edit: &PhotoEdit, side: u32) -> Image {
+    pub(crate) fn for_squares(&self, edit: &PhotoEdit, side: u32) -> Image {
         let Image { width, height, .. } = self.picture;
         let turned = if edit.quarter_turns.is_multiple_of(2) { (width, height) } else { (height, width) };
         let shown = edit.crop_of(turned.0, turned.1);
@@ -94,15 +94,34 @@ impl Darkroom {
     }
 
     /// Gives a copy of the whole photo of any size the light and colour.
-    pub(super) fn developed(&self, mut picture: Image, development: &Development) -> Image {
+    fn developed(&self, mut picture: Image, development: &Development) -> Image {
         draw::develop(&mut picture, &development.adjustments, &development.lut, |_| Cow::Borrowed(self.map()));
         picture
+    }
+
+    /// The middle of what `edit` shows of `picture`, which is all of the photo in any size, as a square of `side` pixels.
+    pub(crate) fn square(
+        &self,
+        picture: Image,
+        edit: &PhotoEdit,
+        development: &Development,
+        side: u32,
+    ) -> Result<Image, SizeMismatch> {
+        let shown = raster(draw::cropped(self.developed(picture, development), edit)?)?;
+        let edge = shown.width().min(shown.height());
+        let (left, top) = ((shown.width() - edge) / 2, (shown.height() - edge) / 2);
+        let square = imageops::crop_imm(&shown, left, top, edge, edge).to_image();
+        Ok(imageops::thumbnail(&square, side, side).into())
     }
 }
 
 impl Development {
     /// `lut` makes the table of light and colour, or none when their look is not to be had. Then all else is shown.
-    pub(super) fn new(adjustments: &Adjustments, lut: impl Fn(&Adjustments) -> Option<Arc<Lut>>) -> Self {
+    ///
+    /// # Panics
+    /// When there is no table without a look either.
+    #[must_use]
+    pub fn new(adjustments: &Adjustments, lut: impl Fn(&Adjustments) -> Option<Arc<Lut>>) -> Self {
         if let Some(lut) = lut(adjustments) {
             return Self { adjustments: adjustments.clone(), lut, complete: true };
         }
