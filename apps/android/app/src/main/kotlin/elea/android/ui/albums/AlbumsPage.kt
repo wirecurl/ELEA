@@ -47,7 +47,6 @@ import elea.android.ui.Nav
 import elea.android.ui.components.EleaIcon
 import elea.android.ui.components.NameDialog
 import elea.android.ui.components.Page
-import elea.android.ui.components.PageScroll
 import elea.android.ui.components.pageScroll
 import elea.android.ui.photos.Absence
 import elea.android.ui.photos.CoverImage
@@ -78,6 +77,7 @@ fun AlbumsPage(
     val status by library.status.collectAsStateWithLifecycle()
     val grid = rememberLazyGridState()
     val empty = rememberScrollState()
+    val isEmpty = all?.isEmpty() == true
     val labels = rememberLabels()
     val messages = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
@@ -88,10 +88,7 @@ fun AlbumsPage(
 
     Page(
         stringResource(R.string.albums),
-        remember(grid, empty) {
-            val scrolled = grid.pageScroll()
-            PageScroll { if (albums.all.value.isNullOrEmpty()) empty.value else scrolled.offset() }
-        },
+        remember(isEmpty) { if (isEmpty) empty.pageScroll() else grid.pageScroll() },
         actions = {
             IconButton({ creates = true }) { EleaIcon(R.drawable.lucide_plus, stringResource(R.string.album_new)) }
         },
@@ -100,7 +97,7 @@ fun AlbumsPage(
             // Reading them takes a moment too short for anything in their place.
             val shown = all
             Refreshing(library::refresh, covered) {
-                if (shown?.isEmpty() == true) {
+                if (isEmpty) {
                     Empty(NoAlbums, status, empty, covered) { scope.launch { library.refresh() } }
                 } else if (shown != null) {
                     AlbumGrid(albums, shown, grid, labels, covered, nav) { question, album ->
