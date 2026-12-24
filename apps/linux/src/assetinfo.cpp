@@ -26,17 +26,6 @@ QString number(double value)
     return QLocale().toString(std::round(value * 100) / 100, 'g', QLocale::FloatingPointShortest);
 }
 
-// The model alone when it already names the maker, as in "Canon EOS R6".
-QString cameraName(const QString &make, const QString &model)
-{
-    if (model.isEmpty())
-        return make;
-    const QString brand = make.section(u' ', 0, 0);
-    if (brand.isEmpty() || model.startsWith(brand, Qt::CaseInsensitive))
-        return model;
-    return make + u' ' + model;
-}
-
 // Immich gives exposure times as fractions below a second and as numbers above.
 QString exposureTime(const QString &text)
 {
@@ -55,6 +44,16 @@ QString degrees(double value, const QString &positive, const QString &negative)
 }
 
 } // namespace
+
+QString cameraName(const QString &make, const QString &model)
+{
+    if (model.isEmpty())
+        return make;
+    const QString brand = make.section(u' ', 0, 0);
+    if (brand.isEmpty() || model.startsWith(brand, Qt::CaseInsensitive))
+        return model;
+    return make + u' ' + model;
+}
 
 AssetInfo::AssetInfo(QObject *parent)
     : QObject(parent)

@@ -15,6 +15,11 @@ AppMenu {
         onTriggered: root.actions.askNewName(root.album)
     }
     AppMenuItem {
+        visible: root.album?.own === true && root.album.smart
+        text: qsTr("Edit criteria…")
+        onTriggered: root.actions.askCriteria(root.album)
+    }
+    AppMenuItem {
         text: root.album?.own === true ? qsTr("Share…") : qsTr("Who is in it…")
         onTriggered: root.actions.askSharing(root.album)
     }

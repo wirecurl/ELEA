@@ -8,6 +8,9 @@
 #include <QVariantList>
 #include <QtQml/qqmlregistration.h>
 
+// A place as it is told apart from others of the name: its city, region and country, given as its ISO 3166 code.
+QString placeLabel(const QString &city, const QString &region, const QString &countryCode);
+
 // The places the server knows by a name that is being typed.
 class PlaceSearch : public QObject
 {

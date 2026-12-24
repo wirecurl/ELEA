@@ -234,6 +234,10 @@ with how many people they are shared, and that they are smart (see [Concept](con
   server again there. It waits in the queue like other changes and shows meanwhile.
 - **Making, renaming and deleting** an album of the user waits in the queue as well, so a new one can be filled at once.
   A refused one takes the changes queued after it along. Deleting asks first; the photos stay. Elea only.
+- **The criteria** of a smart album are chosen beside what they match, of which the server tells the count and the
+  newest twelve. They need the server and go to it at once. What this version does not know of them stays as it is, and
+  criteria in a later form are left alone. When others see the album, the user first accepts that they see whatever the
+  new criteria match.
 - **Whom an album is shared with** everybody in it sees; the owner shares it, says what each may do, ends it and allows
   downloads. That and leaving an album need the server and are not queued, so nobody believes an album is private while
   that waits. Sharing a smart album asks first, and says why one that leaves people or places out cannot be shared.

@@ -14,6 +14,14 @@ Item {
         createDialog.open()
     }
 
+    function askSmart() {
+        smartDialog.askNew()
+    }
+
+    function askCriteria(album: var) {
+        smartDialog.askCriteria(album)
+    }
+
     function askNewName(album: var) {
         renameDialog.album = album
         renameDialog.open()
@@ -117,6 +125,11 @@ Item {
             if (id !== "")
                 root.created(id, name)
         }
+    }
+
+    SmartAlbumDialog {
+        id: smartDialog
+        onCreated: (id, name) => root.created(id, name)
     }
 
     NameDialog {

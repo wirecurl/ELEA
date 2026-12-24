@@ -25,6 +25,10 @@ SpinBox {
         }
     }
 
+    // Tells of each number while it is typed, which the box takes over only at the end. With `live` it would, but then
+    // it ignores textFromValue.
+    signal typed(int value)
+
     editable: true
     font.pixelSize: 14
 
@@ -56,6 +60,7 @@ SpinBox {
         validator: root.validator
         inputMethodHints: root.inputMethodHints
         ContextMenu.menu: TextMenu { editor: input }
+        onTextEdited: if (acceptableInput) root.typed(root.valueFromText(text, root.locale))
     }
     background: FieldGround {
         focused: root.activeFocus

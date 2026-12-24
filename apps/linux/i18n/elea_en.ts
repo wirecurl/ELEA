@@ -124,6 +124,16 @@
     </message>
 </context>
 <context>
+    <name>CriteriaMatches</name>
+    <message numerus="yes">
+        <source>%Ln item(s)</source>
+        <translation>
+            <numerusform>%Ln item</numerusform>
+            <numerusform>%Ln items</numerusform>
+        </translation>
+    </message>
+</context>
+<context>
     <name>EditHistory</name>
     <message numerus="yes">
         <source>%1 and %n more</source>
@@ -541,6 +551,23 @@
         <translation>
             <numerusform>%Ln change not yet sent to the server will be lost.</numerusform>
             <numerusform>%Ln changes not yet sent to the server will be lost.</numerusform>
+        </translation>
+    </message>
+</context>
+<context>
+    <name>SmartAlbumForm</name>
+    <message numerus="yes">
+        <source>%Ln photo(s)</source>
+        <translation>
+            <numerusform>%Ln photo</numerusform>
+            <numerusform>%Ln photos</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%Ln item(s)</source>
+        <translation>
+            <numerusform>%Ln item</numerusform>
+            <numerusform>%Ln items</numerusform>
         </translation>
     </message>
 </context>

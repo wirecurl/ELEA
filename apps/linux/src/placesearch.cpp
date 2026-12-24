@@ -15,6 +15,16 @@ constexpr int kDelayMs = 200;
 
 } // namespace
 
+QString placeLabel(const QString &city, const QString &region, const QString &countryCode)
+{
+    QStringList parts{city};
+    // Of a city that is a state itself, such as Berlin.
+    if (!region.isEmpty() && region != city)
+        parts.append(region);
+    parts.append(countryName(countryCode));
+    return parts.join(u", "_s);
+}
+
 PlaceSearch::PlaceSearch(QObject *parent)
     : QObject(parent)
 {
@@ -86,14 +96,8 @@ void PlaceSearch::setResult(const elea::bridge::PlacesResult &result)
     m_status = m_problem == PhotoLibrary::Problem::None ? Status::Ready : Status::Failed;
     m_places.clear();
     for (const auto &place : result.places) {
-        const QString city = toQString(place.city);
-        const QString region = toQString(place.region);
-        QStringList parts{city};
-        // Of a city that is a state itself, such as Berlin.
-        if (!region.isEmpty() && region != city)
-            parts.append(region);
-        parts.append(countryName(toQString(place.country_code)));
-        m_places.append(QVariantMap{{u"label"_s, parts.join(u", "_s)},
+        const QString label = placeLabel(toQString(place.city), toQString(place.region), toQString(place.country_code));
+        m_places.append(QVariantMap{{u"label"_s, label},
                                     {u"coordinate"_s, QVariant::fromValue(QGeoCoordinate(place.latitude, place.longitude))}});
     }
     emit changed();

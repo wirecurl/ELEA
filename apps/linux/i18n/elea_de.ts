@@ -142,6 +142,10 @@
         <translation>Umbenennen …</translation>
     </message>
     <message>
+        <source>Edit criteria…</source>
+        <translation>Kriterien bearbeiten …</translation>
+    </message>
+    <message>
         <source>Share…</source>
         <translation>Teilen …</translation>
     </message>
@@ -318,6 +322,14 @@
     <message>
         <source>New album</source>
         <translation>Neues Album</translation>
+    </message>
+    <message>
+        <source>New album…</source>
+        <translation>Neues Album …</translation>
+    </message>
+    <message>
+        <source>New smart album…</source>
+        <translation>Neues intelligentes Album …</translation>
     </message>
     <message numerus="yes">
         <source>%Ln item(s)</source>
@@ -748,6 +760,286 @@
     <message>
         <source>The face %1 is shown by.</source>
         <translation>Das Gesicht, mit dem %1 gezeigt wird.</translation>
+    </message>
+</context>
+<context>
+    <name>CriteriaChoicesDialog</name>
+    <message>
+        <source>Choose</source>
+        <translation>Wählen</translation>
+    </message>
+    <message>
+        <source>No more than %1 can be chosen.</source>
+        <translation>Mehr als %1 lassen sich nicht wählen.</translation>
+    </message>
+</context>
+<context>
+    <name>CriteriaFields</name>
+    <message>
+        <source>Set to something this version of the app doesn’t know. It stays as it is.</source>
+        <translation>Steht auf etwas, das diese Version der App nicht kennt. Es bleibt, wie es ist.</translation>
+    </message>
+    <message>
+        <source>What matches any of them counts.</source>
+        <translation>Es zählt, was zu einem davon passt.</translation>
+    </message>
+    <message>
+        <source>People with a name.</source>
+        <translation>Personen mit einem Namen.</translation>
+    </message>
+    <message>
+        <source>Find a person</source>
+        <translation>Person suchen</translation>
+    </message>
+    <message>
+        <source>Nobody with this name</source>
+        <translation>Niemand mit diesem Namen</translation>
+    </message>
+    <message>
+        <source>Nobody has a name yet. Name people in the library to choose them here.</source>
+        <translation>Bisher hat niemand einen Namen. Benenne Personen in der Mediathek, um sie hier zu wählen.</translation>
+    </message>
+    <message>
+        <source>Find a place</source>
+        <translation>Ort suchen</translation>
+    </message>
+    <message>
+        <source>No place found</source>
+        <translation>Kein Ort gefunden</translation>
+    </message>
+    <message>
+        <source>No photo in your library has a place yet.</source>
+        <translation>Bisher hat kein Foto in deiner Mediathek einen Ort.</translation>
+    </message>
+    <message>
+        <source>People</source>
+        <translation>Personen</translation>
+    </message>
+    <message>
+        <source>Anybody or nobody</source>
+        <translation>Egal wer</translation>
+    </message>
+    <message>
+        <source>Places</source>
+        <translation>Orte</translation>
+    </message>
+    <message>
+        <source>Anywhere</source>
+        <translation>Egal wo</translation>
+    </message>
+    <message>
+        <source>How many of these people a photo shows</source>
+        <translation>Wie viele dieser Personen ein Foto zeigt</translation>
+    </message>
+    <message>
+        <source>All of them</source>
+        <translation>Alle davon</translation>
+    </message>
+    <message>
+        <source>Any of them</source>
+        <translation>Mindestens eine</translation>
+    </message>
+    <message>
+        <source>Taken</source>
+        <translation>Aufgenommen</translation>
+    </message>
+    <message>
+        <source>At any time</source>
+        <translation>Egal wann</translation>
+    </message>
+    <message>
+        <source>In a year</source>
+        <translation>In einem Jahr</translation>
+    </message>
+    <message>
+        <source>In a period</source>
+        <translation>In einem Zeitraum</translation>
+    </message>
+    <message>
+        <source>In the last …</source>
+        <translation>In den letzten …</translation>
+    </message>
+    <message>
+        <source>Year</source>
+        <translation>Jahr</translation>
+    </message>
+    <message>
+        <source>From</source>
+        <translation>Von</translation>
+    </message>
+    <message>
+        <source>Choose the first day</source>
+        <translation>Ersten Tag wählen</translation>
+    </message>
+    <message>
+        <source>Remove the first day</source>
+        <translation>Ersten Tag entfernen</translation>
+    </message>
+    <message>
+        <source>To</source>
+        <translation>Bis</translation>
+    </message>
+    <message>
+        <source>Choose the last day</source>
+        <translation>Letzten Tag wählen</translation>
+    </message>
+    <message>
+        <source>Remove the last day</source>
+        <translation>Letzten Tag entfernen</translation>
+    </message>
+    <message>
+        <source>How many</source>
+        <translation>Wie viele</translation>
+    </message>
+    <message>
+        <source>Days</source>
+        <translation>Tage</translation>
+    </message>
+    <message>
+        <source>Months</source>
+        <translation>Monate</translation>
+    </message>
+    <message>
+        <source>The last day is before the first.</source>
+        <translation>Der letzte Tag liegt vor dem ersten.</translation>
+    </message>
+    <message>
+        <source>Choose the first or the last day.</source>
+        <translation>Wähle den ersten oder den letzten Tag.</translation>
+    </message>
+    <message>
+        <source>Photos or videos</source>
+        <translation>Fotos oder Videos</translation>
+    </message>
+    <message>
+        <source>Everything</source>
+        <translation>Alles</translation>
+    </message>
+    <message>
+        <source>Both</source>
+        <translation>Beide</translation>
+    </message>
+    <message>
+        <source>Photos</source>
+        <translation>Fotos</translation>
+    </message>
+    <message>
+        <source>Videos</source>
+        <translation>Videos</translation>
+    </message>
+    <message>
+        <source>Only favorites</source>
+        <translation>Nur Favoriten</translation>
+    </message>
+    <message>
+        <source>Library</source>
+        <translation>Mediathek</translation>
+    </message>
+    <message>
+        <source>Personal</source>
+        <translation>Persönlich</translation>
+    </message>
+    <message>
+        <source>Shared</source>
+        <translation>Geteilt</translation>
+    </message>
+    <message>
+        <source>More criteria</source>
+        <translation>Weitere Kriterien</translation>
+    </message>
+    <message>
+        <source>Cameras</source>
+        <translation>Kameras</translation>
+    </message>
+    <message>
+        <source>Any camera</source>
+        <translation>Jede Kamera</translation>
+    </message>
+    <message>
+        <source>Find a camera</source>
+        <translation>Kamera suchen</translation>
+    </message>
+    <message>
+        <source>No camera found</source>
+        <translation>Keine Kamera gefunden</translation>
+    </message>
+    <message>
+        <source>No photo in your library names its camera yet.</source>
+        <translation>Bisher nennt kein Foto in deiner Mediathek seine Kamera.</translation>
+    </message>
+    <message>
+        <source>Added to the library by</source>
+        <translation>Zur Mediathek hinzugefügt von</translation>
+    </message>
+    <message>
+        <source>Anybody</source>
+        <translation>Egal wem</translation>
+    </message>
+    <message>
+        <source>In one of these albums</source>
+        <translation>In einem dieser Alben</translation>
+    </message>
+    <message>
+        <source>In any or none</source>
+        <translation>Egal</translation>
+    </message>
+    <message>
+        <source>Find an album</source>
+        <translation>Album suchen</translation>
+    </message>
+    <message>
+        <source>No album found</source>
+        <translation>Kein Album gefunden</translation>
+    </message>
+    <message>
+        <source>There is no album to choose. Smart albums can’t be chosen.</source>
+        <translation>Es gibt kein Album zur Auswahl. Intelligente Alben lassen sich nicht wählen.</translation>
+    </message>
+    <message>
+        <source>Without these people</source>
+        <translation>Ohne diese Personen</translation>
+    </message>
+    <message>
+        <source>Leave nobody out</source>
+        <translation>Niemanden ausschließen</translation>
+    </message>
+    <message>
+        <source>Not at these places</source>
+        <translation>Nicht an diesen Orten</translation>
+    </message>
+    <message>
+        <source>Leave no place out</source>
+        <translation>Keinen Ort ausschließen</translation>
+    </message>
+    <message>
+        <source>Only what is known counts: photos with a face nobody recognised or without a place stay in. An album that leaves something out can’t be shared.</source>
+        <translation>Es zählt nur, was bekannt ist: Fotos mit einem Gesicht, das niemand erkannt hat, oder ohne Ort bleiben drin. Ein Album, das etwas ausschließt, lässt sich nicht teilen.</translation>
+    </message>
+</context>
+<context>
+    <name>CriteriaMatches</name>
+    <message>
+        <source>What it shows now</source>
+        <translation>Was es jetzt zeigt</translation>
+    </message>
+    <message>
+        <source>Choose at least one criterion.</source>
+        <translation>Wähle mindestens ein Kriterium.</translation>
+    </message>
+    <message numerus="yes">
+        <source>%Ln item(s)</source>
+        <translation>
+            <numerusform>%Ln Objekt</numerusform>
+            <numerusform>%Ln Objekte</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Nothing in your library meets all criteria yet.</source>
+        <translation>Noch erfüllt nichts in deiner Mediathek alle Kriterien.</translation>
+    </message>
+    <message>
+        <source>Try Again</source>
+        <translation>Erneut versuchen</translation>
     </message>
 </context>
 <context>
@@ -3459,6 +3751,102 @@
     <message>
         <source>Time for each photo</source>
         <translation>Zeit für jedes Foto</translation>
+    </message>
+</context>
+<context>
+    <name>SmartAlbumDialog</name>
+    <message>
+        <source>An album that others see can’t leave people or places out.</source>
+        <translation>Ein Album, das andere sehen, kann keine Personen oder Orte ausschließen.</translation>
+    </message>
+    <message>
+        <source>New smart album</source>
+        <translation>Neues intelligentes Album</translation>
+    </message>
+    <message>
+        <source>Criteria of “%1”</source>
+        <translation>Kriterien von „%1“</translation>
+    </message>
+    <message>
+        <source>Create</source>
+        <translation>Anlegen</translation>
+    </message>
+    <message>
+        <source>Save</source>
+        <translation>Speichern</translation>
+    </message>
+    <message>
+        <source>Share photos you haven’t seen yet?</source>
+        <translation>Auch Fotos teilen, die du noch nicht gesehen hast?</translation>
+    </message>
+    <message>
+        <source>Others see this album. They will see what the new criteria match, now and later, without anybody asking you. People and places are recognised automatically, and that can go wrong.</source>
+        <translation>Andere sehen dieses Album. Sie sehen dann, was die neuen Kriterien erfüllt, jetzt und später, ohne dass dich jemand fragt. Personen und Orte werden automatisch erkannt, und das kann danebengehen.</translation>
+    </message>
+    <message>
+        <source>It fills itself with everything in your library that meets all criteria, now and later.</source>
+        <translation>Es füllt sich selbst mit allem aus deiner Mediathek, was alle Kriterien erfüllt, jetzt und später.</translation>
+    </message>
+    <message>
+        <source>The album shows what meets all of them.</source>
+        <translation>Das Album zeigt, was sie alle erfüllt.</translation>
+    </message>
+    <message>
+        <source>Try Again</source>
+        <translation>Erneut versuchen</translation>
+    </message>
+    <message>
+        <source>Made with a newer version</source>
+        <translation>Mit einer neueren Version erstellt</translation>
+    </message>
+    <message>
+        <source>This version of the app can’t show or change the criteria of this album. Update the app or change them in the browser.</source>
+        <translation>Diese Version der App kann die Kriterien dieses Albums weder zeigen noch ändern. Aktualisiere die App oder ändere sie im Browser.</translation>
+    </message>
+    <message>
+        <source>A criterion no longer applies</source>
+        <translation>Ein Kriterium gilt nicht mehr</translation>
+    </message>
+    <message>
+        <source>A person, place or album no longer exists or is no longer yours to see. It is already taken out below. Check what the album shows before you save.</source>
+        <translation>Eine Person, einen Ort oder ein Album gibt es nicht mehr oder du siehst es nicht mehr. Hier unten ist es schon entfernt. Sieh dir an, was das Album zeigt, bevor du speicherst.</translation>
+    </message>
+    <message>
+        <source>There are more criteria</source>
+        <translation>Es gibt weitere Kriterien</translation>
+    </message>
+    <message>
+        <source>This version of the app doesn’t know all criteria of this album. Those it doesn’t know stay as they are.</source>
+        <translation>Diese Version der App kennt nicht alle Kriterien dieses Albums. Die unbekannten bleiben, wie sie sind.</translation>
+    </message>
+    <message>
+        <source>Name</source>
+        <translation>Name</translation>
+    </message>
+</context>
+<context>
+    <name>SmartAlbumForm</name>
+    <message>
+        <source>Unknown</source>
+        <translation>Unbekannt</translation>
+    </message>
+    <message>
+        <source>Unnamed</source>
+        <translation>Ohne Namen</translation>
+    </message>
+    <message numerus="yes">
+        <source>%Ln photo(s)</source>
+        <translation>
+            <numerusform>%Ln Foto</numerusform>
+            <numerusform>%Ln Fotos</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%Ln item(s)</source>
+        <translation>
+            <numerusform>%Ln Objekt</numerusform>
+            <numerusform>%Ln Objekte</numerusform>
+        </translation>
     </message>
 </context>
 <context>

@@ -13,6 +13,9 @@
 #include <optional>
 #include <utility>
 
+// The model alone when it already names the maker, as in "Canon EOS R6".
+QString cameraName(const QString &make, const QString &model);
+
 // What the server knows about one asset beyond the timeline, formatted for the info panel.
 // Fetched in the background whenever the asset or the library changes; texts are empty where
 // unknown.

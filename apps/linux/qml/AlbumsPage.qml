@@ -27,11 +27,27 @@ CollectionPage {
     }
 
     tools: IconButton {
+        id: newButton
         visible: Library.backend === Library.Backend.Elea
         iconName: "plus"
         text: qsTr("New album")
         fill: Theme.control
-        onClicked: albumActions.askName()
+        onClicked: newMenu.open()
+
+        AppMenu {
+            id: newMenu
+            x: newButton.width - width
+            y: newButton.height + 6
+
+            AppMenuItem {
+                text: qsTr("New album…")
+                onTriggered: albumActions.askName()
+            }
+            AppMenuItem {
+                text: qsTr("New smart album…")
+                onTriggered: albumActions.askSmart()
+            }
+        }
     }
 
     AlbumActionsMenu {

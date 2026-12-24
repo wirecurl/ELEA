@@ -35,6 +35,7 @@ qt_add_qml_module(eleaui
     DEPENDENCIES QtPositioning
     SOURCES
         src/albummembers.cpp src/albummembers.h
+        src/smartalbumform.cpp src/smartalbumform.h
         src/alerts.cpp src/alerts.h
         src/assetinfo.cpp src/assetinfo.h
         src/assets.cpp src/assets.h
@@ -136,6 +137,9 @@ qt_add_qml_module(eleaui
         qml/PersonDialog.qml
         qml/SamePersonDialog.qml
         qml/CoverDialog.qml
+        qml/CriteriaChoicesDialog.qml
+        qml/CriteriaFields.qml
+        qml/CriteriaMatches.qml
         qml/PersonMenu.qml
         qml/ReviewPage.qml
         qml/VideoControls.qml
@@ -151,6 +155,7 @@ qt_add_qml_module(eleaui
         qml/AlbumMenu.qml
         qml/AlbumOrderButton.qml
         qml/ShareAlbumDialog.qml
+        qml/SmartAlbumDialog.qml
         qml/SmartSharingNote.qml
         qml/AppMenu.qml
         qml/AppMenuItem.qml
@@ -190,6 +195,7 @@ qt_add_qml_module(eleaui
         qml/SignOutDialog.qml
         qml/TrashDialog.qml
         qml/LibraryFilterButton.qml
+        qml/NoteCard.qml
         qml/NoticesButton.qml
     RESOURCES
         icons/album.svg icons/archive.svg icons/back.svg icons/clock.svg icons/heart.svg icons/info.svg icons/map.svg
