@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { createFileRoute, useNavigate } from '@tanstack/react-router'
-import { PencilIcon, UserXIcon } from 'lucide-react'
+import { UserXIcon } from 'lucide-react'
 
 import { EntryContextMenu, EntryMenu } from '@/components/entry-menus'
 import { LoadError } from '@/components/load-error'
@@ -69,12 +69,7 @@ function PersonHeader({ person }: { person: PersonSummary }) {
           {[photoCount(person), person.hidden && m.person_is_hidden()].filter(Boolean).join(' · ')}
         </p>
       </div>
-      {person.name == null && (
-        <Button variant="outline" onClick={actions.rename}>
-          <PencilIcon data-icon="inline-start" />
-          {m.person_add_name()}
-        </Button>
-      )}
+      {person.name == null && <Button onClick={actions.rename}>{m.person_add_name()}</Button>}
       <EntryMenu label={m.person_actions({ name })} groups={groups} />
       {actions.dialogs}
     </EntryContextMenu>

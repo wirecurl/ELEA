@@ -4,14 +4,15 @@ import { EyeIcon, MaximizeIcon, SparklesIcon, UserRoundSearchIcon, UsersIcon, Us
 import { type ReactNode, useState } from 'react'
 
 import { EntryContextMenu, EntryMenu } from '@/components/entry-menus'
+import { LeadingText } from '@/components/leading-text'
 import { LoadError } from '@/components/load-error'
 import { PagePlaceholder } from '@/components/page-placeholder'
 import { Face } from '@/components/people/face'
 import { usePersonActions } from '@/components/people/use-person-actions'
+import { ActionButton } from '@/components/selection/action-button'
 import { ScopeSwitch } from '@/components/timeline/scope-switch'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
-import { Toggle } from '@/components/ui/toggle'
 import { librariesQuery, meQuery, peopleQuery } from '@/lib/api/endpoints'
 import type { PersonSummary } from '@/lib/api/schema.gen'
 import type { EntryGroups } from '@/lib/entries'
@@ -101,24 +102,24 @@ function People() {
   return (
     <div className="flex flex-1 flex-col gap-8 pt-1">
       {(sharedLibrary || waiting > 0 || anyHidden) && (
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
           {sharedLibrary && (
             <ScopeSwitch scope={scope} onChange={(next) => void navigate({ to: '/people', search: searchOf(next) })} />
           )}
-          <div className="ml-auto flex flex-wrap items-center gap-2">
-            {anyHidden && (
-              <Toggle variant="outline" size="sm" pressed={showHidden} onPressedChange={setShowHidden}>
-                <EyeIcon data-icon="inline-start" />
-                {m.people_show_hidden()}
-              </Toggle>
-            )}
-            {waiting > 0 && (
-              <Button size="sm" nativeButton={false} render={<Link to="/people/review" search={searchOf(scope)} />}>
-                <SparklesIcon data-icon="inline-start" />
-                {m.people_review({ count: waiting, shown: formatCount(waiting) })}
-              </Button>
-            )}
-          </div>
+          {waiting > 0 && (
+            <LeadingText icon={SparklesIcon} render={<Link to="/people/review" search={searchOf(scope)} />}>
+              {m.people_review({ count: waiting, shown: formatCount(waiting) })}
+            </LeadingText>
+          )}
+          {anyHidden && (
+            <ActionButton
+              label={m.people_show_hidden()}
+              icon={EyeIcon}
+              pressed={showHidden}
+              className="ml-auto"
+              onClick={() => setShowHidden((shown) => !shown)}
+            />
+          )}
         </div>
       )}
       {content}

@@ -387,7 +387,7 @@ describe('suggestions', () => {
     const calls = reviewApi()
     const { user } = renderApp('/people')
 
-    await user.click(await screen.findByRole('button', { name: m.people_review({ count: 4, shown: '4' }) }))
+    await user.click(await screen.findByRole('link', { name: m.people_review({ count: 4, shown: '4' }) }))
     await user.click(within(await question()).getByRole('button', { name: m.face_number({ number: '2' }) }))
     await user.click(within(await question()).getByRole('button', { name: m.people_no_some({ count: 1, shown: '1' }) }))
     expect(await screen.findByText(m.people_faces_refused({ count: 1, shown: '1', name: 'Anna' }))).toBeTruthy()
