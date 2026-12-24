@@ -1381,16 +1381,6 @@ LibraryPage {
     Frost {
         id: actionBar
         objectName: "actionBar"
-        // The room all actions take with their labels; where there is less they show only their icons.
-        readonly property real unfolded: {
-            let width = 16
-            for (const child of actionRow.children) {
-                if (child.visible)
-                    width += ((child as Action)?.unfolded ?? child.width) + actionRow.spacing
-            }
-            return width
-        }
-        readonly property bool compact: root.width < unfolded + 2 * Theme.margin
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.bottom: parent.bottom
         anchors.bottomMargin: 26
@@ -1404,20 +1394,8 @@ LibraryPage {
         Behavior on opacity { NumberAnimation { duration: 220 } }
 
         component Action: IconButton {
-            id: action
-            property string label
-            // With the paddings an IconButton has around a label.
-            readonly property real unfolded: labelMetrics.advanceWidth + icon.width + spacing + 30
             height: 44
             enabled: root.canChange && picked.count > 0 && root.ownsTarget
-            text: actionBar.compact ? "" : label
-            tip: actionBar.compact ? label : ""
-
-            TextMetrics {
-                id: labelMetrics
-                font: action.font
-                text: action.label
-            }
         }
 
         Row {
@@ -1436,24 +1414,33 @@ LibraryPage {
                 font.weight: Font.Medium
             }
             Action {
-                objectName: "slideshowAction"
-                enabled: picked.count > 0
-                iconName: "slideshow"
-                label: qsTr("Slideshow")
-                onClicked: root.showSlides()
-            }
-            Action {
-                visible: !root.inTrash
+                objectName: "favoriteAction"
+                visible: !root.inTrash && !root.takesOut && root.person === null
                 iconName: "heart"
                 color: picked.allFavorite ? Theme.favorite : Theme.text
-                label: picked.allFavorite ? qsTr("Unfavorite") : qsTr("Favorite")
+                tip: picked.allFavorite ? qsTr("Unfavorite") : qsTr("Favorite")
+                Accessible.checked: picked.allFavorite
                 onClicked: root.toggleFavorite()
             }
             Action {
-                id: albumAction
+                objectName: "removeFromAlbumAction"
+                visible: root.takesOut
+                enabled: root.canChange && picked.allRemovable
+                iconName: "minus"
+                tip: qsTr("Remove from Album")
+                onClicked: root.removeFromAlbum()
+            }
+            Action {
+                visible: root.person !== null
+                iconName: "close"
+                tip: photoMenu.notThem
+                onClicked: root.rejectPerson()
+            }
+            Action {
                 visible: !root.inTrash
                 iconName: "album"
-                label: qsTr("Add to Album")
+                tip: qsTr("Add to Album")
+                ToolTip.visible: hovered && !albumMenu.visible
                 onClicked: albumMenu.open()
 
                 AlbumMenu {
@@ -1465,74 +1452,25 @@ LibraryPage {
                 }
             }
             Action {
-                objectName: "removeFromAlbumAction"
-                visible: root.takesOut
-                enabled: root.canChange && picked.allRemovable
-                iconName: "minus"
-                label: qsTr("Remove from Album")
-                onClicked: root.removeFromAlbum()
+                visible: root.inTrash
+                text: qsTr("Restore")
+                onClicked: root.restore()
             }
             Action {
-                visible: root.person !== null
-                iconName: "close"
-                label: photoMenu.notThem
-                onClicked: root.rejectPerson()
+                iconName: "trash"
+                tip: root.inTrash ? qsTr("Delete Permanently…") : qsTr("Delete…")
+                onClicked: root.remove()
             }
             Action {
-                visible: root.person !== null
-                iconName: "people"
-                label: qsTr("Somebody else…")
-                onClicked: root.askWhoElse()
-            }
-            Action {
-                visible: !root.inTrash
-                iconName: "archive"
-                label: root.inArchive ? qsTr("Unarchive") : qsTr("Archive")
-                onClicked: root.toggleArchived()
-            }
-            Action {
-                objectName: "turnAction"
-                visible: root.canEdit
-                enabled: root.canChange && picked.count > 0 && !picked.allAlbumOnly
-                iconName: "turn-right"
-                label: qsTr("Turn")
-                onClicked: pickedTurnMenu.open()
+                id: moreAction
+                objectName: "moreAction"
+                enabled: picked.count > 0
+                iconName: "more"
+                tip: qsTr("More")
+                ToolTip.visible: hovered && !photoMenu.visible && !pickedMoveMenu.visible
+                onClicked: photoMenu.showRest(moreAction)
 
-                TurnMenu {
-                    id: pickedTurnMenu
-                    y: -height - 12
-                    transformOrigin: Item.Bottom
-                    leftKey: turnLeftKey.nativeText
-                    rightKey: turnRightKey.nativeText
-                    onChosen: quarters => root.turn(quarters)
-                }
-            }
-            Action {
-                objectName: "lookAction"
-                visible: root.canEdit
-                enabled: root.canChange && picked.count > 0 && !picked.allAlbumOnly
-                iconName: "palette"
-                label: qsTr("Look…")
-                onClicked: root.askLook()
-            }
-            Action {
-                visible: root.canCorrect
-                iconName: "clock"
-                label: qsTr("Adjust time…")
-                onClicked: root.correctTime()
-            }
-            Action {
-                visible: root.canCorrect
-                iconName: "pin"
-                label: qsTr("Adjust location…")
-                onClicked: root.correctLocation()
-            }
-            Action {
-                visible: root.canMove
-                iconName: "people"
-                label: qsTr("Move to Library")
-                onClicked: pickedMoveMenu.open()
-
+                // What the key opens at once.
                 MoveMenu {
                     id: pickedMoveMenu
                     y: -height - 12
@@ -1541,29 +1479,20 @@ LibraryPage {
                     onChosen: shared => root.move(shared)
                 }
             }
-            Action {
-                visible: root.inTrash
-                iconName: "back"
-                label: qsTr("Restore")
-                onClicked: root.restore()
-            }
-            Action {
-                iconName: "trash"
-                label: root.inTrash ? qsTr("Delete Permanently…") : qsTr("Delete…")
-                onClicked: root.remove()
-            }
         }
     }
 
     // What a right click or the menu key offers for a photo, or for every picked one if it is one
-    // of them.
+    // of them. Opened from the bar for the picked ones, it holds what the bar has no room for.
     AppMenu {
         id: photoMenu
+        objectName: "photoMenu"
         // For the longest row in German with its key.
         width: 284
         // Untyped for the same reason as target().
         property var target: ({ keys: [], picked: false })
         property int index: -1
+        property bool rest: false
         readonly property bool single: !target.picked
         readonly property bool video: libraryAssets.isVideo(index)
         readonly property bool edited: libraryAssets.isEdited(index)
@@ -1579,12 +1508,22 @@ LibraryPage {
 
         function show(index: int, position: point) {
             const key = libraryAssets.assetKey(index)
+            photoMenu.rest = false
             photoMenu.index = index
             photoMenu.target = picked.contains(key) ? { keys: picked.keys(), picked: true } : { keys: [key], picked: false }
             photoMenu.popup(timelineView, position)
         }
 
-        transformOrigin: Item.TopLeft
+        function showRest(button: Item) {
+            photoMenu.rest = true
+            photoMenu.index = -1
+            photoMenu.target = { keys: picked.keys(), picked: true }
+            photoMenu.popup(button, Qt.point(button.width - photoMenu.width, 0))
+            // As high as what is left of it, once that is laid out.
+            photoMenu.y = Qt.binding(() => -photoMenu.height - 12)
+        }
+
+        transformOrigin: photoMenu.rest ? Item.BottomRight : Item.TopLeft
 
         AppMenuItem {
             enabled: false
@@ -1593,7 +1532,7 @@ LibraryPage {
         }
         AppMenuItem {
             enabled: false
-            visible: !photoMenu.single
+            visible: !photoMenu.single && !photoMenu.rest
             text: qsTr("%Ln item(s) selected", "", photoMenu.target.keys.length)
         }
         AppMenuItem {
@@ -1608,9 +1547,12 @@ LibraryPage {
             hint: slideshowKey.nativeText
             onTriggered: root.showSlides(photoMenu.target)
         }
-        AppMenuSeparator {}
+        AppMenuSeparator {
+            visible: !(photoMenu.rest && (root.inTrash || !photoMenu.partlyOwned))
+        }
         AppMenuItem {
-            visible: !root.inTrash && photoMenu.owned
+            // Where something else takes its place in the bar, it is part of the rest.
+            visible: !root.inTrash && photoMenu.owned && (!photoMenu.rest || root.takesOut || root.person !== null)
             enabled: root.canChange
             text: photoMenu.favorite ? qsTr("Unfavorite") : qsTr("Favorite")
             hint: favoriteKey.nativeText
@@ -1618,13 +1560,13 @@ LibraryPage {
         }
         AlbumMenu {
             id: photoAlbumMenu
-            offered: photoMenu.owned
+            offered: photoMenu.owned && !photoMenu.rest
             enabled: root.canChange && !root.inTrash
             excluded: root.inAlbum ? root.scopeId : ""
             onChosen: id => root.addToAlbum(id, photoMenu.target)
         }
         AppMenuItem {
-            visible: root.takesOut && (photoMenu.single ? libraryAssets.isRemovable(photoMenu.index) : picked.allRemovable)
+            visible: root.takesOut && !photoMenu.rest && (photoMenu.single ? libraryAssets.isRemovable(photoMenu.index) : picked.allRemovable)
             enabled: root.canChange
             text: qsTr("Remove from Album")
             onTriggered: root.removeFromAlbum(photoMenu.target)
@@ -1637,7 +1579,7 @@ LibraryPage {
             onTriggered: root.setCover(photoMenu.isCover ? -1 : photoMenu.target.keys[0])
         }
         AppMenuItem {
-            visible: root.person !== null
+            visible: root.person !== null && !photoMenu.rest
             text: photoMenu.notThem
             onTriggered: root.rejectPerson(photoMenu.target)
         }
@@ -1659,6 +1601,7 @@ LibraryPage {
             onTriggered: root.edit(photoMenu.target)
         }
         TurnMenu {
+            objectName: "photoTurnMenu"
             offered: root.canEdit && photoMenu.partlyOwned && !(photoMenu.single && photoMenu.video)
             leftKey: turnLeftKey.nativeText
             rightKey: turnRightKey.nativeText
@@ -1689,6 +1632,7 @@ LibraryPage {
         }
         MoveMenu {
             offered: root.canMove && photoMenu.owned
+            key: moveKey.nativeText
             keys: () => root.whole(photoMenu.target).keys
             onChosen: shared => root.move(shared, photoMenu.target)
         }
@@ -1698,15 +1642,17 @@ LibraryPage {
             text: qsTr("Export Original…")
             onTriggered: root.exportOriginal(photoMenu.target.keys[0])
         }
-        AppMenuSeparator {}
+        AppMenuSeparator {
+            visible: !photoMenu.rest
+        }
         AppMenuItem {
-            visible: root.inTrash
+            visible: root.inTrash && !photoMenu.rest
             enabled: root.canChange
             text: qsTr("Restore")
             onTriggered: root.restore(photoMenu.target)
         }
         AppMenuItem {
-            visible: photoMenu.owned
+            visible: photoMenu.owned && !photoMenu.rest
             enabled: root.canChange
             text: root.inTrash ? qsTr("Delete Permanently…") : qsTr("Delete…")
             hint: deleteKey.nativeText

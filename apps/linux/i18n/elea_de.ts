@@ -4515,24 +4515,8 @@
         <translation>Archivieren</translation>
     </message>
     <message>
-        <source>Turn</source>
-        <translation>Drehen</translation>
-    </message>
-    <message>
-        <source>Look…</source>
-        <translation>Look …</translation>
-    </message>
-    <message>
-        <source>Adjust time…</source>
-        <translation>Zeit anpassen …</translation>
-    </message>
-    <message>
         <source>Adjust location…</source>
         <translation>Ort anpassen …</translation>
-    </message>
-    <message>
-        <source>Move to Library</source>
-        <translation>In Mediathek verschieben</translation>
     </message>
     <message>
         <source>Not %1</source>

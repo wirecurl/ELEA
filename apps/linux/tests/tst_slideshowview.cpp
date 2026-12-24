@@ -184,7 +184,7 @@ private slots:
         QTest::addColumn<bool>("picked");
         QTest::newRow("page") << u"pageSlideshowButton"_s << QString() << false << false;
         QTest::newRow("viewer") << u"viewerSlideshowItem"_s << u"viewerMoreButton"_s << true << false;
-        QTest::newRow("picked") << u"slideshowAction"_s << QString() << false << true;
+        QTest::newRow("picked") << u"slideshowItem"_s << u"moreAction"_s << false << true;
     }
 
     void allEntriesStartIt()

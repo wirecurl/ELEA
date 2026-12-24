@@ -12,7 +12,6 @@
 #include <QtQml/QQmlExtensionPlugin>
 
 #include <algorithm>
-#include <array>
 #include <memory>
 
 Q_IMPORT_QML_PLUGIN(EleaPlugin)
@@ -266,16 +265,75 @@ private slots:
         picked->toggle(1);
         QVERIFY(!offers(u"removeFromAlbumAction"_s));
         // But for edits, which leave out what is not the user's.
-        const auto edits = [page](bool offered) {
-            return std::ranges::all_of(std::array{u"turnAction"_s, u"lookAction"_s}, [page, offered](const QString &name) {
-                return page->findChild<QQuickItem *>(name)->isEnabled() == offered;
-            });
-        };
-        QVERIFY(edits(true));
+        const auto *rest = page->findChild<QObject *>(u"photoMenu"_s);
+        QVERIFY(rest);
+        QVERIFY(offersIn(u"moreAction"_s, u"photoMenu"_s, u"slideshowItem"_s));
+        QVERIFY(rest->property("partlyOwned").toBool() && !rest->property("owned").toBool());
         picked->toggle(0);
-        QVERIFY(edits(false));
+        QVERIFY(offersIn(u"moreAction"_s, u"photoMenu"_s, u"slideshowItem"_s));
+        QVERIFY(!rest->property("partlyOwned").toBool());
         picked->toggle(0);
         QVERIFY(!page->property("ownsTarget").toBool());
+    }
+
+    void theMenuOfTheBarHoldsWhatTheBarDoesNot()
+    {
+        const QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        PhotoLibrary library(directory.filePath(u"data"_s), directory.filePath(u"cache"_s));
+        PhotoLibrary::setInstance(&library);
+        QQmlEngine engine;
+        QQuickWindow window;
+        window.resize(1200, 800);
+        QQmlComponent component(&engine);
+        component.setData("import Elea\nShell { width: 1200; height: 800 }", {});
+        const std::unique_ptr<QQuickItem> shell(qobject_cast<QQuickItem *>(component.create()));
+        QVERIFY2(shell, qPrintable(component.errorString()));
+        shell->setParentItem(window.contentItem());
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+
+        auto *page = shell->property("page").value<QQuickItem *>();
+        QVERIFY(page);
+        rust::Vec<elea::bridge::AssetRow> rows;
+        rows.push_back({7, 1'714'572'300, 1.5F, 0x808080, 0, 0, 0, 0});
+        page->findChild<Assets *>()->setRows(rows);
+        auto *select = page->findChild<QQuickItem *>(u"selectButton"_s);
+        auto *done = page->findChild<QQuickItem *>(u"doneButton"_s);
+        auto *menu = page->findChild<QObject *>(u"photoMenu"_s);
+        QVERIFY(select && done && menu);
+        QTRY_VERIFY(select->isVisible());
+        QVERIFY(!done->isVisible());
+        QMetaObject::invokeMethod(select, "click");
+        auto *picked = page->findChild<Selection *>();
+        QVERIFY(picked && picked->property("active").toBool());
+        QVERIFY(!select->isVisible() && done->isVisible());
+
+        auto *more = page->findChild<QQuickItem *>(u"moreAction"_s);
+        QVERIFY2(!more->isEnabled(), "nothing is picked yet");
+        picked->toggle(0);
+        const auto shown = [menu] {
+            QStringList found;
+            for (int index = 0; index < menu->property("count").toInt(); ++index) {
+                QQuickItem *item = nullptr;
+                QMetaObject::invokeMethod(menu, "itemAt", qReturnArg(item), index);
+                if (item && item->isVisible() && item->property("text").isValid())
+                    found.append(item->property("text").toString());
+            }
+            return found;
+        };
+        QMetaObject::invokeMethod(more, "click");
+        QTRY_VERIFY(menu->property("opened").toBool());
+        QVERIFY2(shown().contains(u"Archive"_s), qPrintable(shown().join(u'|')));
+        for (const QString &there : {u"Favorite"_s, u"Add to Album"_s, u"Delete…"_s})
+            QVERIFY2(!shown().contains(there), qPrintable(there));
+        QMetaObject::invokeMethod(menu, "close");
+        QTRY_VERIFY(!menu->property("visible").toBool());
+
+        QMetaObject::invokeMethod(menu, "show", Q_ARG(int, 0), Q_ARG(QPointF, QPointF(100, 100)));
+        QTRY_VERIFY(menu->property("opened").toBool());
+        for (const QString &there : {u"Favorite"_s, u"Archive"_s, u"Add to Album"_s, u"Delete…"_s})
+            QVERIFY2(shown().contains(there), qPrintable(there + u" is not among "_s + shown().join(u'|')));
     }
 
     void tellsWhatCameIntoAnAlbumOrWent()
