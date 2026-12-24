@@ -18,7 +18,8 @@ IconButton {
     readonly property real unfolded: metrics.advanceWidth + 30
 
     height: 36
-    fill: compact && Library.libraryFilter !== Library.LibraryFilter.All ? Theme.accent : Theme.control
+    outlined: !compact
+    fill: compact && Library.libraryFilter !== Library.LibraryFilter.All ? Theme.accent : "transparent"
     iconName: compact ? "people" : ""
     text: compact ? "" : choice
     tip: compact ? choice : qsTr("Show Library")

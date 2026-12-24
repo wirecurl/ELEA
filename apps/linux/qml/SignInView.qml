@@ -290,12 +290,10 @@ Rectangle {
                 onClicked: Qt.openUrlExternally(Library.browserPage)
             }
 
-            IconButton {
+            MainButton {
                 visible: !root.waiting
                 text: qsTr("Connect")
                 enabled: !root.busy && root.complete
-                fill: enabled ? Theme.accent : Theme.control
-                hoverFill: Qt.lighter(fill, 1.15)
                 onClicked: root.connect()
             }
         }

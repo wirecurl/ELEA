@@ -138,6 +138,10 @@
 <context>
     <name>AlbumActionsMenu</name>
     <message>
+        <source>Select</source>
+        <translation>Auswählen</translation>
+    </message>
+    <message>
         <source>Rename…</source>
         <translation>Umbenennen …</translation>
     </message>
@@ -4431,20 +4435,16 @@
         <translation>Namen hinzufügen …</translation>
     </message>
     <message>
+        <source>Links</source>
+        <translation>Links</translation>
+    </message>
+    <message>
         <source>Actions for %1</source>
         <translation>Aktionen für %1</translation>
     </message>
     <message>
         <source>Empty Trash…</source>
         <translation>Papierkorb leeren …</translation>
-    </message>
-    <message>
-        <source>Share</source>
-        <translation>Teilen</translation>
-    </message>
-    <message>
-        <source>Who is in it</source>
-        <translation>Wer dabei ist</translation>
     </message>
     <message>
         <source>Done</source>

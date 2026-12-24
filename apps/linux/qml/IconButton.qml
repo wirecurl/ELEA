@@ -12,6 +12,8 @@ ToolButton {
     // White does not get lighter, only less transparent.
     readonly property color pressedFill: Qt.colorEqual(hoverFill, Theme.controlHover) ? Theme.controlPressed : Qt.lighter(hoverFill, 1.4)
     property string tip
+    // For a button that opens what to choose from, and says what is chosen.
+    property bool outlined: false
     readonly property color shownColor: enabled ? color : Qt.rgba(color.r, color.g, color.b, 0.35)
 
     implicitHeight: 40
@@ -38,8 +40,8 @@ ToolButton {
         implicitWidth: control.implicitHeight
         radius: height / 2
         color: control.down ? control.pressedFill : control.hovered ? control.hoverFill : control.fill
-        border.width: control.visualFocus ? 2 : 0
-        border.color: Theme.accent
+        border.width: control.visualFocus ? 2 : control.outlined ? 1 : 0
+        border.color: control.visualFocus ? Theme.accent : Theme.outline
         Behavior on color { ColorAnimation { duration: 120 } }
     }
 }

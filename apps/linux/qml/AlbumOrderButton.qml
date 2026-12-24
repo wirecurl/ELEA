@@ -18,10 +18,9 @@ IconButton {
     ]
 
     height: 36
-    fill: Theme.control
-    text: options.find(option => option.value === order).label
+    iconName: "sort"
     tip: qsTr("Sort by")
-    Accessible.description: text
+    Accessible.description: options.find(option => option.value === order).label
     ToolTip.visible: hovered && !menu.visible
     onClicked: menu.open()
 

@@ -8,7 +8,20 @@ AppMenu {
     required property AlbumActions actions
     // As in Library.albums.
     property var album: null
+    // On the page of the album, where its links are a button and picking photos is not.
+    property bool onPage: false
+    property bool canPick: false
 
+    signal pickRequested()
+
+    AppMenuItem {
+        visible: root.canPick
+        text: qsTr("Select")
+        onTriggered: root.pickRequested()
+    }
+    AppMenuSeparator {
+        visible: root.canPick
+    }
     AppMenuItem {
         visible: root.album?.own === true
         text: qsTr("Rename…")
@@ -24,7 +37,7 @@ AppMenu {
         onTriggered: root.actions.askSharing(root.album)
     }
     AppMenuItem {
-        visible: root.album?.own === true
+        visible: root.album?.own === true && !root.onPage
         text: qsTr("Links…")
         onTriggered: root.actions.askLinks(root.album)
     }

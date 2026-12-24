@@ -7,6 +7,8 @@ QtObject {
     readonly property color secondaryText: Qt.rgba(1, 1, 1, 0.55)
     readonly property color tertiaryText: Qt.rgba(1, 1, 1, 0.38)
     readonly property color hairline: Qt.rgba(1, 1, 1, 0.08)
+    // Around what opens a choice.
+    readonly property color outline: Qt.rgba(1, 1, 1, 0.18)
     readonly property color control: Qt.rgba(1, 1, 1, 0.09)
     readonly property color controlHover: Qt.rgba(1, 1, 1, 0.14)
     readonly property color controlPressed: Qt.rgba(1, 1, 1, 0.2)

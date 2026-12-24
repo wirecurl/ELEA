@@ -252,13 +252,11 @@ FocusScope {
                 fill: Theme.control
                 onClicked: root.cancelled()
             }
-            IconButton {
+            MainButton {
                 id: acceptButton
                 anchors.verticalCenter: parent.verticalCenter
                 text: root.acceptText
                 enabled: root.drawn
-                fill: root.drawn ? Theme.accent : Theme.control
-                hoverFill: Qt.lighter(fill, 1.15)
                 onClicked: root.accepted()
             }
         }

@@ -376,7 +376,7 @@ Direction "Canvas", structured the way Apple Photos structures a library, withou
   panel for date, place, camera and people. Below a photo of a stack lies a strip with all of them: Up and Down go
   through it, `K` makes the photo shown the key photo.
 - A frosted dock at the bottom holds the destinations (Photos, Albums, People, Places, Memories) and the zoom;
-  the header holds search and selection.
+  the header holds what is done with all of the page, such as the selection, as icons.
 - Its own icon set; the typeface is Fira Sans, bundled.
 
 ## Timeline

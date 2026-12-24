@@ -1066,37 +1066,12 @@ LibraryPage {
             anchors.right: parent.right
             anchors.rightMargin: Theme.margin + root.accountSpace
             anchors.verticalCenter: parent.verticalCenter
-            spacing: 8
+            spacing: 4
             opacity: viewer.active ? 0 : 1
             visible: opacity > 0 && root.period === TimelinePage.AllPhotos && (libraryAssets.count > 0 || root.person !== null
                                                                                          || (root.ofAlbum && root.album !== null))
             Behavior on opacity { NumberAnimation { duration: Theme.fast } }
 
-            IconButton {
-                height: 36
-                visible: root.person?.name === "" && !picked.active
-                text: qsTr("Add name…")
-                fill: Theme.control
-                onClicked: personActions.askName(root.person)
-            }
-            IconButton {
-                id: personButton
-                height: 36
-                visible: root.person !== null && !picked.active
-                iconName: "more"
-                tip: qsTr("Actions for %1").arg(root.title)
-                ToolTip.visible: hovered && !personMenu.visible
-                fill: Theme.control
-                onClicked: personMenu.open()
-
-                PersonMenu {
-                    id: personMenu
-                    x: personButton.width - width
-                    y: personButton.height + 6
-                    actions: personActions
-                    person: root.person
-                }
-            }
             Label {
                 anchors.verticalCenter: parent.verticalCenter
                 visible: root.inTrash && Library.readOnly && !picked.active
@@ -1110,6 +1085,7 @@ LibraryPage {
                 visible: root.inTrash && !root.inNotice && !picked.active
                 enabled: root.canChange
                 text: qsTr("Empty Trash…")
+                color: Theme.danger
                 fill: Theme.control
                 onClicked: emptyTrashDialog.open()
             }
@@ -1120,37 +1096,23 @@ LibraryPage {
                 fill: Theme.control
                 onClicked: root.showWholeTrash()
             }
-            IconButton {
-                objectName: "shareButton"
+            MainButton {
                 height: 36
-                visible: root.ofAlbum && root.album !== null && !picked.active
-                iconName: "people"
-                tip: root.album?.own === true ? qsTr("Share") : qsTr("Who is in it")
-                fill: Theme.control
-                onClicked: albumActions.askSharing(root.album)
+                visible: root.person?.name === "" && !picked.active
+                text: qsTr("Add name…")
+                onClicked: personActions.askName(root.person)
             }
             IconButton {
-                id: albumActionsButton
-                objectName: "albumActionsButton"
+                objectName: "pageSlideshowButton"
                 height: 36
-                visible: root.ofAlbum && root.album !== null && !picked.active
-                iconName: "more"
-                tip: qsTr("Actions for %1").arg(root.title)
-                ToolTip.visible: hovered && !albumActionsMenu.visible
-                fill: Theme.control
-                onClicked: albumActionsMenu.open()
-
-                AlbumActionsMenu {
-                    id: albumActionsMenu
-                    x: albumActionsButton.width - width
-                    y: albumActionsButton.height + 6
-                    actions: albumActions
-                    album: root.album
-                }
+                visible: libraryAssets.count > 0 && !picked.active
+                iconName: "slideshow"
+                tip: qsTr("Slideshow (%1)").arg(slideshowKey.nativeText)
+                onClicked: root.showSlides()
             }
             AlbumOrderButton {
                 objectName: "orderButton"
-                visible: root.inAlbum && Library.backend === Library.Backend.Elea && !picked.active
+                visible: root.inAlbum && Library.backend === Library.Backend.Elea && libraryAssets.count > 1 && !picked.active
                 order: libraryAssets.albumOrder
                 onChosen: order => {
                     Library.setAlbumOrder(root.scopeId, order)
@@ -1160,21 +1122,67 @@ LibraryPage {
                 }
             }
             IconButton {
-                objectName: "pageSlideshowButton"
+                objectName: "linksButton"
                 height: 36
-                visible: libraryAssets.count > 0 && !picked.active
-                iconName: "slideshow"
-                tip: qsTr("Slideshow (%1)").arg(slideshowKey.nativeText)
-                fill: Theme.control
-                onClicked: root.showSlides()
+                visible: root.ofAlbum && root.album?.own === true && !picked.active
+                iconName: "link"
+                tip: qsTr("Links")
+                onClicked: albumActions.askLinks(root.album)
             }
             IconButton {
+                objectName: "selectButton"
                 height: 36
-                visible: libraryAssets.count > 0
-                text: picked.active ? qsTr("Done") : qsTr("Select")
-                fill: picked.active ? Theme.accent : Theme.control
-                hoverFill: picked.active ? Qt.lighter(Theme.accent, 1.15) : Theme.controlHover
-                onClicked: picked.active = !picked.active
+                // Behind the actions of an album, which has enough beside them.
+                visible: libraryAssets.count > 0 && !picked.active && !albumActionsButton.offered
+                iconName: "select"
+                tip: qsTr("Select")
+                onClicked: picked.active = true
+            }
+            IconButton {
+                id: personButton
+                height: 36
+                visible: root.person !== null && !picked.active
+                iconName: "more"
+                tip: qsTr("Actions for %1").arg(root.title)
+                ToolTip.visible: hovered && !personMenu.visible
+                onClicked: personMenu.open()
+
+                PersonMenu {
+                    id: personMenu
+                    x: personButton.width - width
+                    y: personButton.height + 6
+                    actions: personActions
+                    person: root.person
+                }
+            }
+            IconButton {
+                id: albumActionsButton
+                objectName: "albumActionsButton"
+                readonly property bool offered: root.ofAlbum && root.album !== null
+                height: 36
+                visible: offered && !picked.active
+                iconName: "more"
+                tip: qsTr("Actions for %1").arg(root.title)
+                ToolTip.visible: hovered && !albumActionsMenu.visible
+                onClicked: albumActionsMenu.open()
+
+                AlbumActionsMenu {
+                    id: albumActionsMenu
+                    x: albumActionsButton.width - width
+                    y: albumActionsButton.height + 6
+                    actions: albumActions
+                    album: root.album
+                    onPage: true
+                    canPick: libraryAssets.count > 0
+                    onPickRequested: picked.active = true
+                }
+            }
+            MainButton {
+                objectName: "doneButton"
+                height: 36
+                visible: picked.active && libraryAssets.count > 0
+                text: qsTr("Done")
+                onClicked: picked.active = false
             }
         }
 
