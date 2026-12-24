@@ -227,8 +227,8 @@ pub struct Look {
     pub similar: Option<Uuid>,
 }
 
-/// Records what was found, or that the file cannot be read, and tells the owner the first time; `false` when the file
-/// is gone.
+/// Records what was found, or that the file cannot be read, and tells the owner the first time, unless they decided
+/// about the file already; `false` when it is gone.
 pub fn record_look(conn: &Connection, file: Uuid, look: Option<&Look>, now: i64) -> rusqlite::Result<bool> {
     // Only a look before this one can have left the hash.
     let known = conn
@@ -264,13 +264,14 @@ pub fn record_look(conn: &Connection, file: Uuid, look: Option<&Look>, now: i64)
     if changed == 0 {
         return Ok(false);
     }
-    let (user, refused): (Uuid, bool) = conn.query_row(
-        "SELECT b.user_id, f.refused_at IS NOT NULL FROM guest_files f JOIN guest_batches b ON b.id = f.batch_id \
-         WHERE f.id = ?1",
+    let (user, decided): (Uuid, bool) = conn.query_row(
+        // Since it arrived, only `reconsider` changes it.
+        "SELECT b.user_id, f.refused_at IS NOT NULL OR f.changed_at > f.completed_at \
+         FROM guest_files f JOIN guest_batches b ON b.id = f.batch_id WHERE f.id = ?1",
         [file.to_string()],
         |row| Ok((uuid(row, 0)?, row.get(1)?)),
     )?;
-    if !refused && !known {
+    if !decided && !known {
         tell_arrived(conn, file, now)?;
         settle_notices(conn, user)?;
     }
@@ -503,11 +504,16 @@ pub fn refuse(conn: &Connection, user: Uuid, files: &[Uuid], now: i64) -> Result
     Ok(())
 }
 
-/// Lets refused files wait for a decision again, for as long as when they came.
+/// Lets refused files wait for a decision again, for as long as when they came. The owner knows them, so that
+/// [`record_look`] must not tell of one it had not come to.
 pub fn reconsider(conn: &Connection, user: Uuid, files: &[Uuid], now: i64) -> Result<(), Error> {
     check(conn, user, files, true)?;
     for file in files {
-        conn.execute("UPDATE guest_files SET refused_at = NULL WHERE id = ?1", [file.to_string()])?;
+        conn.execute(
+            // Later than it arrived, even within the same second.
+            "UPDATE guest_files SET refused_at = NULL, changed_at = max(?2, completed_at + 1) WHERE id = ?1",
+            (file.to_string(), now),
+        )?;
         conn.execute(
             "UPDATE guest_batches SET counted_from = ?2, warned_at = NULL \
              WHERE id = (SELECT batch_id FROM guest_files WHERE id = ?1)",

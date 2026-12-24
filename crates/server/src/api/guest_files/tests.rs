@@ -7,6 +7,7 @@ use axum::http::{Method, StatusCode, header};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
+use crate::api::album_members::tests::share;
 use crate::api::commands::tests::command;
 use crate::api::guest_uploads::tests::{Party, decide, picture};
 use crate::testing::{TestApp, TestResponse, fixtures, request};
@@ -342,4 +343,97 @@ async fn one_notice_tells_of_a_burst_and_goes_when_all_is_decided() {
     assert_eq!(notices(&party).await, json!([]));
     let ben = party.app.sign_up("ben", false).await;
     assert_eq!(decide(&party.app, &ben, "restore", &ids).await.status, StatusCode::NOT_FOUND);
+}
+
+/// The ids of the files that wait, in the order they came in.
+async fn waiting(party: &Party) -> Vec<Uuid> {
+    let files = party.files("waiting").await;
+    let mut ids: Vec<Uuid> = files["files"]
+        .as_array()
+        .expect("files")
+        .iter()
+        .map(|file| file["id"].as_str().expect("an id").parse().expect("an id"))
+        .collect();
+    ids.sort_unstable();
+    ids
+}
+
+async fn refuse_and_restore(party: &Party, files: &[Uuid]) {
+    for what in ["refuse", "restore"] {
+        assert_eq!(party.decide(what, files).await.status, StatusCode::NO_CONTENT, "{what}");
+    }
+}
+
+#[tokio::test]
+async fn what_the_owner_takes_back_is_no_news() {
+    let party = Party::new().await;
+    let batch = party.batch("Ben").await;
+    let mut cut = picture(60);
+    cut.truncate(200);
+    for bytes in [picture(0), cut] {
+        party.send(&batch, "a.jpg", bytes).await;
+    }
+    refuse_and_restore(&party, &waiting(&party).await).await;
+
+    party.check().await;
+
+    let files = party.files("waiting").await;
+    assert_eq!(
+        (&files["files"][0]["state"], &files["files"][1]["state"]),
+        (&json!("ready"), &json!("unreadable")),
+        "they are looked into after all"
+    );
+    assert_eq!(notices(&party).await, json!([]));
+
+    party.send(&batch, "b.jpg", picture(90)).await;
+    party.check().await;
+    let told = notices(&party).await;
+    assert_eq!((told.as_array().map(Vec::len), &told[0]["count"]), (Some(1), &json!(1)), "what the guest adds is");
+}
+
+#[tokio::test]
+async fn an_unread_notice_counts_what_comes_and_not_what_is_taken_back() {
+    let party = Party::new().await;
+    let batch = party.batch("Ben").await;
+    for seed in [0, 30] {
+        party.send(&batch, "a.jpg", picture(seed)).await;
+    }
+    party.check().await;
+    let before = notices(&party).await;
+    for seed in [60, 90] {
+        party.send(&batch, "b.jpg", picture(seed)).await;
+    }
+    let files = waiting(&party).await;
+    let (counted, unchecked) = (files[0], files[2]);
+
+    refuse_and_restore(&party, &[counted, unchecked]).await;
+    assert_eq!(notices(&party).await, before);
+    party.send(&batch, "c.jpg", picture(120)).await;
+    party.check().await;
+
+    let told = notices(&party).await;
+    assert_eq!(told.as_array().map(Vec::len), Some(1), "{told}");
+    assert_eq!((&told[0]["id"], &told[0]["seenAt"]), (&before[0]["id"], &Value::Null));
+    assert_eq!(told[0]["count"], 4, "the two before and the two the owner had not decided about");
+    assert_eq!(party.files("waiting").await["waiting"], 5);
+}
+
+#[tokio::test]
+async fn nobody_else_in_the_album_takes_files_back() {
+    let party = Party::new().await;
+    let ben = party.app.sign_up("ben", false).await;
+    share(&party.app, &party.anna, party.album, &ben, "contributor").await;
+    party.sent(0).await;
+    party.send(&party.batch("Carla").await, "b.jpg", picture(90)).await;
+    let files = waiting(&party).await;
+    let before = notices(&party).await;
+    party.decide("refuse", &files[1..]).await;
+
+    let restored = decide(&party.app, &ben, "restore", &files[1..]).await;
+
+    assert_eq!(error(&restored), (StatusCode::NOT_FOUND, "guest_file_not_found".to_owned()));
+    party.check().await;
+    assert_eq!((party.files("refused").await["refused"].clone(), notices(&party).await), (json!(1), before));
+    let bens = party.app.send(request(Method::GET, "/api/me/notices").session(&ben).empty()).await.json();
+    assert_eq!(bens["guests"], json!([]));
 }
