@@ -193,6 +193,10 @@ LibraryPage {
             root.edited(qsTr("Back to the original."), done.undo)
     }
 
+    function askLook(target = root.target()) {
+        lookActions.ask(target.keys, () => root.finish(target))
+    }
+
     function edit(target = root.target(), history = false) {
         if (target.keys.length === 1)
             photoEditor.open(target.keys[0], history)
@@ -292,6 +296,13 @@ LibraryPage {
     CorrectionActions {
         id: correctionActions
         onCorrected: (text, details, undo) => root.corrected(text, details, undo)
+    }
+
+    LookActions {
+        id: lookActions
+        assets: libraryAssets
+        onTold: text => root.told(text, "")
+        onEdited: (text, undo) => root.edited(text, undo)
     }
 
     Assets {
@@ -1323,6 +1334,13 @@ LibraryPage {
                 }
             }
             Action {
+                objectName: "lookAction"
+                visible: root.canEdit
+                iconName: "palette"
+                label: qsTr("Look…")
+                onClicked: root.askLook()
+            }
+            Action {
                 visible: root.canCorrect
                 iconName: "clock"
                 label: qsTr("Adjust time…")
@@ -1456,6 +1474,12 @@ LibraryPage {
             leftKey: turnLeftKey.nativeText
             rightKey: turnRightKey.nativeText
             onChosen: quarters => root.turn(quarters, photoMenu.target)
+        }
+        AppMenuItem {
+            objectName: "lookItem"
+            visible: root.canEdit && !(photoMenu.single && photoMenu.video)
+            text: qsTr("Lay a look over it…")
+            onTriggered: root.askLook(photoMenu.target)
         }
         AppMenuItem {
             visible: root.canEdit && photoMenu.single && photoMenu.edited

@@ -277,6 +277,13 @@ one photo to another until the user signs out, `H` shows the history. The file n
   and the editor says why; there is no correction then. The presets come with every refresh and are kept in the store.
   The table of an imported look is named by its content, so the cache keeps it as it is; a look without its table cannot
   be chosen. Signing out removes both. A preset with settings only a newer version knows is counted, not offered.
+- **A look over many photos** is chosen on the first of them, from the bar for picked photos and the context menu, with
+  the controls of the editor. Every photo is fitted on its own by its thumbnail, on up to four processors, with a
+  handful of photos in memory at a time. Nothing is saved before all are fitted, so closing the dialog, signing out or
+  quitting meanwhile leaves nothing behind; a photo somebody edits meanwhile is fitted once more. Then all of it shows
+  at once, goes to the server in commands of 100 photos and has one undo. A photo without a thumbnail here or there
+  keeps what it had and is named, to be tried again. Videos and photos a newer version edited are left out. When the
+  first photo is out of reach, one whose picture is kept takes its place in the dialog.
 - **The history** takes the place of the controls: the steps since the photo was opened, every edit that was ever saved
   with the steps that led to it, and the original, each with a picture and in words. The library finds out what changed
   and the app puts it into words. Going back to one is a step of its own, so nothing is lost. What was saved is asked for

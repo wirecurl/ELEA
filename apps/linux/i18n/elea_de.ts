@@ -1610,6 +1610,24 @@
     </message>
 </context>
 <context>
+    <name>LookActions</name>
+    <message>
+        <source>A look can only be laid over photos.</source>
+        <translation>Ein Look lässt sich nur über Fotos legen.</translation>
+    </message>
+    <message numerus="yes">
+        <source>%Ln photo(s) changed.</source>
+        <translation>
+            <numerusform>%Ln Foto geändert.</numerusform>
+            <numerusform>%Ln Fotos geändert.</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Nothing changed.</source>
+        <translation>Nichts geändert.</translation>
+    </message>
+</context>
+<context>
     <name>LookControls</name>
     <message>
         <source>Preset “%1” saved.</source>
@@ -1618,6 +1636,10 @@
     <message>
         <source>Collection</source>
         <translation>Sammlung</translation>
+    </message>
+    <message>
+        <source>The preview shows exact settings, because this photo cannot be fitted right now. Every photo is fitted when you apply it.</source>
+        <translation>Die Vorschau zeigt die exakten Einstellungen, weil sich dieses Foto gerade nicht anpassen lässt. Beim Anwenden wird jedes Foto angepasst.</translation>
     </message>
     <message>
         <source>No connection to the server. Until it is back, looks are laid on with their exact settings.</source>
@@ -1648,6 +1670,10 @@
         <translation>Exakte Einstellungen</translation>
     </message>
     <message>
+        <source>Takes the settings as they are instead of fitting them to each photo.</source>
+        <translation>Übernimmt die Einstellungen, wie sie sind, statt sie an jedes Foto anzupassen.</translation>
+    </message>
+    <message>
         <source>Takes the settings as they are instead of fitting them to this photo.</source>
         <translation>Übernimmt die Einstellungen, wie sie sind, statt sie an dieses Foto anzupassen.</translation>
     </message>
@@ -1665,6 +1691,110 @@
     <message>
         <source>Save as preset…</source>
         <translation>Als Preset speichern …</translation>
+    </message>
+</context>
+<context>
+    <name>LookDialog</name>
+    <message numerus="yes">
+        <source>%Ln photo(s) are not ready yet</source>
+        <translation>
+            <numerusform>%Ln Foto ist noch nicht bereit</numerusform>
+            <numerusform>%Ln Fotos sind noch nicht bereit</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>The look could not be fitted to %Ln photo(s)</source>
+        <translation>
+            <numerusform>Der Look ließ sich an %Ln Foto nicht anpassen</numerusform>
+            <numerusform>Der Look ließ sich an %Ln Fotos nicht anpassen</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>Look for %Ln photo(s)</source>
+        <translation>
+            <numerusform>Look für %Ln Foto</numerusform>
+            <numerusform>Look für %Ln Fotos</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Try again</source>
+        <translation>Erneut versuchen</translation>
+    </message>
+    <message>
+        <source>Apply</source>
+        <translation>Anwenden</translation>
+    </message>
+    <message numerus="yes">
+        <source>Apply to %Ln photo(s)</source>
+        <translation>
+            <numerusform>Auf %Ln Foto anwenden</numerusform>
+            <numerusform>Auf %Ln Fotos anwenden</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Close</source>
+        <translation>Schließen</translation>
+    </message>
+    <message>
+        <source>Cancel</source>
+        <translation>Abbrechen</translation>
+    </message>
+    <message>
+        <source>The look is fitted to each photo on its own.</source>
+        <translation>Der Look wird an jedes Foto einzeln angepasst.</translation>
+    </message>
+    <message>
+        <source>%1 is still preparing them, so the look was not laid over them.</source>
+        <translation>%1 bereitet sie noch vor, darum haben sie den Look noch nicht.</translation>
+    </message>
+    <message>
+        <source>The server cannot be reached, and what is needed to fit the look to them is not kept here. They are as they were.</source>
+        <translation>Der Server ist nicht erreichbar, und was es zum Anpassen braucht, ist hier nicht gespeichert. Diese Fotos sind, wie sie waren.</translation>
+    </message>
+    <message>
+        <source>They cannot be read right now, so the look was not laid over them.</source>
+        <translation>Sie lassen sich gerade nicht lesen, darum haben sie den Look nicht.</translation>
+    </message>
+    <message>
+        <source>Everything else is done.</source>
+        <translation>Alle anderen sind fertig.</translation>
+    </message>
+    <message numerus="yes">
+        <source>%Ln video(s) are left out.</source>
+        <translation>
+            <numerusform>%Ln Video bleibt, wie es ist.</numerusform>
+            <numerusform>%Ln Videos bleiben, wie sie sind.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%Ln photo(s) edited with a newer version of %1 are left out.</source>
+        <translation>
+            <numerusform>%Ln Foto, das mit einer neueren Version von %1 bearbeitet wurde, bleibt, wie es ist.</numerusform>
+            <numerusform>%Ln Fotos, die mit einer neueren Version von %1 bearbeitet wurden, bleiben, wie sie sind.</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Photo of %1, %2</source>
+        <translation>Foto vom %1, %2</translation>
+    </message>
+    <message>
+        <source>Photo</source>
+        <translation>Foto</translation>
+    </message>
+    <message numerus="yes">
+        <source>and %Ln more</source>
+        <translation>
+            <numerusform>und %Ln weiteres</numerusform>
+            <numerusform>und %Ln weitere</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Progress</source>
+        <translation>Fortschritt</translation>
+    </message>
+    <message>
+        <source>%1 of %2</source>
+        <translation>%1 von %2</translation>
     </message>
 </context>
 <context>
@@ -3340,6 +3470,10 @@
         <translation>Drehen</translation>
     </message>
     <message>
+        <source>Look…</source>
+        <translation>Look …</translation>
+    </message>
+    <message>
         <source>Adjust time…</source>
         <translation>Zeit anpassen …</translation>
     </message>
@@ -3373,6 +3507,10 @@
     <message>
         <source>Edit…</source>
         <translation>Bearbeiten …</translation>
+    </message>
+    <message>
+        <source>Lay a look over it…</source>
+        <translation>Look darüberlegen …</translation>
     </message>
     <message>
         <source>Back to the original</source>

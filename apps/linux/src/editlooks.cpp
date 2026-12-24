@@ -109,21 +109,6 @@ QString describe(const elea::bridge::PresetNote &note)
     return EditLooks::tr("other settings (%1)").arg(detail.isEmpty() ? u"…"_s : detail);
 }
 
-EditLooks::Problem toReason(elea::bridge::FittingProblem problem)
-{
-    switch (problem) {
-    case elea::bridge::FittingProblem::None:
-        return EditLooks::Problem::None;
-    case elea::bridge::FittingProblem::Offline:
-        return EditLooks::Problem::Offline;
-    case elea::bridge::FittingProblem::NotReady:
-        return EditLooks::Problem::NotReady;
-    case elea::bridge::FittingProblem::Failed:
-        break;
-    }
-    return EditLooks::Problem::Failed;
-}
-
 } // namespace
 
 QString EditLooks::lookName(const QString &key)
@@ -159,6 +144,21 @@ QString EditLooks::lookName(const QString &key)
     if (key == "umber"_L1)
         return tr("Umber", "look");
     return key;
+}
+
+EditLooks::Problem EditLooks::toReason(elea::bridge::FittingProblem problem)
+{
+    switch (problem) {
+    case elea::bridge::FittingProblem::None:
+        return Problem::None;
+    case elea::bridge::FittingProblem::Offline:
+        return Problem::Offline;
+    case elea::bridge::FittingProblem::NotReady:
+        return Problem::NotReady;
+    case elea::bridge::FittingProblem::Failed:
+        break;
+    }
+    return Problem::Failed;
 }
 
 EditLooks::EditLooks(QObject *parent)
@@ -238,6 +238,20 @@ void EditLooks::setEditor(PhotoEditor *editor)
     reopen();
 }
 
+bool EditLooks::isForMany() const
+{
+    return m_forMany;
+}
+
+void EditLooks::setForMany(bool forMany)
+{
+    if (m_forMany == forMany)
+        return;
+    m_forMany = forMany;
+    emit forManyChanged();
+    reopen();
+}
+
 bool EditLooks::isActive() const
 {
     return m_active;
@@ -278,6 +292,7 @@ void EditLooks::reopen()
         *m_stopped = true;
     m_rest.stop();
     m_opened.reset();
+    m_picked = false;
     m_awaited.clear();
     m_ground.reset();
     m_sitting.reset();
@@ -311,7 +326,8 @@ void EditLooks::readOffers()
 
 void EditLooks::readStyle()
 {
-    m_style = m_library ? m_library->bridge().laid_style(m_editor->settings()) : elea::bridge::LaidStyle{};
+    m_style = m_library && (m_picked || !m_forMany) ? m_library->bridge().laid_style(m_editor->settings())
+                                                    : elea::bridge::LaidStyle{};
     m_hasMoreThanExposure = m_editor && m_editor->settings().has_more_than_exposure();
     m_savable = m_editor && !m_editor->settings().light()->is_neutral();
     emit styleChanged();
@@ -342,7 +358,9 @@ void EditLooks::list()
         collection = kBuiltIn;
 
     std::vector<std::pair<QString, QString>> presets;
-    QStringList rows{kNone};
+    QStringList rows;
+    if (!m_forMany)
+        rows.append(kNone);
     for (const StyleOffer &offer : m_offers) {
         const QString id = toQString(offer.id);
         if (id == kCorrection)
@@ -407,14 +425,15 @@ void EditLooks::fit()
     PhotoLibrary *library = m_library;
     const elea::bridge::Library *bridge = &library->bridge();
     library->workers().start([bridge, library, self = QPointer<EditLooks>(this), key = m_editor->key(), missing, room,
-                              ground = m_ground, known = m_sitting, stopped = m_stopped] {
+                              ground = m_ground, known = m_sitting, forMany = m_forMany, stopped = m_stopped] {
         const auto sitting = known ? known : std::make_shared<const Sitting>(bridge->sitting(key, **ground, **room, kSide));
         for (const QString &id : missing) {
             if (*stopped)
                 return;
             const QByteArray name = id.toUtf8();
             Tile tile;
-            tile.fitting = std::make_shared<const Fitting>(bridge->fitting(**sitting, toRust(name)));
+            tile.fitting = std::make_shared<const Fitting>(forMany ? bridge->example(**sitting, toRust(name))
+                                                                   : bridge->fitting(**sitting, toRust(name)));
             try {
                 tile.picture = toQImage(bridge->tile(**room, **sitting, **tile.fitting));
             } catch (const rust::Error &) {
@@ -473,6 +492,7 @@ bool EditLooks::lay(const QString &id, qreal strength)
     const auto fitting = m_tiles.value(id).fitting;
     if (!fitting || !(*fitting)->has_style() || !isCurrent())
         return false;
+    m_picked = true;
     m_editor->change([&](elea::bridge::Editor &editor) { editor.lay(**fitting, strength); });
     return true;
 }
@@ -643,7 +663,9 @@ bool EditLooks::canChangeExact() const
     if (!m_style.is_any || m_style.is_correction)
         return false;
     const auto fitting = m_tiles.value(chosenId()).fitting;
-    return !m_style.is_exact || (fitting && (*fitting)->problem() == elea::bridge::FittingProblem::None && isCurrent());
+    if (!m_style.is_exact)
+        return true;
+    return fitting && isCurrent() && (m_forMany ? (*fitting)->has_style() : (*fitting)->problem() == elea::bridge::FittingProblem::None);
 }
 
 bool EditLooks::canChangeStrength() const

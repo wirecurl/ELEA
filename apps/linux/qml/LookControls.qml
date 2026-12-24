@@ -12,7 +12,10 @@ ColumnLayout {
     required property PhotoEditor editor
     // Whether it is in view.
     property bool active: false
-    readonly property int columns: 3
+    property int columns: 3
+    // Whether the photo only stands for others, each of which is fitted on its own.
+    property bool forMany: false
+    readonly property alias styled: looks.styled
 
     // Something to tell the user in passing.
     signal said(string text)
@@ -25,6 +28,7 @@ ColumnLayout {
         id: looks
         objectName: "looks"
         editor: root.editor
+        forMany: root.forMany
         active: root.active
         onSaved: name => {
             saveDialog.close()
@@ -68,6 +72,8 @@ ColumnLayout {
         objectName: "problem"
         Accessible.role: Accessible.AlertMessage
         text: {
+            if (root.forMany && looks.problem !== EditLooks.Problem.None)
+                return qsTr("The preview shows exact settings, because this photo cannot be fitted right now. Every photo is fitted when you apply it.")
             switch (looks.problem) {
             case EditLooks.Problem.Offline:
                 return qsTr("No connection to the server. Until it is back, looks are laid on with their exact settings.")
@@ -237,7 +243,8 @@ ColumnLayout {
                     enabled: looks.canChangeExact
                     text: qsTr("Exact settings")
                     checked: looks.exact
-                    Accessible.description: qsTr("Takes the settings as they are instead of fitting them to this photo.")
+                    Accessible.description: root.forMany ? qsTr("Takes the settings as they are instead of fitting them to each photo.")
+                                                         : qsTr("Takes the settings as they are instead of fitting them to this photo.")
                     ToolTip.text: Accessible.description
                     ToolTip.visible: hovered
                     ToolTip.delay: 700
@@ -264,6 +271,7 @@ ColumnLayout {
     IconButton {
         objectName: "savePreset"
         Layout.fillWidth: true
+        visible: !root.forMany
         text: qsTr("Save as preset…")
         fill: Theme.control
         enabled: looks.savable

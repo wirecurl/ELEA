@@ -24,6 +24,9 @@ class EditLooks : public QAbstractListModel
     // As for PhotoEditor.
     Q_CLASSINFO("RegisterEnumClassesUnscoped", "false")
     Q_PROPERTY(PhotoEditor *editor READ editor WRITE setEditor NOTIFY editorChanged)
+    // Whether the photo only stands for others, each of which is fitted on its own. Then there is no going without a style,
+    // and that of the photo itself is not told.
+    Q_PROPERTY(bool forMany READ isForMany WRITE setForMany NOTIFY forManyChanged)
     // Whether someone looks at them. Only then they are fitted, as that keeps a processor busy.
     Q_PROPERTY(bool active READ isActive WRITE setActive NOTIFY activeChanged)
     // [{value, label}]: the built-in looks and the groups of presets.
@@ -76,6 +79,7 @@ public:
 
     // What a built-in look is called; its key for one of a later version.
     static QString lookName(const QString &key);
+    static Problem toReason(elea::bridge::FittingProblem problem);
 
     int rowCount(const QModelIndex &parent = {}) const override;
     QVariant data(const QModelIndex &index, int role) const override;
@@ -83,6 +87,8 @@ public:
 
     PhotoEditor *editor() const;
     void setEditor(PhotoEditor *editor);
+    bool isForMany() const;
+    void setForMany(bool forMany);
     bool isActive() const;
     void setActive(bool active);
     QVariantList collections() const;
@@ -114,6 +120,7 @@ public:
 
 signals:
     void editorChanged();
+    void forManyChanged();
     void activeChanged();
     void offersChanged();
     void collectionChanged();
@@ -155,6 +162,9 @@ private:
 
     QPointer<PhotoEditor> m_editor;
     QPointer<PhotoLibrary> m_library;
+    bool m_forMany = false;
+    // Whether a style was chosen for the others.
+    bool m_picked = false;
     bool m_active = false;
     rust::Vec<elea::bridge::StyleOffer> m_offers;
     int m_laterPresets = 0;

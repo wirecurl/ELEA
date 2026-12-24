@@ -7,6 +7,7 @@ Dialog {
     id: root
 
     property string acceptText
+    property string rejectText: qsTr("Cancel")
     property bool acceptable: true
     // For what cannot be taken back.
     property bool destructive: false
@@ -65,7 +66,7 @@ Dialog {
             onAccepted: root.waits ? root.applied() : root.accept()
 
             IconButton {
-                text: qsTr("Cancel")
+                text: root.rejectText
                 enabled: !root.busy
                 fill: Theme.control
                 DialogButtonBox.buttonRole: DialogButtonBox.RejectRole

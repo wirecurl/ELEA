@@ -50,6 +50,7 @@ qt_add_qml_module(eleaui
         src/faceframes.cpp src/faceframes.h
         src/household.cpp src/household.h
         src/imageprovider.cpp src/imageprovider.h
+        src/lookrun.cpp src/lookrun.h
         src/mapflight.cpp src/mapflight.h
         src/memorydays.cpp src/memorydays.h
         src/mousebackbutton.cpp src/mousebackbutton.h
@@ -116,6 +117,8 @@ qt_add_qml_module(eleaui
         qml/LightControls.qml
         qml/ColourControls.qml
         qml/LookControls.qml
+        qml/LookActions.qml
+        qml/LookDialog.qml
         qml/ControlsPage.qml
         qml/EditedPhoto.qml
         qml/HistoryPanel.qml
@@ -146,6 +149,7 @@ qt_add_qml_module(eleaui
         qml/AppMenuItem.qml
         qml/AppMenuSeparator.qml
         qml/AppSettings.qml
+        qml/AppProgressBar.qml
         qml/AppSlider.qml
         qml/AppBusyIndicator.qml
         qml/AppComboBox.qml
@@ -184,7 +188,8 @@ qt_add_qml_module(eleaui
         icons/slideshow.svg icons/sound.svg icons/sparkle.svg icons/stack.svg icons/trash.svg icons/video.svg
         icons/muted.svg icons/search.svg icons/export.svg icons/live.svg icons/bell.svg
         icons/check.svg icons/close.svg icons/more.svg icons/names.svg icons/person-add.svg
-        icons/across.svg icons/compare.svg icons/edit.svg icons/history.svg icons/mirror.svg icons/redo.svg icons/reset.svg
+        icons/across.svg icons/compare.svg icons/edit.svg icons/history.svg icons/mirror.svg icons/palette.svg icons/redo.svg
+        icons/reset.svg
         icons/turn-left.svg icons/turn-right.svg icons/undo.svg icons/upright.svg icons/warning.svg
         fonts/FiraSans-Regular.ttf fonts/FiraSans-Italic.ttf fonts/FiraSans-Medium.ttf fonts/FiraSans-SemiBold.ttf
         fonts/FiraSans-Bold.ttf fonts/FiraSans-ExtraBold.ttf fonts/OFL.txt

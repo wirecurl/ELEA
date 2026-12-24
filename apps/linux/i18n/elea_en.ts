@@ -144,12 +144,74 @@
     </message>
 </context>
 <context>
+    <name>LookActions</name>
+    <message numerus="yes">
+        <source>%Ln photo(s) changed.</source>
+        <translation>
+            <numerusform>%Ln photo changed.</numerusform>
+            <numerusform>%Ln photos changed.</numerusform>
+        </translation>
+    </message>
+</context>
+<context>
     <name>LookControls</name>
     <message numerus="yes">
         <source>%Ln preset(s) need a newer version of %1.</source>
         <translation>
             <numerusform>%Ln preset needs a newer version of %1.</numerusform>
             <numerusform>%Ln presets need a newer version of %1.</numerusform>
+        </translation>
+    </message>
+</context>
+<context>
+    <name>LookDialog</name>
+    <message numerus="yes">
+        <source>%Ln photo(s) are not ready yet</source>
+        <translation>
+            <numerusform>%Ln photo is not ready yet</numerusform>
+            <numerusform>%Ln photos are not ready yet</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>The look could not be fitted to %Ln photo(s)</source>
+        <translation>
+            <numerusform>The look could not be fitted to %Ln photo</numerusform>
+            <numerusform>The look could not be fitted to %Ln photos</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>Look for %Ln photo(s)</source>
+        <translation>
+            <numerusform>Look for %Ln photo</numerusform>
+            <numerusform>Look for %Ln photos</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>Apply to %Ln photo(s)</source>
+        <translation>
+            <numerusform>Apply to %Ln photo</numerusform>
+            <numerusform>Apply to %Ln photos</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%Ln video(s) are left out.</source>
+        <translation>
+            <numerusform>%Ln video is left out.</numerusform>
+            <numerusform>%Ln videos are left out.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%Ln photo(s) edited with a newer version of %1 are left out.</source>
+        <translation>
+            <numerusform>%Ln photo edited with a newer version of %1 is left out.</numerusform>
+            <numerusform>%Ln photos edited with a newer version of %1 are left out.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>and %Ln more</source>
+        <translation>
+            <numerusform>and %Ln more</numerusform>
+            <numerusform>and %Ln more</numerusform>
         </translation>
     </message>
 </context>

@@ -163,6 +163,8 @@ public:
     const elea::bridge::Library &bridge() const;
     // Runs blocking calls into the bridge; ends before the bridge does.
     QThreadPool &workers();
+    // As the workers, for one call at a time that takes so long that the others cannot wait for it.
+    QThreadPool &longWorker();
     // Whether a change was made; when not, changeFailed() says why.
     bool report(const elea::bridge::Outcome &outcome);
     // The same for a change of edits; {count, undo} as turn() returns it.
@@ -341,6 +343,7 @@ private:
     int m_noticeCalls = 0;
     // Destroyed before the bridge, so no work outlives them.
     QThreadPool m_pool;
+    QThreadPool m_longWorker;
     // Apart from the calls to the server, which may take long to fail.
     QThreadPool m_readers;
 };

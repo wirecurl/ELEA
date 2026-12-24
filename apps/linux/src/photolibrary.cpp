@@ -286,6 +286,7 @@ PhotoLibrary::PhotoLibrary(const QString &dataDirectory, const QString &cacheDir
     , m_emptyMapCache(cacheDirectory + u"/map"_s)
 {
     m_pool.setMaxThreadCount(1);
+    m_longWorker.setMaxThreadCount(1);
     const QByteArray codecs = decodedCodecs();
     m_bridge->set_video_codecs(toRust(codecs));
     readQueue();
@@ -309,6 +310,7 @@ PhotoLibrary::~PhotoLibrary()
 {
     m_bridge->cancel_browser_sign_in();
     m_pool.waitForDone();
+    m_longWorker.waitForDone();
     m_readers.waitForDone();
     if (s_instance == this)
         s_instance = nullptr;
@@ -395,6 +397,11 @@ QString PhotoLibrary::mapTiles() const
 QThreadPool &PhotoLibrary::workers()
 {
     return m_pool;
+}
+
+QThreadPool &PhotoLibrary::longWorker()
+{
+    return m_longWorker;
 }
 
 bool PhotoLibrary::signedIn() const

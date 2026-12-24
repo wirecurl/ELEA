@@ -455,7 +455,7 @@ be changed by hand, with built-in looks and with presets, those of Lightroom inc
   twice that size on both show the same part at the same size, however the edit crops, turns or straightens it. The edit
   of a phone does not say what it cut away, so there it is the same spot of both.
 - **The desktop app** turns, crops, straightens, mirrors and changes light and colour like the web app, with looks
-  and presets, offline too, shows the history and has the same key for the original; see
+  and presets, over a selection as well, offline too, shows the history and has the same key for the original; see
   [Editing](desktop.md#editing). Presets are imported and sorted in the web app.
 - **The Android app** crops, straightens, turns and mirrors with touch, changes light and colour with sliders, and does
   so offline; see [Editing on Android](#editing-on-android). Curves, ranges, grading, looks and the history follow
@@ -502,8 +502,8 @@ A look or preset is made for a well exposed photo of usual colours. On any other
 lights or colour skin. So a style, which is either of them, is fitted to each photo it is laid on.
 
 - **The result is settings**, found once when the style is laid on, stored and editable like any others. `corrected` and
-  `fitted` in `crates/color` find them from the thumbnail; the server is the only one to do so. Over a selection every
-  photo is fitted on its own, which is what makes a series look like one.
+  `fitted` in `crates/color` find them from the thumbnail, for the web on the server, on the desktop in the app. Over a
+  selection every photo is fitted on its own, which is what makes a series look like one.
 - **First the correction:** exposure, contrast, the ends of the scale, white balance and vibrance, only as far as the
   photo lacks them. A photo that is meant to be dark or warm stays so: night, sunset, a scene of one colour. A strong
   teal or magenta is taken for the colour of the scene, never of the light. The correction can also be had without a
