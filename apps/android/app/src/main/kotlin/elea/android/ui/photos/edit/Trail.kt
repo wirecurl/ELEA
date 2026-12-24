@@ -11,7 +11,7 @@ import kotlinx.serialization.json.Json
 private const val MOST_STEPS = 200
 
 /** The server has all fields of an edit, and a later one maybe more. */
-private val EDITS =
+internal val EDITS =
     Json {
         encodeDefaults = true
         ignoreUnknownKeys = true

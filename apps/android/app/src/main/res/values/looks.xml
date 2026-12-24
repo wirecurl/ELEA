@@ -26,6 +26,16 @@
     <string name="look_fit">Fit to this photo</string>
     <string name="look_fitted">Fitted to this photo</string>
     <string name="look_unfitted">Not fitted to this photo</string>
+    <string name="look_fit_each">Fit to each photo</string>
+    <string name="look_fitted_each">Fitted to each photo</string>
+    <string name="look_unfitted_each">Not fitted to the photos</string>
+    <string name="action_look">Look…</string>
+    <string name="look_only_photos">A look can only be laid over photos.</string>
+    <string name="look_each">The look is fitted to each photo on its own.</string>
+    <string name="look_progress">%1$s of %2$s</string>
+    <string name="look_unchanged">Nothing changed.</string>
+    <string name="look_rest_done">Everything else is done.</string>
+    <string name="refused_not_ready">The look was taken back, as Elea is still preparing the photos.</string>
     <string name="look_fitting">Fitting “%1$s” to this photo</string>
     <string name="look_gone">The preset “%1$s” of this photo has been changed or deleted since.</string>
     <string name="preset_save_title">Save as preset</string>
@@ -67,5 +77,53 @@
     <plurals name="looks_later">
         <item quantity="one">%1$s preset needs a newer version of the app.</item>
         <item quantity="other">%1$s presets need a newer version of the app.</item>
+    </plurals>
+    <plurals name="look_title">
+        <item quantity="one">Look for %1$s photo</item>
+        <item quantity="other">Look for %1$s photos</item>
+    </plurals>
+    <plurals name="look_apply">
+        <item quantity="one">Apply</item>
+        <item quantity="other">Apply to %1$s photos</item>
+    </plurals>
+    <plurals name="look_applied">
+        <item quantity="one">%1$s photo changed.</item>
+        <item quantity="other">%1$s photos changed.</item>
+    </plurals>
+    <plurals name="look_leaves_videos">
+        <item quantity="one">%1$s video is left out.</item>
+        <item quantity="other">%1$s videos are left out.</item>
+    </plurals>
+    <plurals name="look_leaves_later">
+        <item quantity="one">%1$s photo edited with a newer version is left out.</item>
+        <item quantity="other">%1$s photos edited with a newer version are left out.</item>
+    </plurals>
+    <plurals name="look_not_ready_title">
+        <item quantity="one">%1$s photo is not ready yet</item>
+        <item quantity="other">%1$s photos are not ready yet</item>
+    </plurals>
+    <plurals name="look_not_fitted_title">
+        <item quantity="one">The look could not be fitted to %1$s photo</item>
+        <item quantity="other">The look could not be fitted to %1$s photos</item>
+    </plurals>
+    <plurals name="look_more_missed">
+        <item quantity="one">and %1$s more</item>
+        <item quantity="other">and %1$s more</item>
+    </plurals>
+    <plurals name="left_out_not_ready">
+        <item quantity="one">%1$s photo did not get the look: Elea is still preparing it.</item>
+        <item quantity="other">%1$s photos did not get the look: Elea is still preparing them.</item>
+    </plurals>
+    <plurals name="look_not_ready_text">
+        <item quantity="one">Elea is still preparing it, so the look was not laid over it.</item>
+        <item quantity="other">Elea is still preparing them, so the look was not laid over them.</item>
+    </plurals>
+    <plurals name="look_offline_text">
+        <item quantity="one">The server can’t be reached, and what is needed to fit the look to it is not on this phone. It is as it was.</item>
+        <item quantity="other">The server can’t be reached, and what is needed to fit the look to them is not on this phone. They are as they were.</item>
+    </plurals>
+    <plurals name="look_failed_text">
+        <item quantity="one">It can’t be read right now, so the look was not laid over it.</item>
+        <item quantity="other">They can’t be read right now, so the look was not laid over them.</item>
     </plurals>
 </resources>

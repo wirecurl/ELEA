@@ -87,6 +87,8 @@ import elea.android.ui.people.PersonQuestions
 import elea.android.ui.people.correct
 import elea.android.ui.people.rememberPeopleEdits
 import elea.android.ui.photos.edit.EditOutcomes
+import elea.android.ui.photos.edit.LookPage
+import elea.android.ui.photos.edit.rememberLookRun
 import elea.android.ui.photos.edit.rememberPhotoEdits
 import elea.android.ui.photos.slideshow.Slideshow
 import elea.android.ui.photos.slideshow.SlideshowPage
@@ -487,6 +489,7 @@ internal fun PhotosPage(
     val deletion = rememberPhoneDeletion(library)
     val corrections = rememberCorrectionEdits(library)
     val photoEdits = rememberPhotoEdits(library)
+    val lookRun = rememberLookRun(library, photoEdits)
 
     // The timeline that outlasted a rotation is there in the first frame.
     if (grid.timeline == null) photos.timeline?.let { grid.place(it) }
@@ -517,7 +520,13 @@ internal fun PhotosPage(
                 PageScroll { if (instead != null || state.isEmpty) state.empty.value else grid.offset }
             },
             // A screen reader must not wander through what the viewer covers.
-            if (state.views || state.slideshow != null) Modifier.clearAndSetSemantics {} else Modifier,
+            if (state.views || state.slideshow != null ||
+                lookRun.question != null
+            ) {
+                Modifier.clearAndSetSemantics {}
+            } else {
+                Modifier
+            },
             onBack,
             actions = {
                 if (instead == null && !state.isEmpty && view != TimelineView.TRASH) {
@@ -594,6 +603,10 @@ internal fun PhotosPage(
                     photoEdits.turn(1, keys)
                 }
 
+                action == Action.LOOK -> {
+                    lookRun.ask(keys)
+                }
+
                 action == Action.RESET_EDIT -> {
                     photoEdits.reset(keys)
                 }
@@ -653,6 +666,7 @@ internal fun PhotosPage(
                 },
             )
         }
+        LookPage(lookRun, library, labels)
         ShareDialog(sharing, labels, onShared = state.selection::clear)
         PhoneDeletionDialog(deletion, labels)
         if (adds) {
@@ -673,7 +687,7 @@ internal fun PhotosPage(
         PersonQuestions(library, edits, onInstead = state.selection::clear, onFramed = state.viewer::endFraming)
         PeopleOutcomes(edits, messages)
         CorrectionQuestions(library, corrections, labels)
-        EditOutcomes(photoEdits, messages, labels)
+        EditOutcomes(photoEdits, messages, labels, onStyled = state.selection::clear)
         CorrectionOutcomes(corrections, messages, labels, onDone = state.selection::clear)
         val bars = with(LocalDensity.current) { if (state.views) state.viewer.barsHeight.toDp() else 0.dp }
         Messages(
@@ -848,6 +862,7 @@ private val KeepsPicked =
         Action.CORRECT_LOCATION,
         Action.TURN_LEFT,
         Action.TURN_RIGHT,
+        Action.LOOK,
     )
 
 /** The bar for picked photos, the [menu] of the first one, and the question before they go to the trash. */

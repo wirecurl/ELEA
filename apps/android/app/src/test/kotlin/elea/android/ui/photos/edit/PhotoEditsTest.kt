@@ -73,6 +73,20 @@ class PhotoEditsTest {
         }
 
     @Test
+    fun `what was done elsewhere is told and undone like the edits made here`() =
+        runTest {
+            val edits = edits()
+            var isUndone = false
+            edits.tell(EditMade(Edited.STYLED, 3) { isUndone = true })
+            edits.tell(EditMade(Edited.UNCHANGED))
+            runCurrent()
+            assertEquals(listOf(Edited.STYLED to 3, Edited.UNCHANGED to 0), told.map { it.what to it.count })
+            told.asReversed().forEach(edits::undo)
+            runCurrent()
+            assertTrue(isUndone)
+        }
+
+    @Test
     fun `what changed nothing is not told`() =
         runTest {
             store.changes = false

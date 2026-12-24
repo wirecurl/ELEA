@@ -96,12 +96,12 @@ import kotlin.coroutines.cancellation.CancellationException
 import kotlin.math.max
 
 /** The controls stand beside the photo where there is less height than this for both, or more width than height. */
-private val Tall = 480.dp
+internal val Tall = 480.dp
 
-private val SidePanel = 380.dp
+internal val SidePanel = 380.dp
 
 /** From this height on the panel has room for several rows of looks. */
-private val HighPanel = 420.dp
+internal val HighPanel = 420.dp
 
 /** Changes how the photo of [asset] is shown, over everything else, until [onClose]. */
 @Composable
@@ -135,25 +135,9 @@ internal fun PhotoEditor(
     ) {
         when (val photo = source) {
             is Source.Ready -> {
-                val state =
-                    rememberSaveable(asset.key, saver = EditorState.Saver) {
-                        val draft = PhotoDraft.of(edit?.settings ?: PhotoEdit.NONE, photo.size)
-                        EditorState(Step(draft, edit?.colour?.let(Colour::of) ?: Colour.PLAIN))
-                    }
-                val resources = LocalResources.current
-                val darkroom =
-                    remember(photo) {
-                        darkroomOf(photo.image, resources) { sha256, fetch ->
-                            unlessRefused { library.presets.table(sha256, fetch) }
-                        }
-                    }
-                LaunchedEffect(darkroom, state) { darkroom.develop(snapshotFlow { state.colour }) }
-                val side = with(LocalDensity.current) { TileSide.roundToPx() }
-                val looks =
-                    remember(photo, state) {
-                        Looks(state, LibraryLooks(library, asset.key), side) { photo.image.toPixels() }
-                    }
-                DisposableEffect(looks) { onDispose(looks::close) }
+                val state = rememberEditorState(asset, photo)
+                val darkroom = rememberDarkroom(photo, state, library)
+                val looks = rememberLooks(photo, state, library, asset.key)
                 val presets = retain(library) { NewPresets(create = library.presets::create) }
                 val small = with(LocalDensity.current) { HistoryTile.roundToPx() }
                 val history =
@@ -187,8 +171,41 @@ internal fun PhotoEditor(
     CloseOnceSaved(edits, onClose)
 }
 
+/** Shows the [photo] in the light and colour of the [state]. */
+@Composable
+internal fun rememberDarkroom(
+    photo: Source.Ready,
+    state: EditorState,
+    library: Library,
+): Darkroom {
+    val resources = LocalResources.current
+    val darkroom =
+        remember(photo) {
+            darkroomOf(photo.image, resources) { sha256, fetch ->
+                unlessRefused { library.presets.table(sha256, fetch) }
+            }
+        }
+    LaunchedEffect(darkroom, state) { darkroom.develop(snapshotFlow { state.colour }) }
+    return darkroom
+}
+
+/** What can be laid on the [photo] with this [key]. */
+@Composable
+internal fun rememberLooks(
+    photo: Source.Ready,
+    state: EditorState,
+    library: Library,
+    key: Long,
+): Looks {
+    val side = with(LocalDensity.current) { TileSide.roundToPx() }
+    val looks =
+        remember(photo, state) { Looks(state, LibraryLooks(library, key), side) { photo.image.toPixels() } }
+    DisposableEffect(looks) { onDispose(looks::close) }
+    return looks
+}
+
 /** What is edited: the photo without its edit. */
-private sealed interface Source {
+internal sealed interface Source {
     data object Loading : Source
 
     /** Neither the phone nor, just now, the server has it. */
@@ -200,7 +217,7 @@ private sealed interface Source {
     ) : Source
 }
 
-private suspend fun sourceOf(
+internal suspend fun sourceOf(
     context: Context,
     library: Library,
     asset: Asset,
@@ -211,8 +228,13 @@ private suspend fun sourceOf(
         } catch (_: ApiException) {
             null
         } ?: return Source.Missing
-    return Source.Ready(image, photoSizeOf(asset.file.pixels, PhotoSize(image.width, image.height)))
+    return sourceOf(asset, image)
 }
+
+internal fun sourceOf(
+    asset: Asset,
+    image: Bitmap,
+) = Source.Ready(image, photoSizeOf(asset.file.pixels, PhotoSize(image.width, image.height)))
 
 private val Resource.pixels: PhotoSize?
     get() = width?.let { width -> height?.let { PhotoSize(width, it) } }
@@ -232,6 +254,17 @@ private fun CloseOnceSaved(
         }
     }
 }
+
+/** The photo of [asset] as it is shown, for changes that start there. */
+@Composable
+internal fun rememberEditorState(
+    asset: Asset,
+    photo: Source.Ready,
+): EditorState =
+    rememberSaveable(asset.key, saver = EditorState.Saver) {
+        val draft = PhotoDraft.of(asset.edit?.settings ?: PhotoEdit.NONE, photo.size)
+        EditorState(Step(draft, asset.edit?.colour?.let(Colour::of) ?: Colour.PLAIN))
+    }
 
 /** Follows the finger on its way back with [onMove], from 0 to 1, and ends with [onBack] unless that is called off. */
 @Composable
@@ -544,7 +577,7 @@ private fun BarLayout(
 
 /** Says why the photo looks plain here. */
 @Composable
-private fun LackingNote() =
+internal fun LackingNote() =
     Text(
         stringResource(R.string.edit_light_stays),
         Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
@@ -583,15 +616,17 @@ private fun CompareButton(
     ) { EleaIcon(R.drawable.lucide_columns_2, null) }
 }
 
+/** Instead of a photo that is on its way or [isMissing]. */
 @Composable
-private fun Absent(
+internal fun Absent(
     isMissing: Boolean,
     onRetry: () -> Unit,
     onClose: () -> Unit,
+    @StringRes close: Int = R.string.edit_close,
 ) {
     Box(Modifier.fillMaxSize().safeDrawingPadding()) {
         Box(Modifier.padding(4.dp)) {
-            IconAction(R.drawable.lucide_x, stringResource(R.string.edit_close), onClick = onClose)
+            IconAction(R.drawable.lucide_x, stringResource(close), onClick = onClose)
         }
         if (isMissing) {
             Column(

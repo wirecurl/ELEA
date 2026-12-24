@@ -39,11 +39,13 @@ private val Groups =
             Action.RESET_COVER,
             Action.REMOVE_FROM_ALBUM,
         ),
-        listOf(Action.EDIT, Action.TURN_LEFT, Action.TURN_RIGHT, Action.RESET_EDIT),
+        listOf(Action.EDIT, Action.TURN_LEFT, Action.TURN_RIGHT, Action.LOOK, Action.RESET_EDIT),
         listOf(Action.CORRECT_TIME, Action.CORRECT_LOCATION, Action.NOT_THIS_PERSON, Action.SOMEBODY_ELSE),
         listOf(Action.ARCHIVE, Action.UNARCHIVE, Action.SHARE, Action.UNSHARE, Action.SEND),
         listOf(Action.RESTORE, Action.DELETE_FROM_PHONE, Action.TRASH),
     )
+
+private val ForPhotos = setOf(Action.TURN_LEFT, Action.TURN_RIGHT, Action.LOOK)
 
 /**
  * What the menu of one photo has: the [offers] of the bar, the editor as well and, if it [isEdited], the way back. For a
@@ -62,7 +64,7 @@ internal fun menuOf(
             }
 
             isVideo -> {
-                offers.filter { it.action != Action.TURN_LEFT && it.action != Action.TURN_RIGHT }
+                offers.filter { it.action !in ForPhotos }
             }
 
             else -> {

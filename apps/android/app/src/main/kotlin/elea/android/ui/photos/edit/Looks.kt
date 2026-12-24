@@ -38,7 +38,6 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
-import kotlinx.serialization.json.Json
 import java.nio.ByteBuffer
 import kotlin.math.max
 import kotlin.math.min
@@ -107,9 +106,6 @@ internal fun Bitmap.toPixels(): Pixels {
     Canvas(small).drawBitmap(picture, null, Rect(0, 0, across, down), smooth)
     return Pixels(across, down, ByteArray(small.byteCount).also { small.copyPixelsToBuffer(ByteBuffer.wrap(it)) })
 }
-
-/** The server has all fields of an edit. */
-private val EDITS = Json { encodeDefaults = true }
 
 /** What looks are laid on: light and colour of a photo without one, and how it is turned and cropped. */
 private data class Ground(

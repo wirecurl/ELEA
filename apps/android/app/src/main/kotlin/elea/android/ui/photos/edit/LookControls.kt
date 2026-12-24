@@ -89,15 +89,16 @@ internal enum class LookSpace {
 }
 
 /**
- * Lays a look or preset on the photo, as strong as wanted. [onKeep] asks how to keep light and colour as a preset, and
- * [onTell] says something that shows on the photo only a little.
+ * Lays a look or preset on the photo, as strong as wanted. [onKeep] asks how to keep light and colour as a preset; it is
+ * null when the photo only stands for others that get the look, too. [onTell] says something that shows on the photo only
+ * a little.
  */
 @Composable
 internal fun LookControls(
     state: EditorState,
     looks: Looks,
     labels: Labels,
-    onKeep: () -> Unit,
+    onKeep: (() -> Unit)?,
     onTell: (Int) -> Unit,
     space: LookSpace,
     modifier: Modifier = Modifier,
@@ -125,13 +126,15 @@ internal fun LookControls(
                     )
                 }
             }
-            FitSwitch(state, looks, onTell)
-            IconAction(
-                R.drawable.lucide_bookmark_plus,
-                stringResource(R.string.preset_save_title),
-                enabled = !state.isPlain,
-                onClick = onKeep,
-            )
+            FitSwitch(state, looks, forMany = onKeep == null, onTell)
+            if (onKeep != null) {
+                IconAction(
+                    R.drawable.lucide_bookmark_plus,
+                    stringResource(R.string.preset_save_title),
+                    enabled = !state.isPlain,
+                    onClick = onKeep,
+                )
+            }
         }
         val offers = looks.offers.filter { it.isCorrection } + shelf.offers
         when (space) {
@@ -153,7 +156,9 @@ internal fun LookControls(
                     looks.later.takeIf { it > 0 }?.let {
                         pluralStringResource(R.plurals.looks_later, it, labels.number(it))
                     },
-                    stringResource(R.string.looks_import_hint).takeIf { shelves.size == 1 && looks.later == 0 },
+                    stringResource(R.string.looks_import_hint).takeIf {
+                        onKeep != null && shelves.size == 1 && looks.later == 0
+                    },
                 )
         hints.forEach { Hint(it) }
     }
@@ -381,6 +386,7 @@ private fun Strength(
 private fun FitSwitch(
     state: EditorState,
     looks: Looks,
+    forMany: Boolean,
     onTell: (Int) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
@@ -388,18 +394,20 @@ private fun FitSwitch(
     val chosen = looks.chosen
     IconSwitch(
         R.drawable.lucide_wand_sparkles,
-        stringResource(R.string.look_fit),
+        stringResource(if (forMany) R.string.look_fit_each else R.string.look_fit),
         isOn = style?.isExact != true,
         // The correction is nothing but fitted, and what is gone cannot be fitted again.
         enabled = chosen?.isCorrection == false && style?.isMixable == true,
     ) { fits ->
         if (!fits) {
             state.change(state.colour.withExactStyle())
-            onTell(R.string.look_unfitted)
+            onTell(if (forMany) R.string.look_unfitted_each else R.string.look_unfitted)
         } else if (chosen != null && style != null) {
             scope.launch {
                 looks.lay(chosen, style.strength)
-                if (state.colour.style?.isExact == false) onTell(R.string.look_fitted)
+                if (state.colour.style?.isExact == false) {
+                    onTell(if (forMany) R.string.look_fitted_each else R.string.look_fitted)
+                }
             }
         }
     }

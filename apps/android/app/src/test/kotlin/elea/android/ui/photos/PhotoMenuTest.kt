@@ -32,7 +32,7 @@ class PhotoMenuTest {
             listOf(
                 listOf(Action.SLIDESHOW),
                 listOf(Action.FAVOURITE, Action.ADD_TO_ALBUM),
-                listOf(Action.EDIT, Action.TURN_LEFT, Action.TURN_RIGHT),
+                listOf(Action.EDIT, Action.TURN_LEFT, Action.TURN_RIGHT, Action.LOOK),
                 listOf(Action.CORRECT_TIME, Action.CORRECT_LOCATION),
                 listOf(Action.ARCHIVE, Action.SHARE, Action.SEND),
                 listOf(Action.TRASH),
@@ -53,7 +53,7 @@ class PhotoMenuTest {
     @Test
     fun `offers the way back for an edited photo only`() {
         assertEquals(
-            listOf(Action.EDIT, Action.TURN_LEFT, Action.TURN_RIGHT, Action.RESET_EDIT),
+            listOf(Action.EDIT, Action.TURN_LEFT, Action.TURN_RIGHT, Action.LOOK, Action.RESET_EDIT),
             menu(isEdited = true).actions()[2],
         )
     }

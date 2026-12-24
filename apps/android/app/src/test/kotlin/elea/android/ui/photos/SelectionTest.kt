@@ -262,6 +262,7 @@ class SelectionTest {
                 Action.SLIDESHOW,
                 Action.TURN_LEFT,
                 Action.TURN_RIGHT,
+                Action.LOOK,
                 Action.CORRECT_TIME,
                 Action.CORRECT_LOCATION,
             ),
@@ -271,6 +272,26 @@ class SelectionTest {
             listOf(Action.NOT_THIS_PERSON, Action.FAVOURITE, Action.TRASH),
             arranged(offers, 4).buttons.map { it.action },
         )
+    }
+
+    @Test
+    fun `picked photos get a look, one that is open gets it in the editor`() {
+        fun looks(
+            picked: Picked,
+            view: TimelineView = TimelineView.LIBRARY,
+            alone: Boolean = false,
+        ) = actionsFor(view, picked, isMember = true, alone = alone).filter { it.action == Action.LOOK }
+
+        val offer = listOf(Offer(Action.LOOK))
+        assertEquals(offer, looks(picked(1)))
+        assertEquals("videos are left out", offer, looks(picked(3, videos = 2)))
+        assertEquals(listOf(Offer(Action.LOOK, R.string.look_only_photos)), looks(picked(2, videos = 2)))
+        assertEquals(listOf(Offer(Action.LOOK, R.string.edit_not_backed_up)), looks(picked(2, onlyOnPhone = 1)))
+        assertEquals(emptyList<Offer>(), looks(picked(1), alone = true))
+        assertEquals(emptyList<Offer>(), looks(picked(1, onlyOnPhone = 1), alone = true))
+        assertEquals(emptyList<Offer>(), looks(picked(2), TimelineView.TRASH))
+        val seen = picked(2).copy(onlyInAlbum = 1)
+        assertEquals("nor can they be turned", emptyList<Offer>(), looks(seen, TimelineView.Album("a")))
     }
 
     @Test

@@ -59,7 +59,12 @@ private fun RefusedChange.text(
     leftOut?.let { (album, count) ->
         val isTrashed = code == "asset_trashed"
         return if (album == null) {
-            val text = if (isTrashed) R.plurals.left_out_trashed else R.plurals.left_out_gone
+            val text =
+                when {
+                    isTrashed -> R.plurals.left_out_trashed
+                    code == "photos_not_ready" -> R.plurals.left_out_not_ready
+                    else -> R.plurals.left_out_gone
+                }
             resources.getQuantityString(text, count, labels.number(count))
         } else {
             val text = if (isTrashed) R.plurals.album_left_out_trashed else R.plurals.album_left_out_gone
@@ -94,6 +99,7 @@ private fun RefusedChange.text(
             "not_a_photo" -> R.string.refused_edit_video
             "photo_edit_not_found" -> R.string.refused_edit_undo
             "unknown_edit" -> R.string.refused_edit_unknown
+            "photos_not_ready" -> R.string.refused_not_ready
             "edit_not_found" -> R.string.refused_undo
             "shared_library_not_found", "not_a_member" -> R.string.refused_no_shared_library
             else -> R.string.refused_other

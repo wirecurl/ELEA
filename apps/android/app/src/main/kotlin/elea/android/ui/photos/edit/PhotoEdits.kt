@@ -9,6 +9,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.retain.RetainObserver
 import androidx.compose.runtime.retain.retain
 import androidx.compose.runtime.setValue
@@ -38,13 +39,23 @@ internal enum class Edited {
     SAVED,
     TURNED,
     RESET,
+
+    /** They got a look. */
+    STYLED,
+
+    /** They have the look already. */
+    UNCHANGED,
+
+    /** There are no photos to edit, or only a newer app can edit them. */
+    NO_PHOTOS,
+    LATER,
 }
 
-/** An edit of [count] photos, and what takes it back. */
+/** An edit of [count] photos, and what takes it back, if anything was done. */
 internal class EditMade(
     val what: Edited,
-    val count: Int,
-    val undo: suspend () -> Unit,
+    val count: Int = 0,
+    val undo: (suspend () -> Unit)? = null,
 )
 
 /** What of the library edits need. */
@@ -91,6 +102,11 @@ internal class PhotoEdits(
     private val told = Channel<EditMade>(Channel.UNLIMITED)
     val made = told.receiveAsFlow()
 
+    /** Has what was done elsewhere told with the edits made here. */
+    fun tell(made: EditMade) {
+        told.trySend(made)
+    }
+
     fun turn(
         quarters: Int,
         keys: LongArray,
@@ -130,7 +146,7 @@ internal class PhotoEdits(
     ): EditMade? = store.edit(change, keys)?.let { (count, undo) -> EditMade(what, count, undo) }
 
     fun undo(made: EditMade) {
-        work.launch { made.undo() }
+        work.launch { made.undo?.invoke() }
     }
 
     override fun onRetained() = Unit
@@ -155,22 +171,29 @@ private fun EditMade.text(
         Edited.SAVED -> resources.getString(R.string.edit_saved)
         Edited.TURNED -> labels.count(R.plurals.edit_turned, count)
         Edited.RESET -> resources.getString(R.string.edit_reset_done)
+        Edited.STYLED -> labels.count(R.plurals.look_applied, count)
+        Edited.UNCHANGED -> resources.getString(R.string.look_unchanged)
+        Edited.NO_PHOTOS -> resources.getString(R.string.look_only_photos)
+        Edited.LATER -> resources.getString(R.string.refused_edit_unknown)
     }
 
-/** Tells in [messages] what the [edits] did, and takes one back if the user wants that. */
+/** Tells in [messages] what the [edits] did, and takes one back if the user wants that; [onStyled] after a look. */
 @Composable
 internal fun EditOutcomes(
     edits: PhotoEdits,
     messages: SnackbarHostState,
     labels: Labels,
+    onStyled: () -> Unit,
 ) {
     val resources = LocalResources.current
+    val styled by rememberUpdatedState(onStyled)
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     LaunchedEffect(edits, messages, resources, lifecycle) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             // The next one takes the place of the one before.
             edits.made.collectLatest {
-                val undo = resources.getString(R.string.undo)
+                if (it.what == Edited.STYLED) styled()
+                val undo = it.undo?.let { resources.getString(R.string.undo) }
                 val answer = messages.showSnackbar(it.text(resources, labels), undo, duration = SnackbarDuration.Long)
                 if (answer == SnackbarResult.ActionPerformed) edits.undo(it)
             }

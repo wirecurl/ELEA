@@ -459,7 +459,7 @@ be changed by hand, with built-in looks and with presets, those of Lightroom inc
   and presets, over a selection as well, offline too, shows the history and has the same key for the original; see
   [Editing](desktop.md#editing). Presets are imported and sorted in the web app.
 - **The Android app** crops, straightens, turns and mirrors with touch, changes light and colour like the web app and
-  lays on looks and presets, all of it offline too, and shows the history; see
+  lays on looks and presets, over a selection as well, all of it offline too, and shows the history; see
   [Editing on Android](#editing-on-android).
 
 ### Light and colour
@@ -1026,16 +1026,16 @@ are shown before saving, and the message after it offers the undo.
 
 ### Editing on Android
 
-A photo opens in the editor from the viewer; a selection is turned from its menu. The crop stays in the middle while one
-finger moves the photo below it and two enlarge it, its sides and corners are dragged, and a ruler straightens. Under a
-finger the ruler and the sliders tick at even marks, and stronger where they change nothing and at their ends. So does a
-free crop that meets one of the usual ratios, and a point of a curve that is set, removed or stopped. A screen reader
-finds each side of the crop as a slider and moves the crop with actions. A floating bar leads to crop, looks, light
-and colour. Light and colour have a slider for each setting: one at a time below the photo, which is what one looks
-at, and all of them beside it on a phone held sideways. Two taps on a slider or one on its number set it back. Held,
-the photo shows without light and colour. The tone curve, the colour ranges and the grading come after the sliders. A
-finger drags a point of the curve or, where nothing has to scroll, the curve itself; a tap sets a point and a second
-one takes it away.
+A photo opens in the editor from the viewer; a selection is turned and gets a look from its menu. The crop stays in
+the middle while one finger moves the photo below it and two enlarge it, its sides and corners are dragged, and a
+ruler straightens. Under a finger the ruler and the sliders tick at even marks, and stronger where they change nothing
+and at their ends. So does a free crop that meets one of the usual ratios, and a point of a curve that is set, removed
+or stopped. A screen reader finds each side of the crop as a slider and moves the crop with actions. A floating bar
+leads to crop, looks, light and colour. Light and colour have a slider for each setting: one at a time below the
+photo, which is what one looks at, and all of them beside it on a phone held sideways. Two taps on a slider or one on
+its number set it back. Held, the photo shows without light and colour. The tone curve, the colour ranges and the
+grading come after the sliders. A finger drags a point of the curve or, where nothing has to scroll, the curve itself;
+a tap sets a point and a second one takes it away.
 
 - **Offline:** edits, turns and the way back to the original wait for the server like other changes, and so do their
   undos. The phone draws the picture itself meanwhile, by the same numbers as the server: from the server's picture
@@ -1052,6 +1052,13 @@ one takes it away.
   the phone by `crates/editing`, offline too, as soon as a tile comes into sight. They are fitted by the server's
   thumbnail, or by the photo itself where there is none. The list of presets is kept for when the server is away.
   Saving light and colour as a new preset needs it; presets are imported and sorted in the web app.
+- **A look over a selection** is chosen on the first photo of it, then fitted to each by the server's thumbnail in
+  `crates/editing`, two photos at a time. All of them are saved at once at the end, so whoever stops it or an app that
+  Android ends leaves nothing behind. The server gets the look in commands of 100 photos and fits it itself, which gives
+  the same settings and replaces those of the phone. Undo takes back all of it, sent or not. Videos and photos edited by
+  a newer version are counted as left out. Photos whose thumbnail nobody has are named and can be tried again; those the
+  server has none of yet leave the command, which goes again for the rest. Where a photo cannot be turned, for being only
+  on the phone or somebody else's in an album, it gets no look either.
 - **The history** opens from the menu in place of the controls, so the photo stays in sight and shows what is tapped. It
   has the same words as on the desktop, from the same crate, and a picture of every state. A step since the photo was
   opened shows again; something saved earlier becomes a step of its own, which undo takes back, and nothing is saved

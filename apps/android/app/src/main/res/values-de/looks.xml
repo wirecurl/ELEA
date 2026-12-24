@@ -26,6 +26,16 @@
     <string name="look_fit">An dieses Foto anpassen</string>
     <string name="look_fitted">An dieses Foto angepasst</string>
     <string name="look_unfitted">Nicht an dieses Foto angepasst</string>
+    <string name="look_fit_each">An jedes Foto anpassen</string>
+    <string name="look_fitted_each">An jedes Foto angepasst</string>
+    <string name="look_unfitted_each">Nicht an die Fotos angepasst</string>
+    <string name="action_look">Look …</string>
+    <string name="look_only_photos">Ein Look lässt sich nur über Fotos legen.</string>
+    <string name="look_each">Der Look wird an jedes Foto einzeln angepasst.</string>
+    <string name="look_progress">%1$s von %2$s</string>
+    <string name="look_unchanged">Nichts geändert.</string>
+    <string name="look_rest_done">Alle anderen sind fertig.</string>
+    <string name="refused_not_ready">Der Look wurde zurückgenommen, da Elea die Fotos noch vorbereitet.</string>
     <string name="look_fitting">„%1$s“ wird an dieses Foto angepasst</string>
     <string name="look_gone">Das Preset „%1$s“ dieses Fotos wurde inzwischen geändert oder gelöscht.</string>
     <string name="preset_save_title">Als Preset speichern</string>
@@ -67,5 +77,53 @@
     <plurals name="looks_later">
         <item quantity="one">%1$s Preset braucht eine neuere Version der App.</item>
         <item quantity="other">%1$s Presets brauchen eine neuere Version der App.</item>
+    </plurals>
+    <plurals name="look_title">
+        <item quantity="one">Look für %1$s Foto</item>
+        <item quantity="other">Look für %1$s Fotos</item>
+    </plurals>
+    <plurals name="look_apply">
+        <item quantity="one">Anwenden</item>
+        <item quantity="other">Auf %1$s Fotos anwenden</item>
+    </plurals>
+    <plurals name="look_applied">
+        <item quantity="one">%1$s Foto geändert.</item>
+        <item quantity="other">%1$s Fotos geändert.</item>
+    </plurals>
+    <plurals name="look_leaves_videos">
+        <item quantity="one">%1$s Video bleibt, wie es ist.</item>
+        <item quantity="other">%1$s Videos bleiben, wie sie sind.</item>
+    </plurals>
+    <plurals name="look_leaves_later">
+        <item quantity="one">%1$s Foto, das mit einer neueren Version bearbeitet wurde, bleibt, wie es ist.</item>
+        <item quantity="other">%1$s Fotos, die mit einer neueren Version bearbeitet wurden, bleiben, wie sie sind.</item>
+    </plurals>
+    <plurals name="look_not_ready_title">
+        <item quantity="one">%1$s Foto ist noch nicht bereit</item>
+        <item quantity="other">%1$s Fotos sind noch nicht bereit</item>
+    </plurals>
+    <plurals name="look_not_fitted_title">
+        <item quantity="one">Der Look ließ sich an %1$s Foto nicht anpassen</item>
+        <item quantity="other">Der Look ließ sich an %1$s Fotos nicht anpassen</item>
+    </plurals>
+    <plurals name="look_more_missed">
+        <item quantity="one">und %1$s weiteres</item>
+        <item quantity="other">und %1$s weitere</item>
+    </plurals>
+    <plurals name="left_out_not_ready">
+        <item quantity="one">%1$s Foto hat den Look nicht bekommen: Elea bereitet es noch vor.</item>
+        <item quantity="other">%1$s Fotos haben den Look nicht bekommen: Elea bereitet sie noch vor.</item>
+    </plurals>
+    <plurals name="look_not_ready_text">
+        <item quantity="one">Elea bereitet es noch vor, darum hat es den Look noch nicht.</item>
+        <item quantity="other">Elea bereitet sie noch vor, darum haben sie den Look noch nicht.</item>
+    </plurals>
+    <plurals name="look_offline_text">
+        <item quantity="one">Der Server ist nicht erreichbar, und was es zum Anpassen braucht, ist nicht auf diesem Telefon. Das Foto ist, wie es war.</item>
+        <item quantity="other">Der Server ist nicht erreichbar, und was es zum Anpassen braucht, ist nicht auf diesem Telefon. Diese Fotos sind, wie sie waren.</item>
+    </plurals>
+    <plurals name="look_failed_text">
+        <item quantity="one">Es lässt sich gerade nicht lesen, darum hat es den Look nicht.</item>
+        <item quantity="other">Sie lassen sich gerade nicht lesen, darum haben sie den Look nicht.</item>
     </plurals>
 </resources>
