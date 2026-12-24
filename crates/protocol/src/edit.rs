@@ -5,7 +5,7 @@ use time::OffsetDateTime;
 use utoipa::ToSchema;
 use uuid::Uuid;
 
-use crate::adjustments::{Adjustments, strict};
+use crate::adjustments::{Adjustments, Look, strict};
 
 /// The furthest a photo is straightened either way, in degrees.
 pub const MAX_STRAIGHTEN: f64 = 45.0;
@@ -122,6 +122,35 @@ pub struct EditStyle {
 }
 
 impl EditStyle {
+    /// All of a look or preset laid on `own` exactly as it is.
+    #[must_use]
+    pub fn exactly(adjustments: Adjustments, name: Option<String>, own: Adjustments) -> Self {
+        let fitted = adjustments.clone().styled(&own);
+        Self { adjustments, name, exact: true, strength: 100.0, own, fitted }
+    }
+
+    /// The style in the light and colour of a photo. An edit from before styles were kept beside it, or of another app,
+    /// may hold a look alone, which was laid on it exactly.
+    #[must_use]
+    pub fn in_adjustments(adjustments: &Adjustments, kept: Option<&Self>) -> Option<Self> {
+        let look = match (kept, &adjustments.look) {
+            (Some(kept), _) => return Some(kept.clone()),
+            (None, Some(look)) => look,
+            (None, None) => return None,
+        };
+        let whole = Adjustments { look: Some(Look { strength: 100.0, ..look.clone() }), ..Adjustments::default() };
+        let own = Adjustments { look: None, ..adjustments.clone() };
+        Some(Self { strength: look.strength, ..Self::exactly(whole, None, own) })
+    }
+
+    /// The style once a user changed by hand what it had made `before` to `after`: what they changed is the same at every
+    /// strength from then on, and under every other style.
+    #[must_use]
+    pub fn with_own_change(self, before: &Adjustments, after: &Adjustments) -> Self {
+        let (own, fitted) = (self.own.with_changes(before, after), self.fitted.with_changes(before, after));
+        Self { own, fitted, ..self }
+    }
+
     /// Light and colour of the photo with the style.
     #[must_use]
     pub fn result(&self) -> Adjustments {
@@ -486,6 +515,34 @@ mod tests {
         assert!(!EditStyle { strength: f64::NAN, ..style.clone() }.is_valid(&exposure(1.0)));
         assert!(!EditStyle { fitted: exposure(9.0), ..style.clone() }.is_valid(&exposure(5.0)));
         assert!(!EditStyle { adjustments: exposure(9.0), ..style }.is_valid(&exposure(1.5)));
+    }
+
+    #[test]
+    fn what_a_user_changes_under_a_style_stays_at_every_strength() {
+        let own = Adjustments { contrast: 10.0, ..Adjustments::default() };
+        let preset = Adjustments { contrast: 30.0, tint: 20.0, ..Adjustments::default() };
+        let style = EditStyle { strength: 50.0, ..EditStyle::exactly(preset, Some("Mine".to_owned()), own) };
+        let before = style.result();
+        assert_eq!((before.contrast, before.tint), (20.0, 10.0));
+        let after = Adjustments { contrast: 5.0, exposure: 1.0, ..before.clone() };
+        let changed = style.with_own_change(&before, &after);
+        assert_eq!(changed.result(), after);
+        let all = EditStyle { strength: 100.0, ..changed.clone() }.result();
+        assert_eq!((all.contrast, all.exposure, all.tint), (5.0, 1.0, 20.0));
+        assert_eq!(changed.own, Adjustments { contrast: 5.0, exposure: 1.0, ..Adjustments::default() });
+    }
+
+    #[test]
+    fn a_look_without_a_style_beside_it_was_laid_on_exactly() {
+        let look = |strength| Some(Look { name: "dusk".to_owned(), lut: None, strength });
+        let adjustments = Adjustments { exposure: 1.0, look: look(40.0), ..Adjustments::default() };
+        let style = EditStyle::in_adjustments(&adjustments, None).expect("a look");
+        assert!(style.exact && style.is_valid(&adjustments));
+        assert_eq!((style.strength, &style.adjustments.look), (40.0, &look(100.0)));
+        assert_eq!(style.own, Adjustments { exposure: 1.0, ..Adjustments::default() });
+        assert_eq!(EditStyle::in_adjustments(&style.own, None), None);
+        let kept = EditStyle { exact: false, ..style };
+        assert_eq!(EditStyle::in_adjustments(&adjustments, Some(&kept)), Some(kept));
     }
 
     #[test]

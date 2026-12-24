@@ -241,7 +241,7 @@ impl Grading {
         [&self.shadows, &self.midtones, &self.highlights, &self.global]
     }
 
-    fn all_mut(&mut self) -> [&mut Tone; 4] {
+    pub fn all_mut(&mut self) -> [&mut Tone; 4] {
         [&mut self.shadows, &mut self.midtones, &mut self.highlights, &mut self.global]
     }
 }
@@ -423,6 +423,38 @@ impl Adjustments {
             }
             (_, look) => look,
         };
+        result
+    }
+
+    /// These settings with everything that differs between `before` and `after` as it is in the latter: each slider and
+    /// each part of a colour range on its own, curves, tones and the look as a whole.
+    #[must_use]
+    pub fn with_changes(&self, before: &Self, after: &Self) -> Self {
+        fn take<T: Clone + PartialEq>(value: &mut T, before: &T, after: &T) {
+            if before != after {
+                value.clone_from(after);
+            }
+        }
+        let mut result = self.clone();
+        // The sliders are only to be had to be changed.
+        let (mut old, mut new) = (before.clone(), after.clone());
+        take(&mut result.exposure, &before.exposure, &after.exposure);
+        for ((value, old), new) in result.amounts_mut().into_iter().zip(old.amounts_mut()).zip(new.amounts_mut()) {
+            take(value, old, new);
+        }
+        let curves = result.curves.all_mut().into_iter().zip(before.curves.all()).zip(after.curves.all());
+        curves.for_each(|((curve, old), new)| take(curve, old, new));
+        for ((range, old), new) in result.ranges.all_mut().into_iter().zip(before.ranges.all()).zip(after.ranges.all())
+        {
+            take(&mut range.hue, &old.hue, &new.hue);
+            take(&mut range.saturation, &old.saturation, &new.saturation);
+            take(&mut range.luminance, &old.luminance, &new.luminance);
+        }
+        let tones = result.grading.all_mut().into_iter().zip(before.grading.all()).zip(after.grading.all());
+        tones.for_each(|((tone, old), new)| take(tone, old, new));
+        take(&mut result.grading.balance, &before.grading.balance, &after.grading.balance);
+        take(&mut result.grading.blending, &before.grading.blending, &after.grading.blending);
+        take(&mut result.look, &before.look, &after.look);
         result
     }
 }
@@ -716,6 +748,29 @@ mod tests {
         // There is nothing between two looks.
         let other = Adjustments { look: look("ember", 100.0), ..own.clone() };
         assert_eq!(own.towards(&other, 50.0), Adjustments { look: look("ember", 50.0), ..own.clone() });
+    }
+
+    #[test]
+    fn only_what_changed_is_taken_over() {
+        let look = |strength| Some(Look { name: "dusk".to_owned(), lut: None, strength });
+        let mut before = Adjustments { exposure: 1.0, tint: 3.0, look: look(50.0), ..Adjustments::default() };
+        before.ranges.red = ColorRange { hue: 5.0, saturation: 6.0, luminance: 7.0 };
+        let mut after = Adjustments { exposure: 1.0, tint: 4.0, look: look(80.0), ..Adjustments::default() };
+        after.ranges.red = ColorRange { saturation: 0.0, ..before.ranges.red };
+        after.curves.blue = vec![CurvePoint::new(0.0, 9.0), CurvePoint::new(255.0, 255.0)];
+        after.grading.shadows = Tone { hue: 200.0, saturation: 10.0, luminance: 0.0 };
+        after.grading.blending = 20.0;
+
+        let mut own = Adjustments { exposure: -2.0, contrast: 8.0, ..Adjustments::default() };
+        own.ranges.red = ColorRange { hue: 1.0, saturation: 2.0, luminance: 3.0 };
+        own.curves.master = vec![CurvePoint::new(0.0, 5.0), CurvePoint::new(255.0, 255.0)];
+        let changed = own.with_changes(&before, &after);
+        assert_eq!((changed.exposure, changed.contrast, changed.tint), (-2.0, 8.0, 4.0));
+        assert_eq!(changed.ranges.red, ColorRange { hue: 1.0, saturation: 0.0, luminance: 3.0 });
+        assert_eq!((&changed.curves.master, &changed.curves.blue), (&own.curves.master, &after.curves.blue));
+        assert_eq!((changed.grading, changed.look), (after.grading.clone(), look(80.0)));
+        assert_eq!(own.with_changes(&before, &before), own);
+        assert_eq!(before.with_changes(&before, &after), after);
     }
 
     /// The file is for the tests of other clients.
