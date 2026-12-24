@@ -17,6 +17,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import elea.android.R
 import elea.android.ui.ArchiveRoute
 import elea.android.ui.FavouritesRoute
+import elea.android.ui.GuestsRoute
 import elea.android.ui.LibraryRoute
 import elea.android.ui.Nav
 import elea.android.ui.NoticesRoute
@@ -32,6 +33,8 @@ import elea.android.ui.components.NewsBadge
 import elea.android.ui.components.Page
 import elea.android.ui.components.RowGroup
 import elea.android.ui.components.pageScroll
+import elea.android.ui.guests.GuestsRow
+import elea.android.ui.guests.concerns
 import elea.android.ui.household.InvitationRow
 import elea.android.ui.household.rememberReceived
 import elea.android.ui.household.rememberUnseen
@@ -63,6 +66,7 @@ fun LibraryPage(
     val invitations by rememberReceived(library)
     val notices by library.household.notices.collectAsStateWithLifecycle(null)
     val unseen by rememberUnseen(library)
+    val guests by library.guests.summary.collectAsStateWithLifecycle()
     LaunchedEffect(nav, list) {
         nav.reselected.filter { it == LibraryRoute }.collect { list.animateScrollToItem(0) }
     }
@@ -78,6 +82,7 @@ fun LibraryPage(
                     Collection.entries.forEach {
                         GroupRow(stringResource(it.label), icon = it.icon) { nav.open(it.route) }
                     }
+                    guests?.takeIf { it.concerns }?.let { GuestsRow(it) { nav.open(GuestsRoute) } }
                 }
             }
             item {

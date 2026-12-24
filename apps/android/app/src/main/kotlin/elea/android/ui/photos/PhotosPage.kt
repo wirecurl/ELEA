@@ -734,11 +734,11 @@ private fun rememberMonthsInView(
     }
 
 /** What a bar that floats at the bottom takes, with some air above it. */
-private val BarRoom = 84.dp
+internal val BarRoom = 84.dp
 
 /** Pages without the tab bar need the room for the bar for picked photos, or the last ones could not be picked. */
 @Composable
-private fun PaddingValues.withRoomForBar(): PaddingValues {
+internal fun PaddingValues.withRoomForBar(): PaddingValues {
     val direction = LocalLayoutDirection.current
     val window = WindowInsets.safeDrawing.asPaddingValues()
     return PaddingValues(

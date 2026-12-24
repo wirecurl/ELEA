@@ -1,0 +1,73 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="guests">From guests</string>
+    <plurals name="guests_waiting_count">
+        <item quantity="one">%1$s waits for you</item>
+        <item quantity="other">%1$s wait for you</item>
+    </plurals>
+    <string name="guests_waiting">Waiting</string>
+    <string name="guests_refused">Declined</string>
+    <string name="guests_note">Only you see these. What stays undecided is deleted on the day given.</string>
+    <string name="guests_refused_note">What you declined can be put back until its days are over.</string>
+    <string name="guests_empty_title">Nothing waits for you</string>
+    <string name="guests_empty_text">What guests add through a link to one of your albums shows up here, and only you see it.</string>
+    <string name="guests_disabled">Guests can’t add photos on this server. An administrator can allow it.</string>
+    <string name="guests_refused_empty_title">Nothing declined</string>
+    <string name="guests_refused_empty_text">What you decline stays here for a few days, so you can put it back.</string>
+    <!-- The name of a guest, such as "Mia (guest)". -->
+    <string name="guests_named">%1$s (guest)</string>
+    <string name="guests_for_album">For %1$s</string>
+    <string name="guests_album_gone">The album no longer exists</string>
+    <!-- The user's note on a link, after the album: "For Lake · through “Party”". -->
+    <string name="guests_through">through “%1$s”</string>
+    <string name="guests_deleted_on">Will be deleted on %1$s</string>
+    <!-- The name of a guest follows. -->
+    <string name="guests_pick_all">Select all: %1$s</string>
+    <string name="guests_pick">Select</string>
+    <string name="guests_checking">Being checked</string>
+    <string name="guests_unreadable">Can’t be read</string>
+    <string name="guests_duplicate">You already have this</string>
+    <string name="guests_similar">You have a similar one</string>
+    <string name="guests_duplicate_trashed">Already in your trash</string>
+    <string name="guests_similar_trashed">A similar one is in your trash</string>
+    <string name="guests_accept">Accept</string>
+    <string name="guests_refuse">Decline</string>
+    <string name="guests_restore">Put back</string>
+    <string name="guests_delete">Delete permanently</string>
+    <string name="guests_accept_checking">Still being checked. You can accept it in a moment.</string>
+    <string name="guests_accept_unreadable">The server can’t read this file, so it can only be declined.</string>
+    <!-- Which of the selected files are not accepted, such as "2 still being checked and 1 that can't be read". -->
+    <string name="guests_stay">Stays here: %1$s</string>
+    <string name="guests_stay_checking">%1$s still being checked</string>
+    <string name="guests_stay_unreadable">%1$s that can’t be read</string>
+    <string name="guests_video_later">You can play the video once you accept it, or now in the browser.</string>
+    <plurals name="guests_accepted">
+        <item quantity="one">%1$s item added to %2$s</item>
+        <item quantity="other">%1$s items added to %2$s</item>
+    </plurals>
+    <plurals name="guests_accepted_library">
+        <item quantity="one">%1$s item added to your library</item>
+        <item quantity="other">%1$s items added to your library</item>
+    </plurals>
+    <plurals name="guests_refused_count">
+        <item quantity="one">%1$s item declined</item>
+        <item quantity="other">%1$s items declined</item>
+    </plurals>
+    <plurals name="guests_restored">
+        <item quantity="one">%1$s item put back</item>
+        <item quantity="other">%1$s items put back</item>
+    </plurals>
+    <plurals name="guests_deleted">
+        <item quantity="one">%1$s item deleted permanently</item>
+        <item quantity="other">%1$s items deleted permanently</item>
+    </plurals>
+    <plurals name="guests_delete_title">
+        <item quantity="one">Delete %1$s item permanently?</item>
+        <item quantity="other">Delete %1$s items permanently?</item>
+    </plurals>
+    <string name="guests_delete_text">This can’t be undone. The files the guest sent are removed from the server.</string>
+    <string name="guests_decided_before">Some of these were decided on already. The list is up to date now.</string>
+    <string name="guests_not_ready">Some of these are still being checked. Try again in a moment.</string>
+    <string name="guests_answer_lost">The server’s answer got lost. What you see now is what it has.</string>
+    <string name="guests_unreachable">The server can’t be reached. Whether it got this shows here once it is back.</string>
+</resources>

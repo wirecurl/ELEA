@@ -12,6 +12,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.IOException
+import java.nio.ByteBuffer
 import kotlin.math.ceil
 import kotlin.math.sqrt
 
@@ -33,13 +34,19 @@ internal fun thumbnails(
     library: Library,
     scope: CoroutineScope,
     most: Long = 256L shl 20,
+): ImageLoader<Bitmap> = bitmaps(context, ThumbnailSource(library, PhoneImages(context, library.phone)), scope, most)
+
+/** The images of a [source], as [thumbnails] has those of the library. */
+internal fun bitmaps(
+    context: Context,
+    source: ImageSource<Bitmap>,
+    scope: CoroutineScope,
+    most: Long = 256L shl 20,
 ): ImageLoader<Bitmap> {
     val memory = ActivityManager.MemoryInfo()
     context.getSystemService(ActivityManager::class.java).getMemoryInfo(memory)
     val limit = (memory.totalMem / 32).coerceIn(64L shl 20, most)
-    return ImageLoader(scope, ThumbnailSource(library, PhoneImages(context, library.phone)), limit) {
-        it.allocationByteCount
-    }
+    return ImageLoader(scope, source, limit) { it.allocationByteCount }
 }
 
 private class ThumbnailSource(
@@ -114,6 +121,19 @@ internal suspend fun decode(
         } catch (_: IOException) {
             // A damaged file would be damaged the next time as well.
             file.delete()
+            null
+        }
+    }
+
+/** The same of one that is in memory alone. */
+internal suspend fun decode(
+    image: ByteArray,
+    pixels: Int,
+): Bitmap? =
+    withContext(decoding) {
+        try {
+            decode(ImageDecoder.createSource(ByteBuffer.wrap(image)), pixels)
+        } catch (_: IOException) {
             null
         }
     }

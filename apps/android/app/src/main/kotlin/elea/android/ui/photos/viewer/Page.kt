@@ -184,8 +184,9 @@ private fun Plate(content: @Composable RowScope.() -> Unit) {
     }
 }
 
+/** Something to say in the middle of a page. */
 @Composable
-private fun Note(text: String) {
+internal fun Note(text: String) {
     Plate {
         Text(
             text,

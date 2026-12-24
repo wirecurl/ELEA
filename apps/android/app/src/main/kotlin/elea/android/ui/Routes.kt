@@ -128,6 +128,10 @@ data class NoticeTrashRoute(
     val notice: String,
 ) : Route
 
+/** What guests sent through links. */
+@Serializable
+data object GuestsRoute : Route
+
 @Serializable
 data object SettingsRoute : Route
 

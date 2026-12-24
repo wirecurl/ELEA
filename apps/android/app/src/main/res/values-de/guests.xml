@@ -1,0 +1,69 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="guests">Von Gästen</string>
+    <plurals name="guests_waiting_count">
+        <item quantity="one">%1$s wartet auf dich</item>
+        <item quantity="other">%1$s warten auf dich</item>
+    </plurals>
+    <string name="guests_waiting">Offen</string>
+    <string name="guests_refused">Abgelehnt</string>
+    <string name="guests_note">Nur du siehst das hier. Was offen bleibt, wird am angegebenen Tag gelöscht.</string>
+    <string name="guests_refused_note">Was du abgelehnt hast, kannst du zurückholen, bis seine Tage abgelaufen sind.</string>
+    <string name="guests_empty_title">Nichts wartet auf dich</string>
+    <string name="guests_empty_text">Was Gäste über einen Link zu einem deiner Alben hinzufügen, erscheint hier, und nur du siehst es.</string>
+    <string name="guests_disabled">Gäste können auf diesem Server keine Fotos hinzufügen. Jemand aus der Verwaltung kann es erlauben.</string>
+    <string name="guests_refused_empty_title">Nichts abgelehnt</string>
+    <string name="guests_refused_empty_text">Was du ablehnst, bleibt noch ein paar Tage hier, damit du es zurückholen kannst.</string>
+    <string name="guests_named">%1$s (Gast)</string>
+    <string name="guests_for_album">Für %1$s</string>
+    <string name="guests_album_gone">Das Album gibt es nicht mehr</string>
+    <string name="guests_through">über „%1$s“</string>
+    <string name="guests_deleted_on">Wird am %1$s gelöscht</string>
+    <string name="guests_pick_all">Alle auswählen: %1$s</string>
+    <string name="guests_pick">Auswählen</string>
+    <string name="guests_checking">Wird geprüft</string>
+    <string name="guests_unreadable">Nicht lesbar</string>
+    <string name="guests_duplicate">Hast du schon</string>
+    <string name="guests_similar">Du hast ein ähnliches</string>
+    <string name="guests_duplicate_trashed">Schon in deinem Papierkorb</string>
+    <string name="guests_similar_trashed">Ein ähnliches ist in deinem Papierkorb</string>
+    <string name="guests_accept">Übernehmen</string>
+    <string name="guests_refuse">Ablehnen</string>
+    <string name="guests_restore">Zurückholen</string>
+    <string name="guests_delete">Endgültig löschen</string>
+    <string name="guests_accept_checking">Wird noch geprüft. Gleich kannst du es übernehmen.</string>
+    <string name="guests_accept_unreadable">Der Server kann diese Datei nicht lesen, deshalb lässt sie sich nur ablehnen.</string>
+    <string name="guests_stay">Bleibt hier: %1$s</string>
+    <string name="guests_stay_checking">%1$s noch in Prüfung</string>
+    <string name="guests_stay_unreadable">%1$s nicht lesbar</string>
+    <string name="guests_video_later">Abspielen kannst du das Video, sobald du es übernimmst, oder jetzt im Browser.</string>
+    <plurals name="guests_accepted">
+        <item quantity="one">%1$s Objekt zu %2$s hinzugefügt</item>
+        <item quantity="other">%1$s Objekte zu %2$s hinzugefügt</item>
+    </plurals>
+    <plurals name="guests_accepted_library">
+        <item quantity="one">%1$s Objekt in deine Mediathek übernommen</item>
+        <item quantity="other">%1$s Objekte in deine Mediathek übernommen</item>
+    </plurals>
+    <plurals name="guests_refused_count">
+        <item quantity="one">%1$s Objekt abgelehnt</item>
+        <item quantity="other">%1$s Objekte abgelehnt</item>
+    </plurals>
+    <plurals name="guests_restored">
+        <item quantity="one">%1$s Objekt zurückgeholt</item>
+        <item quantity="other">%1$s Objekte zurückgeholt</item>
+    </plurals>
+    <plurals name="guests_deleted">
+        <item quantity="one">%1$s Objekt endgültig gelöscht</item>
+        <item quantity="other">%1$s Objekte endgültig gelöscht</item>
+    </plurals>
+    <plurals name="guests_delete_title">
+        <item quantity="one">%1$s Objekt endgültig löschen?</item>
+        <item quantity="other">%1$s Objekte endgültig löschen?</item>
+    </plurals>
+    <string name="guests_delete_text">Das lässt sich nicht rückgängig machen. Was der Gast geschickt hat, wird vom Server entfernt.</string>
+    <string name="guests_decided_before">Über einige davon war schon entschieden. Die Liste ist jetzt aktuell.</string>
+    <string name="guests_not_ready">Einige davon werden noch geprüft. Versuche es gleich noch einmal.</string>
+    <string name="guests_answer_lost">Die Antwort des Servers ging verloren. Hier steht jetzt, was er hat.</string>
+    <string name="guests_unreachable">Der Server ist nicht erreichbar. Ob es noch ankam, siehst du hier, sobald er wieder da ist.</string>
+</resources>

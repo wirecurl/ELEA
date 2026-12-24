@@ -54,6 +54,8 @@ import elea.android.ui.backup.LocalBackup
 import elea.android.ui.components.GlassGround
 import elea.android.ui.components.LocalTabBarHeight
 import elea.android.ui.components.TabItem
+import elea.android.ui.guests.GuestsPage
+import elea.android.ui.guests.rememberGuestDesk
 import elea.android.ui.household.ContributionRulesPage
 import elea.android.ui.household.NoticeTrashPage
 import elea.android.ui.household.NoticesPage
@@ -223,6 +225,7 @@ private fun SignedInApp(
     val albums = rememberAlbums(library)
     val search = rememberSearch(library)
     val faces = rememberFaces(library)
+    val guests = rememberGuestDesk(library)
     val invitations by rememberReceived(library)
     val unseen by rememberUnseen(library)
     var covered by remember { mutableStateOf(false) }
@@ -275,6 +278,7 @@ private fun SignedInApp(
                 composable<ContributionRulesRoute> { ContributionRulesPage(library, nav) }
                 composable<NoticesRoute> { NoticesPage(library, nav) }
                 composable<NoticeTrashRoute> { NoticeTrashPage(library, it.toRoute<NoticeTrashRoute>().notice, nav) }
+                composable<GuestsRoute> { GuestsPage(guests, library, nav::back) }
                 composable<SettingsRoute> { SettingsPage(app, account, nav) }
                 composable<BackupRoute> { BackupPage(app.backup, library, account, nav) }
                 composable<BackupSetupRoute> { BackupSetup(app.backup, nav) }
