@@ -407,6 +407,11 @@ impl TestServer {
         self.call(owner, reqwest::Method::PUT, &format!("albums/{album}/members/{}", user.id), Some(body));
     }
 
+    pub fn allow_downloads(&self, owner: &User, album: Uuid, allowed: bool) {
+        let body = json!({ "allowDownloads": allowed });
+        self.call(owner, reqwest::Method::PUT, &format!("albums/{album}/sharing"), Some(body));
+    }
+
     pub fn unshare_album(&self, owner: &User, album: Uuid, user: &User) {
         self.call(owner, reqwest::Method::DELETE, &format!("albums/{album}/members/{}", user.id), None);
     }

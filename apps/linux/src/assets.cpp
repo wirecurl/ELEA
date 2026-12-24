@@ -25,6 +25,7 @@ constexpr quint32 kShared = 1 << 5;
 constexpr quint32 kEdited = 1 << 6;
 constexpr quint32 kAlbumOnly = 1 << 7;
 constexpr quint32 kRemovable = 1 << 8;
+constexpr quint32 kSavable = 1 << 9;
 
 constexpr unsigned kDecoderThreads = 4;
 
@@ -360,6 +361,11 @@ bool Assets::isAlbumOnly(int index) const
 bool Assets::isRemovable(int index) const
 {
     return valid(index) && (m_assets[size_t(index)].flags & kRemovable);
+}
+
+bool Assets::isSavable(int index) const
+{
+    return valid(index) && (!isAlbumOnly(index) || (m_assets[size_t(index)].flags & kSavable));
 }
 
 bool Assets::isShared(int index) const

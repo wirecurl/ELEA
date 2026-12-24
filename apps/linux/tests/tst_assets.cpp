@@ -204,11 +204,15 @@ private slots:
     {
         Assets assets;
         assets.setRows(rows({row(1, at(2026, 1, 1), 1 << 8 | 1 << 9), row(2, at(2026, 1, 1), 1 << 7),
-                             row(3, at(2026, 1, 1), 1 << 7 | 1 << 8)}));
+                             row(3, at(2026, 1, 1), 1 << 7 | 1 << 8), row(4, at(2026, 1, 1), 1 << 7 | 1 << 9),
+                             row(5, at(2026, 1, 1))}));
         QVERIFY(!assets.isAlbumOnly(0) && assets.isRemovable(0));
         QVERIFY(assets.isAlbumOnly(1) && !assets.isRemovable(1));
         QVERIFY(assets.isAlbumOnly(2) && assets.isRemovable(2));
-        QVERIFY(!assets.isAlbumOnly(3) && !assets.isRemovable(-1));
+        QVERIFY(!assets.isAlbumOnly(5) && !assets.isRemovable(-1));
+        // What others added only where the album allows it; outside an album no row says anything about it.
+        QVERIFY(assets.isSavable(0) && !assets.isSavable(1) && !assets.isSavable(2) && assets.isSavable(3));
+        QVERIFY(assets.isSavable(4) && !assets.isSavable(5) && !assets.isSavable(-1));
     }
 
     void theKeysOfWhatOthersShowPassThroughScripts()

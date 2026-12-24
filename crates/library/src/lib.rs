@@ -874,6 +874,9 @@ impl Library {
     /// Saves the original file of an asset in `directory` under its original name, numbered when
     /// that name is taken, and returns where it went. Blocks; call it from a worker thread.
     pub fn export_original(&self, key: i64, directory: &Path) -> Result<PathBuf> {
+        if let Some(seen) = self.inner.store.seen_asset(key)? {
+            return self.export_seen(&seen, directory);
+        }
         let id = self.asset_id(key)?;
         let backend = self.backend()?;
         let exported = self.inner.runtime.block_on(async {
@@ -887,23 +890,16 @@ impl Library {
                     (name, Some((asset.id, asset.primary_resource_id)))
                 }
             };
-            let (path, file) = export::create_unique(directory, &export::file_name(&name, &id))?;
-            let written = async {
-                let download = match (&backend, resource) {
+            let download = async {
+                match (&backend, resource) {
                     (Backend::Elea(client), Some((asset, resource))) => {
-                        Download::Elea(client.original(asset, resource).await?)
+                        Ok(Download::Elea(client.original(asset, resource).await?))
                     }
-                    (Backend::Immich(client), _) => Download::Immich(client.original(&id).await?),
-                    (Backend::Elea(_), None) => return Err(Error::UnknownAsset),
-                };
-                export::write(download, file).await
-            }
-            .await;
-            if written.is_err() {
-                // No half-written file is left behind.
-                let _ = std::fs::remove_file(&path);
-            }
-            written.map(|()| path)
+                    (Backend::Immich(client), _) => Ok(Download::Immich(client.original(&id).await?)),
+                    (Backend::Elea(_), None) => Err(Error::UnknownAsset),
+                }
+            };
+            export::save(directory, &export::file_name(&name, &id), download).await
         });
         match &backend {
             Backend::Immich(_) => exported,

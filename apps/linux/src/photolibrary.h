@@ -147,6 +147,7 @@ public:
         AlbumForbidden,
         AlbumEntryForbidden,
         SmartAlbum,
+        DownloadsForbidden,
         Other
     };
     Q_ENUM(Problem)

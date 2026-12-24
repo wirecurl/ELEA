@@ -135,6 +135,8 @@ pub enum ErrorKind {
     AlbumEntryForbidden,
     /// The album fills itself.
     SmartAlbum,
+    /// The album does not allow downloads of what others added.
+    DownloadsForbidden,
     /// A capture time is from 1800 to tomorrow.
     ImplausibleTime,
     /// Some of the assets have no capture time to change.
@@ -198,6 +200,7 @@ impl Error {
                 Some(code::ALBUM_FORBIDDEN) => ErrorKind::AlbumForbidden,
                 Some(code::ALBUM_ENTRY_FORBIDDEN) => ErrorKind::AlbumEntryForbidden,
                 Some(code::SMART_ALBUM) => ErrorKind::SmartAlbum,
+                Some(code::DOWNLOADS_NOT_ALLOWED) => ErrorKind::DownloadsForbidden,
                 Some(code::INVALID_CAPTURE_TIME) => ErrorKind::ImplausibleTime,
                 Some(code::NO_CAPTURE_TIME) => ErrorKind::NoCaptureTime,
                 Some(code::SEARCH_DISABLED | code::SEARCH_NOT_READY | code::SEARCH_UNAVAILABLE) => {
@@ -317,6 +320,7 @@ mod tests {
         assert_eq!(api(403, code::ALBUM_FORBIDDEN).kind(), ErrorKind::AlbumForbidden);
         assert_eq!(api(403, code::ALBUM_ENTRY_FORBIDDEN).kind(), ErrorKind::AlbumEntryForbidden);
         assert_eq!(api(409, code::SMART_ALBUM).kind(), ErrorKind::SmartAlbum);
+        assert_eq!(api(403, code::DOWNLOADS_NOT_ALLOWED).kind(), ErrorKind::DownloadsForbidden);
         assert_eq!(api(409, code::SEARCH_DISABLED).kind(), ErrorKind::SearchUnavailable);
         assert_eq!(api(409, code::SEARCH_NOT_READY).kind(), ErrorKind::SearchUnavailable);
         // Not offline: the server is there, its model is not.

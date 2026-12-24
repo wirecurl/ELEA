@@ -97,7 +97,6 @@ fn shows_what_others_share_and_keeps_it_for_offline() {
     assert_eq!(library.live_video_url(key).expect("url"), None);
 
     // Every way to the file of an asset or to what the server knows of it goes by its id, which these do not have.
-    assert!(matches!(library.export_original(key, directory.path()), Err(Error::UnknownAsset)));
     assert!(matches!(library.details(key), Err(Error::UnknownAsset)));
     assert!(matches!(library.untouched(key), Err(Error::UnknownAsset)));
 
@@ -238,6 +237,29 @@ fn an_album_that_is_gone_refuses_what_is_added() {
     assert!(matches!(failed, Event::ChangeFailed(ErrorKind::AlbumGone, _)), "{failed:?}");
     wait_until(&events, || listed(&library, album).is_none());
     assert_eq!(library.timeline(&Scope::Library).expect("timeline").len(), 1);
+}
+
+#[test]
+fn saves_what_the_album_lets_go() {
+    let (server, anna, ben, album, photos) = sharing();
+    let (library, events, _directory, _secrets) = signed_in(&server, &anna, 0);
+    let key = opened(&library, &events, album, 2)[0].key;
+    let target = tempfile::tempdir().expect("temp dir");
+    let savable = |library: &Library| rows(library, album).iter().all(|row| row.flags & flags::SAVABLE != 0);
+
+    server.allow_downloads(&ben, album, false);
+    let refused = library.export_original(key, target.path()).expect_err("no downloads");
+    assert_eq!(refused.kind(), ErrorKind::DownloadsForbidden);
+    assert_eq!(walk(target.path()), Vec::<PathBuf>::new());
+    wait_until(&events, || !savable(&library));
+
+    server.allow_downloads(&ben, album, true);
+    wait_until(&events, || savable(&library));
+    let first = library.export_original(key, target.path()).expect("saved");
+    let second = library.export_original(key, target.path()).expect("saved again");
+    assert_eq!(first, target.path().join(format!("{}.jpg", photos[0])));
+    assert_ne!(first, second);
+    assert_eq!(std::fs::read(first).expect("the first"), std::fs::read(second).expect("the second"));
 }
 
 #[test]

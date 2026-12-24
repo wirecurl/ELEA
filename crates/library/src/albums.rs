@@ -4,17 +4,20 @@
 
 use elea_editing::Image;
 use std::collections::HashMap;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use reqwest::header::CONTENT_DISPOSITION;
 use tokio::sync::Notify;
 use uuid::Uuid;
 
-use crate::backend::{Backend, elea_id};
+use crate::backend::{Backend, Download, elea_id};
 use crate::changes::{AlbumUndo, Change};
 use crate::edits::{Source, bound};
 use crate::elea::{self, code};
 use crate::error::{Error, Result};
+use crate::export;
 use crate::media::{self, MediaKind};
 use crate::model::{AlbumChanged, AlbumEntry, AlbumOrder, ImageSize, Rendition};
 use crate::stay::Stay;
@@ -174,6 +177,22 @@ impl Library {
             bytes
         };
         Ok(Rendition { image: media::decode(&bytes, bound(size))?, version })
+    }
+
+    /// Saves the file of an asset the user sees through an album alone, which has to allow that.
+    pub(crate) fn export_seen(&self, seen: &SeenAsset, directory: &Path) -> Result<PathBuf> {
+        let Backend::Elea(client) = self.backend()? else { return Err(Error::Unsupported) };
+        let (album, asset) = (elea_id(&seen.album)?, elea_id(&seen.id)?);
+        let exported = self.inner.runtime.block_on(async {
+            let response = client.album_original(album, asset).await?;
+            // What a hotel's sign-in page answers is not the file.
+            let Some(name) = response.headers().get(CONTENT_DISPOSITION).and_then(export::attachment_name) else {
+                return Err(elea::Error::Malformed("no file for a download".to_owned()).into());
+            };
+            let name = export::file_name(&name, &seen.id);
+            export::save(directory, &name, async { Ok(Download::Elea(response)) }).await
+        });
+        self.inner.noting(&client, exported)
     }
 
     pub(crate) fn seen_placeholder(asset: &SeenAsset) -> Option<Image> {

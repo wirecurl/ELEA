@@ -36,6 +36,7 @@ Item {
     property bool motionWanted: false
     // Somebody else shows it through the album, so it is in no library of the user.
     readonly property bool albumOnly: shown.count > 0 && shown.isAlbumOnly(shownIndex)
+    readonly property bool savable: shown.count > 0 && shown.isSavable(shownIndex)
     // Shown instead when the photo leaves, such as to the trash: the next or the previous of its stack, then of the
     // timeline. Untyped: QML has no list of 64-bit keys.
     property var successors: []

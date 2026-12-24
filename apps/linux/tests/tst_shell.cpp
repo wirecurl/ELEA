@@ -231,6 +231,14 @@ private slots:
         QVERIFY(QMetaObject::invokeMethod(viewer, "step", QVariant(1)));
         for (const QString &name : {u"favoriteButton"_s, u"trashButton"_s, u"exportButton"_s})
             QVERIFY2(!offers(name), qPrintable(name));
+        QTest::keyClick(&window, Qt::Key_E, Qt::ControlModifier | Qt::ShiftModifier);
+        const QString why = PhotoLibrary::describe(PhotoLibrary::Problem::DownloadsForbidden);
+        QTRY_VERIFY(std::ranges::any_of(shell->findChildren<QQuickItem *>(), [&why](const QQuickItem *item) {
+            return item->isVisible() && item->property("text") == why;
+        }));
+        QVERIFY(QMetaObject::invokeMethod(viewer, "step", QVariant(1)));
+        QTRY_VERIFY(offers(u"exportButton"_s));
+        QVERIFY(!offers(u"favoriteButton"_s) && !offers(u"trashButton"_s));
 
         // As much as all of the picked ones allow.
         QVERIFY(QMetaObject::invokeMethod(viewer, "close"));

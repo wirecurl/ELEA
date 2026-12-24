@@ -4,6 +4,8 @@ use std::fs::{File, OpenOptions};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
+use reqwest::header::HeaderValue;
+
 use crate::backend::Download;
 use crate::error::Result;
 
@@ -28,7 +30,7 @@ fn numbered(name: &str, n: u32) -> String {
 }
 
 /// Creates a new file for `name` in `directory`, numbering the name while one exists.
-pub(crate) fn create_unique(directory: &Path, name: &str) -> io::Result<(PathBuf, File)> {
+fn create_unique(directory: &Path, name: &str) -> io::Result<(PathBuf, File)> {
     for n in 1..10_000 {
         let path = directory.join(numbered(name, n));
         match OpenOptions::new().write(true).create_new(true).open(&path) {
@@ -40,8 +42,30 @@ pub(crate) fn create_unique(directory: &Path, name: &str) -> io::Result<(PathBuf
     Err(io::Error::new(io::ErrorKind::AlreadyExists, format!("too many files named {name}")))
 }
 
+/// The name of the file in a `Content-Disposition` header; `None` when the answer is no download.
+pub(crate) fn attachment_name(header: &HeaderValue) -> Option<String> {
+    let (kind, name) = header.to_str().ok()?.split_once("filename=")?;
+    kind.trim_start().starts_with("attachment").then(|| name.trim().trim_matches('"').to_owned())
+}
+
+/// Saves a download as a new file in `directory`, under `name` or that with a number, and returns where. It begins only
+/// once there is a file for it.
+pub(crate) async fn save(
+    directory: &Path,
+    name: &str,
+    download: impl Future<Output = Result<Download>>,
+) -> Result<PathBuf> {
+    let (path, file) = create_unique(directory, name)?;
+    let written = async { write(download.await?, file).await }.await;
+    if written.is_err() {
+        // No half-written file is left behind.
+        let _ = std::fs::remove_file(&path);
+    }
+    written.map(|()| path)
+}
+
 /// Writes the download into the file.
-pub(crate) async fn write(mut download: Download, mut file: File) -> Result<()> {
+async fn write(mut download: Download, mut file: File) -> Result<()> {
     while let Some(chunk) = download.chunk().await? {
         file.write_all(&chunk)?;
     }
@@ -62,6 +86,14 @@ mod tests {
         for unusable in ["", "..", "/", ".hidden"] {
             assert_eq!(file_name(unusable, id), id, "{unusable:?}");
         }
+    }
+
+    #[test]
+    fn takes_the_name_of_a_download_alone() {
+        let name = |header| attachment_name(&HeaderValue::from_static(header));
+        assert_eq!(name("attachment; filename=\"0b6c.jpg\"").as_deref(), Some("0b6c.jpg"));
+        assert_eq!(name("inline; filename=\"0b6c.jpg\""), None);
+        assert_eq!(name("attachment"), None);
     }
 
     #[test]

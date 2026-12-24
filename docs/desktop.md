@@ -226,8 +226,8 @@ with how many people they are shared, and that they are smart (see [Concept](con
   timeline, search, place, person or count finds it. Its key is from 2^52 on, above those of all assets and still exact
   as a number in QML.
 - **What the album alone leads to** shows when it was taken and who added it, never where or with what. The owner and who
-  added it can take it out; nothing else is offered. A photo that is in one of the user's libraries as well is an
-  ordinary one.
+  added it can take it out, and its original can be exported while the album allows downloads; nothing else is offered.
+  A photo that is in one of the user's libraries as well is an ordinary one.
 - **Undo** follows adding and taking out, for as long as the message shows. On Elea it names the commands, so what others
   added comes back as theirs; on Immich, which knows no undo, it is the opposite change.
 - **Once sharing ends,** the entries and all pictures fetched for them are deleted as soon as the app hears of it, also

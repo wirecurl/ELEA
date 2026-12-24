@@ -868,6 +868,7 @@ mod ffi {
         AlbumForbidden,
         AlbumEntryForbidden,
         SmartAlbum,
+        DownloadsForbidden,
         Other,
     }
 
@@ -3152,6 +3153,7 @@ fn error_kind(kind: elea_library::ErrorKind) -> ffi::ErrorKind {
         elea_library::ErrorKind::AlbumForbidden => ffi::ErrorKind::AlbumForbidden,
         elea_library::ErrorKind::AlbumEntryForbidden => ffi::ErrorKind::AlbumEntryForbidden,
         elea_library::ErrorKind::SmartAlbum => ffi::ErrorKind::SmartAlbum,
+        elea_library::ErrorKind::DownloadsForbidden => ffi::ErrorKind::DownloadsForbidden,
         elea_library::ErrorKind::Other => ffi::ErrorKind::Other,
     }
 }

@@ -81,6 +81,8 @@ public:
     Q_INVOKABLE bool isAlbumOnly(int index) const;
     // Whether the user may take it out of the album of the scope.
     Q_INVOKABLE bool isRemovable(int index) const;
+    // Whether its original may be saved: an album may keep what others added from being downloaded.
+    Q_INVOKABLE bool isSavable(int index) const;
     // Whether it is in the shared library of an Elea account.
     Q_INVOKABLE bool isShared(int index) const;
     // Photos in the stack the asset stands for; 0 when it stands for itself.

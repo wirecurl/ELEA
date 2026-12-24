@@ -75,6 +75,7 @@ pub(crate) mod code {
     pub const ALBUM_ENTRY_FORBIDDEN: &str = "album_entry_forbidden";
     pub const ALBUM_CHANGE_NOT_FOUND: &str = "album_change_not_found";
     pub const SMART_ALBUM: &str = "smart_album";
+    pub const DOWNLOADS_NOT_ALLOWED: &str = "downloads_not_allowed";
     pub const SEARCH_DISABLED: &str = "search_disabled";
     pub const SEARCH_NOT_READY: &str = "search_not_ready";
     pub const SEARCH_UNAVAILABLE: &str = "search_unavailable";
@@ -417,6 +418,11 @@ impl Client {
         let name = if preview { "preview" } else { "thumbnail" };
         let response = self.send(self.request(Method::GET, &format!("albums/{album}/assets/{id}/{name}"))).await?;
         Ok(response.bytes().await.map_err(Error::Network)?.to_vec())
+    }
+
+    /// The file of what the user sees through an album alone, as far as the album allows downloads.
+    pub async fn album_original(&self, album: Uuid, id: Uuid) -> Result<Response> {
+        self.send(self.request(Method::GET, &format!("albums/{album}/assets/{id}/original"))).await
     }
 
     /// The video an asset plays, in a form the player decodes: `codecs` lists them as the API names them. Answers

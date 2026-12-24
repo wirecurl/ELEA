@@ -261,6 +261,10 @@ LibraryPage {
     }
 
     function exportOriginal(key = Number(viewer.key)) {
+        if (viewer.active && !viewer.savable) {
+            root.told(Library.describeLive(Library.Problem.DownloadsForbidden), "")
+            return
+        }
         exportDialog.key = key
         exportDialog.open()
     }
@@ -1015,7 +1019,7 @@ LibraryPage {
             IconButton {
                 objectName: "exportButton"
                 height: 44
-                visible: !viewer.albumOnly
+                visible: viewer.savable
                 iconName: "export"
                 tip: qsTr("Export Original…")
                 enabled: exporter.status !== Exporter.Status.Exporting
@@ -1582,7 +1586,7 @@ LibraryPage {
             onChosen: shared => root.move(shared, photoMenu.target)
         }
         AppMenuItem {
-            visible: photoMenu.single && photoMenu.owned
+            visible: photoMenu.single && libraryAssets.isSavable(photoMenu.index)
             enabled: exporter.status !== Exporter.Status.Exporting
             text: qsTr("Export Original…")
             onTriggered: root.exportOriginal(photoMenu.target.keys[0])
@@ -1766,7 +1770,7 @@ LibraryPage {
     // As in the grid, the space bar opens and closes a photo; a video it plays and pauses.
     Shortcut { sequence: "Space"; enabled: root.takesKeys && viewer.active; onActivated: viewer.video ? viewer.togglePlayback() : viewer.close() }
     Shortcut { sequences: ["I", "Ctrl+I"]; enabled: root.takesKeys && viewer.active; onActivated: root.infoShown = !root.infoShown }
-    Shortcut { sequence: "Ctrl+Shift+E"; enabled: root.takesKeys && viewer.active && !viewer.albumOnly && exporter.status !== Exporter.Status.Exporting; onActivated: root.exportOriginal() }
+    Shortcut { sequence: "Ctrl+Shift+E"; enabled: root.takesKeys && viewer.active && exporter.status !== Exporter.Status.Exporting; onActivated: root.exportOriginal() }
     Shortcut { sequence: "Left"; enabled: root.takesKeys && viewer.active; onActivated: viewer.step(-1) }
     Shortcut { sequence: "Right"; enabled: root.takesKeys && viewer.active; onActivated: viewer.step(1) }
     // Through the photos of a stack, the earliest at the top.

@@ -193,6 +193,8 @@ PhotoLibrary::Problem toProblem(elea::bridge::ErrorKind kind)
         return PhotoLibrary::Problem::AlbumEntryForbidden;
     case ErrorKind::SmartAlbum:
         return PhotoLibrary::Problem::SmartAlbum;
+    case ErrorKind::DownloadsForbidden:
+        return PhotoLibrary::Problem::DownloadsForbidden;
     case ErrorKind::Other:
         break;
     }
@@ -1131,6 +1133,8 @@ QString PhotoLibrary::describe(Problem problem)
         return tr("Only the album’s owner and whoever added a photo can take it out.");
     case Problem::SmartAlbum:
         return tr("A smart album fills itself; nothing can be added to it or taken out by hand.");
+    case Problem::DownloadsForbidden:
+        return tr("This album doesn’t allow downloads of what others added.");
     case Problem::Other:
         break;
     }

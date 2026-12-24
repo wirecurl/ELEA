@@ -2601,6 +2601,10 @@
         <translation>Ein intelligentes Album füllt sich selbst; von Hand lässt sich nichts hinzufügen oder entfernen.</translation>
     </message>
     <message>
+        <source>This album doesn’t allow downloads of what others added.</source>
+        <translation>Dieses Album erlaubt keine Downloads von dem, was andere hinzugefügt haben.</translation>
+    </message>
+    <message>
         <source>Something went wrong.</source>
         <translation>Etwas ist schiefgelaufen.</translation>
     </message>
