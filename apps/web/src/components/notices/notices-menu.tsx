@@ -13,7 +13,7 @@ import { ScrollArea } from '@/components/ui/scroll-area'
 import { Skeleton } from '@/components/ui/skeleton'
 import { noticesQuery, thumbnailUrl } from '@/lib/api/endpoints'
 import type { AlbumNotice, AssetSummary, GuestNotice, TrashNotice } from '@/lib/api/schema.gen'
-import { useCommand } from '@/lib/commands/use-command'
+import { useBatchedCommand } from '@/lib/commands/use-batched-command'
 import { formatCount, formatDate, formatDateTime, formatList } from '@/lib/format'
 import { thumbhashUrl } from '@/lib/thumbhash'
 import { m } from '@/paraglide/messages'
@@ -178,15 +178,14 @@ function outcome(notice: TrashNotice): string | undefined {
 }
 
 function NoticeEntry({ notice, onLeave }: { notice: TrashNotice; onLeave: () => void }) {
-  const command = useCommand()
+  const command = useBatchedCommand()
   const inTrash = notice.assetIds.length
   const more = inTrash - notice.previews.length
   const result = outcome(notice)
-  const restore = () =>
-    command.mutate(
-      { type: 'restore', assetIds: notice.assetIds },
-      { onSuccess: () => toast.success(m.trash_restored({ count: inTrash, shown: formatCount(inTrash) })) },
-    )
+  const restore = async () => {
+    const { done } = await command.send(notice.assetIds, (assetIds) => ({ type: 'restore', assetIds }))
+    if (done.length > 0) toast.success(m.trash_restored({ count: done.length, shown: formatCount(done.length) }))
+  }
 
   return (
     <Entry
@@ -221,7 +220,7 @@ function NoticeEntry({ notice, onLeave }: { notice: TrashNotice; onLeave: () => 
       actions={
         inTrash > 0 && (
           <>
-            <Button size="sm" variant="outline" disabled={command.isPending} onClick={restore}>
+            <Button size="sm" variant="outline" disabled={command.pending} onClick={() => void restore()}>
               {m.trash_restore()}
             </Button>
             <Button

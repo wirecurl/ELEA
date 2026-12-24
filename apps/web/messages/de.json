@@ -2142,6 +2142,16 @@
       }
     }
   ],
+  "batch_gone": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "{shown} Objekt blieb, wie es war: Es ist nicht mehr da oder liegt im Papierkorb.",
+        "category=*": "{shown} Objekte blieben, wie sie waren: Sie sind nicht mehr da oder liegen im Papierkorb."
+      }
+    }
+  ],
   "album_trashed": [
     {
       "declarations": ["input count", "input shown", "local category = count: plural"],

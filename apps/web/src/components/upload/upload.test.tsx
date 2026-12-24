@@ -5,7 +5,7 @@ import { formatBytes } from '@/lib/format'
 import { uploads } from '@/lib/upload'
 import { m } from '@/paraglide/messages'
 import { albumOf } from '@/test/albums'
-import { applied, commandOf, commandsIn, json, mockApi } from '@/test/api'
+import { apiError, applied, commandOf, commandsIn, json, mockApi } from '@/test/api'
 import { me, renderApp, shellApi } from '@/test/app'
 import { personal, withLayoutWidth } from '@/test/timeline'
 
@@ -352,7 +352,7 @@ describe('uploading from the Photos page', () => {
       'POST /api/commands': (call) => {
         const command = commandOf(call).command
         return 'assetIds' in command && command.assetIds.includes('X')
-          ? json(409, { error: 'asset_trashed', message: 'in the trash', assetIds: ['X'] })
+          ? apiError(409, 'asset_trashed', ['X'])
           : applied(call)
       },
     })

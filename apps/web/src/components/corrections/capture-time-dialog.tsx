@@ -157,7 +157,7 @@ function CaptureTimeForm({ assets, pending, onSend }: { assets: readonly Dated[]
     void onSend(
       affected.map((asset) => asset.id),
       (assetIds) => captureCommand(change, assetIds),
-      m.correct_time_done({ count: affected.length, shown: formatCount(affected.length) }),
+      (count) => m.correct_time_done({ count, shown: formatCount(count) }),
     )
   }
   const undated = assets.length - dated.length

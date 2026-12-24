@@ -228,6 +228,27 @@ describe('selection', () => {
     })
   })
 
+  it('moves the others when one is gone, and says so', async () => {
+    const calls = gridApi({
+      'POST /api/assets/move': ({ body }) =>
+        JSON.stringify(body).includes('"c"') ? apiError(404, 'assets_not_found', ['c']) : empty(),
+    })
+    const { user } = renderApp('/')
+    await ready()
+    await user.click(circle('c'))
+    await user.click(tile('b'))
+    await openMove(user)
+    fireEvent.click(await screen.findByRole('menuitem', { name: m.move_to_shared() }))
+
+    expect(await screen.findByText(m.move_done_shared({ count: 1, shown: '1' }))).toBeTruthy()
+    expect(screen.getByText(m.batch_gone({ count: 1, shown: '1' }))).toBeTruthy()
+    const moves = calls.filter((call) => call.path === '/api/assets/move')
+    expect(moves.map(({ body }) => body)).toEqual([
+      { assetIds: ['c', 'b'], target: 'shared' },
+      { assetIds: ['b'], target: 'shared' },
+    ])
+  })
+
   it('moves personal assets into the shared library', async () => {
     const calls = gridApi({ 'POST /api/assets/move': () => empty() })
     const { user } = renderApp('/')

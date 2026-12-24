@@ -17,6 +17,7 @@ describe('sendInBatches', () => {
       answers: ['id-0', `id-${MAX_COMMAND_ASSETS}`, `id-${MAX_COMMAND_ASSETS * 2}`],
       failed: [],
       leftOut: [],
+      gone: [],
     })
     expect(send.mock.calls.map(([batch]) => batch.length)).toEqual([MAX_COMMAND_ASSETS, MAX_COMMAND_ASSETS, 1])
   })
@@ -44,35 +45,48 @@ describe('sendInBatches', () => {
     expect(send).toHaveBeenCalledTimes(2)
   })
 
-  it('leaves assets in the trash out when asked, and sends the rest again', async () => {
+  it('leaves out what is gone or in the trash and sends the rest again', async () => {
     const send = vi.fn(async (batch: string[]) => {
+      const deleted = batch.filter((id) => id.startsWith('deleted'))
+      if (deleted.length > 0) throw new ApiError(404, 'assets_not_found', 'not there', deleted)
       const trashed = batch.filter((id) => id.startsWith('trashed'))
       if (trashed.length > 0) throw new ApiError(409, 'asset_trashed', 'in the trash', trashed)
     })
+    const all = ['a', 'trashed-1', 'b', 'deleted', 'trashed-2']
 
-    expect(await sendInBatches(['a', 'trashed-1', 'b', 'trashed-2'], send, { leaveOut: 'asset_trashed' })).toEqual({
+    expect(await sendInBatches(all, send)).toEqual({
       done: ['a', 'b'],
       answers: [undefined],
       failed: [],
-      leftOut: ['trashed-1', 'trashed-2'],
+      leftOut: [],
+      gone: ['deleted', 'trashed-1', 'trashed-2'],
     })
-    expect(send.mock.calls).toEqual([[['a', 'trashed-1', 'b', 'trashed-2']], [['a', 'b']]])
+    expect(send.mock.calls).toEqual([[all], [['a', 'trashed-1', 'b', 'trashed-2']], [['a', 'b']]])
+    expect(await sendInBatches(all, send, { leaveOut: 'asset_trashed' })).toMatchObject({
+      done: ['a', 'b'],
+      leftOut: ['trashed-1', 'trashed-2'],
+      gone: ['deleted'],
+    })
   })
 
-  it('fails a batch of assets that are all in the trash or refused for another reason', async () => {
-    const refusal = new ApiError(409, 'asset_trashed', 'in the trash', ['a'])
-    expect(await sendInBatches(['a'], async () => Promise.reject(refusal), { leaveOut: 'asset_trashed' })).toEqual({
-      done: [],
-      answers: [],
-      failed: [],
-      leftOut: ['a'],
-    })
-    expect(await sendInBatches(['a', 'b'], async () => Promise.reject(refusal))).toEqual({
-      done: [],
-      answers: [],
-      failed: ['a', 'b'],
-      leftOut: [],
-    })
+  it('goes on to the next batch when all of one is gone', async () => {
+    const send = async (batch: string[]) => {
+      if (batch.includes('id-0')) throw new ApiError(404, 'assets_not_found', 'not there', batch)
+    }
+
+    expect(await sendInBatches(ids(3), send, { size: 2 })).toMatchObject({ done: ['id-2'], gone: ['id-0', 'id-1'] })
+  })
+
+  it('fails a batch that is refused for another reason, or for assets it does not hold', async () => {
+    for (const error of [
+      new ApiError(403, 'move_forbidden', 'not yours', ['a']),
+      new ApiError(409, 'asset_trashed', 'in the trash'),
+      new ApiError(404, 'assets_not_found', 'not there', ['c']),
+    ]) {
+      const send = vi.fn(async () => Promise.reject(error))
+      expect(await sendInBatches(['a', 'b'], send)).toMatchObject({ done: [], failed: ['a', 'b'], gone: [] })
+      expect(send).toHaveBeenCalledOnce()
+    }
   })
 
   it('says after each batch, however it went, of how many ids there is an answer', async () => {
@@ -92,7 +106,7 @@ describe('sendInBatches', () => {
   it('sends nothing for no ids', async () => {
     const send = vi.fn(async () => undefined)
 
-    expect(await sendInBatches([], send)).toEqual({ done: [], answers: [], failed: [], leftOut: [] })
+    expect(await sendInBatches([], send)).toEqual({ done: [], answers: [], failed: [], leftOut: [], gone: [] })
     expect(send).not.toHaveBeenCalled()
   })
 })

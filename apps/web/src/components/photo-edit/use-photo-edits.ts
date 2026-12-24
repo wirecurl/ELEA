@@ -36,7 +36,7 @@ export function usePhotoEdits() {
       correct(
         ids,
         (assetIds) => ({ type: 'turnPhotos', assetIds, quarterTurns }),
-        m.edit_turned({ count: ids.length, shown: formatCount(ids.length) }),
+        (count) => m.edit_turned({ count, shown: formatCount(count) }),
       ),
     /** Lays a look or preset on photos, on each in the place of the one it has. */
     style: (

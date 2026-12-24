@@ -15,7 +15,9 @@ export const json = (status: number, body: unknown) =>
 
 export const empty = (status = 204) => new Response(null, { status })
 
-export const apiError = (status: number, error: string) => json(status, { error, message: `test: ${error}` })
+/** A refusal, about `assetIds` when it is about some of the assets asked for. */
+export const apiError = (status: number, error: string, assetIds?: readonly string[]) =>
+  json(status, { error, message: `test: ${error}`, assetIds })
 
 let unanswered: string[] = []
 

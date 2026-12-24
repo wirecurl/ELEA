@@ -15,8 +15,7 @@ import { useAccess } from '@/hooks/use-access'
 import { assetQuery, moveAssets } from '@/lib/api/endpoints'
 import type { Album, LibraryKind } from '@/lib/api/schema.gen'
 import type { Dated } from '@/lib/capture-time'
-import { sendInBatches } from '@/lib/commands/batches'
-import { reportPartial, useBatchedCommand } from '@/lib/commands/use-batched-command'
+import { sendAndReport, useBatchedCommand } from '@/lib/commands/use-batched-command'
 import { useCopiedColour } from '@/lib/copied-colour'
 import { formatCount } from '@/lib/format'
 import { type MoveBlock, moveBlock } from '@/lib/permissions'
@@ -112,14 +111,7 @@ export function useAssetActions({
   const move = useMutation({
     mutationFn: async (target: LibraryKind) => {
       const assetIds = idsOf(await expand(assets))
-      const result = await sendInBatches(assetIds, (batch) =>
-        moveAssets({ assetIds: batch, target }).catch((error: unknown) => {
-          toastError(error)
-          throw error
-        }),
-      )
-      reportPartial(result)
-      return result
+      return sendAndReport(assetIds, (batch) => moveAssets({ assetIds: batch, target }))
     },
     onSuccess: ({ done, failed }, target) => {
       const moved = done.length

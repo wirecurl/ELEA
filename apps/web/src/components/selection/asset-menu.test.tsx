@@ -331,7 +331,7 @@ describe('dragging tiles onto an album', () => {
       'POST /api/commands': (call) => {
         const command = commandOf(call).command
         return 'assetIds' in command && command.assetIds.includes('a')
-          ? json(409, { error: 'asset_trashed', message: 'in the trash', assetIds: ['a'] })
+          ? apiError(409, 'asset_trashed', ['a'])
           : applied(call)
       },
     })

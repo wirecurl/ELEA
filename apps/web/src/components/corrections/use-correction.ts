@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { toast } from 'sonner'
 
+import { isTransient } from '@/lib/api/client'
 import type { Command, CommandResult } from '@/lib/api/schema.gen'
 import type { BatchOptions } from '@/lib/commands/batches'
 import { useBatchedCommand } from '@/lib/commands/use-batched-command'
@@ -15,8 +16,8 @@ export interface CorrectOptions extends BatchOptions {
 }
 
 /**
- * Sends what `make` builds for the ids, says `message`, which may count the assets, once it is done, and answers
- * whether anything changed.
+ * Sends what `make` builds for the ids, says `message` once it is done, which may count the assets it went to, and
+ * answers whether anything changed.
  */
 export type Correct = (
   ids: readonly string[],
@@ -41,13 +42,19 @@ export function useUndoable(
   const [following, setFollowing] = useState(false)
 
   const undo = async (ids: readonly string[], changes: readonly CommandResult[]) => {
-    try {
-      for (const { id } of changes) await mutateAsync(undoing(id))
-      toast.success(m.correction_undone())
-      await follow?.(ids)
-    } catch {
-      // The command has shown why.
+    let undone = false
+    for (const { id } of changes) {
+      try {
+        await mutateAsync(undoing(id))
+        undone = true
+      } catch (error) {
+        // The command has shown why. One that has nothing left to undo does not keep the others back.
+        if (isTransient(error)) break
+      }
     }
+    if (!undone) return
+    toast.success(m.correction_undone())
+    await follow?.(ids)
   }
 
   return {

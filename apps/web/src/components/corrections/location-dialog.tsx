@@ -97,7 +97,6 @@ function LocationForm({
 }) {
   const [pin, setPin] = useState<{ at: Coordinates; place?: Place }>()
   const [found, setFound] = useState<Coordinates>()
-  const count = { count: ids.length, shown: formatCount(ids.length) }
 
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
@@ -106,7 +105,7 @@ function LocationForm({
     void onSend(
       ids,
       (assetIds) => ({ type: 'setLocation', assetIds, latitude, longitude }),
-      m.correct_location_done(count),
+      (count) => m.correct_location_done({ count, shown: formatCount(count) }),
     )
   }
   const correction = asset?.locationCorrection
@@ -169,7 +168,7 @@ function LocationForm({
                 void onSend(
                   ids,
                   (assetIds) => ({ type: 'removeLocation', assetIds }),
-                  m.correct_location_removed(count),
+                  (count) => m.correct_location_removed({ count, shown: formatCount(count) }),
                 )
               }
             >

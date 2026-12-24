@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { AlbumNotice, Alert, AlertSubject, GuestNotice, NoticePage, TrashNotice } from '@/lib/api/schema.gen'
 import { formatDate } from '@/lib/format'
 import { m } from '@/paraglide/messages'
-import { type ApiCall, applied, commandsIn, empty, json, mockApi } from '@/test/api'
+import { type ApiCall, apiError, applied, commandsIn, empty, json, mockApi } from '@/test/api'
 import { me, noGuests, renderApp, shellApi } from '@/test/app'
 import { FakeEventSource } from '@/test/event-source'
 import { ben, entry, personal, shared, summary } from '@/test/timeline'
@@ -247,6 +247,21 @@ describe('notices', () => {
     expect(await screen.findByText(m.trash_restored({ count: 3, shown: '3' }))).toBeTruthy()
     expect(commandsIn(calls)).toEqual([{ type: 'restore', assetIds: ['a1', 'a2', 'a3'] }])
     await waitFor(() => expect(calls.filter((call) => `${call.method} ${call.path}` === NOTICES)).toHaveLength(2))
+  })
+
+  it('restores the others when one of them was deleted meanwhile', async () => {
+    const calls = noticesApi(() => json(200, page([notice('n1')], 1)), {
+      'POST /api/commands': (call) =>
+        JSON.stringify(call.body).includes('"a2"') ? apiError(404, 'assets_not_found', ['a2']) : applied(call),
+    })
+    const { user } = renderApp('/trash')
+    const menu = await openMenu(user)
+
+    await user.click(within(menu).getByRole('button', { name: m.trash_restore() }))
+
+    expect(await screen.findByText(m.trash_restored({ count: 2, shown: '2' }))).toBeTruthy()
+    expect(screen.getByText(m.batch_gone({ count: 1, shown: '1' }))).toBeTruthy()
+    expect(commandsIn(calls)[1]).toEqual({ type: 'restore', assetIds: ['a1', 'a3'] })
   })
 
   it('leads to the part of the trash the notice is about and back to all of it', async () => {

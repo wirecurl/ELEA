@@ -8,31 +8,64 @@ import { formatCount } from '@/lib/format'
 import { toastError } from '@/lib/toast-error'
 import { m } from '@/paraglide/messages'
 
-import { type BatchOptions, type BatchResult, sendInBatches } from './batches'
+import { type BatchOptions, type BatchResult, isGone, sendInBatches } from './batches'
 import { applyOptimistic, invalidateAfter } from './cache'
 import { sendCommand } from './send'
 
 /** Of the mutations that send a batch. While one runs, the rest of the change is still to come. */
 export const BATCH_KEY = ['batch']
 
-/** Says how many assets a change left alone when only some of its batches went through. */
-export function reportPartial({ done, failed }: Pick<BatchResult, 'done' | 'failed'>) {
-  if (failed.length === 0 || done.length === 0) return
-  toast.error(
-    m.batch_failed({
-      count: failed.length,
-      failed: formatCount(failed.length),
-      total: formatCount(done.length + failed.length),
-      done: formatCount(done.length),
-    }),
+interface ReportOptions extends BatchOptions {
+  /** Whether the change is to take the assets away, so it is as good as done for those that no longer exist. */
+  removes?: boolean
+}
+
+/**
+ * Like {@link sendInBatches}, and says by toasts why a batch was refused, how many assets were left alone when only some
+ * batches went through, and how many are gone. Only of what `leaveOut` leaves out there is no toast.
+ */
+export async function sendAndReport<Answer>(
+  ids: readonly string[],
+  send: (batch: string[]) => Promise<Answer>,
+  { removes = false, ...options }: ReportOptions = {},
+): Promise<BatchResult<Answer>> {
+  let refusal: unknown
+  const result = await sendInBatches(
+    ids,
+    (batch) =>
+      send(batch).catch((error: unknown) => {
+        if (options.leaveOut !== undefined && isApiError(error, options.leaveOut)) throw error
+        if (isGone(error) && batch.some((id) => error.assetIds.includes(id))) refusal = error
+        else toastError(error)
+        throw error
+      }),
+    options,
   )
+  if (removes) result.done.push(...result.gone.splice(0))
+  const { done, failed, gone } = result
+  if (done.length === 0) {
+    if (gone.length > 0) toastError(refusal)
+    return result
+  }
+  if (failed.length > 0) {
+    toast.error(
+      m.batch_failed({
+        count: failed.length,
+        failed: formatCount(failed.length),
+        total: formatCount(done.length + failed.length),
+        done: formatCount(done.length),
+      }),
+    )
+  }
+  if (gone.length > 0) toast.warning(m.batch_gone({ count: gone.length, shown: formatCount(gone.length) }))
+  return result
 }
 
 /**
  * Sends a command for any number of assets, in batches the server takes. A refused batch shows as a toast, as with
- * `useCommand`, and the later ones still go; when only some went through, another toast says how many did not. Of assets
- * that `leaveOut` leaves out there is no toast; the caller says what became of them. What can show at once does so for
- * all assets together, and what the batches changed is fetched again after the last one.
+ * `useCommand`, and the later ones still go, see {@link sendAndReport}. Of assets that `leaveOut` leaves out there is no
+ * toast; the caller says what became of them. What can show at once does so for all assets together, and what the batches
+ * changed is fetched again after the last one.
  */
 export function useBatchedCommand() {
   const queryClient = useQueryClient()
@@ -44,23 +77,20 @@ export function useBatchedCommand() {
     make: (assetIds: string[]) => Command,
     options: BatchOptions = {},
   ): Promise<BatchResult<CommandResult>> => {
-    const { leaveOut } = options
     const sent: Command[] = []
     const sendBatch = (batch: string[]) => {
       const command = make(batch)
       sent.push(command)
-      return mutateAsync(command).catch((error: unknown) => {
-        if (leaveOut === undefined || !isApiError(error, leaveOut)) toastError(error)
-        throw error
-      })
+      return mutateAsync(command)
     }
     setRunning((count) => count + 1)
     try {
-      const rollback = await applyOptimistic(queryClient, make([...ids]))
-      const result = await sendInBatches(ids, sendBatch, options)
+      const whole = make([...ids])
+      const removes = whole.type === 'trash' || whole.type === 'deletePermanently'
+      const rollback = await applyOptimistic(queryClient, whole)
+      const result = await sendAndReport(ids, sendBatch, { ...options, removes })
       if (result.done.length === 0) rollback()
       await invalidateAfter(queryClient, ...sent)
-      reportPartial(result)
       return result
     } finally {
       setRunning((count) => count - 1)
