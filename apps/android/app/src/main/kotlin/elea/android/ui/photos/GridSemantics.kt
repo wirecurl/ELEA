@@ -53,6 +53,7 @@ internal fun GridNodes(
     selection: Selection,
     labels: Labels,
     onOpen: (Long) -> Unit,
+    onMenu: ((MenuAt) -> Unit)?,
 ) {
     if (!accessibilityServiceRuns()) return
     val timeline = state.timeline ?: return
@@ -83,12 +84,15 @@ internal fun GridNodes(
                 val label = remember(timeline, index, labels) { labels.tile(timeline, index) }
                 val pick = stringResource(if (picked) R.string.tile_deselect else R.string.tile_select)
                 val open = stringResource(R.string.tile_open)
+                val more = stringResource(R.string.more_actions)
+                val place = {
+                    val stage = state.stage()
+                    if (stage == null || index >= stage.from.size) Rect.Zero else stage.rectOf(index)
+                }
                 Spacer(
                     Modifier
-                        .placedAt {
-                            val stage = state.stage()
-                            if (stage == null || index >= stage.from.size) Rect.Zero else stage.rectOf(index)
-                        }.clearAndSetSemantics {
+                        .placedAt(place)
+                        .clearAndSetSemantics {
                             contentDescription = label
                             selected = picked
                             onClick(if (selection.isEmpty) open else pick) {
@@ -98,6 +102,17 @@ internal fun GridNodes(
                             onLongClick(pick) {
                                 selection.toggle(key)
                                 true
+                            }
+                            // With others picked it is the bar that has them.
+                            if (onMenu != null && selection.isEmpty) {
+                                customActions =
+                                    listOf(
+                                        CustomAccessibilityAction(more) {
+                                            selection.toggle(key)
+                                            onMenu(MenuAt(key, place().center))
+                                            true
+                                        },
+                                    )
                             }
                         },
                 )

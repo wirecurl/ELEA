@@ -212,6 +212,7 @@ private fun Offer(
                         absent = { null },
                         marksShared = false,
                         onOpen = picks.selection::toggle,
+                        onMenu = null,
                         Modifier.fillMaxSize(),
                         covered.above(barHeight),
                         pageBarBottom(),

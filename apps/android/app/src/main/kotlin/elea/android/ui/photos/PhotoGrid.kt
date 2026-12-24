@@ -42,7 +42,8 @@ import kotlinx.coroutines.flow.collectLatest
  * The timeline's photos by month, from edge to edge; [contentPadding] is what floats over them, of which only
  * the [bar] is left at the top once they are scrolled. The [lead] stands above the newest ones and scrolls with them.
  * [absent] is the one that is out in the viewer.
- * [marksShared] tells those in the shared library from the user's own.
+ * [marksShared] tells those in the shared library from the user's own, and [onMenu] opens the menu of one where there is
+ * one.
  */
 @Composable
 internal fun PhotoGrid(
@@ -53,6 +54,7 @@ internal fun PhotoGrid(
     absent: () -> Long?,
     marksShared: Boolean,
     onOpen: (Long) -> Unit,
+    onMenu: ((MenuAt) -> Unit)?,
     modifier: Modifier = Modifier,
     contentPadding: PaddingValues = PaddingValues(),
     bar: Dp = 0.dp,
@@ -63,6 +65,7 @@ internal fun PhotoGrid(
     val haptics = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
     val open by rememberUpdatedState(onOpen)
+    val menu by rememberUpdatedState(onMenu)
     val measurer = rememberTextMeasurer(cacheSize = 0)
     val colours = MaterialTheme.colorScheme
     val typography = MaterialTheme.typography
@@ -70,7 +73,10 @@ internal fun PhotoGrid(
         remember(context, density, measurer, labels, colours, typography) {
             GridPainter(context, density, measurer, labels, colours, typography)
         }
-    val gestures = remember(state, selection, haptics) { TileGestures(scope, state, selection, haptics) { open(it) } }
+    val gestures =
+        remember(state, selection, haptics) {
+            TileGestures(scope, state, selection, haptics, { open(it) }, { menu?.invoke(it) })
+        }
     val overscroll = rememberOverscrollEffect()
 
     LaunchedEffect(state, images, density) { loadVisible(state, images, density) }
@@ -101,7 +107,7 @@ internal fun PhotoGrid(
                     with(painter) { draw(stage, timeline, images, selection, absent(), marksShared) }
                 },
         )
-        GridNodes(state, selection, labels, onOpen = { open(it) })
+        GridNodes(state, selection, labels, onOpen = { open(it) }, onMenu = onMenu)
     }
 }
 

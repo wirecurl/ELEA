@@ -333,33 +333,40 @@ private fun MoreActions(
     Box {
         BarButton(R.drawable.lucide_ellipsis_vertical, stringResource(R.string.more_actions)) { open = true }
         DropdownMenu(open, onDismissRequest = { open = false }) {
-            offers.forEach { (action, obstacle) ->
-                DropdownMenuItem(
-                    text = {
-                        Column {
-                            Text(stringResource(action.label))
-                            // Readable, unlike the rest of an item that is off.
-                            obstacle?.let {
-                                Text(
-                                    stringResource(it),
-                                    Modifier.widthIn(max = 260.dp),
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    style = MaterialTheme.typography.bodySmall,
-                                )
-                            }
-                        }
-                    },
-                    enabled = obstacle == null,
-                    leadingIcon = { EleaIcon(action.icon, null, size = 20.dp) },
-                    onClick = {
-                        open = false
-                        onAction(action)
-                    },
-                )
+            offers.forEach { offer ->
+                OfferItem(offer) {
+                    open = false
+                    onAction(offer.action)
+                }
             }
         }
     }
 }
+
+/** An [offer] in a menu; one with an obstacle is off and says why. */
+@Composable
+internal fun OfferItem(
+    offer: Offer,
+    onClick: () -> Unit,
+) = DropdownMenuItem(
+    text = {
+        Column {
+            Text(stringResource(offer.action.label))
+            // Readable, unlike the rest of an item that is off.
+            offer.obstacle?.let {
+                Text(
+                    stringResource(it),
+                    Modifier.widthIn(max = 260.dp),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+        }
+    },
+    enabled = offer.obstacle == null,
+    leadingIcon = { EleaIcon(offer.action.icon, null, size = 20.dp) },
+    onClick = onClick,
+)
 
 @Composable
 internal fun TrashDialog(

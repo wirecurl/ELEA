@@ -38,6 +38,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -438,6 +439,18 @@ internal fun PhotosPage(
     }
     LaunchedEffect(photos, status.problem) { if (status.problem == null) photos.images.retry() }
 
+    var menu by remember { mutableStateOf<MenuAt?>(null) }
+    val open = { key: Long, edits: Boolean ->
+        val timeline = grid.timeline
+        val index = timeline?.indexOf(key) ?: -1
+        if (timeline != null && index >= 0) {
+            scope.launch {
+                state.viewer.open(timeline, index)
+                if (edits) state.viewer.edit()
+            }
+        }
+    }
+
     Box(Modifier.fillMaxSize()) {
         Page(
             title,
@@ -451,11 +464,19 @@ internal fun PhotosPage(
             inView = rememberMonthsInView(grid, labels),
             header = header,
         ) { covered ->
-            Timeline(photos, state, status, labels, covered.withRoomForBar(), lead, instead, notice, onRefresh) { key ->
-                val timeline = grid.timeline
-                val index = timeline?.indexOf(key) ?: -1
-                if (timeline != null && index >= 0) scope.launch { state.viewer.open(timeline, index) }
-            }
+            Timeline(
+                photos,
+                state,
+                status,
+                labels,
+                covered.withRoomForBar(),
+                lead,
+                instead,
+                notice,
+                onRefresh,
+                onOpen = { open(it, false) },
+                onMenu = { menu = it },
+            )
         }
         // All of them are in [shown].
         val act = { action: Action, keys: LongArray, shown: Timeline ->
@@ -516,7 +537,15 @@ internal fun PhotosPage(
                 }
             }
         }
-        Selected(state, photos, isMember, labels) { action, keys, shown ->
+        Selected(
+            state,
+            photos,
+            isMember,
+            labels,
+            menu,
+            onCloseMenu = { menu = null },
+            onOpen = open,
+        ) { action, keys, shown ->
             if (action.takesStacks) {
                 scope.launch { photos.withStacks(keys).let { all -> act(action, LongArray(all.size, all::key), all) } }
             } else {
@@ -627,6 +656,7 @@ private fun Timeline(
     notice: Notice?,
     onRefresh: suspend () -> Unit,
     onOpen: (Long) -> Unit,
+    onMenu: (MenuAt) -> Unit,
 ) {
     val grid = state.grid
     val library = photos.library
@@ -646,6 +676,7 @@ private fun Timeline(
                     absent = { state.viewer.entry },
                     photos.marksShared,
                     onOpen,
+                    onMenu,
                     Modifier.fillMaxSize(),
                     contentPadding,
                     pageBarBottom(),
@@ -695,6 +726,32 @@ internal fun Refreshing(
     ) { content() }
 }
 
+/** The [menu] of the one photo that is [picked]. */
+@Composable
+private fun MenuOfPicked(
+    menu: MenuAt?,
+    picked: Picked?,
+    library: Library,
+    offers: List<Offer>,
+    onOpen: (Long, Boolean) -> Unit,
+    onAction: (Action) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    // The timeline does not say whether a photo is edited.
+    val asset by remember(library, menu) { menu?.let { library.asset(it.key) } ?: flowOf(null) }.collectAsState(null)
+    PhotoMenu(
+        menu,
+        menuOf(
+            offers,
+            isVideo = picked != null && picked.videos > 0,
+            isEdited = asset?.takeIf { it.key == menu?.key }?.edit != null,
+        ),
+        onOpen = { menu?.let { onOpen(it.key, false) } },
+        onAction = { if (it == Action.EDIT) menu?.let { photo -> onOpen(photo.key, true) } else onAction(it) },
+        onDismiss,
+    )
+}
+
 /** After which the photos stay picked: what may not come to pass, and turning, which is done until it is right. */
 private val KeepsPicked =
     setOf(
@@ -708,13 +765,17 @@ private val KeepsPicked =
         Action.TURN_RIGHT,
     )
 
-/** The bar for picked photos, and the question before they go to the trash. */
+/** The bar for picked photos, the [menu] of the first one, and the question before they go to the trash. */
 @Composable
 private fun BoxScope.Selected(
     state: PhotosState,
     photos: PhotoSource,
     isMember: Boolean,
     labels: Labels,
+    menu: MenuAt?,
+    onCloseMenu: () -> Unit,
+    /** Opens the photo with a key, to edit it if so. */
+    onOpen: (Long, Boolean) -> Unit,
     onAction: (Action, LongArray, Timeline) -> Unit,
 ) {
     val selection = state.selection
@@ -727,10 +788,29 @@ private fun BoxScope.Selected(
         if (action !in KeepsPicked) selection.clear()
     }
 
+    val offersOf = { shown: Picked ->
+        actionsFor(photos.view, shown, isMember, ofPerson = photos.person != null, takenOut = photos.takesOut)
+    }
+    val ask = { action: Action -> if (action == Action.TRASH) trashing = true else act(action) }
+
     BackHandler(enabled = picked != null) { selection.clear() }
     // Keeps its last text while it leaves.
     var last by remember { mutableStateOf(picked) }
     if (picked != null) last = picked
+    val asked = menu?.takeIf { it.key == keys.singleOrNull() }
+    LaunchedEffect(menu, asked) { if (asked == null) onCloseMenu() }
+    MenuOfPicked(
+        asked,
+        picked,
+        photos.library,
+        picked?.let(offersOf).orEmpty(),
+        onOpen = { key, edits ->
+            selection.clear()
+            onOpen(key, edits)
+        },
+        onAction = ask,
+        onDismiss = onCloseMenu,
+    )
     AnimatedVisibility(
         visible = picked != null,
         modifier =
@@ -746,17 +826,7 @@ private fun BoxScope.Selected(
             Column(Modifier, Arrangement.spacedBy(8.dp), Alignment.CenterHorizontally) {
                 val unsaved = shown.onlyOnPhone.takeIf { it > 0 }
                 Pill(unsaved?.let { labels.count(R.plurals.unsaved_picked, it) }, isLocal = true)
-                val offers =
-                    actionsFor(
-                        photos.view,
-                        shown,
-                        isMember,
-                        ofPerson = photos.person != null,
-                        takenOut = photos.takesOut,
-                    )
-                SelectionBar(shown, offers, labels, onClear = selection::clear, onAction = {
-                    if (it == Action.TRASH) trashing = true else act(it)
-                })
+                SelectionBar(shown, offersOf(shown), labels, onClear = selection::clear, onAction = ask)
             }
         }
     }

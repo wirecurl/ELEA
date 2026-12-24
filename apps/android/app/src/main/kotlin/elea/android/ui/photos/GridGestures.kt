@@ -57,8 +57,12 @@ internal class TileGestures(
     private val selection: Selection,
     private val haptics: HapticFeedback,
     private val onOpen: (Long) -> Unit,
+    private val onMenu: (MenuAt) -> Unit,
 ) {
-    /** Tapping opens a photo, or picks it once some are; a long press picks, and goes on to those it is dragged over. */
+    /**
+     * Tapping opens a photo, or picks it once some are; a long press picks, and goes on to those it is dragged over. The
+     * first one picked, without going on, also asks for its menu.
+     */
     suspend fun PointerInputScope.detect() {
         awaitEachGesture {
             // Consumed when it stops the grid from scrolling on.
@@ -118,6 +122,8 @@ internal class TileGestures(
         val timeline = state.timeline ?: return
         val index = state.tileAt(start) ?: return
         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+        var isAlone = selection.isEmpty
+        var lifted = false
         selection.beginSweep(timeline, index)
         val edge = EDGE.toPx()
         var point = start
@@ -127,14 +133,20 @@ internal class TileGestures(
                 val change = awaitPointerEvent().changes.firstOrNull { it.id == pointer } ?: break
                 if (change.isConsumed) break
                 change.consume()
-                if (!change.pressed) break
+                if (!change.pressed) {
+                    lifted = true
+                    break
+                }
                 point = change.position
                 sweepTo(point)
+                if (selection.keys.size != 1) isAlone = false
             }
         } finally {
             scrolling.cancel()
             selection.endSweep()
         }
+        val key = selection.keys.singleOrNull()
+        if (lifted && isAlone && key != null) onMenu(MenuAt(key, start))
     }
 
     private fun sweepTo(point: Offset) {
