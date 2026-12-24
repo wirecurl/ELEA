@@ -393,6 +393,12 @@ const MIGRATIONS: &[&str] = &[
     DELETE FROM resync_seen;
     UPDATE sync_state SET cursor = NULL, resyncing = 1;
 ",
+    r"
+    -- The settings of edits now hold the look or preset laid on the photo as style. The sync left it out until now, so the
+    -- next one brings everything again.
+    DELETE FROM resync_seen;
+    UPDATE sync_state SET cursor = NULL, resyncing = 1;
+",
 ];
 
 /// The key of the first asset of an empty store, which [`Store::clear`] moves on; null for any other, which gets the
@@ -1767,7 +1773,7 @@ mod tests {
 
     #[test]
     fn syncs_from_the_start_again_after_learning_more_of_the_assets() {
-        for version in [5_u8, 8, 9, 10, 11, 12, 13, 14, 15] {
+        for version in [5_u8, 8, 9, 10, 11, 12, 13, 14, 15, 16] {
             let directory = tempfile::tempdir().expect("temp dir");
             let path = directory.path().join("library.sqlite3");
             {

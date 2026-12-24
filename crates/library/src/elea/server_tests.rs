@@ -7,8 +7,8 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime};
 
 use elea_protocol::{
-    Adjustments, AlbumAssets, AlbumName, AssetSelection, AssetSummary, Command, CropArea, EditState, LeaveKeep,
-    LibraryKind, PeopleMerge, PhotoEdit, PhotoEditChange, PhotoTurn,
+    Adjustments, AlbumAssets, AlbumName, AssetSelection, AssetSummary, Command, CropArea, EditState, EditStyle,
+    LeaveKeep, LibraryKind, PeopleMerge, PhotoEdit, PhotoEditChange, PhotoTurn,
 };
 use serde_json::json;
 use uuid::Uuid;
@@ -24,7 +24,7 @@ use crate::stay::Stay;
 use crate::store::{Store, rendition_version};
 use crate::{
     BrowserPages, CityNames, EditStatus, Error, ErrorKind, Event, FaceChoice, FacePlace, ImageSize, Library,
-    LibraryFilter, Originals, Ratio, Scope, ServerKind, Whose, flags,
+    LibraryFilter, Originals, Ratio, Scope, ServerKind, Setting, Whose, flags,
 };
 
 const DEVICE: &str = "test-host";
@@ -1667,7 +1667,8 @@ fn an_edit_made_offline_shows_as_the_server_draws_it_and_keeps_light_and_colour(
     let asset = server.upload_quarters(&anna);
     let light = Adjustments { exposure: -0.7, even_light: 60.0, ..Adjustments::default() };
     let edit = PhotoEdit { adjustments: light.clone(), ..PhotoEdit::none() };
-    let change = PhotoEditChange { asset_id: asset, edit, style: None, steps: Vec::new() };
+    let style = EditStyle::exactly(light.clone(), Some("Mine".to_owned()), Adjustments::default());
+    let change = PhotoEditChange { asset_id: asset, edit, style: Some(style.clone()), steps: Vec::new() };
     assert_eq!(server.command(&anna, Command::SetPhotoEdit(Box::new(change))), 200);
     drawn(&server, &anna, asset);
     let (library, events, directory, secrets) = signed_in(&server, &anna, 1);
@@ -1683,6 +1684,9 @@ fn an_edit_made_offline_shows_as_the_server_draws_it_and_keeps_light_and_colour(
     let mut editor = library.editor(key).expect("offline as well");
     editor.turn(1);
     editor.set_ratio(Ratio::Square);
+    editor.settle();
+    // Too little to see, but the server has to store it with the style it was made in.
+    editor.set_amount(Setting::Tint, 1.0);
     let undo = library.save_edit(key, &editor).expect("save").undo;
     assert_eq!(library.edit_summary(key).expect("edit").status, EditStatus::Pending);
     let (here, size) = quarters(&library, key);
@@ -1698,13 +1702,17 @@ fn an_edit_made_offline_shows_as_the_server_draws_it_and_keeps_light_and_colour(
         assert!(one.iter().zip(other).all(|(one, other)| one.abs_diff(*other) < 8), "{here:?} {there:?} {shown:?}");
     }
     let saved = drawn(&server, &anna, asset);
-    assert_eq!((saved.quarter_turns, saved.adjustments), (1, light.clone()));
+    assert_eq!((saved.quarter_turns, saved.adjustments), (1, Adjustments { tint: 1.0, ..light.clone() }));
     assert_eq!(saved.crop, CropArea { left: 0.0, top: 0.125, width: 1.0, height: 0.75 });
+    let style_there = || server.asset(&anna, asset).and_then(|asset| asset.edit).and_then(|edit| edit.style);
+    let tinted = Adjustments { tint: 1.0, ..light.clone() };
+    assert_eq!(style_there(), Some(style.clone().with_own_change(&light, &tinted)));
 
     library.undo_edits(&undo).expect("undo");
     sent(&library, &events);
     wait_until(&events, || library.edit_summary(key).expect("edit").status == EditStatus::Ready);
     assert_eq!(drawn(&server, &anna, asset), PhotoEdit { adjustments: light, ..PhotoEdit::none() });
+    assert_eq!(style_there(), Some(style.clone()));
     assert_eq!(quarters(&library, key), before);
 
     assert_eq!(originals(&library, key), (true, None));

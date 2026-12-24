@@ -242,6 +242,7 @@ mod tests {
     use uuid::Uuid;
 
     use super::*;
+    use crate::changes::EditorStep;
     use crate::model::{AssetRow, LibraryFilter, Scope, flags};
     use crate::store::mirror::tests::Household;
 
@@ -300,7 +301,8 @@ mod tests {
 
         fn crop(&self) -> Vec<EditUndo> {
             let next = |edit: Option<&Settings>| {
-                (Settings::with_geometry(edit, &cropped()), EditRequest::Save { steps: vec![cropped()] })
+                let edit = Settings::with_geometry(edit, &cropped());
+                (edit.clone(), EditRequest::Edit { steps: vec![EditorStep { edit, preset: None }] })
             };
             self.home.store.enqueue_edits(&[self.key], 1000, next).expect("crop")
         }

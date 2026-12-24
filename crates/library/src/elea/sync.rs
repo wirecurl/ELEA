@@ -36,9 +36,13 @@ impl SyncedPage {
         #[derive(Deserialize)]
         struct Edit {
             settings: Value,
+            style: Option<Value>,
         }
         let page: Page = serde_json::from_slice(json)?;
-        let edit = |asset: Asset| Some((asset.id, Settings::of(asset.edit?.settings)?));
+        let edit = |Asset { id, edit }: Asset| {
+            let Edit { settings, style } = edit?;
+            Some((id, Settings::with_style(settings, style)?))
+        };
         Ok(Self { rows: serde_json::from_slice(json)?, edits: page.assets.into_iter().filter_map(edit).collect() })
     }
 }

@@ -3,7 +3,7 @@
 
 use rusqlite::Transaction;
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
+use serde_json::json;
 use uuid::Uuid;
 
 use elea_protocol::{AssetSelection, Command, CommandRequest, PhotoEdit, PhotoEditUndo, PhotoTurn};
@@ -25,7 +25,11 @@ pub(crate) enum EditRequest {
     Turn {
         quarters: u8,
     },
-    /// With the turns and crops one photo went through in the editor.
+    /// With what one photo went through in the editor.
+    Edit {
+        steps: Vec<EditorStep>,
+    },
+    /// Queued by an earlier version, whose editor only turned and cropped.
     Save {
         steps: Vec<PhotoEdit>,
     },
@@ -33,6 +37,14 @@ pub(crate) enum EditRequest {
     Undo {
         command: Uuid,
     },
+}
+
+/// A state of a photo in the editor; its file as it is without an edit.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub(crate) struct EditorStep {
+    pub edit: Option<Settings>,
+    /// The preset that was laid on it with this step.
+    pub preset: Option<String>,
 }
 
 /// What a photo shows after a change; its file as it is without an edit.
@@ -60,12 +72,29 @@ impl EditChange {
             }
             EditRequest::Reset => Command::ResetPhotoEdit(AssetSelection { asset_ids: ids()? }),
             EditRequest::Undo { command } => Command::UndoPhotoEdit(PhotoEditUndo { command_id: *command }),
+            EditRequest::Edit { steps } => return self.saving(id, steps),
             EditRequest::Save { steps } => {
-                let photo = self.photos.first()?;
-                return Some(Request::Edit(saving(id, Uuid::parse_str(&photo.id).ok()?, photo.edit.as_ref(), steps)));
+                let edit = self.photos.first()?.edit.as_ref();
+                let step = |step| EditorStep { edit: Settings::with_geometry(edit, step), preset: None };
+                return self.saving(id, &steps.iter().map(step).collect::<Vec<_>>());
             }
         };
         Some(Request::Command(CommandRequest { id, command }))
+    }
+
+    /// Written as JSON, since the types of the protocol would leave out light and colour of a later version.
+    fn saving(&self, id: Uuid, steps: &[EditorStep]) -> Option<Request> {
+        let step = |EditorStep { edit, preset }: &EditorStep| {
+            let (edit, style) = Settings::to_send(edit.as_ref());
+            json!({ "edit": edit, "style": style, "name": preset })
+        };
+        let photo = self.photos.first()?;
+        let (edit, style) = Settings::to_send(photo.edit.as_ref());
+        let command = json!({
+            "type": "setPhotoEdit", "assetId": Uuid::parse_str(&photo.id).ok()?, "edit": edit, "style": style,
+            "steps": steps.iter().map(step).collect::<Vec<_>>(),
+        });
+        Some(Request::Edit(json!({ "id": id, "command": command })))
     }
 
     pub(super) fn apply(&self, transaction: &Transaction<'_>) -> rusqlite::Result<()> {
@@ -73,21 +102,42 @@ impl EditChange {
     }
 }
 
-/// Written as JSON, since the types of the protocol would leave out light and colour of a later version.
-fn saving(id: Uuid, asset: Uuid, edit: Option<&Settings>, steps: &[PhotoEdit]) -> Value {
-    let steps: Vec<Value> = steps.iter().map(|step| json!({ "edit": Settings::to_send(edit, step) })).collect();
-    let edit = Settings::to_send(edit, &Settings::geometry_of(edit));
-    json!({ "id": id, "command": { "type": "setPhotoEdit", "assetId": asset, "edit": edit, "steps": steps } })
-}
-
 #[cfg(test)]
 mod tests {
     use elea_protocol::PhotoEditChange;
+    use serde_json::Value;
 
     use super::*;
 
+    fn read(change: &EditChange) -> PhotoEditChange {
+        let Some(Request::Edit(sent)) = change.request(Uuid::now_v7()) else { panic!("an edit as JSON") };
+        let command = serde_json::from_value::<CommandRequest>(sent).expect("the server takes it").command;
+        let Command::SetPhotoEdit(read) = command else { panic!("an edit") };
+        *read
+    }
+
+    fn edit(adjustments: Value, style: Value) -> Option<Settings> {
+        Settings::made(None, &PhotoEdit::none(), [adjustments, style])
+    }
+
     #[test]
-    fn a_saved_edit_is_the_command_the_server_reads() {
+    fn what_the_editor_saves_is_the_command_the_server_reads() {
+        let style = json!({ "strength": 100.0, "name": "Mine", "fitted": { "tint": 4.0 } });
+        let steps = vec![
+            EditorStep { edit: None, preset: None },
+            EditorStep { edit: edit(json!({ "tint": 4.0 }), style.clone()), preset: Some("Mine".to_owned()) },
+        ];
+        let photo = EditedPhoto { id: Uuid::now_v7().to_string(), edit: steps[1].edit.clone() };
+        let PhotoEditChange { edit, style: sent, steps, .. } =
+            read(&EditChange { request: EditRequest::Edit { steps }, photos: vec![photo] });
+        assert_eq!((edit.adjustments.tint, json!(sent)), (4.0, style));
+        assert_eq!((&steps[0].edit, &steps[0].style, &steps[0].name), (&PhotoEdit::none(), &None, &None));
+        assert_eq!((&steps[1].edit, &steps[1].style), (&edit, &sent), "the server refuses other steps");
+        assert_eq!(steps[1].name.as_deref(), Some("Mine"));
+    }
+
+    #[test]
+    fn a_crop_an_earlier_version_queued_is_still_sent_with_the_light_the_photo_had() {
         let light = json!({ "exposure": 0.300_000_000_000_000_04 });
         let edit = Settings::of(json!({
             "mirrored": false, "quarterTurns": 0, "straighten": 0.0,
@@ -96,15 +146,10 @@ mod tests {
         let shown = Settings::geometry_of(edit.as_ref());
         let photo = EditedPhoto { id: Uuid::now_v7().to_string(), edit };
         let steps = vec![PhotoEdit::none().turned_by(1), PhotoEdit { crop: shown.crop, ..PhotoEdit::none() }];
-        let change = EditChange { request: EditRequest::Save { steps }, photos: vec![photo] };
-        let Some(Request::Edit(sent)) = change.request(Uuid::now_v7()) else { panic!("an edit as JSON") };
-
-        let Command::SetPhotoEdit(read) =
-            serde_json::from_value::<CommandRequest>(sent).expect("the server takes it").command
-        else {
-            panic!("an edit")
-        };
-        let PhotoEditChange { edit, steps, .. } = *read;
+        let queued = json!({ "request": { "edit": "save", "steps": steps }, "photos": [photo] });
+        let change: EditChange = serde_json::from_value(queued).expect("what it queued");
+        let PhotoEditChange { edit, style, steps, .. } = read(&change);
+        assert_eq!(style, None, "so the photo keeps the one it has");
         assert_eq!(edit, shown);
         assert_eq!(steps.last().map(|step| &step.edit), Some(&edit), "the server refuses other steps");
         assert_eq!(steps[0].edit.adjustments, shown.adjustments);
@@ -113,10 +158,8 @@ mod tests {
     #[test]
     fn an_edit_back_to_the_file_is_sent_whole() {
         let photo = EditedPhoto { id: Uuid::now_v7().to_string(), edit: None };
-        let steps = vec![PhotoEdit::none()];
-        let change = EditChange { request: EditRequest::Save { steps }, photos: vec![photo] };
-        let Some(Request::Edit(sent)) = change.request(Uuid::now_v7()) else { panic!("an edit as JSON") };
-        let read: CommandRequest = serde_json::from_value(sent).expect("the server takes it");
-        assert!(matches!(read.command, Command::SetPhotoEdit(change) if change.edit == PhotoEdit::none()));
+        let steps = vec![EditorStep { edit: None, preset: None }];
+        let change = read(&EditChange { request: EditRequest::Edit { steps }, photos: vec![photo] });
+        assert_eq!((change.edit, change.style), (PhotoEdit::none(), None));
     }
 }

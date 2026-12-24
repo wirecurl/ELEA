@@ -160,7 +160,7 @@ FocusScope {
             objectName: "reset"
             enabled: root.ready && !draft.plain
             iconName: "reset"
-            tip: qsTr("Reset turn and crop")
+            tip: qsTr("Back to the original")
             onClicked: draft.reset()
         }
         IconButton {

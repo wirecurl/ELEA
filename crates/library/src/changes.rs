@@ -19,7 +19,7 @@ mod edits;
 mod frames;
 mod people;
 
-pub(crate) use edits::{EditChange, EditRequest, EditUndo, EditedPhoto};
+pub(crate) use edits::{EditChange, EditRequest, EditUndo, EditedPhoto, EditorStep};
 pub(crate) use frames::{FACE_COLUMNS, read_place};
 pub(crate) use people::{Answered, Faces, PeopleChange};
 

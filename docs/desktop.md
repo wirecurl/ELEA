@@ -254,6 +254,7 @@ shows the original. The file never changes.
   of the photo without its edit, with light and colour as they are set. Previews of either kind come from the cache,
   else from the server. Frames around faces can be drawn once the server's picture is there.
 - **Light and colour** stay as they are when a photo is turned or cropped, down to settings this version does not know.
+  The style that made them is kept in the store beside them, since a change by hand belongs to what is under it.
   The editor shows them; when the table of a look cannot be loaded, it says that they are missing. What a newer version
   of Elea set beyond light and colour can be turned and taken back, but not opened in the editor.
 - **One command.** The editor saves once, with every step since it was opened, and closes. For a photo somebody put in

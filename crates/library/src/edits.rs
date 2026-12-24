@@ -1,6 +1,7 @@
-//! Turning and cropping photos. Elea only. An edit is settings that are queued like any other change; until the server
-//! has drawn it, the photo is drawn here.
+//! Editing photos: their turn, crop, light and colour. Elea only. An edit is settings that are queued like any other
+//! change; until the server has drawn it, the photo is drawn here.
 
+mod colour;
 mod draft;
 mod draw;
 mod editor;
@@ -13,8 +14,9 @@ use elea_color::{Cube, Lut};
 use elea_immich::MediaSize;
 use elea_protocol::Adjustments;
 
+pub use colour::{Channel, ColorPart, Section, Setting};
 pub use draft::{Grip, Ratio, Rect};
-pub use editor::{Editor, EditorState};
+pub use editor::{CopiedColour, Editor, EditorState};
 pub(crate) use picture::{Edits, Picture, file_size};
 pub(crate) use settings::Settings;
 
@@ -68,7 +70,7 @@ impl Library {
         }
         self.edit(&[key], |edit| {
             let (edit, steps) = editor.result(edit);
-            (edit, EditRequest::Save { steps })
+            (edit, EditRequest::Edit { steps })
         })
     }
 
@@ -83,9 +85,8 @@ impl Library {
         self.inner.store.edit_summary(key)?.ok_or(Error::UnknownAsset)
     }
 
-    /// Opens a photo to be turned and cropped, and has the picture for it ready. Refused with [`Error::NotAPhoto`] for a
-    /// video and with [`Error::LaterEdit`] for an edit only a later version can draw. Blocks; call it from a worker
-    /// thread.
+    /// Opens a photo to be edited, and has the picture for it ready. Refused with [`Error::NotAPhoto`] for a video and
+    /// with [`Error::LaterEdit`] for an edit only a later version can draw. Blocks; call it from a worker thread.
     pub fn editor(&self, key: i64) -> Result<Editor> {
         let summary = self.edit_summary(key)?;
         if self.inner.store.is_video(key)? {

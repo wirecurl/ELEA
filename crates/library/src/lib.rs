@@ -35,7 +35,10 @@ use uuid::Uuid;
 pub use account::Secrets;
 #[cfg(target_os = "linux")]
 pub use account::SystemSecrets;
-pub use edits::{EditStatus, EditSummary, Edited, Editor, EditorState, Grip, Originals, Ratio, Rect};
+pub use edits::{
+    Channel, ColorPart, CopiedColour, EditStatus, EditSummary, Edited, Editor, EditorState, Grip, Originals, Ratio,
+    Rect, Section, Setting,
+};
 pub use elea::browser::BrowserPages;
 pub use elea_immich::{AssetDetails, Location};
 pub use elea_protocol::{FacePlace, PlaceNames};

@@ -1,6 +1,6 @@
 //! The settings of an edit as the server sent them, with whatever a later version of it added.
 
-use elea_protocol::{Adjustments, CropArea, PhotoEdit};
+use elea_protocol::{Adjustments, CropArea, EditStyle, PhotoEdit};
 use rusqlite::ToSql;
 use rusqlite::types::{Assign, FromSql, FromSqlResult, ValueRef};
 use serde::{Deserialize, Serialize};
@@ -10,6 +10,9 @@ use crate::changes::{from_json, to_json};
 
 /// How far two numbers of one edit may be apart: far below a pixel, far above what adding them up another way does.
 const SAME: f64 = 1e-9;
+
+/// The field that holds the style in the light and colour, which the server keeps beside the settings.
+const STYLE: &str = "style";
 
 /// Never holds settings that show the file as it is: those are no edit.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -25,20 +28,35 @@ impl Settings {
         (!is_same(&edit, &PhotoEdit::none()) || !settings.others().is_empty()).then_some(settings)
     }
 
-    /// This edit, or none, with the turn and crop of `edit` in place of its own.
-    pub fn with_geometry(this: Option<&Self>, edit: &PhotoEdit) -> Option<Self> {
-        Self::of(Self::to_send(this, edit))
+    /// As [`Self::of`], with the style the server has beside the settings.
+    pub fn with_style(value: Value, style: Option<Value>) -> Option<Self> {
+        let mut settings = Self::of(value)?;
+        if let Some(style @ Value::Object(_)) = style {
+            settings.0.insert(STYLE.to_owned(), style);
+        }
+        Some(settings)
     }
 
-    /// As [`Self::with_geometry`], as the server takes it: also what shows the file as it is.
-    pub fn to_send(this: Option<&Self>, edit: &PhotoEdit) -> Value {
+    /// This edit, or none, with the turn and crop of `edit` in place of its own.
+    pub fn with_geometry(this: Option<&Self>, edit: &PhotoEdit) -> Option<Self> {
+        Self::of(Value::Object(Self::placed(this, edit)))
+    }
+
+    /// The settings and the style of an edit, or of none, as the server takes them.
+    pub fn to_send(this: Option<&Self>) -> (Value, Option<Value>) {
+        let mut fields = Self::placed(this, &Self::geometry_of(this));
+        let style = fields.remove(STYLE);
+        (Value::Object(fields), style)
+    }
+
+    fn placed(this: Option<&Self>, edit: &PhotoEdit) -> Map<String, Value> {
         let CropArea { left, top, width, height } = edit.crop;
         let mut fields = this.map(|settings| settings.0.clone()).unwrap_or_default();
         fields.insert("mirrored".to_owned(), json!(edit.mirrored));
         fields.insert("quarterTurns".to_owned(), json!(edit.quarter_turns));
         fields.insert("straighten".to_owned(), json!(edit.straighten));
         fields.insert("crop".to_owned(), json!({ "left": left, "top": top, "width": width, "height": height }));
-        Value::Object(fields)
+        fields
     }
 
     /// This edit, or none, with its result turned clockwise by quarters.
@@ -53,6 +71,26 @@ impl Settings {
 
     pub fn adjustments(&self) -> Adjustments {
         self.known().map(|edit| edit.adjustments).unwrap_or_default()
+    }
+
+    pub fn style(&self) -> Option<EditStyle> {
+        serde_json::from_value(self.0.get(STYLE)?.clone()).ok()
+    }
+
+    /// Light and colour and the style in them as they came; null where there is none.
+    pub fn colour(&self) -> [Value; 2] {
+        ["adjustments", STYLE].map(|name| self.0.get(name).cloned().unwrap_or_default())
+    }
+
+    /// This edit, or none, with the turn and crop of `edit` and light and colour as [`Self::colour`] gives them.
+    pub fn made(this: Option<&Self>, edit: &PhotoEdit, [adjustments, style]: [Value; 2]) -> Option<Self> {
+        let mut fields = Self::placed(this, edit);
+        fields.remove(STYLE);
+        fields.remove("adjustments");
+        if adjustments.as_object().is_some_and(|adjustments| !adjustments.is_empty()) {
+            fields.insert("adjustments".to_owned(), adjustments);
+        }
+        Self::with_style(Value::Object(fields), Some(style))
     }
 
     /// Whether it does something this version does not know, beyond light and colour.
@@ -74,9 +112,9 @@ impl Settings {
         serde_json::from_value(Value::Object(self.0.clone())).ok()
     }
 
-    /// What is neither turn nor crop.
+    /// What is neither turn nor crop. The style only tells how the light and colour came about.
     fn others(&self) -> Vec<(&str, &Value)> {
-        let is_other = |name: &str| !matches!(name, "mirrored" | "quarterTurns" | "straighten" | "crop");
+        let is_other = |name: &str| !matches!(name, "mirrored" | "quarterTurns" | "straighten" | "crop" | STYLE);
         self.0.iter().filter(|(name, _)| is_other(name)).map(|(name, value)| (name.as_str(), value)).collect()
     }
 }
@@ -152,6 +190,25 @@ pub(crate) mod tests {
             assert_ne!(after, before);
         }
         assert_eq!(read.adjustments().exposure, 0.300_000_000_000_000_04);
+    }
+
+    #[test]
+    fn the_style_goes_along_and_makes_no_picture_of_its_own() {
+        let style = json!({ "strength": 40.0, "name": "Mine", "own": { "tint": 3.0 }, "grain": 5 });
+        let plain = settings(&json!({}));
+        let styled = Settings::with_style(json!(plain), Some(style.clone())).expect("an edit");
+        assert_eq!(Settings::quarters_between(Some(&plain), Some(&styled)), Some(0));
+        assert!(!styled.is_of_a_later_version() && plain != styled);
+        let turned = Settings::turned_by(Some(&styled), 1).expect("an edit");
+        assert_eq!(turned.style().map(|style| (style.strength, style.own.tint)), Some((40.0, 3.0)));
+        let (sent, beside) = Settings::to_send(Some(&turned));
+        assert_eq!((sent.get("style"), beside), (None, Some(style.clone())), "with what a later version added");
+        assert_eq!(Settings::made(None, &Settings::geometry_of(Some(&styled)), styled.colour()), Some(styled));
+
+        let none = json!(PhotoEdit::none());
+        assert_eq!(Settings::with_style(none.clone(), Some(style)), None, "nothing is left it could be in");
+        assert_eq!(Settings::to_send(None), (none, None));
+        assert_eq!(Settings::with_style(json!(plain), Some(Value::Null)), Some(plain));
     }
 
     #[test]

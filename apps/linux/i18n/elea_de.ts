@@ -1527,8 +1527,8 @@
         <translation>Original zeigen</translation>
     </message>
     <message>
-        <source>Reset turn and crop</source>
-        <translation>Drehung und Zuschnitt zurücksetzen</translation>
+        <source>Back to the original</source>
+        <translation>Zurück zum Original</translation>
     </message>
     <message>
         <source>Save</source>

@@ -2,28 +2,35 @@
 
 use std::time::{Duration, Instant};
 
-use elea_protocol::PhotoEdit;
+use elea_protocol::{Adjustments, CURVE_END, CurvePoint, PhotoEdit};
 
 use super::Settings;
+use super::colour::{self, Channel, Colour, Section, Setting};
 use super::draft::{Draft, Grip, Ratio, Rect, Size};
 use super::settings::is_same;
+use crate::changes::EditorStep;
 
 /// Pauses this short between two changes of the same thing, as with an arrow key, do not make two steps.
 const PAUSE: Duration = Duration::from_secs(1);
 /// The most steps the server takes with one edit, and the most bytes of them that surely fit into a request.
 const MAX_STEPS: usize = 200;
 const MAX_BYTES: usize = 800_000;
+/// Into how many parts the line of a curve is cut.
+const CURVE_PARTS: u8 = 64;
 
 /// What was changed: one change after the other of the same thing is one step.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Subject {
     Crop,
     Straighten,
+    Amount(Setting),
+    Curve(Channel),
 }
 
 #[derive(Debug, Clone)]
 struct Step {
     draft: Draft,
+    colour: Colour,
     subject: Option<Subject>,
     /// The step an undo leads to.
     before: usize,
@@ -55,6 +62,10 @@ pub struct Editor {
     held: Option<Draft>,
 }
 
+/// The light and colour of a photo, to be given to another one.
+#[derive(Debug, Clone)]
+pub struct CopiedColour(Colour);
+
 /// What an [`Editor`] shows. The crop is in pixels of the photo after its quarter turns, as the frame is.
 #[derive(Debug, Clone, Copy, PartialEq)]
 #[expect(clippy::struct_excessive_bools, reason = "independent facts of the state")]
@@ -74,7 +85,7 @@ pub struct EditorState {
     pub ratio: Ratio,
     pub upright: bool,
     pub has_orientation: bool,
-    /// Whether it neither turns nor crops.
+    /// Whether the photo shows as its file is.
     pub plain: bool,
     /// Whether closing would lose something.
     pub unsaved: bool,
@@ -92,13 +103,13 @@ impl Editor {
     pub(super) fn new((width, height): (u32, u32), saved: Option<Settings>, failed: bool) -> Self {
         let size = Size { width: f64::from(width), height: f64::from(height) };
         let draft = Draft::of(&Settings::geometry_of(saved.as_ref()), size);
-        let steps = vec![Step { draft, subject: None, before: 0 }];
+        let steps = vec![Step { draft, colour: Colour::of(saved.as_ref()), subject: None, before: 0 }];
         Self { size, saved, failed, steps, at: 0, ahead: Vec::new(), joins: Joins::Never, held: None }
     }
 
     #[must_use]
     pub fn state(&self) -> EditorState {
-        let draft = self.draft();
+        let Step { draft, colour, .. } = &self.steps[self.at];
         let frame = draft.frame(self.size);
         let edit = draft.edit(self.size);
         let pixels = edit.crop_of(whole(frame.width), whole(frame.height));
@@ -116,8 +127,8 @@ impl Editor {
             ratio: draft.ratio,
             upright: draft.upright,
             has_orientation: draft.has_orientation(),
-            plain: is_same(&edit, &PhotoEdit::none()),
-            unsaved: !is_same(&edit, &Settings::geometry_of(self.saved.as_ref())),
+            plain: colour.settings(None, &edit).is_none(),
+            unsaved: !is_same(&edit, &Settings::geometry_of(self.saved.as_ref())) || !self.is_colour_as_saved(),
             can_undo: self.at > 0,
             can_redo: !self.ahead.is_empty(),
         }
@@ -175,9 +186,97 @@ impl Editor {
         }
     }
 
-    /// Takes turn and crop away.
+    /// Light and colour with the style in them.
+    #[must_use]
+    pub fn adjustments(&self) -> &Adjustments {
+        &self.colour().adjustments
+    }
+
+    #[must_use]
+    pub fn amount(&self, setting: Setting) -> f64 {
+        setting.of(self.adjustments())
+    }
+
+    /// Sets a number of light and colour, or as far towards it as its slider goes.
+    pub fn set_amount(&mut self, setting: Setting, value: f64) {
+        self.change_colour(self.colour().clone().with_amount(setting, value), Some(Subject::Amount(setting)));
+    }
+
+    /// Whether there is anything to reset in a section.
+    #[must_use]
+    pub fn has_section(&self, section: Section) -> bool {
+        self.colour().clone().without(section).adjustments != *self.adjustments()
+    }
+
+    pub fn reset_section(&mut self, section: Section) {
+        self.change_colour(self.colour().clone().without(section), None);
+    }
+
+    /// The points of a tone curve, both 0 to 255, at least those at its ends.
+    #[must_use]
+    pub fn curve(&self, channel: Channel) -> Vec<CurvePoint> {
+        channel.points(self.adjustments())
+    }
+
+    /// Points of a tone curve at equal distances, close enough to be joined by straight lines.
+    #[must_use]
+    pub fn curve_line(&self, channel: Channel) -> Vec<CurvePoint> {
+        let points = self.curve(channel);
+        let at = |part: u8| {
+            let x = f64::from(part) / f64::from(CURVE_PARTS);
+            CurvePoint::new(x * CURVE_END, colour::height(&points, x) * CURVE_END)
+        };
+        (0..=CURVE_PARTS).map(at).collect()
+    }
+
+    /// Moves a point of a curve, as far as its neighbours leave room.
+    pub fn move_point(&mut self, channel: Channel, index: usize, x: f64, y: f64) {
+        self.bend(channel, colour::moved(self.curve(channel), index, x, y), Some(Subject::Curve(channel)));
+    }
+
+    /// Puts a point on a curve at `x`, at the height `y`; its index, or `None` when there is no room for it. What a drag
+    /// makes of the point still belongs to the same step.
+    pub fn add_point(&mut self, channel: Channel, x: f64, y: f64) -> Option<usize> {
+        let (points, index) = colour::with_point(self.curve(channel), x, Some(y))?;
+        self.bend(channel, points, Some(Subject::Curve(channel)));
+        Some(index)
+    }
+
+    /// Puts a point in the middle of the widest gap, where the curve is.
+    pub fn split_curve(&mut self, channel: Channel) -> Option<usize> {
+        let points = self.curve(channel);
+        let middle = colour::widest_gap(&points);
+        let (points, index) = colour::with_point(points, middle, None)?;
+        self.bend(channel, points, None);
+        Some(index)
+    }
+
+    /// Takes a point off a curve, unless it is one of its ends.
+    pub fn remove_point(&mut self, channel: Channel, index: usize) {
+        let mut points = self.curve(channel);
+        if index > 0 && index + 1 < points.len() {
+            points.remove(index);
+            self.bend(channel, points, None);
+        }
+    }
+
+    fn bend(&mut self, channel: Channel, points: Vec<CurvePoint>, subject: Option<Subject>) {
+        self.change_colour(self.colour().clone().with_curve(channel, points), subject);
+    }
+
+    #[must_use]
+    pub fn copy_colour(&self) -> CopiedColour {
+        CopiedColour(self.colour().clone())
+    }
+
+    /// Gives the photo the light and colour of another, and its style.
+    pub fn paste_colour(&mut self, CopiedColour(colour): &CopiedColour) {
+        self.change_colour(colour.clone(), None);
+    }
+
+    /// Shows the photo as its file is.
     pub fn reset(&mut self) {
-        self.change(Draft::of(&PhotoEdit::none(), self.size), None);
+        self.change_to(Draft::of(&PhotoEdit::none(), self.size), Colour::default(), None);
     }
 
     pub fn undo(&mut self) {
@@ -201,23 +300,43 @@ impl Editor {
         self.failed || self.state().unsaved
     }
 
-    /// The edit to save, none for the file as it is, and how it came to be; the last step is the edit. All but turn and
-    /// crop stays as `now` has it, what the photo shows by now.
-    pub(super) fn result(&self, now: Option<&Settings>) -> (Option<Settings>, Vec<PhotoEdit>) {
-        let geometry = |step: &Step| step.draft.edit(self.size);
-        let mut steps: Vec<PhotoEdit> = self.steps.iter().skip(1).map(geometry).collect();
-        let shown = geometry(&self.steps[self.at]);
-        if self.at != self.steps.len() - 1 || steps.is_empty() {
-            steps.push(shown.clone());
+    /// The edit to save, none for the file as it is, and how it came to be; the last step is the edit. When nobody
+    /// touched light and colour here they stay as `now` has them, what the photo shows by now.
+    pub(super) fn result(&self, now: Option<&Settings>) -> (Option<Settings>, Vec<EditorStep>) {
+        let is_touched = self.steps.iter().any(|step| step.colour != self.steps[0].colour);
+        let kept = (!is_touched).then(|| Colour::of(now));
+        let state = |step: &Step| (step.draft.edit(self.size), kept.as_ref().unwrap_or(&step.colour).clone());
+        let mut states: Vec<(PhotoEdit, Colour)> = self.steps.iter().map(state).collect();
+        if self.at != states.len() - 1 || states.len() == 1 {
+            states.push(state(&self.steps[self.at]));
         }
-        steps.dedup_by(|next, step| is_same(next, step));
+        let (start, told) = (states.remove(0), &mut states);
+        told.dedup_by(|next, step| is_same(&next.0, &step.0) && next.1 == step.1);
         // Of two alike the later one was left out, so the last may differ from what is shown by rounding.
-        if let Some(last) = steps.last_mut() {
-            *last = shown.clone();
+        if let Some(last) = told.last_mut() {
+            *last = state(&self.steps[self.at]);
         }
-        let edit = Settings::with_geometry(now, &shown);
-        let bytes = Settings::to_send(now, &shown).to_string().len() + "{\"edit\":},".len();
-        (edit, thinned(&steps, MAX_STEPS.min(MAX_BYTES / bytes).max(1)))
+        let mut before = start.1.style;
+        let steps: Vec<EditorStep> = states
+            .iter()
+            .map(|(geometry, colour)| {
+                // Of a preset only the step that laid it on or changed its strength is one of it.
+                let laid = colour.style.as_ref().filter(|style| before.as_ref() != Some(*style));
+                let preset = laid.and_then(|style| style.name.clone());
+                before.clone_from(&colour.style);
+                EditorStep { edit: colour.settings(now, geometry), preset }
+            })
+            .collect();
+        let edit = steps.last().and_then(|step| step.edit.clone());
+        (edit, sendable(&steps))
+    }
+
+    fn is_colour_as_saved(&self) -> bool {
+        *self.colour() == self.steps[0].colour
+    }
+
+    fn colour(&self) -> &Colour {
+        &self.steps[self.at].colour
     }
 
     fn draft(&self) -> Draft {
@@ -225,7 +344,15 @@ impl Editor {
     }
 
     fn change(&mut self, draft: Draft, subject: Option<Subject>) {
-        if is_same(&draft.edit(self.size), &self.draft().edit(self.size)) {
+        self.change_to(draft, self.colour().clone(), subject);
+    }
+
+    fn change_colour(&mut self, colour: Colour, subject: Option<Subject>) {
+        self.change_to(self.draft(), colour, subject);
+    }
+
+    fn change_to(&mut self, draft: Draft, colour: Colour, subject: Option<Subject>) {
+        if is_same(&draft.edit(self.size), &self.draft().edit(self.size)) && colour == *self.colour() {
             // The ratio and the like are no part of the photo yet.
             self.steps[self.at].draft = draft;
             return;
@@ -237,7 +364,7 @@ impl Editor {
             Joins::Until(end) => Instant::now() < end,
         };
         if goes_on && subject.is_some() && self.at == last && self.steps[last].subject == subject {
-            self.steps[last].draft = draft;
+            (self.steps[last].draft, self.steps[last].colour) = (draft, colour);
             self.joins = Joins::Always;
             return;
         }
@@ -246,21 +373,30 @@ impl Editor {
             let back = self.steps[self.at].clone();
             self.steps.push(back);
         }
-        self.steps.push(Step { draft, subject, before: self.steps.len() - 1 });
+        self.steps.push(Step { draft, colour, subject, before: self.steps.len() - 1 });
         self.at = self.steps.len() - 1;
         self.ahead.clear();
         self.joins = if subject.is_some() { Joins::Always } else { Joins::Never };
     }
 }
 
-/// Evenly fewer steps, the last always among them.
-fn thinned(steps: &[PhotoEdit], most: usize) -> Vec<PhotoEdit> {
-    if steps.len() <= most {
-        return steps.to_vec();
+/// As many steps as the server takes, evenly fewer when there are more, the last always among them.
+fn sendable(steps: &[EditorStep]) -> Vec<EditorStep> {
+    let sizes: Vec<usize> = steps.iter().map(|step| serde_json::to_vec(step).map_or(0, |json| json.len())).collect();
+    let mut most = steps.len().min(MAX_STEPS);
+    loop {
+        let kept = spread(steps.len(), most);
+        if most <= 1 || kept.iter().map(|index| sizes[*index]).sum::<usize>() <= MAX_BYTES {
+            return kept.into_iter().map(|index| steps[index].clone()).collect();
+        }
+        most = most.div_ceil(2);
     }
-    let last = steps.len() - 1;
-    let place = |index: usize| if most == 1 { last } else { index * last / (most - 1) };
-    (0..most).map(|index| steps[place(index)].clone()).collect()
+}
+
+/// `count` of the places before `of` at even distances, the last always among them.
+fn spread(of: usize, count: usize) -> Vec<usize> {
+    let last = of - 1;
+    (0..count).map(|index| if count == 1 { last } else { index * last / (count - 1) }).collect()
 }
 
 /// A side of a photo, which was whole to begin with.
@@ -279,8 +415,8 @@ mod tests {
     const SIZE: (u32, u32) = (4000, 3000);
     const RIGHT: Grip = Grip { x: 1, y: 0 };
 
-    fn turns(steps: &[PhotoEdit]) -> Vec<u8> {
-        steps.iter().map(|step| step.quarter_turns).collect()
+    fn turns(steps: &[EditorStep]) -> Vec<u8> {
+        steps.iter().map(|step| Settings::geometry_of(step.edit.as_ref()).quarter_turns).collect()
     }
 
     #[test]
@@ -361,13 +497,82 @@ mod tests {
         let before = settings(&json!({}));
         let mut editor = Editor::new(SIZE, Some(before.clone()), false);
         assert!(!editor.is_worth_saving());
-        assert_eq!(Settings::quarters_between(Some(&before), editor.result(Some(&before)).0.as_ref()), Some(0));
+        assert_eq!(editor.result(Some(&before)).0, Some(before.clone()));
+        editor.turn(1);
+        let elsewhere = settings(&json!({ "adjustments": { "tint": 5.0, "haze": 1 }, "perspective": 3 }));
+        let (edit, steps) = editor.result(Some(&elsewhere));
+        let colour = |edit: Option<&Settings>| edit.map(Settings::colour);
+        assert_eq!(
+            colour(edit.as_ref()),
+            colour(Some(&elsewhere)),
+            "changed elsewhere while the photo was turned here"
+        );
+        assert_eq!(colour(steps[0].edit.as_ref()), colour(Some(&elsewhere)));
+
+        editor.set_amount(Setting::Tint, 3.0);
+        let mut expected = before.colour();
+        expected[0]["tint"] = json!(3.0);
+        let (edit, steps) = editor.result(Some(&elsewhere));
+        assert_eq!((colour(edit.as_ref()), steps.len()), (Some(expected), 2));
+        assert!(edit.is_some_and(|edit| edit.is_of_a_later_version()), "what else was done to it stays");
+
         editor.reset();
         assert!(editor.state().plain && editor.is_worth_saving());
-        let (edit, steps) = editor.result(Some(&before));
-        let edit = edit.expect("light and colour are left");
-        assert_eq!((edit.adjustments(), steps.len()), (before.adjustments(), 1));
+        assert_eq!(editor.result(Some(&before)).0, None, "the file as it is");
         assert!(Editor::new(SIZE, Some(before), true).is_worth_saving(), "to have it drawn once more");
+    }
+
+    #[test]
+    fn light_and_colour_are_steps_as_turns_are() {
+        let mut editor = Editor::new(SIZE, None, false);
+        for value in [0.5, 1.0, 1.5] {
+            editor.set_amount(Setting::Exposure, value);
+        }
+        editor.settle();
+        editor.set_amount(Setting::Contrast, 10.0);
+        editor.set_amount(Setting::Contrast, 10.0);
+        assert!(editor.state().unsaved && !editor.state().plain && !editor.has_section(Section::Curves));
+        assert_eq!(editor.result(None).1.len(), 2, "a drag is one step");
+
+        assert_eq!(editor.add_point(Channel::All, 100.0, 150.0), Some(1));
+        editor.move_point(Channel::All, 1, 120.0, 160.0);
+        editor.settle();
+        assert_eq!(editor.result(None).1.len(), 3, "a point is dragged with the press that made it");
+        assert_eq!(editor.split_curve(Channel::All), Some(2));
+        let line = editor.curve_line(Channel::All);
+        assert!(line.len() == 65 && line[64] == CurvePoint::new(CURVE_END, CURVE_END) && line[20].y > line[20].x);
+        editor.remove_point(Channel::All, 2);
+        editor.remove_point(Channel::All, 0);
+        assert_eq!(editor.curve(Channel::All)[1], CurvePoint::new(120.0, 160.0));
+        assert_eq!(editor.curve(Channel::All).len(), 3, "an end stays");
+        editor.reset_section(Section::Curves);
+        assert!(!editor.has_section(Section::Curves));
+        editor.undo();
+        assert!(editor.has_section(Section::Curves));
+        for _ in 0..4 {
+            editor.undo();
+        }
+        assert_eq!((editor.amount(Setting::Exposure), editor.amount(Setting::Contrast)), (1.5, 0.0));
+        editor.undo();
+        assert!(editor.state().plain && !editor.state().unsaved);
+    }
+
+    #[test]
+    fn a_copy_takes_the_style_along_and_leaves_the_crop() {
+        let before = settings(&json!({}));
+        let style = json!({ "strength": 100.0, "name": "Mine", "fitted": before.colour()[0], "grain": 2 });
+        let styled = Settings::made(None, &PhotoEdit::none(), [before.colour()[0].clone(), style]).expect("an edit");
+        let copied = Editor::new(SIZE, Some(styled.clone()), false).copy_colour();
+        let mut editor = Editor::new(SIZE, None, false);
+        editor.turn(1);
+        editor.paste_colour(&copied);
+        editor.set_amount(Setting::Vibrance, 5.0);
+        editor.mirror();
+        let (edit, steps) = editor.result(None);
+        let presets: Vec<Option<&str>> = steps.iter().map(|step| step.preset.as_deref()).collect();
+        assert_eq!(presets, [None, Some("Mine"), Some("Mine"), None]);
+        assert_eq!(steps[1].edit.as_ref().map(Settings::colour), Some(styled.colour()));
+        assert_eq!(edit.as_ref().map(|edit| Settings::geometry_of(Some(edit)).mirrored), Some(true));
     }
 
     #[test]
@@ -378,8 +583,19 @@ mod tests {
             editor.mirror();
         }
         let (edit, steps) = editor.result(None);
-        assert_eq!(steps.len(), MAX_STEPS);
-        assert!(is_same(&Settings::geometry_of(edit.as_ref()), &steps[MAX_STEPS - 1]));
-        assert_eq!(thinned(&steps, 1), steps[MAX_STEPS - 1..]);
+        assert_eq!((steps.len(), &steps[MAX_STEPS - 1].edit), (MAX_STEPS, &edit));
+        assert_eq!((spread(9, 1), spread(9, 3), spread(2, 2)), (vec![8], vec![0, 4, 8], vec![0, 1]));
+
+        let long = settings(&json!({ "adjustments": { "later": "x".repeat(MAX_BYTES / 3) } }));
+        let mut editor = Editor::new(SIZE, Some(long), false);
+        for _ in 0..9 {
+            editor.turn(1);
+        }
+        let (edit, steps) = editor.result(None);
+        assert_eq!(steps.len(), 9, "nothing of it is left");
+        assert!(edit.is_some());
+        editor.set_amount(Setting::Tint, 1.0);
+        let (edit, steps) = editor.result(None);
+        assert_eq!((steps.len(), &steps[1].edit), (2, &edit), "too long for all of them");
     }
 }
