@@ -415,8 +415,9 @@ const MAX_MOVED: usize = 1000;
         (status = NO_CONTENT, description = "Every asset is in the target library; those that were there already are unchanged"),
         (status = BAD_REQUEST, description = "`invalid_request`", body = ErrorBody),
         (status = UNAUTHORIZED, description = "`unauthenticated`", body = ErrorBody),
-        (status = FORBIDDEN, description = "Nothing was moved. `move_forbidden` lists in `assetIds` the assets the user cannot move there: unknown, not visible, in the trash, or contributed to the shared library by someone else; also `not_a_member` or `origin_not_allowed`", body = ErrorBody),
-        (status = NOT_FOUND, description = "`shared_library_not_found`", body = ErrorBody),
+        (status = FORBIDDEN, description = "Nothing was moved. `move_forbidden` lists in `assetIds` the assets somebody else contributed to the shared library, which only they take back; also `not_a_member` or `origin_not_allowed`", body = ErrorBody),
+        (status = NOT_FOUND, description = "Nothing was moved. `assets_not_found` lists in `assetIds` the assets the user does not see; also `shared_library_not_found`", body = ErrorBody),
+        (status = CONFLICT, description = "Nothing was moved. `asset_trashed` lists in `assetIds` the assets in the trash", body = ErrorBody),
     )
 )]
 pub(super) async fn move_assets(
@@ -437,20 +438,20 @@ pub(super) async fn move_assets(
                 LibraryKind::Personal => db::libraries::personal(tx, user)?,
                 LibraryKind::Shared => db::libraries::shared_of_member(tx, user)?,
             };
-            let mut refused = Vec::new();
+            let (mut elsewhere, mut refused) = (Vec::new(), Vec::new());
             for &id in &ids {
-                let movable = match db::assets::location(tx, user, id)? {
-                    None => false,
-                    Some(location) if location.library == target => true,
-                    // Only the contributor takes an asset back out of the shared library.
-                    Some(location) => {
-                        !location.trashed && (body.target == LibraryKind::Shared || location.contributor == user)
-                    }
-                };
-                if !movable {
+                let location = db::assets::location(tx, user, id)?;
+                if location.as_ref().is_some_and(|location| location.library == target) {
+                    continue;
+                }
+                elsewhere.push(id);
+                // Only the contributor takes an asset back out of the shared library.
+                if body.target == LibraryKind::Personal && location.is_some_and(|location| location.contributor != user)
+                {
                     refused.push(id);
                 }
             }
+            db::assets::check_editable(tx, user, &elsewhere)?;
             if !refused.is_empty() {
                 return Err(Error::Assets {
                     status: StatusCode::FORBIDDEN,
@@ -726,14 +727,58 @@ pub(crate) mod tests {
         let unknown = Uuid::now_v7();
         let seq = app.query_i64("SELECT max(seq) FROM assets", []).await;
 
-        let out = move_to(&app, &ben, &[bens, annas, unknown], "personal").await;
-        let into = move_to(&app, &anna, &[trashed, mine, hidden, bens], "shared").await;
+        let unseen = move_to(&app, &anna, &[trashed, mine, hidden, bens, unknown], "shared").await;
+        let binned = move_to(&app, &anna, &[annas, trashed, bens], "shared").await;
+        let out = move_to(&app, &ben, &[bens, annas], "personal").await;
 
-        let forbidden = |ids: &[Uuid]| (StatusCode::FORBIDDEN, "move_forbidden".to_owned(), json!(ids));
-        assert_eq!(refused(&out), forbidden(&[annas, unknown]), "only the contributor takes it back");
-        assert_eq!(refused(&into), forbidden(&[trashed, mine, hidden]), "already in the shared library is fine");
+        assert_eq!(
+            refused(&unseen),
+            (StatusCode::NOT_FOUND, "assets_not_found".to_owned(), json!([mine, hidden, unknown])),
+            "before anything is said about the others"
+        );
+        assert_eq!(refused(&binned), (StatusCode::CONFLICT, "asset_trashed".to_owned(), json!([trashed])));
+        assert_eq!(
+            refused(&out),
+            (StatusCode::FORBIDDEN, "move_forbidden".to_owned(), json!([annas])),
+            "only the contributor takes it back"
+        );
         assert_eq!(app.query_i64("SELECT max(seq) FROM assets", []).await, seq, "nothing moved");
         assert_eq!(library_kind(&app, bens).await, "shared");
+    }
+
+    #[tokio::test]
+    async fn an_asset_the_user_does_not_see_moves_like_one_that_never_existed() {
+        let app = TestApp::new();
+        let (anna, ben) = (app.sign_up("anna", false).await, app.sign_up("ben", false).await);
+        shared_with(&app, &anna, &[&ben]).await;
+        let (kept, trashed) = (asset(&app, &anna).await, asset(&app, &anna).await);
+        app.sql("UPDATE assets SET trashed_at = 1, trashed_by = contributor_id WHERE id = ?1", [trashed.to_string()])
+            .await;
+
+        for target in ["personal", "shared"] {
+            for id in [kept, trashed, Uuid::now_v7()] {
+                let response = move_to(&app, &ben, &[id], target).await;
+                let message = response.json()["message"].clone();
+                assert_eq!(
+                    (refused(&response), message),
+                    (
+                        (StatusCode::NOT_FOUND, "assets_not_found".to_owned(), json!([id])),
+                        json!("some assets do not exist or are not visible")
+                    )
+                );
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn an_asset_in_the_trash_of_the_library_it_is_to_go_to_is_there_already() {
+        let app = TestApp::new();
+        let anna = app.sign_up("anna", false).await;
+        let trashed = asset(&app, &anna).await;
+        app.sql("UPDATE assets SET trashed_at = 1, trashed_by = contributor_id WHERE id = ?1", [trashed.to_string()])
+            .await;
+
+        assert_eq!(move_to(&app, &anna, &[trashed], "personal").await.status, StatusCode::NO_CONTENT);
     }
 
     #[tokio::test]

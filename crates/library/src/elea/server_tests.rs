@@ -1310,7 +1310,7 @@ fn a_move_the_server_refuses_is_undone_as_a_whole() {
     library.refresh();
 
     let failed = wait_for(&events, |event| matches!(event, Event::ChangeFailed(..)));
-    assert!(matches!(failed, Event::ChangeFailed(ErrorKind::Unmovable, _)), "{failed:?}");
+    assert!(matches!(failed, Event::ChangeFailed(ErrorKind::AssetTrashed, _)), "{failed:?}");
     settle(&events);
     assert_eq!(within(&library, LibraryFilter::Personal), HashSet::new());
     assert_eq!(within(&library, LibraryFilter::Shared), set(&[annas[1], bobs]));

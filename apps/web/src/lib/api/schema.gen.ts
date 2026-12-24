@@ -9866,7 +9866,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Nothing was moved. `move_forbidden` lists in `assetIds` the assets the user cannot move there: unknown, not visible, in the trash, or contributed to the shared library by someone else; also `not_a_member` or `origin_not_allowed` */
+            /** @description Nothing was moved. `move_forbidden` lists in `assetIds` the assets somebody else contributed to the shared library, which only they take back; also `not_a_member` or `origin_not_allowed` */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -9875,8 +9875,17 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description `shared_library_not_found` */
+            /** @description Nothing was moved. `assets_not_found` lists in `assetIds` the assets the user does not see; also `shared_library_not_found` */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Nothing was moved. `asset_trashed` lists in `assetIds` the assets in the trash */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };
