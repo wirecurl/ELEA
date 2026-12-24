@@ -35,6 +35,7 @@ import org.junit.rules.TemporaryFolder
 import java.time.LocalDateTime
 import java.time.ZoneId
 import java.time.ZoneOffset
+import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.time.Duration.Companion.seconds
 
 class PhoneTest {
@@ -768,8 +769,8 @@ class PhoneTest {
         arrives(assetOf(1, "a"))
         val modified = media.modifiedSeconds(first)
         val reads = MutableStateFlow(0)
-        val asked = mutableListOf<Long>()
-        val known = mutableListOf(FileHash(first, 1, modified, content("a"), 70))
+        val asked = CopyOnWriteArrayList<Long>()
+        val known = CopyOnWriteArrayList(listOf(FileHash(first, 1, modified, content("a"), 70)))
         val looks = MutableStateFlow(0)
         following(looks = looks, reads = reads, read = { since ->
             asked += since
@@ -782,14 +783,17 @@ class PhoneTest {
 
             val second = media.add("b.jpg", "bb".toByteArray())
             known += FileHash(second, 2, media.modifiedSeconds(second), content("bb"), 80)
-            reads.value = 1
-            while (asked.size < 3) delay(10)
+            // Asked for what is newer only once it has taken in the one before.
+            while (asked.last() < 80) {
+                reads.value++
+                delay(10)
+            }
             looks.value = 1
             until(id(1), "b.jpg")
             val key = keyOf("b.jpg")
             arrives(assetOf(2, "bb"))
             assertEquals(key, keyOf(id(2)))
         }
-        assertEquals(listOf(0L, 70L), asked.distinct().take(2))
+        assertEquals(listOf(0L, 70L, 80L), asked.distinct())
     }
 }
