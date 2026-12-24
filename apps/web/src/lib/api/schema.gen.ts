@@ -2340,6 +2340,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/search/progress": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["show_search_progress"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/server": {
         parameters: {
             query?: never;
@@ -5565,6 +5581,15 @@ export interface components {
             /** @description More follow after this page. */
             hasMore: boolean;
         };
+        ReadSoFar: {
+            /** Format: int64 */
+            read: number;
+            /**
+             * Format: int64
+             * @description Including those read.
+             */
+            total: number;
+        };
         /**
          * @description What a file is to its asset. The values follow `PHAssetResourceType` on iOS; files from cameras, the desktop and
          *     Immich are `photo` or `video`, the Live Photo video of an Immich asset `pairedVideo`, metadata files `sidecar`.
@@ -5659,6 +5684,11 @@ export interface components {
              * @description 1800 to 9998.
              */
             year: number;
+        };
+        /** @description What of the photos and videos in a scope a search cannot find yet, as they are still to be looked at. */
+        SearchProgress: {
+            pictures?: components["schemas"]["ReadSoFar"] | null;
+            texts?: components["schemas"]["ReadSoFar"] | null;
         };
         /**
          * @description A search of the assets a user sees by what they show, the text in them, their captions, the names of their files and
@@ -6687,6 +6717,7 @@ export type PresetSelection = components['schemas']['PresetSelection'];
 export type PublicAlbum = components['schemas']['PublicAlbum'];
 export type PublicAsset = components['schemas']['PublicAsset'];
 export type PublicAssetPage = components['schemas']['PublicAssetPage'];
+export type ReadSoFar = components['schemas']['ReadSoFar'];
 export type ResourceRole = components['schemas']['ResourceRole'];
 export type Restore = components['schemas']['Restore'];
 export type RestoreRequest = components['schemas']['RestoreRequest'];
@@ -6697,6 +6728,7 @@ export type RuleGone = components['schemas']['RuleGone'];
 export type RuleSpan = components['schemas']['RuleSpan'];
 export type RuleTime = components['schemas']['RuleTime'];
 export type RuleYear = components['schemas']['RuleYear'];
+export type SearchProgress = components['schemas']['SearchProgress'];
 export type SearchQuery = components['schemas']['SearchQuery'];
 export type SearchResults = components['schemas']['SearchResults'];
 export type ServerInfo = components['schemas']['ServerInfo'];
@@ -17080,6 +17112,46 @@ export interface operations {
             };
             /** @description No words were found, and `search_unavailable`: the model cannot run now */
             503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    show_search_progress: {
+        parameters: {
+            query: {
+                scope: components["schemas"]["TimelineScope"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description How far looking at the photos and videos of the scope is, while it goes on */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SearchProgress"];
+                };
+            };
+            /** @description `invalid_request` */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `unauthenticated` */
+            401: {
                 headers: {
                     [name: string]: unknown;
                 };

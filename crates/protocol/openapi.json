@@ -13829,6 +13829,64 @@
         ]
       }
     },
+    "/api/search/progress": {
+      "get": {
+        "tags": [
+          "search"
+        ],
+        "operationId": "show_search_progress",
+        "parameters": [
+          {
+            "name": "scope",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/TimelineScope"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "How far looking at the photos and videos of the scope is, while it goes on",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SearchProgress"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_request`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "device": []
+          }
+        ]
+      }
+    },
     "/api/server": {
       "get": {
         "tags": [
@@ -23575,6 +23633,26 @@
           }
         }
       },
+      "ReadSoFar": {
+        "type": "object",
+        "required": [
+          "read",
+          "total"
+        ],
+        "properties": {
+          "read": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Including those read.",
+            "minimum": 0
+          }
+        }
+      },
       "ResourceRole": {
         "type": "string",
         "description": "What a file is to its asset. The values follow `PHAssetResourceType` on iOS; files from cameras, the desktop and\nImmich are `photo` or `video`, the Live Photo video of an Immich asset `pairedVideo`, metadata files `sidecar`.",
@@ -23873,6 +23951,34 @@
           }
         },
         "additionalProperties": false
+      },
+      "SearchProgress": {
+        "type": "object",
+        "description": "What of the photos and videos in a scope a search cannot find yet, as they are still to be looked at.",
+        "properties": {
+          "pictures": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ReadSoFar",
+                "description": "Looking at what they show; missing once that is done and while smart search is off."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "texts": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ReadSoFar",
+                "description": "Reading the text in photos; missing once that is done and while text recognition is off."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
       },
       "SearchQuery": {
         "type": "object",

@@ -5,11 +5,13 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use elea_media::MediaKind;
 use elea_protocol::{
-    AssetKind, ErrorBody, FoundIn, FoundRow, FoundText, Paging, PictureSearch, SearchQuery, SearchResults,
-    TimelineAsset,
+    AssetKind, ErrorBody, FoundIn, FoundRow, FoundText, Paging, PictureSearch, ReadSoFar, SearchProgress, SearchQuery,
+    SearchResults, TimelineAsset, TimelineScope,
 };
 use rusqlite::Connection;
+use serde::Deserialize;
 use time::Date;
+use utoipa::IntoParams;
 use uuid::Uuid;
 
 use super::Window;
@@ -17,7 +19,8 @@ use crate::auth::Auth;
 use crate::db;
 use crate::db::timeline::{Bounds, Filter, Libraries};
 use crate::error::Error;
-use crate::extract::Json;
+use crate::extract::{Json, Query};
+use crate::jobs::Job;
 use crate::jobs::search::{refresh, repair};
 use crate::ml::Failure;
 use crate::search::Scope;
@@ -151,6 +154,57 @@ pub(super) async fn search(
     }
 }
 
+#[derive(Debug, Deserialize, IntoParams)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[into_params(parameter_in = Query)]
+pub(super) struct ProgressQuery {
+    scope: TimelineScope,
+}
+
+#[utoipa::path(
+    get,
+    path = "/api/search/progress",
+    operation_id = "show_search_progress",
+    tag = "search",
+    security(("session" = []), ("device" = [])),
+    params(ProgressQuery),
+    responses(
+        (status = OK, description = "How far looking at the photos and videos of the scope is, while it goes on", body = SearchProgress),
+        (status = BAD_REQUEST, description = "`invalid_request`", body = ErrorBody),
+        (status = UNAUTHORIZED, description = "`unauthenticated`", body = ErrorBody),
+    )
+)]
+pub(super) async fn progress(
+    State(state): State<AppState>,
+    auth: Auth,
+    Query(query): Query<ProgressQuery>,
+) -> Result<axum::Json<SearchProgress>, Error> {
+    let (pictures, texts) = (state.search().set().id, state.texts().set().id);
+    let progress = state
+        .store()
+        .read(move |conn| {
+            let libraries = Libraries::of(conn, auth.user, query.scope)?;
+            // Counting takes a while in a large library, so nothing is counted while nothing is to be read.
+            let goes_on = |jobs: [Job; 2]| db::jobs::any_open(conn, &[jobs[0].kind(), jobs[1].kind(), "derive"]);
+            let unfinished = |so_far: ReadSoFar| (so_far.read < so_far.total).then_some(so_far);
+            let pictures = if db::settings::smart_search_enabled(conn)? && goes_on([Job::DownloadModels, Job::Embed])? {
+                unfinished(db::reading::pictures(conn, libraries, pictures)?)
+            } else {
+                None
+            };
+            let texts = if db::settings::text_recognition_enabled(conn)?
+                && goes_on([Job::DownloadTextModels, Job::ReadTexts])?
+            {
+                unfinished(db::reading::texts(conn, libraries, texts)?)
+            } else {
+                None
+            };
+            Ok::<_, Error>(SearchProgress { pictures, texts })
+        })
+        .await?;
+    Ok(axum::Json(progress))
+}
+
 /// The embedding of `text`, or why what photos show cannot be searched.
 async fn embedded(state: &AppState, text: &str) -> Result<Result<Arc<[f32]>, PictureSearch>, Error> {
     if !state.store().read(|conn| Ok::<_, Error>(db::settings::smart_search_enabled(conn)?)).await? {
@@ -255,7 +309,8 @@ mod tests {
     use crate::api::{command, move_to, shared_with};
     use crate::jobs::search::tests::indexed;
     use crate::jobs::texts::tests::{page, recognised};
-    use crate::testing::{Session, TestApp, TestResponse, request};
+    use crate::jobs::{Job, run_now};
+    use crate::testing::{Session, TestApp, TestResponse, fixtures, request};
 
     const NONE: [Uuid; 0] = [];
 
@@ -368,6 +423,52 @@ mod tests {
         assert_eq!(found(&app, &anna, "red", &json!({})).await, all[1..]);
         command(&app, &anna, &json!({ "type": "restore", "assetIds": [all[0]] })).await;
         assert_eq!(found(&app, &anna, "red", &json!({})).await, all);
+    }
+
+    async fn progress(app: &TestApp, session: &Session, scope: &str) -> Value {
+        let uri = format!("/api/search/progress?scope={scope}");
+        let response = app.send(request(Method::GET, &uri).session(session).empty()).await;
+        assert_eq!(response.status, StatusCode::OK, "{:?}", response.body);
+        response.json()
+    }
+
+    #[tokio::test]
+    async fn says_how_far_looking_at_the_photos_is_until_all_are() {
+        let app = TestApp::new();
+        app.install_models();
+        app.install_text_models();
+        let (anna, ben) = (app.sign_up("anna", false).await, app.sign_up("ben", false).await);
+        assert_eq!(progress(&app, &anna, "all").await, json!({}), "nothing to read");
+        shared_with(&app, &anna, &[&ben]).await;
+        let dir = tempfile::tempdir().expect("directory");
+        page(&app, &anna, dir.path(), &["EAR"]).await;
+        let shared = page(&app, &ben, dir.path(), &["TONNE"]).await;
+        assert_eq!(move_to(&app, &ben, &[shared], "shared").await.status, StatusCode::NO_CONTENT);
+        page(&app, &ben, dir.path(), &["LAR"]).await;
+        recognised(&app).await;
+        // Both wait: its thumbnail is not made yet.
+        let coming = app.upload(&anna, "photo", &fixtures::colour(dir.path(), "red.jpg", "red")).await;
+        app.sql(
+            "INSERT INTO jobs (id, kind, payload, priority, state, run_after, created_at, updated_at) \
+             VALUES ('a', 'embed', '{}', 0, 'running', 0, 0, 0)",
+            [],
+        )
+        .await;
+
+        let of = |read: u64, total: u64| json!({ "read": read, "total": total });
+        assert_eq!(progress(&app, &anna, "all").await, json!({ "pictures": of(0, 3), "texts": of(2, 3) }));
+        assert_eq!(progress(&app, &anna, "shared").await, json!({ "pictures": of(0, 1) }));
+        assert_eq!(progress(&app, &ben, "personal").await, json!({ "pictures": of(0, 1) }), "only their own");
+
+        app.sql("UPDATE settings SET smart_search_enabled = 0", []).await;
+        assert_eq!(progress(&app, &anna, "all").await, json!({ "texts": of(2, 3) }));
+
+        // What cannot be shown is not waited for.
+        app.sql("UPDATE jobs SET state = 'failed' WHERE payload LIKE '%' || ?1 || '%'", [coming.to_string()]).await;
+        app.sql("UPDATE settings SET smart_search_enabled = 1", []).await;
+        assert_eq!(progress(&app, &anna, "all").await, json!({ "pictures": of(0, 2) }));
+        run_now(app.state(), Job::Embed).await.expect("embedded");
+        assert_eq!(progress(&app, &anna, "all").await, json!({}));
     }
 
     #[tokio::test]

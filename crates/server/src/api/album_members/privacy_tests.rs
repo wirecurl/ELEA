@@ -242,6 +242,7 @@ fn route(house: &House, path: &str) -> Route {
         "/api/memories" => lists(&["/api/memories?scope=all&date=2024-09-09"]),
         "/api/memories/{year}" => lists(&["/api/memories/2001?scope=all&date=2024-09-09"]),
         "/api/people" => lists(&["/api/people?scope=all"]),
+        "/api/search/progress" => lists(&["/api/search/progress?scope=all"]),
         "/api/people/suggestions" => lists(&["/api/people/suggestions?scope=all"]),
         "/api/places" => lists(&["/api/places?scope=all"]),
         "/api/cameras" => lists(&["/api/cameras?scope=all"]),

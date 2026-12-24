@@ -41,6 +41,7 @@ pub mod passkeys;
 pub mod people;
 pub mod places;
 pub mod presets;
+pub mod reading;
 pub mod removals;
 pub mod resources;
 pub mod rules;

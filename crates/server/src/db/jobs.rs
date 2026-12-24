@@ -111,6 +111,15 @@ pub fn status(conn: &Connection, kind: &str, payload: &str) -> rusqlite::Result<
     })
 }
 
+/// Whether a job of one of `kinds` waits or runs.
+pub fn any_open(conn: &Connection, kinds: &[&str]) -> rusqlite::Result<bool> {
+    conn.query_row(
+        "SELECT EXISTS (SELECT 1 FROM jobs WHERE kind IN (SELECT value FROM json_each(?1)) AND state != 'failed')",
+        [json(kinds)?],
+        |row| row.get(0),
+    )
+}
+
 /// When the latest job of `kind` ran out of attempts, unless one succeeded since.
 pub fn failed_at(conn: &Connection, kind: &str) -> rusqlite::Result<Option<i64>> {
     conn.query_row("SELECT max(updated_at) FROM jobs WHERE kind = ?1 AND state = 'failed'", [kind], |row| row.get(0))

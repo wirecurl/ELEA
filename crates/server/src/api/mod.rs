@@ -241,6 +241,7 @@ fn routes() -> OpenApiRouter<AppState> {
         .merge(people::routes())
         .routes(routes!(map::tile))
         .routes(routes!(search::search))
+        .routes(routes!(search::progress))
         .routes(routes!(video::video))
         .merge(import_routes())
         .routes(routes!(uploads::upload, uploads::resumable::options))

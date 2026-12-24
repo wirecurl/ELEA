@@ -2214,6 +2214,24 @@ pub enum PictureSearch {
     Unavailable,
 }
 
+/// What of the photos and videos in a scope a search cannot find yet, as they are still to be looked at.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct SearchProgress {
+    /// Looking at what they show; missing once that is done and while smart search is off.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pictures: Option<ReadSoFar>,
+    /// Reading the text in photos; missing once that is done and while text recognition is off.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub texts: Option<ReadSoFar>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct ReadSoFar {
+    pub read: u64,
+    /// Including those read.
+    pub total: u64,
+}
+
 /// The rows of text of an asset that hold what was looked for.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
