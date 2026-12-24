@@ -1,5 +1,6 @@
 #include "tileserver.h"
 
+#include <QAccessible>
 #include <QDesktopServices>
 #include <QDirIterator>
 #include <QGeoCoordinate>
@@ -13,6 +14,7 @@
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QTest>
+#include <QWheelEvent>
 #include <QtQml/QQmlExtensionPlugin>
 
 #include <algorithm>
@@ -79,6 +81,12 @@ double opacityOf(const QQuickItem *root, const QString &text)
     for (const QQuickItem *child : root->childItems())
         opacity = std::max(opacity, root->opacity() * opacityOf(child, text));
     return opacity;
+}
+
+QString accessibleName(QQuickItem *item)
+{
+    const QAccessibleInterface *spoken = QAccessible::queryAccessibleInterface(item);
+    return spoken != nullptr ? spoken->text(QAccessible::Name) : QString();
 }
 
 } // namespace
@@ -248,6 +256,110 @@ private slots:
         QVERIFY(!map->property("pin").value<QGeoCoordinate>().isValid());
     }
 
+    void foldsTheNameUpOnceTheUserMovesIt_data()
+    {
+        QTest::addColumn<QString>("how");
+        for (const auto *how : {"drag", "wheel", "touchpad", "double click", "arrow key", "plus"})
+            QTest::newRow(how) << QString::fromLatin1(how);
+    }
+
+    void foldsTheNameUpOnceTheUserMovesIt()
+    {
+        QFETCH(const QString, how);
+        TileServer server;
+        QQuickItem *map = showPin(server.url());
+        auto *credit = map->findChild<QQuickItem *>(u"credit"_s);
+        QVERIFY(credit);
+        auto *name = credit->findChild<QQuickItem *>(u"name"_s);
+        QVERIFY(name);
+        const QString spoken = u"© OpenStreetMap, About this map"_s;
+        QCOMPARE(accessibleName(credit), spoken);
+        const QPointF corner = credit->mapToScene(QPointF(credit->width(), credit->height()));
+
+        // What it does by itself, for its size or for a place found by its name, is no move of the user.
+        map->setSize(QSizeF(700, 500));
+        map->setSize(QSizeF(800, 600));
+        QMetaObject::invokeMethod(map, "goTo", Q_ARG(QGeoCoordinate, QGeoCoordinate(48.1, 11.5)));
+        QTest::mouseClick(m_window.get(), Qt::LeftButton, {}, QPoint(300, 200));
+        QTest::qWait(50);
+        QVERIFY(!credit->property("folded").toBool());
+        QVERIFY(name->width() > 50);
+
+        const QPointF middle(400, 300);
+        if (how == u"drag") {
+            drag({200, 400}, {260, 400});
+        } else if (how == u"wheel") {
+            wheel({}, {0, 120}, Qt::NoScrollPhase);
+        } else if (how == u"touchpad") {
+            wheel({0, 20}, {0, 20}, Qt::ScrollUpdate);
+        } else if (how == u"double click") {
+            QTest::mouseDClick(m_window.get(), Qt::LeftButton, {}, middle.toPoint());
+        } else {
+            map->forceActiveFocus(Qt::TabFocusReason);
+            if (how == u"plus")
+                QTest::keyClick(m_window.get(), '+');
+            else
+                QTest::keyClick(m_window.get(), Qt::Key_Left);
+        }
+        QTRY_VERIFY(credit->property("folded").toBool());
+        QTRY_COMPARE(name->width(), 0.0);
+        QCOMPARE(credit->width(), credit->height());
+        QCOMPARE(credit->mapToScene(QPointF(credit->width(), credit->height())), corner);
+        QCOMPARE(accessibleName(credit), spoken);
+
+        // The next time it opens, it says so again.
+        map->setVisible(false);
+        map->setVisible(true);
+        QTRY_VERIFY(name->width() > 50);
+    }
+
+    void foldsTheNameUpAtOnceWithReducedMotion()
+    {
+        TileServer server;
+        QQuickItem *map = showPin(server.url());
+        auto *credit = map->findChild<QQuickItem *>(u"credit"_s);
+        QVERIFY(credit);
+        auto *name = credit->findChild<QQuickItem *>(u"name"_s);
+        QVERIFY(name);
+        credit->setProperty("reducedMotion", true);
+        map->setProperty("moved", true);
+        QCOMPARE(name->width(), 0.0);
+        QCOMPARE(name->opacity(), 0.0);
+    }
+
+    void keepsTheNameWhileItFitsItselfToThePlaces()
+    {
+        TileServer server;
+        show(server.url(), true, farApart);
+        auto *credit = m_root->findChild<QQuickItem *>(u"credit"_s);
+        QVERIFY(credit);
+        QTRY_VERIFY(m_root->property("fitted").toBool());
+        m_root->setSize(QSizeF(500, 400));
+        QTest::qWait(50);
+        QVERIFY(!credit->property("folded").toBool());
+    }
+
+    void keepsTheCreditsOpenAndTheFocusAsTheNameFoldsUp()
+    {
+        TileServer server;
+        QQuickItem *map = showPin(server.url());
+        auto *credit = map->findChild<QQuickItem *>(u"credit"_s);
+        QVERIFY(credit);
+        auto *about = credit->findChild<QObject *>(u"about"_s);
+        QVERIFY(about);
+        credit->forceActiveFocus(Qt::TabFocusReason);
+        QTest::keyClick(m_window.get(), Qt::Key_Space);
+        QTRY_VERIFY(about->property("opened").toBool());
+        map->setProperty("moved", true);
+        QTRY_COMPARE(credit->width(), credit->height());
+        QVERIFY(about->property("opened").toBool());
+        // Its right edge stays at that of the button, which has become shorter.
+        QTRY_COMPARE(about->property("x").toReal(), credit->width() - about->property("width").toReal());
+        QTest::keyClick(m_window.get(), Qt::Key_Escape);
+        QTRY_VERIFY(!about->property("visible").toBool());
+        QVERIFY(credit->hasActiveFocus());
+    }
+
     // The tiles are a map of their own, which must stay below what is put on them.
     void movesTheTilesWithTheMap()
     {
@@ -321,6 +433,13 @@ private:
         if (!QTest::qWaitForWindowExposed(m_window.get()))
             QTest::qFail("the window does not show", __FILE__, __LINE__);
         return m_root.get();
+    }
+
+    void wheel(QPoint pixels, QPoint angle, Qt::ScrollPhase phase)
+    {
+        const QPointF at(400, 300);
+        QWheelEvent event(at, m_window->mapToGlobal(at), pixels, angle, Qt::NoButton, Qt::NoModifier, phase, false);
+        QCoreApplication::sendEvent(m_window.get(), &event);
     }
 
     void drag(QPoint from, QPoint to)

@@ -17,6 +17,8 @@ Map {
     property string emptyCache: ""
     // Whether the names of the places come from GeoNames, which is credited beside the map's tiles.
     property bool fromGeoNames: false
+    // Whether the user has moved it since it opened, not whether it has moved by itself.
+    property bool moved: false
 
     // Where the wheel is taking the zoom, around the point under the pointer.
     property real zoomTarget: 0
@@ -24,8 +26,9 @@ Map {
     property geoCoordinate zoomAnchorCoordinate
     property geoCoordinate pinchCoordinate
 
-    // Moves to show the region, as fitViewportToGeoShape() does in one jump.
+    // Moves to show the region the user chose, as fitViewportToGeoShape() does in one jump.
     function flyTo(region, margin) {
+        map.moved = true
         // A copy: map.center itself would follow the map.
         const center = QtPositioning.coordinate(map.center.latitude, map.center.longitude)
         const zoom = map.zoomLevel
@@ -37,7 +40,13 @@ Map {
         flightAnimation.restart()
     }
 
+    function panBy(dx, dy) {
+        map.moved = true
+        map.pan(dx, dy)
+    }
+
     function zoomBy(levels, position) {
+        map.moved = true
         flightAnimation.stop()
         if (!glide.running)
             map.zoomTarget = map.zoomLevel
@@ -64,6 +73,7 @@ Map {
     plugin: Plugin { name: "itemsoverlay" }
     minimumZoomLevel: ground.minimumZoomLevel
     maximumZoomLevel: ground.maximumZoomLevel
+    onVisibleChanged: if (!map.visible) map.moved = false
     onZoomLevelChanged: map.stayInWorld()
     onMinimumZoomLevelChanged: map.stayInWorld()
 
@@ -131,7 +141,7 @@ Map {
             const touchpad = event.phase !== Qt.NoScrollPhase
             if (touchpad && !(event.modifiers & Qt.ControlModifier)) {
                 map.stopMoving()
-                map.pan(-event.pixelDelta.x, -event.pixelDelta.y)
+                map.panBy(-event.pixelDelta.x, -event.pixelDelta.y)
             } else {
                 map.zoomBy(touchpad ? event.pixelDelta.y / 120 : event.angleDelta.y / 120 * 0.6, wheelZoom.point.position)
             }
@@ -147,7 +157,7 @@ Map {
             if (event.phase === Qt.NoScrollPhase || event.pixelDelta.y !== 0 || event.angleDelta.y !== 0)
                 return
             map.stopMoving()
-            map.pan(-event.pixelDelta.x, 0)
+            map.panBy(-event.pixelDelta.x, 0)
         }
     }
 
@@ -163,6 +173,7 @@ Map {
             }
         }
         onScaleChanged: delta => {
+            map.moved = true
             map.zoomLevel += Math.log2(delta)
             map.alignCoordinateToPoint(map.pinchCoordinate, pinch.centroid.position)
         }
@@ -171,7 +182,7 @@ Map {
     DragHandler {
         id: drag
         target: null
-        onTranslationChanged: delta => map.pan(-delta.x, -delta.y)
+        onTranslationChanged: delta => map.panBy(-delta.x, -delta.y)
         onActiveChanged: {
             if (drag.active)
                 map.stopMoving()
@@ -230,5 +241,6 @@ Map {
         anchors.bottom: parent.bottom
         anchors.margins: 8
         fromGeoNames: map.fromGeoNames
+        folded: map.moved
     }
 }

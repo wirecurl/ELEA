@@ -34,10 +34,10 @@ TileMap {
     Accessible.role: Accessible.Graphic
     Accessible.focusable: true
     Accessible.name: qsTr("Map for the pin. Click where it was taken, or move the map with the arrow keys, zoom with plus and minus, and put the pin in the middle with Enter.")
-    Keys.onLeftPressed: root.pan(-root.step, 0)
-    Keys.onRightPressed: root.pan(root.step, 0)
-    Keys.onUpPressed: root.pan(0, -root.step)
-    Keys.onDownPressed: root.pan(0, root.step)
+    Keys.onLeftPressed: root.panBy(-root.step, 0)
+    Keys.onRightPressed: root.panBy(root.step, 0)
+    Keys.onUpPressed: root.panBy(0, -root.step)
+    Keys.onDownPressed: root.panBy(0, root.step)
     Keys.onReturnPressed: root.placeInMiddle()
     Keys.onEnterPressed: root.placeInMiddle()
     Keys.onPressed: event => {

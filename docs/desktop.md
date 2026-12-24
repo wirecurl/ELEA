@@ -172,7 +172,7 @@ The store holds assets with their metadata, albums and their assets, people, mem
   asks OpenStreetMap and Qt keeps them.
 - The tiles keep 35 % of their colour, as in the other apps. They are a map of their own below the one that takes the
   gestures and holds the pins, which an effect on a single map would lose their colour with. A corner of the map names
-  OpenStreetMap at all times and opens the credits.
+  OpenStreetMap when it opens and opens the credits; the name folds up into its icon once the user moves the map.
 - A thumbnail the server has not made yet is asked for again when the library next changes.
 
 ## Slideshow
