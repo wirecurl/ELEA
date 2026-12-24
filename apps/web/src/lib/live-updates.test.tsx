@@ -3,6 +3,7 @@ import { act, renderHook } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { BATCH_KEY } from '@/lib/commands/use-batched-command'
 import { FakeEventSource } from '@/test/event-source'
 
 import { useLiveUpdates } from './live-updates'
@@ -69,6 +70,24 @@ describe('useLiveUpdates', () => {
       stale(['albums']),
     ]).toEqual([true, true, true])
     expect([stale(['me']), stale(['devices'])]).toEqual([false, false])
+  })
+
+  it('waits for the rest of a change that this client sends in batches', async () => {
+    const { queryClient, stale } = setup()
+    let answer: () => void = () => undefined
+    const batch = queryClient.getMutationCache().build(queryClient, {
+      mutationKey: BATCH_KEY,
+      mutationFn: () => new Promise<void>((resolve) => (answer = resolve)),
+    })
+    act(() => latest()?.change(7))
+    act(() => void batch.execute(undefined))
+    act(() => latest()?.change(8))
+    await act(() => vi.advanceTimersByTimeAsync(5_000))
+    expect(stale(['trash'])).toBe(false)
+
+    answer()
+    await act(() => vi.advanceTimersByTimeAsync(300))
+    expect(stale(['trash'])).toBe(true)
   })
 
   it('fetches suggested duplicates, invitations, contribution rules and notices again too', async () => {

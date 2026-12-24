@@ -3,6 +3,7 @@ import { useEffect } from 'react'
 
 import { meQuery } from '@/lib/api/endpoints'
 import type { ChangeEvent } from '@/lib/api/schema.gen'
+import { BATCH_KEY } from '@/lib/commands/use-batched-command'
 
 /** Changes often come in bursts, such as an upload of many files; they are fetched once the burst settles. */
 const SETTLE_MS = 300
@@ -74,6 +75,11 @@ export function useLiveUpdates() {
     let people: ReturnType<typeof setTimeout> | undefined
     let reconnect: ReturnType<typeof setTimeout> | undefined
 
+    // The batches of a change this client sends come in a burst too, only slower.
+    const refetchSettled = () => {
+      if (queryClient.isMutating({ mutationKey: BATCH_KEY }) > 0) settle = setTimeout(refetchSettled, SETTLE_MS)
+      else void refetchAll(queryClient)
+    }
     const connect = () => {
       const stream = new EventSource('/api/events')
       source = stream
@@ -92,7 +98,7 @@ export function useLiveUpdates() {
           return
         }
         clearTimeout(settle)
-        settle = setTimeout(() => void refetchAll(queryClient), SETTLE_MS)
+        settle = setTimeout(refetchSettled, SETTLE_MS)
       })
       stream.addEventListener('error', () => {
         if (stream.readyState !== EventSource.CLOSED) return

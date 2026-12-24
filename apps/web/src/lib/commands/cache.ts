@@ -1,4 +1,4 @@
-import type { QueryClient, QueryKey } from '@tanstack/react-query'
+import type { QueryClient, QueryFilters, QueryKey } from '@tanstack/react-query'
 
 import type { Asset, Command, TimelineAsset, TimelineView } from '@/lib/api/schema.gen'
 
@@ -36,6 +36,12 @@ function changeOf(command: Command): Change | undefined {
   return undefined
 }
 
+/** The queries of single assets, found in one pass over the cache however many assets there are. */
+const queriesOf = (ids: ReadonlySet<unknown>): QueryFilters => ({
+  queryKey: ['assets'],
+  predicate: ({ queryKey }) => ids.has(queryKey[1]),
+})
+
 const isMonthKey = (
   key: QueryKey,
 ): key is ['timeline', TimelineView, string, number | null, string | null, string | null, 'month', string] =>
@@ -49,14 +55,13 @@ const isMonthKey = (
 export async function applyOptimistic(queryClient: QueryClient, command: Command): Promise<Rollback> {
   const change = changeOf(command)
   if (!change) return () => undefined
-  const assetKeys = [...change.ids].map((id) => ['assets', id])
-  await Promise.all([['timeline'], ...assetKeys].map((queryKey) => queryClient.cancelQueries({ queryKey })))
+  await Promise.all([{ queryKey: ['timeline'] }, queriesOf(change.ids)].map((of) => queryClient.cancelQueries(of)))
 
   const months = queryClient.getQueriesData<TimelineAsset[]>({
     queryKey: ['timeline'],
     predicate: (query) => isMonthKey(query.queryKey),
   })
-  const assets = assetKeys.map((key) => [key, queryClient.getQueryData<Asset>(key)] as const)
+  const assets = queryClient.getQueriesData<Asset>(queriesOf(change.ids)).filter(([key]) => key.length === 2)
 
   for (const [key, data] of months) {
     if (!data || !isMonthKey(key) || !data.some((asset) => change.ids.has(asset.id))) continue
@@ -154,9 +159,15 @@ function affected(command: Command): QueryKey[] {
   }
 }
 
-/** Fetches again what a command changed, or would have changed when it failed. */
-export async function invalidateAfter(queryClient: QueryClient, command: Command): Promise<void> {
-  await Promise.all(affected(command).map((queryKey) => queryClient.invalidateQueries({ queryKey })))
+/** Fetches again, once, what commands changed, or would have changed when they failed. */
+export async function invalidateAfter(queryClient: QueryClient, ...commands: Command[]): Promise<void> {
+  const keys = [...new Map(commands.flatMap(affected).map((key) => [JSON.stringify(key), key])).values()]
+  const isAsset = ([area, id]: QueryKey) => area === 'assets' && id !== undefined
+  const ids = new Set(keys.filter(isAsset).map(([, id]) => id))
+  await Promise.all([
+    ...keys.filter((key) => !isAsset(key)).map((queryKey) => queryClient.invalidateQueries({ queryKey })),
+    queryClient.invalidateQueries(queriesOf(ids)),
+  ])
 }
 
 /** Fetches the lists again that show photos whose pictures have changed. */

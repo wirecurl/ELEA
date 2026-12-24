@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 
-import { ApiError } from '@/lib/api/client'
+import { ApiError, NETWORK_ERROR } from '@/lib/api/client'
 
 import { sendInBatches } from './batches'
 import { MAX_COMMAND_ASSETS } from './send'
@@ -32,6 +32,16 @@ describe('sendInBatches', () => {
     expect(send).toHaveBeenCalledTimes(3)
     expect(result.failed).toEqual(all.slice(MAX_COMMAND_ASSETS, MAX_COMMAND_ASSETS * 2))
     expect(result.done).toEqual([...all.slice(0, MAX_COMMAND_ASSETS), ...all.slice(MAX_COMMAND_ASSETS * 2)])
+  })
+
+  it('stops when the server is gone, and counts the rest as failed', async () => {
+    const all = ids(5)
+    const send = vi.fn(async (batch: string[]) => {
+      if (batch.includes('id-2')) throw new ApiError(0, NETWORK_ERROR, 'no answer')
+    })
+
+    expect(await sendInBatches(all, send, { size: 2 })).toMatchObject({ done: ['id-0', 'id-1'], failed: all.slice(2) })
+    expect(send).toHaveBeenCalledTimes(2)
   })
 
   it('leaves assets in the trash out when asked, and sends the rest again', async () => {
