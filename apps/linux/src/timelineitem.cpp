@@ -119,15 +119,9 @@ class TimelineNode final : public QSGNode
 public:
     struct Thumb
     {
-        QSGTexture *texture; // null when decoding failed
+        QSGTexture *texture; // null when there is no picture
         quint64 lastUsed;
-        quint32 version; // of the asset's rendition; another one is stale
-
-        // A failure is asked for again when the library changes, whatever its version.
-        bool current(quint32 wanted) const
-        {
-            return texture == nullptr || version == wanted;
-        }
+        ThumbnailLoader::Shows shows;
     };
 
     TimelineNode()
@@ -341,10 +335,16 @@ public:
         frame.clear();
     }
 
-    void forgetFailed()
+    // What is missing is asked for again, and what stands in for it stays until then.
+    void forgetMissing()
     {
-        for (auto *cache : {&thumbs, &large})
+        for (auto *cache : {&thumbs, &large}) {
             std::erase_if(*cache, [](const auto &entry) { return entry.second.texture == nullptr; });
+            for (auto &[key, thumb] : *cache) {
+                if (thumb.shows.state == ThumbnailLoader::State::Missing)
+                    thumb.shows.state = ThumbnailLoader::State::Awaited;
+            }
+        }
     }
 
     template <typename Key>
@@ -377,7 +377,8 @@ public:
         return thumbnailSize(key) == ThumbnailSize::Large ? large : thumbs;
     }
     std::unordered_map<qint64, Thumb> placeholders; // keyed by asset
-    std::deque<std::pair<ThumbnailKey, ThumbnailLoader::Decoded>> uploads; // decoded, waiting for upload budget
+    using Upload = std::pair<ThumbnailKey, ThumbnailLoader::Decoded>;
+    std::deque<Upload> uploads; // decoded, waiting for upload budget
     std::unordered_set<ThumbnailKey> uploadKeys;
     QSGGeometryNode swatchNode;
     std::vector<QSGImageNode *> tiles;
@@ -450,6 +451,15 @@ void TimelineItem::connectLoader()
     disconnect(m_loaderConnection);
     if (ThumbnailLoader *loader = m_assets ? m_assets->loader() : nullptr)
         m_loaderConnection = connect(loader, &ThumbnailLoader::ready, this, &QQuickItem::update, Qt::QueuedConnection);
+    disconnect(m_problemConnection);
+    if (const PhotoLibrary *library = m_assets ? m_assets->library() : nullptr) {
+        m_problemConnection = connect(library, &PhotoLibrary::problemChanged, this, [this, library] {
+            if (library->problem() != PhotoLibrary::Problem::None)
+                return;
+            m_retryMissing = true;
+            update();
+        });
+    }
 }
 
 void TimelineItem::assetsReset()
@@ -465,7 +475,7 @@ void TimelineItem::assetsReset()
     m_morphProgress = 1;
     m_morphFrom = {};
     m_yearMarksValid = false;
-    m_retryFailed = true;
+    m_retryMissing = true;
     m_topIndex = 0;
     setSelectedIndex(-1);
     setHiddenIndex(-1);
@@ -1677,8 +1687,8 @@ QSGNode *TimelineItem::updatePaintNode(QSGNode *oldNode, UpdatePaintNodeData *)
     if (!node)
         node = new TimelineNode;
     ++node->frame_;
-    if (std::exchange(m_retryFailed, false))
-        node->forgetFailed();
+    if (std::exchange(m_retryMissing, false))
+        node->forgetMissing();
 
     QQuickWindow *win = window();
     if (!m_assets || m_assets->count() == 0 || width() <= 0 || height() <= 0) {
@@ -1697,6 +1707,8 @@ QSGNode *TimelineItem::updatePaintNode(QSGNode *oldNode, UpdatePaintNodeData *)
     for (auto &[key, decoded] : loader ? loader->takeReady() : Ready()) {
         if (node->uploadKeys.insert(key).second)
             node->uploads.emplace_back(key, std::move(decoded));
+        else
+            std::ranges::find(node->uploads, key, &TimelineNode::Upload::first)->second = std::move(decoded);
     }
     while (node->uploads.size() > kMaxPendingUploads) {
         node->uploadKeys.erase(node->uploads.front().first);
@@ -1713,11 +1725,15 @@ QSGNode *TimelineItem::updatePaintNode(QSGNode *oldNode, UpdatePaintNodeData *)
         QSGTexture *texture = decoded.image.isNull()
             ? nullptr
             : win->createTextureFromImage(decoded.image, QQuickWindow::TextureCanUseAtlas);
-        const TimelineNode::Thumb thumb{texture, node->frame_, decoded.version};
+        const TimelineNode::Thumb thumb{texture, node->frame_, decoded.shows};
         auto [it, inserted] = node->cacheFor(key).try_emplace(key, thumb);
         if (inserted)
             continue;
-        if (it->second.texture != nullptr && it->second.version == decoded.version) {
+        if (texture == nullptr) {
+            // Better the picture of before than none.
+            it->second.shows = decoded.shows;
+        } else if (it->second.texture != nullptr && it->second.shows.state == ThumbnailLoader::State::Final
+                   && it->second.shows.version == decoded.shows.version) {
             delete texture;
         } else {
             // Tiles still showing the old texture are all given theirs again below, before anything is drawn.
@@ -1744,18 +1760,18 @@ QSGNode *TimelineItem::updatePaintNode(QSGNode *oldNode, UpdatePaintNodeData *)
     auto want = [&](ThumbnailKey key, quint32 version) {
         auto &cache = node->cacheFor(key);
         const auto it = cache.find(key);
-        const bool current = it != cache.end() && it->second.current(version);
+        const bool current = it != cache.end() && it->second.shows.answers(version);
         if (!current && !node->uploadKeys.contains(key) && wantedSet.insert(key).second)
             wanted.push_back(key);
     };
-    // Whether the texture is of the current version, and the texture, which a stale one still is until replaced.
+    // Whether there is no better one to wait for, and the texture, which a stale one still is until replaced.
     auto use = [&](ThumbnailKey key, quint32 version) -> std::pair<bool, QSGTexture *> {
         auto &cache = node->cacheFor(key);
         auto it = cache.find(key);
         if (it == cache.end())
             return {false, nullptr};
         it->second.lastUsed = node->frame_;
-        return {it->second.current(version), it->second.texture};
+        return {it->second.shows.answers(version), it->second.texture};
     };
     const qreal dpr = win->effectiveDevicePixelRatio();
     size_t largeUsed = 0;
@@ -1815,7 +1831,7 @@ QSGNode *TimelineItem::updatePaintNode(QSGNode *oldNode, UpdatePaintNodeData *)
         if (!texture) {
             auto it = node->placeholders.find(asset);
             // The placeholder comes from the thumbhash, which changes with the rendition.
-            if (it != node->placeholders.end() && it->second.version != version) {
+            if (it != node->placeholders.end() && it->second.shows.version != version) {
                 delete it->second.texture;
                 node->placeholders.erase(it);
                 it = node->placeholders.end();
@@ -1830,7 +1846,7 @@ QSGNode *TimelineItem::updatePaintNode(QSGNode *oldNode, UpdatePaintNodeData *)
                 QSGTexture *created = image.isNull()
                     ? nullptr
                     : win->createTextureFromImage(image, QQuickWindow::TextureCanUseAtlas);
-                it = node->placeholders.emplace(asset, TimelineNode::Thumb{created, node->frame_, version}).first;
+                it = node->placeholders.emplace(asset, TimelineNode::Thumb{created, node->frame_, {version}}).first;
             }
             if (it != node->placeholders.end()) {
                 it->second.lastUsed = node->frame_;

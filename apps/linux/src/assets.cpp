@@ -103,13 +103,25 @@ void Assets::setLibrary(PhotoLibrary *library)
         });
         const elea::bridge::Library *bridge = &m_library->bridge();
         m_loader = std::make_unique<ThumbnailLoader>(
-            [bridge](qint64 asset, ThumbnailSize size) {
+            [bridge](qint64 asset, ThumbnailSize size, const ThumbnailLoader::Meanwhile &meanwhile) {
+                using State = ThumbnailLoader::State;
+                // An unreachable server takes its time to be one, so what is kept comes first.
+                ThumbnailLoader::Decoded missing{{}, 0, State::Missing};
+                try {
+                    const elea::bridge::Rendition kept = bridge->kept_image(asset, bridgeSize(size));
+                    const QImage image = toQImage(kept.image);
+                    if (!kept.stands_in)
+                        return ThumbnailLoader::Decoded{image, kept.version};
+                    meanwhile({image, kept.version, State::Awaited});
+                    missing = {image, kept.version, State::Missing};
+                } catch (const rust::Error &) {
+                    // Nothing is kept, so the server is all there is.
+                }
                 try {
                     const elea::bridge::Rendition rendition = bridge->image(asset, bridgeSize(size));
                     return ThumbnailLoader::Decoded{toQImage(rendition.image), rendition.version};
                 } catch (const rust::Error &) {
-                    // Offline or not cached: the tile keeps its placeholder.
-                    return ThumbnailLoader::Decoded{};
+                    return missing;
                 }
             },
             kDecoderThreads);

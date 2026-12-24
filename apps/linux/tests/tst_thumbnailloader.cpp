@@ -43,7 +43,7 @@ private slots:
     void decodesWhatIsRequested()
     {
         ThumbnailLoader loader(
-            [](qint64 asset, ThumbnailSize size) {
+            [](qint64 asset, ThumbnailSize size, const ThumbnailLoader::Meanwhile &) {
                 QImage image(int(asset), 1 + int(size), QImage::Format_RGBA8888);
                 image.fill(Qt::red);
                 return ThumbnailLoader::Decoded{image, quint32(asset) * 10};
@@ -60,18 +60,60 @@ private slots:
             QCOMPARE(decoded.image.height(), 1 + int(thumbnailSize(key)));
             // Converted once on the worker, so uploading needs no conversion.
             QCOMPARE(decoded.image.format(), QImage::Format_RGBX8888);
-            QCOMPARE(decoded.version, quint32(thumbnailAsset(key)) * 10);
+            QCOMPARE(decoded.shows.version, quint32(thumbnailAsset(key)) * 10);
         }
         QCOMPARE(loader.decodedCount(), 2U);
     }
 
-    void failuresComeBackNull()
+    void whatStandsInComesFirst()
     {
-        ThumbnailLoader loader([](qint64, ThumbnailSize) { return ThumbnailLoader::Decoded{}; }, 1);
-        loader.request({thumbnailKey(1, ThumbnailSize::Regular)});
-        const auto images = collect(loader, 1);
-        QCOMPARE(images.size(), 1U);
-        QVERIFY(images.front().second.image.isNull());
+        using State = ThumbnailLoader::State;
+        std::latch seen(1);
+        ThumbnailLoader loader(
+            [&](qint64, ThumbnailSize, const ThumbnailLoader::Meanwhile &meanwhile) {
+                meanwhile({QImage(1, 1, QImage::Format_RGBA8888), 7, State::Awaited});
+                seen.wait();
+                return ThumbnailLoader::Decoded{{}, 0, State::Missing};
+            },
+            1);
+        const ThumbnailKey key = thumbnailKey(1, ThumbnailSize::Regular);
+        loader.request({key});
+        const auto first = collect(loader, 1);
+        QCOMPARE(first.size(), 1U);
+        QCOMPARE(first.front().second.shows.state, State::Awaited);
+        QCOMPARE(first.front().second.image.format(), QImage::Format_RGBX8888);
+        // It is still being asked for.
+        loader.request({key});
+        seen.count_down();
+        const auto last = collect(loader, 1);
+        QCOMPARE(last.size(), 1U);
+        QCOMPARE(last.front().first, key);
+        QCOMPARE(last.front().second.shows.state, State::Missing);
+        QVERIFY(last.front().second.image.isNull());
+        QTest::qWait(50);
+        QCOMPARE(loader.takeReady().size(), 0U);
+        QCOMPARE(loader.decodedCount(), 1U);
+    }
+
+    void onlyWhatHelpsIsAskedForAgain_data()
+    {
+        using State = ThumbnailLoader::State;
+        QTest::addColumn<State>("state");
+        QTest::addColumn<quint32>("version");
+        QTest::addColumn<bool>("answers");
+        QTest::newRow("the one asked for") << State::Final << 7U << true;
+        QTest::newRow("one from before the photo changed") << State::Final << 6U << false;
+        QTest::newRow("one that stands in for it") << State::Awaited << 7U << false;
+        QTest::newRow("one that has to do for now") << State::Missing << 7U << true;
+        QTest::newRow("one that had to do before the photo changed") << State::Missing << 6U << false;
+        QTest::newRow("none at all") << State::Missing << 0U << true;
+    }
+
+    void onlyWhatHelpsIsAskedForAgain()
+    {
+        QFETCH(const ThumbnailLoader::State, state);
+        QFETCH(const quint32, version);
+        QTEST(ThumbnailLoader::Shows(version, state).answers(7), "answers");
     }
 
     void dropsRequestsNoLongerWanted()
@@ -81,7 +123,7 @@ private slots:
         std::mutex mutex;
         std::set<qint64> decoded;
         ThumbnailLoader loader(
-            [&](qint64 asset, ThumbnailSize) {
+            [&](qint64 asset, ThumbnailSize, const ThumbnailLoader::Meanwhile &) {
                 if (asset == 1) {
                     started.count_down();
                     release.wait();

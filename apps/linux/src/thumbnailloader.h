@@ -41,21 +41,42 @@ class ThumbnailLoader : public QObject
     Q_OBJECT
 
 public:
-    // An image and the version of the asset's rendition it shows; see Assets::version().
+    enum class State {
+        // The image asked for.
+        Final,
+        // Another one stands in for it until it is there.
+        Awaited,
+        // It cannot be had for now. Another one stands in for it if there is any, or else the image is null.
+        Missing,
+    };
+    // Which image it is, of which version of the asset's rendition; see Assets::version(). Without an image that is 0.
+    struct Shows
+    {
+        quint32 version = 0;
+        State state = State::Final;
+
+        // Whether there is no use in asking for `wanted`. What is missing is worth it once the library changes.
+        bool answers(quint32 wanted) const
+        {
+            return state != State::Awaited && (version == wanted || (state == State::Missing && version == 0));
+        }
+    };
     struct Decoded
     {
         QImage image;
-        quint32 version = 0;
+        Shows shows;
     };
-    // Called on worker threads; returns a null image on failure.
-    using Decoder = std::function<Decoded(qint64 asset, ThumbnailSize size)>;
+    // Shows an image until the decoder returns.
+    using Meanwhile = std::function<void(Decoded)>;
+    // Called on worker threads.
+    using Decoder = std::function<Decoded(qint64 asset, ThumbnailSize size, const Meanwhile &meanwhile)>;
 
     ThumbnailLoader(Decoder decoder, unsigned threads, QObject *parent = nullptr);
     ~ThumbnailLoader() override;
 
     // Replaces all pending requests. The first key is decoded first.
     void request(const std::vector<ThumbnailKey> &keys);
-    // A null image marks a key that failed to decode.
+    // In the order they came; a key may be there again with what it was waiting for.
     std::vector<std::pair<ThumbnailKey, Decoded>> takeReady();
     quint64 decodedCount() const;
 
@@ -65,6 +86,7 @@ signals:
 
 private:
     void work(const std::stop_token &stop);
+    void hand(ThumbnailKey key, Decoded decoded, bool isLast);
 
     const Decoder m_decoder;
     std::mutex m_mutex;

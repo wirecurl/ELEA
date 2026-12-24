@@ -56,19 +56,24 @@ void ThumbnailLoader::work(const std::stop_token &stop)
             m_inFlight.insert(key);
         }
 
-        Decoded decoded = m_decoder(thumbnailAsset(key), thumbnailSize(key));
-        if (!decoded.image.isNull())
-            decoded.image.convertTo(QImage::Format_RGBX8888);
+        const auto meanwhile = [&](Decoded decoded) { hand(key, std::move(decoded), false); };
+        hand(key, m_decoder(thumbnailAsset(key), thumbnailSize(key), meanwhile), true);
         m_decoded.fetch_add(1, std::memory_order_relaxed);
-
-        bool wasEmpty = false;
-        {
-            std::scoped_lock lock(m_mutex);
-            m_inFlight.erase(key);
-            wasEmpty = m_ready.empty();
-            m_ready.emplace_back(key, std::move(decoded));
-        }
-        if (wasEmpty)
-            emit ready();
     }
+}
+
+void ThumbnailLoader::hand(ThumbnailKey key, Decoded decoded, bool isLast)
+{
+    if (!decoded.image.isNull())
+        decoded.image.convertTo(QImage::Format_RGBX8888);
+    bool wasEmpty = false;
+    {
+        std::scoped_lock lock(m_mutex);
+        if (isLast)
+            m_inFlight.erase(key);
+        wasEmpty = m_ready.empty();
+        m_ready.emplace_back(key, std::move(decoded));
+    }
+    if (wasEmpty)
+        emit ready();
 }
