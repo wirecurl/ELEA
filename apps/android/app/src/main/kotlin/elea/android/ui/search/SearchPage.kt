@@ -22,7 +22,6 @@ import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.SearchBarDefaults
@@ -64,6 +63,7 @@ import elea.android.ui.SearchRoute
 import elea.android.ui.albums.rule
 import elea.android.ui.components.EleaIcon
 import elea.android.ui.components.GroupRow
+import elea.android.ui.components.IconAction
 import elea.android.ui.components.RowGroup
 import elea.android.ui.photos.Notice
 import elea.android.ui.photos.PhotosPage
@@ -317,10 +317,10 @@ private fun SearchField(
             leadingIcon = { EleaIcon(R.drawable.lucide_search, null) },
             trailingIcon = {
                 if (text.text.isNotEmpty()) {
-                    IconButton({
+                    IconAction(R.drawable.lucide_x, stringResource(R.string.search_clear_text)) {
                         text.clearText()
                         onClear()
-                    }) { EleaIcon(R.drawable.lucide_x, stringResource(R.string.search_clear_text)) }
+                    }
                 }
             },
             inputTransformation = InputTransformation.maxLength(SearchQuery.MAX_TEXT),
@@ -370,8 +370,8 @@ private fun RecentSearches(
                     text,
                     icon = R.drawable.lucide_rotate_ccw_clock,
                     trailing = {
-                        IconButton({ scope.launch { search.library.forgetSearch(text) } }) {
-                            EleaIcon(R.drawable.lucide_x, stringResource(R.string.search_forget, text), size = 18.dp)
+                        IconAction(R.drawable.lucide_x, stringResource(R.string.search_forget, text)) {
+                            scope.launch { search.library.forgetSearch(text) }
                         }
                     },
                     leadsOn = false,

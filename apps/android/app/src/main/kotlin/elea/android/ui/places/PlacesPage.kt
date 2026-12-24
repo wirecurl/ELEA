@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
@@ -24,7 +23,6 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -59,8 +57,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import elea.android.R
 import elea.android.ui.Nav
 import elea.android.ui.PlaceRoute
-import elea.android.ui.components.EleaIcon
 import elea.android.ui.components.GroupRow
+import elea.android.ui.components.IconAction
 import elea.android.ui.components.Page
 import elea.android.ui.components.PageScroll
 import elea.android.ui.components.Readable
@@ -236,10 +234,17 @@ internal fun PlacesPage(
 private fun LayoutButton(
     to: PlacesLayout,
     onClick: () -> Unit,
-) = IconButton(onClick) {
-    when (to) {
-        PlacesLayout.MAP -> EleaIcon(R.drawable.lucide_map, stringResource(R.string.places_show_map))
-        PlacesLayout.LIST -> EleaIcon(R.drawable.lucide_list, stringResource(R.string.places_show_list))
+) = when (to) {
+    PlacesLayout.MAP -> {
+        IconAction(R.drawable.lucide_map, stringResource(R.string.places_show_map), onClick = onClick)
+    }
+
+    PlacesLayout.LIST -> {
+        IconAction(
+            R.drawable.lucide_list,
+            stringResource(R.string.places_show_list),
+            onClick = onClick,
+        )
     }
 }
 

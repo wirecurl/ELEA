@@ -59,6 +59,7 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import elea.android.R
 import elea.android.ui.components.EleaIcon
+import elea.android.ui.components.Named
 import elea.store.Tile
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
@@ -248,16 +249,18 @@ internal fun MapButton(
     enabled: Boolean,
     onClick: () -> Unit,
 ) {
-    Surface(shape = CircleShape, shadowElevation = 4.dp) {
-        FilledIconButton(
-            onClick,
-            enabled = enabled,
-            colors =
-                IconButtonDefaults.filledIconButtonColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceContainer,
-                    contentColor = MaterialTheme.colorScheme.onSurface,
-                    disabledContainerColor = MaterialTheme.colorScheme.surfaceContainer,
-                ),
-        ) { EleaIcon(icon, label) }
+    Named(label) {
+        Surface(shape = CircleShape, shadowElevation = 4.dp) {
+            FilledIconButton(
+                onClick,
+                enabled = enabled,
+                colors =
+                    IconButtonDefaults.filledIconButtonColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                        contentColor = MaterialTheme.colorScheme.onSurface,
+                        disabledContainerColor = MaterialTheme.colorScheme.surfaceContainer,
+                    ),
+            ) { EleaIcon(icon, label) }
+        }
     }
 }

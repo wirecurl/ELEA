@@ -48,6 +48,7 @@ import elea.android.ui.backup.unsavedText
 import elea.android.ui.components.EleaIcon
 import elea.android.ui.components.IconAction
 import elea.android.ui.components.IconSwitch
+import elea.android.ui.components.Named
 import elea.android.ui.components.SystemBars
 import elea.android.ui.corrections.CorrectionEdits
 import elea.android.ui.people.OnPhoto
@@ -301,11 +302,13 @@ private fun LiveButton(
     val waits = live.plays && playback?.isVisible != true && playback?.phase != Playback.Phase.FAILED
     val label = stringResource(R.string.viewer_live_play)
     // One button in both states, so that TalkBack stays on it.
-    IconButton(live::play, Modifier.semantics { contentDescription = label }) {
-        if (waits) {
-            CircularProgressIndicator(Modifier.size(20.dp), LocalContentColor.current, 2.dp)
-        } else {
-            EleaIcon(R.drawable.lucide_circle_dot_dashed, null)
+    Named(label) {
+        IconButton(live::play, Modifier.semantics { contentDescription = label }) {
+            if (waits) {
+                CircularProgressIndicator(Modifier.size(20.dp), LocalContentColor.current, 2.dp)
+            } else {
+                EleaIcon(R.drawable.lucide_circle_dot_dashed, null)
+            }
         }
     }
 }

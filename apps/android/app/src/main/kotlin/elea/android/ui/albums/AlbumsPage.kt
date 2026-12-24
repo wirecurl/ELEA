@@ -19,7 +19,6 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
@@ -47,6 +46,7 @@ import elea.android.ui.AlbumsRoute
 import elea.android.ui.Nav
 import elea.android.ui.NewSmartAlbumRoute
 import elea.android.ui.components.EleaIcon
+import elea.android.ui.components.IconAction
 import elea.android.ui.components.NameDialog
 import elea.android.ui.components.Page
 import elea.android.ui.components.pageScroll
@@ -94,9 +94,7 @@ fun AlbumsPage(
         actions = {
             Box {
                 var asks by remember { mutableStateOf(false) }
-                IconButton({ asks = true }) {
-                    EleaIcon(R.drawable.lucide_plus, stringResource(R.string.album_new))
-                }
+                IconAction(R.drawable.lucide_plus, stringResource(R.string.album_new)) { asks = true }
                 DropdownMenu(asks, { asks = false }) {
                     MenuItem(R.drawable.lucide_square_plus, R.string.album_new) {
                         asks = false

@@ -18,6 +18,7 @@ import androidx.compose.ui.res.stringResource
 import elea.android.R
 import elea.android.ui.components.ChoiceItem
 import elea.android.ui.components.EleaIcon
+import elea.android.ui.components.Named
 import elea.store.Scope
 
 private enum class Shown(
@@ -39,12 +40,12 @@ internal fun LibraryFilter(
     var open by remember { mutableStateOf(false) }
     val shown = Shown.entries.first { it.scope == current }
     Box {
-        IconButton({ open = true }) {
-            EleaIcon(
-                shown.icon,
-                stringResource(R.string.library_filter, stringResource(shown.label)),
-                tint = if (current == Scope.ALL) LocalContentColor.current else MaterialTheme.colorScheme.primary,
-            )
+        val name = stringResource(R.string.library_filter, stringResource(shown.label))
+        Named(name) {
+            IconButton({ open = true }) {
+                val tint = if (current == Scope.ALL) LocalContentColor.current else MaterialTheme.colorScheme.primary
+                EleaIcon(shown.icon, name, tint = tint)
+            }
         }
         DropdownMenu(open, onDismissRequest = { open = false }, Modifier.selectableGroup()) {
             Shown.entries.forEach { choice ->

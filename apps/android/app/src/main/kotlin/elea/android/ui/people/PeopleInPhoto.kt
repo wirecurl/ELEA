@@ -10,9 +10,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedIconButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -34,6 +32,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import elea.android.R
 import elea.android.ui.components.EleaIcon
+import elea.android.ui.components.IconAction
 import elea.android.ui.photos.rememberLabels
 import elea.store.Asset
 import elea.store.GuessedFace
@@ -154,12 +153,9 @@ private fun FaceRow(
             }
         }
         if (guess != null) {
-            val border = ButtonDefaults.outlinedButtonBorder()
-            OutlinedIconButton({ actions.assign(guess) }, border = border) {
-                EleaIcon(R.drawable.lucide_check, stringResource(R.string.face_yes, guess.name))
-            }
-            OutlinedIconButton({ actions.reject(guess) }, border = border) {
-                EleaIcon(R.drawable.lucide_x, stringResource(R.string.person_not_named, guess.name))
+            IconAction(R.drawable.lucide_check, stringResource(R.string.face_yes, guess.name)) { actions.assign(guess) }
+            IconAction(R.drawable.lucide_x, stringResource(R.string.person_not_named, guess.name)) {
+                actions.reject(guess)
             }
         } else if (person?.name == null) {
             TextButton(actions::ask) { Text(stringResource(R.string.person_add_name)) }
@@ -167,8 +163,8 @@ private fun FaceRow(
         Box {
             var menu by remember { mutableStateOf(false) }
             val name = person?.label() ?: guess?.name ?: stringResource(R.string.face_unknown)
-            IconButton({ menu = true }) {
-                EleaIcon(R.drawable.lucide_ellipsis_vertical, stringResource(R.string.person_actions, name))
+            IconAction(R.drawable.lucide_ellipsis_vertical, stringResource(R.string.person_actions, name)) {
+                menu = true
             }
             val inView = onPhoto?.takeIf { seen.place != null }
             FaceMenu(menu, actions, inView?.point, inView?.frame) { menu = false }

@@ -7,7 +7,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TimeInput
@@ -58,11 +57,13 @@ internal fun TimeDialog(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(title, Modifier.weight(1f))
                 if (!isLow) {
-                    IconButton({ types = !types }) {
-                        if (types) {
-                            EleaIcon(R.drawable.lucide_clock, stringResource(R.string.correct_time_dial))
-                        } else {
-                            EleaIcon(R.drawable.lucide_keyboard, stringResource(R.string.correct_time_type))
+                    if (types) {
+                        IconAction(R.drawable.lucide_clock, stringResource(R.string.correct_time_dial)) {
+                            types = false
+                        }
+                    } else {
+                        IconAction(R.drawable.lucide_keyboard, stringResource(R.string.correct_time_type)) {
+                            types = true
                         }
                     }
                 }

@@ -27,7 +27,6 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.grid.LazyGridState
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -258,11 +257,8 @@ private fun CompactBar(
 }
 
 @Composable
-private fun BackButton(onBack: () -> Unit) {
-    IconButton(onBack) {
-        EleaIcon(R.drawable.lucide_arrow_left, stringResource(R.string.back))
-    }
-}
+private fun BackButton(onBack: () -> Unit) =
+    IconAction(R.drawable.lucide_arrow_left, stringResource(R.string.back), onClick = onBack)
 
 /** How far down the window the bar of a [Page] reaches. */
 @Composable

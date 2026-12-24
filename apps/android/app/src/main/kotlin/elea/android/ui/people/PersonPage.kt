@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -30,6 +29,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import elea.android.R
 import elea.android.ui.components.EleaIcon
+import elea.android.ui.components.IconAction
 import elea.android.ui.photos.PhotosPage
 import elea.android.ui.photos.Statement
 import elea.android.ui.photos.rememberLabels
@@ -104,10 +104,8 @@ internal fun PersonPage(
             if (summary != null) {
                 var asks by remember { mutableStateOf(false) }
                 Box {
-                    IconButton({ asks = true }) {
-                        val label = stringResource(R.string.person_actions, summary.person.label())
-                        EleaIcon(R.drawable.lucide_ellipsis_vertical, label)
-                    }
+                    val name = stringResource(R.string.person_actions, summary.person.label())
+                    IconAction(R.drawable.lucide_ellipsis_vertical, name) { asks = true }
                     PersonMenu(asks, summary, edits, online = status.problem == null, onDismiss = { asks = false })
                 }
             }

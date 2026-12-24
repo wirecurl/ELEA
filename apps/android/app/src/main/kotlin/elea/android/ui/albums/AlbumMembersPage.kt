@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.SnackbarHostState
@@ -32,8 +31,8 @@ import elea.android.R
 import elea.android.ui.Nav
 import elea.android.ui.components.Choice
 import elea.android.ui.components.ChoiceRows
-import elea.android.ui.components.EleaIcon
 import elea.android.ui.components.GroupRow
+import elea.android.ui.components.IconAction
 import elea.android.ui.components.Initials
 import elea.android.ui.components.Page
 import elea.android.ui.components.Progress
@@ -188,8 +187,8 @@ private fun LazyListScope.people(
                     leading = { Initials(name) },
                     trailing = {
                         if (isOwner) {
-                            IconButton({ onAsk(MemberQuestion.Remove(member)) }) {
-                                EleaIcon(R.drawable.lucide_x, stringResource(R.string.sharing_remove_label, name))
+                            IconAction(R.drawable.lucide_x, stringResource(R.string.sharing_remove_label, name)) {
+                                onAsk(MemberQuestion.Remove(member))
                             }
                         }
                     },

@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.AssistChipDefaults
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -40,6 +39,7 @@ import elea.android.ui.AlbumLinksRoute
 import elea.android.ui.CriteriaRoute
 import elea.android.ui.Nav
 import elea.android.ui.components.EleaIcon
+import elea.android.ui.components.IconAction
 import elea.android.ui.components.Page
 import elea.android.ui.components.pageScroll
 import elea.android.ui.household.Asked
@@ -117,9 +117,7 @@ fun AlbumPage(
                 }
             }
             Box {
-                IconButton({ asks = true }) {
-                    EleaIcon(R.drawable.lucide_ellipsis_vertical, stringResource(R.string.album_actions))
-                }
+                IconAction(R.drawable.lucide_ellipsis_vertical, stringResource(R.string.album_actions)) { asks = true }
                 AlbumMenu(album, asks, onDismiss = { asks = false }, nav) { asked = it }
             }
         },

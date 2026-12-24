@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -44,6 +43,7 @@ import elea.android.ui.components.ChoicesTexts
 import elea.android.ui.components.DayDialog
 import elea.android.ui.components.EleaIcon
 import elea.android.ui.components.GroupRow
+import elea.android.ui.components.IconAction
 import elea.android.ui.components.announced
 import elea.android.ui.components.isLabelled
 import elea.android.ui.household.Asked
@@ -365,9 +365,7 @@ private fun Day(
                 Modifier.padding(start = 10.dp),
             )
         }
-        if (day != null) {
-            IconButton({ onChange(null) }) { EleaIcon(R.drawable.lucide_x, stringResource(clear)) }
-        }
+        if (day != null) IconAction(R.drawable.lucide_x, stringResource(clear)) { onChange(null) }
     }
     if (picking) {
         val days =

@@ -2,7 +2,6 @@ package elea.android.ui.photos.slideshow
 
 import android.content.Context
 import android.graphics.Bitmap
-import androidx.annotation.DrawableRes
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -19,7 +18,6 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -41,6 +39,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.edit
 import elea.android.R
 import elea.android.ui.components.EleaIcon
+import elea.android.ui.components.IconAction
 import elea.android.ui.photos.FloatingBar
 import elea.android.ui.photos.Labels
 import kotlin.time.Duration
@@ -82,7 +81,7 @@ internal fun BoxScope.SlideshowControls(
         exit = fadeOut(),
     ) {
         FloatingBar {
-            Button(R.drawable.lucide_x, stringResource(R.string.slideshow_end), onClick = onEnd)
+            IconAction(R.drawable.lucide_x, stringResource(R.string.slideshow_end), onClick = onEnd)
             Text(
                 show.shown?.let { labels.moment(it.timeline.takenAt(it.index)) }.orEmpty(),
                 Modifier.weight(1f).padding(end = 16.dp).semantics { heading() },
@@ -99,16 +98,34 @@ internal fun BoxScope.SlideshowControls(
         exit = fadeOut(),
     ) {
         FloatingBar {
-            Button(R.drawable.lucide_chevron_left, stringResource(R.string.slideshow_previous), show.canGoBack) {
+            IconAction(
+                R.drawable.lucide_chevron_left,
+                stringResource(R.string.slideshow_previous),
+                enabled = show.canGoBack,
+            ) {
                 show.previous()
                 onTouch()
             }
             if (show.isPaused) {
-                Button(R.drawable.lucide_play, stringResource(R.string.slideshow_play), !show.isStuck, onToggle)
+                IconAction(
+                    R.drawable.lucide_play,
+                    stringResource(R.string.slideshow_play),
+                    enabled = !show.isStuck,
+                    onClick = onToggle,
+                )
             } else {
-                Button(R.drawable.lucide_pause, stringResource(R.string.slideshow_pause), !show.isStuck, onToggle)
+                IconAction(
+                    R.drawable.lucide_pause,
+                    stringResource(R.string.slideshow_pause),
+                    enabled = !show.isStuck,
+                    onClick = onToggle,
+                )
             }
-            Button(R.drawable.lucide_chevron_right, stringResource(R.string.slideshow_next), show.canGoOn) {
+            IconAction(
+                R.drawable.lucide_chevron_right,
+                stringResource(R.string.slideshow_next),
+                enabled = show.canGoOn,
+            ) {
                 show.next()
                 onTouch()
             }
@@ -119,7 +136,7 @@ internal fun BoxScope.SlideshowControls(
                     } else {
                         R.drawable.lucide_volume_2 to R.string.video_mute
                     }
-                Button(icon, stringResource(label)) {
+                IconAction(icon, stringResource(label)) {
                     show.isMuted = !show.isMuted
                     onTouch()
                 }
@@ -128,14 +145,6 @@ internal fun BoxScope.SlideshowControls(
         }
     }
 }
-
-@Composable
-private fun Button(
-    @DrawableRes icon: Int,
-    label: String,
-    enabled: Boolean = true,
-    onClick: () -> Unit,
-) = IconButton(onClick, enabled = enabled) { EleaIcon(icon, label) }
 
 /** Lets the user choose how long a photo stays. */
 @Composable
@@ -154,7 +163,7 @@ private fun TimeChoice(
     }
     val shown = { time: Duration -> labels.count(R.plurals.slideshow_seconds, time.inWholeSeconds.toInt()) }
     Box {
-        Button(R.drawable.lucide_timer, stringResource(R.string.slideshow_time, shown(current))) { open = true }
+        IconAction(R.drawable.lucide_timer, stringResource(R.string.slideshow_time, shown(current))) { open = true }
         DropdownMenu(open, onDismissRequest = { open = false }, Modifier.selectableGroup()) {
             TIMES.forEach { time ->
                 val isCurrent = time == current

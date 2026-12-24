@@ -60,11 +60,12 @@ internal fun IconSwitch(
     ) { EleaIcon(icon, name) }
 }
 
+/** Shows the [name] of a [button] while a finger holds it; for one that is no [IconAction]. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun Named(
+internal fun Named(
     name: String,
-    modifier: Modifier,
+    modifier: Modifier = Modifier,
     button: @Composable () -> Unit,
 ) = TooltipBox(
     TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Above),

@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
@@ -44,6 +43,7 @@ import elea.android.ui.Nav
 import elea.android.ui.NewAlbumLinkRoute
 import elea.android.ui.components.EleaIcon
 import elea.android.ui.components.Form
+import elea.android.ui.components.IconAction
 import elea.android.ui.components.MainButton
 import elea.android.ui.components.Progress
 import elea.android.ui.components.announced
@@ -191,9 +191,8 @@ private fun LinkRow(
         trailingContent = {
             Box {
                 var open by remember { mutableStateOf(false) }
-                IconButton({ open = true }, enabled = enabled) {
-                    EleaIcon(R.drawable.lucide_ellipsis_vertical, stringResource(R.string.link_actions, name))
-                }
+                val actions = stringResource(R.string.link_actions, name)
+                IconAction(R.drawable.lucide_ellipsis_vertical, actions, enabled = enabled) { open = true }
                 DropdownMenu(open, onDismissRequest = { open = false }) {
                     MenuItem(R.drawable.lucide_pencil, R.string.link_edit) {
                         open = false
