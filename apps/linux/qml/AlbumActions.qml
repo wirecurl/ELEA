@@ -39,6 +39,10 @@ Item {
         membersDialog.open()
     }
 
+    function askLinks(album: var) {
+        linksDialog.ask(album)
+    }
+
     function askLeave(album: var) {
         leaveDialog.album = album
         leaveDialog.open()
@@ -86,6 +90,10 @@ Item {
             futureDialog.name = name
             futureDialog.open()
         }
+    }
+
+    AlbumLinksDialog {
+        id: linksDialog
     }
 
     ConfirmDialog {

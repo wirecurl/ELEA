@@ -10,6 +10,8 @@ endfunction()
 
 elea_test(tst_albumactions)
 target_link_libraries(tst_albumactions PRIVATE eleauiplugin)
+elea_test(tst_albumlinks)
+target_link_libraries(tst_albumlinks PRIVATE eleauiplugin)
 elea_test(tst_albummembers)
 elea_test(tst_alerts)
 elea_test(tst_appmenu)

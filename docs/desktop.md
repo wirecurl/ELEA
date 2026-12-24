@@ -241,6 +241,9 @@ with how many people they are shared, and that they are smart (see [Concept](con
 - **Whom an album is shared with** everybody in it sees; the owner shares it, says what each may do, ends it and allows
   downloads. That and leaving an album need the server and are not queued, so nobody believes an album is private while
   that waits. Sharing a smart album asks first, and says why one that leaves people or places out cannot be shared.
+- **Links** to an album of the user are listed, made and revoked, not queued either. The address of a new one is shown
+  once, never stored, and copied with the hint that keeps it out of the history of a clipboard manager. Editing a link
+  and letting guests add photos is left to the browser, which the dialog says.
 - **Once sharing ends,** the entries and all pictures fetched for them are deleted as soon as the app hears of it, also
   while a picture is still on its way, and a viewer that shows one moves on or closes. Pictures of albums are in a
   directory of the cache apart from those of the libraries.

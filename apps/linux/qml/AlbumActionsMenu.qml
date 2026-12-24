@@ -24,6 +24,11 @@ AppMenu {
         onTriggered: root.actions.askSharing(root.album)
     }
     AppMenuItem {
+        visible: root.album?.own === true
+        text: qsTr("Links…")
+        onTriggered: root.actions.askLinks(root.album)
+    }
+    AppMenuItem {
         visible: root.album?.own === false
         text: qsTr("Leave album…")
         onTriggered: root.actions.askLeave(root.album)

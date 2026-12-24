@@ -34,6 +34,7 @@ qt_add_qml_module(eleaui
     OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/qml/Elea
     DEPENDENCIES QtPositioning
     SOURCES
+        src/albumlinks.cpp src/albumlinks.h
         src/albummembers.cpp src/albummembers.h
         src/librarycall.h
         src/smartalbumform.cpp src/smartalbumform.h
@@ -152,9 +153,12 @@ qt_add_qml_module(eleaui
         qml/IconButton.qml
         qml/AlbumActions.qml
         qml/AlbumActionsMenu.qml
+        qml/AlbumLinksDialog.qml
         qml/AlbumMembersDialog.qml
         qml/AlbumMenu.qml
         qml/AlbumOrderButton.qml
+        qml/LinkAddressDialog.qml
+        qml/NewLinkDialog.qml
         qml/Paragraph.qml
         qml/ShareAlbumDialog.qml
         qml/SmartAlbumDialog.qml
@@ -200,7 +204,7 @@ qt_add_qml_module(eleaui
         qml/NoteCard.qml
         qml/NoticesButton.qml
     RESOURCES
-        icons/album.svg icons/archive.svg icons/back.svg icons/clock.svg icons/heart.svg icons/info.svg icons/map.svg
+        icons/album.svg icons/archive.svg icons/back.svg icons/clock.svg icons/heart.svg icons/info.svg icons/link.svg icons/map.svg
         icons/minus.svg icons/next.svg icons/pause.svg icons/people.svg icons/photos.svg icons/pin.svg icons/play.svg icons/plus.svg icons/previous.svg
         icons/slideshow.svg icons/sound.svg icons/sparkle.svg icons/stack.svg icons/trash.svg icons/video.svg
         icons/muted.svg icons/search.svg icons/export.svg icons/live.svg icons/bell.svg

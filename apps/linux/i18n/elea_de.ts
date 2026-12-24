@@ -154,12 +154,115 @@
         <translation>Wer dabei ist …</translation>
     </message>
     <message>
+        <source>Links…</source>
+        <translation>Links …</translation>
+    </message>
+    <message>
         <source>Leave album…</source>
         <translation>Album verlassen …</translation>
     </message>
     <message>
         <source>Delete album…</source>
         <translation>Album löschen …</translation>
+    </message>
+</context>
+<context>
+    <name>AlbumLinksDialog</name>
+    <message>
+        <source>The server doesn’t have this album yet, or no longer has it.</source>
+        <translation>Der Server hat dieses Album noch nicht oder nicht mehr.</translation>
+    </message>
+    <message>
+        <source>Links to “%1”</source>
+        <translation>Links zu „%1“</translation>
+    </message>
+    <message>
+        <source>Done</source>
+        <translation>Fertig</translation>
+    </message>
+    <message>
+        <source>Revoke this link?</source>
+        <translation>Diesen Link widerrufen?</translation>
+    </message>
+    <message>
+        <source>It stops working at once, also for people who opened it before. This can’t be undone.</source>
+        <translation>Er funktioniert sofort nicht mehr, auch für alle, die ihn schon geöffnet haben. Das lässt sich nicht rückgängig machen.</translation>
+    </message>
+    <message>
+        <source>Revoke</source>
+        <translation>Widerrufen</translation>
+    </message>
+    <message>
+        <source>Link from %1</source>
+        <translation>Link vom %1</translation>
+    </message>
+    <message>
+        <source>Created %1</source>
+        <translation>Erstellt am %1</translation>
+    </message>
+    <message>
+        <source>Never expires</source>
+        <translation>Läuft nicht ab</translation>
+    </message>
+    <message>
+        <source>Expired %1</source>
+        <translation>Am %1 abgelaufen</translation>
+    </message>
+    <message>
+        <source>Expires %1</source>
+        <translation>Läuft am %1 ab</translation>
+    </message>
+    <message>
+        <source>Password</source>
+        <translation>Passwort</translation>
+    </message>
+    <message>
+        <source>Only for adding</source>
+        <translation>Nur zum Hinzufügen</translation>
+    </message>
+    <message>
+        <source>Guests can add</source>
+        <translation>Gäste können hinzufügen</translation>
+    </message>
+    <message>
+        <source>Downloads</source>
+        <translation>Downloads</translation>
+    </message>
+    <message>
+        <source>Revoke…</source>
+        <translation>Widerrufen …</translation>
+    </message>
+    <message>
+        <source>Revoke %1</source>
+        <translation>%1 widerrufen</translation>
+    </message>
+    <message>
+        <source>People with a link see this album without an account: its photos and videos and when they were taken, as the album changes. Nothing else from your library.</source>
+        <translation>Wer einen Link hat, sieht dieses Album ohne Konto: seine Fotos und Videos und wann sie aufgenommen wurden, auch wenn sich das Album ändert. Sonst nichts aus deiner Mediathek.</translation>
+    </message>
+    <message>
+        <source>What others added to this shared album doesn’t show through a link, unless it is in your library too.</source>
+        <translation>Was andere zu diesem geteilten Album hinzugefügt haben, ist über einen Link nicht zu sehen, außer es liegt auch in deiner Mediathek.</translation>
+    </message>
+    <message>
+        <source>Try Again</source>
+        <translation>Erneut versuchen</translation>
+    </message>
+    <message>
+        <source>No links yet.</source>
+        <translation>Noch keine Links.</translation>
+    </message>
+    <message>
+        <source>New link…</source>
+        <translation>Neuer Link …</translation>
+    </message>
+    <message>
+        <source>To change a link, open the album in the browser.</source>
+        <translation>Um einen Link zu ändern, öffne das Album im Browser.</translation>
+    </message>
+    <message>
+        <source>To change a link or let guests add photos through one, open the album in the browser.</source>
+        <translation>Um einen Link zu ändern oder Gäste darüber Fotos hinzufügen zu lassen, öffne das Album im Browser.</translation>
     </message>
 </context>
 <context>
@@ -2070,6 +2173,29 @@
     </message>
 </context>
 <context>
+    <name>LinkAddressDialog</name>
+    <message>
+        <source>Link created</source>
+        <translation>Link erstellt</translation>
+    </message>
+    <message>
+        <source>Done</source>
+        <translation>Fertig</translation>
+    </message>
+    <message>
+        <source>This link is shown only now. Copy it and send it on. Later you can revoke it, but not see it again.</source>
+        <translation>Dieser Link wird nur jetzt angezeigt. Kopiere ihn und schicke ihn weiter. Später kannst du ihn widerrufen, aber nicht mehr ansehen.</translation>
+    </message>
+    <message>
+        <source>Copied</source>
+        <translation>Kopiert</translation>
+    </message>
+    <message>
+        <source>Copy link</source>
+        <translation>Link kopieren</translation>
+    </message>
+</context>
+<context>
     <name>LocationDialog</name>
     <message>
         <source>Adjust location</source>
@@ -2394,6 +2520,73 @@
     <message>
         <source>Name</source>
         <translation>Name</translation>
+    </message>
+</context>
+<context>
+    <name>NewLinkDialog</name>
+    <message>
+        <source>New link</source>
+        <translation>Neuer Link</translation>
+    </message>
+    <message>
+        <source>Create link</source>
+        <translation>Link erstellen</translation>
+    </message>
+    <message>
+        <source>Share photos you haven’t seen yet?</source>
+        <translation>Auch Fotos teilen, die du noch nicht gesehen hast?</translation>
+    </message>
+    <message>
+        <source>Everybody with the link sees what the album shows now, and every photo that matches later, without anybody asking you. People and places are recognised automatically, and that can go wrong.</source>
+        <translation>Alle mit dem Link sehen, was das Album jetzt zeigt, und jedes Foto, das später passt, ohne dass dich jemand fragt. Personen und Orte werden automatisch erkannt, und das kann danebengehen.</translation>
+    </message>
+    <message>
+        <source>Label</source>
+        <translation>Bezeichnung</translation>
+    </message>
+    <message>
+        <source>Optional. Only you see it, such as whom you sent the link to.</source>
+        <translation>Optional. Nur du siehst sie, zum Beispiel, an wen der Link ging.</translation>
+    </message>
+    <message>
+        <source>Expires</source>
+        <translation>Läuft ab</translation>
+    </message>
+    <message>
+        <source>Last day</source>
+        <translation>Letzter Tag</translation>
+    </message>
+    <message>
+        <source>Choose today or a later day.</source>
+        <translation>Wähle heute oder einen späteren Tag.</translation>
+    </message>
+    <message>
+        <source>The link works until the end of this day.</source>
+        <translation>Der Link funktioniert bis zum Ende dieses Tages.</translation>
+    </message>
+    <message>
+        <source>Ask for a password</source>
+        <translation>Nach einem Passwort fragen</translation>
+    </message>
+    <message>
+        <source>Password</source>
+        <translation>Passwort</translation>
+    </message>
+    <message>
+        <source>This password is too long.</source>
+        <translation>Dieses Passwort ist zu lang.</translation>
+    </message>
+    <message>
+        <source>At least 10 characters. Send it separately from the link.</source>
+        <translation>Mindestens 10 Zeichen. Schicke es getrennt vom Link.</translation>
+    </message>
+    <message>
+        <source>Allow downloads</source>
+        <translation>Downloads erlauben</translation>
+    </message>
+    <message>
+        <source>Visitors can download the originals. Downloaded files keep all their metadata, including where they were taken.</source>
+        <translation>Wer den Link öffnet, kann die Originale herunterladen. Heruntergeladene Dateien behalten alle Metadaten, auch den Aufnahmeort.</translation>
     </message>
 </context>
 <context>
