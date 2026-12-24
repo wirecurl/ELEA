@@ -94,6 +94,7 @@ internal fun BoxScope.ViewerBars(
     corrections: CorrectionEdits,
     playback: Playback?,
     live: LivePhoto?,
+    look: OriginalLook?,
     onAction: (Action) -> Unit,
     onChange: (Change, Int) -> Unit,
     above: @Composable () -> Unit,
@@ -119,37 +120,48 @@ internal fun BoxScope.ViewerBars(
     val isRawPair = asset?.isRawPair == true
 
     SystemBars(state.controls || state.closing)
-    AnimatedVisibility(
-        state.showsBars,
+    Column(
         Modifier
             .align(Alignment.TopCenter)
             .windowInsetsPadding(insets)
             .padding(12.dp)
             .widthIn(max = 480.dp),
-        enter = fadeIn(),
-        exit = fadeOut(),
+        Arrangement.spacedBy(8.dp),
+        Alignment.CenterHorizontally,
     ) {
-        Column(Modifier, Arrangement.spacedBy(8.dp), Alignment.CenterHorizontally) {
-            FloatingBar {
-                BarButton(R.drawable.lucide_x, stringResource(R.string.viewer_close)) { scope.launch { state.close() } }
-                Title(
-                    timeline,
-                    index,
-                    asset,
-                    labels,
-                    Modifier.weight(1f).padding(end = if (live == null && !isRawPair && !isPhoto) 16.dp else 8.dp),
+        AnimatedVisibility(state.showsBars, enter = fadeIn(), exit = fadeOut()) {
+            Column(Modifier, Arrangement.spacedBy(8.dp), Alignment.CenterHorizontally) {
+                FloatingBar {
+                    BarButton(R.drawable.lucide_x, stringResource(R.string.viewer_close)) {
+                        scope.launch { state.close() }
+                    }
+                    Title(
+                        timeline,
+                        index,
+                        asset,
+                        labels,
+                        Modifier.weight(1f).padding(end = if (live == null && !isRawPair && !isPhoto) 16.dp else 8.dp),
+                    )
+                    if (asset != null && isRawPair) DisplaySwitch(asset, onChange)
+                    if (live != null) LiveButton(live, playback)
+                    if (isPhoto) NamesButton(state)
+                }
+                if (look?.exists == true) EditedChip(look)
+                val fails = live != null && playback?.phase == Playback.Phase.FAILED
+                Pill(if (fails) stringResource(R.string.viewer_live_failed) else null, fails = true)
+                val edit = asset?.edit?.takeUnless { asset.isRedrawn && !asset.lacksLight }
+                Pill(stringResource(R.string.viewer_edit_pending).takeIf { edit?.state == EditState.PENDING })
+                Pill(
+                    stringResource(R.string.viewer_edit_failed).takeIf { edit?.state == EditState.FAILED },
+                    fails = true,
                 )
-                if (asset != null && isRawPair) DisplaySwitch(asset, onChange)
-                if (live != null) LiveButton(live, playback)
-                if (isPhoto) NamesButton(state)
+                Pill(file?.let { unsavedText(LocalBackup.current, it.media) }, isLocal = true)
             }
-            val fails = live != null && playback?.phase == Playback.Phase.FAILED
-            Pill(if (fails) stringResource(R.string.viewer_live_failed) else null, fails = true)
-            val edit = asset?.edit?.takeUnless { asset.isRedrawn && !asset.lacksLight }
-            Pill(stringResource(R.string.viewer_edit_pending).takeIf { edit?.state == EditState.PENDING })
-            Pill(stringResource(R.string.viewer_edit_failed).takeIf { edit?.state == EditState.FAILED }, fails = true)
-            Pill(file?.let { unsavedText(LocalBackup.current, it.media) }, isLocal = true)
         }
+        val note = look?.note?.takeUnless { state.closing }
+        // The chip says as much.
+        val text = note?.takeUnless { state.showsBars && it in setOf(OriginalNote.SHOWN, OriginalNote.LOADING) }?.text
+        Pill(text?.let { stringResource(it) }, fails = note == OriginalNote.FAILED)
     }
     AnimatedVisibility(
         state.showsBars,
@@ -237,6 +249,15 @@ internal fun BoxScope.ViewerBars(
     }
 }
 
+private val OriginalNote.text: Int
+    get() =
+        when (this) {
+            OriginalNote.SAME -> R.string.viewer_original_same
+            OriginalNote.LOADING -> R.string.viewer_original_loading
+            OriginalNote.SHOWN -> R.string.viewer_original
+            OriginalNote.FAILED -> R.string.viewer_original_failed
+        }
+
 @Composable
 private fun Title(
     timeline: Timeline,
@@ -257,7 +278,6 @@ private fun Title(
             listOfNotNull(
                 labels.time(takenAt),
                 stringResource(R.string.tile_raw).takeIf { asset?.shown?.isRaw == true },
-                stringResource(R.string.viewer_edited).takeIf { asset?.edit != null },
                 asset?.place?.city,
                 timeline.entry(index)?.addedBy?.let { stringResource(R.string.info_contributor, it) },
             ).joinToString(" · "),

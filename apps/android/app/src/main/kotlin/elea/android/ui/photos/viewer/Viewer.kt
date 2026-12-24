@@ -5,6 +5,7 @@ import android.graphics.Paint
 import android.graphics.RectF
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.layout.Box
@@ -140,6 +141,8 @@ internal fun Viewer(
     val asset = (subject as? Subject.OnServer)?.asset
     var plays by retain(key) { mutableStateOf(false) }
     val live = if (shown.timeline.isLive(shown.index)) retain(key) { LivePhoto() } else null
+    val look = rememberOriginalLook(library, asset, state, live)
+    SideEffect { state.compare(look?.original) }
     val playback =
         when {
             live != null -> rememberPlayback(library, key, live)
@@ -190,6 +193,7 @@ internal fun Viewer(
                         stand = { thumbnail(photo) ?: placeholders[photo.timeline, photo.index] },
                         playback = playback.takeIf { isCurrent },
                         live = live.takeIf { isCurrent },
+                        look = look.takeIf { isCurrent },
                         isCurrent = isCurrent,
                         onPlay = { plays = true },
                         // Those next to it would come into view when it shrinks.
@@ -199,14 +203,15 @@ internal fun Viewer(
                                 state,
                                 scope,
                                 zooms = !photo.timeline.isVideo(photo.index),
-                                live = live.takeIf { isCurrent },
+                                holdable = (live ?: look).takeIf { isCurrent },
                                 haptics,
                             ) { pager.currentPageOffsetFraction != 0f },
                     ) { place ->
                         AnimatedVisibility(
-                            state.showsFaces && !photo.timeline.isVideo(photo.index),
+                            state.showsFaces && !photo.timeline.isVideo(photo.index) && look?.shown == null,
                             enter = fadeIn(),
-                            exit = fadeOut(),
+                            // The original may be cut otherwise, so they are nowhere on it.
+                            exit = if (look?.shown == null) fadeOut() else ExitTransition.None,
                         ) {
                             FaceTags(
                                 state,
@@ -240,6 +245,7 @@ internal fun Viewer(
             corrections,
             playback,
             live,
+            look,
             onAction = { action -> onAction(action, key, shown.timeline) },
             onChange = { change, done -> onChange(change, key, done) },
         ) {

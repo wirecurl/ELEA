@@ -23,7 +23,7 @@ import kotlinx.coroutines.flow.first
 
 /** What sets a photo with motion going: a finger that holds it, or the wish to see it once. */
 @Stable
-internal class LivePhoto {
+internal class LivePhoto : Holdable {
     /** Whether it was to play at all yet; from then on it has a player. */
     var isAwake by mutableStateOf(false)
         private set
@@ -38,13 +38,12 @@ internal class LivePhoto {
         plays = true
     }
 
-    fun hold() {
+    override fun hold() {
         isHeld = true
         play()
     }
 
-    /** A finger left the photo; one that did not hold it ends nothing. */
-    fun letGo() {
+    override fun letGo() {
         if (isHeld) stop()
     }
 

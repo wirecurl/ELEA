@@ -49,6 +49,12 @@ internal class PhoneImages(
         bytes: Int,
     ): Bitmap? = phone.unedited(key)?.let { photo(it, bytes) }
 
+    /** The photo as it was taken in at most [bytes]; null without a file or if it cannot be read. */
+    suspend fun original(
+        key: Long,
+        bytes: Int,
+    ): Bitmap? = phone.original(key)?.let { photo(it, bytes) }
+
     private suspend fun photo(
         file: PhoneFile,
         bytes: Int,

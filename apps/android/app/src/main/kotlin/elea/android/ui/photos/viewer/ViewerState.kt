@@ -82,7 +82,14 @@ internal class ViewerState(
     /** The room for the photo, and the photo's width over its height. */
     var room by mutableStateOf(Size.Zero)
     var aspect by mutableFloatStateOf(1f)
-    private val frame get() = Frame(room.width, room.height, aspect)
+    private val edited get() = Frame(room.width, room.height, aspect)
+    private val frame get() = original?.let { edited.copy(aspect = it.aspect) } ?: edited
+
+    /** What shows in place of the photo, which [zoom] is of then. */
+    private var original: Original? by mutableStateOf(null)
+
+    /** What was shown of the photo before its [original], and what of that. */
+    private var before: Pair<Zoom, Zoom>? = null
 
     /** Whether it has come out of its tile. */
     val isOpen: Boolean by derivedStateOf { opened == 1f }
@@ -108,6 +115,23 @@ internal class ViewerState(
      * and enlarged: a page draws nothing beyond its own edges.
      */
     fun place(): Rect = frame.place(if (isOpen && !closing && pull == Pull()) zoom else Zoom())
+
+    /**
+     * Puts the photo as it was taken in the place of the one shown, or with null that again. It shows the same part as
+     * large. What is done to a photo is done to the one shown.
+     */
+    fun compare(original: Original?) {
+        val next = original.takeUnless { isBusy }
+        if (next == this.original) return
+        this.original?.let {
+            val (edited, taken) = before ?: (Zoom() to null)
+            // The way there and back may lose some at the edges and limits.
+            zoom = if (zoom == taken) edited else it.zoomTo(this.edited, zoom)
+        }
+        before = next?.zoomFrom(edited, zoom)?.let { zoom to it }
+        before?.let { (_, taken) -> zoom = taken }
+        this.original = next
+    }
 
     /** How many pixels wide the photo is on the screen, with what is beyond the edges. */
     val width: Float get() = frame.fitted.width * zoom.scale
@@ -247,7 +271,8 @@ internal class ViewerState(
             animate(0f, 1f, animationSpec = Motion.control()) { value, _ ->
                 zoom = frame.zoomOf(lerp(from, to, value))
             }
-            zoom = target
+            // The original may have come in between, which has another shape.
+            zoom = frame.clamp(target)
         }
 
     /** Lets an enlarged photo slide on at [velocity]. */

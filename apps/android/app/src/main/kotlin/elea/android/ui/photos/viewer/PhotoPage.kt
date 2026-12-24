@@ -64,29 +64,29 @@ private const val OTHER_SHAPE = 0.05f
 
 /**
  * What fingers do to the photo shown: a tap, a double tap, pinching, moving it about, pulling it down and, if it is
- * [live], holding it. Nothing of that begins while it [isTurning] to another photo.
+ * [holdable], holding it. Nothing of that begins while it [isTurning] to another photo.
  */
 internal fun Modifier.photoGestures(
     state: ViewerState,
     scope: CoroutineScope,
     zooms: Boolean,
-    live: LivePhoto?,
+    holdable: Holdable?,
     haptics: HapticFeedback,
     isTurning: () -> Boolean,
 ): Modifier =
     pointerInput(state, zooms) { detectMoves(state, scope, zooms, isTurning) }
-        .pointerInput(state, zooms, live) {
+        .pointerInput(state, zooms, holdable) {
             detectTapGestures(
                 onPress = {
                     tryAwaitRelease()
-                    live?.letGo()
+                    holdable?.letGo()
                 },
                 onLongPress =
-                    live?.let {
+                    holdable?.let { photo ->
                         {
                             if (state.isOpen && !state.closing && !isTurning()) {
                                 haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                live.hold()
+                                photo.hold()
                             }
                         }
                     },
@@ -99,6 +99,14 @@ internal fun Modifier.photoGestures(
                     },
             )
         }
+
+/** Something that is so for as long as a finger holds the photo. */
+internal interface Holdable {
+    fun hold()
+
+    /** A finger left the photo; one that did not hold it ends nothing. */
+    fun letGo()
+}
 
 private enum class Move {
     UNDECIDED,

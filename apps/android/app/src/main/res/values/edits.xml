@@ -44,6 +44,12 @@
     <string name="edit_saved">Edit saved. The original stays as it is.</string>
     <string name="edit_reset_done">Back to the original.</string>
     <string name="viewer_edited">Edited</string>
+    <string name="viewer_original">Original</string>
+    <string name="viewer_original_show">Show the original</string>
+    <string name="viewer_original_hide">Show the edited photo</string>
+    <string name="viewer_original_loading">Loading the original</string>
+    <string name="viewer_original_same">This is the original, nothing is edited.</string>
+    <string name="viewer_original_failed">The original can’t be shown right now.</string>
     <string name="viewer_edit_pending">Edit is being drawn</string>
     <string name="viewer_edit_failed">Edit could not be drawn</string>
     <string name="info_edit">Edit</string>

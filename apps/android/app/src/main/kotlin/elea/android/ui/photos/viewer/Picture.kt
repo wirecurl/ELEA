@@ -17,7 +17,7 @@ import elea.store.Rendition
 import kotlinx.coroutines.flow.first
 
 /** Android draws no bitmap beyond 100 MB. A photo of 24 megapixels still fits whole. */
-private const val MOST_BYTES = 100_000_000
+internal const val MOST_BYTES = 100_000_000
 
 /** An image of an asset, or why there is none yet. */
 internal data class Picture(

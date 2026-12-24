@@ -44,6 +44,12 @@
     <string name="edit_saved">Bearbeitung gespeichert. Das Original bleibt, wie es ist.</string>
     <string name="edit_reset_done">Es gilt wieder das Original.</string>
     <string name="viewer_edited">Bearbeitet</string>
+    <string name="viewer_original">Original</string>
+    <string name="viewer_original_show">Original zeigen</string>
+    <string name="viewer_original_hide">Bearbeitetes Foto zeigen</string>
+    <string name="viewer_original_loading">Original wird geladen</string>
+    <string name="viewer_original_same">Das ist das Original, nichts ist bearbeitet.</string>
+    <string name="viewer_original_failed">Das Original lässt sich gerade nicht zeigen.</string>
     <string name="viewer_edit_pending">Bearbeitung wird berechnet</string>
     <string name="viewer_edit_failed">Bearbeitung fehlgeschlagen</string>
     <string name="info_edit">Bearbeitung</string>

@@ -1,0 +1,83 @@
+package elea.android.ui.photos.viewer
+
+import androidx.compose.ui.geometry.Offset
+import elea.core.Area
+import elea.core.PhotoEdit
+import elea.core.PhotoSize
+import org.junit.Assert.assertEquals
+import org.junit.Test
+
+class OriginalTest {
+    private val size = PhotoSize(4000, 3000)
+    private val room = Frame(1000f, 2000f, 1f)
+
+    private fun framed(edit: PhotoEdit): Pair<Original, Frame> {
+        val (width, height) = edit.sizeOf(size)
+        return Original(size, edit) to room.copy(aspect = width / height.toFloat())
+    }
+
+    private fun assertNear(
+        expected: Zoom,
+        actual: Zoom,
+    ) {
+        assertEquals(expected.scale, actual.scale, 0.01f)
+        assertEquals(expected.x, actual.x, 0.001f)
+        assertEquals(expected.y, actual.y, 0.001f)
+    }
+
+    /** Where the point [x], [y] of a picture, from 0 to 1, is on the screen. */
+    private fun Frame.onScreen(
+        zoom: Zoom,
+        x: Double,
+        y: Double,
+    ) = place(zoom).let { Offset(it.left + x.toFloat() * it.width, it.top + y.toFloat() * it.height) }
+
+    @Test
+    fun `what is seen stays where it is and as large, however the photo is edited`() {
+        val crop = Area(0.3, 0.2, 0.5, 0.4)
+        val edits =
+            listOf(
+                PhotoEdit.NONE,
+                PhotoEdit(crop = crop),
+                PhotoEdit(quarterTurns = 2, crop = crop),
+                PhotoEdit(mirrored = true, crop = crop),
+            )
+        for (edit in edits) {
+            val (original, edited) = framed(edit)
+            val zoom = Zoom(5f, 0.45f, 0.55f)
+            val taken = original.zoomFrom(edited, zoom)
+            assertNear(zoom, original.zoomTo(edited, taken))
+
+            // Turns and mirrors are about the middle of the screen, which shows the same.
+            val spot = edit.partAt(Area(zoom.x.toDouble(), zoom.y.toDouble(), 0.0, 0.0), size)
+            val middle = edited.copy(aspect = original.aspect).onScreen(taken, spot.left, spot.top)
+            assertEquals("$edit", 0f, (middle - Offset(500f, 1000f)).getDistance(), 1f)
+            val pixel = edited.place(zoom).width / (edit.crop.width.toFloat() * size.width)
+            assertEquals("$edit", pixel, edited.copy(aspect = original.aspect).place(taken).width / size.width, 0.01f)
+        }
+    }
+
+    @Test
+    fun `a photo on its side is as large as its original`() {
+        val (original, edited) = framed(PhotoEdit(quarterTurns = 1))
+        // 3000 pixels are as wide as the room there, 4000 here.
+        assertNear(Zoom(4f * 4 / 3, 0.4f, 0.5f), original.zoomFrom(edited, Zoom(4f, 0.5f, 0.4f)))
+    }
+
+    @Test
+    fun `one that fits stays so, and so does all without room`() {
+        val (original, edited) = framed(PhotoEdit(crop = Area(0.0, 0.0, 0.2, 0.2)))
+        assertEquals(Zoom(), original.zoomFrom(edited, Zoom()))
+        assertEquals(Zoom(), original.zoomTo(edited, Zoom()))
+        val nowhere = edited.copy(width = 0f)
+        assertEquals(Zoom(), original.zoomFrom(nowhere, Zoom(3f)))
+        assertEquals(Zoom(), original.zoomTo(nowhere, Zoom(3f)))
+    }
+
+    @Test
+    fun `where the photo has nothing of what the original shows is its nearest edge`() {
+        val (original, edited) = framed(PhotoEdit(crop = Area(0.5, 0.0, 0.5, 1.0)))
+        val zoom = original.zoomTo(edited, Zoom(8f, 0.1f, 0.5f))
+        assertEquals(0f, edited.place(zoom).left, 0.5f)
+    }
+}

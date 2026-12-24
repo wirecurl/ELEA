@@ -7,6 +7,9 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import elea.android.ui.photos.daily
 import elea.android.ui.photos.timelineOf
+import elea.core.Area
+import elea.core.PhotoEdit
+import elea.core.PhotoSize
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
@@ -267,5 +270,64 @@ class ViewerStateTest {
             state.open(found, 1)
             val left = timelineOf(*daily(listOf(4L, 7L)), ranks = intArrayOf(0, 2))
             assertEquals(1, state.indexIn(left))
+        }
+
+    /** What the square photo shown is the right half of. */
+    private val original = Original(PhotoSize(2000, 1000), PhotoEdit(crop = Area(0.5, 0.0, 0.5, 1.0)))
+
+    @Test
+    fun `the original takes the place of the photo, whole as well`() =
+        animated { scope ->
+            scope.launch { state.open(timeline, 2) }
+            advanceUntilIdle()
+            state.compare(original)
+            assertEquals(Rect(0f, 750f, 1000f, 1250f), state.place())
+            state.compare(null)
+            assertEquals(whole, state.place())
+        }
+
+    @Test
+    fun `the original of an enlarged photo shows the same part, and goes on to what was cut off`() =
+        animated { scope ->
+            scope.launch { state.open(timeline, 2) }
+            advanceUntilIdle()
+            state.pinch(Offset(500f, 1000f), Offset.Zero, 4f)
+            val enlarged = state.place()
+            state.compare(original)
+            assertEquals("its right half", enlarged, state.place().let { it.copy(left = it.center.x) })
+
+            state.pinch(Offset(500f, 1000f), Offset(4000f, 0f), 1f)
+            assertEquals(
+                "its left half",
+                enlarged,
+                state.place().let { it.copy(right = it.center.x) },
+            )
+            state.compare(null)
+            assertEquals("as near as the photo has it", Rect(0f, -1000f, 4000f, 3000f), state.place())
+        }
+
+    @Test
+    fun `after a look at the original the photo is where it was`() =
+        animated { scope ->
+            scope.launch { state.open(timeline, 2) }
+            advanceUntilIdle()
+            state.pinch(Offset(100f, 700f), Offset.Zero, 30f)
+            val before = state.zoom
+            state.compare(original)
+            assertEquals("no larger than that", Frame.MAX_SCALE, state.zoom.scale, 0f)
+            state.compare(original.copy())
+            state.compare(null)
+            assertEquals(before, state.zoom)
+        }
+
+    @Test
+    fun `what is done to a photo is done to the one shown`() =
+        animated { scope ->
+            scope.launch { state.open(timeline, 2) }
+            advanceUntilIdle()
+            state.compare(original)
+            state.frame(null)
+            state.compare(original)
+            assertEquals(whole, state.place())
         }
 }

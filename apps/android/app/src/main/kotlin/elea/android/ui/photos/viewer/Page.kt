@@ -25,6 +25,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
@@ -43,7 +44,7 @@ import elea.store.Timeline
 
 /**
  * One photo or video, as large as fits or, if [isCurrent], as the user enlarged it. [stand] is what there is of it at
- * once, [live] what sets its motion going if it has one.
+ * once, [live] what sets its motion going if it has one, and [look] what shows it as it was taken.
  */
 @Composable
 internal fun Page(
@@ -56,6 +57,7 @@ internal fun Page(
     stand: () -> Bitmap?,
     playback: Playback?,
     live: LivePhoto?,
+    look: OriginalLook?,
     isCurrent: Boolean,
     onPlay: () -> Unit,
     modifier: Modifier = Modifier,
@@ -65,6 +67,7 @@ internal fun Page(
     val key = timeline.key(index)
     val ratio = timeline.ratio(index)
     val preview by rememberPreview(library, key, timeline.version(index), online)
+    val taken = look?.shown
     val place = { if (isCurrent) state.place() else Frame(state.room.width, state.room.height, ratio).place(Zoom()) }
     val original =
         if (isCurrent && !timeline.isVideo(index)) {
@@ -80,6 +83,7 @@ internal fun Page(
     val toggles = stringResource(R.string.viewer_toggle_controls)
     val plays = stringResource(R.string.viewer_live_play)
     val video = playback.takeIf { timeline.isVideo(index) }
+    val looks = stringResource(if (look?.isOn == true) R.string.viewer_original_hide else R.string.viewer_original_show)
 
     Box(
         modifier.fillMaxSize().semantics {
@@ -89,22 +93,28 @@ internal fun Page(
                 state.controls = !state.controls
                 true
             }
-            if (live != null) {
-                customActions =
-                    listOf(
-                        CustomAccessibilityAction(plays) {
-                            live.play()
-                            true
-                        },
-                    )
-            }
+            val motion =
+                live?.let {
+                    CustomAccessibilityAction(plays) {
+                        it.play()
+                        true
+                    }
+                }
+            val original =
+                look?.takeIf { it.exists }?.let {
+                    CustomAccessibilityAction(looks) {
+                        it.toggle()
+                        true
+                    }
+                }
+            customActions = listOfNotNull(motion, original)
         },
         Alignment.Center,
     ) {
         if (video != null) AndroidEmbeddedExternalSurface(Modifier.aspectRatio(ratio)) { playsOn(video) }
         Spacer(
             Modifier.fillMaxSize().drawPhoto(place) {
-                if (video?.isVisible == true) null else original ?: preview.image ?: stand()
+                if (video?.isVisible == true) null else taken?.asAndroidBitmap() ?: original ?: preview.image ?: stand()
             },
         )
         if (live != null && playback != null) LiveSurface(live, playback, ratio, state.room, place)

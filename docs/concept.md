@@ -1010,6 +1010,11 @@ of the crop as a slider and moves the crop with actions.
 - **Other settings of a newer version** stay too. Turning keeps them, as the server adds the turn to what it has. The
   editor does not open such a photo, since it could not show what it saves; it says so and offers the way back to the
   original.
+- **The original for comparison:** holding a finger on a photo shows it as it was taken, for as long as it is held; a
+  tap on "Edited" at the top switches to it and back. Enlarged, it shows the same part as large, and can be
+  moved on to what was cut off. It is the same picture the web app shows as the original, from the cache, the phone's own file or the server,
+  and loaded ahead; until it is there the edited photo stays. A photo that is not edited says so. On a photo with
+  motion, holding it plays that, so there it is the button alone.
 - **Only on the phone:** what is not backed up cannot be edited, and the app says why: the edit belongs to the asset,
   which does not exist yet. No file on the phone is ever written to.
 - An editor left by the back gesture asks before it drops changes, and one that Android ended comes back with its steps.
