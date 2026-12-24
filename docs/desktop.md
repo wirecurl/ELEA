@@ -242,9 +242,10 @@ with T and L. A tile stands for its whole stack; in the viewer only the photo sh
 
 ## Editing
 
-Photos of an Elea account are turned, cropped, straightened and mirrored as on the web (see
-[Concept](concept.md#editing)): `E` opens the editor, `R` and `Shift+R` turn the photo shown or a selection, `O`
-shows the original. The file never changes.
+Photos of an Elea account are turned, cropped, straightened and mirrored and get their light and colour as on the web
+(see [Concept](concept.md#editing)): `E` opens the editor, `R` and `Shift+R` turn the photo shown or a selection, `O`
+shows the original, in the parts for light and colour the photo without those. `C` and `V` copy light and colour from
+one photo to another until the user signs out. The file never changes. Looks and the history follow.
 
 - **Offline.** An edit is queued like every other change, and so is its undo. What the user sees follows at once: the
   app draws the picture itself, by the numbers of the server and the examples every client is tested against, and the
@@ -255,7 +256,8 @@ shows the original. The file never changes.
   else from the server. Frames around faces can be drawn once the server's picture is there.
 - **Light and colour** are developed as on the server, by the crate they share. The editor draws them on the graphics
   card, from a table of all colours and a map of the light; without one, or without OpenGL 3, the workers draw a smaller
-  picture. A test compares the picture of the shader with that of the crate.
+  picture. The table is coarse while a slider moves and fine a moment after it rests. A test compares the picture of the
+  shader with that of the crate.
 - **What it does not know stays.** Turning or cropping keeps light, colour and the style that made them, down to
   settings of a newer version. What a newer version set beyond them can be turned and taken back, but not opened in the
   editor. When the table of a look cannot be loaded, the editor shows everything else and says so.

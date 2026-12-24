@@ -15,6 +15,10 @@ QtObject {
     readonly property color accent: "#4c8dff"
     readonly property color favorite: "#ff5a6e"
     readonly property color danger: "#ff6159"
+    // The channels of a photo, in its histogram and its curves.
+    readonly property color channelRed: "#f75d59"
+    readonly property color channelGreen: "#57c665"
+    readonly property color channelBlue: "#539af2"
     readonly property color viewerBackground: "#050506"
     readonly property real margin: 32
     readonly property real headerHeight: 76

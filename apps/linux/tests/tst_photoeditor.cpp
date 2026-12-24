@@ -1,3 +1,4 @@
+#include "editcontrols.h"
 #include "photoeditor.h"
 
 #include <QQmlComponent>
@@ -274,6 +275,250 @@ private slots:
         QCOMPARE(editor()->turned(), 180.0);
     }
 
+    void slidersAreMovedAndSetBackByKeys()
+    {
+        show(photo(3000, 2000));
+        open(Part::Light);
+        auto *slider = find(amount(Setting::Exposure), u"slider"_s);
+        slider->forceActiveFocus();
+        QTest::keyClick(m_window.get(), Qt::Key_Right);
+        QCOMPARE(value(LightSetting::Exposure), 0.05);
+        QTest::keyClick(m_window.get(), Qt::Key_Right, Qt::ShiftModifier);
+        QVERIFY(qAbs(value(LightSetting::Exposure) - 0.55) < 1e-9);
+        QVERIFY(qAbs(slider->property("value").toReal() - 0.55) < 1e-9);
+        QTest::keyClick(m_window.get(), Qt::Key_Delete);
+        QCOMPARE(value(LightSetting::Exposure), 0.0);
+        QCOMPARE(slider->property("value").toReal(), 0.0);
+
+        // Below nothing there is no evening out.
+        find(amount(Setting::EvenLight), u"slider"_s)->forceActiveFocus();
+        QTest::keyClick(m_window.get(), Qt::Key_Left, Qt::ShiftModifier);
+        QCOMPARE(value(LightSetting::EvenLight), 0.0);
+        QVERIFY(editor()->isPlain());
+    }
+
+    void aDoubleClickSetsASliderBack()
+    {
+        show(photo(3000, 2000));
+        open(Part::Light);
+        auto *contrast = amount(Setting::Contrast);
+        auto *slider = find(contrast, u"slider"_s);
+        const auto set = [this] {
+            editor()->change([](elea::bridge::Editor &settings) { settings.set_amount(LightSetting::Contrast, 0, 40); });
+        };
+        set();
+        const QPoint place = slider->mapToScene(QPointF(slider->width() * 0.8, slider->height() / 2)).toPoint();
+        QTest::mouseDClick(m_window.get(), Qt::LeftButton, {}, place);
+        QTRY_COMPARE(value(LightSetting::Contrast), 0.0);
+        QCOMPARE(slider->property("value").toReal(), 0.0);
+
+        // On the name as well.
+        set();
+        QCOMPARE(slider->property("value").toReal(), 40.0);
+        QTest::mouseDClick(m_window.get(), Qt::LeftButton, {}, contrast->mapToScene(QPointF(10, contrast->height() / 2)).toPoint());
+        QTRY_COMPARE(value(LightSetting::Contrast), 0.0);
+    }
+
+    void fieldsTakeNumbers_data()
+    {
+        QTest::addColumn<QLocale>("locale");
+        QTest::addColumn<QString>("typed");
+        QTest::addColumn<double>("exposure");
+        QTest::addColumn<QString>("shown");
+        const QLocale english(QLocale::English);
+        const QLocale german(QLocale::German);
+        QTest::newRow("English") << english << u"1.25"_s << 1.25 << u"+1.25"_s;
+        QTest::newRow("German") << german << u"-1,25"_s << -1.25 << u"-1,25"_s;
+        QTest::newRow("German, typed on a number pad") << german << u"+1.5"_s << 1.5 << u"+1,50"_s;
+        QTest::newRow("too much") << english << u"400"_s << 5.0 << u"+5"_s;
+        QTest::newRow("emptied") << english << QString() << 0.0 << u"0"_s;
+        QTest::newRow("only a sign") << english << u"-"_s << 0.5 << u"+0.50"_s;
+        // The keys of the editor are letters while one types.
+        QTest::newRow("letters") << english << u"mr1"_s << 1.0 << u"+1"_s;
+    }
+
+    void fieldsTakeNumbers()
+    {
+        QFETCH(const QLocale, locale);
+        QFETCH(const QString, typed);
+        QFETCH(const double, exposure);
+        QFETCH(const QString, shown);
+        QLocale::setDefault(locale);
+        show(photo(3000, 2000));
+        open(Part::Light);
+        editor()->change([](elea::bridge::Editor &settings) { settings.set_amount(LightSetting::Exposure, 0, 0.5); });
+        editor()->settle();
+        auto *field = find(amount(Setting::Exposure), u"field"_s);
+        QTest::mouseClick(m_window.get(), Qt::LeftButton, {}, middleOf(field));
+        QTest::keyClick(m_window.get(), Qt::Key_A, Qt::ControlModifier);
+        QTest::keyClick(m_window.get(), Qt::Key_Delete);
+        for (const QChar letter : typed)
+            QTest::keyClick(m_window.get(), letter.toLatin1());
+        QTest::keyClick(m_window.get(), Qt::Key_Return);
+        QCOMPARE(value(LightSetting::Exposure), exposure);
+        QCOMPARE(field->property("displayText").toString(), shown);
+        QVERIFY(!editor()->isMirrored());
+        QCOMPARE(editor()->turned(), 0.0);
+        // The keys belong to the editor again.
+        QTest::keyClick(m_window.get(), Qt::Key_M);
+        QVERIFY(editor()->isMirrored());
+    }
+
+    void rangesAndTonesHaveTheirOwnValues()
+    {
+        show(photo(3000, 2000));
+        open(Part::Colour);
+        QVERIFY(!amount(Setting::RangeHue)->isVisible());
+        open("ranges");
+        click("range5");
+        find(amount(Setting::RangeHue), u"slider"_s)->forceActiveFocus();
+        QTest::keyClick(m_window.get(), Qt::Key_Right, Qt::ShiftModifier);
+        QCOMPARE(value(LightSetting::RangeHue, 5), 10.0);
+        QCOMPARE(value(LightSetting::RangeHue, 0), 0.0);
+        click("range0");
+        QCOMPARE(find(amount(Setting::RangeHue), u"slider"_s)->property("value").toReal(), 0.0);
+        QVERIFY(editor()->isRanged() && !editor()->isGraded());
+
+        open("grading");
+        click("tone2");
+        find(amount(Setting::ToneSaturation), u"slider"_s)->forceActiveFocus();
+        QTest::keyClick(m_window.get(), Qt::Key_Right, Qt::ShiftModifier);
+        QCOMPARE(value(LightSetting::ToneSaturation, 2), 10.0);
+        QVERIFY(editor()->isGraded());
+
+        // Each section is set back on its own, and the focus stays with it.
+        auto *button = find(part("ranges"), u"resetSection"_s);
+        QVERIFY(button->isVisible());
+        button->forceActiveFocus();
+        QTest::keyClick(m_window.get(), Qt::Key_Space);
+        QVERIFY(!editor()->isRanged() && editor()->isGraded());
+        QVERIFY(!button->isVisible());
+        QVERIFY(find(part("ranges"), u"opener"_s)->hasActiveFocus());
+    }
+
+    void curvesAreDrawnByThePointer()
+    {
+        show(photo(3000, 2000));
+        open(Part::Light);
+        open("toneCurve");
+        auto *area = part("curveArea");
+        const auto place = [area](qreal x, qreal y) {
+            return area->mapToScene(QPointF(x / 255 * area->width(), (1 - y / 255) * area->height())).toPoint();
+        };
+        QVERIFY(area->width() > 200);
+        bringIntoView(area);
+        QTest::mousePress(m_window.get(), Qt::LeftButton, {}, place(100, 100));
+        QTest::mouseMove(m_window.get(), place(100, 130));
+        QTest::mouseMove(m_window.get(), place(100, 160));
+        QTest::mouseRelease(m_window.get(), Qt::LeftButton, {}, place(100, 160));
+        QCOMPARE(points().size(), 3);
+        QVERIFY(qAbs(points()[1].x() - 100) < 2 && qAbs(points()[1].y() - 160) < 2);
+        QVERIFY(part("point1")->hasActiveFocus());
+
+        // The end keeps its place at the side.
+        QTest::mousePress(m_window.get(), Qt::LeftButton, {}, place(253, 253));
+        QTest::mouseMove(m_window.get(), place(251, 230));
+        QTest::mouseMove(m_window.get(), place(250, 200));
+        QTest::mouseRelease(m_window.get(), Qt::LeftButton, {}, place(250, 200));
+        QCOMPARE(points().size(), 3);
+        QVERIFY(qAbs(points()[2].y() - 200) < 2);
+
+        QTest::mouseDClick(m_window.get(), Qt::LeftButton, {}, place(100, 160));
+        QCOMPARE(points().size(), 2);
+        QVERIFY(editor()->isCurved());
+        click("resetSection", part("toneCurve"));
+        QVERIFY(!editor()->isCurved() && editor()->canUndo());
+    }
+
+    void curvesAreDrawnByKeys()
+    {
+        show(photo(3000, 2000));
+        open(Part::Light);
+        open("toneCurve");
+        click("channel2");
+        click("addPoint");
+        QCOMPARE(points().size(), 2);
+        QCOMPARE(points(CurveChannel::Green).size(), 3);
+        QVERIFY(part("point1")->hasActiveFocus());
+        const QPointF before = points(CurveChannel::Green)[1];
+        QTest::keyClick(m_window.get(), Qt::Key_Up, Qt::ShiftModifier);
+        QTest::keyClick(m_window.get(), Qt::Key_Left);
+        QCOMPARE(points(CurveChannel::Green)[1], before + QPointF(-1, 10));
+
+        // The ends stay.
+        QTest::keyClick(m_window.get(), Qt::Key_Delete);
+        QCOMPARE(points(CurveChannel::Green).size(), 2);
+        QVERIFY(part("point0")->hasActiveFocus());
+        QTest::keyClick(m_window.get(), Qt::Key_Delete);
+        QCOMPARE(points(CurveChannel::Green).size(), 2);
+        QVERIFY(!part("removePoint")->isEnabled());
+    }
+
+    void lightAndColourAreTakenToAnotherPhoto()
+    {
+        show(photo(3000, 2000));
+        const auto note = [this] { return part("originalNote")->property("text").toString(); };
+        QTest::keyClick(m_window.get(), Qt::Key_V);
+        QVERIFY(editor()->isPlain());
+        QVERIFY(note().contains(u"(C)"_s));
+        QTest::keyClick(m_window.get(), Qt::Key_C);
+        QVERIFY(note().startsWith(u"This photo has no"_s));
+
+        editor()->change([](elea::bridge::Editor &settings) { settings.set_amount(LightSetting::Contrast, 0, 40); });
+        editor()->turn(1);
+        QTest::keyClick(m_window.get(), Qt::Key_C, Qt::ControlModifier);
+        QVERIFY(note().contains(u"copied"_s));
+
+        editor()->setResult(photo(2000, 1000));
+        QTRY_VERIFY(m_view->property("ready").toBool());
+        QCOMPARE(value(LightSetting::Contrast), 0.0);
+        QTest::keyClick(m_window.get(), Qt::Key_V, Qt::ControlModifier);
+        QCOMPARE(value(LightSetting::Contrast), 40.0);
+        // The turn belongs to the other one.
+        QCOMPARE(editor()->turned(), 0.0);
+        QVERIFY(editor()->isUnsaved());
+    }
+
+    void comparesWithoutLightAndColourWhereTheyAreChanged()
+    {
+        show(photo(3000, 2000));
+        editor()->setRatio(PhotoEditor::Ratio::Square);
+        open(Part::Colour);
+        QVERIFY(!part("cropFrame")->isVisible());
+        QTest::keyClick(m_window.get(), Qt::Key_O);
+        QVERIFY(part("uncoloured")->isVisible() && !part("original")->isVisible() && !part("picture")->isVisible());
+        QCOMPARE(part("originalNote")->property("text").toString(), u"Without light and colour"_s);
+        open(Part::Crop);
+        QVERIFY(!part("uncoloured")->isVisible() && part("original")->isVisible());
+    }
+
+    void showsLightAndColourWithoutAGraphicsCard()
+    {
+        show(photo(300, 200));
+        const auto middle = [this] {
+            return qGray(m_window->grabWindow().pixel(middleOf(part("picture"))));
+        };
+        QTRY_VERIFY(qAbs(middle() - 128) <= 1);
+        editor()->change([](elea::bridge::Editor &settings) { settings.set_amount(LightSetting::Exposure, 0, 1); });
+        QTRY_VERIFY(middle() > 160);
+        QCOMPARE(editor()->histogram().size(), 3);
+    }
+
+    void partsAreReachedByKeys()
+    {
+        show(photo(3000, 2000));
+        QVERIFY(part("cropControls")->isVisible() && !part("histogram")->isVisible());
+        auto *tabs = part("parts");
+        tabs->property("currentItem").value<QQuickItem *>()->forceActiveFocus();
+        QTest::keyClick(m_window.get(), Qt::Key_Right);
+        QVERIFY(part("lightControls")->isVisible() && part("histogram")->isVisible());
+        QTest::keyClick(m_window.get(), Qt::Key_Right);
+        QVERIFY(part("colourControls")->isVisible());
+        QTest::keyClick(m_window.get(), Qt::Key_Left);
+        QTest::keyClick(m_window.get(), Qt::Key_Left);
+        QVERIFY(part("cropControls")->isVisible() && part("cropFrame")->isVisible());
+    }
+
     void asksBeforeChangesAreLost()
     {
         show(photo(3000, 2000));
@@ -329,6 +574,11 @@ private slots:
     }
 
 private:
+    using Setting = EditAmount::Setting;
+    using LightSetting = elea::bridge::LightSetting;
+    using CurveChannel = elea::bridge::CurveChannel;
+    enum class Part { Crop, Light, Colour };
+
     void show(elea::bridge::OpenedEditor opened)
     {
         m_engine = std::make_unique<QQmlEngine>();
@@ -363,6 +613,65 @@ private:
         if (!item)
             qFatal("no %s", name);
         return item;
+    }
+
+    void open(Part part)
+    {
+        QVERIFY(m_view->setProperty("part", int(part)));
+        settleLayout();
+    }
+
+    // The section of that name.
+    void open(const char *name)
+    {
+        click("opener", part(name));
+        settleLayout();
+    }
+
+    void click(const char *name, QQuickItem *within = nullptr)
+    {
+        QQuickItem *item = within ? find(within, QString::fromLatin1(name)) : part(name);
+        QVERIFY(item && item->isVisible());
+        bringIntoView(item);
+        QTest::mouseClick(m_window.get(), Qt::LeftButton, {}, middleOf(item));
+    }
+
+    void settleLayout()
+    {
+        // Lays the items out on the way.
+        QVERIFY(!m_window->grabWindow().isNull());
+    }
+
+    // Scrolls the panel to it.
+    static void bringIntoView(QQuickItem *item)
+    {
+        for (QQuickItem *flickable = item->parentItem(); flickable; flickable = flickable->parentItem()) {
+            if (!flickable->inherits("QQuickFlickable"))
+                continue;
+            const qreal top = item->mapToItem(flickable, QPointF()).y();
+            const qreal below = top + item->height() - flickable->height();
+            const qreal by = top < 0 ? top : qMax(0.0, below);
+            flickable->setProperty("contentY", flickable->property("contentY").toReal() + by);
+            return;
+        }
+    }
+
+    QQuickItem *amount(Setting setting) const
+    {
+        return part(qPrintable(u"amount%1"_s.arg(int(setting))));
+    }
+
+    double value(LightSetting setting, std::uint8_t index = 0) const
+    {
+        return editor()->settings().amount(setting, index);
+    }
+
+    QList<QPointF> points(CurveChannel channel = CurveChannel::All) const
+    {
+        QList<QPointF> points;
+        for (const elea::bridge::Spot &spot : editor()->settings().curve(channel))
+            points.append({spot.x, spot.y});
+        return points;
     }
 
     // Not findChild(), which misses what a Repeater made.

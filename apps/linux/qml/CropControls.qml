@@ -33,16 +33,6 @@ ColumnLayout {
         font.letterSpacing: 0.6
     }
 
-    component Choice: IconButton {
-        property bool chosen: false
-        implicitHeight: 36
-        fill: chosen ? Theme.accent : Theme.control
-        hoverFill: chosen ? Qt.lighter(Theme.accent, 1.15) : Theme.controlHover
-        Accessible.role: Accessible.RadioButton
-        Accessible.checkable: true
-        Accessible.checked: chosen
-    }
-
     RowLayout {
         Layout.fillWidth: true
         spacing: 8
@@ -127,7 +117,7 @@ ColumnLayout {
             from: -45
             to: 45
             stepSize: 0.1
-            filled: false
+            neutral: 0
             value: root.editor.straightened
             Accessible.name: qsTr("Straighten")
             onMoved: {

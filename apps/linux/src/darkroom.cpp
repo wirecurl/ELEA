@@ -37,6 +37,27 @@ QImage picture(const std::shared_ptr<const rust::Box<elea::bridge::Darkroom>> &r
             drop<Room>, new Room(room)};
 }
 
+// The outlines of the areas under the bars of the three channels.
+QList<QList<QPointF>> areas(const rust::Vec<float> &bars)
+{
+    constexpr size_t kChannels = 3;
+    // Below the lowest bars. An outline that runs back along bars of nothing is drawn as nothing at all by the curve
+    // renderer of Qt Quick Shapes.
+    constexpr qreal kGround = 1.1;
+    const size_t count = bars.size() / kChannels;
+    QList<QList<QPointF>> areas;
+    for (size_t channel = 0; channel < kChannels; ++channel) {
+        QList<QPointF> area{{0, kGround}};
+        area.reserve(qsizetype(count) + 3);
+        for (size_t bar = 0; bar < count; ++bar)
+            area.append({qreal(bar) / qreal(count - 1), 1 - qreal(bars[channel * count + bar])});
+        area.append({1, kGround});
+        area.append({0, kGround});
+        areas.append(std::move(area));
+    }
+    return areas;
+}
+
 } // namespace
 
 Darkroom::Darkroom(QObject *parent)
@@ -115,6 +136,7 @@ void Darkroom::develop(bool fine)
         const auto development = bridge->develop(**light, fine);
         auto photo = std::make_shared<DevelopedPhoto>();
         photo->complete = development->is_complete();
+        photo->histogram = areas((*room)->histogram(*development));
         if (drawing) {
             photo->drawn = toQImage((*room)->drawn(*development));
         } else {

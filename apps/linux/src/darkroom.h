@@ -3,7 +3,9 @@
 #include "photolibrary.h"
 
 #include <QImage>
+#include <QList>
 #include <QObject>
+#include <QPointF>
 #include <QPointer>
 #include <QTimer>
 
@@ -24,6 +26,9 @@ struct DevelopedPhoto
     QImage lightMap;
     // The photo in its light and colour in place of all that, when it is drawn without the graphics card.
     QImage drawn;
+    // How much of it is how bright, from dark to bright in red, green and blue: outlines within 0 to 1 but for the
+    // ground, 1 being nothing.
+    QList<QList<QPointF>> histogram;
     // Whether the look is in it, which may be out of reach.
     bool complete = true;
 };

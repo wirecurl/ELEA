@@ -27,6 +27,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::Duration;
 
+use edits::CopiedColour;
 use elea_immich::{Access, ApiKey, BucketFilter};
 use tokio::sync::Notify;
 use tokio::task::JoinHandle;
@@ -36,8 +37,8 @@ pub use account::Secrets;
 #[cfg(target_os = "linux")]
 pub use account::SystemSecrets;
 pub use edits::{
-    Channel, ColorPart, CopiedColour, Darkroom, Development, EditStatus, EditSummary, Edited, Editor, EditorState,
-    Grip, Originals, Ratio, Rect, Section, Setting,
+    Channel, ColorPart, Darkroom, Development, EditStatus, EditSummary, Edited, Editor, EditorState, Grip, Originals,
+    Ratio, Rect, Section, Setting,
 };
 pub use elea::browser::BrowserPages;
 pub use elea_immich::{AssetDetails, Location};
@@ -186,6 +187,8 @@ struct Inner {
     /// The codecs the app's player decodes, comma-separated as the Elea API names them.
     codecs: Mutex<String>,
     developed: Mutex<edits::Developed>,
+    /// The light and colour of a photo, for others.
+    copied: Mutex<Option<CopiedColour>>,
     /// Follows the change events of an Elea server.
     follower: Mutex<Option<JoinHandle<()>>>,
     proxy: tokio::sync::OnceCell<Proxy>,
@@ -245,6 +248,7 @@ impl Library {
             filter: Mutex::new(LibraryFilter::All),
             codecs: Mutex::new(DEFAULT_CODECS.to_owned()),
             developed: Mutex::default(),
+            copied: Mutex::default(),
             follower: Mutex::new(None),
             proxy: tokio::sync::OnceCell::new(),
             wake: Arc::new(Notify::new()),
@@ -363,6 +367,7 @@ impl Library {
         let account = file.account();
         *self.inner.session.write().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(session);
         forget_notices(&self.inner);
+        self.inner.forget_colours();
         self.inner.events.send(Event::AccountChanged);
         self.inner.events.send(Event::QueueChanged);
         follow(&self.inner);
@@ -405,6 +410,7 @@ impl Library {
         self.inner.wake.notify_one();
         *lock(&self.inner.filter) = LibraryFilter::All;
         forget_notices(&self.inner);
+        self.inner.forget_colours();
         self.inner.events.send(Event::AccountChanged);
         self.inner.events.send(Event::Changed);
         self.inner.events.send(Event::QueueChanged);

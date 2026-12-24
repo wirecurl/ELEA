@@ -454,8 +454,8 @@ be changed by hand, with built-in looks and with presets, those of Lightroom inc
   where that shows both larger, as on a phone. They are zoomed and panned together: first each shows whole, and from
   twice that size on both show the same part at the same size, however the edit crops, turns or straightens it. The edit
   of a phone does not say what it cut away, so there it is the same spot of both.
-- **The desktop app** turns, crops, straightens and mirrors like the web app, offline too, and has the same key for the
-  original; see [Editing](desktop.md#editing). Light, colour and the history follow there.
+- **The desktop app** turns, crops, straightens, mirrors and changes light and colour like the web app, offline too, and
+  has the same key for the original; see [Editing](desktop.md#editing). Looks and the history follow there.
 - **The Android app** crops, straightens, turns and mirrors with touch, and offline; see
   [Editing on Android](#editing-on-android). Light, colour and the history follow there.
 
@@ -1715,4 +1715,5 @@ crates stay GPL-3.0 like the clients, so linking them does not put the clients u
    the web app, on Android and on the desktop. Text in photos is read on the server and shown in the web app; the apps
    follow. So do faces in videos.
 5. **Editing:** crop, light, colour, looks, presets and the history are done on the server and in the web app, and
-   cropping, straightening, turning and mirroring on Android and on the desktop. The rest follows there (see Editing).
+   cropping, straightening, turning and mirroring on Android and on the desktop, light and colour on the desktop. The
+   rest follows there (see Editing).

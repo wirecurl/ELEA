@@ -64,7 +64,7 @@ pub struct Editor {
 
 /// The light and colour of a photo, to be given to another one.
 #[derive(Debug, Clone)]
-pub struct CopiedColour(Colour);
+pub(crate) struct CopiedColour(Colour);
 
 /// What an [`Editor`] shows. The crop is in pixels of the photo after its quarter turns, as the frame is.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -264,13 +264,13 @@ impl Editor {
         self.change_colour(self.colour().clone().with_curve(channel, points), subject);
     }
 
-    #[must_use]
-    pub fn copy_colour(&self) -> CopiedColour {
-        CopiedColour(self.colour().clone())
+    /// `None` when the photo has the light and colour of its file.
+    pub(crate) fn copy_colour(&self) -> Option<CopiedColour> {
+        (*self.adjustments() != Adjustments::default()).then(|| CopiedColour(self.colour().clone()))
     }
 
     /// Gives the photo the light and colour of another, and its style.
-    pub fn paste_colour(&mut self, CopiedColour(colour): &CopiedColour) {
+    pub(crate) fn paste_colour(&mut self, CopiedColour(colour): &CopiedColour) {
         self.change_colour(colour.clone(), None);
     }
 
@@ -562,9 +562,10 @@ mod tests {
         let before = settings(&json!({}));
         let style = json!({ "strength": 100.0, "name": "Mine", "fitted": before.colour()[0], "grain": 2 });
         let styled = Settings::made(None, &PhotoEdit::none(), [before.colour()[0].clone(), style]).expect("an edit");
-        let copied = Editor::new(SIZE, Some(styled.clone()), false).copy_colour();
+        let copied = Editor::new(SIZE, Some(styled.clone()), false).copy_colour().expect("light and colour");
         let mut editor = Editor::new(SIZE, None, false);
         editor.turn(1);
+        assert!(editor.copy_colour().is_none(), "a turn is none");
         editor.paste_colour(&copied);
         editor.set_amount(Setting::Vibrance, 5.0);
         editor.mirror();

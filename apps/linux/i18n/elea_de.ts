@@ -383,6 +383,97 @@
     </message>
 </context>
 <context>
+    <name>ColourControls</name>
+    <message>
+        <source>Red</source>
+        <translation>Rot</translation>
+    </message>
+    <message>
+        <source>Orange</source>
+        <translation>Orange</translation>
+    </message>
+    <message>
+        <source>Yellow</source>
+        <translation>Gelb</translation>
+    </message>
+    <message>
+        <source>Green</source>
+        <translation>Grün</translation>
+    </message>
+    <message>
+        <source>Aqua</source>
+        <translation>Aquamarin</translation>
+    </message>
+    <message>
+        <source>Blue</source>
+        <translation>Blau</translation>
+    </message>
+    <message>
+        <source>Purple</source>
+        <translation>Lila</translation>
+    </message>
+    <message>
+        <source>Magenta</source>
+        <translation>Magenta</translation>
+    </message>
+    <message>
+        <source>Shadows</source>
+        <translation>Tiefen</translation>
+    </message>
+    <message>
+        <source>Midtones</source>
+        <translation>Mitten</translation>
+    </message>
+    <message>
+        <source>Highlights</source>
+        <translation>Lichter</translation>
+    </message>
+    <message>
+        <source>Overall</source>
+        <translation>Gesamt</translation>
+    </message>
+    <message>
+        <source>Temperature</source>
+        <translation>Temperatur</translation>
+    </message>
+    <message>
+        <source>Tint</source>
+        <translation>Tönung</translation>
+    </message>
+    <message>
+        <source>Vibrance</source>
+        <translation>Dynamik</translation>
+    </message>
+    <message>
+        <source>Saturation</source>
+        <translation>Sättigung</translation>
+    </message>
+    <message>
+        <source>Colour ranges</source>
+        <translation>Farbbereiche</translation>
+    </message>
+    <message>
+        <source>Hue</source>
+        <translation>Farbton</translation>
+    </message>
+    <message>
+        <source>Luminance</source>
+        <translation>Helligkeit</translation>
+    </message>
+    <message>
+        <source>Colour grading</source>
+        <translation>Color Grading</translation>
+    </message>
+    <message>
+        <source>Balance</source>
+        <translation>Balance</translation>
+    </message>
+    <message>
+        <source>Blending</source>
+        <translation>Überblendung</translation>
+    </message>
+</context>
+<context>
     <name>CorrectionActions</name>
     <message numerus="yes">
         <source>Changed the time of %Ln item(s).</source>
@@ -550,6 +641,17 @@
     </message>
 </context>
 <context>
+    <name>EditSection</name>
+    <message>
+        <source>%1, changed</source>
+        <translation>%1, geändert</translation>
+    </message>
+    <message>
+        <source>Set back: %1</source>
+        <translation>Zurücksetzen: %1</translation>
+    </message>
+</context>
+<context>
     <name>FaceButton</name>
     <message>
         <source>Face %L1</source>
@@ -666,6 +768,13 @@
     <message>
         <source>Add name, face %L1 of %L2</source>
         <translation>Namen hinzufügen, Gesicht %L1 von %L2</translation>
+    </message>
+</context>
+<context>
+    <name>Histogram</name>
+    <message>
+        <source>Histogram</source>
+        <translation>Histogramm</translation>
     </message>
 </context>
 <context>
@@ -980,6 +1089,37 @@
     <message>
         <source>Show Library</source>
         <translation>Mediathek wählen</translation>
+    </message>
+</context>
+<context>
+    <name>LightControls</name>
+    <message>
+        <source>Exposure</source>
+        <translation>Belichtung</translation>
+    </message>
+    <message>
+        <source>Contrast</source>
+        <translation>Kontrast</translation>
+    </message>
+    <message>
+        <source>Highlights</source>
+        <translation>Lichter</translation>
+    </message>
+    <message>
+        <source>Shadows</source>
+        <translation>Tiefen</translation>
+    </message>
+    <message>
+        <source>Whites</source>
+        <translation>Weiß</translation>
+    </message>
+    <message>
+        <source>Blacks</source>
+        <translation>Schwarz</translation>
+    </message>
+    <message>
+        <source>Even light</source>
+        <translation>Lichtausgleich</translation>
     </message>
 </context>
 <context>
@@ -1507,6 +1647,18 @@
         <translation>Bearbeitung gespeichert. Das Original bleibt, wie es ist.</translation>
     </message>
     <message>
+        <source>Light and colour copied. Paste them into another photo with %1.</source>
+        <translation>Licht und Farbe kopiert. Mit %1 fügst du sie in ein anderes Foto ein.</translation>
+    </message>
+    <message>
+        <source>This photo has no light and colour of its own to copy.</source>
+        <translation>Dieses Foto hat kein eigenes Licht und keine eigene Farbe zum Kopieren.</translation>
+    </message>
+    <message>
+        <source>Copy light and colour from a photo first (%1).</source>
+        <translation>Kopiere zuerst Licht und Farbe eines Fotos (%1).</translation>
+    </message>
+    <message>
         <source>Cancel</source>
         <translation>Abbrechen</translation>
     </message>
@@ -1527,12 +1679,32 @@
         <translation>Original zeigen</translation>
     </message>
     <message>
+        <source>Show it without light and colour</source>
+        <translation>Ohne Licht und Farbe zeigen</translation>
+    </message>
+    <message>
         <source>Back to the original</source>
         <translation>Zurück zum Original</translation>
     </message>
     <message>
         <source>The look of this photo cannot be loaded, so it is not shown here.</source>
         <translation>Der Look dieses Fotos lässt sich nicht laden, darum erscheint er hier nicht.</translation>
+    </message>
+    <message>
+        <source>Parts of the editor</source>
+        <translation>Bereiche des Editors</translation>
+    </message>
+    <message>
+        <source>Crop</source>
+        <translation>Zuschnitt</translation>
+    </message>
+    <message>
+        <source>Light</source>
+        <translation>Licht</translation>
+    </message>
+    <message>
+        <source>Colour</source>
+        <translation>Farbe</translation>
     </message>
     <message>
         <source>Save</source>
@@ -1545,6 +1717,10 @@
     <message>
         <source>Original</source>
         <translation>Original</translation>
+    </message>
+    <message>
+        <source>Without light and colour</source>
+        <translation>Ohne Licht und Farbe</translation>
     </message>
     <message>
         <source>%1 × %2 pixels</source>
@@ -2586,6 +2762,49 @@
     <message>
         <source>Next</source>
         <translation>Weiter</translation>
+    </message>
+</context>
+<context>
+    <name>ToneCurve</name>
+    <message>
+        <source>All</source>
+        <translation>Alle</translation>
+    </message>
+    <message>
+        <source>Red</source>
+        <translation>Rot</translation>
+    </message>
+    <message>
+        <source>Green</source>
+        <translation>Grün</translation>
+    </message>
+    <message>
+        <source>Blue</source>
+        <translation>Blau</translation>
+    </message>
+    <message>
+        <source>Tone curve</source>
+        <translation>Gradationskurve</translation>
+    </message>
+    <message>
+        <source>%1 becomes %2</source>
+        <translation>aus %1 wird %2</translation>
+    </message>
+    <message>
+        <source>Point %1</source>
+        <translation>Punkt %1</translation>
+    </message>
+    <message>
+        <source>Click the curve to add a point. Arrow keys move one, Delete removes it.</source>
+        <translation>Klick auf die Kurve setzt einen Punkt. Die Pfeiltasten verschieben ihn, Entf nimmt ihn weg.</translation>
+    </message>
+    <message>
+        <source>Add a point</source>
+        <translation>Punkt hinzufügen</translation>
+    </message>
+    <message>
+        <source>Remove the point</source>
+        <translation>Punkt entfernen</translation>
     </message>
 </context>
 <context>

@@ -3,11 +3,15 @@
 #include "darkroom.h"
 #include "photolibrary.h"
 
+#include <QList>
 #include <QObject>
+#include <QPointF>
 #include <QPointer>
 #include <QRectF>
 #include <QSizeF>
 #include <QtQml/qqmlregistration.h>
+
+#include <type_traits>
 
 // One photo being edited, with every step since it was opened to go back and forth between. The crop is in pixels of the
 // photo after its quarter turns, as the frame is.
@@ -41,6 +45,12 @@ class PhotoEditor : public QObject
     Q_PROPERTY(bool upright READ isUpright NOTIFY changed)
     // Whether the ratio has a longer side.
     Q_PROPERTY(bool hasOrientation READ hasOrientation NOTIFY changed)
+    // Whether there is anything to reset in these.
+    Q_PROPERTY(bool curved READ isCurved NOTIFY changed)
+    Q_PROPERTY(bool ranged READ isRanged NOTIFY changed)
+    Q_PROPERTY(bool graded READ isGraded NOTIFY changed)
+    // How much of the photo is how bright, for red, green and blue: as DevelopedPhoto has it.
+    Q_PROPERTY(QList<QList<QPointF>> histogram READ histogram NOTIFY developed)
     // Whether the photo shows as its file is.
     Q_PROPERTY(bool plain READ isPlain NOTIFY changed)
     // Whether closing would lose something.
@@ -55,6 +65,10 @@ public:
     // Original is that of the photo.
     enum class Ratio { Free, Original, Square, FourToThree, ThreeToTwo, SixteenToNine };
     Q_ENUM(Ratio)
+
+    // What is reset together.
+    enum class Section { Curves, Ranges, Grading };
+    Q_ENUM(Section)
 
     explicit PhotoEditor(QObject *parent = nullptr);
 
@@ -74,6 +88,10 @@ public:
     Ratio ratio() const;
     bool isUpright() const;
     bool hasOrientation() const;
+    bool isCurved() const;
+    bool isRanged() const;
+    bool isGraded() const;
+    QList<QList<QPointF>> histogram() const;
     bool isPlain() const;
     bool isUnsaved() const;
     bool canUndo() const;
@@ -94,6 +112,11 @@ public:
     Q_INVOKABLE void drag(int sideX, int sideY, qreal x, qreal y);
     // The end of a drag or of a key press; what follows soon still belongs to the same step.
     Q_INVOKABLE void settle();
+    Q_INVOKABLE void resetSection(PhotoEditor::Section section);
+    // Keeps the light and colour for other photos, until the user signs out. Whether there is any.
+    Q_INVOKABLE bool copyColour();
+    // Whether something was copied.
+    Q_INVOKABLE bool pasteColour();
     // Shows the photo as its file is.
     Q_INVOKABLE void reset();
     Q_INVOKABLE void undo();
@@ -104,6 +127,20 @@ public:
 
     // Shows what the library opened.
     void setResult(elea::bridge::OpenedEditor opened);
+    const elea::bridge::Editor &settings() const;
+    // Changes the settings and tells of it.
+    template<typename Change>
+    auto change(Change make)
+    {
+        if constexpr (std::is_void_v<decltype(make(*m_editor))>) {
+            make(*m_editor);
+            setState();
+        } else {
+            auto result = make(*m_editor);
+            setState();
+            return result;
+        }
+    }
     // Where it is developed for a PhotoPreview.
     Darkroom *darkroom();
 

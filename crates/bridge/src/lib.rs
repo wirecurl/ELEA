@@ -241,7 +241,7 @@ mod ffi {
         undo: String,
     }
 
-    /// In parts of a picture.
+    /// In parts of a picture, or a point of a curve.
     struct Spot {
         x: f64,
         y: f64,
@@ -296,6 +296,21 @@ mod ffi {
         ToneLuminance,
         Balance,
         Blending,
+    }
+
+    /// Which channels a tone curve bends.
+    enum CurveChannel {
+        All,
+        Red,
+        Green,
+        Blue,
+    }
+
+    /// Settings that are taken back together.
+    enum LightSection {
+        Curves,
+        Ranges,
+        Grading,
     }
 
     /// How far a setting goes and where it changes nothing.
@@ -851,6 +866,24 @@ mod ffi {
         fn amount(self: &Editor, setting: LightSetting, index: u8) -> f64;
         /// As far towards `value` as the setting goes.
         fn set_amount(self: &mut Editor, setting: LightSetting, index: u8, value: f64);
+        fn has_section(self: &Editor, section: LightSection) -> bool;
+        fn reset_section(self: &mut Editor, section: LightSection);
+        /// The points of a curve, both 0 to 255, at least those at its ends.
+        fn curve(self: &Editor, channel: CurveChannel) -> Vec<Spot>;
+        /// A curve in points close enough to be joined by straight lines.
+        fn curve_line(self: &Editor, channel: CurveChannel) -> Vec<Spot>;
+        /// As far as its neighbours leave room.
+        fn move_point(self: &mut Editor, channel: CurveChannel, index: u8, x: f64, y: f64);
+        /// The index of the new point; -1 when there is no room for it.
+        fn add_point(self: &mut Editor, channel: CurveChannel, x: f64, y: f64) -> i32;
+        /// Adds a point on the curve in the middle of the widest gap; its index, -1 when there is no room.
+        fn split_curve(self: &mut Editor, channel: CurveChannel) -> i32;
+        /// Those at the ends stay.
+        fn remove_point(self: &mut Editor, channel: CurveChannel, index: u8);
+        /// Keeps the light and colour of a photo for others, until the user signs out. Whether there is any.
+        fn copy_colour(self: &Library, editor: &Editor) -> bool;
+        /// Whether something was copied.
+        fn paste_colour(self: &Library, editor: &mut Editor) -> bool;
         fn light(self: &Editor) -> Box<Light>;
         fn is_same(self: &Light, other: &Light) -> bool;
         /// Coarsely unless `fine`, which takes several times as long. Blocks on the network for an imported look.
@@ -873,6 +906,9 @@ mod ffi {
         fn pixels(self: &Darkroom) -> &[u8];
         /// What is where in the photo, for evening out its light. The first call takes a while.
         fn light_map(self: &Darkroom) -> Texels;
+        /// How much of the photo in light and colour is how bright, from dark to bright in as many parts for red, then for
+        /// green and for blue, 0 to 1.
+        fn histogram(self: &Darkroom, development: &Development) -> Vec<f32>;
         /// The photo in light and colour, no larger than is quick without a graphics card.
         fn drawn(self: &Darkroom, development: &Development) -> Image;
         fn undo(self: &mut Editor);
@@ -1300,6 +1336,14 @@ impl Library {
         Ok(ffi::File { bytes, mime_type })
     }
 
+    fn copy_colour(&self, editor: &Editor) -> bool {
+        self.0.copy_colour(&editor.0)
+    }
+
+    fn paste_colour(&self, editor: &mut Editor) -> bool {
+        self.0.paste_colour(&mut editor.0)
+    }
+
     fn develop(&self, light: &Light, fine: bool) -> Box<Development> {
         Box::new(Development(self.0.development(&light.0, fine)))
     }
@@ -1719,6 +1763,38 @@ impl Editor {
         self.0.set_amount(of_index(setting, index), value);
     }
 
+    fn has_section(&self, section: ffi::LightSection) -> bool {
+        self.0.has_section(section.into())
+    }
+
+    fn reset_section(&mut self, section: ffi::LightSection) {
+        self.0.reset_section(section.into());
+    }
+
+    fn curve(&self, channel: ffi::CurveChannel) -> Vec<ffi::Spot> {
+        self.0.curve(channel.into()).into_iter().map(|point| ffi::Spot { x: point.x, y: point.y }).collect()
+    }
+
+    fn curve_line(&self, channel: ffi::CurveChannel) -> Vec<ffi::Spot> {
+        self.0.curve_line(channel.into()).into_iter().map(|point| ffi::Spot { x: point.x, y: point.y }).collect()
+    }
+
+    fn move_point(&mut self, channel: ffi::CurveChannel, index: u8, x: f64, y: f64) {
+        self.0.move_point(channel.into(), index.into(), x, y);
+    }
+
+    fn add_point(&mut self, channel: ffi::CurveChannel, x: f64, y: f64) -> i32 {
+        place(self.0.add_point(channel.into(), x, y))
+    }
+
+    fn split_curve(&mut self, channel: ffi::CurveChannel) -> i32 {
+        place(self.0.split_curve(channel.into()))
+    }
+
+    fn remove_point(&mut self, channel: ffi::CurveChannel, index: u8) {
+        self.0.remove_point(channel.into(), index.into());
+    }
+
     fn light(&self) -> Box<Light> {
         Box::new(Light(self.0.adjustments().clone()))
     }
@@ -1761,6 +1837,32 @@ fn of_index(setting: ffi::LightSetting, index: u8) -> elea_library::Setting {
     }
 }
 
+/// -1 for none.
+fn place(index: Option<usize>) -> i32 {
+    index.and_then(|index| i32::try_from(index).ok()).unwrap_or(-1)
+}
+
+impl From<ffi::CurveChannel> for elea_library::Channel {
+    fn from(channel: ffi::CurveChannel) -> Self {
+        match channel {
+            ffi::CurveChannel::Red => Self::Red,
+            ffi::CurveChannel::Green => Self::Green,
+            ffi::CurveChannel::Blue => Self::Blue,
+            _ => Self::All,
+        }
+    }
+}
+
+impl From<ffi::LightSection> for elea_library::Section {
+    fn from(section: ffi::LightSection) -> Self {
+        match section {
+            ffi::LightSection::Ranges => Self::Ranges,
+            ffi::LightSection::Grading => Self::Grading,
+            _ => Self::Curves,
+        }
+    }
+}
+
 /// How many texels a row of a table has.
 const TABLE_ROW: usize = 512;
 
@@ -1798,6 +1900,10 @@ impl Darkroom {
     fn light_map(&self) -> ffi::Texels {
         let map = self.0.map();
         texels(map.size().0, map.cells().iter().copied())
+    }
+
+    fn histogram(&self, development: &Development) -> Vec<f32> {
+        self.0.histogram(&development.0).concat()
     }
 
     fn drawn(&self, development: &Development) -> ffi::Image {

@@ -12,12 +12,17 @@ use crate::model::Image;
 
 /// The longer side of what is drawn without a graphics card, so that a change stays quick.
 const PLAIN_SIDE: u32 = 1_152;
+/// About as many pixels are enough to count.
+const COUNTED: u32 = 20_000;
+/// How many bars a histogram has.
+const BINS: usize = 64;
 
 /// The picture a photo is edited on, without its edit.
 #[derive(Debug)]
 pub struct Darkroom {
     picture: Image,
     small: OnceLock<Image>,
+    tiny: OnceLock<Image>,
     map: OnceLock<LightMap>,
 }
 
@@ -33,7 +38,7 @@ pub struct Development {
 impl Darkroom {
     #[must_use]
     pub fn new(picture: Image) -> Self {
-        Self { picture, small: OnceLock::new(), map: OnceLock::new() }
+        Self { picture, small: OnceLock::new(), tiny: OnceLock::new(), map: OnceLock::new() }
     }
 
     #[must_use]
@@ -50,9 +55,35 @@ impl Darkroom {
     /// The photo with light and colour, no larger than is quick without a graphics card.
     #[must_use]
     pub fn drawn(&self, development: &Development) -> Image {
+        self.developed(self.small.get_or_init(|| self.shrunk(PLAIN_SIDE)).clone(), development)
+    }
+
+    /// How much of the photo is how bright in red, green and blue, from dark to bright as parts of the fullest bar.
+    #[must_use]
+    pub fn histogram(&self, development: &Development) -> [Vec<f32>; 3] {
+        let (long, short) =
+            (self.picture.width.max(self.picture.height), self.picture.width.min(self.picture.height).max(1));
+        let side = (u64::from(COUNTED) * u64::from(long) / u64::from(short)).isqrt();
+        let tiny = || self.shrunk(u32::try_from(side).unwrap_or(u32::MAX));
+        let picture = self.developed(self.tiny.get_or_init(tiny).clone(), development);
+        let mut bins = [[0_u16; BINS]; 3];
+        for pixel in picture.pixels.as_chunks::<4>().0 {
+            for (bins, channel) in bins.iter_mut().zip(pixel) {
+                let bin = &mut bins[usize::from(*channel) * BINS / 256];
+                *bin = bin.saturating_add(1);
+            }
+        }
+        // What is all black or all white would press everything else flat.
+        let most = bins.iter().flat_map(|bins| &bins[1..BINS - 1]).max().copied().unwrap_or(0).max(1);
+        bins.map(|bins| bins.iter().map(|count| (f32::from(*count) / f32::from(most)).min(1.0)).collect())
+    }
+
+    fn shrunk(&self, side: u32) -> Image {
         // The picture has as many pixels as its size says, or there would be none to shrink.
-        let small = || media::bounded(self.picture.clone(), Some(PLAIN_SIDE)).unwrap_or_else(|_| self.picture.clone());
-        let mut picture = self.small.get_or_init(small).clone();
+        media::bounded(self.picture.clone(), Some(side)).unwrap_or_else(|_| self.picture.clone())
+    }
+
+    fn developed(&self, mut picture: Image, development: &Development) -> Image {
         draw::develop(&mut picture, &development.adjustments, &development.lut, |_| Cow::Borrowed(self.map()));
         picture
     }
@@ -122,6 +153,17 @@ mod tests {
             assert!(small.iter().zip(&whole).all(|(one, other)| one.abs_diff(*other) < 3), "{small:?} {whole:?}");
         }
         assert_ne!(room.drawn(&developed(&Adjustments::default())), small, "each time from the photo itself");
+    }
+
+    #[test]
+    fn a_histogram_counts_what_is_shown() {
+        let room = room(1200, 800);
+        let fullest = |histogram: &[f32]| (0..BINS).filter(|bin| histogram[*bin] > 0.9).collect::<Vec<_>>();
+        let plain = room.histogram(&developed(&Adjustments::default()));
+        assert_eq!(plain.each_ref().map(|channel| fullest(channel)), [vec![5, 50], vec![6, 47], vec![7, 45]]);
+        assert!(plain.iter().all(|channel| channel.len() == BINS));
+        let white = room.histogram(&developed(&Adjustments { exposure: 5.0, ..Adjustments::default() }));
+        assert_eq!(fullest(&white[0]).last(), Some(&63), "what is cut off is as high as the rest at most");
     }
 
     #[test]

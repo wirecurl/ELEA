@@ -18,7 +18,8 @@ use elea_protocol::Adjustments;
 pub use colour::{Channel, ColorPart, Section, Setting};
 pub use darkroom::{Darkroom, Development};
 pub use draft::{Grip, Ratio, Rect};
-pub use editor::{CopiedColour, Editor, EditorState};
+pub(crate) use editor::CopiedColour;
+pub use editor::{Editor, EditorState};
 pub(crate) use picture::{Edits, Picture, file_size};
 pub(crate) use settings::Settings;
 
@@ -77,6 +78,23 @@ impl Library {
             let (edit, steps) = editor.result(edit);
             (edit, EditRequest::Edit { steps })
         })
+    }
+
+    /// Keeps the light and colour of a photo for others, until the user signs out. Whether there is any.
+    #[must_use]
+    pub fn copy_colour(&self, editor: &Editor) -> bool {
+        let copied = editor.copy_colour();
+        let is_any = copied.is_some();
+        if is_any {
+            *lock(&self.inner.copied) = copied;
+        }
+        is_any
+    }
+
+    /// Gives a photo the light and colour that were copied. Whether there are any.
+    pub fn paste_colour(&self, editor: &mut Editor) -> bool {
+        let copied = lock(&self.inner.copied).clone();
+        copied.inspect(|copied| editor.paste_colour(copied)).is_some()
     }
 
     pub fn undo_edits(&self, undo: &str) -> Result<()> {
@@ -292,6 +310,14 @@ impl Library {
                 serde_json::to_string(&undo).map_err(|error| rusqlite::Error::ToSqlConversionFailure(error.into()))?;
             Ok(Edited { count, undo })
         })
+    }
+}
+
+impl crate::Inner {
+    /// Leaves nothing of an account that was signed out.
+    pub(crate) fn forget_colours(&self) {
+        *lock(&self.developed) = Developed::default();
+        *lock(&self.copied) = None;
     }
 }
 

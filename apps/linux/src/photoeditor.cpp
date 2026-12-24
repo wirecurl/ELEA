@@ -48,6 +48,19 @@ CropRatio toBridge(PhotoEditor::Ratio ratio)
     return CropRatio::Free;
 }
 
+elea::bridge::LightSection toBridge(PhotoEditor::Section section)
+{
+    switch (section) {
+    case PhotoEditor::Section::Ranges:
+        return elea::bridge::LightSection::Ranges;
+    case PhotoEditor::Section::Grading:
+        return elea::bridge::LightSection::Grading;
+    case PhotoEditor::Section::Curves:
+        break;
+    }
+    return elea::bridge::LightSection::Curves;
+}
+
 } // namespace
 
 PhotoEditor::PhotoEditor(QObject *parent)
@@ -136,6 +149,11 @@ bool PhotoEditor::isComplete() const
     return !photo || photo->complete;
 }
 
+const elea::bridge::Editor &PhotoEditor::settings() const
+{
+    return *m_editor;
+}
+
 Darkroom *PhotoEditor::darkroom()
 {
     return &m_darkroom;
@@ -189,6 +207,27 @@ bool PhotoEditor::isUpright() const
 bool PhotoEditor::hasOrientation() const
 {
     return m_state.has_orientation;
+}
+
+bool PhotoEditor::isCurved() const
+{
+    return m_editor->has_section(elea::bridge::LightSection::Curves);
+}
+
+bool PhotoEditor::isRanged() const
+{
+    return m_editor->has_section(elea::bridge::LightSection::Ranges);
+}
+
+bool PhotoEditor::isGraded() const
+{
+    return m_editor->has_section(elea::bridge::LightSection::Grading);
+}
+
+QList<QList<QPointF>> PhotoEditor::histogram() const
+{
+    const auto photo = m_darkroom.photo();
+    return photo ? photo->histogram : QList<QList<QPointF>>();
 }
 
 bool PhotoEditor::isPlain() const
@@ -260,6 +299,22 @@ void PhotoEditor::drag(int sideX, int sideY, qreal x, qreal y)
 void PhotoEditor::settle()
 {
     m_editor->settle();
+}
+
+void PhotoEditor::resetSection(Section section)
+{
+    change([&](elea::bridge::Editor &editor) { editor.reset_section(toBridge(section)); });
+}
+
+bool PhotoEditor::copyColour()
+{
+    return m_library && m_library->bridge().copy_colour(*m_editor);
+}
+
+bool PhotoEditor::pasteColour()
+{
+    return m_library
+        && change([this](elea::bridge::Editor &editor) { return m_library->bridge().paste_colour(editor); });
 }
 
 void PhotoEditor::reset()

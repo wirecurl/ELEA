@@ -12,6 +12,10 @@ FocusScope {
     readonly property bool ready: draft.status === PhotoEditor.Status.Ready && picture.ready
     // Around the photo, so the handles at its edges can be taken.
     readonly property real margin: 32
+    // What the panel shows, in the order of its tabs.
+    enum Part { Crop, Light, Colour }
+    property alias part: tabs.currentIndex
+    readonly property bool cropping: root.part === PhotoEditorView.Part.Crop
 
     signal closed()
     // Undo is what Library.undoEdits() takes; empty when there is nothing to undo.
@@ -37,10 +41,21 @@ FocusScope {
         root.closed()
     }
 
+    function copyColour() {
+        note.say(draft.copyColour() ? qsTr("Light and colour copied. Paste them into another photo with %1.").arg(pasteKey.nativeText)
+                                    : qsTr("This photo has no light and colour of its own to copy."))
+    }
+
+    function pasteColour() {
+        if (!draft.pasteColour())
+            note.say(qsTr("Copy light and colour from a photo first (%1).").arg(copyKey.nativeText))
+    }
+
     // Whether the key did something.
     function take(event: var): bool {
         const plain = !(event.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier))
         const shift = Boolean(event.modifiers & Qt.ShiftModifier)
+        const letter = !shift && (plain || event.modifiers === Qt.ControlModifier)
         if (event.key === Qt.Key_Escape)
             root.leave()
         else if (!root.ready)
@@ -55,6 +70,10 @@ FocusScope {
             draft.turn(shift ? 3 : 1)
         else if (plain && !shift && event.key === Qt.Key_M)
             draft.mirror()
+        else if (letter && event.key === Qt.Key_C)
+            root.copyColour()
+        else if (letter && event.key === Qt.Key_V)
+            root.pasteColour()
         else if (plain && !shift && event.key === Qt.Key_O) {
             if (!event.isAutoRepeat)
                 comparing.press()
@@ -104,6 +123,8 @@ FocusScope {
     Shortcut { id: redoKey; enabled: false; sequence: "Ctrl+Shift+Z" }
     Shortcut { id: saveKey; enabled: false; sequence: "Ctrl+S" }
     Shortcut { id: originalKey; enabled: false; sequence: "O" }
+    Shortcut { id: copyKey; enabled: false; sequence: "C" }
+    Shortcut { id: pasteKey; enabled: false; sequence: "V" }
 
     component Tool: IconButton {
         implicitHeight: 44
@@ -152,7 +173,7 @@ FocusScope {
             enabled: root.ready
             peek: comparing
             key: originalKey.nativeText
-            label: qsTr("Show the original")
+            label: root.cropping ? qsTr("Show the original") : qsTr("Show it without light and colour")
             iconName: "compare"
             fill: comparing.on ? Theme.accent : "transparent"
         }
@@ -178,7 +199,9 @@ FocusScope {
     Rectangle {
         id: canvas
         objectName: "canvas"
-        readonly property size shown: comparing.on ? draft.photo : draft.frame
+        // All of the photo where it is cropped, else what is left of it.
+        readonly property size shown: !root.cropping ? Qt.size(draft.crop.width, draft.crop.height)
+                                      : comparing.on ? draft.photo : draft.frame
         // Pixels of the screen for each of the photo.
         readonly property real scaling: Math.max(0, Math.min((width - 2 * root.margin) / shown.width, (height - 2 * root.margin) / shown.height))
 
@@ -193,34 +216,54 @@ FocusScope {
             anchors.centerIn: parent
             width: canvas.shown.width * canvas.scaling
             height: canvas.shown.height * canvas.scaling
+            clip: !root.cropping
 
-            PhotoPreview {
-                id: picture
-                objectName: "picture"
-                anchors.centerIn: parent
-                width: draft.photo.width * canvas.scaling
-                height: draft.photo.height * canvas.scaling
-                visible: root.ready && !comparing.on
-                editor: draft
-                mirror: draft.mirrored
-                rotation: draft.turned
-                antialiasing: true
-                // Each pixel is developed once, whatever moves.
-                layer.enabled: ready
-                layer.textureSize: pixels
-                layer.smooth: true
+            // The frame, of which only the crop is in view outside the crop's own part.
+            Item {
+                id: frame
+                x: root.cropping ? (parent.width - width) / 2 : -draft.crop.x * canvas.scaling
+                y: root.cropping ? (parent.height - height) / 2 : -draft.crop.y * canvas.scaling
+                width: draft.frame.width * canvas.scaling
+                height: draft.frame.height * canvas.scaling
+
+                PhotoPreview {
+                    id: picture
+                    objectName: "picture"
+                    anchors.centerIn: parent
+                    width: draft.photo.width * canvas.scaling
+                    height: draft.photo.height * canvas.scaling
+                    visible: root.ready && !comparing.on
+                    editor: draft
+                    mirror: draft.mirrored
+                    rotation: draft.turned
+                    antialiasing: true
+                    // Each pixel is developed once, whatever moves.
+                    layer.enabled: ready
+                    layer.textureSize: pixels
+                    layer.smooth: true
+                }
+                Image {
+                    objectName: "uncoloured"
+                    anchors.fill: picture
+                    visible: comparing.on && !root.cropping
+                    source: draft.original
+                    mirror: draft.mirrored
+                    rotation: draft.turned
+                    asynchronous: true
+                    antialiasing: true
+                }
             }
             Image {
                 objectName: "original"
                 anchors.fill: parent
-                visible: comparing.on
+                visible: comparing.on && root.cropping
                 source: draft.original
                 asynchronous: true
             }
             CropFrame {
                 objectName: "cropFrame"
                 anchors.fill: parent
-                visible: root.ready && !comparing.on
+                visible: root.ready && !comparing.on && root.cropping
                 editor: draft
                 scaling: canvas.scaling
             }
@@ -244,12 +287,27 @@ FocusScope {
         }
 
         PictureNote {
+            id: note
+
+            property string said
+
+            function say(text: string) {
+                note.said = text
+                saying.restart()
+            }
+
             objectName: "originalNote"
             anchors.horizontalCenter: parent.horizontalCenter
             anchors.bottom: parent.bottom
             anchors.bottomMargin: 20
             maximumWidth: canvas.width - 32
-            text: comparing.on ? qsTr("Original") : ""
+            text: !comparing.on ? note.said : root.cropping ? qsTr("Original") : qsTr("Without light and colour")
+
+            Timer {
+                id: saying
+                interval: 4000
+                onTriggered: note.said = ""
+            }
         }
     }
 
@@ -273,21 +331,122 @@ FocusScope {
         font.features: { "tnum": 1 }
     }
 
-    ScrollView {
+    ColumnLayout {
         id: panel
         anchors.right: parent.right
         anchors.top: header.bottom
         anchors.bottom: parent.bottom
-        width: 312
-        contentWidth: availableWidth
+        width: 340
+        spacing: 0
         enabled: root.ready
 
-        CropControls {
-            objectName: "cropControls"
-            x: 20
-            y: 20
-            width: panel.availableWidth - 40
+        TabBar {
+            id: tabs
+            objectName: "parts"
+            Layout.fillWidth: true
+            Layout.leftMargin: 12
+            Layout.rightMargin: 12
+            background: null
+            Accessible.name: qsTr("Parts of the editor")
+            Keys.onLeftPressed: tabs.go(-1)
+            Keys.onRightPressed: tabs.go(1)
+
+            function go(by: int) {
+                tabs.currentIndex = Math.max(0, Math.min(tabs.count - 1, tabs.currentIndex + by))
+                tabs.currentItem.forceActiveFocus(Qt.TabFocusReason)
+            }
+
+            component Part: TabButton {
+                id: tab
+                implicitHeight: 40
+                font.pixelSize: 14
+                font.weight: tab.checked ? Font.DemiBold : Font.Normal
+
+                contentItem: Label {
+                    text: tab.text
+                    font: tab.font
+                    color: tab.checked ? Theme.text : Theme.secondaryText
+                    horizontalAlignment: Text.AlignHCenter
+                    verticalAlignment: Text.AlignVCenter
+                    elide: Text.ElideRight
+                }
+                background: Rectangle {
+                    color: tab.hovered && !tab.checked ? Theme.control : "transparent"
+                    radius: 10
+                    border.width: tab.visualFocus ? 2 : 0
+                    border.color: Theme.accent
+
+                    Rectangle {
+                        anchors.bottom: parent.bottom
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        width: parent.width - 20
+                        height: 2
+                        radius: 1
+                        visible: tab.checked
+                        color: Theme.accent
+                    }
+                }
+            }
+
+            Part { text: qsTr("Crop") }
+            Part { text: qsTr("Light") }
+            Part { text: qsTr("Colour") }
+        }
+        Histogram {
+            objectName: "histogram"
+            Layout.fillWidth: true
+            Layout.leftMargin: 20
+            Layout.rightMargin: 20
+            Layout.topMargin: 14
+            visible: !root.cropping
             editor: draft
+        }
+        StackLayout {
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            Layout.topMargin: 6
+            currentIndex: root.part
+
+            component Page: ScrollView {
+                // What the content may reach over its edges by; the view cuts off the rest.
+                readonly property real slack: 8
+                padding: 20 - slack
+                contentWidth: availableWidth
+            }
+
+            Page {
+                id: cropPage
+
+                CropControls {
+                    objectName: "cropControls"
+                    x: cropPage.slack
+                    y: x
+                    width: cropPage.availableWidth - 2 * x
+                    editor: draft
+                }
+            }
+            Page {
+                id: lightPage
+
+                LightControls {
+                    objectName: "lightControls"
+                    x: lightPage.slack
+                    y: x
+                    width: lightPage.availableWidth - 2 * x
+                    editor: draft
+                }
+            }
+            Page {
+                id: colourPage
+
+                ColourControls {
+                    objectName: "colourControls"
+                    x: colourPage.slack
+                    y: x
+                    width: colourPage.availableWidth - 2 * x
+                    editor: draft
+                }
+            }
         }
     }
 

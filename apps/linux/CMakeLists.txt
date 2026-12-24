@@ -43,6 +43,7 @@ qt_add_qml_module(eleaui
         src/countries.cpp src/countries.h
         src/darkroom.cpp src/darkroom.h
         src/datetexts.cpp src/datetexts.h
+        src/editcontrols.cpp src/editcontrols.h
         src/exporter.cpp src/exporter.h
         src/faceframes.cpp src/faceframes.h
         src/household.cpp src/household.h
@@ -105,6 +106,13 @@ qt_add_qml_module(eleaui
         qml/PhotoEditorView.qml
         qml/CropFrame.qml
         qml/CropControls.qml
+        qml/LightControls.qml
+        qml/ColourControls.qml
+        qml/AmountSlider.qml
+        qml/ToneCurve.qml
+        qml/Histogram.qml
+        qml/EditSection.qml
+        qml/Choice.qml
         qml/TurnMenu.qml
         qml/PersonActions.qml
         qml/PersonDelegate.qml
