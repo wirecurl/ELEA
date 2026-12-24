@@ -14,7 +14,7 @@ use std::time::{Duration, Instant};
 use elea_protocol::{
     AlbumAssets, AlbumMemberRole, AlbumMemberUpdate, AlbumName, AssetSummary, Command, CommandRequest,
     ContributionRule, ContributionRules, FittedStyles, LibraryKind, Me, NoticePage, NoticeSettings, PresetImport,
-    SharedLibraryInvitation, StylesToFit, SyncPage,
+    SharedLibraryInvitation, SmartAlbum, StylesToFit, SyncPage,
 };
 use reqwest::header::{CONTENT_TYPE, COOKIE, ORIGIN, SET_COOKIE};
 use serde_json::{Value, json};
@@ -392,7 +392,18 @@ impl TestServer {
     pub fn album(&self, user: &User, name: &str, assets: &[Uuid]) -> Uuid {
         let album = Uuid::now_v7();
         assert_eq!(self.command(user, Command::CreateAlbum(AlbumName { album_id: album, name: name.to_owned() })), 200);
-        self.put_into_album(user, album, assets);
+        if !assets.is_empty() {
+            self.put_into_album(user, album, assets);
+        }
+        album
+    }
+
+    /// Creates an album of `user` that fills itself by `rule`, an `AlbumRule` as JSON.
+    pub fn smart_album(&self, user: &User, name: &str, rule: &Value) -> Uuid {
+        let album = Uuid::now_v7();
+        let rule = serde_json::from_value(rule.clone()).expect("a rule");
+        let smart = SmartAlbum { album_id: album, name: name.to_owned(), rule };
+        assert_eq!(self.command(user, Command::CreateSmartAlbum(Box::new(smart))), 200);
         album
     }
 

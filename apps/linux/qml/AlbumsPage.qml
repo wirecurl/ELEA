@@ -20,6 +20,16 @@ CollectionPage {
     emptyText: ""
     captionHeight: Library.albums.some(album => album.about.length > 0) ? 84 : 66
 
+    AlbumActions {
+        id: albumActions
+        onTold: text => root.told(text, "")
+    }
+
+    AlbumActionsMenu {
+        id: menu
+        actions: albumActions
+    }
+
     header: Flow {
         width: GridView.view.width
         leftPadding: 8
@@ -56,5 +66,11 @@ CollectionPage {
         }
         note: album.modelData.about.join("  ·  ")
         onClicked: root.opened(Assets.Album, album.modelData.id, album.modelData.name)
+        onMenuRequested: position => {
+            if (Library.backend !== Library.Backend.Elea)
+                return
+            menu.album = album.modelData
+            menu.popup(album, position)
+        }
     }
 }

@@ -518,6 +518,7 @@ FocusScope {
         id: albumsPage
         AlbumsPage {
             onOpened: (scope, id, title) => root.open(scope, id, title)
+            onTold: (text, undo) => root.tell(text, undo)
         }
     }
 

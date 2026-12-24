@@ -208,6 +208,31 @@ pub struct AlbumSummary {
     pub is_read: bool,
 }
 
+/// Whom an album is shared with, as everybody in it sees.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AlbumSharing {
+    pub owner: Member,
+    /// By name.
+    pub members: Vec<AlbumMember>,
+    /// Members may save the originals of what is in none of their libraries.
+    pub allows_downloads: bool,
+    /// Whether the user can share the album with more people: it is theirs and its criteria leave nothing out.
+    pub is_shareable: bool,
+}
+
+/// Somebody an album is shared with.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AlbumMember {
+    pub id: String,
+    pub name: String,
+    /// The signed-in user.
+    pub is_user: bool,
+    /// May add to the album, not only look at it.
+    pub can_add: bool,
+    /// The assets they added, which leave the album with them.
+    pub count: u32,
+}
+
 /// What adding to an album or taking out of it did.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct AlbumChanged {

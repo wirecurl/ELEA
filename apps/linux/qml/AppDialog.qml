@@ -9,6 +9,8 @@ Dialog {
     property string acceptText
     property string rejectText: qsTr("Cancel")
     property bool acceptable: true
+    // Without it there is nothing to cancel, as what the dialog changes holds at once.
+    property bool cancellable: true
     // For what cannot be taken back.
     property bool destructive: false
     // The button only asks for it, with applied(); the dialog stays open until it is done.
@@ -66,6 +68,7 @@ Dialog {
             onAccepted: root.waits ? root.applied() : root.accept()
 
             IconButton {
+                visible: root.cancellable
                 text: root.rejectText
                 enabled: !root.busy
                 fill: Theme.control

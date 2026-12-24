@@ -34,6 +34,7 @@ qt_add_qml_module(eleaui
     OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/qml/Elea
     DEPENDENCIES QtPositioning
     SOURCES
+        src/albummembers.cpp src/albummembers.h
         src/alerts.cpp src/alerts.h
         src/assetinfo.cpp src/assetinfo.h
         src/assets.cpp src/assets.h
@@ -144,8 +145,13 @@ qt_add_qml_module(eleaui
         qml/PageTitle.qml
         qml/PageScrollBar.qml
         qml/IconButton.qml
+        qml/AlbumActions.qml
+        qml/AlbumActionsMenu.qml
+        qml/AlbumMembersDialog.qml
         qml/AlbumMenu.qml
         qml/AlbumOrderButton.qml
+        qml/ShareAlbumDialog.qml
+        qml/SmartSharingNote.qml
         qml/AppMenu.qml
         qml/AppMenuItem.qml
         qml/AppMenuSeparator.qml

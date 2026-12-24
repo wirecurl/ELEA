@@ -133,6 +133,29 @@ mod ffi {
         people: Vec<Person>,
     }
 
+    /// Somebody an album is shared with.
+    #[derive(Clone)]
+    struct AlbumMember {
+        id: String,
+        name: String,
+        is_user: bool,
+        can_add: bool,
+        /// The assets they added, which leave the album with them.
+        count: u32,
+    }
+
+    /// Whom an album is shared with; meaningful only when `error` is `None`.
+    struct AlbumSharing {
+        error: ErrorKind,
+        message: String,
+        owner: Member,
+        /// By name.
+        members: Vec<AlbumMember>,
+        allows_downloads: bool,
+        /// Whether the user can share the album with more people.
+        shareable: bool,
+    }
+
     enum ScopeKind {
         Library,
         Favorites,
@@ -870,6 +893,8 @@ mod ffi {
         AlbumForbidden,
         AlbumEntryForbidden,
         SmartAlbum,
+        NotAlbumMember,
+        AlbumNotShareable,
         NotInAlbum,
         DownloadsForbidden,
         Other,
@@ -1295,6 +1320,16 @@ mod ffi {
         fn answer_invitation(self: &Library, invitation: &str, accept: bool) -> Outcome;
         fn leave_shared_library(self: &Library, keep_everything: bool) -> Outcome;
         fn set_sharing_rules(self: &Library, rules: &[SharingRule]) -> Outcome;
+        /// Blocks, as everything about sharing albums.
+        fn album_sharing(self: &Library, album: &str) -> AlbumSharing;
+        /// Who has an account and does not see the album yet.
+        fn album_candidates(self: &Library, album: &str) -> PeopleResult;
+        /// These change who sees an album on the server and return once the library shows it.
+        /// `accepts_future_photos` is needed to share a smart album with somebody new.
+        fn share_album(self: &Library, album: &str, user: &str, can_add: bool, accepts_future_photos: bool) -> Outcome;
+        fn unshare_album(self: &Library, album: &str, user: &str) -> Outcome;
+        fn leave_album(self: &Library, album: &str) -> Outcome;
+        fn allow_album_downloads(self: &Library, album: &str, allow: bool) -> Outcome;
         // The changes apply to the local library at once and reach the server in the background;
         // the outcome says whether the change was queued.
         fn set_favorite(self: &Library, keys: &[i64], favorite: bool) -> Outcome;
@@ -2036,16 +2071,7 @@ impl Library {
     }
 
     fn invitable(&self) -> ffi::PeopleResult {
-        match self.0.invitable() {
-            Ok(people) => ffi::PeopleResult {
-                error: ffi::ErrorKind::None,
-                message: String::new(),
-                people: people.into_iter().map(|person| ffi::Person { id: person.id, name: person.name }).collect(),
-            },
-            Err(error) => {
-                ffi::PeopleResult { error: error_kind(error.kind()), message: error.to_string(), people: Vec::new() }
-            }
-        }
+        people_result(self.0.invitable())
     }
 
     fn create_shared_library(&self, name: &str) -> ffi::Outcome {
@@ -2071,6 +2097,47 @@ impl Library {
     fn set_sharing_rules(&self, rules: &[ffi::SharingRule]) -> ffi::Outcome {
         let rules: Vec<elea_library::SharingRule> = rules.iter().copied().map(Into::into).collect();
         outcome(self.0.set_sharing_rules(&rules))
+    }
+
+    fn album_sharing(&self, album: &str) -> ffi::AlbumSharing {
+        match self.0.album_sharing(album) {
+            Ok(sharing) => ffi::AlbumSharing {
+                error: ffi::ErrorKind::None,
+                message: String::new(),
+                owner: ffi::Member { name: sharing.owner.name, is_user: sharing.owner.is_user },
+                members: sharing.members.into_iter().map(Into::into).collect(),
+                allows_downloads: sharing.allows_downloads,
+                shareable: sharing.is_shareable,
+            },
+            Err(error) => ffi::AlbumSharing {
+                error: error_kind(error.kind()),
+                message: error.to_string(),
+                owner: ffi::Member { name: String::new(), is_user: false },
+                members: Vec::new(),
+                allows_downloads: false,
+                shareable: false,
+            },
+        }
+    }
+
+    fn album_candidates(&self, album: &str) -> ffi::PeopleResult {
+        people_result(self.0.album_candidates(album))
+    }
+
+    fn share_album(&self, album: &str, user: &str, can_add: bool, accepts_future_photos: bool) -> ffi::Outcome {
+        outcome(self.0.share_album(album, user, can_add, accepts_future_photos))
+    }
+
+    fn unshare_album(&self, album: &str, user: &str) -> ffi::Outcome {
+        outcome(self.0.unshare_album(album, user))
+    }
+
+    fn leave_album(&self, album: &str) -> ffi::Outcome {
+        outcome(self.0.leave_album(album))
+    }
+
+    fn allow_album_downloads(&self, album: &str, allow: bool) -> ffi::Outcome {
+        outcome(self.0.allow_album_downloads(album, allow))
     }
 
     fn set_favorite(&self, keys: &[i64], favorite: bool) -> ffi::Outcome {
@@ -2809,6 +2876,12 @@ impl From<&ffi::FacePlace> for elea_library::FacePlace {
     }
 }
 
+impl From<elea_library::AlbumMember> for ffi::AlbumMember {
+    fn from(member: elea_library::AlbumMember) -> Self {
+        Self { id: member.id, name: member.name, is_user: member.is_user, can_add: member.can_add, count: member.count }
+    }
+}
+
 impl From<elea_library::Invitation> for ffi::Invitation {
     fn from(invitation: elea_library::Invitation) -> Self {
         Self {
@@ -3112,6 +3185,19 @@ fn named(value: &str) -> Option<&str> {
     (!value.is_empty()).then_some(value)
 }
 
+fn people_result(people: elea_library::Result<Vec<elea_library::Person>>) -> ffi::PeopleResult {
+    match people {
+        Ok(people) => ffi::PeopleResult {
+            error: ffi::ErrorKind::None,
+            message: String::new(),
+            people: people.into_iter().map(|person| ffi::Person { id: person.id, name: person.name }).collect(),
+        },
+        Err(error) => {
+            ffi::PeopleResult { error: error_kind(error.kind()), message: error.to_string(), people: Vec::new() }
+        }
+    }
+}
+
 fn outcome(result: elea_library::Result<()>) -> ffi::Outcome {
     match result {
         Ok(()) => ffi::Outcome { error: ffi::ErrorKind::None, message: String::new() },
@@ -3164,6 +3250,8 @@ fn error_kind(kind: elea_library::ErrorKind) -> ffi::ErrorKind {
         elea_library::ErrorKind::AlbumForbidden => ffi::ErrorKind::AlbumForbidden,
         elea_library::ErrorKind::AlbumEntryForbidden => ffi::ErrorKind::AlbumEntryForbidden,
         elea_library::ErrorKind::SmartAlbum => ffi::ErrorKind::SmartAlbum,
+        elea_library::ErrorKind::NotAlbumMember => ffi::ErrorKind::NotAlbumMember,
+        elea_library::ErrorKind::AlbumNotShareable => ffi::ErrorKind::AlbumNotShareable,
         elea_library::ErrorKind::NotInAlbum => ffi::ErrorKind::NotInAlbum,
         elea_library::ErrorKind::DownloadsForbidden => ffi::ErrorKind::DownloadsForbidden,
         elea_library::ErrorKind::Other => ffi::ErrorKind::Other,

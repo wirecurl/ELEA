@@ -16,6 +16,7 @@ mod export;
 mod household;
 mod map;
 mod media;
+mod members;
 mod model;
 mod people;
 mod proxy;
@@ -48,12 +49,12 @@ pub use elea_immich::{AssetDetails, Location};
 pub use elea_protocol::{Adjustments, EditStyle, FacePlace, PlaceNames, PresetNote, PresetNoteKind};
 pub use error::{Error, ErrorKind, Result};
 pub use model::{
-    Account, AlbumChanged, AlbumEntry, AlbumOrder, AlbumRole, AlbumSummary, Alert, AlertSubject, AlikePeople,
-    AssetOrigin, AssetRow, CaptureTimes, CityNames, Corrected, Correction, Details, Face, FaceChoice, FacePerson,
-    FaceSuggestion, FoundPlace, Household, ImageSize, Invitation, LibraryFilter, Member, MemoryKind, MemorySummary,
-    Moment, Moved, Notice, Notices, PeopleStatus, PeopleSuggestions, Person, PersonSummary, PhotoFaces, PlaceSummary,
-    Queue, Rendition, Scope, ServerKind, SharedAlbum, SharedLibrary, SharingRule, Shortage, StackMember,
-    SuggestedFaces, Whereabouts, Whose, flags,
+    Account, AlbumChanged, AlbumEntry, AlbumMember, AlbumOrder, AlbumRole, AlbumSharing, AlbumSummary, Alert,
+    AlertSubject, AlikePeople, AssetOrigin, AssetRow, CaptureTimes, CityNames, Corrected, Correction, Details, Face,
+    FaceChoice, FacePerson, FaceSuggestion, FoundPlace, Household, ImageSize, Invitation, LibraryFilter, Member,
+    MemoryKind, MemorySummary, Moment, Moved, Notice, Notices, PeopleStatus, PeopleSuggestions, Person, PersonSummary,
+    PhotoFaces, PlaceSummary, Queue, Rendition, Scope, ServerKind, SharedAlbum, SharedLibrary, SharingRule, Shortage,
+    StackMember, SuggestedFaces, Whereabouts, Whose, flags,
 };
 
 pub use people::PeopleUndo;

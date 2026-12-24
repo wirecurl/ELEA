@@ -26,6 +26,26 @@
     </message>
 </context>
 <context>
+    <name>AlbumActions</name>
+    <message numerus="yes">
+        <source>%Ln item(s) they added leave it too and stay in their library.</source>
+        <translation>
+            <numerusform>%Ln item they added leaves it too and stays in their library.</numerusform>
+            <numerusform>%Ln items they added leave it too and stay in their library.</numerusform>
+        </translation>
+    </message>
+</context>
+<context>
+    <name>AlbumMembersDialog</name>
+    <message numerus="yes">
+        <source>Added %Ln item(s)</source>
+        <translation>
+            <numerusform>Added %Ln item</numerusform>
+            <numerusform>Added %Ln items</numerusform>
+        </translation>
+    </message>
+</context>
+<context>
     <name>AlbumsPage</name>
     <message numerus="yes">
         <source>%Ln album(s)</source>

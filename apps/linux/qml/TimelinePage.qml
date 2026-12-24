@@ -332,6 +332,15 @@ LibraryPage {
         }
     }
 
+    AlbumActions {
+        id: albumActions
+        onTold: text => root.told(text, "")
+        onGone: id => {
+            if (root.inAlbum && root.scopeId === id)
+                root.back()
+        }
+    }
+
     CorrectionActions {
         id: correctionActions
         onCorrected: (text, details, undo) => root.corrected(text, details, undo)
@@ -1056,7 +1065,8 @@ LibraryPage {
             anchors.verticalCenter: parent.verticalCenter
             spacing: 8
             opacity: viewer.active ? 0 : 1
-            visible: opacity > 0 && root.period === TimelinePage.AllPhotos && (libraryAssets.count > 0 || root.person !== null)
+            visible: opacity > 0 && root.period === TimelinePage.AllPhotos && (libraryAssets.count > 0 || root.person !== null
+                                                                                         || (root.ofAlbum && root.album !== null))
             Behavior on opacity { NumberAnimation { duration: Theme.fast } }
 
             IconButton {
@@ -1106,6 +1116,34 @@ LibraryPage {
                 text: qsTr("Show Whole Trash")
                 fill: Theme.control
                 onClicked: root.showWholeTrash()
+            }
+            IconButton {
+                objectName: "shareButton"
+                height: 36
+                visible: root.ofAlbum && root.album !== null && !picked.active
+                iconName: "people"
+                tip: root.album?.own === true ? qsTr("Share") : qsTr("Who is in it")
+                fill: Theme.control
+                onClicked: albumActions.askSharing(root.album)
+            }
+            IconButton {
+                id: albumActionsButton
+                objectName: "albumActionsButton"
+                height: 36
+                visible: root.ofAlbum && root.album !== null && !picked.active
+                iconName: "more"
+                tip: qsTr("Actions for %1").arg(root.title)
+                ToolTip.visible: hovered && !albumActionsMenu.visible
+                fill: Theme.control
+                onClicked: albumActionsMenu.open()
+
+                AlbumActionsMenu {
+                    id: albumActionsMenu
+                    x: albumActionsButton.width - width
+                    y: albumActionsButton.height + 6
+                    actions: albumActions
+                    album: root.album
+                }
             }
             AlbumOrderButton {
                 objectName: "orderButton"

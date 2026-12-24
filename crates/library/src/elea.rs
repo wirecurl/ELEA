@@ -4,11 +4,12 @@
 use std::time::Duration;
 
 use elea_protocol::{
-    Album, AlbumItemPage, AlbumOrder, AppSignInStart, AppSignInStarted, Asset, AssetMove, CommandResult,
-    ContributionRule, ContributionRules, DeviceCodeExchange, DeviceCreate, DeviceCreated, DevicePlatform, DeviceUse,
-    ErrorBody, LeaveKeep, Library, LibraryMember, Me, NoticePage, NoticeSettings, NoticesSeen, PeopleList,
-    PeopleSuggestions, Place, PresetCreate, SearchQuery, SearchResults, SharedLibraryInvitation,
-    SharedLibraryInvitationCreate, SharedLibraryLeave, SharedLibraryName, TimelineScope,
+    Album, AlbumItemPage, AlbumMemberUpdate, AlbumOrder, AlbumSharing, AlbumSharingUpdate, AppSignInStart,
+    AppSignInStarted, Asset, AssetMove, CommandResult, ContributionRule, ContributionRules, DeviceCodeExchange,
+    DeviceCreate, DeviceCreated, DevicePlatform, DeviceUse, ErrorBody, LeaveKeep, Library, LibraryMember, Me,
+    NoticePage, NoticeSettings, NoticesSeen, PeopleList, PeopleSuggestions, Place, PresetCreate, SearchQuery,
+    SearchResults, SharedLibraryInvitation, SharedLibraryInvitationCreate, SharedLibraryLeave, SharedLibraryName,
+    TimelineScope,
 };
 use reqwest::header::{AUTHORIZATION, CONTENT_TYPE, RANGE};
 use reqwest::{Method, RequestBuilder, Response, StatusCode, Url, redirect};
@@ -75,6 +76,8 @@ pub(crate) mod code {
     pub const ALBUM_ENTRY_FORBIDDEN: &str = "album_entry_forbidden";
     pub const ALBUM_CHANGE_NOT_FOUND: &str = "album_change_not_found";
     pub const SMART_ALBUM: &str = "smart_album";
+    pub const ALBUM_MEMBER_NOT_FOUND: &str = "album_member_not_found";
+    pub const ALBUM_NOT_SHAREABLE: &str = "album_not_shareable";
     pub const ASSET_NOT_IN_ALBUM: &str = "asset_not_in_album";
     pub const DOWNLOADS_NOT_ALLOWED: &str = "downloads_not_allowed";
     pub const SEARCH_DISABLED: &str = "search_disabled";
@@ -405,6 +408,44 @@ impl Client {
     /// The user's albums and those shared with them.
     pub async fn albums(&self) -> Result<Vec<Album>> {
         json(self.send(self.request(Method::GET, "albums")).await?).await
+    }
+
+    /// Whom an album is shared with.
+    pub async fn album_sharing(&self, id: Uuid) -> Result<AlbumSharing> {
+        json(self.send(self.request(Method::GET, &format!("albums/{id}/sharing"))).await?).await
+    }
+
+    pub async fn set_album_sharing(&self, id: Uuid, sharing: AlbumSharingUpdate) -> Result<()> {
+        self.send(self.request(Method::PUT, &format!("albums/{id}/sharing")).json(&sharing)).await.map(drop)
+    }
+
+    /// Shares an album of the user's with somebody, or changes what they may do.
+    pub async fn put_album_member(&self, id: Uuid, user: Uuid, member: AlbumMemberUpdate) -> Result<()> {
+        self.send(self.request(Method::PUT, &format!("albums/{id}/members/{user}")).json(&member)).await.map(drop)
+    }
+
+    /// Ends sharing an album with somebody, or has the user leave one of somebody else.
+    pub async fn remove_album_member(&self, id: Uuid, user: Uuid) -> Result<()> {
+        self.send(self.request(Method::DELETE, &format!("albums/{id}/members/{user}"))).await.map(drop)
+    }
+
+    /// Whether the criteria of a smart album leave people or places out. Reads those of later versions too.
+    pub async fn album_leaves_out(&self, id: Uuid) -> Result<bool> {
+        #[derive(Deserialize)]
+        struct Criteria {
+            rule: Rule,
+        }
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        struct Rule {
+            #[serde(default)]
+            without_people: Vec<Value>,
+            #[serde(default)]
+            without_places: Vec<Value>,
+        }
+        let request = self.request(Method::GET, &format!("albums/{id}/criteria"));
+        let Rule { without_people, without_places } = json::<Criteria>(self.send(request).await?).await?.rule;
+        Ok(!without_people.is_empty() || !without_places.is_empty())
     }
 
     /// A page of what an album shows the user.

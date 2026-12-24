@@ -148,6 +148,8 @@ public:
         AlbumForbidden,
         AlbumEntryForbidden,
         SmartAlbum,
+        NotAlbumMember,
+        AlbumNotShareable,
         NotInAlbum,
         DownloadsForbidden,
         Other

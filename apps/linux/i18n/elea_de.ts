@@ -54,6 +54,153 @@
     </message>
 </context>
 <context>
+    <name>AlbumActions</name>
+    <message>
+        <source>You left “%1”.</source>
+        <translation>Du bist nicht mehr bei „%1“ dabei.</translation>
+    </message>
+    <message>
+        <source>Share photos you haven’t seen yet?</source>
+        <translation>Auch Fotos teilen, die du noch nicht gesehen hast?</translation>
+    </message>
+    <message>
+        <source>%1 sees what the album shows now, and every photo that matches later, without anybody asking you. People and places are recognised automatically, and that can go wrong.</source>
+        <translation>%1 sieht, was das Album jetzt zeigt, und jedes Foto, das später passt, ohne dass dich jemand fragt. Personen und Orte werden automatisch erkannt, und das kann danebengehen.</translation>
+    </message>
+    <message>
+        <source>Share</source>
+        <translation>Teilen</translation>
+    </message>
+    <message>
+        <source>Stop sharing with %1?</source>
+        <translation>Nicht mehr mit %1 teilen?</translation>
+    </message>
+    <message>
+        <source>%1 no longer sees the album.</source>
+        <translation>%1 sieht das Album dann nicht mehr.</translation>
+    </message>
+    <message numerus="yes">
+        <source>%Ln item(s) they added leave it too and stay in their library.</source>
+        <translation>
+            <numerusform>%Ln hinzugefügtes Objekt verschwindet ebenfalls daraus und bleibt in der Mediathek dieser Person.</numerusform>
+            <numerusform>%Ln hinzugefügte Objekte verschwinden ebenfalls daraus und bleiben in der Mediathek dieser Person.</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Stop sharing</source>
+        <translation>Nicht mehr teilen</translation>
+    </message>
+    <message>
+        <source>Leave “%1”?</source>
+        <translation>„%1“ verlassen?</translation>
+    </message>
+    <message>
+        <source>You no longer see it, and what you added leaves it. Your photos and videos stay in your library.</source>
+        <translation>Du siehst es nicht mehr, und was du hinzugefügt hast, verschwindet daraus. Deine Fotos und Videos bleiben in deiner Mediathek.</translation>
+    </message>
+    <message>
+        <source>Leave</source>
+        <translation>Verlassen</translation>
+    </message>
+</context>
+<context>
+    <name>AlbumActionsMenu</name>
+    <message>
+        <source>Share…</source>
+        <translation>Teilen …</translation>
+    </message>
+    <message>
+        <source>Who is in it…</source>
+        <translation>Wer dabei ist …</translation>
+    </message>
+    <message>
+        <source>Leave album…</source>
+        <translation>Album verlassen …</translation>
+    </message>
+</context>
+<context>
+    <name>AlbumMembersDialog</name>
+    <message>
+        <source>Can look</source>
+        <translation>Darf ansehen</translation>
+    </message>
+    <message>
+        <source>Can look and add</source>
+        <translation>Darf ansehen und hinzufügen</translation>
+    </message>
+    <message>
+        <source>You</source>
+        <translation>Du</translation>
+    </message>
+    <message>
+        <source>Share “%1”</source>
+        <translation>„%1“ teilen</translation>
+    </message>
+    <message>
+        <source>Who is in “%1”</source>
+        <translation>Wer bei „%1“ dabei ist</translation>
+    </message>
+    <message>
+        <source>Done</source>
+        <translation>Fertig</translation>
+    </message>
+    <message>
+        <source>People you add see what is in this album and when it was taken, as the album changes. They don’t see where, who is in the photos, or anything else from your library.</source>
+        <translation>Wen du hinzufügst, sieht, was in diesem Album ist und wann es aufgenommen wurde, auch wenn sich das Album ändert. Nicht zu sehen ist, wo das war, wer auf den Fotos ist und alles andere aus deiner Mediathek.</translation>
+    </message>
+    <message>
+        <source>Try Again</source>
+        <translation>Erneut versuchen</translation>
+    </message>
+    <message>
+        <source>Owner</source>
+        <translation>Hat das Album angelegt</translation>
+    </message>
+    <message numerus="yes">
+        <source>Added %Ln item(s)</source>
+        <translation>
+            <numerusform>%Ln Objekt hinzugefügt</numerusform>
+            <numerusform>%Ln Objekte hinzugefügt</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>What %1 can do</source>
+        <translation>Was %1 darf</translation>
+    </message>
+    <message>
+        <source>Stop sharing with %1</source>
+        <translation>Nicht mehr mit %1 teilen</translation>
+    </message>
+    <message>
+        <source>Nobody else sees this album.</source>
+        <translation>Niemand sonst sieht dieses Album.</translation>
+    </message>
+    <message>
+        <source>Share with somebody…</source>
+        <translation>Mit jemandem teilen …</translation>
+    </message>
+    <message>
+        <source>Allow downloads</source>
+        <translation>Downloads erlauben</translation>
+    </message>
+    <message>
+        <source>Members can download originals of everything the album shows. Downloaded files keep all their metadata, including where they were taken.</source>
+        <translation>Mitglieder können die Originale von allem herunterladen, was das Album zeigt. Heruntergeladene Dateien behalten alle Metadaten, auch den Aufnahmeort.</translation>
+    </message>
+    <message>
+        <source>Members can download originals. Downloaded files keep all their metadata, including where they were taken. This covers what you added and what others add while it is on.</source>
+        <translation>Mitglieder können Originale herunterladen. Heruntergeladene Dateien behalten alle Metadaten, auch den Aufnahmeort. Das gilt für alles, was du hinzugefügt hast, und für das, was andere hinzufügen, während es erlaubt ist.</translation>
+    </message>
+    <message>
+        <source>Members can download originals, with all their metadata such as where they were taken. This covers what the owner added and what others add while it is on.</source>
+        <translation>Mitglieder können Originale herunterladen, mit allen Metadaten wie dem Aufnahmeort. Das gilt für alles, was die Person hinzugefügt hat, der das Album gehört, und für das, was andere hinzufügen, während es erlaubt ist.</translation>
+    </message>
+    <message>
+        <source>Members can’t download originals. If the owner allows it later, that doesn’t cover what others added until then.</source>
+        <translation>Mitglieder können keine Originale herunterladen. Wird es später erlaubt, gilt das nicht für das, was andere bis dahin hinzugefügt haben.</translation>
+    </message>
+</context>
+<context>
     <name>AlbumMenu</name>
     <message>
         <source>Add to Album</source>
@@ -2601,6 +2748,14 @@
         <translation>Ein intelligentes Album füllt sich selbst; von Hand lässt sich nichts hinzufügen oder entfernen.</translation>
     </message>
     <message>
+        <source>The album is not shared with this person any more.</source>
+        <translation>Das Album ist mit dieser Person nicht mehr geteilt.</translation>
+    </message>
+    <message>
+        <source>This album leaves people or places out, so it can’t be shared.</source>
+        <translation>Dieses Album schließt Personen oder Orte aus und lässt sich deshalb nicht teilen.</translation>
+    </message>
+    <message>
         <source>This photo is not in the album any more.</source>
         <translation>Dieses Foto ist nicht mehr im Album.</translation>
     </message>
@@ -2890,6 +3045,33 @@
     <message>
         <source>Photos, people, places, albums</source>
         <translation>Fotos, Personen, Orte, Alben</translation>
+    </message>
+</context>
+<context>
+    <name>ShareAlbumDialog</name>
+    <message>
+        <source>Share with somebody</source>
+        <translation>Mit jemandem teilen</translation>
+    </message>
+    <message>
+        <source>Share</source>
+        <translation>Teilen</translation>
+    </message>
+    <message>
+        <source>The album is shared with everybody on this server.</source>
+        <translation>Das Album ist mit allen auf diesem Server geteilt.</translation>
+    </message>
+    <message>
+        <source>What they can do</source>
+        <translation>Was die Person darf</translation>
+    </message>
+    <message>
+        <source>Can look</source>
+        <translation>Darf ansehen</translation>
+    </message>
+    <message>
+        <source>Can look and add</source>
+        <translation>Darf ansehen und hinzufügen</translation>
     </message>
 </context>
 <context>
@@ -3213,6 +3395,25 @@
     <message>
         <source>Time for each photo</source>
         <translation>Zeit für jedes Foto</translation>
+    </message>
+</context>
+<context>
+    <name>SmartSharingNote</name>
+    <message>
+        <source>This album can’t be shared</source>
+        <translation>Dieses Album lässt sich nicht teilen</translation>
+    </message>
+    <message>
+        <source>This album fills itself</source>
+        <translation>Dieses Album füllt sich selbst</translation>
+    </message>
+    <message>
+        <source>It leaves people or places out. If a face is not recognised or a place is missing, others would see the very photos you want to keep back.</source>
+        <translation>Es schließt Personen oder Orte aus. Wird ein Gesicht nicht erkannt oder fehlt ein Ort, sähen andere genau die Fotos, die du zurückhalten willst.</translation>
+    </message>
+    <message>
+        <source>Whoever you share it with also sees every photo that matches later, without you looking at it first. That includes what others add to the shared library.</source>
+        <translation>Alle, mit denen du es teilst, sehen auch jedes Foto, das später passt, ohne dass du es vorher ansiehst. Das gilt auch für das, was andere zur geteilten Mediathek hinzufügen.</translation>
     </message>
 </context>
 <context>
@@ -3561,6 +3762,14 @@
     <message>
         <source>Empty Trash…</source>
         <translation>Papierkorb leeren …</translation>
+    </message>
+    <message>
+        <source>Share</source>
+        <translation>Teilen</translation>
+    </message>
+    <message>
+        <source>Who is in it</source>
+        <translation>Wer dabei ist</translation>
     </message>
     <message>
         <source>Done</source>

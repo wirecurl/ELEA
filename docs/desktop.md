@@ -232,6 +232,9 @@ with how many people they are shared, and that they are smart (see [Concept](con
   added comes back as theirs; on Immich, which knows no undo, it is the opposite change.
 - **The cover** of the user's own albums is chosen from the menu of a photo, also one of somebody else, and left to the
   server again there. It waits in the queue like other changes and shows meanwhile.
+- **Whom an album is shared with** everybody in it sees; the owner shares it, says what each may do, ends it and allows
+  downloads. That and leaving an album need the server and are not queued, so nobody believes an album is private while
+  that waits. Sharing a smart album asks first, and says why one that leaves people or places out cannot be shared.
 - **Once sharing ends,** the entries and all pictures fetched for them are deleted as soon as the app hears of it, also
   while a picture is still on its way, and a viewer that shows one moves on or closes. Pictures of albums are in a
   directory of the cache apart from those of the libraries.

@@ -137,6 +137,10 @@ pub enum ErrorKind {
     AlbumEntryForbidden,
     /// The album fills itself.
     SmartAlbum,
+    /// The album is not shared with this person any more.
+    NotAlbumMember,
+    /// The criteria of the album leave something out, which others could tell from what it shows.
+    AlbumNotShareable,
     /// What was to be the cover of an album is not in it any more.
     NotInAlbum,
     /// The album does not allow downloads of what others added.
@@ -204,6 +208,8 @@ impl Error {
                 Some(code::ALBUM_FORBIDDEN) => ErrorKind::AlbumForbidden,
                 Some(code::ALBUM_ENTRY_FORBIDDEN) => ErrorKind::AlbumEntryForbidden,
                 Some(code::SMART_ALBUM) => ErrorKind::SmartAlbum,
+                Some(code::ALBUM_MEMBER_NOT_FOUND) => ErrorKind::NotAlbumMember,
+                Some(code::ALBUM_NOT_SHAREABLE) => ErrorKind::AlbumNotShareable,
                 Some(code::ASSET_NOT_IN_ALBUM) => ErrorKind::NotInAlbum,
                 Some(code::DOWNLOADS_NOT_ALLOWED) => ErrorKind::DownloadsForbidden,
                 Some(code::INVALID_CAPTURE_TIME) => ErrorKind::ImplausibleTime,
@@ -327,6 +333,8 @@ mod tests {
         assert_eq!(api(403, code::ALBUM_FORBIDDEN).kind(), ErrorKind::AlbumForbidden);
         assert_eq!(api(403, code::ALBUM_ENTRY_FORBIDDEN).kind(), ErrorKind::AlbumEntryForbidden);
         assert_eq!(api(409, code::SMART_ALBUM).kind(), ErrorKind::SmartAlbum);
+        assert_eq!(api(404, code::ALBUM_MEMBER_NOT_FOUND).kind(), ErrorKind::NotAlbumMember);
+        assert_eq!(api(409, code::ALBUM_NOT_SHAREABLE).kind(), ErrorKind::AlbumNotShareable);
         assert_eq!(api(404, code::ASSET_NOT_IN_ALBUM).kind(), ErrorKind::NotInAlbum);
         assert_eq!(api(403, code::DOWNLOADS_NOT_ALLOWED).kind(), ErrorKind::DownloadsForbidden);
         assert_eq!(api(409, code::SEARCH_DISABLED).kind(), ErrorKind::SearchUnavailable);
