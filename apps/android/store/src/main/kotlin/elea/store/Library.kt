@@ -876,7 +876,7 @@ public class Library private constructor(
     /** Asks the server for places by their [name], the likeliest first. Fails with an [ApiException] when it cannot. */
     public suspend fun placesNamed(name: String): List<KnownPlace> =
         answered { api.get<List<PlaceAnswer>>("api/places/search", mapOf("name" to name)) }.map {
-            KnownPlace(it.id, Place(it.city, it.region, it.countryCode), Coordinates(it.latitude, it.longitude))
+            KnownPlace(it.id, Place(it.city, it.region, it.countryCode, it.de), Coordinates(it.latitude, it.longitude))
         }
 
     /**

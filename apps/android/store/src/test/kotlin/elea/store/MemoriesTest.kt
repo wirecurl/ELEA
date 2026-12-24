@@ -273,7 +273,7 @@ class MemoriesTest {
             asset(2, taken = "2025-12-24T12:00:00", city = "Köln"),
         )
         val months = database.scan { readMemory(it, today, 2025, Scope.ALL) }.months
-        assertEquals(listOf(listOf("Bonn")), months.map { it.places })
+        assertEquals(listOf(listOf(CityName("Bonn"))), months.map { it.places })
     }
 
     @Test

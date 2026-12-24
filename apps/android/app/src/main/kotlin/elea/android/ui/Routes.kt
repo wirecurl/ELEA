@@ -42,6 +42,8 @@ data class PlaceRoute(
     val city: String,
     val region: String?,
     val countryCode: String,
+    val germanCity: String? = null,
+    val germanRegion: String? = null,
 ) : Route
 
 @Serializable

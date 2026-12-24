@@ -252,8 +252,9 @@ class DatabaseTest {
             }
         }
 
+        // The names of places in German have the sync begin again.
+        Database(file, MIGRATIONS.take(13)).use { assertEquals("end", Mirror(it).cursor()) }
         Database(file).use { database ->
-            assertEquals("end", Mirror(database).cursor())
             assertEquals("c1", Changes(database).next()?.commandId)
             val album = database.look(::readAlbums).single()
             assertEquals(Triple("Trip", 1, null), Triple(album.name, album.count, album.owner))
@@ -456,6 +457,63 @@ class DatabaseTest {
 
             assertNotNull(changes.enqueue(EditChange.Turn(1), longArrayOf(1)))
             assertTrue(checkNotNull(database.look { readAsset(it, 1) }).isRedrawn)
+        }
+    }
+
+    @Test
+    fun `a store from before German names reads everything again a page at a time, and loses nothing meanwhile`() {
+        val media = FakePhone(Clock())
+        val backedUp = media.add("a.jpg", "0123456789".toByteArray())
+        Database(file, MIGRATIONS.take(13)).use { old ->
+            old.write { store ->
+                (1..3).forEach { store.insertAsset(it, PERSONAL) }
+                store.run(
+                    "INSERT INTO resources (id, asset_key, role, sha256, size, camera_raw) VALUES ('r', 1, 'photo', ?, 10, 0)",
+                    "%064x".format(1).hexToByteArray(),
+                )
+                store.execSQL("UPDATE assets SET generation = 4, place_id = 5, city = 'Munich', country_code = 'DE'")
+                store.execSQL("UPDATE sync_state SET cursor = 'end', complete = 1, generation = 4")
+                store
+                    .execSQL("INSERT INTO changes (command_id, field, value, made_at) VALUES ('c1', 'favourite', 1, 9)")
+                store.run("INSERT INTO change_assets VALUES (?, 1)", id(2))
+                store.execSQL("UPDATE assets SET favourite = key = 2")
+            }
+            val hash = FileHash(backedUp, 10, media.modifiedSeconds(backedUp), "%064x".format(1), Long.MAX_VALUE)
+            val phone = Phone(old, MutableStateFlow(0L), {})
+            runBlocking {
+                phone.update(media, setOf(CAMERA_FOLDER))
+                phone.learn(listOf(hash))
+            }
+        }
+
+        fun shown(database: Database) =
+            database.scan { readTimeline(it, TimelineView.LIBRARY) }.let { timeline ->
+                (0 until timeline.size).associate { timeline.key(it) to timeline.isFavourite(it) }
+            }
+        val before = mapOf(1L to false, 2L to true, 3L to false)
+        val german = PlaceNames("München", "Bayern")
+        val pages =
+            listOf(
+                page(assets = listOf(asset(1, city = "Munich", german = german)), cursor = "1", hasMore = true),
+                page(assets = listOf(asset(2, city = "Munich", german = german)), cursor = "2", hasMore = true),
+            )
+        pages.forEachIndexed { index, page ->
+            Database(file).use { database ->
+                val mirror = Mirror(database)
+                assertEquals("goes on after the last page", "$index".takeIf { index > 0 }, mirror.cursor())
+                assertTrue("shows what it has meanwhile", mirror.isComplete())
+                assertEquals("the photo of the phone is still the one of the server", before, shown(database))
+                mirror.apply(parsed(page), Changes(database).beginSync())
+                assertEquals(before, shown(database))
+                assertEquals("c1", Changes(database).next()?.commandId)
+            }
+        }
+        Database(file).use { database ->
+            // The third one went while the phone was away, which only the last page tells.
+            Mirror(database).apply(parsed(page()), Changes(database).beginSync())
+            assertEquals(before - 3L, shown(database))
+            assertEquals(1, Changes(database).waiting())
+            assertEquals(listOf(german), database.scan { readPlaces(it, Scope.ALL) }.map { it.place.german })
         }
     }
 

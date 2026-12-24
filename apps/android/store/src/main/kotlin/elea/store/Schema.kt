@@ -38,6 +38,9 @@ package elea.store
  * key that comes from its `number`, and must not outlive the entry on the phone. One that is not `listed` is there only as
  * the cover of its album. `added_by` is the name of who added it, null for the user. `added_place` says how many came
  * into the album after it, null as long as nobody wanted to know. `album_orders` is how this phone shows albums.
+ *
+ * `german_places` has what places are called in German, by their id, as far as either name differs from that beside
+ * `place_id`. It says nothing of any photo, so it keeps places no photo is from any more.
  */
 internal val MIGRATIONS =
     listOf(
@@ -416,5 +419,14 @@ internal val MIGRATIONS =
             album_id TEXT PRIMARY KEY,
             shown_by TEXT NOT NULL
         ) STRICT, WITHOUT ROWID
+        """,
+        // The names were skipped so far, so they come with a resync.
+        """
+        CREATE TABLE german_places (
+            id INTEGER PRIMARY KEY,
+            city TEXT NOT NULL,
+            region TEXT
+        ) STRICT;
+        UPDATE sync_state SET cursor = NULL, resyncing = 1, generation = generation + 1 WHERE cursor IS NOT NULL
         """,
     )

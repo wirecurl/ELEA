@@ -262,12 +262,34 @@ class CorrectionsTest {
             listOf(YearMonth.of(2022, 2), YearMonth.of(2021, 5), YearMonth.of(2020, 5)),
             timeline.months.map { it.month },
         )
-        assertEquals(listOf("Basel"), timeline.months.last().places)
+        assertEquals(listOf(CityName("Basel")), timeline.months.last().places)
         assertEquals(listOf(2021, 2020), memories())
         val places = database.scan { readPlaces(it, Scope.ALL) }
         assertEquals(listOf("Basel" to 47.55839, "Bonn" to 1.0), places.map { it.place.city to it.latitude })
         val inBasel = database.scan { readTimeline(it, TimelineView.LIBRARY, subject = Subject(place = basel.id)) }
         assertEquals(1, inBasel.size)
+    }
+
+    @Test
+    fun `a place that was chosen goes by its German name at once, and one that is taken back again`() {
+        val bonn = PlaceNames("Bundesstadt", "Rheinland")
+        val german = PlaceNames("Baselstadt", null)
+        sync(asset(1, city = "Bonn", german = bonn))
+        val named = basel.copy(place = basel.place.copy(german = german))
+        val undo = checkNotNull(changes.enqueue(Correction.SetLocation(basel.position, named), keys(1)))
+        restart()
+        assertEquals(german, seen(1).place?.german)
+        assertEquals(
+            CityName("Basel", "Baselstadt"),
+            timeline()
+                .months
+                .single()
+                .places
+                .single(),
+        )
+
+        changes.enqueue(undo)
+        assertEquals(Place("Bonn", "Region of Bonn", "DE", bonn), seen(1).place)
     }
 
     @Test
@@ -551,7 +573,13 @@ class LibraryCorrectionsTest {
             library.sync(asset(1))
             answers = { request ->
                 if (request.url.encodedPath == "/api/places/search" && request.url.queryParameter("name") == "bas") {
-                    answer("""[{"id":7,"city":"Basel","countryCode":"CH","latitude":47.5,"longitude":7.5}]""")
+                    answer(
+                        """
+                        [{"id":7,"city":"Basel","countryCode":"CH","latitude":47.5,"longitude":7.5},
+                         {"id":8,"city":"Bastia","region":"Corsica","countryCode":"FR","latitude":42.5,"longitude":9.5,
+                          "de":{"city":"Bastia","region":"Korsika"}}]
+                        """,
+                    )
                 } else if (request.url.encodedPath == "/api/assets/${id(1)}") {
                     answer(
                         """
@@ -566,7 +594,11 @@ class LibraryCorrectionsTest {
             }
 
             val basel = KnownPlace(7, Place("Basel", null, "CH"), Coordinates(47.5, 7.5))
-            assertEquals(listOf(basel), library.placesNamed("bas"))
+            val corsica = Place("Bastia", "Corsica", "FR", PlaceNames("Bastia", "Korsika"))
+            assertEquals(
+                listOf(basel, KnownPlace(8, corsica, Coordinates(42.5, 9.5))),
+                library.placesNamed("bas"),
+            )
             val metadata = checkNotNull(library.metadata(library.key(0)))
             assertEquals(LocalDateTime.parse("2024-05-01T13:00:00.123456789"), metadata.capture?.local)
             val original = metadata.captureCorrection?.original

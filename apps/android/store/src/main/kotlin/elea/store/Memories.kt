@@ -50,12 +50,13 @@ internal fun readMemory(
     scope: Scope,
 ): Timeline {
     val span = memorySpan(day, year)
-    val cities = HashMap<Long, String>()
-    connection.query(
-        "SELECT place_id, city FROM assets WHERE taken_at BETWEEN ? AND ? AND place_id IS NOT NULL",
-        span.first,
-        span.last,
-    ) { cities[it.getLong(0)] = it.getText(1) }
+    val cities =
+        cityNames(
+            connection,
+            "SELECT place_id, city FROM assets WHERE taken_at BETWEEN ? AND ? AND place_id IS NOT NULL",
+            span.first,
+            span.last,
+        )
     return MemoryReader(connection, scope).use { it.read(span, cities) }
 }
 
@@ -130,7 +131,7 @@ private class MemoryReader(
 
     fun read(
         span: LongRange,
-        cities: Map<Long, String>,
+        cities: Map<Long, CityName>,
     ): Timeline {
         count.again(span.first, span.last)
         val rows = TimelineRows(count.getLong(0).toInt())

@@ -82,6 +82,7 @@ import elea.android.ui.photos.thumbnails
 import elea.android.ui.photos.wantCovers
 import elea.store.Library
 import elea.store.Place
+import elea.store.PlaceNames
 import elea.store.PlaceSummary
 import elea.store.Problem
 import elea.store.Scope
@@ -160,7 +161,18 @@ internal fun PlacesPage(
     val work = rememberCoroutineScope()
     val open = { summary: PlaceSummary ->
         val place = summary.place
-        nav.open(PlaceRoute(summary.id, scope.key, place.city, place.region, place.countryCode))
+        val german = place.german
+        nav.open(
+            PlaceRoute(
+                summary.id,
+                scope.key,
+                place.city,
+                place.region,
+                place.countryCode,
+                german?.city,
+                german?.region,
+            ),
+        )
     }
     LaunchedEffect(images, status.problem) { if (status.problem == null) images.retry() }
 
@@ -303,16 +315,19 @@ private fun Credits(
     Text(text, modifier, textAlign = TextAlign.Center, style = MaterialTheme.typography.bodySmall)
 }
 
-/** The places by country, the countries by name; each keeps its order, the place with the most photos first. */
+/** The places by country, the countries by name; in each the place with the most photos first, those alike by name. */
 internal fun byCountry(
     places: List<PlaceSummary>,
     name: (String) -> String,
+    city: (Place) -> String,
     order: Comparator<in String>,
 ): List<Pair<String, List<PlaceSummary>>> =
     places
         .groupBy { it.place.countryCode }
-        .map { (code, all) -> name(code) to all }
-        .sortedWith { a, b -> order.compare(a.first, b.first) }
+        .map { (code, all) ->
+            name(code) to
+                all.sortedWith(compareByDescending<PlaceSummary> { it.count }.thenBy(order) { city(it.place) })
+        }.sortedWith { a, b -> order.compare(a.first, b.first) }
 
 private val CoverSize = 56.dp
 
@@ -326,7 +341,7 @@ private fun PlacesList(
     onOpen: (PlaceSummary) -> Unit,
 ) {
     val pixels = with(LocalDensity.current) { CoverSize.roundToPx() }
-    val countries = remember(places, labels) { byCountry(places, labels::country, labels.sorting()) }
+    val countries = remember(places, labels) { byCountry(places, labels::country, labels::city, labels.sorting()) }
     LaunchedEffect(places, covers, state, pixels) {
         val byId = places.associateBy { it.id }
         snapshotFlow { state.layoutInfo.visibleItemsInfo.mapNotNull { byId[it.key] } }
@@ -336,7 +351,7 @@ private fun PlacesList(
         countries.forEach { (country, inCountry) ->
             rowGroup(country, inCountry, { it.id }) { summary ->
                 GroupRow(
-                    summary.place.city,
+                    labels.city(summary.place),
                     summary =
                         listOfNotNull(
                             labels.region(summary.place),
@@ -373,7 +388,8 @@ internal fun PlacePage(
     val photos = rememberPhotos(library, TimelineView.LIBRARY, scope, Subject(place = route.id))
     val state = rememberPhotosState()
     val labels = rememberLabels()
-    val place = Place(route.city, route.region, route.countryCode)
+    val german = route.germanCity?.let { PlaceNames(it, route.germanRegion) }
+    val place = Place(route.city, route.region, route.countryCode, german)
     val count = photos.timeline?.size
     val nothing: (@Composable (PaddingValues) -> Unit)? =
         if (count == 0) {
@@ -391,7 +407,7 @@ internal fun PlacePage(
         }
     PhotosPage(
         photos,
-        place.city,
+        labels.city(place),
         state,
         onBack,
         header = {

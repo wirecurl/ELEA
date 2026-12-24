@@ -72,8 +72,10 @@ internal fun placesFound(
     val sought = plain(name)
     val ours =
         known
-            .filter { plain(it.place.city).startsWith(sought) }
-            .sortedByDescending { it.count }
+            .filter { summary ->
+                val place = summary.place
+                listOfNotNull(place.city, place.german?.city).any { plain(it).startsWith(sought) }
+            }.sortedByDescending { it.count }
             .take(MOST_KNOWN)
             .map { KnownPlace(it.id, it.place, Coordinates(it.latitude, it.longitude)) }
     val ids = ours.map { it.id }.toSet()

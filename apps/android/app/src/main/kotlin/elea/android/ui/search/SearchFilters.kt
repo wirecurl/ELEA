@@ -38,6 +38,7 @@ import elea.android.ui.components.ChoiceSheet
 import elea.android.ui.components.EleaIcon
 import elea.android.ui.people.label
 import elea.android.ui.photos.Labels
+import elea.android.ui.photos.isCalled
 import elea.android.ui.photos.rememberLabels
 import elea.store.Kind
 import elea.store.Library
@@ -102,7 +103,7 @@ internal fun SearchFilters(
             query.subject.people.isNotEmpty(),
         ) { asks = Asks.PEOPLE }
         Filter(
-            place?.place?.city ?: stringResource(R.string.search_place),
+            place?.place?.let(labels::city) ?: stringResource(R.string.search_place),
             R.drawable.lucide_map_pin,
             query.subject.place != null,
         ) { asks = Asks.PLACE }
@@ -136,15 +137,17 @@ internal fun SearchFilters(
         }
 
         Asks.PLACE -> {
+            val places = remember(summaries) { summaries.orEmpty().associate { it.id to it.place } }
             ChoiceSheet(
                 stringResource(R.string.search_place),
                 stringResource(R.string.search_place_filter),
                 stringResource(R.string.search_place_empty),
-                summaries.orEmpty().map { Choice(it.id, labels.place(it.place)) },
+                places.map { (id, place) -> Choice(id, labels.place(place)) },
                 query.subject.place,
                 none = stringResource(R.string.search_place_any),
                 onChoose = { onChange(query.copy(subject = query.subject.copy(place = it))) },
                 onDismiss = { asks = null },
+                matches = { choice, text -> places[choice.value]?.isCalled(text) == true },
             )
         }
 

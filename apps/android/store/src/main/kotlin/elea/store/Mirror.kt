@@ -189,6 +189,7 @@ private class Rows(
     private val phone = PhoneLinks(connection)
     private val overlay = Overlay(connection)
     private val places = PlaceOverlay(connection)
+    private val german = GermanPlaces(connection)
     private val noResources = connection.prepare("DELETE FROM resources WHERE asset_key = ?")
 
     // A file moves to another asset when two are merged; the asset that had it may come later.
@@ -355,6 +356,7 @@ private class Rows(
         )
         val key = asset.getLong(0)
         asset.reset()
+        row.place?.let { german.put(it.id, it.de) }
         row.edit.let {
             if (it == null) {
                 noEdit.again(row.id)
@@ -382,5 +384,5 @@ private class Rows(
     }
 
     override fun close() =
-        listOf(asset, phone, overlay, noResources, resource, face, places, edit, noEdit).forEach { it.close() }
+        listOf(asset, phone, overlay, noResources, resource, face, places, german, edit, noEdit).forEach { it.close() }
 }

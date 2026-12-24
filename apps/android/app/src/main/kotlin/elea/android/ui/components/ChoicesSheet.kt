@@ -56,10 +56,13 @@ internal class ChoicesTexts(
     val confirm: String,
 )
 
+/** Whether [text] is in the label, in small or capital letters, with accents or without. */
+internal fun Choice<*>.isLabelled(text: String): Boolean = plain(text) in plain(label)
+
 /**
  * Asks for up to [most] of some choices, all at once, at first [current]. What there is to choose may depend on what is
- * chosen: [choices] tells, the same function as long as it tells the same. Values are kept as the page is, so they have
- * to be of a kind that can be.
+ * chosen: [choices] tells, the same function as long as it tells the same. What is typed leaves those that [matches]
+ * says. Values are kept as the page is, so they have to be of a kind that can be.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -70,6 +73,7 @@ internal fun <T : Any> ChoicesSheet(
     most: Int,
     onChoose: (List<T>) -> Unit,
     onDismiss: () -> Unit,
+    matches: (Choice<T>, String) -> Boolean = Choice<T>::isLabelled,
     leading: (@Composable (T) -> Unit)? = null,
 ) {
     val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -77,8 +81,8 @@ internal fun <T : Any> ChoicesSheet(
     val field = rememberTextFieldState()
     var chosen by rememberSaveable { mutableStateOf(current) }
     val all = remember(choices, chosen) { choices(chosen) }
-    val text = plain(field.text)
-    val shown = all.filter { text in plain(it.label) }
+    val text = field.text.toString()
+    val shown = all.filter { matches(it, text) }
     val isFull = chosen.size >= most
     val done = {
         onChoose(chosen)

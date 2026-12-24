@@ -53,6 +53,33 @@ class PlacesTest {
     }
 
     @Test
+    fun `German names are there wherever a place is named, for as long as the server has them`() {
+        val german = PlaceNames("München", "Bayern")
+        val munich = Place("Munich", "Region of Munich", "DE", german)
+        apply(
+            asset(1, city = "Munich", german = german),
+            asset(2, city = "Munich", german = german),
+            asset(3, city = "Bonn"),
+        )
+        assertEquals(listOf(munich, Place("Bonn", null, "DE")), places().map { it.place })
+        val month = database.scan { readTimeline(it, TimelineView.LIBRARY) }.months.single()
+        assertEquals(listOf(CityName("Munich", "München"), CityName("Bonn")), month.places)
+        assertEquals(munich, database.look { readAsset(it, places().first().cover.key) }?.place)
+
+        apply(asset(1, city = "Munich", german = german.copy(city = "Minga")))
+        assertEquals(
+            "Minga",
+            places()
+                .first()
+                .place.german
+                ?.city,
+        )
+
+        apply(asset(1, city = "Munich"), asset(2, city = "Munich"))
+        assertEquals(listOf(null, null), places().map { it.place.german })
+    }
+
+    @Test
     fun `the newest photo is the cover`() {
         apply(
             asset(1, city = "Bonn", taken = "2024-05-01T12:00:00"),

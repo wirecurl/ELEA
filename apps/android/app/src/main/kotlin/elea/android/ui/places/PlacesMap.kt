@@ -91,7 +91,7 @@ private fun Pin(
 ) {
     val count = labels.number(cluster.count)
     val label =
-        labels.names(cluster.places.map { it.place.city }) + " · " +
+        labels.names(cluster.places.map { labels.city(it.place) }) + " · " +
             labels.count(R.plurals.timeline_count, cluster.count)
     Box(
         modifier.size(PinSize).clearAndSetSemantics {

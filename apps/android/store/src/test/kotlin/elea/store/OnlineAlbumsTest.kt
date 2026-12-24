@@ -221,7 +221,7 @@ class OnlineAlbumsTest {
             assertEquals(listOf(false, true, true, false), shown.all.map { shown.entry(it)?.canSave })
             assertEquals(listOf(false, false, true, false), shown.all.map(shown::isVideo))
             assertEquals(0.75f, shown.ratio(0))
-            assertEquals("no place is known", emptyList<String>(), shown.months.single().places)
+            assertEquals("no place is known", emptyList<CityName>(), shown.months.single().places)
             assertEquals(4 to true, library.album()?.let { it.count to it.isRead })
 
             val undated = checkNotNull(library.sharedPicture(shown.key(3)).first())

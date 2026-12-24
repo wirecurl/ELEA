@@ -4,6 +4,7 @@ import elea.store.Coordinates
 import elea.store.Cover
 import elea.store.KnownPlace
 import elea.store.Place
+import elea.store.PlaceNames
 import elea.store.PlaceSummary
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -33,6 +34,14 @@ class PlacesNamedTest {
     fun `without the server there are those of the library`() {
         assertEquals(listOf(1L to true), ids(placesFound(listOf(known(1, "Évora")), emptyList(), " evo ")))
         assertEquals(emptyList<Any>(), placesFound(listOf(known(1, "Évora")), emptyList(), "ora"))
+    }
+
+    @Test
+    fun `both names find a place of the library, whatever the language`() {
+        val munich = Place("Munich", "Bavaria", "DE", PlaceNames("München", "Bayern"))
+        val library = listOf(PlaceSummary(1, munich, 48.0, 11.0, 1, Cover(1, null)))
+        listOf("muni", "MÜNCH", "munch").forEach { assertEquals(it, 1, placesFound(library, emptyList(), it).size) }
+        assertEquals(emptyList<Any>(), placesFound(library, emptyList(), "bay"))
     }
 
     @Test

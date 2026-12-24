@@ -58,6 +58,7 @@ internal fun asset(
     trashedAt: String? = null,
     thumbhash: String? = "3OcRJYB4d3h/iIeHeEh3eIhw+j3A",
     city: String? = null,
+    german: PlaceNames? = null,
     durationMs: Long? = null,
     stack: Int? = null,
     createdAt: String = "2024-06-01T00:00:00Z",
@@ -77,7 +78,9 @@ internal fun asset(
      "stackId":${quoted(stack?.let(::id))},
      "capture":${taken?.let { """{"local":"$it","offsetSeconds":7200,"source":"offset"}""" }},
      "place":${city?.let {
-    """{"id":${placeOf(it)},"city":"$it","countryCode":"DE","latitude":1,"longitude":2}"""
+    """{"id":${placeOf(it)},"city":"$it","countryCode":"DE","latitude":1,"longitude":2,
+        "region":${if (german == null) null else "\"Region of $it\""},
+        "de":${german?.let { names -> """{"city":"${names.city}","region":${quoted(names.region)}}""" }}}"""
 }},
      "resources":$resources,"edit":$edit}
     """

@@ -1,5 +1,6 @@
 package elea.store
 
+import androidx.sqlite.execSQL
 import elea.core.ApiClient
 import elea.core.ApiException
 import elea.media.CAMERA_FOLDER
@@ -187,6 +188,71 @@ class LibraryTest {
         }
         test { library -> assertTrue(library.status.value.complete) }
         assertEquals(listOf(null, "1", "1"), asked)
+    }
+
+    @Test
+    fun `reading everything again for an update keeps pictures and changes, however often it breaks off`() {
+        val german = PlaceNames("München", "Bayern")
+        val both = listOf(asset(1, city = "Munich"), asset(2, city = "Munich"))
+        val pictures = CopyOnWriteArrayList<String>()
+        val commands = CopyOnWriteArrayList<String>()
+        test { library ->
+            sync = { answer(page(assets = both, cursor = "end")) }
+            media =
+                { path ->
+                    if (path == "/api/commands") refusal(503, "unavailable") else image(path).also { pictures += path }
+                }
+            library.refresh()
+            val timeline = library.timeline(TimelineView.LIBRARY).first()
+            (0..1).forEach { library.image(timeline.key(it), Rendition.THUMBNAIL) }
+            library.change(Change.FAVOURITE, longArrayOf(timeline.key(0)))
+        }
+        // As the update leaves the store.
+        Database(folder.root.walk().single { it.name == "library.sqlite" }).use { store ->
+            store.write {
+                it.execSQL("UPDATE sync_state SET cursor = NULL, resyncing = 1, generation = generation + 1")
+            }
+        }
+        asked.clear()
+
+        suspend fun assertComplete(library: Library) {
+            val timeline = library.timeline(TimelineView.LIBRARY).first()
+            assertEquals(listOf(true, false), (0..1).map(timeline::isFavourite))
+            assertEquals(1, library.status.value.waiting)
+            assertTrue(library.status.value.complete)
+            (0..1).forEach { assertTrue(library.image(timeline.key(it), Rendition.THUMBNAIL, fetch = false) != null) }
+        }
+        val again = (1..2).map { asset(it, city = "Munich", german = german) }
+        test { library ->
+            sync = { refusal(503, "unavailable") }
+            library.refresh()
+            assertComplete(library)
+        }
+        test { library ->
+            sync = { cursor ->
+                if (cursor == null) {
+                    answer(page(assets = again.take(1), cursor = "1", hasMore = true))
+                } else {
+                    refusal(500, "internal")
+                }
+            }
+            library.refresh()
+            assertComplete(library)
+        }
+        test { library ->
+            sync = { answer(page(assets = again, cursor = "2")) }
+            media = { path ->
+                commands += path
+                answer("{}")
+            }
+            library.refresh()
+            library.status.first { it.waiting == 0 }
+            assertEquals(listOf(german), library.places(Scope.ALL).first().map { it.place.german })
+            assertEquals(2, library.count())
+        }
+        assertEquals("each only once", 2, pictures.size)
+        assertEquals("nothing but the change was asked of the server", listOf("/api/commands"), commands)
+        assertEquals(listOf(null, null, "1", "1"), asked.take(4))
     }
 
     @Test

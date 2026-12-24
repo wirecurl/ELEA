@@ -85,7 +85,7 @@ public data class Month(
     val month: YearMonth,
     val first: Int,
     val count: Int,
-    val places: List<String>,
+    val places: List<CityName>,
     val morePlaces: Int,
 )
 
@@ -369,10 +369,7 @@ internal fun readTimeline(
             }
         }
     }
-    val cities = HashMap<Long, String>()
-    connection.query("SELECT DISTINCT place_id, city FROM assets WHERE place_id IS NOT NULL") {
-        cities[it.getLong(0)] = it.getText(1)
-    }
+    val cities = cityNames(connection, "SELECT DISTINCT place_id, city FROM assets WHERE place_id IS NOT NULL")
     return rows.timeline(cities, isOldestFirst, expiries, entries)
 }
 
@@ -538,7 +535,7 @@ internal class TimelineRows(
             .toEpochMilli()
 
     fun timeline(
-        cities: Map<Long, String>,
+        cities: Map<Long, CityName>,
         oldestFirst: Boolean,
         expiries: List<Expiry>? = null,
         entries: List<AlbumEntry>? = null,
@@ -579,14 +576,14 @@ internal class TimelineRows(
     private fun finished(
         month: Gathered,
         end: Int,
-        cities: Map<Long, String>,
+        cities: Map<Long, CityName>,
     ): Month {
         // Places of one name, such as the parts of a region, count as one.
-        val counts = HashMap<String, Int>()
+        val counts = HashMap<CityName, Int>()
         month.places.forEach { (place, count) -> cities[place]?.let { counts.merge(it, count, Int::plus) } }
         val named =
             counts.entries
-                .sortedWith(compareByDescending<Map.Entry<String, Int>> { it.value }.thenBy { it.key })
+                .sortedWith(compareByDescending<Map.Entry<CityName, Int>> { it.value }.thenBy { it.key.city })
                 .map { it.key }
         return Month(
             month.month,

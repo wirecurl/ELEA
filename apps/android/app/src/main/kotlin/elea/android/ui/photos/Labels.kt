@@ -16,11 +16,14 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import elea.android.R
 import elea.android.ui.corrections.formatOffset
+import elea.android.ui.people.plain
 import elea.store.Album
+import elea.store.CityName
 import elea.store.Expiry
 import elea.store.Moment
 import elea.store.Month
 import elea.store.Place
+import elea.store.PlaceNames
 import elea.store.Timeline
 import java.text.Collator
 import java.time.Instant
@@ -32,6 +35,32 @@ import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 import java.util.Locale
+
+/** What a place is called where the interface has this [locale]. */
+internal fun Place.namesIn(locale: Locale): PlaceNames =
+    german?.takeIf { locale.language == Locale.GERMAN.language } ?: PlaceNames(city, region)
+
+internal fun CityName.nameIn(locale: Locale): String =
+    german?.takeIf { locale.language == Locale.GERMAN.language } ?: city
+
+private fun countryIn(
+    locale: Locale,
+    code: String,
+): String =
+    Locale
+        .Builder()
+        .setRegion(code)
+        .build()
+        .getDisplayCountry(locale)
+
+/** Whether [text] is in what the city, region or country of this place is called in English or German. */
+internal fun Place.isCalled(text: String): Boolean {
+    val sought = plain(text)
+    return listOf(Locale.ENGLISH, Locale.GERMAN).any { locale ->
+        val (city, region) = namesIn(locale)
+        plain(listOfNotNull(city, region, countryIn(locale, countryCode)).joinToString()).contains(sought)
+    }
+}
 
 /** What the timeline writes, in the user's language. */
 @Stable
@@ -94,17 +123,17 @@ internal class Labels(
 
     /** A place such as "Munich, Bavaria, Germany". */
     fun place(place: Place): String =
-        listOfNotNull(place.city, region(place), country(place.countryCode)).joinToString()
+        listOfNotNull(city(place), region(place), country(place.countryCode)).joinToString()
+
+    fun city(place: Place): String = place.namesIn(locale).city
 
     /** The region of a place, unless it bears the city's name. */
-    fun region(place: Place): String? = place.region?.takeUnless { it.equals(place.city, ignoreCase = true) }
+    fun region(place: Place): String? {
+        val names = place.namesIn(locale)
+        return names.region?.takeUnless { it.equals(names.city, ignoreCase = true) }
+    }
 
-    fun country(code: String): String =
-        Locale
-            .Builder()
-            .setRegion(code)
-            .build()
-            .getDisplayCountry(locale)
+    fun country(code: String): String = countryIn(locale, code)
 
     /** Up to three names, and how many more there are. */
     fun names(all: List<String>): String {
@@ -173,7 +202,7 @@ internal class Labels(
             } else {
                 emptyList()
             }
-        val places = month.places + more
+        val places = month.places.map { it.nameIn(locale) } + more
         val count = count(R.plurals.timeline_count, month.count)
         return if (places.isEmpty()) count else "${ListFormatter.getInstance(locale).format(places)} · $count"
     }

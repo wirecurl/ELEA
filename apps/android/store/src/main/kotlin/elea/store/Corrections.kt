@@ -245,6 +245,7 @@ internal fun describe(
         place?.place?.region,
         place?.place?.countryCode,
     )
+    if (place != null) GermanPlaces(connection).use { it.put(place.id, place.place.german) }
 }
 
 /** The correction in the [CORRECTION_COLUMNS] of a [row] from the one numbered [first] on; null for another change. */
@@ -370,6 +371,7 @@ internal class PlaceAnswer(
     val countryCode: String,
     val latitude: Double,
     val longitude: Double,
+    val de: PlaceNames? = null,
 )
 
 /** Queues what takes corrections back, and shows what was before where nothing else was said since. */

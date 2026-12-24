@@ -41,6 +41,21 @@ public data class Place(
     val region: String?,
     /** ISO 3166. */
     val countryCode: String,
+    /** What it is called in German, null when that is the same. */
+    val german: PlaceNames? = null,
+)
+
+/** What a place is called in one language. */
+@Serializable
+public data class PlaceNames(
+    val city: String,
+    val region: String? = null,
+)
+
+/** A city by its name, and by the [german] one when that is another. */
+public data class CityName(
+    val city: String,
+    val german: String? = null,
 )
 
 /** A file of an asset. */
@@ -236,7 +251,7 @@ internal fun readAsset(
             """
             SELECT is_video, taken_at, offset_seconds, capture_source, width, height, $CAPTION, city, region,
                 country_code, l.kind = 'shared', l.name, u.name, ${Field.DISPLAY.shown}, primary_resource_id,
-                contributor_id IS ($OWNER), assets.id, e.rendering_id, e.geometry_id
+                contributor_id IS ($OWNER), assets.id, e.rendering_id, e.geometry_id, place_id
             FROM assets LEFT JOIN libraries l ON l.id = library_id LEFT JOIN users u ON u.id = contributor_id
                 LEFT JOIN edits e ON e.asset_id = assets.id $WITH_CAPTION
             WHERE key = ?
@@ -262,7 +277,12 @@ internal fun readAsset(
                 width = row.intOrNull(4),
                 height = row.intOrNull(5),
                 caption = row.textOrNull(6),
-                place = if (city != null && country != null) Place(city, row.textOrNull(8), country) else null,
+                place =
+                    if (city != null && country != null) {
+                        Place(city, row.textOrNull(8), country, row.longOrNull(19)?.let { germanNames(connection, it) })
+                    } else {
+                        null
+                    },
                 isShared = row.longOrNull(10) == 1L,
                 libraryName = row.textOrNull(11),
                 contributor = row.textOrNull(12),

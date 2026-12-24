@@ -274,7 +274,7 @@ private fun Title(
             listOfNotNull(
                 labels.time(takenAt),
                 stringResource(R.string.tile_raw).takeIf { asset?.shown?.isRaw == true },
-                asset?.place?.city,
+                asset?.place?.let(labels::city),
                 timeline.entry(index)?.addedBy?.let { stringResource(R.string.info_contributor, it) },
             ).joinToString(" · "),
             color = MaterialTheme.colorScheme.onSurfaceVariant,

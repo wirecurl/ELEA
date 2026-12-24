@@ -45,10 +45,12 @@ import elea.android.ui.components.DayDialog
 import elea.android.ui.components.EleaIcon
 import elea.android.ui.components.GroupRow
 import elea.android.ui.components.announced
+import elea.android.ui.components.isLabelled
 import elea.android.ui.household.Asked
 import elea.android.ui.people.FaceImage
 import elea.android.ui.people.label
 import elea.android.ui.photos.Labels
+import elea.android.ui.photos.isCalled
 import elea.android.ui.photos.rememberLabels
 import elea.android.ui.photos.viewer.cameraName
 import elea.store.AlbumRule
@@ -56,6 +58,7 @@ import elea.store.Criterion
 import elea.store.Kind
 import elea.store.PeopleMatch
 import elea.store.PersonSummary
+import elea.store.PlaceSummary
 import elea.store.RuleCamera
 import elea.store.Scope
 import elea.store.SpanUnit
@@ -75,11 +78,10 @@ internal fun ColumnScope.CriteriaFields(
     val places by remember(library) { library.places(Scope.ALL) }.collectAsStateWithLifecycle(emptyList())
     val hasShared by library.hasSharedLibrary.collectAsStateWithLifecycle(false)
     val everyone = people?.all.orEmpty()
-    val placeChoices = remember(places, labels) { places.map { Choice(it.id, labels.place(it.place)) } }
 
     Rows {
         PeopleRow(Criterion.PEOPLE, unreadable, everyone, rule.people, labels) { model.rule = rule.copy(people = it) }
-        PlacesRow(Criterion.PLACES, unreadable, placeChoices, rule.places, labels) {
+        PlacesRow(Criterion.PLACES, unreadable, places, rule.places, labels) {
             model.rule = rule.copy(places = it)
         }
     }
@@ -145,7 +147,7 @@ internal fun ColumnScope.CriteriaFields(
         PeopleRow(Criterion.WITHOUT_PEOPLE, unreadable, everyone, rule.withoutPeople, labels) {
             model.rule = rule.copy(withoutPeople = it)
         }
-        PlacesRow(Criterion.WITHOUT_PLACES, unreadable, placeChoices, rule.withoutPlaces, labels) {
+        PlacesRow(Criterion.WITHOUT_PLACES, unreadable, places, rule.withoutPlaces, labels) {
             model.rule = rule.copy(withoutPlaces = it)
         }
     }
@@ -412,12 +414,13 @@ private fun PeopleRow(
 private fun PlacesRow(
     criterion: Criterion,
     unreadable: Set<Criterion>,
-    choices: List<Choice<Long>>,
+    places: List<PlaceSummary>,
     chosen: List<Long>,
     labels: Labels,
     onChoose: (List<Long>) -> Unit,
 ) {
     val isWithout = criterion == Criterion.WITHOUT_PLACES
+    val byId = remember(places) { places.associate { it.id to it.place } }
     ChoicesRow(
         criterion,
         unreadable,
@@ -426,9 +429,10 @@ private fun PlacesRow(
         find = stringResource(R.string.search_place_filter),
         empty = stringResource(R.string.search_place_empty),
         none = stringResource(R.string.smart_places_none),
-        choices,
+        choices = remember(byId, labels) { byId.map { (id, place) -> Choice(id, labels.place(place)) } },
         chosen,
         labels,
+        matches = { choice, text -> byId[choice.value]?.isCalled(text) ?: choice.isLabelled(text) },
         onChoose = onChoose,
     )
 }
@@ -506,6 +510,7 @@ private fun <T : Any> ChoicesRow(
     chosen: List<T>,
     labels: Labels,
     about: String = stringResource(R.string.smart_choose_text),
+    matches: (Choice<T>, String) -> Boolean = Choice<T>::isLabelled,
     leading: (@Composable (T) -> Unit)? = null,
     onChoose: (List<T>) -> Unit,
 ) {
@@ -541,6 +546,7 @@ private fun <T : Any> ChoicesRow(
             AlbumRule.MAX_ENTRIES,
             onChoose,
             onDismiss = { choosing = false },
+            matches,
             leading,
         )
     }

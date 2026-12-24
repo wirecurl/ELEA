@@ -180,7 +180,7 @@ class TimelineTest {
         )
         assertEquals(
             listOf(
-                Month(YearMonth.of(2024, 5), 0, 5, listOf("Bonn", "Aachen"), 1),
+                Month(YearMonth.of(2024, 5), 0, 5, listOf(CityName("Bonn"), CityName("Aachen")), 1),
                 Month(YearMonth.of(2024, 4), 5, 1, emptyList(), 0),
                 Month(YearMonth.of(1969, 12), 6, 1, emptyList(), 0),
             ),
@@ -216,7 +216,7 @@ class TimelineTest {
                 .map {
                     it.count to it.places
                 }
-        assertEquals(listOf(1 to listOf("Köln")), taken("Köln"))
+        assertEquals(listOf(1 to listOf(CityName("Köln"))), taken("Köln"))
         assertEquals(emptyList<Any>(), taken("Aachen"))
     }
 

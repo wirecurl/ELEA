@@ -127,6 +127,8 @@ internal class SyncPage(
         val countryCode: String,
         val latitude: Double,
         val longitude: Double,
+        /** Missing when it is called the same in German. */
+        val de: PlaceNames? = null,
     )
 
     @Serializable
