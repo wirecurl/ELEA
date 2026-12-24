@@ -356,6 +356,11 @@ describe('running the shared library', () => {
 })
 
 describe('rules for sharing automatically', () => {
+  /** Adds one by the plus, which comes before the button of an empty list. */
+  const addRule = async (user: User) => {
+    const [plus] = within(rulesSection()).getAllByRole('button', { name: m.rules_add() })
+    await user.click(plus ?? document.body)
+  }
   const rulesSection = () => screen.getByRole('region', { name: m.rules_title() })
   const rule = (number: number) =>
     within(rulesSection()).getByRole('listitem', { name: m.rules_rule({ number: String(number) }) })
@@ -374,7 +379,7 @@ describe('rules for sharing automatically', () => {
       ...handlers,
     })
     await screen.findByRole('region', { name: m.rules_title() })
-    await waitFor(() => save())
+    await waitFor(() => within(rulesSection()).getAllByRole('button', { name: m.rules_add() }))
     return opened
   }
 
@@ -413,8 +418,11 @@ describe('rules for sharing automatically', () => {
   it('saves a new rule and says so', async () => {
     const { calls, user } = await openRules([])
     expect(within(rulesSection()).getByText(m.rules_none())).toBeTruthy()
+    expect(within(rulesSection()).queryByRole('button', { name: m.ui_save() })).toBeNull()
 
-    await user.click(within(rulesSection()).getByRole('button', { name: m.rules_add() }))
+    const [, first] = within(rulesSection()).getAllByRole('button', { name: m.rules_add() })
+    expect(first?.textContent).toBe(m.rules_add())
+    await user.click(first ?? document.body)
     await user.click(within(rule(1)).getByRole('switch', { name: m.rules_camera_only() }))
     await user.click(save())
 
@@ -457,6 +465,16 @@ describe('rules for sharing automatically', () => {
     expect(within(rule(1)).getByText(m.rules_pick_date())).toBeTruthy()
   })
 
+  it('asks to save once the last rule was taken out, not for a new one', async () => {
+    const { calls, user } = await openRules([{ cameraOnly: true, startDate: null }])
+    await user.click(within(rule(1)).getByRole('button', { name: m.rules_remove({ number: '1' }) }))
+    expect(within(rulesSection()).getByText(m.rules_none())).toBeTruthy()
+    expect(within(rulesSection()).getByRole('button', { name: m.rules_add() }).textContent).toBe('')
+    await user.click(save())
+    expect(await screen.findByText(m.rules_saved())).toBeTruthy()
+    expect(saving(calls)).toEqual([{ rules: [] }])
+  })
+
   it('removes a rule and discards changes on request', async () => {
     const { calls, user } = await openRules([
       { cameraOnly: true, startDate: null },
@@ -493,7 +511,7 @@ describe('rules for sharing automatically', () => {
       'PUT /api/me/contribution-rules': () => apiError(400, 'invalid_contribution_rules'),
     })
 
-    await user.click(within(rulesSection()).getByRole('button', { name: m.rules_add() }))
+    await addRule(user)
     await user.click(save())
 
     expect(await screen.findByText(m.error_invalid_contribution_rules())).toBeTruthy()

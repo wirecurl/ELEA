@@ -9,6 +9,7 @@ import { LoadError } from '@/components/load-error'
 import { Section } from '@/components/section'
 import { Button } from '@/components/ui/button'
 import { Calendar } from '@/components/ui/calendar'
+import { Empty, EmptyContent, EmptyHeader, EmptyTitle } from '@/components/ui/empty'
 import { Field, FieldError, FieldLabel } from '@/components/ui/field'
 import { Item, ItemGroup } from '@/components/ui/item'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
@@ -65,14 +66,13 @@ function dateOf(day: string): Date {
 /** The user's rules for contributing new assets to the shared library as they arrive. */
 export function ContributionRules() {
   const rules = useQuery(contributionRulesQuery)
+  if (rules.isSuccess) return <RulesForm key={JSON.stringify(rules.data.rules)} saved={rules.data.rules} />
   return (
     <Section title={m.rules_title()} description={m.rules_description()}>
       {rules.isError ? (
         <LoadError error={rules.error} onRetry={() => void rules.refetch()} />
-      ) : rules.isPending ? (
-        <Skeleton className="h-32" />
       ) : (
-        <RulesForm key={JSON.stringify(rules.data.rules)} saved={rules.data.rules} />
+        <Skeleton className="h-32" />
       )}
     </Section>
   )
@@ -104,66 +104,74 @@ function RulesForm({ saved }: { saved: readonly ContributionRule[] }) {
     if (!drafts.some(missingDate)) save.mutate()
   }
 
+  const add = () =>
+    setDrafts((current) => [...current, { key: nextKey++, since: 'always', startDate: undefined, cameraOnly: false }])
+
   return (
-    <form noValidate onSubmit={submit} className="flex flex-col gap-4">
-      {drafts.length === 0 ? (
-        <p className="rounded-2xl border border-dashed px-4 py-6 text-center text-sm text-muted-foreground">
-          {m.rules_none()}
-        </p>
-      ) : (
-        <ItemGroup>
-          {drafts.map((draft, index) => (
-            <RuleRow
-              key={draft.key}
-              draft={draft}
-              number={index + 1}
-              error={checked && missingDate(draft) ? m.rules_date_missing() : undefined}
-              onChange={(change) => update(draft.key, change)}
-              onRemove={() => setDrafts((current) => current.filter((entry) => entry.key !== draft.key))}
-            />
-          ))}
-        </ItemGroup>
-      )}
-      <div className="flex flex-wrap items-center gap-2">
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          disabled={drafts.length >= MAX_RULES}
-          onClick={() =>
-            setDrafts((current) => [
-              ...current,
-              { key: nextKey++, since: 'always', startDate: undefined, cameraOnly: false },
-            ])
-          }
-        >
-          <PlusIcon data-icon="inline-start" />
-          {m.rules_add()}
-        </Button>
-        {drafts.length >= MAX_RULES && (
-          <span className="text-sm text-muted-foreground">{m.rules_limit({ max: String(MAX_RULES) })}</span>
+    <Section
+      title={m.rules_title()}
+      description={m.rules_description()}
+      action={
+        <IconButton label={m.rules_add()} disabled={drafts.length >= MAX_RULES} onClick={add}>
+          <PlusIcon />
+        </IconButton>
+      }
+    >
+      <form noValidate onSubmit={submit} className="flex flex-col gap-4">
+        {drafts.length === 0 ? (
+          <Empty className="border border-dashed p-6">
+            <EmptyHeader>
+              <EmptyTitle className="text-sm font-normal text-muted-foreground">{m.rules_none()}</EmptyTitle>
+            </EmptyHeader>
+            {/* Once rules were taken out, saving that is what comes next. */}
+            {!changed && (
+              <EmptyContent>
+                <Button onClick={add}>{m.rules_add()}</Button>
+              </EmptyContent>
+            )}
+          </Empty>
+        ) : (
+          <ItemGroup>
+            {drafts.map((draft, index) => (
+              <RuleRow
+                key={draft.key}
+                draft={draft}
+                number={index + 1}
+                error={checked && missingDate(draft) ? m.rules_date_missing() : undefined}
+                onChange={(change) => update(draft.key, change)}
+                onRemove={() => setDrafts((current) => current.filter((entry) => entry.key !== draft.key))}
+              />
+            ))}
+          </ItemGroup>
         )}
-        <div className="flex-1" />
-        {changed && (
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            disabled={save.isPending}
-            onClick={() => {
-              setDrafts(saved.map(draftOf))
-              setChecked(false)
-            }}
-          >
-            {m.rules_discard()}
-          </Button>
+        {(drafts.length > 0 || changed) && (
+          <div className="flex flex-wrap items-center gap-2">
+            {drafts.length >= MAX_RULES && (
+              <span className="text-sm text-muted-foreground">{m.rules_limit({ max: String(MAX_RULES) })}</span>
+            )}
+            <div className="flex-1" />
+            {changed && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={save.isPending}
+                onClick={() => {
+                  setDrafts(saved.map(draftOf))
+                  setChecked(false)
+                }}
+              >
+                {m.rules_discard()}
+              </Button>
+            )}
+            <Button type="submit" size="sm" disabled={!changed || save.isPending}>
+              {save.isPending && <Spinner data-icon="inline-start" />}
+              {m.ui_save()}
+            </Button>
+          </div>
         )}
-        <Button type="submit" size="sm" disabled={!changed || save.isPending}>
-          {save.isPending && <Spinner data-icon="inline-start" />}
-          {m.ui_save()}
-        </Button>
-      </div>
-    </form>
+      </form>
+    </Section>
   )
 }
 

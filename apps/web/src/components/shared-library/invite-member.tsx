@@ -85,7 +85,7 @@ export function InviteMember({ excluded }: { excluded: ReadonlySet<string> }) {
               </ComboboxList>
             </ComboboxContent>
           </Combobox>
-          <Button type="submit" variant="outline" disabled={invite.isPending}>
+          <Button type="submit" disabled={invite.isPending}>
             {invite.isPending && <Spinner data-icon="inline-start" />}
             {m.shared_invite()}
           </Button>

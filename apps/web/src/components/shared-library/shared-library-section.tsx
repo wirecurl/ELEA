@@ -3,6 +3,7 @@ import { LogOutIcon, MailIcon, PencilIcon, UserIcon, UsersIcon } from 'lucide-re
 import { useState } from 'react'
 import { toast } from 'sonner'
 
+import { IconButton } from '@/components/icon-button'
 import { LoadError } from '@/components/load-error'
 import { NameDialog } from '@/components/name-dialog'
 import { Section } from '@/components/section'
@@ -114,18 +115,17 @@ function Membership({
 
   return (
     <div className="flex flex-col gap-6">
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-2">
         <div className="flex min-w-0 flex-1 flex-col">
           <h3 className="truncate text-lg font-semibold">{name}</h3>
           <p className="text-sm text-muted-foreground">
             {m.shared_member_count({ count: library.members.length, shown: String(library.members.length) })}
           </p>
         </div>
-        <Button variant="outline" size="sm" onClick={() => setRenaming(true)}>
-          <PencilIcon data-icon="inline-start" />
-          {m.shared_rename()}
-        </Button>
-        <Button variant="outline" size="sm" onClick={() => setLeaving(true)}>
+        <IconButton label={m.shared_rename()} onClick={() => setRenaming(true)}>
+          <PencilIcon />
+        </IconButton>
+        <Button variant="destructive" size="sm" onClick={() => setLeaving(true)}>
           <LogOutIcon data-icon="inline-start" />
           {library.members.length === 1 ? m.shared_dissolve() : m.shared_leave()}
         </Button>

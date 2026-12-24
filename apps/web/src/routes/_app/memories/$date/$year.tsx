@@ -4,12 +4,11 @@ import { ChevronLeftIcon, HistoryIcon, PlayIcon } from 'lucide-react'
 import { useState } from 'react'
 
 import { TimelineAssetGrid } from '@/components/grid/timeline-asset-grid'
-import { IconLink } from '@/components/icon-button'
+import { IconButton, IconLink } from '@/components/icon-button'
 import { LoadError } from '@/components/load-error'
 import { PagePlaceholder } from '@/components/page-placeholder'
 import { useSlideshow } from '@/components/slideshow/use-slideshow'
 import { RevealContext, type RevealRequest } from '@/components/timeline/reveal'
-import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { memoriesQuery, memoryAssetsQuery } from '@/lib/api/endpoints'
 import { formatCount, formatDayRange } from '@/lib/format'
@@ -73,10 +72,9 @@ function MemoryHeading({ memory }: { memory: MemoryOf }) {
         </p>
       </div>
       {summary && (
-        <Button variant="outline" onClick={() => slideshow.start()}>
-          <PlayIcon data-icon="inline-start" />
-          <span className="max-sm:sr-only">{m.slideshow()}</span>
-        </Button>
+        <IconButton label={m.slideshow()} onClick={() => slideshow.start()}>
+          <PlayIcon />
+        </IconButton>
       )}
       {slideshow.dialog}
     </>
