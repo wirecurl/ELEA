@@ -241,6 +241,26 @@ mod ffi {
         undo: String,
     }
 
+    /// Which of some assets a style can be laid on, and how many it cannot: videos, and photos with an edit only a later
+    /// version can draw.
+    struct StylablePhotos {
+        photos: Vec<i64>,
+        videos: u32,
+        later: u32,
+    }
+
+    /// What came of laying a style over photos: nothing when it was stopped before.
+    struct PhotosStyled {
+        edited: PhotosEdited,
+        missed: Vec<MissedPhoto>,
+    }
+
+    /// A photo a style could not be fitted to, which is as it was.
+    struct MissedPhoto {
+        key: i64,
+        problem: FittingProblem,
+    }
+
     /// In parts of a picture, or a point of a curve.
     struct Spot {
         x: f64,
@@ -918,6 +938,7 @@ mod ffi {
         type Ground;
         /// A photo as styles are fitted to it.
         type Sitting;
+        type Styling;
         /// A style as it would be laid on a photo.
         type Fitting;
         /// Every edit a photo ever had.
@@ -1102,6 +1123,20 @@ mod ffi {
         fn problem(self: &Fitting) -> FittingProblem;
         /// Whether there is something to lay on: with a problem the style as it is, unless that is nothing.
         fn has_style(self: &Fitting) -> bool;
+        /// As `fitting`, for a photo that only stands for others, each of which is fitted on its own.
+        fn example(self: &Library, sitting: &Sitting, id: &str) -> Box<Fitting>;
+        fn stylable(self: &Library, keys: &[i64]) -> Result<StylablePhotos>;
+        /// The first of the photos whose picture to edit it on is kept here, or -1.
+        fn kept_photo(self: &Library, keys: &[i64]) -> i64;
+        /// Lays the style of `editor` over other photos once it is handed to `style_photos`.
+        fn new_styling(editor: &Editor) -> Box<Styling>;
+        /// How many photos were looked at.
+        fn done(self: &Styling) -> u32;
+        /// Ends it before anything is saved, unless that has happened.
+        fn stop(self: &Styling);
+        /// Fits the style to each of the photos, unless it is exact, and saves them all at once. Blocks on the network and
+        /// takes seconds for hundreds of photos.
+        fn style_photos(self: &Library, keys: &[i64], styling: &Styling) -> PhotosStyled;
         /// The middle of what is shown of the photo in all of the style, or in its own light and colour without one.
         fn tile(self: &Library, room: &Darkroom, sitting: &Sitting, fitting: &Fitting) -> Result<Image>;
         /// Lays the style on, unless there is none. It has to be fitted to the ground the photo has now.
@@ -1245,6 +1280,25 @@ pub struct Ground(elea_library::Ground);
 pub struct Sitting(elea_library::Sitting);
 
 pub struct Fitting(elea_library::Fitting);
+
+pub struct Styling {
+    style: Option<elea_library::EditStyle>,
+    run: elea_library::Styling,
+}
+
+fn new_styling(editor: &Editor) -> Box<Styling> {
+    Box::new(Styling { style: editor.0.style(), run: elea_library::Styling::default() })
+}
+
+impl Styling {
+    fn done(&self) -> u32 {
+        u32::try_from(self.run.done()).unwrap_or(u32::MAX)
+    }
+
+    fn stop(&self) {
+        self.run.stop();
+    }
+}
 
 pub struct History(Vec<elea_library::Version>);
 
@@ -1652,6 +1706,31 @@ impl Library {
     fn fitting(&self, sitting: &Sitting, id: &str) -> Box<Fitting> {
         let fitting = self.0.fitting(&sitting.0, id).ok().flatten();
         Box::new(Fitting(fitting.unwrap_or(elea_library::Fitting { style: None, problem: None })))
+    }
+
+    fn example(&self, sitting: &Sitting, id: &str) -> Box<Fitting> {
+        let fitting = self.0.example(&sitting.0, id).ok().flatten();
+        Box::new(Fitting(fitting.unwrap_or(elea_library::Fitting { style: None, problem: None })))
+    }
+
+    fn stylable(&self, keys: &[i64]) -> elea_library::Result<ffi::StylablePhotos> {
+        let elea_library::Stylable { photos, videos, later } = self.0.stylable(keys)?;
+        let count = |count| u32::try_from(count).unwrap_or(u32::MAX);
+        Ok(ffi::StylablePhotos { photos, videos: count(videos), later: count(later) })
+    }
+
+    fn kept_photo(&self, keys: &[i64]) -> i64 {
+        // Unreadable ones are none, which opening the photo reports.
+        self.0.kept_photo(keys).ok().flatten().unwrap_or(-1)
+    }
+
+    fn style_photos(&self, keys: &[i64], styling: &Styling) -> ffi::PhotosStyled {
+        let styled = styling.style.as_ref().map(|style| self.0.style_photos(keys, style, &styling.run)).transpose();
+        let styled = styled.map(|styled| styled.flatten().unwrap_or_default());
+        let missed = styled.as_ref().map_or(&[][..], |styled| &styled.missed);
+        let missed =
+            missed.iter().map(|&(key, problem)| ffi::MissedPhoto { key, problem: fitting_problem(Some(problem)) });
+        ffi::PhotosStyled { missed: missed.collect(), edited: photos_edited(styled.map(|styled| styled.edited)) }
     }
 
     fn tile(&self, room: &Darkroom, sitting: &Sitting, fitting: &Fitting) -> elea_library::Result<ffi::Image> {
@@ -2277,12 +2356,7 @@ impl Ground {
 
 impl Fitting {
     fn problem(&self) -> ffi::FittingProblem {
-        match self.0.problem {
-            None => ffi::FittingProblem::None,
-            Some(elea_library::FittingProblem::Offline) => ffi::FittingProblem::Offline,
-            Some(elea_library::FittingProblem::NotReady) => ffi::FittingProblem::NotReady,
-            Some(elea_library::FittingProblem::Failed) => ffi::FittingProblem::Failed,
-        }
+        fitting_problem(self.0.problem)
     }
 
     fn has_style(&self) -> bool {
@@ -2782,6 +2856,15 @@ fn people_edit(undo: elea_library::Result<elea_library::PeopleUndo>) -> ffi::Peo
         Err(error) => {
             ffi::PeopleEdit { error: error_kind(error.kind()), message: error.to_string(), undo: String::new() }
         }
+    }
+}
+
+fn fitting_problem(problem: Option<elea_library::FittingProblem>) -> ffi::FittingProblem {
+    match problem {
+        None => ffi::FittingProblem::None,
+        Some(elea_library::FittingProblem::Offline) => ffi::FittingProblem::Offline,
+        Some(elea_library::FittingProblem::NotReady) => ffi::FittingProblem::NotReady,
+        Some(elea_library::FittingProblem::Failed) => ffi::FittingProblem::Failed,
     }
 }
 
