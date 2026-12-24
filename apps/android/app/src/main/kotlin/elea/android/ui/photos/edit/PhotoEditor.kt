@@ -10,7 +10,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -49,6 +49,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
@@ -76,6 +77,7 @@ import elea.store.EditState
 import elea.store.Library
 import elea.store.Resource
 import kotlin.coroutines.cancellation.CancellationException
+import kotlin.math.max
 
 /** The controls stand beside the photo where there is less height than this for both, or more width than height. */
 private val Tall = 480.dp
@@ -307,12 +309,7 @@ private fun Bar(
     onLeave: () -> Unit,
     onSave: () -> Unit,
 ) {
-    // Large text puts the last button into a line of its own.
-    FlowRow(
-        Modifier.fillMaxWidth().padding(horizontal = 4.dp),
-        Arrangement.SpaceBetween,
-        itemVerticalAlignment = Alignment.CenterVertically,
-    ) {
+    BarLayout(Modifier.fillMaxWidth().padding(horizontal = 4.dp)) {
         IconButton(onLeave, enabled = !isSaving) {
             EleaIcon(R.drawable.lucide_x, stringResource(R.string.edit_close))
         }
@@ -328,12 +325,37 @@ private fun Bar(
                 EleaIcon(R.drawable.lucide_rotate_ccw, stringResource(R.string.edit_reset))
             }
         }
-        Button(onSave, Modifier.padding(end = 8.dp), enabled = canSave) {
+        // With less at the sides than usual, all of it has room in one line on a narrow phone, in German too.
+        val sides = PaddingValues(horizontal = 16.dp, vertical = 8.dp)
+        Button(onSave, Modifier.padding(end = 8.dp), enabled = canSave, contentPadding = sides) {
             if (isSaving) {
                 CircularProgressIndicator(Modifier.size(18.dp), LocalContentColor.current, 2.dp)
             } else {
-                Text(stringResource(R.string.save))
+                Text(stringResource(R.string.save), maxLines = 1)
             }
+        }
+    }
+}
+
+/** What closes, the tools and what saves in one line. Where that is too narrow, the tools get the one below. */
+@Composable
+private fun BarLayout(
+    modifier: Modifier,
+    content: @Composable () -> Unit,
+) = Layout(content, modifier) { parts, room ->
+    val (close, tools, save) = parts.map { it.measure(room.copy(minWidth = 0, minHeight = 0)) }
+    val width = room.maxWidth
+    val top = max(close.height, save.height)
+    val fits = close.width + tools.width + save.width <= width
+    layout(width, if (fits) max(top, tools.height) else top + tools.height) {
+        val line = if (fits) max(top, tools.height) else top
+        close.placeRelative(0, (line - close.height) / 2)
+        save.placeRelative(width - save.width, (line - save.height) / 2)
+        if (fits) {
+            val space = width - close.width - tools.width - save.width
+            tools.placeRelative(close.width + space / 2, (line - tools.height) / 2)
+        } else {
+            tools.placeRelative((width - tools.width) / 2, line)
         }
     }
 }
