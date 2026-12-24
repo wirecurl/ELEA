@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { formatList, formatMonth } from '@/lib/format'
 import { m } from '@/paraglide/messages'
 import { apiError, applied, commandsIn, json, mockApi } from '@/test/api'
-import { me, renderApp, shellApi } from '@/test/app'
+import { chooseLibrary, libraryFilter, me, renderApp, shellApi } from '@/test/app'
 import { withResizeObserver } from '@/test/layout'
 import { bucket, detail, entry, personal, shared, withLayoutWidth } from '@/test/timeline'
 
@@ -61,7 +61,7 @@ describe('timeline', () => {
     expect(tile('d')?.getAttribute('aria-label')).toContain(m.tile_video())
     expect(tile('d')?.textContent).toContain('1:15')
     expect(tile('e')?.textContent).toContain(m.tile_raw())
-    expect(screen.queryByRole('group', { name: m.scope_label() })).toBeNull()
+    expect(libraryFilter(m.library_both())).toBeNull()
   })
 
   it('leaves its headings the room larger text takes', async () => {
@@ -83,12 +83,12 @@ describe('timeline', () => {
     })
     const { router, user } = renderApp('/')
 
-    await user.click(await screen.findByRole('button', { name: m.scope_shared() }))
+    await chooseLibrary(user, m.library_both(), m.library_shared())
 
     expect(await screen.findByText(m.photos_empty_shared_title())).toBeTruthy()
     expect(router.state.location.search).toEqual({ scope: 'shared' })
     expect(calls.map((call) => call.path)).toContain('/api/timeline/buckets?scope=shared')
-    expect(screen.getByRole('button', { name: m.scope_shared() }).getAttribute('aria-pressed')).toBe('true')
+    expect(libraryFilter(m.library_shared())).toBeTruthy()
   })
 
   it('marks what is shared only beside the own library, and Live Photos everywhere', async () => {
@@ -111,7 +111,7 @@ describe('timeline', () => {
     expect(marks('b')).toEqual([])
     expect(tile('b')?.getAttribute('aria-label')).not.toContain(m.tile_shared())
 
-    await user.click(screen.getByRole('button', { name: m.scope_shared() }))
+    await chooseLibrary(user, m.library_both(), m.library_shared())
     await waitFor(() => expect(marks('a')).toEqual(['live']))
     expect(tile('a')?.getAttribute('aria-label')).not.toContain(m.tile_shared())
   })
@@ -180,13 +180,13 @@ describe('timeline', () => {
       ...shellApi(),
       'GET /api/me': () => json(200, me),
       'GET /api/libraries': () => json(200, [personal, shared]),
-      'GET /api/timeline/buckets?scope=all&view=favourites': () => json(200, [bucket('2024-06', 1)]),
-      'GET /api/timeline?scope=all&view=favourites&month=2024-06&offset=0&limit=2000': () =>
+      'GET /api/timeline/buckets?scope=personal&view=favourites': () => json(200, [bucket('2024-06', 1)]),
+      'GET /api/timeline?scope=personal&view=favourites&month=2024-06&offset=0&limit=2000': () =>
         json(200, june.slice(0, 1)),
       'GET /api/timeline/buckets?scope=shared&view=favourites': () => json(200, []),
       'GET /api/assets/a': () => json(200, detail(june[0] ?? entry('a', '2024-06'))),
     })
-    const { router, user } = renderApp('/favourites')
+    const { router, user } = renderApp('/favourites?scope=personal')
     await waitFor(() => expect(tile('a')).toBeTruthy())
     expect(tile('b')).toBeNull()
 
@@ -196,7 +196,7 @@ describe('timeline', () => {
     await user.keyboard('{Escape}')
     await waitFor(() => expect(router.state.location.pathname).toBe('/favourites'))
 
-    await user.click(screen.getByRole('button', { name: m.scope_shared() }))
+    await chooseLibrary(user, m.library_personal(), m.library_shared())
     await waitFor(() => expect(router.state.location.search).toEqual({ scope: 'shared' }))
     expect(router.state.location.pathname).toBe('/favourites')
     expect(await screen.findByText(m.favourites_empty_title())).toBeTruthy()

@@ -1,6 +1,7 @@
 import { createRouter, type RouterHistory } from '@tanstack/react-router'
 
 import { createQueryClient } from '@/lib/api/query-client'
+import { followScope } from '@/lib/library-scope'
 import { routeTree } from '@/routeTree.gen'
 
 /** The app's router with its own query client; tests pass a memory history. */
@@ -8,6 +9,7 @@ export function createAppRouter(history?: RouterHistory) {
   // Rerunning the route guards sends the user to sign-in.
   const queryClient = createQueryClient({ onSessionEnded: () => void router.invalidate() })
   const router = createRouter({ routeTree, history, context: { queryClient }, defaultPreload: 'intent' })
+  followScope(router)
   return router
 }
 

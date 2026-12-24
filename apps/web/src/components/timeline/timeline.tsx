@@ -1,29 +1,25 @@
 import { useQuery } from '@tanstack/react-query'
-import { useNavigate } from '@tanstack/react-router'
 import { ArchiveIcon, HeartIcon, ImagesIcon, MapPinIcon, UserIcon } from 'lucide-react'
 
+import { HeaderActions } from '@/components/header-actions'
+import { LibraryFilter } from '@/components/library-filter'
 import { LoadError } from '@/components/load-error'
 import { PagePlaceholder } from '@/components/page-placeholder'
 import { Skeleton } from '@/components/ui/skeleton'
 import { librariesQuery, timelineBucketsQuery } from '@/lib/api/endpoints'
-import type { TimelineScope } from '@/lib/api/schema.gen'
 import { showsEverything, type TimelineOf } from '@/lib/timeline/views'
 import { m } from '@/paraglide/messages'
 
 import { MemoriesStrip } from './memories-strip'
 import type { RevealRequest } from './reveal'
-import { ScopeSwitch } from './scope-switch'
-import { timelineLink } from './tile-link'
 import { TimelineGrid } from './timeline-grid'
 import { useMemories } from './use-memories'
 
 /** The user's photos and videos by month, newest or added last first, in one or both libraries, in one of the timeline's views. */
 export function Timeline({ of, reveal }: { of: TimelineOf; reveal?: RevealRequest }) {
-  const navigate = useNavigate()
   const libraries = useQuery(librariesQuery)
   const buckets = useQuery(timelineBucketsQuery(of))
   const memories = useMemories(showsEverything(of) ? of.scope : undefined)
-  const showScope = (scope: TimelineScope) => void navigate(timelineLink({ ...of, scope }))
   const failed = libraries.isError ? libraries : buckets.isError ? buckets : undefined
 
   const sharedLibraryId = libraries.data?.find((library) => library.kind === 'shared')?.id
@@ -53,10 +49,10 @@ export function Timeline({ of, reveal }: { of: TimelineOf; reveal?: RevealReques
   return (
     <div className="flex flex-1 flex-col">
       {/* A person belongs to one library, so there is nothing to choose. */}
-      {of.person === undefined && sharedLibraryId !== undefined && (
-        <div className="pt-1 pb-2">
-          <ScopeSwitch scope={of.scope} onChange={showScope} />
-        </div>
+      {of.person === undefined && (
+        <HeaderActions>
+          <LibraryFilter scope={of.scope} always={showsEverything(of)} />
+        </HeaderActions>
       )}
       {content}
     </div>

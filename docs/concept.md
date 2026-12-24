@@ -65,8 +65,9 @@ from it.
   moving a photo is not agreeing to show them the owner's names. The server remembers it, unseen, for when the photo
   comes back. Dissolving the shared library moves its people with it, and a member who leaves with copies gets a copy
   of the people they show.
-- Clients show both libraries together by default, with a switch for one of them, as Apple Photos
-  does.
+- Clients show both libraries together, as Apple Photos does. One of them alone is a filter behind an icon in the head
+  of the photos, for the whole client and until it starts again. Other pages follow it and show the coloured icon only
+  while it leaves something out. The search has filters of its own.
 - **Trash:** deleted assets stay in their library's trash for 30 days, configurable per server.
   Any member puts an asset of the shared library in the trash or restores it; deleting it for good
   before its time is up is the contributor's, in a personal library the owner's. Clients show who

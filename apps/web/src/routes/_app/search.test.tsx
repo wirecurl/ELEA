@@ -294,6 +294,9 @@ describe('search', () => {
     await user.click(await screen.findByRole('button', { name: m.scope_shared() }))
     await waitFor(() => expect(router.state.location.search).toEqual({ q: 'dog', scope: 'shared' }))
     await waitFor(() => expect(searches(calls).at(-1)?.scope).toBe('shared'))
+    await user.click(screen.getByRole('button', { name: m.search_clear_filters() }))
+    await waitFor(() => expect(router.state.location.search).toEqual({ q: 'dog' }))
+    expect(screen.getByRole('button', { name: m.scope_shared() }).getAttribute('aria-pressed')).toBe('false')
   })
 
   it('opens a result in a viewer that steps through the results in their order', async () => {

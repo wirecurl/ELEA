@@ -1,16 +1,17 @@
 import { useQuery } from '@tanstack/react-query'
-import { createFileRoute, Link, useNavigate } from '@tanstack/react-router'
+import { createFileRoute, Link } from '@tanstack/react-router'
 import { EyeIcon, MaximizeIcon, SparklesIcon, UserRoundSearchIcon, UsersIcon, UserXIcon } from 'lucide-react'
 import { type ReactNode, useState } from 'react'
 
 import { EntryContextMenu, EntryMenu } from '@/components/entry-menus'
+import { HeaderActions } from '@/components/header-actions'
+import { IconButton } from '@/components/icon-button'
 import { LeadingText } from '@/components/leading-text'
+import { LibraryFilter } from '@/components/library-filter'
 import { LoadError } from '@/components/load-error'
 import { PagePlaceholder } from '@/components/page-placeholder'
 import { Face } from '@/components/people/face'
 import { usePersonActions } from '@/components/people/use-person-actions'
-import { ActionButton } from '@/components/selection/action-button'
-import { ScopeSwitch } from '@/components/timeline/scope-switch'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { librariesQuery, meQuery, peopleQuery } from '@/lib/api/endpoints'
@@ -18,12 +19,14 @@ import type { PersonSummary } from '@/lib/api/schema.gen'
 import type { EntryGroups } from '@/lib/entries'
 import { formatCount } from '@/lib/format'
 import { groupPeople, personName, photoCount } from '@/lib/people'
-import { searchOf, validatePhotosSearch } from '@/lib/timeline/views'
+import { keepScope } from '@/lib/library-scope'
+import { validatePhotosSearch } from '@/lib/timeline/views'
 import { m } from '@/paraglide/messages'
 
 export const Route = createFileRoute('/_app/people/')({
   staticData: { title: m.nav_people },
   validateSearch: validatePhotosSearch,
+  search: { middlewares: [keepScope] },
   component: People,
 })
 
@@ -33,7 +36,6 @@ const PORTION = 60
 
 function People() {
   const scope = Route.useSearch({ select: (search) => search.scope ?? 'all' })
-  const navigate = useNavigate()
   const libraries = useQuery(librariesQuery)
   const people = useQuery(peopleQuery(scope))
   const me = useQuery(meQuery)
@@ -101,26 +103,23 @@ function People() {
   const anyHidden = people.data?.people.some((person) => person.hidden) ?? false
   return (
     <div className="flex flex-1 flex-col gap-8 pt-1">
-      {(sharedLibrary || waiting > 0 || anyHidden) && (
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-          {sharedLibrary && (
-            <ScopeSwitch scope={scope} onChange={(next) => void navigate({ to: '/people', search: searchOf(next) })} />
-          )}
-          {waiting > 0 && (
-            <LeadingText icon={SparklesIcon} render={<Link to="/people/review" search={searchOf(scope)} />}>
-              {m.people_review({ count: waiting, shown: formatCount(waiting) })}
-            </LeadingText>
-          )}
-          {anyHidden && (
-            <ActionButton
-              label={m.people_show_hidden()}
-              icon={EyeIcon}
-              pressed={showHidden}
-              className="ml-auto"
-              onClick={() => setShowHidden((shown) => !shown)}
-            />
-          )}
-        </div>
+      <HeaderActions>
+        <LibraryFilter scope={scope} />
+        {anyHidden && (
+          <IconButton
+            label={m.people_show_hidden()}
+            aria-pressed={showHidden}
+            className="aria-pressed:bg-muted"
+            onClick={() => setShowHidden((shown) => !shown)}
+          >
+            <EyeIcon />
+          </IconButton>
+        )}
+      </HeaderActions>
+      {waiting > 0 && (
+        <LeadingText icon={SparklesIcon} render={<Link to="/people/review" />}>
+          {m.people_review({ count: waiting, shown: formatCount(waiting) })}
+        </LeadingText>
       )}
       {content}
     </div>

@@ -18,6 +18,7 @@ import { UploadPanel } from '@/components/upload/upload-panel'
 import { UploadSync } from '@/components/upload/upload-sync'
 import { UserMenu } from '@/components/user-menu'
 import { useDocumentTitle } from '@/hooks/use-document-title'
+import { useScopeFallback } from '@/hooks/use-scope-fallback'
 import { isApiError } from '@/lib/api/client'
 import { meQuery, navigationQuery } from '@/lib/api/endpoints'
 import { useLiveUpdates } from '@/lib/live-updates'
@@ -55,6 +56,7 @@ function AppShell() {
   const titleHidden = useMatches({ select: (matches) => matches.some((match) => match.staticData.titleHidden) })
   useDocumentTitle(title)
   useLiveUpdates()
+  useScopeFallback()
   const [header, setHeader] = useState<HTMLElement | null>(null)
   const [titleSlot, setTitleSlot] = useState<HTMLElement | null>(null)
   const [actionsSlot, setActionsSlot] = useState<HTMLElement | null>(null)

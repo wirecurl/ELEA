@@ -18,6 +18,7 @@ import { useShortcutsDialog } from '@/hooks/use-shortcuts'
 import { signOut } from '@/lib/api/endpoints'
 import type { Me } from '@/lib/api/schema.gen'
 import { forgetCopiedColour } from '@/lib/copied-colour'
+import { forgetScope } from '@/lib/library-scope'
 import { initials } from '@/lib/initials'
 import { HELP_KEY } from '@/lib/shortcuts'
 import { toastError } from '@/lib/toast-error'
@@ -33,6 +34,7 @@ export function UserMenu({ me }: { me: Me }) {
       await navigate({ to: '/sign-in' })
       queryClient.clear()
       forgetCopiedColour()
+      forgetScope()
     },
     onError: toastError,
   })

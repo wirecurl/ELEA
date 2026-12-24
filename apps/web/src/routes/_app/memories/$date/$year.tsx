@@ -13,6 +13,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { memoriesQuery, memoryAssetsQuery } from '@/lib/api/endpoints'
 import { formatCount, formatDayRange } from '@/lib/format'
 import { type MemoryOf, memoryOf, yearsAgo } from '@/lib/memories'
+import { keepScope } from '@/lib/library-scope'
 import { searchOf, validatePhotosSearch } from '@/lib/timeline/views'
 import { m } from '@/paraglide/messages'
 
@@ -20,6 +21,7 @@ import { m } from '@/paraglide/messages'
 export const Route = createFileRoute('/_app/memories/$date/$year')({
   staticData: { title: m.nav_memories },
   validateSearch: validatePhotosSearch,
+  search: { middlewares: [keepScope] },
   component: MemoryPage,
 })
 

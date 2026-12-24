@@ -16,6 +16,7 @@ import {
 } from 'react'
 import { createPortal } from 'react-dom'
 
+import { HeaderActions } from '@/components/header-actions'
 import { useHeaderSlots } from '@/components/header-slots'
 import { ActionAlert } from '@/components/action-alert'
 import { focusTile } from '@/components/grid/focus-tile'
@@ -853,14 +854,10 @@ export function TimelineGrid({
         )}
         {slots.title &&
           createPortal(<HeaderTitle grid={grid} of={of} buckets={buckets} placement={placement} />, slots.title)}
-        {slots.actions &&
-          createPortal(
-            <>
-              <ZoomControls level={level} levels={levels} onZoom={(step) => zoomBy(step)} />
-              {showsEverything(of) && <TimelineOrderMenu />}
-            </>,
-            slots.actions,
-          )}
+        <HeaderActions>
+          <ZoomControls level={level} levels={levels} onZoom={(step) => zoomBy(step)} />
+          {showsEverything(of) && <TimelineOrderMenu />}
+        </HeaderActions>
       </div>
       {corrections.dialogs}
       <GridSlideshow of={place} grid={containerRef} enabled={selection.ids.size === 0} />

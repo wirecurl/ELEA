@@ -32,14 +32,19 @@ export const VIEW_ROUTES = {
 } as const satisfies Record<TimelineView, { list: string; asset: string }>
 
 export interface PhotosSearch {
-  /** Absent for both libraries. */
-  scope?: Exclude<TimelineScope, 'all'>
+  /** An address without one shows both libraries, a link without one those chosen last. */
+  scope?: TimelineScope
 }
 
-export const validatePhotosSearch = (search: Record<string, unknown>): PhotosSearch =>
-  search.scope === 'personal' || search.scope === 'shared' ? { scope: search.scope } : {}
+const SCOPES: readonly unknown[] = ['all', 'personal', 'shared'] satisfies TimelineScope[]
+const isScope = (value: unknown): value is TimelineScope => SCOPES.includes(value)
 
-export const searchOf = (scope: TimelineScope): PhotosSearch => (scope === 'all' ? {} : { scope })
+// Names the scope in any case: the router keeps what a validator leaves out.
+export const validatePhotosSearch = ({ scope }: Record<string, unknown>): PhotosSearch => ({
+  scope: isScope(scope) ? scope : undefined,
+})
+
+export const searchOf = (scope: TimelineScope): PhotosSearch => ({ scope })
 
 const MAX_PLACE_ID = 2 ** 32 - 1
 

@@ -1,29 +1,30 @@
 import { useQuery } from '@tanstack/react-query'
-import { createFileRoute, Link, useNavigate } from '@tanstack/react-router'
+import { createFileRoute, Link } from '@tanstack/react-router'
 import { CircleCheckIcon } from 'lucide-react'
 
+import { HeaderActions } from '@/components/header-actions'
+import { LibraryFilter } from '@/components/library-filter'
 import { BackButton } from '@/components/people/back-button'
 import { AlikeQuestion, FacesQuestion } from '@/components/people/suggestions'
 import { LoadError } from '@/components/load-error'
 import { PagePlaceholder } from '@/components/page-placeholder'
-import { ScopeSwitch } from '@/components/timeline/scope-switch'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
-import { librariesQuery, peopleSuggestionsQuery } from '@/lib/api/endpoints'
-import { searchOf, validatePhotosSearch } from '@/lib/timeline/views'
+import { peopleSuggestionsQuery } from '@/lib/api/endpoints'
+import { keepScope } from '@/lib/library-scope'
+import { validatePhotosSearch } from '@/lib/timeline/views'
 import { m } from '@/paraglide/messages'
 
 /** What the server is not sure about, for the user to say. */
 export const Route = createFileRoute('/_app/people/review')({
   staticData: { title: m.nav_people },
   validateSearch: validatePhotosSearch,
+  search: { middlewares: [keepScope] },
   component: Review,
 })
 
 function Review() {
   const scope = Route.useSearch({ select: (search) => search.scope ?? 'all' })
-  const navigate = useNavigate()
-  const libraries = useQuery(librariesQuery)
   const suggestions = useQuery(peopleSuggestionsQuery(scope))
   const byId = new Map(suggestions.data?.people.map((person) => [person.id, person]))
 
@@ -39,7 +40,7 @@ function Review() {
         title={m.people_reviewed_title()}
         description={m.people_reviewed_description()}
         action={
-          <Button variant="outline" nativeButton={false} render={<Link to="/people" search={searchOf(scope)} />}>
+          <Button variant="outline" nativeButton={false} render={<Link to="/people" />}>
             {m.person_back()}
           </Button>
         }
@@ -62,19 +63,16 @@ function Review() {
 
   return (
     <div className="flex flex-1 flex-col gap-4 pt-1">
+      <HeaderActions>
+        <LibraryFilter scope={scope} />
+      </HeaderActions>
       <div className="flex items-center gap-2">
-        <BackButton scope={scope} />
+        <BackButton />
         <div className="min-w-0 flex-1">
           <h2 className="text-headline">{m.people_review_title()}</h2>
           <p className="text-sm text-pretty text-muted-foreground">{m.people_review_description()}</p>
         </div>
       </div>
-      {libraries.data?.some((library) => library.kind === 'shared') && (
-        <ScopeSwitch
-          scope={scope}
-          onChange={(next) => void navigate({ to: '/people/review', search: searchOf(next) })}
-        />
-      )}
       {content}
     </div>
   )

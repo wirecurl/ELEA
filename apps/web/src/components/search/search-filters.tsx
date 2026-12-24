@@ -8,8 +8,8 @@ import { de, enUS } from 'react-day-picker/locale'
 import { CreateSmartAlbumDialog } from '@/components/albums/smart-album-dialog'
 import { IconButton } from '@/components/icon-button'
 import { KindToggle } from '@/components/kind-toggle'
+import { LibraryToggle } from '@/components/search/library-toggle'
 import { PeopleFilter } from '@/components/search/people-filter'
-import { ScopeSwitch } from '@/components/timeline/scope-switch'
 import { Button } from '@/components/ui/button'
 import { Calendar } from '@/components/ui/calendar'
 import {
@@ -26,7 +26,6 @@ import { useOptionFilter } from '@/hooks/use-option-filter'
 import { ruleOfSearch } from '@/lib/album-rules'
 import { dateOfDay, localDay } from '@/lib/album-links'
 import { librariesQuery, peopleQuery, placesQuery } from '@/lib/api/endpoints'
-import type { TimelineScope } from '@/lib/api/schema.gen'
 import { formatDay } from '@/lib/format'
 import { type PlaceOption, placeOptions } from '@/lib/places'
 import type { SearchOf } from '@/lib/search'
@@ -41,8 +40,8 @@ function datesLabel({ from, to }: SearchOf): string | undefined {
   return undefined
 }
 
-/** The filters of a search, each shown and set on its own: the library, the kind, favourites, the archive, the people,
- *  a place and when the assets were taken. */
+/** The filters of a search, each shown and set on its own: the kind, favourites, the archive, the people, a place,
+ *  when the assets were taken and the library. */
 export function SearchFilters({ search }: { search: SearchOf }) {
   const navigate = useNavigate()
   const [saving, setSaving] = useState(false)
@@ -70,7 +69,8 @@ export function SearchFilters({ search }: { search: SearchOf }) {
     search.archived === true ||
     search.place !== undefined ||
     search.people !== undefined ||
-    dates !== undefined
+    dates !== undefined ||
+    search.scope !== undefined
   const locale = getLocale() === 'de' ? de : enUS
 
   return (
@@ -82,15 +82,6 @@ export function SearchFilters({ search }: { search: SearchOf }) {
           !rule && '-mr-4 pr-4',
         )}
       >
-        {libraries.data?.some((library) => library.kind === 'shared') && (
-          <ScopeSwitch
-            scope={scope}
-            onChange={(next: TimelineScope) =>
-              // Places and people differ between the libraries, so those chosen do not carry over.
-              set({ scope: next === 'all' ? undefined : next, place: undefined, people: undefined })
-            }
-          />
-        )}
         <KindToggle kind={search.kind} onChange={(kind) => set({ kind })} />
         <Toggle
           variant="outline"
@@ -183,12 +174,15 @@ export function SearchFilters({ search }: { search: SearchOf }) {
             </IconButton>
           )}
         </div>
+        {libraries.data?.some((library) => library.kind === 'shared') && (
+          <LibraryToggle
+            library={search.scope}
+            // Places and people differ between the libraries, so those chosen do not carry over.
+            onChange={(next) => set({ scope: next, place: undefined, people: undefined })}
+          />
+        )}
         {filtered && (
-          <IconButton
-            size="icon-sm"
-            label={m.search_clear_filters()}
-            onClick={() => change({ q: search.q, scope: search.scope })}
-          >
+          <IconButton size="icon-sm" label={m.search_clear_filters()} onClick={() => change({ q: search.q })}>
             <XIcon />
           </IconButton>
         )}

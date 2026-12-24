@@ -13,12 +13,17 @@ import { Button } from '@/components/ui/button'
 import { isApiError } from '@/lib/api/client'
 import { personQuery } from '@/lib/api/endpoints'
 import type { PersonSummary } from '@/lib/api/schema.gen'
+import { keepScope } from '@/lib/library-scope'
 import { personName, photoCount } from '@/lib/people'
+import { validatePhotosSearch } from '@/lib/timeline/views'
 import { m } from '@/paraglide/messages'
 
 /** The photos that show a person, which stay in place under the viewer. */
 export const Route = createFileRoute('/_app/people/$personId')({
   staticData: { title: m.nav_people },
+  // A person belongs to one library; the scope is there for the way back.
+  validateSearch: validatePhotosSearch,
+  search: { middlewares: [keepScope] },
   component: PersonPage,
 })
 

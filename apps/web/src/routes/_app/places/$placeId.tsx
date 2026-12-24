@@ -8,6 +8,7 @@ import { TimelinePage } from '@/components/timeline/timeline-page'
 import { placesQuery } from '@/lib/api/endpoints'
 import { formatCity, formatCount, formatPlaceArea } from '@/lib/format'
 import { backToPlaces } from '@/lib/places-map'
+import { keepScope } from '@/lib/library-scope'
 import { placeIdOf, validatePhotosSearch } from '@/lib/timeline/views'
 import { m } from '@/paraglide/messages'
 
@@ -15,6 +16,7 @@ import { m } from '@/paraglide/messages'
 export const Route = createFileRoute('/_app/places/$placeId')({
   staticData: { title: m.nav_places },
   validateSearch: validatePhotosSearch,
+  search: { middlewares: [keepScope] },
   component: PlacePage,
 })
 

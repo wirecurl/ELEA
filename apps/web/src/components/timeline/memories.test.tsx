@@ -7,7 +7,7 @@ import { formatDay } from '@/lib/format'
 import { yearsAgo } from '@/lib/memories'
 import { m } from '@/paraglide/messages'
 import { type ApiCall, apiError, json, mockApi } from '@/test/api'
-import { me, renderApp, shellApi } from '@/test/app'
+import { chooseLibrary, libraryFilter, me, renderApp, shellApi } from '@/test/app'
 import { FakeEventSource } from '@/test/event-source'
 import { bucket, entry, personal, shared, withLayoutWidth } from '@/test/timeline'
 
@@ -109,7 +109,7 @@ describe('memories above the timeline', () => {
     renderApp('/')
 
     await waitFor(() => expect(calls.some(({ path }) => path.startsWith('/api/timeline/buckets'))).toBe(true))
-    await screen.findByRole('group', { name: m.scope_label() })
+    await waitFor(() => expect(libraryFilter(m.library_both())).toBeTruthy())
     expect(tile('a')).toBeNull()
     expect(screen.getByRole('status', { name: m.ui_loading() })).toBeTruthy()
 
@@ -122,7 +122,7 @@ describe('memories above the timeline', () => {
     const calls = timelineApi()
     const { router, user } = renderApp('/')
     await stripShown()
-    await user.click(screen.getByRole('button', { name: m.scope_shared() }))
+    await chooseLibrary(user, m.library_both(), m.library_shared())
     await waitFor(() => expect(router.state.location.search).toEqual({ scope: 'shared' }))
     const today = localDay(new Date())
     await waitFor(async () =>

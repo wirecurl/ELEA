@@ -1,16 +1,18 @@
 import { useQuery } from '@tanstack/react-query'
 import { createFileRoute, Link, useNavigate } from '@tanstack/react-router'
-import { MapPinIcon } from 'lucide-react'
+import { LayoutGridIcon, MapIcon, MapPinIcon } from 'lucide-react'
 import { lazy, Suspense, useEffect, useState } from 'react'
 
+import { HeaderActions } from '@/components/header-actions'
+import { IconButton } from '@/components/icon-button'
+import { LibraryFilter } from '@/components/library-filter'
 import { LoadError } from '@/components/load-error'
 import { PagePlaceholder } from '@/components/page-placeholder'
-import { ScopeSwitch } from '@/components/timeline/scope-switch'
 import { Skeleton } from '@/components/ui/skeleton'
-import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
-import { librariesQuery, placesQuery, thumbnailUrl } from '@/lib/api/endpoints'
-import type { PlaceSummary, TimelineScope } from '@/lib/api/schema.gen'
+import { placesQuery, thumbnailUrl } from '@/lib/api/endpoints'
+import type { PlaceSummary } from '@/lib/api/schema.gen'
 import { formatCity, formatCount, regionOf } from '@/lib/format'
+import { keepScope } from '@/lib/library-scope'
 import { byCountry } from '@/lib/places'
 import {
   loadPlacesLayout,
@@ -22,24 +24,17 @@ import {
   validatePlacesSearch,
   viewOf,
 } from '@/lib/places-map'
-import { searchOf } from '@/lib/timeline/views'
 import { m } from '@/paraglide/messages'
 
 export const Route = createFileRoute('/_app/places/')({
   staticData: { title: m.nav_places },
   validateSearch: validatePlacesSearch,
+  search: { middlewares: [keepScope] },
   component: Places,
 })
 
 // Leaflet and its styles load with the map, not with the app.
 const PlacesMap = lazy(() => import('@/components/places/places-map'))
-
-const LAYOUTS: { value: PlacesLayout; label: () => string }[] = [
-  { value: 'map', label: m.places_layout_map },
-  { value: 'grid', label: m.places_layout_grid },
-]
-
-const isLayout = (value: unknown): value is PlacesLayout => LAYOUTS.some((layout) => layout.value === value)
 
 const GRID = 'grid grid-cols-2 gap-x-4 gap-y-6 sm:grid-cols-3 lg:grid-cols-4 2xl:grid-cols-6'
 
@@ -48,7 +43,6 @@ function Places() {
   const scope = search.scope ?? 'all'
   const { lat, lng, zoom } = search
   const navigate = useNavigate()
-  const libraries = useQuery(librariesQuery)
   const places = useQuery(placesQuery(scope))
   const [layout, setLayout] = useState(loadPlacesLayout)
   const located = places.isSuccess && places.data.length > 0
@@ -62,7 +56,7 @@ function Places() {
   const moved = (view: MapView) =>
     void navigate({ to: '/places', search: placesSearchOf(scope, view), replace: true, resetScroll: false })
   const open = (summary: PlaceSummary) =>
-    void navigate({ to: '/places/$placeId', params: { placeId: String(summary.place.id) }, search: searchOf(scope) })
+    void navigate({ to: '/places/$placeId', params: { placeId: String(summary.place.id) } })
 
   let content
   if (places.isError) {
@@ -95,7 +89,7 @@ function Places() {
             <h2 className="text-headline">{country.name}</h2>
             <ul className={GRID}>
               {country.places.map((summary) => (
-                <PlaceCard key={summary.place.id} summary={summary} scope={scope} />
+                <PlaceCard key={summary.place.id} summary={summary} />
               ))}
             </ul>
           </section>
@@ -117,49 +111,31 @@ function Places() {
     )
   }
 
-  const shared = libraries.data?.some((library) => library.kind === 'shared')
   return (
     <div className="flex flex-1 flex-col gap-6 pt-1">
-      {(shared || located) && (
-        <div className="flex flex-wrap items-center gap-2">
-          {shared && (
-            <ScopeSwitch scope={scope} onChange={(next) => void navigate({ to: '/places', search: searchOf(next) })} />
-          )}
-          {located && (
-            <ToggleGroup
-              aria-label={m.places_layout_label()}
-              variant="outline"
-              size="sm"
-              spacing={0}
-              value={[layout]}
-              onValueChange={([next]: unknown[]) => {
-                // Pressing the chosen one again would leave none chosen; the layout stays.
-                if (isLayout(next)) chooseLayout(next)
-              }}
-              className="ml-auto"
-            >
-              {LAYOUTS.map(({ value, label }) => (
-                <ToggleGroupItem key={value} value={value}>
-                  {label()}
-                </ToggleGroupItem>
-              ))}
-            </ToggleGroup>
-          )}
-        </div>
-      )}
+      <HeaderActions>
+        <LibraryFilter scope={scope} />
+        {located && (
+          <IconButton
+            label={layout === 'map' ? m.places_show_grid() : m.places_show_map()}
+            onClick={() => chooseLayout(layout === 'map' ? 'grid' : 'map')}
+          >
+            {layout === 'map' ? <LayoutGridIcon /> : <MapIcon />}
+          </IconButton>
+        )}
+      </HeaderActions>
       {content}
     </div>
   )
 }
 
-function PlaceCard({ summary, scope }: { summary: PlaceSummary; scope: TimelineScope }) {
+function PlaceCard({ summary }: { summary: PlaceSummary }) {
   const { place, assetCount, coverAssetId, coverThumbhash } = summary
   return (
     <li>
       <Link
         to="/places/$placeId"
         params={{ placeId: String(place.id) }}
-        search={searchOf(scope)}
         className="flex flex-col gap-2 rounded-2xl outline-none focus-visible:ring-3 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
       >
         <span className="flex aspect-square overflow-hidden rounded-2xl bg-muted">

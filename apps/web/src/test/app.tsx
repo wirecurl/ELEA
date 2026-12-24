@@ -1,9 +1,10 @@
 import { createMemoryHistory } from '@tanstack/react-router'
-import { render } from '@testing-library/react'
-import userEvent from '@testing-library/user-event'
+import { render, screen } from '@testing-library/react'
+import userEvent, { type UserEvent } from '@testing-library/user-event'
 
 import { App } from '@/app'
 import type { GuestFilePage } from '@/lib/api/schema.gen'
+import { m } from '@/paraglide/messages'
 import { createAppRouter } from '@/router'
 
 import { json } from './api'
@@ -49,4 +50,13 @@ export function renderApp(path: string) {
   const user = userEvent.setup()
   render(<App router={router} />)
   return { router, user }
+}
+
+/** The button in the header that tells the libraries shown, or nothing while the page does not have one. */
+export const libraryFilter = (shown: string) => screen.queryByRole('button', { name: m.library_filter({ shown }) })
+
+/** Chooses `next` where `shown` is, as `m.library_*` names them. */
+export async function chooseLibrary(user: UserEvent, shown: string, next: string) {
+  await user.click(await screen.findByRole('button', { name: m.library_filter({ shown }) }))
+  await user.click(await screen.findByRole('menuitemradio', { name: next }))
 }

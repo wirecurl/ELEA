@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { PeopleList, PeopleSuggestions, PersonSummary } from '@/lib/api/schema.gen'
 import { m } from '@/paraglide/messages'
 import { apiError, applied, type ApiCall, commandOf, commandsIn, json, mockApi } from '@/test/api'
-import { me, renderApp, shellApi } from '@/test/app'
+import { chooseLibrary, libraryFilter, me, renderApp, shellApi } from '@/test/app'
 import { faceId, person, personId } from '@/test/people'
 import { bucket, detail, entry, personal, shared, withLayoutWidth } from '@/test/timeline'
 
@@ -54,7 +54,7 @@ function peopleApi(overrides: Parameters<typeof mockApi>[0] = {}) {
 
 const card = async (one: PersonSummary) => {
   const link = await waitFor(() => {
-    const found = document.querySelector(`main a[href="/people/${one.id}"]`)
+    const found = document.querySelector(`main a[href^="/people/${one.id}"]`)
     if (!found) throw new Error(`${one.name} is not on the page`)
     return found
   })
@@ -138,10 +138,14 @@ describe('people', () => {
 
     expect(within(await card(ours)).getByText(m.scope_shared())).toBeTruthy()
     expect(within(await card(anna)).queryByText(m.scope_shared())).toBeNull()
-    await user.click(screen.getByRole('button', { name: m.scope_shared() }))
+    expect(libraryFilter(m.library_both())).toBeNull()
+    void router.navigate({ to: '/people', search: { scope: 'shared' } })
     await waitFor(() => expect(screen.queryByText('Anna')).toBeNull())
     expect(router.state.location.search).toEqual({ scope: 'shared' })
     expect(within(await card(ours)).queryByText(m.scope_shared())).toBeNull()
+    await chooseLibrary(user, m.library_shared(), m.library_both())
+    expect(await screen.findByText('Anna')).toBeTruthy()
+    await waitFor(() => expect(libraryFilter(m.library_both())).toBeNull())
   })
 
   it('names somebody, and takes the name back', async () => {

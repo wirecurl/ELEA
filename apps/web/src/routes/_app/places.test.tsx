@@ -5,7 +5,7 @@ import type { PlaceSummary } from '@/lib/api/schema.gen'
 import { formatCoordinates, formatMonth, formatPlace, formatPlaceArea } from '@/lib/format'
 import { m } from '@/paraglide/messages'
 import { json, mockApi } from '@/test/api'
-import { me, renderApp, shellApi } from '@/test/app'
+import { chooseLibrary, libraryFilter, me, renderApp, shellApi } from '@/test/app'
 import { bucket, detail, entry, personal, shared, withLayoutWidth } from '@/test/timeline'
 
 let restoreWidth: () => void
@@ -88,7 +88,7 @@ describe('places as a grid', () => {
     expect(screen.getByRole('link', { name: 'CC BY 4.0' }).getAttribute('href')).toBe(
       'https://creativecommons.org/licenses/by/4.0/',
     )
-    expect(screen.queryByRole('group', { name: m.scope_label() })).toBeNull()
+    expect(libraryFilter(m.library_both())).toBeNull()
   })
 
   it('says when no photo knows where it was taken yet', async () => {
@@ -133,16 +133,13 @@ describe('places as a grid', () => {
       [`GET /api/timeline/buckets?scope=personal&place=${basel.place.id}`]: () => json(200, []),
       'GET /api/places?scope=personal': () => json(200, []),
     })
-    const { router, user } = renderApp('/places')
+    const { router, user } = renderApp('/places?scope=shared')
 
-    await user.click(await screen.findByRole('button', { name: m.scope_shared() }))
-    await waitFor(() => expect(screen.queryByText('Munich')).toBeNull())
-    expect(router.state.location.search).toEqual({ scope: 'shared' })
     await user.click(within(await card('Basel')).getByRole('link'))
 
     expect(await screen.findByText(m.place_empty_title())).toBeTruthy()
     expect(router.state.location.search).toEqual({ scope: 'shared' })
-    await user.click(screen.getByRole('button', { name: m.scope_personal() }))
+    await chooseLibrary(user, m.library_shared(), m.library_personal())
     await waitFor(() => expect(router.state.location.search).toEqual({ scope: 'personal' }))
     expect(router.state.location.pathname).toBe(`/places/${basel.place.id}`)
     expect(calls.map((call) => call.path)).toContain(`/api/timeline/buckets?scope=personal&place=${basel.place.id}`)
@@ -182,7 +179,6 @@ describe('places on a map', () => {
     within(await map())
       .getAllByRole('button')
       .map((button) => button.getAttribute('aria-label'))
-  const layouts = () => screen.getByRole('group', { name: m.places_layout_label() })
 
   it('opens on a map of the places, credited, and remembers the grid once chosen', async () => {
     placesApi()
@@ -191,18 +187,15 @@ describe('places on a map', () => {
     await waitFor(async () => expect((await markers()).join(' ')).toMatch(/Basel.*Munich|Munich.*Basel/))
     expect((await markers()).join(' ')).toContain('Zürich')
     expect(screen.getByRole('button', { name: /^© OpenStreetMap/ })).toBeTruthy()
-    expect(within(layouts()).getByRole('button', { name: m.places_layout_map() }).getAttribute('aria-pressed')).toBe(
-      'true',
-    )
 
-    await user.click(within(layouts()).getByRole('button', { name: m.places_layout_grid() }))
+    await user.click(screen.getByRole('button', { name: m.places_show_grid() }))
     expect(await screen.findByRole('region', { name: 'Switzerland' })).toBeTruthy()
     expect(screen.queryByRole('region', { name: m.places_map_label() })).toBeNull()
     cleanup()
 
     renderApp('/places')
     expect(await screen.findByRole('region', { name: 'Switzerland' })).toBeTruthy()
-    await user.click(within(layouts()).getByRole('button', { name: m.places_layout_map() }))
+    await user.click(screen.getByRole('button', { name: m.places_show_map() }))
     expect(await map()).toBeTruthy()
     expect(localStorage.getItem('elea-places-layout')).toBeNull()
   })
@@ -273,7 +266,7 @@ describe('places on a map', () => {
     renderApp('/places')
 
     expect(await screen.findByText(m.places_empty_title())).toBeTruthy()
-    expect(screen.queryByRole('group', { name: m.places_layout_label() })).toBeNull()
+    expect(screen.queryByRole('button', { name: m.places_show_grid() })).toBeNull()
     expect(screen.queryByRole('region', { name: m.places_map_label() })).toBeNull()
   })
 })

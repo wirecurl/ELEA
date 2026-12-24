@@ -91,7 +91,7 @@ describe('the view of the map in the address', () => {
 
     expect(search).toEqual({ scope: 'personal', lat: 47.12346, lng: 7.98765, zoom: 5 })
     expect(viewOf(search)).toEqual({ lat: 47.12346, lng: 7.98765, zoom: 5 })
-    expect(placesSearchOf('all', undefined)).toEqual({})
+    expect(placesSearchOf('all', undefined)).toEqual({ scope: 'all' })
     expect(viewOf({ lat: 1, zoom: 2 })).toBeUndefined()
   })
 
@@ -99,7 +99,7 @@ describe('the view of the map in the address', () => {
     rememberMapView('shared', { lat: 1, lng: 2, zoom: 3 })
 
     expect(backToPlaces('shared')).toEqual({ scope: 'shared', lat: 1, lng: 2, zoom: 3 })
-    expect(backToPlaces('all')).toEqual({})
+    expect(backToPlaces('all')).toEqual({ scope: 'all' })
     rememberMapView('shared', undefined)
     expect(backToPlaces('shared')).toEqual({ scope: 'shared' })
   })
