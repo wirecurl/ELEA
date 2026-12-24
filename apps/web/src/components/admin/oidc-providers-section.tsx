@@ -1,10 +1,11 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { CheckIcon, CopyIcon, InfoIcon, KeyRoundIcon, PencilIcon, PlusIcon, Trash2Icon } from 'lucide-react'
-import { useId, useState } from 'react'
+import { InfoIcon, KeyRoundIcon, PencilIcon, PlusIcon, Trash2Icon } from 'lucide-react'
+import { useState } from 'react'
 import { toast } from 'sonner'
 
 import { OidcProviderDialog } from '@/components/admin/oidc-provider-dialog'
 import { ConfirmDialog } from '@/components/confirm-dialog'
+import { CopyField } from '@/components/copy-field'
 import { EntryContextMenu, EntryMenu } from '@/components/entry-menus'
 import { LoadError } from '@/components/load-error'
 import { Section } from '@/components/section'
@@ -12,8 +13,6 @@ import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Empty, EmptyHeader, EmptyTitle } from '@/components/ui/empty'
-import { Field, FieldDescription, FieldLabel } from '@/components/ui/field'
-import { Input } from '@/components/ui/input'
 import { Item, ItemActions, ItemContent, ItemDescription, ItemGroup, ItemMedia, ItemTitle } from '@/components/ui/item'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Switch } from '@/components/ui/switch'
@@ -90,7 +89,12 @@ export function OidcProvidersSection() {
               <AlertDescription>{m.oidc_public_url_missing()}</AlertDescription>
             </Alert>
           ) : (
-            <RedirectUri uri={redirectUri} />
+            <CopyField
+              label={m.oidc_redirect_uri()}
+              value={redirectUri}
+              hint={m.oidc_redirect_uri_hint()}
+              failed={m.oidc_copy_failed()}
+            />
           )}
           {providers.data.providers.length === 0 ? (
             <Empty className="border border-dashed p-6">
@@ -145,38 +149,6 @@ export function OidcProvidersSection() {
         }
       />
     </Section>
-  )
-}
-
-/** The address to enter at the provider, which sends people back there after signing in. */
-function RedirectUri({ uri }: { uri: string }) {
-  const id = useId()
-  const [copied, setCopied] = useState(false)
-
-  const copy = () =>
-    navigator.clipboard.writeText(uri).then(
-      () => setCopied(true),
-      () => toast.error(m.oidc_copy_failed()),
-    )
-
-  return (
-    <Field>
-      <FieldLabel htmlFor={id}>{m.oidc_redirect_uri()}</FieldLabel>
-      <div className="flex gap-2">
-        <Input
-          id={id}
-          value={uri}
-          readOnly
-          aria-describedby={`${id}-description`}
-          onFocus={(event) => event.target.select()}
-        />
-        <Button variant="secondary" onClick={() => void copy()}>
-          {copied ? <CheckIcon data-icon="inline-start" /> : <CopyIcon data-icon="inline-start" />}
-          {copied ? m.oidc_copied() : m.oidc_copy()}
-        </Button>
-      </div>
-      <FieldDescription id={`${id}-description`}>{m.oidc_redirect_uri_hint()}</FieldDescription>
-    </Field>
   )
 }
 

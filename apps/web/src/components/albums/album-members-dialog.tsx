@@ -1,10 +1,12 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { XIcon } from 'lucide-react'
 import { type FormEvent, useId, useState } from 'react'
 import { toast } from 'sonner'
 
 import { SmartSharingAlert } from '@/components/albums/smart-sharing-alert'
 import { useSharingBlocked } from '@/components/albums/use-sharing-blocked'
 import { type Confirmation, ConfirmDialog } from '@/components/confirm-dialog'
+import { IconButton } from '@/components/icon-button'
 import { LoadError } from '@/components/load-error'
 import { Button } from '@/components/ui/button'
 import {
@@ -167,14 +169,12 @@ function Manage({ album, sharing }: { album: Album; sharing: AlbumSharing }) {
                       onChange={(role) => change.mutate(() => putAlbumMember(album.id, userId, { role }))}
                     />
                   )}
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    aria-label={m.sharing_remove_label({ name })}
+                  <IconButton
+                    label={m.sharing_remove_label({ name })}
                     onClick={() => setRemoving({ open: true, member })}
                   >
-                    {m.sharing_remove()}
-                  </Button>
+                    <XIcon />
+                  </IconButton>
                 </ItemActions>
               </Item>
             )

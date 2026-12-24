@@ -1,4 +1,5 @@
 import { screen, waitFor, within } from '@testing-library/react'
+import type { UserEvent } from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { dateOfDay, expiryOf, localDay } from '@/lib/album-links'
@@ -70,6 +71,18 @@ async function openLinks() {
   return { ...rendered, dialog: await screen.findByRole('dialog') }
 }
 
+/** Asks for a new link by the plus, which comes before the button of an empty list. */
+const askNew = async (user: UserEvent, dialog: HTMLElement) => {
+  const [plus] = await within(dialog).findAllByRole('button', { name: m.link_new() })
+  await user.click(plus ?? dialog)
+}
+
+/** Does what the menu of a link offers. */
+const choose = async (user: UserEvent, dialog: HTMLElement, link: string, entry: string) => {
+  await user.click(await within(dialog).findByRole('button', { name: m.link_actions({ link }) }))
+  await user.click(await screen.findByRole('menuitem', { name: entry }))
+}
+
 describe('album links', () => {
   it('lists the links with what they allow', async () => {
     linksApi(() => [grandma, open])
@@ -131,7 +144,7 @@ describe('album links', () => {
     const now = new Date()
     const suggested = localDay(new Date(now.getFullYear(), now.getMonth(), now.getDate() + 30))
     const make = async (change?: () => Promise<void>) => {
-      await user.click(await within(dialog).findByRole('button', { name: m.link_new() }))
+      await askNew(user, dialog)
       await change?.()
       await user.click(within(dialog).getByRole('button', { name: m.link_create() }))
       await user.click(await within(dialog).findByRole('button', { name: m.invitation_done() }))
@@ -163,7 +176,7 @@ describe('album links', () => {
     const { user, dialog } = await openLinks()
     expect(await within(dialog).findByText(m.links_empty())).toBeTruthy()
 
-    await user.click(within(dialog).getByRole('button', { name: m.link_new() }))
+    await askNew(user, dialog)
     await user.click(within(dialog).getByRole('switch', { name: m.link_expires_toggle() }))
     await user.click(within(dialog).getByRole('switch', { name: m.link_password_toggle() }))
     await user.type(within(dialog).getByLabelText(m.link_password()), 'short')
@@ -188,7 +201,7 @@ describe('album links', () => {
         },
       },
     ])
-    await user.click(within(dialog).getByRole('button', { name: m.invitation_copy() }))
+    await user.click(within(dialog).getByRole('button', { name: m.ui_copy() }))
     expect(await navigator.clipboard.readText()).toBe(`${window.location.origin}/s/${TOKEN}`)
 
     await user.click(within(dialog).getByRole('button', { name: m.invitation_done() }))
@@ -201,7 +214,7 @@ describe('album links', () => {
       [`POST ${LINKS}`]: () => json(201, { link: open, token: TOKEN, url: `https://photos.example/s/${TOKEN}` }),
     })
     const { user, dialog } = await openLinks()
-    await user.click(await within(dialog).findByRole('button', { name: m.link_new() }))
+    await askNew(user, dialog)
     await user.click(within(dialog).getByRole('button', { name: m.link_create() }))
     expect(await within(dialog).findByLabelText(m.link_url())).toHaveProperty(
       'value',
@@ -209,10 +222,29 @@ describe('album links', () => {
     )
   })
 
+  it('leads from an empty list to the first link, and from a full one only by the plus', async () => {
+    let links: AlbumLink[] = []
+    linksApi(() => links, {
+      [`POST ${LINKS}`]: () => {
+        links = [grandma]
+        return json(201, { link: grandma, token: TOKEN, url: null })
+      },
+    })
+    const { user, dialog } = await openLinks()
+    await within(dialog).findByText(m.links_empty())
+    const [plus, first] = within(dialog).getAllByRole('button', { name: m.link_new() })
+    expect([plus?.textContent, first?.textContent]).toEqual(['', m.link_new()])
+    await user.click(first ?? dialog)
+    await user.click(within(dialog).getByRole('button', { name: m.link_create() }))
+    await user.click(await within(dialog).findByRole('button', { name: m.invitation_done() }))
+    await within(dialog).findByText('Grandma')
+    expect(within(dialog).getByRole('button', { name: m.link_new() }).textContent).toBe('')
+  })
+
   it('keeps the form with the reason when the server refuses it', async () => {
     linksApi(() => [], { [`POST ${LINKS}`]: () => apiError(400, 'invalid_link_expiry') })
     const { user, dialog } = await openLinks()
-    await user.click(await within(dialog).findByRole('button', { name: m.link_new() }))
+    await askNew(user, dialog)
     await user.click(within(dialog).getByRole('button', { name: m.link_create() }))
     expect(await within(dialog).findByText(m.error_invalid_link_expiry())).toBeTruthy()
     expect(within(dialog).getByRole('button', { name: m.link_create() })).toBeTruthy()
@@ -224,13 +256,13 @@ describe('album links', () => {
     })
     const { user, dialog } = await openLinks()
 
-    await user.click(await within(dialog).findByRole('button', { name: m.link_edit_label({ link: 'Grandma' }) }))
+    await choose(user, dialog, 'Grandma', m.link_edit())
     expect(within(dialog).getByLabelText(m.link_password())).toHaveProperty('value', '')
     await user.click(within(dialog).getByRole('switch', { name: m.link_downloads_toggle() }))
     await user.click(within(dialog).getByRole('button', { name: m.ui_save() }))
     expect(await screen.findByText(m.link_saved())).toBeTruthy()
 
-    await user.click(await within(dialog).findByRole('button', { name: m.link_edit_label({ link: 'Grandma' }) }))
+    await choose(user, dialog, 'Grandma', m.link_edit())
     await user.click(within(dialog).getByLabelText(m.link_expiry()))
     const shown = (await screen.findByRole('grid')).getAttribute('aria-label')
     const saved = dateOfDay(localDay(new Date(grandma.expiresAt ?? '')))
@@ -257,7 +289,7 @@ describe('album links', () => {
     const expired = { ...grandma, expiresAt: new Date(now.getFullYear(), now.getMonth() - 1, 15).toISOString() }
     const calls = linksApi(() => [expired], { [`PATCH ${LINKS}/${grandma.id}`]: () => json(200, expired) })
     const { user, dialog } = await openLinks()
-    await user.click(await within(dialog).findByRole('button', { name: m.link_edit_label({ link: 'Grandma' }) }))
+    await choose(user, dialog, 'Grandma', m.link_edit())
     expect(within(dialog).getByText(m.link_expiry_over())).toBeTruthy()
 
     await user.click(within(dialog).getByLabelText(m.link_expiry()))
@@ -279,7 +311,7 @@ describe('album links', () => {
       },
     })
     const { user, dialog } = await openLinks()
-    await user.click(await within(dialog).findByRole('button', { name: m.link_edit_label({ link: 'Grandma' }) }))
+    await choose(user, dialog, 'Grandma', m.link_edit())
     await user.type(within(dialog).getByLabelText(m.link_label()), ' and Ben')
     await user.type(within(dialog).getByLabelText(m.link_password()), 'another secret')
     await user.click(within(dialog).getByRole('button', { name: m.ui_save() }))
@@ -290,7 +322,7 @@ describe('album links', () => {
 
     await user.click(within(dialog).getByRole('button', { name: m.link_back() }))
     await waitFor(() => expect(within(dialog).getAllByRole('listitem')).toHaveLength(1))
-    await user.click(within(dialog).getByRole('button', { name: m.link_new() }))
+    await askNew(user, dialog)
     expect(within(dialog).queryByText(m.link_gone())).toBeNull()
   })
 
@@ -323,14 +355,14 @@ describe('album links', () => {
     })
     const { user, dialog } = await openLinks()
 
-    await user.click(await within(dialog).findByRole('button', { name: m.link_revoke_label({ link: 'Grandma' }) }))
+    await choose(user, dialog, 'Grandma', m.link_revoke())
     const confirm = await screen.findByRole('alertdialog')
     await user.click(within(confirm).getByRole('button', { name: m.link_revoke() }))
     expect(await screen.findByText(m.link_revoked())).toBeTruthy()
     await waitFor(() => expect(within(dialog).queryByText('Grandma')).toBeNull())
 
     const unnamed = m.link_unnamed({ date: formatDate(open.createdAt) })
-    await user.click(within(dialog).getByRole('button', { name: m.link_revoke_label({ link: unnamed }) }))
+    await choose(user, dialog, unnamed, m.link_revoke())
     await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: m.link_revoke() }))
     expect(await screen.findByText(m.link_gone())).toBeTruthy()
     expect(callsTo(calls, 'DELETE').map((call) => call.path)).toEqual([`${LINKS}/${grandma.id}`, `${LINKS}/${open.id}`])
@@ -356,7 +388,7 @@ describe('album links', () => {
     expect(within(only).getByText(m.link_only_adds())).toBeTruthy()
     expect(within(dialog).queryByText(m.guests_disabled())).toBeNull()
 
-    await user.click(within(dialog).getByRole('button', { name: m.link_new() }))
+    await askNew(user, dialog)
     expect(within(dialog).getByRole('radio', { name: m.link_access_view() }).getAttribute('aria-checked')).toBe('true')
     await user.click(within(dialog).getByRole('switch', { name: m.link_downloads_toggle() }))
     await user.click(within(dialog).getByRole('radio', { name: m.link_access_add() }))
@@ -380,7 +412,7 @@ describe('album links', () => {
     const { user, dialog } = await openLinks()
     await within(dialog).findAllByRole('listitem')
     // The form says it, so by then the answer about guests is there.
-    await user.click(within(dialog).getByRole('button', { name: m.link_new() }))
+    await askNew(user, dialog)
     expect(await within(dialog).findByText(m.guests_disabled())).toBeTruthy()
     await user.click(within(dialog).getByRole('button', { name: m.link_back() }))
     await within(dialog).findAllByRole('listitem')
@@ -390,7 +422,7 @@ describe('album links', () => {
   it('says who can allow it while the server takes nothing from guests', async () => {
     linksApi(() => [])
     const { user, dialog } = await openLinks()
-    await user.click(await within(dialog).findByRole('button', { name: m.link_new() }))
+    await askNew(user, dialog)
 
     expect(await within(dialog).findByText(m.guests_disabled())).toBeTruthy()
     expect(within(dialog).getByRole('radio', { name: m.link_access_both() }).getAttribute('aria-disabled')).toBe('true')
@@ -403,7 +435,7 @@ describe('album links', () => {
       'GET /api/admin/guest-uploads': () => json(200, { enabled: false }),
     })
     const { router, user, dialog } = await openLinks()
-    await user.click(await within(dialog).findByRole('button', { name: /Edit/ }))
+    await choose(user, dialog, m.link_unnamed({ date: formatDate(open.createdAt) }), m.link_edit())
     const both = await within(dialog).findByRole('radio', { name: m.link_access_both() })
     expect(both.getAttribute('aria-checked')).toBe('true')
     expect(both.getAttribute('aria-disabled')).not.toBe('true')
@@ -420,7 +452,7 @@ describe('album links', () => {
       [`GET /api/albums/${album.id}/criteria`]: () => apiError(404, 'album_not_found'),
     })
     const { user, dialog } = await openLinks()
-    await user.click(await within(dialog).findByRole('button', { name: m.link_new() }))
+    await askNew(user, dialog)
     expect(within(dialog).getByRole('switch', { name: m.link_downloads_toggle() })).toBeTruthy()
     expect(within(dialog).queryByRole('radio')).toBeNull()
   })

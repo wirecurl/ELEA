@@ -1,8 +1,8 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { CheckIcon, CircleAlertIcon, CopyIcon, InfoIcon } from 'lucide-react'
+import { CircleAlertIcon, InfoIcon } from 'lucide-react'
 import { type FormEvent, useId, useState } from 'react'
-import { toast } from 'sonner'
 
+import { CopyField } from '@/components/copy-field'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import {
@@ -23,7 +23,6 @@ import {
   FieldLegend,
   FieldSet,
 } from '@/components/ui/field'
-import { Input } from '@/components/ui/input'
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Spinner } from '@/components/ui/spinner'
@@ -160,15 +159,6 @@ function InvitationForm({
 }
 
 function CreatedLink({ invitation }: { invitation: InvitationCreated }) {
-  const id = useId()
-  const [copied, setCopied] = useState(false)
-
-  const copy = () =>
-    navigator.clipboard.writeText(invitation.url).then(
-      () => setCopied(true),
-      () => toast.error(m.invitation_copy_failed()),
-    )
-
   return (
     <>
       <DialogHeader>
@@ -180,16 +170,7 @@ function CreatedLink({ invitation }: { invitation: InvitationCreated }) {
           {m.invitation_created_once({ expires: formatDateTime(invitation.expiresAt) })}
         </AlertDescription>
       </Alert>
-      <Field>
-        <FieldLabel htmlFor={id}>{m.invitation_link()}</FieldLabel>
-        <div className="flex gap-2">
-          <Input id={id} value={invitation.url} readOnly onFocus={(event) => event.target.select()} />
-          <Button variant="secondary" onClick={() => void copy()}>
-            {copied ? <CheckIcon data-icon="inline-start" /> : <CopyIcon data-icon="inline-start" />}
-            {copied ? m.invitation_copied() : m.invitation_copy()}
-          </Button>
-        </div>
-      </Field>
+      <CopyField label={m.invitation_link()} value={invitation.url} failed={m.invitation_copy_failed()} />
       <DialogFooter>
         <DialogClose render={<Button />}>{m.invitation_done()}</DialogClose>
       </DialogFooter>

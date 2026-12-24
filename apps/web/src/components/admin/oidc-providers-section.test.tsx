@@ -58,8 +58,8 @@ describe('sign-in providers', () => {
     const uri = screen.getByLabelText<HTMLInputElement>(m.oidc_redirect_uri())
     expect(uri.value).toBe(REDIRECT_URI)
 
-    await user.click(screen.getByRole('button', { name: m.oidc_copy() }))
-    expect(await screen.findByRole('button', { name: m.oidc_copied() })).toBeTruthy()
+    await user.click(screen.getByRole('button', { name: m.ui_copy() }))
+    expect(await screen.findByRole('button', { name: m.ui_copied() })).toBeTruthy()
     expect(await navigator.clipboard.readText()).toBe(REDIRECT_URI)
   })
 

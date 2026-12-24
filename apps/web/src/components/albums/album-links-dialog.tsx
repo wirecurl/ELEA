@@ -1,15 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import {
-  CheckIcon,
-  CircleAlertIcon,
-  ClockAlertIcon,
-  CopyIcon,
-  InfoIcon,
-  LinkIcon,
-  PencilIcon,
-  PlusIcon,
-  UnlinkIcon,
-} from 'lucide-react'
+import { cn } from 'cn'
+import { CircleAlertIcon, ClockAlertIcon, InfoIcon, LinkIcon, PencilIcon, PlusIcon, UnlinkIcon } from 'lucide-react'
 import { type FormEvent, type ReactNode, useId, useState } from 'react'
 import { toast } from 'sonner'
 
@@ -18,7 +9,9 @@ import { SmartSharingAlert } from '@/components/albums/smart-sharing-alert'
 import { useSharingBlocked } from '@/components/albums/use-sharing-blocked'
 import { ConfirmDialog } from '@/components/confirm-dialog'
 import { DatePicker } from '@/components/date-picker'
-import { EntryContextMenu } from '@/components/entry-menus'
+import { CopyField } from '@/components/copy-field'
+import { EntryContextMenu, EntryMenu } from '@/components/entry-menus'
+import { IconButton } from '@/components/icon-button'
 import { LoadError } from '@/components/load-error'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
@@ -32,7 +25,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
-import { Empty, EmptyHeader, EmptyTitle } from '@/components/ui/empty'
+import { Empty, EmptyContent, EmptyHeader, EmptyTitle } from '@/components/ui/empty'
 import { Field, FieldContent, FieldDescription, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { Item, ItemActions, ItemContent, ItemDescription, ItemGroup, ItemMedia, ItemTitle } from '@/components/ui/item'
@@ -53,6 +46,7 @@ import { isApiError } from '@/lib/api/client'
 import { albumLinksQuery, createAlbumLink, revokeAlbumLink, updateAlbumLink } from '@/lib/api/endpoints'
 import { errorMessage } from '@/lib/api/errors'
 import type { Album, AlbumLink, AlbumLinkCreate, AlbumLinkCreated, AlbumLinkUpdate } from '@/lib/api/schema.gen'
+import type { EntryGroups } from '@/lib/entries'
 import { formatDate } from '@/lib/format'
 import { toastError } from '@/lib/toast-error'
 import { m } from '@/paraglide/messages'
@@ -199,6 +193,11 @@ function LinkList({
         <EmptyHeader>
           <EmptyTitle className="text-sm font-normal text-muted-foreground">{m.links_empty()}</EmptyTitle>
         </EmptyHeader>
+        {!blocked && (
+          <EmptyContent>
+            <Button onClick={onCreate}>{m.link_new()}</Button>
+          </EmptyContent>
+        )}
       </Empty>
     )
   } else {
@@ -211,19 +210,20 @@ function LinkList({
             setTarget(link)
             setConfirming(true)
           }
+          const groups: EntryGroups = [
+            [{ key: 'edit', label: m.link_edit(), icon: PencilIcon, run: () => onEdit(link) }],
+            [{ key: 'revoke', label: m.link_revoke(), icon: UnlinkIcon, destructive: true, run: revokeLink }],
+          ]
           return (
             <EntryContextMenu
               key={link.id}
-              groups={[
-                [{ key: 'edit', label: m.link_edit(), icon: PencilIcon, run: () => onEdit(link) }],
-                [{ key: 'revoke', label: m.link_revoke(), icon: UnlinkIcon, destructive: true, run: revokeLink }],
-              ]}
-              render={<Item role="listitem" variant="outline" size="sm" className="flex-wrap" />}
+              groups={groups}
+              render={<Item role="listitem" variant="outline" size="sm" className="flex-nowrap" />}
             >
               <ItemMedia variant="icon">
                 <LinkIcon />
               </ItemMedia>
-              <ItemContent className="min-w-48">
+              <ItemContent className="min-w-0">
                 <ItemTitle className="w-full truncate">{name}</ItemTitle>
                 <ItemDescription className="line-clamp-none">
                   {m.link_created({ date: formatDate(link.createdAt) })} · {expiry(link, now)}
@@ -247,22 +247,7 @@ function LinkList({
                 )}
               </ItemContent>
               <ItemActions>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  aria-label={m.link_edit_label({ link: name })}
-                  onClick={() => onEdit(link)}
-                >
-                  {m.link_edit()}
-                </Button>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  aria-label={m.link_revoke_label({ link: name })}
-                  onClick={revokeLink}
-                >
-                  {m.link_revoke()}
-                </Button>
+                <EntryMenu label={m.link_actions({ link: name })} groups={groups} />
               </ItemActions>
             </EntryContextMenu>
           )
@@ -274,7 +259,12 @@ function LinkList({
   return (
     <>
       <DialogHeader>
-        <DialogTitle>{m.links_title({ album: album.name })}</DialogTitle>
+        <DialogTitle className={cn(!blocked && 'pe-18')}>{m.links_title({ album: album.name })}</DialogTitle>
+        {!blocked && (
+          <IconButton size="icon-sm" label={m.link_new()} className="absolute top-4 right-14" onClick={onCreate}>
+            <PlusIcon />
+          </IconButton>
+        )}
         <DialogDescription>
           {m.links_description()} {m.links_edited()} {album.memberCount > 0 && !album.smart && m.links_shared()}
         </DialogDescription>
@@ -284,12 +274,6 @@ function LinkList({
       {content}
       <DialogFooter>
         <DialogClose render={<Button variant="outline" />}>{m.ui_close()}</DialogClose>
-        {!blocked && (
-          <Button onClick={onCreate}>
-            <PlusIcon data-icon="inline-start" />
-            {m.link_new()}
-          </Button>
-        )}
       </DialogFooter>
       <ConfirmDialog
         open={confirming}
@@ -528,15 +512,7 @@ function ExpiryPicker({
 }
 
 function CreatedLink({ created, onDone }: { created: AlbumLinkCreated; onDone: () => void }) {
-  const id = useId()
-  const [copied, setCopied] = useState(false)
   const url = linkUrl(created.token, created.url)
-
-  const copy = () =>
-    navigator.clipboard.writeText(url).then(
-      () => setCopied(true),
-      () => toast.error(m.invitation_copy_failed()),
-    )
 
   return (
     <>
@@ -547,16 +523,7 @@ function CreatedLink({ created, onDone }: { created: AlbumLinkCreated; onDone: (
         <InfoIcon />
         <AlertDescription>{m.link_created_once()}</AlertDescription>
       </Alert>
-      <Field>
-        <FieldLabel htmlFor={id}>{m.link_url()}</FieldLabel>
-        <div className="flex gap-2">
-          <Input id={id} value={url} readOnly onFocus={(event) => event.target.select()} />
-          <Button variant="secondary" onClick={() => void copy()}>
-            {copied ? <CheckIcon data-icon="inline-start" /> : <CopyIcon data-icon="inline-start" />}
-            {copied ? m.invitation_copied() : m.invitation_copy()}
-          </Button>
-        </div>
-      </Field>
+      <CopyField label={m.link_url()} value={url} failed={m.invitation_copy_failed()} />
       <DialogFooter>
         <Button onClick={onDone}>{m.invitation_done()}</Button>
       </DialogFooter>

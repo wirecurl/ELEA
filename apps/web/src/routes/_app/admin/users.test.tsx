@@ -270,8 +270,8 @@ describe('invitations', () => {
     ).toBeTruthy()
     expect(rendered.calls.find((call) => call.method === 'POST')?.body).toEqual({ admin: false, expiresInHours: 168 })
 
-    await rendered.user.click(within(dialog).getByRole('button', { name: m.invitation_copy() }))
-    expect(await within(dialog).findByRole('button', { name: m.invitation_copied() })).toBeTruthy()
+    await rendered.user.click(within(dialog).getByRole('button', { name: m.ui_copy() }))
+    expect(await within(dialog).findByRole('button', { name: m.ui_copied() })).toBeTruthy()
     expect(await navigator.clipboard.readText()).toBe(created.url)
 
     await rendered.user.click(within(dialog).getByRole('button', { name: m.invitation_done() }))
@@ -316,10 +316,10 @@ describe('invitations', () => {
     await rendered.user.click(screen.getByRole('button', { name: m.invitations_create() }))
     const dialog = await screen.findByRole('dialog')
     await rendered.user.click(within(dialog).getByRole('button', { name: m.invitation_new_submit() }))
-    await rendered.user.click(await within(dialog).findByRole('button', { name: m.invitation_copy() }))
+    await rendered.user.click(await within(dialog).findByRole('button', { name: m.ui_copy() }))
 
     expect(await screen.findByText(m.invitation_copy_failed())).toBeTruthy()
-    expect(within(dialog).queryByRole('button', { name: m.invitation_copied() })).toBeNull()
+    expect(within(dialog).queryByRole('button', { name: m.ui_copied() })).toBeNull()
   })
 
   it('withdraws an invitation after asking', async () => {
