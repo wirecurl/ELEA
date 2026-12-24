@@ -2,8 +2,9 @@
 
 use elea_editing::{Edits, Picture, Settings};
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
+use uuid::Uuid;
 
-use super::{Store, fnv1a, insert_change, lock, rendition_version};
+use super::{Store, fnv1a, insert_change, lock, rendition_version, replay};
 use crate::changes::{Change, EditChange, EditRequest, EditUndo, EditedPhoto, Json, read_edit};
 use crate::error::{Error, Result};
 
@@ -149,7 +150,7 @@ impl Store {
             }
             let Some(request) = request else { continue };
             has_photos = true;
-            let command = uuid::Uuid::now_v7();
+            let command = Uuid::now_v7();
             let change = EditChange { request, photos: after.clone() };
             insert_change(&transaction, &Change::Edit(change), Some(command))?;
             if before != after {
@@ -180,6 +181,31 @@ impl Store {
         }
         transaction.commit()?;
         Ok(())
+    }
+
+    /// Takes the photos in `gone` out of a queued edit of several and shows them as the server has them. False when it
+    /// names none of them or nothing else; then it stays as it is.
+    pub fn leave_out(&self, id: i64, gone: &[Uuid]) -> Result<bool> {
+        let mut connection = lock(&self.writer);
+        let transaction = connection.transaction()?;
+        let queued =
+            transaction.query_row("SELECT change FROM changes WHERE id = ?1", [id], |row| row.get(0)).optional()?;
+        let Some(Change::Edit(EditChange { request, photos })) = queued else { return Ok(false) };
+        if matches!(request, EditRequest::Undo { .. }) {
+            return Ok(false);
+        }
+        let named = photos.len();
+        let is_gone = |photo: &EditedPhoto| Uuid::parse_str(&photo.id).is_ok_and(|id| gone.contains(&id));
+        let left: Vec<_> = photos.into_iter().filter(|photo| !is_gone(photo)).collect();
+        if left.is_empty() || left.len() == named {
+            return Ok(false);
+        }
+        let change = Change::Edit(EditChange { request, photos: left });
+        transaction.execute("UPDATE changes SET change = ?2 WHERE id = ?1", params![id, change])?;
+        show_as_on_the_server(&transaction)?;
+        replay(&transaction)?;
+        transaction.commit()?;
+        Ok(true)
     }
 }
 
@@ -238,7 +264,6 @@ mod tests {
     use elea_editing::EditorStep;
     use elea_protocol::{CropArea, FacePlace, PhotoEdit};
     use serde_json::{Value, json};
-    use uuid::Uuid;
 
     use super::*;
     use crate::model::{AssetRow, LibraryFilter, Scope, flags};
@@ -444,6 +469,37 @@ mod tests {
         assert_eq!(album.row(), before);
         album.home.refuse();
         assert_eq!((album.row(), album.home.store.pending_changes().expect("pending")), (before, 0));
+    }
+
+    #[test]
+    fn a_photo_left_out_shows_as_on_the_server_and_the_others_keep_their_edit_and_its_undo() {
+        let album = Album::new();
+        let (gone, gone_key) = album.home.add(false, album.home.anna);
+        let turned = |edit: Option<&Settings>| (Settings::turned_by(edit, 1), EditRequest::Turn { quarters: 1 });
+        let undo = album.home.store.enqueue_edits(&[album.key, gone_key], 1000, turned).expect("turn");
+        let picture = |key| album.home.store.photo_source(key).expect("source").expect("the photo").edits.picture();
+        let (id, _) = album.home.store.next_change().expect("next").expect("queued");
+        let command = album.home.store.command_id(id).expect("command");
+        assert!(!album.home.store.leave_out(id, &[]).expect("none"));
+        assert!(!album.home.store.leave_out(id, &[Uuid::now_v7()]).expect("another"));
+        assert!(!album.home.store.leave_out(id, &[gone, album.home.id(album.key)]).expect("all"));
+        assert_eq!((picture(album.key), picture(gone_key)), (Picture::Turned(1), Picture::Turned(1)));
+
+        assert!(album.home.store.leave_out(id, &[gone]).expect("one"));
+        assert_eq!((picture(album.key), picture(gone_key)), (Picture::Turned(1), Picture::Drawn));
+        let (same, change) = album.home.store.next_change().expect("next").expect("queued");
+        let Change::Edit(EditChange { photos, .. }) = change else { panic!("an edit") };
+        assert_eq!((same, photos.len()), (id, 1));
+        assert_eq!(album.home.store.command_id(id).expect("command"), command, "its undo names it");
+        assert!(!album.home.store.leave_out(id, &[gone]).expect("again"));
+
+        album.home.store.undo_edits(undo).expect("undo");
+        assert_eq!((picture(album.key), picture(gone_key)), (Picture::Drawn, Picture::Drawn));
+        let undone = album.home.send();
+        assert_eq!(undone, id);
+        let (last, _) = album.home.store.next_change().expect("next").expect("queued");
+        assert!(!album.home.store.leave_out(last, &[album.home.id(album.key)]).expect("an undo names no photos"));
+        assert!(!album.home.store.leave_out(4711, &[gone]).expect("no change"));
     }
 
     #[test]

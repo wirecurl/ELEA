@@ -15,7 +15,8 @@ class EventSink
 {
 public:
     virtual ~EventSink() = default;
-    virtual void deliver(EventKind kind, ErrorKind error, rust::Str message) const = 0;
+    // count is meaningful only for LeftOut.
+    virtual void deliver(EventKind kind, ErrorKind error, rust::Str message, std::uint32_t count) const = 0;
 };
 
 } // namespace elea::bridge

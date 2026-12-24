@@ -883,6 +883,8 @@ mod ffi {
         AccountChanged,
         QueueChanged,
         ChangeFailed,
+        /// Photos that others got an edit without.
+        LeftOut,
         NoticesChanged,
         /// The invitations into the shared library or the rules for sharing.
         SharingChanged,
@@ -893,7 +895,8 @@ mod ffi {
         include!("bridge/events.h");
 
         type EventSink;
-        fn deliver(self: &EventSink, kind: EventKind, error: ErrorKind, message: &str);
+        /// `count` is meaningful only for `LeftOut`.
+        fn deliver(self: &EventSink, kind: EventKind, error: ErrorKind, message: &str, count: u32);
 
         include!("bridge/browser.h");
 
@@ -1265,11 +1268,13 @@ fn open_library(data: &str, cache: &str, sink: cxx::UniquePtr<ffi::EventSink>) -
             elea_library::Event::ChangeFailed(kind, message) => {
                 (ffi::EventKind::ChangeFailed, error_kind(*kind), message.as_str())
             }
+            elea_library::Event::LeftOut(_) => (ffi::EventKind::LeftOut, ffi::ErrorKind::None, ""),
             elea_library::Event::NoticesChanged => (ffi::EventKind::NoticesChanged, ffi::ErrorKind::None, ""),
             elea_library::Event::SharingChanged => (ffi::EventKind::SharingChanged, ffi::ErrorKind::None, ""),
             elea_library::Event::PresetsChanged => (ffi::EventKind::PresetsChanged, ffi::ErrorKind::None, ""),
         };
-        sink.deliver(kind, error, message);
+        let count = if let elea_library::Event::LeftOut(count) = event { count } else { 0 };
+        sink.deliver(kind, error, message, u32::try_from(count).unwrap_or(u32::MAX));
     });
     let library = elea_library::Library::open(paths, Box::new(elea_library::SystemSecrets), events)?;
     Ok(Box::new(Library(library)))

@@ -35,6 +35,7 @@ pub(crate) mod code {
     pub const INVALID_CREDENTIALS: &str = "invalid_credentials";
     pub const TOO_MANY_ATTEMPTS: &str = "too_many_attempts";
     pub const RESYNC_REQUIRED: &str = "resync_required";
+    pub const ASSETS_NOT_FOUND: &str = "assets_not_found";
     pub const ASSET_TRASHED: &str = "asset_trashed";
     pub const ASSET_NOT_STACKED: &str = "asset_not_stacked";
     pub const DELETE_FORBIDDEN: &str = "delete_forbidden";
@@ -79,7 +80,13 @@ pub enum Error {
     #[error("the server signed this device out")]
     SignedOut,
     #[error("the server answered {status} {code}: {message}")]
-    Api { status: u16, code: String, message: String },
+    Api {
+        status: u16,
+        code: String,
+        message: String,
+        /// Those the error is about, when it is about some of the assets a request names.
+        asset_ids: Vec<Uuid>,
+    },
     #[error("unexpected response from the server: {0}")]
     Malformed(String),
     /// Found when signing in, such as for an address without its port.
@@ -104,6 +111,19 @@ impl Error {
         match self {
             Self::Api { code, .. } => Some(code),
             _ => None,
+        }
+    }
+
+    /// The assets that are gone or in the trash, when nothing but them kept the server from doing what it was asked.
+    #[must_use]
+    pub fn gone(&self) -> &[Uuid] {
+        match self {
+            Self::Api { code, asset_ids, .. }
+                if matches!(code.as_str(), code::ASSETS_NOT_FOUND | code::ASSET_TRASHED) =>
+            {
+                asset_ids
+            }
+            _ => &[],
         }
     }
 }
@@ -434,11 +454,11 @@ async fn check(response: Response) -> Result<Response> {
     if status == StatusCode::UNAUTHORIZED && body.as_ref().is_some_and(|body| body.error == "unauthenticated") {
         return Err(Error::SignedOut);
     }
-    let (code, message) = match body {
-        Some(body) => (body.error, body.message),
-        None => (String::new(), text.chars().take(200).collect()),
+    let (code, message, asset_ids) = match body {
+        Some(body) => (body.error, body.message, body.asset_ids),
+        None => (String::new(), text.chars().take(200).collect(), Vec::new()),
     };
-    Err(Error::Api { status: status.as_u16(), code, message })
+    Err(Error::Api { status: status.as_u16(), code, message, asset_ids })
 }
 
 /// The answer to a sign-in, the first request to an address, where any server may be.
@@ -521,7 +541,12 @@ mod tests {
 
     #[test]
     fn only_network_trouble_and_overload_are_worth_a_retry() {
-        let api = |status: u16, code: &str| Error::Api { status, code: code.to_owned(), message: String::new() };
+        let api = |status: u16, code: &str| Error::Api {
+            status,
+            code: code.to_owned(),
+            message: String::new(),
+            asset_ids: Vec::new(),
+        };
         assert!(api(503, "").is_transient());
         assert!(api(429, code::TOO_MANY_ATTEMPTS).is_transient());
         assert!(!api(409, code::ASSET_TRASHED).is_transient());

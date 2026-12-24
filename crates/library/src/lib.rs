@@ -23,6 +23,7 @@ mod stay;
 mod store;
 mod sync;
 
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::Duration;
@@ -104,6 +105,8 @@ pub enum Event {
     QueueChanged,
     /// The server rejected a change and the library undid it: why, and the details.
     ChangeFailed(ErrorKind, String),
+    /// The server took edits but for so many photos, which are gone or in the trash and show as it has them.
+    LeftOut(usize),
     /// The notices or their settings changed; see [`Library::notices`].
     NoticesChanged,
     /// The invitations into the shared library or the rules for sharing changed; see [`Library::household`]. Its
@@ -1185,6 +1188,12 @@ struct Sending {
     failures: u32,
     /// Whether a change got through since the queue was last empty.
     sent: bool,
+    /// The photos taken out of the change that is sent now.
+    leaving: Vec<Uuid>,
+    /// Those that others got an edit without.
+    left_out: HashSet<Uuid>,
+    /// Whose photos these are.
+    stay: Stay,
 }
 
 enum Next {
@@ -1196,13 +1205,25 @@ enum Next {
 
 impl Sending {
     fn wait(&mut self, inner: &Inner, error: &Error) -> Next {
+        self.tell_left_out(inner);
         self.failures = self.failures.saturating_add(1);
         hold_up(inner, Some((error.kind(), error.to_string())));
         Next::Later(MAX_RETRY_DELAY.min(Duration::from_secs(1 << self.failures.min(9))))
     }
+
+    /// Once for all the parts of a large change.
+    fn tell_left_out(&mut self, inner: &Inner) {
+        let photos = std::mem::take(&mut self.left_out);
+        if !photos.is_empty() {
+            inner.events.send(Event::LeftOut(photos.len()));
+        }
+    }
 }
 
 async fn send_next(inner: &Arc<Inner>, sending: &mut Sending) -> Next {
+    if sending.stay.has_ended() {
+        *sending = Sending { sent: sending.sent, ..Sending::default() };
+    }
     let (session, (id, change)) = match (inner.live_session(), inner.store.next_change()) {
         (_, Err(error)) => return sending.wait(inner, &error),
         (Some(session), Ok(Some(next))) => (session, next),
@@ -1211,12 +1232,14 @@ async fn send_next(inner: &Arc<Inner>, sending: &mut Sending) -> Next {
             if std::mem::take(&mut sending.sent) {
                 refresh(inner);
             }
+            sending.tell_left_out(inner);
             // Signed out while a change was held up, it no longer is.
             sending.failures = 0;
             hold_up(inner, None);
             return Next::Idle;
         }
     };
+    sending.stay = session.stay.clone();
     let sent = match &session.backend {
         Backend::Immich(client) => change.send(client).await,
         Backend::Elea(client) => match session.stay.keep(|| inner.store.command_id(id)) {
@@ -1230,19 +1253,31 @@ async fn send_next(inner: &Arc<Inner>, sending: &mut Sending) -> Next {
             Some(Err(error)) => return sending.wait(inner, &error),
         },
     };
+    let gone = match &sent {
+        Err(Error::Elea(error)) => error.gone(),
+        _ => &[],
+    };
     let settled = session.stay.keep(|| match &sent {
-        Ok(()) => inner.store.complete(id),
-        Err(error) if waits(error) => Ok(()),
-        Err(_) => inner.store.reject(id),
+        Ok(()) => inner.store.complete(id).map(|()| false),
+        Err(error) if waits(error) => Ok(false),
+        // Each time there are fewer photos, so this ends.
+        Err(_) if inner.store.leave_out(id, gone)? => Ok(true),
+        Err(_) => inner.store.reject(id).map(|()| false),
     });
-    match (settled, sent) {
+    match (settled, &sent) {
         // Signed out meanwhile, and the queue is gone.
         (None, _) => return Next::Now,
         (Some(Err(error)), _) => return sending.wait(inner, &error),
-        (Some(Ok(())), Ok(())) => {}
+        (Some(Ok(true)), _) => {
+            sending.leaving.extend(gone);
+            inner.events.send(Event::Changed);
+            return Next::Now;
+        }
+        (Some(Ok(false)), Ok(())) => sending.left_out.extend(sending.leaving.drain(..)),
         // Nothing wrong with the change itself: it waits for the server or for a usable key.
-        (Some(Ok(())), Err(error)) if waits(&error) => return sending.wait(inner, &error),
-        (Some(Ok(())), Err(error)) => {
+        (Some(Ok(false)), Err(error)) if waits(error) => return sending.wait(inner, error),
+        (Some(Ok(false)), Err(error)) => {
+            sending.leaving.clear();
             inner.events.send(Event::Changed);
             inner.events.send(Event::ChangeFailed(error.kind(), error.to_string()));
         }

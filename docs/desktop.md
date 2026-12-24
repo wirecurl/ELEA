@@ -124,7 +124,9 @@ The store holds assets with their metadata, albums and their assets, people, mem
   before it is first sent, so a retry after a crash or a lost answer is applied once. A change of more than 1,000
   assets is queued as several commands. The server applies a command to all its assets or none: a refusal
   (`409 asset_trashed`, `403 delete_forbidden`, `409 command_conflict` and the like) undoes the change locally and
-  says why; it is not sent again. Offline, `5xx` and `429` keep it waiting.
+  says why; it is not sent again. Offline, `5xx` and `429` keep it waiting. An edit of several photos that the server
+  refuses only for those that are gone or in the trash goes to the others under the same id, which its undo names; the
+  app says how many were left out.
 - **Moves.** A move is queued as the kind of library to go to and sent to `POST /api/assets/move`, which has no id
   of its own: sent twice it changes nothing. The app refuses one as a whole that the server would (something in the
   trash, or added to the shared library by someone else). Assets that change the library arrive as a tombstone and a

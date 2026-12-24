@@ -289,6 +289,8 @@ signals:
     void queueChanged();
     // A change was refused, or undone because the server rejected it: why, and the details.
     void changeFailed(PhotoLibrary::Problem problem, const QString &details);
+    // Others got an edit without these, which are gone or in the trash.
+    void photosLeftOut(int count);
     // keys are the assets that were not there already, as qint64; reversible when the user can move all of them back.
     void moved(const QVariantList &keys, bool shared, bool reversible);
     void noticesChanged();
@@ -305,7 +307,7 @@ private:
     class Opener;
     friend class Opener;
 
-    void deliver(elea::bridge::EventKind kind, elea::bridge::ErrorKind error, const QString &message);
+    void deliver(elea::bridge::EventKind kind, elea::bridge::ErrorKind error, const QString &message, int count);
     void setAccount(const elea::bridge::Account &account);
     void setProblem(Problem problem, const QString &details);
     void readQueue();

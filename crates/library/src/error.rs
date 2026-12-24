@@ -266,7 +266,10 @@ mod tests {
     #[test]
     fn kinds_follow_the_elea_error() {
         use crate::elea::{Error as Elea, code};
-        let api = |status, code: &str| Error::Elea(Elea::Api { status, code: code.to_owned(), message: String::new() });
+        let api = |status, code: &str| {
+            let (code, message) = (code.to_owned(), String::new());
+            Error::Elea(Elea::Api { status, code, message, asset_ids: Vec::new() })
+        };
         assert_eq!(Error::Elea(Elea::SignedOut).kind(), ErrorKind::SignedOut);
         assert_eq!(api(401, code::INVALID_CREDENTIALS).kind(), ErrorKind::InvalidCredentials);
         assert_eq!(api(429, code::TOO_MANY_ATTEMPTS).kind(), ErrorKind::TooManyAttempts);

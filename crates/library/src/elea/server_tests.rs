@@ -1933,6 +1933,69 @@ fn a_turn_of_a_photo_someone_trashed_is_undone_and_so_is_its_undo() {
     }
 }
 
+/// Whether the server has each of the photos turned to the right.
+fn turned(server: &TestServer, user: &User, photos: &[Uuid]) -> Vec<Option<bool>> {
+    let is_turned = |asset: AssetSummary| asset.edit.is_some_and(|edit| edit.settings.quarter_turns == 1);
+    photos.iter().map(|id| server.asset(user, *id).map(is_turned)).collect()
+}
+
+#[test]
+fn photos_that_are_gone_or_in_the_trash_do_not_keep_an_edit_from_the_others() {
+    let mut server = TestServer::start();
+    let anna = server.admin().clone();
+    let photos: Vec<Uuid> = (1..=4).map(|seed| server.upload(&anna, seed)).collect();
+    let (library, events, directory, secrets) = signed_in(&server, &anna, 4);
+    let keys: Vec<i64> = photos.iter().map(|id| key_of(&library, &Scope::Library, *id)).collect();
+    quit(library, &events);
+    trash_for_good(&server, &anna, photos[0]);
+    assert_eq!(server.command(&anna, Command::Trash(AssetSelection { asset_ids: vec![photos[1]] })), 200);
+    server.stop();
+
+    let (library, events) = open(&paths(&directory), &secrets);
+    let undo = library.turn(&keys, 1).expect("turn");
+    assert_eq!(undo.count, 4, "nobody knows yet");
+    // All of them gone, the edit is refused, but it takes nothing with it.
+    library.turn(&keys[..2], 1).expect("turn");
+    server.restart();
+    library.refresh();
+    let mut seen = Vec::new();
+    while !matches!(seen.last(), Some(Event::LeftOut(_))) {
+        seen.push(wait_for(&events, |event| matches!(event, Event::ChangeFailed(..) | Event::LeftOut(_))));
+    }
+    assert!(matches!(&seen[..], [Event::ChangeFailed(..), Event::LeftOut(2)]), "{seen:?}");
+    sent(&library, &events);
+    assert_eq!(turned(&server, &anna, &photos), [None, Some(false), Some(true), Some(true)]);
+    assert_eq!(library.edit_summary(keys[1]).expect("edit").status, EditStatus::None);
+
+    library.undo_edits(&undo.undo).expect("undo");
+    library.refresh();
+    let seen = settle(&events);
+    assert!(!seen.iter().any(|event| matches!(event, Event::ChangeFailed(..) | Event::LeftOut(_))), "{seen:?}");
+    assert_eq!(turned(&server, &anna, &photos), [None, Some(false), Some(false), Some(false)]);
+}
+
+#[test]
+fn an_edit_refused_for_what_it_is_is_dropped_and_sent_once() {
+    let mut server = TestServer::start();
+    let anna = server.admin().clone();
+    let photos: Vec<Uuid> = (1..=2).map(|seed| server.upload(&anna, seed)).collect();
+    let (library, events, _directory, _secrets) = signed_in(&server, &anna, 2);
+    let keys: Vec<i64> = photos.iter().map(|id| key_of(&library, &Scope::Library, *id)).collect();
+    settle(&events);
+    server.stop();
+    // No turn the server takes, nor one the app offers.
+    library.turn(&keys, 5).expect("queued");
+    assert_eq!(library.edit_summary(keys[0]).expect("edit").status, EditStatus::Pending);
+    server.restart();
+    library.refresh();
+    let seen = settle(&events);
+    let failed: Vec<_> = seen.iter().filter(|event| matches!(event, Event::ChangeFailed(..))).collect();
+    assert!(matches!(failed[..], [Event::ChangeFailed(ErrorKind::InvalidEdit, _)]), "{seen:?}");
+    assert!(!seen.iter().any(|event| matches!(event, Event::LeftOut(_))), "{seen:?}");
+    assert_eq!(queue(&library).pending, 0);
+    assert!(keys.iter().all(|key| library.edit_summary(*key).expect("edit").status == EditStatus::None));
+}
+
 #[test]
 fn a_photo_that_came_with_an_edit_has_its_untouched_file() {
     let mut server = TestServer::start();

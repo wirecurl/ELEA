@@ -427,6 +427,13 @@
             <numerusform>%Ln items moved to your personal library.</numerusform>
         </translation>
     </message>
+    <message numerus="yes">
+        <source>%Ln photo(s) stayed as they were, because they are gone or in the trash.</source>
+        <translation>
+            <numerusform>%Ln photo stayed as it was, because it is gone or in the trash.</numerusform>
+            <numerusform>%Ln photos stayed as they were, because they are gone or in the trash.</numerusform>
+        </translation>
+    </message>
 </context>
 <context>
     <name>SignOutDialog</name>

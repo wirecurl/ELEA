@@ -242,11 +242,12 @@ public:
     {
     }
 
-    void deliver(elea::bridge::EventKind kind, elea::bridge::ErrorKind error, rust::Str message) const override
+    void deliver(elea::bridge::EventKind kind, elea::bridge::ErrorKind error, rust::Str message,
+                 std::uint32_t count) const override
     {
         QMetaObject::invokeMethod(
-            m_library, [library = m_library, kind, error, text = toQString(message)] {
-                library->deliver(kind, error, text);
+            m_library, [library = m_library, kind, error, text = toQString(message), count] {
+                library->deliver(kind, error, text, int(count));
             },
             Qt::QueuedConnection);
     }
@@ -1065,7 +1066,7 @@ QString PhotoLibrary::describe(Problem problem)
     return tr("Something went wrong.");
 }
 
-void PhotoLibrary::deliver(elea::bridge::EventKind kind, elea::bridge::ErrorKind error, const QString &message)
+void PhotoLibrary::deliver(elea::bridge::EventKind kind, elea::bridge::ErrorKind error, const QString &message, int count)
 {
     using elea::bridge::EventKind;
     switch (kind) {
@@ -1097,6 +1098,9 @@ void PhotoLibrary::deliver(elea::bridge::EventKind kind, elea::bridge::ErrorKind
         break;
     case EventKind::ChangeFailed:
         emit changeFailed(toProblem(error), message);
+        break;
+    case EventKind::LeftOut:
+        emit photosLeftOut(count);
         break;
     case EventKind::NoticesChanged:
         readNotices();

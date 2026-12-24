@@ -354,6 +354,7 @@ FocusScope {
     // What was done, with a way to take it back, and what the server or this account refused.
     Frost {
         id: message
+        objectName: "message"
         property string text
         property string details
         property string action
@@ -372,6 +373,16 @@ FocusScope {
         function fail(text: string, problem: int, details: string) {
             // What the server said, when nothing more specific explains it.
             show(text + " " + Library.describe(problem), problem === Library.Problem.Other ? details : "")
+        }
+
+        // Something about what was just done, which can still be taken back.
+        function add(text: string) {
+            if (!message.shown || message.action === "") {
+                show(text, "")
+                return
+            }
+            message.details = text
+            messageTimer.restart()
         }
 
         function takeAction() {
@@ -453,6 +464,9 @@ FocusScope {
             }
             function onChangeFailed(problem, details) {
                 message.fail(qsTr("The change was not saved."), problem, details)
+            }
+            function onPhotosLeftOut(count) {
+                message.add(qsTr("%Ln photo(s) stayed as they were, because they are gone or in the trash.", "", count))
             }
             function onSignOutFailed(problem, details) {
                 message.fail(qsTr("Could not sign out."), problem, details)

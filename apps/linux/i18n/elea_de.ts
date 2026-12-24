@@ -2788,6 +2788,13 @@
         <source>The change was not saved.</source>
         <translation>Die Änderung wurde nicht gespeichert.</translation>
     </message>
+    <message numerus="yes">
+        <source>%Ln photo(s) stayed as they were, because they are gone or in the trash.</source>
+        <translation>
+            <numerusform>%Ln Foto blieb, wie es war, weil es gelöscht oder im Papierkorb ist.</numerusform>
+            <numerusform>%Ln Fotos blieben, wie sie waren, weil sie gelöscht oder im Papierkorb sind.</numerusform>
+        </translation>
+    </message>
     <message>
         <source>Could not sign out.</source>
         <translation>Abmelden ist fehlgeschlagen.</translation>

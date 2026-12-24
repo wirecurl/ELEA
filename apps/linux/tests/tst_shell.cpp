@@ -163,6 +163,33 @@ private slots:
         QTRY_VERIFY(apart({u"viewerBack"_s, u"viewerDates"_s, u"viewerTools"_s}));
     }
 
+    void photosLeftOutOfAnEditAreToldBesideItsUndo()
+    {
+        const QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        PhotoLibrary library(directory.filePath(u"data"_s), directory.filePath(u"cache"_s));
+        PhotoLibrary::setInstance(&library);
+        QQmlEngine engine;
+        QQmlComponent component(&engine);
+        component.setData("import Elea\nShell { width: 1200; height: 800 }", {});
+        const std::unique_ptr<QQuickItem> shell(qobject_cast<QQuickItem *>(component.create()));
+        QVERIFY2(shell, qPrintable(component.errorString()));
+        const auto *message = shell->findChild<QQuickItem *>(u"message"_s);
+        QVERIFY(message);
+
+        emit library.photosLeftOut(1);
+        const QString alone = message->property("text").toString();
+        QVERIFY(!alone.isEmpty() && message->property("action").toString().isEmpty());
+
+        QVERIFY(QMetaObject::invokeMethod(shell.get(), "tellEdited", QVariant(u"Turned."_s), QVariant(u"[]"_s)));
+        const QString undo = message->property("action").toString();
+        emit library.photosLeftOut(1);
+        QCOMPARE(message->property("text").toString(), u"Turned."_s);
+        QCOMPARE(message->property("details").toString(), alone);
+        QVERIFY(!undo.isEmpty());
+        QCOMPARE(message->property("action").toString(), undo);
+    }
+
     void theInfoOfAPhotoOpensItsHistoryInTheEditor()
     {
         const QTemporaryDir directory;
