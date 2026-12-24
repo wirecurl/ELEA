@@ -6,10 +6,13 @@ mod darkroom;
 mod draft;
 mod draw;
 mod editor;
+mod looks;
 mod picture;
 mod settings;
 
+use std::collections::HashMap;
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use elea_color::{Cube, Lut};
 use elea_immich::MediaSize;
@@ -20,6 +23,8 @@ pub use darkroom::{Darkroom, Development};
 pub use draft::{Grip, Ratio, Rect};
 pub(crate) use editor::CopiedColour;
 pub use editor::{Editor, EditorState};
+pub(crate) use looks::Presets;
+pub use looks::{Fitting, FittingProblem, Ground, Offer, Preset, Sitting};
 pub(crate) use picture::{Edits, Picture, file_size};
 pub(crate) use settings::Settings;
 
@@ -56,6 +61,8 @@ pub struct Originals {
 pub(crate) struct Developed {
     lut: Option<(Adjustments, Arc<Lut>)>,
     look: Option<(String, Arc<Cube>)>,
+    /// Those that could not be fetched, and when that was.
+    missing: HashMap<String, (FittingProblem, Instant)>,
 }
 
 impl Library {
@@ -275,24 +282,52 @@ impl Library {
 
     fn new_lut(&self, adjustments: &Adjustments, size: usize) -> Option<Lut> {
         let look = match adjustments.look.as_ref().and_then(|look| look.lut.as_ref()) {
-            Some(sha256) => Some(self.look(sha256)?),
+            Some(sha256) => Some(self.look(sha256).ok()?),
             None => None,
         };
         draw::lut(adjustments, look, size)
     }
 
-    /// The table of an imported look.
-    fn look(&self, sha256: &str) -> Option<Arc<Cube>> {
-        if let Some((known, look)) = &lock(&self.inner.developed).look
+    /// The table of an imported look, from memory, the cache or the server.
+    fn look(&self, sha256: &str) -> std::result::Result<Arc<Cube>, FittingProblem> {
+        let developed = lock(&self.inner.developed);
+        if let Some((known, look)) = &developed.look
             && known == sha256
         {
-            return Some(Arc::clone(look));
+            return Ok(Arc::clone(look));
         }
-        let Backend::Elea(client) = self.backend().ok()? else { return None };
-        let fetched = self.inner.runtime.block_on(client.look(sha256));
-        let look = Arc::new(Cube::from_bytes(&self.inner.noting(&client, fetched).ok()?)?);
-        lock(&self.inner.developed).look = Some((sha256.to_owned(), Arc::clone(&look)));
-        Some(look)
+        if let Some((problem, since)) = developed.missing.get(sha256)
+            && since.elapsed() < MISSING_FOR
+        {
+            return Err(*problem);
+        }
+        drop(developed);
+        let found = self.fetch_look(sha256).map_err(|error| looks::problem_of(&error));
+        let mut developed = lock(&self.inner.developed);
+        match found {
+            Ok(look) => {
+                developed.missing.remove(sha256);
+                developed.look = Some((sha256.to_owned(), Arc::clone(&look)));
+                Ok(look)
+            }
+            Err(problem) => {
+                developed.missing.insert(sha256.to_owned(), (problem, Instant::now()));
+                Err(problem)
+            }
+        }
+    }
+
+    fn fetch_look(&self, sha256: &str) -> Result<Arc<Cube>> {
+        let read = |bytes: &[u8]| Cube::from_bytes(bytes).map(Arc::new);
+        if let Some(look) = self.inner.media.read(MediaKind::Look, sha256, None)?.as_deref().and_then(read) {
+            return Ok(look);
+        }
+        let session = self.live_session()?;
+        let Backend::Elea(client) = &session.backend else { return Err(Error::Unsupported) };
+        let bytes = self.inner.noting(client, self.inner.runtime.block_on(client.look(sha256)))?;
+        let look = read(&bytes).ok_or_else(|| Error::Decode("not the table of a look".to_owned()))?;
+        self.keep_media(&session, MediaKind::Look, sha256, None, bytes)?;
+        Ok(look)
     }
 
     fn edit(
@@ -318,8 +353,13 @@ impl crate::Inner {
     pub(crate) fn forget_colours(&self) {
         *lock(&self.developed) = Developed::default();
         *lock(&self.copied) = None;
+        *lock(&self.presets) = None;
     }
 }
+
+/// How long a look that could not be fetched counts as missing, so that moving a slider does not wait for the server
+/// each time.
+const MISSING_FOR: Duration = Duration::from_secs(30);
 
 /// The size of a table while a slider moves.
 const COARSE: usize = 33;

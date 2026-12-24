@@ -6,14 +6,15 @@ use std::time::Duration;
 use elea_protocol::{
     AppSignInStart, AppSignInStarted, Asset, AssetMove, CommandResult, ContributionRule, ContributionRules,
     DeviceCodeExchange, DeviceCreate, DeviceCreated, DevicePlatform, DeviceUse, ErrorBody, LeaveKeep, Library,
-    LibraryMember, Me, NoticePage, NoticeSettings, NoticesSeen, PeopleList, PeopleSuggestions, Place, SearchQuery,
-    SearchResults, SharedLibraryInvitation, SharedLibraryInvitationCreate, SharedLibraryLeave, SharedLibraryName,
-    TimelineScope,
+    LibraryMember, Me, NoticePage, NoticeSettings, NoticesSeen, PeopleList, PeopleSuggestions, Place, PresetCreate,
+    SearchQuery, SearchResults, SharedLibraryInvitation, SharedLibraryInvitationCreate, SharedLibraryLeave,
+    SharedLibraryName, TimelineScope,
 };
 use reqwest::header::{AUTHORIZATION, CONTENT_TYPE, RANGE};
 use reqwest::{Method, RequestBuilder, Response, StatusCode, Url, redirect};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
+use serde_json::Value;
 use uuid::Uuid;
 
 use crate::map::Tile;
@@ -57,6 +58,8 @@ pub(crate) mod code {
     pub const ANOTHER_LIBRARY: &str = "another_library";
     pub const NOT_A_PHOTO: &str = "not_a_photo";
     pub const INVALID_EDIT: &str = "invalid_edit";
+    pub const NOT_READY: &str = "not_ready";
+    pub const TOO_MANY_PRESETS: &str = "too_many_presets";
     pub const PHOTO_EDIT_NOT_FOUND: &str = "photo_edit_not_found";
     pub const EDIT_NOT_FOUND: &str = "edit_not_found";
     pub const CORRECTION_NOT_FOUND: &str = "correction_not_found";
@@ -329,6 +332,15 @@ impl Client {
     pub async fn look(&self, sha256: &str) -> Result<Vec<u8>> {
         let response = self.send(self.request(Method::GET, &format!("luts/{sha256}"))).await?;
         Ok(response.bytes().await.map_err(Error::Network)?.to_vec())
+    }
+
+    /// The user's presets as they are sent, since a later version may have added to them.
+    pub async fn presets(&self) -> Result<Vec<Value>> {
+        json(self.send(self.request(Method::GET, "presets")).await?).await
+    }
+
+    pub async fn create_preset(&self, preset: &PresetCreate) -> Result<()> {
+        self.send(self.request(Method::POST, "presets").json(preset)).await.map(drop)
     }
 
     /// A face cut out of its photo, as JPEG.

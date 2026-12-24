@@ -27,7 +27,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::Duration;
 
-use edits::CopiedColour;
+use edits::{CopiedColour, Presets};
 use elea_immich::{Access, ApiKey, BucketFilter};
 use tokio::sync::Notify;
 use tokio::task::JoinHandle;
@@ -37,12 +37,12 @@ pub use account::Secrets;
 #[cfg(target_os = "linux")]
 pub use account::SystemSecrets;
 pub use edits::{
-    Channel, ColorPart, Darkroom, Development, EditStatus, EditSummary, Edited, Editor, EditorState, Grip, Originals,
-    Ratio, Rect, Section, Setting,
+    Channel, ColorPart, Darkroom, Development, EditStatus, EditSummary, Edited, Editor, EditorState, Fitting,
+    FittingProblem, Grip, Ground, Offer, Originals, Preset, Ratio, Rect, Section, Setting, Sitting,
 };
 pub use elea::browser::BrowserPages;
 pub use elea_immich::{AssetDetails, Location};
-pub use elea_protocol::{Adjustments, FacePlace, PlaceNames};
+pub use elea_protocol::{Adjustments, EditStyle, FacePlace, PlaceNames, PresetNote, PresetNoteKind};
 pub use error::{Error, ErrorKind, Result};
 pub use model::{
     Account, AlbumSummary, Alert, AlertSubject, AlikePeople, AssetOrigin, AssetRow, CaptureTimes, CityNames, Corrected,
@@ -108,6 +108,8 @@ pub enum Event {
     /// The invitations into the shared library or the rules for sharing changed; see [`Library::household`]. Its
     /// members come with [`Event::Changed`].
     SharingChanged,
+    /// The user has other presets than before; see [`Library::offers`].
+    PresetsChanged,
 }
 
 /// Receives [`Event`]s on one of the library's threads.
@@ -189,6 +191,8 @@ struct Inner {
     developed: Mutex<edits::Developed>,
     /// The light and colour of a photo, for others.
     copied: Mutex<Option<CopiedColour>>,
+    /// Once they were read from the store.
+    presets: Mutex<Option<Arc<Presets>>>,
     /// Follows the change events of an Elea server.
     follower: Mutex<Option<JoinHandle<()>>>,
     proxy: tokio::sync::OnceCell<Proxy>,
@@ -249,6 +253,7 @@ impl Library {
             codecs: Mutex::new(DEFAULT_CODECS.to_owned()),
             developed: Mutex::default(),
             copied: Mutex::default(),
+            presets: Mutex::default(),
             follower: Mutex::new(None),
             proxy: tokio::sync::OnceCell::new(),
             wake: Arc::new(Notify::new()),
@@ -1061,9 +1066,10 @@ fn refresh(inner: &Arc<Inner>) -> Option<u64> {
                     update_account(&inner, stay, |file| file.update_elea(me))?;
                     // Read before the sync and kept after it, so the store already shows what they name in the trash.
                     let epoch = lock(&inner.notices).epoch;
-                    let (notices, sharing) =
-                        tokio::try_join!(elea::notices::fetch(client), elea::sharing::fetch(client))?;
+                    let (notices, sharing, presets) =
+                        tokio::try_join!(elea::notices::fetch(client), elea::sharing::fetch(client), client.presets())?;
                     elea::sync::run(client, &inner.store, stay, begun, elea::sync::PAGE_ROWS).await?;
+                    stay.keep(|| inner.keep_presets(&presets)).transpose()?;
                     keep_sharing(&inner, stay, epoch, sharing);
                     keep_notices(&inner, stay, epoch, notices);
                     Ok::<_, Error>(())

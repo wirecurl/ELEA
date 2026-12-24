@@ -200,6 +200,16 @@ struct Origin {
     style: (Value, Option<EditStyle>),
 }
 
+impl Origin {
+    /// Light and colour without the style that was in them, as they came and as this version reads them.
+    fn own(&self) -> (&Value, Adjustments) {
+        match &self.style {
+            (raw, Some(style)) => (raw.get("own").unwrap_or(&Value::Null), style.own.clone()),
+            (_, None) => (&self.adjustments.0, self.adjustments.1.clone()),
+        }
+    }
+}
+
 impl Colour {
     pub fn of(settings: Option<&Settings>) -> Self {
         let Some(settings) = settings else { return Self::default() };
@@ -223,12 +233,56 @@ impl Colour {
             );
         };
         let (raw, before) = &origin.adjustments;
-        let adjustments = patched(raw, &written(before), &written(&self.adjustments));
-        let style = self.style.as_ref().map(|style| match &origin.style {
-            (raw, Some(before)) if is_same_style(before, style) => patched(raw, &written(before), &written(style)),
-            _ => written(style),
-        });
-        Settings::made(now, geometry, [adjustments, style.unwrap_or_default()])
+        let colour = match (&origin.style, &self.style) {
+            ((_, None), None) => [patched(raw, &written(before), &written(&self.adjustments)), Value::Null],
+            ((raw_style, Some(old)), Some(style)) if is_same_style(old, style) => [
+                patched(raw, &written(before), &written(&self.adjustments)),
+                patched(raw_style, &written(old), &written(style)),
+            ],
+            // What somebody else set beside the style before stays under and in the new one.
+            _ => {
+                let (raw, before) = origin.own();
+                let before = written(&before);
+                let laid = |after: &Adjustments| patched(raw, &before, &written(after));
+                let style = self.style.as_ref().map(|style| {
+                    let Value::Object(mut fields) = written(style) else { return Value::Null };
+                    for (name, settings) in [("own", laid(&style.own)), ("fitted", laid(&style.fitted))] {
+                        if settings.as_object().is_some_and(|settings| !settings.is_empty()) {
+                            fields.insert(name.to_owned(), settings);
+                        }
+                    }
+                    Value::Object(fields)
+                });
+                [laid(&self.adjustments), style.unwrap_or_default()]
+            }
+        };
+        Settings::made(now, geometry, colour)
+    }
+
+    /// The style in light and colour, also one that nobody kept beside them.
+    pub fn found_style(&self) -> Option<EditStyle> {
+        EditStyle::in_adjustments(&self.adjustments, self.style.as_ref())
+    }
+
+    /// Light and colour without the style in them.
+    pub fn own(&self) -> Adjustments {
+        self.found_style().map_or_else(|| self.adjustments.clone(), |style| style.own)
+    }
+
+    /// With `style` in the place of the one there was, or none.
+    pub fn with_style(self, style: Option<EditStyle>) -> Self {
+        let adjustments = style.as_ref().map_or_else(|| self.own(), EditStyle::result);
+        Self { adjustments, style, origin: self.origin }
+    }
+
+    /// Whether the strength of the style can be changed: not when a later version wrote something into one end of the
+    /// way it goes, of which this one cannot take a part.
+    pub fn is_mixable(&self) -> bool {
+        let Some(origin) = &self.origin else { return true };
+        let ((raw, Some(old)), Some(style)) = (&origin.style, &self.style) else { return true };
+        let unknown =
+            |name: &str, known: &Adjustments| patched(raw.get(name).unwrap_or(&json!({})), &written(known), &json!({}));
+        !is_same_style(old, style) || unknown("own", &old.own) == unknown("fitted", &old.fitted)
     }
 
     /// Changes light and colour by hand, which leaves the style as strong as it is.
@@ -366,6 +420,59 @@ mod tests {
         let other = Colour { style: Some(EditStyle { name: Some("Yours".to_owned()), ..style }), ..before.clone() };
         assert_eq!(sent(&other)[1], json!({ "strength": 50.0, "name": "Yours" }));
         assert_eq!(sent(&Colour { style: None, ..before })[1], Value::Null);
+    }
+
+    #[test]
+    fn a_style_keeps_what_a_later_version_wrote_beside_it_and_loses_what_it_wrote_into_the_one_before() {
+        let own = json!({ "exposure": 0.300_000_000_000_000_04, "haze": 7 });
+        let golden = EditStyle::exactly(
+            Adjustments { contrast: 10.0, ..Adjustments::default() },
+            None,
+            Adjustments { exposure: 0.300_000_000_000_000_04, ..Adjustments::default() },
+        );
+        for (light, style) in [
+            (own.clone(), Value::Null),
+            (
+                json!({ "exposure": 0.300_000_000_000_000_04, "haze": 7, "tint": 4.0, "glow": 3 }),
+                json!({
+                    "strength": 100.0, "name": "Mine", "own": own, "adjustments": { "tint": 4.0, "glow": 3 },
+                    "fitted": { "exposure": 0.300_000_000_000_000_04, "haze": 7, "tint": 4.0, "glow": 3 },
+                }),
+            ),
+        ] {
+            let before = colour(&light, &style);
+            assert_eq!(before.own().exposure, 0.300_000_000_000_000_04);
+            let laid = before.clone().with_style(Some(golden.clone()));
+            let with_contrast = json!({ "exposure": 0.300_000_000_000_000_04, "haze": 7, "contrast": 10.0 });
+            let [light_after, style_after] = sent(&laid);
+            assert_eq!(light_after, with_contrast);
+            assert_eq!((&style_after["own"], &style_after["fitted"]), (&own, &with_contrast));
+            assert!(laid.is_mixable());
+            assert_eq!(sent(&laid.with_style(None)), [own.clone(), Value::Null]);
+        }
+    }
+
+    #[test]
+    fn only_a_way_known_from_end_to_end_can_be_gone_in_part() {
+        let style =
+            |fitted: &Value| json!({ "strength": 100.0, "name": "Mine", "own": { "haze": 1 }, "fitted": fitted });
+        assert!(Colour::default().is_mixable());
+        assert!(colour(&json!({ "tint": 3.0 }), &style(&json!({ "haze": 1, "tint": 3.0 }))).is_mixable());
+        let later = colour(&json!({ "haze": 9, "tint": 3.0 }), &style(&json!({ "haze": 9, "tint": 3.0 })));
+        assert!(!later.is_mixable());
+        assert!(later.with_style(None).is_mixable());
+    }
+
+    #[test]
+    fn a_look_without_a_style_beside_it_was_laid_on_exactly() {
+        let before = colour(&json!({ "tint": 3.0, "look": { "name": "dusk", "strength": 40.0 } }), &Value::Null);
+        let style = before.found_style().expect("a style");
+        assert!(style.exact);
+        assert_eq!(style.strength, 40.0);
+        assert_eq!(before.own(), Adjustments { tint: 3.0, ..Adjustments::default() });
+        let stronger = before.clone().with_style(Some(EditStyle { strength: 80.0, ..style }));
+        assert_eq!(stronger.adjustments.look.as_ref().map(|look| look.strength), Some(80.0));
+        assert_eq!(sent(&before.with_style(None)), [json!({ "tint": 3.0 }), Value::Null]);
     }
 
     #[test]

@@ -133,6 +133,7 @@ public:
         NotAPhoto,
         LaterEdit,
         InvalidEdit,
+        TooManyPresets,
         ImplausibleTime,
         NoCaptureTime,
         Unsupported,
@@ -293,6 +294,8 @@ signals:
     void savingNoticesChanged();
     // The invitations into the shared library or the rules for sharing.
     void sharingChanged();
+    // The user has other presets than before.
+    void presetsChanged();
 
 private:
     class Events;

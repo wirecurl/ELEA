@@ -296,6 +296,8 @@ mod ffi {
         ToneLuminance,
         Balance,
         Blending,
+        /// Of the style.
+        Strength,
     }
 
     /// Which channels a tone curve bends.
@@ -354,6 +356,76 @@ mod ffi {
         message: String,
         editor: Box<Editor>,
         room: Box<Darkroom>,
+    }
+
+    /// What a preset sets that is not drawn as the program it is from would.
+    enum PresetNoteKind {
+        Profile,
+        LookTable,
+        OldProcess,
+        WhiteBalance,
+        Automatic,
+        Masks,
+        PointColor,
+        Calibration,
+        Texture,
+        Clarity,
+        Dehaze,
+        Sharpening,
+        NoiseReduction,
+        Grain,
+        Vignette,
+        LensCorrection,
+        LensBlur,
+        Transform,
+        Crop,
+        Hdr,
+        ParametricCurve,
+        Other,
+    }
+
+    /// `detail` may be empty.
+    struct PresetNote {
+        kind: PresetNoteKind,
+        detail: String,
+    }
+
+    /// Something that can be laid on a photo: the correction, a built-in look or a preset of the user.
+    struct StyleOffer {
+        id: String,
+        /// The key of a built-in look, else empty.
+        look: String,
+        /// Of a preset, else empty.
+        name: String,
+        /// Empty for a preset without one.
+        group: String,
+        notes: Vec<PresetNote>,
+    }
+
+    /// The style in the light and colour of a photo. The rest is meaningful only when there `is_any`.
+    struct LaidStyle {
+        is_any: bool,
+        /// The id of the offer it is; empty when it is none of them.
+        offer: String,
+        /// The key of a built-in look, else empty.
+        look: String,
+        /// Of a preset or an imported look, else empty.
+        name: String,
+        /// Whether light and colour are only corrected.
+        is_correction: bool,
+        /// Whether it is laid on as it is instead of fitted to the photo.
+        is_exact: bool,
+        /// Not what a later version laid on in a way only it knows.
+        can_change_strength: bool,
+    }
+
+    /// Why styles are not fitted to a photo, for now or at all.
+    enum FittingProblem {
+        None,
+        Offline,
+        /// The server has no thumbnail of the photo yet.
+        NotReady,
+        Failed,
     }
 
     /// Texels of four numbers, row by row.
@@ -624,6 +696,7 @@ mod ffi {
         NotAPhoto,
         LaterEdit,
         InvalidEdit,
+        TooManyPresets,
         ImplausibleTime,
         NoCaptureTime,
         Unsupported,
@@ -734,6 +807,7 @@ mod ffi {
         NoticesChanged,
         /// The invitations into the shared library or the rules for sharing.
         SharingChanged,
+        PresetsChanged,
     }
 
     unsafe extern "C++" {
@@ -758,6 +832,12 @@ mod ffi {
         type Darkroom;
         /// Light and colour, ready for any photo to be drawn with.
         type Development;
+        /// What styles are laid on: the light and colour of a photo without one, and what is shown of it.
+        type Ground;
+        /// A photo as styles are fitted to it.
+        type Sitting;
+        /// A style as it would be laid on a photo.
+        type Fitting;
 
         fn open_library(data: &str, cache: &str, sink: UniquePtr<EventSink>) -> Result<Box<Library>>;
         fn account(self: &Library) -> Account;
@@ -886,6 +966,8 @@ mod ffi {
         fn paste_colour(self: &Library, editor: &mut Editor) -> bool;
         fn light(self: &Editor) -> Box<Light>;
         fn is_same(self: &Light, other: &Light) -> bool;
+        /// Whether it changes nothing.
+        fn is_neutral(self: &Light) -> bool;
         /// Coarsely unless `fine`, which takes several times as long. Blocks on the network for an imported look.
         fn develop(self: &Library, light: &Light, fine: bool) -> Box<Development>;
         /// Whether the look of the light and colour is in it; otherwise all else is.
@@ -911,6 +993,34 @@ mod ffi {
         fn histogram(self: &Darkroom, development: &Development) -> Vec<f32>;
         /// The photo in light and colour, no larger than is quick without a graphics card.
         fn drawn(self: &Darkroom, development: &Development) -> Image;
+        /// The correction, then the built-in looks, then the presets as the server last sent them.
+        fn style_offers(self: &Library) -> Result<Vec<StyleOffer>>;
+        /// How many presets are not offered, because only a later version knows all their settings.
+        fn later_presets(self: &Library) -> Result<u32>;
+        /// Asks the server for the presets, which an event tells of.
+        fn refresh_presets(self: &Library);
+        /// Keeps light and colour as a preset, exposure and white balance only if `whole`; no group for an empty one.
+        /// Blocks on the network.
+        fn create_preset(self: &Library, light: &Light, name: &str, group: &str, whole: bool) -> Outcome;
+        /// Whether light and colour are more than exposure and white balance.
+        fn has_more_than_exposure(self: &Editor) -> bool;
+        fn laid_style(self: &Library, editor: &Editor) -> LaidStyle;
+        fn ground(self: &Editor) -> Box<Ground>;
+        fn is_same(self: &Ground, other: &Ground) -> bool;
+        /// `room` is that of the photo. Tiles of it are `side` pixels long. Blocks on the network.
+        fn sitting(self: &Library, key: i64, ground: &Ground, room: &Darkroom, side: u32) -> Box<Sitting>;
+        /// Of the offer with this id, or without a style when there is none. Blocks on the network for an imported look.
+        fn fitting(self: &Library, sitting: &Sitting, id: &str) -> Box<Fitting>;
+        fn problem(self: &Fitting) -> FittingProblem;
+        /// Whether there is something to lay on: with a problem the style as it is, unless that is nothing.
+        fn has_style(self: &Fitting) -> bool;
+        /// The middle of what is shown of the photo in all of the style, or in its own light and colour without one.
+        fn tile(self: &Library, room: &Darkroom, sitting: &Sitting, fitting: &Fitting) -> Result<Image>;
+        /// Lays the style on, unless there is none. It has to be fitted to the ground the photo has now.
+        fn lay(self: &mut Editor, fitting: &Fitting, strength: f64);
+        fn remove_style(self: &mut Editor);
+        /// The style as it is instead of fitted, as strong as it was.
+        fn lay_exactly(self: &mut Editor);
         fn undo(self: &mut Editor);
         fn redo(self: &mut Editor);
         /// Whether there is something to send: a change, or an edit to have drawn once more.
@@ -1015,6 +1125,12 @@ pub struct Darkroom(elea_library::Darkroom);
 
 pub struct Development(elea_library::Development);
 
+pub struct Ground(elea_library::Ground);
+
+pub struct Sitting(elea_library::Sitting);
+
+pub struct Fitting(elea_library::Fitting);
+
 fn open_library(data: &str, cache: &str, sink: cxx::UniquePtr<ffi::EventSink>) -> elea_library::Result<Box<Library>> {
     let paths = elea_library::Paths { data: PathBuf::from(data), cache: PathBuf::from(cache) };
     let events: elea_library::EventSink = Box::new(move |event| {
@@ -1033,6 +1149,7 @@ fn open_library(data: &str, cache: &str, sink: cxx::UniquePtr<ffi::EventSink>) -
             }
             elea_library::Event::NoticesChanged => (ffi::EventKind::NoticesChanged, ffi::ErrorKind::None, ""),
             elea_library::Event::SharingChanged => (ffi::EventKind::SharingChanged, ffi::ErrorKind::None, ""),
+            elea_library::Event::PresetsChanged => (ffi::EventKind::PresetsChanged, ffi::ErrorKind::None, ""),
         };
         sink.deliver(kind, error, message);
     });
@@ -1346,6 +1463,53 @@ impl Library {
 
     fn develop(&self, light: &Light, fine: bool) -> Box<Development> {
         Box::new(Development(self.0.development(&light.0, fine)))
+    }
+
+    fn style_offers(&self) -> elea_library::Result<Vec<ffi::StyleOffer>> {
+        Ok(self.0.offers()?.iter().map(style_offer).collect())
+    }
+
+    fn later_presets(&self) -> elea_library::Result<u32> {
+        Ok(u32::try_from(self.0.later_presets()?).unwrap_or(u32::MAX))
+    }
+
+    fn refresh_presets(&self) {
+        self.0.refresh_presets();
+    }
+
+    fn create_preset(&self, light: &Light, name: &str, group: &str, whole: bool) -> ffi::Outcome {
+        outcome(self.0.create_preset(&light.0, name, named(group), whole))
+    }
+
+    fn laid_style(&self, editor: &Editor) -> ffi::LaidStyle {
+        let style = editor.0.style();
+        let laid = style.as_ref();
+        let look = laid.and_then(|style| style.adjustments.look.as_ref());
+        // Unreadable offers are none, which whatever lists them reports.
+        let offer = laid.and_then(|style| self.0.offer_of(style).ok().flatten());
+        let imported = look.filter(|look| look.lut.is_some()).map(|look| look.name.as_str());
+        ffi::LaidStyle {
+            is_any: laid.is_some(),
+            offer: offer.unwrap_or_default(),
+            look: look.filter(|look| look.lut.is_none()).map(|look| look.name.clone()).unwrap_or_default(),
+            name: laid.and_then(|style| style.name.as_deref()).or(imported).unwrap_or_default().to_owned(),
+            is_correction: laid.is_some_and(|style| style.adjustments.is_neutral()),
+            is_exact: laid.is_some_and(|style| style.exact),
+            can_change_strength: editor.0.can_change_strength(),
+        }
+    }
+
+    fn sitting(&self, key: i64, ground: &Ground, room: &Darkroom, side: u32) -> Box<Sitting> {
+        Box::new(Sitting(self.0.sitting(key, &ground.0, &room.0, side)))
+    }
+
+    fn fitting(&self, sitting: &Sitting, id: &str) -> Box<Fitting> {
+        let fitting = self.0.fitting(&sitting.0, id).ok().flatten();
+        Box::new(Fitting(fitting.unwrap_or(elea_library::Fitting { style: None, problem: None })))
+    }
+
+    fn tile(&self, room: &Darkroom, sitting: &Sitting, fitting: &Fitting) -> elea_library::Result<ffi::Image> {
+        Ok(image(self.0.tile(&room.0, &sitting.0, fitting.0.style.as_ref())?))
     }
 
     fn places(&self, german: bool) -> elea_library::Result<Vec<ffi::PlaceSummary>> {
@@ -1755,12 +1919,41 @@ impl Editor {
         self.0.redo();
     }
 
+    fn has_more_than_exposure(&self) -> bool {
+        self.0.has_more_than_exposure()
+    }
+
+    fn ground(&self) -> Box<Ground> {
+        Box::new(Ground(self.0.ground()))
+    }
+
+    fn lay(&mut self, fitting: &Fitting, strength: f64) {
+        if let Some(style) = &fitting.0.style {
+            self.0.lay(style.clone(), strength);
+        }
+    }
+
+    fn remove_style(&mut self) {
+        self.0.remove_style();
+    }
+
+    fn lay_exactly(&mut self) {
+        self.0.lay_exactly();
+    }
+
     fn amount(&self, setting: ffi::LightSetting, index: u8) -> f64 {
+        if setting == ffi::LightSetting::Strength {
+            return self.0.strength();
+        }
         self.0.amount(of_index(setting, index))
     }
 
     fn set_amount(&mut self, setting: ffi::LightSetting, index: u8, value: f64) {
-        self.0.set_amount(of_index(setting, index), value);
+        if setting == ffi::LightSetting::Strength {
+            self.0.set_strength(value);
+        } else {
+            self.0.set_amount(of_index(setting, index), value);
+        }
     }
 
     fn has_section(&self, section: ffi::LightSection) -> bool {
@@ -1805,6 +1998,9 @@ impl Editor {
 }
 
 fn limits(setting: ffi::LightSetting) -> ffi::Limits {
+    if setting == ffi::LightSetting::Strength {
+        return ffi::Limits { least: 0.0, greatest: 100.0, neutral: 100.0 };
+    }
     let setting = of_index(setting, 0);
     let (least, greatest) = setting.limits();
     ffi::Limits { least, greatest, neutral: setting.neutral() }
@@ -1911,7 +2107,84 @@ impl Darkroom {
     }
 }
 
+impl Ground {
+    fn is_same(&self, other: &Self) -> bool {
+        self.0 == other.0
+    }
+}
+
+impl Fitting {
+    fn problem(&self) -> ffi::FittingProblem {
+        match self.0.problem {
+            None => ffi::FittingProblem::None,
+            Some(elea_library::FittingProblem::Offline) => ffi::FittingProblem::Offline,
+            Some(elea_library::FittingProblem::NotReady) => ffi::FittingProblem::NotReady,
+            Some(elea_library::FittingProblem::Failed) => ffi::FittingProblem::Failed,
+        }
+    }
+
+    fn has_style(&self) -> bool {
+        self.0.style.is_some()
+    }
+}
+
+fn style_offer(offer: &elea_library::Offer) -> ffi::StyleOffer {
+    use elea_library::Offer;
+    let id = offer.id();
+    let empty = |look: &str| ffi::StyleOffer {
+        id: String::new(),
+        look: look.to_owned(),
+        name: String::new(),
+        group: String::new(),
+        notes: Vec::new(),
+    };
+    match offer {
+        Offer::Correction => ffi::StyleOffer { id, ..empty("") },
+        Offer::Look(key) => ffi::StyleOffer { id, ..empty(key) },
+        Offer::Preset(preset) => ffi::StyleOffer {
+            id,
+            look: String::new(),
+            name: preset.name.clone(),
+            group: preset.group.clone().unwrap_or_default(),
+            notes: preset.notes.iter().map(preset_note).collect(),
+        },
+    }
+}
+
+fn preset_note(note: &elea_library::PresetNote) -> ffi::PresetNote {
+    use elea_library::PresetNoteKind as Kind;
+    let kind = match note.kind {
+        Kind::Profile => ffi::PresetNoteKind::Profile,
+        Kind::LookTable => ffi::PresetNoteKind::LookTable,
+        Kind::OldProcess => ffi::PresetNoteKind::OldProcess,
+        Kind::WhiteBalance => ffi::PresetNoteKind::WhiteBalance,
+        Kind::Automatic => ffi::PresetNoteKind::Automatic,
+        Kind::Masks => ffi::PresetNoteKind::Masks,
+        Kind::PointColor => ffi::PresetNoteKind::PointColor,
+        Kind::Calibration => ffi::PresetNoteKind::Calibration,
+        Kind::Texture => ffi::PresetNoteKind::Texture,
+        Kind::Clarity => ffi::PresetNoteKind::Clarity,
+        Kind::Dehaze => ffi::PresetNoteKind::Dehaze,
+        Kind::Sharpening => ffi::PresetNoteKind::Sharpening,
+        Kind::NoiseReduction => ffi::PresetNoteKind::NoiseReduction,
+        Kind::Grain => ffi::PresetNoteKind::Grain,
+        Kind::Vignette => ffi::PresetNoteKind::Vignette,
+        Kind::LensCorrection => ffi::PresetNoteKind::LensCorrection,
+        Kind::LensBlur => ffi::PresetNoteKind::LensBlur,
+        Kind::Transform => ffi::PresetNoteKind::Transform,
+        Kind::Crop => ffi::PresetNoteKind::Crop,
+        Kind::Hdr => ffi::PresetNoteKind::Hdr,
+        Kind::ParametricCurve => ffi::PresetNoteKind::ParametricCurve,
+        Kind::Other => ffi::PresetNoteKind::Other,
+    };
+    ffi::PresetNote { kind, detail: note.detail.clone().unwrap_or_default() }
+}
+
 impl Light {
+    fn is_neutral(&self) -> bool {
+        self.0.is_neutral()
+    }
+
     fn is_same(&self, other: &Self) -> bool {
         self.0 == other.0
     }
@@ -2318,6 +2591,7 @@ fn error_kind(kind: elea_library::ErrorKind) -> ffi::ErrorKind {
         elea_library::ErrorKind::NotAPhoto => ffi::ErrorKind::NotAPhoto,
         elea_library::ErrorKind::LaterEdit => ffi::ErrorKind::LaterEdit,
         elea_library::ErrorKind::InvalidEdit => ffi::ErrorKind::InvalidEdit,
+        elea_library::ErrorKind::TooManyPresets => ffi::ErrorKind::TooManyPresets,
         elea_library::ErrorKind::ImplausibleTime => ffi::ErrorKind::ImplausibleTime,
         elea_library::ErrorKind::NoCaptureTime => ffi::ErrorKind::NoCaptureTime,
         elea_library::ErrorKind::Unsupported => ffi::ErrorKind::Unsupported,

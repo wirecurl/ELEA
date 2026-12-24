@@ -2,11 +2,12 @@
 
 use std::time::{Duration, Instant};
 
-use elea_protocol::{Adjustments, CURVE_END, CurvePoint, PhotoEdit};
+use elea_protocol::{Adjustments, CURVE_END, CurvePoint, EditStyle, MAX_AMOUNT, PhotoEdit};
 
 use super::Settings;
 use super::colour::{self, Channel, Colour, Section, Setting};
 use super::draft::{Draft, Grip, Ratio, Rect, Size};
+use super::looks::Ground;
 use super::settings::is_same;
 use crate::changes::EditorStep;
 
@@ -25,6 +26,7 @@ enum Subject {
     Straighten,
     Amount(Setting),
     Curve(Channel),
+    Strength,
 }
 
 #[derive(Debug, Clone)]
@@ -264,6 +266,56 @@ impl Editor {
         self.change_colour(self.colour().clone().with_curve(channel, points), subject);
     }
 
+    /// The look or preset in light and colour, or the correction.
+    #[must_use]
+    pub fn style(&self) -> Option<EditStyle> {
+        self.colour().found_style()
+    }
+
+    /// What styles are laid on.
+    #[must_use]
+    pub fn ground(&self) -> Ground {
+        Ground { own: self.colour().own(), geometry: self.draft().edit(self.size), size: self.size }
+    }
+
+    /// Lays so many percent of a style on the photo in the place of the one there was. It has to be made for the
+    /// [ground](Self::ground) the photo has now.
+    pub fn lay(&mut self, style: EditStyle, strength: f64) {
+        let style = EditStyle { strength: strength.round().clamp(0.0, MAX_AMOUNT), ..style };
+        self.change_colour(self.colour().clone().with_style(Some(style)), None);
+    }
+
+    pub fn remove_style(&mut self) {
+        self.change_colour(self.colour().clone().with_style(None), None);
+    }
+
+    /// Lays the style on exactly as it is instead of fitted, as strong as it was.
+    pub fn lay_exactly(&mut self) {
+        if let Some(EditStyle { adjustments, name, strength, own, .. }) = self.style() {
+            self.lay(EditStyle::exactly(adjustments, name, own), strength);
+        }
+    }
+
+    /// Whether [`Self::set_strength`] can do it: not for what a later version laid on in a way only it knows.
+    #[must_use]
+    pub fn can_change_strength(&self) -> bool {
+        self.colour().is_mixable()
+    }
+
+    /// How much there is of the style, in percent.
+    #[must_use]
+    pub fn strength(&self) -> f64 {
+        self.style().map_or(MAX_AMOUNT, |style| style.strength)
+    }
+
+    /// Sets how much there is of the style, in percent.
+    pub fn set_strength(&mut self, strength: f64) {
+        if let Some(style) = self.style().filter(|_| self.can_change_strength() && !strength.is_nan()) {
+            let style = EditStyle { strength: strength.round().clamp(0.0, MAX_AMOUNT), ..style };
+            self.change_colour(self.colour().clone().with_style(Some(style)), Some(Subject::Strength));
+        }
+    }
+
     /// `None` when the photo has the light and colour of its file.
     pub(crate) fn copy_colour(&self) -> Option<CopiedColour> {
         (*self.adjustments() != Adjustments::default()).then(|| CopiedColour(self.colour().clone()))
@@ -401,7 +453,7 @@ fn spread(of: usize, count: usize) -> Vec<usize> {
 
 /// A side of a photo, which was whole to begin with.
 #[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "it came from a u32")]
-fn whole(side: f64) -> u32 {
+pub(super) fn whole(side: f64) -> u32 {
     side as u32
 }
 
@@ -439,6 +491,40 @@ mod tests {
         assert_eq!(editor.state(), mirrored);
         editor.redo();
         assert_eq!(editor.state(), mirrored);
+    }
+
+    #[test]
+    fn a_style_is_laid_on_what_the_user_set_and_comes_off_it_again() {
+        let mut editor = Editor::new(SIZE, None, false);
+        editor.set_amount(Setting::Exposure, 0.5);
+        let ground = editor.ground();
+        let own = ground.own.clone();
+        assert_eq!(editor.strength(), 100.0);
+        editor.set_strength(20.0);
+        editor.lay_exactly();
+        assert!(editor.state().can_undo && editor.ground() == ground && editor.style().is_none());
+
+        let style = Adjustments { contrast: 20.0, ..Adjustments::default() };
+        let fitted = Adjustments { contrast: 10.0, ..own.clone() };
+        let exact = EditStyle::exactly(style, Some("Mine".to_owned()), own.clone());
+        editor.lay(EditStyle { exact: false, fitted: fitted.clone(), ..exact.clone() }, 100.0);
+        assert_eq!((editor.adjustments(), editor.ground()), (&fitted, ground.clone()));
+        for strength in [80.0, 60.0, 50.0] {
+            editor.set_strength(strength);
+        }
+        editor.settle();
+        assert_eq!((editor.amount(Setting::Contrast), editor.amount(Setting::Exposure)), (5.0, 0.5));
+        editor.lay_exactly();
+        assert_eq!((editor.amount(Setting::Contrast), editor.strength()), (10.0, 50.0));
+        assert_eq!(editor.style(), Some(EditStyle { strength: 50.0, ..exact }));
+        editor.remove_style();
+        assert_eq!((editor.style(), editor.adjustments()), (None, &own));
+        let names = |editor: &Editor| editor.result(None).1.into_iter().map(|step| step.preset).collect::<Vec<_>>();
+        let mine = Some("Mine".to_owned());
+        assert_eq!(names(&editor), [None, mine.clone(), mine.clone(), mine, None], "one step for the slider");
+        editor.undo();
+        editor.undo();
+        assert_eq!((editor.strength(), editor.style().map(|style| style.exact)), (50.0, Some(false)));
     }
 
     #[test]

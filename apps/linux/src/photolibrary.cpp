@@ -171,6 +171,8 @@ PhotoLibrary::Problem toProblem(elea::bridge::ErrorKind kind)
         return PhotoLibrary::Problem::LaterEdit;
     case ErrorKind::InvalidEdit:
         return PhotoLibrary::Problem::InvalidEdit;
+    case ErrorKind::TooManyPresets:
+        return PhotoLibrary::Problem::TooManyPresets;
     case ErrorKind::ImplausibleTime:
         return PhotoLibrary::Problem::ImplausibleTime;
     case ErrorKind::NoCaptureTime:
@@ -1038,6 +1040,8 @@ QString PhotoLibrary::describe(Problem problem)
         return tr("A newer version of %1 edited this photo. Update this one to edit it further.").arg(QGuiApplication::applicationDisplayName());
     case Problem::InvalidEdit:
         return tr("These settings do not fit the photo.");
+    case Problem::TooManyPresets:
+        return tr("You have as many presets as there may be. Delete some in the web app first.");
     case Problem::ImplausibleTime:
         return tr("Choose a time between 1800 and tomorrow.");
     case Problem::NoCaptureTime:
@@ -1094,6 +1098,9 @@ void PhotoLibrary::deliver(elea::bridge::EventKind kind, elea::bridge::ErrorKind
         break;
     case EventKind::SharingChanged:
         emit sharingChanged();
+        break;
+    case EventKind::PresetsChanged:
+        emit presetsChanged();
         break;
     }
 }

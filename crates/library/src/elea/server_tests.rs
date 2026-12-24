@@ -8,7 +8,7 @@ use std::time::{Duration, Instant, SystemTime};
 
 use elea_protocol::{
     Adjustments, AlbumAssets, AlbumName, AssetSelection, AssetSummary, Command, CropArea, EditState, EditStyle,
-    LeaveKeep, LibraryKind, PeopleMerge, PhotoEdit, PhotoEditChange, PhotoTurn,
+    LeaveKeep, LibraryKind, PeopleMerge, PhotoEdit, PhotoEditChange, PhotoTurn, StylesToFit,
 };
 use serde_json::json;
 use uuid::Uuid;
@@ -23,8 +23,8 @@ use crate::map::Tile;
 use crate::stay::Stay;
 use crate::store::{Store, rendition_version};
 use crate::{
-    BrowserPages, CityNames, EditStatus, Error, ErrorKind, Event, FaceChoice, FacePlace, ImageSize, Library,
-    LibraryFilter, Originals, Ratio, Scope, ServerKind, Setting, Whose, flags,
+    BrowserPages, CityNames, EditStatus, Error, ErrorKind, Event, FaceChoice, FacePlace, FittingProblem, ImageSize,
+    Library, LibraryFilter, Originals, Ratio, Scope, ServerKind, Setting, Whose, flags,
 };
 
 const DEVICE: &str = "test-host";
@@ -681,6 +681,7 @@ async fn holding_back(address: String, answer: ResponseTemplate) -> (MockServer,
         ("me/notices", json!({ "notices": [], "unseen": 0, "alerts": [], "hasMore": false })),
         ("me/notice-settings", json!({ "trashed": true })),
         ("me/contribution-rules", json!({ "rules": [] })),
+        ("presets", json!([])),
         ("libraries/shared/invitations", json!([])),
         (
             "sync",
@@ -1723,6 +1724,107 @@ fn an_edit_made_offline_shows_as_the_server_draws_it_and_keeps_light_and_colour(
     assert_eq!(library.image(key, ImageSize::Full).expect("the photo").image, original);
     sent(&library, &events);
     assert!(server.asset(&anna, asset).expect("the photo").edit.is_none());
+}
+
+#[test]
+fn styles_are_fitted_as_on_the_server_and_offline_as_well() {
+    const SWAP: &str = "TITLE \"Swap\"\nLUT_3D_SIZE 2\n0 0 0\n0 0 1\n0 1 0\n0 1 1\n1 0 0\n1 0 1\n1 1 0\n1 1 1\n";
+    let mut server = TestServer::start();
+    let anna = server.admin().clone();
+    let asset = server.upload_quarters(&anna);
+    let swap = server.import_look(&anna, "Swap.cube", SWAP);
+    let (library, events, directory, secrets) = signed_in(&server, &anna, 1);
+    let key = key_of(&library, &Scope::Library, asset);
+    let mut editor = library.editor(key).expect("the editor");
+    editor.set_amount(Setting::Shadows, 12.0);
+    library.create_preset(editor.adjustments(), " Lifted ", Some("Mine"), false).expect("a preset");
+    let offers = library.offers().expect("offers");
+    let ids: Vec<String> = offers.iter().map(crate::Offer::id).collect();
+    let lifted = ids.iter().rfind(|id| **id != swap.to_string()).expect("the new preset").clone();
+    // Another part of the photo than the whole.
+    editor.set_ratio(Ratio::Square);
+    editor.turn(1);
+    editor.settle();
+    editor.set_amount(Setting::Exposure, -0.4);
+
+    let ground = editor.ground();
+    let crop = CropArea { left: 0.0, top: 0.125, width: 1.0, height: 0.75 };
+    let edit = PhotoEdit { quarter_turns: 1, crop, adjustments: editor.adjustments().clone(), ..PhotoEdit::none() };
+    let preset_ids = vec![swap, lifted.parse().expect("an id")];
+    let there = server.fitted(&anna, asset, &StylesToFit { edit, looks: true, preset_ids });
+    let room = library.darkroom(key).expect("the photo");
+    let sitting = library.sitting(key, &ground, &room, 8);
+    let here = |library: &Library, id: &str| {
+        let fitting = library.fitting(&sitting, id).expect("offers").expect("the offer");
+        assert_eq!(fitting.problem, None, "{id}");
+        fitting.style.expect("a style").fitted
+    };
+    assert_eq!(here(&library, "auto"), there.correction);
+    assert!(there.looks.len() > 10);
+    for (look, fitted) in &there.looks {
+        assert_eq!(here(&library, &format!("look:{look}")), *fitted, "{look}");
+    }
+    for (preset, fitted) in &there.presets {
+        assert_eq!(here(&library, &preset.to_string()), *fitted, "{preset}");
+    }
+
+    quit(library, &events);
+    server.stop();
+    let (library, events) = open(&paths(&directory), &secrets);
+    assert_eq!(library.offers().expect("offers"), offers);
+    assert_eq!(here(&library, &swap.to_string()), there.presets[&swap], "its table was kept");
+    let offline = library.sitting(key, &ground, &room, 8);
+    let auto = library.fitting(&offline, "auto").expect("offers").expect("the correction");
+    assert_eq!(auto.style.expect("a style").fitted, there.correction, "the thumbnail was kept");
+    assert_eq!(
+        library.create_preset(editor.adjustments(), "Two", None, true).expect_err("offline").kind(),
+        ErrorKind::Offline
+    );
+
+    let look = library.fitting(&offline, "look:clear").expect("offers").expect("the look").style.expect("a style");
+    editor.lay(look.clone(), 100.0);
+    editor.set_strength(40.0);
+    library.save_edit(key, &editor).expect("save");
+    server.restart();
+    library.refresh();
+    sent(&library, &events);
+    let saved = drawn(&server, &anna, asset);
+    let style = server.asset(&anna, asset).and_then(|asset| asset.edit).and_then(|edit| edit.style);
+    assert_eq!(style, Some(EditStyle { strength: 40.0, ..look }));
+    assert_eq!(saved.adjustments, *editor.adjustments());
+
+    server.delete_preset(&anna, swap);
+    library.refresh_presets();
+    wait_for(&events, |event| matches!(event, Event::PresetsChanged));
+    assert!(library.offers().expect("offers").iter().all(|offer| offer.id() != swap.to_string()));
+    library.sign_out().expect("sign out");
+    assert_eq!(library.offers().expect("offers").len(), offers.len() - 2);
+}
+
+#[test]
+fn a_photo_is_not_judged_by_a_thumbnail_that_shows_its_edit() {
+    let mut server = TestServer::start();
+    let anna = server.admin().clone();
+    let asset = server.upload_quarters(&anna);
+    let edit =
+        PhotoEdit { adjustments: Adjustments { saturation: -100.0, ..Adjustments::default() }, ..PhotoEdit::none() };
+    let change = PhotoEditChange { asset_id: asset, edit, style: None, steps: Vec::new() };
+    assert_eq!(server.command(&anna, Command::SetPhotoEdit(Box::new(change))), 200);
+    drawn(&server, &anna, asset);
+    let (library, events, _directory, _secrets) = signed_in(&server, &anna, 1);
+    let key = key_of(&library, &Scope::Library, asset);
+    wait_until(&events, || library.edit_summary(key).expect("edit").status == EditStatus::Ready);
+    let editor = library.editor(key).expect("the editor");
+    let room = library.darkroom(key).expect("the photo");
+    // The grey thumbnail of the timeline is here, the other one is not.
+    library.image(key, ImageSize::Regular).expect("the thumbnail");
+    settle(&events);
+    server.stop();
+    let sitting = library.sitting(key, &editor.ground(), &room, 8);
+    let fitting = library.fitting(&sitting, "look:clear").expect("offers");
+    let fitting = fitting.expect("the look");
+    assert_eq!(fitting.problem, Some(FittingProblem::Offline));
+    assert!(fitting.style.is_some_and(|style| style.exact));
 }
 
 #[test]

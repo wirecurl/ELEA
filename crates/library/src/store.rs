@@ -7,9 +7,10 @@ use base64ct::{Base64, Encoding};
 use elea_immich::{Album, AssetKind, Location, Memory, Person, TimelineAsset, Visibility};
 use elea_protocol::PlaceNames;
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
+use serde_json::Value;
 use uuid::Uuid;
 
-use crate::changes::{Change, Undo};
+use crate::changes::{Change, Undo, from_json};
 use crate::error::{Error, Result};
 use crate::model::{
     AlbumSummary, AssetOrigin, AssetRow, CityNames, LibraryFilter, Member, MemoryKind, MemorySummary, Moved,
@@ -399,6 +400,13 @@ const MIGRATIONS: &[&str] = &[
     DELETE FROM resync_seen;
     UPDATE sync_state SET cursor = NULL, resyncing = 1;
 ",
+    r"
+    -- The user's presets as the server last sent them, in its order.
+    CREATE TABLE presets (
+        position INTEGER PRIMARY KEY,
+        preset TEXT NOT NULL
+    ) STRICT;
+",
 ];
 
 /// The key of the first asset of an empty store, which [`Store::clear`] moves on; null for any other, which gets the
@@ -751,6 +759,29 @@ impl Store {
         Ok(())
     }
 
+    /// The user's presets as the server last sent them.
+    pub fn presets(&self) -> Result<Vec<Value>> {
+        let connection = lock(&self.reader);
+        let mut statement = connection.prepare_cached("SELECT preset FROM presets ORDER BY position")?;
+        let presets = statement.query_map([], |row| from_json(row.get_ref(0)?).map_err(Into::into))?;
+        presets.collect::<rusqlite::Result<_>>().map_err(Into::into)
+    }
+
+    /// Replaces the presets. Whether they are others than before.
+    pub fn set_presets(&self, presets: &[Value]) -> Result<bool> {
+        if self.presets()? == presets {
+            return Ok(false);
+        }
+        let mut connection = lock(&self.writer);
+        let transaction = connection.transaction()?;
+        transaction.execute("DELETE FROM presets", [])?;
+        for preset in presets {
+            transaction.execute("INSERT INTO presets (preset) VALUES (?1)", [preset.to_string()])?;
+        }
+        transaction.commit()?;
+        Ok(true)
+    }
+
     /// Empties the store for another account. The app may still hold images of this one by their keys, so none of them
     /// is given again while it runs.
     pub fn clear(&self) -> Result<()> {
@@ -759,7 +790,7 @@ impl Store {
             "UPDATE first_key SET key = max(key, (SELECT IFNULL(MAX(key), 0) + 1 FROM assets));
              DELETE FROM changes; DELETE FROM search_results; DELETE FROM memory_assets; DELETE FROM memories;
              DELETE FROM members; DELETE FROM faces; DELETE FROM dismissed_faces; DELETE FROM people; DELETE FROM albums; DELETE FROM assets;
-             DELETE FROM resources; DELETE FROM stacks; DELETE FROM libraries; DELETE FROM users;
+             DELETE FROM presets; DELETE FROM resources; DELETE FROM stacks; DELETE FROM libraries; DELETE FROM users;
              DELETE FROM resync_seen; UPDATE sync_state SET cursor = NULL, resyncing = 0;",
         )?;
         Ok(())

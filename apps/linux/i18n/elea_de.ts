@@ -1882,6 +1882,10 @@
         <translation>Diese Einstellungen passen nicht zum Foto.</translation>
     </message>
     <message>
+        <source>You have as many presets as there may be. Delete some in the web app first.</source>
+        <translation>Mehr Presets gehen nicht. Lösche zuerst einige in der Web-App.</translation>
+    </message>
+    <message>
         <source>Choose a time between 1800 and tomorrow.</source>
         <translation>Wähle eine Zeit zwischen 1800 und morgen.</translation>
     </message>

@@ -4,7 +4,7 @@ use std::borrow::Cow;
 use std::sync::{Arc, OnceLock};
 
 use elea_color::{LightMap, Lut};
-use elea_protocol::{Adjustments, MAX_AMOUNT};
+use elea_protocol::{Adjustments, MAX_AMOUNT, PhotoEdit};
 
 use super::draw;
 use crate::media;
@@ -83,7 +83,18 @@ impl Darkroom {
         media::bounded(self.picture.clone(), Some(side)).unwrap_or_else(|_| self.picture.clone())
     }
 
-    fn developed(&self, mut picture: Image, development: &Development) -> Image {
+    /// The photo, shrunk so far that the shorter side of what `edit` shows of it is about `side` pixels long.
+    pub(super) fn for_squares(&self, edit: &PhotoEdit, side: u32) -> Image {
+        let Image { width, height, .. } = self.picture;
+        let turned = if edit.quarter_turns.is_multiple_of(2) { (width, height) } else { (height, width) };
+        let shown = edit.crop_of(turned.0, turned.1);
+        let edge = u64::from(shown.width.min(shown.height).max(1));
+        let long = u64::from(width.max(height));
+        self.shrunk(u32::try_from((long * u64::from(side)).div_ceil(edge).min(long)).unwrap_or(u32::MAX))
+    }
+
+    /// Gives a copy of the whole photo of any size the light and colour.
+    pub(super) fn developed(&self, mut picture: Image, development: &Development) -> Image {
         draw::develop(&mut picture, &development.adjustments, &development.lut, |_| Cow::Borrowed(self.map()));
         picture
     }

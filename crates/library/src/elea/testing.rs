@@ -12,8 +12,8 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use elea_protocol::{
-    AssetSummary, Command, CommandRequest, ContributionRule, ContributionRules, LibraryKind, Me, NoticePage,
-    NoticeSettings, SharedLibraryInvitation, SyncPage,
+    AssetSummary, Command, CommandRequest, ContributionRule, ContributionRules, FittedStyles, LibraryKind, Me,
+    NoticePage, NoticeSettings, PresetImport, SharedLibraryInvitation, StylesToFit, SyncPage,
 };
 use reqwest::header::{CONTENT_TYPE, COOKIE, ORIGIN, SET_COOKIE};
 use serde_json::{Value, json};
@@ -178,6 +178,30 @@ impl TestServer {
         };
         let image = image::RgbImage::from_fn(320, 240, |x, y| image::Rgb(colour(x, y)));
         self.upload_file(user, encoded(&image), "photo", "QUARTERS.jpg", "image/jpeg", None)
+    }
+
+    /// What the server makes of the photo with each style.
+    pub fn fitted(&self, user: &User, asset: Uuid, styles: &StylesToFit) -> FittedStyles {
+        let body = serde_json::to_value(styles).expect("json");
+        let fitted = self.call(user, reqwest::Method::POST, &format!("assets/{asset}/fitted"), Some(body));
+        serde_json::from_value(fitted).expect("styles")
+    }
+
+    /// Imports the file of a look as a preset and returns its id.
+    pub fn import_look(&self, user: &User, file: &str, look: &str) -> Uuid {
+        let asked = self
+            .request(user, reqwest::Method::POST, "presets/import", None)
+            .header("elea-filename", file)
+            .header(CONTENT_TYPE, "application/octet-stream")
+            .body(look.to_owned());
+        self.runtime.block_on(async {
+            let import: PresetImport = asked.send().await.expect("request").json().await.expect("an import");
+            import.presets.first().expect("a preset").id
+        })
+    }
+
+    pub fn delete_preset(&self, user: &User, id: Uuid) {
+        self.call(user, reqwest::Method::POST, "presets/delete", Some(json!({ "presetIds": [id] })));
     }
 
     /// Uploads a second of H.264 video without sound and returns its asset.

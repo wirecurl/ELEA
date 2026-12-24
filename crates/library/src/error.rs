@@ -91,6 +91,8 @@ pub enum ErrorKind {
     LaterEdit,
     /// The settings of an edit do not fit the photo.
     InvalidEdit,
+    /// The user has as many presets as there may be.
+    TooManyPresets,
     /// The user is not in a shared library, or not any more.
     NotMember,
     /// The server has a shared library, which the user is not in; there is at most one.
@@ -156,6 +158,7 @@ impl Error {
                 Some(code::MOVE_FORBIDDEN) => ErrorKind::Unmovable,
                 Some(code::NOT_A_PHOTO) => ErrorKind::NotAPhoto,
                 Some(code::INVALID_EDIT) => ErrorKind::InvalidEdit,
+                Some(code::TOO_MANY_PRESETS) => ErrorKind::TooManyPresets,
                 Some(code::NOT_A_MEMBER | code::SHARED_LIBRARY_NOT_FOUND) => ErrorKind::NotMember,
                 Some(code::SHARED_LIBRARY_EXISTS) => ErrorKind::SharedLibraryExists,
                 Some(code::ALREADY_MEMBER) => ErrorKind::AlreadyMember,
@@ -280,6 +283,7 @@ mod tests {
         assert_eq!(api(409, code::ANOTHER_LIBRARY).kind(), ErrorKind::AnotherLibrary);
         assert_eq!(api(409, code::NOT_A_PHOTO).kind(), ErrorKind::NotAPhoto);
         assert_eq!(api(400, code::INVALID_EDIT).kind(), ErrorKind::InvalidEdit);
+        assert_eq!(api(409, code::TOO_MANY_PRESETS).kind(), ErrorKind::TooManyPresets);
         assert_eq!(api(404, code::EDIT_NOT_FOUND).kind(), ErrorKind::UndoGone);
         assert_eq!(api(404, code::PHOTO_EDIT_NOT_FOUND).kind(), ErrorKind::UndoGone);
         assert_eq!(api(409, code::SEARCH_DISABLED).kind(), ErrorKind::SearchUnavailable);

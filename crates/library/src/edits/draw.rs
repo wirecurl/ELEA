@@ -114,7 +114,7 @@ fn weights(part: f64) -> [f64; 4] {
     twice.map(|weight| weight / 2.0)
 }
 
-fn image(picture: RgbaImage) -> Image {
+pub(super) fn image(picture: RgbaImage) -> Image {
     Image { width: picture.width(), height: picture.height(), pixels: picture.into_raw() }
 }
 

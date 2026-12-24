@@ -23,10 +23,12 @@ pub(crate) enum MediaKind {
     Face,
     /// A user's profile picture.
     Picture,
+    /// The table of an imported look, named by its SHA-256, so it never changes.
+    Look,
 }
 
 impl MediaKind {
-    const ALL: [Self; 5] = [Self::Thumbnail, Self::Preview, Self::Original, Self::Face, Self::Picture];
+    const ALL: [Self; 6] = [Self::Thumbnail, Self::Preview, Self::Original, Self::Face, Self::Picture, Self::Look];
 
     fn directory(self) -> &'static str {
         match self {
@@ -35,6 +37,14 @@ impl MediaKind {
             Self::Original => "originals",
             Self::Face => "faces",
             Self::Picture => "pictures",
+            Self::Look => "looks",
+        }
+    }
+
+    fn is_name(self, id: &str) -> bool {
+        match self {
+            Self::Look => id.len() == 64 && id.bytes().all(|byte| byte.is_ascii_hexdigit()),
+            _ => elea_immich::is_id(id),
         }
     }
 }
@@ -153,7 +163,7 @@ impl MediaCache {
     /// Ids come from the server and name files, so anything but a well-formed id is refused. A new version of a
     /// rendition gets a file of its own; the old one is evicted in time like any file no longer read.
     fn path(&self, kind: MediaKind, id: &str, version: Option<u32>) -> Result<PathBuf> {
-        if !elea_immich::is_id(id) {
+        if !kind.is_name(id) {
             return Err(Error::Server(elea_immich::Error::Malformed(format!("{id:?} is not an id"))));
         }
         let directory = self.root.join(kind.directory()).join(&id[..2]);
