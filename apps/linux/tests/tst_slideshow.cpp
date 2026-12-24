@@ -77,7 +77,7 @@ private slots:
         }
         giveAll();
         QCOMPARE(m_show->shown(), 61);
-        m_show->covered();
+        m_show->covered(m_show->shown());
         QCOMPARE(wanted(), (QList<qint64>{61, 62, 63}));
     }
 
@@ -93,9 +93,21 @@ private slots:
         m_show->next();
         QCOMPARE(wanted(), (QList<qint64>{2, 3, 4}));
         give(4);
-        m_show->covered();
+        m_show->covered(m_show->shown());
         QCOMPARE(wanted(), (QList<qint64>{4, 5, 1}));
         QCOMPARE(m_show->upcoming(), 5);
+    }
+
+    void whatComesInKeepsTheOneBelow()
+    {
+        start(0);
+        giveAll();
+        m_show->next();
+        QCOMPARE(m_show->shown(), 2);
+        m_show->covered(1);
+        QCOMPARE(m_show->under(), 1);
+        m_show->covered(2);
+        QCOMPARE(m_show->under(), -1);
     }
 
     void startsOverWhereItBegan()
@@ -105,7 +117,7 @@ private slots:
         QCOMPARE(m_show->shown(), 4);
         m_show->next();
         QCOMPARE(m_show->shown(), 5);
-        m_show->covered();
+        m_show->covered(m_show->shown());
         QCOMPARE(m_show->upcoming(), 4);
         m_show->next();
         QCOMPARE(m_show->shown(), 4);
@@ -184,7 +196,7 @@ private slots:
         giveAll();
         for (const qint64 key : {4, 5}) {
             m_show->next();
-            m_show->covered();
+            m_show->covered(m_show->shown());
             refuse(key);
             QVERIFY(!m_show->offline());
         }
@@ -193,21 +205,21 @@ private slots:
         give(4);
         m_show->next();
         give(5);
-        m_show->covered();
+        m_show->covered(m_show->shown());
         refuse(1);
         // From now on nobody waits for the server.
         QVERIFY(m_show->offline());
         give(1);
         m_show->next();
         QCOMPARE(m_show->shown(), 1);
-        m_show->covered();
+        m_show->covered(m_show->shown());
         QVERIFY(source(3).contains(u"/kept/"_s));
 
         m_show->reached();
         QVERIFY(!m_show->offline());
         give(2);
         m_show->next();
-        m_show->covered();
+        m_show->covered(m_show->shown());
         QVERIFY(source(4).contains(u"/full/"_s));
     }
 

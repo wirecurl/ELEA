@@ -203,8 +203,11 @@ void Slideshow::take(qint64 photo, bool there)
     settle();
 }
 
-void Slideshow::covered()
+void Slideshow::covered(qint64 photo)
 {
+    // It may be told only once the next one comes in over it.
+    if (photo != m_shown)
+        return;
     m_under = -1;
     updateSlides();
     emit changed();

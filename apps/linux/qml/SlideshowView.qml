@@ -235,7 +235,7 @@ FocusScope {
                 screenSize: Qt.size(root.Screen.width * root.Screen.devicePixelRatio,
                                     root.Screen.height * root.Screen.devicePixelRatio)
                 onArrived: there => slides.arrived(slide.photo, there)
-                onCovering: Qt.callLater(slides.covered)
+                onCovering: Qt.callLater(slides.covered, slide.photo)
                 onEnded: slides.next()
             }
         }

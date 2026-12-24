@@ -81,8 +81,8 @@ public:
     Q_INVOKABLE void retry();
     // Whether the picture of a row is there or cannot be had.
     Q_INVOKABLE void arrived(qint64 photo, bool there);
-    // The slide below is out of sight.
-    Q_INVOKABLE void covered();
+    // `photo` came in over the slide below, which is out of sight.
+    Q_INVOKABLE void covered(qint64 photo);
     // The server answers.
     Q_INVOKABLE void reached();
 
