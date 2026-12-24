@@ -168,7 +168,7 @@ describe('a smart album', () => {
     const { router, user } = renderApp(`/albums/${album.id}`)
     const heading = (await screen.findByRole('heading', { level: 2, name: album.name })).parentElement ?? document.body
     expect(within(heading).getByRole('img', { name: m.smart_album() })).toBeTruthy()
-    expect(await screen.findAllByRole('img', { name: m.smart_album() })).toHaveLength(3)
+    expect(await screen.findAllByRole('button', { name: m.smart_album() })).toHaveLength(2)
 
     await user.pointer({ keys: '[MouseRight]', target: await tile('a') })
     expect(await screen.findByRole('menuitem', { name: m.menu_open() })).toBeTruthy()

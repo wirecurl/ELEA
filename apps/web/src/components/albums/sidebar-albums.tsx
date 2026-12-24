@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { Link, useMatchRoute, useNavigate } from '@tanstack/react-router'
 import { cn } from 'cn'
-import { ChevronRightIcon, RotateCwIcon, SquareLibraryIcon, UsersIcon, ZapIcon } from 'lucide-react'
+import { ChevronRightIcon, type LucideIcon, RotateCwIcon, SquareLibraryIcon, UsersIcon, ZapIcon } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 
 import { AlbumContextMenu } from '@/components/albums/album-context-menu'
@@ -21,6 +21,7 @@ import {
   SidebarMenuSkeleton,
   useSidebar,
 } from '@/components/ui/sidebar'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { useAlbumsOrder } from '@/hooks/use-orders'
 import { coverUrl, sharedLine, sortedAlbums } from '@/lib/albums'
 import { albumsQuery } from '@/lib/api/endpoints'
@@ -125,6 +126,7 @@ function AlbumItem({ album, onNavigate }: { album: Album; onNavigate: () => void
   const drop = useAlbumDrop(album)
   const cover = coverUrl(album)
   const shared = sharedLine(album)
+  const marks = Number(album.smart) + Number(shared !== undefined)
   const link = useRef<HTMLAnchorElement>(null)
   useEffect(() => {
     if (open) link.current?.scrollIntoView({ block: 'nearest' })
@@ -134,7 +136,13 @@ function AlbumItem({ album, onNavigate }: { album: Album; onNavigate: () => void
       <AlbumContextMenu actions={actions} render={<SidebarMenuItem {...drop.handlers} />}>
         <SidebarMenuButton
           isActive={open}
-          className={cn('px-2', drop.over && 'bg-sidebar-accent ring-2 ring-sidebar-ring')}
+          className={cn(
+            'px-2',
+            // As wide as the marks over its end.
+            marks === 1 && 'pe-9',
+            marks === 2 && 'pe-16',
+            drop.over && 'bg-sidebar-accent ring-2 ring-sidebar-ring',
+          )}
           render={<Link ref={link} to="/albums/$albumId" params={{ albumId: album.id }} onClick={onNavigate} />}
         >
           {cover !== undefined ? (
@@ -152,13 +160,48 @@ function AlbumItem({ album, onNavigate }: { album: Album; onNavigate: () => void
             </span>
           )}
           <span className="truncate">{album.name}</span>
-          <span className="ms-auto flex shrink-0 gap-1.5 text-sidebar-foreground/50 empty:hidden">
-            {album.smart && <ZapIcon role="img" aria-label={m.smart_album()} className="size-3.5!" />}
-            {shared !== undefined && <UsersIcon role="img" aria-label={shared} className="size-3.5!" />}
-          </span>
         </SidebarMenuButton>
+        <span className="absolute inset-y-0 right-1 flex items-center text-sidebar-foreground/50">
+          {album.smart && (
+            <AlbumMark
+              label={m.smart_album()}
+              icon={ZapIcon}
+              onOpen={actions.smart ? actions.editCriteria : undefined}
+            />
+          )}
+          {shared !== undefined && <AlbumMark label={shared} icon={UsersIcon} onOpen={actions.showMembers} />}
+        </span>
       </AlbumContextMenu>
       {actions.dialogs}
     </>
+  )
+}
+
+/** What an album is, small at the end of its row; `onOpen` leads to where the user changes that. */
+function AlbumMark({ label, icon: Icon, onOpen }: { label: string; icon: LucideIcon; onOpen?: () => void }) {
+  if (!onOpen) {
+    return (
+      <span className="pointer-events-none flex size-7 items-center justify-center">
+        <Icon role="img" aria-label={label} className="size-3.5" />
+      </span>
+    )
+  }
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <button
+            type="button"
+            aria-label={label}
+            aria-haspopup="dialog"
+            onClick={onOpen}
+            className="flex size-7 items-center justify-center rounded-xl ring-sidebar-ring outline-hidden hover:text-sidebar-accent-foreground focus-visible:ring-2"
+          />
+        }
+      >
+        <Icon aria-hidden className="size-3.5" />
+      </TooltipTrigger>
+      <TooltipContent>{label}</TooltipContent>
+    </Tooltip>
   )
 }

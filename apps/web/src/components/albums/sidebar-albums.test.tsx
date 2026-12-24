@@ -6,7 +6,7 @@ import { albumOf } from '@/test/albums'
 import { apiError, applied, commandsIn, json, mockApi } from '@/test/api'
 import { me, renderApp, shellApi } from '@/test/app'
 import { FakeEventSource } from '@/test/event-source'
-import { personal } from '@/test/timeline'
+import { ben, personal } from '@/test/timeline'
 
 const NEW_ID = '01890a5d-ac96-774b-bcce-b302099a8199'
 
@@ -31,6 +31,8 @@ const empty = albumOf({
   name: 'Empty',
   createdAt: '2026-01-01T00:00:00Z',
 })
+
+const nothingGone = { people: [], places: [], albums: [] }
 
 type Handlers = Parameters<typeof mockApi>[0]
 
@@ -226,6 +228,47 @@ describe('the albums in the sidebar', () => {
     await user.click(await screen.findByRole('menuitem', { name: m.menu_smart_new() }))
 
     expect(await screen.findByRole('dialog', { name: m.smart_new() })).toBeTruthy()
+  })
+
+  it('leads from the marks of an album to what fills it and to who shares it', async () => {
+    const both = { ...summer, smart: true, memberCount: 2 }
+    signedIn(() => json(200, [both, empty]), {
+      'GET /api/people?scope=all': () => json(200, { enabled: true, people: [], suggestionCount: 0 }),
+      'GET /api/places?scope=all': () => json(200, []),
+      'GET /api/cameras?scope=all': () => json(200, []),
+      'GET /api/users': () => json(200, []),
+      'POST /api/albums/preview': () => json(200, { assetCount: 0, assets: [], gone: nothingGone }),
+      [`GET /api/albums/${both.id}/criteria`]: () =>
+        json(200, { rule: { version: 1, scope: 'all', favourites: true }, gone: nothingGone }),
+      [`GET /api/albums/${both.id}/sharing`]: () =>
+        json(200, { owner: { id: me.id, name: me.name }, members: [], allowDownloads: false }),
+    })
+    const { router, user } = renderApp('/trash')
+    const sidebar = await group()
+
+    await user.click(await within(sidebar).findByRole('button', { name: m.smart_album() }))
+    expect(await screen.findByRole('dialog', { name: m.smart_edit_title({ album: both.name }) })).toBeTruthy()
+    await user.keyboard('{Escape}')
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+
+    await user.click(within(sidebar).getByRole('button', { name: m.album_shared_with({ count: 2, shown: '2' }) }))
+    expect(await screen.findByRole('dialog', { name: m.sharing_title({ album: both.name }) })).toBeTruthy()
+    expect(router.state.location.pathname).toBe('/trash')
+  })
+
+  it('only marks a smart album of somebody else, but tells who shares it', async () => {
+    const foreign = { ...summer, smart: true, role: 'viewer' as const, owner: ben, memberCount: 1 }
+    signedIn(() => json(200, [foreign]), {
+      'GET /api/users': () => json(200, []),
+      [`GET /api/albums/${foreign.id}/sharing`]: () => json(200, { owner: ben, members: [], allowDownloads: false }),
+    })
+    const { user } = renderApp('/trash')
+    const sidebar = await group()
+
+    expect(await within(sidebar).findByRole('img', { name: m.smart_album() })).toBeTruthy()
+    expect(within(sidebar).queryByRole('button', { name: m.smart_album() })).toBeNull()
+    await user.click(within(sidebar).getByRole('button', { name: m.album_shared_by({ name: ben.name }) }))
+    expect(await screen.findByRole('dialog', { name: m.sharing_members_title({ album: foreign.name }) })).toBeTruthy()
   })
 
   it('shows an album another device created without a reload', async () => {

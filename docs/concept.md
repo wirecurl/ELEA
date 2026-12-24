@@ -709,6 +709,8 @@ lights or colour skin. So a style, which is either of them, is fitted to each ph
 - **Web:** React with shadcn/ui and Base UI, served by the server as static files. Administration is a view of its
   own: its sidebar, grouped into people and data, replaces the library's while an admin is in it, and a link at its
   top or Escape leads back.
+  - Small marks in the sidebar tell which albums fill themselves and which are shared. A click on them opens
+    the criteria or who shares the album.
 
 API types are defined once in Rust; clients in other languages get them from a generated OpenAPI
 document.

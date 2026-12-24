@@ -82,7 +82,7 @@ describe('shared albums', () => {
       `/api/albums/${bens.id}/assets/x/thumbnail?v=${encodeURIComponent('AAAA')}`,
     )
     expect(within(await card(mine.name)).getByText(m.album_shared_with({ count: 1, shown: '1' }))).toBeTruthy()
-    expect(screen.getAllByRole('img', { name: m.album_shared_by({ name: ben.name }) })).toHaveLength(1)
+    expect(screen.getAllByRole('button', { name: m.album_shared_by({ name: ben.name }) })).toHaveLength(1)
   })
 
   it('offers somebody else’s album only to be left', async () => {
