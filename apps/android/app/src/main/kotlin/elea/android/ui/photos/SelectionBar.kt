@@ -350,7 +350,7 @@ internal fun OfferItem(
     onClick: () -> Unit,
 ) = DropdownMenuItem(
     text = {
-        Column {
+        Column(Modifier.padding(vertical = 8.dp)) {
             Text(stringResource(offer.action.label))
             // Readable, unlike the rest of an item that is off.
             offer.obstacle?.let {

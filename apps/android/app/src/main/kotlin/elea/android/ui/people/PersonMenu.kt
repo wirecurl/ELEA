@@ -2,6 +2,7 @@ package elea.android.ui.people
 
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -81,7 +82,7 @@ internal fun PersonMenuItem(
     onClick: () -> Unit,
 ) = DropdownMenuItem(
     text = {
-        Column {
+        Column(Modifier.padding(vertical = 8.dp)) {
             Text(label)
             if (obstacle != null) {
                 // Readable, unlike the rest of an item that is off.
