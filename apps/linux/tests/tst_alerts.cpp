@@ -53,6 +53,22 @@ private slots:
         QCOMPARE(entry[u"deviceId"_s].toString(), u"1f"_s);
         QCOMPARE(entry[u"device"_s].toString(), u"Anna's %1 phone"_s);
     }
+
+    void saysWhoSharedAnAlbumAndWhatTheUserMayDo()
+    {
+        elea::bridge::SharedAlbum shared{"0a", "1f", "50 %2 off", "Ben %1", elea::bridge::AlbumRole::Viewer, 60, true};
+        QVariantMap entry = Alerts::entry(shared);
+        QCOMPARE(entry[u"title"_s].toString(), u"Ben %1 shared “50 %2 off” with you"_s);
+        QCOMPARE(entry[u"text"_s].toString(), u"You can look at it."_s);
+        QCOMPARE(entry[u"id"_s].toString(), u"0a"_s);
+        QCOMPARE(entry[u"album"_s].toString(), u"1f"_s);
+        QCOMPARE(entry[u"name"_s].toString(), u"50 %2 off"_s);
+        QCOMPARE(entry[u"updatedAt"_s].toDateTime(), QDateTime::fromSecsSinceEpoch(60));
+        QVERIFY(entry[u"seen"_s].toBool());
+        shared.role = elea::bridge::AlbumRole::Contributor;
+        entry = Alerts::entry(shared);
+        QCOMPARE(entry[u"text"_s].toString(), u"You can look at it and add photos of yours."_s);
+    }
 };
 
 QTEST_GUILESS_MAIN(TestAlerts)

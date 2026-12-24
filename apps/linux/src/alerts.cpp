@@ -56,3 +56,16 @@ QVariantMap Alerts::entry(const elea::bridge::Alert &alert, const QLocale &local
             {u"deviceId"_s, toQString(alert.device_id)},
             {u"device"_s, toQString(alert.device)}};
 }
+
+QVariantMap Alerts::entry(const elea::bridge::SharedAlbum &shared)
+{
+    const QString name = toQString(shared.name);
+    return {{u"id"_s, toQString(shared.id)},
+            {u"title"_s, tr("%1 shared “%2” with you").arg(toQString(shared.owner), name)},
+            {u"text"_s, shared.role == elea::bridge::AlbumRole::Viewer ? tr("You can look at it.")
+                                                                       : tr("You can look at it and add photos of yours.")},
+            {u"album"_s, toQString(shared.album)},
+            {u"name"_s, name},
+            {u"updatedAt"_s, QDateTime::fromSecsSinceEpoch(shared.created_at)},
+            {u"seen"_s, shared.seen}};
+}

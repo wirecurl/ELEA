@@ -6,11 +6,11 @@
 
 use std::collections::HashSet;
 
-use elea_protocol::{SpaceLevel, TrashNotice};
+use elea_protocol::{AlbumMemberRole, AlbumNotice, NoticePage, SpaceLevel, TrashNotice};
 use uuid::Uuid;
 
 use super::{Client, Result};
-use crate::model::{Alert, AlertSubject, Shortage};
+use crate::model::{AlbumRole, Alert, AlertSubject, SharedAlbum, Shortage};
 
 /// Notices per request; most users have a handful.
 const PAGE: u32 = 100;
@@ -83,33 +83,57 @@ impl From<elea_protocol::AlertSubject> for AlertSubject {
     }
 }
 
+impl From<AlbumNotice> for SharedAlbum {
+    fn from(notice: AlbumNotice) -> Self {
+        Self {
+            id: notice.id.to_string(),
+            album: notice.album_id.to_string(),
+            name: notice.name,
+            owner: notice.owner.name,
+            role: match notice.role {
+                AlbumMemberRole::Contributor => AlbumRole::Contributor,
+                AlbumMemberRole::Viewer => AlbumRole::Viewer,
+            },
+            created_at: notice.created_at.unix_timestamp(),
+            seen: notice.seen_at.is_some(),
+        }
+    }
+}
+
 /// Every notice and alert of the user, newest first, and whether they are told about trashed assets.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Notices {
     pub alerts: Vec<Alert>,
+    pub albums: Vec<SharedAlbum>,
     pub entries: Vec<Notice>,
     pub trashed: bool,
 }
 
 pub(crate) async fn fetch(client: &Client) -> Result<Notices> {
-    let ((alerts, notices), settings) = tokio::try_join!(all(client), client.notice_settings())?;
-    Ok(Notices { alerts, entries: notices, trashed: settings.trashed })
+    let ((entries, page), settings) = tokio::try_join!(all(client), client.notice_settings())?;
+    Ok(Notices {
+        alerts: page.alerts.into_iter().map(Alert::from).collect(),
+        albums: page.albums.into_iter().map(SharedAlbum::from).collect(),
+        entries,
+        trashed: settings.trashed,
+    })
 }
 
-/// Reads every page. A notice that moved up while the pages were read shows once; one the server reorders past the
-/// pages read is fetched with the refresh its change starts.
-async fn all(client: &Client) -> Result<(Vec<Alert>, Vec<Notice>)> {
+/// Reads every page, of which each has the rest, so that comes with the last one. A notice that moved up while the pages
+/// were read shows once; one the server reorders past the pages read is fetched with the refresh its change starts.
+async fn all(client: &Client) -> Result<(Vec<Notice>, NoticePage)> {
     let mut notices: Vec<Notice> = Vec::new();
     let mut ids = HashSet::new();
     let mut offset = 0;
     loop {
-        let page = client.notices(offset, PAGE).await?;
+        let mut page = client.notices(offset, PAGE).await?;
         // A page without notices ends the list even if the server says more follow.
         let last = !page.has_more || page.notices.is_empty();
-        notices.extend(page.notices.into_iter().filter(|notice| ids.insert(notice.id)).map(Notice::from));
+        notices.extend(
+            std::mem::take(&mut page.notices).into_iter().filter(|notice| ids.insert(notice.id)).map(Notice::from),
+        );
         if last {
-            // Every page has them all.
-            return Ok((page.alerts.into_iter().map(Alert::from).collect(), notices));
+            return Ok((notices, page));
         }
         offset = offset.saturating_add(PAGE);
     }

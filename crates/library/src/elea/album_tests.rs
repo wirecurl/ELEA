@@ -228,6 +228,21 @@ fn what_an_app_that_ended_too_early_left_goes_with_the_next_start() {
     assert_eq!(seen_files(&directory), kept);
 }
 
+#[test]
+fn tells_that_somebody_shared_an_album() {
+    let (server, anna, _, album, _) = sharing();
+    let (library, events, _directory, _secrets) = signed_in(&server, &anna, 0);
+    wait_until(&events, || library.notices().expect("notices").unseen == 1);
+    let notice = library.notices().expect("notices").albums.remove(0);
+    let about = (notice.album.as_str(), notice.name.as_str(), notice.owner.as_str(), notice.role, notice.seen);
+    assert_eq!(about, (album.to_string().as_str(), "Lake", "BEN", AlbumRole::Viewer, false));
+
+    library.mark_notice_seen(&notice.id).expect("mark");
+
+    assert_eq!(library.notices().expect("notices").unseen, 0);
+    assert!(server.notices(&anna).albums[0].seen_at.is_some());
+}
+
 /// The answers of a server where `owner` shares the album `album` of one photo.
 fn answers(album: Uuid, photo: Uuid) -> (Value, Value) {
     let owner = json!({ "id": Uuid::now_v7(), "name": "Ben" });

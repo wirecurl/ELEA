@@ -85,9 +85,11 @@ class PhotoLibrary : public QObject
     Q_PROPERTY(int pendingChanges READ pendingChanges NOTIFY queueChanged)
     // What holds them up; None while nothing does.
     Q_PROPERTY(Problem queueProblem READ queueProblem NOTIFY queueChanged)
-    // What needs the user's attention, then what others put in the trash of what the user added to the shared library,
-    // each the newest first. The former are [{id, title, text, page, updatedAt, seen, deviceId, device}]: page says
-    // where in the web app to look, and only a phone or tablet that stopped backing up has an id. The latter are
+    // What needs the user's attention, then the albums others share with the user, then what others put in the trash of
+    // what the user added to the shared library, each the newest first. The first are
+    // [{id, title, text, page, updatedAt, seen, deviceId, device}]: page says where in the web app to look, and only a
+    // phone or tablet that stopped backing up has an id. The albums are
+    // [{id, title, text, album, name, updatedAt, seen}]. The last are
     // [{id, names, people, updatedAt, seen, count, deleted, keys, previews}]: names lists who did, people counts them;
     // keys are the assets the library shows in the trash, previews the latest few of them. Empty on Immich.
     Q_PROPERTY(QVariantList notices READ notices NOTIFY noticesChanged)

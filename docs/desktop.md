@@ -334,10 +334,10 @@ attention (the alerts in [Implementation](concept.md#implementation)); Immich ha
   the alerts: what is wrong, what follows from it and where to look. The app has none of those pages and says where
   they are in the web app instead of linking there. An alert goes by itself once it is solved; a phone that fell silent
   can be said to be no longer used (`PUT /api/devices/{id}/use`).
-- **Trash notices** follow: who put how many of the user's assets in the trash, when, how many are still there and how
-  many were deleted for good. One restores what is still in the trash or shows it in the trash view.
-- **Seen.** Alerts and trash notices alike are marked with `POST /api/me/notices/seen`. An alert solved in the
-  meantime just goes.
+- **Shared albums** follow: who shared which album and what the user may do in it, with a way to open it.
+- **Trash notices** come last: who put how many of the user's assets in the trash, when, how many are still there and
+  how many were deleted for good. One restores what is still in the trash or shows it in the trash view.
+- **Seen.** All of them are marked with `POST /api/me/notices/seen`. An alert solved in the meantime just goes.
 - **Trash view of a notice.** It shows what the notice names that is still in the trash, whatever the library
   filter says, and offers the whole trash.
 - **Setting.** The account menu turns trash notices off and on (`PUT /api/me/notice-settings`) for every client of

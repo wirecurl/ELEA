@@ -517,14 +517,30 @@ pub enum Shortage {
     Full,
 }
 
+/// Somebody shares an album with the user.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SharedAlbum {
+    pub id: String,
+    pub album: String,
+    /// The album's name.
+    pub name: String,
+    pub owner: String,
+    pub role: AlbumRole,
+    /// Seconds since 1970.
+    pub created_at: i64,
+    pub seen: bool,
+}
+
 /// The notices of an Elea account, as the server last sent them.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Notices {
     /// The newest first.
     pub alerts: Vec<Alert>,
     /// The newest first.
+    pub albums: Vec<SharedAlbum>,
+    /// The newest first.
     pub entries: Vec<Notice>,
-    /// How many of both are not seen.
+    /// How many of them all are not seen.
     pub unseen: u32,
     /// Whether the user is told when others put their assets in the trash; `None` until the server said.
     pub trashed: Option<bool>,

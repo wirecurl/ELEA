@@ -52,7 +52,8 @@ pub use model::{
     CaptureTimes, CityNames, Corrected, Correction, Details, Face, FaceChoice, FacePerson, FaceSuggestion, FoundPlace,
     Household, ImageSize, Invitation, LibraryFilter, Member, MemoryKind, MemorySummary, Moment, Moved, Notice, Notices,
     PeopleStatus, PeopleSuggestions, Person, PersonSummary, PhotoFaces, PlaceSummary, Queue, Rendition, Scope,
-    ServerKind, SharedLibrary, SharingRule, Shortage, StackMember, SuggestedFaces, Whereabouts, Whose, flags,
+    ServerKind, SharedAlbum, SharedLibrary, SharingRule, Shortage, StackMember, SuggestedFaces, Whereabouts, Whose,
+    flags,
 };
 
 pub use people::PeopleUndo;
@@ -520,11 +521,12 @@ impl Library {
             })
             .collect::<Result<Vec<_>>>()?;
         let seen = entries.iter().map(|notice| notice.seen).chain(held.alerts.iter().map(|alert| alert.seen));
+        let seen = seen.chain(held.albums.iter().map(|album| album.seen));
         let unseen = u32::try_from(seen.filter(|seen| !seen).count()).unwrap_or(u32::MAX);
-        Ok(Notices { alerts: held.alerts, unseen, entries, trashed: Some(held.trashed) })
+        Ok(Notices { alerts: held.alerts, albums: held.albums, unseen, entries, trashed: Some(held.trashed) })
     }
 
-    /// Marks a notice or an alert as seen on the server. Blocks; call it from a worker thread.
+    /// Marks a notice, an alert or that an album was shared as seen on the server. Blocks; call it from a worker thread.
     pub fn mark_notice_seen(&self, id: &str) -> Result<()> {
         let Backend::Elea(client) = self.backend()? else { return Err(Error::Unsupported) };
         let id = Uuid::parse_str(id).map_err(|_| Error::UnknownNotice)?;
@@ -546,6 +548,8 @@ impl Library {
                 current.alerts.retain(|alert| alert.id != shown);
             } else if let Some(alert) = current.alerts.iter_mut().find(|alert| alert.id == shown) {
                 alert.seen = true;
+            } else if let Some(album) = current.albums.iter_mut().find(|album| album.id == shown) {
+                album.seen = true;
             } else if let Some(notice) = current.entries.iter_mut().find(|notice| notice.id == id) {
                 notice.seen = true;
             }

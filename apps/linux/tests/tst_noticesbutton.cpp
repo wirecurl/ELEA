@@ -151,6 +151,30 @@ private slots:
         QTRY_VERIFY(!popup()->property("visible").toBool());
     }
 
+    void opensAnAlbumSomebodyShares()
+    {
+        const QVariantMap shared{{u"id"_s, u"f"_s},
+                                 {u"title"_s, u"Ben shared “Lake” with you"_s},
+                                 {u"text"_s, u"You can look at it."_s},
+                                 {u"album"_s, u"2e"_s},
+                                 {u"name"_s, u"Lake"_s},
+                                 {u"updatedAt"_s, QDateTime(QDate(2026, 12, 20), QTime(10, 0))},
+                                 {u"seen"_s, false}};
+        m_button->setProperty("notices", QVariantList{shared, notice(u"a"_s, true, {}, 3)});
+        open();
+        const QStringList shown = visibleTexts();
+        QVERIFY2(shown.contains(u"Ben shared “Lake” with you"_s), qPrintable(shown.join(u'|')));
+        QVERIFY(shown.contains(u"You can look at it."_s));
+        QCOMPARE(shown.count(u"Open Album"_s), 1);
+        QCOMPARE(shown.count(u"Restore"_s) + shown.count(u"No Longer Used"_s), 0);
+
+        QSignalSpy asked(m_button, SIGNAL(showAlbum(QString,QString)));
+        click(button(u"Open Album"_s));
+        QCOMPARE(asked.size(), 1);
+        QCOMPARE(asked.first(), (QVariantList{u"2e"_s, u"Lake"_s}));
+        QTRY_VERIFY(!popup()->property("visible").toBool());
+    }
+
     void waitsWhileANoticeIsSavedOrTheLibraryIsReadOnly()
     {
         m_button->setProperty("notices", QVariantList{notice(u"a"_s, false, {1}, 0)});

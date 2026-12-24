@@ -848,6 +848,8 @@ void PhotoLibrary::readNotices()
         const QLocale locale;
         for (const auto &alert : read.alerts)
             notices.append(Alerts::entry(alert));
+        for (const auto &album : read.albums)
+            notices.append(Alerts::entry(album));
         for (const auto &notice : read.entries) {
             QStringList names;
             for (const auto &name : notice.trashed_by)

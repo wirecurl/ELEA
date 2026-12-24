@@ -4,7 +4,8 @@ import QtQuick.Controls.Basic
 import Elea
 
 // The bell: how many notices the user has not seen, and the notices themselves. They tell what needs attention, such as
-// a phone that stopped backing up, and what others put in the trash of what the user added to the shared library.
+// a phone that stopped backing up, which albums others share with the user, and what they put in the trash of what the
+// user added to the shared library.
 IconButton {
     id: root
 
@@ -24,6 +25,7 @@ IconButton {
     // Untyped: QML has no type for the 64-bit keys.
     signal restore(var keys)
     signal showInTrash(string id)
+    signal showAlbum(string id, string name)
 
     height: 44
     iconName: "bell"
@@ -119,7 +121,7 @@ IconButton {
                     width: parent.width - 32
                     horizontalAlignment: Text.AlignHCenter
                     wrapMode: Text.Wrap
-                    text: qsTr("You’ll hear here when a phone stops backing up, or someone puts a photo you shared in the trash.")
+                    text: qsTr("You’ll hear here when a phone stops backing up, someone shares an album with you or puts a photo you shared in the trash.")
                     color: Theme.secondaryText
                     font.pixelSize: 13
                 }
@@ -142,8 +144,8 @@ IconButton {
                     required property var modelData
                     required property int index
                     readonly property bool attention: !modelData.seen
-                    // It says what needs attention; otherwise it is about photos in the trash.
-                    readonly property bool alert: modelData.title !== undefined
+                    // It says what it is about; otherwise it is about photos in the trash.
+                    readonly property bool worded: modelData.title !== undefined
                     readonly property var previews: modelData.previews ?? []
                     readonly property int inTrash: modelData.keys?.length ?? 0
                     readonly property int more: inTrash - previews.length
@@ -179,7 +181,7 @@ IconButton {
                         Label {
                             width: parent.width
                             wrapMode: Text.Wrap
-                            text: entry.alert ? entry.modelData.title
+                            text: entry.worded ? entry.modelData.title
                                   : entry.modelData.people > 1
                                   ? qsTr("%1 put %Ln of your photo(s) in the trash", "several people", entry.modelData.count).arg(entry.modelData.names)
                                   : qsTr("%1 put %Ln of your photo(s) in the trash", "", entry.modelData.count).arg(entry.modelData.names)
@@ -207,9 +209,9 @@ IconButton {
 
                         Label {
                             width: parent.width
-                            visible: entry.alert
+                            visible: entry.worded
                             wrapMode: Text.Wrap
-                            text: entry.alert ? entry.modelData.text + " " + entry.modelData.page : ""
+                            text: [entry.modelData.text, entry.modelData.page].filter(part => part).join(" ")
                             color: Theme.secondaryText
                             font.pixelSize: 13
                         }
@@ -271,6 +273,17 @@ IconButton {
                                 onClicked: {
                                     popup.close()
                                     root.showInTrash(entry.modelData.id)
+                                }
+                            }
+                            IconButton {
+                                height: 32
+                                visible: entry.modelData.album !== undefined
+                                text: qsTr("Open Album")
+                                fill: Theme.control
+                                font.pixelSize: 13
+                                onClicked: {
+                                    popup.close()
+                                    root.showAlbum(entry.modelData.album, entry.modelData.name)
                                 }
                             }
                             IconButton {

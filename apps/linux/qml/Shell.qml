@@ -212,6 +212,7 @@ FocusScope {
             onRetireDevice: (id, name) => Library.retireDevice(id, name)
             onRestore: keys => Library.restore(keys)
             onShowInTrash: id => root.open(Assets.Notice, id, qsTr("Trash"))
+            onShowAlbum: (id, name) => root.open(Assets.Album, id, name)
         }
 
         AccountButton {

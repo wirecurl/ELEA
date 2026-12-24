@@ -193,6 +193,18 @@
         <source>All your devices are in the web app, under Account.</source>
         <translation>Alle deine Geräte stehen in der Web-App unter Konto.</translation>
     </message>
+    <message>
+        <source>%1 shared “%2” with you</source>
+        <translation>%1 hat „%2“ mit dir geteilt</translation>
+    </message>
+    <message>
+        <source>You can look at it.</source>
+        <translation>Du kannst es ansehen.</translation>
+    </message>
+    <message>
+        <source>You can look at it and add photos of yours.</source>
+        <translation>Du kannst es ansehen und eigene Fotos hinzufügen.</translation>
+    </message>
 </context>
 <context>
     <name>AppDialog</name>
@@ -1907,8 +1919,8 @@
         <translation>Keine Benachrichtigungen</translation>
     </message>
     <message>
-        <source>You’ll hear here when a phone stops backing up, or someone puts a photo you shared in the trash.</source>
-        <translation>Hier erfährst du, wenn ein Handy nicht mehr sichert oder jemand ein Foto, das du geteilt hast, in den Papierkorb legt.</translation>
+        <source>You’ll hear here when a phone stops backing up, someone shares an album with you or puts a photo you shared in the trash.</source>
+        <translation>Hier erfährst du, wenn ein Handy nicht mehr sichert, jemand ein Album mit dir teilt oder ein Foto, das du geteilt hast, in den Papierkorb legt.</translation>
     </message>
     <message numerus="yes">
         <source>%1 put %Ln of your photo(s) in the trash</source>
@@ -1961,6 +1973,10 @@
     <message>
         <source>Show in Trash</source>
         <translation>Im Papierkorb zeigen</translation>
+    </message>
+    <message>
+        <source>Open Album</source>
+        <translation>Album öffnen</translation>
     </message>
     <message>
         <source>No Longer Used</source>

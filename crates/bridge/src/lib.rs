@@ -784,9 +784,22 @@ mod ffi {
         last_seen_at: i64,
     }
 
+    /// Somebody shares an album with the user.
+    struct SharedAlbum {
+        id: String,
+        album: String,
+        name: String,
+        owner: String,
+        role: AlbumRole,
+        /// Seconds since 1970.
+        created_at: i64,
+        seen: bool,
+    }
+
     /// `trashed` is meaningful only when `settings_known`.
     struct Notices {
         alerts: Vec<Alert>,
+        albums: Vec<SharedAlbum>,
         entries: Vec<Notice>,
         unseen: u32,
         settings_known: bool,
@@ -1937,6 +1950,19 @@ impl Library {
         let notices = self.0.notices()?;
         Ok(ffi::Notices {
             alerts: notices.alerts.into_iter().map(alert).collect(),
+            albums: notices
+                .albums
+                .into_iter()
+                .map(|shared| ffi::SharedAlbum {
+                    id: shared.id,
+                    album: shared.album,
+                    name: shared.name,
+                    owner: shared.owner,
+                    role: album_role(shared.role),
+                    created_at: shared.created_at,
+                    seen: shared.seen,
+                })
+                .collect(),
             entries: notices
                 .entries
                 .into_iter()
