@@ -308,6 +308,33 @@ private slots:
         QTRY_VERIFY(!view());
     }
 
+    void aFingerIsNoPointerThatMoves()
+    {
+        begin();
+        QTRY_COMPARE(show()->shown(), 1);
+        tap({600, 400});
+        waitForFrames();
+        QVERIFY(!controls());
+        tap({300, 500});
+        waitForFrames();
+        QVERIFY(controls());
+        tap({310, 505});
+        waitForFrames();
+        QVERIFY(!controls());
+        QTest::touchEvent(m_window.get(), m_finger.get()).press(1, {600, 400});
+        waitForFrames();
+        for (int step = 1; step <= 4; ++step) {
+            QTest::touchEvent(m_window.get(), m_finger.get()).move(1, {600 - 50 * step, 400});
+            waitForFrames();
+        }
+        QTest::touchEvent(m_window.get(), m_finger.get()).release(1, {390, 400});
+        QTRY_COMPARE(show()->shown(), 2);
+        waitForFrames();
+        QVERIFY(!controls());
+        QTest::mouseMove(m_window.get(), QPoint(700, 300));
+        QVERIFY(controls());
+    }
+
     void theControlsAndThePointerHideWhenNothingMoves()
     {
         begin();
@@ -457,6 +484,22 @@ private:
     {
         const auto *item = view()->findChild<QQuickItem *>(name);
         return item ? item->mapToScene(QPointF(item->width() / 2, item->height() / 2)).toPoint() : QPoint();
+    }
+
+    // Qt moves the pointer below a finger only with a frame.
+    void waitForFrames()
+    {
+        for (int frame = 0; frame < 2; ++frame) {
+            QSignalSpy shown(m_window.get(), &QQuickWindow::frameSwapped);
+            m_window->update();
+            QVERIFY(shown.count() > 0 || shown.wait());
+        }
+    }
+
+    void tap(QPoint at)
+    {
+        QTest::touchEvent(m_window.get(), m_finger.get()).press(1, at);
+        QTest::touchEvent(m_window.get(), m_finger.get()).release(1, at);
     }
 
     void swipe(QPoint from, QPoint by)

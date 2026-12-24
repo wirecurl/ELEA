@@ -250,6 +250,7 @@ FocusScope {
 
         // A HoverHandler would change the pointer only once it moves.
         MouseArea {
+            id: pointer
             property point last: Qt.point(-1, -1)
             anchors.fill: parent
             z: 4
@@ -263,6 +264,11 @@ FocusScope {
                 last = Qt.point(mouse.x, mouse.y)
                 root.wake()
             }
+        }
+        // Qt moves the pointer to where a finger is, which would call the controls that a tap has just hidden.
+        PointHandler {
+            acceptedDevices: PointerDevice.TouchScreen
+            onPointChanged: if (active) pointer.last = point.position
         }
         TapHandler {
             acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad | PointerDevice.Stylus
