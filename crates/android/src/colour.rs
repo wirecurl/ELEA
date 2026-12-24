@@ -2,10 +2,11 @@
 //! left out when there is none. Kotlin keeps them, for that is what outlasts the end of the app.
 
 use elea_editing::{Colour, Setting};
+use elea_protocol::Adjustments;
 use jni::Env;
 use jni::objects::{JDoubleArray, JString};
 use jni::sys::{jdouble, jint};
-use serde_json::{Map, Value};
+use serde_json::{Map, Value, json};
 
 use crate::Error;
 use crate::export::exported;
@@ -28,18 +29,18 @@ const SETTINGS: [Setting; 11] = [
 const FIELDS: [&str; 2] = ["adjustments", "style"];
 
 /// What cannot be read is none.
-fn read(text: &str) -> Colour {
+pub(crate) fn read(text: &str) -> Colour {
     let json: Value = serde_json::from_str(text).unwrap_or_default();
     Colour::of_json(FIELDS.map(|name| json.get(name).cloned().unwrap_or_default()))
 }
 
-fn written(colour: &Colour) -> String {
+pub(crate) fn written(colour: &Colour) -> String {
     let fields = FIELDS.into_iter().zip(colour.json());
     let set = fields.filter(|(_, value)| value.as_object().is_some_and(|fields| !fields.is_empty()));
     Value::Object(set.map(|(name, value)| (name.to_owned(), value)).collect::<Map<_, _>>()).to_string()
 }
 
-fn text(env: &Env, colour: &JString) -> Result<String, Error> {
+pub(crate) fn text(env: &Env, colour: &JString) -> Result<String, Error> {
     Ok(colour.try_to_string(env)?)
 }
 
@@ -54,6 +55,20 @@ exported! { "elea.engine.Native"
     fn adjustments<'local>(env, colour: JString<'local>) -> JString<'local> {
         let [adjustments, _] = read(&text(env, &colour)?).json();
         Ok(env.new_string(if adjustments.is_null() { "{}".to_owned() } else { adjustments.to_string() })?)
+    }
+
+    /// What of light and colour shows where their look cannot be drawn.
+    fn without_look<'local>(env, colour: JString<'local>) -> JString<'local> {
+        let colour = read(&text(env, &colour)?);
+        let adjustments = Adjustments { look: None, ..colour.adjustments };
+        let without = Colour::of_json([json!(adjustments), Value::Null]);
+        Ok(env.new_string(written(&without))?)
+    }
+
+    /// Adjustments without what is right for one photo only.
+    fn without_exposure<'local>(env, adjustments: JString<'local>) -> JString<'local> {
+        let adjustments = serde_json::from_str(&text(env, &adjustments)?).unwrap_or_default();
+        Ok(env.new_string(json!(elea_editing::without_exposure(&adjustments)).to_string())?)
     }
 
     fn amounts<'local>(env, colour: JString<'local>) -> JDoubleArray<'local> {
@@ -73,8 +88,6 @@ exported! { "elea.engine.Native"
 
 #[cfg(test)]
 mod tests {
-    use serde_json::json;
-
     use super::*;
 
     #[test]

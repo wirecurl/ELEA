@@ -3,6 +3,7 @@ import javax.inject.Inject
 
 plugins {
     alias(libs.plugins.android.library)
+    alias(libs.plugins.kotlin.serialization)
 }
 
 /** Builds `crates/android` for the phone. */
@@ -126,5 +127,7 @@ kotlin {
 }
 
 dependencies {
+    implementation(libs.kotlinx.serialization.json)
+
     testImplementation(libs.junit)
 }

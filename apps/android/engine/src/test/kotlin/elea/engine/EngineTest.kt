@@ -88,7 +88,7 @@ class EngineTest {
     @Test
     fun `a table is a texture of whole rows, with the places along a side before the colours`() {
         for (detail in Detail.entries) {
-            val texture = checkNotNull(Development.of("{}", Space.SRGB, null, detail)).use { it.texture() }
+            val texture = checkNotNull(Development.of("{}", Space.SRGB, null, detail = detail)).use { it.texture() }
             val colours = texture.colours()
             val size = detail.size
             assertEquals(256, texture.width)

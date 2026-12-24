@@ -43,9 +43,11 @@ internal class ShaderDeveloper(
         isExact: Boolean,
     ): Shown? {
         val detail = if (isExact) Detail.FINE else Detail.LIVE
-        val table =
-            Development.of(colour.adjustments, photo.space, light = null, detail)?.use { it.texture().toBitmap() }
-        return table?.let { Developed(it, detail.size, if (colour.evensLight) map else null, colour) }
+        val development = Development.of(colour.adjustments, photo.space, light = null, detail = detail)
+        return development
+            ?.use {
+                it.texture().toBitmap()
+            }?.let { Developed(it, detail.size, if (colour.evensLight) map else null, colour) }
     }
 
     override fun close() = Unit

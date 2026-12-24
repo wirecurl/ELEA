@@ -6,12 +6,13 @@
 mod colour;
 mod export;
 mod held;
+mod looks;
 
 use std::ops::Range;
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
-use elea_color::{LightMap, Lut, Space, Survey};
-use elea_editing::draw;
+use elea_color::{Cube, LightMap, Lut, Space, Survey, built_in_look_keys};
+use elea_editing::{FittingProblem, draw};
 use elea_protocol::Adjustments;
 use half::f16;
 use jni::Env;
@@ -29,6 +30,10 @@ enum Error {
     Rows,
     #[error("no such setting")]
     Setting,
+    #[error("no such look")]
+    Look,
+    #[error("no such edit")]
+    Edit,
     #[error("it was closed")]
     Closed,
 }
@@ -47,7 +52,14 @@ struct Development {
     light: Option<Arc<Light>>,
 }
 
+/// That of an imported look, under its SHA-256.
+struct Table {
+    name: String,
+    cube: Arc<Cube>,
+}
+
 static LIGHTS: Held<Light> = Held::new();
+static TABLES: Held<Table> = Held::new();
 static DEVELOPMENTS: Held<Development> = Held::new();
 
 impl Light {
@@ -58,6 +70,18 @@ impl Light {
         }
         self.map.get().ok_or(Error::Closed)
     }
+}
+
+/// The table under a SHA-256, if that is what is `held`.
+fn table_named(name: &str, held: jlong) -> Result<Arc<Cube>, FittingProblem> {
+    let table = TABLES.get(held).ok().filter(|table| table.name == name).ok_or(FittingProblem::Offline)?;
+    Ok(Arc::clone(&table.cube))
+}
+
+/// The table the look of `adjustments` needs, if it needs one.
+fn table_for(adjustments: &Adjustments, held: jlong) -> Result<Option<Arc<Cube>>, FittingProblem> {
+    let name = adjustments.look.as_ref().and_then(|look| look.lut.as_ref());
+    name.map(|name| table_named(name, held)).transpose()
 }
 
 /// Rows of a photo that Kotlin has the pixels of.
@@ -149,20 +173,51 @@ exported! { "elea.engine.Native"
         Ok(adjustments.is_some_and(|adjustments| adjustments.even_light != 0.0))
     }
 
-    /// 0 with a look or a form of settings this version does not know. `light` is 0 without a survey, which leaves the
-    /// light as uneven as it is.
+    /// Whether this version knows their look, and with an imported one can draw it once it has the table.
+    fn knows<'local>(env, adjustments: JString<'local>) -> jboolean {
+        let adjustments: Option<Adjustments> = serde_json::from_str(&adjustments.try_to_string(env)?).ok();
+        Ok(adjustments.is_some_and(|adjustments| {
+            adjustments.look.is_none_or(|look| look.lut.is_some() || built_in_look_keys().contains(&look.name))
+        }))
+    }
+
+    /// Keeps the table of an imported look; 0 when these are not the bytes of one.
+    fn look_table<'local>(env, name: JString<'local>, bytes: JByteArray<'local>) -> jlong {
+        let name = name.try_to_string(env)?;
+        let cube = Cube::from_bytes(&env.convert_byte_array(&bytes)?);
+        Ok(cube.map_or(0, |cube| TABLES.keep(Table { name, cube: Arc::new(cube) })))
+    }
+
+    fn close_look_table<'local>(_env, table: jlong) -> () {
+        TABLES.close(table);
+        Ok(())
+    }
+
+    /// The SHA-256 of the table the look in these needs; null when it needs none.
+    fn table_name<'local>(env, adjustments: JString<'local>) -> JString<'local> {
+        let adjustments: Option<Adjustments> = serde_json::from_str(&adjustments.try_to_string(env)?).ok();
+        match adjustments.and_then(|adjustments| adjustments.look?.lut) {
+            Some(name) => Ok(env.new_string(name)?),
+            None => Ok(JString::null()),
+        }
+    }
+
+    /// 0 with a look or a form of settings this version does not know, and without the `table` the look needs. `light`
+    /// is 0 without a survey, which leaves the light as uneven as it is.
     fn development<'local>(
         env,
         adjustments: JString<'local>,
         is_display_p3: jboolean,
         size: jint,
         light: jlong,
+        table: jlong,
     ) -> jlong {
         let Ok(adjustments) = serde_json::from_str(&adjustments.try_to_string(env)?) else { return Ok(0) };
+        let Ok(table) = table_for(&adjustments, table) else { return Ok(0) };
         let size = usize::try_from(size).ok().filter(|size| (2..=Lut::SIZE).contains(size)).ok_or(Error::Rows)?;
         let space = space(is_display_p3);
         let light = if light == 0 { None } else { Some(LIGHTS.get(light)?) };
-        let Some(lut) = draw::lut(&adjustments, None, space, size) else { return Ok(0) };
+        let Some(lut) = draw::lut(&adjustments, table, space, size) else { return Ok(0) };
         Ok(DEVELOPMENTS.keep(Development { adjustments, space, lut, light }))
     }
 

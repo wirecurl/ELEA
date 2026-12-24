@@ -80,18 +80,22 @@ public class Development private constructor(
         /** Whether [adjustments] even out light, which needs a [LightMap]. */
         public fun evensLight(adjustments: String): Boolean = Native.evens(adjustments)
 
+        /** Whether the app knows the look in [adjustments]. To draw an imported one it needs its [LookTable] too. */
+        public fun knows(adjustments: String): Boolean = Native.knows(adjustments)
+
         /**
          * What [adjustments], in the JSON of the server, do to a photo in this [space]. Null with a look or a form of them
-         * the app does not know. Takes a while.
+         * the app does not know, and without the [table] their look needs. Takes a while.
          */
         public fun of(
             adjustments: String,
             space: Space,
             light: LightMap?,
+            table: LookTable? = null,
             detail: Detail = Detail.FINE,
         ): Development? =
             Native
-                .development(adjustments, space.isDisplayP3, detail.size, light?.number ?: 0)
+                .development(adjustments, space.isDisplayP3, detail.size, light?.number ?: 0, table?.number ?: 0)
                 .takeIf { it != 0L }
                 ?.let(::Development)
     }
@@ -135,11 +139,15 @@ internal object Native {
     external fun evens(adjustments: String): Boolean
 
     @JvmStatic
+    external fun knows(adjustments: String): Boolean
+
+    @JvmStatic
     external fun development(
         adjustments: String,
         isDisplayP3: Boolean,
         size: Int,
         light: Long,
+        table: Long,
     ): Long
 
     @JvmStatic
@@ -176,4 +184,100 @@ internal object Native {
         setting: Int,
         value: Double,
     ): String
+
+    @JvmStatic
+    external fun own(colour: String): String
+
+    @JvmStatic
+    external fun style(colour: String): String?
+
+    @JvmStatic
+    external fun withStyle(
+        colour: String,
+        style: String?,
+        strength: Double,
+    ): String
+
+    @JvmStatic
+    external fun withStrength(
+        colour: String,
+        strength: Double,
+    ): String
+
+    @JvmStatic
+    external fun laidExactly(colour: String): String
+
+    @JvmStatic
+    external fun lookTable(
+        name: String,
+        bytes: ByteArray,
+    ): Long
+
+    @JvmStatic
+    external fun closeLookTable(table: Long)
+
+    @JvmStatic
+    external fun tableName(adjustments: String): String?
+
+    @JvmStatic
+    external fun withoutLook(colour: String): String
+
+    @JvmStatic
+    external fun withoutExposure(adjustments: String): String
+
+    @JvmStatic
+    external fun presets(presets: String): Long
+
+    @JvmStatic
+    external fun closePresets(presets: Long)
+
+    @JvmStatic
+    external fun offers(presets: Long): String
+
+    @JvmStatic
+    external fun laidOffer(
+        presets: Long,
+        colour: String,
+    ): String?
+
+    @JvmStatic
+    external fun subject(
+        photo: ByteArray,
+        width: Int,
+        height: Int,
+        thumbnail: ByteArray,
+        thumbnailWidth: Int,
+        thumbnailHeight: Int,
+    ): Long
+
+    @JvmStatic
+    external fun closeSubject(subject: Long)
+
+    @JvmStatic
+    external fun sitting(
+        subject: Long,
+        own: String,
+        geometry: String,
+        width: Int,
+        height: Int,
+        side: Int,
+    ): Long
+
+    @JvmStatic
+    external fun closeSitting(sitting: Long)
+
+    @JvmStatic
+    external fun fitting(
+        sitting: Long,
+        presets: Long,
+        id: String,
+        table: Long,
+    ): String?
+
+    @JvmStatic
+    external fun tile(
+        sitting: Long,
+        style: String?,
+        table: Long,
+    ): ByteArray
 }

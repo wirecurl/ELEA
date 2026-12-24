@@ -182,7 +182,7 @@ internal class PixelDeveloper(
     ): Shown? {
         val detail = if (isExact) Detail.FINE else Detail.QUICK
         val map = if (colour.evensLight) light.value else null
-        return Development.of(colour.adjustments, photo.space, map, detail)?.use {
+        return Development.of(colour.adjustments, photo.space, map, detail = detail)?.use {
             Pixels(if (isExact) whole(it) else quick(it))
         }
     }
