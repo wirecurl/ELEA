@@ -123,6 +123,7 @@ private slots:
         QVERIFY(shows(u"Whenever they were taken"_s));
         const QString day = QLocale().toString(QDate(2026, 3, 1), QLocale::LongFormat);
         QVERIFY2(shows(u"Taken from %1 on"_s.arg(day)), qPrintable(texts(m_window->contentItem()).join(u'|')));
+        QVERIFY(item(u"Add rule…"_s)->isEnabled());
 
         while (household.rules.size() < size_t(Household::maxRules))
             household.rules.push_back({false, 0, false});
@@ -290,13 +291,21 @@ private:
     bool shows(const QString &text) const { return texts(m_window->contentItem()).contains(text); }
 
     // The button that says `text`.
+    // The button that says `text`, or whose tip does; one that shows if there is any.
     QQuickItem *item(const QString &text) const
     {
+        QQuickItem *hidden = nullptr;
         for (QQuickItem *item : below(m_window->contentItem())) {
-            if (item->inherits("QQuickAbstractButton") && item->property("text").toString() == text)
+            if (!item->inherits("QQuickAbstractButton")
+                || (item->property("text").toString() != text && item->property("tip").toString() != text))
+                continue;
+            if (item->isVisible())
                 return item;
+            hidden = item;
         }
-        qFatal("No button says %s", qPrintable(text));
+        if (!hidden)
+            qFatal("No button says %s", qPrintable(text));
+        return hidden;
     }
 
     void click(QQuickItem *item) const

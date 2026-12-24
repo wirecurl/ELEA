@@ -1918,16 +1918,16 @@
         <translation>Aufgenommen ab %1</translation>
     </message>
     <message>
-        <source>Edit…</source>
-        <translation>Bearbeiten …</translation>
-    </message>
-    <message>
         <source>Remove rule</source>
         <translation>Regel entfernen</translation>
     </message>
     <message>
         <source>Add rule…</source>
         <translation>Regel hinzufügen …</translation>
+    </message>
+    <message>
+        <source>Edit rule</source>
+        <translation>Regel bearbeiten</translation>
     </message>
     <message>
         <source>No more rules can be added.</source>

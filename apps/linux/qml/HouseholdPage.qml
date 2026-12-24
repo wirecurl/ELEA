@@ -1,6 +1,7 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
+import QtQuick.Layouts
 import Elea
 
 // The shared library: its members and invitations, which of the user's new photos go into it on their own, and the
@@ -25,6 +26,25 @@ LibraryPage {
         font.pixelSize: 18
         font.weight: Font.Bold
         font.letterSpacing: -0.3
+    }
+
+    // A heading with what adds to the list below it at its right end.
+    component ListHeading: Item {
+        property alias text: heading.text
+        default property alias tools: trailing.data
+        width: parent ? parent.width : 0
+        height: Math.max(heading.height, trailing.height)
+
+        Heading {
+            id: heading
+            width: parent.width - trailing.width - 12
+            anchors.verticalCenter: parent.verticalCenter
+        }
+        Row {
+            id: trailing
+            anchors.right: parent.right
+            anchors.verticalCenter: parent.verticalCenter
+        }
     }
 
     component Detail: Label {
@@ -157,11 +177,9 @@ LibraryPage {
                                 fill: Theme.control
                                 onClicked: root.household.decline(invitation.modelData.id)
                             }
-                            IconButton {
+                            MainButton {
                                 text: qsTr("Join")
                                 enabled: root.canChange
-                                fill: enabled ? Theme.accent : Theme.control
-                                hoverFill: Qt.lighter(Theme.accent, 1.15)
                                 onClicked: root.household.join(invitation.modelData.id)
                             }
                         }
@@ -179,11 +197,9 @@ LibraryPage {
                     text: qsTr("One library for the household: every member sees, edits and adds to it. Create it and invite the others, or ask a member to invite you. Your personal library stays yours.")
                 }
                 Item { width: 1; height: 4 }
-                IconButton {
+                MainButton {
                     text: qsTr("Create shared library")
                     enabled: root.canChange
-                    fill: enabled ? Theme.accent : Theme.control
-                    hoverFill: Qt.lighter(Theme.accent, 1.15)
                     onClicked: createDialog.open()
                 }
             }
@@ -213,9 +229,9 @@ LibraryPage {
                         id: rename
                         anchors.right: parent.right
                         anchors.verticalCenter: parent.verticalCenter
-                        text: qsTr("Rename…")
+                        iconName: "pencil"
+                        tip: qsTr("Rename…")
                         enabled: root.canChange
-                        fill: Theme.control
                         onClicked: renameDialog.open()
                     }
                 }
@@ -229,7 +245,16 @@ LibraryPage {
                 visible: root.household.member
                 spacing: 12
 
-                Heading { text: qsTr("Members") }
+                ListHeading {
+                    text: qsTr("Members")
+
+                    IconButton {
+                        iconName: "person-add"
+                        tip: qsTr("Invite someone…")
+                        enabled: root.canChange
+                        onClicked: inviteDialog.open()
+                    }
+                }
                 Group {
                     Repeater {
                         model: root.household.members
@@ -248,13 +273,6 @@ LibraryPage {
                         }
                     }
                 }
-                IconButton {
-                    iconName: "plus"
-                    text: qsTr("Invite someone…")
-                    enabled: root.canChange
-                    fill: Theme.control
-                    onClicked: inviteDialog.open()
-                }
             }
 
             Column {
@@ -262,7 +280,17 @@ LibraryPage {
                 visible: root.household.member
                 spacing: 12
 
-                Heading { text: qsTr("Sharing automatically") }
+                ListHeading {
+                    text: qsTr("Sharing automatically")
+
+                    IconButton {
+                        visible: root.household.rules.length > 0
+                        iconName: "plus"
+                        tip: qsTr("Add rule…")
+                        enabled: root.canChange && root.household.canAddRule
+                        onClicked: ruleDialog.edit(root.household.rules.length, null)
+                    }
+                }
                 Detail {
                     text: qsTr("New photos and videos that match a rule go into the shared library as they arrive. You can always move things by hand.")
                 }
@@ -278,7 +306,7 @@ LibraryPage {
                     Repeater {
                         model: root.household.rules
 
-                        Item {
+                        AbstractButton {
                             id: rule
                             required property int index
                             required property var modelData
@@ -291,15 +319,31 @@ LibraryPage {
                             }
                             width: parent ? parent.width : 0
                             height: 60
+                            enabled: root.canChange
+                            hoverEnabled: true
+                            focusPolicy: Qt.TabFocus
+                            leftPadding: 16
+                            rightPadding: removeRule.width + 24
+                            Accessible.name: rule.scope + ", " + rule.since
+                            Accessible.description: qsTr("Edit rule")
+                            onClicked: ruleDialog.edit(rule.index, rule.modelData)
 
-                            Column {
-                                x: 16
-                                width: editRule.x - 30
-                                anchors.verticalCenter: parent.verticalCenter
+                            background: Rectangle {
+                                anchors.fill: parent
+                                anchors.leftMargin: 6
+                                anchors.rightMargin: 6
+                                radius: 10
+                                color: rule.down ? Theme.controlPressed : rule.hovered ? Theme.controlHover : "transparent"
+                                border.width: rule.visualFocus ? 2 : 0
+                                border.color: Theme.accent
+                            }
+                            contentItem: ColumnLayout {
                                 spacing: 2
 
+                                Item { Layout.fillHeight: true }
+
                                 Label {
-                                    width: parent.width
+                                    Layout.fillWidth: true
                                     text: rule.scope
                                     elide: Text.ElideRight
                                     color: Theme.text
@@ -307,22 +351,13 @@ LibraryPage {
                                     font.weight: Font.Medium
                                 }
                                 Label {
-                                    width: parent.width
+                                    Layout.fillWidth: true
                                     text: rule.since
                                     elide: Text.ElideRight
                                     color: Theme.secondaryText
                                     font.pixelSize: 13
                                 }
-                            }
-                            IconButton {
-                                id: editRule
-                                anchors.right: removeRule.left
-                                anchors.rightMargin: 4
-                                anchors.verticalCenter: parent.verticalCenter
-                                text: qsTr("Edit…")
-                                enabled: root.canChange
-                                Accessible.description: rule.scope + ", " + rule.since
-                                onClicked: ruleDialog.edit(rule.index, rule.modelData)
+                                Item { Layout.fillHeight: true }
                             }
                             IconButton {
                                 id: removeRule
@@ -331,30 +366,22 @@ LibraryPage {
                                 anchors.verticalCenter: parent.verticalCenter
                                 iconName: "trash"
                                 tip: qsTr("Remove rule")
-                                enabled: root.canChange
                                 Accessible.description: rule.scope + ", " + rule.since
                                 onClicked: root.household.removeRule(rule.index)
                             }
                         }
                     }
                 }
-                Row {
-                    spacing: 14
-
-                    IconButton {
-                        iconName: "plus"
-                        text: qsTr("Add rule…")
-                        enabled: root.canChange && root.household.canAddRule
-                        fill: Theme.control
-                        onClicked: ruleDialog.edit(root.household.rules.length, null)
-                    }
-                    Label {
-                        anchors.verticalCenter: parent.verticalCenter
-                        visible: root.household.rulesKnown && !root.household.canAddRule
-                        text: qsTr("No more rules can be added.")
-                        color: Theme.secondaryText
-                        font.pixelSize: 13
-                    }
+                MainButton {
+                    visible: root.household.rules.length === 0
+                    text: qsTr("Add rule…")
+                    enabled: root.canChange && root.household.canAddRule
+                    onClicked: ruleDialog.edit(0, null)
+                }
+                Detail {
+                    visible: root.household.rulesKnown && !root.household.canAddRule
+                    text: qsTr("No more rules can be added.")
+                    font.pixelSize: 13
                 }
             }
 
