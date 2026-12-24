@@ -222,30 +222,36 @@ public enum class VideoCodec(
     OPUS("opus"),
 }
 
+/** The files of the asset with this [key]. */
+internal fun readResources(
+    connection: SQLiteConnection,
+    key: Long,
+): List<Resource> =
+    connection.query(
+        """
+        SELECT id, role, original_filename, mime_type, size, camera_raw, width, height
+        FROM resources WHERE asset_key = ? ORDER BY id
+        """,
+        key,
+    ) { row ->
+        val role = row.getText(1)
+        Resource(
+            id = row.getText(0),
+            role = Role.entries.firstOrNull { it.text == role },
+            name = row.textOrNull(2),
+            mimeType = row.textOrNull(3),
+            size = row.getLong(4),
+            isRaw = row.getLong(5) == 1L,
+            width = row.intOrNull(6),
+            height = row.intOrNull(7),
+        )
+    }
+
 internal fun readAsset(
     connection: SQLiteConnection,
     key: Long,
 ): Asset? {
-    val resources =
-        connection.query(
-            """
-            SELECT id, role, original_filename, mime_type, size, camera_raw, width, height
-            FROM resources WHERE asset_key = ? ORDER BY id
-            """,
-            key,
-        ) { row ->
-            val role = row.getText(1)
-            Resource(
-                id = row.getText(0),
-                role = Role.entries.firstOrNull { it.text == role },
-                name = row.textOrNull(2),
-                mimeType = row.textOrNull(3),
-                size = row.getLong(4),
-                isRaw = row.getLong(5) == 1L,
-                width = row.intOrNull(6),
-                height = row.intOrNull(7),
-            )
-        }
+    val resources = readResources(connection, key)
     return connection
         .query(
             """
@@ -302,7 +308,7 @@ internal fun readAsset(
 }
 
 /** The file an asset shows, chosen as the server chooses it: its RAW, if [raw] is to show, an edit, its original. */
-private fun shownOf(
+internal fun shownOf(
     resources: List<Resource>,
     isVideo: Boolean,
     raw: Boolean,

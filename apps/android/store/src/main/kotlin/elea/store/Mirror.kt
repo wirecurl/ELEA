@@ -216,12 +216,15 @@ private class Rows(
     private val edit =
         connection.prepare(
             """
-            INSERT INTO edits (asset_id, settings, state, rendering_id, geometry_id, rendered)
-            VALUES (?1, ?2, ?3, ?4, ?5, iif(?3 = '$READY', ?2, NULL))
+            INSERT INTO edits (asset_id, settings, state, rendering_id, geometry_id, rendered, untouched_file,
+                untouched_thumbhash)
+            VALUES (?1, ?2, ?3, ?4, ?5, iif(?3 = '$READY', ?2, NULL), ?6, ?7)
             ON CONFLICT (asset_id) DO UPDATE SET settings = excluded.settings, state = excluded.state,
                 rendering_id = excluded.rendering_id, geometry_id = excluded.geometry_id,
                 rendered = iif(excluded.state <> '$READY' AND excluded.rendering_id IS edits.rendering_id,
-                    edits.rendered, excluded.rendered)
+                    edits.rendered, excluded.rendered),
+                untouched_file = ifnull(excluded.untouched_file, edits.untouched_file),
+                untouched_thumbhash = ifnull(excluded.untouched_thumbhash, edits.untouched_thumbhash)
             """,
         )
     private val noEdit = connection.prepare("DELETE FROM edits WHERE asset_id = ?")
@@ -320,6 +323,7 @@ private class Rows(
     }
 
     private fun put(row: SyncPage.Asset) {
+        val before = if (row.edit?.rendering == null) null else readUntouched(connection, row.id)
         asset.again(
             phone.keyFor(row),
             row.id,
@@ -362,7 +366,15 @@ private class Rows(
                 noEdit.again(row.id)
             } else {
                 val settings = EditSettings.textOf(it.settings, it.style)
-                edit.again(row.id, settings, it.state, it.rendering?.id, it.rendering?.geometryId)
+                edit.again(
+                    row.id,
+                    settings,
+                    it.state,
+                    it.rendering?.id,
+                    it.rendering?.geometryId,
+                    before?.file,
+                    before?.thumbhash,
+                )
             }
         }
         noResources.again(key)

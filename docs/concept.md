@@ -1041,6 +1041,7 @@ a tap sets a point and a second one takes it away.
   undos. The phone draws the picture itself meanwhile, by the same numbers as the server: from the server's picture
   turned if that is all there is to it, else from the photo without its edit, which it takes from its cache, its own
   file or the server. The grid, the viewer and the faces follow at once. The server's own picture takes its place.
+  What was loaded of a photo before its edit stays in use, so another look can be fitted to it without a network.
 - **What the phone drew is a preview.** Sharing such a photo waits for the server, whose file would still show what the
   edit takes away, and so do adding and moving frames of faces.
 - **Light and colour** set elsewhere stay when a photo is turned, cropped or straightened here, down to settings the app

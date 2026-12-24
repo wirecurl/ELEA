@@ -27,24 +27,29 @@ internal fun wantedOfAlbum(
     return WantedFile(path, rendition, picture.asset, versionOf(picture.thumbhash), shared = key)
 }
 
+private val UNEDITED = mapOf("unedited" to "true")
+
 /** What the server shows of the asset with this [key], which may not be its edit yet; null without such an asset. */
 internal fun wantedOfShown(
     connection: SQLiteConnection,
     key: Long,
     rendition: Rendition,
 ): WantedFile? {
-    val (id, thumbhash) =
+    val (id, thumbhash, isEdited) =
         connection
             .query(
                 """
-                SELECT id, iif(r.asset_id IS NULL, a.thumbhash, r.thumbhash)
-                FROM assets a LEFT JOIN redrawn r ON r.asset_id = a.id WHERE key = ?
+                SELECT id, iif(r.asset_id IS NULL, a.thumbhash, r.thumbhash), e.rendering_id IS NOT NULL
+                FROM assets a LEFT JOIN redrawn r ON r.asset_id = a.id LEFT JOIN edits e ON e.asset_id = a.id
+                WHERE key = ?
                 """,
                 key,
-            ) { it.getText(0) to if (it.isNull(1)) ByteArray(0) else it.getBlob(1) }
+            ) { Triple(it.getText(0), if (it.isNull(1)) ByteArray(0) else it.getBlob(1), it.getLong(2) == 1L) }
             .firstOrNull() ?: return null
     if (rendition != Rendition.ORIGINAL) {
-        return WantedFile("api/assets/$id/${rendition.path}", rendition, id, versionOf(thumbhash))
+        // The server may have an edit by now that the phone has yet to hear of. Its picture must not pass for the file's.
+        val query = if (isEdited) emptyMap() else UNEDITED
+        return WantedFile("api/assets/$id/${rendition.path}", rendition, id, versionOf(thumbhash), query)
     }
     // An original never changes.
     val file = readAsset(connection, key)?.shown?.id ?: return null
@@ -57,12 +62,51 @@ internal fun wantedOfFile(
     key: Long,
     rendition: Rendition,
 ): WantedFile? {
-    val sql = "SELECT id FROM assets JOIN edits ON asset_id = id WHERE key = ? AND rendering_id IS NOT NULL"
-    val id =
-        connection.query(sql, key) { it.getText(0) }.firstOrNull() ?: return wantedOfShown(connection, key, rendition)
+    val (id, before) =
+        connection
+            .query(
+                """
+                SELECT id, untouched_file, untouched_thumbhash
+                FROM assets JOIN edits ON asset_id = id WHERE key = ? AND rendering_id IS NOT NULL
+                """,
+                key,
+            ) { it.getText(0) to if (it.isNull(1)) null else Untouched(it.getText(1), it.getBlob(2)) }
+            .firstOrNull() ?: return wantedOfShown(connection, key, rendition)
     val file = readAsset(connection, key)?.file?.id ?: return null
-    return WantedFile("api/assets/$id/${rendition.path}", rendition, file, version = 0, mapOf("unedited" to "true"))
+    // Under the name it had without the edit, so that what the phone loaded then is found.
+    val (name, version) = if (before?.file == file) id to versionOf(before.thumbhash) else file to 0
+    return WantedFile("api/assets/$id/${rendition.path}", rendition, name, version, UNEDITED)
 }
+
+/** The [file] of a photo and the [thumbhash] of its picture. */
+internal class Untouched(
+    val file: String,
+    val thumbhash: ByteArray,
+)
+
+/** What the server shows of the photo with this [id] as long as that is its file; null once it is an edit. */
+internal fun readUntouched(
+    connection: SQLiteConnection,
+    id: String,
+): Untouched? =
+    connection
+        .query(
+            """
+            SELECT a.key, a.display = 'raw', a.primary_resource_id, iif(r.asset_id IS NULL, a.thumbhash, r.thumbhash)
+            FROM assets a LEFT JOIN redrawn r ON r.asset_id = a.id LEFT JOIN edits e ON e.asset_id = a.id
+            WHERE a.id = ? AND e.rendering_id IS NULL
+            """,
+            id,
+        ) { row ->
+            val file =
+                shownOf(
+                    readResources(connection, row.getLong(0)),
+                    isVideo = false,
+                    row.getLong(1) == 1L,
+                    row.getText(2),
+                )
+            if (file == null || row.isNull(3)) null else Untouched(file.id, row.getBlob(3))
+        }.firstOrNull()
 
 /**
  * A [rendition] of the photo with this [key] as it was taken; null when it shows as that. An edit made elsewhere before it

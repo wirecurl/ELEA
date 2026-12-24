@@ -30,7 +30,8 @@ package elea.store
  * knows, which a user drew here, has the generation -1 until the server sends it; the sync does not say who else drew
  * which, so `drawn` tells it only of those. `edits` has the edits of photos: `settings` as the server wrote them, with
  * what this app does not know and with the style beside them as their `style`, and `rendered`, the settings of the
- * picture the server shows meanwhile, if known.
+ * picture the server shows meanwhile, if known. `untouched_file` and `untouched_thumbhash` are the file of the photo and
+ * the thumbhash of its picture from before the edit, by which the phone finds what it has of it.
  *
  * `presets` has one row at most, the list of the user's presets as the server sent it, and `look_tables` what the looks
  * among them and in edits are drawn with.
@@ -446,4 +447,8 @@ internal val MIGRATIONS =
         "ALTER TABLE change_edits ADD COLUMN steps TEXT",
         // The look that is laid on photos, or the light and colour of another, as the server takes it.
         "ALTER TABLE changes ADD COLUMN style TEXT",
+        """
+        ALTER TABLE edits ADD COLUMN untouched_file TEXT;
+        ALTER TABLE edits ADD COLUMN untouched_thumbhash BLOB
+        """,
     )

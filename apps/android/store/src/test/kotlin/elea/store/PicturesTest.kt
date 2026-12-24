@@ -97,17 +97,23 @@ class PicturesTest {
             .body("""{"error":"$code","message":""}""")
             .build()
 
-    private fun photo(edit: String? = null) =
-        asset(
-            1,
-            size = 400 to 300,
-            edit = edit,
-            resources =
-                listOfNotNull(
-                    resource(0x1001, pixels = 400 to 300),
-                    edit?.let { resource(0x900, "fullSizePhoto", pixels = 400 to 300) },
-                ),
-        )
+    /** The server gives the picture of an edit another [thumbhash], as it does that of another [file]. */
+    private fun photo(
+        edit: String? = null,
+        file: Int = 0x1001,
+        rendering: Int = 0x900,
+        thumbhash: String = if (edit == null) "AQID" else "BAUG",
+    ) = asset(
+        1,
+        size = 400 to 300,
+        edit = edit,
+        thumbhash = thumbhash,
+        resources =
+            listOfNotNull(
+                resource(file, pixels = 400 to 300),
+                edit?.let { resource(rendering, "fullSizePhoto", pixels = 400 to 300) },
+            ),
+    )
 
     private fun test(block: suspend (Library, Long) -> Unit) =
         runBlocking {
@@ -129,7 +135,7 @@ class PicturesTest {
             online = false
             library.edit(EditChange.Turn(1), longArrayOf(key))
             assertEquals(
-                "thumbnail by 1 within 1.0 at 512",
+                "thumbnail?unedited=true by 1 within 1.0 at 512",
                 library.image(key, Rendition.THUMBNAIL, fetch = false).text(),
             )
             assertNull("which is all there is", library.image(key, Rendition.PREVIEW, fetch = false))
@@ -140,10 +146,10 @@ class PicturesTest {
         test { library, key ->
             library.edit(EditChange.Set(PhotoEdit(crop = Area(0.0, 0.0, 0.5, 0.5)), "{}"), longArrayOf(key))
             val thumbnail = library.image(key, Rendition.THUMBNAIL)
-            assertEquals("preview by 0 within 0.5 at 512", thumbnail.text())
-            assertEquals("preview by 0 within 0.5 at 2048", library.image(key, Rendition.PREVIEW).text())
+            assertEquals("preview?unedited=true by 0 within 0.5 at 512", thumbnail.text())
+            assertEquals("preview?unedited=true by 0 within 0.5 at 2048", library.image(key, Rendition.PREVIEW).text())
             assertEquals(thumbnail, library.image(key, Rendition.THUMBNAIL))
-            assertEquals(listOf("preview"), asked.toList())
+            assertEquals(listOf("preview?unedited=true"), asked.toList())
             assertNull("only the server draws all of it", library.image(key, Rendition.ORIGINAL))
         }
 
@@ -167,12 +173,12 @@ class PicturesTest {
         assets = listOf(photo(edit("pending", settings = settings(more = ""","adjustments":{"exposure":0.5}"""))))
         test { library, key ->
             assertEquals(
-                "thumbnail by 0 within 1.0 at 512 in {\"exposure\":0.5}",
+                "thumbnail?unedited=true by 0 within 1.0 at 512 in {\"exposure\":0.5}",
                 library.image(key, Rendition.THUMBNAIL).text(),
             )
             library.edit(EditChange.Turn(1), longArrayOf(key))
             assertEquals(
-                "preview by 1 within 1.0 at 2048 in {\"exposure\":0.5}",
+                "preview?unedited=true by 1 within 1.0 at 2048 in {\"exposure\":0.5}",
                 library.image(key, Rendition.PREVIEW).text(),
             )
         }
@@ -186,7 +192,7 @@ class PicturesTest {
             assertNull(library.image(key, Rendition.PREVIEW, fetch = false))
             assertThrows(ApiException::class.java) { runBlocking { library.image(key, Rendition.PREVIEW) } }
             online = true
-            assertEquals("preview by 1 within 1.0 at 2048", library.image(key, Rendition.PREVIEW).text())
+            assertEquals("preview?unedited=true by 1 within 1.0 at 2048", library.image(key, Rendition.PREVIEW).text())
         }
 
     private suspend fun Library.original(key: Long) = original(key, Rendition.PREVIEW).text()
@@ -209,7 +215,7 @@ class PicturesTest {
         test { library, key ->
             assertNull(library.original(key))
             library.edit(EditChange.Turn(1), longArrayOf(key))
-            assertEquals("preview", library.original(key))
+            assertEquals("preview?unedited=true", library.original(key))
         }
 
     @Test
@@ -243,6 +249,58 @@ class PicturesTest {
             assertNull(library.thumbnailOfFile(4711, fetch = true))
         }
     }
+
+    @Test
+    fun `what was loaded of a photo is still there for a look once the server has drawn an edit of it`() =
+        test { library, key ->
+            val (thumbnail, preview) =
+                listOf(Rendition.THUMBNAIL, Rendition.PREVIEW).map { checkNotNull(library.image(key, it)) }
+            assertEquals(
+                "not a newer edit's",
+                listOf("thumbnail?unedited=true", "preview?unedited=true"),
+                asked.toList(),
+            )
+
+            for ((rendering, thumbhash) in listOf(0x900 to "BAUG", 0x901 to "BwgJ")) {
+                assets = listOf(photo(edit(rendering = rendering), rendering = rendering, thumbhash = thumbhash))
+                library.refresh()
+                online = false
+                assertEquals(thumbnail, library.thumbnailOfFile(key, fetch = false))
+                assertEquals(preview, library.unedited(key, Rendition.PREVIEW, fetch = false))
+                assertEquals(preview, library.original(key, Rendition.PREVIEW, fetch = false))
+                assertNull("the edit was never loaded", library.image(key, Rendition.THUMBNAIL, fetch = false))
+                online = true
+            }
+
+            assets = listOf(photo())
+            library.refresh()
+            assertEquals("nor is it lost without the edit", thumbnail, library.image(key, Rendition.THUMBNAIL))
+            assertEquals(2, asked.size)
+        }
+
+    @Test
+    fun `what is loaded without the edit is no second picture of the photo`() =
+        test { library, key ->
+            assets = listOf(photo(edit(rendering = 0x900)))
+            library.refresh()
+            val file = library.thumbnailOfFile(key, fetch = true)
+            assets = listOf(photo())
+            library.refresh()
+            online = false
+            assertEquals(file, library.image(key, Rendition.THUMBNAIL))
+        }
+
+    @Test
+    fun `the picture of a photo is not that of another file it is made from now`() =
+        test { library, key ->
+            library.image(key, Rendition.THUMBNAIL)
+            assets = listOf(photo(edit(rendering = 0x900)))
+            library.refresh()
+            assets = listOf(photo(edit(rendering = 0x901), file = 0x1005, rendering = 0x901))
+            library.refresh()
+            assertNull(library.thumbnailOfFile(key, fetch = false))
+            assertEquals("thumbnail?unedited=true", library.thumbnailOfFile(key, fetch = true).text())
+        }
 
     @Test
     fun `an original that is gone or cannot be had now is not waited for`() {
