@@ -76,6 +76,11 @@ describe('zoom levels', () => {
     expect(gridMetrics(PHONE, level(8))).toMatchObject({ gap: 3, justified: true })
     expect(gridMetrics(PHONE, 0).headingHeight).toBeLessThan(roomy.headingHeight)
   })
+
+  it('leaves the headings the room larger text takes, and the photos their size', () => {
+    const usual = gridMetrics(PHONE, 0)
+    expect(gridMetrics(PHONE, 0, 2)).toEqual({ ...usual, headingHeight: 2 * usual.headingHeight })
+  })
 })
 
 describe('wide screens', () => {

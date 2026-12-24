@@ -64,6 +64,18 @@ describe('timeline', () => {
     expect(screen.queryByRole('group', { name: m.scope_label() })).toBeNull()
   })
 
+  it('leaves its headings the room larger text takes', async () => {
+    document.documentElement.style.fontSize = '32px'
+    try {
+      timelineApi()
+      renderApp('/')
+      const heading = await screen.findByRole('heading', { level: 2, name: formatMonth('2024-06') })
+      expect(heading.closest<HTMLElement>('[data-heading]')?.style.height).toBe('136px')
+    } finally {
+      document.documentElement.style.fontSize = ''
+    }
+  })
+
   it('switches between both libraries and one of them for a member of the shared library', async () => {
     const calls = timelineApi({
       'GET /api/libraries': () => json(200, [personal, shared]),

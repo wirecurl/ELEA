@@ -66,7 +66,8 @@ export function defaultLevel(width: number): number {
   return best
 }
 
-export function gridMetrics(width: number, level: number): GridMetrics {
+/** `textScale` is how much larger than usual the reader has set text, which the headings leave room for. */
+export function gridMetrics(width: number, level: number, textScale = 1): GridMetrics {
   const columns = columnsOf(level)
   const gap = gapOf(width, columns)
   const narrow = width < NARROW
@@ -79,7 +80,7 @@ export function gridMetrics(width: number, level: number): GridMetrics {
     // Without headings the months run on in one grid of cells.
     justified: sections && roomyAt(width, columns),
     sections,
-    headingHeight: narrow ? 52 : 68,
+    headingHeight: (narrow ? 52 : 68) * textScale,
     monthGap: narrow ? 16 : 24,
   }
 }

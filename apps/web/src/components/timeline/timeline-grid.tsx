@@ -134,16 +134,19 @@ function partState(result: QueryObserverResult<TimelineAsset[]>, drawn: DrawnEdi
 }
 
 /** Lays the sections out at a level when first asked for; a zoom needs the next level before it is shown. */
-function layoutsOf(sections: readonly GridSection[], width: number) {
+function layoutsOf(sections: readonly GridSection[], width: number, textScale: number) {
   const layouts = new Map<number, Grid>()
   return (level: number) => {
     const known = layouts.get(level)
     if (known) return known
-    const made = gridLayout(sections, gridMetrics(width, level))
+    const made = gridLayout(sections, gridMetrics(width, level, textScale))
     layouts.set(level, made)
     return made
   }
 }
+
+/** How much larger than the usual 16 pixels the reader has set text. */
+const textScaleOf = (root: HTMLElement) => Number.parseFloat(getComputedStyle(root).fontSize) / 16 || 1
 
 /** The zoom level chosen last in this page's life, so the timelines keep it. */
 let chosenLevel: number | undefined
@@ -207,6 +210,7 @@ export function TimelineGrid({
   const slots = useHeaderSlots()
   const containerRef = useRef<HTMLDivElement>(null)
   const [width, setWidth] = useState(0)
+  const [textScale, setTextScale] = useState(1)
   const [placement, setPlacement] = useState<Placement>({ top: 0, toolbar: 0 })
 
   useLayoutEffect(() => {
@@ -215,6 +219,7 @@ export function TimelineGrid({
     let measured: number | undefined
     const update = () => {
       setWidth(container.clientWidth)
+      setTextScale(textScaleOf(document.documentElement))
       const top = container.getBoundingClientRect().top + window.scrollY
       // Unrounded, like the grid's top: a header of 63.99 pixels would otherwise put the first heading under it.
       const toolbar = slots.header?.getBoundingClientRect().height ?? 0
@@ -266,7 +271,7 @@ export function TimelineGrid({
       placed: placeParts(months),
     }
   }, [sectionsKey])
-  const layoutAt = useMemo(() => layoutsOf(sections, width), [sections, width])
+  const layoutAt = useMemo(() => layoutsOf(sections, width, textScale), [sections, width, textScale])
   const levels = levelCount(width)
   const [chosen, setChosen] = useState(chosenLevel)
   const level = Math.min(chosen ?? defaultLevel(width), levels - 1)
