@@ -127,7 +127,6 @@ function FaceRow({
       {suggestion && (
         <>
           <IconButton
-            variant="outline"
             disabled={pending}
             label={m.face_yes({ name: personName(suggestion) })}
             onClick={() => void assign(suggestion)}
@@ -135,7 +134,6 @@ function FaceRow({
             <CheckIcon />
           </IconButton>
           <IconButton
-            variant="outline"
             disabled={pending}
             label={m.person_not_named({ name: personName(suggestion) })}
             onClick={() => reject(suggestion)}

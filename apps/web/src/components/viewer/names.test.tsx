@@ -434,8 +434,15 @@ describe('adding a person', () => {
     await waitFor(() => expect(screen.queryByRole('application')).toBeNull())
     expect(document.activeElement).toBe(viewer)
     expect(sent(calls)).toEqual([])
+    // Beside the bar for as long as the names show.
+    expect(screen.queryByRole('button', { name: m.face_add() })).toBeNull()
     await user.keyboard('n')
-    expect(screen.getByRole('button', { name: m.face_add() })).toBeTruthy()
+    await user.click(screen.getByRole('button', { name: m.face_add() }))
+    await editor()
+    await user.keyboard('{Escape}')
+    await waitFor(() => expect(screen.queryByRole('application')).toBeNull())
+    await user.keyboard('n')
+    expect(screen.queryByRole('button', { name: m.face_add() })).toBeNull()
   })
 
   it('says which picture the frame is in', async () => {

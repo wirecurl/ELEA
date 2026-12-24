@@ -1,14 +1,12 @@
 import { ScanFaceIcon, UserPlusIcon } from 'lucide-react'
 import { type ReactNode, useState } from 'react'
 
-import { Button } from '@/components/ui/button'
 import type { Asset } from '@/lib/api/schema.gen'
 import type { ActionEntry } from '@/lib/entries'
 import { m } from '@/paraglide/messages'
 
 import { AddPerson, MoveFrame } from './face-placing'
 import { FaceHints, FaceTags, type ShownPhoto } from './face-tags'
-import { GLASS } from './toolbar-button'
 
 export const FACE_KEYS = { names: 'N', add: 'P' }
 
@@ -38,6 +36,20 @@ export function useFaceTools(
     tool = (shown) => <MoveFrame key={picture} asset={current.asset} face={moving} shown={shown} onDone={end} />
   else if (current && current.moving === undefined)
     tool = (shown) => <AddPerson key={picture} asset={current.asset} shown={shown} onDone={end} />
+  /** Adds somebody to the photo. */
+  const people = (
+    editable
+      ? [
+          {
+            key: 'add-person',
+            label: m.face_add(),
+            icon: UserPlusIcon,
+            shortcut: FACE_KEYS.add,
+            run: () => begin(),
+          },
+        ]
+      : []
+  ) satisfies ActionEntry[]
 
   return {
     /** What goes over the photo and moves with it. */
@@ -68,28 +80,8 @@ export function useFaceTools(
           },
         ]
       : []) satisfies ActionEntry[],
-    /** Adds somebody to the photo. */
-    people: (editable
-      ? [
-          {
-            key: 'add-person',
-            label: m.face_add(),
-            icon: UserPlusIcon,
-            shortcut: FACE_KEYS.add,
-            run: () => begin(),
-          },
-        ]
-      : []) satisfies ActionEntry[],
-    add: named && editable && (
-      <Button
-        variant="ghost"
-        aria-keyshortcuts={FACE_KEYS.add}
-        className={`${GLASS} rounded-full text-foreground`}
-        onClick={() => begin()}
-      >
-        <UserPlusIcon data-icon="inline-start" />
-        {m.face_add()}
-      </Button>
-    ),
+    people,
+    /** What the names on the photo ask for as well, beside the bar. */
+    tools: named ? people : [],
   }
 }

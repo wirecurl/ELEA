@@ -58,6 +58,7 @@ const actionAsset = (asset: Asset) => ({
 
 /** Large enough for a finger on phones, where the bar is at the foot. */
 const BUTTON = 'rounded-full max-sm:size-11'
+const BAR = `${GLASS} flex items-center gap-0.5 rounded-full p-0.5`
 
 /** An asset of the user's libraries in the viewer, with what can be done to it and its info. */
 export function ViewerFrame({
@@ -213,6 +214,8 @@ export function ViewerFrame({
   // While it loads, there is nothing to do with it yet.
   const menu: EntryGroups = asset.data ? groups : [faces.names]
 
+  const tools = [...text.tools, ...faces.tools]
+
   const onKey = (event: KeyboardEvent) => {
     // Held, it shows the original only for that long, so it comes before its entry in the menu.
     if (original.onKey(event)) live?.stop()
@@ -263,59 +266,59 @@ export function ViewerFrame({
         )
       }
       actions={
-        <div className={`${GLASS} flex items-center gap-0.5 rounded-full p-0.5`}>
-          {asset.data && (
-            <>
-              {[entries.favourite, entries.editor, entries.album, entries.trash].map(
-                (entry) => entry && <EntryButton key={entry.key} entry={entry} className={BUTTON} />,
-              )}
-              <MoreButton groups={menu} className={BUTTON} />
-            </>
+        <div className="flex items-center gap-2 max-sm:flex-col">
+          {tools.length > 0 && (
+            <div className={BAR}>
+              {tools.map((entry) => (
+                <EntryButton key={entry.key} entry={entry} className={BUTTON} />
+              ))}
+            </div>
           )}
-          {text.button(BUTTON)}
-          <ActionButton
-            label={m.viewer_info()}
-            shortcut={INFO_KEY}
-            icon={InfoIcon}
-            pressed={infoOpen}
-            className={BUTTON}
-            onClick={() => setInfoOpen((open) => !open)}
-          />
-          {dialogs}
-          {slideshow.dialog}
-          {asset.data && (
-            <SideBySide
-              open={compared === assetId && original.exists}
-              original={original.comparison}
-              edited={{
-                thumbnail: picture.thumbnail,
-                preview: picture.preview,
-                thumbhash: drawn ? undefined : version,
-                pixels: drawn
-                  ? { width: drawn.image.naturalWidth, height: drawn.image.naturalHeight }
-                  : { width: asset.data.width ?? 0, height: asset.data.height ?? 0 },
-                full: drawn ? undefined : zoomOriginal(asset.data)?.url,
-              }}
-              failed={original.failed}
-              onClose={() => setCompared(undefined)}
+          <div className={BAR}>
+            {asset.data && (
+              <>
+                {[entries.favourite, entries.editor, entries.album, entries.trash].map(
+                  (entry) => entry && <EntryButton key={entry.key} entry={entry} className={BUTTON} />,
+                )}
+                <MoreButton groups={menu} className={BUTTON} />
+              </>
+            )}
+            {text.button(BUTTON)}
+            <ActionButton
+              label={m.viewer_info()}
+              shortcut={INFO_KEY}
+              icon={InfoIcon}
+              pressed={infoOpen}
+              className={BUTTON}
+              onClick={() => setInfoOpen((open) => !open)}
             />
-          )}
-          <ShortcutsDialog open={helpOpen} onOpenChange={setHelpOpen} sections={viewerShortcuts()} />
+            {dialogs}
+            {slideshow.dialog}
+            {asset.data && (
+              <SideBySide
+                open={compared === assetId && original.exists}
+                original={original.comparison}
+                edited={{
+                  thumbnail: picture.thumbnail,
+                  preview: picture.preview,
+                  thumbhash: drawn ? undefined : version,
+                  pixels: drawn
+                    ? { width: drawn.image.naturalWidth, height: drawn.image.naturalHeight }
+                    : { width: asset.data.width ?? 0, height: asset.data.height ?? 0 },
+                  full: drawn ? undefined : zoomOriginal(asset.data)?.url,
+                }}
+                failed={original.failed}
+                onClose={() => setCompared(undefined)}
+              />
+            )}
+            <ShortcutsDialog open={helpOpen} onOpenChange={setHelpOpen} sections={viewerShortcuts()} />
+          </div>
         </div>
       }
       menu={menu}
       footer={
-        <div className="flex max-w-full min-w-0 flex-col items-center gap-2">
-          {(text.copy || faces.add) && (
-            <div className="flex flex-wrap justify-center gap-2">
-              {text.copy}
-              {faces.add}
-            </div>
-          )}
-          {stacked.data && stacked.data.assets.length > 1 && (
-            <StackStrip stack={stacked.data} assetId={assetId} onShow={onShow} />
-          )}
-        </div>
+        stacked.data &&
+        stacked.data.assets.length > 1 && <StackStrip stack={stacked.data} assetId={assetId} onShow={onShow} />
       }
       panel={
         <InfoPanel

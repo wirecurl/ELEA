@@ -22,7 +22,7 @@ export function Caption({ asset }: { asset: Asset }) {
   if (editing) return <CaptionForm asset={asset} onClose={() => setEditing(false)} />
   if (!asset.caption) {
     return (
-      <Button variant="outline" size="sm" className="self-start" onClick={() => setEditing(true)}>
+      <Button variant="ghost" size="sm" className="-ml-2 self-start" onClick={() => setEditing(true)}>
         <PencilIcon data-icon="inline-start" />
         {m.caption_add()}
       </Button>

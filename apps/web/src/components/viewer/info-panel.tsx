@@ -19,6 +19,7 @@ import {
 } from 'lucide-react'
 
 import { IconButton, IconLink } from '@/components/icon-button'
+import { LeadingText } from '@/components/leading-text'
 import { usePhotoEdits } from '@/components/photo-edit/use-photo-edits'
 import { ASSET_KEYS } from '@/components/selection/asset-keys'
 import { Button } from '@/components/ui/button'
@@ -348,14 +349,14 @@ function EditState({ asset, state, onHistory }: { asset: Asset; state: EditState
   return (
     <>
       <span>{EDIT_STATES[drawn ? 'ready' : state]()}</span>
-      <div className="mt-1 flex flex-wrap gap-1.5">
-        <Button variant="outline" size="sm" onClick={onHistory}>
-          <HistoryIcon data-icon="inline-start" />
+      <div className="flex flex-col items-start gap-1">
+        <LeadingText icon={HistoryIcon} onClick={onHistory}>
           {m.history_title()}
-        </Button>
+        </LeadingText>
         <Button
-          variant="outline"
+          variant="ghost"
           size="sm"
+          className="-ml-2"
           disabled={edits.pending}
           onClick={async ({ currentTarget }) => {
             // The button goes with the edit; the keys of the viewer need the focus to stay in it.

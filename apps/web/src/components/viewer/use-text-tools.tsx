@@ -4,7 +4,6 @@ import { type KeyboardEvent, useRef, useState } from 'react'
 import { toast } from 'sonner'
 
 import { ActionButton } from '@/components/selection/action-button'
-import { Button } from '@/components/ui/button'
 import { assetTextQuery } from '@/lib/api/endpoints'
 import type { Asset } from '@/lib/api/schema.gen'
 import type { ActionEntry } from '@/lib/entries'
@@ -16,7 +15,6 @@ import type { ShownPhoto } from './face-tags'
 import { PhotoText } from './photo-text'
 import { untouchedResource } from './resource'
 import { selectAll } from './text-selection'
-import { GLASS } from './toolbar-button'
 
 export const TEXT_KEY = 'W'
 const ALL = 'Control+A'
@@ -82,12 +80,10 @@ export function useTextTools(
           onClick={toggle}
         />
       ),
-    copy: on && legible && (
-      <Button variant="ghost" className={`${GLASS} rounded-full text-foreground`} onClick={() => void copyAll()}>
-        <CopyIcon data-icon="inline-start" />
-        {m.viewer_text_copy()}
-      </Button>
-    ),
+    /** What can be done with the text while it shows, beside the bar. */
+    tools: (on && legible
+      ? [{ key: 'copy-text', label: m.viewer_text_copy(), icon: CopyIcon, run: () => void copyAll() }]
+      : []) satisfies ActionEntry[],
     /** Says whether it took the key, which selects all of the text while it shows. */
     onKey: (event: KeyboardEvent) => {
       if (!on || !layer.current || !isShortcut(event, ALL)) return false
