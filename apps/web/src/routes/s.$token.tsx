@@ -1,10 +1,10 @@
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { createFileRoute, Outlet } from '@tanstack/react-router'
 import { ChevronDownIcon, CircleAlertIcon, ImagePlusIcon, ImagesIcon, PlayIcon } from 'lucide-react'
-import { type FormEvent, type ReactNode, useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react'
+import { type FormEvent, type ReactNode, useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 
 import { AuthLayout } from '@/components/auth-layout'
-import { AssetGrid } from '@/components/grid/asset-grid'
+import { AssetGrid, type AssetPages } from '@/components/grid/asset-grid'
 import { AddPhotos } from '@/components/guests/add-photos'
 import { LoadError } from '@/components/load-error'
 import { MediaUrlsContext } from '@/components/media-urls'
@@ -103,9 +103,7 @@ function OpenedLink({ token }: { token: string }) {
       <LinkGrid
         token={token}
         assets={assets.data.pages.flatMap((page) => page.assets)}
-        hasMore={assets.hasNextPage}
-        loadingMore={assets.isFetchingNextPage}
-        onMore={assets.fetchNextPage}
+        pages={assets}
         reveal={reveal}
       />
     )
@@ -182,23 +180,16 @@ function Album({
 function LinkGrid({
   token,
   assets,
-  hasMore,
-  loadingMore,
-  onMore,
+  pages,
   reveal,
 }: {
   token: string
   assets: readonly PublicAsset[]
-  hasMore: boolean
-  loadingMore: boolean
-  onMore: () => Promise<unknown>
+  pages: AssetPages
   reveal?: RevealRequest
 }) {
   const tiles = useMemo(() => assets.map(publicTileOf), [assets])
-  const more = useCallback(() => {
-    if (!loadingMore) void onMore()
-  }, [loadingMore, onMore])
-  return <AssetGrid assets={tiles} open={{ linkToken: token }} hasMore={hasMore} onMore={more} reveal={reveal} />
+  return <AssetGrid assets={tiles} open={{ linkToken: token }} pages={pages} reveal={reveal} />
 }
 
 function Unlock({ token, onUnlocked }: { token: string; onUnlocked: () => void }) {

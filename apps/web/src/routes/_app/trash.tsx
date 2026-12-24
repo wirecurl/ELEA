@@ -5,7 +5,7 @@ import { useCallback, useMemo, useState } from 'react'
 import { toast } from 'sonner'
 
 import { ConfirmDialog } from '@/components/confirm-dialog'
-import { AssetGrid } from '@/components/grid/asset-grid'
+import { AssetGrid, type AssetPages } from '@/components/grid/asset-grid'
 import { LoadError } from '@/components/load-error'
 import { MENU_WIDTH, MenuEntries } from '@/components/menu-entries'
 import { PagePlaceholder } from '@/components/page-placeholder'
@@ -65,13 +65,7 @@ function Trash() {
             </Button>
           )}
         </div>
-        <TrashGrid
-          entries={trash.data.pages.flatMap((page) => page.assets)}
-          viewer={access}
-          hasMore={trash.hasNextPage}
-          loadingMore={trash.isFetchingNextPage}
-          onMore={trash.fetchNextPage}
-        />
+        <TrashGrid entries={trash.data.pages.flatMap((page) => page.assets)} viewer={access} pages={trash} />
       </>
     )
   }
@@ -97,15 +91,11 @@ function Trash() {
 function TrashGrid({
   entries,
   viewer,
-  hasMore,
-  loadingMore,
-  onMore,
+  pages,
 }: {
   entries: readonly TrashedAsset[]
   viewer: Viewer
-  hasMore: boolean
-  loadingMore: boolean
-  onMore: () => Promise<unknown>
+  pages: AssetPages
 }) {
   const command = useBatchedCommand()
   // Kept after closing, so the dialog's text stays while it fades out.
@@ -114,9 +104,6 @@ function TrashGrid({
   // The trash offers no favourite action, so its tiles leave out the heart; their foot shows the days left.
   const tiles = useMemo(() => entries.map((entry) => ({ ...tileOf(entry.asset), favourite: false })), [entries])
   const byId = useMemo(() => new Map(entries.map((entry) => [entry.asset.id, entry])), [entries])
-  const more = useCallback(() => {
-    if (!loadingMore) void onMore()
-  }, [loadingMore, onMore])
 
   const note = useCallback(
     (tile: TimelineAsset) => {
@@ -162,8 +149,7 @@ function TrashGrid({
     <>
       <AssetGrid
         assets={tiles}
-        hasMore={hasMore}
-        onMore={more}
+        pages={pages}
         note={note}
         selectionBar={(ids, clear) => (
           <SelectionBar count={ids.length} onClear={clear}>

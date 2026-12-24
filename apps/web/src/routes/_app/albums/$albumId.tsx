@@ -12,7 +12,7 @@ import {
   TriangleAlertIcon,
   UsersIcon,
 } from 'lucide-react'
-import { useCallback, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { toast } from 'sonner'
 
 import { AlbumContextMenu } from '@/components/albums/album-context-menu'
@@ -20,7 +20,7 @@ import { AlbumMenu } from '@/components/albums/album-menu'
 import { EditSmartAlbumDialog } from '@/components/albums/smart-album-dialog'
 import { useAlbumActions } from '@/components/albums/use-album-actions'
 import { useAlbumCover } from '@/components/albums/use-album-cover'
-import { AssetGrid } from '@/components/grid/asset-grid'
+import { AssetGrid, type AssetPages } from '@/components/grid/asset-grid'
 import { LoadError } from '@/components/load-error'
 import { MediaUrlsContext } from '@/components/media-urls'
 import { MENU_WIDTH, MenuEntries } from '@/components/menu-entries'
@@ -93,16 +93,7 @@ function AlbumPage() {
       />
     )
   } else {
-    content = (
-      <AlbumGrid
-        album={album}
-        items={items}
-        hasMore={pages.hasNextPage}
-        loadingMore={pages.isFetchingNextPage}
-        onMore={pages.fetchNextPage}
-        reveal={reveal}
-      />
-    )
+    content = <AlbumGrid album={album} items={items} pages={pages} reveal={reveal} />
   }
 
   return (
@@ -208,16 +199,12 @@ function CriteriaGone({ album }: { album: Album }) {
 function AlbumGrid({
   album,
   items,
-  hasMore,
-  loadingMore,
-  onMore,
+  pages,
   reveal,
 }: {
   album: Album
   items: readonly AlbumItem[]
-  hasMore: boolean
-  loadingMore: boolean
-  onMore: () => Promise<unknown>
+  pages: AssetPages
   reveal?: RevealRequest
 }) {
   const command = useBatchedCommand()
@@ -230,9 +217,6 @@ function AlbumGrid({
       const item = byId.get(id)
       return item ? [item] : []
     })
-  const more = useCallback(() => {
-    if (!loadingMore) void onMore()
-  }, [loadingMore, onMore])
   const remove = async (ids: readonly string[], onRemoved: () => void) => {
     const { done, answers, failed } = await command.send(ids, (assetIds) => ({
       type: 'removeFromAlbum',
@@ -264,8 +248,7 @@ function AlbumGrid({
       <AssetGrid
         assets={tiles}
         open={open}
-        hasMore={hasMore}
-        onMore={more}
+        pages={pages}
         reveal={reveal}
         selectionBar={
           items.some((item) => item.canRemove || item.asset.source === 'library')

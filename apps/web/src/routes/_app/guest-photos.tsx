@@ -3,7 +3,7 @@ import { createFileRoute, Link, Outlet, useNavigate } from '@tanstack/react-rout
 import { InboxIcon } from 'lucide-react'
 import { useCallback, useMemo, useState } from 'react'
 
-import { AssetGrid } from '@/components/grid/asset-grid'
+import { AssetGrid, type AssetPages } from '@/components/grid/asset-grid'
 import { useMenuKeys } from '@/components/grid/menu-keys'
 import type { MenuTarget } from '@/components/grid/tile-context-menu'
 import { BATCH_HEADER_HEIGHT, BatchHeader } from '@/components/guests/batch-header'
@@ -70,15 +70,7 @@ function GuestPhotos() {
         <p className="max-w-3xl text-sm text-pretty text-muted-foreground">
           {show === 'waiting' ? m.guests_note() : m.guests_refused_note()}
         </p>
-        <GuestGrid
-          key={show}
-          files={files}
-          show={show}
-          hasMore={list.hasNextPage}
-          loadingMore={list.isFetchingNextPage}
-          onMore={list.fetchNextPage}
-          reveal={reveal}
-        />
+        <GuestGrid key={show} files={files} show={show} pages={list} reveal={reveal} />
       </>
     )
   }
@@ -156,25 +148,18 @@ function Nothing({ show, enabled }: { show: GuestFileFilter; enabled: boolean })
 function GuestGrid({
   files,
   show,
-  hasMore,
-  loadingMore,
-  onMore,
+  pages,
   reveal,
 }: {
   files: readonly SentFile[]
   show: GuestFileFilter
-  hasMore: boolean
-  loadingMore: boolean
-  onMore: () => Promise<unknown>
+  pages: AssetPages
   reveal?: RevealRequest
 }) {
   const { entries, dialog } = useGuestDecision(show)
   const tiles = useMemo(() => files.map(guestTileOf), [files])
   const byId = useMemo(() => new Map(files.map((file) => [file.id, file])), [files])
   const filesOf = (ids: readonly string[]) => ids.flatMap((id) => byId.get(id) ?? [])
-  const more = useCallback(() => {
-    if (!loadingMore) void onMore()
-  }, [loadingMore, onMore])
   const note = useCallback(
     (tile: GridAsset) => {
       const file = byId.get(tile.id)
@@ -194,8 +179,7 @@ function GuestGrid({
         open={{ guests: show }}
         large
         shortcuts={SHORTCUTS}
-        hasMore={hasMore}
-        onMore={more}
+        pages={pages}
         note={note}
         reveal={reveal}
         sections={sections}

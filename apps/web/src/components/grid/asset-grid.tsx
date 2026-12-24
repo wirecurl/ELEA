@@ -1,3 +1,4 @@
+import type { InfiniteQueryObserverResult } from '@tanstack/react-query'
 import { useWindowVirtualizer } from '@tanstack/react-virtual'
 import { type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 
@@ -14,9 +15,12 @@ import { type MenuTarget, TileContextMenu } from './tile-context-menu'
 import { useTileDrag } from './use-tile-drag'
 import { useGridKeys } from './use-grid-keys'
 
+/** What a grid or viewer needs of the query that loads its assets in pages. */
+export type AssetPages = Pick<InfiniteQueryObserverResult, 'hasNextPage' | 'isFetchingNextPage' | 'fetchNextPage'>
+
 /**
- * A list of assets, such as an album or the trash, in justified rows without months. It asks for more once its end
- * comes into view while `hasMore`. Picked assets get the bar `selectionBar` makes for their ids, in grid order;
+ * A list of assets, such as an album or the trash, in justified rows without months. It asks for the next of its
+ * `pages` once its end comes into view. Picked assets get the bar `selectionBar` makes for their ids, in grid order;
  * without it nothing can be picked. `menu` makes the context menu of a tile, given a way to clear the selection.
  * `draggable` lets tiles be dragged onto albums, all of them or those it says. `sections` breaks the list into parts,
  * each under the `header` made for its first asset, which is given a way to pick assets, or to put them back.
@@ -24,8 +28,7 @@ import { useGridKeys } from './use-grid-keys'
 export function AssetGrid<A extends GridAsset>({
   assets: listed,
   open,
-  hasMore,
-  onMore,
+  pages: { hasNextPage, isFetchingNextPage, fetchNextPage },
   note,
   selectionBar,
   menu,
@@ -39,8 +42,7 @@ export function AssetGrid<A extends GridAsset>({
   assets: readonly A[]
   /** Without it, a click picks a tile. */
   open?: TileOpen
-  hasMore: boolean
-  onMore: () => void
+  pages: AssetPages
   /** A line at the foot of a tile. */
   note?: (asset: A) => TileNote | undefined
   selectionBar?: (ids: readonly string[], clear: () => void) => ReactNode
@@ -96,8 +98,8 @@ export function AssetGrid<A extends GridAsset>({
 
   const atEnd = virtualItems.at(-1)?.index === grid.items.length - 1
   useEffect(() => {
-    if (atEnd && hasMore) onMore()
-  }, [atEnd, hasMore, onMore])
+    if (atEnd && hasNextPage && !isFetchingNextPage) void fetchNextPage()
+  }, [atEnd, hasNextPage, isFetchingNextPage, fetchNextPage])
 
   const keys = useGridKeys({ grid, virtualizer, container: containerRef, reveal, pick })
   const picked = order.filter((id) => selection.ids.has(id))

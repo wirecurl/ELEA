@@ -2,7 +2,7 @@ import { useQuery } from '@tanstack/react-query'
 import { useLocation, useRouter } from '@tanstack/react-router'
 import { useEffect } from 'react'
 
-import type { AssetPages } from '@/components/grid/timeline-asset-grid'
+import type { AssetPages } from '@/components/grid/asset-grid'
 import type { SlideshowOf } from '@/components/slideshow/slides'
 import { assetQuery } from '@/lib/api/endpoints'
 import type { TimelineAsset } from '@/lib/api/schema.gen'

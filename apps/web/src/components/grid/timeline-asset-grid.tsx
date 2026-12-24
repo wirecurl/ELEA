@@ -1,6 +1,4 @@
-import type { InfiniteQueryObserverResult } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
-import { useCallback } from 'react'
 
 import { AssetMenu } from '@/components/selection/asset-menu'
 import { GridSelectionBar } from '@/components/selection/grid-selection-bar'
@@ -11,15 +9,12 @@ import { tileLink } from '@/components/timeline/tile-link'
 import type { TimelineAsset } from '@/lib/api/schema.gen'
 import type { TimelineOf } from '@/lib/timeline/views'
 
-import { AssetGrid } from './asset-grid'
-
-/** What a grid or viewer needs of the query that loads its assets in pages. */
-export type AssetPages = Pick<InfiniteQueryObserverResult, 'hasNextPage' | 'isFetchingNextPage' | 'fetchNextPage'>
+import { AssetGrid, type AssetPages } from './asset-grid'
 
 /** Assets as the timeline lists them but without its months, such as the results of a search, with all their actions. */
 export function TimelineAssetGrid({
   assets,
-  pages: { hasNextPage, isFetchingNextPage, fetchNextPage },
+  pages,
   open,
   timeline,
   note,
@@ -35,9 +30,6 @@ export function TimelineAssetGrid({
   reveal?: RevealRequest
 }) {
   const navigate = useNavigate()
-  const more = useCallback(() => {
-    if (!isFetchingNextPage) void fetchNextPage()
-  }, [isFetchingNextPage, fetchNextPage])
   const byId = new Map(assets.map((asset) => [asset.id, asset]))
   const actionAssets = (ids: readonly string[]) =>
     ids.flatMap((id) => {
@@ -48,8 +40,7 @@ export function TimelineAssetGrid({
     <AssetGrid
       assets={assets}
       open={open}
-      hasMore={hasNextPage}
-      onMore={more}
+      pages={pages}
       note={note}
       reveal={reveal}
       selectionBar={(ids, clear) => (

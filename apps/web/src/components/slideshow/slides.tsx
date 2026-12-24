@@ -1,7 +1,7 @@
 import { useInfiniteQuery, useQueries, useQuery, useQueryClient, type UseQueryResult } from '@tanstack/react-query'
 import { type ReactNode, useCallback, useMemo, useState } from 'react'
 
-import type { AssetPages } from '@/components/grid/timeline-asset-grid'
+import type { AssetPages } from '@/components/grid/asset-grid'
 import { MediaUrlsContext } from '@/components/media-urls'
 import type { TileOpen } from '@/components/timeline/tile'
 import { useAlbumOrder } from '@/hooks/use-orders'
