@@ -39,7 +39,7 @@ internal fun CropControls(
     labels: Labels,
     modifier: Modifier = Modifier,
 ) {
-    Column(modifier, Arrangement.spacedBy(8.dp), Alignment.CenterHorizontally) {
+    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
         Ruler(
             state.draft.straighten,
             stringResource(R.string.edit_degrees, labels.degrees(state.draft.straighten)),

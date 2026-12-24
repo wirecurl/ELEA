@@ -8,8 +8,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -27,13 +27,13 @@ import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.material3.AssistChip
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -64,10 +64,11 @@ import androidx.compose.ui.unit.dp
 import androidx.core.graphics.createBitmap
 import elea.android.R
 import elea.android.ui.components.EleaIcon
+import elea.android.ui.components.IconAction
+import elea.android.ui.components.IconSwitch
 import elea.android.ui.photos.Labels
 import elea.engine.Offer
 import elea.engine.Pixels
-import elea.engine.Style
 import kotlinx.coroutines.launch
 import java.nio.ByteBuffer
 import kotlin.math.roundToInt
@@ -87,13 +88,17 @@ internal enum class LookSpace {
     BESIDE_HIGH,
 }
 
-/** Lays a look or preset on the photo, as strong as wanted. [onKeep] asks how to keep light and colour as a preset. */
+/**
+ * Lays a look or preset on the photo, as strong as wanted. [onKeep] asks how to keep light and colour as a preset, and
+ * [onTell] says something that shows on the photo only a little.
+ */
 @Composable
 internal fun LookControls(
     state: EditorState,
     looks: Looks,
     labels: Labels,
     onKeep: () -> Unit,
+    onTell: (Int) -> Unit,
     space: LookSpace,
     modifier: Modifier = Modifier,
 ) {
@@ -108,12 +113,36 @@ internal fun LookControls(
             ?: shelves.find { shelf -> chosen != null && chosen.name != null && chosen in shelf.offers }
             ?: shelves.first()
     Column(modifier, Arrangement.spacedBy(4.dp)) {
-        if (shelves.size > 1) {
-            ShelfMenu(shelves, shelf, Modifier.padding(horizontal = 16.dp)) { opened = it.key }
+        Row(Modifier.padding(start = 12.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.weight(1f)) {
+                if (shelves.size > 1) {
+                    ShelfMenu(shelves, shelf) { opened = it.key }
+                } else {
+                    Text(
+                        shelf.name(LocalResources.current),
+                        Modifier.padding(ButtonDefaults.TextButtonContentPadding),
+                        style = MaterialTheme.typography.labelLarge,
+                    )
+                }
+            }
+            FitSwitch(state, looks, onTell)
+            IconAction(
+                R.drawable.lucide_bookmark_plus,
+                stringResource(R.string.preset_save_title),
+                enabled = !state.isPlain,
+                onClick = onKeep,
+            )
         }
         val offers = looks.offers.filter { it.isCorrection } + shelf.offers
-        if (space == LookSpace.BESIDE_HIGH) Grid(state, looks, offers) else Strip(state, looks, offers)
-        Laid(state, looks, labels, isInLine = space != LookSpace.BELOW && fitsInLine(), onKeep)
+        when (space) {
+            LookSpace.BELOW -> Strip(state, looks, offers)
+
+            // Lower, so that the strength has room below.
+            LookSpace.BESIDE -> Strip(state, looks, offers, ratio = 4f / 3)
+
+            LookSpace.BESIDE_HIGH -> Grid(state, looks, offers)
+        }
+        Strength(state, labels, isInLine = space != LookSpace.BELOW && fitsInLine())
         val hints =
             listOfNotNull(
                 state.colour.style?.name?.takeIf { chosen == null && looks.offers.isNotEmpty() }?.let {
@@ -139,25 +168,32 @@ private fun Hint(text: String) =
         style = MaterialTheme.typography.bodySmall,
     )
 
-/** Chooses which of the [shelves] is shown. */
+/** Says which of the [shelves] is shown, and lets the user choose another. */
 @Composable
 private fun ShelfMenu(
     shelves: List<Shelf>,
     current: Shelf,
-    modifier: Modifier,
     onChoose: (Shelf) -> Unit,
 ) {
     val resources = LocalResources.current
     val label = stringResource(R.string.looks_collection)
     val name = current.name(resources)
     var isOpen by remember { mutableStateOf(false) }
-    Box(modifier) {
-        AssistChip(
+    Box {
+        TextButton(
             { isOpen = true },
-            label = { Text(name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
             Modifier.semantics { contentDescription = "$label: $name" },
-            trailingIcon = { EleaIcon(R.drawable.lucide_chevron_down, null, size = 18.dp) },
-        )
+            colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onSurface),
+        ) {
+            Text(name, Modifier.weight(1f, fill = false), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            EleaIcon(
+                R.drawable.lucide_chevron_down,
+                null,
+                Modifier.padding(start = 6.dp),
+                size = 18.dp,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
         DropdownMenu(isOpen, onDismissRequest = { isOpen = false }, Modifier.selectableGroup()) {
             shelves.forEach { shelf ->
                 val isCurrent = shelf.key == current.key
@@ -183,6 +219,7 @@ private fun Strip(
     state: EditorState,
     looks: Looks,
     offers: List<Offer>,
+    ratio: Float = 1f,
 ) {
     val label = stringResource(R.string.looks)
     val list = rememberLazyListState()
@@ -196,8 +233,8 @@ private fun Strip(
         list,
         contentPadding = PaddingValues(horizontal = 12.dp),
     ) {
-        item(NONE) { NoLook(state, looks, Modifier.width(width)) }
-        items(offers, key = { it.id }) { Look(state, looks, it, Modifier.width(width)) }
+        item(NONE) { NoLook(state, looks, Modifier.width(width), ratio) }
+        items(offers, key = { it.id }) { Look(state, looks, it, Modifier.width(width), ratio) }
     }
 }
 
@@ -230,10 +267,11 @@ private fun NoLook(
     state: EditorState,
     looks: Looks,
     modifier: Modifier = Modifier,
+    ratio: Float = 1f,
 ) {
     val scope = rememberCoroutineScope()
     val isChosen = state.colour.style == null && looks.awaited == null
-    Tile(stringResource(R.string.look_none), looks.plain, isChosen, modifier) {
+    Tile(stringResource(R.string.look_none), looks.plain, isChosen, modifier, ratio) {
         if (!isChosen) scope.launch { looks.lay(null) }
     }
 }
@@ -244,6 +282,7 @@ private fun Look(
     looks: Looks,
     offer: Offer,
     modifier: Modifier = Modifier,
+    ratio: Float = 1f,
 ) {
     val scope = rememberCoroutineScope()
     LaunchedEffect(looks, offer, looks.round) { if (looks.round > 0) looks.fit(offer) }
@@ -257,6 +296,7 @@ private fun Look(
         fitted?.tile,
         isChosen,
         modifier.bringIntoViewRequester(sight),
+        ratio,
         isAwaited,
         enabled = fitted == null || fitted.style != null,
     ) { if (!isChosen) scope.launch { looks.lay(offer) } }
@@ -268,7 +308,8 @@ private fun Tile(
     name: String,
     picture: Pixels?,
     isChosen: Boolean,
-    modifier: Modifier = Modifier,
+    modifier: Modifier,
+    ratio: Float,
     isAwaited: Boolean = false,
     enabled: Boolean = true,
     onClick: () -> Unit,
@@ -289,7 +330,7 @@ private fun Tile(
         Box(
             Modifier
                 .fillMaxWidth()
-                .aspectRatio(1f)
+                .aspectRatio(ratio)
                 .then(if (isChosen) Modifier.border(2.dp, colours.primary, shape).padding(4.dp) else Modifier)
                 .clip(if (isChosen) MaterialTheme.shapes.small else shape)
                 .background(colours.surfaceContainerHighest),
@@ -315,14 +356,12 @@ private fun Tile(
 private fun Pixels.toBitmap(): Bitmap =
     createBitmap(width, height, hasAlpha = false).also { it.copyPixelsFromBuffer(ByteBuffer.wrap(bytes)) }
 
-/** How strong the look is and how it is laid on. Without one it is there as well, so that the photo stays put. */
+/** How strong the look is. Without one it is there as well, so that the photo stays put. */
 @Composable
-private fun Laid(
+private fun Strength(
     state: EditorState,
-    looks: Looks,
     labels: Labels,
     isInLine: Boolean,
-    onKeep: () -> Unit,
 ) {
     val style = state.colour.style
     val strength = style?.strength ?: 0.0
@@ -335,41 +374,33 @@ private fun Laid(
         isInLine,
         enabled = style?.isMixable == true,
     )
-    FlowRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp), Arrangement.spacedBy(8.dp)) {
-        ExactChip(state, looks, style)
-        AssistChip(
-            onKeep,
-            label = { Text(stringResource(R.string.look_save)) },
-            enabled = !state.isPlain,
-            leadingIcon = { EleaIcon(R.drawable.lucide_bookmark_plus, null, size = 18.dp) },
-        )
-    }
 }
 
+/** Whether the look is fitted to the photo, as each is when it is chosen, or laid on with its values as they are. */
 @Composable
-private fun ExactChip(
+private fun FitSwitch(
     state: EditorState,
     looks: Looks,
-    style: Style?,
+    onTell: (Int) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
-    val name = stringResource(R.string.look_exact)
-    val hint = stringResource(R.string.look_exact_hint)
-    val isExact = style?.isExact == true
+    val style = state.colour.style
     val chosen = looks.chosen
-    FilterChip(
-        selected = isExact,
-        onClick = {
-            if (!isExact) {
-                state.change(state.colour.withExactStyle())
-            } else if (chosen != null) {
-                scope.launch { looks.lay(chosen, style.strength) }
-            }
-        },
-        label = { Text(name) },
-        Modifier.semantics { contentDescription = "$name. $hint" },
+    IconSwitch(
+        R.drawable.lucide_wand_sparkles,
+        stringResource(R.string.look_fit),
+        isOn = style?.isExact != true,
         // The correction is nothing but fitted, and what is gone cannot be fitted again.
-        enabled = style != null && !style.isCorrection && style.isMixable && (!isExact || chosen != null),
-        leadingIcon = if (isExact) ({ EleaIcon(R.drawable.lucide_check, null, size = 18.dp) }) else null,
-    )
+        enabled = chosen?.isCorrection == false && style?.isMixable == true,
+    ) { fits ->
+        if (!fits) {
+            state.change(state.colour.withExactStyle())
+            onTell(R.string.look_unfitted)
+        } else if (chosen != null && style != null) {
+            scope.launch {
+                looks.lay(chosen, style.strength)
+                if (state.colour.style?.isExact == false) onTell(R.string.look_fitted)
+            }
+        }
+    }
 }

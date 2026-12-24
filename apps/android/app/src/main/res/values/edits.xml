@@ -4,7 +4,6 @@
     <string name="edit_title">Edit photo</string>
     <string name="edit_close">Close the editor</string>
     <string name="edit_redo">Redo</string>
-    <string name="edit_reset">Reset</string>
     <string name="edit_compare">Hold to see the original</string>
     <string name="edit_shows_original">Shows the original</string>
     <string name="edit_shows_edit">Shows the edit</string>

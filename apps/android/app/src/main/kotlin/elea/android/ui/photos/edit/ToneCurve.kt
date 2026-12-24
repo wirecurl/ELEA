@@ -20,7 +20,6 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.systemGestureExclusion
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -57,7 +56,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.toSize
 import elea.android.R
 import elea.android.ui.components.Choice
-import elea.android.ui.components.EleaIcon
+import elea.android.ui.components.IconAction
 import elea.android.ui.photos.Labels
 import elea.android.ui.theme.EleaTheme
 import elea.engine.Channel
@@ -116,22 +115,20 @@ internal fun ToneCurve(
                 )
             }
             val split = remember(state.colour, channel) { state.colour.withCurveSplit(channel) }
-            IconButton(
-                onClick = {
-                    split?.let {
-                        chosen = it.curve(channel).addedTo(points)
-                        state.change(it)
-                    }
-                },
-                enabled = split != null,
-            ) { EleaIcon(R.drawable.lucide_plus, stringResource(R.string.edit_curve_add)) }
-            IconButton(
-                onClick = {
-                    state.change(state.colour.withoutPoint(channel, current))
-                    chosen = current - 1
-                },
+            IconAction(R.drawable.lucide_plus, stringResource(R.string.edit_curve_add), enabled = split != null) {
+                split?.let {
+                    chosen = it.curve(channel).addedTo(points)
+                    state.change(it)
+                }
+            }
+            IconAction(
+                R.drawable.lucide_minus,
+                stringResource(R.string.edit_curve_remove),
                 enabled = current in 1..<points.lastIndex,
-            ) { EleaIcon(R.drawable.lucide_minus, stringResource(R.string.edit_curve_remove)) }
+            ) {
+                state.change(state.colour.withoutPoint(channel, current))
+                chosen = current - 1
+            }
         }
     }
 }

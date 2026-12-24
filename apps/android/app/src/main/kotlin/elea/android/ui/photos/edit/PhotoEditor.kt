@@ -3,15 +3,19 @@ package elea.android.ui.photos.edit
 import android.content.Context
 import android.graphics.Bitmap
 import androidx.activity.compose.PredictiveBackHandler
+import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
+import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -25,14 +29,14 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.PrimaryScrollableTabRow
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -44,13 +48,13 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.retain.retain
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalContext
@@ -68,6 +72,9 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import elea.android.R
 import elea.android.ui.components.EleaIcon
 import elea.android.ui.components.IconAction
+import elea.android.ui.components.TabBar
+import elea.android.ui.components.TabItem
+import elea.android.ui.components.glassSource
 import elea.android.ui.photos.Labels
 import elea.android.ui.photos.PhoneImages
 import elea.android.ui.photos.showEach
@@ -82,6 +89,7 @@ import elea.store.Asset
 import elea.store.EditState
 import elea.store.Library
 import elea.store.Resource
+import kotlinx.coroutines.launch
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.math.max
 
@@ -223,11 +231,12 @@ private fun FollowBack(
 /** What can be changed, each with its own controls. */
 private enum class EditorTab(
     @StringRes val label: Int,
+    @DrawableRes val icon: Int,
 ) {
-    CROP(R.string.edit_crop),
-    LOOKS(R.string.looks),
-    LIGHT(R.string.edit_light),
-    COLOUR(R.string.edit_colour),
+    CROP(R.string.edit_crop, R.drawable.lucide_crop),
+    LOOKS(R.string.looks, R.drawable.lucide_swatch_book),
+    LIGHT(R.string.edit_light, R.drawable.lucide_sun),
+    COLOUR(R.string.edit_colour, R.drawable.lucide_palette),
 }
 
 @Composable
@@ -252,6 +261,14 @@ private fun Editor(
     FollowBack({ if (!state.isChanged) onBack(it) }) { if (!isSaving) leave() }
     val messages = remember { SnackbarHostState() }
     PresetsSaved(presets, messages)
+    val scope = rememberCoroutineScope()
+    val resources = LocalResources.current
+    // What a switch did to the photo is worth a word, but none that waits for the one before.
+    val onTell = { text: Int ->
+        messages.currentSnackbarData?.dismiss()
+        scope.launch { messages.showSnackbar(resources.getString(text)) }
+        Unit
+    }
     BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding()) {
         val (width, height) = maxWidth to maxHeight
         if (height < Tall || width > height * 1.2f) {
@@ -260,7 +277,6 @@ private fun Editor(
                 Column(Modifier.width(SidePanel.coerceAtMost(width / 2)).fillMaxHeight()) {
                     Bar(state, tab, canSave, isSaving, leave, onSave)
                     if (darkroom.isLacking) LackingNote()
-                    Tabs(tab, onSelect = { tab = it })
                     BoxWithConstraints(Modifier.weight(1f), Alignment.Center) {
                         val room = Modifier.verticalScroll(rememberScrollState()).padding(vertical = 8.dp)
                         when (tab) {
@@ -270,10 +286,18 @@ private fun Editor(
 
                             EditorTab.LOOKS -> {
                                 if (maxHeight < HighPanel) {
-                                    LookControls(state, looks, labels, presets::open, LookSpace.BESIDE, room)
+                                    LookControls(state, looks, labels, presets::open, onTell, LookSpace.BESIDE, room)
                                 } else {
                                     val whole = Modifier.fillMaxSize().padding(vertical = 8.dp)
-                                    LookControls(state, looks, labels, presets::open, LookSpace.BESIDE_HIGH, whole)
+                                    LookControls(
+                                        state,
+                                        looks,
+                                        labels,
+                                        presets::open,
+                                        onTell,
+                                        LookSpace.BESIDE_HIGH,
+                                        whole,
+                                    )
                                 }
                             }
 
@@ -286,6 +310,7 @@ private fun Editor(
                             }
                         }
                     }
+                    Tabs(tab, onSelect = { tab = it }, PaddingValues(start = 12.dp, end = 12.dp, bottom = 4.dp))
                 }
             }
         } else {
@@ -299,11 +324,11 @@ private fun Editor(
                 val whole = most.padding(vertical = 8.dp)
                 when (tab) {
                     EditorTab.CROP -> CropControls(state, labels, room)
-                    EditorTab.LOOKS -> LookControls(state, looks, labels, presets::open, LookSpace.BELOW, room)
+                    EditorTab.LOOKS -> LookControls(state, looks, labels, presets::open, onTell, LookSpace.BELOW, room)
                     EditorTab.LIGHT -> ChosenAmount(state, LIGHT, LIGHT_SECTIONS, labels, whole)
                     EditorTab.COLOUR -> ChosenAmount(state, COLOUR, COLOUR_SECTIONS, labels, whole)
                 }
-                Tabs(tab, onSelect = { tab = it })
+                Tabs(tab, onSelect = { tab = it }, PaddingValues(12.dp, 4.dp, 12.dp, 12.dp))
             }
         }
     }
@@ -349,19 +374,21 @@ private fun PresetsSaved(
     }
 }
 
+/** A place of its own for the bar with some [space] around it, so that it covers nothing. */
 @Composable
-private fun Tabs(
+private fun ColumnScope.Tabs(
     selected: EditorTab,
     onSelect: (EditorTab) -> Unit,
-) = PrimaryScrollableTabRow(selected.ordinal, containerColor = Color.Transparent, edgePadding = 8.dp) {
-    EditorTab.entries.forEach { tab ->
-        Tab(
-            selected = tab == selected,
-            onClick = { onSelect(tab) },
-            text = { Text(stringResource(tab.label)) },
-            unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-    }
+    space: PaddingValues,
+) = Box(Modifier.align(Alignment.CenterHorizontally)) {
+    // The page below the editor must not show through the glass.
+    Spacer(Modifier.matchParentSize().glassSource(depth = 2f).background(MaterialTheme.colorScheme.background))
+    TabBar(
+        EditorTab.entries.map { TabItem(stringResource(it.label), it.icon) },
+        selected.ordinal,
+        onSelect = { onSelect(EditorTab.entries[it]) },
+        Modifier.padding(space),
+    )
 }
 
 @Composable
@@ -374,20 +401,19 @@ private fun Bar(
     onSave: () -> Unit,
 ) {
     BarLayout(Modifier.fillMaxWidth().padding(horizontal = 4.dp)) {
-        IconButton(onLeave, enabled = !isSaving) {
-            EleaIcon(R.drawable.lucide_x, stringResource(R.string.edit_close))
-        }
+        IconAction(R.drawable.lucide_x, stringResource(R.string.edit_close), enabled = !isSaving, onClick = onLeave)
         Row {
-            IconButton(state::undo, enabled = state.canUndo) {
-                EleaIcon(R.drawable.lucide_undo_2, stringResource(R.string.undo))
+            IconAction(R.drawable.lucide_undo_2, stringResource(R.string.undo), enabled = state.canUndo) {
+                state.undo()
             }
-            IconButton(state::redo, enabled = state.canRedo) {
-                EleaIcon(R.drawable.lucide_redo_2, stringResource(R.string.edit_redo))
-            }
+            IconAction(
+                R.drawable.lucide_redo_2,
+                stringResource(R.string.edit_redo),
+                enabled = state.canRedo,
+                onClick = state::redo,
+            )
             CompareButton(state, tab)
-            IconButton(state::reset, enabled = !state.isOriginal) {
-                EleaIcon(R.drawable.lucide_rotate_ccw, stringResource(R.string.edit_reset))
-            }
+            MoreMenu(state)
         }
         // With less at the sides than usual, all of it has room in one line on a narrow phone, in German too.
         val sides = PaddingValues(horizontal = 16.dp, vertical = 8.dp)
@@ -397,6 +423,26 @@ private fun Bar(
             } else {
                 Text(stringResource(R.string.save), maxLines = 1)
             }
+        }
+    }
+}
+
+/** What is seldom wanted. */
+@Composable
+private fun MoreMenu(state: EditorState) {
+    var isOpen by remember { mutableStateOf(false) }
+    Box {
+        IconAction(R.drawable.lucide_ellipsis_vertical, stringResource(R.string.more_actions)) { isOpen = true }
+        DropdownMenu(isOpen, onDismissRequest = { isOpen = false }) {
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.action_reset_edit)) },
+                onClick = {
+                    isOpen = false
+                    state.reset()
+                },
+                enabled = !state.isOriginal,
+                leadingIcon = { EleaIcon(R.drawable.lucide_rotate_ccw, null, size = 20.dp) },
+            )
         }
     }
 }

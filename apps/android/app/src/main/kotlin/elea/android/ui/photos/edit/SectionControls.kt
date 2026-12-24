@@ -14,7 +14,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -29,7 +28,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import elea.android.R
 import elea.android.ui.components.Choice
-import elea.android.ui.components.EleaIcon
+import elea.android.ui.components.IconAction
 import elea.android.ui.photos.Labels
 import elea.android.ui.theme.EleaColors
 import elea.android.ui.theme.EleaTheme
@@ -87,10 +86,8 @@ internal fun <T> SectionChooser(
         }
     }
     val isChanged = remember(state.colour, section) { state.colour.has(section) }
-    IconButton({ state.change(state.colour.without(section)) }, enabled = isChanged) {
-        val name = stringResource(section.label)
-        EleaIcon(R.drawable.lucide_rotate_ccw, stringResource(R.string.edit_section_reset, name))
-    }
+    val name = stringResource(R.string.edit_section_reset, stringResource(section.label))
+    IconAction(R.drawable.lucide_rotate_ccw, name, enabled = isChanged) { state.change(state.colour.without(section)) }
 }
 
 @Composable

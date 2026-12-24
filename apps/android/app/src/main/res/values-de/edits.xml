@@ -4,7 +4,6 @@
     <string name="edit_title">Foto bearbeiten</string>
     <string name="edit_close">Bearbeitung schließen</string>
     <string name="edit_redo">Wiederholen</string>
-    <string name="edit_reset">Zurücksetzen</string>
     <string name="edit_compare">Halten, um das Original zu sehen</string>
     <string name="edit_shows_original">Zeigt das Original</string>
     <string name="edit_shows_edit">Zeigt die Bearbeitung</string>

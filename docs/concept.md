@@ -1027,12 +1027,13 @@ are shown before saving, and the message after it offers the undo.
 A photo opens in the editor from the viewer; a selection is turned from its menu. The crop stays in the middle while one
 finger moves the photo below it and two enlarge it, its sides and corners are dragged, and a ruler straightens. Under a
 finger the ruler and the sliders tick at even marks, and stronger where they change nothing and at their ends. So does a
-free crop that meets one of the usual ratios, and a point of a curve that is set, removed or stopped. A screen reader finds each side
-of the crop as a slider and moves the crop with actions. Light and colour have tabs of their own with a slider for each
-setting: one at a time below the photo, which is what one looks at, and all of them beside it on a phone held sideways.
-Two taps on a slider or one on its number set it back. Held, the photo shows without light and colour. The tone curve,
-the colour ranges and the grading come after the sliders. A finger drags a point of the curve or, where nothing
-has to scroll, the curve itself; a tap sets a point and a second one takes it away.
+free crop that meets one of the usual ratios, and a point of a curve that is set, removed or stopped. A screen reader
+finds each side of the crop as a slider and moves the crop with actions. A floating bar leads to crop, looks, light
+and colour. Light and colour have a slider for each setting: one at a time below the photo, which is what one looks
+at, and all of them beside it on a phone held sideways. Two taps on a slider or one on its number set it back. Held,
+the photo shows without light and colour. The tone curve, the colour ranges and the grading come after the sliders. A
+finger drags a point of the curve or, where nothing has to scroll, the curve itself; a tap sets a point and a second
+one takes it away.
 
 - **Offline:** edits, turns and the way back to the original wait for the server like other changes, and so do their
   undos. The phone draws the picture itself meanwhile, by the same numbers as the server: from the server's picture
@@ -1045,10 +1046,10 @@ has to scroll, the curve itself; a tap sets a point and a second one takes it aw
   gives them to the photo itself, which it reads at no more than 12.6 megapixels. It keeps the tables of imported
   looks that it has shown. Without the table, or with a look only a newer version knows, the photo is drawn without light
   and colour until the server has drawn it, and says so; the editor shows it without the look.
-- **Looks and presets** have a tab with a tile of the very photo for each, one group of presets at a time, as on the
-  desktop: fitted on the phone by `crates/editing`, offline too, as soon as a tile comes into sight. They are fitted by
-  the server's thumbnail, or by the photo itself where there is none. The list of presets is kept for when the server is
-  away. Saving light and colour as a new preset needs it; presets are imported and sorted in the web app.
+- **Looks and presets** show as tiles of the very photo, one group of presets at a time, as on the desktop: fitted on
+  the phone by `crates/editing`, offline too, as soon as a tile comes into sight. They are fitted by the server's
+  thumbnail, or by the photo itself where there is none. The list of presets is kept for when the server is away.
+  Saving light and colour as a new preset needs it; presets are imported and sorted in the web app.
 - **While a slider moves,** `crates/editing` makes a table with 33 steps a side for each frame, and a shader looks the
   photo up in it. Before Android 13 an app has no such shader: there the processor draws the photo with at most a
   megapixel and a table of 17 steps. Once the finger rests, both use the table of the server. A photo in Display P3 is

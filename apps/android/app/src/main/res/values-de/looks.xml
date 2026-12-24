@@ -23,10 +23,10 @@
     <string name="look_mist">Nebel</string>
     <string name="look_umber">Umbra</string>
     <string name="look_strength">Stärke</string>
-    <string name="look_exact">Exakte Einstellungen</string>
-    <string name="look_exact_hint">Übernimmt die Einstellungen, wie sie sind, statt sie an dieses Foto anzupassen.</string>
+    <string name="look_fit">An dieses Foto anpassen</string>
+    <string name="look_fitted">An dieses Foto angepasst</string>
+    <string name="look_unfitted">Werte des Looks unverändert</string>
     <string name="look_fitting">„%1$s“ wird an dieses Foto angepasst</string>
-    <string name="look_save">Als Preset speichern …</string>
     <string name="look_gone">Das Preset „%1$s“ dieses Fotos wurde inzwischen geändert oder gelöscht.</string>
     <string name="preset_save_title">Als Preset speichern</string>
     <string name="preset_save_description">Merkt sich Licht und Farbe dieses Fotos für andere. Zuschnitt und Drehung gehören nicht dazu.</string>
