@@ -1650,6 +1650,7 @@
   "places_map_zoom_out": "Verkleinern",
   "places_map_about": "Zu dieser Karte",
   "places_map_osm": "© OpenStreetMap-Mitwirkende",
+  "places_map_provided": "Bereitgestellt von",
   "places_map_more": [
     {
       "declarations": ["input count", "input shown", "local category = count: plural"],

@@ -7,14 +7,18 @@ import { type ReactNode, useEffect, useEffectEvent, useRef, useState } from 'rea
 
 import { IconButton } from '@/components/icon-button'
 import { MapCredit } from '@/components/map/map-credit'
-import { MAX_ZOOM, mapMoves, type MapView, MIN_ZOOM } from '@/lib/places-map'
+import { useDenseScreen } from '@/hooks/use-dense-screen'
+import { useTheme } from '@/hooks/use-theme'
+import { MAX_ZOOM, mapMoves, mapTiles, type MapView, MIN_ZOOM } from '@/lib/places-map'
 import { m } from '@/paraglide/messages'
+import { getLocale } from '@/paraglide/runtime'
 
-const TILES = '/api/map/tiles/{z}/{x}/{y}'
+/** Up to this zoom level a window may show more than the world, which ends in the sea. */
+const WORLD_ZOOM = 2
 const INPUTS = ['pointerdown', 'click', 'wheel', 'keydown'] as const
 
 /**
- * An OpenStreetMap map with zoom buttons and its attribution, which folds up once the user moves the map, looking at
+ * A map with zoom buttons and its attribution, which folds up once the user moves the map, looking at
  * `view` when it opens. `onMap` gets the Leaflet map to work with, and nothing once it is gone.
  */
 export function MapSurface({
@@ -38,6 +42,8 @@ export function MapSurface({
   const [map, setMap] = useState<L.Map>()
   const [zoom, setZoom] = useState(MIN_ZOOM)
   const [moved, setMoved] = useState(false)
+  const { resolved } = useTheme()
+  const tiles = mapTiles(resolved, getLocale(), useDenseScreen())
   const start = useEffectEvent((created: L.Map) => {
     if (view) created.setView([view.lat, view.lng], view.zoom, { animate: false })
   })
@@ -74,7 +80,6 @@ export function MapSurface({
       if (touched) setMoved(true)
     })
     start(created)
-    L.tileLayer(TILES, { minZoom: MIN_ZOOM, maxZoom: MAX_ZOOM }).addTo(created)
     created.getContainer().setAttribute('role', 'region')
     announce(created)
     return () => {
@@ -84,14 +89,26 @@ export function MapSurface({
     }
   }, [])
 
+  useEffect(() => {
+    if (!map) return
+    const layer = L.tileLayer(tiles, { minZoom: MIN_ZOOM, maxZoom: MAX_ZOOM }).addTo(map)
+    return () => {
+      layer.remove()
+    }
+  }, [map, tiles])
+
   return (
-    <div ref={surface} className={cn('relative overflow-hidden', className)}>
+    <div
+      ref={surface}
+      className={cn('relative overflow-hidden', zoom > WORLD_ZOOM ? 'bg-map-land' : 'bg-map-water', className)}
+    >
       {/* At fractional display scales tiles leave hairline gaps, which Leaflet's plus-lighter blending lights up;
           a tile half a pixel larger covers them. */}
       <div
         ref={container}
         aria-label={label}
-        className="absolute inset-0 isolate bg-muted! font-sans outline-none focus-visible:ring-3 focus-visible:ring-ring focus-visible:ring-inset [&_.leaflet-tile]:size-[256.5px]! [&_.leaflet-tile]:mix-blend-normal! [&_.leaflet-tile-pane]:saturate-35 dark:[&_.leaflet-tile-pane]:brightness-80 dark:[&_.leaflet-tile-pane]:contrast-110"
+        // Leaflet adds classes of its own, which a change here would take away.
+        className="absolute inset-0 isolate bg-transparent! font-sans outline-none focus-visible:ring-3 focus-visible:ring-ring focus-visible:ring-inset [&_.leaflet-tile]:size-[256.5px]! [&_.leaflet-tile]:mix-blend-normal!"
       />
       {children}
       <div className="absolute top-3 right-3 flex flex-col gap-2">

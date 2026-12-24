@@ -1,9 +1,10 @@
-import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { PlaceSummary } from '@/lib/api/schema.gen'
 import { formatCoordinates, formatMonth, formatPlace, formatPlaceArea } from '@/lib/format'
 import { m } from '@/paraglide/messages'
+import { baseLocale, setLocale } from '@/paraglide/runtime'
 import { json, mockApi } from '@/test/api'
 import { chooseLibrary, libraryFilter, me, renderApp, shellApi } from '@/test/app'
 import { bucket, detail, entry, personal, shared, withLayoutWidth } from '@/test/timeline'
@@ -26,7 +27,27 @@ afterEach(() => {
   restoreHeight()
   vi.unstubAllGlobals()
   localStorage.clear()
+  void setLocale(baseLocale, { reload: false })
 })
+
+const DARK = '(prefers-color-scheme: dark)'
+const DENSE = '(min-resolution: 1.01dppx)'
+
+/** Has the browser answer these media queries so, and no other; the returned call changes the answers. */
+function withMedia(answers: Record<string, boolean>) {
+  type Listener = (event: { matches: boolean }) => void
+  const listeners = new Map<Listener, string>()
+  const matches = (query: string) => answers[query] ?? false
+  vi.stubGlobal('matchMedia', (query: string) => ({
+    matches: matches(query),
+    addEventListener: (_: string, listener: Listener) => listeners.set(listener, query),
+    removeEventListener: (_: string, listener: Listener) => listeners.delete(listener),
+  }))
+  return (next: Record<string, boolean>) => {
+    answers = next
+    for (const [listener, query] of listeners) listener({ matches: matches(query) })
+  }
+}
 
 const at = (
   id: number,
@@ -186,7 +207,7 @@ describe('places on a map', () => {
 
     await waitFor(async () => expect((await markers()).join(' ')).toMatch(/Basel.*Munich|Munich.*Basel/))
     expect((await markers()).join(' ')).toContain('Zürich')
-    expect(screen.getByRole('button', { name: /^© OpenStreetMap/ })).toBeTruthy()
+    expect(screen.getByRole('button', { name: /^© OpenMapTiles © OpenStreetMap/ })).toBeTruthy()
 
     await user.click(screen.getByRole('button', { name: m.places_show_grid() }))
     expect(await screen.findByRole('region', { name: 'Switzerland' })).toBeTruthy()
@@ -203,7 +224,7 @@ describe('places on a map', () => {
   it('says whose the map is without asking, and all about it in a small window', async () => {
     placesApi()
     const { user } = renderApp('/places')
-    const credit = await screen.findByRole('button', { name: `© OpenStreetMap ${m.places_map_about()}` })
+    const credit = await screen.findByRole('button', { name: `© OpenMapTiles © OpenStreetMap ${m.places_map_about()}` })
     expect(screen.queryByRole('link', { name: m.places_map_osm() })).toBeNull()
 
     credit.focus()
@@ -212,6 +233,8 @@ describe('places on a map', () => {
     const links = about.getAllByRole('link').map((link) => [link.textContent, link.getAttribute('href')])
     expect(links).toEqual([
       [m.places_map_osm(), 'https://www.openstreetmap.org/copyright'],
+      ['© OpenMapTiles', 'https://openmaptiles.org/'],
+      ['OpenFreeMap', 'https://openfreemap.org/'],
       ['GeoNames', 'https://www.geonames.org/'],
       ['CC BY 4.0', 'https://creativecommons.org/licenses/by/4.0/'],
     ])
@@ -221,7 +244,7 @@ describe('places on a map', () => {
     expect(document.activeElement).toBe(credit)
   })
 
-  const credit = () => screen.getByRole('button', { name: `© OpenStreetMap ${m.places_map_about()}` })
+  const credit = () => screen.getByRole('button', { name: `© OpenMapTiles © OpenStreetMap ${m.places_map_about()}` })
   const folded = () => credit().hasAttribute('data-folded')
 
   it('folds the name of the map up only once the user moves it, until it opens again', async () => {
@@ -279,15 +302,53 @@ describe('places on a map', () => {
     expect(credit()).toBe(button)
   })
 
-  it('takes the colour out of the tiles alone', async () => {
+  it('has the colour of the sea around the world and of the land close by, and stays a map of Leaflet', async () => {
+    placesApi()
+    const { user } = renderApp('/places?lat=47&lng=8&zoom=2')
+    const area = await map()
+    const ground = () => [...(area.parentElement?.classList ?? [])].filter((name) => name.startsWith('bg-'))
+    await waitFor(() => expect(ground()).toEqual(['bg-map-water']))
+    await user.click(screen.getByRole('button', { name: m.places_map_zoom_in() }))
+    await waitFor(() => expect(ground()).toEqual(['bg-map-land']))
+    expect(area.classList.contains('leaflet-container')).toBe(true)
+  })
+
+  /** How the tiles on the map were asked for, each way once. */
+  const askedFor = async () => {
+    const tiles = [...(await map()).querySelectorAll<HTMLImageElement>('img.leaflet-tile')]
+    return [...new Set(tiles.map((tile) => tile.src.replace(/^.*\/api\/map\/tiles\/\d+\/\d+\/\d+/, '')))]
+  }
+
+  it.each([
+    ['en', 'light', 1],
+    ['en', 'dark', 2],
+    ['de', 'light', 2],
+    ['de', 'dark', 1],
+  ] as const)('asks for tiles in the language %s, %s and at scale %i', async (language, theme, scale) => {
+    void setLocale(language, { reload: false })
+    withMedia({ [DARK]: theme === 'dark', [DENSE]: scale === 2 })
     placesApi()
     renderApp('/places')
-    await waitFor(async () => expect((await markers()).length).toBeGreaterThan(0))
+    await waitFor(async () => expect(await askedFor()).toEqual([`?theme=${theme}&language=${language}&scale=${scale}`]))
+  })
 
-    const filters = [...(await map()).classList].filter((name) => /saturate|brightness|contrast/.test(name))
-    expect(filters).toContain('[&_.leaflet-tile-pane]:saturate-35')
-    expect(filters.filter((name) => !name.includes('[&_.leaflet-tile-pane]:'))).toEqual([])
-    expect(document.querySelector('.leaflet-tile-pane .leaflet-marker-icon')).toBeNull()
+  it('changes its tiles with the theme and the screen while it is open, and nothing else', async () => {
+    const setMedia = withMedia({ [DARK]: false, [DENSE]: false })
+    placesApi()
+    const { router } = renderApp('/places?lat=47&lng=8&zoom=7')
+    await waitFor(async () => expect(await askedFor()).toEqual(['?theme=light&language=en&scale=1']))
+    const [area, before] = [await map(), await markers()]
+    fireEvent.pointerDown(area)
+
+    act(() => setMedia({ [DARK]: true, [DENSE]: false }))
+    await waitFor(async () => expect(await askedFor()).toEqual(['?theme=dark&language=en&scale=1']))
+    act(() => setMedia({ [DARK]: true, [DENSE]: true }))
+    await waitFor(async () => expect(await askedFor()).toEqual(['?theme=dark&language=en&scale=2']))
+
+    expect(await map()).toBe(area)
+    expect(await markers()).toEqual(before)
+    expect(router.state.location.search).toMatchObject({ lat: 47, lng: 8, zoom: 7 })
+    expect(folded()).toBe(false)
   })
 
   it('opens a place from its marker and comes back to the map as it was', async () => {

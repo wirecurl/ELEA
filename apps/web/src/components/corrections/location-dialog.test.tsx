@@ -140,7 +140,7 @@ describe('the location of one asset', () => {
   it('says whose the map is, which neither sets the pin nor closes the dialog', async () => {
     api()
     const { user, dialog, map } = await ready('a')
-    await user.click(dialog.getByRole('button', { name: /^© OpenStreetMap/ }))
+    await user.click(dialog.getByRole('button', { name: /^© OpenMapTiles © OpenStreetMap/ }))
     const about = await screen.findByRole('dialog', { name: m.places_map_about() })
     expect(within(about).getByRole('link', { name: m.places_map_osm() })).toBeTruthy()
     expect(pins(map)).toBe(0)

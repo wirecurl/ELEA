@@ -23,6 +23,6 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     setThemeState(next)
   }, [])
 
-  const value = useMemo(() => ({ theme, setTheme }), [theme, setTheme])
+  const value = useMemo(() => ({ theme, resolved, setTheme }), [theme, resolved, setTheme])
   return <ThemeContext value={value}>{children}</ThemeContext>
 }

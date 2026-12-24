@@ -1,9 +1,11 @@
 import { createContext, useContext } from 'react'
 
-import type { Theme } from '@/lib/theme'
+import type { ResolvedTheme, Theme } from '@/lib/theme'
 
 export interface ThemeContextValue {
   theme: Theme
+  /** What `system` comes to. */
+  resolved: ResolvedTheme
   setTheme: (theme: Theme) => void
 }
 

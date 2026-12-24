@@ -41,6 +41,8 @@
   --color-found: var(--found);
   --color-glass: var(--glass);
   --color-glass-border: var(--glass-border);
+  --color-map-land: var(--map-land);
+  --color-map-water: var(--map-water);
   --color-viewer: var(--viewer);
   --color-channel-red: var(--channel-red);
   --color-channel-green: var(--channel-green);
@@ -122,6 +124,9 @@
   --viewer-glow-opacity: 0.75;
   --viewer-veil: oklch(0.99 0 0 / 30%);
   --viewer-vignette: oklch(0.97 0 0 / 75%);
+  /* As the server draws them, in crates/map/src/style.rs. */
+  --map-land: #f3f3f1;
+  --map-water: #c3cbcf;
   --card: oklch(1 0 0);
   --card-foreground: oklch(0.2 0 0);
   --popover: oklch(1 0 0);
@@ -166,6 +171,8 @@
   --viewer-glow-opacity: 1;
   --viewer-veil: oklch(0.08 0 0 / 10%);
   --viewer-vignette: oklch(0.05 0 0 / 80%);
+  --map-land: #2c2e30;
+  --map-water: #1b2125;
   --card: oklch(0.2 0 0);
   --card-foreground: oklch(0.96 0 0);
   --popover: oklch(0.22 0 0);

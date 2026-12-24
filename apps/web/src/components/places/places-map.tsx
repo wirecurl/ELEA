@@ -32,7 +32,7 @@ interface Props {
   onOpen: (place: PlaceSummary) => void
 }
 
-/** The places on OpenStreetMap; places whose markers would overlap share one, which zooms in until they part. */
+/** The places on a map; places whose markers would overlap share one, which zooms in until they part. */
 export default function PlacesMap({ places, view, onViewChange, onOpen }: Props) {
   const [map, setMap] = useState<L.Map>()
   const [pins, setPins] = useState<Pin[]>([])

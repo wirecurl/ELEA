@@ -1362,11 +1362,13 @@ Choices made when building stage 1, with the reason for each.
   with the cover and count of the most photographed, and choosing it zooms in until they part. The view is kept in the
   address, so going into a place and back returns to it. The map is Leaflet (BSD-2-Clause), loaded only with the map.
   The browser never asks a stranger for tiles, which would tell them who looks at which areas:
-  `GET /api/map/tiles/{z}/{x}/{y}` serves signed-in users and apps, album links never. The apps show
-  the tiles with 35 % of their colour, in light and dark alike. A corner of the map names OpenStreetMap when it opens and
-  opens the credits in full with their links. Once the user moves or zooms the map, the name folds up into the icon
-  beside it, as the attribution guidelines of the OpenStreetMap Foundation allow; it is back when the map opens again. A
-  map that moves by itself, to fit what it shows, keeps the name.
+  `GET /api/map/tiles/{z}/{x}/{y}` serves signed-in users and apps, album links never. The web app asks for them in its
+  theme and language and with twice the pixels for a dense screen, and replaces them when the theme or the screen
+  changes. Until they are there, the ground is the colour of the land on them; around the whole world it is that of the
+  sea. A corner of the map names OpenMapTiles and OpenStreetMap when it opens and opens the credits in full with their
+  links. Once the user moves or zooms the map, the names fold up into the icon beside them, as the attribution
+  guidelines of the OpenStreetMap Foundation allow; they are back when the map opens again. A map that moves by itself,
+  to fit what it shows, keeps the names.
 - **Drawing the map:** the map is quiet, nearly without colour, so that the photos on it stand out: ground, water and
   woods, roads by class, borders and the names of places, those of streets only close by, no shops or sights. The server
   draws it with `crates/map`, light and dark (`theme`), with German or English names (`language`) and for dense screens

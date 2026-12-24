@@ -1641,6 +1641,7 @@
   "places_map_zoom_out": "Zoom out",
   "places_map_about": "About this map",
   "places_map_osm": "© OpenStreetMap contributors",
+  "places_map_provided": "Provided by",
   "places_map_more": [
     {
       "declarations": ["input count", "input shown", "local category = count: plural"],

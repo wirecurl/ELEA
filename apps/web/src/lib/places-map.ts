@@ -1,4 +1,4 @@
-import type { PlaceSummary, TimelineScope } from '@/lib/api/schema.gen'
+import type { MapLanguage, MapTheme, PlaceSummary, TimelineScope } from '@/lib/api/schema.gen'
 import { type PhotosSearch, searchOf, validatePhotosSearch } from '@/lib/timeline/views'
 
 /** How the places page shows the places; chosen per browser. */
@@ -23,6 +23,11 @@ export function savePlacesLayout(layout: PlacesLayout): void {
   } catch {
     // Storage is unavailable; the choice still applies to this page.
   }
+}
+
+/** Where the server has the tiles that look like this, as Leaflet wants it. */
+export function mapTiles(theme: MapTheme, language: MapLanguage, dense: boolean): string {
+  return `/api/map/tiles/{z}/{x}/{y}?theme=${theme}&language=${language}&scale=${dense ? 2 : 1}`
 }
 
 /** The highest zoom level the server has tiles for. */
