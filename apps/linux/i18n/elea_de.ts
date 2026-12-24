@@ -2429,6 +2429,13 @@
             <numerusform>%Ln Fotos, die mit einer neueren Version von %1 bearbeitet wurden, bleiben, wie sie sind.</numerusform>
         </translation>
     </message>
+    <message numerus="yes">
+        <source>%Ln item(s) from others are left out.</source>
+        <translation>
+            <numerusform>%Ln Objekt von anderen bleibt, wie es ist.</numerusform>
+            <numerusform>%Ln Objekte von anderen bleiben, wie sie sind.</numerusform>
+        </translation>
+    </message>
     <message>
         <source>Photo of %1, %2</source>
         <translation>Foto vom %1, %2</translation>
@@ -4167,6 +4174,13 @@
         <translation>
             <numerusform>%Ln Foto gedreht.</numerusform>
             <numerusform>%Ln Fotos gedreht.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%Ln item(s) from others stayed as they were.</source>
+        <translation>
+            <numerusform>%Ln Objekt von anderen blieb, wie es war.</numerusform>
+            <numerusform>%Ln Objekte von anderen blieben, wie sie waren.</numerusform>
         </translation>
     </message>
     <message>

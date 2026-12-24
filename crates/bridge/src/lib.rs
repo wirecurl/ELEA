@@ -481,12 +481,13 @@ mod ffi {
         undo: String,
     }
 
-    /// Which of some assets a style can be laid on, and how many it cannot: videos, and photos with an edit only a later
-    /// version can draw.
+    /// Which of some assets a style can be laid on, and how many it cannot: videos, photos with an edit only a later
+    /// version can draw, and `others`, which the user sees through an album alone.
     struct StylablePhotos {
         photos: Vec<i64>,
         videos: u32,
         later: u32,
+        others: u32,
     }
 
     /// What came of laying a style over photos: nothing when it was stopped before.
@@ -2100,9 +2101,9 @@ impl Library {
     }
 
     fn stylable(&self, keys: &[i64]) -> elea_library::Result<ffi::StylablePhotos> {
-        let elea_library::Stylable { photos, videos, later } = self.0.stylable(keys)?;
+        let elea_library::Stylable { photos, videos, later, others } = self.0.stylable(keys)?;
         let count = |count| u32::try_from(count).unwrap_or(u32::MAX);
-        Ok(ffi::StylablePhotos { photos, videos: count(videos), later: count(later) })
+        Ok(ffi::StylablePhotos { photos, videos: count(videos), later: count(later), others: count(others) })
     }
 
     fn kept_photo(&self, keys: &[i64]) -> i64 {

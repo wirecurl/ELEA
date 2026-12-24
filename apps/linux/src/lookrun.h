@@ -20,10 +20,12 @@ class LookRun : public QObject
     // As for PhotoEditor.
     Q_CLASSINFO("RegisterEnumClassesUnscoped", "false")
     Q_PROPERTY(PhotoLibrary *library MEMBER m_library)
-    // The photos it is for, without the assets that were left out: videos, and photos only a later version can edit.
+    // The photos it is for, without the assets that were left out: videos, photos only a later version can edit, and
+    // what others show through an album.
     Q_PROPERTY(int count READ count NOTIFY sorted)
     Q_PROPERTY(int videos READ videos NOTIFY sorted)
     Q_PROPERTY(int later READ later NOTIFY sorted)
+    Q_PROPERTY(int others READ others NOTIFY sorted)
     Q_PROPERTY(bool running READ isRunning NOTIFY runningChanged)
     // How many of the photos it has looked at.
     Q_PROPERTY(int done READ done NOTIFY progressed)
@@ -39,6 +41,7 @@ public:
     int count() const;
     int videos() const;
     int later() const;
+    int others() const;
     bool isRunning() const;
     int done() const;
     int missed() const;
@@ -79,6 +82,7 @@ private:
     QList<qint64> m_photos;
     int m_videos = 0;
     int m_later = 0;
+    int m_others = 0;
     QList<qint64> m_missed;
     EditLooks::Problem m_reason = EditLooks::Problem::None;
     // Null while none runs.

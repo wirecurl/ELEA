@@ -185,6 +185,11 @@ private slots:
         QVERIFY(m_selection->anyAlbumOnly() && m_selection->allRemovable());
         m_selection->toggle(2);
         QVERIFY(m_selection->anyAlbumOnly() && !m_selection->allRemovable());
+        QVERIFY(!m_selection->allAlbumOnly());
+        m_selection->toggle(0);
+        QVERIFY(m_selection->allAlbumOnly());
+        m_selection->clear();
+        QVERIFY(!m_selection->allAlbumOnly());
     }
 
     void assetsThatLeaveDropOut()

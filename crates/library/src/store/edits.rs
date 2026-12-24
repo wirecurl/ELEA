@@ -4,6 +4,7 @@ use elea_editing::{Edits, Picture, Settings};
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
 use uuid::Uuid;
 
+use super::entries::ENTRY_KEYS;
 use super::{Store, fnv1a, insert_change, lock, rendition_version, replay};
 use crate::changes::{Change, EditChange, EditRequest, EditUndo, EditedPhoto, Json, read_edit};
 use crate::edits::Stylable;
@@ -207,6 +208,7 @@ impl Store {
                     found.later += 1;
                 }
                 Some(_) => found.photos.push(key),
+                None if key >= ENTRY_KEYS => found.others += 1,
                 None => {}
             }
         }
@@ -645,15 +647,15 @@ mod tests {
         let video = album.home.key(Uuid::parse_str(video["id"].as_str().expect("an id")).expect("an id"));
         let (id, trashed) = album.home.add(false, album.home.anna);
         album.home.store.enqueue(&[Change::Trash { ids: vec![id.to_string()] }]).expect("trash");
-        let keys = [trashed, video, album.key, 4711];
+        let keys = [trashed, video, album.key, 4711, ENTRY_KEYS + 1];
         let stylable = || album.home.store.stylable(&keys).expect("which");
         // Light and colour it does not know stay under the style.
         album.sync("ready", &settings(), Some((Uuid::now_v7(), 200, 300)));
-        assert_eq!(stylable(), Stylable { photos: vec![album.key], videos: 1, later: 0 });
+        assert_eq!(stylable(), Stylable { photos: vec![album.key], videos: 1, later: 0, others: 1 });
         let mut later = settings();
         later["perspective"] = json!(3);
         album.sync("ready", &later, Some((Uuid::now_v7(), 200, 300)));
-        assert_eq!(stylable(), Stylable { photos: vec![], videos: 1, later: 1 });
+        assert_eq!(stylable(), Stylable { photos: vec![], videos: 1, later: 1, others: 1 });
     }
 
     #[test]

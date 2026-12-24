@@ -204,8 +204,11 @@ LibraryPage {
     // Clockwise by quarters. Picking goes on, as a photo may need another one.
     function turn(quarters: int, target = root.target()) {
         const done = Library.turn(target.keys, quarters)
-        if (done !== undefined && done.count > 0)
-            root.edited(qsTr("Turned %Ln photo(s).", "", done.count), done.undo)
+        if (done === undefined || done.count === 0)
+            return
+        const others = target.keys.filter(key => libraryAssets.isAlbumOnly(libraryAssets.indexOfKey(key))).length
+        const text = qsTr("Turned %Ln photo(s).", "", done.count)
+        root.edited(others > 0 ? text + " " + qsTr("%Ln item(s) from others stayed as they were.", "", others) : text, done.undo)
     }
 
     function resetEdit(target = root.target()) {
@@ -1443,6 +1446,7 @@ LibraryPage {
             Action {
                 objectName: "turnAction"
                 visible: root.canEdit
+                enabled: root.canChange && picked.count > 0 && !picked.allAlbumOnly
                 iconName: "turn-right"
                 label: qsTr("Turn")
                 onClicked: pickedTurnMenu.open()
@@ -1459,6 +1463,7 @@ LibraryPage {
             Action {
                 objectName: "lookAction"
                 visible: root.canEdit
+                enabled: root.canChange && picked.count > 0 && !picked.allAlbumOnly
                 iconName: "palette"
                 label: qsTr("Look…")
                 onClicked: root.askLook()
@@ -1518,6 +1523,8 @@ LibraryPage {
         readonly property bool favorite: root.allFavorite(target.keys)
         // As TimelinePage.ownsTarget.
         readonly property bool owned: !root.inAlbum || !(single ? libraryAssets.isAlbumOnly(index) : picked.anyAlbumOnly)
+        // Edits of several photos leave out what is not the user's.
+        readonly property bool partlyOwned: single ? owned : !picked.allAlbumOnly
         // The photo somebody chose to stand for the album.
         readonly property bool isCover: root.album?.coverChosen === true && Number(target.keys[0]) === root.album.cover
         readonly property string notThem: (root.person?.name ?? "") !== "" ? qsTr("Not %1").arg(root.person.name)
@@ -1605,19 +1612,19 @@ LibraryPage {
             onTriggered: root.edit(photoMenu.target)
         }
         TurnMenu {
-            offered: root.canEdit && photoMenu.owned && !(photoMenu.single && photoMenu.video)
+            offered: root.canEdit && photoMenu.partlyOwned && !(photoMenu.single && photoMenu.video)
             leftKey: turnLeftKey.nativeText
             rightKey: turnRightKey.nativeText
             onChosen: quarters => root.turn(quarters, photoMenu.target)
         }
         AppMenuItem {
             objectName: "lookItem"
-            visible: root.canEdit && !(photoMenu.single && photoMenu.video)
+            visible: root.canEdit && photoMenu.partlyOwned && !(photoMenu.single && photoMenu.video)
             text: qsTr("Lay a look over it…")
             onTriggered: root.askLook(photoMenu.target)
         }
         AppMenuItem {
-            visible: root.canEdit && photoMenu.single && photoMenu.edited
+            visible: root.canEdit && photoMenu.owned && photoMenu.single && photoMenu.edited
             text: qsTr("Back to the original")
             onTriggered: root.resetEdit(photoMenu.target)
         }
@@ -1815,7 +1822,7 @@ LibraryPage {
     Shortcut { id: locationKey; sequence: "L"; enabled: root.takesKeys && root.canCorrect && root.ownsTarget && (viewer.active || picked.count > 0); onActivated: root.correctLocation() }
     Shortcut { id: editKey; sequence: "E"; enabled: root.takesKeys && (root.canEditViewed || (root.canEdit && root.ownsTarget && !viewer.active && picked.count === 1)); onActivated: root.edit() }
     Shortcut { id: slideshowKey; sequence: "S"; enabled: root.takesKeys && libraryAssets.count > 0 && (viewer.active || root.period === TimelinePage.AllPhotos); onActivated: root.showSlides() }
-    Shortcut { id: turnRightKey; sequence: "R"; enabled: root.takesKeys && (root.canEditViewed || (root.canEdit && root.ownsTarget && !viewer.active && picked.count > 0)); onActivated: root.turn(1) }
+    Shortcut { id: turnRightKey; sequence: "R"; enabled: root.takesKeys && (root.canEditViewed || (root.canEdit && !viewer.active && picked.count > 0 && !picked.allAlbumOnly)); onActivated: root.turn(1) }
     Shortcut { id: turnLeftKey; sequence: "Shift+R"; enabled: turnRightKey.enabled; onActivated: root.turn(3) }
     Shortcut { id: originalKey; sequence: "O"; autoRepeat: false; enabled: root.takesKeys && viewer.active && viewer.knowsOriginal; onActivated: viewer.original.peek.press() }
     Shortcut { id: namesKey; sequence: "N"; enabled: root.takesKeys && faceLayer.offered; onActivated: faceLayer.toggleNames() }

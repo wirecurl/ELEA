@@ -12,6 +12,7 @@
 #include <QtQml/QQmlExtensionPlugin>
 
 #include <algorithm>
+#include <array>
 #include <memory>
 
 Q_IMPORT_QML_PLUGIN(EleaPlugin)
@@ -249,6 +250,16 @@ private slots:
         QTRY_VERIFY(offers(u"removeFromAlbumAction"_s));
         picked->toggle(1);
         QVERIFY(!offers(u"removeFromAlbumAction"_s));
+        // But for edits, which leave out what is not the user's.
+        const auto edits = [page](bool offered) {
+            return std::ranges::all_of(std::array{u"turnAction"_s, u"lookAction"_s}, [page, offered](const QString &name) {
+                return page->findChild<QQuickItem *>(name)->isEnabled() == offered;
+            });
+        };
+        QVERIFY(edits(true));
+        picked->toggle(0);
+        QVERIFY(edits(false));
+        picked->toggle(0);
         QVERIFY(!page->property("ownsTarget").toBool());
     }
 

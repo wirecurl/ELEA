@@ -63,6 +63,11 @@ bool Selection::anyAlbumOnly() const
         && std::ranges::any_of(m_keys, [this](qint64 key) { return m_assets->isAlbumOnly(m_assets->indexOfKey(key)); });
 }
 
+bool Selection::allAlbumOnly() const
+{
+    return all(&Assets::isAlbumOnly);
+}
+
 bool Selection::allRemovable() const
 {
     return all(&Assets::isRemovable);

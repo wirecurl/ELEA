@@ -229,6 +229,7 @@ with how many people they are shared, and that they are smart (see [Concept](con
 - **What the album alone leads to** shows when it was taken and who added it, never where or with what. The owner and who
   added it can take it out, and its original can be exported while the album allows downloads; nothing else is offered.
   A photo that is in one of the user's libraries as well is an ordinary one.
+  Turning several or giving them a look leaves those of others out and says how many.
 - **Undo** follows adding and taking out, for as long as the message shows. On Elea it names the commands, so what others
   added comes back as theirs; on Immich, which knows no undo, it is the opposite change.
 - **The cover** of the user's own albums is chosen from the menu of a photo, also one of somebody else, and left to the

@@ -22,6 +22,8 @@ class Selection : public QObject
     Q_PROPERTY(bool allFavorite READ allFavorite NOTIFY changed)
     // Whether the user sees some of them through an album alone, so that nothing of them can be changed.
     Q_PROPERTY(bool anyAlbumOnly READ anyAlbumOnly NOTIFY changed)
+    // Whether that is so for all of them; false without any.
+    Q_PROPERTY(bool allAlbumOnly READ allAlbumOnly NOTIFY changed)
     // Whether the user may take all of them out of the album.
     Q_PROPERTY(bool allRemovable READ allRemovable NOTIFY changed)
 
@@ -36,6 +38,7 @@ public:
     int count() const;
     bool allFavorite() const;
     bool anyAlbumOnly() const;
+    bool allAlbumOnly() const;
     bool allRemovable() const;
     Q_INVOKABLE bool contains(qint64 key) const;
 

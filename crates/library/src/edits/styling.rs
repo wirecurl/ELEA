@@ -30,6 +30,8 @@ pub struct Stylable {
     pub videos: usize,
     /// Photos with an edit only a later version can draw.
     pub later: usize,
+    /// Those in none of the user's libraries, which others show through an album.
+    pub others: usize,
 }
 
 /// How far [`Library::style_photos`] is, for whoever waits for it on another thread, and the way to end it.

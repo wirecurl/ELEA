@@ -238,6 +238,13 @@
         </translation>
     </message>
     <message numerus="yes">
+        <source>%Ln item(s) from others are left out.</source>
+        <translation>
+            <numerusform>%Ln item from others is left out.</numerusform>
+            <numerusform>%Ln items from others are left out.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
         <source>and %Ln more</source>
         <translation>
             <numerusform>and %Ln more</numerusform>
@@ -578,6 +585,13 @@
         <translation>
             <numerusform>Turned %Ln photo.</numerusform>
             <numerusform>Turned %Ln photos.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%Ln item(s) from others stayed as they were.</source>
+        <translation>
+            <numerusform>%Ln item from others stayed as it was.</numerusform>
+            <numerusform>%Ln items from others stayed as they were.</numerusform>
         </translation>
     </message>
     <message numerus="yes">

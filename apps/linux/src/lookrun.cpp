@@ -47,6 +47,11 @@ int LookRun::later() const
     return m_later;
 }
 
+int LookRun::others() const
+{
+    return m_others;
+}
+
 bool LookRun::isRunning() const
 {
     return m_run != nullptr;
@@ -91,6 +96,7 @@ void LookRun::setPhotos(const elea::bridge::StylablePhotos &found)
     m_photos = {found.photos.begin(), found.photos.end()};
     m_videos = int(found.videos);
     m_later = int(found.later);
+    m_others = int(found.others);
     emit sorted();
     setMissed({}, EditLooks::Problem::None);
 }

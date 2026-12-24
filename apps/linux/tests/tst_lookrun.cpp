@@ -21,13 +21,15 @@ namespace {
 using elea::bridge::ErrorKind;
 using elea::bridge::FittingProblem;
 
-elea::bridge::StylablePhotos stylable(int photos, quint32 videos = 0, quint32 later = 0)
+elea::bridge::StylablePhotos stylable(int photos, quint32 videos = 0, quint32 later = 0,
+                                       quint32 others = 0)
 {
     elea::bridge::StylablePhotos found{};
     for (int key = 1; key <= photos; ++key)
         found.photos.push_back(key);
     found.videos = videos;
     found.later = later;
+    found.others = others;
     return found;
 }
 
@@ -116,10 +118,10 @@ private slots:
 
     void aLookIsChosenOnAPhotoThatStandsForTheOthers()
     {
-        open(stylable(12, 2, 1));
+        open(stylable(12, 2, 1, 3));
         QCOMPARE(dialog()->property("title").toString(), u"Look for 12 photo(s)"_s);
         const QString leftOut = part(u"leftOut"_s)->property("text").toString();
-        QVERIFY(leftOut.contains(u"2 video(s)"_s) && leftOut.contains(u"1 photo(s)"_s));
+        QVERIFY(leftOut.contains(u"2 video(s)"_s) && leftOut.contains(u"1 photo(s)"_s) && leftOut.contains(u"3 item(s) from others"_s));
         auto *looks = dialog()->findChild<EditLooks *>(u"looks"_s);
         QVERIFY(looks && looks->isForMany());
         QCOMPARE(looks->data(looks->index(0), EditLooks::NameRole).toString(), u"Auto"_s);

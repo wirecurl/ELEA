@@ -107,7 +107,8 @@ AppDialog {
             objectName: "leftOut"
             visible: !root.late && text !== ""
             text: [root.run.videos > 0 ? qsTr("%Ln video(s) are left out.", "", root.run.videos) : "",
-                   root.run.later > 0 ? qsTr("%Ln photo(s) edited with a newer version of %1 are left out.", "", root.run.later).arg(Application.displayName) : ""]
+                   root.run.later > 0 ? qsTr("%Ln photo(s) edited with a newer version of %1 are left out.", "", root.run.later).arg(Application.displayName) : "",
+                   root.run.others > 0 ? qsTr("%Ln item(s) from others are left out.", "", root.run.others) : ""]
                   .filter(text => text !== "").join(" ")
         }
 
