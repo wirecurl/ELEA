@@ -1,14 +1,17 @@
 package elea.android.ui.photos.viewer
 
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -22,9 +25,11 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import elea.android.R
@@ -49,9 +54,22 @@ internal fun Caption(
     var edits by rememberSaveable(asset.key) { mutableStateOf(false) }
     val caption = asset.caption
     if (caption == null) {
-        OutlinedButton({ edits = true }) {
-            EleaIcon(R.drawable.lucide_pencil, null, size = 18.dp)
-            Text(stringResource(R.string.caption_add), Modifier.padding(start = 8.dp))
+        Row(
+            Modifier
+                .clip(MaterialTheme.shapes.small)
+                .clickable(role = Role.Button) { edits = true }
+                .heightIn(min = 48.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            val quiet = MaterialTheme.colorScheme.onSurfaceVariant
+            Text(
+                stringResource(R.string.caption_add),
+                Modifier.weight(1f),
+                color = quiet,
+                style = MaterialTheme.typography.bodyLarge,
+            )
+            // Where the pencil of a caption is.
+            Box(Modifier.size(48.dp), Alignment.Center) { EleaIcon(R.drawable.lucide_pencil, null, tint = quiet) }
         }
     } else {
         Row(verticalAlignment = Alignment.CenterVertically) {

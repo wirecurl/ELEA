@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -31,7 +30,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import elea.android.R
-import elea.android.ui.components.EleaIcon
 import elea.android.ui.components.IconAction
 import elea.android.ui.photos.rememberLabels
 import elea.store.Asset
@@ -83,22 +81,21 @@ internal fun PeopleInPhoto(
     val frame = onPhoto?.frame
     if (rows.isEmpty() && frame == null) return
     Column {
-        Text(
-            stringResource(R.string.people),
-            Modifier.padding(bottom = 4.dp).semantics { heading() },
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            style = MaterialTheme.typography.labelMedium,
-        )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                stringResource(R.string.people),
+                Modifier.weight(1f).padding(bottom = 4.dp).semantics { heading() },
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.labelMedium,
+            )
+            if (frame != null) {
+                IconAction(R.drawable.lucide_plus, stringResource(R.string.face_add)) { frame(null) }
+            }
+        }
         rows.forEach { key(it.seen.id) { FaceRow(it, asset.isShared, edits, onPhoto) } }
         val more = sorted.unknown.size - shown.size
         if (more > 0) {
             TextButton({ showsAll = true }) { Text(rememberLabels().count(R.plurals.faces_more, more)) }
-        }
-        if (frame != null) {
-            TextButton({ frame(null) }, contentPadding = ButtonDefaults.TextButtonWithIconContentPadding) {
-                EleaIcon(R.drawable.lucide_user_plus, null, Modifier.padding(end = 8.dp), 20.dp)
-                Text(stringResource(R.string.face_add))
-            }
         }
     }
 }

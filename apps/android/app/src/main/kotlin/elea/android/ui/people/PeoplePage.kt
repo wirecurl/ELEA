@@ -23,7 +23,6 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
@@ -58,6 +57,7 @@ import elea.android.ui.components.IconSwitch
 import elea.android.ui.components.Page
 import elea.android.ui.components.PageScroll
 import elea.android.ui.components.ScopeChips
+import elea.android.ui.components.TellingLine
 import elea.android.ui.components.pageScroll
 import elea.android.ui.photos.Absence
 import elea.android.ui.photos.Empty
@@ -253,10 +253,8 @@ private fun PeopleGrid(
         if (questions > 0) {
             item(span = WholeLine) {
                 Row {
-                    FilledTonalButton(onReview) {
-                        EleaIcon(R.drawable.lucide_sparkles, null, Modifier.padding(end = 8.dp), size = 18.dp)
-                        Text(labels.count(R.plurals.people_review, questions))
-                    }
+                    val text = labels.count(R.plurals.people_review, questions)
+                    TellingLine(text, Modifier.padding(start = 4.dp), R.drawable.lucide_sparkles, onReview)
                 }
             }
         }

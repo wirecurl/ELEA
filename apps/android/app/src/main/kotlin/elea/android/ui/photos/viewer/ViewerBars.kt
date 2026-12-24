@@ -15,9 +15,7 @@ import androidx.compose.foundation.layout.systemBarsIgnoringVisibility
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
@@ -140,6 +138,11 @@ internal fun BoxScope.ViewerBars(
                     )
                     if (asset != null && isRawPair) DisplaySwitch(asset, onChange)
                     if (live != null) LiveButton(live, playback)
+                    if (state.names && canFrame) {
+                        IconAction(R.drawable.lucide_user_plus, stringResource(R.string.face_add)) {
+                            state.frame(face = null)
+                        }
+                    }
                     if (isPhoto) NamesButton(state)
                 }
                 if (look?.exists == true) EditedChip(look)
@@ -174,16 +177,6 @@ internal fun BoxScope.ViewerBars(
             Arrangement.spacedBy(8.dp),
             Alignment.CenterHorizontally,
         ) {
-            AnimatedVisibility(state.names && canFrame, enter = fadeIn(), exit = fadeOut()) {
-                FilledTonalButton(
-                    { state.frame(face = null) },
-                    contentPadding = ButtonDefaults.ButtonWithIconContentPadding,
-                    elevation = ButtonDefaults.elevatedButtonElevation(),
-                ) {
-                    EleaIcon(R.drawable.lucide_user_plus, null, Modifier.padding(end = 8.dp), 20.dp)
-                    Text(stringResource(R.string.face_add))
-                }
-            }
             above()
             if (live == null && playback?.phase == Playback.Phase.READY) PlaybackBar(playback)
             FloatingBar {
