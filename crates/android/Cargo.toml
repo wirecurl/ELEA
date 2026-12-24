@@ -1,0 +1,23 @@
+[package]
+name = "elea-android"
+version = "0.1.0"
+description = "What the Android app has Rust compute, as methods of its Kotlin classes (JNI)"
+license = "GPL-3.0-only"
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+bytemuck.workspace = true
+elea-color.workspace = true
+elea-editing.workspace = true
+elea-protocol.workspace = true
+jni.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+
+[lints]
+workspace = true

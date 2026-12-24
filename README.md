@@ -14,6 +14,7 @@ Rules for changes: [CONTRIBUTING.md](CONTRIBUTING.md). Goals, design and the pla
 - `crates/media`: metadata, thumbnails and video through exiftool, vips and ffmpeg
 - `crates/immich`: the Immich API client with its read-only guard, for the import and the desktop app
 - `crates/editing`: the state of a photo in the editor, its history in words, looks fitted to it, and drawing it
+- `crates/android`: what the Android app has Rust compute, as methods of its Kotlin classes
 - `crates/library`: the desktop app's local library: store, sync, media cache, changes and search
 - `crates/bridge`: the C++ bindings of that library for the desktop app
 - `apps/web`: the web app

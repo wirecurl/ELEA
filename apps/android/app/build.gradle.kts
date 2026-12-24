@@ -15,6 +15,10 @@ android {
         targetSdk = 37
         versionCode = 1
         versionName = "0.1.0"
+        // Those that `engine` is built for. Other phones are to refuse the app rather than fail in it.
+        ndk {
+            abiFilters += setOf("arm64-v8a", "x86_64")
+        }
     }
 
     buildTypes {
@@ -55,6 +59,7 @@ kotlin {
 dependencies {
     implementation(project(":backup"))
     implementation(project(":core"))
+    implementation(project(":engine"))
     implementation(project(":media"))
     implementation(project(":store"))
     implementation(platform(libs.compose.bom))

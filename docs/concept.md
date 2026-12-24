@@ -484,9 +484,11 @@ be changed by hand, with built-in looks and with presets, those of Lightroom inc
   itself. Only strong brightening of dark photos reaches 1.1, up to one of 255 steps in greys. Gradients as in skies
   show no steps that the photo does not have.
 - **The web app has the function in TypeScript.** The crate as WebAssembly would need another toolchain in development,
-  CI and the image and a download before the first slider moves, and Android needs a port in any case. What keeps them
-  together is `crates/color/cases.json`: settings and colours with what comes out, which each port is tested against to
-  a millionth.
+  CI and the image and a download before the first slider moves. What keeps them together is `crates/color/cases.json`:
+  settings and colours with what comes out, which the port is tested against to a millionth.
+- **The desktop and the Android app have the crate itself.** `crates/editing`, on top of it, is all of an editor but its
+  controls, the store and the network. The Android app reaches it through `crates/android`, which is built for 64-bit
+  processors only, so Android refuses the app on others.
 - The web app works on the preview, at most 2048 px and in sRGB, so a photo costs the same whatever its size. A Display
   P3 photo shows its colours outside sRGB only in the server's picture. Without WebGL2 the processor draws, more
   slowly.
@@ -684,9 +686,9 @@ lights or colour skin. So a style, which is either of them, is fitted to each ph
   never opened, each new Live Photo (HEIC and paired MOV) arrived 45–72 s after capture; each transfer took under a
   second and the extension ran about 4 s.
 - **Android:** a native Kotlin and Compose app, also a full gallery, in `apps/android`; `core` is its API client and
-  session, without Android, `media` reads the media store of the phone, `store` holds the library, with the files of
-  the phone in it (see [Photos on the phone](#photos-on-the-phone)) and the people (see [People on
-  Android](#people-on-android)), and `backup` is the backup (see [Backup on Android](#backup-on-android)).
+  session, without Android, `engine` has Rust compute, `media` reads the media store of the phone, `store` holds the
+  library, with the files of the phone in it (see [Photos on the phone](#photos-on-the-phone)) and the people (see
+  [People on Android](#people-on-android)), and `backup` is the backup (see [Backup on Android](#backup-on-android)).
   - Signing in works as on the desktop, with the password or in the browser with an address of the device itself, so
     it needs no link that belongs to a domain. The browser opens within the app's own task, from where the app may
     bring itself back to the front. A short foreground service keeps the app from being frozen meanwhile; should its
@@ -1699,6 +1701,7 @@ Choices made when building stage 1, with the reason for each.
 | `crates/editing` | `elea-editing`: editing a photo without a store or a network, for every client in Rust |
 | `crates/library` | `elea-library`: the desktop app's local library (store, sync, media cache, changes, search) |
 | `crates/bridge` | `elea-bridge`: C++ bindings of the local library for the desktop app (`cxx`) |
+| `crates/android` | `elea-android`: what the Android app has Rust compute (JNI) |
 | `apps/web` | Web app |
 | `apps/linux` | Desktop app: Qt Quick and C++ on `crates/library` |
 | `apps/android` | Android app: Kotlin and Compose |

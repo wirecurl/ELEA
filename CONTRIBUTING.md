@@ -32,8 +32,9 @@ clients for desktop, web and phones. These rules apply to every change.
 ## Quality
 
 - No known bugs and no security shortcuts. What is not safe or not finished is said, not shipped.
-- Strict typing: Rust without `unsafe` outside the `cxx` glue of `crates/bridge`, clippy (pedantic) warnings are
-  errors; TypeScript strict on the web. No escape hatches (`unwrap` or `expect` on fallible input, `as` casts,
+- Strict typing: Rust without `unsafe` outside the `cxx` glue of `crates/bridge` and the export attributes of the
+  JNI glue `crates/android`, which contains no `unsafe` block, clippy (pedantic) warnings are errors; TypeScript
+  strict on the web. No escape hatches (`unwrap` or `expect` on fallible input, `as` casts,
   `any`, `!`) without the reason next to it. C++ builds with `-Wall -Wextra -Wpedantic -Werror` and no C-style
   casts; QML passes `qmllint` without warnings. Kotlin and Android lint warnings are errors.
 - Every row belongs to a library, and every query filters by the libraries the user may see. Secrets are

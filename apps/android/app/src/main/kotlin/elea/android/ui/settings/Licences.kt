@@ -39,6 +39,7 @@ enum class Licence(
 ) {
     Gpl("GNU GPL 3.0", "GPL-3.0-only.txt"),
     Apache("Apache License 2.0", "Apache-2.0.txt"),
+    Mit("MIT License", "MIT.txt"),
     Isc("ISC License", "Lucide.txt"),
     Ofl("SIL Open Font License 1.1", "Fira-Sans.txt"),
 }
@@ -58,6 +59,8 @@ internal val Components =
         Component("OkHttp, Okio", Licence.Apache, "com.squareup."),
         Component("Guava, JSpecify", Licence.Apache, "com.google.guava", "org.jspecify"),
         Component("Haze", Licence.Apache, "dev.chrisbanes.haze"),
+        Component("Rust, image-rs, jni-rs, moxcms, Serde, time", Licence.Apache),
+        Component("zmij", Licence.Mit),
         Component("Lucide", Licence.Isc),
         Component("Fira Sans", Licence.Ofl),
     )

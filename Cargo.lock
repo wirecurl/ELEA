@@ -1035,6 +1035,19 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0e9c71c2167ca323c882b99918929403426e2373ea17242ff5653e0d5e1058be"
 
 [[package]]
+name = "elea-android"
+version = "0.1.0"
+dependencies = [
+ "bytemuck",
+ "elea-color",
+ "elea-editing",
+ "elea-protocol",
+ "jni",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "elea-bridge"
 version = "0.1.0"
 dependencies = [

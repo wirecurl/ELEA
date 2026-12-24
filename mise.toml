@@ -1,5 +1,5 @@
 [tools]
-rust = { version = "1.99.1", components = "rustfmt,clippy" }
+rust = { version = "1.99.1", components = "rustfmt,clippy", targets = "aarch64-linux-android,x86_64-linux-android" }
 node = "26"
 pnpm = "12"
 lefthook = "2"

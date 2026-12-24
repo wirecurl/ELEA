@@ -1,6 +1,7 @@
 [workspace]
 resolver = "3"
 members = [
+  "crates/android",
   "crates/bridge",
   "crates/color",
   "crates/editing",
@@ -23,6 +24,7 @@ argon2 = "0.6"
 aws-lc-rs = "1.20"
 axum = { version = "0.8", default-features = false, features = ["http1", "json", "matched-path", "query", "tokio"] }
 base64ct = { version = "1.8", features = ["alloc"] }
+bytemuck = "1.25"
 chacha20poly1305 = { version = "0.11", default-features = false, features = ["alloc"] }
 crc32fast = "1.5"
 cxx = "1.0"
@@ -48,6 +50,7 @@ icu_normalizer = { version = "2.4", default-features = false, features = ["compi
 image = { version = "0.25", default-features = false }
 ipnet = "2.12"
 jiff = "1.1"
+jni = "0.22"
 jsonwebtoken = { version = "12.0", default-features = false, features = ["aws_lc_rs"] }
 oo7 = { version = "0.7", default-features = false, features = ["tokio", "native_crypto"] }
 p256 = "0.14"
@@ -78,6 +81,13 @@ webauthn-rs = { version = "0.6", default-features = false, features = ["conditio
 webauthn-rs-proto = "0.6"
 wiremock = "0.6"
 zip = { version = "9.8", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+
+# The library inside the Android app. It keeps unwinding, by which a panic becomes an exception there.
+[profile.phone]
+inherits = "release"
+lto = "fat"
+codegen-units = 1
+strip = true
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
