@@ -86,9 +86,15 @@ describe('a changed link', () => {
     })
   })
 
-  it('leaves the downloads as they were for a link that no longer shows the album', () => {
+  it('can take the downloads from a link that no longer shows the album, but not allow them', () => {
     const draft: LinkDraft = { ...draftOf(saved, NOW), access: 'add', allowDownloads: true }
     expect(updateRequest(draft, saved, TODAY).request).toEqual({ access: 'add' })
+    const generous = { ...saved, allowDownloads: true }
+    expect(updateRequest(draft, generous, TODAY).request).toEqual({ access: 'add' })
+    expect(updateRequest({ ...draft, allowDownloads: false }, generous, TODAY).request).toEqual({
+      access: 'add',
+      allowDownloads: false,
+    })
   })
 
   it('stays without an expiry, and is offered 30 days when it gets one', () => {

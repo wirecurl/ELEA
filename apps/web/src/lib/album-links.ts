@@ -113,8 +113,9 @@ export function updateRequest(draft: LinkDraft, link: AlbumLink, today: string):
   if (!draft.protect && link.hasPassword) request.password = null
   else if (draft.protect && !keepsPassword) request.password = draft.password
   if (draft.access !== link.access) request.access = draft.access
-  if (draft.access !== 'add' && draft.allowDownloads !== link.allowDownloads)
-    request.allowDownloads = draft.allowDownloads
+  // Not allowed unseen for a link that shows nothing now and may later.
+  const allowDownloads = draft.allowDownloads && (draft.access !== 'add' || link.allowDownloads)
+  if (allowDownloads !== link.allowDownloads) request.allowDownloads = allowDownloads
   return { request }
 }
 
