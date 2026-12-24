@@ -64,6 +64,22 @@ internal fun wantedOfFile(
     return WantedFile("api/assets/$id/${rendition.path}", rendition, file, version = 0, mapOf("unedited" to "true"))
 }
 
+/**
+ * A [rendition] of the photo with this [key] as it was taken; null when it shows as that. An edit made elsewhere before it
+ * came here is a file beside the untouched one, which is no other rendition of the photo.
+ */
+internal fun wantedOfOriginal(
+    connection: SQLiteConnection,
+    key: Long,
+    rendition: Rendition,
+): WantedFile? {
+    val asset = readAsset(connection, key) ?: return null
+    val file = asset.original?.id ?: return null
+    if (file == asset.file.id && rendition != Rendition.ORIGINAL) return wantedOfFile(connection, key, rendition)
+    val id = connection.query("SELECT id FROM assets WHERE key = ?", key) { it.getText(0) }.firstOrNull() ?: return null
+    return WantedFile("api/assets/$id/resources/$file/${rendition.path}", rendition, file, version = 0)
+}
+
 /** A picture the phone draws, and the name to keep it under. */
 internal class Drawing(
     val id: String,

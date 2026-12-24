@@ -107,6 +107,28 @@ public data class Asset(
     public val processed: Resource?
         get() = resources.firstOrNull { !it.isRaw && it.role in setOf(Role.PHOTO, Role.FULL_SIZE_PHOTO) }
 
+    /**
+     * The file of the photo as it was taken, chosen as the web app does; null when it shows as that. The RAW of a pair is
+     * shown as such, and is as the camera took it.
+     */
+    public val original: Resource?
+        get() {
+            if (isVideo) return null
+            val photos = resources.filter { it.role == Role.PHOTO && it.id != file.id }.sortedBy { it.id }
+            val processed = photos.firstOrNull { !it.isRaw }
+            val untouched =
+                when {
+                    file.isRaw -> null
+
+                    file.role == Role.FULL_SIZE_PHOTO -> processed ?: photos.firstOrNull()
+
+                    // One that arrived later is another version of it.
+                    else -> processed?.takeIf { it.id < file.id }
+                }
+            val isEdited = if (isRedrawn) edit != null else shown.id != file.id
+            return untouched ?: file.takeIf { isEdited }
+        }
+
     /** The motion of a Live Photo, chosen as the server chooses it: of its edit if it has one, the newest. */
     internal val pairedVideo: Resource?
         get() =

@@ -310,6 +310,36 @@ public class Library private constructor(
         fetch: Boolean = true,
     ): File? = withContext(Dispatchers.IO) { obtain(database.look { wantedOfFile(it, key, Rendition.PREVIEW) }, fetch) }
 
+    /**
+     * A rendition of the photo with this [key] as it was taken, as [image] has that of what it shows; null when it shows
+     * as that. Some are made when somebody first asks for them, for which this waits about a minute.
+     */
+    public suspend fun original(
+        key: Long,
+        rendition: Rendition,
+        fetch: Boolean = true,
+    ): File? =
+        withContext(Dispatchers.IO) {
+            val wanted = database.look { wantedOfOriginal(it, key, rendition) } ?: return@withContext null
+            kept(wanted) ?: if (fetch) fetchOnceMade(wanted) else null
+        }
+
+    private suspend fun fetchOnceMade(wanted: WantedFile): File? {
+        val request = Request.Builder().url(api.url(wanted.path, wanted.query)).build()
+        var pause = FIRST_PAUSE
+        repeat(MOST_TRIES) {
+            try {
+                return answered { download(request) { media.write(wanted.rendition, wanted.id, wanted.version, it) } }
+            } catch (e: ApiException.Refused) {
+                if (e.status != 404) throw e
+                if (e.code != "not_ready") return null
+            }
+            delay(pause)
+            pause = minOf(pause * 1.5, LONGEST_PAUSE)
+        }
+        return null
+    }
+
     private suspend fun obtain(
         wanted: WantedFile?,
         fetch: Boolean,
@@ -1189,6 +1219,11 @@ public class Library private constructor(
 
     public companion object {
         private val LEAST_PAUSE = 200.milliseconds
+
+        /** Between asking for a picture that is being made, longer each time. */
+        private val FIRST_PAUSE = 500.milliseconds
+        private val LONGEST_PAUSE = 10.seconds
+        private const val MOST_TRIES = 12
 
         /** A stream that stayed open this long worked, so the next try waits no longer than after the first failure. */
         private val HEALTHY = 60.seconds

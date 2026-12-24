@@ -130,4 +130,40 @@ class AssetTest {
         assertEquals(listOf(Role.PHOTO, null), asset.resources.map { it.role })
         assertEquals("a.x", asset.resources[1].name)
     }
+
+    private fun original(vararg files: String) = stored(asset(1, resources = files.asList()))?.original?.id
+
+    @Test
+    fun `an edit that came with the photo has the untouched one beside it`() {
+        assertEquals(id(1), original(resource(1), resource(2, "fullSizePhoto")))
+        assertEquals("whatever came first", id(2), original(resource(1, "fullSizePhoto"), resource(2)))
+        assertEquals("not its RAW", id(2), original(resource(1, raw = true), resource(2), resource(3, "fullSizePhoto")))
+        assertEquals("its RAW alone", id(1), original(resource(1, raw = true), resource(3, "fullSizePhoto")))
+        assertNull("nobody has it", original(resource(3, "fullSizePhoto")))
+    }
+
+    @Test
+    fun `of two versions of a photo the first is the original`() {
+        assertEquals(id(1), original(resource(1), resource(2)))
+        assertEquals(id(1), original(resource(1), resource(2), resource(3)))
+    }
+
+    @Test
+    fun `one that shows as it was taken has no other original`() {
+        assertNull(original(resource(1)))
+        assertNull("the still of a Live Photo", original(resource(1), resource(2, "pairedVideo")))
+        assertNull("the photo of a RAW pair", original(resource(1), resource(2, "alternatePhoto", raw = true)))
+    }
+
+    @Test
+    fun `a RAW is as the camera took it`() {
+        val pair = listOf(resource(1), resource(2, "alternatePhoto", raw = true))
+        assertNull(checkNotNull(stored(asset(1, display = "raw", resources = pair))).original)
+    }
+
+    @Test
+    fun `a video has no original to show`() {
+        val files = listOf(resource(1, "video"), resource(2, "fullSizeVideo"))
+        assertNull(checkNotNull(stored(asset(1, kind = "video", resources = files))).original)
+    }
 }

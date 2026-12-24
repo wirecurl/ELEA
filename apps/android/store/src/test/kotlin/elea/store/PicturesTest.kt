@@ -36,6 +36,14 @@ class PicturesTest {
     @Volatile
     private var assets = listOf(photo())
 
+    /** How often the server still says that it is making a picture. */
+    @Volatile
+    private var making = 0
+
+    /** What the server says instead of giving a picture. */
+    @Volatile
+    private var refuses: String? = null
+
     /** Whether the server can be reached, but for the first sync. */
     @Volatile
     private var online = true
@@ -58,6 +66,11 @@ class PicturesTest {
                                         ?.let { "?$it" }
                                         .orEmpty()
                             asked += what
+                            refuses?.let { return refusal(it) }
+                            if (making > 0) {
+                                making -= 1
+                                return refusal("not_ready")
+                            }
                             MockResponse
                                 .Builder()
                                 .body(what)
@@ -76,6 +89,13 @@ class PicturesTest {
 
     @After
     fun stop() = server.close()
+
+    private fun refusal(code: String) =
+        MockResponse
+            .Builder()
+            .code(404)
+            .body("""{"error":"$code","message":""}""")
+            .build()
 
     private fun photo(edit: String? = null) =
         asset(
@@ -152,4 +172,52 @@ class PicturesTest {
             online = true
             assertEquals("preview by 1 within 1.0 at 2048", library.image(key, Rendition.PREVIEW).text())
         }
+
+    private suspend fun Library.original(key: Long) = original(key, Rendition.PREVIEW).text()
+
+    @Test
+    fun `the original of an edit made here is the photo without it, be the edit sent or not`() {
+        assets = listOf(photo(edit(rendering = 0x900)))
+        test { library, key ->
+            assertEquals("preview?unedited=true", library.original(key))
+            library.edit(EditChange.Turn(1), longArrayOf(key))
+            assertEquals("preview?unedited=true", library.original(key))
+            library.edit(EditChange.Reset, longArrayOf(key))
+            assertNull("it shows as that now", library.original(key))
+            assertEquals("once", listOf("preview?unedited=true"), asked.toList())
+        }
+    }
+
+    @Test
+    fun `an edit on its way has an original too, and a photo without one has none`() =
+        test { library, key ->
+            assertNull(library.original(key))
+            library.edit(EditChange.Turn(1), longArrayOf(key))
+            assertEquals("preview", library.original(key))
+        }
+
+    @Test
+    fun `the untouched photo of another program's edit is waited for while the server makes it`() {
+        assets = listOf(asset(1, resources = listOf(resource(0x1001), resource(0x1002, "fullSizePhoto"))))
+        making = 2
+        test { library, key ->
+            assertNull("only what is there", library.original(key, Rendition.PREVIEW, fetch = false))
+            assertEquals("preview", library.original(key))
+            assertEquals("preview", library.original(key, Rendition.PREVIEW, fetch = false).text())
+            assertEquals("the file itself", "original", library.original(key, Rendition.ORIGINAL).text())
+            assertEquals(listOf("preview", "preview", "preview", "original"), asked.toList())
+        }
+    }
+
+    @Test
+    fun `an original that is gone or cannot be had now is not waited for`() {
+        assets = listOf(asset(1, resources = listOf(resource(0x1001), resource(0x1002, "fullSizePhoto"))))
+        refuses = "resource_not_found"
+        test { library, key ->
+            assertNull(library.original(key))
+            assertEquals(1, asked.size)
+            online = false
+            assertThrows(ApiException::class.java) { runBlocking { library.original(key) } }
+        }
+    }
 }

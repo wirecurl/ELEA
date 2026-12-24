@@ -222,6 +222,16 @@ public class Phone internal constructor(
             }
         }
 
+    /** The phone's own file with the photo with this [key] as it was taken; null when it shows as that, or without one. */
+    public suspend fun original(key: Long): PhoneFile? =
+        withContext(Dispatchers.IO) {
+            database.look { connection ->
+                readAsset(connection, key)?.original?.let {
+                    connection.files(WITH_RESOURCE, key, it.id).firstOrNull()
+                }
+            }
+        }
+
     /**
      * The phone's own file with what the entry [key] plays, be it only on the phone or on the server too: its video, or
      * for a photo with motion the [clip][PhoneFile.clip] in it or the file next to it. Null when the phone has none.
