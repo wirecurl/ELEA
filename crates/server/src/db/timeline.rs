@@ -372,8 +372,13 @@ pub fn month(
 /// Lists `columns` of the assets a month shows, from `:from` to before `:to`, newest first.
 fn month_sql(columns: &str, filter: &Filter, order: TimelineOrder) -> String {
     let (placed, newest_first) = placing(order);
+    // Left to choose, SQLite sorts all of a library that is shown rather than stop once it has a part.
+    let index = match order {
+        TimelineOrder::Captured => "",
+        TimelineOrder::Added => "INDEXED BY assets_added",
+    };
     format!(
-        "SELECT {columns} FROM assets a WHERE {placed} >= :from AND {placed} < :to AND {shown} \
+        "SELECT {columns} FROM assets a {index} WHERE {placed} >= :from AND {placed} < :to AND {shown} \
          ORDER BY {newest_first}",
         shown = shown(filter),
     )
@@ -613,9 +618,9 @@ pub(super) fn timeline_asset(row: &Row<'_>) -> rusqlite::Result<TimelineAsset> {
 
 #[cfg(test)]
 mod tests {
-    use elea_protocol::TimelineView;
+    use elea_protocol::{TimelineOrder, TimelineView};
 
-    use super::{Filter, aspect_code, aspect_ratio, places_sql, shown};
+    use super::{Filter, aspect_code, aspect_ratio, month_sql, places_sql, shown};
     use crate::testing::TestApp;
 
     #[tokio::test]
@@ -630,6 +635,16 @@ mod tests {
             assert_eq!(of("SEARCH s "), ["SEARCH s USING INDEX sqlite_autoindex_assets_1 (id=?)"; 2], "{plan:#?}");
             assert_eq!(of("SEARCH o "), ["SEARCH o USING INDEX assets_stack (stack_id=?)"], "{plan:#?}");
         }
+    }
+
+    #[tokio::test]
+    async fn reads_a_part_of_what_was_added_without_sorting_all_of_it() {
+        let filter = Filter::view(TimelineView::Library, None, None);
+
+        let plan = TestApp::new().query_plan(month_sql("a.id", &filter, TimelineOrder::Added)).await;
+
+        assert_eq!(plan[0], "SEARCH a USING INDEX assets_added (created_at>? AND created_at<?)", "{plan:#?}");
+        assert!(!plan.iter().any(|step| step.ends_with("FOR ORDER BY")), "{plan:#?}");
     }
 
     #[test]
