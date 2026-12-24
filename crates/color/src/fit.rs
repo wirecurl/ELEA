@@ -39,6 +39,17 @@ const NEAR_BLACK: Rgb = [0.02; 3];
 /// Lightnesses at which greys are followed through the settings.
 const GREYS: [f64; 3] = [0.35, 0.6, 0.85];
 
+/// `own`, the settings a user made, with all of `style` laid on the photo: [`fitted`], or [`corrected`] for a style that
+/// sets nothing. `imported` is the table of the look of `style`, or for the correction that of `own`.
+pub fn with_style(
+    picture: &Picture,
+    own: &Adjustments,
+    style: &Adjustments,
+    imported: Option<&Arc<Cube>>,
+) -> Result<Adjustments, UnknownLook> {
+    if style.is_neutral() { corrected(picture, own, imported.cloned()) } else { fitted(picture, own, style, imported) }
+}
+
 /// `own`, the settings a user made, with what the photo lacks beside them. What `own` sets stays as it is, white
 /// balance as one, so a photo that was corrected before is not corrected again. `imported` is the table of its look.
 pub fn corrected(

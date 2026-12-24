@@ -9,11 +9,11 @@ use std::sync::{Arc, LazyLock};
 use std::thread;
 
 use axum::http::StatusCode;
-use elea_color::{Cube, Picture, corrected, fitted};
-use elea_protocol::{AdjustmentMode, Adjustments, CropArea, PhotoEdit, PhotosAdjustment};
+use elea_color::{Cube, Picture, with_style};
+use elea_protocol::{AdjustmentMode, Adjustments, CropArea, PhotoEdit, PhotosAdjustment, PixelArea};
 use futures_util::{StreamExt as _, TryStreamExt as _, stream};
+use image::DynamicImage;
 use image::codecs::jpeg::JpegDecoder;
-use image::{DynamicImage, GenericImageView as _};
 use rusqlite::Connection;
 use tokio::sync::{Semaphore, SemaphorePermit};
 use uuid::Uuid;
@@ -54,7 +54,7 @@ impl Subject {
     /// Its colours, or `None` while there is no thumbnail. Blocks.
     pub fn picture(&self) -> Result<Option<Picture>, Error> {
         let Some(photo) = read(&self.thumbnail).map_err(Error::internal)? else { return Ok(None) };
-        let (left, top, width, height) = pixels(self.part, photo.dimensions());
+        let PixelArea { left, top, width, height } = self.part.pixels_of(photo.width(), photo.height());
         let shown = photo.crop_imm(left, top, width, height).into_rgb8();
         let width = usize::try_from(width).map_err(Error::internal)?;
         Ok(Some(Picture::new(shown.as_raw(), width)))
@@ -71,37 +71,15 @@ fn read(path: &Path) -> io::Result<Option<DynamicImage>> {
     DynamicImage::from_decoder(decoder).map(Some).map_err(io::Error::other)
 }
 
-/// The whole pixels of a picture of `width` x `height` that `part` covers, at least one.
-#[expect(
-    clippy::cast_possible_truncation,
-    clippy::cast_sign_loss,
-    reason = "the numbers are kept within the sides of the picture"
-)]
-fn pixels(part: CropArea, (width, height): (u32, u32)) -> (u32, u32, u32, u32) {
-    let along = |start: f64, length: f64, side: u32| {
-        let last = f64::from(side.max(1) - 1);
-        let from = (start * f64::from(side)).round().clamp(0.0, last);
-        let to = ((start + length) * f64::from(side)).round().clamp(from + 1.0, last + 1.0);
-        (from as u32, (to - from) as u32)
-    };
-    let ((left, width), (top, height)) = (along(part.left, part.width, width), along(part.top, part.height, height));
-    (left, top, width, height)
-}
-
-/// `style`, whose look may have the table `imported`, on a photo with the settings `own`. A style that sets nothing is
-/// the correction alone, for which `imported` is the table of `own`.
+/// `style` on a photo, as [`with_style`] says.
 pub fn fit(
     picture: &Picture,
     own: &Adjustments,
     style: &Adjustments,
     imported: Option<&Arc<Cube>>,
 ) -> Result<Adjustments, Error> {
-    let found = if style.is_neutral() {
-        corrected(picture, own, imported.cloned())
-    } else {
-        fitted(picture, own, style, imported)
-    };
-    found.map_err(|_| Error::bad_request("unknown_look", "the server does not have this look"))
+    with_style(picture, own, style, imported)
+        .map_err(|_| Error::bad_request("unknown_look", "the server does not have this look"))
 }
 
 /// The table of an imported look in `adjustments`.

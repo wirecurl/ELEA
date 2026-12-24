@@ -339,6 +339,26 @@ struct StrictCrop {
 
 impl CropArea {
     pub const WHOLE: Self = Self { left: 0.0, top: 0.0, width: 1.0, height: 1.0 };
+
+    /// The whole pixels of a picture of `width` x `height` that the part covers, at least one. What of it lies outside is
+    /// left out. Looks are fitted to these, so everybody has to take the same.
+    #[must_use]
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "the numbers are kept within the sides of the picture"
+    )]
+    pub fn pixels_of(self, width: u32, height: u32) -> PixelArea {
+        let along = |start: f64, length: f64, side: u32| {
+            let last = f64::from(side.max(1) - 1);
+            let from = (start * f64::from(side)).round().clamp(0.0, last);
+            let to = ((start + length) * f64::from(side)).round().clamp(from + 1.0, last + 1.0);
+            (from as u32, (to - from) as u32)
+        };
+        let ((left, width), (top, height)) =
+            (along(self.left, self.width, width), along(self.top, self.height, height));
+        PixelArea { left, top, width, height }
+    }
 }
 
 impl PhotoEdit {
@@ -489,6 +509,17 @@ mod tests {
 
     fn cropped(left: f64, top: f64, width: f64, height: f64) -> PhotoEdit {
         PhotoEdit { crop: CropArea { left, top, width, height }, ..PhotoEdit::none() }
+    }
+
+    #[test]
+    fn a_part_that_reaches_outside_covers_what_is_there() {
+        let part =
+            |left: f64, top: f64, width: f64, height: f64| CropArea { left, top, width, height }.pixels_of(40, 20);
+        let area = |left, top, width, height| PixelArea { left, top, width, height };
+        assert_eq!(CropArea::WHOLE.pixels_of(40, 20), area(0, 0, 40, 20));
+        assert_eq!(part(-0.5, 0.24, 1.0, 0.52), area(0, 5, 20, 10));
+        assert_eq!(part(2.0, -3.0, 1.0, 1.0), area(39, 0, 1, 1), "never none");
+        assert_eq!(CropArea::WHOLE.pixels_of(0, 0), area(0, 0, 1, 1));
     }
 
     fn assert_near(actual: CropArea, expected: CropArea) {
