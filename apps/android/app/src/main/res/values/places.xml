@@ -8,7 +8,10 @@
     <string name="places_map_label">Map of the places. The list has every place, too.</string>
     <string name="places_map_zoom_in">Zoom in</string>
     <string name="places_map_zoom_out">Zoom out</string>
+    <string name="places_map_about">About this map</string>
     <string name="places_map_osm">© OpenStreetMap contributors</string>
+    <string name="places_map_names">Place names from GeoNames</string>
+    <string name="places_map_names_licence">Licence of the names: CC BY 4.0</string>
     <string name="places_map_offline">Offline, parts of the map may be missing</string>
     <string name="places_map_unavailable">The server cannot get the map right now</string>
     <string name="scope_all">All</string>

@@ -4,9 +4,6 @@ import android.content.Context
 import android.graphics.Bitmap
 import androidx.annotation.StringRes
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
@@ -24,7 +21,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -38,7 +34,6 @@ import androidx.compose.runtime.retain.retain
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
@@ -209,15 +204,20 @@ internal fun PlacesPage(
 
             onMap -> {
                 map.places = shown
-                Box(Modifier.fillMaxSize().padding(top = covered.calculateTopPadding())) {
-                    PlacesMap(map, images.tiles, images.covers, labels, open, Modifier.fillMaxSize())
-                    MapFoot(
+                PlacesMap(
+                    map,
+                    images.tiles,
+                    images.covers,
+                    labels,
+                    open,
+                    Modifier.fillMaxSize().padding(top = covered.calculateTopPadding()),
+                ) {
+                    MapPill(
                         images.tiles.problem ?: MapProblem.OFFLINE.takeIf { status.problem == Problem.OFFLINE },
                         onRetry = {
                             images.retry()
                             work.launch { library.refresh() }
                         },
-                        Modifier.align(Alignment.BottomCenter),
                     )
                 }
             }
@@ -248,27 +248,6 @@ private fun LayoutButton(
     }
 }
 
-/** What the map has to say at its bottom: what is wrong with it, and whose it is. */
-@Composable
-private fun MapFoot(
-    problem: MapProblem?,
-    onRetry: () -> Unit,
-    modifier: Modifier,
-) {
-    val insets = WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)
-    Column(
-        modifier.windowInsetsPadding(insets).padding(12.dp),
-        Arrangement.spacedBy(12.dp),
-        Alignment.CenterHorizontally,
-    ) {
-        MapPill(problem, onRetry)
-        Surface(
-            shape = RoundedCornerShape(12.dp),
-            color = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.9f),
-        ) { MapCredits(Modifier.padding(horizontal = 10.dp, vertical = 4.dp)) }
-    }
-}
-
 /** Says why parts of the map are missing. */
 @Composable
 internal fun MapPill(
@@ -284,17 +263,6 @@ internal fun MapPill(
         }
     Pill(text, modifier, fails = true, onRetry = onRetry)
 }
-
-/** Whose the map and the names of its places are. */
-@Composable
-internal fun MapCredits(modifier: Modifier = Modifier) =
-    Credits(
-        listOf(
-            Credit(null, stringResource(R.string.places_map_osm), "https://www.openstreetmap.org/copyright"),
-            Credit(stringResource(R.string.places_credit), "GeoNames", "https://www.geonames.org/"),
-        ),
-        modifier,
-    )
 
 /** [name] leads to [link]; [before] says what comes from there. */
 private class Credit(

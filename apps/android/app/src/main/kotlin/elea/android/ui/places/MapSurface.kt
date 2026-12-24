@@ -14,13 +14,17 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.mandatorySystemGestures
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.FilledIconButton
@@ -41,7 +45,6 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.isSpecified
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
-import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.luminance
@@ -68,8 +71,9 @@ import kotlin.math.abs
 private val SlowestFling = 50.dp
 
 /**
- * The map of OpenStreetMap as [state] shows it, called [label] by a screen reader, with [content] above its tiles and
- * the buttons that enlarge it above that. [onTap] gets the point of a tap.
+ * The map of OpenStreetMap as [state] shows it, called [label] by a screen reader, with [content] above its tiles, and
+ * above that the buttons that enlarge it and at the bottom whose it is, [corner] beside it and [notice] over both.
+ * [onTap] gets the point of a tap.
  */
 @Composable
 internal fun MapSurface(
@@ -78,6 +82,8 @@ internal fun MapSurface(
     label: String,
     modifier: Modifier = Modifier,
     onTap: ((Offset) -> Unit)? = null,
+    notice: @Composable () -> Unit = {},
+    corner: @Composable () -> Unit = {},
     content: @Composable BoxScope.() -> Unit,
 ) {
     val scope = rememberCoroutineScope()
@@ -102,10 +108,11 @@ internal fun MapSurface(
         Canvas(Modifier.fillMaxSize()) {
             // Draws again when a tile arrives.
             tiles.arrivals
-            val colours = if (dark) Dimmed else null
+            val colours = if (dark) Dimmed else Quiet
             state.frame.tiles(state.view).forEach { if (drawTile(it, tiles, colours)) drawBeyond(it, colours) }
         }
         content()
+        MapFoot(notice, corner, Modifier.align(Alignment.BottomCenter))
         val sides = WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)
         Column(
             Modifier.align(Alignment.TopEnd).windowInsetsPadding(sides).padding(12.dp),
@@ -117,6 +124,28 @@ internal fun MapSurface(
             MapButton(R.drawable.lucide_minus, stringResource(R.string.places_map_zoom_out), state.canZoomOut) {
                 scope.launch { state.zoomBy(-1) }
             }
+        }
+    }
+}
+
+/** What the bottom of the map says, away from where the system takes swipes. */
+@Composable
+private fun MapFoot(
+    notice: @Composable () -> Unit,
+    corner: @Composable () -> Unit,
+    modifier: Modifier,
+) {
+    val insets = WindowInsets.safeDrawing.union(WindowInsets.mandatorySystemGestures)
+    Column(
+        modifier
+            .fillMaxWidth()
+            .windowInsetsPadding(insets.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom))
+            .padding(horizontal = 12.dp),
+    ) {
+        Box(Modifier.align(Alignment.CenterHorizontally)) { notice() }
+        Row(verticalAlignment = Alignment.Bottom) {
+            Box(Modifier.weight(1f)) { MapCredit() }
+            corner()
         }
     }
 }
@@ -161,20 +190,8 @@ private suspend fun PointerInputScope.detectMoves(
     if (moving && velocity.getDistance() > SlowestFling.toPx()) scope.launch { state.fling(velocity, this@detectMoves) }
 }
 
-/** The colours of a tile in the dark theme, which are too bright for it. */
-private val Dimmed: ColorFilter =
-    ColorFilter.colorMatrix(
-        ColorMatrix().apply {
-            setToSaturation(0.75f)
-            // Brightness 0.8 and then contrast 1.1 around the middle, as the web app has them.
-            val scale = 0.8f * 1.1f
-            val shift = 255 * (1 - 1.1f) / 2
-            for (row in 0 until 3) {
-                for (column in 0 until 3) this[row, column] *= scale
-                this[row, 4] = shift
-            }
-        },
-    )
+private val Quiet = ColorFilter.colorMatrix(tileColours(dark = false))
+private val Dimmed = ColorFilter.colorMatrix(tileColours(dark = true))
 
 /** The colours OpenStreetMap's tiles have at the northern and the southern edge of the map: the sea and Antarctica. */
 private val Sea = Color(0xffaad3df)
@@ -183,7 +200,7 @@ private val Land = Color(0xfff2efe9)
 /** Continues a tile at the northern or southern edge of the map up to the edge of the screen. */
 private fun DrawScope.drawBeyond(
     placed: PlacedTile,
-    colours: ColorFilter?,
+    colours: ColorFilter,
 ) {
     val left = placed.left.toFloat()
     val width = (placed.right - placed.left).toFloat()
@@ -200,7 +217,7 @@ private fun DrawScope.drawBeyond(
 private fun DrawScope.drawTile(
     placed: PlacedTile,
     tiles: Tiles,
-    colours: ColorFilter?,
+    colours: ColorFilter,
 ): Boolean {
     val tile = placed.tile
     val area = IntSize(placed.right - placed.left, placed.bottom - placed.top)

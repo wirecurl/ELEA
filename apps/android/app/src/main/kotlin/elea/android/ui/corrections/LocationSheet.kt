@@ -15,7 +15,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.safeContent
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -60,7 +60,6 @@ import elea.android.ui.components.EleaIcon
 import elea.android.ui.components.announced
 import elea.android.ui.photos.Labels
 import elea.android.ui.places.MapButton
-import elea.android.ui.places.MapCredits
 import elea.android.ui.places.MapPill
 import elea.android.ui.places.MapState
 import elea.android.ui.places.MapSurface
@@ -268,18 +267,20 @@ private fun PinMap(
             .clip(MaterialTheme.shapes.large)
             .background(MaterialTheme.colorScheme.surfaceContainerHighest)
             // Those of the window are not at the edges of the map.
-            .consumeWindowInsets(WindowInsets.safeDrawing),
+            .consumeWindowInsets(WindowInsets.safeContent),
         onTap = spot,
+        corner = {
+            Box(Modifier.padding(bottom = 12.dp)) {
+                val label = stringResource(R.string.correct_location_centre)
+                MapButton(R.drawable.lucide_crosshair, label, enabled = true) {
+                    spot(Offset(state.frame.width / 2f, state.frame.height / 2f))
+                }
+            }
+        },
     ) {
         if (at != null) DraggedPin(state, at, spot)
-        Box(Modifier.align(Alignment.BottomEnd).padding(12.dp)) {
-            MapButton(R.drawable.lucide_crosshair, stringResource(R.string.correct_location_centre), enabled = true) {
-                spot(Offset(state.frame.width / 2f, state.frame.height / 2f))
-            }
-        }
     }
     MapPill(tiles.problem, tiles::retry, Modifier.align(Alignment.CenterHorizontally))
-    MapCredits(Modifier.fillMaxWidth())
 }
 
 /** The pin, whose foot stands [at] the spot; [onDrag] gets the point of the map it is dragged to. */

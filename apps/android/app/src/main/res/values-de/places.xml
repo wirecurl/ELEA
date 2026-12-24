@@ -8,7 +8,10 @@
     <string name="places_map_label">Karte der Orte. Auch in der Liste steht jeder Ort.</string>
     <string name="places_map_zoom_in">Vergrößern</string>
     <string name="places_map_zoom_out">Verkleinern</string>
-    <string name="places_map_osm">© OpenStreetMap-Mitwirkende</string>
+    <string name="places_map_about">Zu dieser Karte</string>
+    <string name="places_map_osm">© OpenStreetMap-\u200BMitwirkende</string>
+    <string name="places_map_names">Ortsnamen von GeoNames</string>
+    <string name="places_map_names_licence">Lizenz der Namen: CC BY 4.0</string>
     <string name="places_map_offline">Offline, Teile der Karte können fehlen</string>
     <string name="places_map_unavailable">Der Server bekommt die Karte gerade nicht</string>
     <string name="scope_all">Alle</string>

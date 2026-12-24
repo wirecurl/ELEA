@@ -51,13 +51,14 @@ internal fun PlacesMap(
     labels: Labels,
     onOpen: (PlaceSummary) -> Unit,
     modifier: Modifier = Modifier,
+    notice: @Composable () -> Unit = {},
 ) {
     val scope = rememberCoroutineScope()
     val inView by remember(state) { derivedStateOf { state.clusters.filter { state.shows(it) } } }
     val pixels = with(LocalDensity.current) { PinSize.roundToPx() }
     LaunchedEffect(covers, inView, pixels) { covers.wantCovers(inView.map { it.lead.cover }, pixels) }
 
-    MapSurface(state, tiles, stringResource(R.string.places_map_label), modifier) {
+    MapSurface(state, tiles, stringResource(R.string.places_map_label), modifier, notice = notice) {
         inView.forEach { cluster ->
             key(cluster.key) {
                 Pin(
