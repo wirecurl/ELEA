@@ -105,10 +105,11 @@ fn shows_what_others_share_and_keeps_it_for_offline() {
     library.image(key, ImageSize::Regular).expect("the thumbnail seen before");
     let cached = paths(&directory).cache.join("media");
     for kept in ["album-previews", "album-thumbnails"] {
-        library.kept_image(key).expect(kept);
+        let stands_in = kept == "album-thumbnails";
+        assert_eq!(library.kept_image(key, ImageSize::Full).expect(kept).stands_in, stands_in, "{kept}");
         std::fs::remove_dir_all(cached.join(kept)).expect(kept);
     }
-    assert!(matches!(library.kept_image(key), Err(Error::NotKept)));
+    assert!(matches!(library.kept_image(key, ImageSize::Full), Err(Error::NotKept)));
     library.close_album(&album.to_string());
     library.open_album(&album.to_string());
     let Event::AlbumRead(id, problem) = wait_for(&events, |event| matches!(event, Event::AlbumRead(_, Some(_)))) else {
@@ -138,7 +139,7 @@ fn an_album_that_ends_while_it_is_open_goes_with_its_pictures() {
 
         assert_eq!(rows(&library, album), []);
         assert!(matches!(library.image(shared[0].key, ImageSize::Regular), Err(Error::UnknownAsset)));
-        assert!(matches!(library.kept_image(shared[0].key), Err(Error::UnknownAsset)));
+        assert!(matches!(library.kept_image(shared[0].key, ImageSize::Full), Err(Error::UnknownAsset)));
         assert!(matches!(library.video_url(shared[0].key), Err(Error::UnknownAsset)));
         assert_eq!(library.version(shared[0].key).expect("version"), 0);
     }

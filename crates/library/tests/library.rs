@@ -156,7 +156,7 @@ fn a_kept_image_asks_nothing_of_the_server() {
     let requests = || runtime.block_on(server.received_requests()).expect("recorded").len();
     let kept = || {
         let before = requests();
-        let kept = library.kept_image(key).map(|kept| (kept.image.width, kept.image.height));
+        let kept = library.kept_image(key, ImageSize::Full).map(|kept| (kept.image.width, kept.image.height));
         assert_eq!(requests(), before, "it asked the server");
         kept
     };
@@ -166,7 +166,7 @@ fn a_kept_image_asks_nothing_of_the_server() {
     assert_eq!(kept().expect("the small one is kept"), (30, 20));
     library.image(key, ImageSize::Full).expect("the large one");
     assert_eq!(kept().expect("both are kept"), (300, 200));
-    assert!(matches!(library.kept_image(key + 1), Err(elea_library::Error::UnknownAsset)));
+    assert!(matches!(library.kept_image(key + 1, ImageSize::Full), Err(elea_library::Error::UnknownAsset)));
 }
 
 #[test]

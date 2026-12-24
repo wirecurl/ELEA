@@ -172,13 +172,18 @@ impl TestServer {
     /// Uploads a photo of 320 by 240 pixels whose quarters differ in colour and returns its asset, once the server has
     /// its thumbnail.
     pub fn upload_quarters(&self, user: &User) -> Uuid {
+        self.upload_lighter_quarters(user, 0)
+    }
+
+    /// Another such photo, whose colours are `lighter`.
+    pub fn upload_lighter_quarters(&self, user: &User, lighter: u8) -> Uuid {
         let colour = |x, y| match (x < 160, y < 120) {
             (true, true) => [200, 40, 40],
             (false, true) => [40, 160, 40],
             (true, false) => [40, 40, 200],
             (false, false) => [190, 190, 60],
         };
-        let image = image::RgbImage::from_fn(320, 240, |x, y| image::Rgb(colour(x, y)));
+        let image = image::RgbImage::from_fn(320, 240, |x, y| image::Rgb(colour(x, y).map(|part: u8| part + lighter)));
         let asset = self.upload_file(user, encoded(&image), "photo", "QUARTERS.jpg", "image/jpeg", None);
         let deadline = Instant::now() + Duration::from_secs(60);
         while self.status(user, reqwest::Method::GET, &format!("assets/{asset}/thumbnail"), None) != 200 {

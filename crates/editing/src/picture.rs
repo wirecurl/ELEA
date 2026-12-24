@@ -33,11 +33,27 @@ impl Edits {
         match Settings::quarters_between(self.drawn.as_ref(), self.shown.as_ref()) {
             Some(0) => Picture::Drawn,
             Some(quarters) => Picture::Turned(quarters),
-            None => match (&self.shown, self.file) {
-                (Some(shown), Some(_)) if !shown.is_of_a_later_version() => Picture::Made(shown.clone()),
-                (None, _) => Picture::File,
-                _ => Picture::Drawn,
-            },
+            None => self.of_file().unwrap_or(Picture::Drawn),
+        }
+    }
+
+    /// What the photo shows without the server's picture; `None` when nothing here can draw the edit.
+    #[must_use]
+    pub fn of_file(&self) -> Option<Picture> {
+        match (&self.shown, self.file) {
+            (Some(shown), Some(_)) if !shown.is_of_a_later_version() => Some(Picture::Made(shown.clone())),
+            (None, _) => Some(Picture::File),
+            _ => None,
+        }
+    }
+
+    /// The server's picture as it stands in for one that cannot be drawn now: in its own light and colour, but lying as
+    /// the photo does by now. Where another part of the file shows than before, it stays as it was.
+    #[must_use]
+    pub fn before(&self) -> Picture {
+        match Settings::turns_between(self.drawn.as_ref(), self.shown.as_ref()) {
+            None | Some(0) => Picture::Drawn,
+            Some(quarters) => Picture::Turned(quarters),
         }
     }
 
@@ -158,6 +174,31 @@ mod tests {
             assert_near(turned(1).place(place), [0.7, 0.1, 0.1, 0.3]);
             assert_near(turned(2).place(place), [0.6, 0.7, 0.3, 0.1]);
         }
+    }
+
+    #[test]
+    fn the_picture_of_before_lies_as_the_photo_does_unless_another_part_shows() {
+        let lit = |edit: &PhotoEdit, exposure: f64| {
+            Settings::made(None, edit, [json!({ "exposure": exposure }), serde_json::Value::Null])
+        };
+        let left = crop(0.0, 0.0, 0.5, 1.0);
+        let before = |drawn: Option<Settings>, shown| Edits { shown, drawn, file: Some((400, 300)) }.before();
+        assert_eq!(before(lit(&left, 0.5), lit(&left, 1.0)), Picture::Drawn);
+        assert_eq!(before(lit(&left, 0.5), lit(&left.clone().turned_by(3), 1.0)), Picture::Turned(3));
+        assert_eq!(before(lit(&PhotoEdit::none().turned_by(1), 0.5), None), Picture::Turned(3), "back to the file");
+        assert_eq!(before(lit(&left, 0.5), None), Picture::Drawn);
+        assert_eq!(before(lit(&left, 0.5), lit(&crop(0.0, 0.0, 1.0, 0.5).turned_by(1), 0.5)), Picture::Drawn);
+    }
+
+    #[test]
+    fn what_the_server_drew_can_be_made_here_as_well() {
+        let edit = settings(&json!({}));
+        let ready = Edits { shown: Some(edit.clone()), drawn: Some(edit.clone()), file: Some((400, 300)) };
+        assert_eq!(ready.of_file(), Some(Picture::Made(edit)));
+        assert_eq!(Edits::default().of_file(), Some(Picture::File));
+        assert_eq!(Edits { file: None, ..ready.clone() }.of_file(), None);
+        let later = Some(settings(&json!({ "perspective": 3 })));
+        assert_eq!(Edits { shown: later, ..ready }.of_file(), None);
     }
 
     #[test]

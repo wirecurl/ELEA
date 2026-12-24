@@ -42,6 +42,8 @@ mod ffi {
     struct Rendition {
         image: Image,
         version: u32,
+        /// It is the best there is until the one asked for can be had.
+        stands_in: bool,
     }
 
     enum ServerKind {
@@ -1586,8 +1588,8 @@ mod ffi {
         /// Changes when the images of the asset do; 0 when it is not there.
         fn version(self: &Library, key: i64) -> Result<u32>;
         fn image(self: &Library, key: i64, size: ImageSize) -> Result<Rendition>;
-        /// The largest the cache has; never asks the server.
-        fn kept_image(self: &Library, key: i64) -> Result<Image>;
+        /// As far as the cache alone gives it, or what stands in for it; never asks the server.
+        fn kept_image(self: &Library, key: i64, size: ImageSize) -> Result<Rendition>;
         fn originals(self: &Library, key: i64) -> Result<Originals>;
         /// A photo without its edit.
         fn original(self: &Library, key: i64) -> Result<Image>;
@@ -2041,8 +2043,8 @@ impl Library {
         photos_edited(self.0.save_edit(key, &editor.0))
     }
 
-    fn kept_image(&self, key: i64) -> elea_library::Result<ffi::Image> {
-        Ok(image(self.0.kept_image(key)?.image))
+    fn kept_image(&self, key: i64, size: ffi::ImageSize) -> elea_library::Result<ffi::Rendition> {
+        Ok(rendition(self.0.kept_image(key, image_size(size))?))
     }
 
     fn originals(&self, key: i64) -> elea_library::Result<ffi::Originals> {
@@ -2576,14 +2578,7 @@ impl Library {
     }
 
     fn image(&self, key: i64, size: ffi::ImageSize) -> elea_library::Result<ffi::Rendition> {
-        let size = match size {
-            ffi::ImageSize::Small => elea_library::ImageSize::Small,
-            ffi::ImageSize::Large => elea_library::ImageSize::Large,
-            ffi::ImageSize::Full => elea_library::ImageSize::Full,
-            _ => elea_library::ImageSize::Regular,
-        };
-        let rendition = self.0.image(key, size)?;
-        Ok(ffi::Rendition { image: image(rendition.image), version: rendition.version })
+        Ok(rendition(self.0.image(key, image_size(size))?))
     }
 }
 
@@ -3608,6 +3603,20 @@ fn error_kind(kind: elea_library::ErrorKind) -> ffi::ErrorKind {
 
 fn image(image: elea_library::Image) -> ffi::Image {
     ffi::Image { width: image.width, height: image.height, pixels: image.pixels }
+}
+
+fn rendition(rendition: elea_library::Rendition) -> ffi::Rendition {
+    let elea_library::Rendition { image: shown, version, stands_in } = rendition;
+    ffi::Rendition { image: image(shown), version, stands_in }
+}
+
+fn image_size(size: ffi::ImageSize) -> elea_library::ImageSize {
+    match size {
+        ffi::ImageSize::Small => elea_library::ImageSize::Small,
+        ffi::ImageSize::Large => elea_library::ImageSize::Large,
+        ffi::ImageSize::Full => elea_library::ImageSize::Full,
+        _ => elea_library::ImageSize::Regular,
+    }
 }
 
 fn empty_image() -> ffi::Image {

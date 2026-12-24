@@ -232,12 +232,32 @@ impl Library {
         self.picture_from(Source::Anywhere, key, size)
     }
 
-    /// The largest picture of the photo as it is shown that the cache alone can give.
-    pub(crate) fn kept_picture_of(&self, key: i64) -> Result<Rendition> {
-        match self.picture_from(Source::Cache, key, ImageSize::Full) {
-            Err(Error::NotKept) => self.picture_from(Source::Cache, key, ImageSize::Regular),
-            picture => picture,
+    /// The photo as it is shown, as far as the cache alone can give it, or what stands in for that.
+    pub(crate) fn kept_picture_of(&self, key: i64, size: ImageSize) -> Result<Rendition> {
+        match self.picture_from(Source::Cache, key, size) {
+            Err(Error::NotKept) => {}
+            picture => return picture,
         }
+        let other = match size {
+            ImageSize::Small | ImageSize::Regular => ImageSize::Full,
+            ImageSize::Large | ImageSize::Full => ImageSize::Regular,
+        };
+        if let Some(seen) = self.inner.store.seen_asset(key)? {
+            let Rendition { image, version, .. } = self.seen_picture(Source::Cache, key, &seen, other)?;
+            return Ok(Rendition { image: bounded(image, longest_side(size))?, version, stands_in: true });
+        }
+        let photo = self.photo_source(key)?;
+        // Light and colour as they are now are worth more than sharpness, and an older picture is better than a blur.
+        let pictures = [Some(photo.edits.picture()), photo.edits.of_file(), Some(photo.edits.before())];
+        for picture in pictures.iter().flatten() {
+            for of in [size, other] {
+                match self.drawn_from(Source::Cache, &photo, picture, of, size) {
+                    Err(Error::NotKept) => {}
+                    image => return Ok(Rendition { image: image?, version: photo.version, stands_in: true }),
+                }
+            }
+        }
+        Err(Error::NotKept)
     }
 
     fn picture_from(&self, source: Source, key: i64, size: ImageSize) -> Result<Rendition> {
@@ -245,34 +265,51 @@ impl Library {
             return self.seen_picture(source, key, &seen, size);
         }
         let photo = self.photo_source(key)?;
-        // The server may have an edit by now that is not known here. Its picture must not pass for the file's.
-        let drawn = || self.rendition(source, &photo.id, size, photo.drawn_version, !photo.is_rendered);
-        let image = match photo.edits.picture() {
-            Picture::Drawn => drawn()?,
-            Picture::Turned(quarters) => draw::turned(drawn()?, quarters)?,
-            Picture::File => self.file_picture(source, &photo, size)?,
+        let picture = photo.edits.picture();
+        let shows_part = match &picture {
             Picture::Made(settings) => {
-                let geometry = Settings::geometry_of(Some(&settings));
-                let shows_all = geometry.crop == CropArea::WHOLE && geometry.straighten == 0.0;
-                // Of the large picture where a small part of the small one has few pixels.
-                let of = if source == Source::Cache || shows_all { size } else { ImageSize::Full };
-                let mut file = self.file_picture(source, &photo, of)?;
+                let geometry = Settings::geometry_of(Some(settings));
+                geometry.crop != CropArea::WHOLE || geometry.straighten != 0.0
+            }
+            _ => false,
+        };
+        // Of the large picture where a small part of the small one has few pixels.
+        let of = if shows_part { ImageSize::Full } else { size };
+        let image = self.drawn_from(source, &photo, &picture, of, size)?;
+        Ok(Rendition { image, version: photo.version, stands_in: false })
+    }
+
+    /// A picture of the photo in `size`, drawn from what the server made in the size `of`.
+    fn drawn_from(
+        &self,
+        source: Source,
+        photo: &PhotoSource,
+        picture: &Picture,
+        of: ImageSize,
+        size: ImageSize,
+    ) -> Result<Image> {
+        // The server may have an edit by now that is not known here. Its picture must not pass for the file's.
+        let drawn = || self.rendition(source, &photo.id, of, photo.drawn_version, !photo.is_rendered);
+        let image = match picture {
+            Picture::Drawn => drawn()?,
+            Picture::Turned(quarters) => draw::turned(drawn()?, *quarters)?,
+            Picture::File => self.file_picture(source, photo, of)?,
+            Picture::Made(settings) => {
+                let mut file = self.file_picture(source, photo, of)?;
                 // It depends on what is where in the whole photo. All else is quicker on what is left of it.
                 let is_even = settings.adjustments().even_light != 0.0;
                 if is_even {
-                    self.develop(source, &mut file, Some(&settings));
+                    self.develop(source, &mut file, Some(settings))?;
                 }
-                let mut picture = draw::cropped(file, &geometry)?;
-                // As large as the server makes a thumbnail.
-                let bound = if size == ImageSize::Regular { Some(512) } else { bound(size) };
-                picture = bounded(picture, bound)?;
+                let cropped = draw::cropped(file, &Settings::geometry_of(Some(settings)))?;
+                let mut picture = bounded(cropped, longest_side(size))?;
                 if !is_even {
-                    self.develop(source, &mut picture, Some(&settings));
+                    self.develop(source, &mut picture, Some(settings))?;
                 }
-                picture
+                return Ok(picture);
             }
         };
-        Ok(Rendition { image, version: photo.version })
+        if of == size { Ok(image) } else { Ok(bounded(image, longest_side(size))?) }
     }
 
     /// A tiny blurred picture of the photo as it is shown.
@@ -331,12 +368,20 @@ impl Library {
     }
 
     /// Gives a picture the light and colour of an edit, or leaves it as it is when a look for that cannot be had.
-    fn develop(&self, source: Source, picture: &mut Image, edit: Option<&Settings>) {
+    fn develop(&self, source: Source, picture: &mut Image, edit: Option<&Settings>) -> Result<()> {
         let adjustments = edit.map(Settings::adjustments).unwrap_or_default();
-        if adjustments != Adjustments::default()
-            && let Some(lut) = self.lut(&adjustments, source)
-        {
+        if adjustments == Adjustments::default() {
+            return Ok(());
+        }
+        if let Some(lut) = self.lut(&adjustments, source) {
             draw::develop(picture, &adjustments, SPACE, &lut, |photo| draw::of_itself(photo, SPACE));
+            return Ok(());
+        }
+        // Without its look it would pass for a picture of the edit.
+        let table = adjustments.look.as_ref().and_then(|look| look.lut.as_ref());
+        match table.map(|sha256| self.look(sha256, source)) {
+            Some(Err(FittingProblem::Offline)) => Err(Error::NotKept),
+            _ => Ok(()),
         }
     }
 
@@ -452,4 +497,10 @@ pub(crate) fn bound(size: ImageSize) -> Option<u32> {
         ImageSize::Large => Some(768),
         ImageSize::Regular | ImageSize::Full => None,
     }
+}
+
+/// The longest side of a picture made here in `size`, in pixels.
+fn longest_side(size: ImageSize) -> Option<u32> {
+    // As large as the server makes a thumbnail.
+    if size == ImageSize::Regular { Some(512) } else { bound(size) }
 }

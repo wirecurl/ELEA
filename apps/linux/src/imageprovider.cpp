@@ -111,7 +111,7 @@ QQuickImageResponse *AssetImageProvider::requestImageResponse(const QString &id,
                                                                   {u"large"_s, elea::bridge::ImageSize::Large},
                                                                   {u"full"_s, elea::bridge::ImageSize::Full}};
     if (valid && parts[1] == u"kept"_s)
-        return serve([&bridge, key] { return toQImage(bridge.kept_image(key)); });
+        return serve([&bridge, key] { return toQImage(bridge.kept_image(key, elea::bridge::ImageSize::Full).image); });
     if (valid && parts[1] == u"unedited"_s)
         return serve([&bridge, key] { return toQImage(bridge.original(key)); });
     if (valid && parts[1] == u"untouched"_s)

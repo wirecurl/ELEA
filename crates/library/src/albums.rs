@@ -207,7 +207,7 @@ impl Library {
             session.stay.keep(keep).ok_or(Error::SignedOut)??;
             bytes
         };
-        Ok(Rendition { image: media::decode(&bytes, bound(size))?, version })
+        Ok(Rendition { image: media::decode(&bytes, bound(size))?, version, stands_in: false })
     }
 
     /// Saves the file of an asset the user sees through an album alone, which has to allow that.

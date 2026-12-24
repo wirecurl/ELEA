@@ -989,10 +989,10 @@ impl Library {
         self.picture_of(key, size)
     }
 
-    /// The largest image of an asset the cache has, which may be a small one, without asking the server; refused with
-    /// [`Error::NotKept`] when there is none. Blocks; call it from a worker thread.
-    pub fn kept_image(&self, key: i64) -> Result<Rendition> {
-        self.kept_picture_of(key)
+    /// Like [`Self::image`], but without asking the server. What is not in the cache is stood in for by the best that is;
+    /// refused with [`Error::NotKept`] when there is nothing. Blocks; call it from a worker thread.
+    pub fn kept_image(&self, key: i64, size: ImageSize) -> Result<Rendition> {
+        self.kept_picture_of(key, size)
     }
 
     /// Caches what was fetched for the account of `session` and hands it on.

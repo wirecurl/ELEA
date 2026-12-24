@@ -1696,7 +1696,11 @@ fn an_edit_made_offline_shows_as_the_server_draws_it_and_keeps_light_and_colour(
     let undo = library.save_edit(key, &editor).expect("save").undo;
     assert_eq!(library.edit_summary(key).expect("edit").status, EditStatus::Pending);
     let full = library.image(key, ImageSize::Full).expect("the photo").image;
-    assert_eq!(library.kept_image(key).expect("in the cache").image, full, "drawn here of what is kept");
+    assert_eq!(
+        library.kept_image(key, ImageSize::Full).expect("in the cache").image,
+        full,
+        "drawn here of what is kept"
+    );
     let (here, size) = quarters(&library, key);
     let shown = [before.0[2], before.0[0], before.0[3], before.0[1]];
     assert_eq!(size, (240, 240));
@@ -1733,9 +1737,11 @@ fn an_edit_made_offline_shows_as_the_server_draws_it_and_keeps_light_and_colour(
     assert!(server.asset(&anna, asset).expect("the photo").edit.is_none());
 }
 
+/// A look that swaps red and blue.
+const SWAP: &str = "TITLE \"Swap\"\nLUT_3D_SIZE 2\n0 0 0\n0 0 1\n0 1 0\n0 1 1\n1 0 0\n1 0 1\n1 1 0\n1 1 1\n";
+
 #[test]
 fn styles_are_fitted_as_on_the_server_and_offline_as_well() {
-    const SWAP: &str = "TITLE \"Swap\"\nLUT_3D_SIZE 2\n0 0 0\n0 0 1\n0 1 0\n0 1 1\n1 0 0\n1 0 1\n1 1 0\n1 1 1\n";
     let mut server = TestServer::start();
     let anna = server.admin().clone();
     let asset = server.upload_quarters(&anna);
@@ -1794,10 +1800,10 @@ fn styles_are_fitted_as_on_the_server_and_offline_as_well() {
     library.save_edit(key, &editor).expect("save");
     let cached = paths(&directory).cache.join("media");
     std::fs::remove_dir_all(cached.join("previews")).expect("the large pictures go");
-    let small = library.kept_image(key).expect("drawn here of the thumbnail").image;
+    let small = library.kept_image(key, ImageSize::Full).expect("drawn here of the thumbnail").image;
     assert_eq!((small.width, small.height), (240, 240));
     std::fs::remove_dir_all(cached.join("thumbnails")).expect("and the small ones");
-    assert!(matches!(library.kept_image(key), Err(Error::NotKept)));
+    assert!(matches!(library.kept_image(key, ImageSize::Full), Err(Error::NotKept)));
     server.restart();
     library.refresh();
     sent(&library, &events);
@@ -1824,7 +1830,6 @@ fn offered(library: &Library, key: i64, id: &str, strength: f64) -> EditStyle {
 
 #[test]
 fn a_style_over_many_photos_is_fitted_to_each_as_on_the_server() {
-    const SWAP: &str = "TITLE \"Swap\"\nLUT_3D_SIZE 2\n0 0 0\n0 0 1\n0 1 0\n0 1 1\n1 0 0\n1 0 1\n1 1 0\n1 1 1\n";
     let mut server = TestServer::start();
     let anna = server.admin().clone();
     let mut assets = vec![server.upload_quarters(&anna)];
@@ -2476,6 +2481,131 @@ fn an_edit_of_a_photo_trashed_meanwhile_is_not_saved() {
     assert_eq!(library.save_edit(key, &editor).expect_err("in the trash").kind(), ErrorKind::AssetTrashed);
     library.delete_permanently(&[key]).expect("delete");
     assert_eq!(library.save_edit(key, &editor).expect_err("gone").kind(), ErrorKind::AssetTrashed);
+}
+
+/// A picture as it stands in for the one of an edit that cannot be drawn.
+fn stand_in(library: &Library, key: i64, size: ImageSize) -> crate::Image {
+    assert!(library.image(key, size).is_err(), "it takes the server");
+    let kept = library.kept_image(key, size).expect("something is kept");
+    assert!(kept.stands_in);
+    assert_eq!(kept.version, library.version(key).expect("version"));
+    kept.image
+}
+
+#[test]
+fn an_edit_that_cannot_be_drawn_offline_leaves_the_picture_of_before() {
+    let mut server = TestServer::start();
+    let anna = server.admin().clone();
+    let [turned, cropped] = [0, 20].map(|lighter| server.upload_lighter_quarters(&anna, lighter));
+    let dark = Adjustments { exposure: -0.7, ..Adjustments::default() };
+    let left = CropArea { left: 0.0, top: 0.0, width: 0.5, height: 1.0 };
+    for (asset_id, crop) in [(turned, CropArea::WHOLE), (cropped, left)] {
+        let edit = PhotoEdit { crop, adjustments: dark.clone(), ..PhotoEdit::none() };
+        let change = PhotoEditChange { asset_id, edit, style: None, steps: Vec::new() };
+        assert_eq!(server.command(&anna, Command::SetPhotoEdit(Box::new(change))), 200);
+        drawn(&server, &anna, asset_id);
+    }
+    // It never saw them without their edits.
+    let (library, events, directory, _secrets) = signed_in(&server, &anna, 2);
+    let [first, second] = [turned, cropped].map(|id| key_of(&library, &Scope::Library, id));
+    let shown = |key| library.image(key, ImageSize::Regular).expect("the server's").image;
+    let before = [first, second].map(shown);
+    settle(&events);
+    server.stop();
+
+    let kept = library.kept_image(first, ImageSize::Regular).expect("kept");
+    assert!(!kept.stands_in);
+    assert_eq!(kept.image, before[0]);
+    assert_eq!(stand_in(&library, first, ImageSize::Full), before[0], "small, but there");
+
+    let undo = library.reset_edits(&[first, second]).expect("reset").undo;
+    assert_eq!(stand_in(&library, first, ImageSize::Regular), before[0]);
+    assert_eq!(stand_in(&library, second, ImageSize::Regular), before[1], "another part of the photo, not stretched");
+    library.turn(&[first], 1).expect("turn");
+    let lying = stand_in(&library, first, ImageSize::Regular);
+    assert_eq!((lying.width, lying.height), (before[0].height, before[0].width), "it lies as the photo does");
+    let corner = |image: &crate::Image, x: u32| {
+        let index = usize::try_from((image.height / 4 * image.width + x) * 4).expect("an index");
+        image.pixels[index..index + 3].to_vec()
+    };
+    let bottom_left = usize::try_from((before[0].height * 3 / 4 * before[0].width + 20) * 4).expect("an index");
+    assert_eq!(corner(&lying, lying.width / 4)[..], before[0].pixels[bottom_left..bottom_left + 3]);
+
+    library.undo_edits(&undo).expect("undo");
+    let kept = library.kept_image(second, ImageSize::Regular).expect("kept");
+    assert_eq!((kept.stands_in, &kept.image), (false, &before[1]), "undone, it is what it was");
+    library.reset_edits(&[second]).expect("reset");
+    server.restart();
+    library.refresh();
+    sent(&library, &events);
+    let whole = library.image(second, ImageSize::Regular).expect("the file").image;
+    assert_ne!((whole.width, whole.height), (before[1].width, before[1].height));
+    let kept = library.kept_image(second, ImageSize::Regular).expect("kept");
+    assert_eq!((kept.stands_in, kept.image), (false, whole), "nothing of the edit is left");
+
+    std::fs::remove_dir_all(paths(&directory).cache.join("media")).expect("the pictures go");
+    assert!(matches!(library.kept_image(second, ImageSize::Regular), Err(Error::NotKept)));
+}
+
+#[test]
+fn a_look_without_its_table_does_not_pass_for_drawn() {
+    let mut server = TestServer::start();
+    let anna = server.admin().clone();
+    let asset = server.upload_quarters(&anna);
+    let swap = server.import_look(&anna, "Swap.cube", SWAP).to_string();
+    let (library, events, directory, secrets) = signed_in(&server, &anna, 1);
+    let key = key_of(&library, &Scope::Library, asset);
+    let file = library.image(key, ImageSize::Regular).expect("the thumbnail").image;
+    let swapped = offered(&library, key, &swap, 100.0);
+    quit(library, &events);
+    server.stop();
+    std::fs::remove_dir_all(paths(&directory).cache.join("media/looks")).expect("the table goes");
+
+    let (library, events) = open(&paths(&directory), &secrets);
+    let mut editor = library.editor(key).expect("the editor");
+    editor.lay(swapped, 100.0);
+    library.save_edit(key, &editor).expect("save");
+    assert_eq!(stand_in(&library, key, ImageSize::Regular), file, "as it was before");
+
+    server.restart();
+    library.refresh();
+    sent(&library, &events);
+    drawn(&server, &anna, asset);
+    wait_until(&events, || library.edit_summary(key).expect("edit").status == EditStatus::Ready);
+    let edited = library.image(key, ImageSize::Regular).expect("the server's").image;
+    assert_ne!(edited, file);
+    let kept = library.kept_image(key, ImageSize::Regular).expect("kept");
+    assert_eq!((kept.stands_in, kept.image), (false, edited));
+}
+
+#[test]
+fn a_picture_loaded_before_an_edit_is_found_again_after_it() {
+    let mut server = TestServer::start();
+    let anna = server.admin().clone();
+    let asset = server.upload_quarters(&anna);
+    let (library, events, directory, secrets) = signed_in(&server, &anna, 1);
+    let key = key_of(&library, &Scope::Library, asset);
+    wait_until(&events, || library.version(key).expect("version") != rendition_version(None));
+    let file = library.image(key, ImageSize::Regular).expect("the thumbnail").image;
+    let edit = PhotoEdit { quarter_turns: 1, ..PhotoEdit::none() };
+    for exposure in [-0.7, 0.6] {
+        let adjustments = Adjustments { exposure, ..Adjustments::default() };
+        let edit = PhotoEdit { adjustments, ..edit.clone() };
+        let change = PhotoEditChange { asset_id: asset, edit, style: None, steps: Vec::new() };
+        assert_eq!(server.command(&anna, Command::SetPhotoEdit(Box::new(change))), 200);
+        drawn(&server, &anna, asset);
+    }
+    wait_until(&events, || library.edit_summary(key).expect("edit").status == EditStatus::Ready);
+    quit(library, &events);
+    server.stop();
+
+    let (library, events) = open(&paths(&directory), &secrets);
+    let made = stand_in(&library, key, ImageSize::Regular);
+    assert_eq!((made.width, made.height), (file.height, file.width), "made here of the file");
+    assert!(red(&made) > red(&file), "as the last edit has it");
+    library.reset_edits(&[key]).expect("reset");
+    assert_eq!(library.image(key, ImageSize::Regular).expect("kept").image, file);
+    quit(library, &events);
 }
 
 #[test]

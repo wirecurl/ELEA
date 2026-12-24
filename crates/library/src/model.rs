@@ -708,6 +708,9 @@ pub struct Queue {
 pub struct Rendition {
     pub image: Image,
     pub version: u32,
+    /// Whether this is not the image asked for but the best there is until that can be had: a smaller one, or the photo
+    /// as it was before its last edit.
+    pub stands_in: bool,
 }
 
 /// Sizes the UI asks for. Small and regular come from the server's thumbnail, large and full

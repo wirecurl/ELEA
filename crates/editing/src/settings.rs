@@ -117,6 +117,11 @@ impl Settings {
         if from.map(Self::others).unwrap_or_default() != to.map(Self::others).unwrap_or_default() {
             return None;
         }
+        Self::turns_between(from, to)
+    }
+
+    /// As [`Self::quarters_between`], whatever the two do to light and colour.
+    pub(crate) fn turns_between(from: Option<&Self>, to: Option<&Self>) -> Option<u8> {
         let (from, to) = (Self::geometry_of(from), Self::geometry_of(to));
         (0..4).find(|quarters| is_same(&from.clone().turned_by(*quarters), &to))
     }
