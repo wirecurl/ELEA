@@ -34,11 +34,10 @@ data object TrashRoute : Route
 @Serializable
 data object PlacesRoute : Route
 
-/** The photos of a place, by its id, in the libraries of a scope, by its key; the rest is what the page says of it. */
+/** The photos of a place, by its id; the rest is what the page says of it. */
 @Serializable
 data class PlaceRoute(
     val id: Long,
-    val scope: String,
     val city: String,
     val region: String?,
     val countryCode: String,
@@ -55,11 +54,9 @@ data class PersonRoute(
     val id: String,
 ) : Route
 
-/** Who may be whom in the libraries of a [scope], by its key. */
+/** Who may be whom, for the user to answer. */
 @Serializable
-data class PeopleReviewRoute(
-    val scope: String,
-) : Route
+data object PeopleReviewRoute : Route
 
 /**
  * The memory of a [day], as ISO writes it, in an earlier [year] and the libraries of a scope, by its key. It opens with all

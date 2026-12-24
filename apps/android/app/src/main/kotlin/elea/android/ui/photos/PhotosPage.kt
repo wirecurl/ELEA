@@ -370,6 +370,7 @@ private val NothingShared =
 @Composable
 internal fun PhotosTab(
     photos: Photos,
+    shown: ShownLibraries,
     nav: Nav,
     onCover: (Boolean) -> Unit,
 ) {
@@ -380,10 +381,7 @@ internal fun PhotosTab(
     }
     LaunchedEffect(state) { snapshotFlow { state.coversTabBar }.collect { cover(it) } }
     DisposableEffect(state) { onDispose { cover(false) } }
-    val shared by photos.library.hasSharedLibrary.collectAsStateWithLifecycle(null)
     val invitations by rememberReceived(photos.library)
-    // Without a shared library there is nothing to choose, and what was chosen would hide photos for good.
-    LaunchedEffect(photos, shared) { if (shared == false) photos.scope = Scope.ALL }
     val context = LocalContext.current.applicationContext
     val lifecycle = LocalLifecycleOwner.current
     LaunchedEffect(photos, lifecycle) {
@@ -391,12 +389,12 @@ internal fun PhotosTab(
             days(clockChanges(context)).collect { photos.today = it }
         }
     }
-    LaunchedEffect(photos, state) {
+    LaunchedEffect(photos, shown, state) {
         snapshotFlow { photos.asked.takeIf { state.grid.timeline != null } }.filterNotNull().collect { key ->
             photos.asked = null
-            if (photos.scope != Scope.ALL) {
+            if (shown.leavesOut) {
                 val filtered = state.grid.timeline
-                photos.scope = Scope.ALL
+                shown.scope = Scope.ALL
                 snapshotFlow { state.grid.timeline }.first { it !== filtered }
             }
             val timeline = state.grid.timeline ?: return@collect
@@ -415,7 +413,7 @@ internal fun PhotosTab(
         photos,
         stringResource(R.string.photos),
         state,
-        actions = { if (shared == true) LibraryFilter(photos.scope) { photos.scope = it } },
+        actions = { if (shown.hasChoice) LibraryFilter(shown.scope) { shown.scope = it } },
         header = {
             PhoneOffer()
             InvitationRow(invitations, Modifier.windowInsetsPadding(sides).padding(bottom = 16.dp)) {

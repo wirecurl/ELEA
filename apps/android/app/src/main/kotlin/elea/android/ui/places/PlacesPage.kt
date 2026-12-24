@@ -57,7 +57,6 @@ import elea.android.ui.components.IconAction
 import elea.android.ui.components.Page
 import elea.android.ui.components.PageScroll
 import elea.android.ui.components.Readable
-import elea.android.ui.components.ScopeChips
 import elea.android.ui.components.pageScroll
 import elea.android.ui.components.rowGroup
 import elea.android.ui.photos.Absence
@@ -65,8 +64,10 @@ import elea.android.ui.photos.CoverImage
 import elea.android.ui.photos.Empty
 import elea.android.ui.photos.ImageLoader
 import elea.android.ui.photos.Labels
+import elea.android.ui.photos.LeftOutFilter
 import elea.android.ui.photos.PhotosPage
 import elea.android.ui.photos.Pill
+import elea.android.ui.photos.ShownLibraries
 import elea.android.ui.photos.Statement
 import elea.android.ui.photos.rememberLabels
 import elea.android.ui.photos.rememberPhotos
@@ -78,7 +79,6 @@ import elea.store.Place
 import elea.store.PlaceNames
 import elea.store.PlaceSummary
 import elea.store.Problem
-import elea.store.Scope
 import elea.store.Subject
 import elea.store.TimelineView
 import kotlinx.coroutines.CoroutineScope
@@ -137,13 +137,13 @@ private val NoPlaces = Absence(R.drawable.lucide_map_pin, R.string.places_empty_
 @Composable
 internal fun PlacesPage(
     library: Library,
+    libraries: ShownLibraries,
     nav: Nav,
 ) {
     val context = LocalContext.current.applicationContext
     val preferences = remember(context) { context.getSharedPreferences("places", Context.MODE_PRIVATE) }
     var layout by remember(preferences) { mutableStateOf(PlacesLayout.of(preferences.getString(LAYOUT, null))) }
-    var scope by rememberSaveable { mutableStateOf(Scope.ALL) }
-    val shared by library.hasSharedLibrary.collectAsStateWithLifecycle(false)
+    val scope = libraries.scope
     val places by remember(library, scope) { library.places(scope) }.collectAsStateWithLifecycle(null)
     val status by library.status.collectAsStateWithLifecycle()
     val images = retain(library) { PlacesImages(context, library) }
@@ -158,7 +158,6 @@ internal fun PlacesPage(
         nav.open(
             PlaceRoute(
                 summary.id,
-                scope.key,
                 place.city,
                 place.region,
                 place.countryCode,
@@ -185,6 +184,7 @@ internal fun PlacesPage(
         onBack = nav::back,
         compact = onMap,
         actions = {
+            LeftOutFilter(libraries)
             if (!shown.isNullOrEmpty()) {
                 LayoutButton(layout.other) {
                     layout = layout.other
@@ -192,7 +192,6 @@ internal fun PlacesPage(
                 }
             }
         },
-        header = { if (shared || scope != Scope.ALL) ScopeChips(scope) { scope = it } },
     ) { covered ->
         when {
             // Reading the store takes less than the page takes to come in; a spinner would only flash.
@@ -354,11 +353,11 @@ private fun PlacesList(
 @Composable
 internal fun PlacePage(
     library: Library,
+    libraries: ShownLibraries,
     route: PlaceRoute,
     onBack: () -> Unit,
 ) {
-    val scope = Scope.entries.firstOrNull { it.key == route.scope } ?: Scope.ALL
-    val photos = rememberPhotos(library, TimelineView.LIBRARY, scope, Subject(place = route.id))
+    val photos = rememberPhotos(library, TimelineView.LIBRARY, libraries.scope, Subject(place = route.id))
     val state = rememberPhotosState()
     val labels = rememberLabels()
     val german = route.germanCity?.let { PlaceNames(it, route.germanRegion) }
@@ -383,6 +382,7 @@ internal fun PlacePage(
         labels.city(place),
         state,
         onBack,
+        actions = { LeftOutFilter(libraries) },
         header = {
             val area = listOfNotNull(labels.region(place), labels.country(place.countryCode)).joinToString()
             Text(

@@ -56,14 +56,15 @@ import elea.android.ui.components.EleaIcon
 import elea.android.ui.components.IconSwitch
 import elea.android.ui.components.Page
 import elea.android.ui.components.PageScroll
-import elea.android.ui.components.ScopeChips
 import elea.android.ui.components.TellingLine
 import elea.android.ui.components.pageScroll
 import elea.android.ui.photos.Absence
 import elea.android.ui.photos.Empty
 import elea.android.ui.photos.Labels
+import elea.android.ui.photos.LeftOutFilter
 import elea.android.ui.photos.Messages
 import elea.android.ui.photos.Refreshing
+import elea.android.ui.photos.ShownLibraries
 import elea.android.ui.photos.Statement
 import elea.android.ui.photos.StatusPill
 import elea.android.ui.photos.rememberLabels
@@ -71,7 +72,6 @@ import elea.core.ApiException
 import elea.store.Library
 import elea.store.People
 import elea.store.PersonSummary
-import elea.store.Scope
 import elea.store.SyncStatus
 import kotlinx.coroutines.launch
 
@@ -101,11 +101,11 @@ private val FacesOff = Absence(R.drawable.lucide_user_x, R.string.people_off_tit
 @Composable
 internal fun PeoplePage(
     library: Library,
+    libraries: ShownLibraries,
     nav: Nav,
 ) {
-    var scope by rememberSaveable { mutableStateOf(Scope.ALL) }
+    val scope = libraries.scope
     var showsHidden by rememberSaveable { mutableStateOf(false) }
-    val shared by library.hasSharedLibrary.collectAsStateWithLifecycle(false)
     val people by remember(library, scope) { library.people(scope) }.collectAsStateWithLifecycle(null)
     val status by library.status.collectAsStateWithLifecycle()
     val edits = rememberPeopleEdits(library)
@@ -141,12 +141,12 @@ internal fun PeoplePage(
         remember(absence) { if (absence == null) grid.pageScroll() else PageScroll { empty.value } },
         onBack = nav::back,
         actions = {
+            LeftOutFilter(libraries)
             if (shown?.all?.any { it.person.isHidden } == true) {
                 val icon = if (showsHidden) R.drawable.lucide_eye else R.drawable.lucide_eye_off
                 IconSwitch(icon, stringResource(R.string.people_show_hidden), showsHidden) { showsHidden = it }
             }
         },
-        header = { if (shared || scope != Scope.ALL) ScopeChips(scope) { scope = it } },
     ) { covered ->
         Box(Modifier.fillMaxSize()) {
             Refreshing(refresh, covered) {
@@ -157,14 +157,14 @@ internal fun PeoplePage(
                             PeopleGrid(
                                 remember(shown) { PeopleGroups(shown.all) },
                                 showsHidden,
-                                marksShared = shared && scope == Scope.ALL,
+                                marksShared = libraries.hasChoice && !libraries.leavesOut,
                                 questions,
                                 edits,
                                 online = status.problem == null,
                                 grid,
                                 labels,
                                 covered,
-                                onReview = { nav.open(PeopleReviewRoute(scope.key)) },
+                                onReview = { nav.open(PeopleReviewRoute) },
                                 onOpen = nav::openPerson,
                             )
                         }

@@ -53,8 +53,10 @@ import elea.android.ui.components.PageScroll
 import elea.android.ui.components.Readable
 import elea.android.ui.components.pageScroll
 import elea.android.ui.photos.Labels
+import elea.android.ui.photos.LeftOutFilter
 import elea.android.ui.photos.Messages
 import elea.android.ui.photos.Refreshing
+import elea.android.ui.photos.ShownLibraries
 import elea.android.ui.photos.Statement
 import elea.android.ui.photos.rememberLabels
 import elea.core.ApiException
@@ -62,19 +64,18 @@ import elea.store.Faces
 import elea.store.Library
 import elea.store.PersonChange
 import elea.store.PersonSummary
-import elea.store.Scope
 import elea.store.SuggestedFaces
 import elea.store.Suggestions
 import kotlinx.coroutines.launch
 
-/** Who may be whom in the libraries of the scope with this [key], for the user to answer; only the server knows what it is not sure of. */
+/** Who may be whom in the [libraries], for the user to answer; only the server knows what it is not sure of. */
 @Composable
 internal fun ReviewPage(
     library: Library,
-    key: String,
+    libraries: ShownLibraries,
     nav: Nav,
 ) {
-    val scope = Scope.entries.firstOrNull { it.key == key } ?: Scope.ALL
+    val scope = libraries.scope
     val edits = rememberPeopleEdits(library)
     val review = retain(library, scope) { Review { library.suggestions(scope) } }
     val people by remember(library, scope) { library.people(scope) }.collectAsStateWithLifecycle(null)
@@ -93,6 +94,7 @@ internal fun ReviewPage(
         stringResource(R.string.people_review_title),
         remember(hasSome) { if (hasSome) list.pageScroll() else PageScroll { empty.value } },
         onBack = nav::back,
+        actions = { LeftOutFilter(libraries) },
     ) { covered ->
         Box(Modifier.fillMaxSize()) {
             Refreshing(

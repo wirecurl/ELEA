@@ -13,6 +13,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -74,6 +75,7 @@ import elea.android.ui.photos.MemoryPage
 import elea.android.ui.photos.PhotosTab
 import elea.android.ui.photos.StoreTrouble
 import elea.android.ui.photos.rememberPhotos
+import elea.android.ui.photos.rememberShownLibraries
 import elea.android.ui.places.PlacePage
 import elea.android.ui.places.PlacesPage
 import elea.android.ui.search.SearchTab
@@ -206,6 +208,10 @@ private fun SignedInApp(
 
     // Here, so that they stay in memory while another tab is open.
     val photos = rememberPhotos(library, TimelineView.LIBRARY, remembers = true)
+    val shown = rememberShownLibraries(library)
+    // Read here and not in the effect, which would not run again for it.
+    val scope = shown.scope
+    SideEffect { photos.scope = scope }
     LaunchedEffect(nav, photos, openings) {
         // There is nothing to open a page above before the first one is there.
         controller.currentBackStackEntryFlow.first()
@@ -242,7 +248,7 @@ private fun SignedInApp(
             LocalReminders provides app.reminders,
         ) {
             PageHost(controller, PhotosRoute, Tab.entries.map { it.route::class }) {
-                composable<PhotosRoute> { PhotosTab(photos, nav, onCover = { covered = it }) }
+                composable<PhotosRoute> { PhotosTab(photos, shown, nav, onCover = { covered = it }) }
                 composable<AlbumsRoute> { AlbumsPage(albums, nav) }
                 composable<AlbumRoute> { AlbumPage(albums, it.toRoute<AlbumRoute>().id, nav) }
                 composable<AlbumMembersRoute> { AlbumMembersPage(albums, it.toRoute<AlbumMembersRoute>().album, nav) }
@@ -268,11 +274,11 @@ private fun SignedInApp(
                 composable<TrashRoute> {
                     CollectionPage(library, TimelineView.TRASH, stringResource(R.string.trash), nav::back)
                 }
-                composable<PlacesRoute> { PlacesPage(library, nav) }
-                composable<PlaceRoute> { PlacePage(library, it.toRoute<PlaceRoute>(), nav::back) }
-                composable<PeopleRoute> { PeoplePage(library, nav) }
+                composable<PlacesRoute> { PlacesPage(library, shown, nav) }
+                composable<PlaceRoute> { PlacePage(library, shown, it.toRoute<PlaceRoute>(), nav::back) }
+                composable<PeopleRoute> { PeoplePage(library, shown, nav) }
                 composable<PersonRoute> { PersonPage(library, it.toRoute<PersonRoute>().id, nav::back) }
-                composable<PeopleReviewRoute> { ReviewPage(library, it.toRoute<PeopleReviewRoute>().scope, nav) }
+                composable<PeopleReviewRoute> { ReviewPage(library, shown, nav) }
                 composable<MemoryRoute> { MemoryPage(library, it.toRoute<MemoryRoute>(), nav::back) }
                 composable<SharedLibraryRoute> { SharedLibraryPage(library, nav) }
                 composable<ContributionRulesRoute> { ContributionRulesPage(library, nav) }

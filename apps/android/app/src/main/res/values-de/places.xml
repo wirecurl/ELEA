@@ -14,7 +14,6 @@
     <string name="places_map_names_licence">Lizenz der Namen: CC BY 4.0</string>
     <string name="places_map_offline">Offline, Teile der Karte können fehlen</string>
     <string name="places_map_unavailable">Der Server bekommt die Karte gerade nicht</string>
-    <string name="scope_all">Alle</string>
     <string name="place_empty_title">Nichts von diesem Ort</string>
     <string name="place_empty_text">In dieser Mediathek gibt es keine Fotos oder Videos von hier.</string>
 </resources>

@@ -26,6 +26,7 @@
         <item quantity="other">%1$s noch nicht auf diesem Telefon</item>
     </plurals>
 
+    <string name="scope_all">Alle</string>
     <string name="scope_personal">Persönlich</string>
     <string name="scope_shared">Geteilt</string>
     <string name="search_kind_image">Fotos</string>

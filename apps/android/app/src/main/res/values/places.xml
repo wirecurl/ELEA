@@ -14,7 +14,6 @@
     <string name="places_map_names_licence">Licence of the names: CC BY 4.0</string>
     <string name="places_map_offline">Offline, parts of the map may be missing</string>
     <string name="places_map_unavailable">The server cannot get the map right now</string>
-    <string name="scope_all">All</string>
     <string name="place_empty_title">Nothing from this place</string>
     <string name="place_empty_text">There are no photos or videos from here in this library.</string>
 </resources>

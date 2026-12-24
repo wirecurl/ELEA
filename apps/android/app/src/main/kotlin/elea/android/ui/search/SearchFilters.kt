@@ -19,6 +19,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDateRangePickerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -60,7 +61,11 @@ internal fun SearchFilters(
     onChange: (SearchQuery) -> Unit,
 ) {
     val labels = rememberLabels()
-    val shared by library.hasSharedLibrary.collectAsStateWithLifecycle(false)
+    val shared by library.hasSharedLibrary.collectAsStateWithLifecycle(null)
+    // Somebody who left the shared library could not take back what they chose of it.
+    LaunchedEffect(shared, query) {
+        if (shared == false && query.scope != Scope.ALL) onChange(query.copy(scope = Scope.ALL, subject = Subject.ANY))
+    }
     val summaries by remember(library, query.scope) { library.places(query.scope) }.collectAsStateWithLifecycle(null)
     var asks by rememberSaveable { mutableStateOf<Asks?>(null) }
     val people by remember(library, query.scope) { library.people(query.scope) }.collectAsStateWithLifecycle(null)
@@ -72,16 +77,6 @@ internal fun SearchFilters(
         Arrangement.spacedBy(8.dp),
         Alignment.CenterVertically,
     ) {
-        if (shared || query.scope != Scope.ALL) {
-            // Places and people differ between the libraries, so chosen ones do not carry over.
-            Toggles(
-                listOf(
-                    Choice(Scope.PERSONAL, stringResource(R.string.scope_personal)) to R.drawable.lucide_user,
-                    Choice(Scope.SHARED, stringResource(R.string.scope_shared)) to R.drawable.lucide_users,
-                ),
-                query.scope,
-            ) { onChange(query.copy(scope = it ?: Scope.ALL, subject = Subject.ANY)) }
-        }
         Toggles(
             listOf(
                 Choice(Kind.IMAGE, stringResource(R.string.search_kind_image)) to R.drawable.lucide_image,
@@ -115,9 +110,19 @@ internal fun SearchFilters(
         ) {
             asks = Asks.DATES
         }
-        if (query != SearchQuery(query.text, query.scope)) {
+        if (shared == true) {
+            // Places and people differ between the libraries, so chosen ones do not carry over.
+            Toggles(
+                listOf(
+                    Choice(Scope.PERSONAL, stringResource(R.string.scope_personal)) to R.drawable.lucide_user,
+                    Choice(Scope.SHARED, stringResource(R.string.scope_shared)) to R.drawable.lucide_users,
+                ),
+                query.scope,
+            ) { onChange(query.copy(scope = it ?: Scope.ALL, subject = Subject.ANY)) }
+        }
+        if (query != SearchQuery(query.text)) {
             IconAction(R.drawable.lucide_x, stringResource(R.string.search_clear_filters)) {
-                onChange(SearchQuery(query.text, query.scope))
+                onChange(SearchQuery(query.text))
             }
         }
     }
@@ -129,7 +134,7 @@ internal fun SearchFilters(
                     read.all,
                     // One who is gone could not be taken out.
                     chosen.map { it.person.id },
-                    marksShared = shared && query.scope == Scope.ALL,
+                    marksShared = shared == true && query.scope == Scope.ALL,
                     labels,
                     onChoose = { onChange(query.copy(subject = query.subject.copy(people = it))) },
                     onDismiss = { asks = null },
