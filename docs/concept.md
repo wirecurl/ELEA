@@ -874,8 +874,9 @@ the personal or the shared library and, if they like, to which albums, also a ne
   viewer and the slideshow. A smart album has no moment of adding, so it takes the arrival in the library. A link shows
   the oldest first.
 - **The list of albums** goes by when they were created, by name or by the newest photo, in the sidebar as well.
-- Each is a view of one browser or phone, for every album of its own, and changes nothing for others. The Android app has
-  the orders of an album; its photos and its list of albums go by the first one named here.
+- Each is a view of one browser, computer or phone, for every album of its own, and changes nothing for others. The
+  desktop app and the Android app have the orders of an album; their photos go by when they were taken, the list of
+  albums on Android by when they were created and on the desktop by the newest photo.
 
 ### Slideshow
 

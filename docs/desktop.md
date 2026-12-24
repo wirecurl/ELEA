@@ -78,7 +78,8 @@ and album entries, as `GET /api/sync` delivers them (see [Concept](concept.md#sy
 - **Events.** `GET /api/events` is followed while the account is signed in; each `change` event starts a sync, and
   one asked for while a sync runs runs after it. The stream is opened again whenever it ends, after 2, 4, 8 … up to
   300 seconds while it keeps failing. A `401` ends it and signs the account out.
-- Albums count only what the store shows, so their counts, covers and dates are computed locally.
+- Albums count only what the store shows, so their counts, covers and dates are computed locally. Each has an order of
+  its own on this computer, by the rule of the [concept](concept.md#order).
 - **Stacks** show once, as their key photo or else the earliest photo shown, by the rule of the
   [concept](concept.md#pairs-and-stacks); a part a queued move takes to the other library shows as a stack there.
   Places, memories, favourites, videos, search and the archive do the same with what they show of a stack; albums and

@@ -151,6 +151,17 @@ pub struct Moved {
     pub reversible: bool,
 }
 
+/// The order an album is shown in on this computer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AlbumOrder {
+    /// By when they were taken, the earliest first.
+    Oldest,
+    /// The latest first.
+    Newest,
+    /// What was added to the album last comes first.
+    Added,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AlbumSummary {
     pub id: String,

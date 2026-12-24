@@ -17,6 +17,7 @@ use crate::model::{
     PlaceSummary, Scope, SharedLibrary, Whereabouts, flags,
 };
 
+mod albums;
 mod captures;
 mod edits;
 mod memories;
@@ -28,6 +29,7 @@ pub use edits::{EditStatus, EditSummary};
 pub(crate) use edits::{MadeEdit, PhotoSource, show_edit};
 pub(crate) use people::FacePicture;
 
+use albums::ADDED_LAST_FIRST;
 use stacks::STACK_COLUMNS;
 
 /// What [`asset_row`] reads of asset `a`.
@@ -406,6 +408,13 @@ const MIGRATIONS: &[&str] = &[
         position INTEGER PRIMARY KEY,
         preset TEXT NOT NULL
     ) STRICT;
+",
+    r"
+    -- The order the user chose for an album on this computer: oldest, newest or added.
+    CREATE TABLE album_orders (
+        album_id TEXT PRIMARY KEY,
+        shown_by TEXT NOT NULL
+    ) STRICT, WITHOUT ROWID;
 ",
 ];
 
@@ -789,15 +798,16 @@ impl Store {
         connection.execute_batch(
             "UPDATE first_key SET key = max(key, (SELECT IFNULL(MAX(key), 0) + 1 FROM assets));
              DELETE FROM changes; DELETE FROM search_results; DELETE FROM memory_assets; DELETE FROM memories;
-             DELETE FROM members; DELETE FROM faces; DELETE FROM dismissed_faces; DELETE FROM people; DELETE FROM albums; DELETE FROM assets;
-             DELETE FROM presets; DELETE FROM resources; DELETE FROM stacks; DELETE FROM libraries; DELETE FROM users;
+             DELETE FROM members; DELETE FROM faces; DELETE FROM dismissed_faces; DELETE FROM people;
+             DELETE FROM albums; DELETE FROM album_orders; DELETE FROM assets; DELETE FROM presets;
+             DELETE FROM resources; DELETE FROM stacks; DELETE FROM libraries; DELETE FROM users;
              DELETE FROM resync_seen; UPDATE sync_state SET cursor = NULL, resyncing = 0;",
         )?;
         Ok(())
     }
 
     /// The assets of a scope in display order, newest first, from the libraries the filter lets through. Albums show
-    /// all their assets. Where the library shows stacks, each comes once.
+    /// all their assets, in an order of their own. Where the library shows stacks, each comes once.
     pub fn timeline(&self, scope: &Scope, filter: LibraryFilter, now: i64) -> Result<Vec<AssetRow>> {
         if let Some(condition) = stacks::condition(scope, LibraryFilter::clause_once, filter, now) {
             return self.view(scope, &condition);
@@ -810,7 +820,8 @@ impl Store {
             Scope::Album(id) => (
                 format!(
                     "SELECT {COLUMNS} FROM assets a JOIN members m ON m.asset_id = a.id
-                     WHERE m.collection = ?1 AND m.is_shown = 1 AND a.is_trashed = 0 {BY_TIME}"
+                     WHERE m.collection = ?1 AND m.is_shown = 1 AND a.is_trashed = 0 {}",
+                    self.album_order(id)?.clause()
                 ),
                 Some(Collection::Album(id).key()),
             ),
@@ -930,15 +941,15 @@ impl Store {
         let connection = lock(&self.reader);
         // Albums summarized here are counted from their members that are not in the trash, with the one added last
         // as the cover.
-        let mut statement = connection.prepare_cached(
+        let mut statement = connection.prepare_cached(&format!(
             "WITH summaries AS (
                 SELECT al.id, al.name, al.asset_count AS count, al.cover_id, al.start_at, al.end_at, al.shared
                 FROM albums al WHERE al.summarized_here = 0
                 UNION ALL
                 SELECT al.id, al.name, COUNT(a.key), (
-                    SELECT m2.asset_id FROM members m2 JOIN assets a2 ON a2.id = m2.asset_id AND a2.is_trashed = 0
-                    WHERE m2.collection = 'album:' || al.id AND m2.is_shown = 1
-                    ORDER BY m2.added_at DESC, a2.key DESC LIMIT 1),
+                    SELECT m.asset_id FROM members m JOIN assets a ON a.id = m.asset_id AND a.is_trashed = 0
+                    WHERE m.collection = 'album:' || al.id AND m.is_shown = 1
+                    {ADDED_LAST_FIRST} LIMIT 1),
                     MIN(a.taken_at), MAX(a.taken_at), al.shared
                 FROM albums al
                 LEFT JOIN members m ON m.collection = 'album:' || al.id AND m.is_shown = 1
@@ -947,7 +958,7 @@ impl Store {
              SELECT s.id, s.name, s.count, a.key, s.start_at, s.end_at, s.shared
              FROM summaries s LEFT JOIN assets a ON a.id = s.cover_id
              ORDER BY s.end_at IS NULL, s.end_at DESC, s.name COLLATE NOCASE",
-        )?;
+        ))?;
         let rows = statement.query_map([], |row| {
             Ok(AlbumSummary {
                 id: row.get(0)?,
@@ -2258,11 +2269,11 @@ mod tests {
         }
         let store = Store::open(&path).expect("migrate");
         let album = Scope::Album("trip".to_owned());
-        assert_eq!(ids(&store, &album), ["sent", "had", "added", "back"]);
+        assert_eq!(ids(&store, &album), ["back", "added", "had", "sent"]);
         while let Some((id, _)) = store.next_change().expect("next") {
             store.reject(id).expect("reject");
         }
-        assert_eq!(ids(&store, &album), ["sent", "had", "removed", "back"], "the server had these");
+        assert_eq!(ids(&store, &album), ["back", "removed", "had", "sent"], "the server had these");
     }
 
     #[test]

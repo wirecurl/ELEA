@@ -148,6 +148,12 @@ mod ffi {
         Notice,
     }
 
+    enum AlbumOrder {
+        Oldest,
+        Newest,
+        Added,
+    }
+
     /// `cover` is -1 when the cover is not in the library; `start` and `end` are meaningful only
     /// when `dated`.
     struct AlbumSummary {
@@ -987,6 +993,8 @@ mod ffi {
         /// The codecs the app's player decodes, comma-separated: `h264`, `hevc`, `vp9`, `av1`, `aac`, `mp3`, `opus`.
         fn set_video_codecs(self: &Library, codecs: &str);
         fn albums(self: &Library) -> Result<Vec<AlbumSummary>>;
+        fn album_order(self: &Library, id: &str) -> Result<AlbumOrder>;
+        fn set_album_order(self: &Library, id: &str, order: AlbumOrder) -> Outcome;
         fn people(self: &Library) -> Result<Vec<PersonSummary>>;
         /// Those of every library, whichever the timelines show.
         fn all_people(self: &Library) -> Result<Vec<PersonSummary>>;
@@ -1446,6 +1454,25 @@ impl Library {
                 shared: album.shared,
             })
             .collect())
+    }
+
+    fn album_order(&self, id: &str) -> elea_library::Result<ffi::AlbumOrder> {
+        Ok(match self.0.album_order(id)? {
+            elea_library::AlbumOrder::Oldest => ffi::AlbumOrder::Oldest,
+            elea_library::AlbumOrder::Newest => ffi::AlbumOrder::Newest,
+            elea_library::AlbumOrder::Added => ffi::AlbumOrder::Added,
+        })
+    }
+
+    fn set_album_order(&self, id: &str, order: ffi::AlbumOrder) -> ffi::Outcome {
+        outcome(self.0.set_album_order(
+            id,
+            match order {
+                ffi::AlbumOrder::Newest => elea_library::AlbumOrder::Newest,
+                ffi::AlbumOrder::Added => elea_library::AlbumOrder::Added,
+                _ => elea_library::AlbumOrder::Oldest,
+            },
+        ))
     }
 
     fn people(&self) -> elea_library::Result<Vec<ffi::PersonSummary>> {

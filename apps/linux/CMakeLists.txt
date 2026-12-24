@@ -145,6 +145,7 @@ qt_add_qml_module(eleaui
         qml/PageScrollBar.qml
         qml/IconButton.qml
         qml/AlbumMenu.qml
+        qml/AlbumOrderButton.qml
         qml/AppMenu.qml
         qml/AppMenuItem.qml
         qml/AppMenuSeparator.qml

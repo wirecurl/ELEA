@@ -150,6 +150,10 @@ public:
     enum class LibraryFilter { All, Personal, Shared };
     Q_ENUM(LibraryFilter)
 
+    // How an album shows its photos: by when they were taken, or by what was added last.
+    enum class AlbumOrder { Oldest, Newest, Added };
+    Q_ENUM(AlbumOrder)
+
     enum class MemoryKind { OnThisDay, Birthday, Other };
     Q_ENUM(MemoryKind)
 
@@ -246,6 +250,8 @@ public:
     Q_INVOKABLE void emptyTrash();
     Q_INVOKABLE void addToAlbum(const QString &albumId, const QList<qint64> &keys);
     Q_INVOKABLE void removeFromAlbum(const QString &albumId, const QList<qint64> &keys);
+    // On this computer alone; for the albums of an Elea account.
+    Q_INVOKABLE void setAlbumOrder(const QString &albumId, PhotoLibrary::AlbumOrder order);
     Q_INVOKABLE void setDescription(qint64 key, const QString &description);
     // Clockwise by quarters. {count, undo}: how many photos show differently now, and what undoEdits() takes, empty when
     // there is nothing to undo; undefined when it failed.

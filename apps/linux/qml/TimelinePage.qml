@@ -1035,6 +1035,17 @@ LibraryPage {
                 fill: Theme.control
                 onClicked: root.showWholeTrash()
             }
+            AlbumOrderButton {
+                objectName: "orderButton"
+                visible: root.inAlbum && Library.backend === Library.Backend.Elea && !picked.active
+                order: libraryAssets.albumOrder
+                onChosen: order => {
+                    Library.setAlbumOrder(root.scopeId, order)
+                    // Read before the change is told, which would keep the photo at the top in view.
+                    libraryAssets.reload()
+                    timelineView.scrollToIndex(0, root.headingTitleHeight)
+                }
+            }
             IconButton {
                 objectName: "pageSlideshowButton"
                 height: 36

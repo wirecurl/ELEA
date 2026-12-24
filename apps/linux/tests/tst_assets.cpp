@@ -179,6 +179,24 @@ private slots:
         assets.setScope(Assets::Scope::Notice);
         QVERIFY(assets.chronological());
     }
+
+    void anAlbumIsChronologicalUnlessItGoesByWhatWasAdded()
+    {
+        Assets assets;
+        assets.setScope(Assets::Scope::Album);
+        QVERIFY(assets.chronological());
+        QSignalSpy changed(&assets, &Assets::orderChanged);
+        assets.setAlbumOrder(PhotoLibrary::AlbumOrder::Added);
+        QCOMPARE(changed.count(), 1);
+        QVERIFY(!assets.chronological());
+        assets.setAlbumOrder(PhotoLibrary::AlbumOrder::Added);
+        QCOMPARE(changed.count(), 1);
+        assets.setAlbumOrder(PhotoLibrary::AlbumOrder::Newest);
+        QVERIFY(assets.chronological());
+        assets.setAlbumOrder(PhotoLibrary::AlbumOrder::Added);
+        assets.setScope(Assets::Scope::Library);
+        QVERIFY(assets.chronological());
+    }
 };
 
 QTEST_GUILESS_MAIN(TestAssets)

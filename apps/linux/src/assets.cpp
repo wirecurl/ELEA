@@ -44,6 +44,19 @@ elea::bridge::ImageSize bridgeSize(ThumbnailSize size)
     return elea::bridge::ImageSize::Regular;
 }
 
+PhotoLibrary::AlbumOrder toAlbumOrder(elea::bridge::AlbumOrder order)
+{
+    switch (order) {
+    case elea::bridge::AlbumOrder::Newest:
+        return PhotoLibrary::AlbumOrder::Newest;
+    case elea::bridge::AlbumOrder::Added:
+        return PhotoLibrary::AlbumOrder::Added;
+    case elea::bridge::AlbumOrder::Oldest:
+        break;
+    }
+    return PhotoLibrary::AlbumOrder::Oldest;
+}
+
 } // namespace
 
 Assets::Assets(QObject *parent)
@@ -123,6 +136,7 @@ void Assets::setScopeId(const QString &id)
 void Assets::changeScope()
 {
     emit scopeChanged();
+    emit orderChanged();
     load();
 }
 
@@ -146,7 +160,22 @@ int Assets::videoCount() const
 
 bool Assets::chronological() const
 {
+    if (m_scope == Scope::Album)
+        return m_albumOrder != PhotoLibrary::AlbumOrder::Added;
     return m_scope != Scope::RecentlyAdded && m_scope != Scope::Memory && m_scope != Scope::Search;
+}
+
+PhotoLibrary::AlbumOrder Assets::albumOrder() const
+{
+    return m_albumOrder;
+}
+
+void Assets::setAlbumOrder(PhotoLibrary::AlbumOrder order)
+{
+    if (m_albumOrder == order)
+        return;
+    m_albumOrder = order;
+    emit orderChanged();
 }
 
 elea::bridge::Stack Assets::stackOf(qint64 key) const
@@ -190,6 +219,8 @@ void Assets::reload()
         return;
     }
     try {
+        if (m_scope == Scope::Album)
+            setAlbumOrder(toAlbumOrder(m_library->bridge().album_order(scope.id)));
         setRows(m_library->bridge().timeline(scope));
     } catch (const rust::Error &) {
         setRows({});

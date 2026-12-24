@@ -47,11 +47,11 @@ pub use elea_immich::{AssetDetails, Location};
 pub use elea_protocol::{Adjustments, EditStyle, FacePlace, PlaceNames, PresetNote, PresetNoteKind};
 pub use error::{Error, ErrorKind, Result};
 pub use model::{
-    Account, AlbumSummary, Alert, AlertSubject, AlikePeople, AssetOrigin, AssetRow, CaptureTimes, CityNames, Corrected,
-    Correction, Details, Face, FaceChoice, FacePerson, FaceSuggestion, FoundPlace, Household, ImageSize, Invitation,
-    LibraryFilter, Member, MemoryKind, MemorySummary, Moment, Moved, Notice, Notices, PeopleStatus, PeopleSuggestions,
-    Person, PersonSummary, PhotoFaces, PlaceSummary, Queue, Rendition, Scope, ServerKind, SharedLibrary, SharingRule,
-    Shortage, StackMember, SuggestedFaces, Whereabouts, Whose, flags,
+    Account, AlbumOrder, AlbumSummary, Alert, AlertSubject, AlikePeople, AssetOrigin, AssetRow, CaptureTimes,
+    CityNames, Corrected, Correction, Details, Face, FaceChoice, FacePerson, FaceSuggestion, FoundPlace, Household,
+    ImageSize, Invitation, LibraryFilter, Member, MemoryKind, MemorySummary, Moment, Moved, Notice, Notices,
+    PeopleStatus, PeopleSuggestions, Person, PersonSummary, PhotoFaces, PlaceSummary, Queue, Rendition, Scope,
+    ServerKind, SharedLibrary, SharingRule, Shortage, StackMember, SuggestedFaces, Whereabouts, Whose, flags,
 };
 
 pub use people::PeopleUndo;
@@ -613,6 +613,22 @@ impl Library {
 
     pub fn albums(&self) -> Result<Vec<AlbumSummary>> {
         self.inner.store.albums()
+    }
+
+    pub fn album_order(&self, id: &str) -> Result<AlbumOrder> {
+        self.inner.store.album_order(id)
+    }
+
+    /// Has this computer show an album of an Elea account in another order, which is no change to the album. Those of
+    /// Immich stay in the order it shows them in.
+    pub fn set_album_order(&self, id: &str, order: AlbumOrder) -> Result<()> {
+        let session = self.session().ok_or(Error::SignedOut)?;
+        if session.file.kind != ServerKind::Elea {
+            return Err(Error::Unsupported);
+        }
+        session.stay.keep(|| self.inner.store.set_album_order(id, order)).ok_or(Error::SignedOut)??;
+        self.inner.events.send(Event::Changed);
+        Ok(())
     }
 
     /// The people of the libraries [`Library::set_library_filter`] chose, favourites first, then those with a name.

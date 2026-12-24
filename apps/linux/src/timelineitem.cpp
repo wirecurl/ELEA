@@ -856,7 +856,8 @@ QVariantList TimelineItem::yearMarks()
     m_yearMarks.clear();
     const int count = m_assets ? m_assets->count() : 0;
     const qreal range = maxScroll();
-    if (count == 0 || range <= 0)
+    // In any other order a year comes up again and again.
+    if (count == 0 || range <= 0 || !m_assets->chronological())
         return m_yearMarks;
     const auto grid = gridFor(m_level);
     const qreal header = sectionsAt(m_level) == Sections::None ? 0 : m_headerHeight;

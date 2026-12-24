@@ -705,6 +705,14 @@ void PhotoLibrary::removeFromAlbum(const QString &albumId, const QList<qint64> &
     report(m_bridge->remove_from_album(toRust(albumId.toUtf8()), toRust(toKeys(keys))));
 }
 
+void PhotoLibrary::setAlbumOrder(const QString &albumId, AlbumOrder order)
+{
+    using Order = elea::bridge::AlbumOrder;
+    report(m_bridge->set_album_order(toRust(albumId.toUtf8()), order == AlbumOrder::Oldest ? Order::Oldest
+                                         : order == AlbumOrder::Newest                     ? Order::Newest
+                                                                                           : Order::Added));
+}
+
 void PhotoLibrary::setDescription(qint64 key, const QString &description)
 {
     report(m_bridge->set_description(key, toRust(description.toUtf8())));

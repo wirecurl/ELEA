@@ -26,7 +26,9 @@ class Assets : public QObject
     Q_PROPERTY(int count READ count NOTIFY reset)
     Q_PROPERTY(int videoCount READ videoCount NOTIFY reset)
     // Whether assets are ordered by when they were taken; sections need that.
-    Q_PROPERTY(bool chronological READ chronological NOTIFY scopeChanged)
+    Q_PROPERTY(bool chronological READ chronological NOTIFY orderChanged)
+    // How the album of the scope is shown; of no meaning for another scope.
+    Q_PROPERTY(PhotoLibrary::AlbumOrder albumOrder READ albumOrder NOTIFY orderChanged)
 
 public:
     // Notice: what one of the user's notices names that is still in the trash.
@@ -49,9 +51,11 @@ public:
     int count() const;
     int videoCount() const;
     bool chronological() const;
+    PhotoLibrary::AlbumOrder albumOrder() const;
 
     // Replaces the assets; reload() calls it with what the store holds.
     void setRows(const rust::Vec<elea::bridge::AssetRow> &rows);
+    void setAlbumOrder(PhotoLibrary::AlbumOrder order);
 
     Q_INVOKABLE qint64 assetKey(int index) const;
     // Days and months since 1970 in the local time where the asset was taken.
@@ -106,6 +110,7 @@ public:
 signals:
     void libraryChanged();
     void scopeChanged();
+    void orderChanged();
     // The assets were replaced; indices from before no longer apply.
     void reset();
 
@@ -138,6 +143,7 @@ private:
     QPointer<PhotoLibrary> m_library;
     Scope m_scope = Scope::Library;
     QString m_scopeId;
+    PhotoLibrary::AlbumOrder m_albumOrder = PhotoLibrary::AlbumOrder::Oldest;
     std::vector<Asset> m_assets;
     int m_videoCount = 0;
     mutable QHash<qint64, QString> m_places;
