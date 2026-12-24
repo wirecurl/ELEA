@@ -25,7 +25,7 @@
     <string name="look_strength">Strength</string>
     <string name="look_fit">Fit to this photo</string>
     <string name="look_fitted">Fitted to this photo</string>
-    <string name="look_unfitted">The look’s values, unchanged</string>
+    <string name="look_unfitted">Not fitted to this photo</string>
     <string name="look_fitting">Fitting “%1$s” to this photo</string>
     <string name="look_gone">The preset “%1$s” of this photo has been changed or deleted since.</string>
     <string name="preset_save_title">Save as preset</string>
