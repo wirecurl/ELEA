@@ -14,14 +14,17 @@ AppMenu {
     signal chosen(bool shared)
 
     title: qsTr("Move to Library")
+    iconName: "people"
     onAboutToShow: where = Library.whereabouts(keys())
 
     AppMenuItem {
+        iconName: "people"
         text: qsTr("Shared Library")
         enabled: root.where.personal
         onTriggered: root.chosen(true)
     }
     AppMenuItem {
+        iconName: "person"
         text: qsTr("Personal Library")
         enabled: root.where.shared && !root.where.others
         onTriggered: root.chosen(false)

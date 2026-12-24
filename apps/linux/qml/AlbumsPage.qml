@@ -41,10 +41,12 @@ CollectionPage {
             y: newButton.height + 6
 
             AppMenuItem {
+                iconName: "plus"
                 text: qsTr("New album…")
                 onTriggered: albumActions.askName()
             }
             AppMenuItem {
+                iconName: "zap"
                 text: qsTr("New smart album…")
                 onTriggered: albumActions.askSmart()
             }

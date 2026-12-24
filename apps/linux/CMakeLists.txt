@@ -215,6 +215,7 @@ qt_add_qml_module(eleaui
         icons/reset.svg icons/select.svg icons/sort.svg icons/zap.svg icons/copy.svg icons/eye.svg icons/pencil.svg
         icons/bookmark-plus.svg icons/crop.svg icons/sun.svg icons/swatches.svg icons/wand.svg
         icons/turn-left.svg icons/turn-right.svg icons/undo.svg icons/upright.svg icons/warning.svg
+        icons/eye-off.svg icons/leave.svg icons/merge.svg icons/open.svg icons/person.svg
         fonts/FiraSans-Regular.ttf fonts/FiraSans-Italic.ttf fonts/FiraSans-Medium.ttf fonts/FiraSans-SemiBold.ttf
         fonts/FiraSans-Bold.ttf fonts/FiraSans-ExtraBold.ttf fonts/OFL.txt
 )

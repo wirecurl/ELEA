@@ -208,6 +208,7 @@ FocusScope {
 
                 AppMenuItem {
                     objectName: "showHistory"
+                    iconName: "history"
                     text: root.historyShown ? qsTr("Hide the history") : qsTr("Show the history")
                     hint: historyKey.nativeText
                     onTriggered: root.historyShown = !root.historyShown
@@ -216,6 +217,7 @@ FocusScope {
                 AppMenuItem {
                     objectName: "reset"
                     enabled: !draft.plain
+                    iconName: "reset"
                     text: qsTr("Back to the original")
                     onTriggered: draft.reset()
                 }

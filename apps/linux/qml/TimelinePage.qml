@@ -1035,12 +1035,13 @@ LibraryPage {
                     id: viewerMenu
                     objectName: "viewerMenu"
                     // For the longest row in German with its key.
-                    width: 312
+                    width: 342
                     x: viewerMoreButton.width - width
                     y: viewerMoreButton.height + 6
 
                     AppMenuItem {
                         objectName: "viewerSlideshowItem"
+                        iconName: "slideshow"
                         text: qsTr("Slideshow")
                         hint: slideshowKey.nativeText
                         onTriggered: root.showSlides()
@@ -1067,6 +1068,7 @@ LibraryPage {
                         objectName: "exportItem"
                         visible: viewer.savable
                         enabled: exporter.status !== Exporter.Status.Exporting
+                        iconName: "export"
                         text: qsTr("Export Original…")
                         hint: exportKey.nativeText
                         onTriggered: root.exportOriginal()
@@ -1488,7 +1490,7 @@ LibraryPage {
         id: photoMenu
         objectName: "photoMenu"
         // For the longest row in German with its key.
-        width: 284
+        width: 314
         // Untyped for the same reason as target().
         property var target: ({ keys: [], picked: false })
         property int index: -1
@@ -1537,12 +1539,14 @@ LibraryPage {
         }
         AppMenuItem {
             visible: photoMenu.single
+            iconName: "open"
             text: qsTr("Open")
             hint: openKey.nativeText
             onTriggered: viewer.show(photoMenu.index)
         }
         AppMenuItem {
             objectName: "slideshowItem"
+            iconName: "slideshow"
             text: qsTr("Slideshow")
             hint: slideshowKey.nativeText
             onTriggered: root.showSlides(photoMenu.target)
@@ -1554,6 +1558,7 @@ LibraryPage {
             // Where something else takes its place in the bar, it is part of the rest.
             visible: !root.inTrash && photoMenu.owned && (!photoMenu.rest || root.takesOut || root.person !== null)
             enabled: root.canChange
+            iconName: "heart"
             text: photoMenu.favorite ? qsTr("Unfavorite") : qsTr("Favorite")
             hint: favoriteKey.nativeText
             onTriggered: root.toggleFavorite(photoMenu.target)
@@ -1568,6 +1573,7 @@ LibraryPage {
         AppMenuItem {
             visible: root.takesOut && !photoMenu.rest && (photoMenu.single ? libraryAssets.isRemovable(photoMenu.index) : picked.allRemovable)
             enabled: root.canChange
+            iconName: "minus"
             text: qsTr("Remove from Album")
             onTriggered: root.removeFromAlbum(photoMenu.target)
         }
@@ -1575,27 +1581,32 @@ LibraryPage {
             objectName: "coverItem"
             visible: root.ofAlbum && root.album?.own === true && photoMenu.single
             enabled: root.canChange
+            iconName: "photos"
             text: photoMenu.isCover ? qsTr("Choose album cover automatically") : qsTr("Use as album cover")
             onTriggered: root.setCover(photoMenu.isCover ? -1 : photoMenu.target.keys[0])
         }
         AppMenuItem {
             visible: root.person !== null && !photoMenu.rest
+            iconName: "close"
             text: photoMenu.notThem
             onTriggered: root.rejectPerson(photoMenu.target)
         }
         AppMenuItem {
             visible: root.person !== null
+            iconName: "person-add"
             text: qsTr("Somebody else…")
             onTriggered: root.askWhoElse(photoMenu.target)
         }
         AppMenuItem {
             visible: !root.inTrash && photoMenu.owned
             enabled: root.canChange
+            iconName: "archive"
             text: root.inArchive ? qsTr("Unarchive") : qsTr("Archive")
             onTriggered: root.toggleArchived(photoMenu.target)
         }
         AppMenuItem {
             visible: root.canEdit && photoMenu.owned && photoMenu.single && !photoMenu.video
+            iconName: "edit"
             text: qsTr("Edit…")
             hint: editKey.nativeText
             onTriggered: root.edit(photoMenu.target)
@@ -1610,22 +1621,26 @@ LibraryPage {
         AppMenuItem {
             objectName: "lookItem"
             visible: root.canEdit && photoMenu.partlyOwned && !(photoMenu.single && photoMenu.video)
+            iconName: "swatches"
             text: qsTr("Lay a look over it…")
             onTriggered: root.askLook(photoMenu.target)
         }
         AppMenuItem {
             visible: root.canEdit && photoMenu.owned && photoMenu.single && photoMenu.edited
+            iconName: "reset"
             text: qsTr("Back to the original")
             onTriggered: root.resetEdit(photoMenu.target)
         }
         AppMenuItem {
             visible: root.canCorrect && photoMenu.owned
+            iconName: "clock"
             text: qsTr("Adjust date and time…")
             hint: timeKey.nativeText
             onTriggered: root.correctTime(photoMenu.target)
         }
         AppMenuItem {
             visible: root.canCorrect && photoMenu.owned
+            iconName: "pin"
             text: qsTr("Adjust location…")
             hint: locationKey.nativeText
             onTriggered: root.correctLocation(photoMenu.target)
@@ -1639,6 +1654,7 @@ LibraryPage {
         AppMenuItem {
             visible: photoMenu.single && libraryAssets.isSavable(photoMenu.index)
             enabled: exporter.status !== Exporter.Status.Exporting
+            iconName: "export"
             text: qsTr("Export Original…")
             onTriggered: root.exportOriginal(photoMenu.target.keys[0])
         }
@@ -1648,12 +1664,14 @@ LibraryPage {
         AppMenuItem {
             visible: root.inTrash && !photoMenu.rest
             enabled: root.canChange
+            iconName: "undo"
             text: qsTr("Restore")
             onTriggered: root.restore(photoMenu.target)
         }
         AppMenuItem {
             visible: photoMenu.owned && !photoMenu.rest
             enabled: root.canChange
+            iconName: "trash"
             text: root.inTrash ? qsTr("Delete Permanently…") : qsTr("Delete…")
             hint: deleteKey.nativeText
             onTriggered: root.remove(photoMenu.target)
@@ -1661,16 +1679,19 @@ LibraryPage {
         AppMenuSeparator {}
         AppMenuItem {
             visible: photoMenu.single
+            iconName: "select"
             text: qsTr("Select")
             onTriggered: picked.toggle(photoMenu.index)
         }
         AppMenuItem {
+            iconName: "check"
             text: qsTr("Select All")
             hint: selectAllKey.nativeText
             onTriggered: picked.selectAll()
         }
         AppMenuItem {
             visible: picked.count > 0
+            iconName: "close"
             text: qsTr("Deselect All")
             hint: deselectAllKey.nativeText
             onTriggered: picked.clear()

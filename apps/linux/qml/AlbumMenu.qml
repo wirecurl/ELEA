@@ -22,9 +22,11 @@ AppMenu {
     }
 
     title: qsTr("Add to Album")
+    iconName: "album"
 
     AppMenuItem {
         visible: root.creates
+        iconName: "plus"
         text: qsTr("New album…")
         onTriggered: root.nameDialog.open()
     }
@@ -37,6 +39,7 @@ AppMenu {
         delegate: AppMenuItem {
             id: album
             required property var modelData
+            iconName: "album"
             text: album.modelData.name
             onTriggered: root.chosen(album.modelData.id)
         }

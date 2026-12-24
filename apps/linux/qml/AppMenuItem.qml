@@ -2,11 +2,12 @@ import QtQuick
 import QtQuick.Controls.Basic
 import Elea
 
-// A row of an AppMenu, with the keys that do the same at its right end, or a check mark when it is checkable. A
-// hidden row takes no room.
+// A row of an AppMenu, with an icon before its words where the others have one too, and the keys that do the same at its
+// right end, or a check mark when it is checkable. A hidden row takes no room.
 MenuItem {
     id: root
 
+    property string iconName
     property string hint
     readonly property string trailing: checkable ? (checked ? "✓" : "") : hint
 
@@ -20,12 +21,21 @@ MenuItem {
     font.weight: Font.Medium
 
     contentItem: Item {
-        implicitWidth: label.implicitWidth + (root.trailing !== "" ? hintLabel.implicitWidth + 24 : 0) + (root.subMenu !== null ? pointer.implicitWidth + 24 : 0)
+        implicitWidth: label.anchors.leftMargin + label.implicitWidth + (root.trailing !== "" ? hintLabel.implicitWidth + 24 : 0) + (root.subMenu !== null ? pointer.implicitWidth + 24 : 0)
         implicitHeight: label.implicitHeight
 
+        Image {
+            id: picture
+            anchors.verticalCenter: parent.verticalCenter
+            visible: root.iconName !== ""
+            source: visible ? Theme.icon(root.iconName) : ""
+            sourceSize: Qt.size(18, 18)
+            opacity: root.enabled ? 1 : 0.35
+        }
         Label {
             id: label
             anchors.left: parent.left
+            anchors.leftMargin: picture.visible ? 30 : 0
             anchors.right: hintLabel.left
             anchors.rightMargin: hintLabel.text !== "" ? 24 : 0
             anchors.verticalCenter: parent.verticalCenter
