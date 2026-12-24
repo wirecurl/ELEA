@@ -137,7 +137,7 @@ fn eligible(x: &str, view: &impl View) -> String {
     format!(
         "{x}.library_id IN (:personal, :shared) AND {x}.primary_resource_id IS NOT NULL \
          AND {x}.trashed_at IS NULL AND {x_view} \
-         AND NOT ({x}.library_id IS :personal AND EXISTS (\
+         AND NOT (:shared IS NOT NULL AND {x}.library_id IS :personal AND EXISTS (\
            SELECT 1 FROM resources p CROSS JOIN resources r ON r.blob_sha256 = p.blob_sha256 \
            CROSS JOIN assets s ON s.id = r.asset_id \
            WHERE p.id = {x}.primary_resource_id AND s.library_id IS :shared AND s.primary_resource_id IS NOT NULL \
