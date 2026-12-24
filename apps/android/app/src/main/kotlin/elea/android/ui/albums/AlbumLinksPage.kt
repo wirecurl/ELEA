@@ -82,7 +82,7 @@ fun AlbumLinksPage(
             nav::back,
         ) {
             Text(
-                stringResource(R.string.links_text),
+                "${stringResource(R.string.links_text)} ${stringResource(R.string.links_edited)}",
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 style = MaterialTheme.typography.bodyLarge,
             )

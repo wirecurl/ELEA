@@ -30,6 +30,7 @@
     <string name="done">Done</string>
     <string name="links_title">Links to “%1$s”</string>
     <string name="links_text">People with a link see this album without an account: its photos and videos and when they were taken, as the album changes. Nothing else from your library.</string>
+    <string name="links_edited">Edited photos show as edited. Their originals can’t be reached through a link.</string>
     <string name="links_empty">No links yet.</string>
     <string name="links_album_unknown">The server doesn’t have this album yet, or no longer has it.</string>
     <plurals name="album_links">

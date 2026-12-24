@@ -30,6 +30,7 @@
     <string name="done">Fertig</string>
     <string name="links_title">Links zu „%1$s“</string>
     <string name="links_text">Wer einen Link hat, sieht dieses Album ohne Konto: seine Fotos und Videos und wann sie aufgenommen wurden, auch wenn sich das Album ändert. Sonst nichts aus deiner Mediathek.</string>
+    <string name="links_edited">Bearbeitete Fotos erscheinen bearbeitet. Ihre Originale sind über einen Link nicht zu erreichen.</string>
     <string name="links_empty">Noch keine Links.</string>
     <string name="links_album_unknown">Der Server hat dieses Album noch nicht oder nicht mehr.</string>
     <plurals name="album_links">
