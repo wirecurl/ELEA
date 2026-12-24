@@ -46,6 +46,19 @@ clients for desktop, web and phones. These rules apply to every change.
   shipped.
 - Add a dependency only when it clearly earns its place.
 
+## Buttons
+
+These rules hold for every interface.
+
+- **Navigation:** a floating pill of icons shows where one is (`TabBar` on Android), never underlined tabs.
+- **Actions** on what is shown are icons without a frame, at most four. Each has a name for screen readers, which
+  holding or hovering shows. The rest is behind ⋮ with icon and word, what destroys something last.
+- **The main step** of a page is its one filled button, with a word. Adding to a list begins with a plus at the top
+  right.
+- **Outlined chips** with a word only choose, they never do anything else. Information is text, not a button, though it
+  may lead on.
+- Deleting, revoking, dialogs and "Try again" keep their words.
+
 ## Web UI
 
 - Colours, radii, type and motion come from the design tokens, never one-off values.
