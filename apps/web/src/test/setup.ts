@@ -1,6 +1,6 @@
 import { cleanup, configure } from '@testing-library/react'
 import { toast } from 'sonner'
-import { afterEach, beforeEach, vi } from 'vitest'
+import { afterAll, afterEach, beforeEach, vi } from 'vitest'
 
 import { takeUnanswered } from './api'
 import { FakeEventSource } from './event-source'
@@ -23,6 +23,11 @@ afterEach(cleanup)
 
 // Toasts live in a module-level store; the next test's Toaster would show the last test's ones again.
 afterEach(() => toast.dismiss())
+
+// A toast that closes leaves 200 ms later, on a timer that nothing clears and that needs the window.
+afterAll(async () => {
+  if (toast.getHistory().length > 0) await new Promise((resolve) => setTimeout(resolve, 250))
+})
 
 // happy-dom has no EventSource; the signed-in app opens one for live updates.
 beforeEach(() => {
