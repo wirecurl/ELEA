@@ -17,6 +17,8 @@ pub enum Error {
     Keyring(String),
     #[error("the asset is not in the library")]
     UnknownAsset,
+    #[error("the asset is not in the album")]
+    NotInAlbum,
     #[error("some of the assets cannot be moved there")]
     Unmovable,
     #[error("the asset is in the trash")]
@@ -135,6 +137,8 @@ pub enum ErrorKind {
     AlbumEntryForbidden,
     /// The album fills itself.
     SmartAlbum,
+    /// What was to be the cover of an album is not in it any more.
+    NotInAlbum,
     /// The album does not allow downloads of what others added.
     DownloadsForbidden,
     /// A capture time is from 1800 to tomorrow.
@@ -200,6 +204,7 @@ impl Error {
                 Some(code::ALBUM_FORBIDDEN) => ErrorKind::AlbumForbidden,
                 Some(code::ALBUM_ENTRY_FORBIDDEN) => ErrorKind::AlbumEntryForbidden,
                 Some(code::SMART_ALBUM) => ErrorKind::SmartAlbum,
+                Some(code::ASSET_NOT_IN_ALBUM) => ErrorKind::NotInAlbum,
                 Some(code::DOWNLOADS_NOT_ALLOWED) => ErrorKind::DownloadsForbidden,
                 Some(code::INVALID_CAPTURE_TIME) => ErrorKind::ImplausibleTime,
                 Some(code::NO_CAPTURE_TIME) => ErrorKind::NoCaptureTime,
@@ -210,6 +215,7 @@ impl Error {
                 _ => ErrorKind::Other,
             },
             Self::Keyring(_) => ErrorKind::Keyring,
+            Self::NotInAlbum => ErrorKind::NotInAlbum,
             Self::Unmovable => ErrorKind::Unmovable,
             Self::Trashed => ErrorKind::AssetTrashed,
             Self::NotAPhoto => ErrorKind::NotAPhoto,
@@ -267,6 +273,7 @@ mod tests {
         );
         assert_eq!(Error::Keyring("locked".into()).kind(), ErrorKind::Keyring);
         assert_eq!(Error::SignedOut.kind(), ErrorKind::Other);
+        assert_eq!(Error::NotInAlbum.kind(), ErrorKind::NotInAlbum);
         assert_eq!(Error::Unmovable.kind(), ErrorKind::Unmovable);
         assert_eq!(Error::Trashed.kind(), ErrorKind::AssetTrashed);
         assert_eq!(Error::NotAPhoto.kind(), ErrorKind::NotAPhoto);
@@ -320,6 +327,7 @@ mod tests {
         assert_eq!(api(403, code::ALBUM_FORBIDDEN).kind(), ErrorKind::AlbumForbidden);
         assert_eq!(api(403, code::ALBUM_ENTRY_FORBIDDEN).kind(), ErrorKind::AlbumEntryForbidden);
         assert_eq!(api(409, code::SMART_ALBUM).kind(), ErrorKind::SmartAlbum);
+        assert_eq!(api(404, code::ASSET_NOT_IN_ALBUM).kind(), ErrorKind::NotInAlbum);
         assert_eq!(api(403, code::DOWNLOADS_NOT_ALLOWED).kind(), ErrorKind::DownloadsForbidden);
         assert_eq!(api(409, code::SEARCH_DISABLED).kind(), ErrorKind::SearchUnavailable);
         assert_eq!(api(409, code::SEARCH_NOT_READY).kind(), ErrorKind::SearchUnavailable);

@@ -128,6 +128,14 @@ impl Library {
         })
     }
 
+    /// Has an album of the user's shown by the asset with this key, or by the one the server picks. Elea only.
+    pub fn set_album_cover(&self, album: &str, key: Option<i64>) -> Result<()> {
+        self.queue_in_album(|kind| match kind {
+            ServerKind::Elea => self.inner.store.enqueue_cover(album, key),
+            ServerKind::Immich => Err(Error::Unsupported),
+        })
+    }
+
     fn queue_in_album<T>(&self, queue: impl FnOnce(ServerKind) -> Result<T>) -> Result<T> {
         let session = self.session().ok_or(Error::SignedOut)?;
         if session.file.read_only {

@@ -387,6 +387,7 @@ mod tests {
 
     use super::*;
     use crate::changes::{AlbumUndo, Change};
+    use crate::error::Error;
     use crate::model::{AlbumOrder, AlbumRole, AlbumSummary, AssetRow, LibraryFilter, Scope};
     use crate::store::mirror::tests::Household;
 
@@ -883,6 +884,46 @@ mod tests {
         let kept = album.list(&json!({ "coverAssetId": other, "coverChosen": true }));
         assert_eq!(kept, Kept { changed: true, removed: false });
         assert_eq!(album.summary().cover, Some(album.keys()[1]));
+    }
+
+    #[test]
+    fn a_chosen_cover_shows_at_once_and_goes_back_when_refused() {
+        let mut album = Shared::new();
+        let ((own, own_key), seen) = (album.add(1), Uuid::now_v7());
+        let synced = json!({ "id": album.id, "name": "Lake", "createdAt": "2026-12-01T10:00:00Z" });
+        album.home.sync(&json!({ "albums": [synced] }));
+        album.list(&json!({ "role": "owner", "coverAssetId": own, "coverInLibrary": true }));
+        album.read(&[album.own(own), album.seen(seen, Some(2))]);
+        album.queue(true, &[own]);
+        album.home.send();
+        let seen_key = album.keys()[1];
+        let cover = |album: &Shared| (album.summary().cover, album.summary().is_cover_chosen);
+        let choose = |album: &Shared, key| album.home.store.enqueue_cover(&album.id.to_string(), key);
+        assert_eq!(cover(&album), (Some(own_key), false));
+
+        // What another one shows there can stand for the album as well.
+        choose(&album, Some(seen_key)).expect("in the album");
+        assert_eq!(cover(&album), (Some(seen_key), true));
+        album.home.refuse();
+        assert_eq!(cover(&album), (Some(own_key), false));
+
+        choose(&album, Some(seen_key)).expect("in the album");
+        album.home.send();
+        assert_eq!(cover(&album), (Some(seen_key), true), "the list of albums does not tell of it yet");
+        choose(&album, Some(own_key)).expect("in the album");
+        assert_eq!(cover(&album), (Some(own_key), true));
+        choose(&album, None).expect("queued");
+        assert_eq!(cover(&album), (Some(own_key), false), "the server picks again");
+        album.home.refuse();
+        album.home.refuse();
+        assert_eq!(cover(&album), (Some(seen_key), true));
+
+        // Out of the album, it stands for it no longer.
+        album.change(false, &[seen_key]);
+        assert_eq!(cover(&album), (Some(own_key), false));
+        assert!(matches!(choose(&album, Some(seen_key)), Err(Error::NotInAlbum)));
+        let (_, elsewhere) = album.add(3);
+        assert!(matches!(choose(&album, Some(elsewhere)), Err(Error::NotInAlbum)));
     }
 
     #[test]

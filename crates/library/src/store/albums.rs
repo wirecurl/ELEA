@@ -3,13 +3,13 @@
 use std::cmp::Reverse;
 use std::collections::HashSet;
 
-use rusqlite::{Connection, OptionalExtension, params};
+use rusqlite::{Connection, OptionalExtension, Transaction, params};
 use uuid::Uuid;
 
 use super::entries::{BEYOND_SYNC, ENTRY_KEYS, NOT_SYNCED, SEEN_THROUGH, seen_columns, seen_key};
 use super::{COLUMNS, Store, asset_row, insert_change, lock};
-use crate::changes::AlbumUndo;
-use crate::error::Result;
+use crate::changes::{AlbumUndo, Change};
+use crate::error::{Error, Result};
 use crate::model::{AlbumOrder, AlbumRole, AlbumSummary, AssetRow, flags};
 
 /// The assets of the user's libraries in the album `?1` with when they were added: what the server told and queued
@@ -58,23 +58,10 @@ impl Store {
     pub fn enqueue_in_album(&self, album: &str, keys: &[i64], adds: bool, most: usize) -> Result<Vec<AlbumUndo>> {
         let mut connection = lock(&self.writer);
         let transaction = connection.transaction()?;
-        let shown: HashSet<String> = transaction
-            .prepare_cached(&format!(
-                "SELECT asset_id FROM ({}) UNION SELECT o.asset_id FROM online_entries o WHERE {SEEN_THROUGH}",
-                members()
-            ))?
-            .query_map([album], |row| row.get(0))?
-            .collect::<rusqlite::Result<_>>()?;
+        let shown = ids_in(&transaction, album)?;
         let mut ids = Vec::new();
         for key in keys {
-            let id: Option<String> = transaction
-                .prepare_cached(
-                    "SELECT id FROM assets WHERE key = ?1
-                     UNION ALL SELECT asset_id FROM online_entries WHERE number = ?1 - ?2 AND album_id = ?3",
-                )?
-                .query_row(params![key, ENTRY_KEYS, album], |row| row.get(0))
-                .optional()?;
-            ids.extend(id.filter(|id| shown.contains(id) != adds));
+            ids.extend(id_of(&transaction, album, *key)?.filter(|id| shown.contains(id) != adds));
         }
         let mut undo = Vec::new();
         for part in ids.chunks(most) {
@@ -86,6 +73,44 @@ impl Store {
         undo.reverse();
         Ok(undo)
     }
+
+    /// Has an album shown by the asset with this key, or by the one the server picks, and queues that.
+    pub fn enqueue_cover(&self, album: &str, key: Option<i64>) -> Result<()> {
+        let mut connection = lock(&self.writer);
+        let transaction = connection.transaction()?;
+        let id = match key {
+            Some(key) => {
+                let shown = ids_in(&transaction, album)?;
+                Some(id_of(&transaction, album, key)?.filter(|id| shown.contains(id)).ok_or(Error::NotInAlbum)?)
+            }
+            None => None,
+        };
+        insert_change(&transaction, &Change::AlbumCover { album: album.to_owned(), id }, None)?;
+        transaction.commit()?;
+        Ok(())
+    }
+}
+
+/// Everything the album shows, by its id.
+fn ids_in(transaction: &Transaction<'_>, album: &str) -> rusqlite::Result<HashSet<String>> {
+    transaction
+        .prepare_cached(&format!(
+            "SELECT asset_id FROM ({}) UNION SELECT o.asset_id FROM online_entries o WHERE {SEEN_THROUGH}",
+            members()
+        ))?
+        .query_map([album], |row| row.get(0))?
+        .collect()
+}
+
+/// The id of what has this `key`, in the user's libraries or in the album alone.
+fn id_of(transaction: &Transaction<'_>, album: &str, key: i64) -> rusqlite::Result<Option<String>> {
+    transaction
+        .prepare_cached(
+            "SELECT id FROM assets WHERE key = ?1
+             UNION ALL SELECT asset_id FROM online_entries WHERE number = ?1 - ?2 AND album_id = ?3",
+        )?
+        .query_row(params![key, ENTRY_KEYS, album], |row| row.get(0))
+        .optional()
 }
 
 /// What the list of albums on the server says of one.
@@ -192,6 +217,7 @@ fn albums_of_immich(connection: &Connection) -> rusqlite::Result<Vec<AlbumSummar
                 name: row.get(1)?,
                 count: row.get(2)?,
                 cover: row.get(3)?,
+                is_cover_chosen: false,
                 start: row.get(4)?,
                 end: row.get(5)?,
                 shared: row.get(6)?,
@@ -236,7 +262,7 @@ fn summary(connection: &Connection, id: String, name: String, is_mirrored: bool)
             end: told.and_then(|told| told.newest_at),
         }
     };
-    let cover = cover(connection, &id, told.as_ref(), is_mirrored)?;
+    let (cover, is_cover_chosen) = cover(connection, &id, told.as_ref(), is_mirrored)?.unzip();
     let role = told.as_ref().map_or(AlbumRole::Owner, |told| told.role);
     let members = told.as_ref().map_or(0, |told| told.members);
     Ok(AlbumSummary {
@@ -244,6 +270,7 @@ fn summary(connection: &Connection, id: String, name: String, is_mirrored: bool)
         name,
         count: own.count + others.count,
         cover,
+        is_cover_chosen: is_cover_chosen.unwrap_or_default(),
         start: if is_read { own.start.into_iter().chain(others.start).min() } else { None },
         end: own.end.max(others.end),
         shared: role != AlbumRole::Owner || members > 0,
@@ -289,9 +316,33 @@ fn told(connection: &Connection, id: &str) -> rusqlite::Result<Option<Told>> {
         .optional()
 }
 
-/// The one its owner chose, else the one the server picked, else the one added last. The sync knows better than the list
-/// of albums what was added last of the user's own libraries, and what is on its way into the album came after either.
-fn cover(connection: &Connection, id: &str, told: Option<&Told>, is_mirrored: bool) -> rusqlite::Result<Option<i64>> {
+/// The one its owner chose, here or anywhere, else the one the server picked, else the one added last, and whether it was
+/// chosen. The sync knows better than the list of albums what was added last of the user's own libraries, and what is on
+/// its way into the album came after either.
+fn cover(
+    connection: &Connection,
+    id: &str,
+    told: Option<&Told>,
+    is_mirrored: bool,
+) -> rusqlite::Result<Option<(i64, bool)>> {
+    let queued: Option<Option<String>> = connection
+        .prepare_cached(
+            "SELECT change ->> '$.id' FROM changes
+             WHERE sent_epoch IS NULL AND change ->> '$.kind' = 'album_cover' AND change ->> '$.album' = ?1
+             ORDER BY id DESC LIMIT 1",
+        )?
+        .query_row([id], |row| row.get(0))
+        .optional()?;
+    let chosen = match (&queued, told) {
+        (Some(queued), _) => queued.as_deref(),
+        (None, Some(told)) => told.cover.as_deref().filter(|_| told.is_cover_chosen),
+        (None, None) => None,
+    };
+    if let Some(asset) = chosen
+        && let Some(key) = shown_key(connection, id, asset)?
+    {
+        return Ok(Some((key, true)));
+    }
     let last: Option<(i64, bool)> = connection
         .prepare_cached(&format!(
             "SELECT a.key, m.place IS NULL AND m.added_at IS NULL AND EXISTS (
@@ -303,20 +354,20 @@ fn cover(connection: &Connection, id: &str, told: Option<&Told>, is_mirrored: bo
         ))?
         .query_row([id], |row| Ok((row.get(0)?, row.get(1)?)))
         .optional()?;
-    let told_cover = match told {
-        Some(Told { cover: Some(asset), is_cover_in_library, is_cover_chosen, .. })
-            if *is_cover_chosen || !(*is_cover_in_library && is_mirrored) =>
+    // One that was chosen is above, or no longer the cover.
+    let picked = match told {
+        Some(Told { cover: Some(asset), is_cover_in_library, is_cover_chosen: false, .. })
+            if !(*is_cover_in_library && is_mirrored) =>
         {
-            shown_key(connection, id, asset)?.map(|key| (key, *is_cover_chosen))
+            shown_key(connection, id, asset)?
         }
         _ => None,
     };
-    Ok(match (told_cover, last) {
-        (Some((key, true)), _) => Some(key),
-        (Some(_), Some((waiting, true))) => Some(waiting),
-        (Some((key, false)), _) => Some(key),
-        (None, last) => last.map(|(key, _)| key),
-    })
+    let cover = match last {
+        Some((waiting, true)) => Some(waiting),
+        last => picked.or(last.map(|(key, _)| key)),
+    };
+    Ok(cover.map(|key| (key, false)))
 }
 
 /// The key of the asset `id` as `album` shows it. While the album is not read, the server knows best whether it does.

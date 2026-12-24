@@ -4,7 +4,7 @@ use std::path::PathBuf;
 use std::sync::mpsc::Receiver;
 use std::time::Duration;
 
-use elea_protocol::{AlbumMemberRole, AlbumSelection, Command};
+use elea_protocol::{AlbumAssets, AlbumMemberRole, AlbumSelection, Command};
 use serde_json::{Value, json};
 use uuid::Uuid;
 use wiremock::matchers::path;
@@ -237,6 +237,44 @@ fn an_album_that_is_gone_refuses_what_is_added() {
     assert!(matches!(failed, Event::ChangeFailed(ErrorKind::AlbumGone, _)), "{failed:?}");
     wait_until(&events, || listed(&library, album).is_none());
     assert_eq!(library.timeline(&Scope::Library).expect("timeline").len(), 1);
+}
+
+#[test]
+fn the_owner_chooses_the_cover_or_leaves_it_to_the_server() {
+    let server = TestServer::start();
+    let (anna, ben) = (server.admin().clone(), server.add_user("ben"));
+    let own = server.upload_taken(&anna, 1, "2024:05:01 12:00:00");
+    let theirs = server.upload_taken(&ben, 2, "2024:05:02 12:00:00");
+    let album = server.album(&anna, "Lake", &[own]);
+    server.share_album(&anna, album, &ben, AlbumMemberRole::Contributor);
+    server.put_into_album(&ben, album, &[theirs]);
+    let (library, events, directory, secrets) = signed_in(&server, &anna, 1);
+    let [first, second] = opened(&library, &events, album, 2)[..] else { panic!("two photos") };
+    let id = album.to_string();
+    let cover = |library: &Library| listed(library, album).map(|album| (album.cover, album.is_cover_chosen));
+    wait_until(&events, || cover(&library) == Some((Some(second.key), false)));
+
+    library.set_album_cover(&id, Some(first.key)).expect("queued");
+    assert_eq!(cover(&library), Some((Some(first.key), true)));
+    wait_until(&events, || library.queue().expect("queue").pending == 0);
+    quit(library, &events);
+
+    // As the server tells it, also after a new start.
+    let (library, events) = open(&paths(&directory), &secrets);
+    library.refresh();
+    wait_for(&events, |event| matches!(event, Event::RefreshFinished));
+    assert_eq!(cover(&library), Some((Some(first.key), true)));
+    library.set_album_cover(&id, None).expect("queued");
+    wait_until(&events, || library.queue().expect("queue").pending == 0);
+    library.refresh();
+    wait_until(&events, || cover(&library) == Some((Some(second.key), false)));
+
+    // Taken out elsewhere in the meantime.
+    let entries = AlbumAssets { album_id: album, asset_ids: vec![theirs] };
+    assert_eq!(server.command(&ben, Command::RemoveFromAlbum(entries)), 200);
+    library.set_album_cover(&id, Some(second.key)).expect("queued");
+    let failed = wait_for(&events, |event| matches!(event, Event::ChangeFailed(..)));
+    assert!(matches!(failed, Event::ChangeFailed(ErrorKind::NotInAlbum, _)), "{failed:?}");
 }
 
 #[test]

@@ -188,6 +188,8 @@ pub struct AlbumSummary {
     pub count: u32,
     /// Key of the cover asset, when it can be shown.
     pub cover: Option<i64>,
+    /// Somebody chose the cover, not the server.
+    pub is_cover_chosen: bool,
     /// Seconds since 1970 of the oldest and the newest asset.
     pub start: Option<i64>,
     pub end: Option<i64>,

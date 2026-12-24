@@ -75,6 +75,7 @@ pub(crate) mod code {
     pub const ALBUM_ENTRY_FORBIDDEN: &str = "album_entry_forbidden";
     pub const ALBUM_CHANGE_NOT_FOUND: &str = "album_change_not_found";
     pub const SMART_ALBUM: &str = "smart_album";
+    pub const ASSET_NOT_IN_ALBUM: &str = "asset_not_in_album";
     pub const DOWNLOADS_NOT_ALLOWED: &str = "downloads_not_allowed";
     pub const SEARCH_DISABLED: &str = "search_disabled";
     pub const SEARCH_NOT_READY: &str = "search_not_ready";

@@ -190,6 +190,12 @@ LibraryPage {
         root.finish(target)
     }
 
+    // By the server again when the key is negative.
+    function setCover(key: real) {
+        if (Library.setAlbumCover(root.scopeId, key))
+            root.told(key < 0 ? qsTr("The album cover is chosen automatically") : qsTr("Album cover changed"), "")
+    }
+
     function move(shared: bool, target = root.target()) {
         Library.moveToLibrary(root.whole(target).keys, shared)
         root.finish(target)
@@ -1474,6 +1480,8 @@ LibraryPage {
         readonly property bool favorite: root.allFavorite(target.keys)
         // As TimelinePage.ownsTarget.
         readonly property bool owned: !root.inAlbum || !(single ? libraryAssets.isAlbumOnly(index) : picked.anyAlbumOnly)
+        // The photo somebody chose to stand for the album.
+        readonly property bool isCover: root.album?.coverChosen === true && Number(target.keys[0]) === root.album.cover
         readonly property string notThem: (root.person?.name ?? "") !== "" ? qsTr("Not %1").arg(root.person.name)
                                                                            : qsTr("Not this person")
 
@@ -1528,6 +1536,13 @@ LibraryPage {
             enabled: root.canChange
             text: qsTr("Remove from Album")
             onTriggered: root.removeFromAlbum(photoMenu.target)
+        }
+        AppMenuItem {
+            objectName: "coverItem"
+            visible: root.ofAlbum && root.album?.own === true && photoMenu.single
+            enabled: root.canChange
+            text: photoMenu.isCover ? qsTr("Choose album cover automatically") : qsTr("Use as album cover")
+            onTriggered: root.setCover(photoMenu.isCover ? -1 : photoMenu.target.keys[0])
         }
         AppMenuItem {
             visible: root.person !== null

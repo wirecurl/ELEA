@@ -4,8 +4,8 @@
 use elea_editing::Settings;
 use elea_immich::{AssetChanges, Client, Visibility};
 use elea_protocol::{
-    AlbumAssets, AlbumChangeUndo, ArchiveChange, AssetMove, AssetSelection, CaptionChange, Command, CommandRequest,
-    FavouriteChange, LibraryKind, StackKeyChange,
+    AlbumAssets, AlbumChangeUndo, AlbumCover, ArchiveChange, AssetMove, AssetSelection, CaptionChange, Command,
+    CommandRequest, FavouriteChange, LibraryKind, StackKeyChange,
 };
 use rusqlite::types::{Assign, FromSql, FromSqlError, FromSqlResult, ValueRef};
 use rusqlite::{CachedStatement, OptionalExtension, ToSql, Transaction, params};
@@ -55,6 +55,11 @@ pub(crate) enum Change {
     },
     /// Takes back what the change sent as `command` did to an album: these assets came into it, or went.
     UndoInAlbum(AlbumUndo),
+    /// Has the album shown by this asset, or by the one the server picks.
+    AlbumCover {
+        album: String,
+        id: Option<String>,
+    },
     Describe {
         id: String,
         description: String,
@@ -310,9 +315,12 @@ impl Change {
             | Self::AddToAlbum { ids, .. }
             | Self::RemoveFromAlbum { ids, .. }
             | Self::Move { ids, .. } => ids.is_empty(),
-            Self::UndoInAlbum(_) | Self::Describe { .. } | Self::KeyPhoto { .. } | Self::People(_) | Self::Edit(_) => {
-                false
-            }
+            Self::UndoInAlbum(_)
+            | Self::AlbumCover { .. }
+            | Self::Describe { .. }
+            | Self::KeyPhoto { .. }
+            | Self::People(_)
+            | Self::Edit(_) => false,
         }
     }
 
@@ -336,9 +344,11 @@ impl Change {
             }
             Self::Move { ids, shared } => parts(ids, &|ids| Self::Move { ids, shared }),
             Self::People(change) => change.split(most).into_iter().map(Self::People).collect(),
-            single @ (Self::UndoInAlbum(_) | Self::Describe { .. } | Self::KeyPhoto { .. } | Self::Edit(_)) => {
-                vec![single]
-            }
+            single @ (Self::UndoInAlbum(_)
+            | Self::AlbumCover { .. }
+            | Self::Describe { .. }
+            | Self::KeyPhoto { .. }
+            | Self::Edit(_)) => vec![single],
         }
     }
 
@@ -364,6 +374,13 @@ impl Change {
                 asset_ids: assets(ids)?,
             }),
             Self::UndoInAlbum(undo) => Command::UndoAlbumChange(AlbumChangeUndo { command_id: undo.command }),
+            Self::AlbumCover { album, id } => Command::SetAlbumCover(AlbumCover {
+                album_id: Uuid::parse_str(album).ok()?,
+                asset_id: match id {
+                    Some(id) => Some(Uuid::parse_str(id).ok()?),
+                    None => None,
+                },
+            }),
             Self::Describe { id, description } => Command::SetCaption(CaptionChange {
                 asset_id: Uuid::parse_str(id).ok()?,
                 caption: Some(description.trim()).filter(|text| !text.is_empty()).map(str::to_owned),
@@ -403,9 +420,12 @@ impl Change {
                 client.update_assets(std::slice::from_ref(id), &changes).await
             }
             // Immich has one library per user, and neither its stacks nor its faces are synced. Nor are its edits.
-            Self::UndoInAlbum(_) | Self::Move { .. } | Self::KeyPhoto { .. } | Self::People(_) | Self::Edit(_) => {
-                return Err(Error::Unsupported);
-            }
+            Self::UndoInAlbum(_)
+            | Self::AlbumCover { .. }
+            | Self::Move { .. }
+            | Self::KeyPhoto { .. }
+            | Self::People(_)
+            | Self::Edit(_) => return Err(Error::Unsupported),
         };
         Ok(sent?)
     }
@@ -466,8 +486,9 @@ impl Change {
                 let sql = "UPDATE online_entries SET is_shown = 0 WHERE asset_id = ?1 AND album_id = ?2";
                 each(transaction, sql, ids, |run, id| run.execute([id, album]))?;
             }
-            // The description lives on the server; details show the pending one meanwhile.
-            Self::Describe { .. } => {}
+            // The description lives on the server; details show the pending one meanwhile, and albums the cover that is
+            // on its way.
+            Self::Describe { .. } | Self::AlbumCover { .. } => {}
             Self::Move { ids, shared } => {
                 let kind = if *shared { "shared" } else { "personal" };
                 let library: Option<String> = transaction
@@ -510,6 +531,17 @@ impl Change {
             // What only the album shows the user is among its entries alone.
             let sql = "UPDATE online_entries SET is_listed = 1 WHERE asset_id = ?1 AND album_id = ?2";
             return each(transaction, sql, &undo.ids, |run, id| run.execute([id, &undo.album]));
+        }
+        if let Self::AlbumCover { album, id } = self {
+            transaction
+                .prepare_cached(
+                    "UPDATE online_albums SET cover_asset_id = ?2, is_cover_chosen = ?2 IS NOT NULL,
+                        is_cover_in_library = EXISTS (SELECT 1 FROM assets WHERE id = ?2),
+                        cover_thumbhash = (SELECT thumbhash FROM online_entries WHERE album_id = ?1 AND asset_id = ?2)
+                     WHERE id = ?1",
+                )?
+                .execute(params![album, id])?;
+            return Ok(());
         }
         let (Self::AddToAlbum { album, ids } | Self::RemoveFromAlbum { album, ids }) = self else { return Ok(()) };
         let (collection, holds) = (Collection::Album(album).key(), matches!(self, Self::AddToAlbum { .. }));

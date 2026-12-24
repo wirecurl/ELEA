@@ -66,9 +66,10 @@ class PhotoLibrary : public QObject
     // Why the last refresh failed; None once one succeeds.
     Q_PROPERTY(Problem problem READ problem NOTIFY problemChanged)
     Q_PROPERTY(QString problemDetails READ problemDetails NOTIFY problemChanged)
-    // [{id, name, count, cover, start, end, about, takesPhotos, smart, viewer, read}], the most recent first; cover is
-    // -1 without one, start and end are dates or undefined. about is what aboutAlbum() says, and
-    // takesPhotos says whether the user may add any. What is in one that is not read is not known here.
+    // [{id, name, count, cover, coverChosen, start, end, about, takesPhotos, smart, own, viewer, read}], the most recent
+    // first; cover is -1 without one, start and end are dates or undefined. about is what aboutAlbum() says, own that
+    // the album is the user's, and takesPhotos that the user may add some. What is in one that is not read is not known
+    // here.
     Q_PROPERTY(QVariantList albums READ albums NOTIFY changed)
     // [{id, name, favorite, hidden, shared, count, cover, coverVersion}]; name is empty for people nobody named yet,
     // count 0 on Immich, cover the face to pass to faceSource(), empty without one, and coverVersion changes with its
@@ -147,6 +148,7 @@ public:
         AlbumForbidden,
         AlbumEntryForbidden,
         SmartAlbum,
+        NotInAlbum,
         DownloadsForbidden,
         Other
     };
@@ -266,6 +268,9 @@ public:
     Q_INVOKABLE void removeFromAlbum(const QString &albumId, const QList<qint64> &keys);
     // Takes back what filed() told about.
     Q_INVOKABLE void undoInAlbum(const QString &undo);
+    // Has an album of the user's shown by the asset, or by the one the server picks when the key is negative. Whether
+    // that could be queued; when not, changeFailed() says why. Elea only.
+    Q_INVOKABLE bool setAlbumCover(const QString &albumId, qint64 key);
     // On this computer alone; for the albums of an Elea account.
     Q_INVOKABLE void setAlbumOrder(const QString &albumId, PhotoLibrary::AlbumOrder order);
     Q_INVOKABLE void setDescription(qint64 key, const QString &description);

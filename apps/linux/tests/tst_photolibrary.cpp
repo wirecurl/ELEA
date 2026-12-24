@@ -85,7 +85,8 @@ private slots:
         library.addToAlbum(u"album"_s, {1});
         library.removeFromAlbum(u"album"_s, {1});
         library.undoInAlbum(u"[]"_s);
-        QCOMPARE(failed.count(), 3);
+        QVERIFY(!library.setAlbumCover(u"album"_s, 1));
+        QCOMPARE(failed.count(), 4);
         QCOMPARE(filed.count(), 0);
     }
 

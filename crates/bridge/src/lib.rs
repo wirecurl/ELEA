@@ -168,6 +168,8 @@ mod ffi {
         name: String,
         count: u32,
         cover: i64,
+        /// Somebody chose the cover, not the server.
+        cover_chosen: bool,
         has_start: bool,
         start: i64,
         has_end: bool,
@@ -868,6 +870,7 @@ mod ffi {
         AlbumForbidden,
         AlbumEntryForbidden,
         SmartAlbum,
+        NotInAlbum,
         DownloadsForbidden,
         Other,
     }
@@ -1305,6 +1308,9 @@ mod ffi {
         fn add_to_album(self: &Library, album_id: &str, keys: &[i64]) -> AlbumChanged;
         fn remove_from_album(self: &Library, album_id: &str, keys: &[i64]) -> AlbumChanged;
         fn undo_in_album(self: &Library, undo: &str) -> Outcome;
+        /// Has an album of the user's shown by the asset with this key, or by the one the server picks when it is
+        /// negative. Elea only.
+        fn set_album_cover(self: &Library, album_id: &str, key: i64) -> Outcome;
         fn set_description(self: &Library, key: i64, description: &str) -> Outcome;
         /// Shows the stack of the asset as this one, for everyone who sees the library.
         fn set_key_photo(self: &Library, key: i64) -> Outcome;
@@ -1524,6 +1530,7 @@ impl Library {
                 name: album.name,
                 count: album.count,
                 cover: album.cover.unwrap_or(-1),
+                cover_chosen: album.is_cover_chosen,
                 has_start: album.start.is_some(),
                 start: album.start.unwrap_or_default(),
                 has_end: album.end.is_some(),
@@ -2100,6 +2107,10 @@ impl Library {
 
     fn undo_in_album(&self, undo: &str) -> ffi::Outcome {
         outcome(self.0.undo_in_album(undo))
+    }
+
+    fn set_album_cover(&self, album_id: &str, key: i64) -> ffi::Outcome {
+        outcome(self.0.set_album_cover(album_id, Some(key).filter(|key| *key >= 0)))
     }
 
     fn set_description(&self, key: i64, description: &str) -> ffi::Outcome {
@@ -3153,6 +3164,7 @@ fn error_kind(kind: elea_library::ErrorKind) -> ffi::ErrorKind {
         elea_library::ErrorKind::AlbumForbidden => ffi::ErrorKind::AlbumForbidden,
         elea_library::ErrorKind::AlbumEntryForbidden => ffi::ErrorKind::AlbumEntryForbidden,
         elea_library::ErrorKind::SmartAlbum => ffi::ErrorKind::SmartAlbum,
+        elea_library::ErrorKind::NotInAlbum => ffi::ErrorKind::NotInAlbum,
         elea_library::ErrorKind::DownloadsForbidden => ffi::ErrorKind::DownloadsForbidden,
         elea_library::ErrorKind::Other => ffi::ErrorKind::Other,
     }

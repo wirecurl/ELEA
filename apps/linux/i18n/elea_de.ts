@@ -2601,6 +2601,10 @@
         <translation>Ein intelligentes Album füllt sich selbst; von Hand lässt sich nichts hinzufügen oder entfernen.</translation>
     </message>
     <message>
+        <source>This photo is not in the album any more.</source>
+        <translation>Dieses Foto ist nicht mehr im Album.</translation>
+    </message>
+    <message>
         <source>This album doesn’t allow downloads of what others added.</source>
         <translation>Dieses Album erlaubt keine Downloads von dem, was andere hinzugefügt haben.</translation>
     </message>
@@ -3292,6 +3296,14 @@
         <source>No capture time</source>
         <translation>Keine Aufnahmezeit</translation>
     </message>
+    <message>
+        <source>The album cover is chosen automatically</source>
+        <translation>Das Titelbild wird automatisch gewählt</translation>
+    </message>
+    <message>
+        <source>Album cover changed</source>
+        <translation>Titelbild des Albums geändert</translation>
+    </message>
     <message numerus="yes">
         <source>Turned %Ln photo(s).</source>
         <translation>
@@ -3660,6 +3672,14 @@
     <message>
         <source>Open</source>
         <translation>Öffnen</translation>
+    </message>
+    <message>
+        <source>Choose album cover automatically</source>
+        <translation>Titelbild automatisch wählen</translation>
+    </message>
+    <message>
+        <source>Use as album cover</source>
+        <translation>Als Titelbild des Albums verwenden</translation>
     </message>
     <message>
         <source>Edit…</source>

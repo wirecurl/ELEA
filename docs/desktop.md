@@ -230,6 +230,8 @@ with how many people they are shared, and that they are smart (see [Concept](con
   A photo that is in one of the user's libraries as well is an ordinary one.
 - **Undo** follows adding and taking out, for as long as the message shows. On Elea it names the commands, so what others
   added comes back as theirs; on Immich, which knows no undo, it is the opposite change.
+- **The cover** of the user's own albums is chosen from the menu of a photo, also one of somebody else, and left to the
+  server again there. It waits in the queue like other changes and shows meanwhile.
 - **Once sharing ends,** the entries and all pictures fetched for them are deleted as soon as the app hears of it, also
   while a picture is still on its way, and a viewer that shows one moves on or closes. Pictures of albums are in a
   directory of the cache apart from those of the libraries.
