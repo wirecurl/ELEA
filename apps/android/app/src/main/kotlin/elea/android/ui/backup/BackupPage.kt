@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -19,7 +18,6 @@ import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -120,13 +118,9 @@ private fun SharedWithoutBackup(
                     FilledTonalButton(backup::tryNow) { Text(stringResource(R.string.backup_try_now)) }
                 }
             }
-            if (status.failed > 0) {
-                OutlinedButton({ nav.open(BackupFailedRoute) }, Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
-                    Text(pluralStringResource(R.plurals.backup_failed_count, status.failed, status.failed))
-                }
-            }
         }
     }
+    if (status.failed > 0) Failed(status, nav)
     if (isLeft) {
         if (status.waiting == Waiting.LOCAL_NETWORK) LocalNetworkCard(backup, account)
         ConditionRows(backup, settings)
@@ -162,20 +156,7 @@ private fun Overview(
                 }
             }
             if (shown.failed > 0) {
-                item {
-                    RowGroup {
-                        GroupRow(
-                            pluralStringResource(R.plurals.backup_failed_count, shown.failed, shown.failed),
-                            icon = R.drawable.lucide_circle_exclamation_point,
-                            color =
-                                if (shown.failed > shown.deleted) {
-                                    MaterialTheme.colorScheme.error
-                                } else {
-                                    LocalContentColor.current
-                                },
-                        ) { nav.open(BackupFailedRoute) }
-                    }
-                }
+                item { Failed(shown, nav) }
             }
             item { SpaceCard(library) { nav.open(FreeSpaceRoute) } }
             item {
@@ -191,6 +172,19 @@ private fun Overview(
             item { ConditionRows(backup, settings) }
         }
     }
+}
+
+/** How many files did not make it, which leads to them. */
+@Composable
+private fun Failed(
+    status: BackupStatus,
+    nav: Nav,
+) = RowGroup {
+    GroupRow(
+        pluralStringResource(R.plurals.backup_failed_count, status.failed, status.failed),
+        icon = R.drawable.lucide_circle_exclamation_point,
+        color = if (status.failed > status.deleted) MaterialTheme.colorScheme.error else LocalContentColor.current,
+    ) { nav.open(BackupFailedRoute) }
 }
 
 @Composable
