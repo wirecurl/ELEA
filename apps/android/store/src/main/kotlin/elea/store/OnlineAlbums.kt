@@ -211,8 +211,23 @@ internal fun keepAlbums(
                 changed = changed(connection) || changed
             }
         }
+    val left = droppedWithTheLast(connection)
     if (changed) keepCovers(connection)
-    return Kept(changed, removed || (changed && droppedCovers(connection)))
+    return Kept(changed || left, removed || left || (changed && droppedCovers(connection)))
+}
+
+/** Forgets what others added to an album in which nobody is left who could have, so the sync brings all of it again. */
+private fun droppedWithTheLast(connection: SQLiteConnection): Boolean {
+    connection.run(
+        """
+        DELETE FROM online_entries
+        WHERE listed = 1 AND album_id IN (SELECT l.id FROM online_albums l WHERE NOT $BEYOND_SYNC)
+        """,
+    )
+    val dropped = changed(connection)
+    // Shared again, it has to be read anew.
+    connection.run("UPDATE online_albums AS l SET read_at = NULL WHERE read_at IS NOT NULL AND NOT $BEYOND_SYNC")
+    return dropped
 }
 
 /** Gives the covers a key that are seen through their album alone and that were not read with it. */

@@ -732,6 +732,28 @@ class OnlineAlbumsTest {
         }
 
     @Test
+    fun `what others added leaves the user's album with the last of them`() =
+        test { library ->
+            sync(assets = listOf(asset(1)), albums = listOf(album(9)), entries = listOf(entry(9, 1)))
+            albums(told(9, count = 2, role = "owner", members = 1))
+            entries(ownItem(1), seenItem(2, canRemove = true))
+            library.refresh()
+            library.open()
+            assertEquals(2, library.shown().size)
+
+            albums(told(9, count = 1, role = "owner", members = 0))
+            entries(ownItem(1))
+            library.refresh()
+            library.open()
+            assertEquals(1, library.album()?.count)
+            assertEquals(1, library.shown().size)
+
+            albums(told(9, count = 2, role = "owner", members = 1))
+            library.refresh()
+            assertEquals("somebody new has yet to be asked for", false, library.album()?.isRead)
+        }
+
+    @Test
     fun `saves the file of a photo where the album allows it`() =
         test { library ->
             albums(told(9, count = 1))
