@@ -38,6 +38,7 @@
     <string name="link_never_expires">Never expires</string>
     <string name="link_expires">Expires %1$s</string>
     <string name="link_expired">Expired %1$s</string>
+    <string name="link_expires_soon">Expires soon</string>
     <string name="link_has_password">Password</string>
     <string name="link_has_downloads">Downloads</string>
     <string name="link_revoke">Revoke</string>

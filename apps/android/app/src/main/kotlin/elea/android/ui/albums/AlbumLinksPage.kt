@@ -3,6 +3,7 @@ package elea.android.ui.albums
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -27,6 +28,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -50,6 +52,7 @@ import elea.core.problem
 import elea.store.AlbumLink
 import kotlinx.coroutines.launch
 import java.text.DateFormat
+import java.time.ZonedDateTime
 import java.util.Date
 
 /** The links that show an [album] to people without an account: lists and revokes them, and leads to a new one. */
@@ -140,17 +143,31 @@ private fun LinkRow(
 ) {
     val name = link.label ?: stringResource(R.string.link_unnamed, day(link.createdAt))
     val revoke = stringResource(R.string.link_revoke_label, name)
+    val state = remember(link) { link.stateAt(ZonedDateTime.now()) }
     ListItem(
         headlineContent = { Text(name, style = MaterialTheme.typography.titleMedium) },
         supportingContent = {
-            Text(
-                listOfNotNull(
-                    stringResource(R.string.link_created, day(link.createdAt)),
-                    expiry(link),
-                    stringResource(R.string.link_has_password).takeIf { link.hasPassword },
-                    stringResource(R.string.link_has_downloads).takeIf { link.allowDownloads },
-                ).joinToString(" · "),
-            )
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    listOfNotNull(
+                        stringResource(R.string.link_created, day(link.createdAt)),
+                        expiry(link, state).takeIf { state != LinkState.EXPIRED },
+                        stringResource(R.string.link_has_password).takeIf { link.hasPassword },
+                        stringResource(R.string.link_has_downloads).takeIf { link.allowDownloads },
+                    ).joinToString(" · "),
+                )
+                when (state) {
+                    LinkState.WORKS -> {}
+
+                    LinkState.SOON -> {
+                        Mark(stringResource(R.string.link_expires_soon), MaterialTheme.colorScheme.onSurface)
+                    }
+
+                    LinkState.EXPIRED -> {
+                        Mark(expiry(link, state), MaterialTheme.colorScheme.error)
+                    }
+                }
+            }
         },
         leadingContent = { EleaIcon(R.drawable.lucide_link, null) },
         trailingContent = {
@@ -162,10 +179,23 @@ private fun LinkRow(
     )
 }
 
+/** What the user should notice about when a link ends. */
 @Composable
-private fun expiry(link: AlbumLink): String {
+private fun Mark(
+    text: String,
+    color: Color,
+) = Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+    EleaIcon(R.drawable.lucide_clock_alert, null, size = 16.dp, tint = color)
+    Text(text, color = color)
+}
+
+@Composable
+private fun expiry(
+    link: AlbumLink,
+    state: LinkState,
+): String {
     val expiresAt = link.expiresAt ?: return stringResource(R.string.link_never_expires)
-    val text = if (expiresAt <= System.currentTimeMillis()) R.string.link_expired else R.string.link_expires
+    val text = if (state == LinkState.EXPIRED) R.string.link_expired else R.string.link_expires
     return stringResource(text, day(expiresAt))
 }
 

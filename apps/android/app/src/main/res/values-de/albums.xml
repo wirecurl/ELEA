@@ -38,6 +38,7 @@
     <string name="link_never_expires">Läuft nicht ab</string>
     <string name="link_expires">Läuft am %1$s ab</string>
     <string name="link_expired">Am %1$s abgelaufen</string>
+    <string name="link_expires_soon">Läuft bald ab</string>
     <string name="link_has_password">Passwort</string>
     <string name="link_has_downloads">Downloads</string>
     <string name="link_revoke">Widerrufen</string>

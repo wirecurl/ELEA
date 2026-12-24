@@ -18,6 +18,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import java.io.IOException
+import java.time.Instant
+import java.time.ZonedDateTime
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class LinkModelsTest {
@@ -34,6 +36,19 @@ class LinkModelsTest {
     private fun refusal(code: String) = ApiException.Refused(404, code, emptyList(), null, "")
 
     private val new = NewAlbumLink(null, null, null, false)
+
+    @Test
+    fun `a link ends soon in its last week, by the days where the user is`() {
+        val now = ZonedDateTime.parse("2026-03-22T23:30:00+01:00[Europe/Berlin]")
+
+        fun state(end: String?) = link("a").copy(expiresAt = end?.let { Instant.parse(it).toEpochMilli() }).stateAt(now)
+        assertEquals(LinkState.WORKS, state(null))
+        assertEquals(LinkState.EXPIRED, state("2026-03-22T22:30:00Z"))
+        assertEquals(LinkState.SOON, state("2026-03-22T22:30:01Z"))
+        // The clocks go forward on the last of the seven days.
+        assertEquals(LinkState.SOON, state("2026-03-29T21:59:59Z"))
+        assertEquals(LinkState.WORKS, state("2026-03-29T22:00:00Z"))
+    }
 
     @Test
     fun `keeps the links it has when the server cannot be asked again`() {
