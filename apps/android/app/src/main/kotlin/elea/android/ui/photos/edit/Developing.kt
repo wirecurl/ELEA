@@ -1,0 +1,58 @@
+package elea.android.ui.photos.edit
+
+import android.graphics.Bitmap
+import android.graphics.BlendMode
+import android.graphics.Canvas
+import android.graphics.ColorSpace
+import android.graphics.Paint
+import androidx.core.graphics.createBitmap
+import androidx.core.graphics.withClip
+import elea.engine.Development
+import elea.engine.LightMap
+import elea.engine.Rows
+import elea.engine.Space
+import java.nio.ByteBuffer
+import kotlin.math.min
+
+/** Rows drawn at a time. All pixels of a photo as an array would take much of the little memory an app gets for those. */
+private const val STRIP = 256
+
+internal val SRGB: ColorSpace = ColorSpace.get(ColorSpace.Named.SRGB)
+private val DISPLAY_P3 = ColorSpace.get(ColorSpace.Named.DISPLAY_P3)
+
+/** The space in which light and colour are drawn, which for a wide one is Display P3 as on the server. */
+internal fun ColorSpace?.toDraw(): ColorSpace = if (this?.isWideGamut == true) DISPLAY_P3 else SRGB
+
+/** Of a picture decoded into the space that [toDraw] says. */
+internal val Bitmap.space: Space get() = if (colorSpace == DISPLAY_P3) Space.DISPLAY_P3 else Space.SRGB
+
+private val copying = Paint().apply { blendMode = BlendMode.SRC }
+
+/** Calls [work] with the pixels of a strip after the other, in one array for all of them. */
+private inline fun Bitmap.strips(work: (Bitmap, ByteArray, Rows) -> Unit) {
+    val strip = createBitmap(width, min(STRIP, height), colorSpace = colorSpace ?: SRGB)
+    val pixels = ByteArray(strip.byteCount)
+    val canvas = Canvas(strip)
+    for (first in 0 until height step STRIP) {
+        canvas.drawBitmap(this, 0f, -first.toFloat(), copying)
+        strip.copyPixelsToBuffer(ByteBuffer.wrap(pixels))
+        work(strip, pixels, Rows(first, min(STRIP, height - first), width, height))
+    }
+    strip.recycle()
+}
+
+/** What is where in this photo, which is in the memory of the app. */
+internal fun Bitmap.lightMap(): LightMap =
+    LightMap(width, height, space).also { map -> strips { _, pixels, rows -> map.add(pixels, rows) } }
+
+/** Gives this photo, which can be changed and is in the memory of the app, other light and colour. */
+internal fun Bitmap.develop(development: Development) {
+    val canvas = Canvas(this)
+    strips { strip, pixels, rows ->
+        development.draw(pixels, rows)
+        strip.copyPixelsFromBuffer(ByteBuffer.wrap(pixels))
+        canvas.withClip(0, rows.first, width, rows.first + rows.count) {
+            drawBitmap(strip, 0f, rows.first.toFloat(), copying)
+        }
+    }
+}

@@ -4,7 +4,6 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapShader
 import android.graphics.Canvas
-import android.graphics.ColorSpace
 import android.graphics.ImageDecoder
 import android.graphics.Matrix
 import android.graphics.Paint
@@ -16,14 +15,12 @@ import elea.android.ui.photos.decoding
 import elea.android.ui.photos.unlessUnreadable
 import elea.core.PhotoEdit
 import elea.core.PhotoSize
-import elea.engine.Engine
-import elea.engine.Space
+import elea.engine.Development
 import elea.store.EditPainter
 import elea.store.PhoneFile
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
 import java.io.File
-import java.nio.ByteBuffer
 import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.min
@@ -32,11 +29,8 @@ import kotlin.math.sqrt
 
 private const val QUALITY = 90
 
-/** Four are drawn at once, each with copies of its pixels in the memory of the app. */
-private const val LIT_PIXELS = 8_000_000
-
-private val SRGB = ColorSpace.get(ColorSpace.Named.SRGB)
-private val DISPLAY_P3 = ColorSpace.get(ColorSpace.Named.DISPLAY_P3)
+/** The most pixels to decode, 50 MB, however little is cut out of them: four photos are drawn at once. */
+private const val PIXELS = 12_600_000
 
 /** Draws edits with Android's own means, from pictures that need not be larger than what comes of them. */
 internal class BitmapPainter(
@@ -82,31 +76,25 @@ internal class BitmapPainter(
     ): Bitmap =
         ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
             val picture = edit.sizeOf(PhotoSize(info.size.width, info.size.height))
-            val sample = max(max(picture.width, picture.height) / side, 1)
+            val sample = max(picture.width, picture.height) / side
+            decoder.setTargetSampleSize(max(sample, sampleWithin(PIXELS, info.size)))
             if (isLit) {
-                decoder.setTargetSampleSize(max(sample, sampleWithin(LIT_PIXELS, info.size)))
                 decoder.setTargetColorSpace(info.colorSpace.toDraw())
                 decoder.isMutableRequired = true
-            } else {
-                decoder.setTargetSampleSize(sample)
             }
             // A canvas of the phone's memory cannot draw what lies in that of the graphics chip.
             decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
         }
 
-    /** All of a photo, which even light goes by, in the light and colour of an edit. */
+    /** The whole photo, which even light goes by, in the light and colour of an edit; as it is if they are unknown. */
     private fun lit(
         decoded: Bitmap,
         light: String,
     ): Bitmap {
         val isPlain = decoded.config == Bitmap.Config.ARGB_8888
         val photo = if (isPlain) decoded else decoded.copy(Bitmap.Config.ARGB_8888, true)
-        val pixels = ByteArray(photo.byteCount)
-        photo.copyPixelsToBuffer(ByteBuffer.wrap(pixels))
-        val space = if (photo.colorSpace == DISPLAY_P3) Space.DISPLAY_P3 else Space.SRGB
-        if (Engine.develop(pixels, photo.width, photo.height, space, light)) {
-            photo.copyPixelsFromBuffer(ByteBuffer.wrap(pixels))
-        }
+        val map = if (Development.evensLight(light)) photo.lightMap() else null
+        map.use { Development.of(light, photo.space, it)?.use(photo::develop) }
         return photo
     }
 
@@ -139,9 +127,6 @@ private fun sampleWithin(
     pixels: Int,
     size: Size,
 ): Int = ceil(sqrt(size.width.toDouble() * size.height / pixels)).toInt()
-
-/** The space in which light and colour are drawn, which for a wide one is Display P3 as on the server. */
-private fun ColorSpace?.toDraw() = if (this?.isWideGamut == true) DISPLAY_P3 else SRGB
 
 /** The matrix that [PhotoEdit.matrix] describes. */
 internal fun DoubleArray.toMatrix(): Matrix {

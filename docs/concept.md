@@ -1026,9 +1026,9 @@ of the crop as a slider and moves the crop with actions.
   edit takes away, and so do adding and moving frames of faces.
 - **Light and colour** set elsewhere stay when a photo is turned, cropped or straightened here, down to settings the app
   does not know. A new crop is cut from the server's picture, which has them, if that shows all of it; else the phone
-  gives them to the photo itself, at no more than 8 megapixels. It has no table of an imported look: such a photo is
-  drawn without light and colour until the server has drawn it, and says so. The editor does not show them yet, and says
-  that too.
+  gives them to the photo itself, which it reads at no more than 12.6 megapixels. It has no table of an imported look:
+  such a photo is drawn without light and colour until the server has drawn it, and says so. The editor does not show
+  them yet, and says that too.
 - **Other settings of a newer version** stay too. Turning keeps them, as the server adds the turn to what it has. The
   editor does not open such a photo, since it could not show what it saves; it says so and offers the way back to the
   original.

@@ -1,13 +1,20 @@
 //! Drawing an edit here, by the definition of [`PhotoEdit`], for the time until the server has drawn it.
 
 use std::borrow::Cow;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
+use std::thread::{available_parallelism, scope};
 
 use elea_color::{Cube, Develop, EvenLight, LightMap, Lut, Space, Survey};
 use elea_protocol::{Adjustments, PhotoEdit};
 use image::{Rgba, RgbaImage, imageops};
 
 use crate::raster::{Image, SizeMismatch, raster};
+
+/// How many rows are drawn at a time, few enough to stay in the cache.
+const ROWS: usize = 16;
+/// The most cores that draw one picture, and the bytes below which one is done sooner by itself.
+const THREADS: usize = 4;
+const SHARED: usize = 1 << 18;
 
 /// Turns a picture clockwise by quarters.
 pub fn turned(picture: Image, quarters: u8) -> Result<Image, SizeMismatch> {
@@ -51,8 +58,13 @@ pub fn lut(adjustments: &Adjustments, look: Option<Arc<Cube>>, space: Space, siz
 #[must_use]
 pub fn light_map(picture: &Image, space: Space) -> LightMap {
     let mut survey = Survey::new((picture.width, picture.height), space);
-    survey.add_8(&colors(picture));
+    self::survey(&mut survey, &picture.pixels);
     survey.map()
+}
+
+/// Adds the next pixels of a photo, RGBA, to what is known of it.
+pub fn survey(survey: &mut Survey, pixels: &[u8]) {
+    survey.add_8(&colors(pixels));
 }
 
 /// Changes light and colour, which `lut` is the table of in the same `space`. With even light the picture has to show the
@@ -64,20 +76,53 @@ pub fn develop<'a>(
     lut: &Lut,
     map: impl FnOnce(&Image) -> Cow<'a, LightMap>,
 ) {
-    let mut colors = colors(picture);
-    if adjustments.even_light == 0.0 {
-        lut.apply_8(&mut colors);
-    } else {
-        let (map, full) = (map(picture), (picture.width, picture.height));
-        EvenLight::new(adjustments, space, lut, &map, full).apply_8(&mut colors, 0);
-    }
-    for (pixel, color) in picture.pixels.as_chunks_mut::<4>().0.iter_mut().zip(colors.as_chunks::<3>().0) {
-        pixel[..3].copy_from_slice(color);
-    }
+    let map = (adjustments.even_light != 0.0).then(|| map(picture));
+    let full = (picture.width, picture.height);
+    develop_rows(&mut picture.pixels, 0, full, adjustments, space, lut, map.as_deref());
 }
 
-fn colors(picture: &Image) -> Vec<u8> {
-    picture.pixels.as_chunks::<4>().0.iter().flat_map(|[r, g, b, _]| [*r, *g, *b]).collect()
+/// As [`develop`], for some rows of a photo that is `full` pixels across and down, of which `row` is the first. Without
+/// the `map` its light is not evened out.
+pub fn develop_rows(
+    pixels: &mut [u8],
+    row: usize,
+    full: (u32, u32),
+    adjustments: &Adjustments,
+    space: Space,
+    lut: &Lut,
+    map: Option<&LightMap>,
+) {
+    let even = map.map(|map| EvenLight::new(adjustments, space, lut, map, full));
+    let draw = |index: usize, part: &mut [u8]| {
+        let mut colors = colors(part);
+        match &even {
+            Some(even) => even.apply_8(&mut colors, (row + index * ROWS) * full.0 as usize),
+            None => lut.apply_8(&mut colors),
+        }
+        for (pixel, color) in part.as_chunks_mut::<4>().0.iter_mut().zip(colors.as_chunks::<3>().0) {
+            pixel[..3].copy_from_slice(color);
+        }
+    };
+    let threads = if pixels.len() < SHARED { 1 } else { available_parallelism().map_or(1, usize::from).min(THREADS) };
+    // Some cores of a phone are much faster than others, so each takes the next part when it is done with one.
+    let parts = Mutex::new(pixels.chunks_mut((full.0 as usize * 4 * ROWS).max(1)).enumerate());
+    let work = || {
+        loop {
+            let next = parts.lock().unwrap_or_else(PoisonError::into_inner).next();
+            let Some((index, part)) = next else { break };
+            draw(index, part);
+        }
+    };
+    scope(|scope| {
+        for _ in 1..threads {
+            scope.spawn(work);
+        }
+        work();
+    });
+}
+
+fn colors(pixels: &[u8]) -> Vec<u8> {
+    pixels.as_chunks::<4>().0.iter().flat_map(|[r, g, b, _]| [*r, *g, *b]).collect()
 }
 
 /// For [`develop`], of a photo that is drawn once.
@@ -226,6 +271,36 @@ mod tests {
             });
             assert_ne!(srgb[..3], p3[..3]);
             assert!(srgb[4..].iter().zip(&p3[4..]).all(|(one, other)| one.abs_diff(*other) < 2), "{srgb:?} {p3:?}");
+        }
+    }
+
+    #[test]
+    fn a_photo_is_the_same_whole_and_in_parts() {
+        const SPACE: Space = Space::Srgb;
+        let (width, height) = (400, 300);
+        let pixel =
+            |at: u32| [at % 251, at / width % 199, at * 7 % 241].map(|channel| u8::try_from(channel).expect("small"));
+        let pixels = (0..width * height).flat_map(|at| pixel(at).into_iter().chain([255])).collect();
+        let photo = Image { width, height, pixels };
+        let map = light_map(&photo, SPACE);
+        for even_light in [0.0, 70.0] {
+            let settings = Adjustments { even_light, exposure: 0.4, saturation: 30.0, ..Adjustments::default() };
+            let lut = lut(&settings, None, SPACE, 17).expect("no look");
+            let mut whole = photo.clone();
+            develop(&mut whole, &settings, SPACE, &lut, |photo| of_itself(photo, SPACE));
+            let mut parts = photo.pixels.clone();
+            let map = (even_light > 0.0).then_some(&map);
+            for (index, part) in parts.chunks_mut(400 * 4 * 37).enumerate() {
+                develop_rows(part, index * 37, (width, height), &settings, SPACE, &lut, map);
+            }
+            assert!(whole.pixels == parts, "{even_light}");
+            let mut colors = colors(&photo.pixels);
+            match map {
+                Some(map) => EvenLight::new(&settings, SPACE, &lut, map, (width, height)).apply_8(&mut colors, 0),
+                None => lut.apply_8(&mut colors),
+            }
+            let drawn: Vec<u8> = whole.pixels.as_chunks::<4>().0.iter().flat_map(|[r, g, b, _]| [*r, *g, *b]).collect();
+            assert!(drawn == colors, "{even_light}");
         }
     }
 }
