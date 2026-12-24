@@ -76,11 +76,6 @@ public class Becomes<T : Any>(
 )
 
 @Serializable
-private class GuestFiles(
-    val enabled: Boolean,
-)
-
-@Serializable
 private class CreatedLink(
     val token: String,
     val url: String? = null,
@@ -127,6 +122,3 @@ internal suspend fun ApiClient.revokeAlbumLink(
     album: String,
     link: String,
 ): Unit = send("DELETE", "api/albums/$album/links/$link")
-
-internal suspend fun ApiClient.guestsMayAdd(): Boolean =
-    get<GuestFiles>("api/guest-files", mapOf("limit" to "1")).enabled

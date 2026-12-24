@@ -187,10 +187,10 @@ class AlbumLinksTest {
     @Test
     fun `asks whether guests may add photos, without fetching what they sent`() {
         answer(200, """{"enabled":true,"waiting":3,"refused":0,"files":[],"batches":[],"hasMore":true}""")
-        assertTrue(runBlocking { api.guestsMayAdd() })
+        assertTrue(runBlocking { api.guestSummary().enabled })
         assertEquals("/elea/api/guest-files?limit=1", server.takeRequest().target)
         answer(200, """{"enabled":false,"waiting":0,"refused":0,"files":[],"batches":[],"hasMore":false}""")
-        assertFalse(runBlocking { api.guestsMayAdd() })
+        assertFalse(runBlocking { api.guestSummary().enabled })
     }
 
     @Test

@@ -658,7 +658,7 @@ public class Library private constructor(
     ): Unit = answered { api.revokeAlbumLink(album, link) }
 
     /** Whether an admin lets links to albums take photos of guests. */
-    public suspend fun guestsMayAdd(): Boolean = answered { api.guestsMayAdd() }
+    public suspend fun guestsMayAdd(): Boolean = answered { api.guestSummary().enabled }
 
     private val requests =
         object : Requests {
@@ -1207,7 +1207,11 @@ public class Library private constructor(
             try {
                 // What the server had before all that follows is in what follows, and no change needs to stay on top.
                 val sync = changes.beginSync()
-                val told = household.inbox.fetch()
+                val told =
+                    coroutineScope {
+                        launch { guests.count() }
+                        household.inbox.fetch()
+                    }
                 fetchAlbums()
                 pull(sync)
                 told?.let(household.inbox::keep)
@@ -1253,6 +1257,9 @@ public class Library private constructor(
 
     /** Counts how often the store was brought up to date. */
     private val refreshed = MutableStateFlow(0L)
+
+    /** What guests sent to the user's albums. */
+    public val guests: Guests = Guests(api, requests, refreshed)
 
     /**
      * Fetches the list of albums, and what is in those the user changed, before the sync that lets go of the changes on

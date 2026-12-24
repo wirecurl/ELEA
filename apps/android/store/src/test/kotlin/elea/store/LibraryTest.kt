@@ -81,6 +81,7 @@ class LibraryTest {
                         }
 
                         "/api/albums",
+                        "/api/guest-files",
                         "/api/libraries/shared/invitations",
                         "/api/me/notices",
                         "/api/me/notice-settings",
