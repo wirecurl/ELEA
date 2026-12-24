@@ -11,10 +11,11 @@ import { MAX_ZOOM, mapMoves, type MapView, MIN_ZOOM } from '@/lib/places-map'
 import { m } from '@/paraglide/messages'
 
 const TILES = '/api/map/tiles/{z}/{x}/{y}'
+const INPUTS = ['pointerdown', 'click', 'wheel', 'keydown'] as const
 
 /**
- * An OpenStreetMap map with zoom buttons and its attribution, looking at `view` when it opens. `onMap` gets the
- * Leaflet map to work with, and nothing once it is gone.
+ * An OpenStreetMap map with zoom buttons and its attribution, which folds up once the user moves the map, looking at
+ * `view` when it opens. `onMap` gets the Leaflet map to work with, and nothing once it is gone.
  */
 export function MapSurface({
   label,
@@ -32,9 +33,11 @@ export function MapSurface({
   className?: string
   children?: ReactNode
 }) {
+  const surface = useRef<HTMLDivElement>(null)
   const container = useRef<HTMLDivElement>(null)
   const [map, setMap] = useState<L.Map>()
   const [zoom, setZoom] = useState(MIN_ZOOM)
+  const [moved, setMoved] = useState(false)
   const start = useEffectEvent((created: L.Map) => {
     if (view) created.setView([view.lat, view.lng], view.zoom, { animate: false })
   })
@@ -58,18 +61,31 @@ export function MapSurface({
       inertia: motion,
     })
     created.on('zoomend', () => setZoom(created.getZoom()))
+    // Leaflet tells of a move alike whether the map fits itself to what it shows or the user moves it.
+    let touched = false
+    const listening = new AbortController()
+    for (const input of INPUTS)
+      surface.current?.addEventListener(input, () => (touched = true), {
+        capture: true,
+        passive: true,
+        signal: listening.signal,
+      })
+    created.on('movestart', () => {
+      if (touched) setMoved(true)
+    })
     start(created)
     L.tileLayer(TILES, { minZoom: MIN_ZOOM, maxZoom: MAX_ZOOM }).addTo(created)
     created.getContainer().setAttribute('role', 'region')
     announce(created)
     return () => {
+      listening.abort()
       created.remove()
       announce(undefined)
     }
   }, [])
 
   return (
-    <div className={cn('relative overflow-hidden', className)}>
+    <div ref={surface} className={cn('relative overflow-hidden', className)}>
       {/* At fractional display scales tiles leave hairline gaps, which Leaflet's plus-lighter blending lights up;
           a tile half a pixel larger covers them. */}
       <div
@@ -87,7 +103,7 @@ export function MapSurface({
         </MapButton>
         {controls}
       </div>
-      <MapCredit />
+      <MapCredit folded={moved} />
     </div>
   )
 }

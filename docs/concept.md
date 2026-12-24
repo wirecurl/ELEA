@@ -1368,7 +1368,9 @@ Choices made when building stage 1, with the reason for each.
   with `If-Modified-Since`; while OpenStreetMap cannot be reached, a stale copy is served. The cache holds at most 256
   MiB and forgets the least recently shown tiles first. The tile server is one constant, not configuration.
   The tiles keep 35 % of their colour, in light and dark alike, so that the photos on them stand out. A corner of the
-  map names OpenStreetMap at all times, as its policy asks, and opens the credits in full with their links.
+  map names OpenStreetMap when it opens and opens the credits in full with their links. Once the user moves or zooms
+  the map, the name folds up into the icon beside it, as the attribution guidelines of the OpenStreetMap Foundation
+  allow; it is back when the map opens again. A map that moves by itself, to fit what it shows, keeps the name.
 - **Memories:** the memories of a day are the earlier years in which assets were taken on that day of the same month,
   one memory per year, the latest first. The day of an asset is the local day of its capture time, as the timeline
   groups it, not the day in UTC. A memory holds what the library view of the timeline shows for its scope and in the

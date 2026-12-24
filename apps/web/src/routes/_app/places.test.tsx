@@ -1,4 +1,4 @@
-import { cleanup, screen, waitFor, within } from '@testing-library/react'
+import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { PlaceSummary } from '@/lib/api/schema.gen'
@@ -219,6 +219,64 @@ describe('places on a map', () => {
     await user.keyboard('{Escape}')
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
     expect(document.activeElement).toBe(credit)
+  })
+
+  const credit = () => screen.getByRole('button', { name: `© OpenStreetMap ${m.places_map_about()}` })
+  const folded = () => credit().hasAttribute('data-folded')
+
+  it('folds the name of the map up only once the user moves it, until it opens again', async () => {
+    placesApi()
+    const { user } = renderApp('/places')
+    await waitFor(async () => expect((await markers()).length).toBeGreaterThan(0))
+    expect(folded()).toBe(false)
+
+    fireEvent.pointerDown(await map())
+    restoreWidth()
+    restoreWidth = withLayoutWidth(300)
+    fireEvent(window, new Event('resize'))
+    await new Promise((done) => requestAnimationFrame(done))
+    expect(folded()).toBe(false)
+
+    await user.click(screen.getByRole('button', { name: m.places_map_zoom_in() }))
+    await waitFor(() => expect(folded()).toBe(true))
+
+    await user.click(screen.getByRole('button', { name: m.places_show_grid() }))
+    await user.click(await screen.findByRole('button', { name: m.places_show_map() }))
+    await map()
+    expect(folded()).toBe(false)
+  })
+
+  it('folds the name up for the arrow keys', async () => {
+    placesApi()
+    renderApp('/places')
+    await waitFor(async () => expect((await markers()).length).toBeGreaterThan(0))
+    const area = await map()
+    area.focus()
+    expect(folded()).toBe(false)
+    fireEvent.keyDown(area, { keyCode: 39 })
+    await waitFor(() => expect(folded()).toBe(true))
+  })
+
+  it('keeps the credits open and the focus as the name folds up', async () => {
+    placesApi()
+    const { user } = renderApp('/places')
+    await waitFor(async () => expect((await markers()).length).toBeGreaterThan(0))
+    const area = await map()
+    const button = credit()
+    button.focus()
+    await user.keyboard('{Enter}')
+    await screen.findByRole('dialog', { name: m.places_map_about() })
+    expect(folded()).toBe(false)
+
+    // The wheel of happy-dom has no position.
+    const wheel = new MouseEvent('wheel', { clientX: 200, clientY: 200, bubbles: true })
+    fireEvent(area, Object.assign(wheel, { deltaY: -200, deltaMode: 0 }))
+    await waitFor(() => expect(button.hasAttribute('data-folded')).toBe(true))
+    expect(screen.getByRole('dialog', { name: m.places_map_about() })).toBeTruthy()
+    await user.keyboard('{Escape}')
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(document.activeElement).toBe(button)
+    expect(credit()).toBe(button)
   })
 
   it('takes the colour out of the tiles alone', async () => {

@@ -1,6 +1,7 @@
+import { cn } from 'cn'
 import { InfoIcon } from 'lucide-react'
 
-import { Button } from '@/components/ui/button'
+import { IconButton } from '@/components/icon-button'
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from '@/components/ui/popover'
 import { m } from '@/paraglide/messages'
 
@@ -8,23 +9,35 @@ const LINK = 'underline underline-offset-2 hover:text-foreground'
 
 /**
  * Whose map it is, small in its corner, and all about it once asked. OpenStreetMap wants its name to be seen without
- * asking.
+ * asking until the user moves the map; `folded`, only the icon stays.
  */
-export function MapCredit() {
+export function MapCredit({ folded }: { folded: boolean }) {
   return (
     <Popover>
       <PopoverTrigger
         render={
-          <Button
+          <IconButton
             variant="secondary"
             size="xs"
-            className="absolute right-2 bottom-2 font-normal shadow-sm after:absolute after:-inset-2"
+            label={`© OpenStreetMap ${m.places_map_about()}`}
+            hint={m.places_map_about()}
+            side="left"
+            data-folded={folded || undefined}
+            className="absolute right-2 bottom-2 gap-0 pr-1.25 pl-2.5 font-normal shadow-sm after:absolute after:-inset-2 data-folded:h-6 data-folded:pl-1.25"
           />
         }
       >
-        © OpenStreetMap
-        <InfoIcon data-icon="inline-end" />
-        <span className="sr-only">{m.places_map_about()}</span>
+        <span
+          className={cn(
+            'grid grid-cols-[1fr] transition-[grid-template-columns,opacity] duration-(--duration-spring)',
+            folded && 'grid-cols-[0fr] opacity-0',
+          )}
+        >
+          <span className="min-w-0 overflow-hidden">
+            <span className="pr-1 whitespace-nowrap">© OpenStreetMap</span>
+          </span>
+        </span>
+        <InfoIcon />
       </PopoverTrigger>
       <PopoverContent side="top" align="end" className="w-fit max-w-[calc(100vw-1rem)] gap-2">
         <PopoverTitle>{m.places_map_about()}</PopoverTitle>
