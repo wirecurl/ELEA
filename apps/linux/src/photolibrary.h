@@ -292,6 +292,12 @@ public:
     Q_INVOKABLE QVariant turn(const QList<qint64> &keys, int quarters);
     // Back to what the files show; returns the same.
     Q_INVOKABLE QVariant resetEdits(const QList<qint64> &keys);
+    // Keeps the light and colour of a photo for others, until the user signs out. Whether there is any, otherwise what
+    // was copied before stays; undefined when it failed.
+    Q_INVOKABLE QVariant copyColour(qint64 key);
+    Q_INVOKABLE bool hasCopiedColour() const;
+    // Gives photos the light and colour copied last in place of their own; returns the same as turn().
+    Q_INVOKABLE QVariant pasteColour(const QList<qint64> &keys);
     Q_INVOKABLE void undoEdits(const QString &undo);
     // What there is of a photo from before it was edited, as {sizes, isOriginal, map}: the sizes imageSource() takes for
     // it, the best first and none when it is not edited, whether the first is the photo as it was taken, and where a

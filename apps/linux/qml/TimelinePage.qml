@@ -201,14 +201,38 @@ LibraryPage {
         root.finish(target)
     }
 
+    // How many of some items only others can edit.
+    function othersIn(keys): int {
+        return keys.filter(key => libraryAssets.isAlbumOnly(libraryAssets.indexOfKey(key))).length
+    }
+
     // Clockwise by quarters. Picking goes on, as a photo may need another one.
     function turn(quarters: int, target = root.target()) {
         const done = Library.turn(target.keys, quarters)
         if (done === undefined || done.count === 0)
             return
-        const others = target.keys.filter(key => libraryAssets.isAlbumOnly(libraryAssets.indexOfKey(key))).length
+        const others = root.othersIn(target.keys)
         const text = qsTr("Turned %Ln photo(s).", "", done.count)
         root.edited(others > 0 ? text + " " + qsTr("%Ln item(s) from others stayed as they were.", "", others) : text, done.undo)
+    }
+
+    // The photos an action on light and colour is for: no videos, and nothing only others can edit.
+    function photosOf(target) {
+        if (viewer.active)
+            return viewer.video || viewer.albumOnly ? [] : target.keys
+        return target.keys.filter(key => {
+            const index = libraryAssets.indexOfKey(key)
+            return !libraryAssets.isVideo(index) && !libraryAssets.isAlbumOnly(index)
+        })
+    }
+
+    function copyColour(target = root.target()) {
+        colourActions.copy(root.photosOf(target))
+    }
+
+    // Picking goes on, as after a turn.
+    function pasteColour(target = root.target()) {
+        colourActions.paste(root.photosOf(target), root.othersIn(target.keys))
     }
 
     function resetEdit(target = root.target()) {
@@ -352,6 +376,14 @@ LibraryPage {
     LookActions {
         id: lookActions
         assets: libraryAssets
+        onTold: text => root.told(text, "")
+        onEdited: (text, undo) => root.edited(text, undo)
+    }
+
+    ColourActions {
+        id: colourActions
+        copyKey: copyColourKey.nativeText
+        pasteKey: pasteColourKey.nativeText
         onTold: text => root.told(text, "")
         onEdited: (text, undo) => root.edited(text, undo)
     }
@@ -1058,6 +1090,14 @@ LibraryPage {
                         rightKey: turnRightKey.nativeText
                         onChosen: quarters => root.turn(quarters)
                     }
+                    ColourMenu {
+                        objectName: "viewerColourMenu"
+                        offered: root.canEditViewed
+                        actions: colourActions
+                        photos: () => root.photosOf(root.target())
+                        onCopyChosen: root.copyColour()
+                        onPasteChosen: root.pasteColour()
+                    }
                     MoveMenu {
                         offered: root.canMove && !viewer.albumOnly
                         key: moveKey.nativeText
@@ -1625,6 +1665,14 @@ LibraryPage {
             text: qsTr("Lay a look over it…")
             onTriggered: root.askLook(photoMenu.target)
         }
+        ColourMenu {
+            objectName: "photoColourMenu"
+            offered: root.canEdit && photoMenu.partlyOwned && !(photoMenu.single && photoMenu.video)
+            actions: colourActions
+            photos: () => root.photosOf(photoMenu.target)
+            onCopyChosen: root.copyColour(photoMenu.target)
+            onPasteChosen: root.pasteColour(photoMenu.target)
+        }
         AppMenuItem {
             visible: root.canEdit && photoMenu.owned && photoMenu.single && photoMenu.edited
             iconName: "reset"
@@ -1838,6 +1886,9 @@ LibraryPage {
     Shortcut { id: slideshowKey; sequence: "S"; enabled: root.takesKeys && libraryAssets.count > 0 && (viewer.active || root.period === TimelinePage.AllPhotos); onActivated: root.showSlides() }
     Shortcut { id: turnRightKey; sequence: "R"; enabled: root.takesKeys && (root.canEditViewed || (root.canEdit && !viewer.active && picked.count > 0 && !picked.allAlbumOnly)); onActivated: root.turn(1) }
     Shortcut { id: turnLeftKey; sequence: "Shift+R"; enabled: turnRightKey.enabled; onActivated: root.turn(3) }
+    // The first of their sequences is what the menus show. Text fields keep those with Ctrl for themselves.
+    Shortcut { id: copyColourKey; sequences: ["C", StandardKey.Copy]; enabled: root.takesKeys && root.canEdit && (viewer.active ? !viewer.albumOnly : picked.count > 0 && !picked.allAlbumOnly); onActivated: root.copyColour() }
+    Shortcut { id: pasteColourKey; sequences: ["V", StandardKey.Paste]; enabled: copyColourKey.enabled; onActivated: root.pasteColour() }
     Shortcut { id: originalKey; sequence: "O"; autoRepeat: false; enabled: root.takesKeys && viewer.active && viewer.knowsOriginal; onActivated: viewer.original.peek.press() }
     Shortcut { id: namesKey; sequence: "N"; enabled: root.takesKeys && faceLayer.offered; onActivated: faceLayer.toggleNames() }
     Shortcut { id: personKey; sequence: "P"; enabled: root.takesKeys && faceLayer.canDraw; onActivated: faceLayer.draw(null) }

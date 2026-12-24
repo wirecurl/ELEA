@@ -296,8 +296,8 @@ and the info panel, with T and L. A tile stands for its whole stack; in the view
 
 Photos of an Elea account are turned, cropped, straightened and mirrored and get their light and colour as on the web
 (see [Concept](concept.md#editing)): `E` opens the editor, `R` and `Shift+R` turn the photo shown or a selection, `O`
-shows the original, in the parts for light and colour the photo without those. `C` and `V` copy light and colour from
-one photo to another until the user signs out, `H` shows the history. The file never changes.
+shows the original, in the parts for light and colour the photo without those, `C` and `V` copy and paste light and
+colour, `H` shows the history. The file never changes.
 
 - **Offline.** An edit is queued like every other change, and so is its undo. What the user sees follows at once: the
   app draws the picture itself, by the numbers of the server and the examples every client is tested against, and the
@@ -323,6 +323,12 @@ one photo to another until the user signs out, `H` shows the history. The file n
   shows at once, goes to the server in commands of 100 photos and has one undo. A photo without a thumbnail here or
   there keeps what it had and is named, to be tried again. Videos and photos a newer version edited are left out. When
   the first photo is out of reach, one whose picture is kept takes its place in the dialog.
+- **Light and colour of a photo for others** are copied and pasted in the editor, from the context menu, the menu of the
+  bar for picked photos and that of the viewer, by key also with Ctrl, as text is. They replace all light and colour of
+  the others, exactly and with the style in them, and never turn or crop. Nothing has to be fitted, so a command holds
+  up to 1,000 photos, and all of it has one undo. Photos a newer version edited keep what this one does not know. What
+  was copied is in memory alone: it goes when the user signs out or quits. The menu says what keeps either from being
+  done.
 - **The history** takes the place of the controls: the steps since the photo was opened, every edit that was ever saved
   with the steps that led to it, and the original, each with a picture and in words. The library finds out what changed
   and the app puts it into words. Going back to one is a step of its own, so nothing is lost. What was saved is asked for

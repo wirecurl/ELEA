@@ -1319,6 +1319,11 @@ mod ffi {
         fn turn(self: &Library, keys: &[i64], quarters: u8) -> PhotosEdited;
         /// Shows photos as their files are, with their own light and colour.
         fn reset_edits(self: &Library, keys: &[i64]) -> PhotosEdited;
+        /// Keeps the light and colour of a photo for others, until the user signs out. Whether there is any.
+        fn copy_colour_of(self: &Library, key: i64) -> Result<bool>;
+        fn has_copied_colour(self: &Library) -> bool;
+        /// Gives photos the light and colour copied last in place of their own. Videos are left out, and refused alone.
+        fn paste_colour_into(self: &Library, keys: &[i64]) -> PhotosEdited;
         fn undo_edits(self: &Library, undo: &str) -> Outcome;
         fn edit_summary(self: &Library, key: i64) -> Result<EditSummary>;
         /// Blocks on the network.
@@ -1362,7 +1367,7 @@ mod ffi {
         fn split_curve(self: &mut Editor, channel: CurveChannel) -> i32;
         /// Those at the ends stay.
         fn remove_point(self: &mut Editor, channel: CurveChannel, index: u8);
-        /// Keeps the light and colour of a photo for others, until the user signs out. Whether there is any.
+        /// As `copy_colour_of`, of what the editor shows.
         fn copy_colour(self: &Library, editor: &Editor) -> bool;
         /// Whether something was copied.
         fn paste_colour(self: &Library, editor: &mut Editor) -> bool;
@@ -1967,6 +1972,18 @@ impl Library {
 
     fn reset_edits(&self, keys: &[i64]) -> ffi::PhotosEdited {
         photos_edited(self.0.reset_edits(keys))
+    }
+
+    fn copy_colour_of(&self, key: i64) -> elea_library::Result<bool> {
+        self.0.copy_colour_of(key)
+    }
+
+    fn has_copied_colour(&self) -> bool {
+        self.0.has_copied_colour()
+    }
+
+    fn paste_colour_into(&self, keys: &[i64]) -> ffi::PhotosEdited {
+        photos_edited(self.0.paste_colour_into(keys))
     }
 
     fn undo_edits(&self, undo: &str) -> ffi::Outcome {

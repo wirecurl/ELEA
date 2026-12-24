@@ -370,6 +370,59 @@ private slots:
         QTRY_VERIFY(shows(u"3 item(s) removed from the album."_s) && shows(u"Undo"_s));
     }
 
+    void lightAndColourAreForThePhotosAmongWhatIsPicked()
+    {
+        const QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        PhotoLibrary library(directory.filePath(u"data"_s), directory.filePath(u"cache"_s));
+        PhotoLibrary::setInstance(&library);
+        QSignalSpy failed(&library, &PhotoLibrary::changeFailed);
+        QQmlEngine engine;
+        QQuickWindow window;
+        QQmlComponent component(&engine);
+        component.setData("import Elea\nShell { width: 1200; height: 800 }", {});
+        const std::unique_ptr<QQuickItem> shell(qobject_cast<QQuickItem *>(component.create()));
+        QVERIFY2(shell, qPrintable(component.errorString()));
+        shell->setParentItem(window.contentItem());
+
+        auto *page = shell->property("page").value<QQuickItem *>();
+        auto *viewer = shell->findChild<QQuickItem *>(u"viewer"_s);
+        const auto *message = shell->findChild<QQuickItem *>(u"message"_s);
+        QVERIFY(page && viewer && message);
+        rust::Vec<elea::bridge::AssetRow> rows;
+        rows.push_back({7, 1'714'572'300, 1.5F, 0x808080, 0, 0, 0, 0});
+        rows.push_back({8, 1'714'572'300, 1.5F, 0x808080, 1 << 1, 0, 0, 0});
+        rows.push_back({(qint64(1) << 52) + 1, 1'714'572'300, 1.5F, 0x808080, 1 << 7, 0, 0, 0});
+        rows.push_back({9, 1'714'572'300, 1.5F, 0x808080, 0, 0, 0, 0});
+        page->findChild<Assets *>()->setRows(rows);
+        auto *picked = page->findChild<Selection *>();
+        QVERIFY(picked);
+        // What it says, or nothing where the library was asked, which nobody is signed in to.
+        const auto does = [&](const char *action) {
+            failed.clear();
+            QMetaObject::invokeMethod(page, action, QVariant());
+            return failed.isEmpty() ? message->property("text").toString() : QString();
+        };
+        const auto videos = u"Videos have no settings for light and colour."_s;
+        const auto several = u"Light and colour can only be copied from a single photo."_s;
+
+        picked->toggle(1);
+        QCOMPARE(does("copyColour"), videos);
+        QCOMPARE(does("pasteColour"), videos);
+        picked->toggle(2);
+        QCOMPARE(does("copyColour"), videos);
+        picked->toggle(0);
+        QVERIFY2(does("copyColour").isEmpty(), "there is one photo of the user's among them");
+        QVERIFY(does("pasteColour").startsWith(u"Copy light and colour"_s));
+        picked->toggle(3);
+        QCOMPARE(does("copyColour"), several);
+
+        QVERIFY(QMetaObject::invokeMethod(viewer, "show", QVariant(0)));
+        QVERIFY2(does("copyColour").isEmpty(), "in the viewer it is the photo shown");
+        QVERIFY(QMetaObject::invokeMethod(viewer, "step", QVariant(1)));
+        QCOMPARE(does("copyColour"), videos);
+    }
+
     void theInfoOfAPhotoOpensItsHistoryInTheEditor()
     {
         const QTemporaryDir directory;

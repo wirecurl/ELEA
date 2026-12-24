@@ -740,6 +740,47 @@
     </message>
 </context>
 <context>
+    <name>ColourActions</name>
+    <message>
+        <source>Videos have no settings for light and colour.</source>
+        <translation>Videos haben keine Einstellungen für Licht und Farbe.</translation>
+    </message>
+    <message>
+        <source>Light and colour can only be copied from a single photo.</source>
+        <translation>Licht und Farbe lassen sich nur von einem einzelnen Foto kopieren.</translation>
+    </message>
+    <message>
+        <source>Copy light and colour from a photo first (%1).</source>
+        <translation>Kopiere zuerst Licht und Farbe eines Fotos (%1).</translation>
+    </message>
+    <message>
+        <source>Light and colour copied. Paste them into other photos with %1 or from their menu.</source>
+        <translation>Licht und Farbe kopiert. Mit %1 oder über das Menü setzt du sie in andere Fotos ein.</translation>
+    </message>
+    <message>
+        <source>This photo has no light and colour of its own to copy.</source>
+        <translation>Dieses Foto hat kein eigenes Licht und keine eigene Farbe zum Kopieren.</translation>
+    </message>
+    <message numerus="yes">
+        <source>%Ln photo(s) changed.</source>
+        <translation>
+            <numerusform>%Ln Foto geändert.</numerusform>
+            <numerusform>%Ln Fotos geändert.</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Nothing changed.</source>
+        <translation>Nichts geändert.</translation>
+    </message>
+    <message numerus="yes">
+        <source>%Ln item(s) from others stayed as they were.</source>
+        <translation>
+            <numerusform>%Ln Objekt von anderen blieb, wie es war.</numerusform>
+            <numerusform>%Ln Objekte von anderen blieben, wie sie waren.</numerusform>
+        </translation>
+    </message>
+</context>
+<context>
     <name>ColourControls</name>
     <message>
         <source>Red</source>
@@ -828,6 +869,21 @@
     <message>
         <source>Blending</source>
         <translation>Überblendung</translation>
+    </message>
+</context>
+<context>
+    <name>ColourMenu</name>
+    <message>
+        <source>Light and colour</source>
+        <translation>Licht und Farbe</translation>
+    </message>
+    <message>
+        <source>Copy light and colour</source>
+        <translation>Licht und Farbe kopieren</translation>
+    </message>
+    <message>
+        <source>Paste light and colour</source>
+        <translation>Licht und Farbe einsetzen</translation>
     </message>
 </context>
 <context>
@@ -3011,7 +3067,7 @@
     </message>
     <message>
         <source>Light and colour copied. Paste them into another photo with %1.</source>
-        <translation>Licht und Farbe kopiert. Mit %1 fügst du sie in ein anderes Foto ein.</translation>
+        <translation>Licht und Farbe kopiert. Mit %1 setzt du sie in ein anderes Foto ein.</translation>
     </message>
     <message>
         <source>This photo has no light and colour of its own to copy.</source>

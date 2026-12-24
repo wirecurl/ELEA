@@ -805,6 +805,26 @@ QVariant PhotoLibrary::resetEdits(const QList<qint64> &keys)
     return reportEdited(m_bridge->reset_edits(toRust(toKeys(keys))));
 }
 
+QVariant PhotoLibrary::copyColour(qint64 key)
+{
+    try {
+        return m_bridge->copy_colour_of(key);
+    } catch (const rust::Error &error) {
+        emit changeFailed(Problem::Other, QString::fromUtf8(error.what()));
+        return {};
+    }
+}
+
+bool PhotoLibrary::hasCopiedColour() const
+{
+    return m_bridge->has_copied_colour();
+}
+
+QVariant PhotoLibrary::pasteColour(const QList<qint64> &keys)
+{
+    return reportEdited(m_bridge->paste_colour_into(toRust(toKeys(keys))));
+}
+
 void PhotoLibrary::undoEdits(const QString &undo)
 {
     report(m_bridge->undo_edits(toRust(undo.toUtf8())));

@@ -455,8 +455,8 @@ be changed by hand, with built-in looks and with presets, those of Lightroom inc
   where that shows both larger, as on a phone. They are zoomed and panned together: first each shows whole, and from
   twice that size on both show the same part at the same size, however the edit crops, turns or straightens it. The edit
   of a phone does not say what it cut away, so there it is the same spot of both.
-- **The desktop app** turns, crops, straightens, mirrors and changes light and colour like the web app, with looks
-  and presets, over a selection as well, offline too, shows the history and has the same key for the original; see
+- **The desktop app** turns, crops, straightens, mirrors and changes light and colour like the web app, with looks,
+  presets and copies, over a selection and offline too, shows the history and has the same key for the original; see
   [Editing](desktop.md#editing). Presets are imported and sorted in the web app.
 - **The Android app** crops, straightens, turns and mirrors with touch, changes light and colour like the web app and
   lays on looks and presets, over a selection as well, copies and pastes light and colour, all of it offline too, and
@@ -1068,7 +1068,7 @@ a tap sets a point and a second one takes it away.
 - **Light and colour are copied and pasted** from the menus of a photo and of a selection, with the style in them and
   never with crop or turn. What was copied is kept in memory until the app ends or the user signs out, as somebody else
   of the household may sign in next. Nothing is fitted, so a command to the server holds up to 1,000 photos, and a photo
-  edited by a newer version keeps the settings this one does not know. The desktop app is to get the same.
+  edited by a newer version keeps the settings this one does not know.
 - **The history** opens from the menu in place of the controls, so the photo stays in sight and shows what is tapped. It
   has the same words as on the desktop, from the same crate, and a picture of every state. A step since the photo was
   opened shows again; something saved earlier becomes a step of its own, which undo takes back, and nothing is saved

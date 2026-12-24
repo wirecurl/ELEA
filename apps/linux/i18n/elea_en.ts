@@ -100,6 +100,23 @@
     </message>
 </context>
 <context>
+    <name>ColourActions</name>
+    <message numerus="yes">
+        <source>%Ln photo(s) changed.</source>
+        <translation>
+            <numerusform>%Ln photo changed.</numerusform>
+            <numerusform>%Ln photos changed.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%Ln item(s) from others stayed as they were.</source>
+        <translation>
+            <numerusform>%Ln item from others stayed as it was.</numerusform>
+            <numerusform>%Ln items from others stayed as they were.</numerusform>
+        </translation>
+    </message>
+</context>
+<context>
     <name>CorrectionActions</name>
     <message numerus="yes">
         <source>Changed the time of %Ln item(s).</source>

@@ -67,6 +67,11 @@ private slots:
 
         QVERIFY(!library.turn({1, 2}, 1).isValid());
         QVERIFY(!library.resetEdits({1}).isValid());
+        QVERIFY(!library.copyColour(1).isValid());
+        QCOMPARE(failed.takeLast().first().value<PhotoLibrary::Problem>(), PhotoLibrary::Problem::Other);
+        QVERIFY(!library.hasCopiedColour());
+        // There is nothing to paste, so there is nobody to ask.
+        QCOMPARE(library.pasteColour({1, 2}).toMap(), (QVariantMap{{u"count"_s, 0U}, {u"undo"_s, QString()}}));
         library.undoEdits(u"[]"_s);
         QCOMPARE(failed.count(), 3);
         for (const QList<QVariant> &signal : failed)
