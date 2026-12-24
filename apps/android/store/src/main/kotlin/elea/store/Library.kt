@@ -188,6 +188,9 @@ public class Library private constructor(
         query: SearchQuery,
     ): Flow<Found> = following { readFound(it, ids, query) }
 
+    /** What the filters of [query] leave, by time and whatever its text is, and again whenever that may have changed. */
+    public fun matching(query: SearchQuery): Flow<Timeline> = followingOf(query.subject) { readMatching(it, query) }
+
     /**
      * The stack of the asset with this [key] as [view] shows it of [scope] and the [subject], and again whenever it may
      * have changed; null when it is in none.

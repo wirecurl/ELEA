@@ -11,6 +11,7 @@
     <string name="search_loading_more">Loading more</string>
     <string name="search_empty_title">Nothing found</string>
     <string name="search_empty_text">Try other words or fewer filters.</string>
+    <string name="search_empty_filters">Try fewer filters.</string>
     <string name="search_unknown_title">Not on this phone yet</string>
     <string name="search_unknown_text">The server found something that is still on its way to this phone. It appears here once it has arrived.</string>
     <string name="search_offline_text">Searching needs the server, which cannot be reached. Check your connection.</string>

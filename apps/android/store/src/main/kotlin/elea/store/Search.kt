@@ -45,6 +45,15 @@ public data class SearchQuery(
                 else -> TimelineView.LIBRARY
             }
 
+    /** The condition for what the filters leave of the [view], by the [alias] of an asset or a file on the phone in SQL. */
+    internal fun matches(alias: String): String =
+        listOfNotNull(
+            kind?.let { "$alias.is_video = ${if (it == Kind.VIDEO) 1 else 0}" },
+            "$alias.favourite = 1".takeIf { favourites },
+            from?.let { "$alias.taken_at >= ${it.toEpochDay() * DAY}" },
+            to?.let { "$alias.taken_at < ${(it.toEpochDay() + 1) * DAY}" },
+        ).ifEmpty { listOf("TRUE") }.joinToString(" AND ")
+
     /** The body of `POST /api/search`. */
     internal fun body(
         offset: Int,
@@ -146,6 +155,12 @@ internal fun readFound(
     }
     return Found(rows.ranked(ranks.toIntArray()), unknown)
 }
+
+/** What the filters of [query] leave of its view, whatever its text is. */
+internal fun readMatching(
+    connection: SQLiteConnection,
+    query: SearchQuery,
+): Timeline = readTimeline(connection, query.view, query.scope, query.subject, matches = query::matches)
 
 /** How many searches are remembered. */
 private const val RECENT = 20

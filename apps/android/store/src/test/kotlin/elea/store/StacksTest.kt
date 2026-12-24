@@ -342,6 +342,26 @@ class StacksTest {
     }
 
     @Test
+    fun `a stack is found by any of its photos, shown as the key photo if that is one of them`() {
+        apply(
+            shot(1),
+            shot(2, favourite = true),
+            asset(3, kind = "video", taken = "2024-05-02T00:00:01", stack = 90),
+            asset(4, kind = "video", taken = "2024-05-02T00:00:02", stack = 90),
+            stacks = listOf(stack(90, keyAsset = 2)),
+        )
+
+        fun matching(query: SearchQuery) = database.scan { readMatching(it, query) }
+        val photos = matching(SearchQuery("", kind = Kind.IMAGE))
+        assertEquals(listOf(2), numbers(photos))
+        val videos = matching(SearchQuery("", kind = Kind.VIDEO))
+        assertEquals(listOf(3), numbers(videos))
+        assertEquals(listOf(4, 4), listOf(photos.photos(0), videos.photos(0)))
+        assertEquals(listOf(3), numbers(matching(SearchQuery("", from = LocalDate.of(2024, 5, 2)))))
+        assertEquals(emptyList<Int>(), numbers(matching(SearchQuery("", from = LocalDate.of(2024, 5, 3)))))
+    }
+
+    @Test
     fun `reads the stacks and what waits from their indexes, and all assets once, in their order`() {
         val sql = selectStacked(timelineColumns(STACKED_PHOTOS), shownIn(TimelineView.LIBRARY, Scope.ALL))
         val plan =

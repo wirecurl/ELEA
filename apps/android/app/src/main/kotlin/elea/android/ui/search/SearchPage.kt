@@ -105,12 +105,24 @@ internal fun SearchTab(
         leave()
         field.setTextAndPlaceCursorAtEnd(search.query.text)
     }
-    val submit = { text: String ->
-        val wanted = text.trim()
-        leave()
+    val ask = { next: SearchQuery ->
+        val wanted = next.text.trim()
         field.setTextAndPlaceCursorAtEnd(wanted)
-        search.ask(search.query.copy(text = wanted))
+        search.ask(next.copy(text = wanted))
         if (wanted.isNotEmpty()) scope.launch { search.library.rememberSearch(wanted) }
+    }
+    val submit = { text: String ->
+        leave()
+        ask(search.query.copy(text = text))
+    }
+    // A filter chosen while a text is being typed goes with that text, and shows at once what it finds.
+    val filter = { next: SearchQuery ->
+        if (editing) {
+            editing = false
+            ask(next.copy(text = field.text.toString()))
+        } else {
+            search.ask(next)
+        }
     }
     BackHandler(enabled = editing) { stop() }
 
@@ -139,10 +151,18 @@ internal fun SearchTab(
     val standIn =
         when {
             editing || results.query == null -> StandIn.RECENT
+
             results.found == null && results.failure != null -> StandIn.FAILURE
-            results.found?.timeline?.size != 0 -> if (results.found == null) StandIn.LOADING else null
+
+            // Reading the store takes less than the page takes to come in; a word about it would only flash.
+            results.found == null -> StandIn.LOADING.takeIf { search.query.text.isNotBlank() }
+
+            results.found?.timeline?.size != 0 -> null
+
             results.loading || results.hasMore -> if (results.failure != null) StandIn.FAILURE else StandIn.LOADING
+
             results.found?.unknown != 0 -> StandIn.UNKNOWN
+
             else -> StandIn.NOTHING
         }
     // The photo that was open before the process ended may not come back.
@@ -158,7 +178,7 @@ internal fun SearchTab(
                     // While the text is still being typed only the field is cleared.
                     if (!editing) search.ask(search.query.copy(text = ""))
                 }
-                SearchFilters(search.query, search.library, onChange = search::ask)
+                SearchFilters(search.query, search.library, onChange = filter)
                 if (search.query.rule() != null) SaveAsAlbum { nav.open(SearchAsAlbumRoute) }
                 if (standIn == null) Count(results)
             }
@@ -235,7 +255,9 @@ private fun Instead(
         }
 
         StandIn.NOTHING -> {
-            Say(R.drawable.lucide_search_x, R.string.search_empty_title, R.string.search_empty_text)
+            val isByText = search.query.text.isNotBlank()
+            val text = if (isByText) R.string.search_empty_text else R.string.search_empty_filters
+            Say(R.drawable.lucide_search_x, R.string.search_empty_title, text)
         }
     }
 }

@@ -11,6 +11,7 @@
     <string name="search_loading_more">Weitere werden geladen</string>
     <string name="search_empty_title">Nichts gefunden</string>
     <string name="search_empty_text">Versuch es mit anderen Worten oder weniger Filtern.</string>
+    <string name="search_empty_filters">Versuch es mit weniger Filtern.</string>
     <string name="search_unknown_title">Noch nicht auf diesem Telefon</string>
     <string name="search_unknown_text">Der Server hat etwas gefunden, das noch auf dem Weg zu diesem Telefon ist. Es erscheint hier, sobald es angekommen ist.</string>
     <string name="search_offline_text">Zum Suchen braucht es den Server, und der ist nicht erreichbar. Prüfe die Verbindung.</string>

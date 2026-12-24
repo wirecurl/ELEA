@@ -296,6 +296,8 @@ private const val TRASHED_COLUMNS =
 /**
  * The timeline of a [view] about the [subject] and only [among] the assets with these ids unless those are null. Files
  * that are only on the phone will be the user's own, so the library shows them unless it is asked for what is shared.
+ * It is narrowed to what [matches] a condition for an asset or such a file by its alias; a stack does if one of its
+ * photos does, and is shown as that one.
  */
 internal fun readTimeline(
     connection: SQLiteConnection,
@@ -303,6 +305,7 @@ internal fun readTimeline(
     scope: Scope = Scope.ALL,
     subject: Subject = Subject.ANY,
     among: List<String>? = null,
+    matches: (alias: String) -> String = { "TRUE" },
 ): Timeline {
     val album = view as? TimelineView.Album
     if (album?.order == AlbumOrder.ADDED) return readAdded(connection, album.id)
@@ -314,7 +317,7 @@ internal fun readTimeline(
     val selected =
         when {
             view.once -> {
-                selectStacked(timelineColumns(STACKED_PHOTOS), shows)
+                selectStacked(timelineColumns(STACKED_PHOTOS), shows, prefers = matches("a"))
             }
 
             withEntries -> {
@@ -331,7 +334,7 @@ internal fun readTimeline(
     // The subject once more, by which SQLite finds the few photos of a person instead of asking every photo.
     val sql =
         """
-        $selected ${subject.shown("a")} AND (?4 IS NULL OR a.id IN (SELECT value FROM json_each(?4)))
+        $selected ${subject.shown("a")} AND ${matches("a")} AND (?4 IS NULL OR a.id IN (SELECT value FROM json_each(?4)))
         ORDER BY a.taken_at $order, a.id $order
         """
     val withPhone = view == TimelineView.LIBRARY && scope != Scope.SHARED && subject == Subject.ANY && among == null
@@ -355,7 +358,7 @@ internal fun readTimeline(
         asset.bind(sharedLibrary(connection), album?.id, null, among?.let(::jsonOf))
         subject.bindTo(asset)
         if (withPhone) {
-            connection.prepare(phoneTimeline()).use { rows.addByTime(asset, it) }
+            connection.prepare(phoneTimeline(matches("f"))).use { rows.addByTime(asset, it) }
         } else if (entries != null) {
             val seen = "SELECT $SEEN_COLUMNS FROM online_entries o WHERE ${seenThrough("?1")}"
             connection.prepare("$seen ORDER BY o.taken_at $order, o.asset_id $order").use { shared ->

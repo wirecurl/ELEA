@@ -32,6 +32,7 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZoneId
 import java.time.ZoneOffset
@@ -169,6 +170,30 @@ class PhoneTest {
             assertEquals(0, database.scan { readTimeline(it, view) }.size)
         }
         assertEquals(0, database.scan { readTimeline(it, TimelineView.LIBRARY, subject = Subject(place = 7)) }.size)
+    }
+
+    @Test
+    fun `filters without a text find it as well, unless it cannot be what they ask for`() {
+        media.add("old.jpg", taken = at("2023-05-01T12:00:00"))
+        media.add("new.jpg", taken = at("2024-05-01T09:00:00"))
+        media.add("clip.mp4", kind = MediaKind.VIDEO, taken = at("2024-05-01T08:00:00"))
+        update()
+
+        fun found(query: SearchQuery): List<String> {
+            val timeline = database.scan { readMatching(it, query) }
+            return (0 until timeline.size).map { name(timeline.key(it)) }
+        }
+        assertEquals(listOf("new.jpg", "old.jpg"), found(SearchQuery("", kind = Kind.IMAGE)))
+        assertEquals(listOf("clip.mp4"), found(SearchQuery("", Scope.PERSONAL, Kind.VIDEO)))
+        assertEquals(listOf("old.jpg"), found(SearchQuery("", to = LocalDate.of(2023, 12, 31))))
+        for (none in listOf(
+            SearchQuery("", Scope.SHARED),
+            SearchQuery("", favourites = true),
+            SearchQuery("", archived = true),
+            SearchQuery("", subject = Subject(place = 7)),
+        )) {
+            assertEquals(emptyList<String>(), found(none))
+        }
     }
 
     @Test

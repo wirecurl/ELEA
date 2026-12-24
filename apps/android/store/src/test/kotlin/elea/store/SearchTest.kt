@@ -143,6 +143,77 @@ class SearchTest {
         assertEquals(3, one.timeline.photos(0))
     }
 
+    private fun matching(query: SearchQuery): List<String> {
+        val timeline = database.scan { readMatching(it, query) }
+        return Found(timeline, 0).ids()
+    }
+
+    @Test
+    fun `filters without a text leave what matches all of them, the newest first and by month`() {
+        apply(
+            asset(1, kind = "video", taken = "2023-05-01T12:00:00"),
+            asset(2, kind = "video", taken = "2024-05-01T12:00:00", favourite = true),
+            asset(3, taken = "2024-05-02T12:00:00", favourite = true),
+            asset(4, kind = "video", taken = "2024-05-03T12:00:00", archived = true),
+            asset(5, kind = "video", taken = "2024-05-04T12:00:00", archived = true, favourite = true),
+            asset(6, kind = "video", taken = "2024-05-05T12:00:00", trashedAt = "2024-06-02T00:00:00Z"),
+        )
+        val videos = SearchQuery("", kind = Kind.VIDEO)
+        assertEquals(listOf(id(2), id(1)), matching(videos))
+        assertEquals(listOf(id(3)), matching(SearchQuery("", kind = Kind.IMAGE)))
+        assertEquals(listOf(id(2)), matching(videos.copy(favourites = true)))
+        assertEquals(listOf(id(5), id(4)), matching(videos.copy(archived = true)))
+        assertEquals(listOf(id(5)), matching(videos.copy(archived = true, favourites = true)))
+        val timeline = database.scan { readMatching(it, videos) }
+        assertEquals(listOf("2024-05", "2023-05"), timeline.months.map { it.month.toString() })
+    }
+
+    @Test
+    fun `the first and the last day belong to what the dates leave`() {
+        apply(
+            asset(1, taken = "2024-04-30T23:59:59"),
+            asset(2, taken = "2024-05-01T00:00:00"),
+            asset(3, taken = "2024-05-02T23:59:59"),
+            asset(4, taken = "2024-05-03T00:00:00"),
+            asset(5, taken = "1969-07-20T20:17:40"),
+        )
+        val (first, last) = LocalDate.of(2024, 5, 1) to LocalDate.of(2024, 5, 2)
+        assertEquals(listOf(id(3), id(2)), matching(SearchQuery("", from = first, to = last)))
+        assertEquals(listOf(id(4), id(3), id(2)), matching(SearchQuery("", from = first)))
+        assertEquals(listOf(id(3), id(2), id(1), id(5)), matching(SearchQuery("", to = last)))
+        val moon = LocalDate.of(1969, 7, 20)
+        assertEquals(listOf(id(5)), matching(SearchQuery("", from = moon, to = moon)))
+    }
+
+    @Test
+    fun `filters without a text ask for places, people and one of the libraries as well`() {
+        Mirror(database).apply(
+            parsed(
+                page(
+                    libraries = listOf(library(), library(SHARED, "shared")),
+                    assets =
+                        listOf(
+                            asset(1, city = "Konstanz"),
+                            asset(2, city = "Konstanz", kind = "video"),
+                            asset(3, kind = "video"),
+                            asset(4, library = SHARED),
+                        ),
+                    people = listOf(person(20)),
+                    faces = listOf(face(30, asset = 1, person = 20), face(31, asset = 3, person = 20)),
+                ),
+            ),
+            sync = 1,
+        )
+        val place = Subject(place = placeOf("Konstanz"))
+        val person = Subject(people = listOf(id(20)))
+        assertEquals(listOf(id(2), id(1)), matching(SearchQuery("", subject = place)))
+        assertEquals(listOf(id(2)), matching(SearchQuery("", kind = Kind.VIDEO, subject = place)))
+        assertEquals(listOf(id(3)), matching(SearchQuery("", kind = Kind.VIDEO, subject = person)))
+        assertEquals(listOf(id(1)), matching(SearchQuery("", subject = place.copy(people = person.people))))
+        assertEquals(listOf(id(4)), matching(SearchQuery("", Scope.SHARED)))
+        assertEquals(emptyList<String>(), matching(SearchQuery("", Scope.SHARED, Kind.VIDEO)))
+    }
+
     @Test
     fun `asks the server for no more than what is set`() {
         assertEquals(

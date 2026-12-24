@@ -29,12 +29,14 @@ private const val STACK_ORDER = "a.capture_source IS NULL, iif(a.capture_source 
  * Selects [columns] of what a view [shows], a condition for an asset `a`, with a stack as one: as its key photo or, if
  * the view leaves that out, as the earliest it shows. `m.photos` counts them, null for an asset on its own. Only the
  * [stacks] with this condition need to be looked at. A stack never spans two libraries, so when a move that waits for
- * the server takes some of it to the other one, each library has a stack of its own.
+ * the server takes some of it to the other one, each library has a stack of its own. Of the photos of a stack those that
+ * the condition [prefers] come first.
  */
 internal fun selectStacked(
     columns: String,
     shows: String,
     stacks: String = "a.stack_id IS NOT NULL",
+    prefers: String = "TRUE",
 ): String =
     """
     WITH picked AS MATERIALIZED ($PICKED_KEYS), stacked AS MATERIALIZED (
@@ -43,7 +45,7 @@ internal fun selectStacked(
         WHERE $stacks AND $shows
         WINDOW stack AS (
             PARTITION BY a.stack_id, a.library_id
-            ORDER BY a.id IS NOT coalesce(p.asset_id, s.key_asset_id), $STACK_ORDER
+            ORDER BY ($prefers) DESC, a.id IS NOT coalesce(p.asset_id, s.key_asset_id), $STACK_ORDER
             ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING)
     )
     SELECT $columns FROM assets a LEFT JOIN stacked m ON m.key = a.key

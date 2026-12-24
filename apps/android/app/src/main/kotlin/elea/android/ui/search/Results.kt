@@ -9,6 +9,7 @@ import elea.core.ApiException
 import elea.store.Found
 import elea.store.SearchPage
 import elea.store.SearchQuery
+import elea.store.Timeline
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.ensureActive
@@ -67,6 +68,9 @@ internal interface SearchSource {
         query: SearchQuery,
     ): Flow<Found>
 
+    /** What the filters of a [query] without a text leave, which the store knows by itself. */
+    fun matching(query: SearchQuery): Flow<Timeline>
+
     /** Brings the store up to date. */
     suspend fun refresh()
 }
@@ -81,7 +85,7 @@ internal class Results(
     var query: SearchQuery? by mutableStateOf(null)
         private set
 
-    /** How many there are in all, as far as the server knows; null until it has answered. */
+    /** How many there are in all, as far as the server or, without a text, the store knows; null until it has answered. */
     var total: Int? by mutableStateOf(null)
         private set
 
@@ -93,14 +97,17 @@ internal class Results(
     var failure: SearchFailure? by mutableStateOf(null)
         private set
 
-    /** The ids that have arrived, the best first. */
+    /** The ids that have arrived from the server, the best first. */
     private var ids: List<String> by mutableStateOf(emptyList())
 
     /** How many have arrived or were asked for last. */
     var wanted = 0
         private set
 
-    val hasMore: Boolean get() = ids.size < (total ?: 0)
+    /** Whether the server finds them; the store alone has all it knows at once. */
+    private val isByText: Boolean get() = query?.text?.isNotBlank() == true
+
+    val hasMore: Boolean get() = isByText && ids.size < (total ?: 0)
 
     /** How many of those that arrived a change on this phone has since taken out. */
     private var gone by mutableIntStateOf(0)
@@ -119,7 +126,17 @@ internal class Results(
     ) {
         clear()
         query = next
-        ask(next, emptyList(), wanted.coerceAtLeast(PAGE))
+        if (isByText) ask(next, emptyList(), wanted.coerceAtLeast(PAGE)) else follow(next)
+    }
+
+    private fun follow(filters: SearchQuery) {
+        looking =
+            scope.launch {
+                source.matching(filters).collect {
+                    total = it.size
+                    found = Found(it, unknown = 0)
+                }
+            }
     }
 
     /** Back to before the first search. */
@@ -145,9 +162,9 @@ internal class Results(
         if (failure != null) query?.let { ask(it, ids, wanted) }
     }
 
-    /** Asks again for all that have arrived, which stay until the answer is there. */
+    /** Asks the server again for all that have arrived, which stay until the answer is there. */
     suspend fun reload() {
-        val query = query ?: return
+        val query = query?.takeIf { isByText } ?: return
         ask(query, emptyList(), ids.size.coerceAtLeast(PAGE)).join()
     }
 

@@ -45,6 +45,8 @@ private class LibrarySource(
         query: SearchQuery,
     ) = library.found(ids, query)
 
+    override fun matching(query: SearchQuery) = library.matching(query)
+
     override suspend fun refresh() = library.refresh()
 }
 
@@ -56,7 +58,7 @@ internal class Search(
     private val work = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     val results = Results(work, LibrarySource(library))
 
-    /** What to search for. Filters can be chosen before there is a text, without which nothing is searched. */
+    /** What to search for: a text, filters or both. */
     var query by mutableStateOf(SearchQuery(text = ""))
         private set
 
@@ -74,7 +76,7 @@ internal class Search(
     fun ask(next: SearchQuery) {
         if (next == query) return results.retry()
         query = next
-        if (next.text.isBlank()) results.clear() else results.search(next)
+        if (next.asksNothing) results.clear() else results.search(next)
     }
 
     /** What to keep for when the process ends, in types a bundle takes. */
@@ -103,7 +105,7 @@ internal class Search(
                 to = (saved[9] as String?)?.let(LocalDate::parse),
             )
         query = restored
-        if (restored.text.isNotBlank()) results.search(restored, wanted = saved[2] as Int)
+        if (!restored.asksNothing) results.search(restored, wanted = saved[2] as Int)
     }
 
     override fun onEnteredComposition() = Unit
@@ -114,6 +116,8 @@ internal class Search(
 
     override fun onUnused() = work.cancel()
 }
+
+private val SearchQuery.asksNothing: Boolean get() = text.isBlank() && this == SearchQuery(text)
 
 @Composable
 internal fun rememberSearch(library: Library): Search {

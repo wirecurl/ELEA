@@ -3,8 +3,10 @@ package elea.android.ui.search
 import elea.android.ui.photos.timelineOf
 import elea.core.ApiException
 import elea.store.Found
+import elea.store.Kind
 import elea.store.SearchPage
 import elea.store.SearchQuery
+import elea.store.Timeline
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -63,6 +65,11 @@ class ResultsTest {
                 val ranks = IntArray(shown.size) { ids.indexOf(shown[it]) }
                 Found(timelineOf(*photos.toTypedArray(), ranks = ranks), ids.count { it in unknown })
             }
+
+        /** What the filters without a text leave. */
+        val matching = MutableStateFlow(timelineOf(7L to LocalDate.of(2024, 5, 1), 3L to LocalDate.of(2023, 5, 1)))
+
+        override fun matching(query: SearchQuery): Flow<Timeline> = matching
 
         override suspend fun refresh() {
             refreshes += 1
@@ -321,6 +328,53 @@ class ResultsTest {
             runCurrent()
             assertTrue(reloading.isCompleted)
             assertEquals(listOf(2L, 0L), results.keys())
+        }
+
+    @Test
+    fun `filters without a text show what the store has and follow it, without the server`() =
+        runTest {
+            val source = Source(5)
+            source.failure = ApiException.Unreachable(IOException())
+            val results = results(source)
+            results.search(SearchQuery(" ", kind = Kind.VIDEO))
+            assertFalse(results.loading)
+            runCurrent()
+            assertEquals(listOf(7L, 3L), results.keys())
+            assertEquals(2, results.count)
+            assertFalse(results.hasMore)
+
+            results.more()
+            results.retry()
+            results.reload()
+            source.matching.value = timelineOf(7L to LocalDate.of(2024, 5, 1))
+            runCurrent()
+            assertEquals(listOf(7L), results.keys())
+            assertEquals(1, results.count)
+            assertNull(results.failure)
+            assertEquals(0, source.asked.size)
+        }
+
+    @Test
+    fun `what the store has no longer counts once there is a text, and the other way round`() =
+        runTest {
+            val source = Source(150)
+            val results = results(source)
+            val videos = SearchQuery("", kind = Kind.VIDEO)
+            results.search(videos)
+            runCurrent()
+            results.search(dog())
+            assertNull(results.found)
+            runCurrent()
+            source.matching.value = timelineOf()
+            runCurrent()
+            assertEquals(150, results.count)
+
+            source.held["dog"] = CompletableDeferred()
+            results.more()
+            results.search(videos)
+            runCurrent()
+            assertEquals(0, results.count)
+            assertFalse(results.loading)
         }
 
     @Test
