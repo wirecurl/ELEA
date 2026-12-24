@@ -62,6 +62,7 @@ qt_add_qml_module(eleaui
         src/scrollmotion.cpp src/scrollmotion.h
         src/screenawake.cpp src/screenawake.h
         src/selection.cpp src/selection.h
+        src/slideshow.cpp src/slideshow.h
         src/smoothscroll.cpp src/smoothscroll.h
         src/stackassets.cpp src/stackassets.h
         src/suggestions.cpp src/suggestions.h
