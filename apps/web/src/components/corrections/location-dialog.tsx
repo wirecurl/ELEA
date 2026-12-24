@@ -65,7 +65,7 @@ export function LocationDialog({
   }
   return (
     <Dialog open={open} onOpenChange={(next) => pending || onOpenChange(next)}>
-      <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-xl">
+      <DialogContent className="sm:max-w-xl">
         <DialogHeader>
           <DialogTitle>{m.correct_location_title()}</DialogTitle>
           <DialogDescription>

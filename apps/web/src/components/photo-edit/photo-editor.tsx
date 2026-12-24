@@ -284,7 +284,7 @@ function Editor({
 
   return (
     <div ref={ref} tabIndex={-1} className="flex min-h-0 flex-1 flex-col outline-none" onKeyDown={onKeyDown}>
-      <header className="flex shrink-0 items-center gap-0.5 border-b px-2 py-2 pt-[max(--spacing(2),env(safe-area-inset-top))] sm:gap-2 sm:px-3">
+      <header className="flex shrink-0 flex-wrap items-center gap-0.5 border-b px-2 max-[16rem]:gap-0 max-[16rem]:px-1 py-2 pt-[max(--spacing(2),env(safe-area-inset-top))] sm:gap-2 sm:px-3">
         <IconButton size="icon-lg" label={m.ui_cancel()} onClick={onCancel}>
           <XIcon />
         </IconButton>
@@ -335,7 +335,7 @@ function Editor({
           ]}
         />
         <ShortcutsDialog open={helpOpen} onOpenChange={setHelpOpen} sections={[editorShortcuts()]} />
-        <Button onClick={() => void save()} disabled={!settings || edits.pending}>
+        <Button className="ml-auto max-[16rem]:px-2" onClick={() => void save()} disabled={!settings || edits.pending}>
           {edits.pending && <Spinner data-icon="inline-start" />}
           {m.ui_save()}
         </Button>

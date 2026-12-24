@@ -18,7 +18,7 @@ export function Section({
       <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
         {/* Asks for little width, so an icon stays at its side on phones as well. */}
         <div className="flex min-w-0 flex-1 basis-48 flex-col gap-1">
-          <h2 id={id} className="text-headline">
+          <h2 id={id} className="text-headline max-[16rem]:hyphens-auto">
             {title}
           </h2>
           {description !== undefined && <p className="text-sm text-pretty text-muted-foreground">{description}</p>}

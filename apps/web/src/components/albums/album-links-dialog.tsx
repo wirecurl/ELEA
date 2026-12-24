@@ -102,7 +102,7 @@ export function AlbumLinksDialog({
         resetErrors()
       }}
     >
-      <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-lg">
+      <DialogContent className="sm:max-w-lg">
         {view.name === 'list' && (
           <LinkList
             album={album}
@@ -224,7 +224,7 @@ function LinkList({
                 <LinkIcon />
               </ItemMedia>
               <ItemContent className="min-w-0">
-                <ItemTitle className="w-full truncate">{name}</ItemTitle>
+                <ItemTitle className="wrap-anywhere">{name}</ItemTitle>
                 <ItemDescription className="line-clamp-none">
                   {m.link_created({ date: formatDate(link.createdAt) })} · {expiry(link, now)}
                 </ItemDescription>

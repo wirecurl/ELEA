@@ -53,7 +53,7 @@ export function StyleDialog({
 }) {
   return (
     <Dialog open={open} onOpenChange={(next) => pending || onOpenChange(next)}>
-      <DialogContent className="flex max-h-[92svh] flex-col sm:max-w-xl">
+      <DialogContent className="flex flex-col sm:max-w-xl">
         {open && <StyleSteps photos={photos} pending={pending} onApply={onApply} onDone={() => onOpenChange(false)} />}
       </DialogContent>
     </Dialog>
@@ -152,7 +152,7 @@ function StyleForm({
         side={LARGE_SIDE}
         className="h-[30svh] w-full shrink-0 rounded-xl object-contain"
       />
-      <div className="-mx-1 min-h-0 flex-1 overflow-y-auto">
+      <div className="-mx-1 flex-1 tall:min-h-0 tall:overflow-y-auto">
         <LookPicker
           assetId={first}
           source={source}

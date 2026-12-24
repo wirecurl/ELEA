@@ -63,7 +63,7 @@ export function AlbumMembersDialog({
   const owned = album.role === 'owner'
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-lg">
+      <DialogContent className="sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>
             {owned ? m.sharing_title({ album: album.name }) : m.sharing_members_title({ album: album.name })}
@@ -156,10 +156,10 @@ function Manage({ album, sharing }: { album: Album; sharing: AlbumSharing }) {
             return (
               <Item key={userId} role="listitem" variant="outline" size="sm" className="flex-wrap">
                 <ItemContent className="min-w-32">
-                  <ItemTitle className="w-full truncate">{name}</ItemTitle>
+                  <ItemTitle className="wrap-anywhere">{name}</ItemTitle>
                   {member.assetCount > 0 && <ItemDescription>{contributed(member)}</ItemDescription>}
                 </ItemContent>
-                <ItemActions className="flex-wrap">
+                <ItemActions className="max-w-full flex-wrap">
                   {/* Others only look at a smart album, as it fills itself. */}
                   {!album.smart && (
                     <RoleSelect

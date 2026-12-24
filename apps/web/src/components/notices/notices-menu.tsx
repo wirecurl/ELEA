@@ -107,7 +107,7 @@ export function NoticesMenu() {
         align="end"
         className="w-[min(26rem,calc(100vw-2rem))] gap-3"
       >
-        <PopoverTitle>{m.notices_title()}</PopoverTitle>
+        <PopoverTitle className="max-[16rem]:hyphens-auto">{m.notices_title()}</PopoverTitle>
         {content}
       </PopoverContent>
     </Popover>

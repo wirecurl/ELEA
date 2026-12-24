@@ -61,7 +61,7 @@ export function GoBackDialog({
         onOpenChange(next)
       }}
     >
-      <DialogContent className="max-h-[calc(100svh-2rem)] overflow-y-auto sm:max-w-lg">
+      <DialogContent className="sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>{m.restore_title({ date: formatExactTime(snapshot.createdAt) })}</DialogTitle>
           <DialogDescription>

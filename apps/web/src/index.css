@@ -4,10 +4,15 @@
 @import './fonts.css';
 
 @custom-variant dark (&:is(.dark *));
+/* Where a part of a dialog can scroll between its title and its buttons. Otherwise all of it does. */
+@custom-variant tall (@media (min-height: 32rem));
 
 @theme {
   --font-sans: 'Fira Sans', ui-sans-serif, system-ui, sans-serif;
   --font-heading: var(--font-sans);
+
+  /* A quarter of the text size, but where larger text leaves a narrow window no room, only the text grows. */
+  --spacing: min(0.25rem, max(4px, 100vw / 90));
 
   --text-display: 2.5rem;
   --text-display--line-height: 1.1;

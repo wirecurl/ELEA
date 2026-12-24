@@ -20,7 +20,7 @@ export function ShortcutsDialog({
 }) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[85svh] overflow-y-auto sm:max-w-2xl">
+      <DialogContent className="sm:max-w-2xl">
         <DialogHeader>
           <DialogTitle>{m.shortcuts_title()}</DialogTitle>
         </DialogHeader>
@@ -30,9 +30,12 @@ export function ShortcutsDialog({
               <h3 className="mb-2 text-xs font-medium text-muted-foreground">{title}</h3>
               <dl className="flex flex-col gap-2 text-sm">
                 {items.map(({ keys, label }) => (
-                  <div key={label} className="flex items-baseline justify-between gap-4">
+                  <div
+                    key={label}
+                    className="flex items-baseline justify-between gap-x-4 gap-y-1 max-[21rem]:flex-wrap"
+                  >
                     <dt>{label}</dt>
-                    <dd className="flex shrink-0 gap-1">
+                    <dd className="flex max-w-full shrink-0 flex-wrap gap-1">
                       {keys
                         .flatMap((key) => key.split(' '))
                         .map((key) => (

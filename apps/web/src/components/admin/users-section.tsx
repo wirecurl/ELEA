@@ -132,7 +132,7 @@ export function UsersSection({ meId }: { meId: string }) {
                 </ItemMedia>
                 <ItemContent className="min-w-0">
                   <ItemTitle className="flex-wrap">
-                    <span className="truncate">{user.name}</span>
+                    <span className="min-w-0 wrap-anywhere">{user.name}</span>
                     {user.id === meId && <Badge variant="secondary">{m.users_you()}</Badge>}
                     {user.isAdmin && <Badge variant="outline">{m.users_admin()}</Badge>}
                     {user.disabled && <Badge variant="destructive">{m.users_disabled()}</Badge>}

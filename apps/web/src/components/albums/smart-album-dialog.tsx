@@ -201,13 +201,13 @@ function RuleForm({
   }
 
   return (
-    <form noValidate onSubmit={send} className="flex max-h-[calc(100dvh-5rem)] flex-col gap-5">
+    <form noValidate onSubmit={send} className="flex flex-col gap-5 tall:max-h-[calc(100dvh-5rem)]">
       <DialogHeader>
         <DialogTitle>{title}</DialogTitle>
         <DialogDescription>{description}</DialogDescription>
       </DialogHeader>
       {/* As wide as the dialog, so that nothing cuts off the rings around a field. */}
-      <div className="-mx-6 min-h-0 flex-1 overflow-y-auto px-6 py-1">
+      <div className="-mx-6 flex-1 px-6 py-1 tall:min-h-0 tall:overflow-y-auto">
         <FieldGroup className="gap-5">
           {lost && (
             <Alert>

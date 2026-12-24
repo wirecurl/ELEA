@@ -58,7 +58,7 @@ const PARTS = {
 type Kind = keyof typeof PARTS
 
 /** As wide as its entries, within limits. */
-export const MENU_WIDTH = 'w-auto max-w-80 min-w-56'
+export const MENU_WIDTH = 'w-auto max-w-[min(--spacing(80),var(--available-width))] min-w-56'
 
 /** The entries as the items of a context or dropdown menu. */
 export function MenuEntries({ kind, groups }: { kind: Kind; groups: EntryGroups }) {
@@ -111,7 +111,7 @@ function MenuItem({ kind, entry }: { kind: Kind; entry: MenuEntry }): ReactNode 
     return (
       <Item render={'link' in entry ? <Link {...entry.link} /> : <a href={entry.href} download />}>
         <Icon />
-        <span className="truncate">{entry.label}</span>
+        <span className="line-clamp-2 wrap-anywhere">{entry.label}</span>
       </Item>
     )
   return (
@@ -123,7 +123,7 @@ function MenuItem({ kind, entry }: { kind: Kind; entry: MenuEntry }): ReactNode 
     >
       <Icon />
       <span className="flex min-w-0 flex-col">
-        <span className="truncate">{entry.label}</span>
+        <span className="line-clamp-2 wrap-anywhere">{entry.label}</span>
         {entry.blocked !== undefined && <span className="text-xs font-normal text-pretty">{entry.blocked}</span>}
       </span>
       {/* Read out as aria-keyshortcuts, it is not part of the name. Phones have no keys to press. */}

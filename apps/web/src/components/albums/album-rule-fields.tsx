@@ -131,7 +131,7 @@ export function AlbumRuleFields({
           </div>
         </Field>
         {hasShared && (
-          <Field className="w-auto">
+          <Field className="w-auto max-w-full">
             <FieldTitle>{m.scope_label()}</FieldTitle>
             <div>
               <ScopeSwitch scope={draft.scope} onChange={(scope) => set({ scope })} />

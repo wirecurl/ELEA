@@ -19,7 +19,7 @@ export function ImportResultDialog({
 }) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="flex max-h-[85svh] flex-col sm:max-w-lg">
+      <DialogContent className="flex flex-col sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>{m.presets_result_title()}</DialogTitle>
         </DialogHeader>
@@ -37,7 +37,7 @@ function Result({ result: { presets, existing, ignored, failed } }: { result: Im
   const counted = (count: number, text: (inputs: { count: number; shown: string }) => string) =>
     count > 0 && <p>{text({ count, shown: formatCount(count) })}</p>
   return (
-    <div className="-mx-1 flex min-h-0 flex-col gap-5 overflow-y-auto px-1 text-sm">
+    <div className="-mx-1 flex flex-col gap-5 px-1 text-sm tall:min-h-0 tall:overflow-y-auto">
       <div className="flex flex-col gap-1">
         {presets.length === 0 && existing === 0 && <p>{m.presets_result_none()}</p>}
         {counted(presets.length, m.presets_result_new)}

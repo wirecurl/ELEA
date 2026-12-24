@@ -88,7 +88,7 @@ export function CaptureTimeDialog({
   }
   return (
     <Dialog open={open} onOpenChange={(next) => pending || onOpenChange(next)}>
-      <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-lg">
+      <DialogContent className="sm:max-w-lg">
         {open && <CaptureTimeForm assets={assets} pending={pending} onSend={send} />}
       </DialogContent>
     </Dialog>
@@ -274,7 +274,7 @@ function MomentFields({
   const today = new Date(now)
   return (
     <div className="flex flex-col gap-4">
-      <div className="grid grid-cols-[1fr_8rem] items-start gap-3">
+      <div className="grid grid-cols-[1fr_8rem] items-start gap-3 max-[16rem]:grid-cols-1">
         <Field data-invalid={dayError !== undefined}>
           <FieldLabel id={`${id}-label`} htmlFor={id}>
             {m.correct_time_day()}
@@ -390,8 +390,8 @@ function ShiftFields({ shift, onChange }: { shift: Shift; onChange: (shift: Shif
     />
   )
   return (
-    <div className="grid grid-cols-3 gap-3 sm:grid-cols-[1.4fr_1fr_1fr_1fr]">
-      <Field className="max-sm:col-span-3">
+    <div className="grid gap-3 min-[16rem]:grid-cols-3 sm:grid-cols-[1.4fr_1fr_1fr_1fr]">
+      <Field className="min-[16rem]:max-sm:col-span-3">
         <FieldLabel htmlFor={id}>{m.correct_time_direction()}</FieldLabel>
         <Select
           items={directions}

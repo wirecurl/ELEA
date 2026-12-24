@@ -113,7 +113,14 @@ function Guide() {
 
 function GuideTrigger({ children }: { children: string }) {
   return (
-    <CollapsibleTrigger render={<Button variant="ghost" className="group -ml-2 justify-start px-2" />}>
+    <CollapsibleTrigger
+      render={
+        <Button
+          variant="ghost"
+          className="group -ml-2 h-auto min-h-9 max-w-full justify-start px-2 py-1 text-left whitespace-normal"
+        />
+      }
+    >
       <ChevronRightIcon
         data-icon="inline-start"
         className="transition-transform duration-150 group-data-panel-open:rotate-90 motion-reduce:transition-none"
