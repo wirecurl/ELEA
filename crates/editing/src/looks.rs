@@ -245,6 +245,15 @@ impl Sitting {
         }
     }
 
+    /// As [`Self::fitting`], for a photo that only stands for others, each of which is fitted on its own: where this one
+    /// cannot be, it shows the style as it is, but that is not to be laid on the others so.
+    pub fn example(&self, offer: &Offer, table: impl FnOnce(&str) -> Result<Arc<Cube>, FittingProblem>) -> Fitting {
+        let Fitting { style, problem } = self.fitting(offer, table);
+        let unfitted = || EditStyle::exactly(Adjustments::default(), None, self.ground.own.clone());
+        let style = style.or_else(|| (*offer == Offer::Correction).then(unfitted));
+        Fitting { style: style.map(|style| EditStyle { exact: false, ..style }), problem }
+    }
+
     /// The middle of what is shown of the photo as a square, with all of `style` or without any. `room` is that of the
     /// photo.
     pub fn tile(
@@ -388,11 +397,24 @@ mod tests {
             }
         );
         assert_eq!(fitting(&Offer::Correction), Fitting { style: None, problem: Some(FittingProblem::NotReady) });
+        // Others may be fitted all the same, so for them every style can be chosen here, and none becomes exact.
+        let example = |offer: &Offer| sitting.example(offer, |_| Err(FittingProblem::Offline));
+        for offer in [&look, &Offer::Correction] {
+            let Fitting { style: Some(style), problem: Some(FittingProblem::NotReady) } = example(offer) else {
+                panic!("{offer:?} can be chosen")
+            };
+            assert_eq!((style.adjustments, style.exact), (offer.adjustments().into_owned(), false));
+        }
+        let mut editor = Editor::new((400, 300), None, false);
+        editor.lay(example(&Offer::Correction).style.expect("the correction"), 30.0);
+        let kept = editor.style().expect("is kept though it changes nothing here");
+        assert_eq!((kept.strength, kept.adjustments.is_neutral()), (30.0, true));
         // Its table is nowhere to be had.
         let imported = serde_json::to_value(table("Swap")).expect("json");
         let offers = Presets::read(&[saved("1", "Swap", &imported)]).offers();
         let without = Fitting { style: None, problem: Some(FittingProblem::Offline) };
-        assert_eq!(offers.last().map(fitting), Some(without));
+        assert_eq!(offers.last().map(fitting), Some(without.clone()));
+        assert_eq!(offers.last().map(example), Some(without));
     }
 
     #[test]
