@@ -125,7 +125,6 @@ Frost {
                         visible: root.canCorrect
                         implicitHeight: 32
                         iconName: "clock"
-                        fill: Theme.control
                         tip: qsTr("Adjust date and time…")
                         onClicked: root.timeRequested()
                     }
@@ -395,7 +394,6 @@ Frost {
                             visible: row.suggested
                             implicitHeight: 32
                             iconName: "check"
-                            fill: Theme.control
                             tip: qsTr("Yes, %1").arg(row.modelData.suggestedName)
                             onClicked: root.actions.confirmFace(row.modelData)
                         }
@@ -404,7 +402,6 @@ Frost {
                             visible: row.suggested
                             implicitHeight: 32
                             iconName: "close"
-                            fill: Theme.control
                             tip: qsTr("Not %1").arg(row.modelData.suggestedName)
                             onClicked: root.actions.rejectFace(row.modelData, row.modelData.suggested, row.modelData.suggestedName)
                         }
@@ -419,11 +416,10 @@ Frost {
                         }
                     }
                 }
-                IconButton {
+                LeadingText {
+                    Layout.leftMargin: -leftPadding
                     visible: root.faces.length < root.info.faces.length
-                    implicitHeight: 32
-                    font.pixelSize: 13
-                    fill: Theme.control
+                    pointing: 90
                     text: qsTr("%Ln more face(s)", "", root.info.faces.length - root.faces.length)
                     onClicked: root.allFaces = true
                 }
@@ -495,7 +491,6 @@ Frost {
                         visible: root.canCorrect
                         implicitHeight: 32
                         iconName: "pin"
-                        fill: Theme.control
                         tip: qsTr("Adjust location…")
                         onClicked: root.locationRequested()
                     }
@@ -520,12 +515,9 @@ Frost {
                     color: Theme.secondaryText
                     font.pixelSize: 13
                 }
-                IconButton {
-                    Layout.topMargin: 6
+                LeadingText {
+                    Layout.leftMargin: -leftPadding
                     visible: root.info.mapUrl.toString() !== ""
-                    implicitHeight: 32
-                    font.pixelSize: 13
-                    fill: Theme.control
                     text: qsTr("Show on Map")
                     onClicked: Qt.openUrlExternally(root.info.mapUrl)
                 }
@@ -552,13 +544,10 @@ Frost {
                     color: Theme.secondaryText
                     font.pixelSize: 13
                 }
-                IconButton {
+                LeadingText {
                     objectName: "editHistory"
-                    Layout.topMargin: 6
+                    Layout.leftMargin: -leftPadding
                     visible: root.canChange && !Library.readOnly && !root.info.editedLater
-                    implicitHeight: 32
-                    font.pixelSize: 13
-                    fill: Theme.control
                     text: qsTr("History")
                     onClicked: root.historyRequested()
                 }
