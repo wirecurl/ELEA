@@ -168,10 +168,10 @@ AppDialog {
             objectName: "map"
             Layout.fillWidth: true
             Layout.preferredHeight: Math.max(150, Math.min(300, (root.parent?.height ?? 0) - 470))
-            tiles: Library.mapTiles()
+            tiles: Library.mapTiles(map.Screen.devicePixelRatio)
             // The library keeps those of an Elea account, so signing out removes them.
             emptyCache: Library.emptyMapCache
-            fromGeoNames: true
+            onElea: true
             pin: root.chosen.isValid ? root.chosen : info.coordinate
             onPlaced: at => {
                 root.chosen = at
@@ -183,9 +183,8 @@ AppDialog {
                 anchors.right: parent.right
                 anchors.margins: 8
                 iconName: "pin"
-                color: "#202020"
-                fill: Qt.rgba(1, 1, 1, 0.85)
-                hoverFill: "#ffffff"
+                fill: Theme.mapButton
+                hoverFill: Theme.surface
                 tip: qsTr("Put the pin in the middle of the map")
                 onClicked: map.placeInMiddle()
             }

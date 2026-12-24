@@ -17,7 +17,7 @@ Item {
     required property string tiles
     // As in TileMap.
     property string emptyCache: ""
-    property bool fromGeoNames: false
+    property bool onElea: false
     property bool fitted: false
 
     signal placeChosen(string city, string name)
@@ -51,7 +51,7 @@ Item {
         anchors.fill: parent
         tiles: root.tiles
         emptyCache: root.emptyCache
-        fromGeoNames: root.fromGeoNames
+        onElea: root.onElea
         onMapReadyChanged: root.fit()
     }
 

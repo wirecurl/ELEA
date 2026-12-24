@@ -213,8 +213,8 @@ impl MediaCache {
         })
     }
 
-    fn tile_path(&self, Tile { z, x, y }: Tile) -> PathBuf {
-        self.root.join(TILES).join(z.to_string()).join(x.to_string()).join(format!("{y}.png"))
+    fn tile_path(&self, Tile { style, z, x, y }: Tile) -> PathBuf {
+        self.root.join(TILES).join(style.name()).join(z.to_string()).join(x.to_string()).join(format!("{y}.png"))
     }
 
     fn evict(&self) -> Result<()> {
@@ -336,6 +336,7 @@ mod tests {
     use image::RgbaImage;
 
     use super::*;
+    use crate::map::Style;
 
     fn encoded_jpeg(width: u32, height: u32) -> Vec<u8> {
         let image = DynamicImage::new_rgb8(width, height);
@@ -404,13 +405,20 @@ mod tests {
     fn keeps_tiles_with_their_age_until_it_is_cleared() {
         let directory = tempfile::tempdir().expect("temp dir");
         let cache = MediaCache::open(directory.path().join("media"), 1 << 20).expect("cache");
-        let tile = Tile { z: 3, x: 2, y: 1 };
+        let style = Style::new("en", false);
+        let tile = Tile { style, z: 3, x: 2, y: 1 };
         assert_eq!(cache.tile(tile).expect("read"), None);
         cache.keep_tile(tile, b"tile").expect("write");
         let (bytes, age) = cache.tile(tile).expect("read").expect("kept");
         assert_eq!(bytes, b"tile");
         assert!(age < Duration::from_secs(60));
-        assert_eq!(cache.tile(Tile { z: 3, x: 1, y: 2 }).expect("read"), None);
+        for other in [
+            Tile { x: 1, y: 2, ..tile },
+            Tile { style: Style::new("de", false), ..tile },
+            Tile { style: Style::new("en", true), ..tile },
+        ] {
+            assert_eq!(cache.tile(other).expect("read"), None, "{other:?}");
+        }
 
         let set = |modified: SystemTime| {
             let file = fs::File::options().append(true).open(cache.tile_path(tile)).expect("open");

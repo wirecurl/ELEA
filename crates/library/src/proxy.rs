@@ -19,7 +19,7 @@ use uuid::Uuid;
 
 use crate::backend::Backend;
 use crate::error::Result;
-use crate::map::{self, Tile};
+use crate::map::{self, Style, Tile};
 use crate::{Inner, elea, lock};
 
 /// The headers a player needs to know what it gets and to seek.
@@ -83,8 +83,8 @@ impl Proxy {
     }
 
     /// Where the map finds its tiles, up to `{z}/{x}/{y}.png`.
-    pub fn tiles_url(&self) -> String {
-        format!("http://{}/{}/{TILES}/", self.address, self.token)
+    pub fn tiles_url(&self, style: Style) -> String {
+        format!("http://{}/{}/{TILES}/{}/", self.address, self.token, style.name())
     }
 }
 
@@ -101,7 +101,7 @@ async fn answer(request: Request<Incoming>, token: &str, library: &Weak<Inner>) 
         [given, ALBUMS, album, id] if given == token && elea_immich::is_id(album) && elea_immich::is_id(id) => {
             play(library, id, Some(album), request.headers()).await
         }
-        [given, TILES, z, x, y] if given == token => match Tile::parse(z, x, y) {
+        [given, TILES, style, z, x, y] if given == token => match Tile::parse(style, z, x, y) {
             Some(tile) => match map::tile(&library, tile).await {
                 Some(tile) => png(tile),
                 None => status(StatusCode::BAD_GATEWAY),

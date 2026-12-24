@@ -2,13 +2,13 @@ import QtQuick
 import QtQuick.Controls.Basic
 import Elea
 
-// Whose map it is, small in its corner, and all about it once asked. OpenStreetMap wants its name to be seen without
-// asking until the user moves the map.
+// Whose map it is, small in its corner, and all about it once asked. OpenMapTiles and OpenStreetMap want their names to
+// be seen without asking until the user moves the map.
 IconButton {
     id: root
 
-    // Whether the names of the places come from GeoNames.
-    property bool fromGeoNames: false
+    // As in TileMap.
+    property bool onElea: false
     // Only the icon stays.
     property bool folded: false
     property bool reducedMotion: Application.styleHints.accessibility.motionPreference === Qt.ReducedMotion
@@ -27,12 +27,12 @@ IconButton {
     iconName: "info"
     icon.width: 13
     icon.height: 13
-    text: "© OpenStreetMap"
+    text: root.onElea ? "© OpenMapTiles © OpenStreetMap" : "© OpenStreetMap"
     font.pixelSize: 11
     font.weight: Font.Normal
-    color: "#202020"
-    fill: Qt.rgba(1, 1, 1, 0.85)
-    hoverFill: "#ffffff"
+    color: root.onElea ? Theme.text : "#202020"
+    fill: root.onElea ? Theme.mapButton : Qt.rgba(1, 1, 1, 0.85)
+    hoverFill: root.onElea ? Theme.surface : "#ffffff"
     tip: qsTr("About this map")
     ToolTip.visible: hovered && !about.visible
     Accessible.name: root.text + ", " + root.tip
@@ -71,27 +71,34 @@ IconButton {
         objectName: "about"
         x: root.width - width
         y: -height - 4
-        // None of it may be cut off.
-        width: Math.max(implicitWidth, mapSource.implicitWidth + leftPadding + rightPadding,
-                        namesLicence.implicitWidth + leftPadding + rightPadding)
+        // None of it may be cut off, in any language.
+        width: Math.max(implicitWidth, ...Array.from({ length: count }, (_, row) => itemAt(row).implicitWidth + leftPadding + rightPadding))
         // A click beside it closes it and must not put a pin on the map as well.
         modal: true
         dim: false
         transformOrigin: Item.BottomRight
 
         Source {
-            id: mapSource
             text: qsTr("© OpenStreetMap contributors")
             link: "https://www.openstreetmap.org/copyright"
         }
         Source {
-            visible: root.fromGeoNames
+            visible: root.onElea
+            text: "© OpenMapTiles"
+            link: "https://openmaptiles.org/"
+        }
+        Source {
+            visible: root.onElea
+            text: qsTr("Provided by OpenFreeMap")
+            link: "https://openfreemap.org/"
+        }
+        Source {
+            visible: root.onElea
             text: qsTr("Place names from GeoNames")
             link: "https://www.geonames.org/"
         }
         Source {
-            id: namesLicence
-            visible: root.fromGeoNames
+            visible: root.onElea
             text: qsTr("Licence of the names: CC BY 4.0")
             link: "https://creativecommons.org/licenses/by/4.0/"
         }

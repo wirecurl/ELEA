@@ -525,8 +525,9 @@ impl Client {
     }
 
     /// A tile of the map, as PNG.
-    pub async fn map_tile(&self, Tile { z, x, y }: Tile) -> Result<Vec<u8>> {
-        let response = self.send(self.request(Method::GET, &format!("map/tiles/{z}/{x}/{y}"))).await?;
+    pub async fn map_tile(&self, Tile { style, z, x, y }: Tile) -> Result<Vec<u8>> {
+        let request = self.request(Method::GET, &format!("map/tiles/{z}/{x}/{y}")).query(&style.query());
+        let response = self.send(request).await?;
         // Such as the page of a network that wants a sign-in first, which must not be kept as a tile.
         if response.headers().get(CONTENT_TYPE).is_none_or(|kind| kind != "image/png") {
             return Err(Error::Malformed("not a tile of the map".to_owned()));

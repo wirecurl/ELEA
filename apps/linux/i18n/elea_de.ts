@@ -2551,6 +2551,10 @@
         <translation>© OpenStreetMap-Mitwirkende</translation>
     </message>
     <message>
+        <source>Provided by OpenFreeMap</source>
+        <translation>Bereitgestellt von OpenFreeMap</translation>
+    </message>
+    <message>
         <source>Place names from GeoNames</source>
         <translation>Ortsnamen von GeoNames</translation>
     </message>

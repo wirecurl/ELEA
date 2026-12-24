@@ -2,6 +2,7 @@
 
 #include "alerts.h"
 #include "bridge/events.h"
+#include "contentsearch.h"
 #include "countries.h"
 #include "memorydays.h"
 
@@ -410,10 +411,10 @@ QUrl PhotoLibrary::liveVideoUrl(qint64 key) const
     }
 }
 
-QString PhotoLibrary::mapTiles() const
+QString PhotoLibrary::mapTiles(qreal devicePixelRatio) const
 {
     try {
-        return toQString(m_bridge->map_tiles_url());
+        return toQString(m_bridge->map_tiles_url(ContentSearch::language().toStdString(), devicePixelRatio > 1));
     } catch (const rust::Error &error) {
         qWarning("No tiles for the map: %s", error.what());
         return {};

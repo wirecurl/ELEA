@@ -41,8 +41,18 @@ class TestMapColours : public QObject
     Q_OBJECT
 
 private slots:
-    void onlyTheTilesLoseTheirColour()
+    void onlyTheTilesOfOpenStreetMapLoseTheirColour_data()
     {
+        QTest::addColumn<bool>("onElea");
+        QTest::addColumn<double>("left");
+        QTest::newRow("of an Elea server") << true << 1.0;
+        QTest::newRow("of OpenStreetMap") << false << 0.35;
+    }
+
+    void onlyTheTilesOfOpenStreetMapLoseTheirColour()
+    {
+        QFETCH(const bool, onElea);
+        QFETCH(const double, left);
         QOpenGLContext context;
         QVERIFY(context.create());
         QOffscreenSurface surface;
@@ -66,7 +76,7 @@ private slots:
         QQmlComponent component(&engine, "Elea", "PinMap");
         const std::unique_ptr<QObject> map(component.createWithInitialProperties(
             {{u"width"_s, kWidth}, {u"height"_s, kHeight}, {u"zoomLevel"_s, 4}, {u"tiles"_s, server.url()},
-             {u"emptyCache"_s, cache.path()}, {u"center"_s, QVariant::fromValue(QGeoCoordinate(48, 9))},
+             {u"emptyCache"_s, cache.path()}, {u"onElea"_s, onElea}, {u"center"_s, QVariant::fromValue(QGeoCoordinate(48, 9))},
              {u"pin"_s, QVariant::fromValue(QGeoCoordinate(48, 9))}}));
         auto *item = qobject_cast<QQuickItem *>(map.get());
         QVERIFY2(item, qPrintable(component.errorString()));
@@ -88,7 +98,7 @@ private slots:
         const QImage image = rendered();
         const QColor green = image.pixelColor(50, 50);
         const double kept = double(spread(green)) / spread(TileServer::color());
-        QVERIFY2(qAbs(kept - 0.35) < 0.02, qPrintable(u"%1 left of %2"_s.arg(kept).arg(green.name())));
+        QVERIFY2(qAbs(kept - left) < 0.02, qPrintable(u"%1 left of %2"_s.arg(kept).arg(green.name())));
 
         // The ring of the pin, beside its white dot.
         QCOMPARE(image.pixelColor(kWidth / 2 + 7, kHeight / 2), QColor(u"#4c8dff"_s));

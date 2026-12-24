@@ -244,10 +244,13 @@ fn streams_videos_with_the_key_and_byte_ranges() {
         let posted = http.post(&url).send().await.expect("response");
         assert_eq!(posted.status(), 405);
         // Immich serves no tiles, so the map gets none here either.
-        let tile = http.get(format!("{base}/tiles/0/0/0.png")).send().await.expect("response");
+        let tile = http.get(format!("{base}/tiles/dark-en-1/0/0/0.png")).send().await.expect("response");
         assert_eq!(tile.status(), 502);
     });
-    assert_eq!(library.map_tiles_url().expect("tiles"), "https://tile.openstreetmap.org/");
+    for (language, is_double) in [("en", false), ("de", true)] {
+        let url = library.map_tiles_url(language, is_double).expect("tiles");
+        assert_eq!(url, "https://tile.openstreetmap.org/");
+    }
 
     library.sign_out().expect("sign out");
     let signed_out = runtime.block_on(http.get(&url).send()).expect("response");

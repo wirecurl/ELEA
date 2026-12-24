@@ -11,6 +11,7 @@
 #include <QQuickImageProvider>
 #include <QQuickItem>
 #include <QQuickWindow>
+#include <QSet>
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QTest>
@@ -132,6 +133,49 @@ private slots:
             QTRY_VERIFY(tilesOnDisk() > 0);
     }
 
+    // Qt names the files after the place on the map alone, so it would take those of OpenStreetMap for the server's.
+    void showsNoneOfTheTilesQtKept()
+    {
+        const auto pathsOf = [](const QSignalSpy &spy) {
+            QSet<QString> paths;
+            for (const QVariantList &arguments : spy)
+                paths.insert(arguments.first().toString());
+            return paths;
+        };
+        TileServer old;
+        QSignalSpy askedOld(&old, &TileServer::asked);
+        // Not where another test has been.
+        show(old.url(), false, farApart);
+        QTRY_VERIFY(askedOld.count() >= 4);
+        QTRY_VERIFY(tilesOnDisk() >= pathsOf(askedOld).size());
+        cleanup();
+
+        TileServer server;
+        QSignalSpy asked(&server, &TileServer::asked);
+        show(server.url(), true, farApart);
+        QTRY_VERIFY(pathsOf(asked).contains(pathsOf(askedOld)));
+    }
+
+    void takesOtherTilesWithoutMoving()
+    {
+        TileServer server;
+        QSignalSpy asked(&server, &TileServer::asked);
+        QQuickItem *map = showPin(server.url());
+        map->setProperty("center", QVariant::fromValue(QGeoCoordinate(48.1, 11.5)));
+        map->setProperty("zoomLevel", 6.3);
+        QTRY_VERIFY(asked.count() >= 4);
+        const auto center = map->property("center").value<QGeoCoordinate>();
+
+        TileServer dense;
+        QSignalSpy askedDense(&dense, &TileServer::asked);
+        map->setProperty("tiles", dense.url());
+        QTRY_VERIFY(askedDense.count() >= 4);
+        QCOMPARE(map->property("zoomLevel").toDouble(), 6.3);
+        QCOMPARE(map->property("center").value<QGeoCoordinate>(), center);
+        QVERIFY(!map->property("moved").toBool());
+        QCOMPARE(map->property("maximumZoomLevel").toDouble(), 19.0);
+    }
+
     void showsPlacesOnSeveralContinents()
     {
         TileServer server;
@@ -203,24 +247,29 @@ private slots:
 
     void saysWhoseItIsAndAllAboutItOnceAsked_data()
     {
-        QTest::addColumn<bool>("fromGeoNames");
+        QTest::addColumn<bool>("onElea");
+        QTest::addColumn<QString>("name");
         QTest::addColumn<QStringList>("links");
         const QString map = u"https://www.openstreetmap.org/copyright"_s;
-        QTest::newRow("of an Elea server") << true << QStringList{map, u"https://www.geonames.org/"_s, u"https://creativecommons.org/licenses/by/4.0/"_s};
-        QTest::newRow("of Immich") << false << QStringList{map};
+        QTest::newRow("of an Elea server") << true << u"© OpenMapTiles © OpenStreetMap"_s
+                                           << QStringList{map, u"https://openmaptiles.org/"_s, u"https://openfreemap.org/"_s,
+                                                          u"https://www.geonames.org/"_s, u"https://creativecommons.org/licenses/by/4.0/"_s};
+        QTest::newRow("of Immich") << false << u"© OpenStreetMap"_s << QStringList{map};
     }
 
     void saysWhoseItIsAndAllAboutItOnceAsked()
     {
-        QFETCH(const bool, fromGeoNames);
+        QFETCH(const bool, onElea);
+        QFETCH(const QString, name);
         QFETCH(const QStringList, links);
         TileServer server;
         QQuickItem *map = showPin(server.url());
-        map->setProperty("fromGeoNames", fromGeoNames);
+        map->setProperty("onElea", onElea);
         auto *credit = map->findChild<QQuickItem *>(u"credit"_s);
         QVERIFY(credit);
         QVERIFY(credit->isVisible());
-        QCOMPARE(credit->property("text").toString(), u"© OpenStreetMap"_s);
+        QCOMPARE(credit->property("text").toString(), name);
+        QCOMPARE(accessibleName(credit), name + u", About this map"_s);
         QVERIFY(QRectF(0, 0, 800, 600).contains(credit->mapRectToScene(credit->boundingRect())));
 
         const QPoint button = credit->mapToScene(credit->boundingRect().center()).toPoint();
@@ -339,6 +388,31 @@ private slots:
         QVERIFY(!credit->property("folded").toBool());
     }
 
+    // Which of them is the longest depends on the language.
+    void hasRoomForTheLongestOfTheCredits()
+    {
+        TileServer server;
+        QQuickItem *map = showPin(server.url());
+        map->setProperty("onElea", true);
+        auto *credit = map->findChild<QQuickItem *>(u"credit"_s);
+        QVERIFY(credit);
+        auto *about = credit->findChild<QObject *>(u"about"_s);
+        QVERIFY(about);
+        QTest::mouseClick(m_window.get(), Qt::LeftButton, {}, credit->mapToScene(credit->boundingRect().center()).toPoint());
+        QTRY_VERIFY(about->property("opened").toBool());
+        QCOMPARE(about->property("count").toInt(), 5);
+        for (int row = 0; row < 5; ++row) {
+            QQuickItem *source = nullptr;
+            QMetaObject::invokeMethod(about, "itemAt", Q_RETURN_ARG(QQuickItem *, source), Q_ARG(int, row));
+            QVERIFY(source);
+            const QVariant words = source->property("text");
+            source->setProperty("text", u"Bereitgestellt von jemandem mit einem langen Namen"_s);
+            QVERIFY(source->implicitWidth() > 260);
+            QTRY_VERIFY2(source->width() >= source->implicitWidth(), qPrintable(words.toString()));
+            source->setProperty("text", words);
+        }
+    }
+
     void keepsTheCreditsOpenAndTheFocusAsTheNameFoldsUp()
     {
         TileServer server;
@@ -365,8 +439,10 @@ private slots:
     {
         TileServer server;
         QQuickItem *map = showPin(server.url());
-        auto *ground = map->findChild<QQuickItem *>(u"ground"_s);
-        QVERIFY(ground);
+        const QList<QQuickItem *> children = map->childItems();
+        const auto found = std::ranges::find(children, u"ground"_s, &QQuickItem::objectName);
+        QVERIFY(found != children.end());
+        QQuickItem *ground = *found;
         const auto places = [](QQuickItem *of) {
             QPointF point;
             QMetaObject::invokeMethod(of, "fromCoordinate", Q_RETURN_ARG(QPointF, point),

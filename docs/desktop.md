@@ -166,13 +166,16 @@ The store holds assets with their metadata, albums and their assets, people, mem
   and forwards byte ranges, guarded by a random token. On Elea it asks for `/api/assets/{id}/video` with the codecs
   Qt Multimedia decodes on this computer, and waits while the server answers `202` for a transcode, as long as
   `Retry-After` says, for at most 10 minutes.
-- The map of an Elea account loads its tiles from the same local server, under the same token. It keeps them in the
-  image cache, within the same limit, until the account signs out; Qt keeps none on disk. A tile seen before shows at
-  once, offline as well, and one older than a day is fetched again behind it. On Immich, which serves no tiles, the map
-  asks OpenStreetMap and Qt keeps them.
-- The tiles keep 35 % of their colour, as in the other apps. They are a map of their own below the one that takes the
-  gestures and holds the pins, which an effect on a single map would lose their colour with. A corner of the map names
-  OpenStreetMap when it opens and opens the credits; the name folds up into its icon once the user moves the map.
+- The map of an Elea account loads its tiles from the same local server, under the same token: the dark ones, with names
+  in the language of the app and for the density of the screen, others when the window moves to another screen. Each of
+  these kinds is kept apart in the image cache, within the same limit, until the account signs out; Qt keeps none on
+  disk and shows none it kept before. A tile seen before shows at once, offline as well, and one older than a day is
+  fetched again behind it. On Immich, which serves no tiles, the map asks OpenStreetMap and Qt keeps them.
+- The tiles are a map of their own below the one that takes the gestures and holds the pins. So others can take their
+  place without moving the map, and those of OpenStreetMap keep 35 % of their colour, which an effect on a single map
+  would take from the pins as well.
+- A corner of the map names OpenMapTiles and OpenStreetMap, on Immich OpenStreetMap alone, when it opens and opens the
+  credits; the names fold up into the icon once the user moves the map.
 - A thumbnail that cannot be had is asked for again when the library next changes or the server is back.
 
 ## Slideshow

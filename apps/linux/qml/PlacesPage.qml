@@ -8,8 +8,6 @@ CollectionPage {
 
     readonly property bool showsMap: settings.map && map.located
     readonly property bool onElea: Library.backend === Library.Backend.Elea
-    // An Elea server names places from GeoNames, whose licence asks for credit.
-    readonly property bool fromGeoNames: root.onElea
 
     title: qsTr("Places")
     subtitle: qsTr("%Ln place(s)", "", Library.places.length)
@@ -47,8 +45,8 @@ CollectionPage {
         z: -1
         visible: root.showsMap
         places: Library.places
-        fromGeoNames: root.fromGeoNames
-        tiles: Library.mapTiles()
+        onElea: root.onElea
+        tiles: Library.mapTiles(root.Screen.devicePixelRatio)
         // The library keeps those of an Elea account, so signing out removes them.
         emptyCache: root.onElea ? Library.emptyMapCache : ""
         onPlaceChosen: (city, name) => root.opened(Assets.Place, city, name)
@@ -64,10 +62,11 @@ CollectionPage {
         onClicked: root.opened(Assets.Place, place.modelData.city, place.modelData.name)
     }
 
+    // An Elea server names places from GeoNames, whose licence asks for credit.
     footer: Item {
         width: GridView.view.width
-        height: root.fromGeoNames ? 48 : 0
-        visible: root.fromGeoNames
+        height: root.onElea ? 48 : 0
+        visible: root.onElea
 
         PlaceNamesCredit {
             anchors.left: parent.left

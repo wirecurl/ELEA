@@ -958,13 +958,14 @@ impl Library {
         self.inner.store.live_video_id(key)?.map(|id| Ok(self.proxy()?.video_url(&id))).transpose()
     }
 
-    /// Where the map loads its tiles from, up to `{z}/{x}/{y}.png`. An Elea account's come through its server, and the
-    /// library keeps them; Immich serves none, so there the map asks OpenStreetMap. Valid while the library is open;
-    /// call it outside the library's threads.
-    pub fn map_tiles_url(&self) -> Result<String> {
+    /// Where the map loads its tiles from, up to `{z}/{x}/{y}.png`. The server draws those of an Elea account, dark, with
+    /// names in the `language` with this ISO 639-1 code and for a dense screen if `is_double`, and the library keeps
+    /// them; Immich serves none, so there the map asks OpenStreetMap. Valid while the library is open; call it outside
+    /// the library's threads.
+    pub fn map_tiles_url(&self, language: &str, is_double: bool) -> Result<String> {
         match self.session().ok_or(Error::SignedOut)?.backend {
             Backend::Immich(_) => Ok(OPENSTREETMAP_TILES.to_owned()),
-            Backend::Elea(_) => Ok(self.proxy()?.tiles_url()),
+            Backend::Elea(_) => Ok(self.proxy()?.tiles_url(map::Style::new(language, is_double))),
         }
     }
 

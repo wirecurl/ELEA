@@ -101,8 +101,8 @@ TileMap {
         anchors.centerIn: parent
         visible: root.activeFocus
 
-        Rectangle { anchors.centerIn: parent; width: 18; height: 2; color: "#202020" }
-        Rectangle { anchors.centerIn: parent; width: 2; height: 18; color: "#202020" }
+        Rectangle { anchors.centerIn: parent; width: 18; height: 2; color: Theme.text }
+        Rectangle { anchors.centerIn: parent; width: 2; height: 18; color: Theme.text }
     }
 
     Rectangle {

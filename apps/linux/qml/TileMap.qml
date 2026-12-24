@@ -6,7 +6,8 @@ import QtPositioning
 import Elea
 
 // A map to move and zoom with the mouse, a touchpad or by touch, with the credit its tiles ask for. It shows nothing but
-// what is put on it; the tiles are a map of their own below, so that only they lose their colour.
+// what is put on it; the tiles are a map of their own below, so that others can take their place and those of
+// OpenStreetMap can lose their colour.
 Map {
     id: map
 
@@ -15,8 +16,8 @@ Map {
     // Qt keeps the tiles on disk where all apps of the user do. When they are kept where they come from, it is given
     // this empty directory instead and leaves it empty.
     property string emptyCache: ""
-    // Whether the names of the places come from GeoNames, which is credited beside the map's tiles.
-    property bool fromGeoNames: false
+    // The map of an Elea account: its server draws the tiles, quiet and dark, and names the places from GeoNames.
+    property bool onElea: false
     // Whether the user has moved it since it opened, not whether it has moved by itself.
     property bool moved: false
 
@@ -71,31 +72,53 @@ Map {
     copyrightsVisible: false
     color: "transparent"
     plugin: Plugin { name: "itemsoverlay" }
-    minimumZoomLevel: ground.minimumZoomLevel
-    maximumZoomLevel: ground.maximumZoomLevel
     onVisibleChanged: if (!map.visible) map.moved = false
     onZoomLevelChanged: map.stayInWorld()
     onMinimumZoomLevelChanged: map.stayInWorld()
 
-    Map {
+    // Qt gives a map its tiles once and for all, so others, as for another screen, need another map.
+    Repeater {
+        model: [map.tiles]
+        delegate: ground
+    }
+
+    Component {
         id: ground
-        objectName: "ground"
-        z: -1
-        anchors.fill: parent
-        // The map above takes the gestures.
-        enabled: false
-        center: map.center
-        zoomLevel: map.zoomLevel
-        copyrightsVisible: false
-        color: Theme.control
-        plugin: map.emptyCache !== "" ? passing : keeping
-        // The custom host serves the last map type.
-        activeMapType: supportedMapTypes[supportedMapTypes.length - 1]
-        layer.enabled: true
-        layer.effect: MultiEffect {
-            autoPaddingEnabled: false
-            // Keeps 35 %, so that the photos on the map stand out.
-            saturation: -0.65
+
+        Map {
+            id: drawn
+            objectName: "ground"
+            required property string modelData
+            z: -1
+            anchors.fill: parent
+            // The map above takes the gestures.
+            enabled: false
+            center: map.center
+            zoomLevel: map.zoomLevel
+            copyrightsVisible: false
+            color: map.onElea ? Theme.mapLand : Theme.control
+            plugin: map.emptyCache !== "" ? passing : keeping
+            // The custom host serves the last map type.
+            activeMapType: supportedMapTypes[supportedMapTypes.length - 1]
+            layer.enabled: !map.onElea
+            layer.effect: MultiEffect {
+                autoPaddingEnabled: false
+                // Keeps 35 %, so that the photos on the map stand out.
+                saturation: -0.65
+            }
+            // Not bound to it, or the map would lose its zoom level while there is none.
+            onMinimumZoomLevelChanged: map.minimumZoomLevel = minimumZoomLevel
+            onMaximumZoomLevelChanged: map.maximumZoomLevel = maximumZoomLevel
+
+            TilePlugin { id: keeping; tiles: drawn.modelData }
+
+            TilePlugin {
+                id: passing
+                tiles: drawn.modelData
+                PluginParameter { name: "osm.mapping.cache.disk.size"; value: 0 }
+                // Or it would clear the directory of all apps down to that size.
+                PluginParameter { name: "osm.mapping.cache.directory"; value: map.emptyCache }
+            }
         }
     }
 
@@ -215,23 +238,16 @@ Map {
     }
 
     component TilePlugin: Plugin {
+        id: plugin
+        required property string tiles
         name: "osm"
         // The tile servers ask every app to name itself and refuse those that do not.
         PluginParameter { name: "osm.useragent"; value: Qt.application.name + "/" + Qt.application.version }
         PluginParameter { name: "osm.mapping.providersrepository.disabled"; value: true }
-        PluginParameter { name: "osm.mapping.custom.host"; value: map.tiles }
+        PluginParameter { name: "osm.mapping.custom.host"; value: plugin.tiles }
         // Qt keeps about one screen of tiles by default, so zooming back out loaded them all again.
         PluginParameter { name: "osm.mapping.cache.memory.size"; value: 64 * 1024 * 1024 }
         PluginParameter { name: "osm.mapping.cache.texture.size"; value: 128 * 1024 * 1024 }
-    }
-
-    TilePlugin { id: keeping }
-
-    TilePlugin {
-        id: passing
-        PluginParameter { name: "osm.mapping.cache.disk.size"; value: 0 }
-        // Or it would clear the directory of all apps down to that size.
-        PluginParameter { name: "osm.mapping.cache.directory"; value: map.emptyCache }
     }
 
     MapCredit {
@@ -240,7 +256,7 @@ Map {
         anchors.right: parent.right
         anchors.bottom: parent.bottom
         anchors.margins: 8
-        fromGeoNames: map.fromGeoNames
+        onElea: map.onElea
         folded: map.moved
     }
 }

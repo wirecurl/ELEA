@@ -12,14 +12,14 @@ use elea_protocol::{
 };
 use serde_json::json;
 use uuid::Uuid;
-use wiremock::matchers::path;
+use wiremock::matchers::{path, path_regex};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
 use super::testing::{MemorySecrets, PASSWORD, TestServer, User, open, paths, queue, wait_for, wait_until};
 use super::{Client, Error as EleaError, sync};
 use crate::backend::Backend;
 use crate::changes::Change;
-use crate::map::Tile;
+use crate::map::{Style, Tile};
 use crate::stay::Stay;
 use crate::store::{Store, rendition_version};
 use crate::{
@@ -605,39 +605,75 @@ fn plays_videos_through_the_local_proxy() {
 
 #[test]
 fn the_tiles_of_the_map_come_through_the_server_and_stay_for_offline() {
-    let mut server = TestServer::start();
-    let anna = server.admin().clone();
-    server.upload(&anna, 1);
-    server.put_tile("3/2/1", b"first");
-    let (library, _events, directory, _secrets) = signed_in(&server, &anna, 1);
-    let kept = paths(&directory).cache.join("media/tiles/3/2/1.png");
+    let runtime = tokio::runtime::Runtime::new().expect("runtime");
+    // What the server has for every tile, and what it was asked for.
+    let picture = Arc::new(Mutex::new(None));
+    let asked = Arc::new(Mutex::new(Vec::new()));
+    let serve = |png: Option<&str>| *picture.lock().expect("lock") = png.map(str::to_owned);
+    let server = runtime.block_on(async {
+        let server = one_user().await;
+        let (picture, asked) = (Arc::clone(&picture), Arc::clone(&asked));
+        let answer = move |request: &wiremock::Request| {
+            let query = request.url.query().unwrap_or_default();
+            asked.lock().expect("lock").push(format!("{}?{query}", request.url.path()));
+            // The picture tells how it was asked for.
+            picture.lock().expect("lock").as_ref().map_or(ResponseTemplate::new(502), |png| {
+                ResponseTemplate::new(200).set_body_raw(format!("{png} {query}"), "image/png")
+            })
+        };
+        Mock::given(path_regex("^/api/map/tiles/")).respond_with(answer).mount(&server).await;
+        server
+    });
+    let directory = tempfile::tempdir().expect("temp dir");
+    let (library, events) = open(&paths(&directory), &MemorySecrets::default());
+    library.sign_in_elea(&server.uri(), "anna", PASSWORD, DEVICE).expect("sign in");
+    wait_for(&events, |event| *event == Event::RefreshFinished);
+
+    // As an earlier release kept the tiles of OpenStreetMap.
+    let tiles = paths(&directory).cache.join("media/tiles");
+    std::fs::create_dir_all(tiles.join("3/2")).expect("a directory");
+    std::fs::write(tiles.join("3/2/1.png"), "of OpenStreetMap").expect("an old tile");
+
+    let kept = tiles.join("dark-en-1/3/2/1.png");
     let grow_old = || {
         let file = std::fs::File::options().append(true).open(&kept).expect("the tile is kept");
         file.set_modified(SystemTime::now() - Duration::from_secs(2 * 24 * 3600)).expect("time");
     };
-    let url = library.map_tiles_url().expect("tiles");
+    let url = library.map_tiles_url("en", false).expect("tiles");
     assert!(url.starts_with("http://127.0.0.1:"), "{url}");
-    let runtime = tokio::runtime::Runtime::new().expect("runtime");
     let fetch = |url: String| {
         runtime.block_on(async {
             let response = reqwest::get(url).await.expect("the proxy answers");
             let mime = response.headers().get(reqwest::header::CONTENT_TYPE).cloned();
             let mime = mime.and_then(|mime| mime.to_str().map(str::to_owned).ok());
-            (response.status().as_u16(), mime, response.bytes().await.expect("body").to_vec())
+            (response.status().as_u16(), mime, response.text().await.expect("body"))
         })
     };
-    let shown = |bytes: &[u8]| (200, Some("image/png".to_owned()), bytes.to_vec());
+    let shown = |png: &str| (200, Some("image/png".to_owned()), png.to_owned());
     let tile = || fetch(format!("{url}3/2/1.png"));
 
-    assert_eq!(tile(), shown(b"first"));
-    server.put_tile("3/2/1", b"second");
-    assert_eq!(tile(), shown(b"first"), "the server is not asked again on the same day");
+    serve(Some("first"));
+    assert_eq!(tile(), shown("first theme=dark&language=en&scale=1"));
+    serve(Some("second"));
+    assert_eq!(tile(), shown("first theme=dark&language=en&scale=1"), "the server is not asked again on the same day");
+    assert_eq!(*asked.lock().expect("lock"), ["/api/map/tiles/3/2/1?theme=dark&language=en&scale=1"]);
+
+    // Each language and scale has tiles of its own.
+    for (language, is_double, query) in [
+        ("de", false, "theme=dark&language=de&scale=1"),
+        ("en", true, "theme=dark&language=en&scale=2"),
+        ("de", true, "theme=dark&language=de&scale=2"),
+    ] {
+        let url = library.map_tiles_url(language, is_double).expect("tiles");
+        assert_eq!(fetch(format!("{url}3/2/1.png")), shown(&format!("second {query}")));
+    }
 
     // Shown at once and replaced behind it.
     grow_old();
-    assert_eq!(tile(), shown(b"first"));
+    assert_eq!(tile(), shown("first theme=dark&language=en&scale=1"));
+    let second = shown("second theme=dark&language=en&scale=1");
     let deadline = Instant::now() + Duration::from_secs(30);
-    while tile() != shown(b"second") {
+    while tile() != second {
         assert!(Instant::now() < deadline, "the old tile is never replaced");
         std::thread::sleep(Duration::from_millis(10));
     }
@@ -645,27 +681,28 @@ fn the_tiles_of_the_map_come_through_the_server_and_stay_for_offline() {
     for path in ["3/8/0.png", "20/0/0.png", "3/2/1", "3/2/1.jpg", "3/2", "3/2/1.png/x"] {
         assert_eq!(fetch(format!("{url}{path}")).0, 404, "{path}");
     }
+    assert_eq!(fetch(format!("{}3/2/1.png", url.replacen("/dark-en-1/", "/", 1))).0, 404, "of no style");
     let stranger = url.replacen("/tiles/", "0/tiles/", 1);
     assert_eq!(fetch(format!("{stranger}3/2/1.png")).0, 404);
 
-    server.stop();
+    serve(None);
     grow_old();
-    assert_eq!(tile(), shown(b"second"));
-    assert_eq!(tile(), shown(b"second"), "a server out of reach takes nothing away");
+    assert_eq!(tile(), second);
+    assert_eq!(tile(), second, "a server out of reach takes nothing away");
     assert_eq!(fetch(format!("{url}3/2/2.png")).0, 502, "never seen");
 
-    server.restart();
+    serve(Some("third"));
     library.sign_out().expect("sign out");
-    assert!(!kept.exists());
+    assert!(!tiles.exists());
     assert_eq!(tile().0, 502);
-    assert!(!kept.exists());
-    assert!(matches!(library.map_tiles_url(), Err(Error::SignedOut)));
+    assert!(!tiles.exists());
+    assert!(matches!(library.map_tiles_url("en", false), Err(Error::SignedOut)));
 }
 
-/// An Elea server of one user that holds back its answer at `address` until the sender is dropped; the receiver tells
+/// As [`one_user`], but the server holds back its answer at `address` until the sender is dropped; the receiver tells
 /// when it was asked for one.
 pub(super) async fn holding_back(address: String, answer: ResponseTemplate) -> (MockServer, Receiver<()>, Sender<()>) {
-    let server = MockServer::start().await;
+    let server = one_user().await;
     let (ask, asked) = channel();
     let (go, gone) = channel::<()>();
     let gone = Mutex::new(gone);
@@ -675,6 +712,12 @@ pub(super) async fn holding_back(address: String, answer: ResponseTemplate) -> (
         answer.clone()
     };
     Mock::given(path(address)).respond_with(hold).with_priority(1).mount(&server).await;
+    (server, asked, go)
+}
+
+/// An Elea server of one user, whose library holds one asset.
+async fn one_user() -> MockServer {
+    let server = MockServer::start().await;
     let id = Uuid::now_v7();
     let answers = [
         ("auth/device", json!({ "deviceId": id, "token": "token" })),
@@ -705,7 +748,7 @@ pub(super) async fn holding_back(address: String, answer: ResponseTemplate) -> (
             .mount(&server)
             .await;
     }
-    (server, asked, go)
+    server
 }
 
 #[test]
@@ -718,7 +761,7 @@ fn what_arrives_after_someone_else_signed_in_is_not_kept() {
             library.image(library.timeline(&Scope::Library)?[0].key, ImageSize::Regular).map(drop)
         }),
         ("/api/map/tiles/3/2/1".to_owned(), png(), |library| {
-            let url = format!("{}3/2/1.png", library.map_tiles_url()?);
+            let url = format!("{}3/2/1.png", library.map_tiles_url("en", false)?);
             let answer = tokio::runtime::Runtime::new()?.block_on(reqwest::get(url)).expect("the proxy answers");
             assert_eq!(answer.status().as_u16(), 502);
             Err(Error::SignedOut)
@@ -762,7 +805,7 @@ fn a_page_in_place_of_a_tile_is_none() {
             .await;
         let base = elea_immich::parse_server_address(&server.uri()).expect("address");
         let client = Client::new(base, "token").expect("client");
-        client.map_tile(Tile { z: 3, x: 2, y: 1 }).await
+        client.map_tile(Tile { style: Style::new("en", false), z: 3, x: 2, y: 1 }).await
     });
     assert!(matches!(tile, Err(EleaError::Malformed(_))), "{tile:?}");
 }

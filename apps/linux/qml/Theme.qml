@@ -18,6 +18,9 @@ QtObject {
     // Menus and dialogs, raised above the page.
     readonly property color surface: "#1c1c20"
     readonly property color surfaceBorder: Qt.rgba(1, 1, 1, 0.1)
+    // The map as the server draws it, in crates/map/src/style.rs, and buttons on it.
+    readonly property color mapLand: "#2c2e30"
+    readonly property color mapButton: Qt.rgba(0.11, 0.11, 0.125, 0.85)
     readonly property color accent: "#4c8dff"
     readonly property color favorite: "#ff5a6e"
     readonly property color danger: "#ff6159"

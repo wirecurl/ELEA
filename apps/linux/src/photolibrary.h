@@ -253,8 +253,8 @@ public:
     Q_INVOKABLE QUrl videoUrl(qint64 key) const;
     // Empty unless the asset is a Live Photo.
     Q_INVOKABLE QUrl liveVideoUrl(qint64 key) const;
-    // Where the map loads its tiles from, up to "{z}/{x}/{y}.png"; empty when there is none.
-    Q_INVOKABLE QString mapTiles() const;
+    // Where the map loads its tiles for such a screen from, up to "{z}/{x}/{y}.png"; empty when there is none.
+    Q_INVOKABLE QString mapTiles(qreal devicePixelRatio) const;
     // A sentence for the user explaining the problem.
     Q_INVOKABLE static QString describe(Problem problem);
     // The same for what is not kept until the server is back, unlike a change to the photos.
