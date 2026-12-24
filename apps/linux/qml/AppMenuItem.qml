@@ -50,6 +50,6 @@ MenuItem {
 
     background: Rectangle {
         radius: 8
-        color: root.down ? Qt.lighter(Theme.controlHover, 1.4) : root.highlighted ? Theme.controlHover : "transparent"
+        color: root.down ? Theme.controlPressed : root.highlighted ? Theme.controlHover : "transparent"
     }
 }

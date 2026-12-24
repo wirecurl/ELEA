@@ -9,6 +9,7 @@ QtObject {
     readonly property color hairline: Qt.rgba(1, 1, 1, 0.08)
     readonly property color control: Qt.rgba(1, 1, 1, 0.09)
     readonly property color controlHover: Qt.rgba(1, 1, 1, 0.14)
+    readonly property color controlPressed: Qt.rgba(1, 1, 1, 0.2)
     // Menus and dialogs, raised above the page.
     readonly property color surface: "#1c1c20"
     readonly property color surfaceBorder: Qt.rgba(1, 1, 1, 0.1)
