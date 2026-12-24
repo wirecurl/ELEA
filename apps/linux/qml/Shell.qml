@@ -223,15 +223,17 @@ FocusScope {
     Frost {
         id: dock
         objectName: "dock"
-        // Only the sections are centred; on pages with a timeline the zoom joins at the right end.
+        // Only the sections are centred, as long as there is room beside them for the zoom, which joins at the right end on
+        // pages with a timeline.
         readonly property real sectionsWidth: sectionRow.implicitWidth + 16
-        property real zoomReach: root.timeline !== null ? zoomRow.implicitWidth + 4 : 0
+        readonly property real zoomSpace: zoomRow.implicitWidth + 4
+        property real zoomReach: root.timeline !== null ? zoomSpace : 0
         Behavior on zoomReach { NumberAnimation { duration: Theme.slow; easing.type: Easing.OutCubic } }
         source: blurredScene
         backdrop: scene
         width: sectionsWidth + zoomReach
         height: 60
-        x: (parent.width - sectionsWidth) / 2
+        x: Math.min((parent.width - sectionsWidth) / 2, parent.width - sectionsWidth - zoomSpace - Theme.margin)
         y: parent.height - height - 26
         tint: root.frostTint
         opacity: root.viewing || root.picking ? 0 : 1

@@ -702,6 +702,9 @@ LibraryPage {
         z: 2
         width: parent.width
         height: Theme.headerHeight
+        // Where the buttons of the page begin.
+        readonly property real toolsStart: libraryFilterButton.visible ? libraryFilterButton.x
+                                           : selectRow.visible ? selectRow.x : selectRow.x + selectRow.width
         // Only the viewer hides its chrome; a timer left over from it must not hide the header.
         opacity: !viewer.active || root.controlsShown || viewerMoveMenu.visible ? 1 : 0
         visible: opacity > 0
@@ -732,6 +735,8 @@ LibraryPage {
         }
 
         PageTitle {
+            id: pageTitle
+            objectName: "pageTitle"
             readonly property bool failed: Library.problem !== Library.Problem.None && !Library.refreshing
 
             x: backButton.visible ? backButton.x + backButton.width + 12 : Theme.margin
@@ -756,9 +761,13 @@ LibraryPage {
                        : root.person?.hidden ? qsTr("Hidden") : ""
             }
             detailColor: failed ? Theme.danger : Theme.secondaryText
+            room: (periodChoice.visible ? periodChoice.x : header.toolsStart) - 16 - x
         }
 
         Row {
+            id: viewerTitle
+            readonly property real room: viewerTools.x - 12 - x
+
             x: 16
             anchors.verticalCenter: parent.verticalCenter
             spacing: 10
@@ -767,21 +776,42 @@ LibraryPage {
             Behavior on opacity { NumberAnimation { duration: Theme.fast } }
 
             IconButton {
+                id: viewerBack
+                objectName: "viewerBack"
+                readonly property bool compact: viewerDates.unfolded + viewerTitle.spacing + backMetrics.advanceWidth + icon.width
+                                                + spacing + 30 > viewerTitle.room
                 anchors.verticalCenter: parent.verticalCenter
                 height: 44
                 iconName: "back"
-                text: root.title
+                text: compact ? "" : root.title
+                tip: compact ? root.title : ""
                 onClicked: viewer.close()
+
+                TextMetrics {
+                    id: backMetrics
+                    font: viewerBack.font
+                    text: root.title
+                }
             }
             Column {
+                id: viewerDates
+                objectName: "viewerDates"
+                readonly property real unfolded: Math.max(viewedDay.implicitWidth, viewedMoment.implicitWidth)
                 anchors.verticalCenter: parent.verticalCenter
+                width: Math.max(0, Math.min(unfolded, viewerTitle.room - viewerBack.width - viewerTitle.spacing))
                 Label {
+                    id: viewedDay
+                    width: parent.width
+                    elide: Text.ElideRight
                     text: root.viewedDate
                     color: Theme.text
                     font.pixelSize: 15
                     font.weight: Font.Bold
                 }
                 Label {
+                    id: viewedMoment
+                    width: parent.width
+                    elide: Text.ElideRight
                     text: [root.viewedTime, root.viewedPlace].filter(part => part !== "").join("  ·  ")
                     color: Qt.rgba(1, 1, 1, 0.7)
                     font.pixelSize: 12
@@ -790,6 +820,8 @@ LibraryPage {
         }
 
         Row {
+            id: viewerTools
+            objectName: "viewerTools"
             anchors.right: infoButton.left
             anchors.rightMargin: 4
             anchors.verticalCenter: parent.verticalCenter
@@ -893,6 +925,12 @@ LibraryPage {
         }
 
         LibraryFilterButton {
+            id: libraryFilterButton
+            objectName: "libraryFilterButton"
+            compact: {
+                const start = (selectRow.visible ? selectRow.x - 8 : selectRow.x + selectRow.width) - unfolded
+                return start < 16 + (periodChoice.visible ? (header.width + periodChoice.width) / 2 : pageTitle.x + pageTitle.unfolded)
+            }
             anchors.right: selectRow.visible ? selectRow.left : parent.right
             anchors.rightMargin: selectRow.visible ? 8 : Theme.margin + root.accountSpace
             anchors.verticalCenter: parent.verticalCenter
@@ -903,6 +941,7 @@ LibraryPage {
 
         Row {
             id: selectRow
+            objectName: "selectRow"
             anchors.right: parent.right
             anchors.rightMargin: Theme.margin + root.accountSpace
             anchors.verticalCenter: parent.verticalCenter
@@ -985,7 +1024,11 @@ LibraryPage {
         }
 
         SegmentedControl {
-            anchors.centerIn: parent
+            id: periodChoice
+            objectName: "periodChoice"
+            // In the middle, unless that is taken.
+            x: Math.min((parent.width - width) / 2, header.toolsStart - 16 - width)
+            anchors.verticalCenter: parent.verticalCenter
             visible: root.periodsAvailable && !viewer.active && libraryAssets.count > 0
             options: [
                 { value: TimelinePage.Years, label: qsTr("Years") },

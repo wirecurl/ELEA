@@ -89,6 +89,80 @@ private slots:
         QCOMPARE(shown(assets->longDateText(0)), 2);
     }
 
+    void everythingFitsIntoANarrowWindow_data()
+    {
+        QTest::addColumn<int>("width");
+        QTest::addColumn<QString>("title");
+        const QString album = u"Sommerurlaub an der Mecklenburgischen Seenplatte"_s;
+        for (const int width : {720, 900, 1440}) {
+            QTest::addRow("photos at %d", width) << width << QString();
+            QTest::addRow("album at %d", width) << width << album;
+        }
+    }
+
+    void everythingFitsIntoANarrowWindow()
+    {
+        QFETCH(const int, width);
+        QFETCH(const QString, title);
+        const QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        PhotoLibrary library(directory.filePath(u"data"_s), directory.filePath(u"cache"_s));
+        PhotoLibrary::setInstance(&library);
+        QQmlEngine engine;
+        QQuickWindow window;
+        window.resize(width, 700);
+        QQmlComponent component(&engine);
+        component.setData("import Elea\nShell { height: 700 }", {});
+        const std::unique_ptr<QQuickItem> shell(
+            qobject_cast<QQuickItem *>(component.createWithInitialProperties({{u"width"_s, width}})));
+        QVERIFY2(shell, qPrintable(component.errorString()));
+        shell->setParentItem(window.contentItem());
+        window.show();
+        if (!title.isEmpty())
+            QVERIFY(QMetaObject::invokeMethod(shell.get(), "open", QVariant(int(Assets::Scope::Library)), QVariant(u"1"_s), QVariant(title)));
+
+        auto *page = shell->property("page").value<QQuickItem *>();
+        QVERIFY(page);
+        rust::Vec<elea::bridge::AssetRow> rows;
+        rows.push_back({7, 1'714'572'300, 1.5F, 0x808080, 0, 0, 0, 0});
+        page->findChild<Assets *>()->setRows(rows);
+        const auto item = [page](const QString &name) { return page->findChild<QQuickItem *>(name); };
+        // The button for the libraries shows only with a shared one.
+        item(u"libraryFilterButton"_s)->setVisible(true);
+        const auto apart = [&](const QStringList &names) {
+            qreal end = 0;
+            for (const QString &name : names) {
+                const QQuickItem *next = item(name);
+                if (!next->isVisible())
+                    continue;
+                const qreal start = next->mapToItem(page, QPointF()).x();
+                if (next->width() < 24 || start < end + 4)
+                    return false;
+                end = start + next->width();
+            }
+            return end <= width;
+        };
+        QTRY_VERIFY(item(u"selectRow"_s)->isVisible());
+        QCOMPARE(item(u"periodChoice"_s)->isVisible(), title.isEmpty());
+        QTRY_VERIFY(apart({u"pageTitle"_s, u"periodChoice"_s, u"libraryFilterButton"_s, u"selectRow"_s}));
+        const auto *dock = shell->findChild<QQuickItem *>(u"dock"_s);
+        QTRY_VERIFY(dock->property("zoomReach").toReal() > 0);
+        QTRY_COMPARE_LE(dock->x() + dock->width(), width);
+        // Between the two it depends on the buttons beside it.
+        if (width != 900)
+            QCOMPARE(item(u"libraryFilterButton"_s)->property("compact").toBool(), width == 720);
+
+        QVERIFY(QMetaObject::invokeMethod(item(u"viewer"_s), "show", QVariant(0)));
+        QTRY_VERIFY(item(u"viewerTools"_s)->isVisible());
+        // All there are, as for a photo with faces that may be edited.
+        for (QQuickItem *tool : item(u"viewerTools"_s)->childItems())
+            tool->setVisible(true);
+        item(u"viewerTools"_s)->ensurePolished();
+        if (!title.isEmpty())
+            QTRY_COMPARE(item(u"viewerBack"_s)->property("compact").toBool(), width < 1440);
+        QTRY_VERIFY(apart({u"viewerBack"_s, u"viewerDates"_s, u"viewerTools"_s}));
+    }
+
     void theInfoOfAPhotoOpensItsHistoryInTheEditor()
     {
         const QTemporaryDir directory;

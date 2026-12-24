@@ -11,11 +11,24 @@ IconButton {
         { value: Library.LibraryFilter.Shared, label: qsTr("Shared Library") }
     ]
 
+    readonly property string choice: options.find(option => option.value === Library.libraryFilter).label
+    // Only an icon, lit while it hides a library.
+    property bool compact: false
+    // The width it takes with its text, and the paddings an IconButton has around that.
+    readonly property real unfolded: metrics.advanceWidth + 30
+
     height: 36
-    fill: Theme.control
-    text: options.find(option => option.value === Library.libraryFilter).label
-    tip: qsTr("Show Library")
+    fill: compact && Library.libraryFilter !== Library.LibraryFilter.All ? Theme.accent : Theme.control
+    iconName: compact ? "people" : ""
+    text: compact ? "" : choice
+    tip: compact ? choice : qsTr("Show Library")
     onClicked: menu.open()
+
+    TextMetrics {
+        id: metrics
+        font: root.font
+        text: root.choice
+    }
 
     AppMenu {
         id: menu
