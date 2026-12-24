@@ -1223,6 +1223,7 @@ dependencies = [
  "crc32fast",
  "elea-color",
  "elea-immich",
+ "elea-map",
  "elea-media",
  "elea-ml-protocol",
  "elea-protocol",

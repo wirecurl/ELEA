@@ -1361,16 +1361,32 @@ Choices made when building stage 1, with the reason for each.
   remembers. Places are pinned at their own position, not at the photos'; places whose markers would overlap share one
   with the cover and count of the most photographed, and choosing it zooms in until they part. The view is kept in the
   address, so going into a place and back returns to it. The map is Leaflet (BSD-2-Clause), loaded only with the map.
-  Its tiles are OpenStreetMap's standard map; a household's use stays well within the tile usage policy. The browser
-  never asks OpenStreetMap for them, which would tell it who looks at which areas: `GET /api/map/tiles/{z}/{x}/{y}`
-  serves signed-in users and apps, album links never. The server fetches each tile with a User-Agent naming the app,
-  four at a time at most, and keeps it in the derived directory for a week, the policy's minimum, before asking again
-  with `If-Modified-Since`; while OpenStreetMap cannot be reached, a stale copy is served. The cache holds at most 256
-  MiB and forgets the least recently shown tiles first. The tile server is one constant, not configuration.
-  The tiles keep 35 % of their colour, in light and dark alike, so that the photos on them stand out. A corner of the
-  map names OpenStreetMap when it opens and opens the credits in full with their links. Once the user moves or zooms
-  the map, the name folds up into the icon beside it, as the attribution guidelines of the OpenStreetMap Foundation
-  allow; it is back when the map opens again. A map that moves by itself, to fit what it shows, keeps the name.
+  The browser never asks a stranger for tiles, which would tell them who looks at which areas:
+  `GET /api/map/tiles/{z}/{x}/{y}` serves signed-in users and apps, album links never. The apps show
+  the tiles with 35 % of their colour, in light and dark alike. A corner of the map names OpenStreetMap when it opens and
+  opens the credits in full with their links. Once the user moves or zooms the map, the name folds up into the icon
+  beside it, as the attribution guidelines of the OpenStreetMap Foundation allow; it is back when the map opens again. A
+  map that moves by itself, to fit what it shows, keeps the name.
+- **Drawing the map:** the map is quiet, nearly without colour, so that the photos on it stand out: ground, water and
+  woods, roads by class, borders and the names of places, those of streets only close by, no shops or sights. The server
+  draws it with `crates/map`, light and dark (`theme`), with German or English names (`language`) and for dense screens
+  with 512 px (`scale=2`); without parameters a tile is light, English and 256 px. The data are the vector tiles of
+  OpenFreeMap in the schema of OpenMapTiles, © OpenMapTiles, © OpenStreetMap. OpenFreeMap is free, needs no key and
+  allows caching. Beyond its last level, 14, the server draws the same data larger, up to 19.
+  - *Why on the server:* all three apps show the same map with the code they have for pictures. MapLibre would be a
+    heavy dependency with a renderer of its own in each of them. Finished quiet tiles are no way out: CARTO needs a key
+    and forbids caching on a server, Stadia needs an account.
+  - *Names* cross the edges of tiles, so each must come out the same on both sides. Which names win depends only on
+    those that both vector tiles hold; a name whose fate depends on anything farther away is left out. Four tiles are
+    drawn at once from one vector tile. Names of streets and rivers, which a vector tile holds only for itself, stay
+    within it.
+  - *Foreign data:* a vector tile is read by little code of our own, with limits on its size unpacked, its objects and
+    points. A general protobuf decoder would first build all of it in memory, many times the size of the tile.
+  - *Fetching:* once a day the server asks for the current edition of the tiles, about one a week. It fetches four at a
+    time at most, with a User-Agent naming the app only. Vector tiles and pictures stay in the derived directory until a
+    newer edition replaces them, at most 256 MiB, the least recently shown go first. While OpenFreeMap cannot be reached,
+    old ones are served. At most half of the processors draw, four at most. OpenFreeMap is one constant, not
+    configuration.
 - **Memories:** the memories of a day are the earlier years in which assets were taken on that day of the same month,
   one memory per year, the latest first. The day of an asset is the local day of its capture time, as the timeline
   groups it, not the day in UTC. A memory holds what the library view of the timeline shows for its scope and in the
@@ -1746,8 +1762,8 @@ Choices made when building stage 1, with the reason for each.
   bring WorkManager and DataStore along for two small layouts and has nothing that shows views in turn.
 - **Android map:** the places come from the store, so the list works offline. The map is drawn by little code of our
   own: projection, gestures and markers around the image loader of the timeline, which gets the tiles from the server
-  with the device token. A library would earn too little: MapLibre is made for vector tiles and adds a native renderer
-  of many megabytes, osmdroid is archived. Tiles are kept in the media cache and count towards its limit; after a day
+  with the device token. A library would earn too little: the server draws the map already, MapLibre would add a native
+  renderer of many megabytes, osmdroid is archived. Tiles are kept in the media cache and count towards its limit; after a day
   the app asks the server again and shows the old one while it cannot be reached. They are coloured and credited as in the
   web app; the credits are a menu, whose rows are easier to hit than links in a text. Once the user moves the map, its
   name goes and the (i) that opens them stays, as the attribution guidelines of OpenStreetMap allow.

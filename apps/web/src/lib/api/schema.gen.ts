@@ -4890,6 +4890,16 @@ export interface components {
              */
             strength: number;
         };
+        /**
+         * @description The languages of the names on the map. A place without a name in it has its own, in Latin letters if there are any.
+         * @enum {string}
+         */
+        MapLanguage: "en" | "de";
+        /**
+         * @description The looks of the map, for light and for dark interfaces.
+         * @enum {string}
+         */
+        MapTheme: "light" | "dark";
         /** @description The signed-in user. */
         Me: {
             /** Format: uuid */
@@ -6688,6 +6698,8 @@ export type LinkUnlock = components['schemas']['LinkUnlock'];
 export type LocationChange = components['schemas']['LocationChange'];
 export type LocationCorrection = components['schemas']['LocationCorrection'];
 export type Look = components['schemas']['Look'];
+export type MapLanguage = components['schemas']['MapLanguage'];
+export type MapTheme = components['schemas']['MapTheme'];
 export type Me = components['schemas']['Me'];
 export type Memory = components['schemas']['Memory'];
 export type MemoryAssets = components['schemas']['MemoryAssets'];
@@ -14288,7 +14300,14 @@ export interface operations {
     };
     map_tile: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description `light` when left out. */
+                theme?: components["schemas"]["MapTheme"];
+                /** @description `en` when left out. */
+                language?: components["schemas"]["MapLanguage"];
+                /** @description 2 for dense screens: the same picture with 512 x 512 pixels. 1 when left out. */
+                scale?: number;
+            };
             header?: never;
             path: {
                 /** @description The zoom level, 0 to 19 */
@@ -14302,7 +14321,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The tile of OpenStreetMap's standard map, a 256 x 256 PNG, fetched through the server so the browser never asks OpenStreetMap */
+            /** @description The tile, a PNG of 256 x 256 pixels, drawn by the server from the vector tiles of OpenFreeMap, so the browser never asks a stranger. Whoever shows it names © OpenMapTiles and © OpenStreetMap */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -14311,7 +14330,7 @@ export interface operations {
                     "image/png": unknown;
                 };
             };
-            /** @description `invalid_request`: no such tile */
+            /** @description `invalid_request`: no such tile, theme, language or scale */
             400: {
                 headers: {
                     [name: string]: unknown;

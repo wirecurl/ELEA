@@ -15,6 +15,7 @@ chacha20poly1305.workspace = true
 crc32fast.workspace = true
 elea-color.workspace = true
 elea-immich.workspace = true
+elea-map.workspace = true
 elea-media.workspace = true
 elea-ml-protocol.workspace = true
 elea-protocol.workspace = true

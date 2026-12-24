@@ -127,11 +127,14 @@ impl TestServer {
         assert!(listening(self.directory.path(), &mut self.child), "the server listens on its port again");
     }
 
-    /// Has the server serve `png` as this tile of the map, as if it had just fetched it from OpenStreetMap.
+    /// Has the server serve `png` as this tile of the light, English map, as if it had just drawn it. The first number
+    /// is `elea_map::EDITION`; with another one the server would ask the real tile server.
     pub fn put_tile(&self, tile: &str, png: &[u8]) {
-        let path = self.directory.path().join("derived/map-tiles").join(format!("{tile}.png"));
+        let tiles = self.directory.path().join("derived/map-tiles");
+        let path = tiles.join(format!("planet/test/1-light-en-1/{tile}.png"));
         std::fs::create_dir_all(path.parent().expect("a directory")).expect("tile directory");
         std::fs::write(path, png).expect("tile");
+        std::fs::write(tiles.join("edition"), "test").expect("edition");
     }
 
     /// Uploads a small JPEG that differs for each `seed` and returns its asset.

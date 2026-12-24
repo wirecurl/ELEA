@@ -3,6 +3,7 @@
 !Cargo.lock
 !crates/
 !apps/web/
+!apps/linux/fonts/
 !scripts/onnxruntime.sh
 **/node_modules
 apps/web/dist

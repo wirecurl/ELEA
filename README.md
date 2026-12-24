@@ -249,11 +249,15 @@ Backups, and restoring from them: [docs/backup.md](docs/backup.md).
 
 ## Map
 
-The web, Android and desktop apps show places on OpenStreetMap's standard map. They load its tiles from the server,
-which fetches them from `tile.openstreetmap.org` for signed-in users only, so OpenStreetMap never sees a user's address
-or which areas they look at; it needs outbound HTTPS to that host. Tiles are kept in `<ELEA_DERIVED_DIR>/map-tiles` for
-a week before they are checked again, up to 256 MiB, the least recently shown going first. Map data © OpenStreetMap
-contributors, available under the [ODbL](https://www.openstreetmap.org/copyright).
+The web, Android and desktop apps show places on a map that the server draws itself, from the vector tiles of
+[OpenFreeMap](https://openfreemap.org). It fetches them from `tiles.openfreemap.org` for signed-in users only, so
+OpenFreeMap never sees a user's address or which areas they look at; it needs outbound HTTPS to that host. Vector tiles
+and drawn ones are kept in `<ELEA_DERIVED_DIR>/map-tiles`, up to 256 MiB, the least recently shown going first, and
+replaced when OpenFreeMap has a new edition, which the server asks for once a day.
+
+The tiles are © [OpenMapTiles](https://openmaptiles.org), their data ©
+[OpenStreetMap](https://www.openstreetmap.org/copyright) contributors, available under the ODbL. Thanks to OpenFreeMap,
+which offers them for free and without a key.
 
 ## Licence
 

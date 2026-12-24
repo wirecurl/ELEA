@@ -1196,6 +1196,25 @@ pub enum AssetKind {
     Video,
 }
 
+/// The looks of the map, for light and for dark interfaces.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum MapTheme {
+    #[default]
+    Light,
+    Dark,
+}
+
+/// The languages of the names on the map. A place without a name in it has its own, in Latin letters if there are any.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, ToSchema)]
+pub enum MapLanguage {
+    #[default]
+    #[serde(rename = "en")]
+    English,
+    #[serde(rename = "de")]
+    German,
+}
+
 /// Where a capture time comes from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "lowercase")]

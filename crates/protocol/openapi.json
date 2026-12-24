@@ -9894,17 +9894,48 @@
               "format": "int32",
               "minimum": 0
             }
+          },
+          {
+            "name": "theme",
+            "in": "query",
+            "description": "`light` when left out.",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/MapTheme"
+            }
+          },
+          {
+            "name": "language",
+            "in": "query",
+            "description": "`en` when left out.",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/MapLanguage"
+            }
+          },
+          {
+            "name": "scale",
+            "in": "query",
+            "description": "2 for dense screens: the same picture with 512 x 512 pixels. 1 when left out.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "default": 1,
+              "maximum": 2,
+              "minimum": 1
+            }
           }
         ],
         "responses": {
           "200": {
-            "description": "The tile of OpenStreetMap's standard map, a 256 x 256 PNG, fetched through the server so the browser never asks OpenStreetMap",
+            "description": "The tile, a PNG of 256 x 256 pixels, drawn by the server from the vector tiles of OpenFreeMap, so the browser never asks a stranger. Whoever shows it names © OpenMapTiles and © OpenStreetMap",
             "content": {
               "image/png": {}
             }
           },
           "400": {
-            "description": "`invalid_request`: no such tile",
+            "description": "`invalid_request`: no such tile, theme, language or scale",
             "content": {
               "application/json": {
                 "schema": {
@@ -21917,6 +21948,22 @@
             "description": "0 to 100."
           }
         }
+      },
+      "MapLanguage": {
+        "type": "string",
+        "description": "The languages of the names on the map. A place without a name in it has its own, in Latin letters if there are any.",
+        "enum": [
+          "en",
+          "de"
+        ]
+      },
+      "MapTheme": {
+        "type": "string",
+        "description": "The looks of the map, for light and for dark interfaces.",
+        "enum": [
+          "light",
+          "dark"
+        ]
       },
       "Me": {
         "type": "object",

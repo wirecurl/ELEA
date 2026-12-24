@@ -88,8 +88,8 @@ and album entries, as `GET /api/sync` delivers them (see [Concept](concept.md#sy
   for Immich. The map shows an asset where its place is, since the sync does not carry its exact position. The
   server names the country by its ISO code, which the app names in the user's language through ICU. The store
   update that added the code syncs once from the start.
-- **The map's tiles** come through the server (`/api/map/tiles`) and never from OpenStreetMap directly, so no third
-  party learns which places the household looks at; when they cannot be had, the map stays blank there.
+- **The map's tiles** come from the server (`/api/map/tiles`), which draws them, so no third party learns
+  which places the household looks at; when they cannot be had, the map stays blank there.
 - **Memories** are those of today, computed from the store by the rule of the [concept](concept.md#implementation),
   so they need no server. One that holds 28 and 29 February names both days. They follow the library filter and the
   change of day; a memory that is open stays the one of its day. The store keeps whether an asset has a capture time;
