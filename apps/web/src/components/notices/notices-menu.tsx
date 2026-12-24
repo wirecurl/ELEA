@@ -1,10 +1,10 @@
 import { useInfiniteQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
-import { BellIcon } from 'lucide-react'
+import { BellIcon, ChevronRightIcon } from 'lucide-react'
 import { useRef, useState } from 'react'
 import { toast } from 'sonner'
 
-import { IconButton } from '@/components/icon-button'
+import { IconButton, IconLink } from '@/components/icon-button'
 import { LoadError } from '@/components/load-error'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -127,7 +127,7 @@ function AlbumEntry({ notice, onLeave }: { notice: AlbumNotice; onLeave: () => v
       actions={
         <Button
           size="sm"
-          variant="outline"
+          variant="secondary"
           nativeButton={false}
           render={<Link to="/albums/$albumId" params={{ albumId: notice.albumId }} />}
           onClick={onLeave}
@@ -157,7 +157,13 @@ function GuestEntry({ notice, onLeave }: { notice: GuestNotice; onLeave: () => v
         .filter(Boolean)
         .join(' · ')}
       actions={
-        <Button size="sm" variant="outline" nativeButton={false} render={<Link to="/guest-photos" />} onClick={onLeave}>
+        <Button
+          size="sm"
+          variant="secondary"
+          nativeButton={false}
+          render={<Link to="/guest-photos" />}
+          onClick={onLeave}
+        >
           {m.notices_guests_open()}
         </Button>
       }
@@ -200,39 +206,37 @@ function NoticeEntry({ notice, onLeave }: { notice: TrashNotice; onLeave: () => 
       description={[formatDateTime(notice.updatedAt), result].filter(Boolean).join(' · ')}
       details={
         inTrash > 0 && (
-          <ul className="mt-1 flex gap-1.5">
-            {notice.previews.map((asset) => (
-              <li key={asset.id}>
-                <Thumbnail asset={asset} />
-              </li>
-            ))}
-            {more > 0 && (
-              <li
-                aria-label={m.notices_more_previews({ count: more, shown: formatCount(more) })}
-                className="flex size-12 items-center justify-center rounded-lg bg-muted text-xs font-medium text-muted-foreground tabular-nums"
-              >
-                <span aria-hidden>+{formatCount(more)}</span>
-              </li>
-            )}
-          </ul>
+          <div className="relative mt-1 flex w-fit items-center gap-1.5">
+            <ul className="flex gap-1.5">
+              {notice.previews.map((asset) => (
+                <li key={asset.id}>
+                  <Thumbnail asset={asset} />
+                </li>
+              ))}
+              {more > 0 && (
+                <li
+                  aria-label={m.notices_more_previews({ count: more, shown: formatCount(more) })}
+                  className="flex size-12 items-center justify-center rounded-lg bg-muted text-xs font-medium text-muted-foreground tabular-nums"
+                >
+                  <span aria-hidden>+{formatCount(more)}</span>
+                </li>
+              )}
+            </ul>
+            <ChevronRightIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+            {/* Over the pictures, which stay a list for screen readers. */}
+            <IconLink
+              label={m.notices_show_in_trash()}
+              render={<Link to="/trash" search={{ notice: notice.id }} onClick={onLeave} />}
+              className="absolute inset-0 size-auto rounded-lg hover:bg-foreground/5"
+            />
+          </div>
         )
       }
       actions={
         inTrash > 0 && (
-          <>
-            <Button size="sm" variant="outline" disabled={command.pending} onClick={() => void restore()}>
-              {m.trash_restore()}
-            </Button>
-            <Button
-              size="sm"
-              variant="ghost"
-              nativeButton={false}
-              render={<Link to="/trash" search={{ notice: notice.id }} />}
-              onClick={onLeave}
-            >
-              {m.notices_show_in_trash()}
-            </Button>
-          </>
+          <Button size="sm" variant="secondary" disabled={command.pending} onClick={() => void restore()}>
+            {m.trash_restore()}
+          </Button>
         )
       }
     />

@@ -59,7 +59,7 @@ export function IconButton({
   )
 }
 
-/** The same for what leads somewhere: `render` is the link. */
+/** The same for what leads somewhere: `render` is the link, which without an icon lies over a picture. */
 export function IconLink({
   label,
   size = 'icon',
@@ -71,7 +71,7 @@ export function IconLink({
   size?: ButtonProps['size']
   className?: string
   render: ReactElement
-  children: ReactNode
+  children?: ReactNode
 }) {
   return (
     <Tooltip>

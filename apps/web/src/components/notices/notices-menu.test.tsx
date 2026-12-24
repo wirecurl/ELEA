@@ -271,7 +271,7 @@ describe('notices', () => {
     const { router, user } = renderApp('/trash')
     const menu = await openMenu(user)
 
-    await user.click(within(menu).getByRole('button', { name: m.notices_show_in_trash() }))
+    await user.click(within(menu).getByRole('link', { name: m.notices_show_in_trash() }))
 
     expect(await screen.findByText(m.trash_notice_filter())).toBeTruthy()
     expect(screen.getByText(m.trash_notice_empty_title())).toBeTruthy()
@@ -279,7 +279,7 @@ describe('notices', () => {
     expect(screen.queryByRole('dialog')).toBeNull()
     expect(calls.some((call) => call.path === '/api/trash?offset=0&limit=200&notice=n1')).toBe(true)
 
-    await user.click(screen.getByRole('button', { name: m.trash_notice_show_all() }))
+    await user.click(screen.getByRole('link', { name: m.trash_notice_show_all() }))
     expect(await screen.findByText(m.trash_empty_title())).toBeTruthy()
     expect(screen.queryByText(m.trash_notice_filter())).toBeNull()
   })

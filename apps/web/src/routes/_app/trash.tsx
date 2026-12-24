@@ -6,13 +6,14 @@ import { toast } from 'sonner'
 
 import { ConfirmDialog } from '@/components/confirm-dialog'
 import { AssetGrid, type AssetPages } from '@/components/grid/asset-grid'
+import { LeadingText } from '@/components/leading-text'
 import { LoadError } from '@/components/load-error'
 import { MENU_WIDTH, MenuEntries } from '@/components/menu-entries'
 import { PagePlaceholder } from '@/components/page-placeholder'
 import { useEmptyTrash } from '@/components/use-empty-trash'
 import { ActionButton } from '@/components/selection/action-button'
 import { SelectionBar } from '@/components/selection/selection-bar'
-import { Alert, AlertAction, AlertDescription } from '@/components/ui/alert'
+import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { ContextMenuContent, ContextMenuGroup, ContextMenuLabel } from '@/components/ui/context-menu'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -59,7 +60,7 @@ function Trash() {
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
           <p className="min-w-48 flex-1 text-sm text-pretty text-muted-foreground">{m.trash_note()}</p>
           {!notice && (
-            <Button variant="outline" onClick={emptying.entry.run}>
+            <Button variant="destructive" onClick={emptying.entry.run}>
               <Trash2Icon data-icon="inline-start" />
               {emptying.entry.label}
             </Button>
@@ -75,11 +76,9 @@ function Trash() {
         <Alert>
           <BellIcon />
           <AlertDescription>{m.trash_notice_filter()}</AlertDescription>
-          <AlertAction>
-            <Button size="sm" variant="outline" nativeButton={false} render={<Link to="/trash" />}>
-              {m.trash_notice_show_all()}
-            </Button>
-          </AlertAction>
+          <LeadingText className="col-start-2 justify-self-start" render={<Link to="/trash" />}>
+            {m.trash_notice_show_all()}
+          </LeadingText>
         </Alert>
       )}
       {content}

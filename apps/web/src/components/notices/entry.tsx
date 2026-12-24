@@ -1,8 +1,9 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { cn } from 'cn'
+import { CheckIcon } from 'lucide-react'
 import type { ReactNode } from 'react'
 
-import { Button } from '@/components/ui/button'
+import { IconButton } from '@/components/icon-button'
 import { Item, ItemActions, ItemContent, ItemDescription, ItemTitle } from '@/components/ui/item'
 import { isApiError } from '@/lib/api/client'
 import { markNoticesSeen, noticesQuery } from '@/lib/api/endpoints'
@@ -60,8 +61,13 @@ function MarkSeen({ id }: { id: string }) {
     onSettled: () => queryClient.invalidateQueries({ queryKey: noticesQuery.queryKey }),
   })
   return (
-    <Button variant="ghost" size="sm" disabled={mutation.isPending} onClick={() => mutation.mutate()}>
-      {m.notices_mark_seen()}
-    </Button>
+    <IconButton
+      size="icon-sm"
+      label={m.notices_mark_seen()}
+      disabled={mutation.isPending}
+      onClick={() => mutation.mutate()}
+    >
+      <CheckIcon />
+    </IconButton>
   )
 }

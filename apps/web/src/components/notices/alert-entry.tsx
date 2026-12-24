@@ -69,7 +69,7 @@ export function AlertEntry({ alert, onLeave }: { alert: Alert; onLeave: () => vo
       details={<p className="text-sm text-pretty text-muted-foreground">{description}</p>}
       actions={
         <>
-          <Button size="sm" variant="outline" nativeButton={false} render={<Link to={page.to} />} onClick={onLeave}>
+          <Button size="sm" variant="secondary" nativeButton={false} render={<Link to={page.to} />} onClick={onLeave}>
             {page.label}
           </Button>
           {alert.about.type === 'silentDevice' && <Unused id={alert.about.deviceId} name={alert.about.name} />}
