@@ -29,6 +29,7 @@ mod sync;
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::AtomicU64;
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::Duration;
 
@@ -212,6 +213,10 @@ struct Inner {
     copied: Mutex<Option<CopiedColour>>,
     /// Once they were read from the store.
     presets: Mutex<Option<Arc<Presets>>>,
+    /// Counts the questions for the presets, so an answer that comes late cannot undo a newer one.
+    presets_asked: AtomicU64,
+    /// The latest of them whose answer was kept.
+    presets_kept: Mutex<u64>,
     /// Follows the change events of an Elea server.
     follower: Mutex<Option<JoinHandle<()>>>,
     proxy: tokio::sync::OnceCell<Proxy>,
@@ -274,6 +279,8 @@ impl Library {
             developed: Mutex::default(),
             copied: Mutex::default(),
             presets: Mutex::default(),
+            presets_asked: AtomicU64::default(),
+            presets_kept: Mutex::default(),
             follower: Mutex::new(None),
             proxy: tokio::sync::OnceCell::new(),
             wake: Arc::new(Notify::new()),
@@ -1112,11 +1119,12 @@ fn refresh(inner: &Arc<Inner>) -> Option<u64> {
                     update_account(&inner, stay, |file| file.update_elea(me))?;
                     // Read before the sync and kept after it, so the store already shows what they name in the trash.
                     let epoch = lock(&inner.notices).epoch;
+                    let asked = inner.ask_presets();
                     let (notices, sharing, presets) =
                         tokio::try_join!(elea::notices::fetch(client), elea::sharing::fetch(client), client.presets())?;
                     inner.fetch_albums(&session).await?;
                     elea::sync::run(client, &inner.store, stay, begun, elea::sync::PAGE_ROWS).await?;
-                    stay.keep(|| inner.keep_presets(&presets)).transpose()?;
+                    stay.keep(|| inner.keep_presets(asked, &presets)).transpose()?;
                     keep_sharing(&inner, stay, epoch, sharing);
                     keep_notices(&inner, stay, epoch, notices);
                     Ok::<_, Error>(())

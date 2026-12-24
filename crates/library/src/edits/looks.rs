@@ -2,6 +2,7 @@
 //! server, so both find the same settings.
 
 use std::sync::Arc;
+use std::sync::atomic::Ordering;
 
 use elea_editing::{Darkroom, Fitting, FittingProblem, Ground, Image, Offer, Presets, Sitting, without_exposure};
 use elea_protocol::{Adjustments, EditStyle, PresetCreate};
@@ -32,10 +33,11 @@ impl Library {
         let Some(session) = self.inner.live_session() else { return };
         let Backend::Elea(client) = session.backend else { return };
         let inner = Arc::clone(&self.inner);
+        let asked = self.inner.ask_presets();
         self.inner.runtime.spawn(async move {
             // Offline those of the last time stay.
             if let Ok(presets) = inner.noting(&client, client.presets().await) {
-                let _ = session.stay.keep(|| inner.keep_presets(&presets));
+                let _ = session.stay.keep(|| inner.keep_presets(asked, &presets));
             }
         });
     }
@@ -53,11 +55,12 @@ impl Library {
         let Backend::Elea(client) = &session.backend else { return Err(Error::Unsupported) };
         let presets = self.inner.runtime.block_on(async {
             client.create_preset(&preset).await?;
+            let asked = self.inner.ask_presets();
             // Made, whatever comes of this.
-            Ok::<_, elea::Error>(client.presets().await.ok())
+            Ok::<_, elea::Error>(client.presets().await.ok().map(|presets| (asked, presets)))
         });
-        if let Some(presets) = self.inner.noting(client, presets)? {
-            session.stay.keep(|| self.inner.keep_presets(&presets)).transpose()?;
+        if let Some((asked, presets)) = self.inner.noting(client, presets)? {
+            session.stay.keep(|| self.inner.keep_presets(asked, &presets)).transpose()?;
         }
         Ok(())
     }
@@ -101,8 +104,18 @@ impl Library {
 }
 
 impl Inner {
-    /// Keeps the presets the server sent for when it is out of reach.
-    pub(crate) fn keep_presets(&self, presets: &[Value]) -> Result<()> {
+    /// To be called before the server is asked for the presets, for [`Inner::keep_presets`].
+    pub(crate) fn ask_presets(&self) -> u64 {
+        self.presets_asked.fetch_add(1, Ordering::Relaxed) + 1
+    }
+
+    /// Keeps the presets the server sent for when it is out of reach, unless what was asked for later is already kept.
+    pub(crate) fn keep_presets(&self, asked: u64, presets: &[Value]) -> Result<()> {
+        let mut kept = lock(&self.presets_kept);
+        if asked < *kept {
+            return Ok(());
+        }
+        *kept = asked;
         if self.store.set_presets(presets)? {
             *lock(&self.presets) = None;
             self.events.send(Event::PresetsChanged);
@@ -144,9 +157,9 @@ mod tests {
         let (library, events) = open(&paths, &secrets);
         assert_eq!(library.offers().expect("offers").len(), 1 + built_in_look_keys().len());
         let presets = [saved("b", "B", &json!({ "contrast": 5.0 })), saved("a", "A", &json!({ "grain": 1.0 }))];
-        library.inner.keep_presets(&presets).expect("keep");
+        library.inner.keep_presets(library.inner.ask_presets(), &presets).expect("keep");
         assert!(matches!(events.try_recv(), Ok(Event::PresetsChanged)));
-        library.inner.keep_presets(&presets).expect("keep");
+        library.inner.keep_presets(library.inner.ask_presets(), &presets).expect("keep");
         assert!(events.try_recv().is_err(), "nothing changed");
         drop(library);
 
@@ -161,12 +174,28 @@ mod tests {
     }
 
     #[test]
+    fn a_late_answer_does_not_take_a_preset_made_since_away() {
+        let directory = tempfile::tempdir().expect("temp dir");
+        let (library, events) = open(&paths(&directory), &MemorySecrets::default());
+        let (before, after) = (library.inner.ask_presets(), library.inner.ask_presets());
+        library.inner.keep_presets(after, &[saved("a", "A", &json!({ "contrast": 5.0 }))]).expect("keep");
+        assert!(matches!(events.try_recv(), Ok(Event::PresetsChanged)));
+
+        library.inner.keep_presets(before, &[]).expect("keep");
+
+        assert!(events.try_recv().is_err());
+        assert_eq!(library.offers().expect("offers").last().map(Offer::id).as_deref(), Some("a"));
+        library.inner.keep_presets(library.inner.ask_presets(), &[]).expect("keep");
+        assert_eq!(library.offers().expect("offers").len(), 1 + built_in_look_keys().len(), "a later one counts");
+    }
+
+    #[test]
     fn a_look_without_its_table_cannot_be_laid_on_nor_can_what_is_no_offer() {
         let directory = tempfile::tempdir().expect("temp dir");
         let (library, _events) = open(&paths(&directory), &MemorySecrets::default());
         let look = Look { name: "Swap".to_owned(), lut: Some("a".repeat(64)), strength: 100.0 };
         let imported = json!(Adjustments { look: Some(look), ..Adjustments::default() });
-        library.inner.keep_presets(&[saved("1", "Swap", &imported)]).expect("keep");
+        library.inner.keep_presets(library.inner.ask_presets(), &[saved("1", "Swap", &imported)]).expect("keep");
         let ground = Editor::new((400, 300), None, false).ground();
         let room = Darkroom::new(Image { width: 1, height: 1, pixels: vec![0, 0, 0, 255] });
         let sitting = library.sitting(1, &ground, &room, 1);
