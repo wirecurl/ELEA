@@ -1,5 +1,7 @@
+use std::fmt;
+
 use elea_editing::Image;
-use elea_protocol::{FacePlace, PlaceNames};
+use elea_protocol::{FacePlace, LinkAccess, PlaceNames};
 
 use crate::error::ErrorKind;
 
@@ -231,6 +233,53 @@ pub struct AlbumMember {
     pub can_add: bool,
     /// The assets they added, which leave the album with them.
     pub count: u32,
+}
+
+/// The links that show an album of the user's to people without an account.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AlbumLinks {
+    /// The newest first.
+    pub links: Vec<AlbumLink>,
+    /// Whether the user can make more: the criteria of the album leave nothing out.
+    pub is_shareable: bool,
+}
+
+/// A link to an album. The server tells its address only when it is made.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AlbumLink {
+    pub id: String,
+    /// Only the owner sees it.
+    pub label: Option<String>,
+    /// In seconds since 1970, as `expires_at`.
+    pub created_at: i64,
+    /// From then on the link no longer works.
+    pub expires_at: Option<i64>,
+    pub has_password: bool,
+    pub allows_downloads: bool,
+    pub access: LinkAccess,
+}
+
+/// A link to make.
+#[derive(Clone, Default)]
+pub struct NewAlbumLink {
+    pub label: Option<String>,
+    /// In seconds since 1970.
+    pub expires_at: Option<i64>,
+    pub password: Option<String>,
+    pub allows_downloads: bool,
+    /// Needed for a smart album.
+    pub accepts_future_photos: bool,
+}
+
+impl fmt::Debug for NewAlbumLink {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("NewAlbumLink")
+            .field("label", &self.label)
+            .field("expires_at", &self.expires_at)
+            .field("allows_downloads", &self.allows_downloads)
+            .field("accepts_future_photos", &self.accepts_future_photos)
+            .finish_non_exhaustive()
+    }
 }
 
 /// What adding to an album or taking out of it did.

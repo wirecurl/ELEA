@@ -13,8 +13,8 @@ use std::time::{Duration, Instant};
 
 use elea_protocol::{
     AlbumAssets, AlbumMemberRole, AlbumMemberUpdate, AlbumName, AssetSummary, Command, CommandRequest,
-    ContributionRule, ContributionRules, FittedStyles, LibraryKind, Me, NoticePage, NoticeSettings, PresetImport,
-    SharedLibraryInvitation, SmartAlbum, StylesToFit, SyncPage,
+    ContributionRule, ContributionRules, FittedStyles, LibraryKind, LinkAccess, Me, NoticePage, NoticeSettings,
+    PresetImport, SharedLibraryInvitation, SmartAlbum, StylesToFit, SyncPage,
 };
 use reqwest::header::{CONTENT_TYPE, COOKIE, ORIGIN, SET_COOKIE};
 use serde_json::{Value, json};
@@ -425,6 +425,30 @@ impl TestServer {
 
     pub fn unshare_album(&self, owner: &User, album: Uuid, user: &User) {
         self.call(owner, reqwest::Method::DELETE, &format!("albums/{album}/members/{}", user.id), None);
+    }
+
+    /// Creates a link to an album of `owner` through which guests add photos, and lets them do so.
+    pub fn guest_link(&self, owner: &User, album: Uuid, access: LinkAccess) {
+        self.call(self.admin(), reqwest::Method::PATCH, "admin/guest-uploads", Some(json!({ "enabled": true })));
+        self.call(owner, reqwest::Method::POST, &format!("albums/{album}/links"), Some(json!({ "access": access })));
+    }
+
+    /// The status with which a link answers a guest without a password.
+    pub fn open_link(&self, address: &str) -> u16 {
+        self.public_link(reqwest::Method::GET, address, "", None)
+    }
+
+    /// The status with which a link takes a password.
+    pub fn unlock_link(&self, address: &str, password: &str) -> u16 {
+        self.public_link(reqwest::Method::POST, address, "/unlock", Some(json!({ "password": password })))
+    }
+
+    fn public_link(&self, method: reqwest::Method, address: &str, action: &str, body: Option<Value>) -> u16 {
+        let token = address.strip_prefix(&format!("{}/s/", self.url)).expect("a link to this server");
+        let url = format!("{}/api/public/links/{token}{action}", self.url);
+        let request = self.http.request(method, url);
+        let request = if let Some(body) = body { request.json(&body) } else { request };
+        self.runtime.block_on(async { request.send().await.expect("request").status().as_u16() })
     }
 
     /// Invites `user` into the shared library of `member`; nothing changes for them until they accept.

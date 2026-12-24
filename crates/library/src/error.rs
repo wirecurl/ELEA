@@ -31,6 +31,8 @@ pub enum Error {
     NotMember,
     #[error("the user is not on the server any more")]
     UnknownUser,
+    #[error("the link is not there any more")]
+    UnknownLink,
     #[error("the invitation is not open any more")]
     UnknownInvitation,
     #[error("the day is out of range")]
@@ -141,6 +143,10 @@ pub enum ErrorKind {
     NotAlbumMember,
     /// The criteria of the album leave something out, which others could tell from what it shows.
     AlbumNotShareable,
+    /// The link to an album was revoked.
+    LinkGone,
+    /// The last day of a link is over.
+    LinkExpiryPast,
     /// Others see the album and would see whatever its new criteria match, which the user has to accept.
     FuturePhotosNotAccepted,
     /// A person, place or album among the criteria is gone, or out of the user's sight.
@@ -214,6 +220,8 @@ impl Error {
                 Some(code::SMART_ALBUM) => ErrorKind::SmartAlbum,
                 Some(code::ALBUM_MEMBER_NOT_FOUND) => ErrorKind::NotAlbumMember,
                 Some(code::ALBUM_NOT_SHAREABLE) => ErrorKind::AlbumNotShareable,
+                Some(code::LINK_NOT_FOUND) => ErrorKind::LinkGone,
+                Some(code::INVALID_LINK_EXPIRY) => ErrorKind::LinkExpiryPast,
                 Some(code::FUTURE_PHOTOS_NOT_ACCEPTED) => ErrorKind::FuturePhotosNotAccepted,
                 Some(code::CRITERIA_GONE) => ErrorKind::CriteriaGone,
                 Some(code::ASSET_NOT_IN_ALBUM) => ErrorKind::NotInAlbum,
@@ -234,6 +242,7 @@ impl Error {
             Self::LaterEdit => ErrorKind::LaterEdit,
             Self::NotMember => ErrorKind::NotMember,
             Self::UnknownUser => ErrorKind::UnknownUser,
+            Self::UnknownLink => ErrorKind::LinkGone,
             Self::UnknownInvitation => ErrorKind::InvitationGone,
             Self::InvalidMoment => ErrorKind::ImplausibleTime,
             Self::UnknownCorrection => ErrorKind::UndoGone,
@@ -292,6 +301,7 @@ mod tests {
         assert_eq!(Error::LaterEdit.kind(), ErrorKind::LaterEdit);
         assert_eq!(Error::NotMember.kind(), ErrorKind::NotMember);
         assert_eq!(Error::UnknownUser.kind(), ErrorKind::UnknownUser);
+        assert_eq!(Error::UnknownLink.kind(), ErrorKind::LinkGone);
         assert_eq!(Error::UnknownInvitation.kind(), ErrorKind::InvitationGone);
         assert_eq!(Error::UnknownFace.kind(), ErrorKind::FacesGone);
         assert_eq!(Error::PictureChanged.kind(), ErrorKind::PictureChanged);
@@ -341,6 +351,8 @@ mod tests {
         assert_eq!(api(409, code::SMART_ALBUM).kind(), ErrorKind::SmartAlbum);
         assert_eq!(api(404, code::ALBUM_MEMBER_NOT_FOUND).kind(), ErrorKind::NotAlbumMember);
         assert_eq!(api(409, code::ALBUM_NOT_SHAREABLE).kind(), ErrorKind::AlbumNotShareable);
+        assert_eq!(api(404, code::LINK_NOT_FOUND).kind(), ErrorKind::LinkGone);
+        assert_eq!(api(400, code::INVALID_LINK_EXPIRY).kind(), ErrorKind::LinkExpiryPast);
         assert_eq!(api(409, code::FUTURE_PHOTOS_NOT_ACCEPTED).kind(), ErrorKind::FuturePhotosNotAccepted);
         assert_eq!(api(409, code::CRITERIA_GONE).kind(), ErrorKind::CriteriaGone);
         assert_eq!(api(404, code::ASSET_NOT_IN_ALBUM).kind(), ErrorKind::NotInAlbum);

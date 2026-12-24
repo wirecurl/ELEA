@@ -4,12 +4,12 @@
 use std::time::Duration;
 
 use elea_protocol::{
-    Album, AlbumItemPage, AlbumMemberUpdate, AlbumOrder, AlbumSharing, AlbumSharingUpdate, AppSignInStart,
-    AppSignInStarted, Asset, AssetMove, CameraSummary, CommandResult, ContributionRule, ContributionRules,
-    DeviceCodeExchange, DeviceCreate, DeviceCreated, DevicePlatform, DeviceUse, ErrorBody, LeaveKeep, Library,
-    LibraryMember, Me, NoticePage, NoticeSettings, NoticesSeen, PeopleList, PeopleSuggestions, Place, PlaceSummary,
-    PresetCreate, SearchQuery, SearchResults, SharedLibraryInvitation, SharedLibraryInvitationCreate,
-    SharedLibraryLeave, SharedLibraryName, TimelineScope,
+    Album, AlbumItemPage, AlbumLink, AlbumLinkCreate, AlbumLinkCreated, AlbumMemberUpdate, AlbumOrder, AlbumSharing,
+    AlbumSharingUpdate, AppSignInStart, AppSignInStarted, Asset, AssetMove, CameraSummary, CommandResult,
+    ContributionRule, ContributionRules, DeviceCodeExchange, DeviceCreate, DeviceCreated, DevicePlatform, DeviceUse,
+    ErrorBody, LeaveKeep, Library, LibraryMember, Me, NoticePage, NoticeSettings, NoticesSeen, PeopleList,
+    PeopleSuggestions, Place, PlaceSummary, PresetCreate, SearchQuery, SearchResults, SharedLibraryInvitation,
+    SharedLibraryInvitationCreate, SharedLibraryLeave, SharedLibraryName, TimelineScope,
 };
 use reqwest::header::{AUTHORIZATION, CONTENT_TYPE, RANGE};
 use reqwest::{Method, RequestBuilder, Response, StatusCode, Url, redirect};
@@ -79,6 +79,8 @@ pub(crate) mod code {
     pub const SMART_ALBUM: &str = "smart_album";
     pub const ALBUM_MEMBER_NOT_FOUND: &str = "album_member_not_found";
     pub const ALBUM_NOT_SHAREABLE: &str = "album_not_shareable";
+    pub const LINK_NOT_FOUND: &str = "link_not_found";
+    pub const INVALID_LINK_EXPIRY: &str = "invalid_link_expiry";
     pub const FUTURE_PHOTOS_NOT_ACCEPTED: &str = "future_photos_not_accepted";
     pub const CRITERIA_GONE: &str = "criteria_gone";
     pub const ASSET_NOT_IN_ALBUM: &str = "asset_not_in_album";
@@ -437,6 +439,31 @@ impl Client {
         json(self.send(self.request(Method::GET, &format!("albums/{id}/criteria"))).await?).await
     }
 
+    /// Whether the criteria of a smart album of the user's leave something out, so that others may not see it.
+    pub async fn album_leaves_out(&self, id: Uuid) -> Result<bool> {
+        self.album_criteria(id).await.map(|criteria| criteria.leaves_out())
+    }
+
+    /// The links to an album of the user's, the newest first.
+    pub async fn album_links(&self, id: Uuid) -> Result<Vec<AlbumLink>> {
+        json(self.send(self.request(Method::GET, &format!("albums/{id}/links"))).await?).await
+    }
+
+    pub async fn create_album_link(&self, id: Uuid, link: &AlbumLinkCreate) -> Result<AlbumLinkCreated> {
+        json(self.send(self.request(Method::POST, &format!("albums/{id}/links")).json(link)).await?).await
+    }
+
+    pub async fn revoke_album_link(&self, id: Uuid, link: Uuid) -> Result<()> {
+        self.send(self.request(Method::DELETE, &format!("albums/{id}/links/{link}"))).await.map(drop)
+    }
+
+    /// Where a link opens, for a server that does not know the address people reach it at.
+    pub fn album_link_url(&self, token: &str) -> String {
+        let mut url = self.base.clone();
+        url.set_path(&format!("{}s/{token}", self.base.path()));
+        url.into()
+    }
+
     /// What an album with these criteria would show.
     pub async fn preview_album(&self, rule: &Map<String, Value>) -> Result<PreviewAnswer> {
         let request = self.request(Method::POST, "albums/preview").json(&serde_json::json!({ "rule": rule }));
@@ -583,6 +610,16 @@ mod tests {
         assert_eq!(url(&base, "sync").as_str(), "https://photos.example/elea/api/sync");
         let root = elea_immich::parse_server_address("http://localhost:8470").expect("address");
         assert_eq!(url(&root, "assets/x/video").as_str(), "http://localhost:8470/api/assets/x/video");
+    }
+
+    #[test]
+    fn links_open_below_the_server_address() {
+        let link = |base: &str| {
+            let base = elea_immich::parse_server_address(base).expect("address");
+            Client::new(base, "secret").expect("client").album_link_url("token")
+        };
+        assert_eq!(link("https://photos.example/elea/"), "https://photos.example/elea/s/token");
+        assert_eq!(link("http://localhost:8470"), "http://localhost:8470/s/token");
     }
 
     #[tokio::test]

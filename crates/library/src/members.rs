@@ -15,12 +15,8 @@ impl Library {
     pub fn album_sharing(&self, album: &str) -> Result<AlbumSharing> {
         let client = self.elea()?;
         let id = elea_id(album)?;
-        let mut albums = self.albums()?.into_iter();
-        // Only the owner may read the criteria.
-        let has_criteria = albums.any(|own| own.id == album && own.is_smart && own.role == AlbumRole::Owner);
-        let leaves_out = async {
-            if has_criteria { client.album_criteria(id).await.map(|criteria| criteria.leaves_out()) } else { Ok(false) }
-        };
+        let has_criteria = self.has_criteria(album)?;
+        let leaves_out = async { if has_criteria { client.album_leaves_out(id).await } else { Ok(false) } };
         let found = self.inner.runtime.block_on(async { tokio::try_join!(client.album_sharing(id), leaves_out) });
         let (sharing, leaves_out) = self.inner.noting(&client, found)?;
         let user = self.user()?;
@@ -83,6 +79,12 @@ impl Library {
         self.arrange(async |client| {
             client.set_album_sharing(album, AlbumSharingUpdate { allow_downloads: allow }).await
         })
+    }
+
+    /// Whether an album has criteria the user may read, which only its owner may.
+    pub(crate) fn has_criteria(&self, album: &str) -> Result<bool> {
+        let mut albums = self.albums()?.into_iter();
+        Ok(albums.any(|own| own.id == album && own.is_smart && own.role == AlbumRole::Owner))
     }
 
     fn user(&self) -> Result<Uuid> {

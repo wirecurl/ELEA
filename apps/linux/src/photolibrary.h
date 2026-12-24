@@ -150,6 +150,8 @@ public:
         SmartAlbum,
         NotAlbumMember,
         AlbumNotShareable,
+        LinkGone,
+        LinkExpiryPast,
         FuturePhotosNotAccepted,
         CriteriaGone,
         NotInAlbum,

@@ -3104,6 +3104,14 @@
         <translation>Dieses Album schließt Personen oder Orte aus und lässt sich deshalb nicht teilen.</translation>
     </message>
     <message>
+        <source>This link no longer exists.</source>
+        <translation>Diesen Link gibt es nicht mehr.</translation>
+    </message>
+    <message>
+        <source>Choose today or a later day.</source>
+        <translation>Wähle heute oder einen späteren Tag.</translation>
+    </message>
+    <message>
         <source>Others see this album, and first you have to accept that they see whatever it shows later.</source>
         <translation>Andere sehen dieses Album. Erst musst du zustimmen, dass sie alles sehen, was es später zeigt.</translation>
     </message>

@@ -162,6 +162,58 @@ mod ffi {
         shareable: bool,
     }
 
+    /// What people without an account do through a link.
+    enum LinkAccess {
+        View,
+        ViewAndAdd,
+        Add,
+    }
+
+    /// A link to an album; times are in seconds since 1970.
+    struct AlbumLink {
+        id: String,
+        /// Empty for none.
+        label: String,
+        created_at: i64,
+        expires: bool,
+        /// Meaningful only when `expires`.
+        expires_at: i64,
+        has_password: bool,
+        allows_downloads: bool,
+        access: LinkAccess,
+    }
+
+    /// The links to an album; meaningful only when `error` is `None`.
+    struct AlbumLinksResult {
+        error: ErrorKind,
+        message: String,
+        /// The newest first.
+        links: Vec<AlbumLink>,
+        /// Whether the user can make more.
+        shareable: bool,
+    }
+
+    /// A link to make.
+    struct NewAlbumLink {
+        /// Empty for none.
+        label: String,
+        expires: bool,
+        /// In seconds since 1970; meaningful only when `expires`.
+        expires_at: i64,
+        /// Empty for none.
+        password: String,
+        allows_downloads: bool,
+        /// Needed for a smart album.
+        accepts_future_photos: bool,
+    }
+
+    /// The address is empty unless `error` is `None`.
+    struct CreatedLink {
+        error: ErrorKind,
+        message: String,
+        address: String,
+    }
+
     #[derive(Clone, Copy, PartialEq, Eq)]
     enum RuleScope {
         All,
@@ -1025,6 +1077,8 @@ mod ffi {
         SmartAlbum,
         NotAlbumMember,
         AlbumNotShareable,
+        LinkGone,
+        LinkExpiryPast,
         FuturePhotosNotAccepted,
         CriteriaGone,
         NotInAlbum,
@@ -1462,6 +1516,10 @@ mod ffi {
         fn unshare_album(self: &Library, album: &str, user: &str) -> Outcome;
         fn leave_album(self: &Library, album: &str) -> Outcome;
         fn allow_album_downloads(self: &Library, album: &str, allow: bool) -> Outcome;
+        fn album_links(self: &Library, album: &str) -> AlbumLinksResult;
+        /// Tells the address of the new link, which nobody can look up later.
+        fn create_album_link(self: &Library, album: &str, link: NewAlbumLink) -> CreatedLink;
+        fn revoke_album_link(self: &Library, album: &str, link: &str) -> Outcome;
         // The changes apply to the local library at once and reach the server in the background;
         // the outcome says whether the change was queued.
         fn set_favorite(self: &Library, keys: &[i64], favorite: bool) -> Outcome;
@@ -2293,6 +2351,36 @@ impl Library {
         outcome(self.0.allow_album_downloads(album, allow))
     }
 
+    fn album_links(&self, album: &str) -> ffi::AlbumLinksResult {
+        match self.0.album_links(album) {
+            Ok(found) => ffi::AlbumLinksResult {
+                error: ffi::ErrorKind::None,
+                message: String::new(),
+                links: found.links.into_iter().map(Into::into).collect(),
+                shareable: found.is_shareable,
+            },
+            Err(error) => ffi::AlbumLinksResult {
+                error: error_kind(error.kind()),
+                message: error.to_string(),
+                links: Vec::new(),
+                shareable: false,
+            },
+        }
+    }
+
+    fn create_album_link(&self, album: &str, link: ffi::NewAlbumLink) -> ffi::CreatedLink {
+        match self.0.create_album_link(album, link.into()) {
+            Ok(address) => ffi::CreatedLink { error: ffi::ErrorKind::None, message: String::new(), address },
+            Err(error) => {
+                ffi::CreatedLink { error: error_kind(error.kind()), message: error.to_string(), address: String::new() }
+            }
+        }
+    }
+
+    fn revoke_album_link(&self, album: &str, link: &str) -> ffi::Outcome {
+        outcome(self.0.revoke_album_link(album, link))
+    }
+
     fn set_favorite(&self, keys: &[i64], favorite: bool) -> ffi::Outcome {
         outcome(self.0.set_favorite(keys, favorite))
     }
@@ -3074,6 +3162,38 @@ impl From<elea_library::AlbumMember> for ffi::AlbumMember {
     }
 }
 
+impl From<elea_library::AlbumLink> for ffi::AlbumLink {
+    fn from(link: elea_library::AlbumLink) -> Self {
+        Self {
+            id: link.id,
+            label: link.label.unwrap_or_default(),
+            created_at: link.created_at,
+            expires: link.expires_at.is_some(),
+            expires_at: link.expires_at.unwrap_or_default(),
+            has_password: link.has_password,
+            allows_downloads: link.allows_downloads,
+            access: match link.access {
+                elea_library::LinkAccess::View => ffi::LinkAccess::View,
+                elea_library::LinkAccess::ViewAndAdd => ffi::LinkAccess::ViewAndAdd,
+                elea_library::LinkAccess::Add => ffi::LinkAccess::Add,
+            },
+        }
+    }
+}
+
+impl From<ffi::NewAlbumLink> for elea_library::NewAlbumLink {
+    fn from(link: ffi::NewAlbumLink) -> Self {
+        let given = |text: String| (!text.is_empty()).then_some(text);
+        Self {
+            label: given(link.label),
+            expires_at: link.expires.then_some(link.expires_at),
+            password: given(link.password),
+            allows_downloads: link.allows_downloads,
+            accepts_future_photos: link.accepts_future_photos,
+        }
+    }
+}
+
 impl From<elea_library::Invitation> for ffi::Invitation {
     fn from(invitation: elea_library::Invitation) -> Self {
         Self {
@@ -3453,6 +3573,8 @@ fn error_kind(kind: elea_library::ErrorKind) -> ffi::ErrorKind {
         elea_library::ErrorKind::SmartAlbum => ffi::ErrorKind::SmartAlbum,
         elea_library::ErrorKind::NotAlbumMember => ffi::ErrorKind::NotAlbumMember,
         elea_library::ErrorKind::AlbumNotShareable => ffi::ErrorKind::AlbumNotShareable,
+        elea_library::ErrorKind::LinkGone => ffi::ErrorKind::LinkGone,
+        elea_library::ErrorKind::LinkExpiryPast => ffi::ErrorKind::LinkExpiryPast,
         elea_library::ErrorKind::FuturePhotosNotAccepted => ffi::ErrorKind::FuturePhotosNotAccepted,
         elea_library::ErrorKind::CriteriaGone => ffi::ErrorKind::CriteriaGone,
         elea_library::ErrorKind::NotInAlbum => ffi::ErrorKind::NotInAlbum,

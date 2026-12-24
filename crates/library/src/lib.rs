@@ -15,6 +15,7 @@ mod elea;
 mod error;
 mod export;
 mod household;
+mod links;
 mod map;
 mod media;
 mod members;
@@ -49,17 +50,17 @@ pub use elea_editing::{
 };
 pub use elea_immich::{AssetDetails, Location};
 pub use elea_protocol::{
-    Adjustments, AlbumRule, AssetKind, EditStyle, FacePlace, PeopleMatch, PlaceNames, PresetNote, PresetNoteKind,
-    RuleCamera, RuleDates, RuleSpan, RuleTime, RuleYear, SpanUnit, TimelineScope,
+    Adjustments, AlbumRule, AssetKind, EditStyle, FacePlace, LinkAccess, PeopleMatch, PlaceNames, PresetNote,
+    PresetNoteKind, RuleCamera, RuleDates, RuleSpan, RuleTime, RuleYear, SpanUnit, TimelineScope,
 };
 pub use error::{Error, ErrorKind, Result};
 pub use model::{
-    Account, AlbumChanged, AlbumEntry, AlbumMember, AlbumOrder, AlbumRole, AlbumSharing, AlbumSummary, Alert,
-    AlertSubject, AlikePeople, AssetOrigin, AssetRow, CaptureTimes, CityNames, Corrected, Correction, Details, Face,
-    FaceChoice, FacePerson, FaceSuggestion, FoundPlace, Household, ImageSize, Invitation, LibraryFilter, Member,
-    MemoryKind, MemorySummary, Moment, Moved, Notice, Notices, PeopleStatus, PeopleSuggestions, Person, PersonSummary,
-    PhotoFaces, PlaceSummary, Queue, Rendition, RulePlace, Scope, ServerKind, SharedAlbum, SharedLibrary, SharingRule,
-    Shortage, StackMember, SuggestedFaces, Whereabouts, Whose, flags,
+    Account, AlbumChanged, AlbumEntry, AlbumLink, AlbumLinks, AlbumMember, AlbumOrder, AlbumRole, AlbumSharing,
+    AlbumSummary, Alert, AlertSubject, AlikePeople, AssetOrigin, AssetRow, CaptureTimes, CityNames, Corrected,
+    Correction, Details, Face, FaceChoice, FacePerson, FaceSuggestion, FoundPlace, Household, ImageSize, Invitation,
+    LibraryFilter, Member, MemoryKind, MemorySummary, Moment, Moved, NewAlbumLink, Notice, Notices, PeopleStatus,
+    PeopleSuggestions, Person, PersonSummary, PhotoFaces, PlaceSummary, Queue, Rendition, RulePlace, Scope, ServerKind,
+    SharedAlbum, SharedLibrary, SharingRule, Shortage, StackMember, SuggestedFaces, Whereabouts, Whose, flags,
 };
 
 pub use people::PeopleUndo;
