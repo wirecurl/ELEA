@@ -7,6 +7,8 @@ ScrollView {
 
     // What the content may reach over its edges by; the view cuts off the rest.
     readonly property real slack: 8
+    // What got the focus since the last frame. One that just appeared has its place only once that is laid out.
+    property Item reached: null
 
     // Scrolls no further than it takes to see all of an item.
     function show(item: Item) {
@@ -22,12 +24,20 @@ ScrollView {
         target: root.Window.window
         function onActiveFocusItemChanged() {
             const focused = root.Window.activeFocusItem
+            root.reached = null
             for (let item = focused; item !== null; item = item.parent) {
                 if (item === root.contentItem) {
                     root.show(focused)
+                    root.reached = focused
                     return
                 }
             }
+        }
+        // Follows the layout of a frame.
+        function onAfterAnimating() {
+            if (root.reached !== null)
+                root.show(root.reached)
+            root.reached = null
         }
     }
 }
