@@ -124,6 +124,16 @@
     </message>
 </context>
 <context>
+    <name>LookControls</name>
+    <message numerus="yes">
+        <source>%Ln preset(s) need a newer version of %1.</source>
+        <translation>
+            <numerusform>%Ln preset needs a newer version of %1.</numerusform>
+            <numerusform>%Ln presets need a newer version of %1.</numerusform>
+        </translation>
+    </message>
+</context>
+<context>
     <name>MemoriesPage</name>
     <message numerus="yes">
         <source>%Ln year(s) ago</source>

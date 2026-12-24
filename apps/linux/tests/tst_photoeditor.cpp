@@ -1,4 +1,5 @@
 #include "editcontrols.h"
+#include "editlooks.h"
 #include "photoeditor.h"
 
 #include <QQmlComponent>
@@ -504,6 +505,143 @@ private slots:
         QCOMPARE(editor()->histogram().size(), 3);
     }
 
+    // Here the photo is known to no server, so looks are laid on exactly as they are.
+    void looksAreLaidOnAndMixed()
+    {
+        show(photo(300, 200));
+        open(Part::Looks);
+        auto *looks = m_view->findChild<EditLooks *>(u"looks"_s);
+        QVERIFY(looks);
+        QCOMPARE(looks->collections().size(), 1);
+        QVERIFY(!part("collection")->isVisible() && !part("chosenLook")->isVisible());
+        QCOMPARE(looks->data(looks->index(0), EditLooks::NameRole).toString(), u"None"_s);
+        QVERIFY(looks->data(looks->index(0), EditLooks::ChosenRole).toBool());
+        // Before there is any picture of it.
+        looks->choose(2);
+        QVERIFY(!looks->isStyled());
+        QVERIFY(looks->data(looks->index(2), EditLooks::AwaitedRole).toBool());
+        QTRY_VERIFY(looks->isStyled());
+        QVERIFY(!looks->data(looks->index(2), EditLooks::AwaitedRole).toBool());
+        QCOMPARE(looks->styleName(), u"Clear"_s);
+        QVERIFY(looks->isExact() && !looks->canChangeExact() && !looks->isCorrection());
+        QCOMPARE(looks->problem(), EditLooks::Problem::Failed);
+        QVERIFY(part("problem")->isVisible() && part("chosenLook")->isVisible());
+
+        QTRY_VERIFY(!looks->data(looks->index(1), EditLooks::UsableRole).toBool());
+        QVERIFY(!part("look1")->isEnabled());
+        looks->choose(1);
+        QCOMPARE(looks->row(), 2);
+        const int last = looks->rowCount() - 1;
+        QTRY_VERIFY(!looks->data(looks->index(last), EditLooks::PictureRole).value<QImage>().isNull());
+        settleLayout();
+        click(qPrintable(u"look%1"_s.arg(last)));
+        QCOMPARE(looks->row(), last);
+
+        QQuickItem *slider = find(part("strength"), u"slider"_s);
+        slider->forceActiveFocus(Qt::TabFocusReason);
+        QTest::keyClick(m_window.get(), Qt::Key_Left, Qt::ShiftModifier);
+        QTest::keyClick(m_window.get(), Qt::Key_Left, Qt::ShiftModifier);
+        QCOMPARE(value(LightSetting::Strength), 80.0);
+        editor()->undo();
+        QCOMPARE(value(LightSetting::Strength), 100.0);
+        QCOMPARE(looks->row(), last);
+        editor()->undo();
+        QCOMPARE(looks->row(), 2);
+        settleLayout();
+        click("look0");
+        QVERIFY(!looks->isStyled() && editor()->isPlain());
+    }
+
+    void looksAreReachedByKeys()
+    {
+        show(photo(300, 200));
+        open(Part::Looks);
+        QTRY_VERIFY(!part("look1")->isEnabled());
+        part("look0")->forceActiveFocus(Qt::TabFocusReason);
+        // Past the correction, which can be laid on no photo no server knows.
+        for (const Qt::Key key : {Qt::Key_Left, Qt::Key_Right, Qt::Key_Right, Qt::Key_Down, Qt::Key_Down, Qt::Key_Up})
+            QTest::keyClick(m_window.get(), key);
+        QVERIFY(part("look6")->hasActiveFocus());
+        QTest::keyClick(m_window.get(), Qt::Key_Space);
+        auto *looks = m_view->findChild<EditLooks *>(u"looks"_s);
+        QTRY_COMPARE(looks->row(), 6);
+        QVERIFY(part("look6")->hasActiveFocus());
+        // Out of the tiles at once, to what the look brought with it.
+        QTest::keyClick(m_window.get(), Qt::Key_Tab);
+        QVERIFY(find(part("strength"), u"slider"_s)->hasActiveFocus());
+        QVERIFY(isInView(part("strength")));
+        while (!part("savePreset")->hasActiveFocus())
+            QTest::keyClick(m_window.get(), Qt::Key_Tab);
+        QVERIFY(isInView(part("savePreset")));
+    }
+
+    void looksFollowTheSettings()
+    {
+        show(photo(300, 200));
+        open(Part::Looks);
+        auto *looks = m_view->findChild<EditLooks *>(u"looks"_s);
+        const auto grey = [&] {
+            const auto picture = looks->data(looks->index(0), EditLooks::PictureRole).value<QImage>();
+            return picture.isNull() ? -1 : qGray(picture.pixel(picture.rect().center()));
+        };
+        QTRY_COMPARE(grey(), 128);
+        editor()->change([](elea::bridge::Editor &editor) { editor.set_amount(LightSetting::Exposure, 0, 1); });
+        QTRY_VERIFY(grey() > 160);
+        looks->choose(2);
+        QTRY_COMPARE(looks->row(), 2);
+        QCOMPARE(value(LightSetting::Exposure), 1.0);
+        looks->choose(0);
+        QCOMPARE(value(LightSetting::Exposure), 1.0);
+        QVERIFY(editor()->isUnsaved());
+
+        // Out of sight they rest.
+        open(Part::Light);
+        editor()->change([](elea::bridge::Editor &editor) { editor.set_amount(LightSetting::Exposure, 0, 0); });
+        QTest::qWait(400);
+        QVERIFY(grey() > 160);
+        open(Part::Looks);
+        QTRY_COMPARE(grey(), 128);
+    }
+
+    void aPresetThatCannotBeSavedStaysInTheDialog()
+    {
+        show(photo(300, 200));
+        open(Part::Looks);
+        QVERIFY(!part("savePreset")->isEnabled());
+        editor()->change([](elea::bridge::Editor &editor) { editor.set_amount(LightSetting::Exposure, 0, 1); });
+        QVERIFY(part("savePreset")->isEnabled());
+        auto *dialog = m_view->findChild<QObject *>(u"savePresetDialog"_s);
+        const auto field = [&](const char *name) { return dialog->findChild<QQuickItem *>(QString::fromLatin1(name)); };
+        click("savePreset");
+        QTRY_VERIFY(dialog->property("opened").toBool());
+        QVERIFY(field("presetName")->hasActiveFocus());
+        QVERIFY2(field("presetWhole")->property("checked").toBool() && !field("presetWhole")->isEnabled(), "there is nothing else");
+        QVERIFY(!field("presetNewGroup")->isVisible());
+        QTest::keyClick(m_window.get(), Qt::Key_Return);
+        QVERIFY2(!dialog->property("busy").toBool(), "it has no name");
+        for (const char letter : {'M', 'i', 'n', 'e'})
+            QTest::keyClick(m_window.get(), letter);
+        QVERIFY(dialog->property("acceptable").toBool());
+        QTest::keyClick(m_window.get(), Qt::Key_Return);
+        QVERIFY(dialog->property("busy").toBool());
+        QTRY_VERIFY(!dialog->property("busy").toBool());
+        QVERIFY(dialog->property("opened").toBool());
+        QTRY_VERIFY(field("presetProblem")->isVisible());
+
+        field("presetGroup")->setProperty("currentIndex", 1);
+        QVERIFY(field("presetNewGroup")->isVisible());
+        QVERIFY2(!dialog->property("acceptable").toBool(), "the group has no name");
+        QTest::keyClick(m_window.get(), Qt::Key_Escape);
+        QTRY_VERIFY(!dialog->property("visible").toBool());
+        QVERIFY2(m_view->isVisible() && editor()->isUnsaved(), "only the dialog is closed");
+
+        editor()->change([](elea::bridge::Editor &editor) { editor.set_amount(LightSetting::Contrast, 0, 10); });
+        click("savePreset");
+        QTRY_VERIFY(dialog->property("opened").toBool());
+        QVERIFY(!field("presetWhole")->property("checked").toBool() && field("presetWhole")->isEnabled());
+        QVERIFY(!field("presetProblem")->isVisible());
+    }
+
     void partsAreReachedByKeys()
     {
         show(photo(3000, 2000));
@@ -577,7 +715,7 @@ private:
     using Setting = EditAmount::Setting;
     using LightSetting = elea::bridge::LightSetting;
     using CurveChannel = elea::bridge::CurveChannel;
-    enum class Part { Crop, Light, Colour };
+    enum class Part { Crop, Light, Colour, Looks };
 
     void show(elea::bridge::OpenedEditor opened)
     {
@@ -672,6 +810,17 @@ private:
         for (const elea::bridge::Spot &spot : editor()->settings().curve(channel))
             points.append({spot.x, spot.y});
         return points;
+    }
+
+    // Whether the panel shows all of it.
+    bool isInView(const QQuickItem *item) const
+    {
+        for (const QQuickItem *view = item->parentItem(); view; view = view->parentItem()) {
+            if (view->inherits("QQuickFlickable"))
+                return view->contains(item->mapToItem(view, QPointF()))
+                    && view->contains(item->mapToItem(view, QPointF(item->width(), item->height())));
+        }
+        return false;
     }
 
     // Not findChild(), which misses what a Repeater made.

@@ -14,6 +14,7 @@ RowLayout {
     required property string label
     property real step: 1
     property alias track: slider.track
+    property real labelWidth: 104
 
     spacing: 10
 
@@ -25,7 +26,7 @@ RowLayout {
     }
 
     Label {
-        Layout.preferredWidth: 104
+        Layout.preferredWidth: root.labelWidth
         text: root.label
         elide: Text.ElideRight
         color: Theme.text

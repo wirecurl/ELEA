@@ -47,6 +47,8 @@ public:
     void setLight(rust::Box<elea::bridge::Light> light);
     // Whether photos are drawn here instead of on the graphics card.
     void setDrawing(bool drawing);
+    // The photo without its edit; null while none is open.
+    std::shared_ptr<const rust::Box<elea::bridge::Darkroom>> room() const;
     // Null until the photo was developed once.
     std::shared_ptr<const DevelopedPhoto> photo() const;
 

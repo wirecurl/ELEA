@@ -71,6 +71,11 @@ PhotoEditor::PhotoEditor(QObject *parent)
     connect(&m_darkroom, &Darkroom::developed, this, &PhotoEditor::developed);
 }
 
+PhotoLibrary *PhotoEditor::library() const
+{
+    return m_library;
+}
+
 qint64 PhotoEditor::key() const
 {
     return m_key;

@@ -47,6 +47,8 @@ LightSetting toBridge(EditAmount::Setting setting)
         return LightSetting::ToneLuminance;
     case EditAmount::Setting::Balance:
         return LightSetting::Balance;
+    case EditAmount::Setting::Strength:
+        return LightSetting::Strength;
     case EditAmount::Setting::Blending:
         break;
     }

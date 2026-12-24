@@ -42,7 +42,9 @@ public:
         ToneSaturation,
         ToneLuminance,
         Balance,
-        Blending
+        Blending,
+        // Of the look or preset.
+        Strength
     };
     Q_ENUM(Setting)
 

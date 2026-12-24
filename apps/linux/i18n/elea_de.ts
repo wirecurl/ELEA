@@ -641,6 +641,206 @@
     </message>
 </context>
 <context>
+    <name>EditLooks</name>
+    <message>
+        <source>Clear</source>
+        <comment>look</comment>
+        <translation>Klar</translation>
+    </message>
+    <message>
+        <source>Portrait</source>
+        <comment>look</comment>
+        <translation>Porträt</translation>
+    </message>
+    <message>
+        <source>Golden light</source>
+        <comment>look</comment>
+        <translation>Goldlicht</translation>
+    </message>
+    <message>
+        <source>Soft</source>
+        <comment>look</comment>
+        <translation>Sanft</translation>
+    </message>
+    <message>
+        <source>Faded</source>
+        <comment>look</comment>
+        <translation>Verblasst</translation>
+    </message>
+    <message>
+        <source>Deep</source>
+        <comment>look</comment>
+        <translation>Tief</translation>
+    </message>
+    <message>
+        <source>Dusk</source>
+        <comment>look</comment>
+        <translation>Dämmerung</translation>
+    </message>
+    <message>
+        <source>Nordic</source>
+        <comment>look</comment>
+        <translation>Nordisch</translation>
+    </message>
+    <message>
+        <source>Meadow</source>
+        <comment>look</comment>
+        <translation>Wiese</translation>
+    </message>
+    <message>
+        <source>Slate</source>
+        <comment>look</comment>
+        <translation>Schiefer</translation>
+    </message>
+    <message>
+        <source>Ember</source>
+        <comment>look</comment>
+        <translation>Glut</translation>
+    </message>
+    <message>
+        <source>Silver</source>
+        <comment>look</comment>
+        <translation>Silber</translation>
+    </message>
+    <message>
+        <source>Charcoal</source>
+        <comment>look</comment>
+        <translation>Kohle</translation>
+    </message>
+    <message>
+        <source>Mist</source>
+        <comment>look</comment>
+        <translation>Nebel</translation>
+    </message>
+    <message>
+        <source>Umber</source>
+        <comment>look</comment>
+        <translation>Umbra</translation>
+    </message>
+    <message>
+        <source>Auto</source>
+        <comment>look</comment>
+        <translation>Automatik</translation>
+    </message>
+    <message>
+        <source>Preset</source>
+        <translation>Preset</translation>
+    </message>
+    <message>
+        <source>a camera or colour profile</source>
+        <translation>ein Kamera- oder Farbprofil</translation>
+    </message>
+    <message>
+        <source>profile “%1”</source>
+        <translation>Profil „%1“</translation>
+    </message>
+    <message>
+        <source>a look with a table of its own</source>
+        <translation>ein Look mit eigener Tabelle</translation>
+    </message>
+    <message>
+        <source>settings of an old version of Lightroom</source>
+        <translation>Einstellungen einer alten Lightroom-Version</translation>
+    </message>
+    <message>
+        <source>a fixed white balance</source>
+        <translation>ein fester Weißabgleich</translation>
+    </message>
+    <message>
+        <source>automatic tone or white balance</source>
+        <translation>automatische Tonwerte oder Weißabgleich</translation>
+    </message>
+    <message>
+        <source>masks</source>
+        <translation>Masken</translation>
+    </message>
+    <message>
+        <source>single colours (Point Color)</source>
+        <translation>einzelne Farben (Punktfarbe)</translation>
+    </message>
+    <message>
+        <source>camera calibration</source>
+        <translation>Kamerakalibrierung</translation>
+    </message>
+    <message>
+        <source>texture</source>
+        <translation>Struktur</translation>
+    </message>
+    <message>
+        <source>clarity</source>
+        <translation>Klarheit</translation>
+    </message>
+    <message>
+        <source>dehaze</source>
+        <translation>Dunst entfernen</translation>
+    </message>
+    <message>
+        <source>sharpening</source>
+        <translation>Schärfen</translation>
+    </message>
+    <message>
+        <source>noise reduction</source>
+        <translation>Rauschreduzierung</translation>
+    </message>
+    <message>
+        <source>grain</source>
+        <translation>Körnung</translation>
+    </message>
+    <message>
+        <source>vignette</source>
+        <translation>Vignette</translation>
+    </message>
+    <message>
+        <source>lens corrections</source>
+        <translation>Objektivkorrekturen</translation>
+    </message>
+    <message>
+        <source>lens blur</source>
+        <translation>Objektivunschärfe</translation>
+    </message>
+    <message>
+        <source>perspective</source>
+        <translation>Perspektive</translation>
+    </message>
+    <message>
+        <source>crop or angle</source>
+        <translation>Zuschnitt oder Winkel</translation>
+    </message>
+    <message>
+        <source>HDR</source>
+        <translation>HDR</translation>
+    </message>
+    <message>
+        <source>the parametric curve</source>
+        <translation>die parametrische Kurve</translation>
+    </message>
+    <message>
+        <source>other settings (%1)</source>
+        <translation>weitere Einstellungen (%1)</translation>
+    </message>
+    <message>
+        <source>None</source>
+        <comment>look</comment>
+        <translation>Ohne</translation>
+    </message>
+    <message>
+        <source>Built-in looks</source>
+        <translation>Mitgelieferte Looks</translation>
+    </message>
+    <message>
+        <source>Presets without a group</source>
+        <translation>Presets ohne Gruppe</translation>
+    </message>
+    <message>
+        <source>Left out, because %1 cannot draw it: %2.</source>
+        <translation>Nicht übernommen, weil %1 es nicht zeichnen kann: %2.</translation>
+    </message>
+    <message>
+        <source>Only close to the original: %1.</source>
+        <translation>Nur angenähert: %1.</translation>
+    </message>
+</context>
+<context>
     <name>EditSection</name>
     <message>
         <source>%1, changed</source>
@@ -1193,6 +1393,64 @@
     </message>
 </context>
 <context>
+    <name>LookControls</name>
+    <message>
+        <source>Preset “%1” saved.</source>
+        <translation>Preset „%1“ gespeichert.</translation>
+    </message>
+    <message>
+        <source>Collection</source>
+        <translation>Sammlung</translation>
+    </message>
+    <message>
+        <source>No connection to the server. Until it is back, looks are laid on with their exact settings.</source>
+        <translation>Keine Verbindung zum Server. Bis sie wieder da ist, werden Looks mit ihren exakten Einstellungen angewendet.</translation>
+    </message>
+    <message>
+        <source>This photo is still being prepared. Until then, looks are laid on with their exact settings.</source>
+        <translation>Dieses Foto wird noch vorbereitet. Bis dahin werden Looks mit ihren exakten Einstellungen angewendet.</translation>
+    </message>
+    <message>
+        <source>Looks cannot be fitted to this photo right now, so they are laid on with their exact settings.</source>
+        <translation>Looks lassen sich gerade nicht an dieses Foto anpassen und werden darum mit ihren exakten Einstellungen angewendet.</translation>
+    </message>
+    <message>
+        <source>Looks</source>
+        <translation>Looks</translation>
+    </message>
+    <message>
+        <source>%1, is being fitted to this photo</source>
+        <translation>%1, wird an dieses Foto angepasst</translation>
+    </message>
+    <message>
+        <source>Strength</source>
+        <translation>Stärke</translation>
+    </message>
+    <message>
+        <source>Exact settings</source>
+        <translation>Exakte Einstellungen</translation>
+    </message>
+    <message>
+        <source>Takes the settings as they are instead of fitting them to this photo.</source>
+        <translation>Übernimmt die Einstellungen, wie sie sind, statt sie an dieses Foto anzupassen.</translation>
+    </message>
+    <message numerus="yes">
+        <source>%Ln preset(s) need a newer version of %1.</source>
+        <translation>
+            <numerusform>%Ln Preset braucht eine neuere Version von %1.</numerusform>
+            <numerusform>%Ln Presets brauchen eine neuere Version von %1.</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>You can import presets of Lightroom and LUTs in the web app.</source>
+        <translation>Presets aus Lightroom und LUTs importierst du in der Web-App.</translation>
+    </message>
+    <message>
+        <source>Save as preset…</source>
+        <translation>Als Preset speichern …</translation>
+    </message>
+</context>
+<context>
     <name>MemoriesPage</name>
     <message numerus="yes">
         <source>%Ln year(s) ago</source>
@@ -1727,6 +1985,10 @@
         <translation>%1 × %2 Pixel</translation>
     </message>
     <message>
+        <source>Looks</source>
+        <translation>Looks</translation>
+    </message>
+    <message>
         <source>Discard your changes?</source>
         <translation>Änderungen verwerfen?</translation>
     </message>
@@ -2106,6 +2368,49 @@
     <message>
         <source>Somebody else with this name</source>
         <translation>Jemand anderes mit diesem Namen</translation>
+    </message>
+</context>
+<context>
+    <name>SavePresetDialog</name>
+    <message>
+        <source>Save as preset</source>
+        <translation>Als Preset speichern</translation>
+    </message>
+    <message>
+        <source>Save</source>
+        <translation>Speichern</translation>
+    </message>
+    <message>
+        <source>Keeps the light and colour of this photo, to use them on others. Crop and rotation are not part of it.</source>
+        <translation>Merkt sich Licht und Farbe dieses Fotos für andere. Zuschnitt und Drehung gehören nicht dazu.</translation>
+    </message>
+    <message>
+        <source>Name</source>
+        <translation>Name</translation>
+    </message>
+    <message>
+        <source>Group</source>
+        <translation>Gruppe</translation>
+    </message>
+    <message>
+        <source>No group</source>
+        <translation>Keine Gruppe</translation>
+    </message>
+    <message>
+        <source>New group…</source>
+        <translation>Neue Gruppe …</translation>
+    </message>
+    <message>
+        <source>Name of the group</source>
+        <translation>Name der Gruppe</translation>
+    </message>
+    <message>
+        <source>With exposure and white balance</source>
+        <translation>Mit Belichtung und Weißabgleich</translation>
+    </message>
+    <message>
+        <source>They usually fit only the photo they were made for.</source>
+        <translation>Sie passen meist nur zu dem Foto, für das sie gemacht sind.</translation>
     </message>
 </context>
 <context>

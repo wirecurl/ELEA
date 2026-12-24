@@ -13,7 +13,7 @@ FocusScope {
     // Around the photo, so the handles at its edges can be taken.
     readonly property real margin: 32
     // What the panel shows, in the order of its tabs.
-    enum Part { Crop, Light, Colour }
+    enum Part { Crop, Light, Colour, Looks }
     property alias part: tabs.currentIndex
     readonly property bool cropping: root.part === PhotoEditorView.Part.Crop
 
@@ -391,6 +391,7 @@ FocusScope {
             Part { text: qsTr("Crop") }
             Part { text: qsTr("Light") }
             Part { text: qsTr("Colour") }
+            Part { text: qsTr("Looks") }
         }
         Histogram {
             objectName: "histogram"
@@ -408,6 +409,30 @@ FocusScope {
             currentIndex: root.part
 
             component Page: ScrollView {
+                id: page
+
+                // Scrolls no further than it takes to see all of an item.
+                function show(item: Item) {
+                    const view = page.contentItem as Flickable
+                    const top = item.mapToItem(view.contentItem, 0, 0).y - page.slack
+                    const bottom = top + item.height + 2 * page.slack
+                    view.contentY = Math.max(0, Math.min(top, Math.max(view.contentY, bottom - view.height)))
+                }
+
+                // What the keys reach may be out of sight.
+                Connections {
+                    target: page.Window.window
+                    function onActiveFocusItemChanged() {
+                        const focused = page.Window.activeFocusItem
+                        for (let item = focused; item !== null; item = item.parent) {
+                            if (item === page.contentItem) {
+                                page.show(focused)
+                                return
+                            }
+                        }
+                    }
+                }
+
                 // What the content may reach over its edges by; the view cuts off the rest.
                 readonly property real slack: 8
                 padding: 20 - slack
@@ -445,6 +470,20 @@ FocusScope {
                     y: x
                     width: colourPage.availableWidth - 2 * x
                     editor: draft
+                }
+            }
+            Page {
+                id: lookPage
+
+                LookControls {
+                    objectName: "lookControls"
+                    x: lookPage.slack
+                    y: x
+                    width: lookPage.availableWidth - 2 * x
+                    editor: draft
+                    active: root.part === PhotoEditorView.Part.Looks
+                    onSaid: text => note.say(text)
+                    onOpened: item => lookPage.show(item)
                 }
             }
         }

@@ -111,6 +111,11 @@ void Darkroom::setDrawing(bool drawing)
     develop(false);
 }
 
+std::shared_ptr<const rust::Box<elea::bridge::Darkroom>> Darkroom::room() const
+{
+    return m_room;
+}
+
 std::shared_ptr<const DevelopedPhoto> Darkroom::photo() const
 {
     return m_photo;

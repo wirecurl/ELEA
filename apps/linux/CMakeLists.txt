@@ -44,6 +44,7 @@ qt_add_qml_module(eleaui
         src/darkroom.cpp src/darkroom.h
         src/datetexts.cpp src/datetexts.h
         src/editcontrols.cpp src/editcontrols.h
+        src/editlooks.cpp src/editlooks.h
         src/exporter.cpp src/exporter.h
         src/faceframes.cpp src/faceframes.h
         src/household.cpp src/household.h
@@ -63,6 +64,7 @@ qt_add_qml_module(eleaui
         src/stackassets.cpp src/stackassets.h
         src/suggestions.cpp src/suggestions.h
         src/thumbnailloader.cpp src/thumbnailloader.h
+        src/stylepicture.cpp src/stylepicture.h
         src/tilemarks.cpp src/tilemarks.h
         src/timelineitem.cpp src/timelineitem.h
         src/typeface.cpp src/typeface.h
@@ -108,6 +110,8 @@ qt_add_qml_module(eleaui
         qml/CropControls.qml
         qml/LightControls.qml
         qml/ColourControls.qml
+        qml/LookControls.qml
+        qml/SavePresetDialog.qml
         qml/AmountSlider.qml
         qml/ToneCurve.qml
         qml/Histogram.qml

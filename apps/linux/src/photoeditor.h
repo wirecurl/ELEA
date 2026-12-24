@@ -72,6 +72,7 @@ public:
 
     explicit PhotoEditor(QObject *parent = nullptr);
 
+    PhotoLibrary *library() const;
     qint64 key() const;
     void setKey(qint64 key);
     Status status() const;

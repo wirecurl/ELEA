@@ -245,7 +245,7 @@ with T and L. A tile stands for its whole stack; in the viewer only the photo sh
 Photos of an Elea account are turned, cropped, straightened and mirrored and get their light and colour as on the web
 (see [Concept](concept.md#editing)): `E` opens the editor, `R` and `Shift+R` turn the photo shown or a selection, `O`
 shows the original, in the parts for light and colour the photo without those. `C` and `V` copy light and colour from
-one photo to another until the user signs out. The file never changes. Looks and the history follow.
+one photo to another until the user signs out. The file never changes. The history follows.
 
 - **Offline.** An edit is queued like every other change, and so is its undo. What the user sees follows at once: the
   app draws the picture itself, by the numbers of the server and the examples every client is tested against, and the
@@ -258,6 +258,12 @@ one photo to another until the user signs out. The file never changes. Looks and
   card, from a table of all colours and a map of the light; without one, or without OpenGL 3, the workers draw a smaller
   picture. The table is coarse while a slider moves and fine a moment after it rests. A test compares the picture of the
   shader with that of the crate.
+- **Looks and presets** show as pictures of the very photo, and what is laid on keeps its strength between 0 and 100. The
+  app fits them itself: by the thumbnail without the edit, which is what the server judges, with the crate they share,
+  so both find the same settings, and a test asks both. Without that thumbnail a look is laid on with its exact settings,
+  and the editor says why; there is no correction then. The presets come with every refresh and are kept in the store.
+  The table of an imported look is named by its content, so the cache keeps it as it is; a look without its table cannot
+  be chosen. Signing out removes both. A preset with settings only a newer version knows is counted, not offered.
 - **What it does not know stays.** Turning or cropping keeps light, colour and the style that made them, down to
   settings of a newer version. What a newer version set beyond them can be turned and taken back, but not opened in the
   editor. When the table of a look cannot be loaded, the editor shows everything else and says so.
