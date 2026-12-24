@@ -205,4 +205,5 @@
         <item quantity="one">%1$s day left</item>
         <item quantity="other">%1$s days left</item>
     </plurals>
+    <string name="memory_select">Select all</string>
 </resources>

@@ -7,6 +7,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -27,6 +28,9 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Card
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -39,11 +43,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -52,6 +58,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import elea.android.R
+import elea.android.ui.components.EleaIcon
 import elea.android.ui.theme.Motion
 import elea.store.Cover
 import elea.store.Memory
@@ -70,13 +77,16 @@ private val CardSize = DpSize(208.dp, 128.dp)
 /** Between the photos of a card. */
 private val Gap = 2.dp
 
-/** The [memories] as a row of cards, which takes no room while there are none; null until they are known. */
+/**
+ * The [memories] as a row of cards, which takes no room while there are none; null until they are known. [onOpen] also
+ * says whether to pick all photos of one.
+ */
 @Composable
 internal fun MemoriesRow(
     memories: Memories?,
     covers: ImageLoader<Bitmap>,
     labels: Labels,
-    onOpen: (Memories, Memory) -> Unit,
+    onOpen: (Memories, Memory, Boolean) -> Unit,
 ) {
     // The first ones are there at once, with the photos; only what changes later moves.
     if (memories == null) return
@@ -89,7 +99,7 @@ internal fun MemoriesRow(
         enter = expandVertically(Motion.control()) + fadeIn(Motion.control()),
         exit = shrinkVertically(Motion.control()) + fadeOut(Motion.control()),
     ) {
-        last?.let { shown -> Cards(shown, covers, labels) { onOpen(shown, it) } }
+        last?.let { shown -> Cards(shown, covers, labels) { memory, picks -> onOpen(shown, memory, picks) } }
     }
 }
 
@@ -98,7 +108,7 @@ private fun Cards(
     memories: Memories,
     covers: ImageLoader<Bitmap>,
     labels: Labels,
-    onOpen: (Memory) -> Unit,
+    onOpen: (Memory, Boolean) -> Unit,
 ) {
     val state = rememberLazyListState()
     DisposableEffect(memories) {
@@ -126,7 +136,7 @@ private fun Cards(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         items(memories.all, key = { it.year }) { memory ->
-            MemoryCard(memory, labels.yearsAgo(memories.day.year - memory.year), covers, labels) { onOpen(memory) }
+            MemoryCard(memory, labels.yearsAgo(memories.day.year - memory.year), covers, labels) { onOpen(memory, it) }
         }
     }
 }
@@ -137,43 +147,79 @@ private fun MemoryCard(
     ago: String,
     covers: ImageLoader<Bitmap>,
     labels: Labels,
-    onClick: () -> Unit,
+    onOpen: (Boolean) -> Unit,
 ) {
     val days = labels.days(memory.firstDay, memory.lastDay)
     val count = labels.count(R.plurals.timeline_count, memory.count)
     val label = stringResource(R.string.memory_card, ago, days, count)
-    Card(
-        onClick,
-        Modifier.size(CardSize).semantics { contentDescription = label },
-        shape = RoundedCornerShape(16.dp),
-    ) {
-        Box(Modifier.fillMaxSize().clearAndSetSemantics {}) {
-            Covers(memory.cover, covers)
-            Column(
-                Modifier
-                    .align(Alignment.BottomStart)
-                    .fillMaxWidth()
-                    .background(Brush.verticalGradient(listOf(Color.Transparent, Scrim)))
-                    .padding(start = 12.dp, top = 32.dp, end = 12.dp, bottom = 8.dp),
-            ) {
-                Text(
-                    ago,
-                    color = OnScrim,
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    days,
-                    color = OnScrim,
-                    style = MaterialTheme.typography.bodySmall,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+    var asks by remember { mutableStateOf(false) }
+    val shape = RoundedCornerShape(16.dp)
+    val more = stringResource(R.string.more_actions)
+    Box {
+        MemoryMenu(asks, onDismiss = { asks = false }, onOpen)
+        Card(
+            Modifier
+                .size(CardSize)
+                .clip(shape)
+                .combinedClickable(
+                    role = Role.Button,
+                    onLongClickLabel = more,
+                    onLongClick = { asks = true },
+                    onClick = { onOpen(false) },
+                ).semantics { contentDescription = label },
+            shape = shape,
+        ) {
+            Box(Modifier.fillMaxSize().clearAndSetSemantics {}) {
+                Covers(memory.cover, covers)
+                Column(
+                    Modifier
+                        .align(Alignment.BottomStart)
+                        .fillMaxWidth()
+                        .background(Brush.verticalGradient(listOf(Color.Transparent, Scrim)))
+                        .padding(start = 12.dp, top = 32.dp, end = 12.dp, bottom = 8.dp),
+                ) {
+                    Text(
+                        ago,
+                        color = OnScrim,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        days,
+                        color = OnScrim,
+                        style = MaterialTheme.typography.bodySmall,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
         }
     }
+}
+
+@Composable
+private fun MemoryMenu(
+    open: Boolean,
+    onDismiss: () -> Unit,
+    onOpen: (Boolean) -> Unit,
+) = DropdownMenu(open, onDismiss) {
+    val choose = { picks: Boolean ->
+        onDismiss()
+        onOpen(picks)
+    }
+    DropdownMenuItem(
+        text = { Text(stringResource(R.string.tile_open)) },
+        leadingIcon = { EleaIcon(R.drawable.lucide_maximize, null, size = 20.dp) },
+        onClick = { choose(false) },
+    )
+    HorizontalDivider()
+    DropdownMenuItem(
+        text = { Text(stringResource(R.string.memory_select)) },
+        leadingIcon = { EleaIcon(R.drawable.lucide_list_checks, null, size = 20.dp) },
+        onClick = { choose(true) },
+    )
 }
 
 /** The first cover large, the others beside it. */

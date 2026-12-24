@@ -697,7 +697,7 @@ lights or colour skin. So a style, which is either of them, is fitted to each ph
     Android 17 on, the app asks for access to the local network when the server is there.
   - Photos, albums, search and library are tabs in a bar that floats over the content; everything else opens as a page
     above them.
-  - A long press opens what can be done with an album or a person, in the order of the web app. On a photo it
+  - A long press opens what can be done with an album, a person or a memory, in the order of the web app. On a photo it
     picks that, and dragging on picks more, as in other galleries; a finger lifted from the first one also opens its
     menu, beside which the next tap picks another photo and closes it.
 - **Web:** React with shadcn/ui and Base UI, served by the server as static files. Administration is a view of its

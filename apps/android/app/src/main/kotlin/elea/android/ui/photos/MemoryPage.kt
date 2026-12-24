@@ -10,6 +10,11 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import elea.android.R
@@ -37,6 +42,13 @@ internal fun MemoryPage(
     val photos = rememberPhotos(library, TimelineView.LIBRARY, scope, memory = memory)
     val state = rememberPhotosState()
     val labels = rememberLabels()
+    var picks by rememberSaveable { mutableStateOf(route.picks) }
+    val all = state.grid.timeline
+    LaunchedEffect(all, picks) {
+        if (!picks || all == null) return@LaunchedEffect
+        state.selection.replace((0 until all.size).mapTo(HashSet(), all::key))
+        picks = false
+    }
     val nothing: (@Composable (PaddingValues) -> Unit)? =
         if (photos.timeline?.size == 0) {
             { covered ->

@@ -205,4 +205,5 @@
         <item quantity="one">Noch %1$s Tag</item>
         <item quantity="other">Noch %1$s Tage</item>
     </plurals>
+    <string name="memory_select">Alle auswählen</string>
 </resources>

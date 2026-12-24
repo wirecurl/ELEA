@@ -365,8 +365,8 @@ internal fun PhotosTab(
             }
         },
         lead = {
-            MemoriesRow(photos.memories, covers, labels) { memories, memory ->
-                nav.open(MemoryRoute(memories.day.toString(), memory.year, memories.scope.key))
+            MemoriesRow(photos.memories, covers, labels) { memories, memory, picks ->
+                nav.open(MemoryRoute(memories.day.toString(), memory.year, memories.scope.key, picks))
             }
         },
     )

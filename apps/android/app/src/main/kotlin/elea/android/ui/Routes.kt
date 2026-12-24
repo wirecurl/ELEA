@@ -59,12 +59,16 @@ data class PeopleReviewRoute(
     val scope: String,
 ) : Route
 
-/** The memory of a [day], as ISO writes it, in an earlier [year] and the libraries of a scope, by its key. */
+/**
+ * The memory of a [day], as ISO writes it, in an earlier [year] and the libraries of a scope, by its key. It opens with all
+ * its photos picked if it [picks].
+ */
 @Serializable
 data class MemoryRoute(
     val day: String,
     val year: Int,
     val scope: String,
+    val picks: Boolean = false,
 ) : Route
 
 @Serializable
