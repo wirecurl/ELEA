@@ -127,7 +127,7 @@ internal class TileGestures(
         selection.beginSweep(timeline, index)
         val edge = EDGE.toPx()
         var point = start
-        val scrolling = scope.launch { scrollAtEdges(edge) { point } }
+        var scrolling: Job? = null
         try {
             while (true) {
                 val change = awaitPointerEvent().changes.firstOrNull { it.id == pointer } ?: break
@@ -137,12 +137,16 @@ internal class TileGestures(
                     lifted = true
                     break
                 }
+                // A finger that only holds a photo near the top or bottom must not scroll the grid away under it.
+                val moved = (change.position - start).getDistance() > viewConfiguration.touchSlop
+                if (scrolling == null && !moved) continue
                 point = change.position
+                scrolling = scrolling ?: scope.launch { scrollAtEdges(edge) { point } }
                 sweepTo(point)
                 if (selection.keys.size != 1) isAlone = false
             }
         } finally {
-            scrolling.cancel()
+            scrolling?.cancel()
             selection.endSweep()
         }
         val key = selection.keys.singleOrNull()
