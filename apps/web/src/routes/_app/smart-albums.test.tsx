@@ -82,7 +82,8 @@ describe('creating a smart album', () => {
   it('shows what matches while criteria are chosen, then creates it and opens it', async () => {
     const calls = smartApi()
     const { router, user } = renderApp('/albums')
-    await user.click(await screen.findByRole('button', { name: m.smart_new() }))
+    await user.click(await screen.findByRole('button', { name: m.albums_add() }))
+    await user.click(await screen.findByRole('menuitem', { name: m.menu_smart_new() }))
     const dialog = await screen.findByRole('dialog')
     expect(within(dialog).getByText(m.smart_preview_choose())).toBeTruthy()
 
@@ -112,7 +113,8 @@ describe('creating a smart album', () => {
   it('asks for a name and a criterion, and whether all or any of several people count', async () => {
     const calls = smartApi({ 'POST /api/albums/preview': () => json(200, matching(0)) })
     const { user } = renderApp('/albums')
-    await user.click(await screen.findByRole('button', { name: m.smart_new() }))
+    await user.click(await screen.findByRole('button', { name: m.albums_add() }))
+    await user.click(await screen.findByRole('menuitem', { name: m.menu_smart_new() }))
     const dialog = await screen.findByRole('dialog')
 
     await user.click(within(dialog).getByRole('button', { name: m.album_create() }))

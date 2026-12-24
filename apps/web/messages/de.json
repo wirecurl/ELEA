@@ -1180,6 +1180,7 @@
   "name_too_long": "Höchstens {max} Zeichen.",
   "album_choose_missing": "Wähle ein Album.",
   "album_add_title": "Zu Album hinzufügen",
+  "albums_add": "Album hinzufügen",
   "album_new_name": "Name des neuen Albums",
   "album_choose": "Album",
   "album_search": "Alben durchsuchen",

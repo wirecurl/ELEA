@@ -71,6 +71,14 @@ describe('albums', () => {
     expect((await card('Empty')).querySelector('img')).toBeNull()
   })
 
+  it('leads to the first album where there is none', async () => {
+    albumsApi({ 'GET /api/albums': () => json(200, []) })
+    const { user } = renderApp('/albums')
+    expect(await screen.findByText(m.albums_empty_title())).toBeTruthy()
+    await user.click(screen.getByRole('button', { name: m.album_new() }))
+    expect(await screen.findByRole('dialog', { name: m.album_new() })).toBeTruthy()
+  })
+
   it('has the menu of the album at the head of its page', async () => {
     albumsApi()
     const { user } = renderApp(`/albums/${summer.id}`)
@@ -88,7 +96,8 @@ describe('albums', () => {
     })
     const { router, user } = renderApp('/albums')
 
-    await user.click(await screen.findByRole('button', { name: m.album_new() }))
+    await user.click(await screen.findByRole('button', { name: m.albums_add() }))
+    await user.click(await screen.findByRole('menuitem', { name: m.menu_album_new() }))
     await user.click(within(await dialog()).getByRole('button', { name: m.album_create() }))
     expect(await screen.findByText(m.name_missing())).toBeTruthy()
     expect(commandsIn(calls)).toEqual([])

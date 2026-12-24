@@ -8,6 +8,7 @@ import { AlbumMenu } from '@/components/albums/album-menu'
 import { useAlbumActions } from '@/components/albums/use-album-actions'
 import { useAlbumDrop } from '@/components/albums/use-album-drop'
 import { useNewAlbum } from '@/components/albums/use-new-album'
+import { EntryMenu } from '@/components/entry-menus'
 import { LoadError } from '@/components/load-error'
 import { PagePlaceholder } from '@/components/page-placeholder'
 import { SortMenu } from '@/components/sort-menu'
@@ -49,6 +50,7 @@ function Albums() {
         icon={SquareLibraryIcon}
         title={m.albums_empty_title()}
         description={m.albums_empty_description()}
+        action={<Button onClick={newAlbum.byHand.run}>{m.album_new()}</Button>}
       />
     )
   } else {
@@ -63,15 +65,7 @@ function Albums() {
 
   return (
     <div className="flex flex-1 flex-col gap-4 pt-1">
-      <div className="flex flex-wrap justify-end gap-2">
-        <Button variant="outline" onClick={newAlbum.smart.run}>
-          <ZapIcon data-icon="inline-start" />
-          {m.smart_new()}
-        </Button>
-        <Button variant="outline" onClick={newAlbum.byHand.run}>
-          <PlusIcon data-icon="inline-start" />
-          {m.album_new()}
-        </Button>
+      <div className="flex justify-end gap-1">
         {albums.data && albums.data.length > 1 && (
           <SortMenu
             items={[
@@ -83,6 +77,7 @@ function Albums() {
             onChange={setOrder}
           />
         )}
+        <EntryMenu label={m.albums_add()} icon={PlusIcon} groups={[[newAlbum.byHand, newAlbum.smart]]} />
       </div>
       {content}
       {newAlbum.dialogs}

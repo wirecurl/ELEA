@@ -1,4 +1,4 @@
-import { EllipsisIcon } from 'lucide-react'
+import { EllipsisIcon, type LucideIcon } from 'lucide-react'
 import { type ReactElement, type ReactNode, type SyntheticEvent, useRef, useState } from 'react'
 
 import { IconButton } from '@/components/icon-button'
@@ -8,12 +8,22 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from '@/compon
 import { inField, inSelectedText, isMenuKey, isTouch, openContextMenu, swallowLift } from '@/lib/context-menu'
 import { entriesOf, type EntryGroups } from '@/lib/entries'
 
-/** The "…" button with what can be done with something. */
-export function EntryMenu({ label, groups, className }: { label: string; groups: EntryGroups; className?: string }) {
+/** A button with what can be done with something, or with the ways to add something. */
+export function EntryMenu({
+  label,
+  icon: Icon = EllipsisIcon,
+  groups,
+  className,
+}: {
+  label: string
+  icon?: LucideIcon
+  groups: EntryGroups
+  className?: string
+}) {
   return (
     <DropdownMenu>
       <DropdownMenuTrigger render={<IconButton label={label} className={className} />}>
-        <EllipsisIcon />
+        <Icon />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className={MENU_WIDTH}>
         <MenuEntries kind="dropdown" groups={groups} />
