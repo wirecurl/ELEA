@@ -6,6 +6,7 @@ import { MinusIcon, PlusIcon } from 'lucide-react'
 import { type ReactNode, useEffect, useEffectEvent, useRef, useState } from 'react'
 
 import { IconButton } from '@/components/icon-button'
+import { MapCredit } from '@/components/map/map-credit'
 import { MAX_ZOOM, mapMoves, type MapView, MIN_ZOOM } from '@/lib/places-map'
 import { m } from '@/paraglide/messages'
 
@@ -74,7 +75,7 @@ export function MapSurface({
       <div
         ref={container}
         aria-label={label}
-        className="absolute inset-0 isolate bg-muted! font-sans outline-none focus-visible:ring-3 focus-visible:ring-ring focus-visible:ring-inset [&_.leaflet-tile]:size-[256.5px]! [&_.leaflet-tile]:mix-blend-normal! dark:[&_.leaflet-tile-pane]:brightness-80 dark:[&_.leaflet-tile-pane]:contrast-110 dark:[&_.leaflet-tile-pane]:saturate-75"
+        className="absolute inset-0 isolate bg-muted! font-sans outline-none focus-visible:ring-3 focus-visible:ring-ring focus-visible:ring-inset [&_.leaflet-tile]:size-[256.5px]! [&_.leaflet-tile]:mix-blend-normal! [&_.leaflet-tile-pane]:saturate-35 dark:[&_.leaflet-tile-pane]:brightness-80 dark:[&_.leaflet-tile-pane]:contrast-110"
       />
       {children}
       <div className="absolute top-3 right-3 flex flex-col gap-2">
@@ -86,16 +87,7 @@ export function MapSurface({
         </MapButton>
         {controls}
       </div>
-      <p className="absolute right-2 bottom-2 left-2 ml-auto w-fit rounded-xl bg-frosted px-2.5 py-1 text-right text-xs text-foreground backdrop-blur-xl">
-        <a href="https://www.openstreetmap.org/copyright" className="underline-offset-2 hover:underline">
-          {m.places_map_osm()}
-        </a>
-        {' · '}
-        {m.places_attribution()}{' '}
-        <a href="https://www.geonames.org/" className="underline-offset-2 hover:underline">
-          GeoNames
-        </a>
-      </p>
+      <MapCredit />
     </div>
   )
 }

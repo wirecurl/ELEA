@@ -1647,6 +1647,7 @@
   "places_map_label": "Karte der Orte. Mit den Pfeiltasten verschiebst du sie, mit Plus und Minus zoomst du; das Raster listet jeden Ort.",
   "places_map_zoom_in": "Vergrößern",
   "places_map_zoom_out": "Verkleinern",
+  "places_map_about": "Zu dieser Karte",
   "places_map_osm": "© OpenStreetMap-Mitwirkende",
   "places_map_more": [
     {

@@ -190,10 +190,7 @@ describe('places on a map', () => {
 
     await waitFor(async () => expect((await markers()).join(' ')).toMatch(/Basel.*Munich|Munich.*Basel/))
     expect((await markers()).join(' ')).toContain('Zürich')
-    expect(screen.getByRole('link', { name: m.places_map_osm() }).getAttribute('href')).toBe(
-      'https://www.openstreetmap.org/copyright',
-    )
-    expect(screen.getByRole('link', { name: 'GeoNames' }).getAttribute('href')).toBe('https://www.geonames.org/')
+    expect(screen.getByRole('button', { name: /^© OpenStreetMap/ })).toBeTruthy()
     expect(within(layouts()).getByRole('button', { name: m.places_layout_map() }).getAttribute('aria-pressed')).toBe(
       'true',
     )
@@ -208,6 +205,38 @@ describe('places on a map', () => {
     await user.click(within(layouts()).getByRole('button', { name: m.places_layout_map() }))
     expect(await map()).toBeTruthy()
     expect(localStorage.getItem('elea-places-layout')).toBeNull()
+  })
+
+  it('says whose the map is without asking, and all about it in a small window', async () => {
+    placesApi()
+    const { user } = renderApp('/places')
+    const credit = await screen.findByRole('button', { name: `© OpenStreetMap ${m.places_map_about()}` })
+    expect(screen.queryByRole('link', { name: m.places_map_osm() })).toBeNull()
+
+    credit.focus()
+    await user.keyboard('{Enter}')
+    const about = within(await screen.findByRole('dialog', { name: m.places_map_about() }))
+    const links = about.getAllByRole('link').map((link) => [link.textContent, link.getAttribute('href')])
+    expect(links).toEqual([
+      [m.places_map_osm(), 'https://www.openstreetmap.org/copyright'],
+      ['GeoNames', 'https://www.geonames.org/'],
+      ['CC BY 4.0', 'https://creativecommons.org/licenses/by/4.0/'],
+    ])
+
+    await user.keyboard('{Escape}')
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(document.activeElement).toBe(credit)
+  })
+
+  it('takes the colour out of the tiles alone', async () => {
+    placesApi()
+    renderApp('/places')
+    await waitFor(async () => expect((await markers()).length).toBeGreaterThan(0))
+
+    const filters = [...(await map()).classList].filter((name) => /saturate|brightness|contrast/.test(name))
+    expect(filters).toContain('[&_.leaflet-tile-pane]:saturate-35')
+    expect(filters.filter((name) => !name.includes('[&_.leaflet-tile-pane]:'))).toEqual([])
+    expect(document.querySelector('.leaflet-tile-pane .leaflet-marker-icon')).toBeNull()
   })
 
   it('opens a place from its marker and comes back to the map as it was', async () => {

@@ -137,6 +137,19 @@ describe('the location of one asset', () => {
     expect(command?.type === 'setLocation' && command.longitude).toBeCloseTo(2.2945, 3)
   })
 
+  it('says whose the map is, which neither sets the pin nor closes the dialog', async () => {
+    api()
+    const { user, dialog, map } = await ready('a')
+    await user.click(dialog.getByRole('button', { name: /^© OpenStreetMap/ }))
+    const about = await screen.findByRole('dialog', { name: m.places_map_about() })
+    expect(within(about).getByRole('link', { name: m.places_map_osm() })).toBeTruthy()
+    expect(pins(map)).toBe(0)
+
+    await user.keyboard('{Escape}')
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: m.places_map_about() })).toBeNull())
+    expect(screen.getByRole('dialog', { name: m.correct_location_title() })).toBeTruthy()
+  })
+
   it('takes a pin where the map is clicked, wrapped into the world', async () => {
     const calls = api()
     const { user, dialog, map } = await ready('a')

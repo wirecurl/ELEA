@@ -1638,6 +1638,7 @@
   "places_map_label": "Map of the places. The arrow keys move it, plus and minus zoom; the grid lists every place.",
   "places_map_zoom_in": "Zoom in",
   "places_map_zoom_out": "Zoom out",
+  "places_map_about": "About this map",
   "places_map_osm": "© OpenStreetMap contributors",
   "places_map_more": [
     {
