@@ -262,6 +262,9 @@ internal class Photos(
     /** The day it is, whose [memories] are shown. */
     var today: LocalDate by mutableStateOf(LocalDate.now())
 
+    /** The key of a photo to open that was asked for outside the app. */
+    var asked: Long? by mutableStateOf(null)
+
     /** The first ones come together with the [timeline], so that nothing moves down for them. */
     var memories: Memories? by mutableStateOf(null)
         private set
@@ -347,6 +350,21 @@ internal fun PhotosTab(
     LaunchedEffect(photos, lifecycle) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             days(clockChanges(context)).collect { photos.today = it }
+        }
+    }
+    LaunchedEffect(photos, state) {
+        snapshotFlow { photos.asked.takeIf { state.grid.timeline != null } }.filterNotNull().collect { key ->
+            photos.asked = null
+            if (photos.scope != Scope.ALL) {
+                val filtered = state.grid.timeline
+                photos.scope = Scope.ALL
+                snapshotFlow { state.grid.timeline }.first { it !== filtered }
+            }
+            val timeline = state.grid.timeline ?: return@collect
+            val index = timeline.indexOf(key)
+            if (index < 0) return@collect
+            state.grid.reveal(index)
+            state.viewer.open(timeline, index)
         }
     }
     val covers = rememberCovers(photos.library)

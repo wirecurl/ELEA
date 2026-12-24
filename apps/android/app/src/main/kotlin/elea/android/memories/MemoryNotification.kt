@@ -8,6 +8,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import elea.android.EleaApp
 import elea.android.MainActivity
+import elea.android.Opening
 import elea.android.R
 import elea.android.ui.MemoryRoute
 import elea.android.ui.photos.Labels
@@ -47,7 +48,7 @@ internal class MemoryNotification(
         val labels = Labels(app, app.resources)
         val text =
             "${labels.days(memory.firstDay, memory.lastDay)} · ${labels.count(R.plurals.timeline_count, memory.count)}"
-        val open = MainActivity.opening(app, MemoryRoute(day.toString(), memory.year, Scope.ALL.key))
+        val open = MainActivity.opening(app, Opening.Memory(MemoryRoute(day.toString(), memory.year, Scope.ALL.key)))
         val builder =
             builder()
                 .setContentTitle(labels.yearsAgo(day.year - memory.year))

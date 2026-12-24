@@ -1655,6 +1655,12 @@ Choices made when building stage 1, with the reason for each.
   anything is looked up, and the last seven such days are kept, so neither a reboot nor a clock or time zone that is
   changed brings one twice; a day whose memories were opened in the app is silent. A locked screen shows it without
   photo and year where the user hides sensitive content. Signing out turns it off.
+- **Android widget:** shows the memories of the day in turn, without any a favourite, another one each day, or else the
+  latest photo. It is drawn anew when the day changes and when what it shows changed in the store; it does not poll, and
+  nothing wakes the phone for it. It has at most six years, and all of its pictures together take two thirds of what
+  Android allows a widget, so on a large one they are smaller. The latest year alone stays where the user removed
+  animations or uses TalkBack. Signed out it says so without any picture. It is made of `RemoteViews`: Glance would
+  bring WorkManager and DataStore along for two small layouts and has nothing that shows views in turn.
 - **Android map:** the places come from the store, so the list works offline. The map is drawn by little code of our
   own: projection, gestures and markers around the image loader of the timeline, which gets the tiles from the server
   with the device token. A library would earn too little: MapLibre is made for vector tiles and adds a native renderer

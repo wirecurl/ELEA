@@ -176,6 +176,9 @@ public class Library private constructor(
         scope: Scope,
     ): Flow<Timeline> = following { readMemory(it, day, year, scope) }
 
+    /** What [day] has to show at a glance, and again when that changed. */
+    public fun glimpse(day: LocalDate): Flow<Glimpse> = following { readGlimpse(it, day) }.distinctUntilChanged()
+
     /** The user's albums and those shared with them, the newest first, and again whenever something about them changed. */
     public fun albums(): Flow<List<Album>> = following(read = ::readAlbums).distinctUntilChanged()
 

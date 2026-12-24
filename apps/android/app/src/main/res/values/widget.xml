@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_description">Photos from this day in earlier years</string>
+    <string name="widget_preview">3 years ago</string>
+    <string name="widget_favourite">Favourite</string>
+    <string name="widget_latest">Last taken</string>
+    <string name="widget_empty">Your memories will appear here once you have photos in Elea.</string>
+    <string name="widget_signed_out">Sign in to Elea to see your memories here.</string>
+</resources>

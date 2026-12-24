@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 12 and newer cut the corners of the home screen itself; before that widgets have square ones. -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@android:id/background"
+    style="@style/WidgetGround"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent" />

@@ -16,9 +16,19 @@ import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.time.format.DateTimeParseException
 
+/** Something of the library to open that was asked for outside the app. */
+sealed interface Opening {
+    data class Memory(
+        val route: MemoryRoute,
+    ) : Opening
+
+    data class Photo(
+        val key: Long,
+    ) : Opening
+}
+
 class MainActivity : ComponentActivity() {
-    /** Pages to open that were asked for outside the app. */
-    private val openings = Channel<MemoryRoute>(Channel.CONFLATED)
+    private val openings = Channel<Opening>(Channel.CONFLATED)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
@@ -36,7 +46,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun open(intent: Intent) {
-        intent.memory()?.let { openings.trySend(it) }
+        intent.opening()?.let { openings.trySend(it) }
     }
 
     override fun onStart() {
@@ -45,11 +55,13 @@ class MainActivity : ComponentActivity() {
         // Someone may have signed this device out while the app was away.
         lifecycleScope.launch { app.session.refresh() }
         app.backup.opened()
+        lifecycleScope.launch { app.widgets.opened() }
     }
 
     companion object {
         private const val DAY = "elea.android.DAY"
         private const val YEAR = "elea.android.YEAR"
+        private const val PHOTO = "elea.android.PHOTO"
         private const val LAST_YEAR = 9999
 
         /** Brings the app to the front as it was left and closes the browser's tab above it. */
@@ -58,18 +70,23 @@ class MainActivity : ComponentActivity() {
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
 
-        /** Opens a [memory] in the app; Back leads on into that. */
+        /** Opens it in the app; Back leads on into that. */
         fun opening(
             context: Context,
-            memory: MemoryRoute,
-        ): Intent =
-            front(context)
-                // Extras alone do not tell one pending intent from another.
-                .setIdentifier("memory ${memory.day} ${memory.year}")
-                .putExtra(DAY, memory.day)
-                .putExtra(YEAR, memory.year)
+            opening: Opening,
+        ): Intent {
+            // Extras alone do not tell one pending intent from another.
+            val intent = front(context).setIdentifier(opening.toString())
+            return when (opening) {
+                is Opening.Memory -> intent.putExtra(DAY, opening.route.day).putExtra(YEAR, opening.route.year)
+                is Opening.Photo -> intent.putExtra(PHOTO, opening.key)
+            }
+        }
 
-        /** The memory an intent asks for, which may come from any app. */
+        /** What an intent asks for, which may come from any app. */
+        private fun Intent.opening(): Opening? =
+            if (hasExtra(PHOTO)) Opening.Photo(getLongExtra(PHOTO, 0)) else memory()?.let(Opening::Memory)
+
         private fun Intent.memory(): MemoryRoute? {
             val day =
                 try {

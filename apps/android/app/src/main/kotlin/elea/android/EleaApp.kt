@@ -8,6 +8,7 @@ import elea.android.memories.Reminders
 import elea.android.session.KeystoreBox
 import elea.android.session.ReturnActivity
 import elea.android.ui.photos.edit.BitmapPainter
+import elea.android.widget.Widgets
 import elea.backup.Backup
 import elea.backup.BackupHost
 import elea.core.ApiClient
@@ -64,6 +65,7 @@ class EleaApp :
             ::memories,
         )
     }
+    internal val widgets by lazy { Widgets(this) }
     val browserSignIn by lazy {
         BrowserSignIn(http, session, sessionFiles, scope, ::browserPages) {
             // Allowed from the background because the browser's tab lies above the app's own activity.
@@ -79,6 +81,7 @@ class EleaApp :
         }
         scope.launch { libraries.follow(session.state) }
         scope.launch { reminders.follow(session.state) }
+        scope.launch { widgets.follow() }
         // It follows the session from the start: what it stores goes when the person signs out.
         scope.launch(Dispatchers.IO) { backup }
     }
@@ -94,9 +97,13 @@ class EleaApp :
     /** The memories of a [day], for telling of them while the app is closed; null when nobody is signed in any more. */
     private suspend fun memories(day: LocalDate): List<Memory>? {
         val library = library() ?: return null
-        // The library follows the server only while the app is open, and photos may be gone since.
-        withTimeoutOrNull(LONGEST_SYNC) { library.refresh() }
+        catchUp(library)
         return if (library.status.value.signedOut) null else library.memories(day, Scope.ALL).first()
+    }
+
+    /** Asks the server for changes, briefly: a [library] follows it only while the app is open. */
+    internal suspend fun catchUp(library: Library) {
+        withTimeoutOrNull(LONGEST_SYNC) { library.refresh() }
     }
 
     private fun browserPages(): BrowserPages {

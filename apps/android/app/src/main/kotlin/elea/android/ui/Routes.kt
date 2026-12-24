@@ -160,6 +160,11 @@ class Nav(
         controller.navigate(memory)
     }
 
+    /** Leads back to the tab with all photos. */
+    fun openPhotos() {
+        controller.popBackStack(PhotosRoute, inclusive = false, saveState = true)
+    }
+
     /** Switches to a tab, which keeps its place while another one is open. Back leads to the first tab. */
     fun tab(
         route: Route,

@@ -76,7 +76,7 @@ internal fun memorySpan(
     return start until start + days * DAY
 }
 
-private fun dayOf(takenAt: Long) = LocalDate.ofEpochDay(takenAt.floorDiv(DAY))
+internal fun dayOf(takenAt: Long) = LocalDate.ofEpochDay(takenAt.floorDiv(DAY))
 
 private fun memoryOf(
     year: Int,
@@ -87,10 +87,13 @@ private fun memoryOf(
     lastDay = dayOf(taken.takenAt(0)),
     count = taken.size,
     cover =
-        (0 until taken.size).sortedByDescending(taken::isFavourite).take(COVER).map {
-            Cover(taken.key(it), taken.thumbhash(it), taken.version(it))
-        },
+        (0 until taken.size).sortedByDescending(taken::isFavourite).take(COVER).map { coverAt(taken, it) },
 )
+
+internal fun coverAt(
+    timeline: Timeline,
+    index: Int,
+) = Cover(timeline.key(index), timeline.thumbhash(index), timeline.version(index))
 
 /**
  * What the library shows of [scope] and of the parameters `?2` to `?3`, without what has no capture time: when that

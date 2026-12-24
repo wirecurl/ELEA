@@ -33,6 +33,7 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
 import elea.android.EleaApp
+import elea.android.Opening
 import elea.android.R
 import elea.android.memories.LocalReminders
 import elea.android.session.rememberLocalNetworkAccess
@@ -94,7 +95,7 @@ import kotlinx.coroutines.flow.map
 @Composable
 fun AppRoot(
     app: EleaApp,
-    openings: ReceiveChannel<MemoryRoute>,
+    openings: ReceiveChannel<Opening>,
 ) {
     val session by app.session.state.collectAsStateWithLifecycle()
     GlassGround {
@@ -164,18 +165,12 @@ private fun SignedInApp(
     app: EleaApp,
     account: SessionState.SignedIn,
     library: Library,
-    openings: ReceiveChannel<MemoryRoute>,
+    openings: ReceiveChannel<Opening>,
 ) {
     val controller = rememberNavController()
     val nav = remember(controller) { Nav(controller) }
     val entry by controller.currentBackStackEntryAsState()
     val current = Tab.entries.firstOrNull { entry?.destination?.hasRoute(it.route::class) == true }
-
-    LaunchedEffect(nav, openings) {
-        // There is nothing to open a page above before the first one is there.
-        controller.currentBackStackEntryFlow.first()
-        for (memory in openings) nav.openMemory(memory)
-    }
 
     // The name of the server may have come to lead to the local network since the sign-in.
     val localNetwork = rememberLocalNetworkAccess()
@@ -206,6 +201,22 @@ private fun SignedInApp(
 
     // Here, so that they stay in memory while another tab is open.
     val photos = rememberPhotos(library, TimelineView.LIBRARY, remembers = true)
+    LaunchedEffect(nav, photos, openings) {
+        // There is nothing to open a page above before the first one is there.
+        controller.currentBackStackEntryFlow.first()
+        for (opening in openings) {
+            when (opening) {
+                is Opening.Memory -> {
+                    nav.openMemory(opening.route)
+                }
+
+                is Opening.Photo -> {
+                    nav.openPhotos()
+                    photos.asked = opening.key
+                }
+            }
+        }
+    }
     val albums = rememberAlbums(library)
     val search = rememberSearch(library)
     val faces = rememberFaces(library)

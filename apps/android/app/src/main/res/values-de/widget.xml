@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_description">Fotos von diesem Tag aus früheren Jahren</string>
+    <string name="widget_preview">Vor 3 Jahren</string>
+    <string name="widget_favourite">Favorit</string>
+    <string name="widget_latest">Zuletzt aufgenommen</string>
+    <string name="widget_empty">Hier erscheinen deine Rückblicke, sobald du Fotos in Elea hast.</string>
+    <string name="widget_signed_out">Melde dich bei Elea an, um hier deine Rückblicke zu sehen.</string>
+</resources>
