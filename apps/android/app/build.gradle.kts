@@ -50,6 +50,14 @@ android {
     }
 }
 
+// Unit tests run on the computer, with the library `engine` builds for it.
+tasks.withType<Test>().configureEach {
+    dependsOn(":engine:cargoTestLibrary")
+    val built = layout.settingsDirectory.dir("../../target/debug")
+    inputs.file(built.file("libelea_android.so")).withPathSensitivity(PathSensitivity.NONE)
+    systemProperty("java.library.path", built.asFile.path)
+}
+
 kotlin {
     compilerOptions {
         allWarningsAsErrors = true

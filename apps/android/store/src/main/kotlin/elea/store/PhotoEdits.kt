@@ -23,9 +23,10 @@ import kotlin.math.roundToInt
 
 /** What a user does to how photos are shown. Their files stay as they are. */
 public sealed class EditChange {
-    /** Shows a photo as [edit] says, in the light and colour it has. */
+    /** Shows a photo as [edit] says and in this [colour], which is as [AssetEdit.colour]. */
     public data class Set(
         val edit: PhotoEdit,
+        val colour: String,
     ) : EditChange()
 
     /** Turns photos as they are shown clockwise by so many [quarters], on top of the edits they have. */
@@ -54,8 +55,10 @@ public data class AssetEdit(
     val settings: PhotoEdit,
     /** Whether [settings] are all there are. A newer app may have made others, which must not get lost. */
     val isKnown: Boolean,
-    /** Whether light or colour are changed too, which the app keeps. */
+    /** Whether light or colour are changed too. */
     val isAdjusted: Boolean,
+    /** Light and colour: JSON with `adjustments` and `style` as the server has them, either left out when there is none. */
+    val colour: String,
     val state: EditState,
 )
 
@@ -110,7 +113,7 @@ internal class EditSettings private constructor(
     val edit: PhotoEdit,
 ) {
     private val others =
-        json - KNOWN - ADJUSTMENTS - STYLE to json[CROP]?.let { (it as? JsonObject)?.minus(OF_CROP) }.orEmpty()
+        json - KNOWN - COLOUR to json[CROP]?.let { (it as? JsonObject)?.minus(OF_CROP) }.orEmpty()
 
     /** Light and colour, as they came. */
     private val adjustments = json[ADJUSTMENTS]?.takeUnless { it == JsonObject(emptyMap()) }
@@ -124,6 +127,8 @@ internal class EditSettings private constructor(
 
     val text: String get() = json.toString()
 
+    val colour: String get() = JsonObject(json.filterKeys { it in COLOUR }).toString()
+
     /** The settings and the style as the server takes them. */
     val toSend: Pair<JsonObject, JsonElement?> get() = JsonObject(json - STYLE) to json[STYLE]
 
@@ -135,6 +140,12 @@ internal class EditSettings private constructor(
         val known = format.encodeToJsonElement(edit).jsonObject
         val crop = JsonObject(others.second + known.getValue(CROP).jsonObject)
         return EditSettings(JsonObject(json - KNOWN + known + (CROP to crop)), edit)
+    }
+
+    /** The same with this [colour] in place of its own. */
+    fun with(colour: String): EditSettings {
+        val fields = Json.parseToJsonElement(colour).jsonObject.filterKeys { it in COLOUR }
+        return EditSettings(JsonObject(json - COLOUR + fields), edit)
     }
 
     /**
@@ -152,6 +163,7 @@ internal class EditSettings private constructor(
         private const val CROP = "crop"
         private const val ADJUSTMENTS = "adjustments"
         private const val STYLE = "style"
+        private val COLOUR = setOf(ADJUSTMENTS, STYLE)
         private const val LOOK = "look"
         private const val LUT = "lut"
         private val KNOWN = setOf("mirrored", "quarterTurns", "straighten", CROP)
@@ -278,7 +290,7 @@ internal fun readEdit(
     val editing = readEditing(connection, id) ?: return null
     val wanted = editing.wanted ?: return null
     val state = if (editing.isQueued) EditState.PENDING else editing.state ?: EditState.PENDING
-    return AssetEdit(wanted.edit, wanted.isKnown, wanted.isAdjusted, state)
+    return AssetEdit(wanted.edit, wanted.isKnown, wanted.isAdjusted, wanted.colour, state)
 }
 
 /** What the phone draws of the asset with this [id]; null when it shows what the server has. */
@@ -473,7 +485,7 @@ private fun EditChange.of(before: EditSettings?): EditSettings? =
     when (this) {
         is EditChange.Set -> {
             if (before?.isKnown == false) throw Impossible("unknown_edit")
-            before.orNone().with(edit)
+            before.orNone().with(edit).with(colour)
         }
 
         is EditChange.Turn -> {

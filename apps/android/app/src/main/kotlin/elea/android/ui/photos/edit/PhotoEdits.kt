@@ -20,6 +20,7 @@ import elea.android.R
 import elea.android.ui.photos.Labels
 import elea.core.ApiException
 import elea.core.PhotoEdit
+import elea.engine.Colour
 import elea.store.EditChange
 import elea.store.Library
 import elea.store.Rendition
@@ -100,21 +101,18 @@ internal class PhotoEdits(
         work.launch { change(Edited.RESET, EditChange.Reset, keys)?.let(told::trySend) }
     }
 
-    /**
-     * Has the photo with this [key] look as [edit] says, which is not its original when its light or colour
-     * [isAdjusted]. That lasts until there is a picture of it.
-     */
+    /** Has the photo with this [key] look as [edit] and [colour] say. That lasts until there is a picture of it. */
     fun save(
         key: Long,
         edit: PhotoEdit,
-        isAdjusted: Boolean,
+        colour: Colour,
     ) {
         if (isSaving) return
         isSaving = true
         work.launch {
             try {
-                val what = if (edit.isLike(PhotoEdit.NONE) && !isAdjusted) Edited.RESET else Edited.SAVED
-                val made = change(what, EditChange.Set(edit), longArrayOf(key))
+                val what = if (edit.isLike(PhotoEdit.NONE) && colour == Colour.PLAIN) Edited.RESET else Edited.SAVED
+                val made = change(what, EditChange.Set(edit, colour.text), longArrayOf(key))
                 store.draw(key)
                 made?.let(told::trySend)
             } finally {

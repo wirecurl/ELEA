@@ -11,6 +11,8 @@ import elea.core.CropRatio
 import elea.core.PhotoDraft
 import elea.core.PhotoEdit
 import elea.core.PhotoSize
+import elea.engine.Colour
+import elea.engine.Setting
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -19,7 +21,8 @@ import org.junit.Test
 
 class EditorStateTest {
     private val start = PhotoDraft(PhotoSize(4000, 3000))
-    private val state = EditorState(start)
+    private val state = EditorState(Step(start))
+    private val brighter = Colour.PLAIN.with(Setting.EXPOSURE, 1.0)
 
     @Test
     fun `steps are undone and redone in order, until something else is done`() {
@@ -101,14 +104,16 @@ class EditorStateTest {
 
     @Test
     fun `an edit can be taken back to the original, which is a change of its own`() {
-        val edited = EditorState(PhotoDraft.of(PhotoEdit(quarterTurns = 1), PhotoSize(4000, 3000)))
+        val edited = EditorState(Step(PhotoDraft.of(PhotoEdit(quarterTurns = 1), PhotoSize(4000, 3000)), brighter))
         assertFalse(edited.isChanged)
         assertFalse(edited.isOriginal)
         edited.reset()
         assertTrue(edited.isChanged)
         assertTrue(edited.isOriginal)
+        assertEquals("light and colour go too", Colour.PLAIN, edited.colour)
         edited.undo()
-        assertFalse(edited.isChanged)
+        assertFalse("and come back in the same step", edited.isChanged)
+        assertEquals(brighter, edited.colour)
     }
 
     @Test
@@ -120,17 +125,67 @@ class EditorStateTest {
                 PhotoDraft(PhotoSize(4000, 3000), quarterTurns = 3, ratio = CropRatio.SQUARE, upright = true),
             )
         drafts.forEach(state::change)
-        state.undo()
+        state.change(brighter)
+        repeat(2) { state.undo() }
         val saved = with(EditorState.Saver) { SaverScope { true }.save(state) }
         val back = checkNotNull(EditorState.Saver.restore(checkNotNull(saved)))
-        assertEquals(start, back.start)
+        assertEquals(Step(start), back.start)
         assertEquals(drafts[1], back.draft)
         assertTrue(back.canRedo)
         back.redo()
-        assertEquals(drafts[2], back.draft)
-        repeat(3) { back.undo() }
+        assertEquals(drafts[2] to Colour.PLAIN, back.draft to back.colour)
+        back.redo()
+        assertEquals(drafts[2] to brighter, back.draft to back.colour)
+        assertFalse(back.canRedo)
+        repeat(4) { back.undo() }
         assertEquals(start, back.draft)
         assertFalse(back.canUndo)
+    }
+
+    @Test
+    fun `light and colour are steps among those of the crop`() {
+        state.change(start.turned(1))
+        state.begin()
+        (1..20).forEach { state.show(state.colour.with(Setting.EXPOSURE, it / 20.0)) }
+        state.end()
+        assertTrue(state.isChanged)
+        assertFalse(state.isPlain)
+        assertEquals(brighter to start.turned(1), state.colour to state.draft)
+
+        state.undo()
+        assertEquals("the whole of a drag", Colour.PLAIN to start.turned(1), state.colour to state.draft)
+        state.undo()
+        assertFalse(state.canUndo)
+        repeat(2) { state.redo() }
+        assertEquals(brighter, state.colour)
+
+        state.change(start)
+        assertTrue("light alone is a change", state.isChanged)
+        assertFalse(state.isOriginal)
+        state.change(state.colour.with(Setting.EXPOSURE, 0.0))
+        assertFalse(state.isChanged)
+    }
+
+    @Test
+    fun `however many steps there are, Android keeps them`() {
+        val point = { it: Int -> """{"x":${it * 8}.0,"y":${it * 7 % 255}.0}""" }
+        val curve = (0..31).joinToString(",", "[", "]", transform = point)
+        val curves = listOf("master", "red", "green", "blue").joinToString(",") { "\"$it\":$curve" }
+        state.change(Colour.of("""{"adjustments":{"curves":{$curves}}}"""))
+        repeat(60) { state.change(state.colour.with(Setting.CONTRAST, it + 1.0)) }
+        val saved = with(EditorState.Saver) { SaverScope { true }.save(state) } as List<*>
+        assertTrue("${state.colour.text.length}", state.colour.text.length > 2_000)
+        assertTrue("${(saved.last() as ByteArray).size}", (saved.last() as ByteArray).size < 20_000)
+        assertEquals(state.colour, checkNotNull(EditorState.Saver.restore(saved)).colour)
+    }
+
+    @Test
+    fun `a slider goes in the steps of its setting`() {
+        assertEquals(0.35, Setting.EXPOSURE.stepAt(0.362f), 1e-9)
+        assertEquals(0.0, Setting.EXPOSURE.stepAt(-0.02f), 0.0)
+        assertEquals(-12.0, Setting.TINT.stepAt(-12.4f), 0.0)
+        assertEquals(100.0, Setting.EVEN_LIGHT.stepAt(100f), 0.0)
+        assertEquals(Setting.entries, LIGHT + COLOUR)
     }
 
     @Test

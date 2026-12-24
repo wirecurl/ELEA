@@ -457,8 +457,9 @@ be changed by hand, with built-in looks and with presets, those of Lightroom inc
 - **The desktop app** turns, crops, straightens, mirrors and changes light and colour like the web app, with looks
   and presets, offline too, shows the history and has the same key for the original; see
   [Editing](desktop.md#editing). Presets are imported and sorted in the web app.
-- **The Android app** crops, straightens, turns and mirrors with touch, and offline; see
-  [Editing on Android](#editing-on-android). Changing light and colour and the history follow there.
+- **The Android app** crops, straightens, turns and mirrors with touch, changes light and colour with sliders, and does
+  so offline; see [Editing on Android](#editing-on-android). Curves, ranges, grading, looks and the history follow
+  there.
 
 ### Light and colour
 
@@ -1016,7 +1017,9 @@ are shown before saving, and the message after it offers the undo.
 A photo opens in the editor from the viewer; a selection is turned from its menu. The crop stays in the middle while one
 finger moves the photo below it and two enlarge it, its sides and corners are dragged, and a ruler straightens. The
 phone ticks for each degree, at 0° and where a free crop meets one of the usual ratios. A screen reader finds each side
-of the crop as a slider and moves the crop with actions.
+of the crop as a slider and moves the crop with actions. Light and colour have tabs of their own with a slider for each
+setting: one at a time below the photo, which is what one looks at, and all of them beside it on a phone held sideways.
+Two taps on a slider or one on its number set it back. Held, the photo shows without light and colour.
 
 - **Offline:** edits, turns and the way back to the original wait for the server like other changes, and so do their
   undos. The phone draws the picture itself meanwhile, by the same numbers as the server: from the server's picture
@@ -1027,8 +1030,12 @@ of the crop as a slider and moves the crop with actions.
 - **Light and colour** set elsewhere stay when a photo is turned, cropped or straightened here, down to settings the app
   does not know. A new crop is cut from the server's picture, which has them, if that shows all of it; else the phone
   gives them to the photo itself, which it reads at no more than 12.6 megapixels. It has no table of an imported look:
-  such a photo is drawn without light and colour until the server has drawn it, and says so. The editor does not show
-  them yet, and says that too.
+  such a photo is drawn without light and colour until the server has drawn it, and says so, as does the editor.
+- **While a slider moves,** `crates/editing` makes a table with 33 steps a side for each frame, and a shader looks the
+  photo up in it. Before Android 13 an app has no such shader: there the processor draws the photo with at most a
+  megapixel and a table of 17 steps. Once the finger rests, both use the table of the server. A photo in Display P3 is
+  developed as such from the phone's own file; the server's preview of one is in sRGB, so the strongest colours of a
+  photo that is not on the phone show less exactly until it is saved.
 - **Other settings of a newer version** stay too. Turning keeps them, as the server adds the turn to what it has. The
   editor does not open such a photo, since it could not show what it saves; it says so and offers the way back to the
   original.
@@ -1729,4 +1736,4 @@ crates stay GPL-3.0 like the clients, so linking them does not put the clients u
    the web app, on Android and on the desktop. Text in photos is read on the server and shown in the web app; the apps
    follow. So do faces in videos.
 5. **Editing:** crop, light, colour, looks, presets and the history are done on the server, in the web app and on the
-   desktop, and cropping, straightening, turning and mirroring on Android. The rest follows there (see Editing).
+   desktop; on Android the crop and the sliders for light and colour. The rest follows there (see Editing).

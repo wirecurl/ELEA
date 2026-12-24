@@ -3,6 +3,7 @@ package elea.android.ui.photos.edit
 import android.content.Context
 import android.graphics.Bitmap
 import androidx.activity.compose.PredictiveBackHandler
+import androidx.annotation.StringRes
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -27,7 +28,9 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.PrimaryScrollableTabRow
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -41,10 +44,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.retain.retain
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
@@ -64,8 +70,8 @@ import elea.core.PhotoDraft
 import elea.core.PhotoEdit
 import elea.core.PhotoSize
 import elea.core.photoSizeOf
+import elea.engine.Colour
 import elea.store.Asset
-import elea.store.AssetEdit
 import elea.store.EditState
 import elea.store.Library
 import elea.store.Resource
@@ -110,10 +116,14 @@ internal fun PhotoEditor(
             is Source.Ready -> {
                 val state =
                     rememberSaveable(asset.key, saver = EditorState.Saver) {
-                        EditorState(PhotoDraft.of(edit?.settings ?: PhotoEdit.NONE, photo.size))
+                        val draft = PhotoDraft.of(edit?.settings ?: PhotoEdit.NONE, photo.size)
+                        EditorState(Step(draft, edit?.colour?.let(Colour::of) ?: Colour.PLAIN))
                     }
-                Editor(state, photo.image, labels, edit, edits.isSaving, onBack = { back = it }, onClose) {
-                    edits.save(asset.key, state.draft.edit, edit?.isAdjusted == true)
+                val resources = LocalResources.current
+                val darkroom = remember(photo) { darkroomOf(photo.image, resources) }
+                LaunchedEffect(darkroom, state) { darkroom.develop(snapshotFlow { state.colour }) }
+                Editor(state, darkroom, labels, edit?.state, edits.isSaving, onBack = { back = it }, onClose) {
+                    edits.save(asset.key, state.draft.edit, state.colour)
                 }
             }
 
@@ -187,20 +197,30 @@ private fun FollowBack(
     }
 }
 
+/** What can be changed, each with its own controls. */
+private enum class EditorTab(
+    @StringRes val label: Int,
+) {
+    CROP(R.string.edit_crop),
+    LIGHT(R.string.edit_light),
+    COLOUR(R.string.edit_colour),
+}
+
 @Composable
 private fun Editor(
     state: EditorState,
-    photo: Bitmap,
+    darkroom: Darkroom,
     labels: Labels,
-    edit: AssetEdit?,
+    saved: EditState?,
     isSaving: Boolean,
     onBack: (Float) -> Unit,
     onClose: () -> Unit,
     onSave: () -> Unit,
 ) {
     var asks by rememberSaveable { mutableStateOf(false) }
+    var tab by rememberSaveable { mutableStateOf(EditorTab.CROP) }
     // Saved again, an edit the server could not draw is tried once more.
-    val canSave = !isSaving && (state.isChanged || edit?.state == EditState.FAILED)
+    val canSave = !isSaving && (state.isChanged || saved == EditState.FAILED)
     val leave = { if (state.isChanged) asks = true else onClose() }
     // What asks first does not go along with the finger.
     FollowBack({ if (!state.isChanged) onBack(it) }) { if (!isSaving) leave() }
@@ -208,33 +228,38 @@ private fun Editor(
         val (width, height) = maxWidth to maxHeight
         if (height < Tall || width > height * 1.2f) {
             Row {
-                CropStage(state, photo, labels, Modifier.weight(1f).fillMaxHeight())
+                Stage(tab, state, darkroom, labels, Modifier.weight(1f).fillMaxHeight())
                 Column(Modifier.width(SidePanel.coerceAtMost(width / 2)).fillMaxHeight()) {
-                    Bar(state, canSave, isSaving, leave, onSave)
-                    if (edit?.isAdjusted == true) LightNote()
+                    Bar(state, tab, canSave, isSaving, leave, onSave)
+                    if (darkroom.isLacking) LackingNote()
+                    Tabs(tab, onSelect = { tab = it })
                     Box(Modifier.weight(1f), Alignment.Center) {
-                        CropControls(
-                            state,
-                            labels,
-                            Modifier.verticalScroll(rememberScrollState()).padding(bottom = 8.dp),
-                        )
+                        val room = Modifier.verticalScroll(rememberScrollState()).padding(vertical = 8.dp)
+                        when (tab) {
+                            EditorTab.CROP -> CropControls(state, labels, room)
+                            EditorTab.LIGHT -> Amounts(state, LIGHT, labels, room)
+                            EditorTab.COLOUR -> Amounts(state, COLOUR, labels, room)
+                        }
                     }
                 }
             }
         } else {
             Column {
-                Bar(state, canSave, isSaving, leave, onSave)
-                if (edit?.isAdjusted == true) LightNote()
-                CropStage(state, photo, labels, Modifier.weight(1f).fillMaxWidth())
-                CropControls(
-                    state,
-                    labels,
-                    // Large text must leave some of the photo.
+                Bar(state, tab, canSave, isSaving, leave, onSave)
+                if (darkroom.isLacking) LackingNote()
+                Stage(tab, state, darkroom, labels, Modifier.weight(1f).fillMaxWidth())
+                // Large text must leave some of the photo.
+                val room =
                     Modifier
                         .heightIn(max = height / 2)
                         .verticalScroll(rememberScrollState())
-                        .padding(bottom = 12.dp),
-                )
+                        .padding(vertical = 8.dp)
+                when (tab) {
+                    EditorTab.CROP -> CropControls(state, labels, room)
+                    EditorTab.LIGHT -> ChosenAmount(state, LIGHT, labels, room)
+                    EditorTab.COLOUR -> ChosenAmount(state, COLOUR, labels, room)
+                }
+                Tabs(tab, onSelect = { tab = it })
             }
         }
     }
@@ -250,8 +275,33 @@ private fun Editor(
 }
 
 @Composable
+private fun Stage(
+    tab: EditorTab,
+    state: EditorState,
+    darkroom: Darkroom,
+    labels: Labels,
+    modifier: Modifier,
+) = if (tab == EditorTab.CROP) CropStage(state, darkroom, labels, modifier) else PhotoStage(state, darkroom, modifier)
+
+@Composable
+private fun Tabs(
+    selected: EditorTab,
+    onSelect: (EditorTab) -> Unit,
+) = PrimaryScrollableTabRow(selected.ordinal, containerColor = Color.Transparent, edgePadding = 8.dp) {
+    EditorTab.entries.forEach { tab ->
+        Tab(
+            selected = tab == selected,
+            onClick = { onSelect(tab) },
+            text = { Text(stringResource(tab.label)) },
+            unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+@Composable
 private fun Bar(
     state: EditorState,
+    tab: EditorTab,
     canSave: Boolean,
     isSaving: Boolean,
     onLeave: () -> Unit,
@@ -273,7 +323,7 @@ private fun Bar(
             IconButton(state::redo, enabled = state.canRedo) {
                 EleaIcon(R.drawable.lucide_redo_2, stringResource(R.string.edit_redo))
             }
-            CompareButton(state)
+            CompareButton(state, tab)
             IconButton(state::reset, enabled = !state.isOriginal) {
                 EleaIcon(R.drawable.lucide_rotate_ccw, stringResource(R.string.edit_reset))
             }
@@ -290,7 +340,7 @@ private fun Bar(
 
 /** Says why the photo looks plain here. */
 @Composable
-private fun LightNote() =
+private fun LackingNote() =
     Text(
         stringResource(R.string.edit_light_stays),
         Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
@@ -299,11 +349,19 @@ private fun LightNote() =
         style = MaterialTheme.typography.bodySmall,
     )
 
-/** Shows the original for as long as it is held; a screen reader, which holds nothing, switches it. */
+/**
+ * Shows the original, or with light and colour the photo without those, for as long as it is held; a screen reader,
+ * which holds nothing, switches it.
+ */
 @Composable
-private fun CompareButton(state: EditorState) {
-    val label = stringResource(R.string.edit_compare)
-    val shows = stringResource(if (state.compares) R.string.edit_shows_original else R.string.edit_shows_edit)
+private fun CompareButton(
+    state: EditorState,
+    tab: EditorTab,
+) {
+    val isCrop = tab == EditorTab.CROP
+    val label = stringResource(if (isCrop) R.string.edit_compare else R.string.edit_compare_colour)
+    val without = if (isCrop) R.string.edit_shows_original else R.string.edit_shows_plain
+    val shows = stringResource(if (state.compares) without else R.string.edit_shows_edit)
     val touches = remember { MutableInteractionSource() }
     val isHeld by touches.collectIsPressedAsState()
     LaunchedEffect(isHeld) { state.compares = isHeld }
@@ -317,7 +375,7 @@ private fun CompareButton(state: EditorState) {
                 true
             }
         },
-        enabled = !state.isOriginal,
+        enabled = if (isCrop) !state.isOriginal else !state.isPlain,
         interactionSource = touches,
     ) { EleaIcon(R.drawable.lucide_columns_2, null) }
 }

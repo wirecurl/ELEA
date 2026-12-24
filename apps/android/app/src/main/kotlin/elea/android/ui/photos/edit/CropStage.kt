@@ -1,8 +1,5 @@
 package elea.android.ui.photos.edit
 
-import android.graphics.Bitmap
-import android.graphics.Matrix
-import android.graphics.Paint
 import androidx.annotation.StringRes
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -34,7 +31,6 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
-import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.pointerInput
@@ -58,7 +54,6 @@ import elea.android.ui.theme.EleaTheme
 import elea.core.CropBox
 import elea.core.CropGrip
 import elea.core.PhotoDraft
-import elea.core.PhotoEdit
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
@@ -76,13 +71,11 @@ private val Target = 48.dp
 private const val MOVE = 0.1
 private const val GROWTH = 1.15
 
-private val smooth = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
-
-/** The [photo] without its edit, turned as [state] says, with the crop over it for fingers to change. */
+/** The whole photo of the [darkroom], turned as [state] says, with the crop over it for fingers to change. */
 @Composable
 internal fun CropStage(
     state: EditorState,
-    photo: Bitmap,
+    darkroom: Darkroom,
     labels: Labels,
     modifier: Modifier = Modifier,
 ) {
@@ -104,7 +97,7 @@ internal fun CropStage(
     ) {
         Canvas(Modifier.fillMaxSize().describedCrop(state, labels)) {
             if (state.room.isEmpty) return@Canvas
-            if (state.compares) drawOriginal(state, photo) else drawEdit(state, photo)
+            if (state.compares) drawOriginal(state, darkroom.plain) else darkroom.shown?.let { drawEdit(state, it) }
         }
         Overlay(state, touched)
         SIDES.forEach { (grip, label) -> SideForReaders(state, grip, label, labels) }
@@ -136,38 +129,6 @@ private fun Overlay(
         if (touched) drawThirds(crop, colours.mark, colours.markEdge)
         drawHandles(crop, colours.mark, colours.markEdge)
     }
-}
-
-/** The photo as it is without the edit, all of it. */
-private fun DrawScope.drawOriginal(
-    state: EditorState,
-    photo: Bitmap,
-) {
-    val whole = PhotoDraft(state.draft.size)
-    drawPhoto(photo, PhotoEdit.NONE, whole, Placement.of(whole.crop, state.room), Swing())
-}
-
-private fun DrawScope.drawEdit(
-    state: EditorState,
-    photo: Bitmap,
-) = drawPhoto(photo, state.draft.edit, state.draft, state.placement, state.swing)
-
-private fun DrawScope.drawPhoto(
-    photo: Bitmap,
-    edit: PhotoEdit,
-    draft: PhotoDraft,
-    placement: Placement,
-    swing: Swing,
-) {
-    val matrix = Matrix()
-    matrix.setScale(draft.size.width / photo.width.toFloat(), draft.size.height / photo.height.toFloat())
-    matrix.postConcat(edit.matrix(draft.size).toMatrix())
-    matrix.postScale(placement.scale, placement.scale)
-    matrix.postTranslate(placement.origin.x, placement.origin.y)
-    val middle = placement.rectOf(draft.crop).center
-    matrix.postRotate(swing.degrees, middle.x, middle.y)
-    matrix.postScale(swing.scale * swing.scaleX, swing.scale, middle.x, middle.y)
-    drawContext.canvas.nativeCanvas.drawBitmap(photo, matrix, smooth)
 }
 
 private fun DrawScope.drawThirds(

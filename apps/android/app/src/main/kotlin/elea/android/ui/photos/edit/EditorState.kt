@@ -7,6 +7,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -20,6 +21,10 @@ import elea.core.CropRatio
 import elea.core.PhotoDraft
 import elea.core.PhotoEdit
 import elea.core.PhotoSize
+import elea.engine.Colour
+import java.io.ByteArrayOutputStream
+import java.util.zip.DeflaterOutputStream
+import java.util.zip.InflaterInputStream
 import kotlin.math.min
 
 /** Steps that can be undone in the editor. */
@@ -67,22 +72,29 @@ internal data class Swing(
     fun after(part: Float) = Swing(lerp(degrees, 0f, part), lerp(scaleX, 1f, part), lerp(scale, 1f, part))
 }
 
-/** The edit a user makes of a photo: as it was at the [start], as it is now, and the steps in between. */
+/** An edit on its way: how the photo is turned and cropped, and its light and colour. */
+internal data class Step(
+    val draft: PhotoDraft,
+    val colour: Colour = Colour.PLAIN,
+)
+
+/** The edit a user makes of a photo: as it was at the [start], as it is [now], and the steps in between. */
 @Stable
 internal class EditorState(
-    val start: PhotoDraft,
-    draft: PhotoDraft = start,
-    private var past: List<PhotoDraft> = emptyList(),
-    private var future: List<PhotoDraft> = emptyList(),
+    val start: Step,
+    now: Step = start,
+    private var past: List<Step> = emptyList(),
+    private var future: List<Step> = emptyList(),
 ) {
-    var draft by mutableStateOf(draft)
-        private set
+    private var now by mutableStateOf(now)
+    val draft: PhotoDraft get() = now.draft
+    val colour: Colour get() = now.colour
     var canUndo by mutableStateOf(past.isNotEmpty())
         private set
     var canRedo by mutableStateOf(future.isNotEmpty())
         private set
 
-    /** Whether the original shows in place of the edit. */
+    /** Whether the photo shows without the edit, or without its light and colour where those are changed. */
     var compares by mutableStateOf(false)
 
     /** The room the crop is shown in. */
@@ -96,14 +108,17 @@ internal class EditorState(
     private var settled by mutableFloatStateOf(0f)
 
     /** What a gesture began with. */
-    private var before: PhotoDraft? = null
+    private var before: Step? = null
 
     /** Only one thing moves the photo at a time, the last one that wants to. */
     private val moves = MutatorMutex()
 
-    val isChanged: Boolean get() = !draft.edit.isLike(start.edit)
+    val isChanged: Boolean get() = !draft.edit.isLike(start.draft.edit) || colour != start.colour
 
-    val isOriginal: Boolean get() = draft.edit.isLike(PhotoEdit.NONE)
+    val isOriginal: Boolean get() = draft.edit.isLike(PhotoEdit.NONE) && isPlain
+
+    /** Whether light and colour are those of the file. */
+    val isPlain: Boolean get() = colour == Colour.PLAIN
 
     val placement: Placement
         get() {
@@ -113,20 +128,24 @@ internal class EditorState(
 
     /** Begins what counts as one step, however long it takes, until [end]. */
     fun begin() {
-        if (before == null) before = draft
+        if (before == null) before = now
     }
 
     fun show(draft: PhotoDraft) {
-        this.draft = draft
+        now = now.copy(draft = draft)
+    }
+
+    fun show(colour: Colour) {
+        now = now.copy(colour = colour)
     }
 
     fun end() {
         val from = before ?: return
         before = null
-        if (from != draft) record(from)
+        if (from != now) record(from)
     }
 
-    private fun record(from: PhotoDraft) {
+    private fun record(from: Step) {
         past = (past + from).takeLast(MOST_STEPS)
         future = emptyList()
         tell()
@@ -138,20 +157,24 @@ internal class EditorState(
     }
 
     /** Goes on to [draft] in one step. */
-    fun change(draft: PhotoDraft) {
+    fun change(draft: PhotoDraft) = change(now.copy(draft = draft))
+
+    /** Goes on to [colour] in one step. */
+    fun change(colour: Colour) = change(now.copy(colour = colour))
+
+    private fun change(to: Step) {
         end()
-        if (draft == this.draft) return
-        val from = this.draft
-        this.draft = draft
-        record(from)
+        begin()
+        now = to
+        end()
     }
 
     fun undo() {
         end()
         val to = past.lastOrNull() ?: return
         past = past.dropLast(1)
-        future = future + draft
-        draft = to
+        future = future + now
+        now = to
         tell()
     }
 
@@ -159,13 +182,13 @@ internal class EditorState(
         end()
         val to = future.lastOrNull() ?: return
         future = future.dropLast(1)
-        past = past + draft
-        draft = to
+        past = past + now
+        now = to
         tell()
     }
 
     /** Back to the photo as its file is. */
-    fun reset() = change(PhotoDraft(draft.size))
+    fun reset() = change(Step(PhotoDraft(draft.size)))
 
     /** Turns the photo clockwise by [quarters], 1 or -1, which shows as a motion. */
     suspend fun turn(quarters: Int) {
@@ -210,21 +233,34 @@ internal class EditorState(
         /** Numbers of a draft in [Saver]. */
         private const val NUMBERS = 11
 
-        val Saver: Saver<EditorState, DoubleArray> =
-            Saver(
+        val Saver: Saver<EditorState, Any> =
+            listSaver(
                 save = { state ->
-                    val drafts = listOf(state.start, state.draft) + state.past + state.future
-                    doubleArrayOf(state.past.size.toDouble()) + drafts.flatMap { it.numbers() }.toDoubleArray()
+                    val steps = listOf(state.start, state.now) + state.past + state.future
+                    listOf(
+                        state.past.size,
+                        steps.flatMap { it.draft.numbers() }.toDoubleArray(),
+                        packed(steps.map { it.colour.text }),
+                    )
                 },
-                restore = { numbers ->
-                    val drafts = numbers.drop(1).chunked(NUMBERS).map(::draftOf)
-                    val (past, future) =
-                        drafts.drop(2).let {
-                            it.take(numbers[0].toInt()) to it.drop(numbers[0].toInt())
-                        }
-                    EditorState(drafts[0], drafts[1], past, future)
+                restore = { (past, numbers, colours) ->
+                    val drafts = (numbers as DoubleArray).toList().chunked(NUMBERS).map(::draftOf)
+                    val steps =
+                        drafts.zip(unpacked(colours as ByteArray)) { draft, text -> Step(draft, Colour.of(text)) }
+                    val others = steps.drop(2)
+                    EditorState(steps[0], steps[1], others.take(past as Int), others.drop(past))
                 },
             )
+
+        /** Android ends an app that asks it to keep a megabyte, and what the steps are made of is much the same. */
+        private fun packed(texts: List<String>): ByteArray =
+            ByteArrayOutputStream()
+                .also { bytes ->
+                    DeflaterOutputStream(bytes).bufferedWriter().use { it.write(texts.joinToString("\n")) }
+                }.toByteArray()
+
+        private fun unpacked(bytes: ByteArray): List<String> =
+            InflaterInputStream(bytes.inputStream()).bufferedReader().use { it.readText() }.split("\n")
 
         private fun PhotoDraft.numbers(): List<Double> =
             listOf(size.width, size.height, if (mirrored) 1 else 0, quarterTurns, ratio.ordinal, if (upright) 1 else 0)

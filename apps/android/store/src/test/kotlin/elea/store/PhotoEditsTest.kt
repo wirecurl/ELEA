@@ -16,6 +16,9 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 
+/** Light and colour of the file. */
+private const val PLAIN = "{}"
+
 /** The edits of photos, as the queue shows them and against what the server says meanwhile. */
 class PhotoEditsTest {
     @get:Rule
@@ -73,6 +76,12 @@ class PhotoEditsTest {
 
     private fun asset(number: Int): Asset = checkNotNull(database.look { readAsset(it, key(number)) })
 
+    /** What the editor asks for when only the crop changes. */
+    private fun set(
+        edit: PhotoEdit,
+        number: Int = 1,
+    ) = EditChange.Set(edit, asset(number).edit?.colour ?: PLAIN)
+
     private fun sizeOf(number: Int) = asset(number).let { it.width to it.height }
 
     private fun versionOf(number: Int) =
@@ -102,9 +111,9 @@ class PhotoEditsTest {
     fun `an edit shows at once and until the server has drawn it`() {
         val before = versionOf(1)
         assertTrue(isLive(1))
-        val undo = changes.enqueue(EditChange.Set(half), keys(1))
+        val undo = changes.enqueue(set(half), keys(1))
         assertEquals(1, undo?.count)
-        assertEquals(AssetEdit(half, isKnown = true, isAdjusted = false, EditState.PENDING), asset(1).edit)
+        assertEquals(AssetEdit(half, isKnown = true, isAdjusted = false, PLAIN, EditState.PENDING), asset(1).edit)
         assertTrue(asset(1).isRedrawn)
         assertEquals(200 to 300, sizeOf(1))
         assertNotEquals("its pictures are others", before, versionOf(1))
@@ -119,7 +128,7 @@ class PhotoEditsTest {
         assertTrue(asset(1).isRedrawn)
 
         sync(page(assets = listOf(photo(1, 200 to 300, edit(rendering = 0x900, settings = halfSettings)))))
-        assertEquals(AssetEdit(half, isKnown = true, isAdjusted = false, EditState.READY), asset(1).edit)
+        assertEquals(AssetEdit(half, isKnown = true, isAdjusted = false, PLAIN, EditState.READY), asset(1).edit)
         assertFalse(asset(1).isRedrawn)
         assertNotEquals(drawnHere, versionOf(1))
         assertEquals(0L, leftovers())
@@ -127,7 +136,7 @@ class PhotoEditsTest {
 
     @Test
     fun `what the server sends meanwhile does not show`() {
-        changes.enqueue(EditChange.Set(half), keys(1))
+        changes.enqueue(set(half), keys(1))
         sync(page(assets = listOf(photo(1))))
         assertEquals(200 to 300, sizeOf(1))
         assertTrue(asset(1).isRedrawn)
@@ -138,7 +147,7 @@ class PhotoEditsTest {
     @Test
     fun `an edit is taken back, also before the server heard of it`() {
         val before = asset(1) to versionOf(1)
-        val undo = checkNotNull(changes.enqueue(EditChange.Set(half), keys(1)))
+        val undo = checkNotNull(changes.enqueue(set(half), keys(1)))
         val id = next().commandId
         changes.enqueue(undo)
         assertEquals(before, asset(1) to versionOf(1))
@@ -153,7 +162,7 @@ class PhotoEditsTest {
     @Test
     fun `an edit taken back leaves what was done to the photo since`() {
         val undo = checkNotNull(changes.enqueue(EditChange.Turn(1), keys(1, 2)))
-        changes.enqueue(EditChange.Set(half), keys(2))
+        changes.enqueue(set(half, 2), keys(2))
         changes.enqueue(undo)
         assertNull(asset(1).edit)
         assertEquals(half, asset(2).edit?.settings)
@@ -193,8 +202,8 @@ class PhotoEditsTest {
     @Test
     fun `settings the app does not know stay when a photo is turned and are never overwritten`() {
         sync(page(assets = listOf(photo(1, 200 to 300, edit(rendering = 0x900, settings = unknown)))))
-        assertEquals(AssetEdit(half, isKnown = false, isAdjusted = false, EditState.READY), asset(1).edit)
-        val refusal = assertThrows(Impossible::class.java) { changes.enqueue(EditChange.Set(half), keys(1)) }
+        assertEquals(AssetEdit(half, isKnown = false, isAdjusted = false, PLAIN, EditState.READY), asset(1).edit)
+        val refusal = assertThrows(Impossible::class.java) { changes.enqueue(set(half), keys(1)) }
         assertEquals("unknown_edit", refusal.code)
         assertEquals(0, changes.waiting())
 
@@ -214,10 +223,16 @@ class PhotoEditsTest {
         sync(page(assets = listOf(photo(1, 300 to 400, edit(rendering = 0x900, settings = lit)))))
         val before = asset(1)
         assertEquals(
-            AssetEdit(PhotoEdit(quarterTurns = 1), isKnown = true, isAdjusted = true, EditState.READY),
+            AssetEdit(
+                PhotoEdit(quarterTurns = 1),
+                isKnown = true,
+                isAdjusted = true,
+                "{${light.drop(1)}}",
+                EditState.READY,
+            ),
             before.edit,
         )
-        val undo = checkNotNull(changes.enqueue(EditChange.Set(half), keys(1)))
+        val undo = checkNotNull(changes.enqueue(set(half), keys(1)))
         assertEquals(200 to 300, sizeOf(1))
         assertEquals(half to true, asset(1).edit?.let { it.settings to it.isAdjusted })
         val cropped = settings(crop = """{"left":0.0,"top":0.0,"width":0.5,"height":1.0}""", more = light)
@@ -243,8 +258,8 @@ class PhotoEditsTest {
         sync(page(assets = listOf(photo(1, 300 to 400, edit(rendering = 0x900, settings = lit, style = style)))))
         val before = asset(1)
         assertTrue(before.edit?.isKnown == true)
-        assertNull("it shows already", changes.enqueue(EditChange.Set(PhotoEdit(quarterTurns = 1)), keys(1)))
-        val undo = checkNotNull(changes.enqueue(EditChange.Set(half), keys(1)))
+        assertNull("it shows already", changes.enqueue(set(PhotoEdit(quarterTurns = 1)), keys(1)))
+        val undo = checkNotNull(changes.enqueue(set(half), keys(1)))
         val cropped = settings(crop = """{"left":0.0,"top":0.0,"width":0.5,"height":1.0}""", more = light)
         assertEquals(
             json("""{"type":"setPhotoEdit","assetId":"${id(1)}","edit":$cropped,"style":$style}"""),
@@ -252,6 +267,29 @@ class PhotoEditsTest {
         )
         changes.enqueue(undo)
         assertEquals(before.copy(edit = before.edit?.copy(state = EditState.PENDING)), asset(1))
+    }
+
+    @Test
+    fun `light and colour set here show at once and are sent with their style`() {
+        val style = """{"adjustments":{"contrast":20.0},"strength":50.0}"""
+        val colour = """{"adjustments":{"contrast":10.0},"style":$style}"""
+        val undo = checkNotNull(changes.enqueue(EditChange.Set(PhotoEdit.NONE, colour), keys(1)))
+        assertEquals(colour to true, asset(1).edit?.let { it.colour to it.isAdjusted })
+        assertEquals(Triple(PhotoEdit.NONE, true, """{"contrast":10.0}"""), redrawn(1))
+        val sent = settings(more = ""","adjustments":{"contrast":10.0}""")
+        assertEquals(
+            json("""{"type":"setPhotoEdit","assetId":"${id(1)}","edit":$sent,"style":$style}"""),
+            json(command()),
+        )
+        assertNull("it shows already", changes.enqueue(EditChange.Set(PhotoEdit.NONE, colour), keys(1)))
+
+        changes.enqueue(EditChange.Set(half, PLAIN), keys(1))
+        assertEquals("nothing of them is left", PLAIN to false, asset(1).edit?.let { it.colour to it.isAdjusted })
+        changes.enqueue(undo)
+        assertEquals("something else was done since", half, asset(1).edit?.settings)
+
+        changes.enqueue(EditChange.Set(PhotoEdit.NONE, PLAIN), keys(1))
+        assertNull(asset(1).edit)
     }
 
     @Test
@@ -267,7 +305,7 @@ class PhotoEditsTest {
     fun `without its crop a photo gets its light and colour anew`() {
         val lit = settings(crop = """{"left":0.0,"top":0.0,"width":0.5,"height":1.0}""", more = light)
         sync(page(assets = listOf(photo(1, 200 to 300, edit(rendering = 0x900, settings = lit)))))
-        changes.enqueue(EditChange.Set(PhotoEdit.NONE), keys(1))
+        changes.enqueue(set(PhotoEdit.NONE), keys(1))
         assertEquals(PhotoEdit.NONE to true, asset(1).edit?.let { it.settings to it.isAdjusted })
         assertEquals("""{"type":"setPhotoEdit"""", command().take(22))
         assertEquals(400 to 300, sizeOf(1))
@@ -324,7 +362,7 @@ class PhotoEditsTest {
         assertFalse(asset(1).lacksLight)
         assertEquals("""{"type":"turnPhotos"""", command().take(20))
 
-        changes.enqueue(EditChange.Set(PhotoEdit.NONE), keys(1))
+        changes.enqueue(set(PhotoEdit.NONE), keys(1))
         assertEquals("nothing shows more of it but the file", Triple(PhotoEdit.NONE, true, null), redrawn(1))
         assertTrue(asset(1).lacksLight)
     }
@@ -340,7 +378,7 @@ class PhotoEditsTest {
     @Test
     fun `an edit nobody here can draw waits for the server`() {
         sync(page(assets = listOf(photo(1, edit = edit("pending", settings = unknown)))))
-        assertEquals(AssetEdit(half, isKnown = false, isAdjusted = false, EditState.PENDING), asset(1).edit)
+        assertEquals(AssetEdit(half, isKnown = false, isAdjusted = false, PLAIN, EditState.PENDING), asset(1).edit)
         assertFalse(asset(1).isRedrawn)
         assertEquals(400 to 300, sizeOf(1))
     }
@@ -358,7 +396,7 @@ class PhotoEditsTest {
     fun `an edit of an edited photo is of the size of its file`() {
         sync(page(assets = listOf(photo(1, 200 to 300, edit(rendering = 0x900, settings = halfSettings)))))
         val quarter = PhotoEdit(quarterTurns = 1, crop = Area(0.5, 0.0, 0.5, 0.25))
-        changes.enqueue(EditChange.Set(quarter), keys(1))
+        changes.enqueue(set(quarter), keys(1))
         assertEquals(150 to 100, sizeOf(1))
         assertEquals("the file, not the picture of the edit", id(0x1001), asset(1).file.id)
         changes.enqueue(EditChange.Reset, keys(1))
@@ -371,27 +409,27 @@ class PhotoEditsTest {
 
     @Test
     fun `saving what is there already changes nothing unless the server failed to draw it`() {
-        assertNull(changes.enqueue(EditChange.Set(PhotoEdit.NONE), keys(1)))
+        assertNull(changes.enqueue(set(PhotoEdit.NONE), keys(1)))
         assertNull(changes.enqueue(EditChange.Reset, keys(1)))
         sync(page(assets = listOf(photo(1, edit = edit("failed", settings = halfSettings)))))
         assertEquals(EditState.FAILED, asset(1).edit?.state)
         assertFalse("the photo keeps what it shows", asset(1).isRedrawn)
         assertEquals(400 to 300, sizeOf(1))
-        assertNotNull(changes.enqueue(EditChange.Set(half), keys(1)))
+        assertNotNull(changes.enqueue(set(half), keys(1)))
         assertEquals(EditState.PENDING, asset(1).edit?.state)
         assertTrue(asset(1).isRedrawn)
-        assertNull("once is enough", changes.enqueue(EditChange.Set(half), keys(1)))
+        assertNull("once is enough", changes.enqueue(set(half), keys(1)))
     }
 
     @Test
     fun `a refused edit is taken back with what would undo it`() {
         val before = asset(1)
-        val undo = checkNotNull(changes.enqueue(EditChange.Set(half), keys(1)))
+        val undo = checkNotNull(changes.enqueue(set(half), keys(1)))
         val refused = next()
         assertEquals("invalid_edit", changes.refused(refused, "invalid_edit")?.code)
         assertEquals(before, asset(1))
 
-        val again = checkNotNull(changes.enqueue(EditChange.Set(half), keys(1)))
+        val again = checkNotNull(changes.enqueue(set(half), keys(1)))
         changes.enqueue(again)
         assertNull("they have taken it back themselves", changes.refused(next(), "invalid_edit"))
         assertEquals(before, asset(1))
@@ -412,7 +450,7 @@ class PhotoEditsTest {
         assertEquals("the server still cuts it out of its own picture", version, turned.face.version)
         assertNull("one cut away stays so", faces(1).first { it.id == id(31) }.place)
 
-        changes.enqueue(EditChange.Set(PhotoEdit(crop = Area(0.75, 0.75, 0.25, 0.25))), keys(1))
+        changes.enqueue(set(PhotoEdit(crop = Area(0.75, 0.75, 0.25, 0.25))), keys(1))
         assertNull("nothing is left of it", faces(1).first { it.id == id(30) }.place)
     }
 
@@ -441,7 +479,7 @@ class PhotoEditsTest {
 
     @Test
     fun `a photo that is gone takes its edit along`() {
-        changes.enqueue(EditChange.Set(half), keys(1))
+        changes.enqueue(set(half), keys(1))
         sync(page(tombstones = listOf(gone("asset", id(1)))))
         sent()
         sync(page())

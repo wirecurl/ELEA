@@ -3,6 +3,7 @@ package elea.android.ui.photos
 import android.content.Context
 import android.content.res.Resources
 import android.icu.text.DateIntervalFormat
+import android.icu.text.DecimalFormatSymbols
 import android.icu.text.ListFormatter
 import android.icu.text.NumberFormat
 import android.icu.util.DateInterval
@@ -17,6 +18,7 @@ import androidx.compose.ui.platform.LocalResources
 import elea.android.R
 import elea.android.ui.corrections.formatOffset
 import elea.android.ui.people.plain
+import elea.engine.Setting
 import elea.store.Album
 import elea.store.CityName
 import elea.store.Expiry
@@ -83,6 +85,12 @@ internal class Labels(
     private val days = DateTimeFormatter.ofLocalizedDate(FormatStyle.LONG).withLocale(locale)
     private val shortDays = DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(locale)
     private val times = DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT).withLocale(locale)
+    private val hundredths =
+        NumberFormat.getInstance(locale).apply {
+            minimumFractionDigits = 2
+            maximumFractionDigits = 2
+        }
+    private val signs = DecimalFormatSymbols.getInstance(locale)
     private val degrees = NumberFormat.getInstance(locale).apply { maximumFractionDigits = 5 }
 
     /** What marks a photo with a RAW. */
@@ -155,6 +163,15 @@ internal class Labels(
 
     /** An angle to a tenth, as the ruler of the editor has it. */
     fun degrees(value: Double): String = tenths.format(value)
+
+    /** The value of a slider for light and colour, with its sign where it can have one. */
+    fun amount(
+        setting: Setting,
+        value: Double,
+    ): String {
+        val number = (if (setting.step < 1) hundredths else numbers).format(value)
+        return if (setting.range.start < 0 && value > 0) "${signs.plusSignString}$number" else number
+    }
 
     fun month(month: YearMonth): String = months.format(month)
 

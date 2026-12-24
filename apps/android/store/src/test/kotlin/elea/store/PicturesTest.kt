@@ -138,7 +138,7 @@ class PicturesTest {
     @Test
     fun `a cut picture is drawn from the preview at every size, once`() =
         test { library, key ->
-            library.edit(EditChange.Set(PhotoEdit(crop = Area(0.0, 0.0, 0.5, 0.5))), longArrayOf(key))
+            library.edit(EditChange.Set(PhotoEdit(crop = Area(0.0, 0.0, 0.5, 0.5)), "{}"), longArrayOf(key))
             val thumbnail = library.image(key, Rendition.THUMBNAIL)
             assertEquals("preview by 0 within 0.5 at 512", thumbnail.text())
             assertEquals("preview by 0 within 0.5 at 2048", library.image(key, Rendition.PREVIEW).text())

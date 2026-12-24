@@ -21,6 +21,12 @@ data class EleaColors(
     /** What is drawn on a photo itself, with an edge that sets it off from any. */
     val mark: Color = Color(0xFFFCFCFC),
     val markEdge: Color = Color(0x99000000),
+    /** What the ends of the sliders for the white of a photo stand for, and between them no colour. */
+    val cold: Color = Color(0xFF2A74DD),
+    val warm: Color = Color(0xFFE8B51C),
+    val green: Color = Color(0xFF38D138),
+    val magenta: Color = Color(0xFFD138D1),
+    val uncoloured: Color = Color(0xFF8C8C8C),
 )
 
 // The colours of the web app: neutral greys without a hue, so the ground never tints the photos, and blue as the

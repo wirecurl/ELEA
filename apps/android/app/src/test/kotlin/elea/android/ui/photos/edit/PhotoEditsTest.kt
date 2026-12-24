@@ -1,6 +1,8 @@
 package elea.android.ui.photos.edit
 
 import elea.core.PhotoEdit
+import elea.engine.Colour
+import elea.engine.Setting
 import elea.store.EditChange
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -16,6 +18,7 @@ import org.junit.Test
 @OptIn(ExperimentalCoroutinesApi::class)
 class PhotoEditsTest {
     private val turned = PhotoEdit(quarterTurns = 1)
+    private val brighter = Colour.PLAIN.with(Setting.EXPOSURE, 1.0)
 
     private class Store : EditStore {
         val done = mutableListOf<String>()
@@ -63,7 +66,7 @@ class PhotoEditsTest {
             store.changes = false
             val edits = edits()
             edits.reset(longArrayOf(1))
-            edits.save(1, turned, isAdjusted = false)
+            edits.save(1, turned, Colour.PLAIN)
             runCurrent()
             assertEquals(emptyList<EditMade>(), told)
             assertFalse("the editor closes all the same", edits.isSaving)
@@ -74,11 +77,15 @@ class PhotoEditsTest {
         runTest {
             store.drawing = CompletableDeferred()
             val edits = edits()
-            edits.save(1, turned, isAdjusted = false)
+            edits.save(1, turned, Colour.PLAIN)
             assertTrue(edits.isSaving)
-            edits.save(1, PhotoEdit.NONE, isAdjusted = false)
+            edits.save(1, PhotoEdit.NONE, Colour.PLAIN)
             runCurrent()
-            assertEquals("a second tap is not another edit", listOf("${EditChange.Set(turned)} of [1]"), store.done)
+            assertEquals(
+                "a second tap is not another edit",
+                listOf("${EditChange.Set(turned, "{}")} of [1]"),
+                store.done,
+            )
             assertEquals(emptyList<EditMade>(), told)
 
             store.drawing.complete(Unit)
@@ -91,7 +98,7 @@ class PhotoEditsTest {
     fun `saving a photo as its file is goes back to the original`() =
         runTest {
             val edits = edits()
-            edits.save(1, PhotoEdit.NONE, isAdjusted = false)
+            edits.save(1, PhotoEdit.NONE, Colour.PLAIN)
             edits.reset(longArrayOf(2))
             runCurrent()
             assertEquals(listOf(Edited.RESET, Edited.RESET), told.map { it.what })
@@ -100,7 +107,7 @@ class PhotoEditsTest {
     @Test
     fun `a photo whose light and colour stay is not the original again`() =
         runTest {
-            edits().save(1, PhotoEdit.NONE, isAdjusted = true)
+            edits().save(1, PhotoEdit.NONE, brighter)
             runCurrent()
             assertEquals(listOf(Edited.SAVED), told.map { it.what })
         }
