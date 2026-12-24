@@ -1,6 +1,7 @@
 package elea.android.ui.albums
 
 import elea.android.R
+import elea.store.AlbumLink
 import elea.store.LinkAccess
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -27,7 +28,7 @@ class LinkDraftTest {
 
     @Test
     fun `a new link works for thirty days without a password`() {
-        assertTrue(draft().errors(today).none)
+        assertTrue(draft().errors(today, berlin).none)
         val link = draft(label = "  ").link(berlin)
         assertNull(link.label)
         assertEquals(Instant.parse("2026-04-28T21:59:59Z").toEpochMilli(), link.expiresAt)
@@ -60,16 +61,16 @@ class LinkDraftTest {
 
     @Test
     fun `needs a day that is not over`() {
-        assertTrue(draft(lastDay = today).errors(today).none)
+        assertTrue(draft(lastDay = today).errors(today, berlin).none)
         assertEquals(
             LinkErrors(lastDay = R.string.link_expiry_past),
-            draft(lastDay = today.minusDays(1)).errors(today),
+            draft(lastDay = today.minusDays(1)).errors(today, berlin),
         )
     }
 
     @Test
     fun `counts a password in bytes as the server does`() {
-        fun problem(password: String) = draft(password = password, protects = true).errors(today).password
+        fun problem(password: String) = draft(password = password, protects = true).errors(today, berlin).password
         assertEquals(R.string.link_password_short, problem(""))
         assertEquals(R.string.link_password_short, problem("123456789"))
         assertNull(problem("üüüüü"))
@@ -80,12 +81,138 @@ class LinkDraftTest {
     @Test
     fun `what is switched off does not count, whatever was typed`() {
         val draft = draft(lastDay = today.minusDays(1), expires = false, password = "short", protects = false)
-        assertTrue(draft.errors(today).none)
+        assertTrue(draft.errors(today, berlin).none)
         assertNull(draft.link(berlin).expiresAt)
         assertNull(draft.link(berlin).password)
     }
 
     @Test
     fun `a label is as long as a name at most`() =
-        assertEquals(LinkErrors(label = R.string.name_too_long), draft(label = "a".repeat(101)).errors(today))
+        assertEquals(LinkErrors(label = R.string.name_too_long), draft(label = "a".repeat(101)).errors(today, berlin))
+
+    private fun millis(text: String) = Instant.parse(text).toEpochMilli()
+
+    /** Ends with the last second of 5 April in Berlin. */
+    private val saved =
+        AlbumLink("a", "Grandma", 0, millis("2026-04-05T21:59:59Z"), hasPassword = true, allowDownloads = true)
+
+    /** What the form of [link] holds before the user touched it. */
+    private fun untouched(link: AlbumLink) =
+        draft(
+            label = link.label.orEmpty(),
+            lastDay = link.lastDay(berlin) ?: suggestedLastDay(today),
+            expires = link.expiresAt != null,
+            protects = link.hasPassword,
+            allowDownloads = link.allowDownloads,
+            access = link.access,
+        )
+
+    private fun LinkDraft.with(
+        label: CharSequence = this.label,
+        expires: Boolean = this.expires,
+        lastDay: LocalDate = this.lastDay,
+        protects: Boolean = this.protects,
+        password: CharSequence = this.password,
+        allowDownloads: Boolean = this.allowDownloads,
+        access: LinkAccess = this.access,
+    ) = LinkDraft(label, expires, lastDay, protects, password, allowDownloads, access)
+
+    /** The fields that change, by their names on the server. */
+    private fun changes(
+        draft: LinkDraft,
+        link: AlbumLink = saved,
+    ): Map<String, Any?> {
+        assertEquals(LinkErrors(), draft.errors(today, berlin, link))
+        val change = draft.changeOf(link, berlin)
+        return buildMap {
+            change.label?.let { put("label", it.value) }
+            change.expiresAt?.let { put("expiresAt", it.value) }
+            change.password?.let { put("password", it.value) }
+            change.allowDownloads?.let { put("allowDownloads", it) }
+            change.access?.let { put("access", it) }
+            assertEquals(isEmpty(), change.isEmpty)
+        }
+    }
+
+    @Test
+    fun `an untouched link changes nothing, whatever it is`() {
+        val links =
+            listOf(
+                saved,
+                saved.copy(label = null, expiresAt = null, hasPassword = false, allowDownloads = false),
+                saved.copy(expiresAt = millis("2026-03-01T12:00:00Z")),
+                // Made elsewhere to end at some hour of a day, which the form cannot show.
+                saved.copy(expiresAt = millis("2026-04-05T09:30:00Z")),
+                saved.copy(access = LinkAccess.VIEW_AND_ADD),
+                saved.copy(access = LinkAccess.ADD),
+            )
+        for (link in links) assertEquals(emptyMap<String, Any?>(), changes(untouched(link), link))
+    }
+
+    @Test
+    fun `only what was changed goes to the server, and what was taken away as nothing`() {
+        val draft = untouched(saved)
+        assertEquals(mapOf("label" to "Ben"), changes(draft.with(label = " Ben ")))
+        assertEquals(mapOf("allowDownloads" to false), changes(draft.with(allowDownloads = false)))
+        assertEquals(mapOf("access" to LinkAccess.VIEW_AND_ADD), changes(draft.with(access = LinkAccess.VIEW_AND_ADD)))
+        assertEquals(
+            mapOf("expiresAt" to millis("2026-04-06T21:59:59Z")),
+            changes(draft.with(lastDay = LocalDate.of(2026, 4, 6))),
+        )
+        assertEquals(
+            mapOf("label" to null, "expiresAt" to null, "password" to null),
+            changes(draft.with(label = "  ", expires = false, protects = false)),
+        )
+    }
+
+    @Test
+    fun `an empty field keeps the password, and a new one has to be long enough`() {
+        val draft = untouched(saved)
+        assertEquals(mapOf("password" to "correct horse"), changes(draft.with(password = "correct horse")))
+        // Typed before the user decided against a password.
+        assertEquals(mapOf("password" to null), changes(draft.with(password = "short", protects = false)))
+        val short = LinkErrors(password = R.string.link_password_short)
+        assertEquals(short, draft.with(password = "short").errors(today, berlin, saved))
+
+        val open = saved.copy(hasPassword = false)
+        assertEquals(short, untouched(open).with(protects = true).errors(today, berlin, open))
+        val protected = untouched(open).with(protects = true, password = "correct horse")
+        assertEquals(mapOf("password" to "correct horse"), changes(protected, open))
+        assertEquals(emptyMap<String, Any?>(), changes(protected.with(protects = false), open))
+    }
+
+    @Test
+    fun `a link that has expired keeps its day or gets one that is not over`() {
+        val expired = saved.copy(expiresAt = millis("2026-03-20T22:59:59Z"))
+        val draft = untouched(expired)
+        assertEquals(mapOf("label" to "Ben"), changes(draft.with(label = "Ben"), expired))
+        assertEquals(
+            LinkErrors(lastDay = R.string.link_expiry_past),
+            draft.with(lastDay = today.minusDays(1)).errors(today, berlin, expired),
+        )
+        val end = millis("2026-03-29T21:59:59Z")
+        assertEquals(mapOf("expiresAt" to end), changes(draft.with(lastDay = today), expired))
+        assertEquals(mapOf("expiresAt" to null), changes(draft.with(expires = false), expired))
+    }
+
+    @Test
+    fun `a link that never expired gets the day that is suggested`() {
+        val lasting = saved.copy(expiresAt = null)
+        assertEquals(
+            mapOf("expiresAt" to millis("2026-04-28T21:59:59Z")),
+            changes(untouched(lasting).with(expires = true), lasting),
+        )
+    }
+
+    @Test
+    fun `a link that shows nothing can lose its downloads but not get any`() {
+        val draft = untouched(saved).with(access = LinkAccess.ADD)
+        assertEquals(mapOf("access" to LinkAccess.ADD), changes(draft))
+        assertEquals(
+            mapOf("access" to LinkAccess.ADD, "allowDownloads" to false),
+            changes(draft.with(allowDownloads = false)),
+        )
+        val without = saved.copy(allowDownloads = false)
+        assertEquals(mapOf("access" to LinkAccess.ADD), changes(draft.with(allowDownloads = true), without))
+    }
 }

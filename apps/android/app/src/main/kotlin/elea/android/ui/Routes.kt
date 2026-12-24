@@ -95,6 +95,12 @@ data class NewAlbumLinkRoute(
 ) : Route
 
 @Serializable
+data class EditAlbumLinkRoute(
+    val album: String,
+    val link: String,
+) : Route
+
+@Serializable
 data object NewSmartAlbumRoute : Route
 
 /** A new smart album from what the search is set to. */

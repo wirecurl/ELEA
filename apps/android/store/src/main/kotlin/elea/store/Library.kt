@@ -617,6 +617,12 @@ public class Library private constructor(
         link: NewAlbumLink,
     ): String = answered { api.createAlbumLink(album, link) }
 
+    public suspend fun changeAlbumLink(
+        album: String,
+        link: String,
+        change: AlbumLinkChange,
+    ): Unit = answered { api.changeAlbumLink(album, link, change) }
+
     /** Ends a link for good, also for those who opened it before. */
     public suspend fun revokeAlbumLink(
         album: String,

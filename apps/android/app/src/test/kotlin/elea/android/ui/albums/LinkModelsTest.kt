@@ -3,6 +3,8 @@ package elea.android.ui.albums
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import elea.core.ApiException
 import elea.store.AlbumLink
+import elea.store.AlbumLinkChange
+import elea.store.Becomes
 import elea.store.NewAlbumLink
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -113,34 +115,40 @@ class LinkModelsTest {
         val gate = CompletableDeferred<String>()
         var asked = 0
         val model =
-            NewAlbumLinkModel {
+            LinkFormModel<NewAlbumLink, String> {
                 asked += 1
                 gate.await()
             }
         model.password.setTextAndPlaceCursorAtEnd("correct horse")
-        model.create(new)
-        model.create(new)
+        model.send(new)
+        model.send(new)
         assertTrue(model.busy)
         gate.complete("https://photos.example.com/s/t")
+        model.send(new)
 
         assertEquals(1, asked)
         assertFalse(model.busy)
-        assertEquals("https://photos.example.com/s/t", model.address)
+        assertEquals("https://photos.example.com/s/t", model.answer)
         assertEquals("", model.password.text.toString())
     }
 
     @Test
-    fun `a link that was not made can be tried again with the same password`() {
-        var fails = true
-        val model = NewAlbumLinkModel { if (fails) throw offline else "address" }
+    fun `what was not done can be tried again with the same password`() {
+        var fails: ApiException? = offline
+        val model = LinkFormModel<AlbumLinkChange, Unit> { fails?.let { throw it } }
+        val change = AlbumLinkChange(password = Becomes("correct horse"))
         model.password.setTextAndPlaceCursorAtEnd("correct horse")
-        model.create(new)
-        assertEquals(offline, model.failure)
-        assertEquals("correct horse", model.password.text.toString())
+        for (failure in listOf(offline, refusal("link_not_found"))) {
+            fails = failure
+            model.send(change)
+            assertEquals(failure, model.failure)
+            assertNull(model.answer)
+            assertEquals("correct horse", model.password.text.toString())
+        }
 
-        fails = false
-        model.create(new)
+        fails = null
+        model.send(change)
         assertNull(model.failure)
-        assertEquals("address", model.address)
+        assertEquals(Unit, model.answer)
     }
 }

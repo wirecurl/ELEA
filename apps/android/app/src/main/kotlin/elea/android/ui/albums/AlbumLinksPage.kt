@@ -1,6 +1,7 @@
 package elea.android.ui.albums
 
 import androidx.annotation.DrawableRes
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -11,6 +12,8 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
@@ -32,12 +35,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import elea.android.R
+import elea.android.ui.EditAlbumLinkRoute
 import elea.android.ui.Nav
 import elea.android.ui.NewAlbumLinkRoute
 import elea.android.ui.components.EleaIcon
@@ -56,7 +58,10 @@ import java.text.DateFormat
 import java.time.ZonedDateTime
 import java.util.Date
 
-/** The links that show an [album] to people without an account: lists and revokes them, and leads to a new one. */
+/**
+ * The links that show an [album] to people without an account: lists and revokes them, and leads to where they are made
+ * and changed.
+ */
 @Composable
 fun AlbumLinksPage(
     albums: Albums,
@@ -74,7 +79,7 @@ fun AlbumLinksPage(
     val scope = rememberCoroutineScope()
     val resources = LocalResources.current
     var asked by rememberSaveable { mutableStateOf<String?>(null) }
-    // Also after a new one was made on the page above.
+    // Also after one was made or changed on the page above.
     LaunchedEffect(model) { model.refresh() }
 
     Box(Modifier.fillMaxSize()) {
@@ -93,21 +98,19 @@ fun AlbumLinksPage(
             }
             val links = model.links
             val failure = model.failure
-            if (failure != null) {
-                LinkProblem(failure)
-                OutlinedButton(model::refresh, Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
-                    Text(stringResource(R.string.try_again))
-                }
-            } else if (links == null) {
-                Box(Modifier.fillMaxWidth().padding(vertical = 24.dp), Alignment.Center) { Progress() }
-            }
+            if (failure != null || links == null) LinksToCome(failure, model::refresh)
             if (links.orEmpty().any { it.access.adds } && rememberGuestsMayAdd(library) == false) GuestsDisabled()
             if (links?.isEmpty() == true) {
                 Text(stringResource(R.string.links_empty), style = MaterialTheme.typography.bodyLarge)
             } else if (links != null) {
                 Column(Modifier.clip(MaterialTheme.shapes.extraLarge), Arrangement.spacedBy(2.dp)) {
                     links.forEach { link ->
-                        LinkRow(link, enabled = model.revoking == null) { asked = link.id }
+                        LinkRow(
+                            link,
+                            enabled = model.revoking == null,
+                            onEdit = { nav.open(EditAlbumLinkRoute(album, link.id)) },
+                            onRevoke = { asked = link.id },
+                        )
                     }
                 }
             }
@@ -141,13 +144,15 @@ private fun revokedText(failure: ApiException?): Int =
 private fun LinkRow(
     link: AlbumLink,
     enabled: Boolean,
+    onEdit: () -> Unit,
     onRevoke: () -> Unit,
 ) {
     val name = link.label ?: stringResource(R.string.link_unnamed, day(link.createdAt))
-    val revoke = stringResource(R.string.link_revoke_label, name)
+    val edit = stringResource(R.string.link_edit)
     val state = remember(link) { link.stateAt(ZonedDateTime.now()) }
     ListItem(
         headlineContent = { Text(name, style = MaterialTheme.typography.titleMedium) },
+        modifier = Modifier.clickable(enabled, onClickLabel = edit, onClick = onEdit),
         supportingContent = {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
@@ -184,8 +189,21 @@ private fun LinkRow(
         },
         leadingContent = { EleaIcon(R.drawable.lucide_link, null) },
         trailingContent = {
-            TextButton(onRevoke, Modifier.semantics { contentDescription = revoke }, enabled) {
-                Text(stringResource(R.string.link_revoke))
+            Box {
+                var open by remember { mutableStateOf(false) }
+                IconButton({ open = true }, enabled = enabled) {
+                    EleaIcon(R.drawable.lucide_ellipsis_vertical, stringResource(R.string.link_actions, name))
+                }
+                DropdownMenu(open, onDismissRequest = { open = false }) {
+                    MenuItem(R.drawable.lucide_pencil, R.string.link_edit) {
+                        open = false
+                        onEdit()
+                    }
+                    MenuItem(R.drawable.lucide_unlink, R.string.link_revoke) {
+                        open = false
+                        onRevoke()
+                    }
+                }
             }
         },
         colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
@@ -234,6 +252,21 @@ private fun RevokeDialog(
     )
 }
 
+/** Stands for the links of an album until the server tells them, or for why it did not. */
+@Composable
+internal fun LinksToCome(
+    failure: ApiException?,
+    onRetry: () -> Unit,
+) {
+    if (failure == null) {
+        return Box(Modifier.fillMaxWidth().padding(vertical = 24.dp), Alignment.Center) { Progress() }
+    }
+    LinkProblem(failure)
+    OutlinedButton(onRetry, Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
+        Text(stringResource(R.string.try_again))
+    }
+}
+
 /** Why the server did not do what was asked about the links of an album. */
 @Composable
 internal fun LinkProblem(failure: ApiException) {
@@ -241,6 +274,8 @@ internal fun LinkProblem(failure: ApiException) {
         when {
             // One made on the phone reaches the server only once it can be reached.
             failure.isAbout("album_not_found") -> stringResource(R.string.links_album_unknown)
+
+            failure.isAbout("link_not_found") -> stringResource(R.string.link_gone)
 
             failure.isAbout("invalid_link_expiry") -> stringResource(R.string.link_expiry_past)
 

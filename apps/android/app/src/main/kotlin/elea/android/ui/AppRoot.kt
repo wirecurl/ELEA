@@ -42,6 +42,7 @@ import elea.android.ui.albums.AlbumMembersPage
 import elea.android.ui.albums.AlbumPage
 import elea.android.ui.albums.AlbumsPage
 import elea.android.ui.albums.CriteriaPage
+import elea.android.ui.albums.EditAlbumLinkPage
 import elea.android.ui.albums.NewAlbumLinkPage
 import elea.android.ui.albums.NewSmartAlbumPage
 import elea.android.ui.albums.rememberAlbums
@@ -245,6 +246,10 @@ private fun SignedInApp(
                 composable<AlbumLinksRoute> { AlbumLinksPage(albums, it.toRoute<AlbumLinksRoute>().album, nav) }
                 composable<NewAlbumLinkRoute> {
                     NewAlbumLinkPage(albums, it.toRoute<NewAlbumLinkRoute>().album, nav)
+                }
+                composable<EditAlbumLinkRoute> {
+                    val route = it.toRoute<EditAlbumLinkRoute>()
+                    EditAlbumLinkPage(albums, route.album, route.link, nav)
                 }
                 composable<NewSmartAlbumRoute> { NewSmartAlbumPage(albums, nav) }
                 composable<SearchAsAlbumRoute> { NewSmartAlbumPage(albums, nav, search.query) }

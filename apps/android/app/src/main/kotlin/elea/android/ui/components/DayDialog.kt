@@ -20,7 +20,7 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset
 
-/** Asks for one of [days], at first [day]. */
+/** Asks for one of [days], at first [day], which may lie outside of them. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun DayDialog(
@@ -33,7 +33,8 @@ internal fun DayDialog(
     val state =
         rememberDatePickerState(
             initialSelectedDateMillis = day?.toEpochMillis(),
-            yearRange = days.start.year..days.endInclusive.year,
+            // Material refuses a day of any other year.
+            yearRange = minOf(days.start, day ?: days.start).year..maxOf(days.endInclusive, day ?: days.start).year,
             selectableDates =
                 object : SelectableDates {
                     override fun isSelectableDate(utcTimeMillis: Long) = utcTimeMillis in span

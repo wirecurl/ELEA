@@ -135,6 +135,44 @@ class AlbumLinksTest {
     @Test
     fun `a password does not show in the text of a link`() {
         assertFalse("horse" in NewAlbumLink(null, null, "correct horse", false).toString())
+        val password = Becomes("correct horse")
+        assertFalse("horse" in "$password ${AlbumLinkChange(password = password)}")
+    }
+
+    @Test
+    fun `changes only what is to change, and takes away what becomes nothing`() {
+        fun sent(change: AlbumLinkChange): String? {
+            answer(
+                200,
+                """{"id":"${id(1)}","label":null,"createdAt":"2026-01-01T00:00:00Z","expiresAt":null,
+                   "hasPassword":false,"allowDownloads":false,"access":"view"}""",
+            )
+            runBlocking { api.changeAlbumLink(id(9), id(1), change) }
+            val request = server.takeRequest()
+            assertEquals("PATCH", request.method)
+            assertEquals("/elea/api/albums/${id(9)}/links/${id(1)}", request.url.encodedPath)
+            return request.body?.utf8()
+        }
+        assertEquals("""{"access":"add"}""", sent(AlbumLinkChange(access = LinkAccess.ADD)))
+        assertEquals(
+            """{"label":null,"expiresAt":null,"password":null}""",
+            sent(AlbumLinkChange(Becomes(null), Becomes(null), Becomes(null))),
+        )
+        val ends = Instant.parse("2026-02-01T22:59:59Z").toEpochMilli()
+        assertEquals(
+            """{"label":"Ben","expiresAt":"2026-02-01T22:59:59Z","password":"correct horse","allowDownloads":false}""",
+            sent(AlbumLinkChange(Becomes("Ben"), Becomes(ends), Becomes("correct horse"), allowDownloads = false)),
+        )
+    }
+
+    @Test
+    fun `says why a link was not changed`() {
+        answer(404, """{"error":"link_not_found","message":""}""")
+        val refusal =
+            assertThrows(ApiException.Refused::class.java) {
+                runBlocking { api.changeAlbumLink(id(9), id(1), AlbumLinkChange(allowDownloads = true)) }
+            }
+        assertEquals("link_not_found", refusal.code)
     }
 
     @Test

@@ -9,7 +9,6 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import elea.core.ApiException
 import elea.store.AlbumLink
-import elea.store.NewAlbumLink
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import java.time.Instant
@@ -82,13 +81,13 @@ internal fun AlbumLink.stateAt(now: ZonedDateTime): LinkState {
     }
 }
 
-/** A new link, from the form to the address the server tells only once. */
-internal class NewAlbumLinkModel(
-    private val create: suspend (NewAlbumLink) -> String,
+/** What the form of a link sends, and what the server answers once that is done. */
+internal class LinkFormModel<R : Any, A : Any>(
+    private val ask: suspend (R) -> A,
 ) : ViewModel() {
-    /** Neither is ever saved with the state of the page, which the system keeps in a file. */
+    /** Neither it nor the [answer] is ever saved with the state of the page, which the system keeps in a file. */
     val password = TextFieldState()
-    var address by mutableStateOf<String?>(null)
+    var answer by mutableStateOf<A?>(null)
         private set
 
     var busy by mutableStateOf(false)
@@ -96,13 +95,13 @@ internal class NewAlbumLinkModel(
     var failure by mutableStateOf<ApiException?>(null)
         private set
 
-    fun create(link: NewAlbumLink) {
-        if (busy) return
+    fun send(request: R) {
+        if (busy || answer != null) return
         busy = true
         failure = null
         viewModelScope.launch {
             try {
-                address = create.invoke(link)
+                answer = ask(request)
                 password.clearText()
             } catch (e: ApiException) {
                 failure = e

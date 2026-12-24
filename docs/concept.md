@@ -990,9 +990,9 @@ not bring them, and keeps the list and the albums opened before for offline.
   server. Saving sends back what the app does not know in them as it came, and names it among the criteria. An album
   whose rule has a newer version than the app knows can only be changed in the browser. The filters of a search begin
   a new album as on the web, which leaves its words behind and says so.
-- **Links** are made, listed and revoked with the server alone. The page of an own album says how many there are and how
-  many have expired, once the server has answered. Guests can be let add photos; the owner looks
-  through those in the browser, which the form says.
+- **Links** are made, listed, changed and revoked with the server alone. The page of an own album says how many there
+  are and how many have expired, once the server has answered. Guests can be let add photos; the owner looks through
+  those in the browser, which the form says.
 - **The cover** is chosen from the menu of a photo, waits offline like other changes and can be left to the server
   again.
 - **The order** of an album is the phone's own. By what was added last it goes without months. For albums the sync does
