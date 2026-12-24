@@ -41,8 +41,12 @@
   --color-found: var(--found);
   --color-glass: var(--glass);
   --color-glass-border: var(--glass-border);
-  --color-map-land: var(--map-land);
-  --color-map-water: var(--map-water);
+  /* The sea ends the world in the north and the ice in the south, at the edges the map sets. */
+  --background-image-map: linear-gradient(
+    var(--map-water) var(--map-north, 0%),
+    var(--map-land) 0 var(--map-south, 100%),
+    var(--map-ice) 0
+  );
   --color-viewer: var(--viewer);
   --color-channel-red: var(--channel-red);
   --color-channel-green: var(--channel-green);
@@ -127,6 +131,7 @@
   /* As the server draws them, in crates/map/src/style.rs. */
   --map-land: #f3f3f1;
   --map-water: #c3cbcf;
+  --map-ice: #fafbfb;
   --card: oklch(1 0 0);
   --card-foreground: oklch(0.2 0 0);
   --popover: oklch(1 0 0);
@@ -173,6 +178,7 @@
   --viewer-vignette: oklch(0.05 0 0 / 80%);
   --map-land: #2c2e30;
   --map-water: #1b2125;
+  --map-ice: #37393b;
   --card: oklch(0.2 0 0);
   --card-foreground: oklch(0.96 0 0);
   --popover: oklch(0.22 0 0);

@@ -302,14 +302,26 @@ describe('places on a map', () => {
     expect(credit()).toBe(button)
   })
 
-  it('has the colour of the sea around the world and of the land close by, and stays a map of Leaflet', async () => {
+  it('ends the world in its background where its tiles end, and stays a map of Leaflet', async () => {
     placesApi()
-    const { user } = renderApp('/places?lat=47&lng=8&zoom=2')
+    const { user } = renderApp('/places?lat=0&lng=8&zoom=1')
     const area = await map()
-    const ground = () => [...(area.parentElement?.classList ?? [])].filter((name) => name.startsWith('bg-'))
-    await waitFor(() => expect(ground()).toEqual(['bg-map-water']))
+    const world = () => {
+      const style = area.parentElement?.style
+      return ['--map-north', '--map-south'].map((edge) => Number.parseFloat(style?.getPropertyValue(edge) ?? ''))
+    }
+    const height = () => {
+      const [north, south] = world()
+      return Math.round(south - north)
+    }
+    await waitFor(() => expect(height()).toBe(512))
+    const [north] = world()
+    area.focus()
+    fireEvent.keyDown(area, { keyCode: 40 })
+    await waitFor(() => expect(world()[0]).toBeLessThan(north))
+    expect(height()).toBe(512)
     await user.click(screen.getByRole('button', { name: m.places_map_zoom_in() }))
-    await waitFor(() => expect(ground()).toEqual(['bg-map-land']))
+    await waitFor(() => expect(height()).toBe(1024))
     expect(area.classList.contains('leaflet-container')).toBe(true)
   })
 

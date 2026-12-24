@@ -13,8 +13,6 @@ import { MAX_ZOOM, mapMoves, mapTiles, type MapView, MIN_ZOOM } from '@/lib/plac
 import { m } from '@/paraglide/messages'
 import { getLocale } from '@/paraglide/runtime'
 
-/** Up to this zoom level a window may show more than the world, which ends in the sea. */
-const WORLD_ZOOM = 2
 const INPUTS = ['pointerdown', 'click', 'wheel', 'keydown'] as const
 
 /**
@@ -67,6 +65,12 @@ export function MapSurface({
       inertia: motion,
     })
     created.on('zoomend', () => setZoom(created.getZoom()))
+    // A window may show more than the world, and the background goes on beyond it.
+    created.on('move', () => {
+      const edge = (latitude: number) => `${created.latLngToContainerPoint([latitude, 0]).y}px`
+      surface.current?.style.setProperty('--map-north', edge(90))
+      surface.current?.style.setProperty('--map-south', edge(-90))
+    })
     // Leaflet tells of a move alike whether the map fits itself to what it shows or the user moves it.
     let touched = false
     const listening = new AbortController()
@@ -98,10 +102,7 @@ export function MapSurface({
   }, [map, tiles])
 
   return (
-    <div
-      ref={surface}
-      className={cn('relative overflow-hidden', zoom > WORLD_ZOOM ? 'bg-map-land' : 'bg-map-water', className)}
-    >
+    <div ref={surface} className={cn('relative overflow-hidden bg-map', className)}>
       {/* At fractional display scales tiles leave hairline gaps, which Leaflet's plus-lighter blending lights up;
           a tile half a pixel larger covers them. */}
       <div
