@@ -11,8 +11,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.material3.AssistChip
-import androidx.compose.material3.AssistChipDefaults
+import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -38,9 +37,9 @@ import elea.android.R
 import elea.android.ui.AlbumLinksRoute
 import elea.android.ui.CriteriaRoute
 import elea.android.ui.Nav
-import elea.android.ui.components.EleaIcon
 import elea.android.ui.components.IconAction
 import elea.android.ui.components.Page
+import elea.android.ui.components.TellingLine
 import elea.android.ui.components.pageScroll
 import elea.android.ui.household.Asked
 import elea.android.ui.photos.Absence
@@ -114,6 +113,11 @@ fun AlbumPage(
                     // The photo at the top would else take the page along to where it goes.
                     state.grid.jumpTo(0f)
                     scope.launch { library.setOrder(id, it) }
+                }
+            }
+            if (album.role == AlbumRole.OWNER) {
+                IconAction(R.drawable.lucide_link, stringResource(R.string.album_share)) {
+                    nav.open(AlbumLinksRoute(id))
                 }
             }
             Box {
@@ -236,7 +240,7 @@ private fun AboutAlbum(
         if (album.lacksCriteria) {
             CriteriaGone()
             Text(stringResource(R.string.smart_criteria_gone_text), style = MaterialTheme.typography.bodyMedium)
-            OutlinedButton(onEdit) { Text(stringResource(R.string.smart_edit)) }
+            Button(onEdit) { Text(stringResource(R.string.smart_edit)) }
         }
         links()
     }
@@ -261,17 +265,7 @@ private fun LinksOfAlbum(
             labels.count(R.plurals.album_links, links.size),
             if (expired > 0) stringResource(R.string.album_links_expired, labels.number(expired)) else null,
         )
-    AssistChip(
-        onOpen,
-        label = { Text(texts.joinToString(" · ")) },
-        leadingIcon = {
-            EleaIcon(
-                if (expired > 0) R.drawable.lucide_clock_alert else R.drawable.lucide_link,
-                null,
-                size = AssistChipDefaults.IconSize,
-            )
-        },
-    )
+    TellingLine(texts.joinToString(" · "), onClick = onOpen)
 }
 
 /** Stands for the photos of an album that has yet to be read for the first time. */

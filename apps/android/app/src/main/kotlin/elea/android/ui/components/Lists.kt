@@ -119,6 +119,34 @@ fun GroupRow(
     }
 }
 
+/** A line of information that opens more about what it tells. */
+@Composable
+fun TellingLine(
+    text: String,
+    modifier: Modifier = Modifier,
+    @DrawableRes icon: Int? = null,
+    onClick: () -> Unit,
+) {
+    val quiet = MaterialTheme.colorScheme.onSurfaceVariant
+    Row(
+        modifier
+            .clip(RowShape)
+            .clickable(role = Role.Button, onClick = onClick)
+            .heightIn(min = 48.dp),
+        Arrangement.spacedBy(6.dp),
+        Alignment.CenterVertically,
+    ) {
+        icon?.let { EleaIcon(it, null, size = 16.dp, tint = quiet) }
+        Text(
+            text,
+            Modifier.weight(1f, fill = false),
+            color = quiet,
+            style = MaterialTheme.typography.bodyMedium,
+        )
+        EleaIcon(R.drawable.lucide_chevron_right, null, size = 16.dp, tint = quiet)
+    }
+}
+
 /** A row of a [RowGroup] that turns something on and off. The whole row switches, so TalkBack reads its text with it. */
 @Composable
 fun SwitchRow(

@@ -34,7 +34,10 @@ import elea.store.Library
 /** What a user is asked before it happens to an album. */
 internal enum class AlbumQuestion { RENAME, DELETE, LEAVE }
 
-/** What can be done with an [album] as a whole, which is little with one of somebody else; [onOpen] where it is not open. */
+/**
+ * What can be done with an [album] as a whole, which is little with one of somebody else. [onOpen] where it is not open:
+ * the page of one that is has its links beside the menu.
+ */
 @Composable
 internal fun AlbumMenu(
     album: Album,
@@ -63,7 +66,11 @@ internal fun AlbumMenu(
             }
             HorizontalDivider()
             MenuItem(R.drawable.lucide_users, R.string.album_members, members)
-            MenuItem(R.drawable.lucide_link, R.string.album_share) { choose { nav.open(AlbumLinksRoute(album.id)) } }
+            if (onOpen != null) {
+                MenuItem(R.drawable.lucide_link, R.string.album_share) {
+                    choose { nav.open(AlbumLinksRoute(album.id)) }
+                }
+            }
             HorizontalDivider()
             MenuItem(R.drawable.lucide_trash, R.string.album_delete) { choose { onAsk(AlbumQuestion.DELETE) } }
         } else {
