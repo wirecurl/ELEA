@@ -72,7 +72,7 @@ private val SlowestFling = 50.dp
 
 /**
  * The map of OpenStreetMap as [state] shows it, called [label] by a screen reader, with [content] above its tiles, and
- * above that the buttons that enlarge it and at the bottom whose it is, [corner] beside it and [notice] over both.
+ * above that the buttons that enlarge it and at the bottom whose it is, [corner] across from it and [notice] over both.
  * [onTap] gets the point of a tap.
  */
 @Composable
@@ -112,7 +112,7 @@ internal fun MapSurface(
             state.frame.tiles(state.view).forEach { if (drawTile(it, tiles, colours)) drawBeyond(it, colours) }
         }
         content()
-        MapFoot(notice, corner, Modifier.align(Alignment.BottomCenter))
+        MapFoot(state.isMoved, notice, corner, Modifier.align(Alignment.BottomCenter))
         val sides = WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)
         Column(
             Modifier.align(Alignment.TopEnd).windowInsetsPadding(sides).padding(12.dp),
@@ -131,6 +131,7 @@ internal fun MapSurface(
 /** What the bottom of the map says, away from where the system takes swipes. */
 @Composable
 private fun MapFoot(
+    moved: Boolean,
     notice: @Composable () -> Unit,
     corner: @Composable () -> Unit,
     modifier: Modifier,
@@ -144,8 +145,8 @@ private fun MapFoot(
     ) {
         Box(Modifier.align(Alignment.CenterHorizontally)) { notice() }
         Row(verticalAlignment = Alignment.Bottom) {
-            Box(Modifier.weight(1f)) { MapCredit() }
-            corner()
+            Box(Modifier.weight(1f)) { corner() }
+            MapCredit(short = moved)
         }
     }
 }

@@ -1,7 +1,9 @@
 package elea.android.ui.places
 
 import androidx.annotation.StringRes
-import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -27,6 +29,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import elea.android.R
 import elea.android.ui.components.EleaIcon
+import elea.android.ui.theme.Motion
 
 /** What the map is made of and whose it is; [link] tells more. */
 internal enum class MapSource(
@@ -40,10 +43,13 @@ internal enum class MapSource(
 
 /**
  * Whose map it is, small in its corner, and all about it once asked. OpenStreetMap wants its name to be seen without
- * asking.
+ * asking, but allows for it to go once the map was moved: [short] leaves the button alone.
  */
 @Composable
-internal fun MapCredit(modifier: Modifier = Modifier) {
+internal fun MapCredit(
+    short: Boolean,
+    modifier: Modifier = Modifier,
+) {
     var open by remember { mutableStateOf(false) }
     val browser = LocalUriHandler.current
     Box(modifier) {
@@ -55,12 +61,22 @@ internal fun MapCredit(modifier: Modifier = Modifier) {
             shadowElevation = 2.dp,
         ) {
             Row(
-                Modifier.padding(start = 10.dp, top = 4.dp, end = 6.dp, bottom = 4.dp),
-                Arrangement.spacedBy(4.dp),
-                Alignment.CenterVertically,
+                Modifier.padding(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text("© OpenStreetMap", style = MaterialTheme.typography.labelSmall)
-                EleaIcon(R.drawable.lucide_info, stringResource(R.string.places_map_about), size = 14.dp)
+                AnimatedVisibility(
+                    !short,
+                    exit = fadeOut(Motion.fadeOut()) + shrinkHorizontally(Motion.control()),
+                ) {
+                    Text(
+                        "© OpenStreetMap",
+                        Modifier.padding(horizontal = 4.dp),
+                        maxLines = 1,
+                        softWrap = false,
+                        style = MaterialTheme.typography.labelSmall,
+                    )
+                }
+                EleaIcon(R.drawable.lucide_info, stringResource(R.string.places_map_about), size = 16.dp)
             }
         }
         DropdownMenu(open, onDismissRequest = { open = false }) {

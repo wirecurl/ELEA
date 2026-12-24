@@ -1746,7 +1746,8 @@ Choices made when building stage 1, with the reason for each.
   with the device token. A library would earn too little: MapLibre is made for vector tiles and adds a native renderer
   of many megabytes, osmdroid is archived. Tiles are kept in the media cache and count towards its limit; after a day
   the app asks the server again and shows the old one while it cannot be reached. They are coloured and credited as in the
-  web app; the credits are a menu, whose rows are easier to hit than links in a text.
+  web app; the credits are a menu, whose rows are easier to hit than links in a text. Once the user moves the map, its
+  name goes and the (i) that opens them stays, as the attribution guidelines of OpenStreetMap allow.
 
 ## Layout
 

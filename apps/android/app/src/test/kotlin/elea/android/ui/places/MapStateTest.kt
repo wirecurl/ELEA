@@ -50,6 +50,18 @@ class MapStateTest {
     }
 
     @Test
+    fun `finding room and places by itself is not moving it, a finger and the buttons are`() =
+        animated {
+            val state = state()
+            state.frame = MapFrame(600, 400, 1f)
+            state.start = rome.point
+            assertFalse(state.isMoved)
+            assertTrue(state().apply { pan(Offset(10f, 0f)) }.isMoved)
+            assertTrue(state().apply { pinch(Offset(200f, 300f), Offset.Zero, 2f) }.isMoved)
+            assertTrue(state().apply { zoomBy(1) }.isMoved)
+        }
+
+    @Test
     fun `begins at a point as long as the user did not move it`() {
         val state = state()
         state.start = berlin.point

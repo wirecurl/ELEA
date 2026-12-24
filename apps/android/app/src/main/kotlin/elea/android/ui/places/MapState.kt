@@ -45,6 +45,9 @@ internal class MapState(
         frame.fit(start?.let(::listOf) ?: places.map { it.point }, PADDING * frame.density)
     }
 
+    /** Whether the user moved it, by whatever means. */
+    val isMoved: Boolean by derivedStateOf { this.moved != null }
+
     val view: MapView get() = moved?.let(frame::clamped) ?: fitted
 
     private val level by derivedStateOf { floor(view.zoom).toInt() }
