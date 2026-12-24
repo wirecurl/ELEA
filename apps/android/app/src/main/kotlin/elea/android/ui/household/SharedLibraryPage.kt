@@ -11,7 +11,6 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
@@ -28,7 +27,9 @@ import elea.android.R
 import elea.android.ui.ContributionRulesRoute
 import elea.android.ui.Nav
 import elea.android.ui.components.EleaIcon
+import elea.android.ui.components.FirstStep
 import elea.android.ui.components.GroupRow
+import elea.android.ui.components.IconAction
 import elea.android.ui.components.Initials
 import elea.android.ui.components.Page
 import elea.android.ui.components.Readable
@@ -78,6 +79,13 @@ internal fun SharedLibraryPage(
             shared?.name ?: stringResource(R.string.library_shared),
             if (isAlone) scroll.pageScroll() else list.pageScroll(),
             onBack = nav::back,
+            actions = {
+                if (shared != null) {
+                    IconAction(R.drawable.lucide_plus, stringResource(R.string.shared_invite_someone)) {
+                        dealings.ask(LibraryQuestion.INVITE)
+                    }
+                }
+            },
         ) { covered ->
             if (isAlone) {
                 Statement(
@@ -87,9 +95,7 @@ internal fun SharedLibraryPage(
                     scroll,
                     covered,
                 ) {
-                    Button({ dealings.ask(LibraryQuestion.CREATE) }, Modifier.padding(top = 8.dp)) {
-                        Text(stringResource(R.string.shared_create))
-                    }
+                    FirstStep(stringResource(R.string.shared_create)) { dealings.ask(LibraryQuestion.CREATE) }
                 }
             } else {
                 Rows(list, covered, isOffline = status.problem == Problem.OFFLINE) {
@@ -113,7 +119,7 @@ internal fun SharedLibraryPage(
                             )
                         }
                     } else {
-                        members(library.userId, shared, invitations.orEmpty(), labels, nav, dealings::ask)
+                        members(library.userId, shared, invitations, labels, nav, dealings::ask)
                     }
                 }
             }
@@ -142,7 +148,7 @@ internal fun Rows(
 private fun LazyListScope.members(
     me: String,
     shared: SharedLibrary,
-    invitations: List<LibraryInvitation>,
+    invitations: List<LibraryInvitation>?,
     labels: Labels,
     nav: Nav,
     onAsk: (LibraryQuestion) -> Unit,
@@ -171,7 +177,7 @@ private fun LazyListScope.members(
                     leading = { Initials(member.name) },
                 )
             }
-            invitations.forEach {
+            invitations?.forEach {
                 val day = labels.dayHere(it.createdAt)
                 GroupRow(
                     it.user.name,
@@ -182,12 +188,10 @@ private fun LazyListScope.members(
                     },
                 )
             }
-            GroupRow(
-                stringResource(R.string.shared_invite_someone),
-                icon = R.drawable.lucide_user_plus,
-                leadsOn = false,
-            ) { onAsk(LibraryQuestion.INVITE) }
         }
+    }
+    if (shared.members.size == 1 && invitations?.isEmpty() == true) {
+        item { FirstStep(stringResource(R.string.shared_invite_someone)) { onAsk(LibraryQuestion.INVITE) } }
     }
     item {
         RowGroup(Modifier.padding(top = 12.dp)) {

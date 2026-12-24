@@ -31,6 +31,7 @@ import elea.android.R
 import elea.android.ui.Nav
 import elea.android.ui.components.Choice
 import elea.android.ui.components.ChoiceRows
+import elea.android.ui.components.FirstStep
 import elea.android.ui.components.GroupRow
 import elea.android.ui.components.IconAction
 import elea.android.ui.components.Initials
@@ -93,7 +94,18 @@ internal fun AlbumMembersPage(
 
     Box(Modifier.fillMaxSize()) {
         val title = if (isOwner) R.string.sharing_title else R.string.sharing_members_title
-        Page(stringResource(title, shown?.name.orEmpty()), list.pageScroll(), onBack = nav::back) { covered ->
+        val canAdd = isOwner && !isBlocked
+        val add = { dealings.ask(MemberQuestion.Add) }
+        Page(
+            stringResource(title, shown?.name.orEmpty()),
+            list.pageScroll(),
+            onBack = nav::back,
+            actions = {
+                if (canAdd && model.value != null) {
+                    IconAction(R.drawable.lucide_plus, stringResource(R.string.sharing_add), onClick = add)
+                }
+            },
+        ) { covered ->
             Rows(list, covered, isOffline = status.problem == Problem.OFFLINE) {
                 if (isOwner) {
                     item { Explanation(stringResource(R.string.sharing_text)) }
@@ -104,7 +116,11 @@ internal fun AlbumMembersPage(
                 val sharing = model.value
                 val failure = model.failure
                 if (sharing != null) {
-                    people(sharing, library.userId, isOwner, isSmart, isBlocked, labels, dealings::ask)
+                    people(sharing, library.userId, isOwner, isSmart, labels, dealings::ask)
+                    if (sharing.members.isEmpty()) {
+                        item { Explanation(stringResource(R.string.sharing_empty)) }
+                        if (canAdd) item { FirstStep(stringResource(R.string.sharing_add), add) }
+                    }
                     downloads(sharing, isOwner, isSmart) { allow ->
                         dealings.send { model.set(library.albumMembers.allowDownloads(album, allow)) }
                     }
@@ -164,7 +180,6 @@ private fun LazyListScope.people(
     me: String,
     isOwner: Boolean,
     isSmart: Boolean,
-    isBlocked: Boolean,
     labels: Labels,
     onAsk: (MemberQuestion) -> Unit,
 ) {
@@ -197,16 +212,8 @@ private fun LazyListScope.people(
                     onClick = { onAsk(MemberQuestion.Change(member)) }.takeIf { isOwner && !isSmart },
                 )
             }
-            if (isOwner && !isBlocked) {
-                GroupRow(
-                    stringResource(R.string.sharing_add),
-                    icon = R.drawable.lucide_user_plus,
-                    leadsOn = false,
-                ) { onAsk(MemberQuestion.Add) }
-            }
         }
     }
-    if (sharing.members.isEmpty()) item { Explanation(stringResource(R.string.sharing_empty)) }
 }
 
 @Composable

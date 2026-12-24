@@ -46,6 +46,7 @@ import elea.android.ui.AlbumsRoute
 import elea.android.ui.Nav
 import elea.android.ui.NewSmartAlbumRoute
 import elea.android.ui.components.EleaIcon
+import elea.android.ui.components.FirstStep
 import elea.android.ui.components.IconAction
 import elea.android.ui.components.NameDialog
 import elea.android.ui.components.Page
@@ -113,7 +114,8 @@ fun AlbumsPage(
             val shown = all
             Refreshing(library::refresh, covered) {
                 if (isEmpty) {
-                    Empty(NoAlbums, status, empty, covered) { scope.launch { library.refresh() } }
+                    val first = @Composable { FirstStep(stringResource(R.string.album_new)) { creates = true } }
+                    Empty(NoAlbums, status, empty, covered, first) { scope.launch { library.refresh() } }
                 } else if (shown != null) {
                     AlbumGrid(albums, shown, grid, labels, covered, nav) { question, album ->
                         asked = question to album.id

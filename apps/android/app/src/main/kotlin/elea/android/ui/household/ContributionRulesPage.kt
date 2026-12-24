@@ -35,7 +35,9 @@ import elea.android.ui.components.Choice
 import elea.android.ui.components.ChoiceRows
 import elea.android.ui.components.DayDialog
 import elea.android.ui.components.EleaIcon
+import elea.android.ui.components.FirstStep
 import elea.android.ui.components.GroupRow
+import elea.android.ui.components.IconAction
 import elea.android.ui.components.Page
 import elea.android.ui.components.Progress
 import elea.android.ui.components.Readable
@@ -75,11 +77,24 @@ internal fun ContributionRulesPage(
 
     val shown = rules.value
     Box(Modifier.fillMaxSize()) {
-        Page(stringResource(R.string.rules_title), list.pageScroll(), onBack = nav::back) { covered ->
+        val add = { dealings.ask(RuleQuestion(shown.orEmpty().size)) }
+        Page(
+            stringResource(R.string.rules_title),
+            list.pageScroll(),
+            onBack = nav::back,
+            actions = {
+                if (shown != null && shown.size < Household.MOST_RULES) {
+                    IconAction(R.drawable.lucide_plus, stringResource(R.string.rules_add), onClick = add)
+                }
+            },
+        ) { covered ->
             Rows(list, covered, isOffline = status.problem == Problem.OFFLINE) {
                 item { Paragraph(stringResource(R.string.rules_text)) }
                 if (shown == null) {
                     item { Waiting(rules) }
+                } else if (shown.isEmpty()) {
+                    item { Paragraph(stringResource(R.string.rules_none)) }
+                    item { FirstStep(stringResource(R.string.rules_add), add) }
                 } else {
                     item {
                         RowGroup {
@@ -90,18 +105,9 @@ internal fun ContributionRulesPage(
                                     summary = sinceText(rule.startDate, labels),
                                 ) { dealings.ask(RuleQuestion(index)) }
                             }
-                            if (shown.size < Household.MOST_RULES) {
-                                GroupRow(
-                                    stringResource(R.string.rules_add),
-                                    icon = R.drawable.lucide_plus,
-                                    leadsOn = false,
-                                ) { dealings.ask(RuleQuestion(shown.size)) }
-                            } else {
-                                GroupRow(stringResource(R.string.rules_limit))
-                            }
                         }
                     }
-                    if (shown.isEmpty()) item { Paragraph(stringResource(R.string.rules_none)) }
+                    if (shown.size >= Household.MOST_RULES) item { Paragraph(stringResource(R.string.rules_limit)) }
                 }
             }
         }

@@ -173,13 +173,17 @@ internal val TimelineView.absence: Absence
             }
         }
 
-/** What stands in place of content where there is none, for which [absence] has the words, or none yet. */
+/**
+ * What stands in place of content where there is none, for which [absence] has the words and [action] the first step, or
+ * none yet.
+ */
 @Composable
 internal fun Empty(
     absence: Absence,
     status: SyncStatus,
     scroll: ScrollState,
     contentPadding: PaddingValues,
+    action: @Composable () -> Unit = {},
     onRetry: () -> Unit,
 ) {
     val trouble = status.trouble.takeIf { !status.complete }
@@ -190,7 +194,7 @@ internal fun Empty(
     } else if (!status.complete) {
         Statement(null, R.string.sync_first, R.string.sync_first_text, scroll, contentPadding)
     } else {
-        Statement(absence.icon, absence.title, absence.text, scroll, contentPadding)
+        Statement(absence.icon, absence.title, absence.text, scroll, contentPadding, action)
     }
 }
 
