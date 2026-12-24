@@ -35,6 +35,7 @@ qt_add_qml_module(eleaui
     DEPENDENCIES QtPositioning
     SOURCES
         src/albummembers.cpp src/albummembers.h
+        src/librarycall.h
         src/smartalbumform.cpp src/smartalbumform.h
         src/alerts.cpp src/alerts.h
         src/assetinfo.cpp src/assetinfo.h

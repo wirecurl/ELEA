@@ -4,16 +4,15 @@
 #include "countries.h"
 #include "datetexts.h"
 #include "household.h"
+#include "librarycall.h"
 #include "people.h"
 #include "placesearch.h"
 
 #include <QCollator>
 #include <QDate>
 #include <QLocale>
-#include <QThreadPool>
 
 #include <algorithm>
-#include <memory>
 #include <optional>
 #include <utility>
 
@@ -349,24 +348,6 @@ bool SmartAlbumForm::busy() const
     return m_busy;
 }
 
-// Asks the library on a worker. take() gets what it answered unless this object is gone by then.
-template <typename Ask, typename Take>
-void SmartAlbumForm::ask(Ask ask, Take take)
-{
-    PhotoLibrary *library = m_library;
-    const elea::bridge::Library *bridge = &library->bridge();
-    library->workers().start([bridge, library, self = QPointer<SmartAlbumForm>(this), ask = std::move(ask), take = std::move(take)] {
-        auto answer = std::make_shared<decltype(ask(*bridge))>(ask(*bridge));
-        // The library outlives its workers; this object may not.
-        QMetaObject::invokeMethod(
-            library, [self, answer, take] {
-                if (self)
-                    take(self.data(), *answer);
-            },
-            Qt::QueuedConnection);
-    });
-}
-
 template <typename Value>
 void SmartAlbumForm::change(Value &field, Value value)
 {
@@ -407,7 +388,8 @@ void SmartAlbumForm::load(const QString &album)
         elea::bridge::CriteriaResult criteria;
         std::optional<elea::bridge::RuleChoices> choices;
     };
-    ask(
+    askLibrary(
+        m_library.data(), this,
         [album = album.toUtf8()](const elea::bridge::Library &library) {
             Answer answer{album.isEmpty() ? elea::bridge::CriteriaResult{elea::bridge::ErrorKind::None, {}, elea::bridge::new_criteria()}
                                           : library.album_criteria(toRust(album)),
@@ -535,7 +517,9 @@ void SmartAlbumForm::askPreview()
         return;
     m_preview = Preview::Asking;
     emit previewChanged();
-    ask([criteria = m_criteria](const elea::bridge::Library &library) { return library.preview_criteria(criteria); },
+    askLibrary(
+        m_library.data(), this,
+        [criteria = m_criteria](const elea::bridge::Library &library) { return library.preview_criteria(criteria); },
         [preview = ++m_previews](SmartAlbumForm *self, const elea::bridge::CriteriaPreview &answer) {
             if (self->m_previews == preview)
                 self->setPreview(answer);
@@ -559,7 +543,8 @@ void SmartAlbumForm::save(const QString &name, bool acceptsFuturePhotos)
         return;
     m_busy = true;
     emit busyChanged();
-    ask(
+    askLibrary(
+        m_library.data(), this,
         [criteria = m_criteria, album = m_album.toUtf8(), name = name.toUtf8(),
          acceptsFuturePhotos](const elea::bridge::Library &library) {
             if (album.isEmpty())

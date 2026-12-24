@@ -156,8 +156,6 @@ private:
         QStringList names;
     };
 
-    template <typename Ask, typename Take>
-    void ask(Ask ask, Take take);
     template <typename Value>
     void change(Value &field, Value value);
     void edited();

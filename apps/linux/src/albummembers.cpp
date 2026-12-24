@@ -1,10 +1,8 @@
 #include "albummembers.h"
 
 #include "household.h"
+#include "librarycall.h"
 
-#include <QThreadPool>
-
-#include <memory>
 #include <optional>
 #include <utility>
 
@@ -96,23 +94,16 @@ bool AlbumMembers::busy() const
     return m_busy;
 }
 
-// Asks the library on a worker. take() gets what it answered, unless this object is gone or about another album by then.
+// Asks about the album. take() also gets whether this is still about it when the answer comes.
 template <typename Ask, typename Take>
 void AlbumMembers::ask(Ask ask, Take take)
 {
-    PhotoLibrary *library = m_library;
-    const elea::bridge::Library *bridge = &library->bridge();
-    library->workers().start([bridge, library, self = QPointer<AlbumMembers>(this), album = m_album.toUtf8(),
-                              ask = std::move(ask), take = std::move(take)] {
-        auto answer = std::make_shared<decltype(ask(*bridge, toRust(album)))>(ask(*bridge, toRust(album)));
-        // The library outlives its workers; this object may not.
-        QMetaObject::invokeMethod(
-            library, [self, album, answer, take] {
-                if (self)
-                    take(self.data(), *answer, self->m_album.toUtf8() == album);
-            },
-            Qt::QueuedConnection);
-    });
+    const QByteArray album = m_album.toUtf8();
+    askLibrary(m_library.data(), this,
+               [album, ask = std::move(ask)](const elea::bridge::Library &library) { return ask(library, toRust(album)); },
+               [album, take = std::move(take)](AlbumMembers *self, const auto &answer) {
+                   take(self, answer, self->m_album.toUtf8() == album);
+               });
 }
 
 void AlbumMembers::load()
