@@ -1,7 +1,6 @@
 package elea.android.ui.corrections
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -10,22 +9,13 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.TimeInput
-import androidx.compose.material3.TimePicker
-import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -34,11 +24,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -47,14 +35,13 @@ import elea.android.ui.components.Choice
 import elea.android.ui.components.ChoiceRows
 import elea.android.ui.components.ChoiceSheet
 import elea.android.ui.components.DayDialog
-import elea.android.ui.components.EleaIcon
+import elea.android.ui.components.TimeDialog
 import elea.android.ui.components.announced
 import elea.android.ui.photos.Labels
 import elea.store.EARLIEST_CAPTURE
 import elea.store.Library
 import elea.store.Moment
 import java.time.LocalDate
-import java.time.LocalTime
 
 /** Corrects when photos were taken: one time for all, a shift that keeps their distances, or their time zone alone. */
 @Composable
@@ -202,60 +189,16 @@ private fun ColumnScope.SetFields(
         }
 
         Asks.TIME -> {
-            TimeDialog(draft.time, labels, { onChange(draft.copy(time = it)) }) { asks = null }
+            TimeDialog(
+                stringResource(R.string.correct_time_time),
+                draft.time,
+                labels.is24Hours,
+                { onChange(draft.copy(time = it)) },
+            ) { asks = null }
         }
 
         null -> {}
     }
-}
-
-/** Below this the clock face does not fit into a dialog, but fields for the numbers do. */
-private val LowWindow = 560.dp
-
-/** Asks for a time of day, on a clock face or typed. */
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun TimeDialog(
-    time: LocalTime,
-    labels: Labels,
-    onPick: (LocalTime) -> Unit,
-    onDismiss: () -> Unit,
-) {
-    val isLow = LocalWindowInfo.current.containerDpSize.height < LowWindow
-    var types by rememberSaveable { mutableStateOf(isLow) }
-    val state = rememberTimePickerState(time.hour, time.minute, labels.is24Hours)
-    // Material's own dialog for it squeezes its buttons at large text; this one puts them below each other.
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        confirmButton = {
-            TextButton(
-                {
-                    onPick(LocalTime.of(state.hour, state.minute))
-                    onDismiss()
-                },
-            ) { Text(stringResource(R.string.done)) }
-        },
-        dismissButton = { TextButton(onDismiss) { Text(stringResource(R.string.cancel)) } },
-        title = {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(stringResource(R.string.correct_time_time), Modifier.weight(1f))
-                if (!isLow) {
-                    IconButton({ types = !types }) {
-                        if (types) {
-                            EleaIcon(R.drawable.lucide_clock, stringResource(R.string.correct_time_dial))
-                        } else {
-                            EleaIcon(R.drawable.lucide_keyboard, stringResource(R.string.correct_time_type))
-                        }
-                    }
-                }
-            }
-        },
-        text = {
-            Box(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), Alignment.Center) {
-                if (types) TimeInput(state) else TimePicker(state)
-            }
-        },
-    )
 }
 
 @Composable
