@@ -4,8 +4,8 @@
 use elea_editing::Settings;
 use elea_immich::{AssetChanges, Client, Visibility};
 use elea_protocol::{
-    AlbumAssets, AlbumChangeUndo, AlbumCover, ArchiveChange, AssetMove, AssetSelection, CaptionChange, Command,
-    CommandRequest, FavouriteChange, LibraryKind, StackKeyChange,
+    AlbumAssets, AlbumChangeUndo, AlbumCover, AlbumName, AlbumSelection, ArchiveChange, AssetMove, AssetSelection,
+    CaptionChange, Command, CommandRequest, FavouriteChange, LibraryKind, StackKeyChange,
 };
 use rusqlite::types::{Assign, FromSql, FromSqlError, FromSqlResult, ValueRef};
 use rusqlite::{CachedStatement, OptionalExtension, ToSql, Transaction, params};
@@ -44,6 +44,19 @@ pub(crate) enum Change {
     /// Deletes for good, trashed or not; only for an action the user confirmed.
     Delete {
         ids: Vec<String>,
+    },
+    /// Makes an album under an id from here, so that it can be filled before the server knows it.
+    CreateAlbum {
+        album: String,
+        name: String,
+    },
+    RenameAlbum {
+        album: String,
+        name: String,
+    },
+    /// What is in the album stays in the library.
+    DeleteAlbum {
+        album: String,
     },
     AddToAlbum {
         album: String,
@@ -315,12 +328,29 @@ impl Change {
             | Self::AddToAlbum { ids, .. }
             | Self::RemoveFromAlbum { ids, .. }
             | Self::Move { ids, .. } => ids.is_empty(),
-            Self::UndoInAlbum(_)
+            Self::CreateAlbum { .. }
+            | Self::RenameAlbum { .. }
+            | Self::DeleteAlbum { .. }
+            | Self::UndoInAlbum(_)
             | Self::AlbumCover { .. }
             | Self::Describe { .. }
             | Self::KeyPhoto { .. }
             | Self::People(_)
             | Self::Edit(_) => false,
+        }
+    }
+
+    /// The album the change is about.
+    pub fn album(&self) -> Option<&str> {
+        match self {
+            Self::CreateAlbum { album, .. }
+            | Self::RenameAlbum { album, .. }
+            | Self::DeleteAlbum { album }
+            | Self::AddToAlbum { album, .. }
+            | Self::RemoveFromAlbum { album, .. }
+            | Self::UndoInAlbum(AlbumUndo { album, .. })
+            | Self::AlbumCover { album, .. } => Some(album),
+            _ => None,
         }
     }
 
@@ -344,7 +374,10 @@ impl Change {
             }
             Self::Move { ids, shared } => parts(ids, &|ids| Self::Move { ids, shared }),
             Self::People(change) => change.split(most).into_iter().map(Self::People).collect(),
-            single @ (Self::UndoInAlbum(_)
+            single @ (Self::CreateAlbum { .. }
+            | Self::RenameAlbum { .. }
+            | Self::DeleteAlbum { .. }
+            | Self::UndoInAlbum(_)
             | Self::AlbumCover { .. }
             | Self::Describe { .. }
             | Self::KeyPhoto { .. }
@@ -366,6 +399,15 @@ impl Change {
             Self::Trash { ids } => Command::Trash(AssetSelection { asset_ids: assets(ids)? }),
             Self::Restore { ids } => Command::Restore(AssetSelection { asset_ids: assets(ids)? }),
             Self::Delete { ids } => Command::DeletePermanently(AssetSelection { asset_ids: assets(ids)? }),
+            Self::CreateAlbum { album, name } => {
+                Command::CreateAlbum(AlbumName { album_id: Uuid::parse_str(album).ok()?, name: name.clone() })
+            }
+            Self::RenameAlbum { album, name } => {
+                Command::RenameAlbum(AlbumName { album_id: Uuid::parse_str(album).ok()?, name: name.clone() })
+            }
+            Self::DeleteAlbum { album } => {
+                Command::DeleteAlbum(AlbumSelection { album_id: Uuid::parse_str(album).ok()? })
+            }
             Self::AddToAlbum { album, ids } => {
                 Command::AddToAlbum(AlbumAssets { album_id: Uuid::parse_str(album).ok()?, asset_ids: assets(ids)? })
             }
@@ -420,7 +462,10 @@ impl Change {
                 client.update_assets(std::slice::from_ref(id), &changes).await
             }
             // Immich has one library per user, and neither its stacks nor its faces are synced. Nor are its edits.
-            Self::UndoInAlbum(_)
+            Self::CreateAlbum { .. }
+            | Self::RenameAlbum { .. }
+            | Self::DeleteAlbum { .. }
+            | Self::UndoInAlbum(_)
             | Self::AlbumCover { .. }
             | Self::Move { .. }
             | Self::KeyPhoto { .. }
@@ -486,9 +531,13 @@ impl Change {
                 let sql = "UPDATE online_entries SET is_shown = 0 WHERE asset_id = ?1 AND album_id = ?2";
                 each(transaction, sql, ids, |run, id| run.execute([id, album]))?;
             }
-            // The description lives on the server; details show the pending one meanwhile, and albums the cover that is
+            // The description lives on the server; details show the pending one meanwhile, and the list of albums what is
             // on its way.
-            Self::Describe { .. } | Self::AlbumCover { .. } => {}
+            Self::Describe { .. }
+            | Self::CreateAlbum { .. }
+            | Self::RenameAlbum { .. }
+            | Self::DeleteAlbum { .. }
+            | Self::AlbumCover { .. } => {}
             Self::Move { ids, shared } => {
                 let kind = if *shared { "shared" } else { "personal" };
                 let library: Option<String> = transaction

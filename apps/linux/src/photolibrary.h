@@ -265,6 +265,12 @@ public:
     Q_INVOKABLE void deletePermanently(const QList<qint64> &keys);
     // Only once the user confirmed it.
     Q_INVOKABLE void emptyTrash();
+    // The id of the new album; empty when it could not be queued, and changeFailed() says why. Elea only, like renaming
+    // and deleting.
+    Q_INVOKABLE QString createAlbum(const QString &name);
+    Q_INVOKABLE void renameAlbum(const QString &albumId, const QString &name);
+    // For everyone who sees it; only once the user confirmed it. False when it could not be queued.
+    Q_INVOKABLE bool deleteAlbum(const QString &albumId);
     // Told by filed().
     Q_INVOKABLE void addToAlbum(const QString &albumId, const QList<qint64> &keys);
     Q_INVOKABLE void removeFromAlbum(const QString &albumId, const QList<qint64> &keys);

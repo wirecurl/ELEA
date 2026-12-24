@@ -10,9 +10,29 @@ AppMenu {
     property string excluded
     signal chosen(string id)
 
+    readonly property bool creates: Library.backend === Library.Backend.Elea
+    readonly property NameDialog nameDialog: NameDialog {
+        title: qsTr("New album")
+        acceptText: qsTr("Create and add")
+        onChosen: name => {
+            const id = Library.createAlbum(name)
+            if (id !== "")
+                root.chosen(id)
+        }
+    }
+
     title: qsTr("Add to Album")
 
+    AppMenuItem {
+        visible: root.creates
+        text: qsTr("New album…")
+        onTriggered: root.nameDialog.open()
+    }
+    AppMenuSeparator {
+        visible: root.creates
+    }
     Instantiator {
+        id: albums
         model: Library.albums.filter(album => album.takesPhotos && album.id !== root.excluded)
         delegate: AppMenuItem {
             id: album
@@ -20,12 +40,12 @@ AppMenu {
             text: album.modelData.name
             onTriggered: root.chosen(album.modelData.id)
         }
-        onObjectAdded: (index, object) => root.insertItem(index, object as MenuItem)
+        onObjectAdded: (index, object) => root.insertItem(index + 2, object as MenuItem)
         onObjectRemoved: (index, object) => root.removeItem(object as MenuItem)
     }
     AppMenuItem {
         enabled: false
-        visible: root.count === 1
+        visible: albums.count === 0
         text: qsTr("No albums yet")
     }
 }

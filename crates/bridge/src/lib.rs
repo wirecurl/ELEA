@@ -335,6 +335,13 @@ mod ffi {
         undo: String,
     }
 
+    /// `id` names the new album.
+    struct AlbumCreated {
+        error: ErrorKind,
+        message: String,
+        id: String,
+    }
+
     /// In parts of a picture, or a point of a curve.
     struct Spot {
         x: f64,
@@ -1340,6 +1347,10 @@ mod ffi {
         fn delete_permanently(self: &Library, keys: &[i64]) -> Outcome;
         /// Only for an action the user confirmed.
         fn empty_trash(self: &Library) -> Outcome;
+        /// Elea only, like renaming and deleting.
+        fn create_album(self: &Library, name: &str) -> AlbumCreated;
+        fn rename_album(self: &Library, album_id: &str, name: &str) -> Outcome;
+        fn delete_album(self: &Library, album_id: &str) -> Outcome;
         fn add_to_album(self: &Library, album_id: &str, keys: &[i64]) -> AlbumChanged;
         fn remove_from_album(self: &Library, album_id: &str, keys: &[i64]) -> AlbumChanged;
         fn undo_in_album(self: &Library, undo: &str) -> Outcome;
@@ -2162,6 +2173,18 @@ impl Library {
 
     fn empty_trash(&self) -> ffi::Outcome {
         outcome(self.0.empty_trash())
+    }
+
+    fn create_album(&self, name: &str) -> ffi::AlbumCreated {
+        album_created(self.0.create_album(name))
+    }
+
+    fn rename_album(&self, album_id: &str, name: &str) -> ffi::Outcome {
+        outcome(self.0.rename_album(album_id, name))
+    }
+
+    fn delete_album(&self, album_id: &str) -> ffi::Outcome {
+        outcome(self.0.delete_album(album_id))
     }
 
     fn add_to_album(&self, album_id: &str, keys: &[i64]) -> ffi::AlbumChanged {
@@ -3108,6 +3131,15 @@ fn photos_edited(edited: elea_library::Result<elea_library::Edited>) -> ffi::Pho
         Err(error) => (error_kind(error.kind()), error.to_string(), elea_library::Edited::default()),
     };
     ffi::PhotosEdited { error, message, count: u32::try_from(edited.count).unwrap_or(u32::MAX), undo: edited.undo }
+}
+
+fn album_created(created: elea_library::Result<String>) -> ffi::AlbumCreated {
+    match created {
+        Ok(id) => ffi::AlbumCreated { error: ffi::ErrorKind::None, message: String::new(), id },
+        Err(error) => {
+            ffi::AlbumCreated { error: error_kind(error.kind()), message: error.to_string(), id: String::new() }
+        }
+    }
 }
 
 fn album_changed(changed: elea_library::Result<elea_library::AlbumChanged>) -> ffi::AlbumChanged {

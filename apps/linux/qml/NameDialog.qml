@@ -1,7 +1,7 @@
 import QtQuick
 import Elea
 
-// Asks for the name of the shared library.
+// Asks for a name.
 AppDialog {
     id: root
 

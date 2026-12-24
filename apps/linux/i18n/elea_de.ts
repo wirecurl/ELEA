@@ -91,6 +91,38 @@
         <translation>Nicht mehr teilen</translation>
     </message>
     <message>
+        <source>New album</source>
+        <translation>Neues Album</translation>
+    </message>
+    <message>
+        <source>Create</source>
+        <translation>Anlegen</translation>
+    </message>
+    <message>
+        <source>Rename album</source>
+        <translation>Album umbenennen</translation>
+    </message>
+    <message>
+        <source>Rename</source>
+        <translation>Umbenennen</translation>
+    </message>
+    <message>
+        <source>Delete “%1”?</source>
+        <translation>„%1“ löschen?</translation>
+    </message>
+    <message>
+        <source>The album is removed for good. Its photos and videos stay in the library.</source>
+        <translation>Das Album wird endgültig entfernt. Seine Fotos und Videos bleiben in der Mediathek.</translation>
+    </message>
+    <message>
+        <source>The people it is shared with lose it too.</source>
+        <translation>Auch die Personen, mit denen es geteilt ist, verlieren es.</translation>
+    </message>
+    <message>
+        <source>Delete album</source>
+        <translation>Album löschen</translation>
+    </message>
+    <message>
         <source>Leave “%1”?</source>
         <translation>„%1“ verlassen?</translation>
     </message>
@@ -106,6 +138,10 @@
 <context>
     <name>AlbumActionsMenu</name>
     <message>
+        <source>Rename…</source>
+        <translation>Umbenennen …</translation>
+    </message>
+    <message>
         <source>Share…</source>
         <translation>Teilen …</translation>
     </message>
@@ -116,6 +152,10 @@
     <message>
         <source>Leave album…</source>
         <translation>Album verlassen …</translation>
+    </message>
+    <message>
+        <source>Delete album…</source>
+        <translation>Album löschen …</translation>
     </message>
 </context>
 <context>
@@ -203,8 +243,20 @@
 <context>
     <name>AlbumMenu</name>
     <message>
+        <source>New album</source>
+        <translation>Neues Album</translation>
+    </message>
+    <message>
+        <source>Create and add</source>
+        <translation>Anlegen und hinzufügen</translation>
+    </message>
+    <message>
         <source>Add to Album</source>
         <translation>Zu Album hinzufügen</translation>
+    </message>
+    <message>
+        <source>New album…</source>
+        <translation>Neues Album …</translation>
     </message>
     <message>
         <source>No albums yet</source>
@@ -262,6 +314,10 @@
             <numerusform>%Ln Album</numerusform>
             <numerusform>%Ln Alben</numerusform>
         </translation>
+    </message>
+    <message>
+        <source>New album</source>
+        <translation>Neues Album</translation>
     </message>
     <message numerus="yes">
         <source>%Ln item(s)</source>

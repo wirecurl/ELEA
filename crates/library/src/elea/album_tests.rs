@@ -278,6 +278,56 @@ fn the_owner_chooses_the_cover_or_leaves_it_to_the_server() {
 }
 
 #[test]
+fn an_album_made_offline_reaches_the_server_with_what_was_done_to_it() {
+    let mut server = TestServer::start();
+    let anna = server.admin().clone();
+    server.upload(&anna, 1);
+    let (library, events, _directory, _secrets) = signed_in(&server, &anna, 1);
+    let key = library.timeline(&Scope::Library).expect("timeline")[0].key;
+    let settled = || library.queue().expect("queue").pending == 0;
+
+    server.stop();
+    let id = library.create_album("Trip").expect("queued");
+    library.add_to_album(&id, &[key]).expect("queued");
+    library.rename_album(&id, "Lake").expect("queued");
+    let album: Uuid = id.parse().expect("id");
+    let shown = |library: &Library| listed(library, album).map(|album| (album.name, album.count));
+    assert_eq!(shown(&library), Some(("Lake".to_owned(), 1)));
+
+    server.restart();
+    library.refresh();
+    wait_until(&events, settled);
+    let (other, others, _directory, _secrets) = signed_in(&server, &anna, 1);
+    wait_until(&others, || shown(&other) == Some(("Lake".to_owned(), 1)));
+
+    library.delete_album(&id).expect("queued");
+    assert_eq!(shown(&library), None);
+    wait_until(&events, settled);
+    wait_until(&others, || shown(&other).is_none());
+    assert_eq!(other.timeline(&Scope::Library).expect("timeline").len(), 1);
+}
+
+#[test]
+fn a_smart_album_goes_for_everyone_who_sees_it() {
+    let server = TestServer::start();
+    let (anna, ben) = (server.admin().clone(), server.add_user("ben"));
+    server.upload(&anna, 1);
+    let album = server.smart_album(&anna, "Photos", &json!({ "version": 1, "scope": "all", "kind": "image" }));
+    server.share_album(&anna, album, &ben, AlbumMemberRole::Viewer);
+    let (library, events, _directory, _secrets) = signed_in(&server, &anna, 1);
+    let (theirs, others, directory, _their_secrets) = signed_in(&server, &ben, 0);
+    opened(&theirs, &others, album, 1);
+
+    library.rename_album(&album.to_string(), "Pictures").expect("queued");
+    assert_eq!(listed(&library, album).expect("the album").name, "Pictures");
+    wait_until(&others, || listed(&theirs, album).is_some_and(|album| album.name == "Pictures"));
+    library.delete_album(&album.to_string()).expect("queued");
+    wait_until(&events, || library.queue().expect("queue").pending == 0);
+    wait_until(&others, || listed(&theirs, album).is_none() && seen_files(&directory).is_empty());
+    assert_eq!(listed(&library, album), None);
+}
+
+#[test]
 fn saves_what_the_album_lets_go() {
     let (server, anna, ben, album, photos) = sharing();
     let (library, events, _directory, _secrets) = signed_in(&server, &anna, 0);

@@ -6,8 +6,23 @@ Item {
     id: root
 
     signal told(string text)
-    // The user is no longer in the album with this id.
+    // The user deleted the album with this id, or is no longer in it.
     signal gone(string id)
+    signal created(string id, string name)
+
+    function askName() {
+        createDialog.open()
+    }
+
+    function askNewName(album: var) {
+        renameDialog.album = album
+        renameDialog.open()
+    }
+
+    function askDelete(album: var) {
+        deleteDialog.album = album
+        deleteDialog.open()
+    }
 
     function askSharing(album: var) {
         sharing.album = album.id
@@ -90,6 +105,47 @@ Item {
         onAccepted: {
             membersDialog.failure = ""
             sharing.unshare(unshareDialog.member.id)
+        }
+    }
+
+    NameDialog {
+        id: createDialog
+        title: qsTr("New album")
+        acceptText: qsTr("Create")
+        onChosen: name => {
+            const id = Library.createAlbum(name)
+            if (id !== "")
+                root.created(id, name)
+        }
+    }
+
+    NameDialog {
+        id: renameDialog
+        property var album: null
+        title: qsTr("Rename album")
+        acceptText: qsTr("Rename")
+        name: renameDialog.album?.name ?? ""
+        onChosen: name => {
+            if (name !== renameDialog.album.name)
+                Library.renameAlbum(renameDialog.album.id, name)
+        }
+    }
+
+    ConfirmDialog {
+        id: deleteDialog
+        property var album: null
+        title: qsTr("Delete “%1”?").arg(deleteDialog.album?.name ?? "")
+        text: {
+            const parts = [qsTr("The album is removed for good. Its photos and videos stay in the library.")]
+            if (deleteDialog.album?.members > 0)
+                parts.push(qsTr("The people it is shared with lose it too."))
+            return parts.join(" ")
+        }
+        acceptText: qsTr("Delete album")
+        destructive: true
+        onAccepted: {
+            if (Library.deleteAlbum(deleteDialog.album.id))
+                root.gone(deleteDialog.album.id)
         }
     }
 

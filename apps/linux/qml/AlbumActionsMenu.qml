@@ -10,6 +10,11 @@ AppMenu {
     property var album: null
 
     AppMenuItem {
+        visible: root.album?.own === true
+        text: qsTr("Rename…")
+        onTriggered: root.actions.askNewName(root.album)
+    }
+    AppMenuItem {
         text: root.album?.own === true ? qsTr("Share…") : qsTr("Who is in it…")
         onTriggered: root.actions.askSharing(root.album)
     }
@@ -17,5 +22,13 @@ AppMenu {
         visible: root.album?.own === false
         text: qsTr("Leave album…")
         onTriggered: root.actions.askLeave(root.album)
+    }
+    AppMenuSeparator {
+        visible: root.album?.own === true
+    }
+    AppMenuItem {
+        visible: root.album?.own === true
+        text: qsTr("Delete album…")
+        onTriggered: root.actions.askDelete(root.album)
     }
 }

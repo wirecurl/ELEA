@@ -270,7 +270,7 @@ pub(super) fn show_faces_as_on_the_server(transaction: &Transaction<'_>) -> rusq
 }
 
 /// The queued changes that mean nothing once the one with `id` is refused: its undo and, when it was to add a face, what
-/// was said about that one.
+/// was said about that one, or to make an album, what was done to that.
 pub(super) fn dependents(transaction: &Transaction<'_>, id: i64) -> rusqlite::Result<Vec<i64>> {
     let mut statement = transaction.prepare_cached("SELECT id, command_id, change FROM changes ORDER BY id")?;
     let changes: Vec<(i64, Option<String>, Change)> =
@@ -289,6 +289,7 @@ pub(super) fn dependents(transaction: &Transaction<'_>, id: i64) -> rusqlite::Re
                 | Change::UndoInAlbum(AlbumUndo { command, .. }),
                 _,
             ) => gone.contains(command),
+            (change, Change::CreateAlbum { album, .. }) => *other != id && change.album() == Some(album),
             (Change::People(change), Change::People(refused)) => {
                 refused.added_face().is_some_and(|face| change.is_only_about(face))
             }

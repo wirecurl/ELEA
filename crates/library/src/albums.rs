@@ -91,6 +91,22 @@ impl Library {
         });
     }
 
+    /// Makes an album of the user's and returns its id. Elea only, like the other changes of whole albums.
+    pub fn create_album(&self, name: &str) -> Result<String> {
+        let album = Uuid::now_v7().to_string();
+        self.change_album(Change::CreateAlbum { album: album.clone(), name: name.to_owned() })?;
+        Ok(album)
+    }
+
+    pub fn rename_album(&self, album: &str, name: &str) -> Result<()> {
+        self.change_album(Change::RenameAlbum { album: album.to_owned(), name: name.to_owned() })
+    }
+
+    /// Deletes an album of the user's for everyone who sees it. What is in it stays in the library.
+    pub fn delete_album(&self, album: &str) -> Result<()> {
+        self.change_album(Change::DeleteAlbum { album: album.to_owned() })
+    }
+
     pub fn add_to_album(&self, album: &str, keys: &[i64]) -> Result<AlbumChanged> {
         self.change_in_album(album, keys, true)
     }
@@ -111,6 +127,13 @@ impl Library {
             let undo =
                 serde_json::to_string(&undo).map_err(|error| rusqlite::Error::ToSqlConversionFailure(error.into()))?;
             Ok(AlbumChanged { count, undo })
+        })
+    }
+
+    fn change_album(&self, change: Change) -> Result<()> {
+        self.queue_in_album(|kind| match kind {
+            ServerKind::Elea => self.inner.store.enqueue(&[change]),
+            ServerKind::Immich => Err(Error::Unsupported),
         })
     }
 

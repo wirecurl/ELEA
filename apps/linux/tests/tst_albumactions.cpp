@@ -168,6 +168,59 @@ private slots:
         QCOMPARE(gone.count(), 0);
     }
 
+    void deletingAsksAndSaysWhatStays()
+    {
+        QVariantMap album = lake(true, false);
+        album[u"members"_s] = 0;
+        QMetaObject::invokeMethod(m_root.get(), "askDelete", Q_ARG(QVariant, album));
+        const QString stays = u"The album is removed for good. Its photos and videos stay in the library."_s;
+        QTRY_VERIFY(shows(u"Delete “Lake”?"_s));
+        QVERIFY(shows(stays));
+        QSignalSpy gone(m_root.get(), SIGNAL(gone(QString)));
+        QTest::keyClick(m_window.get(), Qt::Key_Escape);
+        QTRY_VERIFY(!shows(u"Delete “Lake”?"_s));
+
+        album[u"members"_s] = 2;
+        QMetaObject::invokeMethod(m_root.get(), "askDelete", Q_ARG(QVariant, album));
+        QTRY_VERIFY(shows(stays + u" The people it is shared with lose it too."_s));
+        QCOMPARE(gone.count(), 0);
+    }
+
+    void anAlbumThatWasNotDeletedIsNotGone()
+    {
+        QSignalSpy gone(m_root.get(), SIGNAL(gone(QString)));
+        QMetaObject::invokeMethod(m_root.get(), "askDelete", Q_ARG(QVariant, lake(true, false)));
+        QTRY_VERIFY(shows(u"Delete “Lake”?"_s));
+        // Nobody is signed in, so nothing is deleted.
+        click(button(u"Delete album"_s));
+        QTRY_VERIFY(!shows(u"Delete “Lake”?"_s));
+        QCOMPARE(gone.count(), 0);
+    }
+
+    void aNameIsNeverEmpty()
+    {
+        QMetaObject::invokeMethod(m_root.get(), "askNewName", Q_ARG(QVariant, lake(true, false)));
+        QTRY_VERIFY(button(u"Rename"_s)->isVisible());
+        QVERIFY(button(u"Rename"_s)->isEnabled());
+        QTRY_COMPARE(m_window->activeFocusItem()->property("selectedText").toString(), u"Lake"_s);
+        QTest::keyClick(m_window.get(), Qt::Key_Space);
+        QTRY_VERIFY(!button(u"Rename"_s)->isEnabled());
+        QTest::keyClick(m_window.get(), Qt::Key_Return);
+        QVERIFY(button(u"Rename"_s)->isVisible());
+    }
+
+    void anAlbumThatWasNotMadeIsNotOpened()
+    {
+        QSignalSpy created(m_root.get(), SIGNAL(created(QString, QString)));
+        QSignalSpy failed(m_library.get(), &PhotoLibrary::changeFailed);
+        QMetaObject::invokeMethod(m_root.get(), "askName");
+        QTRY_VERIFY(button(u"Create"_s)->isVisible());
+        QTest::keyClick(m_window.get(), Qt::Key_X);
+        click(button(u"Create"_s));
+        QTRY_COMPARE(failed.count(), 1);
+        QCOMPARE(created.count(), 0);
+    }
+
 private:
     static elea::bridge::AlbumSharing sharing(bool own, bool shareable)
     {

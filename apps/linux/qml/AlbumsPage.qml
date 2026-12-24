@@ -23,6 +23,15 @@ CollectionPage {
     AlbumActions {
         id: albumActions
         onTold: text => root.told(text, "")
+        onCreated: (id, name) => root.opened(Assets.Album, id, name)
+    }
+
+    tools: IconButton {
+        visible: Library.backend === Library.Backend.Elea
+        iconName: "plus"
+        text: qsTr("New album")
+        fill: Theme.control
+        onClicked: albumActions.askName()
     }
 
     AlbumActionsMenu {

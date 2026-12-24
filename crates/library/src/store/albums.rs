@@ -186,13 +186,27 @@ impl Store {
     pub fn albums(&self) -> Result<Vec<AlbumSummary>> {
         let connection = lock(&self.reader);
         let mut albums = albums_of_immich(&connection)?;
-        // Of the user's own ones, only the sync tells for sure whether they are still there, except for smart albums.
+        // Of the user's own ones, only the sync tells for sure whether they are still there, except for smart albums. On
+        // top comes what is queued.
         let mirrored: Vec<(String, String, bool)> = connection
             .prepare_cached(&format!(
-                "SELECT id, name, 1 FROM albums WHERE summarized_here = 1
-                 UNION ALL
-                 SELECT l.id, l.name, 0 FROM online_albums l
-                 WHERE {NOT_SYNCED} AND l.id NOT IN (SELECT id FROM albums)"
+                "WITH queued AS (
+                    SELECT id, change ->> '$.kind' AS kind, change ->> '$.album' AS album, change ->> '$.name' AS name
+                    FROM changes WHERE change ->> '$.kind' IN ('create_album', 'rename_album', 'delete_album')
+                 ), there AS (
+                    SELECT id, name, 1 AS is_mirrored FROM albums WHERE summarized_here = 1
+                    UNION ALL
+                    SELECT l.id, l.name, 0 FROM online_albums l
+                    WHERE {NOT_SYNCED} AND l.id NOT IN (SELECT id FROM albums)
+                    UNION ALL
+                    SELECT q.album, q.name, 1 FROM queued q
+                    WHERE q.kind = 'create_album' AND q.album NOT IN (SELECT id FROM albums)
+                 )
+                 SELECT t.id, IFNULL((
+                    SELECT q.name FROM queued q WHERE q.kind = 'rename_album' AND q.album = t.id
+                    ORDER BY q.id DESC LIMIT 1), t.name), t.is_mirrored
+                 FROM there t
+                 WHERE NOT EXISTS (SELECT 1 FROM queued q WHERE q.kind = 'delete_album' AND q.album = t.id)"
             ))?
             .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?
             .collect::<rusqlite::Result<_>>()?;
@@ -446,6 +460,83 @@ mod tests {
 
         home.store.clear().expect("clear");
         assert_eq!(home.store.album_order(&album).expect("order"), AlbumOrder::Oldest, "nothing of another account");
+    }
+
+    fn names(home: &Household) -> Vec<(String, u32)> {
+        home.store.albums().expect("albums").into_iter().map(|album| (album.name, album.count)).collect()
+    }
+
+    fn named(names: &[(&str, u32)]) -> Vec<(String, u32)> {
+        names.iter().map(|(name, count)| ((*name).to_owned(), *count)).collect()
+    }
+
+    #[test]
+    fn an_album_made_here_can_be_filled_renamed_and_deleted_before_the_server_has_it() {
+        let home = Household::new();
+        let (album, (id, key)) = (Uuid::now_v7().to_string(), home.add(false, home.anna));
+        let queue = |change| home.store.enqueue(&[change]).expect("enqueue");
+        queue(Change::CreateAlbum { album: album.clone(), name: "Trip".to_owned() });
+        assert_eq!(names(&home), named(&[("Trip", 0)]));
+
+        queue(Change::AddToAlbum { album: album.clone(), ids: vec![id.to_string()] });
+        queue(Change::RenameAlbum { album: album.clone(), name: "Lake".to_owned() });
+        home.sync(&json!({}));
+        assert_eq!((names(&home), shown(&home, &album)), (named(&[("Lake", 1)]), vec![key]));
+
+        queue(Change::DeleteAlbum { album });
+        assert_eq!(names(&home), []);
+    }
+
+    #[test]
+    fn an_album_made_here_becomes_the_one_of_the_server() {
+        let home = Household::new();
+        let album = Uuid::now_v7();
+        home.store
+            .enqueue(&[Change::CreateAlbum { album: album.to_string(), name: "Trip".to_owned() }])
+            .expect("enqueue");
+        home.send();
+        assert_eq!(names(&home), named(&[("Trip", 0)]), "until a refresh brings it");
+        let made = json!({ "albums": [{ "id": album, "name": "Trip", "createdAt": "2026-12-20T10:00:00Z" }] });
+        home.sync(&made);
+        assert_eq!(names(&home), named(&[("Trip", 0)]));
+        home.sync(&json!({ "tombstones": [{ "kind": "album", "id": album }] }));
+        assert_eq!(names(&home), [], "deleted elsewhere, it does not stay for having been made here");
+    }
+
+    #[test]
+    fn a_refused_album_takes_along_what_was_done_to_it() {
+        let home = Household::new();
+        let (other, _) = trip(&home);
+        let (album, (id, key)) = (Uuid::now_v7().to_string(), home.add(false, home.anna));
+        let ids = vec![id.to_string()];
+        let changes = [
+            Change::CreateAlbum { album: album.clone(), name: "Lake".to_owned() },
+            Change::AddToAlbum { album: album.clone(), ids: ids.clone() },
+            Change::AddToAlbum { album: other.clone(), ids },
+            Change::RenameAlbum { album: album.clone(), name: "Sea".to_owned() },
+        ];
+        home.store.enqueue(&changes).expect("enqueue");
+
+        home.refuse();
+        assert_eq!(names(&home), named(&[("Trip", 4)]));
+        assert_eq!(shown(&home, &album), Vec::<i64>::new());
+        assert_eq!((home.store.pending_changes().expect("pending"), shown(&home, &other).len()), (1, 4));
+        assert!(shown(&home, &other).contains(&key));
+    }
+
+    #[test]
+    fn a_refused_name_or_deletion_leaves_the_album_as_the_server_has_it() {
+        let home = Household::new();
+        let (album, _) = trip(&home);
+        for change in [
+            Change::RenameAlbum { album: album.clone(), name: "Lake".to_owned() },
+            Change::DeleteAlbum { album: album.clone() },
+        ] {
+            home.store.enqueue(&[change]).expect("enqueue");
+            assert_ne!(names(&home), named(&[("Trip", 3)]));
+            home.refuse();
+            assert_eq!(names(&home), named(&[("Trip", 3)]));
+        }
     }
 
     #[test]

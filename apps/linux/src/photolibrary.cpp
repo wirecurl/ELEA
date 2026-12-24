@@ -568,6 +568,7 @@ QVariantList PhotoLibrary::albums() const
                                       {u"about"_s, aboutAlbum(album)},
                                       {u"takesPhotos"_s, !viewer && !album.smart},
                                       {u"smart"_s, album.smart},
+                                      {u"members"_s, album.members},
                                       {u"own"_s, album.role == elea::bridge::AlbumRole::Owner},
                                       {u"viewer"_s, viewer},
                                       {u"read"_s, album.read}});
@@ -733,6 +734,24 @@ void PhotoLibrary::deletePermanently(const QList<qint64> &keys)
 void PhotoLibrary::emptyTrash()
 {
     report(m_bridge->empty_trash());
+}
+
+QString PhotoLibrary::createAlbum(const QString &name)
+{
+    const auto created = m_bridge->create_album(toRust(name.toUtf8()));
+    if (created.error != elea::bridge::ErrorKind::None)
+        emit changeFailed(toProblem(created.error), toQString(created.message));
+    return toQString(created.id);
+}
+
+void PhotoLibrary::renameAlbum(const QString &albumId, const QString &name)
+{
+    report(m_bridge->rename_album(toRust(albumId.toUtf8()), toRust(name.toUtf8())));
+}
+
+bool PhotoLibrary::deleteAlbum(const QString &albumId)
+{
+    return report(m_bridge->delete_album(toRust(albumId.toUtf8())));
 }
 
 void PhotoLibrary::addToAlbum(const QString &albumId, const QList<qint64> &keys)
