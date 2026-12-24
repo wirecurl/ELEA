@@ -24,7 +24,7 @@ CollectionPage {
     emptyText: Library.backend === Library.Backend.Elea ? qsTr("Nothing in this library was taken on this day in earlier years.")
                                                         : qsTr("Memories appear here when Immich creates them.")
 
-    tools: LibraryFilterButton { visible: Library.hasSharedLibrary }
+    tools: LibraryFilterButton { following: true }
 
     delegate: Card {
         id: memory

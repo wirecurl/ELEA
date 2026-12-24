@@ -71,6 +71,36 @@ private slots:
         QTRY_COMPARE(captions(), QStringList({u"Ada"_s, u"Unnamed"_s}));
     }
 
+    void namesTheLibraryOnlyWhileOneIsLeftOut()
+    {
+        auto *button = m_page->findChild<QQuickItem *>(u"libraryFilterButton"_s);
+        QVERIFY(button);
+        QQmlComponent component(m_engine.get());
+        component.setData("import Elea\nLibraryFilterButton {}", {});
+        const std::unique_ptr<QQuickItem> ofPhotos(qobject_cast<QQuickItem *>(component.create()));
+        QVERIFY2(ofPhotos, qPrintable(component.errorString()));
+        ofPhotos->setParentItem(m_window->contentItem());
+        m_library->setLibraryFilter(PhotoLibrary::LibraryFilter::Shared);
+        QVERIFY(!button->isVisible());
+        QVERIFY(!ofPhotos->isVisible());
+
+        // As with a shared library, which nobody has who is not signed in. The library takes back the choice then, but
+        // not before the next turn of the event loop.
+        button->setProperty("hasChoice", true);
+        ofPhotos->setProperty("hasChoice", true);
+        QVERIFY(button->isVisible());
+        QCOMPARE(button->property("tip").toString(), u"Shared Library"_s);
+        QCOMPARE(button->property("iconName").toString(), u"people"_s);
+        QCOMPARE(button->property("text").toString(), QString());
+        QVERIFY(button->property("fill").value<QColor>().alpha() > 0);
+        QCOMPARE(ofPhotos->property("text").toString(), u"Shared Library"_s);
+        m_library->setLibraryFilter(PhotoLibrary::LibraryFilter::Personal);
+        QCOMPARE(button->property("iconName").toString(), u"person"_s);
+        m_library->setLibraryFilter(PhotoLibrary::LibraryFilter::All);
+        QVERIFY(!button->isVisible());
+        QVERIFY(ofPhotos->isVisible());
+    }
+
     void showsThoseWithoutANameOnImmichOnRequest()
     {
         m_page->setProperty("onElea", false);

@@ -1128,8 +1128,10 @@ LibraryPage {
 
         LibraryFilterButton {
             id: libraryFilterButton
-            objectName: "libraryFilterButton"
+            following: root.scope !== Assets.Library
             compact: {
+                if (following)
+                    return true
                 const start = (selectRow.visible ? selectRow.x - 8 : selectRow.x + selectRow.width) - unfolded
                 return start < 16 + (periodChoice.visible ? (header.width + periodChoice.width) / 2 : pageTitle.x + pageTitle.unfolded)
             }
@@ -1137,7 +1139,7 @@ LibraryPage {
             anchors.rightMargin: selectRow.visible ? 8 : Theme.margin + root.accountSpace
             anchors.verticalCenter: parent.verticalCenter
             opacity: viewer.active ? 0 : 1
-            visible: opacity > 0 && root.libraryFiltered && Library.hasSharedLibrary
+            visible: opacity > 0 && root.libraryFiltered && offered
             Behavior on opacity { NumberAnimation { duration: Theme.fast } }
         }
 

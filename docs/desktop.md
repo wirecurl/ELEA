@@ -191,9 +191,10 @@ The store holds assets with their metadata, albums and their assets, people, mem
 
 On an Elea server the user has a personal library and may be a member of the shared library.
 
-- Timelines show both by default. With a shared library the header offers **Both Libraries**, **Personal Library**
-  and **Shared Library**, also in People, Places and Memories; the choice holds for the session. An album and a
-  person show all they hold.
+- Timelines show both by default. With a shared library the header of the photos offers **Both Libraries**, **Personal
+  Library** and **Shared Library**. The choice holds for the session, also in People, Places, Memories and the other
+  timelines, whose header has a lit icon for it only while a library is left out. An album and a person show all they
+  hold.
 - Favourites leave out the archive, as on the server. On an Immich account they hold archived photos, as Immich
   shows them.
 - Both together show a personal asset once: a view leaves it out while it shows an asset of the shared library that

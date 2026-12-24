@@ -63,7 +63,7 @@ CollectionPage {
                     root.showUnnamed = !root.showUnnamed
             }
         },
-        LibraryFilterButton { visible: Library.hasSharedLibrary }
+        LibraryFilterButton { following: true }
     ]
 
     PersonActions {

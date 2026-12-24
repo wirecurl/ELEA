@@ -30,7 +30,7 @@ CollectionPage {
         },
         LibraryFilterButton {
             anchors.verticalCenter: parent.verticalCenter
-            visible: Library.hasSharedLibrary
+            following: true
         }
     ]
 

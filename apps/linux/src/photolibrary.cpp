@@ -1223,6 +1223,9 @@ void PhotoLibrary::deliver(elea::bridge::EventKind kind, elea::bridge::ErrorKind
     using elea::bridge::EventKind;
     switch (kind) {
     case EventKind::Changed:
+        // Who left the shared library has no button any more to take the choice back.
+        if (libraryFilter() != LibraryFilter::All && !hasSharedLibrary())
+            setLibraryFilter(LibraryFilter::All);
         emit changed();
         readPeople();
         // What the notices show of the trash follows the store.

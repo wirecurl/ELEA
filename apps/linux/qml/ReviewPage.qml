@@ -325,7 +325,7 @@ LibraryPage {
         anchors.right: parent.right
         anchors.rightMargin: Theme.margin + root.accountSpace
         y: (Theme.headerHeight - height) / 2
-        visible: Library.hasSharedLibrary
+        following: true
     }
 
     Shortcut { sequences: [StandardKey.Cancel]; enabled: root.current; onActivated: root.back() }

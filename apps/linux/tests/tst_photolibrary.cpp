@@ -120,6 +120,10 @@ private slots:
         library.setLibraryFilter(PhotoLibrary::LibraryFilter::Personal);
         QCOMPARE(library.libraryFilter(), PhotoLibrary::LibraryFilter::Personal);
         QCOMPARE(changed.count(), 2);
+
+        // As after leaving the shared library: without one nothing stays left out.
+        QTRY_COMPARE(library.libraryFilter(), PhotoLibrary::LibraryFilter::All);
+        QCOMPARE(changed.count(), 3);
     }
 
     void reportsWhySigningInFailed()
