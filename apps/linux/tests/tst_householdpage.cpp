@@ -181,6 +181,27 @@ private slots:
         QCOMPARE(chosen(picker), QDate(2026, 2, 28));
     }
 
+    void takesATypedYearWhileItIsTyped()
+    {
+        auto *picker = m_root->property("picker").value<QQuickItem *>();
+        choose(picker, QDate(2024, 2, 29));
+        picker->setVisible(true);
+        QQuickItem *field = nullptr;
+        for (QQuickItem *item : picker->findChildren<QQuickItem *>()) {
+            if (item->inherits("QQuickTextInput") && item->property("text") == u"2024"_s)
+                field = item;
+        }
+        QVERIFY(field);
+        field->forceActiveFocus();
+        QVERIFY(QMetaObject::invokeMethod(field, "selectAll"));
+        for (const char key : {'2', '0', '2'}) {
+            QTest::keyClick(m_window.get(), key);
+            QCOMPARE(chosen(picker), QDate(2024, 2, 29));
+        }
+        QTest::keyClick(m_window.get(), '8');
+        QCOMPARE(chosen(picker), QDate(2028, 2, 29));
+    }
+
     void editsARule()
     {
         QObject *dialog = m_root->property("rule").value<QObject *>();

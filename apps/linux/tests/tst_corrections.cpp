@@ -162,6 +162,27 @@ private slots:
         QVERIFY(!button(u"Save"_s)->isEnabled());
     }
 
+    void takesATypedShiftWhileItIsTyped()
+    {
+        CaptureTimes *times = askTime({1, 2});
+        QTRY_VERIFY(dialog("timeDialog")->property("opened").toBool());
+        for (const char *name : {"days", "hours", "minutes"}) {
+            auto *amount = dialog("timeDialog")->findChild<QQuickItem *>(QLatin1StringView(name));
+            QVERIFY(amount);
+            const auto items = shown();
+            const auto field = std::ranges::find_if(items, [amount](const QQuickItem *item) {
+                return item->inherits("QQuickTextInput") && amount->isAncestorOf(item);
+            });
+            QVERIFY(field != items.end());
+            (*field)->forceActiveFocus();
+            QVERIFY(QMetaObject::invokeMethod(*field, "selectAll"));
+            type(u"12"_s);
+        }
+        // Without a key or a click that ends it, as a button takes no focus from the mouse.
+        QCOMPARE(times->shift(), ((12 * 24 + 12) * 60 + 12) * 60);
+        QTRY_VERIFY(button(u"Save"_s)->isEnabled());
+    }
+
     void takesATypedTime()
     {
         CaptureTimes *times = askTime({1});

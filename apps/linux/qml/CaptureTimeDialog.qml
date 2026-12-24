@@ -68,6 +68,10 @@ AppDialog {
             valueFromText: text => parseInt(text, 10)
             Accessible.name: amount.label
             onValueModified: root.shift()
+            onTyped: value => {
+                box.value = value
+                root.shift()
+            }
         }
     }
 

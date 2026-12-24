@@ -74,6 +74,11 @@ Column {
                 root.choose(value, root.month, root.day)
                 value = Qt.binding(() => root.year)
             }
+            // The years on the way to it may lack the day.
+            onTyped: year => {
+                if (year >= 1000)
+                    root.choose(year, root.month, root.day)
+            }
         }
     }
 
