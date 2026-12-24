@@ -179,6 +179,9 @@ public class Colour private constructor(
         Native.style(text)?.let { FORMAT.decodeFromString<Style>(it) }
     }
 
+    /** The style in it for other photos; null without one. */
+    public val pattern: Pattern? get() = style?.let { Pattern(checkNotNull(Native.foundStyle(text)), it.isExact) }
+
     /** What is drawn of it without the style. */
     public val own: String by lazy { Native.own(text) }
 
@@ -187,6 +190,30 @@ public class Colour private constructor(
         style: Fitting,
         strength: Double = 100.0,
     ): Colour = Colour(Native.withStyle(text, style.text, strength))
+
+    /**
+     * With the style that [pattern] is in the place of its own: unchanged if it is [exact][Pattern.isExact], else fitted
+     * by the [thumbnail] to what is [shown] of the photo. Null without what that takes, the thumbnail and the [table]
+     * that [Pattern.tableFor] names. Takes a while.
+     */
+    public fun with(
+        pattern: Pattern,
+        shown: Shown? = null,
+        thumbnail: Pixels? = null,
+        table: LookTable? = null,
+    ): Colour? =
+        Native
+            .withStyleOfAnother(
+                text,
+                pattern.text,
+                shown?.geometry,
+                shown?.width ?: 0,
+                shown?.height ?: 0,
+                thumbnail?.bytes,
+                thumbnail?.width ?: 0,
+                thumbnail?.height ?: 0,
+                table?.number ?: 0,
+            )?.let(::Colour)
 
     public fun withoutStyle(): Colour = Colour(Native.withStyle(text, null, 0.0))
 

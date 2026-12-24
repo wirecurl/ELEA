@@ -43,10 +43,11 @@ class LooksTest {
         own: String = "{}",
         turns: Int = 0,
         of: Subject = subject,
-    ): Sitting {
+    ): Sitting = Sitting(of, own, edit(turns), 400, 300, side = 8)
+
+    private fun edit(turns: Int = 0): String {
         val crop = """{"left":0.0,"top":0.0,"width":1.0,"height":1.0}"""
-        val edit = """{"mirrored":false,"quarterTurns":$turns,"straighten":0.0,"crop":$crop}"""
-        return Sitting(of, own, edit, 400, 300, side = 8)
+        return """{"mirrored":false,"quarterTurns":$turns,"straighten":0.0,"crop":$crop}"""
     }
 
     /** Exchanges red and blue. */
@@ -127,6 +128,63 @@ class LooksTest {
         swap().use { assertNull("the table of another", Development.of(other, Space.SRGB, null, it)) }
         assertNull(LookTable.neededBy("""{"look": {"name": "dusk", "strength": 100.0}}"""))
         assertNull(LookTable.of(SHA, "no table".toByteArray()))
+    }
+
+    /** The [offer] as somebody chose it on a bright photo. */
+    private fun chosen(
+        offer: String,
+        table: LookTable? = null,
+    ): Colour =
+        Subject(grey(40, 30, 210), grey(16, 12, 210)).use { bright ->
+            sitting(of = bright).use { Colour.PLAIN.with(checkNotNull(it.fitting(offers, offer, table)), 60.0) }
+        }
+
+    @Test
+    fun `a look of one photo is fitted to another as if it was chosen there`() {
+        val own = Colour.PLAIN.with(Setting.TINT, 7.0)
+        val shown = Shown(edit(turns = 1), 400, 300)
+        val thumbnail = grey(16, 12, 40)
+        assertNull(own.pattern)
+        for (offer in listOf("auto", "look:clear", "1")) {
+            val there =
+                sitting(own.own, turns = 1).use { own.with(checkNotNull(it.fitting(offers, offer, null)), 60.0) }
+            val pattern = checkNotNull(chosen(offer).pattern)
+            assertFalse(pattern.isExact)
+            assertNull(pattern.tableFor(own))
+            assertEquals(offer, there, own.with(pattern, shown, thumbnail))
+            assertEquals("in the place of another", there, there.with(pattern, shown, thumbnail))
+            assertNull("by nothing", own.with(pattern, shown))
+        }
+        val auto = checkNotNull(chosen("auto").pattern)
+        assertNotEquals(chosen("auto").adjustments, Colour.PLAIN.with(auto, shown, thumbnail)?.adjustments)
+    }
+
+    @Test
+    fun `an exact look is laid on another photo as it is`() {
+        val own = Colour.PLAIN.with(Setting.TINT, 7.0)
+        val pattern = checkNotNull(chosen("1").withExactStyle().pattern)
+        assertTrue(pattern.isExact)
+        val laid = checkNotNull(own.with(pattern))
+        assertEquals("60 % of it", 18.0, laid[Setting.TEMPERATURE], 1e-9)
+        assertEquals(own, laid.withoutStyle())
+        swap().use { table ->
+            val imported = checkNotNull(chosen("2", table).withExactStyle().pattern)
+            assertNull(imported.tableFor(own))
+            assertEquals(SHA, own.with(imported)?.let { LookTable.neededBy(it.adjustments) })
+        }
+    }
+
+    @Test
+    fun `an imported look needs its table to be fitted to another photo`() {
+        val shown = Shown(edit(), 400, 300)
+        swap().use { table ->
+            val pattern = checkNotNull(chosen("2", table).pattern)
+            assertEquals(SHA, pattern.tableFor(Colour.PLAIN))
+            assertNull(Colour.PLAIN.with(pattern, shown, grey(16, 12, 40)))
+            val there =
+                sitting().use { Colour.PLAIN.with(checkNotNull(it.fitting(offers, "2", table)), 60.0) }
+            assertEquals(there, Colour.PLAIN.with(pattern, shown, grey(16, 12, 40), table))
+        }
     }
 
     @Test

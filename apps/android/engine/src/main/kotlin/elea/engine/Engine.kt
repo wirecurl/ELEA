@@ -295,6 +295,28 @@ internal object Native {
     ): String?
 
     @JvmStatic
+    external fun foundStyle(colour: String): String?
+
+    @JvmStatic
+    external fun tableForStyle(
+        colour: String,
+        style: String,
+    ): String?
+
+    @JvmStatic
+    external fun withStyleOfAnother(
+        colour: String,
+        style: String,
+        geometry: String?,
+        width: Int,
+        height: Int,
+        thumbnail: ByteArray?,
+        thumbnailWidth: Int,
+        thumbnailHeight: Int,
+        table: Long,
+    ): String?
+
+    @JvmStatic
     external fun subject(
         photo: ByteArray,
         width: Int,

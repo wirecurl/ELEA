@@ -40,6 +40,21 @@ fn image(env: &mut Env, pixels: &JByteArray, width: jint, height: jint) -> Resul
     Ok(Image { width, height, pixels: rows.read(env, pixels)? })
 }
 
+fn style_from(env: &Env, style: &JString) -> Result<EditStyle, Error> {
+    serde_json::from_str(&text(env, style)?).map_err(|_| Error::Look)
+}
+
+/// What of a photo with this light and colour, whose edit is `geometry` of a file of this size, a style is laid on.
+/// Without one, for what does not depend on it, `geometry` is null.
+fn ground(env: &Env, colour: &JString, geometry: &JString, width: jint, height: jint) -> Result<Ground, Error> {
+    let own = read(&text(env, colour)?).own();
+    if geometry.is_null() {
+        return Ok(Ground::new(own, PhotoEdit::none(), (1, 1)));
+    }
+    let geometry = serde_json::from_str(&text(env, geometry)?).map_err(|_| Error::Edit)?;
+    Ok(Ground::new(own, geometry, Rows::new(0..height, width, height)?.full))
+}
+
 fn described(offer: &Offer) -> Value {
     match offer {
         Offer::Correction => json!({ "id": offer.id() }),
@@ -127,6 +142,58 @@ exported! { "elea.engine.Native"
             colour.laid(style, strength)
         };
         Ok(env.new_string(written(&colour))?)
+    }
+
+    /// The style in light and colour as [`fitting`] gives one, to lay it on other photos; null without one.
+    fn found_style<'local>(env, colour: JString<'local>) -> JString<'local> {
+        match read(&text(env, &colour)?).found_style() {
+            Some(style) => Ok(env.new_string(json!(style).to_string())?),
+            None => Ok(JString::null()),
+        }
+    }
+
+    /// The SHA-256 of the table that `style` needs to be fitted to a photo with this light and colour; null for none.
+    fn table_for_style<'local>(env, colour: JString<'local>, style: JString<'local>) -> JString<'local> {
+        let (ground, style) = (ground(env, &colour, &JString::null(), 0, 0)?, style_from(env, &style)?);
+        match ground.table_for(&style.adjustments) {
+            Some(name) if !style.exact => Ok(env.new_string(name)?),
+            _ => Ok(JString::null()),
+        }
+    }
+
+    /// Light and colour with the `style` of another photo in the place of their own: as it is when it is exact, else
+    /// fitted by the thumbnail to what `geometry` shows of the photo, whose file has this `width` and `height`. Null
+    /// when the thumbnail or the `table` it needs is missing.
+    fn with_style_of_another<'local>(
+        env,
+        colour: JString<'local>,
+        style: JString<'local>,
+        geometry: JString<'local>,
+        width: jint,
+        height: jint,
+        thumbnail: JByteArray<'local>,
+        thumbnail_width: jint,
+        thumbnail_height: jint,
+        table: jlong,
+    ) -> JString<'local> {
+        let style = style_from(env, &style)?;
+        let ground = ground(env, &colour, &geometry, width, height)?;
+        let thumbnail = if thumbnail.is_null() {
+            None
+        } else {
+            Some(image(env, &thumbnail, thumbnail_width, thumbnail_height)?)
+        };
+        let table = match ground.table_for(&style.adjustments) {
+            Some(name) if !style.exact => match table_named(name, table) {
+                Ok(table) => Some(table),
+                Err(_) => return Ok(JString::null()),
+            },
+            _ => None,
+        };
+        match ground.laid(style, thumbnail.as_ref(), table.as_ref()) {
+            Some(style) => Ok(env.new_string(written(&read(&text(env, &colour)?).with_style(Some(style))))?),
+            None => Ok(JString::null()),
+        }
     }
 
     fn with_strength<'local>(env, colour: JString<'local>, strength: jdouble) -> JString<'local> {

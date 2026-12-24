@@ -88,6 +88,24 @@ public data class Style(
     val isMixable: Boolean,
 )
 
+/** A style to lay on other photos, on each in the place of the one it has. */
+public class Pattern internal constructor(
+    /** In the JSON of the server, as it is on the photo it was chosen on. */
+    public val text: String,
+    /** Whether it is laid on every photo as it is instead of fitted to it. */
+    public val isExact: Boolean,
+) {
+    /** The SHA-256 of the table it takes to lay it on a photo with this [colour]; null when it takes none. */
+    public fun tableFor(colour: Colour): String? = Native.tableForStyle(colour.text, text)
+}
+
+/** What an edit shows of a photo: its [geometry] in the JSON of the server, and the [width] and [height] of the file. */
+public class Shown(
+    internal val geometry: String,
+    internal val width: Int,
+    internal val height: Int,
+)
+
 /** All of an [Offer], made for one photo. */
 @JvmInline
 public value class Fitting internal constructor(
