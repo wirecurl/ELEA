@@ -85,7 +85,7 @@ internal enum class Field(
     PHOTO_TURN("photo_turn"),
     PHOTO_RESET("photo_reset"),
 
-    /** A style on photos. */
+    /** A style on photos, or the light and colour of another. */
     PHOTO_STYLE("photo_style"),
 
     /** Whether the edit still holds whose command has the change's name as its id. */

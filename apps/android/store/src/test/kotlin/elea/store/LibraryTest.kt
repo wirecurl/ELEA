@@ -3,6 +3,7 @@ package elea.store
 import androidx.sqlite.execSQL
 import elea.core.ApiClient
 import elea.core.ApiException
+import elea.core.PhotoEdit
 import elea.media.CAMERA_FOLDER
 import elea.media.Clock
 import elea.media.FakePhone
@@ -662,6 +663,37 @@ class LibraryTest {
                     ?.colour,
             )
         }
+
+    @Test
+    fun `copied light and colour are pasted, and are gone for who signs in next`() {
+        test { library ->
+            val keys = longArrayOf(library.with(asset(1)))
+            val colour = """{"adjustments":{"contrast":20.0}}"""
+            assertFalse("it has none", library.copyColour(keys))
+            assertNull("nothing was copied", library.pasteColour(keys))
+            assertEquals(null to 0, library.copiedColour.value to library.status.value.waiting)
+
+            library.edit(EditChange.Set(PhotoEdit.NONE, colour), keys)
+            assertTrue(library.copyColour(keys))
+            library.edit(EditChange.Reset, keys)
+            assertFalse(library.copyColour(keys))
+            assertEquals("the last copy stays", colour, library.copiedColour.value)
+
+            val undo = checkNotNull(library.pasteColour(keys)?.undo)
+            assertEquals(
+                colour,
+                library
+                    .asset(keys.single())
+                    .first()
+                    ?.edit
+                    ?.colour,
+            )
+            assertEquals("nothing left to change", null, checkNotNull(library.pasteColour(keys)).undo)
+            library.undo(undo)
+            assertNull(library.asset(keys.single()).first()?.edit)
+        }
+        test(id(9)) { assertNull(it.copiedColour.value) }
+    }
 
     @Test
     fun `a search asks the server and passes on why it does not search`() =

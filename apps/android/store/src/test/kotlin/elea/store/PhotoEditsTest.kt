@@ -687,6 +687,77 @@ class PhotoEditsTest {
         assertEquals(setOf("type", "assetIds", "adjustments", "strength", "exact", "name", "mode"), sent.keys)
     }
 
+    /** Light and colour with the style in them, as they are copied from a photo. */
+    private val copied = """{"adjustments":{"contrast":10.0},"style":${look(""","sparkle":1""")}}"""
+
+    private fun paste(vararg numbers: Int) = changes.enqueue(EditChange.Paste(copied), keys(*numbers))
+
+    @Test
+    fun `light and colour of another photo replace those of many, and nothing else of them`() {
+        val lit = settings(crop = """{"left":0.0,"top":0.0,"width":0.5,"height":1.0}""", more = light)
+        val later = settings(quarterTurns = 1, more = ""","sparkle":{"size":3}$light""")
+        sync(
+            page(
+                assets =
+                    listOf(
+                        photo(1, 200 to 300, edit(rendering = 0x900, settings = lit)),
+                        photo(2, 300 to 400, edit(rendering = 0x901, settings = later)),
+                        photo(4, trashedAt = "2024-06-01T00:00:00Z"),
+                    ) + (10..<1210).map { photo(it) },
+            ),
+        )
+        assertEquals("not the video and the trash", 2, paste(1, 2, 3, 4)?.count)
+        assertEquals(half to copied, asset(1).edit?.let { it.settings to it.colour })
+        val kept = checkNotNull(asset(2).edit)
+        assertEquals(PhotoEdit(quarterTurns = 1) to copied, kept.settings to kept.colour)
+        assertFalse("what a later app set stays", kept.isKnown)
+        assertEquals(
+            json(
+                """
+                {"type":"adjustPhotos","assetIds":["${id(1)}","${id(2)}"],"adjustments":{"contrast":10.0},
+                 "style":${look(""","sparkle":1""")},"strength":100.0,"mode":"replace"}
+                """,
+            ),
+            json(command()),
+        )
+        assertEquals("they have it already", null, paste(1, 2))
+        sent()
+
+        assertEquals(1200, paste(*(10..<1210).toList().toIntArray())?.count)
+        assertEquals("nothing has to be fitted", listOf(1000, 200), List(2) { sent().assetIds.size })
+    }
+
+    @Test
+    fun `pasted light and colour can be taken back, and go without the photos the server refuses`() {
+        sync(page(assets = listOf(photo(2))))
+        val before = asset(1)
+        val undo = checkNotNull(paste(1, 2))
+        val first = next()
+        val told = changes.refused(first, "assets_not_found", listOf(id(2)))
+        assertEquals("assets_not_found" to LeftOut(null, 1), told?.let { it.code to it.leftOut })
+        assertEquals(first.commandId to listOf(id(1)), next().let { it.commandId to it.assetIds })
+        assertEquals(copied, asset(1).edit?.colour)
+        changes.enqueue(undo)
+        assertEquals(before, asset(1))
+        assertNull(asset(2).edit)
+    }
+
+    @Test
+    fun `light and colour are copied from exactly one photo that has any`() {
+        sync(
+            page(assets = listOf(photo(2, 300 to 400, edit(rendering = 0x900, settings = settings(quarterTurns = 1))))),
+        )
+
+        fun copyOf(vararg numbers: Int) = database.look { readColour(it, keys(*numbers)) }
+        paste(1)
+        assertEquals("what waits for the server counts", copied, copyOf(1))
+        assertEquals("next to a video", copied, copyOf(1, 3))
+        assertNull("of several nobody knows which", copyOf(1, 2))
+        assertNull("only turned", copyOf(2))
+        assertNull("only a video", copyOf(3))
+        assertNull(copyOf())
+    }
+
     @Test
     fun `faces are where the picture drawn here has them`() {
         sync(page(faces = listOf(face(30, asset = 1, size = 0.2), face(31, asset = 1, size = 0.0))))

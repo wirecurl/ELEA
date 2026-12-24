@@ -40,6 +40,11 @@ public sealed class EditChange {
         val quarters: Int,
     ) : EditChange()
 
+    /** Gives photos the light and colour of another in place of their own, which is as [AssetEdit.colour]. */
+    internal data class Paste(
+        val colour: String,
+    ) : EditChange()
+
     /** Shows photos as their files are again. */
     public data object Reset : EditChange()
 }
@@ -524,6 +529,7 @@ internal fun enqueue(
             quarterTurns = (change as? EditChange.Turn)?.quarters?.mod(4),
             edits = photos.map { it.asset to it.after },
             steps = (change as? EditChange.Set)?.steps,
+            style = (change as? EditChange.Paste)?.let { replacing(it.colour) },
         )
     }
 }
@@ -619,6 +625,23 @@ private fun asked(style: JsonObject): String =
         put("mode", "style")
     }.toString()
 
+/** What `adjustPhotos` needs beside the photos to give them this [colour] of another. */
+private fun replacing(colour: String): String =
+    buildJsonObject {
+        Json.parseToJsonElement(colour).jsonObject.forEach { (field, value) -> put(field, value) }
+        put("strength", 100.0)
+        put("mode", "replace")
+    }.toString()
+
+/** The light and colour of the one photo among those with these [keys]; null when it has none of its own. */
+internal fun readColour(
+    connection: SQLiteConnection,
+    keys: LongArray,
+): String? {
+    val (_, id) = photosAmong(connection, keys).singleOrNull() ?: return null
+    return readEditing(connection, id)?.wanted?.takeIf { it.isAdjusted }?.colour
+}
+
 /** The keys and ids of those that are no videos and not in the trash. */
 private fun photosAmong(
     connection: SQLiteConnection,
@@ -642,6 +665,10 @@ private fun EditChange.of(before: EditSettings?): EditSettings? =
             before.orNone().let { it.with(it.edit.turnedBy(quarters)) }
         }
 
+        is EditChange.Paste -> {
+            before.orNone().with(colour)
+        }
+
         EditChange.Reset -> {
             null
         }
@@ -650,6 +677,8 @@ private fun EditChange.of(before: EditSettings?): EditSettings? =
 private fun EditChange.field(photos: List<EditUndo.Replaced>) =
     when {
         this is EditChange.Turn -> Field.PHOTO_TURN
+
+        this is EditChange.Paste -> Field.PHOTO_STYLE
 
         // Only an edit can tell its steps, also one that ends at the file as it is.
         this is EditChange.Set && steps != null -> Field.PHOTO_EDIT

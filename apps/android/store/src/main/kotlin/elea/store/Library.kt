@@ -137,6 +137,14 @@ public class Library private constructor(
     /** Changes that were undone, each told once, to whoever listens then. */
     public val refused: Flow<RefusedChange> = refusals.receiveAsFlow()
 
+    private val mutableCopied = MutableStateFlow<String?>(null)
+
+    /**
+     * Light and colour copied from a photo, as [AssetEdit.colour]. They are gone with this library when the user signs
+     * out, as somebody else may sign in next.
+     */
+    public val copiedColour: StateFlow<String?> = mutableCopied.asStateFlow()
+
     /** What is on this phone, whether the server has it or not. */
     public val phone: Phone = Phone(database, revision, { revision.update { it + 1 } })
 
@@ -931,6 +939,31 @@ public class Library private constructor(
             undo != null
         }
         return undo
+    }
+
+    /**
+     * Copies the light and colour of the one photo among the assets with these [keys]. Says whether it has any of its own;
+     * otherwise what was copied before stays.
+     */
+    public suspend fun copyColour(keys: LongArray): Boolean {
+        val colour = withContext(Dispatchers.IO) { database.look { readColour(it, keys) } } ?: return false
+        mutableCopied.value = colour
+        return true
+    }
+
+    /**
+     * Gives the photos with these [keys] the light and colour copied last in place of their own, as [change] does assets.
+     * Null without any or when it was not possible, about which [refused] tells.
+     */
+    public suspend fun pasteColour(keys: LongArray): Restyling.Done? {
+        val change = EditChange.Paste(copiedColour.value ?: return null)
+        var undo: EditUndo? = null
+        val isDone =
+            enqueue {
+                undo = changes.enqueue(change, keys)
+                undo != null
+            }
+        return if (isDone) Restyling.Done(undo) else null
     }
 
     /** Which of the photos with these [keys] a style can be laid on. */
