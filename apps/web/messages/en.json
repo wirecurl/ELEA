@@ -1577,7 +1577,7 @@
   "alerts_silent_device": "Nothing heard from {name} since {date}",
   "alerts_silent_device_hint": "It used to back up regularly. Open Elea on it to see whether its photos are safe.",
   "trash_notice_filter": "Showing only what one notification is about.",
-  "trash_notice_show_all": "Show whole trash",
+  "trash_notice_show_all": "Show all",
   "trash_notice_empty_title": "None of these are in the trash any more",
   "trash_notice_empty_description": "They were restored or deleted permanently.",
   "notice_settings_title": "Notifications",

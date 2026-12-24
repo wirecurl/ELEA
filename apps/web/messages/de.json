@@ -1586,7 +1586,7 @@
   "alerts_silent_device": "{name} hat sich seit {date} nicht gemeldet",
   "alerts_silent_device_hint": "Das Gerät hat regelmäßig gesichert. Öffne Elea darauf und sieh nach, ob seine Fotos sicher sind.",
   "trash_notice_filter": "Hier siehst du nur, worum es in einer Benachrichtigung geht.",
-  "trash_notice_show_all": "Ganzen Papierkorb zeigen",
+  "trash_notice_show_all": "Alles zeigen",
   "trash_notice_empty_title": "Nichts davon liegt noch im Papierkorb",
   "trash_notice_empty_description": "Es wurde wiederhergestellt oder endgültig gelöscht.",
   "notice_settings_title": "Benachrichtigungen",
