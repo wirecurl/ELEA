@@ -4,6 +4,8 @@ use elea_protocol::{Adjustments, CropArea, EditStyle, PhotoEdit};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
+use crate::colour::Colour;
+
 /// How far two numbers of one edit may be apart: far below a pixel, far above what adding them up another way does.
 const SAME: f64 = 1e-9;
 
@@ -96,6 +98,12 @@ impl Settings {
             fields.insert("adjustments".to_owned(), adjustments);
         }
         Self::with_style(Value::Object(fields), Some(style))
+    }
+
+    /// This edit, or none, with `style` in the place of the one it has. `None` when the photo shows as its file then.
+    #[must_use]
+    pub fn styled(this: Option<&Self>, style: EditStyle) -> Option<Self> {
+        Colour::of(this).with_style(Some(style)).settings(this, &Self::geometry_of(this))
     }
 
     /// Whether it does something this version does not know, beyond light and colour.

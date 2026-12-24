@@ -10,9 +10,10 @@ use elea_protocol::{
 };
 use serde_json::{Value, json};
 
+use crate::colour::Colour;
 use crate::draft::Size;
 use crate::editor::whole;
-use crate::{Darkroom, Development, Editor, Image, SizeMismatch};
+use crate::{Darkroom, Development, Editor, Image, Settings, SizeMismatch};
 
 /// Something that can be laid on a photo.
 #[derive(Debug, Clone, PartialEq)]
@@ -173,6 +174,36 @@ fn preset(value: &Value) -> Option<Preset> {
     Some(Preset { id, name, group, adjustments, notes })
 }
 
+impl Ground {
+    /// Of a photo of `size` pixels as displayed that shows `edit`.
+    #[must_use]
+    pub fn of(edit: Option<&Settings>, (width, height): (u32, u32)) -> Self {
+        let size = Size { width: f64::from(width), height: f64::from(height) };
+        Self { own: Colour::of(edit).own(), geometry: Settings::geometry_of(edit), size }
+    }
+
+    /// Light and colour of the photo without a style.
+    #[must_use]
+    pub fn own(&self) -> &Adjustments {
+        &self.own
+    }
+
+    /// The SHA-256 of the imported look whose table is needed to fit `style`. The correction judges the photo as it is
+    /// with its own look.
+    #[must_use]
+    pub fn table_for<'a>(&'a self, style: &'a Adjustments) -> Option<&'a str> {
+        let look = if style.is_neutral() { &self.own.look } else { &style.look };
+        look.as_ref()?.lut.as_deref()
+    }
+
+    /// Light and colour of the photo with all of `style`, for what the edit shows of its thumbnail. `None` when the
+    /// table is not that of the look.
+    #[must_use]
+    pub fn fitted(&self, thumbnail: &Image, style: &Adjustments, table: Option<&Arc<Cube>>) -> Option<Adjustments> {
+        with_style(&judged(thumbnail, self), &self.own, style, table).ok()
+    }
+}
+
 impl Sitting {
     /// A photo with its thumbnail or why there is none, for tiles of `side` pixels. `room` is that of the photo.
     #[must_use]
@@ -186,9 +217,7 @@ impl Sitting {
     pub fn fitting(&self, offer: &Offer, table: impl FnOnce(&str) -> Result<Arc<Cube>, FittingProblem>) -> Fitting {
         let (own, style) = (&self.ground.own, offer.adjustments().into_owned());
         let name = offer.name().map(str::to_owned);
-        // The correction judges the photo as it is with its own look.
-        let look = if style.is_neutral() { &own.look } else { &style.look };
-        let table = match look.as_ref().and_then(|look| look.lut.as_ref()).map(|sha256| table(sha256)) {
+        let table = match self.ground.table_for(&style).map(table) {
             Some(Err(problem)) => return Fitting { style: None, problem: Some(problem) },
             Some(Ok(table)) => Some(table),
             None => None,
@@ -379,6 +408,42 @@ mod tests {
         ground.geometry.quarter_turns = 1;
         ground.geometry.crop = CropArea { left: 0.5, ..ground.geometry.crop };
         assert_eq!(format!("{:?}", judged(&thumbnail, &ground)), format!("{only_red:?}"));
+    }
+
+    #[test]
+    fn a_style_is_fitted_without_an_editor_as_with_one_and_keeps_turn_crop_and_own_light() {
+        let pixels = (0..48_u8).flat_map(|y| (0..64_u8).flat_map(move |x| [x * 2 + 20, y * 3 + 10, x + y, 255]));
+        let thumbnail = Image { width: 64, height: 48, pixels: pixels.collect() };
+        let before = Settings::of(json!({
+            "mirrored": true, "quarterTurns": 1, "straighten": 2.5,
+            "crop": { "left": 0.1, "top": 0.2, "width": 0.5, "height": 0.6 },
+            "adjustments": { "exposure": 0.4, "haze": 3 },
+        }));
+        let size = (4000, 3000);
+        let (ground, editor) = (Ground::of(before.as_ref(), size), Editor::new(size, before.clone(), false));
+        assert_eq!(ground.own(), &editor.ground().own);
+        let room = Darkroom::new(thumbnail.clone());
+        let sitting = Sitting::new(&editor.ground(), Ok(&thumbnail), &room, 8);
+        for offer in [Offer::Correction, Offer::Look(built_in_look_keys()[0].clone())] {
+            let there = sitting.fitting(&offer, |_| Err(FittingProblem::Failed)).style.expect("a style");
+            let fitted = ground.fitted(&thumbnail, &there.adjustments, None).expect("fitted");
+            assert_eq!(fitted, there.fitted, "{offer:?}");
+            let after = Settings::styled(before.as_ref(), EditStyle { strength: 50.0, ..there.clone() });
+            let after = after.expect("an edit");
+            let (now, then) = (json!(after), json!(before));
+            for kept in ["mirrored", "quarterTurns", "straighten", "crop"] {
+                assert_eq!(now[kept], then[kept], "{kept}");
+            }
+            assert_eq!(now["adjustments"]["haze"], 3, "of a later version");
+            assert_eq!(after.adjustments(), there.own.towards(&there.fitted, 50.0));
+            // Another style takes its place and is laid on the same light.
+            assert_eq!(Ground::of(Some(&after), size).own(), ground.own());
+        }
+        assert_eq!(ground.fitted(&thumbnail, &table("Swap"), None), None);
+        assert_eq!(ground.table_for(&table("Swap")), Some(SWAP));
+        assert_eq!(ground.table_for(&Adjustments::default()), None);
+        let with_look = Ground { own: table("Swap"), ..ground };
+        assert_eq!(with_look.table_for(&Adjustments::default()), Some(SWAP));
     }
 
     #[test]
