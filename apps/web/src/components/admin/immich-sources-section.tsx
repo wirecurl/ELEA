@@ -6,11 +6,12 @@ import { toast } from 'sonner'
 import { ImmichSourceDialog } from '@/components/admin/immich-source-dialog'
 import { ConfirmDialog } from '@/components/confirm-dialog'
 import { EntryContextMenu, EntryMenu } from '@/components/entry-menus'
+import { IconButton } from '@/components/icon-button'
 import { LoadError } from '@/components/load-error'
 import { Section } from '@/components/section'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { Empty, EmptyHeader, EmptyTitle } from '@/components/ui/empty'
+import { Empty, EmptyContent, EmptyHeader, EmptyTitle } from '@/components/ui/empty'
 import { Item, ItemActions, ItemContent, ItemDescription, ItemGroup, ItemMedia, ItemTitle } from '@/components/ui/item'
 import { Progress } from '@/components/ui/progress'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -107,10 +108,13 @@ export function ImmichSourcesSection() {
       title={m.immich_title()}
       description={m.immich_description()}
       action={
-        <Button onClick={() => openDialog(undefined)} disabled={!sources.isSuccess || !users.isSuccess}>
-          <PlusIcon data-icon="inline-start" />
-          {m.immich_add()}
-        </Button>
+        <IconButton
+          label={m.immich_add()}
+          disabled={!sources.isSuccess || !users.isSuccess}
+          onClick={() => openDialog(undefined)}
+        >
+          <PlusIcon />
+        </IconButton>
       }
     >
       {sources.isPending ? (
@@ -122,6 +126,11 @@ export function ImmichSourcesSection() {
           <EmptyHeader>
             <EmptyTitle className="text-sm font-normal text-muted-foreground">{m.immich_empty()}</EmptyTitle>
           </EmptyHeader>
+          <EmptyContent>
+            <Button disabled={!users.isSuccess} onClick={() => openDialog(undefined)}>
+              {m.immich_add()}
+            </Button>
+          </EmptyContent>
         </Empty>
       ) : (
         <ItemGroup>

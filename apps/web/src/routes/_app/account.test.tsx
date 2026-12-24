@@ -501,7 +501,7 @@ describe('passkeys', () => {
       },
     })
 
-    await user.click(await screen.findByRole('button', { name: m.passkeys_add() }))
+    await user.click(await screen.findByText(m.passkeys_add()))
     const dialog = await screen.findByRole('dialog')
     expect(within(dialog).getByText(m.confirm_title())).toBeTruthy()
     expect(within(dialog).queryByRole('button', { name: m.confirm_with_passkey() })).toBeNull()
@@ -532,7 +532,7 @@ describe('passkeys', () => {
       'POST /api/me/confirmation': () => apiError(403, 'wrong_password'),
     })
 
-    await user.click(await screen.findByRole('button', { name: m.passkeys_add() }))
+    await user.click(await screen.findByText(m.passkeys_add()))
     const dialog = await screen.findByRole('dialog')
     await user.click(within(dialog).getByRole('button', { name: m.confirm_submit() }))
     expect(within(dialog).getByText(m.sign_in_password_missing())).toBeTruthy()
@@ -625,11 +625,9 @@ describe('passkeys', () => {
     fakeWebAuthn()
     const { calls, user } = await openPasskeys([], { 'POST /api/me/passkeys/registration': registration })
 
-    await user.click(await screen.findByRole('button', { name: m.passkeys_add() }))
+    await user.click(await screen.findByText(m.passkeys_add()))
 
-    await waitFor(() =>
-      expect(screen.getByRole('button', { name: m.passkeys_add() }).hasAttribute('disabled')).toBe(false),
-    )
+    await waitFor(() => expect(screen.getByText(m.passkeys_add()).hasAttribute('disabled')).toBe(false))
     expect(calls.some((call) => call.method === 'POST' && call.path === '/api/me/passkeys')).toBe(false)
     expect(screen.queryByRole('dialog')).toBeNull()
     expect(screen.getByText(m.passkeys_empty_title())).toBeTruthy()
@@ -653,7 +651,7 @@ describe('passkeys', () => {
       'POST /api/me/passkeys': () => apiError(400, 'passkey_rejected'),
     })
 
-    await user.click(await screen.findByRole('button', { name: m.passkeys_add() }))
+    await user.click(await screen.findByText(m.passkeys_add()))
 
     expect(await screen.findByText(m.error_passkey_rejected())).toBeTruthy()
   })
@@ -676,6 +674,12 @@ describe('passkeys', () => {
     expect(await screen.findByText(m.passkeys_unsupported())).toBeTruthy()
     expect(screen.getByRole('button', { name: m.passkeys_add() }).hasAttribute('disabled')).toBe(true)
     expect(await screen.findByText(fingerprint.name)).toBeTruthy()
+  })
+
+  it('cannot be added to an empty list in a browser without them', async () => {
+    await openPasskeys([])
+
+    expect((await screen.findByText(m.passkeys_add())).hasAttribute('disabled')).toBe(true)
   })
 
   it('are renamed', async () => {

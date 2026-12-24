@@ -258,7 +258,7 @@ describe('invitations', () => {
       },
     })
 
-    await rendered.user.click(screen.getByRole('button', { name: m.invitations_create() }))
+    await rendered.user.click(screen.getByText(m.invitations_create()))
     const dialog = await screen.findByRole('dialog')
     expect(shownExpiry(dialog)).toBe(m.invitation_new_expiry_week())
     await rendered.user.click(within(dialog).getByRole('button', { name: m.invitation_new_submit() }))
@@ -286,7 +286,7 @@ describe('invitations', () => {
   it('creates an administrator invitation for 30 days', async () => {
     const rendered = await openUsers({ 'POST /api/admin/invitations': () => json(201, created) })
 
-    await rendered.user.click(screen.getByRole('button', { name: m.invitations_create() }))
+    await rendered.user.click(screen.getByText(m.invitations_create()))
     const dialog = await screen.findByRole('dialog')
     await rendered.user.click(within(dialog).getByRole('radio', { name: m.invitations_admin() }))
     await rendered.user.click(within(dialog).getByRole('combobox', { name: m.invitation_new_expiry() }))
@@ -301,7 +301,7 @@ describe('invitations', () => {
   it('explains a server without a public address', async () => {
     const rendered = await openUsers({ 'POST /api/admin/invitations': () => apiError(409, 'public_url_missing') })
 
-    await rendered.user.click(screen.getByRole('button', { name: m.invitations_create() }))
+    await rendered.user.click(screen.getByText(m.invitations_create()))
     const dialog = await screen.findByRole('dialog')
     await rendered.user.click(within(dialog).getByRole('button', { name: m.invitation_new_submit() }))
 
@@ -313,7 +313,7 @@ describe('invitations', () => {
     const rendered = await openUsers({ 'POST /api/admin/invitations': () => json(201, created) })
     vi.spyOn(navigator.clipboard, 'writeText').mockRejectedValue(new DOMException('denied', 'NotAllowedError'))
 
-    await rendered.user.click(screen.getByRole('button', { name: m.invitations_create() }))
+    await rendered.user.click(screen.getByText(m.invitations_create()))
     const dialog = await screen.findByRole('dialog')
     await rendered.user.click(within(dialog).getByRole('button', { name: m.invitation_new_submit() }))
     await rendered.user.click(await within(dialog).findByRole('button', { name: m.ui_copy() }))

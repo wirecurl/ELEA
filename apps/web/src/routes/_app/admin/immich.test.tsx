@@ -120,10 +120,12 @@ describe('Immich sources', () => {
     expect(within(bens).queryByText(m.immich_last_error())).toBeNull()
   })
 
-  it('says when no account is imported', async () => {
-    await openImmich({ 'GET /api/admin/immich-sources': () => json(200, []) })
+  it('says when no account is imported and begins with a word', async () => {
+    const { user } = await openImmich({ 'GET /api/admin/immich-sources': () => json(200, []) })
 
     expect(await screen.findByText(m.immich_empty())).toBeTruthy()
+    await user.click(screen.getByText(m.immich_add()))
+    expect(await screen.findByRole('dialog')).toBeTruthy()
   })
 
   it('is reached from the administration in the sidebar', async () => {

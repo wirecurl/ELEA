@@ -1,16 +1,18 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { ChevronDownIcon, PencilIcon, Trash2Icon, UploadIcon } from 'lucide-react'
+import { ChevronDownIcon, PencilIcon, PlusIcon, Trash2Icon } from 'lucide-react'
 import { useRef, useState } from 'react'
 import { toast } from 'sonner'
 
 import { type Confirmation, ConfirmDialog } from '@/components/confirm-dialog'
 import { EntryContextMenu, EntryMenu } from '@/components/entry-menus'
+import { IconButton } from '@/components/icon-button'
 import { LoadError } from '@/components/load-error'
 import { NameDialog } from '@/components/name-dialog'
 import { Section } from '@/components/section'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
+import { Empty, EmptyContent, EmptyHeader, EmptyTitle } from '@/components/ui/empty'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Spinner } from '@/components/ui/spinner'
 import { deletePresets, movePresets, presetsQuery, renamePreset } from '@/lib/api/endpoints'
@@ -35,6 +37,7 @@ export function PresetsSection() {
   const groups = groupsOf(presets)
   const refresh = () => queryClient.invalidateQueries({ queryKey: presetsQuery.queryKey })
 
+  const presetImport = usePresetImport(refresh)
   const [editing, setEditing] = useState<{ open: boolean; preset?: Preset }>({ open: false })
   const [renaming, setRenaming] = useState<{ open: boolean; group: string }>({ open: false, group: '' })
   const [deleting, setDeleting] = useState<{ open: boolean; ids: string[]; confirmation?: Confirmation }>({
@@ -89,16 +92,35 @@ export function PresetsSection() {
     <Section
       title={m.presets_title()}
       description={m.presets_description()}
-      action={<ImportButton onImported={refresh} />}
+      action={
+        <div className="flex items-center gap-2">
+          {presetImport.progress !== undefined && (
+            <span className="text-sm text-muted-foreground">{presetImport.progress}</span>
+          )}
+          <IconButton label={m.presets_import()} disabled={presetImport.pending} onClick={presetImport.pick}>
+            {presetImport.pending ? <Spinner /> : <PlusIcon />}
+          </IconButton>
+        </div>
+      }
     >
       {query.isError ? (
         <LoadError error={query.error} onRetry={() => void query.refetch()} />
       ) : query.isPending ? (
         <Skeleton role="status" aria-label={m.ui_loading()} className="h-20" />
+      ) : presets.length === 0 ? (
+        <Empty className="border border-dashed p-6">
+          <EmptyHeader>
+            <EmptyTitle className="text-sm font-normal text-muted-foreground">{m.presets_empty()}</EmptyTitle>
+          </EmptyHeader>
+          <EmptyContent>
+            <Button disabled={presetImport.pending} onClick={presetImport.pick}>
+              {m.presets_import()}
+            </Button>
+          </EmptyContent>
+        </Empty>
       ) : (
         <Card>
           <CardContent className="flex flex-col gap-1">
-            {presets.length === 0 && <p className="text-pretty text-muted-foreground">{m.presets_empty()}</p>}
             {groups.map((group) => {
               const members = presetsIn(presets, group)
               return (
@@ -162,6 +184,7 @@ export function PresetsSection() {
         onConfirm={() => remove.mutate(deleting.ids)}
         confirmation={deleting.confirmation}
       />
+      {presetImport.elements}
     </Section>
   )
 }
@@ -237,8 +260,8 @@ function PresetList({
   )
 }
 
-/** Picks files with presets, imports them and says what came of it. */
-function ImportButton({ onImported }: { onImported: () => Promise<void> }) {
+/** Picks files with presets, imports them and says what came of it; `elements` go anywhere on the page. */
+function usePresetImport(onImported: () => Promise<void>) {
   const input = useRef<HTMLInputElement>(null)
   const [done, setDone] = useState(0)
   const [showsResult, setShowsResult] = useState(false)
@@ -250,28 +273,29 @@ function ImportButton({ onImported }: { onImported: () => Promise<void> }) {
     },
   })
   const total = load.variables?.length ?? 0
-  return (
-    <>
-      <Button variant="outline" disabled={load.isPending} onClick={() => input.current?.click()}>
-        {load.isPending ? <Spinner data-icon="inline-start" /> : <UploadIcon data-icon="inline-start" />}
-        {load.isPending
-          ? m.presets_importing({ done: formatCount(done + 1), total: formatCount(total) })
-          : m.presets_import()}
-      </Button>
-      {/* The picker can be opened only through a file input. */}
-      <input
-        ref={input}
-        type="file"
-        multiple
-        accept={PRESET_FILES}
-        hidden
-        onChange={({ currentTarget }) => {
-          const files = Array.from(currentTarget.files ?? [])
-          currentTarget.value = ''
-          if (files.length > 0) load.mutate(files)
-        }}
-      />
-      <ImportResultDialog open={showsResult} onOpenChange={setShowsResult} result={load.data} />
-    </>
-  )
+  return {
+    pick: () => input.current?.click(),
+    pending: load.isPending,
+    progress: load.isPending
+      ? m.presets_importing({ done: formatCount(done + 1), total: formatCount(total) })
+      : undefined,
+    elements: (
+      <>
+        {/* The picker can be opened only through a file input. */}
+        <input
+          ref={input}
+          type="file"
+          multiple
+          accept={PRESET_FILES}
+          hidden
+          onChange={({ currentTarget }) => {
+            const files = Array.from(currentTarget.files ?? [])
+            currentTarget.value = ''
+            if (files.length > 0) load.mutate(files)
+          }}
+        />
+        <ImportResultDialog open={showsResult} onOpenChange={setShowsResult} result={load.data} />
+      </>
+    ),
+  }
 }

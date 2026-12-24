@@ -73,6 +73,14 @@ describe('sign-in providers', () => {
     expect(off.hasAttribute('data-disabled')).toBe(true)
   })
 
+  it('begins with a word while there is none', async () => {
+    const { user } = await openSignIn({
+      'GET /api/admin/oidc-providers': () => json(200, { redirectUri: REDIRECT_URI, providers: [] }),
+    })
+    await user.click(await screen.findByText(m.oidc_add()))
+    expect(await screen.findByRole('dialog')).toBeTruthy()
+  })
+
   it('adds a provider after checking the fields, and shows what the server refused at its field', async () => {
     let answer = () => apiError(400, 'oidc_issuer_mismatch')
     const { calls, user } = await openSignIn({ 'POST /api/admin/oidc-providers': () => answer() })

@@ -190,6 +190,28 @@ describe('importing presets', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
   })
 
+  it('opens the picker from the icon and from the word in the empty list, but not twice', async () => {
+    let answer: (response: Response) => void = () => {}
+    const { user, section } = await openPresets([], {
+      'POST /api/presets/import': () => new Promise<Response>((resolve) => (answer = resolve)),
+    })
+    const opened = vi.spyOn(HTMLInputElement.prototype, 'click').mockImplementation(() => {})
+    const word = within(section).getByText(m.presets_import())
+    const buttons = within(section).getAllByRole('button', { name: m.presets_import() })
+    expect(buttons).toContain(word)
+    expect(buttons).toHaveLength(2)
+    for (const button of buttons) await user.click(button)
+    expect(opened).toHaveBeenCalledTimes(2)
+
+    pick(section, [new File(['x'], 'a.xmp'), new File(['x'], 'b.xmp')])
+    expect(await within(section).findByText(m.presets_importing({ done: '1', total: '2' }))).toBeTruthy()
+    expect(buttons.map((button) => button.hasAttribute('disabled'))).toEqual([true, true])
+    answer(json(200, { presets: [], existing: 0, ignored: 0, failed: [] }))
+    expect(await within(section).findByText(m.presets_importing({ done: '2', total: '2' }))).toBeTruthy()
+    answer(json(200, { presets: [], existing: 0, ignored: 0, failed: [] }))
+    expect(await screen.findByText(m.presets_result_none())).toBeTruthy()
+  })
+
   it('says when nothing was found', async () => {
     const { section } = await openPresets([], {
       'POST /api/presets/import': () => json(200, { presets: [], existing: 0, ignored: 0, failed: [] }),

@@ -5,10 +5,11 @@ import { toast } from 'sonner'
 
 import { InviteDialog } from '@/components/admin/invite-dialog'
 import { ConfirmDialog } from '@/components/confirm-dialog'
+import { IconButton } from '@/components/icon-button'
 import { LoadError } from '@/components/load-error'
 import { Section } from '@/components/section'
 import { Button } from '@/components/ui/button'
-import { Empty, EmptyHeader, EmptyTitle } from '@/components/ui/empty'
+import { Empty, EmptyContent, EmptyHeader, EmptyTitle } from '@/components/ui/empty'
 import { Item, ItemActions, ItemContent, ItemDescription, ItemGroup, ItemMedia, ItemTitle } from '@/components/ui/item'
 import { Skeleton } from '@/components/ui/skeleton'
 import { isApiError } from '@/lib/api/client'
@@ -43,10 +44,9 @@ export function InvitationsSection() {
       title={m.invitations_title()}
       description={m.invitations_description()}
       action={
-        <Button onClick={() => setInviting(true)}>
-          <UserPlusIcon data-icon="inline-start" />
-          {m.invitations_create()}
-        </Button>
+        <IconButton label={m.invitations_create()} onClick={() => setInviting(true)}>
+          <UserPlusIcon />
+        </IconButton>
       }
     >
       {invitations.isPending ? (
@@ -58,6 +58,9 @@ export function InvitationsSection() {
           <EmptyHeader>
             <EmptyTitle className="text-sm font-normal text-muted-foreground">{m.invitations_empty()}</EmptyTitle>
           </EmptyHeader>
+          <EmptyContent>
+            <Button onClick={() => setInviting(true)}>{m.invitations_create()}</Button>
+          </EmptyContent>
         </Empty>
       ) : (
         <ItemGroup>

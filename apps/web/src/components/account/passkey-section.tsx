@@ -6,12 +6,13 @@ import { toast } from 'sonner'
 import { ConfirmIdentityDialog } from '@/components/account/confirm-identity-dialog'
 import { ConfirmDialog } from '@/components/confirm-dialog'
 import { EntryContextMenu, EntryMenu } from '@/components/entry-menus'
+import { IconButton } from '@/components/icon-button'
 import { LoadError } from '@/components/load-error'
 import { NameDialog } from '@/components/name-dialog'
 import { Section } from '@/components/section'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
-import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/components/ui/empty'
+import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/components/ui/empty'
 import { Item, ItemActions, ItemContent, ItemDescription, ItemGroup, ItemMedia, ItemTitle } from '@/components/ui/item'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Spinner } from '@/components/ui/spinner'
@@ -72,10 +73,13 @@ function Passkeys({ username }: { username: string }) {
       title={m.passkeys_title()}
       description={hasPassword ? m.passkeys_description() : m.passkeys_description_no_password()}
       action={
-        <Button variant="outline" disabled={!supported || full || add.isPending} onClick={() => add.mutate()}>
-          {add.isPending ? <Spinner data-icon="inline-start" /> : <PlusIcon data-icon="inline-start" />}
-          {m.passkeys_add()}
-        </Button>
+        <IconButton
+          label={m.passkeys_add()}
+          disabled={!supported || full || add.isPending}
+          onClick={() => add.mutate()}
+        >
+          {add.isPending ? <Spinner /> : <PlusIcon />}
+        </IconButton>
       }
     >
       {!supported && (
@@ -97,6 +101,12 @@ function Passkeys({ username }: { username: string }) {
             <EmptyTitle>{m.passkeys_empty_title()}</EmptyTitle>
             <EmptyDescription>{m.passkeys_empty_description()}</EmptyDescription>
           </EmptyHeader>
+          <EmptyContent>
+            <Button disabled={!supported || add.isPending} onClick={() => add.mutate()}>
+              {add.isPending && <Spinner data-icon="inline-start" />}
+              {m.passkeys_add()}
+            </Button>
+          </EmptyContent>
         </Empty>
       ) : (
         <>

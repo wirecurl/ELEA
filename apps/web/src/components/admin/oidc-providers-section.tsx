@@ -7,12 +7,13 @@ import { OidcProviderDialog } from '@/components/admin/oidc-provider-dialog'
 import { ConfirmDialog } from '@/components/confirm-dialog'
 import { CopyField } from '@/components/copy-field'
 import { EntryContextMenu, EntryMenu } from '@/components/entry-menus'
+import { IconButton } from '@/components/icon-button'
 import { LoadError } from '@/components/load-error'
 import { Section } from '@/components/section'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { Empty, EmptyHeader, EmptyTitle } from '@/components/ui/empty'
+import { Empty, EmptyContent, EmptyHeader, EmptyTitle } from '@/components/ui/empty'
 import { Item, ItemActions, ItemContent, ItemDescription, ItemGroup, ItemMedia, ItemTitle } from '@/components/ui/item'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Switch } from '@/components/ui/switch'
@@ -71,10 +72,9 @@ export function OidcProvidersSection() {
       title={m.oidc_title()}
       description={m.oidc_description()}
       action={
-        <Button onClick={() => openDialog(undefined)} disabled={redirectUri === undefined}>
-          <PlusIcon data-icon="inline-start" />
-          {m.oidc_add()}
-        </Button>
+        <IconButton label={m.oidc_add()} disabled={redirectUri === undefined} onClick={() => openDialog(undefined)}>
+          <PlusIcon />
+        </IconButton>
       }
     >
       {providers.isPending ? (
@@ -101,6 +101,11 @@ export function OidcProvidersSection() {
               <EmptyHeader>
                 <EmptyTitle className="text-sm font-normal text-muted-foreground">{m.oidc_empty()}</EmptyTitle>
               </EmptyHeader>
+              <EmptyContent>
+                <Button disabled={redirectUri === undefined} onClick={() => openDialog(undefined)}>
+                  {m.oidc_add()}
+                </Button>
+              </EmptyContent>
             </Empty>
           ) : (
             <ItemGroup>
