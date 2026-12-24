@@ -135,7 +135,7 @@ describe('a video in the viewer', () => {
     expect(own, 'the controls of the browser').not.toHaveBeenCalledWith(expect.objectContaining({ key: 'ArrowLeft' }))
     expect(player.currentTime).toBe(40)
     expect(router.state.location.pathname).toBe('/photos/v')
-    await waitFor(() => expect(note()).not.toContain(m.video_back({ seconds: 10 })), { timeout: 2000 })
+    await waitFor(() => expect(note()).not.toContain(m.video_back({ seconds: 10 })))
   })
 
   it('plays and pauses with Space, unless a button has the focus', async () => {

@@ -280,9 +280,7 @@ describe('going back to a snapshot', () => {
       { albumName: album() },
       { albumName: album() },
     ])
-    expect(
-      await screen.findByText(m.restore_done_title({ date: formatExactTime(older.createdAt) }), {}, { timeout: 5000 }),
-    ).toBeTruthy()
+    expect(await screen.findByText(m.restore_done_title({ date: formatExactTime(older.createdAt) }))).toBeTruthy()
     expect(screen.getByRole('button', { name: m.restore_undo() })).toBeTruthy()
   })
 
@@ -394,7 +392,7 @@ describe('going back to a snapshot', () => {
       'GET /api/admin/restore': () => json(200, states.length > 1 ? states.shift() : states[0]),
     })
 
-    expect(await screen.findByText(m.restore_interrupted_title(), {}, { timeout: 5000 })).toBeTruthy()
+    expect(await screen.findByText(m.restore_interrupted_title())).toBeTruthy()
   })
 })
 

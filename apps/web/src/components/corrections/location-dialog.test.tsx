@@ -175,7 +175,7 @@ describe('the location of one asset', () => {
     await user.type(field, 'xyz')
     expect(await screen.findByText(m.correct_location_empty())).toBeTruthy()
     await user.type(field, 'z')
-    expect(await screen.findByText(m.error_internal(), {}, { timeout: 10_000 })).toBeTruthy()
+    expect(await screen.findByText(m.error_internal())).toBeTruthy()
   })
 })
 

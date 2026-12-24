@@ -99,11 +99,7 @@ describe('taking everything along', () => {
     })
     expect(within(section).getByText(m.export_preparing({ name: m.library_personal() }))).toBeTruthy()
 
-    const list = await within(section).findByRole(
-      'list',
-      { name: m.export_parts({ name: m.library_personal() }) },
-      { timeout: 5000 },
-    )
+    const list = await within(section).findByRole('list', { name: m.export_parts({ name: m.library_personal() }) })
 
     const parts = within(list).getAllByRole('listitem')
     expect(parts).toHaveLength(3)

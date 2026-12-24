@@ -83,7 +83,7 @@ describe('restoring a backup into a fresh server', () => {
       snapshot: older.name,
       withoutMissing: false,
     })
-    expect(await screen.findByText(m.backup_done_title(), {}, { timeout: 5000 })).toBeTruthy()
+    expect(await screen.findByText(m.backup_done_title())).toBeTruthy()
     expect(screen.getByRole('link', { name: m.invite_sign_in() }).getAttribute('href')).toBe('/sign-in')
   })
 
