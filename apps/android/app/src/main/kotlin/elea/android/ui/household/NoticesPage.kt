@@ -1,11 +1,11 @@
 package elea.android.ui.household
 
 import android.graphics.Bitmap
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
@@ -22,12 +22,11 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.Badge
 import androidx.compose.material3.Button
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
@@ -39,6 +38,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -49,11 +50,13 @@ import elea.android.ui.AlbumRoute
 import elea.android.ui.Nav
 import elea.android.ui.NoticeTrashRoute
 import elea.android.ui.TrashRoute
+import elea.android.ui.components.IconAction
 import elea.android.ui.components.Page
 import elea.android.ui.components.Progress
 import elea.android.ui.components.Readable
 import elea.android.ui.components.RowGroup
 import elea.android.ui.components.SwitchRow
+import elea.android.ui.components.TellingLine
 import elea.android.ui.components.pageScroll
 import elea.android.ui.photos.CoverImage
 import elea.android.ui.photos.ImageLoader
@@ -221,10 +224,20 @@ private fun AlbumNoticeCard(
         stringResource(R.string.notices_album, notice.owner, notice.name),
         listOf(labels.momentHere(notice.createdAt), stringResource(may)),
     )
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Button(onOpen) { Text(stringResource(R.string.notices_album_open)) }
-        if (!notice.isSeen) TextButton(onSeen) { Text(stringResource(R.string.notice_mark_seen)) }
+    NoticeActions(notice.isSeen, onSeen) {
+        FilledTonalButton(onOpen) { Text(stringResource(R.string.notices_album_open)) }
     }
+}
+
+/** The one [button] of a notice, and what puts it aside. */
+@Composable
+private fun NoticeActions(
+    isSeen: Boolean,
+    onSeen: () -> Unit,
+    button: @Composable () -> Unit,
+) = Row(verticalAlignment = Alignment.CenterVertically) {
+    Box(Modifier.weight(1f)) { button() }
+    if (!isSeen) IconAction(R.drawable.lucide_check, stringResource(R.string.notice_mark_seen), onClick = onSeen)
 }
 
 @Composable
@@ -279,19 +292,26 @@ private fun NoticeCard(
         ),
     )
     if (notice.previews.isNotEmpty()) {
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        val show = stringResource(R.string.notice_show)
+        Row(
+            Modifier
+                .clip(MaterialTheme.shapes.medium)
+                .clickable(role = Role.Button, onClick = onShow)
+                .semantics { contentDescription = show },
+            Arrangement.spacedBy(6.dp),
+        ) {
             notice.previews.forEach {
                 val tile = Modifier.weight(1f, fill = false).size(PreviewSize)
                 CoverImage(it, covers, tile.clip(MaterialTheme.shapes.medium))
             }
         }
     }
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (notice.inTrash.isNotEmpty()) {
-            Button(onRestore) { Text(stringResource(R.string.action_restore)) }
-            OutlinedButton(onShow) { Text(stringResource(R.string.notice_show)) }
+    if (notice.inTrash.isNotEmpty() || !notice.isSeen) {
+        NoticeActions(notice.isSeen, onSeen) {
+            if (notice.inTrash.isNotEmpty()) {
+                FilledTonalButton(onRestore) { Text(stringResource(R.string.action_restore)) }
+            }
         }
-        if (!notice.isSeen) TextButton(onSeen) { Text(stringResource(R.string.notice_mark_seen)) }
     }
 }
 
@@ -354,9 +374,7 @@ internal fun NoticeTrashPage(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     style = MaterialTheme.typography.bodyMedium,
                 )
-                OutlinedButton({
-                    nav.open(TrashRoute)
-                }, Modifier.padding(top = 4.dp)) { Text(stringResource(R.string.notice_show_all)) }
+                TellingLine(stringResource(R.string.notice_show_all)) { nav.open(TrashRoute) }
             }
         },
         instead = nothing,
