@@ -53,15 +53,34 @@ public data class AlbumNotice(
     val isSeen: Boolean,
 )
 
+/** Files of guests wait for the user, or will soon be deleted because nobody decided about them. */
+public data class GuestNotice(
+    val id: String,
+    /** How many files it is about. */
+    val count: Int,
+    /** Who sent the last of them, as they call themselves. */
+    val guest: String,
+    /** Whether other guests sent some of them too. */
+    val others: Boolean,
+    /** The name of the album they are for; null when it is gone. */
+    val album: String?,
+    /** When the first of them is deleted if that is soon, in milliseconds since 1970 as [updatedAt]. */
+    val expiresAt: Long?,
+    val updatedAt: Long,
+    val isSeen: Boolean,
+)
+
 /** The user's notices, the newest first. */
 public data class Notices(
     val entries: List<Notice>,
     /** Whether the user is told of photos in the trash. */
     val enabled: Boolean,
     val albums: List<AlbumNotice> = emptyList(),
+    val guests: List<GuestNotice> = emptyList(),
 ) {
     /** How many ask for attention. */
-    val unseen: Int get() = entries.count { !it.isSeen } + albums.count { !it.isSeen }
+    val unseen: Int
+        get() = entries.count { !it.isSeen } + albums.count { !it.isSeen } + guests.count { !it.isSeen }
 }
 
 @Serializable
@@ -74,6 +93,8 @@ private class NoticePage(
     val notices: List<Entry>,
     /** The same on every page; missing from a server that shares no albums yet. */
     val albums: List<AlbumEntry> = emptyList(),
+    /** As are these, from one that takes nothing of guests. */
+    val guests: List<GuestEntry> = emptyList(),
     val hasMore: Boolean,
 ) {
     @Serializable
@@ -84,6 +105,18 @@ private class NoticePage(
         val owner: User,
         val role: String,
         @Serializable(InstantText::class) val createdAt: Long,
+        val seenAt: String? = null,
+    )
+
+    @Serializable
+    class GuestEntry(
+        val id: String,
+        val count: Int,
+        val guestName: String,
+        val others: Boolean,
+        val album: String? = null,
+        @Serializable(InstantText::class) val expiresAt: Long? = null,
+        @Serializable(InstantText::class) val updatedAt: Long,
         val seenAt: String? = null,
     )
 
@@ -113,6 +146,7 @@ internal class Inbox(
         val notices: List<Told>,
         val noticesEnabled: Boolean,
         val albums: List<AlbumNotice>,
+        val guests: List<GuestNotice>,
     )
 
     /** A notice as the server tells it, whose assets may have been restored on this phone since. */
@@ -148,8 +182,10 @@ internal class Inbox(
             coroutineScope {
                 val invitations = async { api.get<List<LibraryInvitation>>("api/libraries/shared/invitations") }
                 val settings = async { api.get<NoticeSettings>(NOTICE_SETTINGS) }
-                val (notices, albums) = notices()
-                Fetched(Content(invitations.await(), notices, settings.await().trashed, albums), began)
+                val (notices, last) = notices()
+                val albums = last.albums.map(::told)
+                val guests = last.guests.map(::told)
+                Fetched(Content(invitations.await(), notices, settings.await().trashed, albums, guests), began)
             }
         } catch (e: ApiException) {
             if (e is ApiException.Unreachable || (e is ApiException.Refused && e.code == "unauthenticated")) throw e
@@ -157,8 +193,8 @@ internal class Inbox(
         }
     }
 
-    /** Reads every page. A notice that moved up meanwhile is told of once. */
-    private suspend fun notices(): Pair<List<Told>, List<AlbumNotice>> {
+    /** Reads every page, the last of which has the other notices too. One that moved up meanwhile is told of once. */
+    private suspend fun notices(): Pair<List<Told>, NoticePage> {
         val notices = LinkedHashMap<String, Told>()
         var offset = 0
         while (true) {
@@ -176,7 +212,7 @@ internal class Inbox(
                     ),
                 )
             }
-            if (!page.hasMore || page.notices.isEmpty()) return notices.values.toList() to page.albums.map(::told)
+            if (!page.hasMore || page.notices.isEmpty()) return notices.values.toList() to page
             offset += PAGE
         }
     }
@@ -189,6 +225,18 @@ internal class Inbox(
             owner = notice.owner.name,
             canAdd = notice.role == AlbumRole.CONTRIBUTOR.text,
             createdAt = notice.createdAt,
+            isSeen = notice.seenAt != null,
+        )
+
+    private fun told(notice: NoticePage.GuestEntry) =
+        GuestNotice(
+            id = notice.id,
+            count = notice.count,
+            guest = notice.guestName,
+            others = notice.others,
+            album = notice.album,
+            expiresAt = notice.expiresAt,
+            updatedAt = notice.updatedAt,
             isSeen = notice.seenAt != null,
         )
 
@@ -231,5 +279,5 @@ internal fun readNotices(
                 previews = covers.take(PREVIEWS),
             )
         }
-    return Notices(entries.filter { it.count > 0 }, content.noticesEnabled, content.albums)
+    return Notices(entries.filter { it.count > 0 }, content.noticesEnabled, content.albums, content.guests)
 }

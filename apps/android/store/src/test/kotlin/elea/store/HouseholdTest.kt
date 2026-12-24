@@ -263,6 +263,38 @@ class HouseholdTest {
         }
 
     @Test
+    fun `tells of what guests sent, and marks it as seen like any notice`() =
+        test { library ->
+            on(
+                "GET /api/me/notices",
+                """
+                {"notices":[],"unseen":0,"hasMore":false,"guests":[
+                 {"id":"${id(7)}","count":12,"guestName":"Mia","others":true,"album":null,
+                  "expiresAt":"2026-12-27T10:00:00Z","updatedAt":"$trashed","seenAt":null},
+                 {"id":"${id(8)}","count":1,"guestName":"Tom","others":false,"album":"Lake","expiresAt":null,
+                  "updatedAt":"$trashed","seenAt":"$trashed"}]}
+                """,
+            )
+            library.refresh()
+
+            val told = library.household.told()
+            val at = Instant.parse(trashed).toEpochMilli()
+            val ends = Instant.parse("2026-12-27T10:00:00Z").toEpochMilli()
+            assertEquals(
+                listOf(
+                    GuestNotice(id(7), 12, "Mia", others = true, album = null, ends, at, isSeen = false),
+                    GuestNotice(id(8), 1, "Tom", others = false, album = "Lake", null, at, isSeen = true),
+                ),
+                told.guests,
+            )
+            assertEquals(1, told.unseen)
+            on("POST /api/me/notices/seen", "", 204)
+            answers.remove("GET /api/me/notices")
+            library.household.markSeen(id(7))
+            assertEquals(0, library.household.told().unseen)
+        }
+
+    @Test
     fun `a fetch from before the user saw a notice does not bring it back unseen`() =
         test { library ->
             on("GET /api/me/notices", notices(notice(7, listOf(2))))

@@ -47,6 +47,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import elea.android.R
 import elea.android.ui.AlbumRoute
+import elea.android.ui.GuestsRoute
 import elea.android.ui.Nav
 import elea.android.ui.NoticeTrashRoute
 import elea.android.ui.TrashRoute
@@ -58,6 +59,7 @@ import elea.android.ui.components.RowGroup
 import elea.android.ui.components.SwitchRow
 import elea.android.ui.components.TellingLine
 import elea.android.ui.components.pageScroll
+import elea.android.ui.guests.withinSentence
 import elea.android.ui.photos.CoverImage
 import elea.android.ui.photos.ImageLoader
 import elea.android.ui.photos.Labels
@@ -71,6 +73,7 @@ import elea.android.ui.photos.rememberPhotosState
 import elea.android.ui.photos.wantCovers
 import elea.store.AlbumNotice
 import elea.store.Change
+import elea.store.GuestNotice
 import elea.store.Library
 import elea.store.Notice
 import elea.store.Notices
@@ -90,7 +93,7 @@ internal fun rememberUnseen(library: Library): State<Int> =
 
 private val PreviewSize = 64.dp
 
-/** The albums others shared with the user, what they did to the user's photos in the shared library, and whether the
+/** The albums others shared with the user, what guests sent, what others did to the user's photos in the shared library, and whether the
  * user wants to know of that. */
 @Composable
 internal fun NoticesPage(
@@ -145,6 +148,21 @@ internal fun NoticesPage(
                             )
                         }
 
+                        is Told.OfGuests -> {
+                            val notice = it.notice
+                            val seen = { dealings.send { household.markSeen(notice.id) } }
+                            GuestNoticeCard(
+                                notice,
+                                labels,
+                                onOpen = {
+                                    if (!notice.isSeen) seen()
+                                    nav.open(GuestsRoute)
+                                },
+                                onSeen = seen,
+                                Modifier.animateItem(),
+                            )
+                        }
+
                         is Told.OfTrash -> {
                             val notice = it.notice
                             NoticeCard(
@@ -183,7 +201,7 @@ internal fun NoticesPage(
     }
 }
 
-/** A notice of either kind. */
+/** A notice of any kind. */
 internal sealed interface Told {
     val id: String
 
@@ -198,16 +216,23 @@ internal sealed interface Told {
     ) : Told {
         override val id: String get() = notice.id
     }
+
+    class OfGuests(
+        val notice: GuestNotice,
+    ) : Told {
+        override val id: String get() = notice.id
+    }
 }
 
-/** The [notices] of both kinds, the newest first; only a member of the shared library is told of the trash. */
+/** The [notices] of all kinds, the newest first; only a member of the shared library is told of the trash. */
 internal fun told(
     notices: Notices,
     isMember: Boolean,
 ): List<Told> {
     val trash = notices.entries.filter { isMember }.map { it.updatedAt to Told.OfTrash(it) }
     val albums = notices.albums.map { it.createdAt to Told.OfAlbum(it) }
-    return (trash + albums).sortedByDescending { it.first }.map { it.second }
+    val guests = notices.guests.map { it.updatedAt to Told.OfGuests(it) }
+    return (trash + albums + guests).sortedByDescending { it.first }.map { it.second }
 }
 
 @Composable
@@ -226,6 +251,34 @@ private fun AlbumNoticeCard(
     )
     NoticeActions(notice.isSeen, onSeen) {
         FilledTonalButton(onOpen) { Text(stringResource(R.string.notices_album_open)) }
+    }
+}
+
+@Composable
+private fun GuestNoticeCard(
+    notice: GuestNotice,
+    labels: Labels,
+    onOpen: () -> Unit,
+    onSeen: () -> Unit,
+    modifier: Modifier = Modifier,
+) = NoticeFrame(modifier) {
+    val ends = notice.expiresAt
+    val guest = stringResource(R.string.guests_named, notice.guest.withinSentence())
+    NoticeText(
+        notice.isSeen,
+        when {
+            ends != null -> labels.count(R.plurals.notices_guests_expire, notice.count, labels.dayHere(ends))
+            notice.others -> labels.count(R.plurals.notices_guests_others, notice.count, guest)
+            else -> labels.count(R.plurals.notices_guests, notice.count, guest)
+        },
+        listOf(
+            labels.momentHere(notice.updatedAt),
+            notice.album?.let { stringResource(R.string.guests_for_album, it) }
+                ?: stringResource(R.string.guests_album_gone),
+        ),
+    )
+    NoticeActions(notice.isSeen, onSeen) {
+        FilledTonalButton(onOpen) { Text(stringResource(R.string.notices_guests_open)) }
     }
 }
 

@@ -70,4 +70,18 @@
     <string name="guests_not_ready">Some of these are still being checked. Try again in a moment.</string>
     <string name="guests_answer_lost">The server’s answer got lost. What you see now is what it has.</string>
     <string name="guests_unreachable">The server can’t be reached. Whether it got this shows here once it is back.</string>
+    <!-- The name of a guest, such as "Mia (guest)", follows the number. -->
+    <plurals name="notices_guests">
+        <item quantity="one">%2$s sent a photo or video</item>
+        <item quantity="other">%2$s sent %1$s photos and videos</item>
+    </plurals>
+    <plurals name="notices_guests_others">
+        <item quantity="one">%2$s and others sent a photo or video</item>
+        <item quantity="other">%2$s and others sent %1$s photos and videos</item>
+    </plurals>
+    <plurals name="notices_guests_expire">
+        <item quantity="one">A photo or video from guests is deleted on %2$s unless you decide</item>
+        <item quantity="other">%1$s photos and videos from guests are deleted on %2$s unless you decide</item>
+    </plurals>
+    <string name="notices_guests_open">Look through</string>
 </resources>

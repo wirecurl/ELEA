@@ -98,8 +98,8 @@ fun LibraryPage(
                                 pluralStringResource(R.plurals.shared_member_count, members, members)
                             },
                     ) { nav.open(SharedLibraryRoute) }
-                    // Without a shared library there is nothing to tell but of albums.
-                    if (shared != null || notices?.albums?.isNotEmpty() == true) {
+                    // Without a shared library there is nothing to tell but of albums and guests.
+                    if (shared != null || notices?.let { it.albums.isNotEmpty() || it.guests.isNotEmpty() } == true) {
                         GroupRow(
                             stringResource(R.string.notices),
                             icon = R.drawable.lucide_bell,

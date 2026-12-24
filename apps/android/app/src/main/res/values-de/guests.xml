@@ -66,4 +66,17 @@
     <string name="guests_not_ready">Einige davon werden noch geprüft. Versuche es gleich noch einmal.</string>
     <string name="guests_answer_lost">Die Antwort des Servers ging verloren. Hier steht jetzt, was er hat.</string>
     <string name="guests_unreachable">Der Server ist nicht erreichbar. Ob es noch ankam, siehst du hier, sobald er wieder da ist.</string>
+    <plurals name="notices_guests">
+        <item quantity="one">%2$s hat ein Foto oder Video geschickt</item>
+        <item quantity="other">%2$s hat %1$s Fotos und Videos geschickt</item>
+    </plurals>
+    <plurals name="notices_guests_others">
+        <item quantity="one">%2$s und andere haben ein Foto oder Video geschickt</item>
+        <item quantity="other">%2$s und andere haben %1$s Fotos und Videos geschickt</item>
+    </plurals>
+    <plurals name="notices_guests_expire">
+        <item quantity="one">Ein Foto oder Video von Gästen wird am %2$s gelöscht, wenn du nicht entscheidest</item>
+        <item quantity="other">%1$s Fotos und Videos von Gästen werden am %2$s gelöscht, wenn du nicht entscheidest</item>
+    </plurals>
+    <string name="notices_guests_open">Durchsehen</string>
 </resources>

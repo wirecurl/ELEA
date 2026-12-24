@@ -11,6 +11,12 @@ import elea.store.GuestBatch
 import elea.store.GuestFile
 import elea.store.GuestFileState
 
+private const val LETTERS = 40
+
+/** The name of a guest, who may have given a long one, cut to where a sentence with it is still read as one. */
+internal fun String.withinSentence(): String =
+    if (length <= LETTERS) this else take(LETTERS - 1).trimEnd { it.isWhitespace() || it.isHighSurrogate() } + "…"
+
 /** Which album files go to, and through which link they came. */
 internal fun GuestBatch.about(resources: Resources): String =
     listOfNotNull(

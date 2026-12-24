@@ -1,6 +1,7 @@
 package elea.android.ui.household
 
 import elea.store.AlbumNotice
+import elea.store.GuestNotice
 import elea.store.Notice
 import elea.store.Notices
 import org.junit.Assert.assertEquals
@@ -17,18 +18,24 @@ class NoticesTest {
         at: Long,
     ) = AlbumNotice(id, "a", "Lake", "Kim", canAdd = false, at, isSeen = false)
 
+    private fun guests(
+        id: String,
+        at: Long,
+    ) = GuestNotice(id, count = 3, "Mia", others = false, "Lake", expiresAt = null, at, isSeen = false)
+
     private val notices =
         Notices(
             listOf(trash("late", 30), trash("early", 10)),
             enabled = true,
             listOf(album("latest", 40), album("between", 20)),
+            listOf(guests("sent", 25)),
         )
 
     @Test
-    fun `both kinds stand together, the newest first`() =
-        assertEquals(listOf("latest", "late", "between", "early"), told(notices, isMember = true).map(Told::id))
+    fun `all kinds stand together, the newest first`() =
+        assertEquals(listOf("latest", "late", "sent", "between", "early"), told(notices, isMember = true).map(Told::id))
 
     @Test
-    fun `without a shared library there is only what albums tell of`() =
-        assertEquals(listOf("latest", "between"), told(notices, isMember = false).map(Told::id))
+    fun `without a shared library there is only what albums and guests tell of`() =
+        assertEquals(listOf("latest", "sent", "between"), told(notices, isMember = false).map(Told::id))
 }

@@ -86,7 +86,7 @@ public class Household internal constructor(
     public val invitations: Flow<List<LibraryInvitation>?> =
         inbox.content.map { it?.invitations }.distinctUntilChanged()
 
-    /** The user's notices about photos that are still gone and about albums; null before the server told. */
+    /** The user's notices about photos that are still gone, albums and what guests sent; null before the server told. */
     public val notices: Flow<Notices?> =
         inbox.content
             .combine(revision) { content, _ -> content?.let { database.look { store -> readNotices(store, it) } } }
@@ -172,6 +172,7 @@ public class Household internal constructor(
                 copy(
                     notices = notices.map { if (it.id == id) it.copy(isSeen = true) else it },
                     albums = albums.map { if (it.id == id) it.copy(isSeen = true) else it },
+                    guests = guests.map { if (it.id == id) it.copy(isSeen = true) else it },
                 )
             }
         }
