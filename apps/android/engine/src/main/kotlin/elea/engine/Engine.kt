@@ -334,4 +334,51 @@ internal object Native {
         style: String?,
         table: Long,
     ): ByteArray
+
+    @JvmStatic
+    external fun words(
+        stages: String,
+        width: Int,
+        height: Int,
+    ): String
+
+    @JvmStatic
+    external fun steps(
+        stages: String,
+        at: Int,
+    ): String
+
+    @JvmStatic
+    external fun history(
+        history: String,
+        width: Int,
+        height: Int,
+    ): Long
+
+    @JvmStatic
+    external fun closeHistory(history: Long)
+
+    @JvmStatic
+    external fun versions(history: Long): String
+
+    @JvmStatic
+    external fun stage(
+        history: Long,
+        version: Int,
+        step: Int,
+    ): String
+
+    @JvmStatic
+    external fun isSameStage(
+        one: String,
+        other: String,
+    ): Boolean
+
+    @JvmStatic
+    external fun stageTile(
+        subject: Long,
+        stage: String,
+        side: Int,
+        table: Long,
+    ): ByteArray
 }

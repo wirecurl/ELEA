@@ -1,0 +1,206 @@
+package elea.engine
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+private const val WHOLE = """{"left":0.0,"top":0.0,"width":1.0,"height":1.0}"""
+
+class HistoryTest {
+    private fun geometry(
+        turns: Int = 0,
+        mirrored: Boolean = false,
+        straighten: Double = 0.0,
+        crop: String = WHOLE,
+    ) = """{"mirrored":$mirrored,"quarterTurns":$turns,"straighten":$straighten,"crop":$crop}"""
+
+    private fun stage(
+        geometry: String = geometry(),
+        colour: Colour = Colour.PLAIN,
+    ) = Stage(geometry, colour.text, isKnown = true)
+
+    /** An edit as the server sends it. */
+    private fun edit(
+        adjustments: String = "{}",
+        more: String = "",
+    ) = """{"mirrored":false,"quarterTurns":0,"straighten":0.0,"crop":$WHOLE,"adjustments":$adjustments$more}"""
+
+    private fun entry(
+        id: Int,
+        action: String,
+        edit: String?,
+        more: String = "",
+    ) = """{"id":$id,"action":"$action","edit":$edit,"style":null,"createdAt":"2026-05-01T10:00:0$id.5Z"$more}"""
+
+    private fun history(vararg entries: String) =
+        History("""{"entries":[${entries.joinToString()}],"later":1}""", 4000, 3000)
+
+    private fun phrases(vararg stages: Stage) = Stage.words(stages.toList(), 4000, 3000).map { it.phrases }
+
+    @Test
+    fun `each step says what it changed`() {
+        val bright = Colour.PLAIN.with(Setting.EXPOSURE, 0.5)
+        val bent = bright.withPointMoved(Channel.RED, 0, CurvePoint(0.0, 20.0))
+        val said =
+            phrases(
+                stage(),
+                stage(geometry(turns = 1)),
+                stage(geometry(mirrored = true)),
+                stage(geometry(mirrored = true, straighten = 2.5)),
+                stage(geometry(mirrored = true)),
+                stage(geometry(mirrored = true), bright),
+                stage(geometry(mirrored = true), bent),
+                stage(),
+            )
+        assertEquals(listOf(Phrase.Unchanged), said[0])
+        assertEquals(listOf(Phrase.Turned), said[1])
+        assertTrue("${said[2]}", Phrase.Mirrored in said[2])
+        assertEquals(Phrase.Straightened(2.5), said[3].first())
+        assertEquals(Phrase.StraightenedNot, said[4].first())
+        assertEquals(
+            listOf(Setting.EXPOSURE to 0.5),
+            said[5].map { (it as Phrase.Amount).let { by -> by.setting to by.value } },
+        )
+        assertEquals(listOf(Phrase.Curve), said[6])
+        assertEquals(listOf(Phrase.Reset), said[7])
+        assertEquals(emptyList<Words>(), Stage.words(emptyList(), 4000, 3000))
+    }
+
+    @Test
+    fun `a crop is named by its ratio as the photo is displayed`() {
+        val whole = stage(geometry(mirrored = true))
+        val square = stage(geometry(mirrored = true, crop = """{"left":0.0,"top":0.0,"width":0.75,"height":1.0}"""))
+        val free = stage(geometry(mirrored = true, crop = """{"left":0.0,"top":0.0,"width":0.71,"height":0.93}"""))
+        assertEquals(
+            listOf(listOf(Phrase.CroppedTo(1, 1)), listOf(Phrase.Cropped), listOf(Phrase.CroppedNot)),
+            phrases(whole, square, free, whole).drop(1),
+        )
+    }
+
+    @Test
+    fun `what is counted is not listed`() {
+        val colour =
+            listOf(Setting.EXPOSURE, Setting.CONTRAST, Setting.TINT).fold(Colour.PLAIN) { to, by -> to.with(by, 1.0) }
+        val words = Stage.words(listOf(stage(), stage(colour = colour)), 4000, 3000).last()
+        assertEquals(2 to 1, words.phrases.size to words.more)
+    }
+
+    @Test
+    fun `the steps to send end with the one that shows`() {
+        val turned = stage(geometry(turns = 1))
+        val sent = Stage.steps(listOf(stage(), turned, stage()), at = 1)
+        assertEquals("the way there, back and there again", 3, Regex("\"quarterTurns\"").findAll(sent).count())
+        assertTrue(sent, sent.trimEnd('}', ']').substringAfterLast("quarterTurns").startsWith("\":1"))
+        assertEquals("[]", Stage.steps(emptyList(), at = 0))
+        assertEquals("[]", Stage.steps(listOf(turned), at = 4))
+        assertThrows(RuntimeException::class.java) { Stage.steps(listOf(turned), at = -1) }
+        assertThrows(RuntimeException::class.java) { Stage.steps(listOf(stage("no edit")), at = 0) }
+    }
+
+    @Test
+    fun `saved edits say who made them, when, and by which steps`() {
+        val steps = """[{"edit":${edit("""{"contrast":5}""")}},{"edit":${edit("""{"contrast":9}""")}}]"""
+        history(
+            entry(1, "edited", edit("""{"contrast":9}"""), ""","author":{"id":"a","name":"Mia"},"steps":$steps"""),
+            entry(2, "reset", null, ""","undone":true"""),
+            entry(3, "takenOver", edit("""{"tint":4}""")),
+            entry(4, "copied", edit("""{"tint":5}""")),
+            entry(5, "undone", edit("""{"tint":4}""")),
+            entry(6, "edited", edit("""{"contrast":9}""")),
+        ).use { history ->
+            val versions = history.versions
+            assertEquals((1L..6L).toList(), versions.map { it.id })
+            assertEquals(listOf("Mia", null), versions.take(2).map { it.author })
+            assertEquals(listOf(false, true), versions.take(2).map { it.isUndone })
+            assertEquals(1_777_629_601L, versions[0].createdAt)
+            assertEquals(
+                listOf(Phrase.Reset, Phrase.TakenOver, Phrase.Copied(), Phrase.Undone, Phrase.Back(1_777_629_601)),
+                versions.drop(1).map { it.words.phrases.single() },
+            )
+            assertEquals(listOf(5.0, 9.0), versions[0].steps.map { (it.words.phrases.single() as Phrase.Amount).value })
+            assertEquals(emptyList<History.Step>(), versions[1].steps)
+
+            assertTrue(history.stage(0).isSame(stage(colour = Colour.PLAIN.with(Setting.CONTRAST, 9.0))))
+            assertTrue(history.stage(0, step = 0).isSame(stage(colour = Colour.PLAIN.with(Setting.CONTRAST, 5.0))))
+            assertTrue(history.stage(1).isSame(stage()))
+            assertFalse(history.stage(1).isSame(history.stage(0)))
+            assertThrows(RuntimeException::class.java) { history.stage(6) }
+            assertThrows(RuntimeException::class.java) { history.stage(1, step = 0) }
+        }
+    }
+
+    @Test
+    fun `what a later app made is told as unknown`() {
+        history(entry(1, "edited", edit(more = ""","glow":2""")), entry(2, "edited", edit(more = ""","warp":[1]""")))
+            .use {
+                assertEquals(listOf(false, false), it.versions.map { version -> version.isKnown })
+                assertFalse(it.stage(0).isKnown)
+                assertEquals(listOf(Phrase.Unknown), it.versions[0].words.phrases)
+            }
+    }
+
+    @Test
+    fun `a style is named by its preset or look`() {
+        fun styled(
+            name: String?,
+            adjustments: String,
+            strength: Int,
+        ): String {
+            val style = """{"name":$name,"adjustments":$adjustments,"strength":$strength,"exact":true}"""
+            return entry(1, "edited", edit()).replace(""""style":null""", """"style":$style""")
+        }
+        val look = """{"look":{"name":"dusk","strength":100.0}}"""
+        val words = { entry: String ->
+            history(entry).use {
+                (
+                    it.versions
+                        .single()
+                        .words.phrases
+                        .first() as Phrase.Styled
+                ).style
+            }
+        }
+        val named = StyleWords("Warm", null, isImported = false, isCorrection = false, strength = 40.0, isExact = true)
+        assertEquals(named, words(styled("\"Warm\"", """{"tint":3.0}""", 40)))
+        assertEquals("dusk" to false, words(styled(null, look, 100)).let { it.look to it.isImported })
+        assertNull(words(styled(null, look, 100)).preset)
+    }
+
+    @Test
+    fun `a history that is none is refused`() {
+        for (text in listOf("", "[]", "{}", """{"entries":3}""")) {
+            assertThrows(text, RuntimeException::class.java) { History(text, 10, 10) }
+        }
+        history().use { assertEquals(emptyList<History.Version>(), it.versions) }
+        val closed = history().also { it.close() }
+        assertThrows(RuntimeException::class.java) { closed.stage(0) }
+    }
+
+    @Test
+    fun `a tile shows the photo as it was`() {
+        val halves =
+            ByteArray(40 * 30 * 4) {
+                if (it % 4 == 3) {
+                    -1
+                } else if (it / 4 % 40 >= 20) {
+                    90
+                } else {
+                    0
+                }
+            }
+        val photo = Pixels(40, 30, halves)
+        Subject(photo, photo).use { subject ->
+            fun corners(stage: Stage) =
+                subject.tile(stage, 8, null).bytes.let { bytes ->
+                    listOf(0, 7, 7 * 8, 7 * 8 + 7).map { bytes[it * 4].toInt() and 0xff }
+                }
+            assertEquals(listOf(0, 90, 0, 90), corners(stage()))
+            assertEquals(listOf(0, 0, 90, 90), corners(stage(geometry(turns = 1))))
+            val bright = corners(stage(colour = Colour.PLAIN.with(Setting.EXPOSURE, 1.0)))
+            assertTrue("$bright", bright[1] > 100)
+        }
+    }
+}

@@ -18,10 +18,10 @@ use crate::{Error, Rows, table_for, table_named};
 /// Samples along each side of a table for something as small as a tile.
 const TILE_TABLE: usize = 17;
 
-/// What styles are judged and shown by.
-struct Subject {
+/// What styles are judged by, and what tiles show.
+pub(crate) struct Subject {
     /// All of the photo, small, in sRGB.
-    room: Darkroom,
+    pub room: Darkroom,
     thumbnail: Image,
 }
 
@@ -31,7 +31,7 @@ struct Seated {
 }
 
 static PRESETS: Held<Presets> = Held::new();
-static SUBJECTS: Held<Subject> = Held::new();
+pub(crate) static SUBJECTS: Held<Subject> = Held::new();
 static SITTINGS: Held<Seated> = Held::new();
 
 fn image(env: &mut Env, pixels: &JByteArray, width: jint, height: jint) -> Result<Image, Error> {
@@ -52,6 +52,14 @@ fn described(offer: &Offer) -> Value {
             "notes": preset.notes,
         }),
     }
+}
+
+/// Light and colour for a tile; none of it without the table their look needs.
+pub(crate) fn tile_development(adjustments: &Adjustments, table: jlong) -> Development {
+    Development::new(adjustments, |adjustments| {
+        let table = table_for(adjustments, table).ok()?;
+        draw::lut(adjustments, table, Space::Srgb, TILE_TABLE).map(Arc::new)
+    })
 }
 
 /// What there is to say of the style in light and colour.
@@ -193,12 +201,7 @@ exported! { "elea.engine.Native"
         let style: Option<EditStyle> =
             if style.is_null() { None } else { serde_json::from_str(&text(env, &style)?).ok() };
         let Seated { subject, sitting } = &*SITTINGS.get(sitting)?;
-        let development = |adjustments: &Adjustments| {
-            Development::new(adjustments, |adjustments| {
-                let table = table_for(adjustments, table).ok()?;
-                draw::lut(adjustments, table, Space::Srgb, TILE_TABLE).map(Arc::new)
-            })
-        };
+        let development = |adjustments: &Adjustments| tile_development(adjustments, table);
         let tile = sitting.tile(&subject.room, style.as_ref(), development).map_err(|_| Error::Rows)?;
         Ok(env.byte_array_from_slice(&tile.pixels)?)
     }

@@ -116,6 +116,13 @@ public class Subject(
             thumbnail.height,
         )
 
+    /** The middle of the photo as it was at a [stage], as a square, in its look if it has one that needs a [table]. */
+    public fun tile(
+        stage: Stage,
+        side: Int,
+        table: LookTable?,
+    ): Pixels = Pixels(side, side, Native.stageTile(number, stage.text, side, table?.number ?: 0))
+
     override fun close(): Unit = Native.closeSubject(number)
 }
 

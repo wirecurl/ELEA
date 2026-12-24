@@ -6,6 +6,7 @@
 mod colour;
 mod export;
 mod held;
+mod history;
 mod looks;
 
 use std::ops::Range;
@@ -34,6 +35,8 @@ enum Error {
     Look,
     #[error("no such edit")]
     Edit,
+    #[error("no such history")]
+    History,
     #[error("it was closed")]
     Closed,
 }
