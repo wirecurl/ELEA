@@ -201,11 +201,17 @@ impl Ground {
         look.as_ref()?.lut.as_deref()
     }
 
-    /// Light and colour of the photo with all of `style`, for what the edit shows of its thumbnail. `None` when the
-    /// table is not that of the look.
+    /// `style` on this photo, as strong as it is: unchanged when it is exact, else fitted to what the edit shows of the
+    /// `thumbnail`. `None` without what that takes, the thumbnail and the table of [`Self::table_for`].
     #[must_use]
-    pub fn fitted(&self, thumbnail: &Image, style: &Adjustments, table: Option<&Arc<Cube>>) -> Option<Adjustments> {
-        with_style(&judged(thumbnail, self), &self.own, style, table).ok()
+    pub fn laid(&self, style: EditStyle, thumbnail: Option<&Image>, table: Option<&Arc<Cube>>) -> Option<EditStyle> {
+        let EditStyle { adjustments, name, exact, strength, .. } = style;
+        let own = self.own.clone();
+        if exact {
+            return Some(EditStyle { strength, ..EditStyle::exactly(adjustments, name, own) });
+        }
+        let fitted = with_style(&judged(thumbnail?, self), &own, &adjustments, table).ok()?;
+        Some(EditStyle { adjustments, name, exact, strength, own, fitted })
     }
 }
 
@@ -453,9 +459,15 @@ mod tests {
         let sitting = Sitting::new(&editor.ground(), Ok(&thumbnail), &room, 8);
         for offer in [Offer::Correction, Offer::Look(built_in_look_keys()[0].clone())] {
             let there = sitting.fitting(&offer, |_| Err(FittingProblem::Failed)).style.expect("a style");
-            let fitted = ground.fitted(&thumbnail, &there.adjustments, None).expect("fitted");
-            assert_eq!(fitted, there.fitted, "{offer:?}");
-            let after = Settings::styled(before.as_ref(), EditStyle { strength: 50.0, ..there.clone() });
+            let half = EditStyle { strength: 50.0, ..there.clone() };
+            // As it comes from another photo.
+            let chosen = EditStyle { own: Adjustments::default(), fitted: Adjustments::default(), ..half.clone() };
+            assert_eq!(ground.laid(chosen.clone(), Some(&thumbnail), None), Some(half.clone()), "{offer:?}");
+            assert_eq!(ground.laid(chosen.clone(), None, None), None);
+            let exact = ground.laid(EditStyle { exact: true, ..chosen }, None, None).expect("takes no thumbnail");
+            let as_it_is = EditStyle::exactly(half.adjustments.clone(), half.name.clone(), ground.own().clone());
+            assert_eq!(exact, EditStyle { strength: 50.0, ..as_it_is });
+            let after = Settings::styled(before.as_ref(), half);
             let after = after.expect("an edit");
             let (now, then) = (json!(after), json!(before));
             for kept in ["mirrored", "quarterTurns", "straighten", "crop"] {
@@ -466,7 +478,8 @@ mod tests {
             // Another style takes its place and is laid on the same light.
             assert_eq!(Ground::of(Some(&after), size).own(), ground.own());
         }
-        assert_eq!(ground.fitted(&thumbnail, &table("Swap"), None), None);
+        let imported = EditStyle { exact: false, ..style(None, table("Swap")) };
+        assert_eq!(ground.laid(imported, Some(&thumbnail), None), None);
         assert_eq!(ground.table_for(&table("Swap")), Some(SWAP));
         assert_eq!(ground.table_for(&Adjustments::default()), None);
         let with_look = Ground { own: table("Swap"), ..ground };

@@ -166,16 +166,17 @@ impl Library {
         if photo.edits.shown.as_ref().is_some_and(Settings::is_of_a_later_version) {
             return Ok(Outcome::Gone);
         }
-        let EditStyle { adjustments, name, strength, .. } = style.clone();
         let before = photo.edits.shown.clone();
-        let laid = |style| {
-            let after = Settings::styled(before.as_ref(), EditStyle { strength, ..style });
-            Ok(Outcome::Made(MadeEdit { key, before: before.clone(), after }))
+        let made = |style: Option<EditStyle>| match style {
+            Some(style) => {
+                let after = Settings::styled(before.as_ref(), style);
+                Outcome::Made(MadeEdit { key, before: before.clone(), after })
+            }
+            None => Outcome::Missed(key, FittingProblem::Failed),
         };
         if style.exact {
             // Of the size only the crop depends on.
-            let own = Ground::of(before.as_ref(), (1, 1)).own().clone();
-            return laid(EditStyle::exactly(adjustments, name, own));
+            return Ok(made(Ground::of(before.as_ref(), (1, 1)).laid(style.clone(), None, None)));
         }
         let thumbnail = match self.file_picture(source, &photo, ImageSize::Regular) {
             Ok(thumbnail) => thumbnail,
@@ -183,14 +184,10 @@ impl Library {
         };
         let size = photo.edits.file.unwrap_or((thumbnail.width, thumbnail.height));
         let ground = Ground::of(before.as_ref(), size);
-        let table = match ground.table_for(&adjustments).map(|sha256| self.look(sha256, source)).transpose() {
+        let table = match ground.table_for(&style.adjustments).map(|sha256| self.look(sha256, source)).transpose() {
             Ok(table) => table,
             Err(problem) => return Ok(Outcome::Missed(key, problem)),
         };
-        let Some(fitted) = ground.fitted(&thumbnail, &adjustments, table.as_ref()) else {
-            return Ok(Outcome::Missed(key, FittingProblem::Failed));
-        };
-        let own = ground.own().clone();
-        laid(EditStyle { adjustments, name, exact: false, strength, own, fitted })
+        Ok(made(ground.laid(style.clone(), Some(&thumbnail), table.as_ref())))
     }
 }
