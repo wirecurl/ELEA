@@ -116,6 +116,8 @@ qt_add_qml_module(eleaui
         qml/LightControls.qml
         qml/ColourControls.qml
         qml/LookControls.qml
+        qml/ControlsPage.qml
+        qml/EditedPhoto.qml
         qml/HistoryPanel.qml
         qml/SavePresetDialog.qml
         qml/AmountField.qml

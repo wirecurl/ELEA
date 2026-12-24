@@ -240,42 +240,16 @@ FocusScope {
             anchors.centerIn: parent
             width: canvas.shown.width * canvas.scaling
             height: canvas.shown.height * canvas.scaling
-            clip: !root.cropping
 
-            // The frame, of which only the crop is in view outside the crop's own part.
-            Item {
-                id: frame
-                x: root.cropping ? (parent.width - width) / 2 : -draft.crop.x * canvas.scaling
-                y: root.cropping ? (parent.height - height) / 2 : -draft.crop.y * canvas.scaling
-                width: draft.frame.width * canvas.scaling
-                height: draft.frame.height * canvas.scaling
-
-                PhotoPreview {
-                    id: picture
-                    objectName: "picture"
-                    anchors.centerIn: parent
-                    width: draft.photo.width * canvas.scaling
-                    height: draft.photo.height * canvas.scaling
-                    visible: root.ready && !comparing.on
-                    editor: draft
-                    mirror: draft.mirrored
-                    rotation: draft.turned
-                    antialiasing: true
-                    // Each pixel is developed once, whatever moves.
-                    layer.enabled: ready
-                    layer.textureSize: pixels
-                    layer.smooth: true
-                }
-                Image {
-                    objectName: "uncoloured"
-                    anchors.fill: picture
-                    visible: comparing.on && !root.cropping
-                    source: draft.original
-                    mirror: draft.mirrored
-                    rotation: draft.turned
-                    asynchronous: true
-                    antialiasing: true
-                }
+            EditedPhoto {
+                id: picture
+                anchors.fill: parent
+                editor: draft
+                scaling: canvas.scaling
+                whole: root.cropping
+                comparable: true
+                uncoloured: comparing.on
+                visible: !(uncoloured && whole)
             }
             Image {
                 objectName: "original"
@@ -433,35 +407,8 @@ FocusScope {
             Layout.topMargin: 6
             currentIndex: root.part
 
-            component Page: ScrollView {
-                id: page
-
-                // Scrolls no further than it takes to see all of an item.
-                function show(item: Item) {
-                    const view = page.contentItem as Flickable
-                    const top = item.mapToItem(view.contentItem, 0, 0).y - page.slack
-                    const bottom = top + item.height + 2 * page.slack
-                    view.contentY = Math.max(0, Math.min(top, Math.max(view.contentY, bottom - view.height)))
-                }
-
-                // What the keys reach may be out of sight.
-                Connections {
-                    target: page.Window.window
-                    function onActiveFocusItemChanged() {
-                        const focused = page.Window.activeFocusItem
-                        for (let item = focused; item !== null; item = item.parent) {
-                            if (item === page.contentItem) {
-                                page.show(focused)
-                                return
-                            }
-                        }
-                    }
-                }
-
-                // What the content may reach over its edges by; the view cuts off the rest.
-                readonly property real slack: 8
+            component Page: ControlsPage {
                 padding: 20 - slack
-                contentWidth: availableWidth
             }
 
             Page {

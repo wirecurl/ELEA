@@ -1,0 +1,33 @@
+import QtQuick
+import QtQuick.Controls.Basic
+
+// Scrolls controls that are higher than there is room for, so that whatever the keys reach is in view.
+ScrollView {
+    id: root
+
+    // What the content may reach over its edges by; the view cuts off the rest.
+    readonly property real slack: 8
+
+    // Scrolls no further than it takes to see all of an item.
+    function show(item: Item) {
+        const view = root.contentItem as Flickable
+        const top = item.mapToItem(view.contentItem, 0, 0).y - root.slack
+        const bottom = top + item.height + 2 * root.slack
+        view.contentY = Math.max(0, Math.min(top, Math.max(view.contentY, bottom - view.height)))
+    }
+
+    contentWidth: availableWidth
+
+    Connections {
+        target: root.Window.window
+        function onActiveFocusItemChanged() {
+            const focused = root.Window.activeFocusItem
+            for (let item = focused; item !== null; item = item.parent) {
+                if (item === root.contentItem) {
+                    root.show(focused)
+                    return
+                }
+            }
+        }
+    }
+}

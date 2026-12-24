@@ -1,0 +1,53 @@
+import QtQuick
+import Elea
+
+// The photo of an editor turned, mirrored and in its light and colour, as large as the crop of it is on screen.
+Item {
+    id: root
+
+    required property PhotoEditor editor
+    // Pixels of the screen for each of the photo.
+    required property real scaling
+    // Shows all of the frame around the crop.
+    property bool whole: false
+    // Whether it may be shown without its light and colour, and whether it is.
+    property bool comparable: false
+    property bool uncoloured: false
+    readonly property bool ready: picture.ready
+
+    clip: !root.whole
+
+    Item {
+        x: root.whole ? (parent.width - width) / 2 : -root.editor.crop.x * root.scaling
+        y: root.whole ? (parent.height - height) / 2 : -root.editor.crop.y * root.scaling
+        width: root.editor.frame.width * root.scaling
+        height: root.editor.frame.height * root.scaling
+
+        PhotoPreview {
+            id: picture
+            objectName: "picture"
+            anchors.centerIn: parent
+            width: root.editor.photo.width * root.scaling
+            height: root.editor.photo.height * root.scaling
+            visible: ready && !root.uncoloured
+            editor: root.editor
+            mirror: root.editor.mirrored
+            rotation: root.editor.turned
+            antialiasing: true
+            // Each pixel is developed once, whatever moves.
+            layer.enabled: ready
+            layer.textureSize: pixels
+            layer.smooth: true
+        }
+        Image {
+            objectName: "uncoloured"
+            anchors.fill: picture
+            visible: root.uncoloured
+            source: root.comparable ? root.editor.original : ""
+            mirror: root.editor.mirrored
+            rotation: root.editor.turned
+            asynchronous: true
+            antialiasing: true
+        }
+    }
+}
