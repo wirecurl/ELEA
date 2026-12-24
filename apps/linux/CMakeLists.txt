@@ -6,7 +6,7 @@ set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
-find_package(Qt6 6.9 REQUIRED COMPONENTS Location Multimedia Network OpenGL Positioning Quick QuickControls2 ShaderTools Test)
+find_package(Qt6 6.9 REQUIRED COMPONENTS DBus Location Multimedia Network OpenGL Positioning Quick QuickControls2 ShaderTools Test)
 find_package(Qt6 6.9 QUIET COMPONENTS LinguistTools)
 find_package(ICU REQUIRED COMPONENTS i18n uc)
 qt_standard_project_setup(REQUIRES 6.9 I18N_SOURCE_LANGUAGE en I18N_TRANSLATED_LANGUAGES de)
@@ -60,6 +60,7 @@ qt_add_qml_module(eleaui
         src/placeclusters.cpp src/placeclusters.h
         src/placesearch.cpp src/placesearch.h
         src/scrollmotion.cpp src/scrollmotion.h
+        src/screenawake.cpp src/screenawake.h
         src/selection.cpp src/selection.h
         src/smoothscroll.cpp src/smoothscroll.h
         src/stackassets.cpp src/stackassets.h
@@ -200,6 +201,8 @@ target_compile_options(eleaui PRIVATE ${ELEA_WARNINGS})
 target_compile_definitions(eleaui PUBLIC QT_NO_CAST_FROM_ASCII QT_NO_CAST_TO_ASCII)
 target_include_directories(eleaui PUBLIC src)
 target_link_libraries(eleaui PUBLIC Qt6::Location Qt6::Multimedia Qt6::Positioning Qt6::Quick Qt6::QuickControls2 elea_bridge)
+# The desktop is asked over it to keep the screen on.
+target_link_libraries(eleaui PRIVATE Qt6::DBus)
 # Names countries and spans of days in the user's language, which Qt cannot.
 target_link_libraries(eleaui PRIVATE ICU::i18n ICU::uc)
 add_dependencies(eleaui cargo-build_elea_bridge)

@@ -3,9 +3,9 @@ function(elea_test name)
     target_compile_options(${name} PRIVATE ${ELEA_WARNINGS})
     target_link_libraries(${name} PRIVATE eleaui Qt6::Test)
     add_test(NAME ${name} COMMAND ${name})
-    # Without the theme of the desktop they run on, which also changes how some controls behave.
+    # Without the theme of the desktop they run on, which also changes how some controls behave, and its session bus.
     set_tests_properties(${name} PROPERTIES ENVIRONMENT
-        "QT_QPA_PLATFORM=offscreen;QT_QPA_PLATFORMTHEME=;QT_QPA_PLATFORMTHEME_QT6=")
+        "QT_QPA_PLATFORM=offscreen;QT_QPA_PLATFORMTHEME=;QT_QPA_PLATFORMTHEME_QT6=;DBUS_SESSION_BUS_ADDRESS=unix:path=/dev/null")
 endfunction()
 
 elea_test(tst_alerts)
@@ -56,11 +56,14 @@ target_link_libraries(tst_photopreview PRIVATE Qt6::OpenGL)
 # Renders for real, but in software and without a screen, so that it is the same everywhere. eglfs gives up where there
 # is no framebuffer device, as on a server, and never draws on the one it is told of.
 set_tests_properties(tst_photopreview PROPERTIES ENVIRONMENT
-    "QT_QPA_PLATFORM=eglfs;QT_QPA_EGLFS_INTEGRATION=none;QT_QPA_EGLFS_FB=/dev/null;EGL_PLATFORM=surfaceless;LIBGL_ALWAYS_SOFTWARE=1")
+    "DBUS_SESSION_BUS_ADDRESS=unix:path=/dev/null;QT_QPA_PLATFORM=eglfs;QT_QPA_EGLFS_INTEGRATION=none;QT_QPA_EGLFS_FB=/dev/null;EGL_PLATFORM=surfaceless;LIBGL_ALWAYS_SOFTWARE=1")
 elea_test(tst_placeclusters)
 elea_test(tst_placesmap)
 # A socket stands in for the server of the tiles.
 target_link_libraries(tst_placesmap PRIVATE eleauiplugin Qt6::Network)
+elea_test(tst_screenawake)
+# A bus and a service of its own stand in for the desktop.
+target_link_libraries(tst_screenawake PRIVATE Qt6::DBus)
 elea_test(tst_scrollmotion)
 elea_test(tst_selection)
 elea_test(tst_shell)
