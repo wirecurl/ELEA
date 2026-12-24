@@ -2214,15 +2214,15 @@ mod tests {
     }
 
     #[test]
-    fn only_what_takes_assets_away_is_done_without_them() {
+    fn a_change_is_empty_only_without_all_its_assets() {
         let [first, second] = [1, 2].map(Uuid::from_u128);
-        let of = |ids: &[Uuid]| ids.iter().map(Uuid::to_string).collect::<Vec<_>>();
+        let ids = vec![first.to_string(), second.to_string()];
         let both = [first, second];
-        assert!(Change::Trash { ids: of(&both) }.is_done_without(&both));
-        assert!(Change::Delete { ids: of(&both) }.is_done_without(&both));
-        assert!(!Change::Delete { ids: of(&both) }.is_done_without(&[first]), "the other is there");
-        assert!(!Change::Restore { ids: of(&both) }.is_done_without(&both));
-        assert!(!Change::Favorite { ids: of(&both), favorite: false }.is_done_without(&both));
+        assert!(Change::Delete { ids: ids.clone() }.is_empty_without(&both));
+        assert!(Change::Favorite { ids: ids.clone(), favorite: false }.is_empty_without(&both));
+        assert!(!Change::Favorite { ids, favorite: false }.is_empty_without(&both[..1]), "the other is there");
+        assert!(!Change::KeyPhoto { id: first.to_string() }.is_empty_without(&both), "it is about that one");
+        assert!(!Change::Trash { ids: Vec::new() }.is_empty_without(&both), "it named none");
     }
 
     #[test]

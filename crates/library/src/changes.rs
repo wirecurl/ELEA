@@ -357,9 +357,21 @@ impl Change {
     /// The change for the others when `gone` names some of its assets. `None` when it names none or all of them, and for
     /// what is about a single asset, an album as such, a person or an undo.
     pub fn without(&self, gone: &[Uuid]) -> Option<Self> {
-        let is_left = |id: &str| !Uuid::parse_str(id).is_ok_and(|id| gone.contains(&id));
         let mut change = self.clone();
-        let (named, left) = match &mut change {
+        let (named, left) = change.leave_out(gone)?;
+        (0 < left && left < named).then_some(change)
+    }
+
+    /// Whether `gone` names all the assets of a change that would go to the others without them.
+    pub fn is_empty_without(&self, gone: &[Uuid]) -> bool {
+        self.clone().leave_out(gone).is_some_and(|(named, left)| 0 < named && left == 0)
+    }
+
+    /// Takes the assets in `gone` out, and says how many the change named before and names now. `None` when it cannot do
+    /// without any.
+    fn leave_out(&mut self, gone: &[Uuid]) -> Option<(usize, usize)> {
+        let is_left = |id: &str| !Uuid::parse_str(id).is_ok_and(|id| gone.contains(&id));
+        match self {
             Self::Favorite { ids, .. }
             | Self::Archive { ids, .. }
             | Self::Trash { ids }
@@ -370,12 +382,12 @@ impl Change {
             | Self::Move { ids, .. } => {
                 let named = ids.len();
                 ids.retain(|id| is_left(id));
-                (named, ids.len())
+                Some((named, ids.len()))
             }
             Self::Edit(EditChange { request, photos }) if !matches!(request, EditRequest::Undo { .. }) => {
                 let named = photos.len();
                 photos.retain(|photo| is_left(&photo.id));
-                (named, photos.len())
+                Some((named, photos.len()))
             }
             Self::CreateAlbum { .. }
             | Self::RenameAlbum { .. }
@@ -385,20 +397,13 @@ impl Change {
             | Self::Describe { .. }
             | Self::KeyPhoto { .. }
             | Self::People(_)
-            | Self::Edit(_) => return None,
-        };
-        (0 < left && left < named).then_some(change)
+            | Self::Edit(_) => None,
+        }
     }
 
     /// Whether the change is to take assets away, so it is as good as done for those that are gone.
     pub fn removes(&self) -> bool {
         matches!(self, Self::Trash { .. } | Self::Delete { .. })
-    }
-
-    /// Whether the change is to take away assets that are all `gone` already.
-    pub fn is_done_without(&self, gone: &[Uuid]) -> bool {
-        let (Self::Trash { ids } | Self::Delete { ids }) = self else { return false };
-        ids.iter().all(|id| Uuid::parse_str(id).is_ok_and(|id| gone.contains(&id)))
     }
 
     /// The change in parts naming at most `most` assets each, in order.

@@ -1300,7 +1300,7 @@ async fn send_next(inner: &Arc<Inner>, sending: &mut Sending) -> Next {
         },
     };
     let sent = match sent {
-        Err(Error::Elea(error)) if change.is_done_without(error.gone()) => Ok(()),
+        Err(Error::Elea(error)) if change.removes() && change.is_empty_without(error.gone()) => Ok(()),
         sent => sent,
     };
     let in_the_way = match &sent {
@@ -1333,6 +1333,11 @@ async fn send_next(inner: &Arc<Inner>, sending: &mut Sending) -> Next {
         (Some(Ok(false)), Ok(())) => sending.left_out.extend(sending.leaving.drain(..)),
         // Nothing wrong with the change itself: it waits for the server or for a usable key.
         (Some(Ok(false)), Err(error)) if waits(error) => return sending.wait(inner, error),
+        // Perhaps the others are in the next part of it.
+        (Some(Ok(false)), Err(_)) if change.is_empty_without(in_the_way) => {
+            sending.left_out.extend(sending.leaving.drain(..).chain(in_the_way.iter().copied()));
+            inner.events.send(Event::Changed);
+        }
         (Some(Ok(false)), Err(error)) => {
             sending.leaving.clear();
             inner.events.send(Event::Changed);

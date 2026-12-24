@@ -127,8 +127,8 @@ The store holds assets with their metadata, albums and their assets, people, mem
   (`409 asset_trashed`, `403 delete_forbidden`, `409 command_conflict` and the like) undoes the change locally and
   says why; it is not sent again. Offline, `5xx` and `429` keep it waiting. A change of several assets that the server
   refuses only for those that are gone or in the trash goes to the others under the same id, which its undo names; the
-  app says how many were left out. So does a style for photos not processed yet. What is to be trashed or deleted and
-  gone already is done, without a word. Corrections, which are not queued, leave out the same.
+  app says how many were left out, also when no others are left. So does a style for photos not processed yet. What is to
+  be trashed or deleted and gone already is done, without a word. Corrections, which are not queued, leave out the same.
 - **Moves.** A move is queued as the kind of library to go to and sent to `POST /api/assets/move`, which has no id
   of its own: sent twice it changes nothing. The app refuses one as a whole that holds something in the trash or added
   to the shared library by someone else. Assets that change the library arrive as a tombstone and a new row; they keep

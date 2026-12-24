@@ -883,8 +883,8 @@ fn undoes_and_reports_an_edit_of_an_asset_someone_trashed() {
 
     assert_eq!(server.command(&anna, Command::Trash(AssetSelection { asset_ids: vec![asset] })), 200);
     library.set_favorite(&[key], true).expect("favourite");
-    let failed = wait_for(&events, |event| matches!(event, Event::ChangeFailed(..)));
-    assert!(matches!(failed, Event::ChangeFailed(ErrorKind::AssetTrashed, _)), "{failed:?}");
+    let told = wait_for(&events, |event| matches!(event, Event::ChangeFailed(..) | Event::LeftOut(_)));
+    assert!(matches!(told, Event::LeftOut(1)), "{told:?}");
     assert_eq!(queue(&library).pending, 0);
     wait_until(&events, || shown(&library, &Scope::Trash) == set(&[asset]));
     let row = library.timeline(&Scope::Trash).expect("trash").pop().expect("the asset");
@@ -2161,7 +2161,8 @@ fn a_turn_of_a_photo_someone_trashed_is_undone_and_so_is_its_undo() {
     library.turn(&keys[..1], 3).expect("turn");
     server.restart();
     library.refresh();
-    wait_for(&events, |event| matches!(event, Event::ChangeFailed(..)));
+    let told = wait_for(&events, |event| matches!(event, Event::ChangeFailed(..) | Event::LeftOut(_)));
+    assert!(matches!(told, Event::LeftOut(1)), "{told:?}");
     sent(&library, &events);
     for (id, key) in [asset, other].into_iter().zip(keys) {
         assert!(server.asset(&anna, id).is_some_and(|asset| asset.edit.is_none()));
@@ -2190,15 +2191,11 @@ fn photos_that_are_gone_or_in_the_trash_do_not_keep_an_edit_from_the_others() {
     let (library, events) = open(&paths(&directory), &secrets);
     let undo = library.turn(&keys, 1).expect("turn");
     assert_eq!(undo.count, 4, "nobody knows yet");
-    // All of them gone, the edit is refused, but it takes nothing with it.
     library.turn(&keys[..2], 1).expect("turn");
     server.restart();
     library.refresh();
-    let mut seen = Vec::new();
-    while !matches!(seen.last(), Some(Event::LeftOut(_))) {
-        seen.push(wait_for(&events, |event| matches!(event, Event::ChangeFailed(..) | Event::LeftOut(_))));
-    }
-    assert!(matches!(&seen[..], [Event::ChangeFailed(..), Event::LeftOut(2)]), "{seen:?}");
+    let told = wait_for(&events, |event| matches!(event, Event::ChangeFailed(..) | Event::LeftOut(_)));
+    assert!(matches!(told, Event::LeftOut(2)), "once, though the second has no others: {told:?}");
     sent(&library, &events);
     assert_eq!(turned(&server, &anna, &photos), [None, Some(false), Some(true), Some(true)]);
     assert_eq!(library.edit_summary(keys[1]).expect("edit").status, EditStatus::None);
@@ -2263,6 +2260,34 @@ fn photos_that_are_gone_or_in_the_trash_do_not_keep_any_change_from_the_others()
     let seen = settle(&events);
     assert!(!seen.iter().any(|event| matches!(event, Event::ChangeFailed(..) | Event::LeftOut(_))), "{seen:?}");
     assert_eq!(ids(&library.inner.store, &in_album), HashSet::new());
+}
+
+#[test]
+fn a_part_of_a_large_change_whose_photos_are_all_gone_is_no_failure() {
+    let mut server = TestServer::start();
+    let anna = server.admin().clone();
+    let photos: Vec<Uuid> = (1..=5).map(|seed| server.upload(&anna, seed)).collect();
+    let (library, events, directory, secrets) = signed_in(&server, &anna, 5);
+    let ids: Vec<String> = photos.iter().map(Uuid::to_string).collect();
+    quit(library, &events);
+    trash_for_good(&server, &anna, photos[0]);
+    assert_eq!(server.command(&anna, Command::Trash(AssetSelection { asset_ids: vec![photos[1], photos[2]] })), 200);
+    server.stop();
+
+    let (library, events) = open(&paths(&directory), &secrets);
+    let parts = Change::Favorite { ids, favorite: true }.split(2);
+    library.inner.store.enqueue(&parts).expect("enqueue");
+    server.restart();
+    library.refresh();
+    let seen = settle(&events);
+    sent(&library, &events);
+
+    let told_of: Vec<_> =
+        seen.iter().filter(|event| matches!(event, Event::ChangeFailed(..) | Event::LeftOut(_))).collect();
+    assert!(matches!(told_of[..], [Event::LeftOut(3)]), "once for all of them: {told_of:?}");
+    let favourites = [None, Some(false), Some(false), Some(true), Some(true)];
+    assert_eq!(told(&server, &anna, &photos, |asset| asset.favourite), favourites);
+    assert_eq!(shown(&library, &Scope::Favorites), set(&photos[3..]));
 }
 
 #[test]
