@@ -61,6 +61,10 @@ internal class Playback(
     var isPlaying by mutableStateOf(!isMotion)
         private set
 
+    /** Whether it played to its end. */
+    var hasEnded by mutableStateOf(false)
+        private set
+
     /** Whether the surface shows the video, which until then is black. */
     var isVisible by mutableStateOf(false)
         private set
@@ -108,7 +112,8 @@ internal class Playback(
                     player: Player,
                     events: Player.Events,
                 ) {
-                    isPlaying = player.playWhenReady && player.playbackState != Player.STATE_ENDED
+                    hasEnded = player.playbackState == Player.STATE_ENDED
+                    isPlaying = player.playWhenReady && !hasEnded
                     if (player.duration != C.TIME_UNSET) duration = player.duration
                 }
 
@@ -205,21 +210,14 @@ internal class Playback(
         player.play()
     }
 
-    fun toggle() {
-        when {
-            isPlaying -> {
-                player.pause()
-            }
+    fun toggle() = if (isPlaying) pause() else play()
 
-            player.playbackState == Player.STATE_ENDED -> {
-                player.seekTo(0)
-                player.play()
-            }
-
-            else -> {
-                player.play()
-            }
-        }
+    /** Goes on, from the start if it is at its end. */
+    fun play() {
+        if (player.playbackState == Player.STATE_ENDED) player.seekTo(0)
+        hasEnded = false
+        isPlaying = true
+        player.play()
     }
 
     fun pause() = player.pause()

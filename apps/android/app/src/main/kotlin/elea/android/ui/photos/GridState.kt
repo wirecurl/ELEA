@@ -446,6 +446,14 @@ internal class GridState(
         animateScrollBy(-near.toFloat())
     }
 
+    /** The first tile below the bar that is in view, as far as it can be; null before there are any. */
+    val firstInView: Int?
+        get() {
+            val stage = stage() ?: return null
+            val tiles = stage.tiles()
+            return tiles.firstOrNull { stage.rectOf(it).bottom > covered } ?: tiles.firstOrNull()
+        }
+
     /** Scrolls to the tile unless all of it is in view. */
     fun reveal(index: Int) {
         val grid = gridAt(level) ?: return

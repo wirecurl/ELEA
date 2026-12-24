@@ -141,6 +141,7 @@ internal enum class Action(
     TURN_LEFT(R.drawable.lucide_rotate_ccw_square, R.string.action_turn_left, onlyInMenu = true),
     TURN_RIGHT(R.drawable.lucide_rotate_cw_square, R.string.action_turn_right, onlyInMenu = true),
     RESET_EDIT(R.drawable.lucide_undo_2, R.string.action_reset_edit, onlyInMenu = true),
+    SLIDESHOW(R.drawable.lucide_monitor_play, R.string.slideshow, onlyInMenu = true),
     CORRECT_TIME(R.drawable.lucide_calendar_clock, R.string.action_correct_time, onlyInMenu = true),
     CORRECT_LOCATION(R.drawable.lucide_map_pin, R.string.action_correct_location, onlyInMenu = true),
     ARCHIVE(R.drawable.lucide_archive, R.string.action_archive, Change.ARCHIVE),
@@ -198,6 +199,7 @@ internal fun actionsFor(
         return listOfNotNull(
             Offer(Action.SEND, R.string.album_downloads_forbidden.takeUnless { picked.allSavable }),
             removal,
+            Offer(Action.SLIDESHOW),
         )
     }
     // Videos among photos are left as they are.
@@ -207,6 +209,7 @@ internal fun actionsFor(
             Offer(Action.SEND),
             Offer(Action.DELETE_FROM_PHONE).takeIf { deletesFromPhone && picked.onlyOnPhone == picked.count },
             Offer(Action.EDIT, R.string.edit_not_backed_up).takeIf { alone && !onlyVideos },
+            Offer(Action.SLIDESHOW),
             Offer(Action.TURN_LEFT, R.string.edit_not_backed_up).takeIf { !alone },
             Offer(Action.TURN_RIGHT, R.string.edit_not_backed_up).takeIf { !alone },
             Offer(Action.CORRECT_TIME, R.string.correct_not_backed_up).takeIf { !alone },
@@ -225,6 +228,7 @@ internal fun actionsFor(
         Offer(if (picked.allArchived) Action.UNARCHIVE else Action.ARCHIVE),
         Offer(Action.TRASH),
         Offer(Action.SOMEBODY_ELSE).takeIf { ofPerson },
+        Offer(Action.SLIDESHOW),
         Offer(Action.TURN_LEFT, R.string.edit_only_photos.takeIf { onlyVideos }).takeIf { !onlyVideos || !alone },
         Offer(Action.TURN_RIGHT, R.string.edit_only_photos.takeIf { onlyVideos }).takeIf { !onlyVideos || !alone },
         Offer(Action.RESET_EDIT).takeIf { isEdited },

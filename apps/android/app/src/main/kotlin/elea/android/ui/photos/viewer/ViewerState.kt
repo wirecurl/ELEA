@@ -158,6 +158,19 @@ internal class ViewerState(
         }
     }
 
+    /** Shows the asset at [index] at once, as if it had been open. */
+    fun show(
+        timeline: Timeline,
+        index: Int,
+    ) {
+        stand(timeline, index)
+        controls = true
+        names = false
+        zoom = Zoom()
+        pull = Pull()
+        opened = 1f
+    }
+
     suspend fun close() {
         if (key == null || closing) return
         framing = null

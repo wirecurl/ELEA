@@ -1,6 +1,5 @@
 package elea.android.ui.photos.viewer
 
-import androidx.activity.compose.LocalActivity
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -28,7 +27,6 @@ import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -39,20 +37,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.core.view.WindowCompat
-import androidx.core.view.WindowInsetsCompat
-import androidx.core.view.WindowInsetsControllerCompat
 import elea.android.R
 import elea.android.ui.backup.LocalBackup
 import elea.android.ui.backup.unsavedText
 import elea.android.ui.components.EleaIcon
+import elea.android.ui.components.SystemBars
 import elea.android.ui.corrections.CorrectionEdits
 import elea.android.ui.people.OnPhoto
 import elea.android.ui.people.PeopleEdits
@@ -351,20 +346,5 @@ private fun PlaybackBar(playback: Playback) {
         } else {
             BarButton(R.drawable.lucide_volume_2, stringResource(R.string.video_mute)) { playback.mute(true) }
         }
-    }
-}
-
-/** Shows or hides the system's bars for as long as the viewer is open. */
-@Composable
-private fun SystemBars(visible: Boolean) {
-    val window = LocalActivity.current?.window ?: return
-    val view = LocalView.current
-    val bars = remember(window, view) { WindowCompat.getInsetsController(window, view) }
-    DisposableEffect(bars, visible) {
-        if (!visible) {
-            bars.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-            bars.hide(WindowInsetsCompat.Type.systemBars())
-        }
-        onDispose { bars.show(WindowInsetsCompat.Type.systemBars()) }
     }
 }

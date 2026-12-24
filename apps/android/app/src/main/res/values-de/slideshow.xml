@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="slideshow">Diashow</string>
+    <string name="slideshow_end">Diashow beenden</string>
+    <string name="slideshow_play">Weiter abspielen</string>
+    <string name="slideshow_pause">Anhalten</string>
+    <string name="slideshow_previous">Zurück zum vorigen</string>
+    <string name="slideshow_next">Weiter zum nächsten</string>
+    <string name="slideshow_time">Zeit für jedes Foto: %1$s</string>
+    <plurals name="slideshow_seconds">
+        <item quantity="one">%1$s Sekunde</item>
+        <item quantity="other">%1$s Sekunden</item>
+    </plurals>
+    <string name="slideshow_failed_title">Die Fotos lassen sich nicht laden</string>
+    <string name="slideshow_failed_text">Mehrere hintereinander ließen sich nicht zeigen. Prüfe die Verbindung und versuche es noch einmal.</string>
+</resources>

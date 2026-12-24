@@ -8,7 +8,7 @@ A native Kotlin and Compose app, GPL-3.0-only. It needs Android 10 or newer.
 - `backup`: finds the phone's photos and videos and uploads them, as it does what other apps share. What decides
   anything is plain Kotlin behind interfaces and tested on the JVM; the rest hands Android's media store and jobs to
   it.
-- `app`: the app.
+- `app`: the app, with the notification and the home screen widget of the day's memories.
 
 Building needs the Android SDK, in `~/Android/Sdk` or where `ANDROID_HOME` points; mise brings Java and ktlint.
 

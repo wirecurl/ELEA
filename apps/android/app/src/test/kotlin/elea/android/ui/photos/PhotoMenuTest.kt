@@ -30,6 +30,7 @@ class PhotoMenuTest {
     fun `has what the bar has and the editor, in the order of the web app`() {
         assertEquals(
             listOf(
+                listOf(Action.SLIDESHOW),
                 listOf(Action.FAVOURITE, Action.ADD_TO_ALBUM),
                 listOf(Action.EDIT, Action.TURN_LEFT, Action.TURN_RIGHT),
                 listOf(Action.CORRECT_TIME, Action.CORRECT_LOCATION),
@@ -53,14 +54,14 @@ class PhotoMenuTest {
     fun `offers the way back for an edited photo only`() {
         assertEquals(
             listOf(Action.EDIT, Action.TURN_LEFT, Action.TURN_RIGHT, Action.RESET_EDIT),
-            menu(isEdited = true).actions()[1],
+            menu(isEdited = true).actions()[2],
         )
     }
 
     @Test
     fun `a video has nothing that is for photos alone`() {
         val actions = menu(photo.copy(videos = 1)).actions()
-        assertEquals(listOf(Action.CORRECT_TIME, Action.CORRECT_LOCATION), actions[1])
+        assertEquals(listOf(Action.CORRECT_TIME, Action.CORRECT_LOCATION), actions[2])
     }
 
     @Test
@@ -74,7 +75,7 @@ class PhotoMenuTest {
         assertEquals(listOf(listOf(Action.RESTORE)), menu(view = TimelineView.TRASH, isEdited = true).actions())
         assertEquals(
             "of somebody else, in an album",
-            listOf(listOf(Action.REMOVE_FROM_ALBUM), listOf(Action.SEND)),
+            listOf(listOf(Action.SLIDESHOW), listOf(Action.REMOVE_FROM_ALBUM), listOf(Action.SEND)),
             menu(photo.copy(onlyInAlbum = 1), TimelineView.Album("a"), isEdited = true).actions(),
         )
     }

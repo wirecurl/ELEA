@@ -868,17 +868,20 @@ the personal or the shared library and, if they like, to which albums, also a ne
 
 ### Slideshow
 
-The web app shows the photos and videos of a timeline, an album, a person, a memory, a search or an album link one after
-the other on the whole screen, in the order of that place. S starts it from the photo in the viewer or in focus, or else
-from the first one in view; of several picked ones it shows only those. It is in the menus as well.
+The web app and the Android app show the photos and videos of a timeline, an album, a person, a memory or a search one
+after the other on the whole screen, in the order of that place; the web app those of an album link as well. On the web,
+S starts it from the photo in the viewer or in focus, or else from the first one in view; of several picked ones it shows
+only those. It is in the menus as well. On Android a button at the top of the page and the menus start it the same way.
 
-- A photo stays for 5 seconds unless another time is chosen, which the browser remembers. The next one fades in once it
-  is decoded, or simply appears with reduced motion. After the last it starts over where it began.
-- A video plays to its end with its sound, or without where the browser asks for a click first. A Live Photo moves once.
-  A video that is not ready yet shows its still like a photo. Edited photos show edited.
+- A photo stays for 5 seconds unless another time is chosen, which the browser or phone remembers. The next one fades in
+  once it is decoded, or simply appears with reduced motion. After the last it starts over where it began.
+- A video plays to its end with its sound, or without where the browser asks for a click first. A Live Photo moves once,
+  but not with reduced motion. A video that is not ready yet shows its still like a photo. Edited photos show edited.
 - What cannot be loaded is passed over; after three in a row it stops and says so.
-- It keeps the screen on while it plays and waits while its tab is hidden. When it ends, the viewer or the grid is at the
-  photo shown last.
+- It keeps the screen on while it plays and waits while its tab or the app is hidden. When it ends, the viewer or the
+  grid is at the photo shown last.
+- On Android a tap pauses it and goes on, a swipe to the side leads to the next or the previous one, and a swipe down or
+  Back ends it. The controls hide after a moment while it plays, but not with TalkBack.
 
 ### Names on a photo
 

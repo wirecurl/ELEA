@@ -37,6 +37,7 @@ import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
@@ -86,6 +87,8 @@ import elea.android.ui.people.correct
 import elea.android.ui.people.rememberPeopleEdits
 import elea.android.ui.photos.edit.EditOutcomes
 import elea.android.ui.photos.edit.rememberPhotoEdits
+import elea.android.ui.photos.slideshow.Slideshow
+import elea.android.ui.photos.slideshow.SlideshowPage
 import elea.android.ui.photos.viewer.Viewer
 import elea.android.ui.photos.viewer.ViewerState
 import elea.android.ui.theme.Motion
@@ -124,12 +127,17 @@ internal class PhotosState(
     val viewer: ViewerState,
     /** Of what stands in place of photos where there are none. */
     val empty: ScrollState,
+    running: MutableState<Slideshow<Bitmap>?> = mutableStateOf(null),
 ) {
+    /** The one that runs above everything else; lost when the process ends. */
+    var slideshow: Slideshow<Bitmap>? by running
+        private set
+
     /** A photo is open and covers everything. */
     val views: Boolean get() = viewer.key != null
 
     /** Something of the page takes the place of the tab bar: an open photo or the bar for picked ones. */
-    val coversTabBar: Boolean get() = (views && !viewer.closing) || !selection.isEmpty
+    val coversTabBar: Boolean get() = (views && !viewer.closing) || !selection.isEmpty || slideshow != null
 
     val isEmpty: Boolean get() = grid.timeline?.size == 0
 
@@ -137,8 +145,30 @@ internal class PhotosState(
     val lastInView: Int
         get() {
             val open = grid.timeline?.let(viewer::indexIn) ?: -1
-            return maxOf(open, grid.stage()?.tiles()?.last ?: -1)
+            return maxOf(open, slideshow?.index ?: -1, grid.stage()?.tiles()?.last ?: -1)
         }
+
+    /** Shows the [picked] ones if there are several, or else all from that one, the open one or the first in view on. */
+    fun startSlideshow(picked: Set<Long>? = null) {
+        val timeline = grid.timeline ?: return
+        val index =
+            if (picked == null) {
+                viewer.indexIn(timeline) ?: grid.firstInView
+            } else {
+                (0 until timeline.size).firstOrNull { timeline.key(it) in picked }
+            }
+        if (index != null) slideshow = Slideshow(timeline, index, picked?.takeIf { it.size > 1 })
+    }
+
+    /** Ends it at the photo it is at: in the viewer or, with some picked, among those. */
+    fun endSlideshow() {
+        val slide = slideshow?.shown
+        slideshow = null
+        val timeline = grid.timeline ?: return
+        val index = slide?.let { timeline.indexOf(it.key) }?.takeIf { it >= 0 } ?: return
+        grid.reveal(index)
+        if (selection.isEmpty) viewer.show(timeline, index)
+    }
 
     /**
      * Shows [timeline], in which what is open or picked may stand under another key: one that [successor] knows, or that
@@ -198,7 +228,10 @@ internal fun rememberPhotosState(): PhotosState {
     val selection = rememberSaveable(saver = Selection.Saver) { Selection() }
     val viewer = rememberSaveable(saver = ViewerState.Saver) { ViewerState() }
     val empty = rememberScrollState()
-    return remember(grid, selection, viewer, empty) { PhotosState(grid, selection, viewer, empty) }
+    val slideshow = retain { mutableStateOf<Slideshow<Bitmap>?>(null) }
+    return remember(grid, selection, viewer, empty, slideshow) {
+        PhotosState(grid, selection, viewer, empty, slideshow)
+    }
 }
 
 /** Photos and videos of the [library] for a [PhotosPage] to show, which do with them what they can in [view]. */
@@ -480,9 +513,16 @@ internal fun PhotosPage(
                 PageScroll { if (instead != null || state.isEmpty) state.empty.value else grid.offset }
             },
             // A screen reader must not wander through what the viewer covers.
-            if (state.views) Modifier.clearAndSetSemantics {} else Modifier,
+            if (state.views || state.slideshow != null) Modifier.clearAndSetSemantics {} else Modifier,
             onBack,
-            actions = actions,
+            actions = {
+                if (instead == null && !state.isEmpty && view != TimelineView.TRASH) {
+                    BarButton(R.drawable.lucide_monitor_play, stringResource(R.string.slideshow)) {
+                        state.startSlideshow()
+                    }
+                }
+                actions()
+            },
             inView = rememberMonthsInView(grid, labels),
             header = header,
         ) { covered ->
@@ -524,6 +564,10 @@ internal fun PhotosPage(
 
                 action == Action.NOT_THIS_PERSON || action == Action.SOMEBODY_ELSE -> {
                     scope.launch { edits.correct(photos, action, keys, alone = state.views, labels) }
+                }
+
+                action == Action.SLIDESHOW -> {
+                    state.startSlideshow(picked = keys.toSet().takeUnless { state.views })
                 }
 
                 action == Action.CORRECT_TIME -> {
@@ -575,7 +619,8 @@ internal fun PhotosPage(
             }
         }
         val timeline = grid.timeline
-        if (timeline != null && state.views) {
+        // Its bars and videos would get in the way of a slideshow above it.
+        if (timeline != null && state.views && state.slideshow == null) {
             Viewer(
                 state.viewer,
                 grid,
@@ -623,6 +668,10 @@ internal fun PhotosPage(
             messages,
             Modifier.align(Alignment.BottomCenter).safeDrawingPadding().padding(bottom = maxOf(BarRoom, bars + 12.dp)),
         )
+        state.slideshow?.let { show ->
+            LaunchedEffect(show) { snapshotFlow { grid.timeline }.filterNotNull().collect(show::follow) }
+            SlideshowPage(show, library, labels, state::endSlideshow)
+        }
     }
 }
 
@@ -779,6 +828,7 @@ private val KeepsPicked =
     setOf(
         Action.ADD_TO_ALBUM,
         Action.SEND,
+        Action.SLIDESHOW,
         Action.DELETE_FROM_PHONE,
         Action.SOMEBODY_ELSE,
         Action.CORRECT_TIME,

@@ -125,14 +125,16 @@ class SelectionTest {
         videos: Int = 0,
     ) = Picked(count, photos, favourites, archived, anyShared, allShared, foreign, onlyOnPhone, videos)
 
-    /** What has tests of its own. */
     private val ofEdits = setOf(Action.EDIT, Action.TURN_LEFT, Action.TURN_RIGHT)
+
+    /** What has tests of its own. */
+    private val others = ofEdits + Action.SLIDESHOW
 
     private fun offered(
         view: TimelineView,
         picked: Picked,
         isMember: Boolean = false,
-    ) = actionsFor(view, picked, isMember, alone = true).map { it.action } - ofEdits
+    ) = actionsFor(view, picked, isMember, alone = true).map { it.action } - others
 
     @Test
     fun `offers what each view allows`() {
@@ -168,7 +170,7 @@ class SelectionTest {
     }
 
     @Test
-    fun `what is only seen through an album can at most be saved and taken out of it`() {
+    fun `what is only seen through an album can at most be shown, saved and taken out of it`() {
         fun entry(
             removes: Boolean = true,
             saves: Boolean = true,
@@ -187,15 +189,27 @@ class SelectionTest {
         ) = pickedOf(timeline) { it in indices }?.let { actionsFor(album, it, isMember = true, takenOut = takenOut) }
 
         assertEquals(
-            listOf(Offer(Action.SEND), Offer(Action.REMOVE_FROM_ALBUM, R.string.album_remove_forbidden)),
+            listOf(
+                Offer(Action.SEND),
+                Offer(Action.REMOVE_FROM_ALBUM, R.string.album_remove_forbidden),
+                Offer(Action.SLIDESHOW),
+            ),
             offers(1),
         )
         assertEquals(
             "with one of the user's own as well",
-            listOf(Offer(Action.SEND, R.string.album_downloads_forbidden), Offer(Action.REMOVE_FROM_ALBUM)),
+            listOf(
+                Offer(Action.SEND, R.string.album_downloads_forbidden),
+                Offer(Action.REMOVE_FROM_ALBUM),
+                Offer(Action.SLIDESHOW),
+            ),
             offers(0, 2),
         )
-        assertEquals("one that fills itself", listOf(Offer(Action.SEND)), offers(1, takenOut = false))
+        assertEquals(
+            "one that fills itself",
+            listOf(Offer(Action.SEND), Offer(Action.SLIDESHOW)),
+            offers(1, takenOut = false),
+        )
         assertTrue("the user's own", offers(0).orEmpty().map { it.action }.contains(Action.FAVOURITE))
     }
 
@@ -226,6 +240,7 @@ class SelectionTest {
                 Action.ARCHIVE,
                 Action.TRASH,
                 Action.SOMEBODY_ELSE,
+                Action.SLIDESHOW,
                 Action.TURN_LEFT,
                 Action.TURN_RIGHT,
                 Action.CORRECT_TIME,
@@ -243,7 +258,7 @@ class SelectionTest {
     fun `a member moves photos to where they are not yet`() {
         fun moves(picked: Picked) =
             actionsFor(TimelineView.LIBRARY, picked, isMember = true, alone = true)
-                .filter { it.action.onlyInMenu && it.action !in ofEdits }
+                .filter { it.action.onlyInMenu && it.action !in others }
         assertEquals(listOf(Offer(Action.SHARE)), moves(picked(1)))
         assertEquals(listOf(Offer(Action.UNSHARE)), moves(picked(1, anyShared = true, allShared = true)))
         assertEquals(
@@ -323,6 +338,20 @@ class SelectionTest {
     }
 
     @Test
+    fun `a slideshow is in the menu of every view but the trash, backed up or not`() {
+        fun offers(
+            view: TimelineView,
+            onlyOnPhone: Int = 0,
+        ) = Offer(Action.SLIDESHOW) in arranged(actionsFor(view, picked(3, onlyOnPhone = onlyOnPhone), false), 9).menu
+
+        assertTrue(offers(TimelineView.LIBRARY))
+        assertTrue(offers(TimelineView.ARCHIVE))
+        assertTrue(offers(TimelineView.Album("a")))
+        assertTrue(offers(TimelineView.LIBRARY, onlyOnPhone = 3))
+        assertFalse(offers(TimelineView.TRASH))
+    }
+
+    @Test
     fun `what the server does not have is only shared, or deleted without anything else`() {
         fun offered(
             onlyOnPhone: Int,
@@ -334,7 +363,7 @@ class SelectionTest {
             isMember,
             deletes,
             alone = true,
-        ).filter { it.action !in ofEdits }
+        ).filter { it.action !in others }
         assertEquals(listOf(Offer(Action.SEND)), offered(onlyOnPhone = 1))
         assertEquals(listOf(Offer(Action.SEND), Offer(Action.DELETE_FROM_PHONE)), offered(onlyOnPhone = 3))
         assertEquals("Android 10 cannot", listOf(Offer(Action.SEND)), offered(onlyOnPhone = 3, deletes = false))
