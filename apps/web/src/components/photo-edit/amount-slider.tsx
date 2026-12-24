@@ -2,6 +2,7 @@ import { NumberField as NumberFieldPrimitive } from '@base-ui/react/number-field
 import { cn } from 'cn'
 import { useId } from 'react'
 
+import { NumberInput } from '@/components/number-input'
 import { Input } from '@/components/ui/input'
 import { Slider } from '@/components/ui/slider'
 import { m } from '@/paraglide/messages'
@@ -82,13 +83,13 @@ export function AmountSlider({
         step={step}
         largeStep={largeStep}
         locale={getLocale()}
-        format={{ maximumFractionDigits: digits, signDisplay: min < 0 ? 'exceptZero' : 'auto' }}
+        format={{ maximumFractionDigits: digits, useGrouping: false, signDisplay: min < 0 ? 'exceptZero' : 'auto' }}
         disabled={disabled}
         // An emptied field sets it back.
         onValueChange={(next) => onChange(next ?? neutral)}
         onValueCommitted={onSettle}
       >
-        <NumberFieldPrimitive.Input
+        <NumberInput
           render={<Input className="h-8 px-2 text-right tabular-nums" />}
           aria-labelledby={id}
           onDoubleClick={(event) => event.stopPropagation()}

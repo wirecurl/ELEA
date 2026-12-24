@@ -271,7 +271,7 @@ const units = (): { value: TimeDraft['unit']; label: string }[] => [
   { value: 'months', label: m.smart_unit_months() },
 ]
 
-const WHOLE: Intl.NumberFormatOptions = { useGrouping: false, maximumFractionDigits: 0 }
+const WHOLE: Intl.NumberFormatOptions = { maximumFractionDigits: 0 }
 
 function TimeFields({
   time,

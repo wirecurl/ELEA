@@ -9,6 +9,7 @@ import {
 import { useId } from 'react'
 
 import { ActionButton } from '@/components/selection/action-button'
+import { NumberInput } from '@/components/number-input'
 import { Input } from '@/components/ui/input'
 import { Slider } from '@/components/ui/slider'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
@@ -106,15 +107,18 @@ export function CropControls({
           step={STRAIGHTEN_STEP}
           largeStep={1}
           locale={getLocale()}
-          format={{ style: 'unit', unit: 'degree', unitDisplay: 'narrow', maximumFractionDigits: 1 }}
+          format={{
+            style: 'unit',
+            unit: 'degree',
+            unitDisplay: 'narrow',
+            maximumFractionDigits: 1,
+            useGrouping: false,
+          }}
           disabled={!draft}
           onValueChange={(value) => value !== null && setDegrees(value)}
           onValueCommitted={onSettle}
         >
-          <NumberFieldPrimitive.Input
-            render={<Input className="w-19 text-right tabular-nums" />}
-            aria-labelledby={straighten}
-          />
+          <NumberInput render={<Input className="w-19 text-right tabular-nums" />} aria-labelledby={straighten} />
         </NumberFieldPrimitive.Root>
       </div>
       <div className="flex max-w-full flex-wrap items-center justify-center gap-2">

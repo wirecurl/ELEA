@@ -385,7 +385,7 @@ function ShiftFields({ shift, onChange }: { shift: Shift; onChange: (shift: Shif
       value={shift[key]}
       min={0}
       max={max}
-      format={{ maximumFractionDigits: 0, useGrouping: false }}
+      format={{ maximumFractionDigits: 0 }}
       onValueChange={(value) => onChange({ ...shift, [key]: value ?? 0 })}
     />
   )
