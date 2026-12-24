@@ -554,8 +554,6 @@ QStringList PhotoLibrary::aboutAlbum(const elea::bridge::AlbumSummary &album)
         about.append(tr("Shared with %Ln person(s)", nullptr, int(album.members)));
     else if (album.shared)
         about.append(tr("Shared"));
-    if (album.smart)
-        about.append(tr("Smart album"));
     return about;
 }
 

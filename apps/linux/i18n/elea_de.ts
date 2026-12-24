@@ -427,6 +427,10 @@
         </translation>
     </message>
     <message>
+        <source>Albums you create and those others share with you will appear here.</source>
+        <translation>Alben, die du anlegst oder die andere mit dir teilen, erscheinen hier.</translation>
+    </message>
+    <message>
         <source>New album</source>
         <translation>Neues Album</translation>
     </message>
@@ -444,6 +448,10 @@
             <numerusform>%Ln Objekt</numerusform>
             <numerusform>%Ln Objekte</numerusform>
         </translation>
+    </message>
+    <message>
+        <source>Smart album</source>
+        <translation>Intelligentes Album</translation>
     </message>
 </context>
 <context>
@@ -3106,10 +3114,6 @@
     <message>
         <source>Shared</source>
         <translation>Geteilt</translation>
-    </message>
-    <message>
-        <source>Smart album</source>
-        <translation>Intelligentes Album</translation>
     </message>
     <message>
         <source>Check the criteria</source>

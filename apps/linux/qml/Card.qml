@@ -10,6 +10,9 @@ AbstractButton {
     property url source
     property string caption
     property string detail
+    // A small icon behind the caption, and what it says.
+    property string mark
+    property string markText
     // Lines of their own below the detail.
     property list<string> notes
     property real pictureRatio: 1
@@ -24,7 +27,7 @@ AbstractButton {
     hoverEnabled: true
     padding: 8
     Accessible.name: caption
-    Accessible.description: [detail, ...notes].filter(part => part !== "").join(", ")
+    Accessible.description: [markText, detail, ...notes].filter(part => part !== "").join(", ")
 
     contentItem: Column {
         spacing: 8
@@ -60,14 +63,30 @@ AbstractButton {
             }
         }
 
-        Label {
+        Item {
             width: parent.width
-            horizontalAlignment: root.round ? Text.AlignHCenter : Text.AlignLeft
-            text: root.caption
-            elide: Text.ElideRight
-            color: Theme.text
-            font.pixelSize: 14
-            font.weight: Font.DemiBold
+            height: name.height
+
+            Label {
+                id: name
+                width: Math.min(root.round ? parent.width : implicitWidth, parent.width - (root.mark !== "" ? mark.width + 6 : 0))
+                horizontalAlignment: root.round ? Text.AlignHCenter : Text.AlignLeft
+                text: root.caption
+                elide: Text.ElideRight
+                color: Theme.text
+                font.pixelSize: 14
+                font.weight: Font.DemiBold
+            }
+            Image {
+                id: mark
+                anchors.left: name.right
+                anchors.leftMargin: 6
+                anchors.verticalCenter: name.verticalCenter
+                visible: root.mark !== ""
+                source: root.mark !== "" ? Theme.icon(root.mark) : ""
+                sourceSize: Qt.size(13, 13)
+                opacity: Theme.secondaryText.a
+            }
         }
 
         Label {

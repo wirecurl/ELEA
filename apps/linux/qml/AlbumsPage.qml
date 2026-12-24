@@ -1,5 +1,6 @@
 pragma ComponentBehavior: Bound
 import QtQuick
+import QtQuick.Controls.Basic
 import Elea
 
 // The albums, below shortcuts to the parts of the library every account has.
@@ -17,7 +18,7 @@ CollectionPage {
     title: qsTr("Albums")
     subtitle: qsTr("%Ln album(s)", "", Library.albums.length)
     model: Library.albums
-    emptyText: ""
+    emptyText: newButton.visible ? qsTr("Albums you create and those others share with you will appear here.") : ""
     captionHeight: 66 + 18 * Math.max(0, ...Library.albums.map(album => album.about.length))
 
     AlbumActions {
@@ -30,8 +31,8 @@ CollectionPage {
         id: newButton
         visible: Library.backend === Library.Backend.Elea
         iconName: "plus"
-        text: qsTr("New album")
-        fill: Theme.control
+        tip: qsTr("New album")
+        ToolTip.visible: hovered && !newMenu.visible
         onClicked: newMenu.open()
 
         AppMenu {
@@ -50,6 +51,12 @@ CollectionPage {
         }
     }
 
+    emptyAction: MainButton {
+        visible: newButton.visible
+        text: qsTr("New album…")
+        onClicked: albumActions.askName()
+    }
+
     AlbumActionsMenu {
         id: menu
         actions: albumActions
@@ -60,18 +67,19 @@ CollectionPage {
         leftPadding: 8
         rightPadding: 8
         bottomPadding: 24
-        spacing: 8
+        spacing: 12
 
         Repeater {
             model: root.utilities
 
-            IconButton {
+            LeadingText {
                 id: utility
                 required property var modelData
                 height: 40
+                font.pixelSize: 14
+                color: Theme.text
                 iconName: utility.modelData.icon
                 text: utility.modelData.label
-                fill: Theme.control
                 onClicked: root.opened(utility.modelData.scope, "", utility.modelData.label)
             }
         }
@@ -89,6 +97,8 @@ CollectionPage {
                 parts.push(album.modelData.end.toLocaleDateString(Qt.locale(), "MMMM yyyy"))
             return parts.join("  ·  ")
         }
+        mark: album.modelData.smart ? "zap" : ""
+        markText: album.modelData.smart ? qsTr("Smart album") : ""
         notes: album.modelData.about
         onClicked: root.opened(Assets.Album, album.modelData.id, album.modelData.name)
         onMenuRequested: position => {

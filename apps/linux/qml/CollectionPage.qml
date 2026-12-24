@@ -19,6 +19,8 @@ LibraryPage {
     // Room for what a card says below its picture.
     property real captionHeight: 66
     property string emptyText
+    // What fills an empty page, below what it says.
+    property alias emptyAction: emptyAction.data
     property alias gridVisible: grid.visible
     // What scrolls beneath the header, if not the grid.
     property Item underHeader: null
@@ -44,15 +46,24 @@ LibraryPage {
         SmoothScroll { flickable: grid }
     }
 
-    Label {
+    Column {
         anchors.centerIn: parent
         visible: grid.count === 0 && root.emptyText !== ""
         width: Math.min(420, parent.width - 2 * Theme.margin)
-        horizontalAlignment: Text.AlignHCenter
-        wrapMode: Text.Wrap
-        text: root.emptyText
-        color: Theme.secondaryText
-        font.pixelSize: 15
+        spacing: 16
+
+        Label {
+            width: parent.width
+            horizontalAlignment: Text.AlignHCenter
+            wrapMode: Text.Wrap
+            text: root.emptyText
+            color: Theme.secondaryText
+            font.pixelSize: 15
+        }
+        Row {
+            id: emptyAction
+            anchors.horizontalCenter: parent.horizontalCenter
+        }
     }
 
     Item {

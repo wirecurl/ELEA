@@ -73,7 +73,9 @@ private slots:
                 width: 224
                 caption: "All my clips"
                 detail: "1 Objekt  ·  Dezember 2026"
-                notes: ["Geteilt von Ben Moser", "Intelligentes Album"]
+                mark: "zap"
+                markText: "Intelligentes Album"
+                notes: ["Kriterien prüfen", "Geteilt von Ben Moser"]
             })"_s.toUtf8());
         QList<QQuickItem *> items{qobject_cast<QQuickItem *>(card)};
         QStringList lines;
@@ -84,7 +86,8 @@ private slots:
             lines.append(items[i]->property("text").toString());
             QVERIFY2(!items[i]->property("truncated").toBool(), qPrintable(lines.last()));
         }
-        QCOMPARE(lines.mid(2), (QStringList{u"Geteilt von Ben Moser"_s, u"Intelligentes Album"_s}));
+        lines.sort();
+        QCOMPARE(lines, (QStringList{u"1 Objekt  ·  Dezember 2026"_s, u"All my clips"_s, u"Geteilt von Ben Moser"_s, u"Kriterien prüfen"_s}));
     }
 
     void aDialogEndsWithItsAction_data()
