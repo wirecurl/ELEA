@@ -603,8 +603,10 @@ private slots:
         QTest::keyClick(m_window.get(), Qt::Key_Tab);
         QVERIFY(find(part("strength"), u"slider"_s)->hasActiveFocus());
         QVERIFY(isInView(part("strength")));
-        while (!part("savePreset")->hasActiveFocus())
-            QTest::keyClick(m_window.get(), Qt::Key_Tab);
+        // Before the tiles is what is done with a look.
+        QTest::keyClick(m_window.get(), Qt::Key_Backtab, Qt::ShiftModifier);
+        QTest::keyClick(m_window.get(), Qt::Key_Backtab, Qt::ShiftModifier);
+        QVERIFY(part("savePreset")->hasActiveFocus());
         QVERIFY(isInView(part("savePreset")));
     }
 
@@ -642,7 +644,7 @@ private slots:
         editor()->change([](elea::bridge::Editor &settings) { settings.set_amount(LightSetting::EvenLight, 0, 30); });
         editor()->settle();
         editor()->turn(1);
-        click("showHistory");
+        choose("showHistory");
         auto *history = m_view->findChild<EditHistory *>(u"history"_s);
         QVERIFY(part("historyPanel")->isVisible() && !part("parts")->isVisible());
         // Here the photo is known to no server.
@@ -762,12 +764,27 @@ private slots:
         auto *tabs = part("parts");
         tabs->property("currentItem").value<QQuickItem *>()->forceActiveFocus();
         QTest::keyClick(m_window.get(), Qt::Key_Right);
+        QVERIFY(part("lookControls")->isVisible() && part("histogram")->isVisible());
+        QTest::keyClick(m_window.get(), Qt::Key_Right);
         QVERIFY(part("lightControls")->isVisible() && part("histogram")->isVisible());
         QTest::keyClick(m_window.get(), Qt::Key_Right);
         QVERIFY(part("colourControls")->isVisible());
         QTest::keyClick(m_window.get(), Qt::Key_Left);
         QTest::keyClick(m_window.get(), Qt::Key_Left);
+        QTest::keyClick(m_window.get(), Qt::Key_Left);
         QVERIFY(part("cropControls")->isVisible() && part("cropFrame")->isVisible());
+    }
+
+    void theMenuLeadsBackToTheOriginal()
+    {
+        show(photo(3000, 2000));
+        auto *reset = m_view->findChild<QQuickItem *>(u"reset"_s);
+        QVERIFY(reset && !reset->isEnabled());
+        editor()->mirror();
+        part("more")->forceActiveFocus(Qt::TabFocusReason);
+        choose("reset");
+        QVERIFY(editor()->isPlain() && editor()->canUndo());
+        QTRY_VERIFY(part("more")->hasActiveFocus());
     }
 
     void asksBeforeChangesAreLost()
@@ -828,7 +845,7 @@ private:
     using Setting = EditAmount::Setting;
     using LightSetting = elea::bridge::LightSetting;
     using CurveChannel = elea::bridge::CurveChannel;
-    enum class Part { Crop, Light, Colour, Looks };
+    enum class Part { Crop, Looks, Light, Colour };
 
     void show(elea::bridge::OpenedEditor opened)
     {
@@ -885,6 +902,19 @@ private:
         QVERIFY(item && item->isVisible());
         bringIntoView(item);
         QTest::mouseClick(m_window.get(), Qt::LeftButton, {}, middleOf(item));
+    }
+
+    // From the menu of the header.
+    void choose(const char *name)
+    {
+        click("more");
+        const auto *menu = m_view->findChild<QObject *>(u"moreMenu"_s);
+        QVERIFY(menu);
+        QTRY_VERIFY(menu->property("opened").toBool());
+        auto *item = m_view->findChild<QQuickItem *>(QString::fromLatin1(name));
+        QVERIFY(item && item->isVisible() && item->isEnabled());
+        QTest::mouseClick(m_window.get(), Qt::LeftButton, {}, middleOf(item));
+        QTRY_VERIFY(!menu->property("visible").toBool());
     }
 
     void settleLayout()

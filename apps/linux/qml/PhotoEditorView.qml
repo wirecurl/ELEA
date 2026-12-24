@@ -13,7 +13,7 @@ FocusScope {
     // Around the photo, so the handles at its edges can be taken.
     readonly property real margin: 32
     // What the panel shows, in the order of its tabs.
-    enum Part { Crop, Light, Colour, Looks }
+    enum Part { Crop, Looks, Light, Colour }
     property alias part: tabs.currentIndex
     // In the place of the controls.
     property bool historyShown: false
@@ -154,8 +154,9 @@ FocusScope {
 
         IconButton {
             objectName: "cancel"
-            text: qsTr("Cancel")
-            fill: Theme.control
+            implicitHeight: 44
+            iconName: "close"
+            tip: qsTr("Cancel")
             onClicked: root.leave()
         }
         Label {
@@ -166,16 +167,6 @@ FocusScope {
             color: Theme.text
             font.pixelSize: 17
             font.weight: Font.Bold
-        }
-        Tool {
-            objectName: "showHistory"
-            iconName: "history"
-            tip: qsTr("History (%1)").arg(historyKey.nativeText)
-            fill: root.historyShown ? Theme.accent : "transparent"
-            hoverFill: root.historyShown ? Qt.lighter(Theme.accent, 1.15) : Theme.controlHover
-            Accessible.checkable: true
-            Accessible.checked: root.historyShown
-            onClicked: root.historyShown = !root.historyShown
         }
         Tool {
             objectName: "undo"
@@ -202,20 +193,40 @@ FocusScope {
             fill: comparing.on ? Theme.accent : "transparent"
         }
         Tool {
-            objectName: "reset"
-            enabled: root.ready && !draft.plain
-            iconName: "reset"
-            tip: qsTr("Back to the original")
-            onClicked: draft.reset()
+            id: moreButton
+            objectName: "more"
+            iconName: "more"
+            tip: qsTr("More")
+            ToolTip.visible: hovered && !moreMenu.visible
+            onClicked: moreMenu.open()
+
+            AppMenu {
+                id: moreMenu
+                objectName: "moreMenu"
+                x: moreButton.width - width
+                y: moreButton.height + 6
+
+                AppMenuItem {
+                    objectName: "showHistory"
+                    text: root.historyShown ? qsTr("Hide the history") : qsTr("Show the history")
+                    hint: historyKey.nativeText
+                    onTriggered: root.historyShown = !root.historyShown
+                }
+                AppMenuSeparator {}
+                AppMenuItem {
+                    objectName: "reset"
+                    enabled: !draft.plain
+                    text: qsTr("Back to the original")
+                    onTriggered: draft.reset()
+                }
+            }
         }
-        IconButton {
+        MainButton {
             objectName: "save"
             Layout.leftMargin: 8
             text: qsTr("Save")
             tip: qsTr("Save (%1)").arg(saveKey.nativeText)
             enabled: root.ready
-            fill: enabled ? Theme.accent : Theme.control
-            hoverFill: Qt.lighter(fill, 1.15)
             onClicked: root.save()
         }
     }
@@ -286,26 +297,12 @@ FocusScope {
 
         PictureNote {
             id: note
-
-            property string said
-
-            function say(text: string) {
-                note.said = text
-                saying.restart()
-            }
-
             objectName: "originalNote"
             anchors.horizontalCenter: parent.horizontalCenter
             anchors.bottom: parent.bottom
             anchors.bottomMargin: 20
             maximumWidth: canvas.width - 32
             text: !comparing.on ? note.said : root.cropping ? qsTr("Original") : qsTr("Without light and colour")
-
-            Timer {
-                id: saying
-                interval: 4000
-                onTriggered: note.said = ""
-            }
         }
     }
 
@@ -342,10 +339,13 @@ FocusScope {
         TabBar {
             id: tabs
             objectName: "parts"
-            Layout.fillWidth: true
-            Layout.leftMargin: 12
-            Layout.rightMargin: 12
-            background: null
+            Layout.alignment: Qt.AlignHCenter
+            spacing: 2
+            padding: 4
+            background: Rectangle {
+                radius: height / 2
+                color: Theme.control
+            }
             Accessible.name: qsTr("Parts of the editor")
             Keys.onLeftPressed: tabs.go(-1)
             Keys.onRightPressed: tabs.go(1)
@@ -357,40 +357,36 @@ FocusScope {
 
             component Part: TabButton {
                 id: tab
-                implicitHeight: 40
-                font.pixelSize: 14
-                font.weight: tab.checked ? Font.DemiBold : Font.Normal
 
-                contentItem: Label {
-                    text: tab.text
-                    font: tab.font
-                    color: tab.checked ? Theme.text : Theme.secondaryText
-                    horizontalAlignment: Text.AlignHCenter
-                    verticalAlignment: Text.AlignVCenter
-                    elide: Text.ElideRight
+                required property string iconName
+
+                implicitWidth: 60
+                implicitHeight: 36
+                hoverEnabled: true
+                ToolTip.text: tab.text
+                ToolTip.visible: tab.hovered
+                ToolTip.delay: 700
+
+                contentItem: Item {
+                    Image {
+                        anchors.centerIn: parent
+                        source: Theme.icon(tab.iconName)
+                        sourceSize: Qt.size(20, 20)
+                        opacity: tab.checked ? 1 : Theme.secondaryText.a
+                    }
                 }
                 background: Rectangle {
-                    color: tab.hovered && !tab.checked ? Theme.control : "transparent"
-                    radius: 10
+                    radius: height / 2
+                    color: tab.checked ? Theme.controlPressed : tab.hovered ? Theme.control : "transparent"
                     border.width: tab.visualFocus ? 2 : 0
                     border.color: Theme.accent
-
-                    Rectangle {
-                        anchors.bottom: parent.bottom
-                        anchors.horizontalCenter: parent.horizontalCenter
-                        width: parent.width - 20
-                        height: 2
-                        radius: 1
-                        visible: tab.checked
-                        color: Theme.accent
-                    }
                 }
             }
 
-            Part { text: qsTr("Crop") }
-            Part { text: qsTr("Light") }
-            Part { text: qsTr("Colour") }
-            Part { text: qsTr("Looks") }
+            Part { iconName: "crop"; text: qsTr("Crop") }
+            Part { iconName: "swatches"; text: qsTr("Looks") }
+            Part { iconName: "sun"; text: qsTr("Light") }
+            Part { iconName: "palette"; text: qsTr("Colour") }
         }
         Histogram {
             objectName: "histogram"
@@ -423,6 +419,20 @@ FocusScope {
                 }
             }
             Page {
+                id: lookPage
+
+                LookControls {
+                    objectName: "lookControls"
+                    x: lookPage.slack
+                    y: x
+                    width: lookPage.availableWidth - 2 * x
+                    editor: draft
+                    active: root.part === PhotoEditorView.Part.Looks && !root.historyShown
+                    onSaid: text => note.say(text)
+                    onOpened: item => lookPage.show(item)
+                }
+            }
+            Page {
                 id: lightPage
 
                 LightControls {
@@ -442,20 +452,6 @@ FocusScope {
                     y: x
                     width: colourPage.availableWidth - 2 * x
                     editor: draft
-                }
-            }
-            Page {
-                id: lookPage
-
-                LookControls {
-                    objectName: "lookControls"
-                    x: lookPage.slack
-                    y: x
-                    width: lookPage.availableWidth - 2 * x
-                    editor: draft
-                    active: root.part === PhotoEditorView.Part.Looks && !root.historyShown
-                    onSaid: text => note.say(text)
-                    onOpened: item => lookPage.show(item)
                 }
             }
         }

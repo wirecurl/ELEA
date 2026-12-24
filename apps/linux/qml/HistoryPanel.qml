@@ -181,19 +181,16 @@ FocusScope {
                             color: Theme.secondaryText
                             font.pixelSize: 12
                         }
-                        IconButton {
+                        LeadingText {
                             objectName: "steps"
-                            Layout.topMargin: 4
+                            Layout.leftMargin: -leftPadding
                             visible: entry.steps > 0
                             implicitHeight: 28
-                            leftPadding: 10
-                            rightPadding: 10
                             // Of all entries only the one that is reached takes the Tab key.
                             focusPolicy: list.stop === entry ? Qt.TabFocus : Qt.NoFocus
                             text: entry.open ? qsTr("Hide the steps") : qsTr("%Ln step(s)", "", entry.steps)
+                            pointing: entry.open ? -90 : 90
                             font.pixelSize: 12
-                            color: Theme.secondaryText
-                            fill: Theme.control
                             onClicked: history.setOpen(entry.index, !entry.open)
                         }
                     }

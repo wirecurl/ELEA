@@ -64,7 +64,7 @@ EditSection {
                 objectName: "channel" + modelData.value
                 text: modelData.label
                 chosen: root.channel === modelData.value
-                fill: chosen ? Qt.rgba(1, 1, 1, 0.2) : Theme.control
+                fill: chosen ? Qt.rgba(1, 1, 1, 0.2) : "transparent"
                 hoverFill: Theme.controlHover
                 color: modelData.color
                 onClicked: {

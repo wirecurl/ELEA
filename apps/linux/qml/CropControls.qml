@@ -34,30 +34,24 @@ ColumnLayout {
     }
 
     RowLayout {
-        Layout.fillWidth: true
+        Layout.alignment: Qt.AlignHCenter
         spacing: 8
 
         IconButton {
             objectName: "turnLeft"
-            Layout.fillWidth: true
             iconName: "turn-left"
-            fill: Theme.control
             tip: qsTr("Turn left (%1)").arg(turnLeftKey.nativeText)
             onClicked: root.editor.turn(3)
         }
         IconButton {
             objectName: "turnRight"
-            Layout.fillWidth: true
             iconName: "turn-right"
-            fill: Theme.control
             tip: qsTr("Turn right (%1)").arg(turnRightKey.nativeText)
             onClicked: root.editor.turn(1)
         }
         IconButton {
             objectName: "mirror"
-            Layout.fillWidth: true
             iconName: "mirror"
-            fill: Theme.control
             tip: qsTr("Mirror (%1)").arg(mirrorKey.nativeText)
             onClicked: root.editor.mirror()
         }

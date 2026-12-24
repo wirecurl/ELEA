@@ -52,20 +52,58 @@ ColumnLayout {
         font.pixelSize: 12
     }
 
-    AppComboBox {
-        id: collection
-        objectName: "collection"
+    RowLayout {
         Layout.fillWidth: true
-        visible: looks.collections.length > 1
-        textRole: "label"
-        valueRole: "value"
-        model: looks.collections
-        currentIndex: looks.collections.findIndex(choice => choice.value === looks.collection)
-        Accessible.name: qsTr("Collection")
-        onActivated: index => {
-            looks.collection = looks.collections[index].value
-            // Choosing replaced the binding.
-            currentIndex = Qt.binding(() => looks.collections.findIndex(choice => choice.value === looks.collection))
+        spacing: 4
+
+        AppComboBox {
+            id: collection
+            objectName: "collection"
+            Layout.fillWidth: true
+            visible: looks.collections.length > 1
+            textRole: "label"
+            valueRole: "value"
+            model: looks.collections
+            currentIndex: looks.collections.findIndex(choice => choice.value === looks.collection)
+            Accessible.name: qsTr("Collection")
+            onActivated: index => {
+                looks.collection = looks.collections[index].value
+                // Choosing replaced the binding.
+                currentIndex = Qt.binding(() => looks.collections.findIndex(choice => choice.value === looks.collection))
+            }
+        }
+        Label {
+            Layout.fillWidth: true
+            visible: !collection.visible
+            text: looks.collections[0]?.label ?? ""
+            elide: Text.ElideRight
+            color: Theme.text
+            font.pixelSize: 14
+            font.weight: Font.Medium
+        }
+        IconButton {
+            objectName: "fit"
+            enabled: looks.canChangeExact
+            iconName: "wand"
+            color: looks.exact ? Theme.text : Theme.accent
+            tip: root.forMany ? qsTr("Fit to each photo") : qsTr("Fit to this photo")
+            Accessible.checkable: true
+            Accessible.checked: !looks.exact
+            onClicked: {
+                looks.setExact(!looks.exact)
+                if (root.forMany)
+                    root.said(looks.exact ? qsTr("Not fitted to the photos") : qsTr("Fitted to each photo"))
+                else
+                    root.said(looks.exact ? qsTr("Not fitted to this photo") : qsTr("Fitted to this photo"))
+            }
+        }
+        IconButton {
+            objectName: "savePreset"
+            visible: !root.forMany
+            enabled: looks.savable
+            iconName: "bookmark-plus"
+            tip: qsTr("Save as preset…")
+            onClicked: saveDialog.open()
         }
     }
     Note {
@@ -73,14 +111,14 @@ ColumnLayout {
         Accessible.role: Accessible.AlertMessage
         text: {
             if (root.forMany && looks.problem !== EditLooks.Problem.None)
-                return qsTr("The preview shows exact settings, because this photo cannot be fitted right now. Every photo is fitted when you apply it.")
+                return qsTr("The preview is not fitted, because this photo cannot be fitted right now. Every photo is fitted when you apply it.")
             switch (looks.problem) {
             case EditLooks.Problem.Offline:
-                return qsTr("No connection to the server. Until it is back, looks are laid on with their exact settings.")
+                return qsTr("No connection to the server. Until it is back, looks are not fitted to this photo.")
             case EditLooks.Problem.NotReady:
-                return qsTr("This photo is still being prepared. Until then, looks are laid on with their exact settings.")
+                return qsTr("This photo is still being prepared. Until then, looks are not fitted to it.")
             case EditLooks.Problem.Failed:
-                return qsTr("Looks cannot be fitted to this photo right now, so they are laid on with their exact settings.")
+                return qsTr("Looks cannot be fitted to this photo right now.")
             }
             return ""
         }
@@ -236,23 +274,6 @@ ColumnLayout {
                     label: qsTr("Strength")
                     labelWidth: 60
                 }
-                AppSwitch {
-                    id: exact
-                    objectName: "exact"
-                    visible: !looks.correction
-                    enabled: looks.canChangeExact
-                    text: qsTr("Exact settings")
-                    checked: looks.exact
-                    Accessible.description: root.forMany ? qsTr("Takes the settings as they are instead of fitting them to each photo.")
-                                                         : qsTr("Takes the settings as they are instead of fitting them to this photo.")
-                    ToolTip.text: Accessible.description
-                    ToolTip.visible: hovered
-                    ToolTip.delay: 700
-                    onToggled: {
-                        looks.setExact(exact.checked)
-                        exact.checked = Qt.binding(() => looks.exact)
-                    }
-                }
                 Repeater {
                     model: looks.notes
 
@@ -267,15 +288,6 @@ ColumnLayout {
     Note {
         text: looks.laterPresets > 0 ? qsTr("%Ln preset(s) need a newer version of %1.", "", looks.laterPresets).arg(Application.displayName)
               : !looks.hasPresets ? qsTr("You can import presets of Lightroom and LUTs in the web app.") : ""
-    }
-    IconButton {
-        objectName: "savePreset"
-        Layout.fillWidth: true
-        visible: !root.forMany
-        text: qsTr("Save as preset…")
-        fill: Theme.control
-        enabled: looks.savable
-        onClicked: saveDialog.open()
     }
 
     SavePresetDialog {

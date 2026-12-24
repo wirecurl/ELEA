@@ -1341,8 +1341,8 @@
         <translation>Preset</translation>
     </message>
     <message>
-        <source>exact settings</source>
-        <translation>exakte Einstellungen</translation>
+        <source>not fitted</source>
+        <translation>nicht angepasst</translation>
     </message>
     <message>
         <source>%1, from another photo</source>
@@ -2306,20 +2306,44 @@
         <translation>Sammlung</translation>
     </message>
     <message>
-        <source>The preview shows exact settings, because this photo cannot be fitted right now. Every photo is fitted when you apply it.</source>
-        <translation>Die Vorschau zeigt die exakten Einstellungen, weil sich dieses Foto gerade nicht anpassen lässt. Beim Anwenden wird jedes Foto angepasst.</translation>
+        <source>Fit to each photo</source>
+        <translation>An jedes Foto anpassen</translation>
     </message>
     <message>
-        <source>No connection to the server. Until it is back, looks are laid on with their exact settings.</source>
-        <translation>Keine Verbindung zum Server. Bis sie wieder da ist, werden Looks mit ihren exakten Einstellungen angewendet.</translation>
+        <source>Fit to this photo</source>
+        <translation>An dieses Foto anpassen</translation>
     </message>
     <message>
-        <source>This photo is still being prepared. Until then, looks are laid on with their exact settings.</source>
-        <translation>Dieses Foto wird noch vorbereitet. Bis dahin werden Looks mit ihren exakten Einstellungen angewendet.</translation>
+        <source>Not fitted to the photos</source>
+        <translation>Nicht an die Fotos angepasst</translation>
     </message>
     <message>
-        <source>Looks cannot be fitted to this photo right now, so they are laid on with their exact settings.</source>
-        <translation>Looks lassen sich gerade nicht an dieses Foto anpassen und werden darum mit ihren exakten Einstellungen angewendet.</translation>
+        <source>Fitted to each photo</source>
+        <translation>An jedes Foto angepasst</translation>
+    </message>
+    <message>
+        <source>Not fitted to this photo</source>
+        <translation>Nicht an dieses Foto angepasst</translation>
+    </message>
+    <message>
+        <source>Fitted to this photo</source>
+        <translation>An dieses Foto angepasst</translation>
+    </message>
+    <message>
+        <source>The preview is not fitted, because this photo cannot be fitted right now. Every photo is fitted when you apply it.</source>
+        <translation>Die Vorschau ist nicht angepasst, weil sich dieses Foto gerade nicht anpassen lässt. Beim Anwenden wird jedes Foto angepasst.</translation>
+    </message>
+    <message>
+        <source>No connection to the server. Until it is back, looks are not fitted to this photo.</source>
+        <translation>Keine Verbindung zum Server. Bis sie wieder da ist, werden Looks nicht an dieses Foto angepasst.</translation>
+    </message>
+    <message>
+        <source>This photo is still being prepared. Until then, looks are not fitted to it.</source>
+        <translation>Dieses Foto wird noch vorbereitet. Bis dahin werden Looks nicht daran angepasst.</translation>
+    </message>
+    <message>
+        <source>Looks cannot be fitted to this photo right now.</source>
+        <translation>Looks lassen sich gerade nicht an dieses Foto anpassen.</translation>
     </message>
     <message>
         <source>Looks</source>
@@ -2332,18 +2356,6 @@
     <message>
         <source>Strength</source>
         <translation>Stärke</translation>
-    </message>
-    <message>
-        <source>Exact settings</source>
-        <translation>Exakte Einstellungen</translation>
-    </message>
-    <message>
-        <source>Takes the settings as they are instead of fitting them to each photo.</source>
-        <translation>Übernimmt die Einstellungen, wie sie sind, statt sie an jedes Foto anzupassen.</translation>
-    </message>
-    <message>
-        <source>Takes the settings as they are instead of fitting them to this photo.</source>
-        <translation>Übernimmt die Einstellungen, wie sie sind, statt sie an dieses Foto anzupassen.</translation>
     </message>
     <message numerus="yes">
         <source>%Ln preset(s) need a newer version of %1.</source>
@@ -3018,10 +3030,6 @@
         <translation>Foto bearbeiten</translation>
     </message>
     <message>
-        <source>History (%1)</source>
-        <translation>Verlauf (%1)</translation>
-    </message>
-    <message>
         <source>Undo (%1)</source>
         <translation>Rückgängig (%1)</translation>
     </message>
@@ -3036,6 +3044,18 @@
     <message>
         <source>Show it without light and colour</source>
         <translation>Ohne Licht und Farbe zeigen</translation>
+    </message>
+    <message>
+        <source>More</source>
+        <translation>Mehr</translation>
+    </message>
+    <message>
+        <source>Hide the history</source>
+        <translation>Verlauf ausblenden</translation>
+    </message>
+    <message>
+        <source>Show the history</source>
+        <translation>Verlauf einblenden</translation>
     </message>
     <message>
         <source>Back to the original</source>

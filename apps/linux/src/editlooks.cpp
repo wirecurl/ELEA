@@ -663,8 +663,9 @@ bool EditLooks::canChangeExact() const
     if (!m_style.is_any || m_style.is_correction)
         return false;
     const auto fitting = m_tiles.value(chosenId()).fitting;
+    // What is no longer offered could not be fitted again.
     if (!m_style.is_exact)
-        return true;
+        return !chosenId().isEmpty();
     return fitting && isCurrent() && (m_forMany ? (*fitting)->has_style() : (*fitting)->problem() == elea::bridge::FittingProblem::None);
 }
 

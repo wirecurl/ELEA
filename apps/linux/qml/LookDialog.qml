@@ -171,6 +171,14 @@ AppDialog {
                 anchors.centerIn: parent
                 running: root.visible && !root.failed && !photo.ready
             }
+            PictureNote {
+                id: note
+                anchors.horizontalCenter: parent.horizontalCenter
+                anchors.bottom: parent.bottom
+                anchors.bottomMargin: 12
+                maximumWidth: canvas.width - 32
+                text: note.said
+            }
             Label {
                 anchors.centerIn: parent
                 width: parent.width - 48
@@ -201,6 +209,7 @@ AppDialog {
                 columns: 5
                 forMany: true
                 active: root.visible && !root.late && !root.run.running
+                onSaid: text => note.say(text)
                 onOpened: item => page.show(item)
             }
         }

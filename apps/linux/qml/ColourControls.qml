@@ -98,6 +98,7 @@ ColumnLayout {
                     padding: 0
                     tip: modelData.label
                     chosen: root.range === modelData.value
+                    outlined: false
                     fill: chosen ? Qt.rgba(1, 1, 1, 0.2) : "transparent"
                     hoverFill: Theme.controlHover
                     onClicked: root.range = modelData.value

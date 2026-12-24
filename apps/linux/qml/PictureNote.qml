@@ -7,8 +7,15 @@ Rectangle {
     id: root
 
     property string text
+    // What was said in passing, until it has been read.
+    readonly property alias said: saying.text
     property bool busy: false
     property real maximumWidth: 480
+
+    function say(text: string) {
+        saying.text = text
+        saying.restart()
+    }
 
     onTextChanged: if (root.text !== "") root.Accessible.announce(root.text)
 
@@ -21,6 +28,13 @@ Rectangle {
     visible: root.text !== ""
     Accessible.role: Accessible.StaticText
     Accessible.name: root.text
+
+    Timer {
+        id: saying
+        property string text
+        interval: 4000
+        onTriggered: saying.text = ""
+    }
 
     Row {
         id: row

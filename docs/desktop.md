@@ -312,7 +312,7 @@ one photo to another until the user signs out, `H` shows the history. The file n
   shader with that of the crate.
 - **Looks and presets** show as pictures of the very photo, and what is laid on keeps its strength between 0 and 100. The
   app fits them itself: by the thumbnail without the edit, which is what the server judges, with the crate they share,
-  so both find the same settings, and a test asks both. Without that thumbnail a look is laid on with its exact settings,
+  so both find the same settings, and a test asks both. Without that thumbnail a look is laid on without being fitted,
   and the editor says why; there is no correction then. The presets come with every refresh and are kept in the store.
   The table of an imported look is named by its content, so the cache keeps it as it is; a look without its table cannot
   be chosen. Signing out removes both. A preset with settings only a newer version knows is counted, not offered.

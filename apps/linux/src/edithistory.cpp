@@ -90,7 +90,7 @@ QString styleOf(const Phrase &phrase)
     if (phrase.value < 100)
         parts.append(number(phrase.value, 0) + u" %"_s);
     if (phrase.is_exact)
-        parts.append(EditHistory::tr("exact settings"));
+        parts.append(EditHistory::tr("not fitted"));
     const QString style = parts.join(u", "_s);
     return phrase.is_copied ? EditHistory::tr("%1, from another photo").arg(style) : style;
 }
