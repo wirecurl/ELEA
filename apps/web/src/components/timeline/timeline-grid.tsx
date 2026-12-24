@@ -24,13 +24,15 @@ import { useTileDrag } from '@/components/grid/use-tile-drag'
 import { usePersonPhotos } from '@/components/people/use-person-photos'
 import { AssetMenu } from '@/components/selection/asset-menu'
 import { GridSelectionBar } from '@/components/selection/grid-selection-bar'
+import { WaitingBar } from '@/components/selection/select-all'
 import { GridSlideshow } from '@/components/slideshow/grid-slideshow'
 import { Alert, AlertAction, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
-import { useShortcutsOf } from '@/hooks/use-shortcuts'
+import { SelectAllContext, useSelectAll } from '@/hooks/use-select-all'
 import { useSelection } from '@/hooks/use-selection'
+import { useShortcutsOf } from '@/hooks/use-shortcuts'
 import { timelineMonthQuery } from '@/lib/api/endpoints'
 import type { TimelineAsset, TimelineBucket } from '@/lib/api/schema.gen'
 import { inPopup } from '@/lib/context-menu'
@@ -81,6 +83,8 @@ type MonthState =
 
 const PENDING: MonthState = { status: 'pending' }
 const THUMBNAIL_POLL_MS = 3_000
+/** To pick everything, this many months are asked for at a time, so that thumbnails still get through. */
+const MONTHS_AT_ONCE = 3
 /**
  * Tiles are mounted in blocks of this many, the same at every zoom level, so a zoom moves the tiles a block holds
  * instead of making them anew.
@@ -377,14 +381,33 @@ export function TimelineGrid({
     return loadedMonth(month)?.assets[index - (grid.months[month]?.first ?? 0)]?.id
   }
 
-  const { selection, pick, pickAll, clear: clearSelection } = useSelection(loaded.ids)
-  const picked = [...selection.ids]
-  const actionAssets = (ids: readonly string[]) =>
-    ids.flatMap((id) => {
-      const asset = loaded.byId.get(id)
-      return asset ? [{ ...asset, archived: of.view === 'archive' }] : []
-    })
-  const selected = actionAssets(picked)
+  const { selection, pick, pickAll, pickEverything, clear: clearSelection } = useSelection(loaded.ids)
+  const complete = buckets.every((bucket) => months.get(bucket.month)?.status === 'loaded')
+  // The months shown before the others were loaded to be picked; without a selection only they are kept up to date.
+  const [wantedBefore, setWantedBefore] = useState<readonly string[]>()
+  const all = useSelectAll({
+    grid: containerRef,
+    enabled: buckets.length > 0,
+    complete,
+    failed: [...months.values()].some((state) => state.status === 'error'),
+    onWait: () => {
+      setWantedBefore((before) => before ?? wanted)
+      for (const [month, { status }] of months) {
+        if (status === 'error') void queryClient.refetchQueries({ queryKey: timelineMonthQuery(of, month).queryKey })
+      }
+    },
+    onPick: pickEverything,
+  })
+  const picked = useMemo(() => [...selection.ids], [selection.ids])
+  const actionAssets = useCallback(
+    (ids: readonly string[]) =>
+      ids.flatMap((id) => {
+        const asset = loaded.byId.get(id)
+        return asset ? [{ ...asset, archived: of.view === 'archive' }] : []
+      }),
+    [loaded, of.view],
+  )
+  const selected = useMemo(() => actionAssets(picked), [actionAssets, picked])
 
   const { view, scope, place: atPlace, person } = of
   const hrefOf = useMemo(() => {
@@ -455,7 +478,18 @@ export function TimelineGrid({
   if (revealMonth !== undefined && !wanted.includes(revealMonth) && !missing.includes(revealMonth)) {
     missing.push(revealMonth)
   }
+  if (all.waiting) {
+    const pending = [...months.values()].filter((state) => state.status === 'pending').length + missing.length
+    const asked = new Set([...wanted, ...missing])
+    const rest = buckets.map((bucket) => bucket.month).filter((month) => !asked.has(month))
+    missing.push(...rest.slice(0, Math.max(0, MONTHS_AT_ONCE - pending)))
+  }
   if (missing.length > 0) setWanted([...wanted, ...missing])
+  else if (wantedBefore && !all.waiting && selection.ids.size === 0) {
+    const shown = buckets.slice(rangeFrom, rangeTo).map((bucket) => bucket.month)
+    setWantedBefore(undefined)
+    setWanted(wanted.filter((month) => wantedBefore.includes(month) || shown.includes(month)))
+  }
 
   // Zoom: the photo under the pointer, or the focused one, stays where it is while the tiles morph.
   const zoomBy = (step: number, anchor?: { x: number; y: number }) => {
@@ -714,14 +748,20 @@ export function TimelineGrid({
             </div>
           </div>
         )}
-        {selected.length > 0 && (
-          <GridSelectionBar
-            assets={selected}
-            stacks={of}
-            place={place}
-            onClear={clearSelection}
-            here={corrections.entries(selected, clearSelection)}
-          />
+        {all.waiting ? (
+          <WaitingBar loaded={loaded.ids.length} onStop={all.stop} />
+        ) : (
+          <SelectAllContext value={{ start: all.start, done: complete && picked.length === loaded.ids.length }}>
+            {selected.length > 0 && (
+              <GridSelectionBar
+                assets={selected}
+                stacks={of}
+                place={place}
+                onClear={clearSelection}
+                here={corrections.entries(selected, clearSelection)}
+              />
+            )}
+          </SelectAllContext>
         )}
         {width > 0 && (
           <div className="absolute inset-0 [contain:layout_style]">

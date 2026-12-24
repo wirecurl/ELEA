@@ -2,9 +2,11 @@ import type { InfiniteQueryObserverResult } from '@tanstack/react-query'
 import { useWindowVirtualizer } from '@tanstack/react-virtual'
 import { type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 
+import { WaitingBar } from '@/components/selection/select-all'
 import { GridSlideshow } from '@/components/slideshow/grid-slideshow'
 import type { RevealRequest } from '@/components/timeline/reveal'
 import { Tile, type TileNote, type TileOpen } from '@/components/timeline/tile'
+import { SelectAllContext, useSelectAll } from '@/hooks/use-select-all'
 import { useSelection } from '@/hooks/use-selection'
 import { type ShortcutsOf, useShortcutsOf } from '@/hooks/use-shortcuts'
 import { inDrawnShape, useDrawnEdits } from '@/lib/drawn-edits'
@@ -83,7 +85,13 @@ export function AssetGrid<A extends GridAsset>({
     [assets, metrics, geometry.width, sections],
   )
   const order = useMemo(() => assets.map((asset) => asset.id), [assets])
-  const { selection, pick, pickAll, clear } = useSelection(order)
+  const { selection, pick, pickAll, pickEverything, clear } = useSelection(order)
+  const all = useSelectAll({
+    grid: containerRef,
+    enabled: selectionBar !== undefined && order.length > 0,
+    complete: !hasNextPage,
+    onPick: pickEverything,
+  })
 
   // The app does not use the React Compiler, and the virtualizer is read afresh on every render.
   // oxlint-disable-next-line react/incompatible-library
@@ -98,8 +106,9 @@ export function AssetGrid<A extends GridAsset>({
 
   const atEnd = virtualItems.at(-1)?.index === grid.items.length - 1
   useEffect(() => {
-    if (atEnd && hasNextPage && !isFetchingNextPage) void fetchNextPage()
-  }, [atEnd, hasNextPage, isFetchingNextPage, fetchNextPage])
+    if ((atEnd || all.waiting) && hasNextPage && !isFetchingNextPage) void fetchNextPage({ cancelRefetch: false })
+    // A page may arrive before its loading was ever rendered; only `listed` tells then that the next one is due.
+  }, [atEnd, all.waiting, listed, hasNextPage, isFetchingNextPage, fetchNextPage])
 
   const keys = useGridKeys({ grid, virtualizer, container: containerRef, reveal, pick })
   const picked = order.filter((id) => selection.ids.has(id))
@@ -117,7 +126,13 @@ export function AssetGrid<A extends GridAsset>({
       onPointerDown={draggable ? drag.onPointerDown : undefined}
       onDragStart={draggable ? drag.onDragStart : undefined}
     >
-      {selectionBar && picked.length > 0 && selectionBar(picked, clear)}
+      {all.waiting ? (
+        <WaitingBar loaded={order.length} onStop={all.stop} />
+      ) : (
+        <SelectAllContext value={{ start: all.start, done: !hasNextPage && picked.length === order.length }}>
+          {selectionBar && picked.length > 0 && selectionBar(picked, clear)}
+        </SelectAllContext>
+      )}
       {open && !('guests' in open) && <GridSlideshow of={open} grid={containerRef} enabled={picked.length === 0} />}
       {virtualItems.map((virtualItem) => {
         const item = grid.items[virtualItem.index]

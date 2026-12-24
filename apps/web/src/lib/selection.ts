@@ -7,6 +7,9 @@ export interface Selection {
   range?: ReadonlySet<string>
 }
 
+/** Picks everything a grid shows, named as in `aria-keyshortcuts`. */
+export const SELECT_ALL_KEY = 'Control+A'
+
 export const EMPTY_SELECTION: Selection = { ids: new Set() }
 
 /** Picks an asset or puts it back, and starts the next range there. */

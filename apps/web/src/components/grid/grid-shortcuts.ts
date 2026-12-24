@@ -1,5 +1,6 @@
 import { assetShortcuts } from '@/components/selection/asset-keys'
 import type { ShortcutSection } from '@/hooks/use-shortcuts'
+import { SELECT_ALL_KEY } from '@/lib/selection'
 import { SLIDESHOW_KEY } from '@/lib/slideshow'
 import { m } from '@/paraglide/messages'
 
@@ -11,6 +12,7 @@ const tiles = (...more: ShortcutSection['items']): ShortcutSection => ({
     { keys: ARROWS, label: m.shortcuts_move() },
     { keys: ['Space'], label: m.shortcuts_pick() },
     { keys: ['Shift+Space', 'Shift+ArrowRight'], label: m.shortcuts_pick_range() },
+    { keys: [SELECT_ALL_KEY], label: m.selection_all() },
     { keys: ['Escape'], label: m.selection_clear() },
     ...more,
   ],

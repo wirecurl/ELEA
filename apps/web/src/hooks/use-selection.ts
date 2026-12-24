@@ -20,5 +20,7 @@ export function useSelection(order: readonly string[]) {
     [order],
   )
   const pickAll = useCallback((ids: readonly string[]) => setSelection((current) => toggleAll(current, ids)), [])
-  return { selection, pick, pickAll, clear }
+  /** Picks everything the grid shows. */
+  const pickEverything = useCallback(() => setSelection(({ anchor }) => ({ ids: new Set(order), anchor })), [order])
+  return { selection, pick, pickAll, pickEverything, clear }
 }
