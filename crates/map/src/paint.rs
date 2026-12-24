@@ -57,6 +57,15 @@ impl Canvas {
         }
     }
 
+    /// Fills everything that is farther south than this share of the height of the world.
+    pub fn fill_south(&mut self, share: f64, color: Color) {
+        let side = crate::to_f32(f64::from(self.pixmap.width()));
+        let [_, top] = self.view.place([0.0, share * self.view.world()]);
+        if let Some(rect) = Rect::from_ltrb(0.0, top.max(0.0), side, side) {
+            self.pixmap.fill_rect(rect, &ink(color), Transform::identity(), None);
+        }
+    }
+
     /// Draws lines `width` pixels of the map wide.
     pub fn stroke(&mut self, outline: &Outline, color: Color, width: f32) {
         self.stroke_with(outline, color, width, LineCap::Round);

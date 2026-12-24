@@ -47,6 +47,11 @@ impl View {
         (self.side_at, self.side_at.map(|at| at + self.side))
     }
 
+    /// The length of the world.
+    pub fn world(&self) -> f64 {
+        self.side * f64::from(1u32 << self.zoom)
+    }
+
     pub fn tile_area(&self) -> ([f64; 2], [f64; 2]) {
         (self.tile_at, self.tile_at.map(|at| at + self.tile))
     }
@@ -61,7 +66,7 @@ impl View {
     /// than once, of which the tiles only sometimes hold all.
     pub fn copies(&self, extent: u32, point: [i32; 2]) -> impl Iterator<Item = [f64; 2]> + use<> {
         let [x, y] = self.in_world(extent, point);
-        let world = self.side * f64::from(1u32 << self.zoom);
+        let world = self.world();
         let around = self.tile_at[0] - self.tile..=self.tile_at[0] + 2.0 * self.tile;
         let turns = if self.zoom <= 1 { -3..=3 } else { 0..=0 };
         turns.map(move |turn| [x + f64::from(turn) * world, y]).filter(move |at| around.contains(&at[0]))

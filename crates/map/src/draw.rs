@@ -6,6 +6,9 @@ use crate::mvt::{BadTile, Kind, Layer, Shape, VectorTile};
 use crate::paint::Canvas;
 use crate::style::{self, Palette, Way};
 
+/// 79 degrees south, as a share of the height of the world. Beyond it there is nothing but ice.
+const ONLY_ICE: f64 = 0.8725;
+
 /// Land, woods, waters and buildings.
 pub fn ground(canvas: &mut Canvas, tile: &VectorTile<'_>, palette: &Palette, shape: &mut Shape) -> Result<(), BadTile> {
     let zoom = canvas.view().zoom();
@@ -37,6 +40,9 @@ pub fn ground(canvas: &mut Canvas, tile: &VectorTile<'_>, palette: &Palette, sha
     fill("landuse", palette.park, &|class, _| class == "cemetery")?;
     fill("landcover", palette.ice, &|class, _| class == "ice")?;
     fill("water", palette.water, &|class, _| class != "swimming_pool")?;
+    // It lies on the sea, which the tiles go on with below it. Those of the first levels leave it out.
+    fill("landcover", palette.ice, &|_, subclass| subclass == "ice_shelf")?;
+    canvas.fill_south(ONLY_ICE, palette.ice);
     if let Some(layer) = tile.layer("waterway") {
         let mut path = canvas.path();
         let mut brooks = canvas.path();

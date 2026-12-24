@@ -279,6 +279,31 @@ mod tests {
     }
 
     #[test]
+    fn the_far_south_is_ice_also_where_the_tiles_have_the_sea_below_it() {
+        let artist = Artist::new();
+        let all = [[0, 0], [4096, 0], [4096, 4096], [0, 4096]];
+        let mut water = LayerWriter::default();
+        water.add(Kind::Polygon, &[("class", "ocean".into())], &[&all]);
+        let sea = water.finish("water");
+        let mut land = LayerWriter::default();
+        let shelf = [("class", "ice".into()), ("subclass", "ice_shelf".into())];
+        land.add(Kind::Polygon, &shelf, &[&[[0, 0], [2048, 0], [2048, 4096], [0, 4096]]]);
+        let with_shelf = [land.finish("landcover"), sea.clone()].concat();
+        let colors = |tile: Tile, bytes: &[u8]| {
+            let picture = artist.paint(Block::of(tile), STYLE, bytes).expect("drawn").colors();
+            let side = picture.len().isqrt();
+            [(1, 1), (side - 2, 1), (1, side - 2)].map(|(x, y)| picture[y * side + x])
+        };
+        let [ice, water] = [STYLE.look.palette().ice, STYLE.look.palette().water]
+            .map(|color| [color.red(), color.green(), color.blue()]);
+
+        assert_eq!(colors(tile(0, 0, 0), &sea), [water, water, ice]);
+        assert_eq!(colors(tile(4, 0, 8), &sea), [water; 3], "the equator");
+        assert_eq!(colors(tile(4, 0, 15), &sea), [ice; 3], "beyond it");
+        assert_eq!(colors(tile(4, 0, 11), &with_shelf), [ice, water, ice]);
+    }
+
+    #[test]
     fn looks_and_languages_differ() {
         let artist = Artist::new();
         let draw = |style| artist.draw(Block::of(tile(8, 134, 90)), style, LAKES[1][1]).expect("drawn");
