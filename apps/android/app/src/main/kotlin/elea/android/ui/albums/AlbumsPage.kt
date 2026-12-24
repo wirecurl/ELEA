@@ -100,7 +100,7 @@ fun AlbumsPage(
                         asks = false
                         creates = true
                     }
-                    MenuItem(R.drawable.lucide_sparkles, R.string.smart_new) {
+                    MenuItem(R.drawable.lucide_zap, R.string.smart_new) {
                         asks = false
                         nav.open(NewSmartAlbumRoute)
                     }

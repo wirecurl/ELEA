@@ -178,7 +178,7 @@ private class AlbumPhotos(
         when {
             isSmart -> {
                 val text = if (role == AlbumRole.OWNER) R.string.smart_empty_text else R.string.smart_empty_shared
-                Absence(R.drawable.lucide_sparkles, R.string.smart_empty_title, text)
+                Absence(R.drawable.lucide_zap, R.string.smart_empty_title, text)
             }
 
             role == AlbumRole.VIEWER -> {

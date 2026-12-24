@@ -117,7 +117,7 @@ fun CriteriaPage(
         val scroll = rememberScrollState()
         return Page(title, scroll.pageScroll(), onBack = nav::back) { covered ->
             Statement(
-                R.drawable.lucide_sparkles,
+                R.drawable.lucide_zap,
                 R.string.smart_newer_title,
                 R.string.smart_newer_text,
                 scroll,
