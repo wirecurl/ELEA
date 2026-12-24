@@ -1466,9 +1466,14 @@ fn framed(library: &Library, key: i64) -> Vec<(String, FacePlace)> {
     faces.into_iter().map(|face| (face.person.map(|person| person.name).unwrap_or_default(), face.place)).collect()
 }
 
-fn sent(library: &Library, events: &Receiver<Event>) {
-    wait_until(events, || queue(library).pending == 0);
-    settle(events);
+/// Waits until every change is with the server and all is quiet, and returns the events until then.
+fn sent(library: &Library, events: &Receiver<Event>) -> Vec<Event> {
+    let mut seen = Vec::new();
+    while queue(library).pending > 0 {
+        seen.push(wait_for(events, |_| true));
+    }
+    seen.extend(settle(events));
+    seen
 }
 
 #[test]
@@ -1552,7 +1557,7 @@ fn a_face_drawn_in_a_photo_turned_meanwhile_is_undone_and_reported_once() {
     let failed = wait_for(&events, |event| matches!(event, Event::ChangeFailed(..)));
     assert!(matches!(failed, Event::ChangeFailed(ErrorKind::PictureChanged, _)), "{failed:?}");
     wait_until(&events, || library.faces(key).expect("faces").geometry.is_some());
-    let rest = settle(&events);
+    let rest = sent(&library, &events);
     assert!(!rest.iter().any(|event| matches!(event, Event::ChangeFailed(..))), "whose it is goes along: {rest:?}");
     assert_eq!((framed(&library, key), queue(&library).pending), (vec![], 0));
     assert_eq!(named(&library), []);
@@ -1585,7 +1590,7 @@ fn a_frame_in_a_photo_someone_trashed_is_undone_and_reported() {
     server.restart();
     library.refresh();
     wait_for(&events, |event| matches!(event, Event::ChangeFailed(..)));
-    settle(&events);
+    sent(&library, &events);
     assert_eq!((queue(&library).pending, named(&library)), (0, vec![]));
     let gone = library.add_face(key, FRAME, None, Whose::New("Ada".to_owned())).expect_err("no photo");
     assert!(matches!(gone, Error::UnknownAsset), "{gone:?}");
@@ -1999,7 +2004,7 @@ fn a_style_cannot_be_fitted_without_the_thumbnail_and_is_refused_as_a_whole_only
         Some(elea_protocol::Look { name: "Gone".to_owned(), lut: Some("ab".repeat(32)), strength: 50.0 });
     assert_eq!(lay(&unknown).edited.count, 2, "one is in the trash");
     let failed = wait_for(&events, |event| matches!(event, Event::ChangeFailed(..)));
-    settle(&events);
+    sent(&library, &events);
     assert_eq!((there(), queue(&library).pending), (vec![true, false, true], 0), "{failed:?}");
     let shown = library.editor(keys[0]).expect("the editor").style().expect("the one before");
     assert_eq!(shown.adjustments.look.map(|look| look.name).as_deref(), Some("clear"));
@@ -2265,7 +2270,7 @@ fn photos_that_are_gone_or_in_the_trash_do_not_keep_an_edit_from_the_others() {
 
     library.undo_edits(&undo.undo).expect("undo");
     library.refresh();
-    let seen = settle(&events);
+    let seen = sent(&library, &events);
     assert!(!seen.iter().any(|event| matches!(event, Event::ChangeFailed(..) | Event::LeftOut(_))), "{seen:?}");
     assert_eq!(turned(&server, &anna, &photos), [None, Some(false), Some(false), Some(false)]);
 }
@@ -2299,8 +2304,7 @@ fn photos_that_are_gone_or_in_the_trash_do_not_keep_any_change_from_the_others()
     assert_eq!(library.move_to_library(&keys, true).expect("move").keys.len(), 4, "nobody knows yet");
     server.restart();
     library.refresh();
-    let seen = settle(&events);
-    sent(&library, &events);
+    let seen = sent(&library, &events);
 
     let told_of: Vec<_> =
         seen.iter().filter(|event| matches!(event, Event::ChangeFailed(..) | Event::LeftOut(_))).collect();
@@ -2342,8 +2346,7 @@ fn a_part_of_a_large_change_whose_photos_are_all_gone_is_no_failure() {
     library.inner.store.enqueue(&parts).expect("enqueue");
     server.restart();
     library.refresh();
-    let seen = settle(&events);
-    sent(&library, &events);
+    let seen = sent(&library, &events);
 
     let told_of: Vec<_> =
         seen.iter().filter(|event| matches!(event, Event::ChangeFailed(..) | Event::LeftOut(_))).collect();
@@ -2377,8 +2380,7 @@ fn photos_that_are_gone_already_are_trashed_and_deleted_without_a_word() {
     library.delete_permanently(&binned).expect("both");
     server.restart();
     library.refresh();
-    let seen = settle(&events);
-    sent(&library, &events);
+    let seen = sent(&library, &events);
 
     assert!(!seen.iter().any(|event| matches!(event, Event::ChangeFailed(..) | Event::LeftOut(_))), "{seen:?}");
     let trashed = [None, Some(true), None, None, Some(true)];
@@ -2432,11 +2434,10 @@ fn an_edit_refused_for_what_it_is_is_dropped_and_sent_once() {
     assert_eq!(library.edit_summary(keys[0]).expect("edit").status, EditStatus::Pending);
     server.restart();
     library.refresh();
-    let seen = settle(&events);
+    let seen = sent(&library, &events);
     let failed: Vec<_> = seen.iter().filter(|event| matches!(event, Event::ChangeFailed(..))).collect();
     assert!(matches!(failed[..], [Event::ChangeFailed(ErrorKind::InvalidEdit, _)]), "{seen:?}");
     assert!(!seen.iter().any(|event| matches!(event, Event::LeftOut(_))), "{seen:?}");
-    assert_eq!(queue(&library).pending, 0);
     assert!(keys.iter().all(|key| library.edit_summary(*key).expect("edit").status == EditStatus::None));
 }
 
