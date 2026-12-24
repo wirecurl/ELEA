@@ -1,4 +1,4 @@
-import { FunnelIcon, ShieldAlertIcon } from 'lucide-react'
+import { ShieldAlertIcon, ZapIcon } from 'lucide-react'
 
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { m } from '@/paraglide/messages'
@@ -13,7 +13,7 @@ export function SmartSharingAlert({ blocked }: { blocked: boolean }) {
     </Alert>
   ) : (
     <Alert>
-      <FunnelIcon />
+      <ZapIcon />
       <AlertTitle>{m.smart_share_title()}</AlertTitle>
       <AlertDescription>{m.smart_share_description()}</AlertDescription>
     </Alert>

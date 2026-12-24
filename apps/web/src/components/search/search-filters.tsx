@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
 import { cn } from 'cn'
-import { ArchiveIcon, CalendarIcon, FunnelIcon, HeartIcon, XIcon } from 'lucide-react'
+import { ArchiveIcon, CalendarIcon, HeartIcon, XIcon, ZapIcon } from 'lucide-react'
 import { useState } from 'react'
 import { de, enUS } from 'react-day-picker/locale'
 
@@ -181,7 +181,7 @@ export function SearchFilters({ search }: { search: SearchOf }) {
       )}
       {rule && (
         <Button variant="ghost" size="sm" onClick={() => setSaving(true)}>
-          <FunnelIcon data-icon="inline-start" />
+          <ZapIcon data-icon="inline-start" />
           {m.smart_save_search()}
         </Button>
       )}

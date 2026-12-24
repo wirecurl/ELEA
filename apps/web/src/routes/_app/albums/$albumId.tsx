@@ -3,7 +3,6 @@ import { createFileRoute, Link, Outlet, useNavigate } from '@tanstack/react-rout
 import {
   ChevronLeftIcon,
   DownloadIcon,
-  FunnelIcon,
   ImageMinusIcon,
   ImagesIcon,
   Link2Icon,
@@ -11,6 +10,7 @@ import {
   SquareLibraryIcon,
   TriangleAlertIcon,
   UsersIcon,
+  ZapIcon,
 } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { toast } from 'sonner'
@@ -142,7 +142,7 @@ function AlbumHeading({ album, onGone }: { album: Album; onGone: () => void }) {
           <h2 className="truncate text-headline">{album.name}</h2>
           <p className="text-sm text-muted-foreground">
             {album.smart && (
-              <FunnelIcon role="img" aria-label={m.smart_album()} className="me-1.5 inline size-3.5 align-[-0.125em]" />
+              <ZapIcon role="img" aria-label={m.smart_album()} className="me-1.5 inline size-3.5 align-[-0.125em]" />
             )}
             {[m.timeline_count({ count: album.assetCount, shown: formatCount(album.assetCount) }), sharedLine(album)]
               .filter(Boolean)
@@ -187,7 +187,7 @@ function CriteriaGone({ album }: { album: Album }) {
       <AlertDescription className="flex flex-col items-start gap-3">
         {m.smart_gone()}
         <Button variant="outline" size="sm" onClick={() => setEditing(true)}>
-          <FunnelIcon data-icon="inline-start" />
+          <ZapIcon data-icon="inline-start" />
           {m.smart_edit()}
         </Button>
       </AlertDescription>

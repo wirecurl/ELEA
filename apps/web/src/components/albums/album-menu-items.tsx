@@ -1,13 +1,4 @@
-import {
-  FunnelIcon,
-  Link2Icon,
-  LogOutIcon,
-  MaximizeIcon,
-  PencilIcon,
-  PlayIcon,
-  Trash2Icon,
-  UsersIcon,
-} from 'lucide-react'
+import { Link2Icon, LogOutIcon, MaximizeIcon, PencilIcon, PlayIcon, Trash2Icon, UsersIcon, ZapIcon } from 'lucide-react'
 import type { ComponentType, ReactNode } from 'react'
 
 import { m } from '@/paraglide/messages'
@@ -50,7 +41,7 @@ export function AlbumMenuItems({
           </Item>
           {actions.smart && (
             <Item onClick={actions.editCriteria}>
-              <FunnelIcon />
+              <ZapIcon />
               {m.menu_album_criteria()}
             </Item>
           )}

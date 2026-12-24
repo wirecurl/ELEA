@@ -1,5 +1,5 @@
 import { useNavigate } from '@tanstack/react-router'
-import { FunnelIcon, PlusIcon } from 'lucide-react'
+import { PlusIcon, ZapIcon } from 'lucide-react'
 import { type ReactNode, useState } from 'react'
 
 import { CreateSmartAlbumDialog } from '@/components/albums/smart-album-dialog'
@@ -21,7 +21,7 @@ export function useNewAlbum(onCreated?: () => void): {
   const [choosing, setChoosing] = useState(false)
   return {
     byHand: { key: 'new-album', label: m.menu_album_new(), icon: PlusIcon, run: () => setAsking(true) },
-    smart: { key: 'new-smart-album', label: m.menu_smart_new(), icon: FunnelIcon, run: () => setChoosing(true) },
+    smart: { key: 'new-smart-album', label: m.menu_smart_new(), icon: ZapIcon, run: () => setChoosing(true) },
     dialogs: (
       <>
         <NameDialog

@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { createFileRoute, Link } from '@tanstack/react-router'
 import { cn } from 'cn'
-import { FunnelIcon, PlusIcon, SquareLibraryIcon, TriangleAlertIcon, UsersIcon } from 'lucide-react'
+import { PlusIcon, SquareLibraryIcon, TriangleAlertIcon, UsersIcon, ZapIcon } from 'lucide-react'
 
 import { AlbumContextMenu } from '@/components/albums/album-context-menu'
 import { AlbumMenu } from '@/components/albums/album-menu'
@@ -65,7 +65,7 @@ function Albums() {
     <div className="flex flex-1 flex-col gap-4 pt-1">
       <div className="flex flex-wrap justify-end gap-2">
         <Button variant="outline" onClick={newAlbum.smart.run}>
-          <FunnelIcon data-icon="inline-start" />
+          <ZapIcon data-icon="inline-start" />
           {m.smart_new()}
         </Button>
         <Button variant="outline" onClick={newAlbum.byHand.run}>
@@ -125,7 +125,7 @@ function AlbumCard({ album }: { album: Album }) {
           <span className="flex min-w-0 flex-col px-1">
             <span className="truncate font-medium">{album.name}</span>
             <span className="flex items-center gap-1.5 text-sm text-muted-foreground">
-              {album.smart && <FunnelIcon role="img" aria-label={m.smart_album()} className="size-3.5 shrink-0" />}
+              {album.smart && <ZapIcon role="img" aria-label={m.smart_album()} className="size-3.5 shrink-0" />}
               {m.timeline_count({ count: album.assetCount, shown: formatCount(album.assetCount) })}
             </span>
             {album.criteriaGone && (
