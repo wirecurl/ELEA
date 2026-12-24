@@ -11,8 +11,8 @@
 //! - the places in the order of their cells: a `u32` count, then each with its `u32` GeoNames id, its latitude and
 //!   longitude within the cell as `u16` in 1/65535 degree, its `u16` region, ten times the binary logarithm of its
 //!   population plus one as a byte, a length byte and its UTF-8 name; then a byte with the number of its other German
-//!   and English names, plus 128 when the first of them is what it is called in German, and each as a length byte and
-//!   UTF-8.
+//!   and English names, also former ones, plus 128 when the first of them is what it is called in German, and each as a
+//!   length byte and UTF-8.
 
 use std::cmp::Reverse;
 use std::collections::HashMap;
@@ -635,6 +635,7 @@ mod tests {
         assert_eq!(first("Wien"), Some(("Vienna", "AT")));
         assert_eq!(first("Cologne"), Some(("Köln", "DE")));
         assert_eq!(first("Mailand"), Some(("Milan", "IT")));
+        assert_eq!(first("Breslau"), Some(("Wrocław", "PL")), "what it was called before finds it as well");
         assert_eq!(first("Bayern"), Some(("Munich", "DE")));
         assert_eq!(first("Paris"), Some(("Paris", "FR")));
         assert_eq!(first("Paris, Texas"), Some(("Paris", "US")));

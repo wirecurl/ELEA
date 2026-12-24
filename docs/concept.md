@@ -1297,8 +1297,8 @@ Choices made when building stage 1, with the reason for each.
   lists the places of the timeline of a scope with count and cover, and the timeline filters by place. Each counts what
   the timeline shows of it: a personal copy steps back only for a shared one from the same place, and a stack across
   places counts at each. `GET /api/places/search` finds places of the dataset by how their German or English name
-  begins, whatever its case and accents, the most populous first, then those of the regions of that name; a region or
-  country code after a comma narrows them.
+  begins, also a former one such as "Breslau", whatever its case and accents, the most populous first, then those of
+  the regions of that name; a region or country code after a comma narrows them.
 - **Map:** the web app's places open on a map, as the desktop app's do, with a switch to the grid that each browser
   remembers. Places are pinned at their own position, not at the photos'; places whose markers would overlap share one
   with the cover and count of the most photographed, and choosing it zooms in until they part. The view is kept in the

@@ -3,8 +3,8 @@
 
 Downloads cities500.zip, admin1CodesASCII.txt and alternateNamesV2.zip from https://download.geonames.org/export/dump/
 (CC BY 4.0) into a temporary directory and writes every populated place except sections of other places and abandoned,
-destroyed or historical ones, with its German name and the others it has in the languages of the interface. The file is
-read by crates/server/src/geocoding.rs, which documents the format; the same downloads give the same file.
+destroyed or historical ones, with its German name and the others it has or had in the languages of the interface. The
+file is read by crates/server/src/geocoding.rs, which documents the format; the same downloads give the same file.
 
 Usage: scripts/places-dataset.py
 """
@@ -113,19 +113,19 @@ def german_name(name, candidates, is_region=False, is_german=False):
 
 
 def other_names(path, names):
-    """The current names in LANGUAGES that differ from the one in `names`, and all German ones, by id."""
+    """The names in LANGUAGES that differ from the one in `names`, also former ones, and the current German ones, by id."""
     found = {}
     german = {}
     with zipfile.ZipFile(path) as archive, archive.open("alternateNamesV2.txt") as raw:
         for line in io.TextIOWrapper(raw, encoding="utf-8"):
             _, geonameid, language, name, preferred, is_short, colloquial, historic, *_ = line.rstrip("\n").split("\t")
             place = int(geonameid)
-            if language not in LANGUAGES or place not in names or colloquial == "1" or historic == "1":
+            if language not in LANGUAGES or place not in names or colloquial == "1":
                 continue
             others = found.setdefault(place, {})
             if folded(name) != folded(names[place]):
                 others.setdefault(folded(name), name)
-            if language == "de":
+            if language == "de" and historic != "1":
                 german.setdefault(place, []).append((name, preferred == "1", is_short == "1"))
     return {place: sorted(others.values()) for place, others in found.items()}, german
 
