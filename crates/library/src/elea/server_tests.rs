@@ -1555,7 +1555,7 @@ fn an_edit_made_offline_shows_as_the_server_draws_it_and_keeps_light_and_colour(
     let mut server = TestServer::start();
     let anna = server.admin().clone();
     let asset = server.upload_quarters(&anna);
-    let light = Adjustments { exposure: -0.7, ..Adjustments::default() };
+    let light = Adjustments { exposure: -0.7, even_light: 60.0, ..Adjustments::default() };
     let edit = PhotoEdit { adjustments: light.clone(), ..PhotoEdit::none() };
     let change = PhotoEditChange { asset_id: asset, edit, style: None, steps: Vec::new() };
     assert_eq!(server.command(&anna, Command::SetPhotoEdit(Box::new(change))), 200);

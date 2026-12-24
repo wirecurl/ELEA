@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use elea_color::{Cube, Develop, Lut, Space};
+use elea_color::{Cube, Develop, EvenLight, Lut, Space, Survey};
 use elea_protocol::{Adjustments, PhotoEdit};
 use image::{Rgba, RgbaImage, imageops};
 
@@ -47,10 +47,17 @@ pub(crate) fn lut(adjustments: &Adjustments, look: Option<Arc<Cube>>) -> Option<
     Some(Lut::new(&develop, Space::Srgb, Lut::SIZE))
 }
 
-/// Changes light and colour.
-pub(crate) fn develop(picture: &mut Image, lut: &Lut) {
+/// Changes light and colour, which `lut` is the table of. With even light the picture has to show the whole photo.
+pub(crate) fn develop(picture: &mut Image, adjustments: &Adjustments, lut: &Lut) {
     let mut colors: Vec<u8> = picture.pixels.as_chunks::<4>().0.iter().flat_map(|[r, g, b, _]| [*r, *g, *b]).collect();
-    lut.apply_8(&mut colors);
+    if adjustments.even_light == 0.0 {
+        lut.apply_8(&mut colors);
+    } else {
+        let full = (picture.width, picture.height);
+        let mut survey = Survey::new(full, Space::Srgb);
+        survey.add_8(&colors);
+        EvenLight::new(adjustments, Space::Srgb, lut, &survey.map(), full).apply_8(&mut colors, 0);
+    }
     for (pixel, color) in picture.pixels.as_chunks_mut::<4>().0.iter_mut().zip(colors.as_chunks::<3>().0) {
         pixel[..3].copy_from_slice(color);
     }
@@ -168,9 +175,15 @@ mod tests {
         let mut picture = chart(40, 40);
         let before = picture.clone();
         let brighter = Adjustments { exposure: 1.0, ..Adjustments::default() };
-        develop(&mut picture, &lut(&brighter, None).expect("no look"));
+        develop(&mut picture, &brighter, &lut(&brighter, None).expect("no look"));
         assert_eq!((picture.width, picture.height, picture.pixels.len()), (40, 40, before.pixels.len()));
         assert!(picture.pixels[0..4] == [0, 0, 0, 255] && picture.pixels[4 * 20] > before.pixels[4 * 20]);
+
+        let mut evened = before.clone();
+        let even = Adjustments { even_light: 100.0, ..Adjustments::default() };
+        develop(&mut evened, &even, &lut(&even, None).expect("no look"));
+        let light = |picture: &Image| picture.pixels.as_chunks::<4>().0[5 * 40 + 5];
+        assert!(light(&evened)[0] > light(&before)[0] && light(&evened)[3] == 255);
 
         let look = elea_protocol::Look { name: "Gone".to_owned(), lut: Some("0".repeat(64)), strength: 100.0 };
         let unknown = Adjustments { look: Some(look), ..Adjustments::default() };

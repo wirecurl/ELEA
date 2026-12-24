@@ -157,12 +157,19 @@ impl Library {
             Picture::File => self.file_picture(&photo, size)?,
             Picture::Made(settings) => {
                 // Of the large picture, since a small part of the small one has few pixels.
-                let file = self.file_picture(&photo, ImageSize::Full)?;
+                let mut file = self.file_picture(&photo, ImageSize::Full)?;
+                // It depends on what is where in the whole photo. All else is quicker on what is left of it.
+                let is_even = settings.adjustments().even_light != 0.0;
+                if is_even {
+                    self.develop(&mut file, Some(&settings));
+                }
                 let mut picture = draw::cropped(file, &Settings::geometry_of(Some(&settings)))?;
                 // As large as the server makes a thumbnail.
                 let bound = if size == ImageSize::Regular { Some(512) } else { bound(size) };
                 picture = media::bounded(picture, bound)?;
-                self.develop(&mut picture, Some(&settings));
+                if !is_even {
+                    self.develop(&mut picture, Some(&settings));
+                }
                 picture
             }
         };
@@ -226,7 +233,7 @@ impl Library {
         if adjustments != Adjustments::default()
             && let Some(lut) = self.lut(&adjustments)
         {
-            draw::develop(picture, &lut);
+            draw::develop(picture, &adjustments, &lut);
         }
     }
 
