@@ -368,6 +368,25 @@ class PhotoEditsTest {
     }
 
     @Test
+    fun `an imported look shows at once where the phone has its table`() {
+        val sha256 = "ab".repeat(32)
+        val looks = settings(more = imported)
+        sync(page(assets = listOf(photo(1, edit = edit("pending", settings = looks)))))
+        assertFalse("it has not", asset(1).isRedrawn)
+
+        database.write { keepTable(it, sha256, "swap".toByteArray()) }
+        val colour = "{${imported.drop(1)}}"
+        changes.enqueue(EditChange.Set(half, colour), keys(2))
+        assertFalse(asset(2).lacksLight)
+        val drawn = checkNotNull(database.look { readRedrawn(it, id(2)) })
+        assertEquals(sha256 to true, drawn.table to drawn.isOfFile)
+        assertEquals(json(colour), json("""{"adjustments":${drawn.light}}"""))
+
+        sync(page(assets = listOf(photo(1, edit = edit("pending", settings = looks)))))
+        assertEquals(true to false, asset(1).let { it.isRedrawn to it.lacksLight })
+    }
+
+    @Test
     fun `taking light and colour away shows the file at once`() {
         val lit = settings(more = light)
         sync(page(assets = listOf(photo(1, edit = edit(rendering = 0x900, settings = lit)))))

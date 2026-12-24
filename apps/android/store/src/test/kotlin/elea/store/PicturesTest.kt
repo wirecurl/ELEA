@@ -153,7 +153,7 @@ class PicturesTest {
         assets = listOf(photo(edit(rendering = 0x900, settings = half)))
         test { library, key ->
             assertEquals("preview", library.image(key, Rendition.PREVIEW).text())
-            assertEquals("preview?unedited=true", library.unedited(key).text())
+            assertEquals("preview?unedited=true", library.unedited(key, Rendition.PREVIEW).text())
             library.edit(EditChange.Turn(1), longArrayOf(key))
             assertEquals("preview by 1 within 1.0 at 2048", library.image(key, Rendition.PREVIEW).text())
             library.edit(EditChange.Reset, longArrayOf(key))

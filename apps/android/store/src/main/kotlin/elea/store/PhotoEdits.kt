@@ -10,8 +10,10 @@ import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.add
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.encodeToJsonElement
 import kotlinx.serialization.json.jsonObject
@@ -82,16 +84,24 @@ public class EditUndo internal constructor(
     public val count: Int get() = done.sumOf { it.photos.size }
 }
 
+/** What gives a photo its light and colour. */
+public class EditLight(
+    /** In the JSON of the server. */
+    public val adjustments: String,
+    /** The table of the look among them, if it is an imported one. */
+    public val table: ByteArray?,
+)
+
 /** Draws photos as they are edited, which the phone does itself until the server has. */
 public interface EditPainter {
-    /**
-     * The photo in [file] after [edit], as a JPEG that fits [side] pixels; null when it cannot be read. [light] is what
-     * changes its light and colour, in the JSON of the server.
-     */
+    /** Whether it knows the look in this [AssetEdit.colour]. Otherwise it draws photos without any of their light. */
+    public fun knows(colour: String): Boolean
+
+    /** The photo in [file] after [edit], as a JPEG that fits [side] pixels; null when that cannot be drawn. */
     public suspend fun draw(
         file: File,
         edit: PhotoEdit,
-        light: String?,
+        light: EditLight?,
         side: Int,
     ): ByteArray?
 
@@ -99,7 +109,7 @@ public interface EditPainter {
     public suspend fun draw(
         file: PhoneFile,
         edit: PhotoEdit,
-        light: String?,
+        light: EditLight?,
         side: Int,
     ): ByteArray?
 }
@@ -122,8 +132,11 @@ internal class EditSettings private constructor(
 
     val isAdjusted: Boolean get() = adjustments != null
 
-    /** The light and colour the phone can draw. It does not have the table of an imported look. */
-    val drawable: String? get() = adjustments?.takeUnless { LUT in it.member(LOOK) }?.toString()
+    /** Light and colour, in the JSON of the server. */
+    val light: String? get() = adjustments?.toString()
+
+    /** The table that drawing them needs, by its SHA-256; null when it needs none. */
+    val table: String? get() = (adjustments?.member(LOOK)?.get(LUT) as? JsonPrimitive)?.contentOrNull
 
     val text: String get() = json.toString()
 
@@ -176,7 +189,7 @@ internal class EditSettings private constructor(
 
         private fun JsonElement.member(name: String) = ((this as? JsonObject)?.get(name) as? JsonObject).orEmpty()
 
-        /** [light] is as [drawable] gives it. */
+        /** [light] is as [EditSettings.light] gives it. */
         fun of(
             edit: PhotoEdit,
             light: String? = null,
@@ -215,6 +228,8 @@ internal class Redrawn(
     val isOfFile: Boolean,
     /** The light and colour to give the file; null for none or what the phone cannot draw. */
     val light: String? = null,
+    /** The table that needs, by its SHA-256; null when it needs none. */
+    val table: String? = null,
 )
 
 /** What a photo should show and what the server shows of it. */
@@ -227,12 +242,14 @@ private class Editing(
     val isRendered: Boolean,
     /** The settings that picture was drawn of, those of the file for none; null when nobody knows. */
     val shown: EditSettings?,
+    /** Whether the phone has the table that the light and colour of [wanted] may need. */
+    val hasTable: Boolean,
 ) {
     fun redrawn(): Redrawn? {
         // The photo keeps what it shows when the server cannot do it.
         if (!isQueued && state == EditState.FAILED) return null
         val wanted = wanted.orNone()
-        val light = wanted.drawable
+        val light = wanted.light?.takeIf { wanted.table == null || hasTable }
         val lacksLight = wanted.isAdjusted && light == null
         val turns = shown?.takeIf { lacksLight || wanted.hasLightOf(it) }?.let(wanted::turnsFrom)
         return when {
@@ -258,7 +275,11 @@ private class Editing(
 
 private const val EDITING =
     """
-    SELECT e.settings, e.state, e.rendering_id IS NOT NULL, e.rendered, q.change_id IS NOT NULL, q.settings
+    SELECT e.settings, e.state, e.rendering_id IS NOT NULL, e.rendered, q.change_id IS NOT NULL, q.settings,
+        EXISTS (
+            SELECT 1 FROM look_tables
+            WHERE sha256 = json_extract(iif(q.change_id IS NULL, e.settings, q.settings), $TABLE_OF_LOOK)
+        )
     FROM assets a LEFT JOIN edits e ON e.asset_id = a.id
         LEFT JOIN change_edits q ON q.asset_id = a.id
             AND q.change_id = (SELECT max(change_id) FROM change_edits WHERE asset_id = a.id)
@@ -274,6 +295,7 @@ private fun editingOf(row: SQLiteStatement): Editing {
         state = row.textOrNull(1)?.let { text -> EditState.entries.firstOrNull { it.text == text } },
         isRendered = isRendered,
         shown = if (isRendered) row.textOrNull(3)?.let(EditSettings::of) else EditSettings.of(PhotoEdit.NONE),
+        hasTable = row.getLong(6) == 1L,
     )
 }
 
@@ -301,7 +323,7 @@ internal fun readRedrawn(
     connection
         .query("SELECT settings, of_file FROM redrawn WHERE asset_id = ?", id) {
             val settings = EditSettings.of(it.getText(0))
-            Redrawn(settings.edit, isOfFile = it.getLong(1) == 1L, settings.drawable)
+            Redrawn(settings.edit, isOfFile = it.getLong(1) == 1L, settings.light, settings.table)
         }.firstOrNull()
 
 /** The size the server gives the picture of an asset. */

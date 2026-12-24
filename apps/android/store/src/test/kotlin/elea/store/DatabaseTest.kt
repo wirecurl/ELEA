@@ -586,6 +586,17 @@ class DatabaseTest {
     }
 
     @Test
+    fun `a store learns of presets without reading everything again`() {
+        Database(file, MIGRATIONS.take(15)).use { old ->
+            old.write { it.execSQL("UPDATE sync_state SET cursor = 'end', complete = 1") }
+        }
+        Database(file).use {
+            assertEquals("end", Mirror(it).cursor())
+            assertEquals("[]", it.look(::readPresets))
+        }
+    }
+
+    @Test
     fun `every store that has shipped learns to remember searches`() {
         for (had in 1..<MIGRATIONS.size) {
             val old = folder.root.resolve("store-$had.sqlite")

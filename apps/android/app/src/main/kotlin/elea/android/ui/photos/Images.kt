@@ -89,9 +89,9 @@ internal suspend fun uneditedOf(
     phone: PhoneImages,
     key: Long,
 ): Bitmap? =
-    library.unedited(key, fetch = false)?.let { decode(it, WHOLE) }
+    library.unedited(key, Rendition.PREVIEW, fetch = false)?.let { decode(it, WHOLE) }
         ?: phone.unedited(key, PREVIEW_BYTES)
-        ?: library.unedited(key)?.let { decode(it, WHOLE) }
+        ?: library.unedited(key, Rendition.PREVIEW)?.let { decode(it, WHOLE) }
 
 /** The preview of the photo as it was taken, as [previewOf] has that of what it shows; null when it shows as that. */
 internal suspend fun originalOf(

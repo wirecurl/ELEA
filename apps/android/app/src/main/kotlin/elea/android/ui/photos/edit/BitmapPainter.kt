@@ -15,7 +15,10 @@ import elea.android.ui.photos.decoding
 import elea.android.ui.photos.unlessUnreadable
 import elea.core.PhotoEdit
 import elea.core.PhotoSize
+import elea.engine.Colour
 import elea.engine.Development
+import elea.engine.LookTable
+import elea.store.EditLight
 import elea.store.EditPainter
 import elea.store.PhoneFile
 import kotlinx.coroutines.withContext
@@ -38,32 +41,35 @@ internal class BitmapPainter(
 ) : EditPainter {
     private val resolver = context.contentResolver
 
+    override fun knows(colour: String): Boolean = Development.knows(Colour.of(colour).adjustments)
+
     override suspend fun draw(
         file: File,
         edit: PhotoEdit,
-        light: String?,
+        light: EditLight?,
         side: Int,
     ) = draw(ImageDecoder.createSource(file), edit, light, side)
 
     override suspend fun draw(
         file: PhoneFile,
         edit: PhotoEdit,
-        light: String?,
+        light: EditLight?,
         side: Int,
     ) = draw(PhoneImages.sourceOf(resolver, file), edit, light, side)
 
     private suspend fun draw(
         source: ImageDecoder.Source,
         edit: PhotoEdit,
-        light: String?,
+        light: EditLight?,
         side: Int,
     ): ByteArray? =
         withContext(decoding) {
             unlessUnreadable { decode(source, edit, side, isLit = light != null) }?.let { decoded ->
-                val photo = if (light == null) decoded else lit(decoded, light)
-                val jpeg = ByteArrayOutputStream()
-                paint(photo, edit, side).compress(Bitmap.CompressFormat.JPEG, QUALITY, jpeg)
-                jpeg.toByteArray()
+                (if (light == null) decoded else lit(decoded, light))?.let { photo ->
+                    val jpeg = ByteArrayOutputStream()
+                    paint(photo, edit, side).compress(Bitmap.CompressFormat.JPEG, QUALITY, jpeg)
+                    jpeg.toByteArray()
+                }
             }
         }
 
@@ -86,16 +92,19 @@ internal class BitmapPainter(
             decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
         }
 
-    /** The whole photo, which even light goes by, in the light and colour of an edit; as it is if they are unknown. */
+    /** The whole photo, which even light goes by, in the light and colour of an edit; null when they cannot be drawn. */
     private fun lit(
         decoded: Bitmap,
-        light: String,
-    ): Bitmap {
+        light: EditLight,
+    ): Bitmap? {
         val isPlain = decoded.config == Bitmap.Config.ARGB_8888
         val photo = if (isPlain) decoded else decoded.copy(Bitmap.Config.ARGB_8888, true)
-        val map = if (Development.evensLight(light)) photo.lightMap() else null
-        map.use { Development.of(light, photo.space, it)?.use(photo::develop) }
-        return photo
+        val adjustments = light.adjustments
+        val look = LookTable.neededBy(adjustments)?.let { sha256 -> light.table?.let { LookTable.of(sha256, it) } }
+        return look.use { table ->
+            val map = if (Development.evensLight(adjustments)) photo.lightMap() else null
+            map.use { Development.of(adjustments, photo.space, it, table)?.use(photo::develop) }?.let { photo }
+        }
     }
 
     private fun paint(

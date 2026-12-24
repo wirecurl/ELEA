@@ -122,21 +122,26 @@ internal fun resource(
 
 /** Writes down what it was to draw instead of drawing it. */
 internal object WritingPainter : EditPainter {
+    override fun knows(colour: String) = "later" !in colour
+
     override suspend fun draw(
         file: File,
         edit: PhotoEdit,
-        light: String?,
+        light: EditLight?,
         side: Int,
     ) = "${file.readText()} by ${edit.quarterTurns} within ${edit.crop.width} at $side${lit(light)}".encodeToByteArray()
 
     override suspend fun draw(
         file: PhoneFile,
         edit: PhotoEdit,
-        light: String?,
+        light: EditLight?,
         side: Int,
     ) = "${file.media} by ${edit.quarterTurns} within ${edit.crop.width} at $side${lit(light)}".encodeToByteArray()
 
-    private fun lit(light: String?) = light?.let { " in $it" }.orEmpty()
+    private fun lit(light: EditLight?) =
+        light
+            ?.let { " in ${it.adjustments}${it.table?.decodeToString()?.let { table -> " of $table" }.orEmpty()}" }
+            .orEmpty()
 }
 
 internal fun stack(

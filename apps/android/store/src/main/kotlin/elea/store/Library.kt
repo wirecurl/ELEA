@@ -279,9 +279,15 @@ public class Library private constructor(
     /** The asset with this key, and again whenever something about it changed; null while the store has none. */
     public fun asset(key: Long): Flow<Asset?> =
         revision
-            .map { database.look { connection -> readAsset(connection, key) } }
+            .map { database.look { connection -> readAsset(connection, key) }?.let(::told) }
             .distinctUntilChanged()
             .flowOn(Dispatchers.IO)
+
+    /** Only the painter knows the looks there are. */
+    private fun told(asset: Asset): Asset {
+        val colour = asset.edit?.takeIf { asset.isRedrawn && it.isAdjusted }?.colour ?: return asset
+        return if (painter.knows(colour)) asset else asset.copy(lacksLight = true)
+    }
 
     /** What the library holds of the files with these SHA-256 [hashes], in or out of the trash. */
     public suspend fun known(hashes: List<String>): Map<String, KnownFile> =
@@ -307,11 +313,12 @@ public class Library private constructor(
             }
         }
 
-    /** The preview of the file the photo with this [key] is made from, without its edit, as [image] has it. */
+    /** A rendition of the file the photo with this [key] is made from, without its edit, as [image] has it. */
     public suspend fun unedited(
         key: Long,
+        rendition: Rendition,
         fetch: Boolean = true,
-    ): File? = withContext(Dispatchers.IO) { obtain(database.look { wantedOfFile(it, key, Rendition.PREVIEW) }, fetch) }
+    ): File? = withContext(Dispatchers.IO) { obtain(database.look { wantedOfFile(it, key, rendition) }, fetch) }
 
     /**
      * A rendition of the photo with this [key] as it was taken, as [image] has that of what it shows; null when it shows
@@ -372,10 +379,12 @@ public class Library private constructor(
                 }
             }
         val own = if (redrawn.isOfFile) phone.unedited(key) else null
+        val table = redrawn.table?.let { sha256 -> database.look { readTable(it, sha256) } }
+        val light = redrawn.light?.let { EditLight(it, table) }
         val picture =
-            sources.firstNotNullOfOrNull(::kept)?.let { painter.draw(it, redrawn.edit, redrawn.light, side) }
-                ?: own?.let { painter.draw(it, redrawn.edit, redrawn.light, side) }
-                ?: obtain(sources.firstOrNull(), fetch)?.let { painter.draw(it, redrawn.edit, redrawn.light, side) }
+            sources.firstNotNullOfOrNull(::kept)?.let { painter.draw(it, redrawn.edit, light, side) }
+                ?: own?.let { painter.draw(it, redrawn.edit, light, side) }
+                ?: obtain(sources.firstOrNull(), fetch)?.let { painter.draw(it, redrawn.edit, light, side) }
                 ?: return null
         return try {
             media.write(rendition, drawing.id, drawing.version, Buffer().write(picture))
@@ -628,6 +637,9 @@ public class Library private constructor(
 
     /** Whom the user's albums are shared with. */
     public val albumMembers: AlbumMembers = AlbumMembers(api, requests, userId)
+
+    /** What can be laid on the light and colour of photos. */
+    public val presets: Presets = Presets(api, requests, database, revision) { revision.update { it + 1 } }
 
     /** What the user's smart albums show. */
     public val albumRules: AlbumRules = AlbumRules(api, requests, database) { command(it) }
