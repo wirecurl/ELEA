@@ -242,7 +242,8 @@ fn editable(connection: &Connection, key: i64) -> rusqlite::Result<Option<(bool,
         .optional()
 }
 
-/// Queues an edit of photos, each with what it shows then. Returns how to undo it, unless nothing shows differently.
+/// Queues an edit of photos, each with what it shows then. Returns how to undo it, unless nothing shows differently;
+/// then only the editor has something to send, as saving again has the server draw the photo once more.
 fn insert_edits(
     transaction: &Transaction<'_>,
     request: EditRequest,
@@ -256,9 +257,12 @@ fn insert_edits(
             (before, after)
         })
         .unzip();
-    let change = EditChange { request, photos: after.clone() };
-    insert_change(transaction, &Change::Edit(change), Some(command))?;
-    Ok((before != after).then_some(EditUndo { command, before, after }))
+    let is_changed = before != after;
+    if is_changed || matches!(request, EditRequest::Edit { .. }) {
+        let change = EditChange { request, photos: after.clone() };
+        insert_change(transaction, &Change::Edit(change), Some(command))?;
+    }
+    Ok(is_changed.then_some(EditUndo { command, before, after }))
 }
 
 /// Whether a photo is there and still shows an edit.
@@ -584,6 +588,32 @@ mod tests {
         album.home.store.enqueue(&[Change::Trash { ids: vec![id] }]).expect("trash");
         assert_eq!(album.home.store.enqueue_edits(&[album.key, 4711], 1000, turned).expect("none"), []);
         assert_eq!(album.home.store.pending_changes().expect("pending"), 1);
+    }
+
+    #[test]
+    fn a_large_selection_is_undone_as_one_change() {
+        let album = Album::new();
+        let others = [(); 4].map(|()| album.home.add(false, album.home.anna).1);
+        let store = &album.home.store;
+        album.crop();
+        album.home.send();
+        let shows = |key| store.photo_source(key).expect("source").expect("the photo").edits.shown;
+        let (before, copied) = (shows(album.key), [json!({ "contrast": 20.0 }), Value::Null]);
+        let pasted = |edit: Option<&Settings>| {
+            (Settings::made(edit, &Settings::geometry_of(edit), copied.clone()), EditRequest::Paste)
+        };
+        let keys: Vec<_> = [album.key].into_iter().chain(others).collect();
+        let undo = store.enqueue_edits(&keys, 2, pasted).expect("paste");
+        assert_eq!(store.pending_changes().expect("pending"), 3);
+        for key in &keys {
+            assert_eq!(shows(*key).map(|edit| edit.colour()), Some(copied.clone()));
+        }
+        assert_eq!(Settings::geometry_of(shows(album.key).as_ref()).crop, LEFT_HALF);
+        assert_eq!(store.enqueue_edits(&keys, 2, pasted).expect("paste"), [], "they have it already");
+        assert_eq!(store.pending_changes().expect("pending"), 3, "so nothing waits for the server");
+        store.undo_edits(undo).expect("undo");
+        assert_eq!(shows(album.key), before);
+        assert!(others.iter().all(|key| shows(*key).is_none()));
     }
 
     #[test]

@@ -10,7 +10,8 @@ use std::time::{Duration, Instant};
 
 use elea_color::{Cube, Lut, Space};
 use elea_editing::{
-    Darkroom, Development, Editor, FittingProblem, Image, Picture, Settings, Stage, Version, bounded, draw, versions,
+    CopiedColour, Darkroom, Development, Editor, FittingProblem, Image, Picture, Settings, Stage, Version, bounded,
+    draw, versions,
 };
 use elea_immich::MediaSize;
 use elea_protocol::{Adjustments, CropArea};
@@ -84,10 +85,19 @@ impl Library {
         })
     }
 
-    /// Keeps the light and colour of a photo for others, until the user signs out. Whether there is any.
+    /// Keeps the light and colour of a photo in memory for others, until the user signs out. Whether there is any; what
+    /// was copied before stays otherwise.
     #[must_use]
     pub fn copy_colour(&self, editor: &Editor) -> bool {
-        let copied = editor.copy_colour();
+        self.keep_colour(editor.copy_colour())
+    }
+
+    /// As [`Self::copy_colour`], of a photo as it is shown.
+    pub fn copy_colour_of(&self, key: i64) -> Result<bool> {
+        Ok(self.keep_colour(CopiedColour::of(self.photo_source(key)?.edits.shown.as_ref())))
+    }
+
+    fn keep_colour(&self, copied: Option<CopiedColour>) -> bool {
         let is_any = copied.is_some();
         if is_any {
             *lock(&self.inner.copied) = copied;
@@ -95,10 +105,22 @@ impl Library {
         is_any
     }
 
+    #[must_use]
+    pub fn has_copied_colour(&self) -> bool {
+        lock(&self.inner.copied).is_some()
+    }
+
     /// Gives a photo the light and colour that were copied. Whether there are any.
     pub fn paste_colour(&self, editor: &mut Editor) -> bool {
         let copied = lock(&self.inner.copied).clone();
         copied.inspect(|copied| editor.paste_colour(copied)).is_some()
+    }
+
+    /// Gives photos the light and colour that were copied, exactly, in the place of their own. Turn and crop stay. Videos
+    /// are left out; alone they are refused with [`Error::NotAPhoto`]. Changes nothing when nothing was copied.
+    pub fn paste_colour_into(&self, keys: &[i64]) -> Result<Edited> {
+        let Some(copied) = lock(&self.inner.copied).clone() else { return Ok(Edited::default()) };
+        self.edit(keys, |edit| (copied.laid_on(edit), EditRequest::Paste))
     }
 
     pub fn undo_edits(&self, undo: &str) -> Result<()> {
@@ -398,7 +420,8 @@ fn edited(undo: &[EditUndo]) -> Result<Edited> {
     if undo.is_empty() {
         return Ok(Edited::default());
     }
-    let count = undo.iter().map(|undo| undo.before.len()).sum();
+    let changed = |EditUndo { before, after, .. }: &EditUndo| before.iter().zip(after).filter(|(b, a)| b != a).count();
+    let count = undo.iter().map(changed).sum();
     let undo = serde_json::to_string(undo).map_err(|error| rusqlite::Error::ToSqlConversionFailure(error.into()))?;
     Ok(Edited { count, undo })
 }

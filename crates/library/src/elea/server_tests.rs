@@ -1895,6 +1895,69 @@ fn a_style_over_many_photos_is_fitted_to_each_as_on_the_server() {
 }
 
 #[test]
+fn copied_light_and_colour_replace_those_of_many_photos_offline_and_go_with_the_account() {
+    let mut server = TestServer::start();
+    let anna = server.admin().clone();
+    let mut assets = vec![server.upload_quarters(&anna)];
+    assets.extend((1..=3).map(|seed| server.upload(&anna, seed * 60)));
+    let video = server.upload_video(&anna);
+    let (library, events, _directory, _secrets) = signed_in(&server, &anna, 5);
+    let photos: Vec<i64> = assets.iter().map(|id| key_of(&library, &Scope::Library, *id)).collect();
+    let video = key_of(&library, &Scope::Library, video);
+    let mut editor = library.editor(photos[0]).expect("the editor");
+    editor.set_amount(Setting::Shadows, 30.0);
+    editor.lay(offered(&library, photos[0], "look:umber", 100.0), 80.0);
+    editor.turn(1);
+    library.save_edit(photos[0], &editor).expect("save");
+    let mut editor = library.editor(photos[1]).expect("the editor");
+    editor.set_ratio(Ratio::Square);
+    editor.turn(3);
+    editor.set_amount(Setting::Exposure, -0.4);
+    library.save_edit(photos[1], &editor).expect("save");
+    sent(&library, &events);
+    let edit_of = |server: &TestServer, id: Uuid| server.asset(&anna, id).expect("the asset").edit;
+    let there = |server: &TestServer| -> Vec<_> {
+        assets.iter().map(|id| edit_of(server, *id).map(|edit| (edit.settings, edit.style))).collect()
+    };
+    let before = there(&server);
+    server.stop();
+
+    assert!(!library.has_copied_colour());
+    assert_eq!(library.paste_colour_into(&photos).expect("nothing to paste"), Edited::default());
+    assert!(!library.copy_colour_of(photos[2]).expect("the photo"), "it has none of its own");
+    assert!(!library.has_copied_colour());
+    assert!(library.copy_colour_of(photos[0]).expect("the photo"));
+    assert!(!library.copy_colour_of(photos[2]).expect("the photo"));
+    assert!(library.has_copied_colour(), "the last copy stays");
+    assert!(matches!(library.copy_colour_of(4711), Err(Error::UnknownAsset)));
+    assert!(matches!(library.paste_colour_into(&[video]), Err(Error::NotAPhoto)));
+    let keys = [photos[0], video, photos[1], photos[2], photos[3]];
+    let edited = library.paste_colour_into(&keys).expect("paste");
+    assert_eq!((edited.count, queue(&library).pending), (3, 1), "the photo itself has them, the video takes none");
+
+    server.restart();
+    library.refresh();
+    sent(&library, &events);
+    let copied = before[0].clone().expect("an edit");
+    for (now, was) in there(&server).into_iter().zip(&before) {
+        let (now, style) = now.expect("an edit");
+        assert_eq!((&now.adjustments, &style), (&copied.0.adjustments, &copied.1));
+        let was = was.as_ref().map_or_else(PhotoEdit::none, |(edit, _)| edit.clone());
+        assert_eq!(now, PhotoEdit { adjustments: now.adjustments.clone(), ..was }, "as it was turned and cropped");
+    }
+    library.refresh();
+    settle(&events);
+    let again = library.paste_colour_into(&photos).expect("paste");
+    assert_eq!(again, Edited::default(), "the server says it as this library does");
+    library.undo_edits(&edited.undo).expect("undo");
+    sent(&library, &events);
+    assert_eq!(there(&server), before);
+
+    library.sign_out().expect("signed out");
+    assert!(!library.has_copied_colour());
+}
+
+#[test]
 fn a_style_cannot_be_fitted_without_the_thumbnail_and_is_refused_as_a_whole_only_for_what_it_is() {
     let mut server = TestServer::start();
     let anna = server.admin().clone();

@@ -3,8 +3,8 @@
 
 use elea_editing::{EditorStep, Settings};
 use elea_protocol::{
-    AdjustmentMode, Adjustments, AssetSelection, Command, CommandRequest, PhotoEdit, PhotoEditUndo, PhotoTurn,
-    PhotosAdjustment,
+    AdjustmentMode, Adjustments, AssetSelection, Command, CommandRequest, MAX_AMOUNT, PhotoEdit, PhotoEditUndo,
+    PhotoTurn, PhotosAdjustment,
 };
 use rusqlite::Transaction;
 use serde::{Deserialize, Serialize};
@@ -43,6 +43,8 @@ pub(crate) enum EditRequest {
         strength: f64,
         exact: bool,
     },
+    /// Gives the photos the light and colour copied from another, which all of them show then.
+    Paste,
     Undo {
         command: Uuid,
     },
@@ -82,6 +84,7 @@ impl EditChange {
                     name: name.clone(),
                 }))
             }
+            EditRequest::Paste => return self.pasting(id, &ids()?),
             EditRequest::Reset => Command::ResetPhotoEdit(AssetSelection { asset_ids: ids()? }),
             EditRequest::Undo { command } => Command::UndoPhotoEdit(PhotoEditUndo { command_id: *command }),
             EditRequest::Edit { steps } => return self.saving(id, steps),
@@ -92,6 +95,16 @@ impl EditChange {
             }
         };
         Some(Request::Command(CommandRequest { id, command }))
+    }
+
+    /// As JSON for the same reason as [`Self::saving`].
+    fn pasting(&self, id: Uuid, asset_ids: &[Uuid]) -> Option<Request> {
+        let [adjustments, style] = self.photos.first()?.edit.as_ref()?.colour();
+        let command = json!({
+            "type": "adjustPhotos", "assetIds": asset_ids, "adjustments": adjustments, "strength": MAX_AMOUNT,
+            "mode": AdjustmentMode::Replace, "style": style,
+        });
+        Some(Request::Edit(json!({ "id": id, "command": command })))
     }
 
     /// Written as JSON, since the types of the protocol would leave out light and colour of a later version.
@@ -189,6 +202,32 @@ mod tests {
         assert_eq!((sent.asset_ids, sent.adjustments), (photos.to_vec(), adjustments));
         assert_eq!((sent.strength, sent.mode, sent.exact), (40.0, AdjustmentMode::Style, true));
         assert_eq!((sent.style, sent.name.as_deref()), (None, Some("Mine")));
+    }
+
+    #[test]
+    fn copied_light_and_colour_go_to_all_photos_in_one_command() {
+        let photos = [Uuid::now_v7(), Uuid::now_v7()];
+        let style = json!({ "strength": 100.0, "name": "Mine", "fitted": { "tint": 4.0 }, "grain": 2 });
+        let copied = [json!({ "tint": 4.0, "haze": 3 }), style.clone()];
+        let mut edited = photos.map(|id| EditedPhoto {
+            id: id.to_string(),
+            edit: Settings::made(None, &PhotoEdit::none().turned_by(1), copied.clone()),
+        });
+        let change = EditChange { request: EditRequest::Paste, photos: edited.to_vec() };
+        let kept: EditChange = serde_json::from_str(&json!(change).to_string()).expect("as the store keeps it");
+        let Some(Request::Edit(sent)) = kept.request(Uuid::now_v7()) else { panic!("an edit as JSON") };
+        assert_eq!((&sent["command"]["assetIds"], &sent["command"]["style"]), (&json!(photos), &style));
+        assert_eq!(sent["command"]["adjustments"], copied[0], "also what this version does not know");
+
+        for photo in &mut edited {
+            photo.edit = edit(json!({ "tint": 4.0 }), json!(null));
+        }
+        let change = EditChange { request: EditRequest::Paste, photos: edited.to_vec() };
+        let Some(Request::Edit(sent)) = change.request(Uuid::now_v7()) else { panic!("an edit as JSON") };
+        let command = serde_json::from_value::<CommandRequest>(sent).expect("the server takes it").command;
+        let Command::AdjustPhotos(sent) = command else { panic!("light and colour") };
+        assert_eq!((sent.asset_ids, sent.adjustments.tint, sent.style), (photos.to_vec(), 4.0, None));
+        assert_eq!((sent.strength, sent.mode), (100.0, AdjustmentMode::Replace));
     }
 
     #[test]

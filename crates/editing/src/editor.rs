@@ -75,6 +75,24 @@ pub struct EditorStep {
 #[derive(Debug, Clone)]
 pub struct CopiedColour(Colour);
 
+impl CopiedColour {
+    /// Of a photo with this edit, or none; `None` when it has the light and colour of its file.
+    #[must_use]
+    pub fn of(settings: Option<&Settings>) -> Option<Self> {
+        Self::from_colour(&Colour::of(settings))
+    }
+
+    fn from_colour(colour: &Colour) -> Option<Self> {
+        (colour.adjustments != Adjustments::default()).then(|| Self(colour.clone()))
+    }
+
+    /// The edit of another photo, or none, with this light and colour and their style in the place of its own.
+    #[must_use]
+    pub fn laid_on(&self, edit: Option<&Settings>) -> Option<Settings> {
+        self.0.settings(edit, &Settings::geometry_of(edit))
+    }
+}
+
 /// What an [`Editor`] shows. The crop is in pixels of the photo after its quarter turns, as the frame is.
 #[derive(Debug, Clone, Copy, PartialEq)]
 #[expect(clippy::struct_excessive_bools, reason = "independent facts of the state")]
@@ -308,7 +326,7 @@ impl Editor {
     /// `None` when the photo has the light and colour of its file.
     #[must_use]
     pub fn copy_colour(&self) -> Option<CopiedColour> {
-        (*self.adjustments() != Adjustments::default()).then(|| CopiedColour(self.colour().clone()))
+        CopiedColour::from_colour(self.colour())
     }
 
     /// Gives the photo the light and colour of another, and its style.
@@ -718,6 +736,28 @@ mod tests {
         assert_eq!(presets, [None, Some("Mine"), Some("Mine"), None]);
         assert_eq!(steps[1].edit.as_ref().map(Settings::colour), Some(styled.colour()));
         assert_eq!(edit.as_ref().map(|edit| Settings::geometry_of(Some(edit)).mirrored), Some(true));
+    }
+
+    #[test]
+    fn a_copy_replaces_the_light_and_colour_of_an_edit_and_nothing_else_of_it() {
+        let style = json!({ "strength": 100.0, "name": "Mine", "fitted": { "tint": 4.0 }, "grain": 2 });
+        let copied = [json!({ "tint": 4.0, "haze": 3 }), style.clone()];
+        let from = Settings::made(None, &PhotoEdit::none().turned_by(2), copied.clone());
+        let copy = CopiedColour::of(from.as_ref()).expect("light and colour");
+        assert!(CopiedColour::of(None).is_none());
+        assert!(CopiedColour::of(Settings::turned_by(None, 1).as_ref()).is_none(), "a turn is none");
+
+        assert_eq!(copy.laid_on(None).map(|edit| edit.colour()), Some(copied.clone()));
+        let own = json!({
+            "mirrored": true, "quarterTurns": 1, "straighten": 0.0, "sparkle": 1,
+            "crop": { "left": 0.0, "top": 0.0, "width": 0.5, "height": 1.0 },
+            "adjustments": { "contrast": 9.0 },
+        });
+        let own = Settings::with_style(own, Some(json!({ "strength": 40.0 }))).expect("an edit");
+        let laid = copy.laid_on(Some(&own)).expect("an edit");
+        assert_eq!(laid.colour(), copied, "all of it, also what this version does not know");
+        assert!(is_same(&Settings::geometry_of(Some(&laid)), &Settings::geometry_of(Some(&own))));
+        assert!(laid.is_of_a_later_version(), "what a later version set stays");
     }
 
     #[test]
