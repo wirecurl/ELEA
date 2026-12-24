@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -17,7 +18,10 @@ import elea.android.ui.components.EleaIcon
 import elea.store.PersonChange
 import elea.store.PersonSummary
 
-/** What can be done with a person as a whole; without being [online], what the server decides says so. */
+/**
+ * What can be done with a person as a whole; without being [online], what the server decides says so. It can be opened
+ * with [onOpen] where it is not.
+ */
 @Composable
 internal fun PersonMenu(
     open: Boolean,
@@ -25,6 +29,7 @@ internal fun PersonMenu(
     edits: PeopleEdits,
     online: Boolean,
     onDismiss: () -> Unit,
+    onOpen: (() -> Unit)? = null,
 ) {
     val resources = LocalResources.current
     val (person, _, face) = summary
@@ -32,6 +37,10 @@ internal fun PersonMenu(
         val choose = { action: () -> Unit ->
             onDismiss()
             action()
+        }
+        if (onOpen != null) {
+            PersonMenuItem(R.drawable.lucide_maximize, stringResource(R.string.tile_open)) { choose(onOpen) }
+            HorizontalDivider()
         }
         PersonMenuItem(
             R.drawable.lucide_pencil,

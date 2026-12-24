@@ -33,19 +33,24 @@ import elea.store.Library
 /** What a user is asked before it happens to an album. */
 internal enum class AlbumQuestion { RENAME, DELETE, LEAVE }
 
-/** What can be done with an [album] as a whole, which is little with one of somebody else. */
+/** What can be done with an [album] as a whole, which is little with one of somebody else; [onOpen] where it is not open. */
 @Composable
 internal fun AlbumMenu(
     album: Album,
     open: Boolean,
     onDismiss: () -> Unit,
     nav: Nav,
+    onOpen: (() -> Unit)? = null,
     onAsk: (AlbumQuestion) -> Unit,
 ) {
     DropdownMenu(open, onDismiss) {
         val choose = { action: () -> Unit ->
             onDismiss()
             action()
+        }
+        if (onOpen != null) {
+            MenuItem(R.drawable.lucide_maximize, R.string.tile_open) { choose(onOpen) }
+            HorizontalDivider()
         }
         val members = { choose { nav.open(AlbumMembersRoute(album.id)) } }
         if (album.role == AlbumRole.OWNER) {

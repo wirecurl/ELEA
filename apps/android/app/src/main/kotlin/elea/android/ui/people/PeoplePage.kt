@@ -366,6 +366,6 @@ private fun PersonTile(
                 )
             }
         }
-        PersonMenu(asks, summary, edits, online, onDismiss = { asks = false })
+        PersonMenu(asks, summary, edits, online, onDismiss = { asks = false }) { onOpen(person.id) }
     }
 }

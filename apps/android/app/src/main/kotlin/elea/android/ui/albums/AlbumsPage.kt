@@ -201,12 +201,13 @@ private fun AlbumTile(
     modifier: Modifier = Modifier,
 ) {
     var asks by remember { mutableStateOf(false) }
+    val open = { nav.open(AlbumRoute(album.id)) }
     Box(modifier) {
         Column(
             Modifier.clip(MaterialTheme.shapes.large).combinedClickable(
                 onLongClickLabel = stringResource(R.string.album_actions),
                 onLongClick = { asks = true },
-                onClick = { nav.open(AlbumRoute(album.id)) },
+                onClick = open,
             ),
         ) {
             val square = Modifier.fillMaxWidth().aspectRatio(1f).clip(MaterialTheme.shapes.large)
@@ -230,7 +231,7 @@ private fun AlbumTile(
                 if (album.lacksCriteria) CriteriaGone()
             }
         }
-        AlbumMenu(album, asks, onDismiss = { asks = false }, nav, onAsk)
+        AlbumMenu(album, asks, onDismiss = { asks = false }, nav, open, onAsk)
     }
 }
 
