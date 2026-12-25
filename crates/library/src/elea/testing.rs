@@ -178,12 +178,18 @@ impl TestServer {
         };
         let image = image::RgbImage::from_fn(320, 240, |x, y| image::Rgb(colour(x, y).map(|part: u8| part + lighter)));
         let asset = self.upload_file(user, encoded(&image), "photo", "QUARTERS.jpg", "image/jpeg", None);
+        self.wait_for_picture(user, asset);
+        asset
+    }
+
+    /// Waits until the server tells of the thumbnail it made. One fetched before that counts as older and is fetched
+    /// again, which fails without the server.
+    pub fn wait_for_picture(&self, user: &User, id: Uuid) {
         let deadline = Instant::now() + Duration::from_secs(60);
-        while self.status(user, reqwest::Method::GET, &format!("assets/{asset}/thumbnail"), None) != 200 {
+        while self.asset(user, id).is_none_or(|asset| asset.thumbhash.is_none()) {
             assert!(Instant::now() < deadline, "the server makes the thumbnail");
             std::thread::sleep(Duration::from_millis(100));
         }
-        asset
     }
 
     /// What the server makes of the photo with each style.

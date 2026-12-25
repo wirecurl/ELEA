@@ -450,10 +450,10 @@ fn reading_the_library_again_for_the_german_names_loses_nothing() {
     let anna = server.admin().clone();
     let munich = server.upload_at(&anna, 1, 48.1374, 11.5755);
     let other = server.upload(&anna, 2);
+    server.wait_for_picture(&anna, munich);
     let (library, events, directory, secrets) = signed_in(&server, &anna, 2);
     wait_until(&events, || !library.places().expect("places").is_empty());
     let key = key_of(&library, &Scope::Library, munich);
-    wait_until(&events, || library.image(key, ImageSize::Regular).is_ok());
     let picture = library.image(key, ImageSize::Regular).expect("the picture").image;
 
     // Changed while the server is away, just before the update.
@@ -1717,14 +1717,11 @@ fn a_face_drawn_offline_reaches_the_server_and_everyone_else() {
     let mut server = TestServer::start();
     let anna = server.admin().clone();
     let asset = server.upload(&anna, 1);
+    server.wait_for_picture(&anna, asset);
     let (library, events, directory, secrets) = signed_in(&server, &anna, 1);
     let key = key_of(&library, &Scope::Library, asset);
     // Cut out of the photo, which is here, until the server can do it.
-    let started = Instant::now();
-    while let Err(error) = library.image(key, ImageSize::Full) {
-        assert!(started.elapsed() < Duration::from_secs(60), "the server makes the picture: {error:?}");
-        std::thread::sleep(Duration::from_millis(100));
-    }
+    library.image(key, ImageSize::Full).expect("the picture");
     quit(library, &events);
     server.stop();
 
