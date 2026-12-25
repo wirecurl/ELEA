@@ -14,6 +14,9 @@ export const AMOUNT_NAMES: Record<Amount, () => string> = {
   tint: m.edit_tint,
   vibrance: m.edit_vibrance,
   saturation: m.edit_saturation,
+  texture: m.edit_texture,
+  clarity: m.edit_clarity,
+  dehaze: m.edit_dehaze,
 }
 
 export const CURVE_NAMES: Record<CurveName, () => string> = {

@@ -159,7 +159,7 @@ mod tests {
         let curve = json!([{"x": 0, "y": 10}, {"x": 255, "y": 255}]);
         let mut turned = step(json!({}), None);
         turned.edit.quarter_turns = 1;
-        let steps = [
+        let steps = vec![
             step(json!({"exposure": 0.5}), None),
             step(json!({"exposure": 0.5, "ranges": {"red": {"hue": 5.0}}}), None),
             step(json!({"exposure": 0.5, "ranges": {"red": {"hue": 5.0, "luminance": 3.0}}}), None),

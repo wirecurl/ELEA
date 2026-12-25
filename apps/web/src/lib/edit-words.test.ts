@@ -20,8 +20,12 @@ describe('what an edit changed', () => {
   it('names amounts with their new value', () => {
     expect(words(UNEDITED, adjusted({ exposure: 0.4 }))).toBe('Exposure +0.4')
     expect(words(adjusted({ contrast: -20, tint: 3 }), adjusted({ tint: 3 }))).toBe('Contrast 0')
+    const vignette = { amount: -30 }
+    expect(words(UNEDITED, adjusted({ clarity: 20, vignette }))).toBe('Clarity +20, Vignette -30')
+    expect(words(adjusted({ vignette }), adjusted({ vignette: { ...vignette, feather: 10 } }))).toBe('Vignette -30')
     overwriteGetLocale(() => 'de')
     expect(words(UNEDITED, adjusted({ exposure: -1.25 }))).toBe('Belichtung -1,25')
+    expect(words(UNEDITED, adjusted({ dehaze: 40 }))).toBe('Dunst entfernen +40')
   })
 
   it('names looks, how strong they are, and that one is gone', () => {

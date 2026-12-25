@@ -92,7 +92,7 @@ async fn presets_that_make_no_sense_are_refused() {
         (json!({ "name": "a", "group": "x".repeat(101), "adjustments": contrast }), "invalid_preset_group"),
         (json!({ "name": "a", "adjustments": {} }), "invalid_edit"),
         (json!({ "name": "a", "adjustments": { "contrast": 101 } }), "invalid_edit"),
-        (json!({ "name": "a", "adjustments": { "clarity": 10 } }), "invalid_request"),
+        (json!({ "name": "a", "adjustments": { "later": 10 } }), "invalid_request"),
         (json!({ "name": "a", "adjustments": foreign_lut }), "unknown_look"),
     ] {
         let response = app.send(request(Method::POST, "/api/presets").session(&anna).json(&body)).await;

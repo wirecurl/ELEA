@@ -1,36 +1,19 @@
 //! Light by place. `even-cases.json` holds what the settings make of a picture that is made up of areas, for the tests
 //! of every other implementation.
 
-use elea_color::{Develop, EvenLight, LightMap, Lut, Space, Survey};
+use elea_color::{Develop, LightMap, LocalLight, Lut, Maps, Space, Survey};
 use elea_protocol::Adjustments;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+
+use crate::scene::{Area, Scene, area, at};
+
+mod scene;
 
 const FILE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/even-cases.json");
 
 /// The side of the fields. Finer ones would be one grey for the map and nothing to show.
 const FIELD: usize = 10;
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-struct Scene {
-    /// The side of the fields of the areas.
-    field: usize,
-    width: u32,
-    height: u32,
-    /// Each lies over those before it.
-    areas: Vec<Area>,
-}
-
-/// A chequerboard with fields of [`FIELD`] pixels.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-struct Area {
-    name: String,
-    left: usize,
-    top: usize,
-    width: usize,
-    height: usize,
-    colors: [[u8; 3]; 2],
-}
 
 #[derive(Debug, Serialize, Deserialize)]
 struct Case {
@@ -43,10 +26,6 @@ struct Case {
 struct Cases {
     scene: Scene,
     cases: Vec<Case>,
-}
-
-fn area(name: &str, [left, top, width, height]: [usize; 4], colors: [[u8; 3]; 2]) -> Area {
-    Area { name: name.into(), left, top, width, height, colors }
 }
 
 /// A room with a window, before which someone stands with their back to the light.
@@ -64,29 +43,14 @@ fn room() -> Scene {
     }
 }
 
-impl Scene {
-    fn color(&self, column: usize, row: usize) -> [u8; 3] {
-        let within = |start: usize, length: usize, at: usize| (start..start + length).contains(&at);
-        let area =
-            self.areas.iter().rfind(|area| within(area.left, area.width, column) && within(area.top, area.height, row));
-        area.map_or([0; 3], |area| area.colors[(column / FIELD + row / FIELD) % 2])
-    }
-
-    fn pixels(&self) -> Vec<u8> {
-        (0..self.height as usize)
-            .flat_map(|row| (0..self.width as usize).flat_map(move |column| self.color(column, row)))
-            .collect()
-    }
-
-    /// Four neighbours in the middle of each area and at the edge of it, of each colour one.
-    fn places(&self) -> Vec<[usize; 2]> {
-        let places = |area: &Area| {
-            let (column, row) = (area.left + area.width / 2, area.top + area.height / 2);
-            [[column, row], [column + FIELD, row], [area.left + 1, row], [area.left + 1 + FIELD, row]]
-        };
-        // The middle of the room is behind the window.
-        self.areas.iter().skip(1).flat_map(places).chain([[100, 280], [110, 280], [2, 2], [477, 160]]).collect()
-    }
+/// Four neighbours in the middle of each area and at the edge of it, of each colour one.
+fn places(scene: &Scene) -> Vec<[usize; 2]> {
+    let places = |area: &Area| {
+        let (column, row) = (area.left + area.width / 2, area.top + area.height / 2);
+        [[column, row], [column + FIELD, row], [area.left + 1, row], [area.left + 1 + FIELD, row]]
+    };
+    // The middle of the room is behind the window.
+    scene.areas.iter().skip(1).flat_map(places).chain([[100, 280], [110, 280], [2, 2], [477, 160]]).collect()
 }
 
 fn settings() -> Vec<Value> {
@@ -96,6 +60,10 @@ fn settings() -> Vec<Value> {
         json!({"evenLight": 70, "exposure": 1.2, "contrast": 20, "vibrance": 25}),
         json!({"evenLight": 100, "exposure": -1.5}),
     ]
+}
+
+fn maps(map: &LightMap) -> Maps<'_> {
+    Maps { light: Some(map), detail: None }
 }
 
 fn map(pixels: &[u8], full: (u32, u32)) -> LightMap {
@@ -116,19 +84,15 @@ fn drawn(pixels: &[u8], full: (u32, u32), adjustments: &Value) -> Vec<u8> {
     let (adjustments, lut) = table(adjustments);
     let map = map(pixels, full);
     let mut pixels = pixels.to_vec();
-    EvenLight::new(&adjustments, Space::Srgb, &lut, &map, full).apply_8(&mut pixels, 0);
+    LocalLight::new(&adjustments, Space::Srgb, &lut, maps(&map), full).apply_8(&mut pixels, 0);
     pixels
-}
-
-fn at(pixels: &[u8], width: u32, [column, row]: [usize; 2]) -> [u8; 3] {
-    pixels.as_chunks::<3>().0[row * width as usize + column]
 }
 
 /// Run with `ELEA_UPDATE_COLOR_CASES=1` after a change to the definition.
 #[test]
 fn the_cases_are_what_the_settings_make() {
     let scene = room();
-    let (pixels, places) = (scene.pixels(), scene.places());
+    let (pixels, places) = (scene.pixels(), places(&scene));
     let cases = settings().into_iter().map(|adjustments| {
         let drawn = drawn(&pixels, (scene.width, scene.height), &adjustments);
         Case { adjustments, pixels: places.iter().map(|place| (*place, at(&drawn, scene.width, *place))).collect() }
@@ -199,7 +163,7 @@ fn every_size_and_every_way_of_reading_gets_the_same_light() {
     pixels.chunks(3 * 1001).for_each(|part| survey.add_8(part));
     let in_parts = survey.map();
     assert_eq!(in_parts, map(&pixels, full));
-    let light = EvenLight::new(&adjustments, Space::Srgb, &lut, &in_parts, full);
+    let light = LocalLight::new(&adjustments, Space::Srgb, &lut, maps(&in_parts), full);
     let mut parts = pixels.clone();
     for (index, part) in parts.chunks_mut(3 * 1001).enumerate() {
         light.apply_8(part, index * 1001);
@@ -212,7 +176,8 @@ fn every_size_and_every_way_of_reading_gets_the_same_light() {
     let mut deep = wide(&pixels);
     let mut survey = Survey::new(full, Space::Srgb);
     survey.add_16(&deep);
-    EvenLight::new(&adjustments, Space::Srgb, &lut, &survey.map(), full).apply_16(&mut deep, 0);
+    let deep_map = survey.map();
+    LocalLight::new(&adjustments, Space::Srgb, &lut, maps(&deep_map), full).apply_16(&mut deep, 0);
     let near = |a: &[u8], b: &[u8]| a.iter().zip(b).all(|(a, b)| a.abs_diff(*b) <= 1);
     assert!(near(&deep, &wide(&whole)));
 
@@ -222,7 +187,7 @@ fn every_size_and_every_way_of_reading_gets_the_same_light() {
         .flat_map(|place| at(&pixels, full.0, place))
         .collect();
     let large = drawn(&large, twice, &settings);
-    for place in scene.places() {
+    for place in places(&scene) {
         let (small, large) = (at(&whole, full.0, place), at(&large, twice.0, place.map(|at| at * 2)));
         assert!(small.iter().zip(large).all(|(a, b)| a.abs_diff(b) <= 2), "{place:?}: {small:?} {large:?}");
     }

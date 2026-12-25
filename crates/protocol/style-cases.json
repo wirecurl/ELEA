@@ -3,5 +3,7 @@
   {"name": "those of the style win, white balance as one", "settings": {"exposure": -0.5, "tint": 8}, "current": {"exposure": 1, "temperature": 10, "tint": -5, "contrast": 20, "vibrance": 5, "look": {"name": "ember", "strength": 60}}, "result": {"exposure": -0.5, "tint": 8}},
   {"name": "nothing but a look changes nothing but the look", "settings": {"look": {"name": "silver", "strength": 80}}, "current": {"exposure": 1, "temperature": 10, "tint": -5, "contrast": 20, "vibrance": 5, "look": {"name": "ember", "strength": 60}}, "result": {"exposure": 1, "temperature": 10, "tint": -5, "contrast": 20, "vibrance": 5, "look": {"name": "silver", "strength": 80}}},
   {"name": "light that is evened out stays", "settings": {"contrast": -10}, "current": {"shadows": 5, "evenLight": 40}, "result": {"contrast": -10, "evenLight": 40}},
-  {"name": "how far a style evens it out wins", "settings": {"evenLight": 20}, "current": {"evenLight": 40}, "result": {"evenLight": 20}}
+  {"name": "how far a style evens it out wins", "settings": {"evenLight": 20}, "current": {"evenLight": 40}, "result": {"evenLight": 20}},
+  {"name": "haze that was taken away stays, detail and vignette do not", "settings": {"clarity": 10}, "current": {"texture": 20, "clarity": 30, "dehaze": 25, "vignette": {"amount": -30, "midpoint": 20}}, "result": {"clarity": 10, "dehaze": 25}},
+  {"name": "detail, dehazing and vignette of the style win", "settings": {"texture": -5, "dehaze": -10, "vignette": {"amount": 15}}, "current": {"dehaze": 25, "vignette": {"amount": -30, "roundness": 20}}, "result": {"texture": -5, "dehaze": -10, "vignette": {"amount": 15}}}
 ]

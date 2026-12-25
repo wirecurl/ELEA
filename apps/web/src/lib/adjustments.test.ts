@@ -22,6 +22,8 @@ describe('settings', () => {
     const neutral = {
       exposure: 0,
       contrast: -0,
+      clarity: 0,
+      vignette: { amount: 0, midpoint: 50, feather: 50, roundness: 0 },
       curves: { master: straight, red: [] },
       ranges: { red: { hue: 0 } },
       grading: { shadows: { hue: 0, saturation: 0 }, blending: 50, balance: 0 },
@@ -34,6 +36,8 @@ describe('settings', () => {
     expect(tidy({ ...neutral, grading: { shadows: { hue: 40 }, blending: 0 } })).toEqual({
       grading: { shadows: { hue: 40 }, blending: 0 },
     })
+    // It is dragged over 0 and back, and its shape stays.
+    expect(tidy({ vignette: { amount: 0, midpoint: 0, feather: 50 } })).toEqual({ vignette: { midpoint: 0 } })
   })
 
   it('are the same whatever the order of their fields', () => {
@@ -52,6 +56,10 @@ describe('settings', () => {
       exposure: -5,
       evenLight: 100,
       saturation: 100,
+      texture: -100,
+      clarity: 100,
+      dehaze: -3,
+      vignette: { amount: -100, midpoint: 0, feather: 100, roundness: -100 },
       curves: { master: ends },
       ranges: { aqua: { hue: -100, luminance: 3 } },
       grading: { shadows: { hue: 360, saturation: 100 }, blending: 0, balance: -100 },
@@ -66,6 +74,11 @@ describe('settings', () => {
       { exposure: 5.1 },
       { evenLight: -1 },
       { contrast: '20' },
+      { dehaze: 101 },
+      { vignette: { amount: 20, midpoint: -1 } },
+      { vignette: { amount: 20, feather: Infinity } },
+      { vignette: { style: 1 } },
+      { vignette: -20 },
       { contrast: NaN },
       { toString: 1 },
       { ranges: { pink: {} } },
@@ -82,6 +95,8 @@ describe('settings', () => {
   it('are all there at full strength and gone without', () => {
     const settings = {
       exposure: 1,
+      dehaze: 20,
+      vignette: { amount: -40, midpoint: 20 },
       curves: {
         red: [
           { x: 0, y: 20 },
@@ -91,6 +106,7 @@ describe('settings', () => {
     }
     expect(atStrength(settings, 100)).toEqual(settings)
     expect(atStrength(settings, 0)).toEqual({})
+    expect(atStrength(settings, 50)).toMatchObject({ dehaze: 10, vignette: { amount: -20, midpoint: 20 } })
   })
 })
 
@@ -115,6 +131,7 @@ describe('changes', () => {
     const before = {
       exposure: 1,
       contrast: 10,
+      vignette: { amount: -20 },
       curves: { red: line(5), blue: line(7) },
       ranges: { red: { hue: 5, saturation: 5 } },
       grading: { shadows: { hue: 200, saturation: 20 }, balance: 5 },
@@ -122,18 +139,23 @@ describe('changes', () => {
     const after = {
       exposure: 1,
       tint: 4,
+      clarity: 6,
+      vignette: { amount: -20, feather: 80 },
       curves: { red: line(5), blue: line(9) },
       ranges: { red: { hue: 5, saturation: 9 } },
       grading: { shadows: { hue: 200, saturation: 30 }, balance: 5, blending: 70 },
     }
     expect(withChanges({}, before, after)).toEqual({
       tint: 4,
+      clarity: 6,
+      vignette: { feather: 80 },
       curves: { blue: line(9) },
       ranges: { red: { saturation: 9 } },
       grading: { shadows: { hue: 200, saturation: 30 }, blending: 70 },
     })
     expect(withChanges({ contrast: 3, vibrance: 2 }, before, after)).toMatchObject({ tint: 4, vibrance: 2 })
     expect(withChanges({ contrast: 3 }, before, after).contrast).toBeUndefined()
+    expect(withChanges({ vignette: { amount: 5 } }, before, after).vignette).toEqual({ amount: 5, feather: 80 })
     expect(withChanges({ contrast: 3 }, before, { ...before, tint: 0 })).toEqual({ contrast: 3 })
   })
 })

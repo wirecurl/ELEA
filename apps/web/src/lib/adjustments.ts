@@ -1,4 +1,4 @@
-import type { Adjustments, ColorRange, CurvePoint, EditStyle, Look, Tone } from '@/lib/api/schema.gen'
+import type { Adjustments, ColorRange, CurvePoint, EditStyle, Look, Tone, Vignette } from '@/lib/api/schema.gen'
 import { DEFAULT_BLENDING, RANGES, type RangeName, TONES, type ToneName } from '@/lib/color/color'
 import { CURVE_END } from '@/lib/color/curve'
 
@@ -10,7 +10,12 @@ import { CURVE_END } from '@/lib/color/curve'
 /** The sliders that are a number of their own: exposure in stops, even light from 0 to 100, the others from -100. */
 export const LIGHT = ['exposure', 'contrast', 'highlights', 'shadows', 'whites', 'blacks', 'evenLight'] as const
 export const COLOUR = ['temperature', 'tint', 'vibrance', 'saturation'] as const
-export type Amount = (typeof LIGHT)[number] | (typeof COLOUR)[number]
+const DETAIL = ['texture', 'clarity', 'dehaze'] as const
+export const AMOUNTS = [...LIGHT, ...COLOUR, ...DETAIL] as const
+export type Amount = (typeof AMOUNTS)[number]
+const VIGNETTE_PARTS = ['amount', 'midpoint', 'feather', 'roundness'] as const
+/** What each part of a vignette is when it is left out. */
+const VIGNETTE: Required<Vignette> = { amount: 0, midpoint: 50, feather: 50, roundness: 0 }
 export const MAX_EXPOSURE = 5
 export const MAX_AMOUNT = 100
 
@@ -40,9 +45,14 @@ const tidyRange = ({ hue, saturation, luminance }: ColorRange) =>
 /** The hue of a tone without a colour is kept: the slider beside it still stands there. */
 const tidyTone = ({ hue, saturation, luminance }: Tone) => tidyRange({ hue, saturation, luminance })
 
+const tidyVignette = (vignette: Vignette) =>
+  withoutGaps<Vignette>(
+    Object.fromEntries(VIGNETTE_PARTS.map((part) => [part, orNothing(vignette[part], VIGNETTE[part])])),
+  )
+
 /** The settings without anything that is neutral, their fields always in the same order. */
 export function tidy(settings: Adjustments): Adjustments {
-  const { curves, ranges, grading, look } = settings
+  const { vignette, curves, ranges, grading, look } = settings
   const curve = (name: CurveName) => {
     const points = curves?.[name]
     return points && points.length > 0 && !isStraight(points) ? points : undefined
@@ -51,7 +61,8 @@ export function tidy(settings: Adjustments): Adjustments {
   const tone = (name: ToneName) => grading?.[name] && tidyTone(grading[name])
   return (
     withoutGaps<Adjustments>({
-      ...Object.fromEntries([...LIGHT, ...COLOUR].map((name) => [name, orNothing(settings[name])])),
+      ...Object.fromEntries(AMOUNTS.map((name) => [name, orNothing(settings[name])])),
+      vignette: vignette && tidyVignette(vignette),
       curves: withoutGaps(Object.fromEntries(CURVES.map((name) => [name, curve(name)]))),
       ranges: withoutGaps(Object.fromEntries(RANGES.map((name) => [name, range(name)]))),
       grading: withoutGaps({
@@ -75,7 +86,7 @@ export function atStrength(settings: Adjustments, strength: number): Adjustments
   if (strength === 0) return {}
   const part = strength / 100
   const times = (value: number | undefined) => value && value * part
-  const { curves, ranges, grading, look } = settings
+  const { vignette, curves, ranges, grading, look } = settings
   const scaledRange = ({ hue, saturation, luminance }: ColorRange): ColorRange => ({
     hue: times(hue),
     saturation: times(saturation),
@@ -84,7 +95,8 @@ export function atStrength(settings: Adjustments, strength: number): Adjustments
   const scaledTone = (tone: Tone): Tone => ({ ...scaledRange(tone), hue: tone.hue })
   const scaledCurve = (points: readonly CurvePoint[]) => points.map(({ x, y }) => ({ x, y: x + (y - x) * part }))
   return tidy({
-    ...Object.fromEntries([...LIGHT, ...COLOUR].map((name) => [name, times(settings[name])])),
+    ...Object.fromEntries(AMOUNTS.map((name) => [name, times(settings[name])])),
+    vignette: vignette && { ...vignette, amount: times(vignette.amount) },
     curves: curves && mapped(CURVES, curves, scaledCurve),
     ranges: ranges && mapped(RANGES, ranges, scaledRange),
     grading: grading && {
@@ -115,15 +127,16 @@ export const isOnlyLook = ({ look, ...rest }: Adjustments): boolean => look !== 
 
 /**
  * Settings as a style for a photo that has `current`. They replace its light and colour, except that exposure, even
- * light and white balance, which are right for that one photo, stay where the style has none of its own. A style that is nothing but a
- * look replaces only the look.
+ * light, white balance and dehazing, which are right for that one photo, stay where the style has none of its own. A
+ * style that is nothing but a look replaces only the look.
  */
 export function styled(settings: Adjustments, current: Adjustments): Adjustments {
   if (isOnlyLook(settings)) return tidy({ ...current, look: settings.look })
   const exposure = settings.exposure || current.exposure
   const evenLight = settings.evenLight || current.evenLight
+  const dehaze = settings.dehaze || current.dehaze
   const { temperature, tint } = settings.temperature || settings.tint ? settings : current
-  return tidy({ ...settings, exposure, evenLight, temperature, tint })
+  return tidy({ ...settings, exposure, evenLight, temperature, tint, dehaze })
 }
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
@@ -144,9 +157,13 @@ export function towards(own: Adjustments, fitted: Adjustments, strength: number)
     saturation: mix(a.saturation, b.saturation),
     luminance: mix(a.luminance, b.luminance),
   })
+  const vignette = { ...to.vignette, amount: mix(from.vignette?.amount, to.vignette?.amount) }
+  // One that goes keeps its shape on the way.
+  const isGoing = !to.vignette?.amount && vignette.amount !== 0
   const sameLook = from.look && to.look && from.look.name === to.look.name && from.look.lut === to.look.lut
   return tidy({
-    ...Object.fromEntries([...LIGHT, ...COLOUR].map((name) => [name, mix(from[name], to[name])])),
+    ...Object.fromEntries(AMOUNTS.map((name) => [name, mix(from[name], to[name])])),
+    vignette: isGoing ? { ...from.vignette, amount: vignette.amount } : vignette,
     curves: Object.fromEntries(
       CURVES.map((name) => [name, (same(from.curves?.[name], to.curves?.[name]) ? to : grown).curves?.[name]]),
     ),
@@ -176,7 +193,13 @@ export function withChanges(settings: Adjustments, earlier: Adjustments, later: 
   }
   const [held, old, next] = [settings, before, after].map(({ grading }) => grading ?? {})
   return tidy({
-    ...Object.fromEntries([...LIGHT, ...COLOUR].map((name) => [name, pick(settings[name], before[name], after[name])])),
+    ...Object.fromEntries(AMOUNTS.map((name) => [name, pick(settings[name], before[name], after[name])])),
+    vignette: Object.fromEntries(
+      VIGNETTE_PARTS.map((part) => [
+        part,
+        pick(settings.vignette?.[part], before.vignette?.[part], after.vignette?.[part]),
+      ]),
+    ),
     curves: Object.fromEntries(
       CURVES.map((name) => [name, pick(settings.curves?.[name], before.curves?.[name], after.curves?.[name])]),
     ),
@@ -223,9 +246,13 @@ const curvePoints: Check = (value) =>
   value.every(isPoint) &&
   value.every(({ x }, index) => index === 0 || x - value[index - 1].x >= 1)
 const settingsFields = fields({
-  ...all([...LIGHT, ...COLOUR], amount),
+  ...all(AMOUNTS, amount),
   exposure: between(-MAX_EXPOSURE, MAX_EXPOSURE),
   evenLight: between(0, MAX_AMOUNT),
+  vignette: fields({
+    ...all(['amount', 'roundness'], amount),
+    ...all(['midpoint', 'feather'], between(0, MAX_AMOUNT)),
+  }),
   curves: fields(all(CURVES, curvePoints)),
   ranges: fields(all(RANGES, fields(all(['hue', 'saturation', 'luminance'], amount)))),
   grading: fields({

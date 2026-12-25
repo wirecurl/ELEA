@@ -227,7 +227,7 @@ class DarkroomTest {
 
         fun constants(path: String) =
             constant.findAll(File(path).readText()).associate { it.groupValues[1] to it.groupValues[2].toFloat() }
-        val server = constants("../../../crates/color/src/even.rs")
+        val server = constants("../../../crates/color/src/even.rs") + constants("../../../crates/color/src/grid.rs")
         val shader = constants("src/main/res/raw/develop.agsl")
         assertEquals(8, shader.size)
         assertEquals(server.filterKeys { it in shader }, shader)

@@ -2590,8 +2590,9 @@ export interface components {
          */
         AdjustmentMode: "replace" | "style";
         /**
-         * @description Light and colour of a photo, applied to each pixel on its own but for `even_light`. Everything is neutral at 0 and
-         *     left out then, and all amounts go from -100 to 100 unless they say otherwise.
+         * @description Light, colour and detail of a photo, applied to each pixel on its own but for `even_light`, `texture`, `clarity`,
+         *     `dehaze` and `vignette`. Everything is neutral at 0 and left out then, and all amounts go from -100 to 100 unless they
+         *     say otherwise.
          */
         Adjustments: {
             /**
@@ -2601,11 +2602,23 @@ export interface components {
             blacks?: number;
             /**
              * Format: double
+             * @description How strong the differences within an area are.
+             * @default 0
+             */
+            clarity?: number;
+            /**
+             * Format: double
              * @default 0
              */
             contrast?: number;
             /** @default {} */
             curves?: components["schemas"]["Curves"];
+            /**
+             * Format: double
+             * @description Above 0 haze is taken away, below 0 added.
+             * @default 0
+             */
+            dehaze?: number;
             /**
              * Format: double
              * @description How far dark areas of the photo are brightened and bright ones darkened, 0 to 100.
@@ -2647,6 +2660,12 @@ export interface components {
             temperature?: number;
             /**
              * Format: double
+             * @description How strong small differences are, such as those of bark, cloth or hair.
+             * @default 0
+             */
+            texture?: number;
+            /**
+             * Format: double
              * @description From green to magenta.
              * @default 0
              */
@@ -2656,6 +2675,8 @@ export interface components {
              * @default 0
              */
             vibrance?: number;
+            /** @default {} */
+            vignette?: components["schemas"]["Vignette"];
             /**
              * Format: double
              * @default 0
@@ -6577,6 +6598,33 @@ export interface components {
             disabled?: boolean | null;
             isAdmin?: boolean | null;
         };
+        /** @description Darker or brighter corners of what the crop leaves of a photo. */
+        Vignette: {
+            /**
+             * Format: double
+             * @description Below 0 the corners get darker, above 0 brighter.
+             * @default 0
+             */
+            amount?: number;
+            /**
+             * Format: double
+             * @description How soft its edge is, 0 to 100; 50 when it is left out.
+             * @default 50
+             */
+            feather?: number;
+            /**
+             * Format: double
+             * @description How far from the middle it lies, 0 to 100; 50 when it is left out.
+             * @default 50
+             */
+            midpoint?: number;
+            /**
+             * Format: double
+             * @description From the shape of the photo at 0 towards a rectangle below and a circle above.
+             * @default 0
+             */
+            roundness?: number;
+        };
     };
     responses: never;
     parameters: never;
@@ -6928,6 +6976,7 @@ export type UploadProblem = components['schemas']['UploadProblem'];
 export type Uploaded = components['schemas']['Uploaded'];
 export type User = components['schemas']['User'];
 export type UserUpdate = components['schemas']['UserUpdate'];
+export type Vignette = components['schemas']['Vignette'];
 export type $defs = Record<string, never>;
 export interface operations {
     show_face_recognition: {

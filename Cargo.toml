@@ -91,8 +91,9 @@ webauthn-rs-proto = "0.6"
 wiremock = "0.6"
 zip = { version = "9.8", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 
-# Drawing the map takes seconds a tile without.
+# Drawing the map takes seconds a tile without, and a photo with its detail many.
 [profile.dev.package]
+elea-color.opt-level = 3
 rustybuzz.opt-level = 3
 tiny-skia.opt-level = 3
 tiny-skia-path.opt-level = 3

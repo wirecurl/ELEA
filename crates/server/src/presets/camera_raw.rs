@@ -210,7 +210,7 @@ impl Settings {
             grading: self.grading()?,
             // Camera Raw has nothing like it.
             even_light: 0.0,
-            look: None,
+            ..Adjustments::default()
         };
         if grey {
             (adjustments.vibrance, adjustments.saturation) = (0.0, -MAX_AMOUNT);

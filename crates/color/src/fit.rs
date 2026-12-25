@@ -97,9 +97,9 @@ fn lean(picture: &Picture, settings: &mut Adjustments, imported: Option<Arc<Cube
 ///
 /// As with [`Adjustments::styled`], a style that is nothing but a look leaves all else that `own` sets, and any other
 /// replaces it but for exposure and white balance, to which a style's own are added: its author meant them for a photo
-/// that was right without. Light is evened out as far as in `own` unless the style asks for it, too. What stays of
-/// `own` stays exactly: only what it leaves neutral is chosen for the photo. `own` must not hold an earlier style, or
-/// both add up. `imported` is the table of the look of `style`.
+/// that was right without. Light is evened out and haze taken away as far as in `own` unless the style asks for it, too.
+/// What stays of `own` stays exactly: only what it leaves neutral is chosen for the photo. `own` must not hold an earlier
+/// style, or both add up. `imported` is the table of the look of `style`.
 pub fn fitted(
     picture: &Picture,
     own: &Adjustments,
@@ -112,7 +112,8 @@ pub fn fitted(
     } else {
         let Adjustments { exposure, temperature, tint, .. } = *own;
         let even_light = if style.even_light == 0.0 { own.even_light } else { style.even_light };
-        Adjustments { exposure, even_light, temperature, tint, ..Adjustments::default() }
+        let dehaze = if style.dehaze == 0.0 { own.dehaze } else { style.dehaze };
+        Adjustments { exposure, even_light, temperature, tint, dehaze, ..Adjustments::default() }
     };
     // Refuses an unknown look before anything counts on it.
     let effect = Effect::new(style, imported)?;
@@ -516,6 +517,7 @@ impl Laid<'_> {
                 whites: style.whites + base.whites,
                 blacks: style.blacks + base.blacks,
                 even_light: base.even_light,
+                dehaze: base.dehaze,
                 temperature: style.temperature + base.temperature,
                 tint: style.tint + base.tint,
                 vibrance: style.vibrance + base.vibrance,

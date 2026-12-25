@@ -969,7 +969,7 @@ async fn the_steps_in_the_editor_are_kept_with_the_edit() {
     assert_eq!(refused(&wrong).await, bad("invalid_edit"));
     wrong["steps"][0]["edit"]["adjustments"] = json!({ "look": { "name": "none", "strength": 1 } });
     assert_eq!(refused(&wrong).await, bad("unknown_look"));
-    wrong["steps"][0]["edit"]["adjustments"] = json!({ "clarity": 1 });
+    wrong["steps"][0]["edit"]["adjustments"] = json!({ "later": 1 });
     assert_eq!(refused(&wrong).await, bad("invalid_request"));
     let mut named = stepped(asset, 2, 0.0);
     named["steps"][0]["name"] = json!(" ");
@@ -1132,9 +1132,9 @@ async fn light_and_colour_out_of_range_or_unknown_are_refused() {
     let mut whole = turned(1);
     whole["adjustments"] = json!({ "contrast": -101 });
     assert_eq!(refused(set(asset, &whole)).await, bad("invalid_edit"));
-    whole["adjustments"] = json!({ "clarity": 10 });
+    whole["adjustments"] = json!({ "later": 10 });
     assert_eq!(refused(set(asset, &whole)).await, bad("invalid_request"));
-    assert_eq!(refused(adjust(&[asset], &json!({ "clarity": 10 }), "style")).await, bad("invalid_request"));
+    assert_eq!(refused(adjust(&[asset], &json!({ "later": 10 }), "style")).await, bad("invalid_request"));
     assert_eq!(refused(adjust(&[], &json!({ "contrast": 10 }), "style")).await, bad("invalid_request"));
     for look in
         [json!({ "name": "none", "strength": 50 }), json!({ "name": "x", "lut": "0".repeat(64), "strength": 50 })]

@@ -2,7 +2,7 @@ import type { Adjustments, EditHistoryEntry, EditStyle, PhotoEdit } from '@/lib/
 import { m } from '@/paraglide/messages'
 import { getLocale } from '@/paraglide/runtime'
 
-import { COLOUR, isNeutral, LIGHT, tidy } from './adjustments'
+import { AMOUNTS, isNeutral, tidy } from './adjustments'
 import { ownOf, sameStyle, styleIn } from './edit-style'
 import {
   type Draft,
@@ -102,9 +102,12 @@ function colourWords(before: EditState, after: EditState): string[] {
   const shown = tidy(after.edit.adjustments ?? {})
   const differs = (field: keyof Adjustments) => JSON.stringify(old[field]) !== JSON.stringify(next[field])
   return [
-    ...[...LIGHT, ...COLOUR]
-      .filter(differs)
-      .map((name) => m.history_amount({ name: AMOUNT_NAMES[name](), value: signed(shown[name] ?? 0) })),
+    ...AMOUNTS.filter(differs).map((name) =>
+      m.history_amount({ name: AMOUNT_NAMES[name](), value: signed(shown[name] ?? 0) }),
+    ),
+    ...(differs('vignette')
+      ? [m.history_amount({ name: m.edit_vignette(), value: signed(shown.vignette?.amount ?? 0) })]
+      : []),
     ...(differs('curves') ? [m.edit_curve()] : []),
     ...(differs('ranges') ? [m.edit_ranges()] : []),
     ...(differs('grading') ? [m.edit_grading()] : []),

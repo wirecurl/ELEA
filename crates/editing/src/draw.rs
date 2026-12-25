@@ -3,7 +3,7 @@
 use std::borrow::Cow;
 use std::sync::Arc;
 
-use elea_color::{Cube, Develop, EvenLight, LightMap, Lut, Space, Survey, shared};
+use elea_color::{Cube, Develop, LightMap, LocalLight, Lut, Maps, Space, Survey, shared};
 use elea_protocol::{Adjustments, PhotoEdit};
 use image::{Rgba, RgbaImage, imageops};
 
@@ -90,7 +90,8 @@ pub fn develop_rows(
     lut: &Lut,
     map: Option<&LightMap>,
 ) {
-    let even = map.map(|map| EvenLight::new(adjustments, space, lut, map, full));
+    let maps = Maps { light: map, detail: None };
+    let even = map.map(|_| LocalLight::new(adjustments, space, lut, maps, full));
     let is_small = pixels.len() < SMALL;
     let draw = |(index, part): (usize, &mut [u8])| {
         let mut colors = colors(part);
@@ -285,7 +286,10 @@ mod tests {
             assert!(whole.pixels == parts, "{even_light}");
             let mut colors = colors(&photo.pixels);
             match map {
-                Some(map) => EvenLight::new(&settings, SPACE, &lut, map, (width, height)).apply_8(&mut colors, 0),
+                Some(_) => {
+                    let maps = Maps { light: map, detail: None };
+                    LocalLight::new(&settings, SPACE, &lut, maps, (width, height)).apply_8(&mut colors, 0);
+                }
                 None => lut.apply_8(&mut colors),
             }
             let drawn: Vec<u8> = whole.pixels.as_chunks::<4>().0.iter().flat_map(|[r, g, b, _]| [*r, *g, *b]).collect();

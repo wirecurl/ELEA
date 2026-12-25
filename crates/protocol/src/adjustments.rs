@@ -14,9 +14,12 @@ pub const MAX_CURVE_POINTS: usize = 32;
 /// The most characters of the name of a look.
 pub const MAX_LOOK_NAME: usize = 100;
 const DEFAULT_BLENDING: f64 = 50.0;
+const DEFAULT_MIDPOINT: f64 = 50.0;
+const DEFAULT_FEATHER: f64 = 50.0;
 
-/// Light and colour of a photo, applied to each pixel on its own but for `even_light`. Everything is neutral at 0 and
-/// left out then, and all amounts go from -100 to 100 unless they say otherwise.
+/// Light, colour and detail of a photo, applied to each pixel on its own but for `even_light`, `texture`, `clarity`,
+/// `dehaze` and `vignette`. Everything is neutral at 0 and left out then, and all amounts go from -100 to 100 unless they
+/// say otherwise.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Adjustments {
@@ -46,6 +49,17 @@ pub struct Adjustments {
     pub vibrance: f64,
     #[serde(skip_serializing_if = "is_zero")]
     pub saturation: f64,
+    /// How strong small differences are, such as those of bark, cloth or hair.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub texture: f64,
+    /// How strong the differences within an area are.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub clarity: f64,
+    /// Above 0 haze is taken away, below 0 added.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub dehaze: f64,
+    #[serde(skip_serializing_if = "is_neutral")]
+    pub vignette: Vignette,
     #[serde(skip_serializing_if = "is_neutral")]
     pub curves: Curves,
     #[serde(skip_serializing_if = "is_neutral")]
@@ -55,6 +69,24 @@ pub struct Adjustments {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schema(nullable = false)]
     pub look: Option<Look>,
+}
+
+/// Darker or brighter corners of what the crop leaves of a photo.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Vignette {
+    /// Below 0 the corners get darker, above 0 brighter.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub amount: f64,
+    /// How far from the middle it lies, 0 to 100; 50 when it is left out.
+    #[serde(skip_serializing_if = "is_default_midpoint")]
+    pub midpoint: f64,
+    /// How soft its edge is, 0 to 100; 50 when it is left out.
+    #[serde(skip_serializing_if = "is_default_feather")]
+    pub feather: f64,
+    /// From the shape of the photo at 0 towards a rectangle below and a circle above.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub roundness: f64,
 }
 
 /// Tone curves: one for all three channels, and one for each that follows it. One without points changes nothing.
@@ -176,6 +208,16 @@ fn is_default_blending(value: &f64) -> bool {
     *value == DEFAULT_BLENDING
 }
 
+#[expect(clippy::trivially_copy_pass_by_ref, reason = "serde passes a reference")]
+fn is_default_midpoint(value: &f64) -> bool {
+    *value == DEFAULT_MIDPOINT
+}
+
+#[expect(clippy::trivially_copy_pass_by_ref, reason = "serde passes a reference")]
+fn is_default_feather(value: &f64) -> bool {
+    *value == DEFAULT_FEATHER
+}
+
 fn is_neutral<T: Default + PartialEq>(value: &T) -> bool {
     *value == T::default()
 }
@@ -193,6 +235,12 @@ impl Default for Grading {
     fn default() -> Self {
         let tone = Tone::default();
         Self { shadows: tone, midtones: tone, highlights: tone, global: tone, balance: 0.0, blending: DEFAULT_BLENDING }
+    }
+}
+
+impl Default for Vignette {
+    fn default() -> Self {
+        Self { amount: 0.0, midpoint: DEFAULT_MIDPOINT, feather: DEFAULT_FEATHER, roundness: 0.0 }
     }
 }
 
@@ -256,7 +304,7 @@ impl Look {
 
 impl Adjustments {
     /// The sliders with ends at 100.
-    fn amounts_mut(&mut self) -> [&mut f64; 10] {
+    fn amounts_mut(&mut self) -> [&mut f64; 14] {
         [
             &mut self.contrast,
             &mut self.highlights,
@@ -268,6 +316,10 @@ impl Adjustments {
             &mut self.tint,
             &mut self.vibrance,
             &mut self.saturation,
+            &mut self.texture,
+            &mut self.clarity,
+            &mut self.dehaze,
+            &mut self.vignette.amount,
         ]
     }
 
@@ -290,7 +342,9 @@ impl Adjustments {
 
     /// Everything that is a number, those of curves and a look last.
     fn numbers(&self) -> Vec<f64> {
-        let mut numbers = vec![self.exposure, self.grading.balance, self.grading.blending];
+        let Vignette { midpoint, feather, roundness, .. } = self.vignette;
+        let mut numbers =
+            vec![self.exposure, self.grading.balance, self.grading.blending, midpoint, feather, roundness];
         numbers.extend(self.clone().amounts_mut().map(|amount| *amount));
         numbers.extend(self.ranges.all().iter().flat_map(|range| [range.hue, range.saturation, range.luminance]));
         numbers.extend(self.grading.all().iter().flat_map(|tone| [tone.hue, tone.saturation, tone.luminance]));
@@ -312,6 +366,11 @@ impl Adjustments {
             self.tint,
             self.vibrance,
             self.saturation,
+            self.texture,
+            self.clarity,
+            self.dehaze,
+            self.vignette.amount,
+            self.vignette.roundness,
             self.grading.balance,
         ];
         let on_axis = |value: f64| (0.0..=CURVE_END).contains(&value);
@@ -331,6 +390,8 @@ impl Adjustments {
             && self.grading.all().into_iter().all(tone)
             && is_part(self.grading.blending)
             && is_part(self.even_light)
+            && is_part(self.vignette.midpoint)
+            && is_part(self.vignette.feather)
             && self.look.as_ref().is_none_or(Look::is_valid)
     }
 
@@ -364,8 +425,8 @@ impl Adjustments {
     }
 
     /// These settings as a style for a photo that has `current`. They replace its light and colour, except that exposure,
-    /// even light and white balance, which are right for that one photo, stay where the style has none of its own. A
-    /// style that is nothing but a look replaces only the look.
+    /// even light, white balance and dehazing, which are right for that one photo, stay where the style has none of its
+    /// own. A style that is nothing but a look replaces only the look.
     ///
     /// `style-cases.json` beside this crate's manifest holds examples.
     #[must_use]
@@ -375,12 +436,13 @@ impl Adjustments {
         }
         let exposure = if self.exposure == 0.0 { current.exposure } else { self.exposure };
         let even_light = if self.even_light == 0.0 { current.even_light } else { self.even_light };
+        let dehaze = if self.dehaze == 0.0 { current.dehaze } else { self.dehaze };
         let (temperature, tint) = if self.temperature == 0.0 && self.tint == 0.0 {
             (current.temperature, current.tint)
         } else {
             (self.temperature, self.tint)
         };
-        Self { exposure, even_light, temperature, tint, ..self }
+        Self { exposure, even_light, temperature, tint, dehaze, ..self }
     }
 
     /// The settings `strength` percent of the way to `fitted`, which are these with a style and what the photo needs for
@@ -406,6 +468,9 @@ impl Adjustments {
                 saturation: mix(from.saturation, range.saturation),
                 luminance: mix(from.luminance, range.luminance),
             };
+        }
+        if fitted.vignette.amount == 0.0 && result.vignette.amount != 0.0 {
+            result.vignette = Vignette { amount: result.vignette.amount, ..self.vignette };
         }
         let grown = fitted.clone().at_strength(strength);
         let curves = result.curves.all_mut().into_iter().zip(self.curves.all()).zip(grown.curves.all());
@@ -442,6 +507,9 @@ impl Adjustments {
         for ((value, old), new) in result.amounts_mut().into_iter().zip(old.amounts_mut()).zip(new.amounts_mut()) {
             take(value, old, new);
         }
+        take(&mut result.vignette.midpoint, &before.vignette.midpoint, &after.vignette.midpoint);
+        take(&mut result.vignette.feather, &before.vignette.feather, &after.vignette.feather);
+        take(&mut result.vignette.roundness, &before.vignette.roundness, &after.vignette.roundness);
         let curves = result.curves.all_mut().into_iter().zip(before.curves.all()).zip(after.curves.all());
         curves.for_each(|((curve, old), new)| take(curve, old, new));
         for ((range, old), new) in result.ranges.all_mut().into_iter().zip(before.ranges.all()).zip(after.ranges.all())
@@ -463,7 +531,10 @@ impl Adjustments {
 pub(crate) mod strict {
     use serde::{Deserialize, Deserializer};
 
-    use super::{Adjustments, ColorRange, ColorRanges, CurvePoint, Curves, DEFAULT_BLENDING, Grading, Look, Tone};
+    use super::{
+        Adjustments, ColorRange, ColorRanges, CurvePoint, Curves, DEFAULT_BLENDING, DEFAULT_FEATHER, DEFAULT_MIDPOINT,
+        Grading, Look, Tone, Vignette,
+    };
 
     pub fn adjustments<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Adjustments, D::Error> {
         StrictAdjustments::deserialize(deserializer)
@@ -498,6 +569,14 @@ pub(crate) mod strict {
         vibrance: f64,
         #[serde(default)]
         saturation: f64,
+        #[serde(default)]
+        texture: f64,
+        #[serde(default)]
+        clarity: f64,
+        #[serde(default)]
+        dehaze: f64,
+        #[serde(default, with = "StrictVignette")]
+        vignette: Vignette,
         #[serde(default, with = "StrictCurves")]
         curves: Curves,
         #[serde(default, with = "StrictRanges")]
@@ -506,6 +585,27 @@ pub(crate) mod strict {
         grading: Grading,
         #[serde(default, deserialize_with = "look")]
         look: Option<Look>,
+    }
+
+    #[derive(Deserialize)]
+    #[serde(remote = "Vignette", rename_all = "camelCase", deny_unknown_fields)]
+    struct StrictVignette {
+        #[serde(default)]
+        amount: f64,
+        #[serde(default = "default_midpoint")]
+        midpoint: f64,
+        #[serde(default = "default_feather")]
+        feather: f64,
+        #[serde(default)]
+        roundness: f64,
+    }
+
+    fn default_midpoint() -> f64 {
+        DEFAULT_MIDPOINT
+    }
+
+    fn default_feather() -> f64 {
+        DEFAULT_FEATHER
     }
 
     #[derive(Deserialize)]
@@ -609,6 +709,8 @@ mod tests {
         json!({
             "exposure": 0.5, "contrast": 1.0, "highlights": 2.0, "shadows": 3.0, "whites": 4.0, "blacks": 5.0,
             "evenLight": 12.0, "temperature": 6.0, "tint": 7.0, "vibrance": 8.0, "saturation": 9.0,
+            "texture": 11.0, "clarity": -12.0, "dehaze": 13.0,
+            "vignette": {"amount": -20.0, "midpoint": 40.0, "feather": 60.0, "roundness": 15.0},
             "curves": {"master": curve, "red": curve, "green": curve, "blue": curve},
             "ranges": {
                 "red": range, "orange": range, "yellow": range, "green": range, "aqua": range, "blue": range,
@@ -633,18 +735,27 @@ mod tests {
         assert_eq!(serde_json::to_value(&all).expect("JSON"), everything());
         assert_eq!(strict::adjustments(everything()).expect("known fields only"), all);
         assert_eq!(serde_json::to_string(&Adjustments::default()).expect("JSON"), "{}");
-        let zeros = json!({"exposure": 0.0, "contrast": -0.0, "curves": {"red": []}, "grading": {"blending": 50}});
+        let zeros = json!({"exposure": 0.0, "contrast": -0.0, "curves": {"red": []}, "grading": {"blending": 50},
+            "vignette": {"midpoint": 50, "feather": 50}});
         assert!(adjustments(zeros).is_neutral());
     }
 
     #[test]
     fn unknown_fields_are_refused_only_where_that_is_asked() {
-        for path in
-            ["", "/curves", "/curves/red/0", "/ranges", "/ranges/aqua", "/grading", "/grading/midtones", "/look"]
-        {
+        for path in [
+            "",
+            "/vignette",
+            "/curves",
+            "/curves/red/0",
+            "/ranges",
+            "/ranges/aqua",
+            "/grading",
+            "/grading/midtones",
+            "/look",
+        ] {
             let mut value = everything();
             let place = value.pointer_mut(path).and_then(serde_json::Value::as_object_mut).expect("an object");
-            place.insert("clarity".into(), json!(10));
+            place.insert("later".into(), json!(10));
             assert!(strict::adjustments(value.clone()).is_err(), "{path}");
             // A point has nothing to add; everything else may grow.
             assert_eq!(serde_json::from_value::<Adjustments>(value).is_ok(), path != "/curves/red/0", "{path}");
@@ -659,6 +770,13 @@ mod tests {
             ("/saturation", json!(101)),
             ("/evenLight", json!(-1)),
             ("/evenLight", json!(101)),
+            ("/texture", json!(101)),
+            ("/clarity", json!(-101)),
+            ("/dehaze", json!(1e300)),
+            ("/vignette/amount", json!(-100.5)),
+            ("/vignette/midpoint", json!(-1)),
+            ("/vignette/feather", json!(101)),
+            ("/vignette/roundness", json!(101)),
             ("/ranges/green/hue", json!(-101)),
             ("/grading/shadows/hue", json!(361)),
             ("/grading/shadows/saturation", json!(-1)),
@@ -679,8 +797,22 @@ mod tests {
             *value.pointer_mut(path).expect("there") = bad.clone();
             assert!(!adjustments(value).is_valid(), "{path} {bad}");
         }
-        let not_a_number = Adjustments { tint: f64::NAN, ..Adjustments::default() };
-        assert!(!not_a_number.is_valid());
+        for bad in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+            let none = Adjustments::default;
+            let vignette = |vignette| Adjustments { vignette, ..none() };
+            for settings in [
+                Adjustments { tint: bad, ..none() },
+                Adjustments { texture: bad, ..none() },
+                Adjustments { clarity: bad, ..none() },
+                Adjustments { dehaze: bad, ..none() },
+                vignette(Vignette { amount: bad, ..Vignette::default() }),
+                vignette(Vignette { midpoint: bad, ..Vignette::default() }),
+                vignette(Vignette { feather: bad, ..Vignette::default() }),
+                vignette(Vignette { roundness: bad, ..Vignette::default() }),
+            ] {
+                assert!(!settings.is_valid(), "{settings:?}");
+            }
+        }
     }
 
     #[test]
@@ -695,6 +827,8 @@ mod tests {
             (half.grading.shadows.hue, half.grading.shadows.saturation, half.grading.blending),
             (210.0, 10.0, 70.0)
         );
+        assert_eq!((half.texture, half.clarity, half.dehaze), (5.5, -6.0, 6.5));
+        assert_eq!(half.vignette, Vignette { amount: -10.0, midpoint: 40.0, feather: 60.0, roundness: 15.0 });
         assert_eq!(half.curves.red, [CurvePoint::new(0.0, 5.0), CurvePoint::new(255.0, 247.5)]);
         assert_eq!(half.look.map(|look| look.strength), Some(40.0));
     }
@@ -760,15 +894,19 @@ mod tests {
         after.curves.blue = vec![CurvePoint::new(0.0, 9.0), CurvePoint::new(255.0, 255.0)];
         after.grading.shadows = Tone { hue: 200.0, saturation: 10.0, luminance: 0.0 };
         after.grading.blending = 20.0;
+        after.clarity = 30.0;
+        after.vignette = Vignette { midpoint: 20.0, ..Vignette::default() };
 
         let mut own = Adjustments { exposure: -2.0, contrast: 8.0, ..Adjustments::default() };
         own.ranges.red = ColorRange { hue: 1.0, saturation: 2.0, luminance: 3.0 };
         own.curves.master = vec![CurvePoint::new(0.0, 5.0), CurvePoint::new(255.0, 255.0)];
+        own.vignette = Vignette { amount: -40.0, feather: 80.0, ..Vignette::default() };
         let changed = own.with_changes(&before, &after);
         assert_eq!((changed.exposure, changed.contrast, changed.tint), (-2.0, 8.0, 4.0));
         assert_eq!(changed.ranges.red, ColorRange { hue: 1.0, saturation: 0.0, luminance: 3.0 });
         assert_eq!((&changed.curves.master, &changed.curves.blue), (&own.curves.master, &after.curves.blue));
         assert_eq!((changed.grading, changed.look), (after.grading.clone(), look(80.0)));
+        assert_eq!((changed.clarity, changed.vignette), (30.0, Vignette { midpoint: 20.0, ..own.vignette }));
         assert_eq!(own.with_changes(&before, &before), own);
         assert_eq!(before.with_changes(&before, &after), after);
     }
@@ -815,6 +953,9 @@ mod tests {
             "/exposure",
             "/tint",
             "/evenLight",
+            "/clarity",
+            "/vignette/amount",
+            "/vignette/feather",
             "/curves/blue/1/y",
             "/ranges/purple/luminance",
             "/grading/global/saturation",

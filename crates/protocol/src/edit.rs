@@ -589,7 +589,7 @@ mod tests {
         let read = |style: &serde_json::Value| serde_json::from_value::<Request>(json!({ "style": style }));
         assert_eq!(read(&known).expect("known fields only").style, Some(style));
         assert_eq!(serde_json::from_value::<Request>(json!({})).expect("no style").style, None);
-        for unknown in [json!({ "strength": 50.0, "a": 1 }), json!({ "strength": 50.0, "fitted": { "clarity": 5 } })] {
+        for unknown in [json!({ "strength": 50.0, "a": 1 }), json!({ "strength": 50.0, "fitted": { "later": 5 } })] {
             assert!(serde_json::from_value::<EditStyle>(unknown.clone()).is_ok(), "{unknown}");
             assert!(read(&unknown).is_err(), "{unknown}");
         }

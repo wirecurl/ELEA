@@ -5,7 +5,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use elea_color::{Cube, Develop, EvenLight, Lut, Space};
+use elea_color::{Cube, Develop, LocalLight, Lut, Maps, Space};
 use elea_protocol::{Adjustments, PhotoEdit, PixelArea};
 
 use crate::Media;
@@ -217,7 +217,8 @@ impl Steps<'_> {
                 });
             }
             let map = raster.survey(&picture, space)?;
-            let light = EvenLight::new(&adjustments, space, &lut, &map, (raster.width, raster.height));
+            let maps = Maps { light: Some(&map), detail: None };
+            let light = LocalLight::new(&adjustments, space, &lut, maps, (raster.width, raster.height));
             raster.change(&picture, threads, |depth, pixels, first| match depth {
                 Depth::Eight => light.apply_8(pixels, first),
                 Depth::Sixteen => light.apply_16(pixels, first),
