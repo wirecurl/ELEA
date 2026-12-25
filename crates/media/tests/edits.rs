@@ -6,9 +6,9 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::Arc;
 
-use elea_color::{Develop, Space};
+use elea_color::{Develop, Grains, Space};
 use elea_media::{Confine, EditedFiles, EditedPicture, Error, Limits, Media, Renditions, Tool, Tools, Workplaces};
-use elea_protocol::{Adjustments, CropArea, PhotoEdit};
+use elea_protocol::{Adjustments, CropArea, Grain, PhotoEdit};
 use serde::Deserialize;
 use tempfile::TempDir;
 use tokio::task::JoinSet;
@@ -496,6 +496,43 @@ async fn detail_is_that_of_the_whole_photo_and_corners_are_those_of_what_is_left
                 "{corners:?} {edit:?}"
             );
             assert_eq!(drawn.at((right / 2, bottom / 2)), [160; 3], "{edit:?}");
+        }
+    }
+}
+
+#[tokio::test]
+async fn grain_is_that_of_what_is_left_of_the_photo_in_every_picture_of_it() {
+    let dir = tempfile::tempdir().expect("a temporary directory");
+    let (media, out) = (media(), Out::new());
+    let (width, height) = (2400, 1800);
+    let source = dir.path().join("grey.ppm");
+    std::fs::write(&source, [b"P6\n2400 1800\n255\n".as_slice(), &vec![160; 3 * width * height]].concat())
+        .expect("writable");
+    let [eight, floats, sixteen] = ["eight.png", "floats.v", "sixteen.tif"].map(|name| dir.path().join(name));
+    tool("vips", [OsStr::new("copy"), source.as_os_str(), eight.as_os_str()]);
+    tool("vips", ["linear".as_ref(), source.as_os_str(), floats.as_os_str(), "257".as_ref(), "0".as_ref()]);
+    tool("vips", ["cast".as_ref(), floats.as_os_str(), sixteen.as_os_str(), "ushort".as_ref()]);
+    let grain = Grain { amount: 60.0, size: 70.0, ..Grain::default() };
+    let crop = CropArea { left: 0.25, top: 0.0, width: 0.5, height: 0.6 };
+    for (photo, geometry) in [
+        (&eight, PhotoEdit::none()),
+        (&eight, PhotoEdit { crop, quarter_turns: 1, mirrored: true, straighten: 5.0, ..PhotoEdit::none() }),
+        (&sixteen, PhotoEdit { crop, ..PhotoEdit::none() }),
+    ] {
+        let edit = PhotoEdit { adjustments: Adjustments { grain, ..Adjustments::default() }, ..geometry };
+        out.draw(&media, photo, &edit).await.expect("drawn");
+        // The smaller ones are compressed far more.
+        for (picture, part) in [(&out.full, 0.25), (&out.preview, 0.4), (&out.thumbnail, 0.7)] {
+            let drawn = Pixels::read(picture);
+            let mut expected = vec![160; drawn.rgb.len()];
+            let grains = Grains::new(&grain, (drawn.width, drawn.height)).expect("an amount");
+            grains.apply_8(&mut expected, 3, 0);
+            let mean = |parts: &mut dyn Iterator<Item = u8>| {
+                parts.map(f64::from).sum::<f64>() / f64::from(3 * drawn.width * drawn.height)
+            };
+            let moved = mean(&mut drawn.rgb.iter().map(|level| level.abs_diff(160)));
+            let off = mean(&mut drawn.rgb.iter().zip(&expected).map(|(level, expected)| level.abs_diff(*expected)));
+            assert!(moved > 5.0 && off < part * moved, "{}: {moved} {off}, {edit:?}", picture.display());
         }
     }
 }

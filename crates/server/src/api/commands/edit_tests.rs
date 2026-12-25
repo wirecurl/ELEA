@@ -1094,11 +1094,14 @@ async fn light_and_colour_are_drawn_and_kept_apart_from_turning_and_cropping() {
 }
 
 #[tokio::test]
-async fn detail_and_a_vignette_are_kept_drawn_and_checked() {
+async fn detail_a_vignette_and_grain_are_kept_drawn_and_checked() {
     let app = TestApp::new();
     let anna = app.sign_up("anna", false).await;
     let asset = photo(&app, &anna, 0).await;
-    let settings = json!({ "texture": 20.0, "clarity": -35.0, "dehaze": 100.0, "vignette": { "amount": 100.0 } });
+    let settings = json!({
+        "texture": 20.0, "clarity": -35.0, "dehaze": 100.0, "vignette": { "amount": 100.0 },
+        "grain": { "amount": 10.0, "size": 0.0 },
+    });
 
     applied(&app, &anna, &adjust(&[asset], &settings, "replace")).await;
 
@@ -1121,6 +1124,11 @@ async fn detail_and_a_vignette_are_kept_drawn_and_checked() {
         (r#"{"vignette":{"amount":-10,"feather":101}}"#, "invalid_edit"),
         (r#"{"vignette":{"amount":-10,"roundness":-101}}"#, "invalid_edit"),
         (r#"{"vignette":{"amount":-10,"style":1}}"#, "invalid_request"),
+        (r#"{"grain":{"amount":-1}}"#, "invalid_edit"),
+        (r#"{"grain":{"amount":10,"size":101}}"#, "invalid_edit"),
+        (r#"{"grain":{"amount":10,"roughness":-1}}"#, "invalid_edit"),
+        (r#"{"grain":{"amount":10,"seed":1}}"#, "invalid_request"),
+        (r#"{"grain":10}"#, "invalid_request"),
     ] {
         // Written by hand, as `json!` holds no number that is none.
         let command = adjust(&[asset], &json!("settings"), "replace").to_string().replace("\"settings\"", settings);

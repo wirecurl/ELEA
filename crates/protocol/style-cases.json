@@ -5,5 +5,7 @@
   {"name": "light that is evened out stays", "settings": {"contrast": -10}, "current": {"shadows": 5, "evenLight": 40}, "result": {"contrast": -10, "evenLight": 40}},
   {"name": "how far a style evens it out wins", "settings": {"evenLight": 20}, "current": {"evenLight": 40}, "result": {"evenLight": 20}},
   {"name": "haze that was taken away stays, detail and vignette do not", "settings": {"clarity": 10}, "current": {"texture": 20, "clarity": 30, "dehaze": 25, "vignette": {"amount": -30, "midpoint": 20}}, "result": {"clarity": 10, "dehaze": 25}},
-  {"name": "detail, dehazing and vignette of the style win", "settings": {"texture": -5, "dehaze": -10, "vignette": {"amount": 15}}, "current": {"dehaze": 25, "vignette": {"amount": -30, "roundness": 20}}, "result": {"texture": -5, "dehaze": -10, "vignette": {"amount": 15}}}
+  {"name": "detail, dehazing and vignette of the style win", "settings": {"texture": -5, "dehaze": -10, "vignette": {"amount": 15}}, "current": {"dehaze": 25, "vignette": {"amount": -30, "roundness": 20}}, "result": {"texture": -5, "dehaze": -10, "vignette": {"amount": 15}}},
+  {"name": "grain is that of the style", "settings": {"contrast": 5, "grain": {"amount": 20}}, "current": {"grain": {"amount": 60, "size": 80}}, "result": {"contrast": 5, "grain": {"amount": 20}}},
+  {"name": "a style without grain takes it away", "settings": {"contrast": 5}, "current": {"grain": {"amount": 60, "size": 80}}, "result": {"contrast": 5}}
 ]

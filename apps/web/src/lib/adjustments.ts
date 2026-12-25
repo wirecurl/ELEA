@@ -1,4 +1,4 @@
-import type { Adjustments, ColorRange, CurvePoint, EditStyle, Look, Tone, Vignette } from '@/lib/api/schema.gen'
+import type { Adjustments, ColorRange, CurvePoint, EditStyle, Grain, Look, Tone, Vignette } from '@/lib/api/schema.gen'
 import { DEFAULT_BLENDING, RANGES, type RangeName, TONES, type ToneName } from '@/lib/color/color'
 import { CURVE_END } from '@/lib/color/curve'
 
@@ -17,6 +17,10 @@ export const VIGNETTE_PARTS = ['amount', 'midpoint', 'feather', 'roundness'] as 
 export type VignettePart = (typeof VIGNETTE_PARTS)[number]
 /** What each part of a vignette is when it is left out. */
 export const VIGNETTE: Required<Vignette> = { amount: 0, midpoint: 50, feather: 50, roundness: 0 }
+export const GRAIN_PARTS = ['amount', 'size', 'roughness'] as const
+export type GrainPart = (typeof GRAIN_PARTS)[number]
+/** What each part of grain is when it is left out. */
+export const GRAIN: Required<Grain> = { amount: 0, size: 25, roughness: 50 }
 export const MAX_EXPOSURE = 5
 export const MAX_AMOUNT = 100
 
@@ -51,9 +55,12 @@ const tidyVignette = (vignette: Vignette) =>
     Object.fromEntries(VIGNETTE_PARTS.map((part) => [part, orNothing(vignette[part], VIGNETTE[part])])),
   )
 
+const tidyGrain = (grain: Grain) =>
+  withoutGaps<Grain>(Object.fromEntries(GRAIN_PARTS.map((part) => [part, orNothing(grain[part], GRAIN[part])])))
+
 /** The settings without anything that is neutral, their fields always in the same order. */
 export function tidy(settings: Adjustments): Adjustments {
-  const { vignette, curves, ranges, grading, look } = settings
+  const { vignette, grain, curves, ranges, grading, look } = settings
   const curve = (name: CurveName) => {
     const points = curves?.[name]
     return points && points.length > 0 && !isStraight(points) ? points : undefined
@@ -64,6 +71,7 @@ export function tidy(settings: Adjustments): Adjustments {
     withoutGaps<Adjustments>({
       ...Object.fromEntries(AMOUNTS.map((name) => [name, orNothing(settings[name])])),
       vignette: vignette && tidyVignette(vignette),
+      grain: grain && tidyGrain(grain),
       curves: withoutGaps(Object.fromEntries(CURVES.map((name) => [name, curve(name)]))),
       ranges: withoutGaps(Object.fromEntries(RANGES.map((name) => [name, range(name)]))),
       grading: withoutGaps({
@@ -87,7 +95,7 @@ export function atStrength(settings: Adjustments, strength: number): Adjustments
   if (strength === 0) return {}
   const part = strength / 100
   const times = (value: number | undefined) => value && value * part
-  const { vignette, curves, ranges, grading, look } = settings
+  const { vignette, grain, curves, ranges, grading, look } = settings
   const scaledRange = ({ hue, saturation, luminance }: ColorRange): ColorRange => ({
     hue: times(hue),
     saturation: times(saturation),
@@ -98,6 +106,7 @@ export function atStrength(settings: Adjustments, strength: number): Adjustments
   return tidy({
     ...Object.fromEntries(AMOUNTS.map((name) => [name, times(settings[name])])),
     vignette: vignette && { ...vignette, amount: times(vignette.amount) },
+    grain: grain && { ...grain, amount: times(grain.amount) },
     curves: curves && mapped(CURVES, curves, scaledCurve),
     ranges: ranges && mapped(RANGES, ranges, scaledRange),
     grading: grading && {
@@ -158,13 +167,16 @@ export function towards(own: Adjustments, fitted: Adjustments, strength: number)
     saturation: mix(a.saturation, b.saturation),
     luminance: mix(a.luminance, b.luminance),
   })
-  const vignette = { ...to.vignette, amount: mix(from.vignette?.amount, to.vignette?.amount) }
-  // One that goes keeps its shape on the way.
-  const isGoing = !to.vignette?.amount && vignette.amount !== 0
+  /** One that goes keeps its shape on the way. */
+  const shaped = <T extends { amount?: number }>(a: T | undefined, b: T | undefined) => {
+    const amount = mix(a?.amount, b?.amount)
+    return { ...(!b?.amount && amount !== 0 ? a : b), amount }
+  }
   const sameLook = from.look && to.look && from.look.name === to.look.name && from.look.lut === to.look.lut
   return tidy({
     ...Object.fromEntries(AMOUNTS.map((name) => [name, mix(from[name], to[name])])),
-    vignette: isGoing ? { ...from.vignette, amount: vignette.amount } : vignette,
+    vignette: shaped(from.vignette, to.vignette),
+    grain: shaped(from.grain, to.grain),
     curves: Object.fromEntries(
       CURVES.map((name) => [name, (same(from.curves?.[name], to.curves?.[name]) ? to : grown).curves?.[name]]),
     ),
@@ -200,6 +212,9 @@ export function withChanges(settings: Adjustments, earlier: Adjustments, later: 
         part,
         pick(settings.vignette?.[part], before.vignette?.[part], after.vignette?.[part]),
       ]),
+    ),
+    grain: Object.fromEntries(
+      GRAIN_PARTS.map((part) => [part, pick(settings.grain?.[part], before.grain?.[part], after.grain?.[part])]),
     ),
     curves: Object.fromEntries(
       CURVES.map((name) => [name, pick(settings.curves?.[name], before.curves?.[name], after.curves?.[name])]),
@@ -254,6 +269,7 @@ const settingsFields = fields({
     ...all(['amount', 'roundness'], amount),
     ...all(['midpoint', 'feather'], between(0, MAX_AMOUNT)),
   }),
+  grain: fields(all(GRAIN_PARTS, between(0, MAX_AMOUNT))),
   curves: fields(all(CURVES, curvePoints)),
   ranges: fields(all(RANGES, fields(all(['hue', 'saturation', 'luminance'], amount)))),
   grading: fields({
@@ -288,6 +304,9 @@ export const withAmount = (settings: Adjustments, name: Amount, value: number): 
 
 export const withVignette = (settings: Adjustments, change: Vignette): Adjustments =>
   tidy({ ...settings, vignette: { ...settings.vignette, ...change } })
+
+export const withGrain = (settings: Adjustments, change: Grain): Adjustments =>
+  tidy({ ...settings, grain: { ...settings.grain, ...change } })
 
 export const withCurve = (settings: Adjustments, name: CurveName, points: CurvePoint[]): Adjustments =>
   tidy({ ...settings, curves: { ...settings.curves, [name]: points } })

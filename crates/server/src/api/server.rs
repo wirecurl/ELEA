@@ -55,7 +55,7 @@ mod tests {
 
         let response = app.send(request(Method::GET, "/api/server").empty()).await;
         assert_eq!(response.status, StatusCode::OK);
-        assert_eq!(response.json(), json!({ "version": "1.2.3", "needsSetup": true, "passkeys": false, "editing": 1 }));
+        assert_eq!(response.json(), json!({ "version": "1.2.3", "needsSetup": true, "passkeys": false, "editing": 2 }));
 
         app.store()
             .write(|tx| {
@@ -71,7 +71,7 @@ mod tests {
         let response = app.send(request(Method::GET, "/api/server").empty()).await;
         assert_eq!(
             response.json(),
-            json!({ "version": "1.2.3", "needsSetup": false, "passkeys": false, "editing": 1 })
+            json!({ "version": "1.2.3", "needsSetup": false, "passkeys": false, "editing": 2 })
         );
     }
 }

@@ -59,13 +59,13 @@ pub struct ServerInfo {
     /// Users can sign in with passkeys: `ELEA_PUBLIC_URL` names an HTTPS or localhost address.
     pub passkeys: bool,
     /// Which settings of an edit the server knows beside those that every server does, which 0 stands for: from 1 on
-    /// texture, clarity, dehazing and the vignette.
+    /// texture, clarity, dehazing and the vignette, from 2 on grain.
     #[serde(default)]
     pub editing: u32,
 }
 
 /// What this version has for [`ServerInfo::editing`].
-pub const EDITING: u32 = 1;
+pub const EDITING: u32 = 2;
 
 /// The signed-in user.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]

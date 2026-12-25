@@ -5,7 +5,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use elea_color::{Corners, Cube, Develop, LocalLight, Lut, Maps, Needs, Space};
+use elea_color::{Corners, Cube, Develop, Grains, LocalLight, Lut, Maps, Needs, Space};
 use elea_protocol::{Adjustments, PhotoEdit, PixelArea};
 
 use crate::Media;
@@ -92,13 +92,14 @@ impl Media {
         }
         let (step, args) = cut(edit, crop, turned_width, turned_height, margin);
         let corners = Corners::new(&edit.adjustments.vignette, (crop.width, crop.height));
-        if develop.is_some() || corners.is_some() {
+        let grains = Grains::new(&edit.adjustments.grain, (crop.width, crop.height));
+        if develop.is_some() || corners.is_some() || grains.is_some() {
             steps.run(step, &args.iter().map(String::as_str).collect::<Vec<_>>()).await?;
             if let Some((develop, space)) = develop {
                 steps.develop(develop, &edit.adjustments, space).await?;
             }
-            if let Some(corners) = corners {
-                steps.darken(corners).await?;
+            if corners.is_some() || grains.is_some() {
+                steps.finish(corners, grains).await?;
             }
             steps.save("copy", &[], &full).await?;
         } else {
@@ -234,14 +235,25 @@ impl Steps<'_> {
         .await
     }
 
-    /// Changes the corners of the picture, which is a file of the steps' own and has its last size.
-    async fn darken(&self, corners: Corners) -> Result<(), Error> {
+    /// Changes the corners of the picture, which is a file of the steps' own and has its last size, and lays grain over
+    /// it.
+    async fn finish(&self, corners: Option<Corners>, grains: Option<Grains>) -> Result<(), Error> {
         let picture = self.picture.clone();
         let threads = self.media.limits.threads_awaited.get();
         blocking(move || {
-            Raster::read(&picture)?.change(&picture, threads, |depth, pixels, first| match depth {
-                Depth::Eight => corners.apply_8(pixels, 3, first),
-                Depth::Sixteen => corners.apply_16(pixels, first),
+            Raster::read(&picture)?.change(&picture, threads, |depth, pixels, first| {
+                if let Some(corners) = &corners {
+                    match depth {
+                        Depth::Eight => corners.apply_8(pixels, 3, first),
+                        Depth::Sixteen => corners.apply_16(pixels, first),
+                    }
+                }
+                if let Some(grains) = &grains {
+                    match depth {
+                        Depth::Eight => grains.apply_8(pixels, 3, first),
+                        Depth::Sixteen => grains.apply_16(pixels, first),
+                    }
+                }
             })
         })
         .await

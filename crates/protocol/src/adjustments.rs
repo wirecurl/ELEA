@@ -20,8 +20,8 @@ const DEFAULT_GRAIN_SIZE: f64 = 25.0;
 const DEFAULT_ROUGHNESS: f64 = 50.0;
 
 /// Light, colour and detail of a photo, applied to each pixel on its own but for `even_light`, `texture`, `clarity`,
-/// `dehaze` and `vignette`. Everything is neutral at 0 and left out then, and all amounts go from -100 to 100 unless they
-/// say otherwise.
+/// `dehaze`, `vignette` and `grain`. Everything is neutral at 0 and left out then, and all amounts go from -100 to 100
+/// unless they say otherwise.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Adjustments {
@@ -62,6 +62,8 @@ pub struct Adjustments {
     pub dehaze: f64,
     #[serde(skip_serializing_if = "is_neutral")]
     pub vignette: Vignette,
+    #[serde(skip_serializing_if = "is_neutral")]
+    pub grain: Grain,
     #[serde(skip_serializing_if = "is_neutral")]
     pub curves: Curves,
     #[serde(skip_serializing_if = "is_neutral")]
@@ -337,7 +339,7 @@ impl Look {
 
 impl Adjustments {
     /// The sliders with ends at 100.
-    fn amounts_mut(&mut self) -> [&mut f64; 14] {
+    fn amounts_mut(&mut self) -> [&mut f64; 15] {
         [
             &mut self.contrast,
             &mut self.highlights,
@@ -353,6 +355,7 @@ impl Adjustments {
             &mut self.clarity,
             &mut self.dehaze,
             &mut self.vignette.amount,
+            &mut self.grain.amount,
         ]
     }
 
@@ -376,8 +379,9 @@ impl Adjustments {
     /// Everything that is a number, those of curves and a look last.
     fn numbers(&self) -> Vec<f64> {
         let Vignette { midpoint, feather, roundness, .. } = self.vignette;
-        let mut numbers =
-            vec![self.exposure, self.grading.balance, self.grading.blending, midpoint, feather, roundness];
+        let Grain { size, roughness, .. } = self.grain;
+        let mut numbers = vec![self.exposure, self.grading.balance, self.grading.blending];
+        numbers.extend([midpoint, feather, roundness, size, roughness]);
         numbers.extend(self.clone().amounts_mut().map(|amount| *amount));
         numbers.extend(self.ranges.all().iter().flat_map(|range| [range.hue, range.saturation, range.luminance]));
         numbers.extend(self.grading.all().iter().flat_map(|tone| [tone.hue, tone.saturation, tone.luminance]));
@@ -425,6 +429,9 @@ impl Adjustments {
             && is_part(self.even_light)
             && is_part(self.vignette.midpoint)
             && is_part(self.vignette.feather)
+            && is_part(self.grain.amount)
+            && is_part(self.grain.size)
+            && is_part(self.grain.roughness)
             && self.look.as_ref().is_none_or(Look::is_valid)
     }
 
@@ -505,6 +512,9 @@ impl Adjustments {
         if fitted.vignette.amount == 0.0 && result.vignette.amount != 0.0 {
             result.vignette = Vignette { amount: result.vignette.amount, ..self.vignette };
         }
+        if fitted.grain.amount == 0.0 && result.grain.amount != 0.0 {
+            result.grain = Grain { amount: result.grain.amount, ..self.grain };
+        }
         let grown = fitted.clone().at_strength(strength);
         let curves = result.curves.all_mut().into_iter().zip(self.curves.all()).zip(grown.curves.all());
         for ((curve, _), grown) in curves.filter(|((curve, own), _)| *curve != *own) {
@@ -543,6 +553,8 @@ impl Adjustments {
         take(&mut result.vignette.midpoint, &before.vignette.midpoint, &after.vignette.midpoint);
         take(&mut result.vignette.feather, &before.vignette.feather, &after.vignette.feather);
         take(&mut result.vignette.roundness, &before.vignette.roundness, &after.vignette.roundness);
+        take(&mut result.grain.size, &before.grain.size, &after.grain.size);
+        take(&mut result.grain.roughness, &before.grain.roughness, &after.grain.roughness);
         let curves = result.curves.all_mut().into_iter().zip(before.curves.all()).zip(after.curves.all());
         curves.for_each(|((curve, old), new)| take(curve, old, new));
         for ((range, old), new) in result.ranges.all_mut().into_iter().zip(before.ranges.all()).zip(after.ranges.all())
@@ -565,8 +577,8 @@ pub(crate) mod strict {
     use serde::{Deserialize, Deserializer};
 
     use super::{
-        Adjustments, ColorRange, ColorRanges, CurvePoint, Curves, DEFAULT_BLENDING, DEFAULT_FEATHER, DEFAULT_MIDPOINT,
-        Grading, Look, Tone, Vignette,
+        Adjustments, ColorRange, ColorRanges, CurvePoint, Curves, DEFAULT_BLENDING, DEFAULT_FEATHER,
+        DEFAULT_GRAIN_SIZE, DEFAULT_MIDPOINT, DEFAULT_ROUGHNESS, Grading, Grain, Look, Tone, Vignette,
     };
 
     pub fn adjustments<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Adjustments, D::Error> {
@@ -610,6 +622,8 @@ pub(crate) mod strict {
         dehaze: f64,
         #[serde(default, with = "StrictVignette")]
         vignette: Vignette,
+        #[serde(default, with = "StrictGrain")]
+        grain: Grain,
         #[serde(default, with = "StrictCurves")]
         curves: Curves,
         #[serde(default, with = "StrictRanges")]
@@ -639,6 +653,25 @@ pub(crate) mod strict {
 
     fn default_feather() -> f64 {
         DEFAULT_FEATHER
+    }
+
+    #[derive(Deserialize)]
+    #[serde(remote = "Grain", rename_all = "camelCase", deny_unknown_fields)]
+    struct StrictGrain {
+        #[serde(default)]
+        amount: f64,
+        #[serde(default = "default_grain_size")]
+        size: f64,
+        #[serde(default = "default_roughness")]
+        roughness: f64,
+    }
+
+    fn default_grain_size() -> f64 {
+        DEFAULT_GRAIN_SIZE
+    }
+
+    fn default_roughness() -> f64 {
+        DEFAULT_ROUGHNESS
     }
 
     #[derive(Deserialize)]
@@ -744,6 +777,7 @@ mod tests {
             "evenLight": 12.0, "temperature": 6.0, "tint": 7.0, "vibrance": 8.0, "saturation": 9.0,
             "texture": 11.0, "clarity": -12.0, "dehaze": 13.0,
             "vignette": {"amount": -20.0, "midpoint": 40.0, "feather": 60.0, "roundness": 15.0},
+            "grain": {"amount": 30.0, "size": 45.0, "roughness": 65.0},
             "curves": {"master": curve, "red": curve, "green": curve, "blue": curve},
             "ranges": {
                 "red": range, "orange": range, "yellow": range, "green": range, "aqua": range, "blue": range,
@@ -769,7 +803,7 @@ mod tests {
         assert_eq!(strict::adjustments(everything()).expect("known fields only"), all);
         assert_eq!(serde_json::to_string(&Adjustments::default()).expect("JSON"), "{}");
         let zeros = json!({"exposure": 0.0, "contrast": -0.0, "curves": {"red": []}, "grading": {"blending": 50},
-            "vignette": {"midpoint": 50, "feather": 50}});
+            "vignette": {"midpoint": 50, "feather": 50}, "grain": {"size": 25, "roughness": 50}});
         assert!(adjustments(zeros).is_neutral());
     }
 
@@ -778,6 +812,7 @@ mod tests {
         for path in [
             "",
             "/vignette",
+            "/grain",
             "/curves",
             "/curves/red/0",
             "/ranges",
@@ -810,6 +845,10 @@ mod tests {
             ("/vignette/midpoint", json!(-1)),
             ("/vignette/feather", json!(101)),
             ("/vignette/roundness", json!(101)),
+            ("/grain/amount", json!(-1)),
+            ("/grain/amount", json!(101)),
+            ("/grain/size", json!(100.5)),
+            ("/grain/roughness", json!(-0.5)),
             ("/ranges/green/hue", json!(-101)),
             ("/grading/shadows/hue", json!(361)),
             ("/grading/shadows/saturation", json!(-1)),
@@ -833,6 +872,7 @@ mod tests {
         for bad in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
             let none = Adjustments::default;
             let vignette = |vignette| Adjustments { vignette, ..none() };
+            let grain = |grain| Adjustments { grain, ..none() };
             for settings in [
                 Adjustments { tint: bad, ..none() },
                 Adjustments { texture: bad, ..none() },
@@ -842,6 +882,9 @@ mod tests {
                 vignette(Vignette { midpoint: bad, ..Vignette::default() }),
                 vignette(Vignette { feather: bad, ..Vignette::default() }),
                 vignette(Vignette { roundness: bad, ..Vignette::default() }),
+                grain(Grain { amount: bad, ..Grain::default() }),
+                grain(Grain { size: bad, ..Grain::default() }),
+                grain(Grain { roughness: bad, ..Grain::default() }),
             ] {
                 assert!(!settings.is_valid(), "{settings:?}");
             }
@@ -862,6 +905,7 @@ mod tests {
         );
         assert_eq!((half.texture, half.clarity, half.dehaze), (5.5, -6.0, 6.5));
         assert_eq!(half.vignette, Vignette { amount: -10.0, midpoint: 40.0, feather: 60.0, roundness: 15.0 });
+        assert_eq!(half.grain, Grain { amount: 15.0, size: 45.0, roughness: 65.0 });
         assert_eq!(half.curves.red, [CurvePoint::new(0.0, 5.0), CurvePoint::new(255.0, 247.5)]);
         assert_eq!(half.look.map(|look| look.strength), Some(40.0));
     }
@@ -929,17 +973,20 @@ mod tests {
         after.grading.blending = 20.0;
         after.clarity = 30.0;
         after.vignette = Vignette { midpoint: 20.0, ..Vignette::default() };
+        after.grain = Grain { size: 60.0, ..Grain::default() };
 
         let mut own = Adjustments { exposure: -2.0, contrast: 8.0, ..Adjustments::default() };
         own.ranges.red = ColorRange { hue: 1.0, saturation: 2.0, luminance: 3.0 };
         own.curves.master = vec![CurvePoint::new(0.0, 5.0), CurvePoint::new(255.0, 255.0)];
         own.vignette = Vignette { amount: -40.0, feather: 80.0, ..Vignette::default() };
+        own.grain = Grain { amount: 20.0, size: 10.0, roughness: 70.0 };
         let changed = own.with_changes(&before, &after);
         assert_eq!((changed.exposure, changed.contrast, changed.tint), (-2.0, 8.0, 4.0));
         assert_eq!(changed.ranges.red, ColorRange { hue: 1.0, saturation: 0.0, luminance: 3.0 });
         assert_eq!((&changed.curves.master, &changed.curves.blue), (&own.curves.master, &after.curves.blue));
         assert_eq!((changed.grading, changed.look), (after.grading.clone(), look(80.0)));
         assert_eq!((changed.clarity, changed.vignette), (30.0, Vignette { midpoint: 20.0, ..own.vignette }));
+        assert_eq!(changed.grain, Grain { size: 60.0, ..own.grain });
         assert_eq!(own.with_changes(&before, &before), own);
         assert_eq!(before.with_changes(&before, &after), after);
     }
@@ -989,6 +1036,8 @@ mod tests {
             "/clarity",
             "/vignette/amount",
             "/vignette/feather",
+            "/grain/amount",
+            "/grain/roughness",
             "/curves/blue/1/y",
             "/ranges/purple/luminance",
             "/grading/global/saturation",

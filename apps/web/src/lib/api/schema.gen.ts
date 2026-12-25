@@ -2591,8 +2591,8 @@ export interface components {
         AdjustmentMode: "replace" | "style";
         /**
          * @description Light, colour and detail of a photo, applied to each pixel on its own but for `even_light`, `texture`, `clarity`,
-         *     `dehaze` and `vignette`. Everything is neutral at 0 and left out then, and all amounts go from -100 to 100 unless they
-         *     say otherwise.
+         *     `dehaze`, `vignette` and `grain`. Everything is neutral at 0 and left out then, and all amounts go from -100 to 100
+         *     unless they say otherwise.
          */
         Adjustments: {
             /**
@@ -2633,6 +2633,8 @@ export interface components {
             exposure?: number;
             /** @default {} */
             grading?: components["schemas"]["Grading"];
+            /** @default {} */
+            grain?: components["schemas"]["Grain"];
             /**
              * Format: double
              * @default 0
@@ -4297,6 +4299,27 @@ export interface components {
             /** @default {} */
             shadows?: components["schemas"]["Tone"];
         };
+        /** @description Grain as of film over what the crop leaves of a photo. */
+        Grain: {
+            /**
+             * Format: double
+             * @description 0 to 100.
+             * @default 0
+             */
+            amount?: number;
+            /**
+             * Format: double
+             * @description From even at 0 to clumped at 100; 50 when it is left out.
+             * @default 50
+             */
+            roughness?: number;
+            /**
+             * Format: double
+             * @description How large it is as a part of the picture, 0 to 100; 25 when it is left out.
+             * @default 25
+             */
+            size?: number;
+        };
         /** @description Whether links may let guests add photos and videos. The server then opens files of strangers with its media tools. */
         GuestAccess: {
             enabled: boolean;
@@ -5904,7 +5927,7 @@ export interface components {
             /**
              * Format: int32
              * @description Which settings of an edit the server knows beside those that every server does, which 0 stands for: from 1 on
-             *     texture, clarity, dehazing and the vignette.
+             *     texture, clarity, dehazing and the vignette, from 2 on grain.
              */
             editing?: number;
             /** @description No account exists yet, so the first admin still has to be invited (`elea-server invite-admin`). */
@@ -6776,6 +6799,7 @@ export type FoundRow = components['schemas']['FoundRow'];
 export type FoundText = components['schemas']['FoundText'];
 export type Gone = components['schemas']['Gone'];
 export type Grading = components['schemas']['Grading'];
+export type Grain = components['schemas']['Grain'];
 export type GuestAccess = components['schemas']['GuestAccess'];
 export type GuestAccessUpdate = components['schemas']['GuestAccessUpdate'];
 export type GuestAdding = components['schemas']['GuestAdding'];

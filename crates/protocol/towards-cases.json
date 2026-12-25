@@ -11,5 +11,7 @@
   {"name": "a look the style does not have goes at once", "own": {"exposure": 1, "look": {"name": "dusk", "strength": 20}}, "fitted": {"exposure": 1, "contrast": 10}, "strength": 10, "result": {"exposure": 1, "contrast": 1}},
   {"name": "evening out light goes part of the way", "own": {"evenLight": 20}, "fitted": {"evenLight": 60, "contrast": 10}, "strength": 50, "result": {"evenLight": 40, "contrast": 5}},
   {"name": "detail goes part of the way and a vignette in the shape of the style", "own": {"texture": 10, "dehaze": -20, "vignette": {"amount": -20, "midpoint": 30}}, "fitted": {"clarity": 30, "dehaze": 20, "vignette": {"amount": -60, "feather": 80}}, "strength": 50, "result": {"texture": 5, "clarity": 15, "vignette": {"amount": -40, "feather": 80}}},
-  {"name": "a vignette that goes keeps its shape", "own": {"vignette": {"amount": -20, "midpoint": 30}}, "fitted": {"contrast": 10}, "strength": 50, "result": {"contrast": 5, "vignette": {"amount": -10, "midpoint": 30}}}
+  {"name": "a vignette that goes keeps its shape", "own": {"vignette": {"amount": -20, "midpoint": 30}}, "fitted": {"contrast": 10}, "strength": 50, "result": {"contrast": 5, "vignette": {"amount": -10, "midpoint": 30}}},
+  {"name": "grain goes part of the way with the size of the style", "own": {"grain": {"amount": 20, "size": 70}}, "fitted": {"grain": {"amount": 60, "roughness": 90}}, "strength": 50, "result": {"grain": {"amount": 40, "roughness": 90}}},
+  {"name": "grain that goes keeps its size", "own": {"grain": {"amount": 20, "size": 70}}, "fitted": {"contrast": 10}, "strength": 50, "result": {"contrast": 5, "grain": {"amount": 10, "size": 70}}}
 ]

@@ -338,7 +338,7 @@ mod tests {
     fn a_preset_only_a_later_version_knows_is_counted_and_not_offered() {
         let presets = [
             saved("1", "Warm", &json!({ "temperature": 10.0 })),
-            saved("2", "Grainy", &json!({ "grain": 10.0 })),
+            saved("2", "Glowing", &json!({ "halation": 10.0 })),
             json!({ "id": "3", "name": "Bare" }),
             json!({
                 "id": "4", "name": "Film", "group": "Old", "adjustments": {}, "added": true,
@@ -355,7 +355,7 @@ mod tests {
 
     #[test]
     fn presets_come_after_the_correction_and_the_looks() {
-        let presets = [saved("b", "B", &json!({ "contrast": 5.0 })), saved("a", "A", &json!({ "grain": 1.0 }))];
+        let presets = [saved("b", "B", &json!({ "contrast": 5.0 })), saved("a", "A", &json!({ "halation": 1.0 }))];
         let ids: Vec<_> = Presets::read(&presets).offers().iter().map(Offer::id).collect();
         assert_eq!(ids.len(), 2 + built_in_look_keys().len());
         assert_eq!((ids[0].as_str(), ids.last().map(String::as_str)), ("auto", Some("b")));

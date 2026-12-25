@@ -156,7 +156,7 @@ mod tests {
         let (paths, secrets) = (paths(&directory), MemorySecrets::default());
         let (library, events) = open(&paths, &secrets);
         assert_eq!(library.offers().expect("offers").len(), 1 + built_in_look_keys().len());
-        let presets = [saved("b", "B", &json!({ "contrast": 5.0 })), saved("a", "A", &json!({ "grain": 1.0 }))];
+        let presets = [saved("b", "B", &json!({ "contrast": 5.0 })), saved("a", "A", &json!({ "halation": 1.0 }))];
         library.inner.keep_presets(library.inner.ask_presets(), &presets).expect("keep");
         assert!(matches!(events.try_recv(), Ok(Event::PresetsChanged)));
         library.inner.keep_presets(library.inner.ask_presets(), &presets).expect("keep");
