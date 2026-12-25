@@ -81,3 +81,6 @@ jobs:
           curl -sf -o /dev/null "$address/"
           docker exec "$NAME" elea-server invite-admin
           docker exec "$NAME" sh -c 'vips --version && ffmpeg -version | head -1 && exiftool -ver'
+          gap=$(docker exec "$NAME" elea-confine --check)
+          # QEMU passes on neither Landlock nor seccomp.
+          [ -z "$gap" ] || [ ${{ matrix.arch }} = arm64 ] || { echo "the media tools are not confined: $gap"; exit 1; }
