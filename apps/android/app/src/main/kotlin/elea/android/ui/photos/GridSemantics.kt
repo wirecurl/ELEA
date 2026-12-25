@@ -33,6 +33,7 @@ import androidx.compose.ui.semantics.verticalScrollAxisRange
 import androidx.compose.ui.unit.Constraints
 import elea.android.R
 import elea.store.Month
+import elea.store.PlacedBy
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
@@ -65,7 +66,7 @@ internal fun GridNodes(
         for (index in headings) {
             val month = timeline.months.getOrNull(index) ?: continue
             key(month.month) {
-                HeadingNode(month, labels, selection, state) {
+                HeadingNode(month, timeline.placedBy, labels, selection, state) {
                     val stage = state.stage()
                     if (stage == null || index >= stage.from.months.size) {
                         Rect.Zero
@@ -150,6 +151,7 @@ private fun ZoomNode(state: GridState) {
 @Composable
 private fun HeadingNode(
     month: Month,
+    placedBy: PlacedBy,
     labels: Labels,
     selection: Selection,
     state: GridState,
@@ -163,7 +165,7 @@ private fun HeadingNode(
     Spacer(
         Modifier.placedAt(bounds).clearAndSetSemantics {
             heading()
-            contentDescription = "$name, ${labels.detail(month)}"
+            contentDescription = "${labels.month(month.month, placedBy)}, ${labels.detail(month)}"
             val timeline = state.timeline ?: return@clearAndSetSemantics
             val all = !selection.isEmpty && range.all { it < timeline.size && selection.contains(timeline, it) }
             customActions =

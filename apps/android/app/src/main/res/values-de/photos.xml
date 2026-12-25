@@ -21,6 +21,10 @@
     <string name="try_again">Erneut versuchen</string>
     <string name="timeline">Zeitleiste</string>
     <string name="timeline_scrubber">Zu einem Monat springen</string>
+    <string name="timeline_added">Hinzugefügt im %1$s</string>
+    <string name="timeline_edited">Bearbeitet im %1$s</string>
+    <string name="timeline_added_span">Hinzugefügt %1$s</string>
+    <string name="timeline_edited_span">Bearbeitet %1$s</string>
     <string name="timeline_zoom_in">Fotos größer zeigen</string>
     <string name="timeline_zoom_out">Fotos kleiner zeigen</string>
     <string name="timeline_select_month">Alles aus %1$s auswählen</string>

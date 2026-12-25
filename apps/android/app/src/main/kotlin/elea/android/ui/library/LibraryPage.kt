@@ -16,6 +16,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import elea.android.R
 import elea.android.ui.ArchiveRoute
+import elea.android.ui.CollectionsRoute
 import elea.android.ui.FavouritesRoute
 import elea.android.ui.GuestsRoute
 import elea.android.ui.LibraryRoute
@@ -42,12 +43,13 @@ import elea.core.SessionState
 import elea.store.Library
 import kotlinx.coroutines.flow.filter
 
-private enum class Collection(
+private enum class Shelf(
     val route: Route,
     @StringRes val label: Int,
     @DrawableRes val icon: Int,
 ) {
     Favourites(FavouritesRoute, R.string.favourites, R.drawable.lucide_heart),
+    Collections(CollectionsRoute, R.string.collections, R.drawable.lucide_gallery_vertical_end),
     People(PeopleRoute, R.string.people, R.drawable.lucide_user),
     Places(PlacesRoute, R.string.places, R.drawable.lucide_map_pin),
     Archive(ArchiveRoute, R.string.archive, R.drawable.lucide_archive),
@@ -79,7 +81,7 @@ fun LibraryPage(
             }
             item {
                 RowGroup {
-                    Collection.entries.forEach {
+                    Shelf.entries.forEach {
                         GroupRow(stringResource(it.label), icon = it.icon) { nav.open(it.route) }
                     }
                     guests?.takeIf { it.concerns }?.let { GuestsRow(it) { nav.open(GuestsRoute) } }

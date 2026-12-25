@@ -55,6 +55,7 @@ import elea.android.R
 import elea.android.ui.theme.EleaTheme
 import elea.android.ui.theme.Motion
 import elea.store.Month
+import elea.store.PlacedBy
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.drop
@@ -223,7 +224,7 @@ private fun Tick(
             state.jumpTo(at / track)
         }
     val month = state.month?.let { state.timeline?.months?.getOrNull(it) }
-    val title = month?.let { labels.month(it.month) }.orEmpty()
+    val title = month?.let { labels.month(it.month, state.timeline?.placedBy ?: PlacedBy.TAKEN) }.orEmpty()
     val colours = MaterialTheme.colorScheme
     if (dragging) {
         LaunchedEffect(state) {

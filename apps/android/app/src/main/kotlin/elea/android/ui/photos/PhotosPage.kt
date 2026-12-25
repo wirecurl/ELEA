@@ -733,7 +733,10 @@ private fun rememberMonthsInView(
         val shown = derivedStateOf { grid.monthsInView }
         return@remember {
             shown.value?.let { range ->
-                grid.timeline?.months?.let { labels.months(it[range.first].month, it[range.last].month) }
+                grid.timeline?.let { timeline ->
+                    val months = timeline.months
+                    labels.months(months[range.first].month, months[range.last].month, timeline.placedBy)
+                }
             }
         }
     }

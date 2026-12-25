@@ -46,6 +46,15 @@ data class PlaceRoute(
 ) : Route
 
 @Serializable
+data object CollectionsRoute : Route
+
+/** The photos of a collection, by its [key]. */
+@Serializable
+data class CollectionRoute(
+    val key: String,
+) : Route
+
+@Serializable
 data object PeopleRoute : Route
 
 /** A person, by their [id]. */

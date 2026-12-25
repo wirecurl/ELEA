@@ -52,6 +52,8 @@ import elea.android.ui.backup.BackupFoldersPage
 import elea.android.ui.backup.BackupPage
 import elea.android.ui.backup.BackupSetup
 import elea.android.ui.backup.LocalBackup
+import elea.android.ui.collections.CollectionsPage
+import elea.android.ui.collections.PhotoCollectionPage
 import elea.android.ui.components.GlassGround
 import elea.android.ui.components.LocalTabBarHeight
 import elea.android.ui.components.TabItem
@@ -276,6 +278,10 @@ private fun SignedInApp(
                 }
                 composable<PlacesRoute> { PlacesPage(library, shown, nav) }
                 composable<PlaceRoute> { PlacePage(library, shown, it.toRoute<PlaceRoute>(), nav::back) }
+                composable<CollectionsRoute> { CollectionsPage(library, shown, nav) }
+                composable<CollectionRoute> {
+                    PhotoCollectionPage(library, shown, it.toRoute<CollectionRoute>(), nav::back)
+                }
                 composable<PeopleRoute> { PeoplePage(library, shown, nav) }
                 composable<PersonRoute> { PersonPage(library, it.toRoute<PersonRoute>().id, nav::back) }
                 composable<PeopleReviewRoute> { ReviewPage(library, shown, nav) }

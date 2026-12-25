@@ -400,7 +400,10 @@ internal class GridPainter(
             val end = size.width - stage.viewport.right - HEADING_INSET.toPx()
             val room = (end - start - CIRCLE.toPx() - 8.dp.toPx()).toInt().coerceAtLeast(0)
             val below = text(labels.detail(month), detail, room)
-            val above = text(labels.month(month.month), title, room)
+            // Large letters leave no room for how the month came about, which the title of the page says as well.
+            val above =
+                text(labels.month(month.month, timeline.placedBy), title, room).takeUnless { it.isLineEllipsized(0) }
+                    ?: text(labels.month(month.month), title, room)
             drawText(below, topLeft = Offset(start, bottom - below.size.height), alpha = alpha)
             drawText(
                 above,

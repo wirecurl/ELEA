@@ -5,16 +5,28 @@ import android.graphics.Bitmap
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.retain.RetainObserver
 import androidx.compose.runtime.retain.retain
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import elea.android.R
+import elea.android.ui.components.EleaIcon
 import elea.store.Cover
 import elea.store.Library
 import kotlinx.coroutines.CoroutineScope
@@ -43,6 +55,45 @@ internal fun CoverImage(
     val shown = remember(image, blurred) { image?.asImageBitmap() ?: blurred }
     Box(modifier.background(MaterialTheme.colorScheme.surfaceContainerHighest)) {
         if (shown != null) Image(shown, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+    }
+}
+
+/** What stands for photos that are together: their [cover], or an icon without one, their [name] and what is [about] it. */
+@Composable
+internal fun CoverTile(
+    cover: Cover?,
+    images: ImageLoader<Bitmap>,
+    name: String,
+    modifier: Modifier = Modifier,
+    about: @Composable ColumnScope.() -> Unit,
+) {
+    Column(modifier) {
+        val square = Modifier.fillMaxWidth().aspectRatio(1f).clip(MaterialTheme.shapes.large)
+        if (cover == null) NoCover(square) else CoverImage(cover, images, square)
+        Text(
+            name,
+            Modifier.padding(start = 4.dp, top = 8.dp, end = 4.dp),
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            style = MaterialTheme.typography.titleMedium,
+        )
+        Column(Modifier.padding(start = 4.dp, end = 4.dp, bottom = 4.dp), content = about)
+    }
+}
+
+/** A line below the name of a [CoverTile]. */
+@Composable
+internal fun AboutCover(text: String) =
+    Text(
+        text,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        style = MaterialTheme.typography.bodyMedium,
+    )
+
+@Composable
+private fun NoCover(modifier: Modifier) {
+    Box(modifier.background(MaterialTheme.colorScheme.surfaceContainerHighest), Alignment.Center) {
+        EleaIcon(R.drawable.lucide_images, null, size = 32.dp, tint = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 

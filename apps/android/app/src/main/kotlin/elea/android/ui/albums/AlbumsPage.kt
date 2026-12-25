@@ -1,16 +1,12 @@
 package elea.android.ui.albums
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyGridState
@@ -37,7 +33,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import elea.android.R
@@ -45,14 +40,14 @@ import elea.android.ui.AlbumRoute
 import elea.android.ui.AlbumsRoute
 import elea.android.ui.Nav
 import elea.android.ui.NewSmartAlbumRoute
-import elea.android.ui.components.EleaIcon
 import elea.android.ui.components.FirstStep
 import elea.android.ui.components.IconAction
 import elea.android.ui.components.NameDialog
 import elea.android.ui.components.Page
 import elea.android.ui.components.pageScroll
+import elea.android.ui.photos.AboutCover
 import elea.android.ui.photos.Absence
-import elea.android.ui.photos.CoverImage
+import elea.android.ui.photos.CoverTile
 import elea.android.ui.photos.Empty
 import elea.android.ui.photos.Labels
 import elea.android.ui.photos.Messages
@@ -217,33 +212,19 @@ private fun AlbumTile(
     var asks by remember { mutableStateOf(false) }
     val open = { nav.open(AlbumRoute(album.id)) }
     Box(modifier) {
-        Column(
+        CoverTile(
+            album.cover,
+            albums.covers,
+            album.name,
             Modifier.clip(MaterialTheme.shapes.large).combinedClickable(
                 onLongClickLabel = stringResource(R.string.album_actions),
                 onLongClick = { asks = true },
                 onClick = open,
             ),
         ) {
-            val square = Modifier.fillMaxWidth().aspectRatio(1f).clip(MaterialTheme.shapes.large)
-            val cover = album.cover
-            if (cover == null) NoCover(square) else CoverImage(cover, albums.covers, square)
-            Text(
-                album.name,
-                Modifier.padding(start = 4.dp, top = 8.dp, end = 4.dp),
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                style = MaterialTheme.typography.titleMedium,
-            )
-            Column(Modifier.padding(start = 4.dp, end = 4.dp, bottom = 4.dp)) {
-                (listOf(labels.count(R.plurals.timeline_count, album.count)) + labels.about(album)).forEach {
-                    Text(
-                        it,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        style = MaterialTheme.typography.bodyMedium,
-                    )
-                }
-                if (album.lacksCriteria) CriteriaGone()
-            }
+            AboutCover(labels.count(R.plurals.timeline_count, album.count))
+            labels.about(album).forEach { AboutCover(it) }
+            if (album.lacksCriteria) CriteriaGone()
         }
         AlbumMenu(album, asks, onDismiss = { asks = false }, nav, open, onAsk)
     }
@@ -257,12 +238,4 @@ internal fun CriteriaGone() {
         color = MaterialTheme.colorScheme.error,
         style = MaterialTheme.typography.bodyMedium,
     )
-}
-
-/** What stands for an empty album. */
-@Composable
-private fun NoCover(modifier: Modifier) {
-    Box(modifier.background(MaterialTheme.colorScheme.surfaceContainerHighest), Alignment.Center) {
-        EleaIcon(R.drawable.lucide_images, null, size = 32.dp, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-    }
 }

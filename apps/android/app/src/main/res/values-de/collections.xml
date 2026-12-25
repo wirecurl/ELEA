@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="collections">Sammlungen</string>
+    <string name="collections_for_you">Für dich</string>
+    <string name="collections_media_types">Medienarten</string>
+    <string name="collections_empty_title">Noch keine Sammlungen</string>
+    <string name="collections_empty_text">Fotos und Videos finden sich hier von selbst zusammen: was du zuletzt hinzugefügt oder bearbeitet hast, und nach ihrer Art, etwa Selfies, Panoramen und Bildschirmfotos.</string>
+    <string name="collections_loading_title">Sammlungen werden zusammengestellt</string>
+    <string name="collections_loading_text">Dieses Gerät holt noch, was dazugehört. Die Fotos sind in der Zwischenzeit da.</string>
+    <string name="collections_untold_title">Der Server ist zu alt für Sammlungen</string>
+    <string name="collections_untold_text">Sie erscheinen hier von selbst, sobald er aktualisiert ist.</string>
+    <string name="collection_recently_added">Zuletzt hinzugefügt</string>
+    <string name="collection_recently_edited">Zuletzt bearbeitet</string>
+    <string name="collection_taken_by_me">Von mir aufgenommen</string>
+    <string name="collection_videos">Videos</string>
+    <string name="collection_live_photos">Live Photos</string>
+    <string name="collection_selfies">Selfies</string>
+    <string name="collection_panoramas">Panoramen</string>
+    <string name="collection_bursts">Serien</string>
+    <string name="collection_screenshots">Bildschirmfotos</string>
+    <string name="collection_raw">RAW</string>
+    <string name="collection_empty_title">Hier ist nichts</string>
+    <string name="collection_empty_text">Kein Foto oder Video in dieser Mediathek gehört gerade hierher.</string>
+</resources>

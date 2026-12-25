@@ -30,6 +30,7 @@ import elea.store.Moment
 import elea.store.Month
 import elea.store.Place
 import elea.store.PlaceNames
+import elea.store.PlacedBy
 import elea.store.Timeline
 import java.time.Instant
 import java.time.LocalDate
@@ -179,14 +180,31 @@ internal class Labels(
 
     fun month(month: YearMonth): String = months.format(month)
 
-    /** The months from one to the other, whichever is older, such as "Nov 2023 – Feb 2024" or "Mar – May 2024". */
+    /** The heading of a month, such as "Added in May 2024" where photos are [placedBy] when they arrived. */
+    fun month(
+        month: YearMonth,
+        placedBy: PlacedBy,
+    ): String =
+        when (placedBy) {
+            PlacedBy.TAKEN -> month(month)
+            PlacedBy.ADDED -> resources.getString(R.string.timeline_added, month(month))
+            PlacedBy.EDITED -> resources.getString(R.string.timeline_edited, month(month))
+        }
+
+    /** The months from one to the other, whichever is older, such as "Nov 2023 – Feb 2024" or "Added Mar – May 2024". */
     fun months(
         one: YearMonth,
         other: YearMonth,
+        placedBy: PlacedBy,
     ): String {
-        if (one == other) return month(one)
+        if (one == other) return month(one, placedBy)
         val (from, to) = listOf(one, other).sorted().map { it.atDay(1).atStartOfDay().toInstant(ZoneOffset.UTC) }
-        return spans.format(DateInterval(from.toEpochMilli(), to.toEpochMilli()))
+        val span = spans.format(DateInterval(from.toEpochMilli(), to.toEpochMilli()))
+        return when (placedBy) {
+            PlacedBy.TAKEN -> span
+            PlacedBy.ADDED -> resources.getString(R.string.timeline_added_span, span)
+            PlacedBy.EDITED -> resources.getString(R.string.timeline_edited_span, span)
+        }
     }
 
     /** The days from [first] to [last], such as "28 – 29 February 2024". */
