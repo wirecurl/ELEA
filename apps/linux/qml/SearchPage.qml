@@ -222,13 +222,9 @@ LibraryPage {
                             id: choice
                             required property var modelData
                             text: choice.modelData.label
-                            checkable: true
-                            checked: root.collection === choice.modelData.value
-                            onTriggered: {
-                                root.collection = choice.modelData.value
-                                // The click changed the check mark as well.
-                                checked = Qt.binding(() => root.collection === choice.modelData.value)
-                            }
+                            tickable: true
+                            ticked: root.collection === choice.modelData.value
+                            onTriggered: root.collection = choice.modelData.value
                         }
                     }
                 }

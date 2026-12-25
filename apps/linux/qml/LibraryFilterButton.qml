@@ -50,8 +50,8 @@ IconButton {
             AppMenuItem {
                 required property var modelData
                 text: modelData.label
-                checkable: true
-                checked: Library.libraryFilter === modelData.value
+                tickable: true
+                ticked: Library.libraryFilter === modelData.value
                 onTriggered: Library.libraryFilter = modelData.value
             }
         }

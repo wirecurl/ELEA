@@ -111,8 +111,8 @@ Frost {
                     AppMenuItem {
                         required property var modelData
                         text: modelData.label
-                        checkable: true
-                        checked: root.playsOriginal === modelData.value
+                        tickable: true
+                        ticked: root.playsOriginal === modelData.value
                         onTriggered: root.qualityChosen(modelData.value)
                     }
                 }

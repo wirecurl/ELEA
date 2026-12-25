@@ -131,19 +131,15 @@ ToolButton {
             hint: root.invitations > 0 ? qsTr("Invitation") : ""
             onTriggered: root.householdRequested()
         }
-        // A switch inside a menu takes no keyboard focus there, so the setting is a checkable row.
+        // A switch inside a menu takes no keyboard focus there, so the setting is a row that is ticked.
         AppMenuItem {
             id: trashNotices
             visible: Library.backend === Library.Backend.Elea
             text: qsTr("Trash notifications")
-            checkable: true
-            checked: Library.trashNotices
+            tickable: true
+            ticked: Library.trashNotices
             enabled: Library.noticeSettingsKnown && !Library.savingNotices && !Library.expired
-            onTriggered: {
-                Library.setTrashNotices(checked)
-                // Toggling replaced the binding; the row shows the setting as the server keeps it.
-                checked = Qt.binding(() => Library.trashNotices)
-            }
+            onTriggered: Library.setTrashNotices(!Library.trashNotices)
         }
         AppMenuSeparator {
             visible: Library.backend === Library.Backend.Elea

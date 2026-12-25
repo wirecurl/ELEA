@@ -3,13 +3,19 @@ import QtQuick.Controls.Basic
 import Elea
 
 // A row of an AppMenu, with an icon before its words where the others have one too, and the keys that do the same at its
-// right end, or a check mark when it is checkable. A hidden row takes no room.
+// right end, or a tick when it is on. A hidden row takes no room.
 MenuItem {
     id: root
 
     property string iconName
     property string hint
-    readonly property string trailing: checkable ? (checked ? "✓" : "") : hint
+    // A row that is on or off. Not `checkable`, which has a click tick it, whatever comes of that.
+    property bool tickable: false
+    property bool ticked: false
+    readonly property string trailing: tickable ? (ticked ? "✓" : "") : hint
+
+    Accessible.checkable: tickable
+    Accessible.checked: ticked
 
     implicitHeight: 38
     height: visible ? implicitHeight : 0
@@ -52,7 +58,7 @@ MenuItem {
             anchors.verticalCenter: parent.verticalCenter
             text: root.trailing
             font.pixelSize: 13
-            color: root.checkable ? Theme.accent : Theme.tertiaryText
+            color: root.tickable ? Theme.accent : Theme.tertiaryText
         }
 
         Label {
@@ -66,7 +72,7 @@ MenuItem {
         }
     }
 
-    // The check mark and the pointer show at the end instead.
+    // The tick and the pointer show at the end instead.
     indicator: null
     arrow: null
 

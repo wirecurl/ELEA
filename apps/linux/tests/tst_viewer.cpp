@@ -297,15 +297,15 @@ private slots:
             return item;
         };
         QCOMPARE(row(0)->property("text").toString(), u"Light version"_s);
-        QVERIFY(row(0)->property("checked").toBool());
+        QVERIFY(row(0)->property("ticked").toBool());
         QCOMPARE(row(1)->property("text").toString(), u"Original quality"_s);
-        QVERIFY(!row(1)->property("checked").toBool());
+        QVERIFY(!row(1)->property("ticked").toBool());
         QTRY_COMPARE(menu->property("opened").toBool(), true);
         click(row(1));
         QTRY_VERIFY(m_viewer->property("playsOriginal").toBool());
         QTRY_VERIFY(!controls->property("choosing").toBool());
-        QVERIFY(row(1)->property("checked").toBool());
-        QVERIFY(!row(0)->property("checked").toBool());
+        QVERIFY(row(1)->property("ticked").toBool());
+        QVERIFY(!row(0)->property("ticked").toBool());
     }
 
     void movesOnWithinTheStackFirst()

@@ -35,8 +35,8 @@ IconButton {
             AppMenuItem {
                 required property var modelData
                 text: modelData.label
-                checkable: true
-                checked: root.order === modelData.value
+                tickable: true
+                ticked: root.order === modelData.value
                 onTriggered: root.chosen(modelData.value)
             }
         }

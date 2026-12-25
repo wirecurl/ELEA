@@ -64,6 +64,61 @@ private slots:
         choose(3);
         QCOMPARE(root->property("chosen").toStringList().sliced(2), QStringList({u"first"_s, u"third"_s}));
     }
+
+    void ticksWhatIsChosenAndNotWhatIsClicked()
+    {
+        QQmlEngine engine;
+        QQuickWindow window;
+        window.resize(600, 400);
+        QQmlComponent component(&engine);
+        component.setData(R"(
+            import QtQuick
+            import Elea
+            Item {
+                id: root
+                property alias menu: menu
+                property string chosen: "one"
+                // As a server does that has yet to answer.
+                property bool refuses: false
+                property int clicks: 0
+                readonly property list<string> ticked: [one, two].filter(row => row.trailing !== "").map(row => row.text)
+                width: 600
+                height: 400
+                function choose(text: string) {
+                    ++clicks
+                    if (!refuses)
+                        chosen = text
+                }
+                AppMenu {
+                    id: menu
+                    AppMenuItem { id: one; text: "one"; tickable: true; ticked: root.chosen === text; onTriggered: root.choose(text) }
+                    AppMenuItem { id: two; text: "two"; tickable: true; ticked: root.chosen === text; onTriggered: root.choose(text) }
+                }
+            })",
+                          {});
+        const std::unique_ptr<QQuickItem> root(qobject_cast<QQuickItem *>(component.create()));
+        QVERIFY2(root, qPrintable(component.errorString()));
+        root->setParentItem(window.contentItem());
+        auto *menu = root->property("menu").value<QObject *>();
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+
+        const auto tickedAfter = [&](int downs) {
+            QMetaObject::invokeMethod(menu, "open");
+            [&] { QTRY_VERIFY(menu->property("opened").toBool()); }();
+            for (int press = 0; press < downs; ++press)
+                QTest::keyClick(&window, Qt::Key_Down);
+            QTest::keyClick(&window, Qt::Key_Return);
+            [&] { QTRY_VERIFY(!menu->property("visible").toBool()); }();
+            return root->property("ticked").toStringList();
+        };
+        QCOMPARE(tickedAfter(1), QStringList{u"one"_s});
+        QCOMPARE(tickedAfter(2), QStringList{u"two"_s});
+        QCOMPARE(tickedAfter(2), QStringList{u"two"_s});
+        root->setProperty("refuses", true);
+        QCOMPARE(tickedAfter(1), QStringList{u"two"_s});
+        QCOMPARE(root->property("clicks").toInt(), 4);
+    }
 };
 
 QTEST_MAIN(TestAppMenu)
