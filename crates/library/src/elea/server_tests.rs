@@ -29,7 +29,7 @@ use crate::{
 };
 
 pub(super) const DEVICE: &str = "test-host";
-const ASSET: &str = "0b6c9a3e-8f2d-4a71-9c55-1e2f3a4b5c6d";
+pub(super) const ASSET: &str = "0b6c9a3e-8f2d-4a71-9c55-1e2f3a4b5c6d";
 
 /// A device of `user` and a store of its own, for syncing without a library around them.
 fn mirror(server: &TestServer, user: &User) -> (Client, Store, tempfile::TempDir) {
@@ -872,7 +872,7 @@ pub(super) async fn holding_back(address: String, answer: ResponseTemplate) -> (
 }
 
 /// An Elea server of one user, whose library holds one asset.
-async fn one_user() -> MockServer {
+pub(super) async fn one_user() -> MockServer {
     let server = MockServer::start().await;
     let id = Uuid::now_v7();
     let answers = [
@@ -889,7 +889,7 @@ async fn one_user() -> MockServer {
                 "users": [], "libraries": [{ "id": id, "kind": "personal", "name": null, "members": [] }], "stacks": [],
                 "assets": [{
                     "id": ASSET, "libraryId": id, "contributorId": id, "kind": "image", "capture": null, "place": null,
-                    "width": 4, "height": 3, "durationMs": null, "livePhoto": false, "cameraPhoto": true,
+                    "width": 400, "height": 300, "durationMs": null, "livePhoto": false, "cameraPhoto": true,
                     "favourite": false, "archived": false, "caption": null, "trashedAt": null, "trashedBy": null,
                     "display": "processed", "primaryResourceId": id, "stackId": null, "thumbhash": null,
                     "createdAt": "2026-12-20T10:00:00Z", "resources": [],
@@ -2662,6 +2662,8 @@ fn a_photo_that_came_with_an_edit_has_its_untouched_file() {
     settle(&events);
     server.stop();
     assert_eq!(library.untouched(key).expect("kept").0, file);
+    assert!(library.text(key, "", true).expect("not asked for").is_empty(), "nobody read the untouched file");
+    assert_eq!(library.text(key, "", false).expect_err("offline").kind(), ErrorKind::Offline);
 }
 
 #[test]

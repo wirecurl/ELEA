@@ -101,6 +101,7 @@ fn shows_what_others_share_and_keeps_it_for_offline() {
     assert!(matches!(library.untouched(key), Err(Error::UnknownAsset)));
 
     server.stop();
+    assert!(library.text(key, "", false).expect("not asked for").is_empty(), "the server tells members of its library");
     assert_eq!(rows(&library, album), shared);
     library.image(key, ImageSize::Regular).expect("the thumbnail seen before");
     let cached = paths(&directory).cache.join("media");

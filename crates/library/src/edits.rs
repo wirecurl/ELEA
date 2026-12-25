@@ -334,7 +334,7 @@ impl Library {
         })
     }
 
-    fn photo_source(&self, key: i64) -> Result<PhotoSource> {
+    pub(crate) fn photo_source(&self, key: i64) -> Result<PhotoSource> {
         self.inner.store.photo_source(key)?.ok_or(Error::UnknownAsset)
     }
 

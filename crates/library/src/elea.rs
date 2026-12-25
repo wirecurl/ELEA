@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use elea_protocol::{
     Album, AlbumItemPage, AlbumLink, AlbumLinkCreate, AlbumLinkCreated, AlbumMemberUpdate, AlbumOrder, AlbumSharing,
-    AlbumSharingUpdate, AppSignInStart, AppSignInStarted, Asset, AssetMove, CameraSummary, CommandResult,
+    AlbumSharingUpdate, AppSignInStart, AppSignInStarted, Asset, AssetMove, AssetText, CameraSummary, CommandResult,
     ContributionRule, ContributionRules, DeviceCodeExchange, DeviceCreate, DeviceCreated, DevicePlatform, DeviceUse,
     ErrorBody, LeaveKeep, Library, LibraryMember, Me, NoticePage, NoticeSettings, NoticesSeen, PeopleList,
     PeopleSuggestions, Place, PlaceSummary, PresetCreate, SearchQuery, SearchResults, SharedLibraryInvitation,
@@ -33,6 +33,8 @@ pub(crate) mod sharing;
 pub(crate) mod sync;
 #[cfg(test)]
 pub(crate) mod testing;
+#[cfg(test)]
+mod text_tests;
 
 /// The codes of errors that come from the server's answer, as the API names them.
 pub(crate) mod code {
@@ -379,6 +381,19 @@ impl Client {
 
     pub async fn asset(&self, id: Uuid) -> Result<Asset> {
         json(self.send(self.request(Method::GET, &format!("assets/{id}"))).await?).await
+    }
+
+    /// The text in a photo with the words of the search text `find` marked, where it lies in the server's picture or in
+    /// the file, which are one without an edit.
+    pub async fn text(&self, id: Uuid, find: &str, of_file: bool) -> Result<AssetText> {
+        let mut request = self.request(Method::GET, &format!("assets/{id}/text"));
+        if !find.is_empty() {
+            request = request.query(&[("find", find)]);
+        }
+        if of_file {
+            request = request.query(&[("original", true)]);
+        }
+        json(self.send(request).await?).await
     }
 
     /// The thumbnail (512 pixels) or the preview (2048 pixels) of an asset, as JPEG; with `unedited` as its file is.

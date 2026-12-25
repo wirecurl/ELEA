@@ -1,0 +1,147 @@
+//! The text in photos against a server that answers as it is told.
+
+use serde_json::{Value, json};
+use wiremock::matchers::{path, query_param, query_param_is_missing};
+use wiremock::{Mock, MockServer, ResponseTemplate};
+
+use super::server_tests::{ASSET, DEVICE, one_user};
+use super::testing::{MemorySecrets, PASSWORD, open, paths, wait_for};
+use crate::{Error, Event, ImageSize, Library, Ratio, Scope, Setting, Strip, TextSheet};
+
+/// A library signed in at a server of one photo of 400 by 300 pixels, and the key of that.
+struct Home {
+    library: Library,
+    server: MockServer,
+    runtime: tokio::runtime::Runtime,
+    key: i64,
+    _directory: tempfile::TempDir,
+}
+
+impl Home {
+    fn new() -> Self {
+        let runtime = tokio::runtime::Runtime::new().expect("runtime");
+        let mut photo = Vec::new();
+        let image = image::RgbImage::from_pixel(400, 300, image::Rgb([80, 90, 100]));
+        image.write_to(&mut std::io::Cursor::new(&mut photo), image::ImageFormat::Jpeg).expect("a picture");
+        let server = runtime.block_on(async {
+            let server = one_user().await;
+            let picture = ResponseTemplate::new(200).set_body_raw(photo, "image/jpeg");
+            for size in ["preview", "thumbnail"] {
+                Mock::given(path(format!("/api/assets/{ASSET}/{size}")))
+                    .respond_with(picture.clone())
+                    .mount(&server)
+                    .await;
+            }
+            // What is queued stays queued.
+            Mock::given(path("/api/commands")).respond_with(ResponseTemplate::new(503)).mount(&server).await;
+            server
+        });
+        let directory = tempfile::tempdir().expect("temp dir");
+        let (library, events) = open(&paths(&directory), &MemorySecrets::default());
+        library.sign_in_elea(&server.uri(), "anna", PASSWORD, DEVICE).expect("sign in");
+        wait_for(&events, |event| *event == Event::RefreshFinished);
+        let key = library.timeline(&Scope::Library).expect("timeline")[0].key;
+        Self { library, server, runtime, key, _directory: directory }
+    }
+
+    /// Answers with one line in the server's picture and another in the file.
+    fn tell(&self, shown: &Value, in_file: &Value) {
+        let address = format!("/api/assets/{ASSET}/text");
+        let answer = |lines: &Value| ResponseTemplate::new(200).set_body_json(json!({ "lines": lines }));
+        self.runtime.block_on(async {
+            let shown =
+                Mock::given(path(address.clone())).and(query_param_is_missing("original")).respond_with(answer(shown));
+            shown.mount(&self.server).await;
+            let in_file = Mock::given(path(address)).and(query_param("original", "true")).respond_with(answer(in_file));
+            in_file.mount(&self.server).await;
+        });
+    }
+
+    /// The text shown and where its lines are, or those of the original.
+    fn text(&self, original: bool, aspect: f64) -> (String, Vec<Strip>) {
+        let mut sheet = TextSheet::new(self.library.text(self.key, "", original).expect("the text"));
+        sheet.lay_on(aspect);
+        (sheet.whole_text(), sheet.lines())
+    }
+}
+
+/// An upright line, each word as long as the others.
+fn line(text: &str, [left, top, right, bottom]: [f64; 4], goes_on: bool) -> Value {
+    let words: Vec<&str> = text.split(' ').collect();
+    let part = 1.0 / f64::from(u32::try_from(words.len()).expect("few"));
+    let words = (0..).zip(words).map(|(at, word)| {
+        let start = f64::from(at) * part;
+        json!({ "text": word, "start": start, "end": start + part, "found": false })
+    });
+    let corners = [(left, top), (right, top), (right, bottom), (left, bottom)].map(|(x, y)| json!({ "x": x, "y": y }));
+    json!({ "corners": corners, "words": words.collect::<Vec<_>>(), "goesOn": goes_on })
+}
+
+fn assert_middle(strip: &Strip, (x, y): (f64, f64), turn: f64) {
+    let is_near = (strip.x - x).abs() < 1e-3 && (strip.y - y).abs() < 1e-3 && (strip.turn - turn).abs() < 1e-3;
+    assert!(is_near, "{strip:?} is not around {x} {y}, turned by {turn}");
+}
+
+#[test]
+fn text_is_where_the_picture_shown_has_it() {
+    let home = Home::new();
+    home.tell(
+        &json!([line("shown", [0.1, 0.1, 0.5, 0.2], false)]),
+        &json!([
+            line("left right", [0.0, 0.1, 1.0, 0.2], false),
+            line("price", [0.6, 0.1, 0.8, 0.2], true),
+            line("away", [0.0, 0.8, 0.1, 0.9], false),
+            line("next", [0.4, 0.8, 0.6, 0.9], true),
+        ]),
+    );
+    let (text, lines) = home.text(false, 4.0 / 3.0);
+    assert_eq!(text, "shown");
+    assert_middle(&lines[0], (0.3, 0.15 * 0.75), 0.0);
+
+    // The server has to draw the turn yet, and tells of the file.
+    home.library.turn(&[home.key], 1).expect("turn");
+    let (text, lines) = home.text(false, 3.0 / 4.0);
+    assert_eq!(text, "shown");
+    assert_middle(&lines[0], (0.85, 0.3 / 0.75), 90.0);
+    assert_eq!(home.text(true, 4.0 / 3.0).0, "left right price\naway next", "the original lies as it did");
+
+    // The middle of the photo as a square with other colours, which only this library draws.
+    let mut editor = home.library.editor(home.key).expect("the editor");
+    editor.set_ratio(Ratio::Square);
+    editor.settle();
+    editor.set_amount(Setting::Tint, 20.0);
+    home.library.save_edit(home.key, &editor).expect("save");
+    assert_eq!(home.library.image(home.key, ImageSize::Full).expect("drawn").image.width, 300);
+    let (text, lines) = home.text(false, 1.0);
+    assert_eq!(text, "left right price\nnext", "the first of a row is cut away, the rest begins one");
+    assert_eq!(lines.len(), 3);
+    assert_middle(&lines[1], (0.85, (0.7 - 0.125) / 0.75), 90.0);
+}
+
+#[test]
+fn asks_for_the_words_of_a_search() {
+    let home = Home::new();
+    home.runtime.block_on(async {
+        let mut found = line("Hafer Milch", [0.0, 0.0, 1.0, 0.1], false);
+        found["words"][1]["found"] = json!(true);
+        Mock::given(path(format!("/api/assets/{ASSET}/text")))
+            .and(query_param("find", "milch & käse"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "lines": [found] })))
+            .mount(&home.server)
+            .await;
+    });
+    let sheet = TextSheet::new(home.library.text(home.key, "milch & käse", false).expect("the text"));
+    assert_eq!(sheet.found().len(), 1);
+    assert_middle(&sheet.found()[0], (0.75, 0.05), 0.0);
+}
+
+#[test]
+fn a_server_without_text_or_with_a_broken_answer_is_an_error() {
+    let home = Home::new();
+    home.library.text(home.key, "", false).expect_err("an older server does not know the address");
+    home.tell(&json!([{ "corners": "none" }]), &json!([]));
+    home.library.text(home.key, "", false).expect_err("no lines");
+    assert_eq!(home.text(true, 1.0), (String::new(), Vec::new()));
+    home.library.sign_out().expect("sign out");
+    assert!(matches!(home.library.text(home.key, "", false), Err(Error::SignedOut)));
+}
