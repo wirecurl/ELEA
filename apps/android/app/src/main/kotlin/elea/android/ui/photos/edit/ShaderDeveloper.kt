@@ -14,8 +14,9 @@ import androidx.core.graphics.createBitmap
 import androidx.core.graphics.withMatrix
 import elea.android.R
 import elea.engine.Colour
-import elea.engine.Detail
+import elea.engine.DetailMap
 import elea.engine.Development
+import elea.engine.Fineness
 import elea.engine.LookTable
 import elea.engine.Setting
 import elea.engine.Space
@@ -38,18 +39,28 @@ internal class ShaderDeveloper(
         }
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val map by lazy { photo.lightMap().use { it.texture().toBitmap() } }
+    private val detail = lazy { photo.detailMap().use(::DetailBitmaps) }
+
+    override fun prepareDetail() {
+        detail.value
+    }
 
     override fun develop(
         colour: Colour,
         table: LookTable?,
         isExact: Boolean,
     ): Shown? {
-        val detail = if (isExact) Detail.FINE else Detail.LIVE
-        val development = Development.of(colour.adjustments, photo.space, light = null, table, detail)
-        return development
-            ?.use {
-                it.texture().toBitmap()
-            }?.let { Developed(it, detail.size, if (colour.evensLight) map else null, colour) }
+        val fineness = if (isExact) Fineness.FINE else Fineness.LIVE
+        val development =
+            Development.of(colour.adjustments, photo.space, light = null, detail = null, table, fineness)
+                ?: return null
+        return Developed(
+            development.use { it.texture().toBitmap() },
+            fineness.size,
+            if (colour.evensLight) map else null,
+            if (colour.changesDetail) detail.value else null,
+            colour,
+        )
     }
 
     override fun close() = Unit
@@ -58,10 +69,13 @@ internal class ShaderDeveloper(
         private val table: Bitmap,
         private val size: Int,
         private val map: Bitmap?,
+        private val detail: DetailBitmaps?,
         colour: Colour,
     ) : Shown {
-        private val evenLight = (colour[Setting.EVEN_LIGHT] / 100).toFloat()
+        private val evenLight = colour.part(Setting.EVEN_LIGHT)
         private val exposure = colour[Setting.EXPOSURE].toFloat()
+        private val amounts =
+            listOf(Setting.TEXTURE, Setting.CLARITY, Setting.DEHAZE).map(colour::part).toFloatArray()
 
         override val width get() = photo.width
         override val height get() = photo.height
@@ -73,16 +87,41 @@ internal class ShaderDeveloper(
             // There is one shader for all of them, so each gives it its own numbers.
             shader.setInputBuffer("table", table.toShader(BitmapShader.FILTER_MODE_NEAREST))
             shader.setFloatUniform("tableSize", size.toFloat())
-            // It has to have some map, also when it does not look at it.
-            val map = map ?: table
-            shader.setInputBuffer("map", map.toShader(BitmapShader.FILTER_MODE_NEAREST))
-            shader.setFloatUniform("mapSize", map.width.toFloat(), map.height.toFloat())
+            // It has to have some maps, also when it does not look at them.
+            shader.setMap("map", map ?: table)
+            shader.setMap("areas", detail?.areas ?: table)
+            shader.setMap("fine", detail?.fine ?: table)
+            shader.setFloatUniform("haze", detail?.haze ?: FloatArray(HAZE))
+            shader.setFloatUniform("detail", amounts)
             shader.setFloatUniform("evenLight", evenLight)
             shader.setFloatUniform("exposure", exposure)
             paint.shader = shader
             canvas.withMatrix(matrix) { drawRect(0f, 0f, photo.width.toFloat(), photo.height.toFloat(), paint) }
         }
     }
+}
+
+/** Numbers there are of haze. */
+private const val HAZE = 4
+
+private class DetailBitmaps(
+    map: DetailMap,
+) {
+    val areas = map.areas().toBitmap()
+    val fine = map.fine().toBitmap()
+    val haze = map.haze()
+}
+
+private fun Colour.part(setting: Setting) = (this[setting] / 100).toFloat()
+
+/** Has the shader find the [map] of a photo between the middles of its cells. */
+@RequiresApi(Build.VERSION_CODES.TIRAMISU)
+private fun RuntimeShader.setMap(
+    name: String,
+    map: Bitmap,
+) {
+    setInputBuffer(name, map.toShader(BitmapShader.FILTER_MODE_LINEAR))
+    setFloatUniform("${name}Size", map.width.toFloat(), map.height.toFloat())
 }
 
 @RequiresApi(Build.VERSION_CODES.TIRAMISU)

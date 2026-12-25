@@ -118,6 +118,12 @@ impl Corners {
         }
     }
 
+    /// How much of each pixel the change takes, in 255 steps, for laying black or white over the picture.
+    #[must_use]
+    pub fn veil(&self) -> Vec<u8> {
+        (0..self.width * self.rows.len()).map(|index| (self.part(index) * 255.0 + 0.5) as u8).collect()
+    }
+
     fn part(&self, index: usize) -> f32 {
         let place = (self.columns[index % self.width] + self.rows[index / self.width]).min(1.0).sqrt() * STEPS as f32;
         let step = place as usize;

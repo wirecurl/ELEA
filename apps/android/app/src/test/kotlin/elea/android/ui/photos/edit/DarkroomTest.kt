@@ -42,7 +42,12 @@ class DarkroomTest {
 
     private class Fake : Developer {
         val made = mutableListOf<Drawn>()
+        var prepared = 0
         var isClosed = false
+
+        override fun prepareDetail() {
+            prepared += 1
+        }
 
         override fun develop(
             colour: Colour,
@@ -107,6 +112,19 @@ class DarkroomTest {
             advanceTimeBy(1000)
             assertFalse(room.isLacking)
             assertEquals(0, opened)
+        }
+
+    @Test
+    fun `what detail needs is there before the first change once it is expected`() =
+        runTest {
+            val room = darkroom()
+            assertEquals(0, developer.prepared)
+            room.expectDetail()
+            room.expectDetail()
+            runCurrent()
+            assertEquals(1, developer.prepared)
+            assertSame(plain, room.shown)
+            assertEquals(emptyList<Drawn>(), developer.made)
         }
 
     @Test
@@ -222,14 +240,20 @@ class DarkroomTest {
         }
 
     @Test
-    fun `the shader evens out light with the numbers of the server`() {
+    fun `the shader changes light by its place with the numbers of the server`() {
         val constant = Regex("""const (?:float )?([A-Z]+)(?:: f32)? = (-?[0-9.]+);""")
 
         fun constants(path: String) =
             constant.findAll(File(path).readText()).associate { it.groupValues[1] to it.groupValues[2].toFloat() }
-        val server = constants("../../../crates/color/src/even.rs") + constants("../../../crates/color/src/grid.rs")
+        val server =
+            listOf("even", "grid", "detail", "local")
+                .map { constants("../../../crates/color/src/$it.rs") }
+                .reduce { all, more ->
+                    assertEquals("a name for two numbers", emptySet<String>(), all.keys intersect more.keys)
+                    all + more
+                }
         val shader = constants("src/main/res/raw/develop.agsl")
-        assertEquals(8, shader.size)
+        assertEquals(20, shader.size)
         assertEquals(server.filterKeys { it in shader }, shader)
     }
 }

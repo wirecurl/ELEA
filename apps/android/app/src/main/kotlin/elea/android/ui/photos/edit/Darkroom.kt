@@ -14,11 +14,12 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.core.graphics.createBitmap
 import androidx.core.graphics.scale
 import elea.engine.Colour
-import elea.engine.Detail
 import elea.engine.Development
+import elea.engine.Fineness
 import elea.engine.LookTable
 import elea.engine.Rows
 import elea.engine.Setting
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
@@ -112,6 +113,12 @@ internal class Darkroom(
     /** The last colour that was asked for, and whether [shown] is exactly that. */
     private var newest: Colour? = null
     private var isExact = false
+    private val expectsDetail = CompletableDeferred<Unit>()
+
+    /** Has what is needed for a change of detail ready before the first one, which would wait for it. */
+    fun expectDetail() {
+        expectsDetail.complete(Unit)
+    }
 
     /** Follows [colours] until it is cancelled: roughly at once, and exactly once they stay. */
     suspend fun develop(colours: Flow<Colour>) =
@@ -119,6 +126,10 @@ internal class Darkroom(
             val developer = lazy(open)
             try {
                 coroutineScope {
+                    launch {
+                        expectsDetail.await()
+                        developer.value.prepareDetail()
+                    }
                     launch {
                         LastTable(find).use { table ->
                             colours.conflate().collect {
@@ -194,6 +205,8 @@ internal fun Bitmap.drawable(): Bitmap {
 
 /** Gives one photo different light and colour. */
 internal interface Developer : AutoCloseable {
+    fun prepareDetail()
+
     /** Null when it cannot draw [colour] with the [table] there is. Rough ones are asked for one after the other. */
     fun develop(
         colour: Colour,
@@ -204,11 +217,15 @@ internal interface Developer : AutoCloseable {
 
 internal val Colour.evensLight: Boolean get() = this[Setting.EVEN_LIGHT] > 0
 
+internal val Colour.changesDetail: Boolean
+    get() = listOf(Setting.TEXTURE, Setting.CLARITY, Setting.DEHAZE).any { this[it] != 0.0 }
+
 /** Has the processor do it, for phones whose Android does not let an app do so on the graphics chip. */
 internal class PixelDeveloper(
     private val photo: Bitmap,
 ) : Developer {
     private val light = lazy { photo.lightMap() }
+    private val detail = lazy { photo.detailMap() }
     private val small = photo.within(QUICK_PIXELS)
     private val source = ByteArray(small.byteCount).also { small.copyPixelsToBuffer(ByteBuffer.wrap(it)) }
     private val pixels = ByteArray(source.size)
@@ -218,20 +235,26 @@ internal class PixelDeveloper(
         List(3) { createBitmap(small.width, small.height, hasAlpha = false, colorSpace = small.colorSpace ?: SRGB) }
     private var turn = 0
 
+    override fun prepareDetail() {
+        detail.value
+    }
+
     override fun develop(
         colour: Colour,
         table: LookTable?,
         isExact: Boolean,
     ): Shown? {
-        val detail = if (isExact) Detail.FINE else Detail.QUICK
-        val map = if (colour.evensLight) light.value else null
-        return Development.of(colour.adjustments, photo.space, map, table, detail)?.use {
+        val fineness = if (isExact) Fineness.FINE else Fineness.QUICK
+        val even = if (colour.evensLight) light.value else null
+        val detail = if (colour.changesDetail) detail.value else null
+        return Development.of(colour.adjustments, photo.space, even, detail, table, fineness)?.use {
             Picture(if (isExact) whole(it) else quick(it))
         }
     }
 
     override fun close() {
         if (light.isInitialized()) light.value.close()
+        if (detail.isInitialized()) detail.value.close()
     }
 
     private fun quick(development: Development): Bitmap {

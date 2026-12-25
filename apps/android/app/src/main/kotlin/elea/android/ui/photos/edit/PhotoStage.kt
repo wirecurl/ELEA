@@ -4,6 +4,7 @@ import android.graphics.Matrix
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
@@ -23,25 +24,30 @@ internal fun PhotoStage(
     state: EditorState,
     darkroom: Darkroom,
     modifier: Modifier = Modifier,
-) = Canvas(
-    modifier
-        .clipToBounds()
-        .onSizeChanged {
-            state.room = Rect(Offset.Zero, Size(it.width.toFloat(), it.height.toFloat()))
-        }.pointerInput(state) {
-            detectTapGestures(
-                onPress = {
-                    state.compares = true
-                    tryAwaitRelease()
-                    state.compares = false
-                },
-            )
-        },
 ) {
-    if (state.room.isEmpty) return@Canvas
-    val photo = (if (state.compares) darkroom.plain else darkroom.shown) ?: return@Canvas
-    val crop = state.placement.rectOf(state.draft.crop)
-    clipRect(crop.left, crop.top, crop.right, crop.bottom) { drawEdit(state, photo) }
+    val vignette = remember { VignetteLayer() }
+    Canvas(
+        modifier
+            .clipToBounds()
+            .onSizeChanged {
+                state.room = Rect(Offset.Zero, Size(it.width.toFloat(), it.height.toFloat()))
+            }.pointerInput(state) {
+                detectTapGestures(
+                    onPress = {
+                        state.compares = true
+                        tryAwaitRelease()
+                        state.compares = false
+                    },
+                )
+            },
+    ) {
+        if (state.room.isEmpty) return@Canvas
+        val photo = (if (state.compares) darkroom.plain else darkroom.shown) ?: return@Canvas
+        val crop = state.placement.rectOf(state.draft.crop)
+        clipRect(crop.left, crop.top, crop.right, crop.bottom) {
+            drawEdit(state, photo, vignette.takeUnless { state.compares })
+        }
+    }
 }
 
 /** The photo as it is without the edit, all of it. */
@@ -53,11 +59,15 @@ internal fun DrawScope.drawOriginal(
     drawPhoto(photo, PhotoEdit.NONE, whole, Placement.of(whole.crop, state.room), Swing())
 }
 
-/** All of the photo, as the edit turns it. */
+/** All of the photo, as the edit turns it, and over its crop the [vignette] of the edit. */
 internal fun DrawScope.drawEdit(
     state: EditorState,
     photo: Shown,
-) = drawPhoto(photo, state.draft.edit, state.draft, state.placement, state.swing)
+    vignette: VignetteLayer?,
+) {
+    drawPhoto(photo, state.draft.edit, state.draft, state.placement, state.swing)
+    vignette?.run { drawVignette(state.colour, state.placement.rectOf(state.draft.crop), state.swing) }
+}
 
 private fun DrawScope.drawPhoto(
     photo: Shown,

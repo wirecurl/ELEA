@@ -67,7 +67,9 @@ internal class BitmapPainter(
             unlessUnreadable { decode(source, edit, side, isLit = light != null) }?.let { decoded ->
                 (if (light == null) decoded else lit(decoded, light))?.let { photo ->
                     val jpeg = ByteArrayOutputStream()
-                    paint(photo, edit, side).compress(Bitmap.CompressFormat.JPEG, QUALITY, jpeg)
+                    val picture = paint(photo, edit, side)
+                    if (light != null) picture.addVignette(light.adjustments)
+                    picture.compress(Bitmap.CompressFormat.JPEG, QUALITY, jpeg)
                     jpeg.toByteArray()
                 }
             }
@@ -92,7 +94,10 @@ internal class BitmapPainter(
             decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
         }
 
-    /** The whole photo, which even light goes by, in the light and colour of an edit; null when they cannot be drawn. */
+    /**
+     * The whole photo, which what depends on a place goes by, in the light and colour of an edit; null when they cannot
+     * be drawn. A vignette comes later.
+     */
     private fun lit(
         decoded: Bitmap,
         light: EditLight,
@@ -102,8 +107,14 @@ internal class BitmapPainter(
         val adjustments = light.adjustments
         val look = LookTable.neededBy(adjustments)?.let { sha256 -> light.table?.let { LookTable.of(sha256, it) } }
         return look.use { table ->
-            val map = if (Development.evensLight(adjustments)) photo.lightMap() else null
-            map.use { Development.of(adjustments, photo.space, it, table)?.use(photo::develop) }?.let { photo }
+            val map = if (Development.needsLight(adjustments)) photo.lightMap() else null
+            map.use { even ->
+                val detailMap = if (Development.needsDetail(adjustments)) photo.detailMap() else null
+                detailMap
+                    .use { detail ->
+                        Development.of(adjustments, photo.space, even, detail, table)?.use(photo::develop)
+                    }?.let { photo }
+            }
         }
     }
 

@@ -115,17 +115,17 @@ class LooksTest {
                 assertEquals(SHA, LookTable.neededBy(laid.adjustments))
                 assertEquals("Swap" to "Swap", laid.style?.let { it.name to it.look })
 
-                assertNull(Development.of(laid.adjustments, Space.SRGB, null))
+                assertNull(Development.of(laid.adjustments, Space.SRGB, null, null))
                 val pixel = byteArrayOf(-56, 0, 0, -1)
                 val development =
-                    checkNotNull(Development.of(laid.withExactStyle().adjustments, Space.SRGB, null, table))
+                    checkNotNull(Development.of(laid.withExactStyle().adjustments, Space.SRGB, null, null, table))
                 development.use { it.draw(pixel, Rows(0, 1, 1, 1)) }
                 val (red, _, blue) = pixel.map { it.toInt() and 0xff }
                 assertTrue("$red, $blue", red < 5 && abs(blue - 200) < 5)
             }
         }
         val other = """{"look": {"name": "Swap", "lut": "${"cd".repeat(32)}", "strength": 100.0}}"""
-        swap().use { assertNull("the table of another", Development.of(other, Space.SRGB, null, it)) }
+        swap().use { assertNull("the table of another", Development.of(other, Space.SRGB, null, null, it)) }
         assertNull(LookTable.neededBy("""{"look": {"name": "dusk", "strength": 100.0}}"""))
         assertNull(LookTable.of(SHA, "no table".toByteArray()))
     }

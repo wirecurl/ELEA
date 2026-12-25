@@ -27,7 +27,8 @@ class EngineTest {
         adjustments: String,
         space: Space = Space.SRGB,
         light: LightMap? = null,
-    ) = checkNotNull(Development.of(adjustments, space, light))
+        detail: DetailMap? = null,
+    ) = checkNotNull(Development.of(adjustments, space, light, detail))
 
     private fun developed(
         adjustments: String,
@@ -45,38 +46,84 @@ class EngineTest {
     }
 
     @Test
-    fun `a photo is the same whole and in parts, also with even light`() {
-        val (width, height) = 40 to 30
-        val large = ByteArray(width * height * 4) { if (it % 4 == 3) -1 else (it * 31 % 97 + it / 640).toByte() }
-        val row = width * 4
-        val settings = """{"evenLight": 80, "exposure": 0.5}"""
-        assertTrue(Development.evensLight(settings))
-        assertFalse(Development.evensLight("""{"exposure": 0.5}"""))
-        assertFalse(Development.evensLight("""{"evenLight": "much"}"""))
-        LightMap(width, height, Space.SRGB).use { light ->
-            // The array is longer than its last rows.
-            val part = ByteArray(8 * row)
-            val parts = (0 until height step 8).map { Rows(it, minOf(8, height - it), width, height) }
-            for (rows in parts) {
-                large.copyInto(part, 0, rows.first * row, (rows.first + rows.count) * row)
-                light.add(part, rows)
-            }
-            development(settings, light = light).use { development ->
-                val whole = large.copyOf().also { development.draw(it, Rows(0, height, width, height)) }
-                val joined =
-                    parts.flatMap { rows ->
-                        val from = rows.first * row
-                        val drawn = large.copyOfRange(from, from + rows.count * row)
-                        drawn.also { development.draw(it, rows) }.asList()
-                    }
-                assertArrayEquals(whole, joined.toByteArray())
-                development(settings).use {
-                    val uneven = large.copyOf()
-                    it.draw(uneven, Rows(0, height, width, height))
-                    assertFalse(whole.contentEquals(uneven))
-                }
-            }
+    fun `the maps that settings need are known`() {
+        for ((settings, light, detail) in listOf(
+            Triple("""{"exposure": 0.5, "vignette": {"amount": 10}}""", false, false),
+            Triple("""{"evenLight": 80}""", true, false),
+            Triple("""{"texture": -5}""", false, true),
+            Triple("""{"clarity": 5, "evenLight": 80}""", true, true),
+            Triple("""{"dehaze": 5}""", false, true),
+            Triple("""{"evenLight": "much", "clarity": 5}""", false, false),
+        )) {
+            assertEquals(settings, light, Development.needsLight(settings))
+            assertEquals(settings, detail, Development.needsDetail(settings))
         }
+    }
+
+    private val large = Rows(0, 30, width = 40, height = 30)
+    private val parts = (0 until 30 step 8).map { Rows(it, minOf(8, 30 - it), 40, 30) }
+
+    private fun pixelsOf(rows: Rows) =
+        ByteArray(rows.count * ROW) {
+            val at = rows.first * ROW + it
+            if (at % 4 == 3) -1 else (at * 31 % 97 + at / 640).toByte()
+        }
+
+    /** What [draw] makes of the whole photo, once it is seen to do the same with parts of it. */
+    private fun drawn(draw: (ByteArray, Rows) -> Unit): ByteArray {
+        val whole = pixelsOf(large).also { draw(it, large) }
+        val joined = parts.flatMap { rows -> pixelsOf(rows).also { draw(it, rows) }.asList() }
+        assertArrayEquals(whole, joined.toByteArray())
+        return whole
+    }
+
+    @Test
+    fun `a photo is the same whole and in parts, also with even light and detail`() {
+        val (light, detail) = LightMap(40, 30, Space.SRGB) to DetailMap(40, 30, Space.SRGB)
+        // The array is longer than its last rows.
+        val part = ByteArray(8 * ROW)
+        for (rows in parts) {
+            pixelsOf(rows).copyInto(part)
+            listOf(light, detail).forEach { it.add(part, rows) }
+        }
+        for (settings in listOf(
+            """{"evenLight": 80, "exposure": 0.5}""",
+            """{"clarity": 60, "texture": 50, "exposure": 0.5}""",
+            """{"dehaze": 70, "evenLight": 40}""",
+        )) {
+            val whole = development(settings, light = light, detail = detail).use { drawn(it::draw) }
+            val without = development(settings).use { drawn(it::draw) }
+            assertFalse(settings, whole.contentEquals(without))
+        }
+        // One that is not needed changes nothing.
+        val plain = """{"exposure": 0.5}"""
+        assertArrayEquals(
+            development(plain).use { drawn(it::draw) },
+            development(plain, light = light, detail = detail).use { drawn(it::draw) },
+        )
+        light.close()
+        detail.close()
+    }
+
+    @Test
+    fun `a vignette is drawn on a picture of its size, and is what is laid over it`() {
+        assertNull(Vignette.of("""{"clarity": 5, "vignette": {"midpoint": 5}}""", 40, 30))
+        assertNull(Vignette.of("much", 40, 30))
+        assertThrows(RuntimeException::class.java) { Vignette.of("{}", 40, 0) }
+        val vignette = checkNotNull(Vignette.of("""{"vignette": {"amount": -80}}""", 40, 30))
+        val (before, after) = pixelsOf(large) to drawn(vignette::draw)
+        val veil = vignette.veil().map { it.toInt() and 0xff }
+        assertEquals(40 * 30, veil.size)
+        assertEquals("the middle", 0, veil[15 * 40 + 20])
+        assertTrue("the corner", veil[0] > 100)
+        for ((index, part) in veil.withIndex()) {
+            val (old, new) = listOf(before, after).map { it[index * 4].toInt() and 0xff }
+            assertEquals(old * (255 - part) / 255f, new.toFloat(), 1f)
+            assertEquals(before[index * 4 + 3], after[index * 4 + 3])
+        }
+        assertThrows(RuntimeException::class.java) { vignette.draw(pixelsOf(large), Rows(0, 20, 60, 20)) }
+        vignette.close()
+        assertThrows(RuntimeException::class.java) { vignette.veil() }
     }
 
     /** The first three halves of each texel, which are small whole numbers and fractions here. */
@@ -87,10 +134,11 @@ class EngineTest {
 
     @Test
     fun `a table is a texture of whole rows, with the places along a side before the colours`() {
-        for (detail in Detail.entries) {
-            val texture = checkNotNull(Development.of("{}", Space.SRGB, null, detail = detail)).use { it.texture() }
+        for (fineness in Fineness.entries) {
+            val development = Development.of("{}", Space.SRGB, light = null, detail = null, fineness = fineness)
+            val texture = checkNotNull(development).use { it.texture() }
             val colours = texture.colours()
-            val size = detail.size
+            val size = fineness.size
             assertEquals(256, texture.width)
             assertEquals((257 + size * size * size + 255) / 256, texture.height)
             assertEquals(listOf(0f, 0f, 0f), colours[0])
@@ -103,7 +151,7 @@ class EngineTest {
                 size * size * (size - 1) to listOf(0f, 0f, 1f),
             )) {
                 table[index].zip(colour) { actual, expected ->
-                    assertEquals("$detail $index", expected, actual, 0.002f)
+                    assertEquals("$fineness $index", expected, actual, 0.002f)
                 }
             }
         }
@@ -125,6 +173,25 @@ class EngineTest {
     }
 
     @Test
+    fun `the detail of a photo is a map of its areas, a finer one and its haze`() {
+        val detail = DetailMap(1024, 512, Space.SRGB)
+        val row = ByteArray(1024 * 4) { if (it % 4 == 3) -1 else 100 }
+        repeat(512) { detail.add(row, Rows(it, 1, 1024, 512)) }
+        val (areas, fine) = detail.areas() to detail.fine()
+        assertEquals(512 to 256, areas.width to areas.height)
+        assertEquals(1024 to 512, fine.width to fine.height)
+        assertEquals("nothing differs from what is around it", 128, fine.bytes[0].toInt() and 0xff)
+        assertEquals(listOf<Byte>(0, -1), fine.bytes.slice(2..3))
+        val (red, green, blue, lost) = detail.haze().asList()
+        assertEquals("grey", red, blue, 0.001f)
+        assertEquals("grey", red, green, 0.001f)
+        assertTrue("$lost", lost >= 0)
+        assertThrows(RuntimeException::class.java) { detail.add(row, Rows(0, 1, 1024, 512)) }
+        detail.close()
+        assertThrows(RuntimeException::class.java) { detail.areas() }
+    }
+
+    @Test
     fun `the numbers of a picture mean what its space says`() {
         val warm = """{"temperature": 40}"""
         assertFalse(developed(warm).contentEquals(developed(warm, Space.DISPLAY_P3)))
@@ -140,7 +207,7 @@ class EngineTest {
             """{"exposure": 1, "look": {"name": "Film", "lut": "$table", "strength": 100}}""",
             """{"exposure": "bright"}""",
         )) {
-            assertNull(unknown, Development.of(unknown, Space.SRGB, light = null))
+            assertNull(unknown, Development.of(unknown, Space.SRGB, light = null, detail = null))
         }
     }
 
@@ -189,5 +256,10 @@ class EngineTest {
         val panic = assertThrows(RuntimeException::class.java) { Panics.panic() }
         assertTrue(panic.message.orEmpty(), panic.message.orEmpty().contains("on purpose"))
         assertArrayEquals(photo, developed("{}"))
+    }
+
+    private companion object {
+        /** Bytes of a row of the large photo. */
+        const val ROW = 40 * 4
     }
 }

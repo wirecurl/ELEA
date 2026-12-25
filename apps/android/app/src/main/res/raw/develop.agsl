@@ -1,15 +1,23 @@
-// Light and colour of a photo while they are changed: the table of `crates/color/src/lut.rs`, and before it the light
-// evened out by place as in `crates/color/src/even.rs`, whose numbers a test compares.
+// Light and colour of a photo while they are changed: the table of `crates/color/src/lut.rs`, and before it what depends
+// on the place, as in `crates/color/src/local.rs` and `even.rs`, whose numbers a test compares.
 
 uniform shader photo;
 uniform shader table;
 uniform shader map;
+uniform shader areas;
+uniform shader fine;
 uniform float2 photoSize;
 uniform float2 mapSize;
+uniform float2 areasSize;
+uniform float2 fineSize;
 uniform float tableSize;
 // 0 to 1
 uniform float evenLight;
 uniform float exposure;
+// Texture, clarity and dehazing, -1 to 1.
+uniform float3 detail;
+// The light in the haze, and how many stops the photo gets darker without it.
+uniform float4 haze;
 // Of the space the photo and the table are in.
 uniform float3 luminance;
 uniform float3x3 toSrgb;
@@ -24,6 +32,18 @@ const float DEEP = 4.2;
 const float FADE = 4.5;
 const float HIGH = 2.2;
 const float RELIEF = 0.2;
+const float CLARITY = 1.0;
+const float CLEAR = 1.4;
+const float TEXTURE = 1.6;
+const float SMOOTHED = 0.85;
+const float COARSE = 0.5;
+const float SPARED = 0.5;
+const float CLEARED = 0.8;
+const float DENSE = 0.85;
+const float EDGE = 0.15;
+const float TINTED = 0.6;
+const float REPAID = 0.6;
+const float HAZED = 0.3;
 
 vec3 texel(int index)
 {
@@ -54,30 +74,60 @@ vec3 encode(vec3 light)
     return mix(1.055 * pow(light, vec3(1.0 / 2.4)) - 0.055, light * 12.92, vec3(lessThanEqual(light, vec3(0.0031308))));
 }
 
-// How the light of the area around a pixel follows from its own.
-vec3 areaAt(vec2 at)
+// Light, or in the last channel how bright it is, without so much `more` haze than what is left.
+vec4 clear(vec4 light, vec4 air, float more)
 {
-    ivec2 cells = ivec2(mapSize);
-    vec2 place = at / photoSize * vec2(cells) - 0.5;
-    place = clamp(place, vec2(0.0), vec2(cells - 1));
-    ivec2 first = ivec2(place);
-    ivec2 second = ivec2(min(vec2(first + 1), vec2(cells - 1)));
-    vec2 part = place - vec2(first);
-    vec3 above = mix(map.eval(vec2(first) + 0.5).rgb, map.eval(vec2(ivec2(second.x, first.y)) + 0.5).rgb, part.x);
-    vec3 below = mix(map.eval(vec2(ivec2(first.x, second.y)) + 0.5).rgb, map.eval(vec2(second) + 0.5).rgb, part.x);
-    return mix(above, below, part.y);
+    vec4 below = max(air - light, vec4(0.0));
+    vec4 veil = more * below * below / (below + EDGE * air);
+    vec4 dense = veil / DENSE;
+    return light - veil * light / sqrt(sqrt(light * light * light * light + dense * dense * dense * dense + 1e-12));
 }
 
-vec3 evened(vec3 color, vec2 at)
+vec3 cleared(vec3 light, float area, vec4 cell)
 {
-    vec3 light = decode(color);
-    vec3 cell = areaAt(at);
-    float own = log2(dot(light, luminance) + BLACK) - MIDDLE;
+    if (detail.z <= 0.0)
+        return mix(light, haze.rgb, HAZED * -detail.z);
+    float part = CLEARED * detail.z * clamp(cell.z * area + cell.w, 0.0, 1.0);
+    float whole = dot(light, luminance);
+    vec4 without = clear(vec4(light, whole), vec4(haze.rgb, dot(haze.rgb, luminance)), part / (1.0 - part));
+    return mix(light * without.a / (whole + 1e-6), without.rgb, TINTED);
+}
+
+// How many stops a pixel gets by its detail.
+float detailed(float off, vec2 close)
+{
+    float clearer = detail.y * CLARITY * off / sqrt(1.0 + (off / CLEAR) * (off / CLEAR));
+    float finer = detail.x * (detail.x > 0.0 ? TEXTURE : SMOOTHED) * COARSE * (close.x * 255.0 - 128.0) / 127.0;
+    float spared = 1.0 - SPARED * close.y;
+    return clearer * (detail.y > 0.0 ? spared : 1.0) + finer * (detail.x > 0.0 ? spared : 1.0)
+        + REPAID * haze.a * max(detail.z, 0.0);
+}
+
+// How many stops a pixel gets by the light of the area around it, which follows from its own.
+float evened(float own, vec3 cell)
+{
     float area = cell.x * own + cell.y;
     float seen = area + exposure;
     float lift = LIFT * smoothstep(0.0, DEEP, -seen) * (1.0 - smoothstep(DEEP, DEEP + FADE, -seen));
     float shown = (lift + RELIEF * clamp(own - area, -1.5, 1.5)) * (1.0 - cell.z);
-    float gain = exp2(evenLight * (shown - HOLD * smoothstep(0.0, HIGH, seen)));
+    return evenLight * (shown - HOLD * smoothstep(0.0, HIGH, seen));
+}
+
+vec3 local(vec3 color, vec2 at)
+{
+    vec3 light = decode(color);
+    vec2 place = at / photoSize;
+    float own = log2(dot(light, luminance) + BLACK) - MIDDLE;
+    float more = 0.0;
+    if (detail != vec3(0.0)) {
+        vec4 cell = areas.eval(place * areasSize);
+        float area = cell.x * own + cell.y;
+        more += detailed(own - area, fine.eval(place * fineSize).rg);
+        light = cleared(light, area, cell);
+    }
+    if (evenLight > 0.0)
+        more += evened(own, map.eval(place * mapSize).rgb);
+    float gain = exp2(more);
     float most = min(max(light.r, max(light.g, light.b)) * exp2(exposure), 1.0);
     return encode(min(light * gain / (1.0 + most * (gain - 1.0)), 1.0));
 }
@@ -125,8 +175,8 @@ vec3 lookedUp(vec3 color)
 half4 main(float2 at)
 {
     vec3 color = photo.eval(at).rgb;
-    if (evenLight > 0.0)
-        color = evened(color, at);
+    if (evenLight > 0.0 || detail != vec3(0.0))
+        color = local(color, at);
     color = clamp(lookedUp(color), 0.0, 1.0);
     return half4(half3(fromLinearSrgb(toSrgb * decode(color))), 1.0);
 }

@@ -89,12 +89,17 @@ pub fn light_map(picture: &Image, space: Space) -> LightMap {
 #[must_use]
 pub fn detail_map(picture: &Image, space: Space) -> DetailMap {
     let mut survey = DetailSurvey::new((picture.width, picture.height), space);
-    survey.add_8(&colors(&picture.pixels));
+    survey_detail(&mut survey, &picture.pixels);
     survey.map()
 }
 
 /// Adds the next pixels of a photo, RGBA, to what is known of it.
 pub fn survey(survey: &mut Survey, pixels: &[u8]) {
+    survey.add_8(&colors(pixels));
+}
+
+/// As [`survey`], for what is known of its detail.
+pub fn survey_detail(survey: &mut DetailSurvey, pixels: &[u8]) {
     survey.add_8(&colors(pixels));
 }
 

@@ -500,6 +500,21 @@ fn a_vignette_changes_the_corners_and_not_the_middle() {
 }
 
 #[test]
+fn a_veil_over_a_picture_is_its_vignette() {
+    let full = (300, 200);
+    for amount in [-90.0, 60.0] {
+        let vignette = Vignette { amount, midpoint: 30.0, ..Vignette::default() };
+        let veil = Corners::new(&vignette, full).expect("an amount").veil();
+        assert_eq!(veil.len(), 300 * 200);
+        let goal = if amount < 0.0 { 0.0 } else { 255.0 };
+        for (part, drawn) in veil.into_iter().zip(cornered(vignette, full).as_chunks::<3>().0) {
+            let laid = 200.0 + (goal - 200.0) * f32::from(part) / 255.0;
+            assert!((laid - f32::from(drawn[0])).abs() <= 1.0, "{amount}: {part} makes {laid}, not {drawn:?}");
+        }
+    }
+}
+
+#[test]
 fn a_vignette_has_the_shape_it_is_given() {
     let full = (400, 200);
     let level = |vignette: Vignette, place: [usize; 2]| at(&cornered(vignette, full), full.0, place)[0];

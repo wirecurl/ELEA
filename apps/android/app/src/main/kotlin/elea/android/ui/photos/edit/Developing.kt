@@ -7,10 +7,13 @@ import android.graphics.ColorSpace
 import android.graphics.Paint
 import androidx.core.graphics.createBitmap
 import androidx.core.graphics.withClip
+import elea.engine.DetailMap
 import elea.engine.Development
 import elea.engine.LightMap
+import elea.engine.PhotoMap
 import elea.engine.Rows
 import elea.engine.Space
+import elea.engine.Vignette
 import java.nio.ByteBuffer
 import kotlin.math.min
 
@@ -45,15 +48,26 @@ private inline fun Bitmap.strips(work: (Bitmap, ByteArray, Rows) -> Unit) {
     strip.recycle()
 }
 
-/** What is where in this photo, which is in the memory of the app. */
-internal fun Bitmap.lightMap(): LightMap =
-    LightMap(width, height, space).also { map -> strips { _, pixels, rows -> map.add(pixels, rows) } }
+/** How bright it is where in this photo, which is in the memory of the app. */
+internal fun Bitmap.lightMap(): LightMap = LightMap(width, height, space).also(::tell)
+
+/** The detail of this photo, which is in the memory of the app. */
+internal fun Bitmap.detailMap(): DetailMap = DetailMap(width, height, space).also(::tell)
+
+private fun Bitmap.tell(map: PhotoMap) = strips { _, pixels, rows -> map.add(pixels, rows) }
 
 /** Gives this photo, which can be changed and is in the memory of the app, other light and colour. */
-internal fun Bitmap.develop(development: Development) {
+internal fun Bitmap.develop(development: Development) = redraw(development::draw)
+
+/** Gives this picture, which is what the crop has left of a photo and can be changed, the vignette in [adjustments]. */
+internal fun Bitmap.addVignette(adjustments: String) {
+    Vignette.of(adjustments, width, height)?.use { redraw(it::draw) }
+}
+
+private fun Bitmap.redraw(draw: (ByteArray, Rows) -> Unit) {
     val canvas = Canvas(this)
     strips { strip, pixels, rows ->
-        development.draw(pixels, rows)
+        draw(pixels, rows)
         strip.copyPixelsFromBuffer(ByteBuffer.wrap(pixels))
         canvas.withClip(0, rows.first, width, rows.first + rows.count) {
             drawBitmap(strip, 0f, rows.first.toFloat(), copying)

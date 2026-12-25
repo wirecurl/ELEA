@@ -83,6 +83,7 @@ internal fun CropStage(
     val haptics = LocalHapticFeedback.current
     var touched by remember { mutableStateOf(false) }
     val margin = with(LocalDensity.current) { Margin.toPx() }
+    val vignette = remember { VignetteLayer() }
     Box(
         modifier
             .clipToBounds()
@@ -97,7 +98,13 @@ internal fun CropStage(
     ) {
         Canvas(Modifier.fillMaxSize().describedCrop(state, labels)) {
             if (state.room.isEmpty) return@Canvas
-            if (state.compares) drawOriginal(state, darkroom.plain) else darkroom.shown?.let { drawEdit(state, it) }
+            if (state.compares) {
+                drawOriginal(state, darkroom.plain)
+            } else {
+                darkroom.shown?.let {
+                    drawEdit(state, it, vignette)
+                }
+            }
         }
         Overlay(state, touched)
         SIDES.forEach { (grip, label) -> SideForReaders(state, grip, label, labels) }
