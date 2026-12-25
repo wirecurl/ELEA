@@ -87,6 +87,7 @@ pub(super) async fn search(
         favourites: query.favourites,
         place: query.place,
         people: people.into_iter().collect(),
+        collection: None,
     };
     let vector = match embedded(&state, text).await? {
         Ok(vector) => {

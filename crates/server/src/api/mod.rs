@@ -26,6 +26,7 @@ mod albums;
 mod app_sign_in;
 mod assets;
 mod clip;
+mod collections;
 mod commands;
 mod contribution_rules;
 mod deleted_files;
@@ -239,6 +240,7 @@ fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(timeline::stack))
         .routes(routes!(memories::list))
         .routes(routes!(memories::assets))
+        .routes(routes!(collections::list))
         .routes(routes!(places::list))
         .routes(routes!(places::search))
         .merge(people::routes())

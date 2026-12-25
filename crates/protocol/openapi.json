@@ -5622,6 +5622,67 @@
         ]
       }
     },
+    "/api/collections": {
+      "get": {
+        "tags": [
+          "collections"
+        ],
+        "operationId": "list_collections",
+        "parameters": [
+          {
+            "name": "scope",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/TimelineScope"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The collections with something outside the archive in the scope, always in the same order",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/CollectionSummary"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_request`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "device": []
+          }
+        ]
+      }
+    },
     "/api/commands": {
       "post": {
         "tags": [
@@ -14241,6 +14302,15 @@
             }
           },
           {
+            "name": "collection",
+            "in": "query",
+            "description": "Only the assets of this collection.",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/Collection"
+            }
+          },
+          {
             "name": "order",
             "in": "query",
             "description": "`captured` when left out.",
@@ -14372,6 +14442,15 @@
             }
           },
           {
+            "name": "collection",
+            "in": "query",
+            "description": "Only the assets of this collection.",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/Collection"
+            }
+          },
+          {
             "name": "order",
             "in": "query",
             "description": "`captured` when left out.",
@@ -14479,6 +14558,15 @@
             "schema": {
               "type": "string",
               "format": "uuid"
+            }
+          },
+          {
+            "name": "collection",
+            "in": "query",
+            "description": "Only the assets of this collection.",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/Collection"
             }
           },
           {
@@ -14596,6 +14684,15 @@
             "schema": {
               "type": "string",
               "format": "uuid"
+            }
+          },
+          {
+            "name": "collection",
+            "in": "query",
+            "description": "Only the assets of this collection.",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/Collection"
             }
           }
         ],
@@ -17669,6 +17766,54 @@
             "type": "integer",
             "format": "int64",
             "description": "Moves when anything the user sees changes."
+          }
+        }
+      },
+      "Collection": {
+        "type": "string",
+        "description": "Photos and videos that belong together by what is known about them. Nobody fills or keeps a collection: it always\nholds what fits now, for each user what they see.",
+        "enum": [
+          "recentlyAdded",
+          "recentlyEdited",
+          "takenByMe",
+          "videos",
+          "livePhotos",
+          "selfies",
+          "panoramas",
+          "bursts",
+          "screenshots",
+          "raw"
+        ]
+      },
+      "CollectionSummary": {
+        "type": "object",
+        "description": "A collection that holds something.",
+        "required": [
+          "collection",
+          "assetCount",
+          "coverAssetId"
+        ],
+        "properties": {
+          "assetCount": {
+            "type": "integer",
+            "format": "int32",
+            "description": "A stack counts once.",
+            "minimum": 0
+          },
+          "collection": {
+            "$ref": "#/components/schemas/Collection"
+          },
+          "coverAssetId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The first the timeline of the collection shows."
+          },
+          "coverThumbhash": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The thumbhash of the cover, which is new whenever its thumbnail is."
           }
         }
       },
@@ -25632,7 +25777,7 @@
       },
       "TimelineOrder": {
         "type": "string",
-        "description": "What the timeline goes by.",
+        "description": "What the timeline goes by. What was added or edited last is always in that order.",
         "enum": [
           "captured",
           "added"

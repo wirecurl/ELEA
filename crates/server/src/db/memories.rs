@@ -68,7 +68,7 @@ fn earliest_year(conn: &Connection, libraries: Libraries) -> rusqlite::Result<Op
 }
 
 fn filter() -> Filter {
-    Filter::view(TimelineView::Library, None, None)
+    Filter::view(TimelineView::Library, None, None, None)
 }
 
 /// The statement [`taken`] runs, once for each year.

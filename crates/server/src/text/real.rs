@@ -153,7 +153,13 @@ async fn finds_words_in_two_hundred_thousand_photos() {
                 .store()
                 .read(move |conn| {
                     let libraries = Libraries::of(conn, user, elea_protocol::TimelineScope::All)?;
-                    let filter = Filter { archived: false, favourites: false, place: None, people: Vec::new() };
+                    let filter = Filter {
+                        archived: false,
+                        favourites: false,
+                        place: None,
+                        people: Vec::new(),
+                        collection: None,
+                    };
                     Ok::<_, Error>(db::timeline::saying(conn, libraries, &filter, Bounds::default(), expression, 1000)?)
                 })
                 .await

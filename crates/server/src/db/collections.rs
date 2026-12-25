@@ -1,0 +1,173 @@
+//! Collections: photos and videos listed by what they are, when they arrived and who took or edited them.
+//!
+//! Each is one condition on an asset, so the timeline, the search and smart albums mean the same by it.
+
+use base64ct::{Base64, Encoding};
+use elea_protocol::{Collection, CollectionSummary, TimelineOrder, TimelineScope, TimelineView};
+use jiff::Timestamp;
+use jiff::civil::Date;
+use jiff::tz::TimeZone;
+use rusqlite::{Connection, OptionalExtension, named_params};
+use uuid::Uuid;
+
+use super::counted::Counted;
+use super::edits;
+use super::timeline::{Filter, Libraries, Placing, placing, shown};
+use super::uuid;
+
+const DAY: i64 = 86_400;
+/// How far back what was added or edited last goes.
+const RECENT: i64 = 30 * DAY;
+
+/// Every collection in the order they are listed.
+const ALL: [Collection; 10] = [
+    Collection::RecentlyAdded,
+    Collection::RecentlyEdited,
+    Collection::TakenByMe,
+    Collection::Videos,
+    Collection::LivePhotos,
+    Collection::Selfies,
+    Collection::Panoramas,
+    Collection::Bursts,
+    Collection::Screenshots,
+    Collection::Raw,
+];
+
+/// A collection as `user` has it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Members {
+    collection: Collection,
+    user: Uuid,
+    /// From when on something counts as recent: midnight in UTC, so a list and its cover agree throughout the day.
+    since: i64,
+}
+
+/// The collections as `user` has them in a scope: counting them all takes longer than the timeline does.
+pub type Lists = Counted<(Uuid, TimelineScope), Vec<CollectionSummary>>;
+
+impl Members {
+    pub fn of(collection: Collection, user: Uuid) -> Self {
+        Self::on(collection, user, today())
+    }
+
+    pub(super) fn on(collection: Collection, user: Uuid, today: Date) -> Self {
+        let midnight = today.duration_since(Date::constant(1970, 1, 1)).as_secs();
+        Self { collection, user, since: midnight - RECENT }
+    }
+
+    /// The condition on asset `x`, which may come with a leading `+`. It needs no parameters: what is written into it is
+    /// an id and a time.
+    pub(super) fn takes_in(&self, x: &str) -> String {
+        let is = |kind: &str| format!("{x}.id IN (SELECT asset_id FROM asset_traits WHERE trait = '{kind}')");
+        match self.collection {
+            Collection::RecentlyAdded => format!("{x}.created_at >= {}", self.since),
+            Collection::RecentlyEdited => format!(
+                "{x}.id IN (SELECT h.asset_id FROM edit_history h JOIN edits e ON e.asset_id = h.asset_id \
+                   WHERE {} AND h.created_at >= {})",
+                own_edits(self.user),
+                self.since,
+            ),
+            Collection::TakenByMe => format!(
+                "{x}.contributor_id = '{}' AND {x}.camera_photo = 1 AND {x}.guest_name IS NULL AND NOT {}",
+                self.user,
+                is("taken_over"),
+            ),
+            Collection::Videos => format!("{x}.kind = 'video'"),
+            Collection::LivePhotos => {
+                format!("{} AND {x}.id NOT IN (SELECT asset_id FROM edits WHERE rendering_id IS NOT NULL)", is("live"))
+            }
+            Collection::Selfies => is("selfie"),
+            Collection::Panoramas => is("panorama"),
+            Collection::Bursts => format!("{x}.stack_id IN (SELECT id FROM stacks WHERE kind = 'burst')"),
+            Collection::Screenshots => is("screenshot"),
+            Collection::Raw => is("raw"),
+        }
+    }
+
+    /// What the timeline of the collection goes by, if not by what is asked for.
+    pub(super) fn order(&self) -> Option<Order> {
+        match self.collection {
+            Collection::RecentlyAdded => Some(Order::Added),
+            Collection::RecentlyEdited => Some(Order::Edited(format!("({})", last_own_edit("a.id", self.user)))),
+            _ => None,
+        }
+    }
+}
+
+/// The order of what was added or edited last.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) enum Order {
+    Added,
+    /// When the user last edited asset `a`.
+    Edited(String),
+}
+
+/// Which entries `h` of the history are edits by `user` that still count. Going back to the file or another edit, and
+/// taking over the edit of a duplicate is not editing.
+fn own_edits(user: Uuid) -> String {
+    format!("h.user_id = '{user}' AND NOT h.undone AND h.action NOT IN ('reset', 'undone', 'takenOver')")
+}
+
+/// Asks when `user` last edited the asset. Left to itself SQLite goes through everything the user edited for it.
+fn last_own_edit(asset: &str, user: Uuid) -> String {
+    format!(
+        "SELECT max(h.created_at) FROM edit_history h INDEXED BY edit_history_asset WHERE h.asset_id = {asset} AND {}",
+        own_edits(user)
+    )
+}
+
+/// The collections of the scope that hold something.
+pub fn list(
+    conn: &Connection,
+    user: Uuid,
+    scope: TimelineScope,
+    lists: &Lists,
+) -> rusqlite::Result<Vec<CollectionSummary>> {
+    let today = today();
+    lists.get(conn, today, (user, scope), || {
+        let libraries = Libraries::of(conn, user, scope)?;
+        let mut summaries = Vec::new();
+        for collection in ALL {
+            summaries.extend(summary(conn, libraries, Members::on(collection, user, today))?);
+        }
+        Ok(summaries)
+    })
+}
+
+fn today() -> Date {
+    Timestamp::now().to_zoned_datetime(TimeZone::UTC).date()
+}
+
+fn summary(conn: &Connection, libraries: Libraries, members: Members) -> rusqlite::Result<Option<CollectionSummary>> {
+    let collection = members.collection;
+    let filter = Filter::view(TimelineView::Library, None, None, Some(members));
+    conn.query_row(
+        &summary_sql(&filter),
+        named_params! {
+            ":personal": libraries.personal(),
+            ":shared": libraries.shared(),
+            ":place": filter.place,
+            ":people": filter.people()?,
+        },
+        |row| {
+            Ok(CollectionSummary {
+                collection,
+                asset_count: row.get(0)?,
+                cover_asset_id: uuid(row, 1)?,
+                cover_thumbhash: row.get::<_, Option<Vec<u8>>>(2)?.map(|bytes| Base64::encode_string(&bytes)),
+            })
+        },
+    )
+    .optional()
+}
+
+fn summary_sql(filter: &Filter) -> String {
+    let Placing { time: placed, index, .. } = placing(filter, TimelineOrder::Captured);
+    format!(
+        "SELECT s.count, s.cover, {thumbhash} FROM ( \
+           SELECT count(*) AS count, a.id AS cover, max({placed}) FROM assets a {index} WHERE {shown}) AS s \
+         JOIN assets a ON a.id = s.cover",
+        shown = shown(filter),
+        thumbhash = edits::shown!("thumbhash"),
+    )
+}

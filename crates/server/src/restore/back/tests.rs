@@ -196,6 +196,38 @@ async fn what_was_deleted_and_changed_comes_back_and_what_arrived_since_stays() 
 }
 
 #[tokio::test]
+async fn photos_are_in_the_collections_they_were_in() {
+    let app = TestApp::new();
+    let anna = app.sign_up("anna", true).await;
+    let mut camera = Camera::new();
+    let screenshot = |camera: &mut Camera| {
+        let file = camera.shoot();
+        fixtures::tag(&file, &["-UserComment=Screenshot"]);
+        file
+    };
+    let (gone, kept) = (screenshot(&mut camera), screenshot(&mut camera));
+    let gone = app.upload(&anna, "photo", &gone).await;
+    let kept = app.upload(&anna, "photo", &kept).await;
+    app.sql("INSERT INTO asset_traits_pending (asset_id) VALUES (?1)", [kept.to_string()]).await;
+    let before = snapshot(&app).await;
+    run(&app, &anna, json!({ "type": "trash", "assetIds": [gone] })).await;
+    run(&app, &anna, json!({ "type": "deletePermanently", "assetIds": [gone] })).await;
+    run_now(app.state(), Job::FindTraits).await.expect("find traits");
+    let since = app.upload(&anna, "photo", &screenshot(&mut camera)).await;
+
+    go_back(&app, &anna, &before).await;
+
+    for asset in [gone, kept, since] {
+        assert!(sees(&app, &anna, asset).await, "{asset}");
+    }
+    let collections = app.send(request(Method::GET, "/api/collections?scope=all").session(&anna).empty()).await.json();
+    let screenshots = collections.as_array().expect("a list").iter().find(|one| one["collection"] == "screenshots");
+    assert_eq!(screenshots.map(|one| &one["assetCount"]), Some(&json!(3)), "{collections}");
+    let pending = "SELECT count(*) FROM asset_traits_pending";
+    assert_eq!(app.query_i64(pending, []).await, 1, "looked at again, as the snapshot had not");
+}
+
+#[tokio::test]
 async fn going_back_can_be_undone() {
     let app = TestApp::new();
     let anna = app.sign_up("anna", true).await;

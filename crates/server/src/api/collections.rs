@@ -1,0 +1,350 @@
+use axum::extract::State;
+use elea_protocol::{CollectionSummary, ErrorBody, TimelineScope};
+use rusqlite::Connection;
+use serde::Deserialize;
+use utoipa::IntoParams;
+
+use crate::auth::Auth;
+use crate::db;
+use crate::error::Error;
+use crate::extract::Query;
+use crate::state::AppState;
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[into_params(parameter_in = Query)]
+pub(super) struct CollectionsQuery {
+    scope: TimelineScope,
+}
+
+#[utoipa::path(
+    get,
+    operation_id = "list_collections",
+    path = "/api/collections",
+    tag = "collections",
+    security(("session" = []), ("device" = [])),
+    params(CollectionsQuery),
+    responses(
+        (status = OK, description = "The collections with something outside the archive in the scope, always in the same order", body = [CollectionSummary]),
+        (status = BAD_REQUEST, description = "`invalid_request`", body = ErrorBody),
+        (status = UNAUTHORIZED, description = "`unauthenticated`", body = ErrorBody),
+    )
+)]
+pub(super) async fn list(
+    State(state): State<AppState>,
+    auth: Auth,
+    Query(query): Query<CollectionsQuery>,
+) -> Result<axum::Json<Vec<CollectionSummary>>, Error> {
+    let store = state.store().clone();
+    let list = move |conn: &Connection| {
+        Ok::<_, Error>(db::collections::list(conn, auth.user, query.scope, state.collections())?)
+    };
+    let collections = store.read(list).await?;
+    Ok(axum::Json(collections))
+}
+
+#[cfg(test)]
+mod tests {
+    use axum::http::{Method, StatusCode};
+    use serde_json::{Value, json};
+    use uuid::Uuid;
+
+    use crate::api::assets::tests::move_to;
+    use crate::api::commands::edit_tests::{applied, draw, photo, set as edited, turned};
+    use crate::api::commands::tests::command;
+    use crate::api::libraries::tests::{leave, shared_with};
+    use crate::api::timeline::tests::{DAY, MAY, add, add_resource, get, ids_in, set, stack};
+    use crate::db;
+    use crate::testing::{Session, TestApp, request};
+
+    const COLLECTIONS: [&str; 10] = [
+        "recentlyAdded",
+        "recentlyEdited",
+        "takenByMe",
+        "videos",
+        "livePhotos",
+        "selfies",
+        "panoramas",
+        "bursts",
+        "screenshots",
+        "raw",
+    ];
+
+    async fn is(app: &TestApp, asset: Uuid, kind: &str) {
+        app.sql("INSERT INTO asset_traits (trait, asset_id) VALUES (?1, ?2)", [kind.to_owned(), asset.to_string()])
+            .await;
+    }
+
+    /// The names of the collections with something in the scope, each with its count and cover.
+    async fn listed(app: &TestApp, session: &Session, scope: &str) -> Vec<(String, u64, Uuid)> {
+        let collections = get(app, session, &format!("/api/collections?scope={scope}")).await;
+        let read = |entry: &Value| {
+            Some((
+                entry["collection"].as_str()?.to_owned(),
+                entry["assetCount"].as_u64()?,
+                entry["coverAssetId"].as_str()?.parse().ok()?,
+            ))
+        };
+        collections.as_array().expect("a list").iter().map(|entry| read(entry).expect("a collection")).collect()
+    }
+
+    /// What the timeline of the collection shows, newest first.
+    async fn holds(app: &TestApp, session: &Session, scope: &str, collection: &str) -> Vec<Uuid> {
+        let query = format!("scope={scope}&collection={collection}");
+        let buckets = get(app, session, &format!("/api/timeline/buckets?{query}")).await;
+        let mut assets = Vec::new();
+        for bucket in buckets.as_array().expect("months") {
+            let month = bucket["month"].as_str().expect("a month");
+            let shown = ids_in(app, session, &format!("/api/timeline?{query}&month={month}")).await;
+            assert_eq!(bucket["count"], shown.len(), "{collection} in {month}");
+            for (index, asset) in shown.iter().enumerate() {
+                let position = get(app, session, &format!("/api/timeline/positions/{asset}?{query}")).await;
+                assert_eq!(position, json!({ "month": month, "index": index }), "{collection}");
+            }
+            assets.extend(shown);
+        }
+        assets
+    }
+
+    /// The list says of every collection what its timeline shows, and leaves out the empty ones.
+    async fn agrees(app: &TestApp, session: &Session, scope: &str) {
+        let mut expected = Vec::new();
+        for collection in COLLECTIONS {
+            let assets = holds(app, session, scope, collection).await;
+            if let Some(first) = assets.first() {
+                expected.push((collection.to_owned(), assets.len() as u64, *first));
+            }
+        }
+        assert_eq!(listed(app, session, scope).await, expected);
+    }
+
+    #[tokio::test]
+    async fn an_empty_library_has_no_collections() {
+        let app = TestApp::new();
+        let anna = app.sign_up("anna", false).await;
+
+        assert_eq!(get(&app, &anna, "/api/collections?scope=all").await, json!([]));
+        for collection in COLLECTIONS {
+            assert_eq!(holds(&app, &anna, "all", collection).await, Vec::<Uuid>::new());
+        }
+    }
+
+    #[tokio::test]
+    async fn each_holds_what_fits_and_nothing_else() {
+        let app = TestApp::new();
+        let anna = app.sign_up("anna", false).await;
+        let ben = app.sign_up("ben", false).await;
+        let mut photos = Vec::new();
+        for number in 0..9 {
+            photos.push(add(&app, &anna, "personal", number, Some(MAY - i64::from(number) * DAY)).await);
+        }
+        let [plain, video, live, selfie, panorama, screenshot, raw, burst, other] = photos[..] else { unreachable!() };
+        app.sql("UPDATE assets SET camera_photo = 0 WHERE id <> ?1", [plain.to_string()]).await;
+        set(&app, "UPDATE assets SET kind = 'video' WHERE id = ?1", video).await;
+        is(&app, live, "live").await;
+        for kind in ["selfie", "panorama"] {
+            is(&app, panorama, kind).await;
+        }
+        is(&app, selfie, "selfie").await;
+        is(&app, screenshot, "screenshot").await;
+        is(&app, raw, "raw").await;
+        stack(&app, &[burst, other], burst).await;
+        let bens = add(&app, &ben, "personal", 20, Some(MAY)).await;
+        is(&app, bens, "selfie").await;
+
+        let expected: [(&str, &[Uuid]); 10] = [
+            ("recentlyAdded", &[]),
+            ("recentlyEdited", &[]),
+            ("takenByMe", &[plain]),
+            ("videos", &[video]),
+            ("livePhotos", &[live]),
+            ("selfies", &[selfie, panorama]),
+            ("panoramas", &[panorama]),
+            ("bursts", &[burst]),
+            ("screenshots", &[screenshot]),
+            ("raw", &[raw]),
+        ];
+        for (collection, assets) in expected {
+            assert_eq!(holds(&app, &anna, "all", collection).await, assets, "{collection}");
+        }
+        agrees(&app, &anna, "all").await;
+        let archive = json!({ "type": "setArchived", "assetIds": [selfie, screenshot], "archived": true });
+        assert_eq!(command(&app, &anna, &archive).await.status, StatusCode::OK);
+        assert_eq!(holds(&app, &anna, "all", "selfies").await, [panorama]);
+        agrees(&app, &anna, "all").await;
+        assert_eq!(holds(&app, &ben, "all", "selfies").await, [bens]);
+        assert_eq!(listed(&app, &anna, "shared").await, [], "she has no shared library");
+    }
+
+    #[tokio::test]
+    async fn the_archive_and_the_trash_stay_out() {
+        let app = TestApp::new();
+        let anna = app.sign_up("anna", false).await;
+        let [shown, archived, trashed] = [1, 2, 3].map(|number| (number, Some(MAY + i64::from(number) * DAY)));
+        let shown = add(&app, &anna, "personal", shown.0, shown.1).await;
+        let archived = add(&app, &anna, "personal", archived.0, archived.1).await;
+        let trashed = add(&app, &anna, "personal", trashed.0, trashed.1).await;
+        for asset in [shown, archived, trashed] {
+            is(&app, asset, "screenshot").await;
+        }
+        set(&app, "UPDATE assets SET archived = 1 WHERE id = ?1", archived).await;
+        set(&app, "UPDATE assets SET trashed_at = 1, trashed_by = contributor_id WHERE id = ?1", trashed).await;
+
+        assert_eq!(holds(&app, &anna, "all", "screenshots").await, [shown]);
+        agrees(&app, &anna, "all").await;
+        let of_archive = "/api/timeline?scope=all&view=archive&collection=screenshots&month=2024-05";
+        assert_eq!(ids_in(&app, &anna, of_archive).await, [archived]);
+    }
+
+    #[tokio::test]
+    async fn a_stack_shows_as_what_fits_of_it_and_a_copy_only_once() {
+        let app = TestApp::new();
+        let anna = app.sign_up("anna", false).await;
+        let ben = app.sign_up("ben", false).await;
+        shared_with(&app, &anna, &[&ben]).await;
+        let key = add(&app, &anna, "personal", 1, Some(MAY)).await;
+        let selfie = add(&app, &anna, "personal", 2, Some(MAY + 1)).await;
+        let later = add(&app, &anna, "personal", 3, Some(MAY + 2)).await;
+        stack(&app, &[key, selfie, later], key).await;
+        let copy = add(&app, &anna, "personal", 4, Some(MAY + DAY)).await;
+        let shared = add(&app, &ben, "shared", 4, Some(MAY + DAY)).await;
+        for asset in [selfie, later, copy, shared] {
+            is(&app, asset, "selfie").await;
+        }
+
+        assert_eq!(holds(&app, &anna, "all", "selfies").await, [shared, selfie]);
+        assert_eq!(holds(&app, &anna, "personal", "selfies").await, [copy, selfie]);
+        assert_eq!(holds(&app, &anna, "shared", "selfies").await, [shared]);
+        assert_eq!(holds(&app, &anna, "all", "bursts").await, [key]);
+        assert_eq!(holds(&app, &anna, "all", "takenByMe").await, [copy, key], "hers, although Ben shares it, too");
+        assert_eq!(holds(&app, &ben, "all", "takenByMe").await, [shared]);
+        for session in [&anna, &ben] {
+            for scope in ["all", "personal", "shared"] {
+                agrees(&app, session, scope).await;
+            }
+        }
+        let uri = "/api/timeline?scope=all&month=2024-05&collection=selfies";
+        assert_eq!(get(&app, &anna, uri).await[1]["stack"]["size"], 2, "of the three");
+    }
+
+    #[tokio::test]
+    async fn taken_by_me_is_neither_from_a_guest_nor_taken_over() {
+        let app = TestApp::new();
+        let anna = app.sign_up("anna", false).await;
+        let ben = app.sign_up("ben", false).await;
+        shared_with(&app, &anna, &[&ben]).await;
+        let guests = add(&app, &ben, "personal", 1, Some(MAY)).await;
+        set(&app, "UPDATE assets SET guest_name = 'Cleo' WHERE id = ?1", guests).await;
+        add(&app, &anna, "shared", 2, Some(MAY + DAY)).await;
+        let own = add(&app, &ben, "shared", 3, Some(MAY + 2 * DAY)).await;
+        assert_eq!(holds(&app, &ben, "all", "takenByMe").await, [own]);
+
+        assert_eq!(leave(&app, &ben, "everything").await.status, StatusCode::NO_CONTENT);
+
+        assert_eq!(get(&app, &ben, "/api/timeline?scope=all&month=2024-05").await.as_array().map(Vec::len), Some(3));
+        let kept = get(&app, &ben, "/api/timeline?scope=all&month=2024-05&collection=takenByMe").await;
+        let captured: Vec<&str> =
+            kept.as_array().expect("a list").iter().filter_map(|asset| asset["capture"]["local"].as_str()).collect();
+        assert_eq!(captured, ["2024-05-17T12:00:00.000000000"], "the copy of his own");
+    }
+
+    #[tokio::test]
+    async fn recently_added_goes_by_arrival_and_thirty_days_back() {
+        let app = TestApp::new();
+        let anna = app.sign_up("anna", false).await;
+        let now = db::now();
+        let midnight = now - now.rem_euclid(DAY);
+        let mut assets = Vec::new();
+        for (number, arrived) in [(1, midnight - 30 * DAY - 1), (2, midnight - 30 * DAY), (3, now - DAY), (4, now)] {
+            // The later it arrived, the longer ago it was taken.
+            let asset = add(&app, &anna, "personal", number, Some(MAY - i64::from(number) * DAY)).await;
+            app.sql("UPDATE assets SET created_at = ?1 WHERE id = ?2", (arrived, asset.to_string())).await;
+            assets.push(asset);
+        }
+
+        assert_eq!(holds(&app, &anna, "all", "recentlyAdded").await, [assets[3], assets[2], assets[1]]);
+        agrees(&app, &anna, "all").await;
+    }
+
+    #[tokio::test]
+    async fn recently_edited_holds_what_each_edited_themselves_and_still_shows_an_edit() {
+        let app = TestApp::new();
+        let anna = app.sign_up("anna", false).await;
+        let ben = app.sign_up("ben", false).await;
+        shared_with(&app, &anna, &[&ben]).await;
+        let mut photos = Vec::new();
+        for seed in 1..=5 {
+            photos.push(photo(&app, &anna, seed).await);
+        }
+        for (ago, asset) in (0..).step_by(100).zip(&photos) {
+            app.sql("UPDATE assets SET created_at = created_at - ?1 WHERE id = ?2", (ago, asset.to_string())).await;
+        }
+        assert_eq!(move_to(&app, &anna, &photos, "shared").await.status, StatusCode::NO_CONTENT);
+        let [annas, bens, both, undone, reset] = photos[..] else { unreachable!() };
+        for asset in [annas, both, undone, reset] {
+            applied(&app, &anna, &edited(asset, &turned(1))).await;
+        }
+        for asset in [bens, both] {
+            applied(&app, &ben, &edited(asset, &turned(2))).await;
+        }
+        let edits = "UPDATE edit_history SET created_at = created_at - ?1 WHERE asset_id = ?2 AND user_id = ?3";
+        app.sql(edits, (60, both.to_string(), anna.id.clone())).await;
+        app.sql(edits, (120, both.to_string(), ben.id.clone())).await;
+        let again = applied(&app, &anna, &edited(undone, &turned(3))).await;
+        assert_eq!(holds(&app, &anna, "all", "recentlyEdited").await.len(), 4);
+
+        let back = json!({ "type": "undoPhotoEdit", "commandId": again });
+        assert_eq!(command(&app, &anna, &back).await.status, StatusCode::OK);
+        app.sql(edits, (31 * DAY, undone.to_string(), anna.id.clone())).await;
+        applied(&app, &anna, &json!({ "type": "resetPhotoEdit", "assetIds": [reset] })).await;
+
+        assert_eq!(holds(&app, &anna, "all", "recentlyEdited").await, [annas, both], "by when she edited them");
+        assert_eq!(holds(&app, &ben, "all", "recentlyEdited").await, [bens, both]);
+        agrees(&app, &anna, "all").await;
+        draw(&app, annas).await;
+        assert_eq!(holds(&app, &anna, "all", "recentlyEdited").await, [annas, both], "drawn or not");
+    }
+
+    #[tokio::test]
+    async fn what_tiles_say_of_live_photos_and_raws_is_what_the_collections_hold() {
+        let app = TestApp::new();
+        let anna = app.sign_up("anna", false).await;
+        let (_, token) = app.device("anna").await;
+        let live = app.live_photo(&token).await;
+        let still = photo(&app, &anna, 1).await;
+        assert_eq!(holds(&app, &anna, "all", "livePhotos").await, [live]);
+
+        applied(&app, &anna, &edited(live, &turned(1))).await;
+        draw(&app, live).await;
+        assert_eq!(holds(&app, &anna, "all", "livePhotos").await, Vec::<Uuid>::new(), "an edited photo stands still");
+
+        assert_eq!(holds(&app, &anna, "all", "raw").await, Vec::<Uuid>::new());
+        add_resource(&app, still, Uuid::now_v7(), &format!("{:064x}", 77), "alternate_photo", true).await;
+        app.store()
+            .write(move |tx| Ok::<_, crate::error::Error>(db::assets::refresh(tx, still).map(drop)?))
+            .await
+            .expect("refreshed");
+        assert_eq!(holds(&app, &anna, "all", "raw").await, [still]);
+    }
+
+    #[tokio::test]
+    async fn refuses_unknown_collections_and_strangers() {
+        let app = TestApp::new();
+        let anna = app.sign_up("anna", false).await;
+
+        for uri in [
+            "/api/collections",
+            "/api/collections?scope=all&view=archive",
+            "/api/timeline/buckets?scope=all&collection=pets",
+        ] {
+            let refused = app.send(request(Method::GET, uri).session(&anna).empty()).await;
+            assert_eq!(
+                (refused.status, refused.error()),
+                (StatusCode::BAD_REQUEST, "invalid_request".to_owned()),
+                "{uri}"
+            );
+        }
+        let stranger = app.send(request(Method::GET, "/api/collections?scope=all").empty()).await;
+        assert_eq!(stranger.status, StatusCode::UNAUTHORIZED);
+    }
+}

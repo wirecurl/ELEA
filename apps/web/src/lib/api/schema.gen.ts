@@ -948,6 +948,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/collections": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["list_collections"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/commands": {
         parameters: {
             query?: never;
@@ -3379,6 +3395,28 @@ export interface components {
              * @description Moves when anything the user sees changes.
              */
             seq: number;
+        };
+        /**
+         * @description Photos and videos that belong together by what is known about them. Nobody fills or keeps a collection: it always
+         *     holds what fits now, for each user what they see.
+         * @enum {string}
+         */
+        Collection: "recentlyAdded" | "recentlyEdited" | "takenByMe" | "videos" | "livePhotos" | "selfies" | "panoramas" | "bursts" | "screenshots" | "raw";
+        /** @description A collection that holds something. */
+        CollectionSummary: {
+            /**
+             * Format: int32
+             * @description A stack counts once.
+             */
+            assetCount: number;
+            collection: components["schemas"]["Collection"];
+            /**
+             * Format: uuid
+             * @description The first the timeline of the collection shows.
+             */
+            coverAssetId: string;
+            /** @description The thumbhash of the cover, which is new whenever its thumbnail is. */
+            coverThumbhash?: string | null;
         };
         ColorRange: {
             /**
@@ -6284,7 +6322,7 @@ export interface components {
             places: string[];
         };
         /**
-         * @description What the timeline goes by.
+         * @description What the timeline goes by. What was added or edited last is always in that order.
          * @enum {string}
          */
         TimelineOrder: "captured" | "added";
@@ -6587,6 +6625,8 @@ export type CaptureSource = components['schemas']['CaptureSource'];
 export type CaptureTimeChange = components['schemas']['CaptureTimeChange'];
 export type CaptureTimeShift = components['schemas']['CaptureTimeShift'];
 export type ChangeEvent = components['schemas']['ChangeEvent'];
+export type Collection = components['schemas']['Collection'];
+export type CollectionSummary = components['schemas']['CollectionSummary'];
 export type ColorRange = components['schemas']['ColorRange'];
 export type ColorRanges = components['schemas']['ColorRanges'];
 export type Command = components['schemas']['Command'];
@@ -11112,6 +11152,46 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CameraSummary"][];
+                };
+            };
+            /** @description `invalid_request` */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `unauthenticated` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    list_collections: {
+        parameters: {
+            query: {
+                scope: components["schemas"]["TimelineScope"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The collections with something outside the archive in the scope, always in the same order */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CollectionSummary"][];
                 };
             };
             /** @description `invalid_request` */
@@ -17465,6 +17545,8 @@ export interface operations {
                 place?: number;
                 /** @description Only the assets that show the person with this id. */
                 person?: string;
+                /** @description Only the assets of this collection. */
+                collection?: components["schemas"]["Collection"];
                 /** @description `captured` when left out. */
                 order?: components["schemas"]["TimelineOrder"];
                 /** @description `YYYY-MM`. */
@@ -17519,6 +17601,8 @@ export interface operations {
                 place?: number;
                 /** @description Only the assets that show the person with this id. */
                 person?: string;
+                /** @description Only the assets of this collection. */
+                collection?: components["schemas"]["Collection"];
                 /** @description `captured` when left out. */
                 order?: components["schemas"]["TimelineOrder"];
             };
@@ -17567,6 +17651,8 @@ export interface operations {
                 place?: number;
                 /** @description Only the assets that show the person with this id. */
                 person?: string;
+                /** @description Only the assets of this collection. */
+                collection?: components["schemas"]["Collection"];
                 /** @description `captured` when left out. */
                 order?: components["schemas"]["TimelineOrder"];
             };
@@ -17627,6 +17713,8 @@ export interface operations {
                 place?: number;
                 /** @description Only the assets that show the person with this id. */
                 person?: string;
+                /** @description Only the assets of this collection. */
+                collection?: components["schemas"]["Collection"];
             };
             header?: never;
             path: {

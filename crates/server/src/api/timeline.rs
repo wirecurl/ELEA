@@ -2,7 +2,8 @@ use std::num::NonZeroU32;
 
 use axum::extract::State;
 use elea_protocol::{
-    ErrorBody, StackAssets, TimelineAsset, TimelineBucket, TimelineOrder, TimelinePosition, TimelineScope, TimelineView,
+    Collection, ErrorBody, StackAssets, TimelineAsset, TimelineBucket, TimelineOrder, TimelinePosition, TimelineScope,
+    TimelineView,
 };
 use serde::Deserialize;
 use time::Month;
@@ -11,6 +12,7 @@ use uuid::Uuid;
 
 use crate::auth::Auth;
 use crate::db;
+use crate::db::collections::Members;
 use crate::db::timeline::{Filter, Libraries, Part};
 use crate::error::Error;
 use crate::extract::{Path, Query};
@@ -31,6 +33,9 @@ pub(super) struct BucketsQuery {
     /// Only the assets that show the person with this id.
     #[serde(default)]
     person: Option<Uuid>,
+    /// Only the assets of this collection.
+    #[serde(default)]
+    collection: Option<Collection>,
     /// `captured` when left out.
     #[serde(default)]
     #[param(required = false)]
@@ -52,6 +57,9 @@ pub(super) struct StackQuery {
     /// Only the assets that show the person with this id.
     #[serde(default)]
     person: Option<Uuid>,
+    /// Only the assets of this collection.
+    #[serde(default)]
+    collection: Option<Collection>,
 }
 
 #[derive(Debug, Deserialize, IntoParams)]
@@ -69,6 +77,9 @@ pub(super) struct MonthQuery {
     /// Only the assets that show the person with this id.
     #[serde(default)]
     person: Option<Uuid>,
+    /// Only the assets of this collection.
+    #[serde(default)]
+    collection: Option<Collection>,
     /// `captured` when left out.
     #[serde(default)]
     #[param(required = false)]
@@ -106,7 +117,8 @@ pub(super) async fn buckets(
         .store()
         .read(move |conn| {
             let libraries = Libraries::of(conn, auth.user, query.scope)?;
-            let filter = Filter::view(query.view, query.place, query.person);
+            let collection = query.collection.map(|collection| Members::of(collection, auth.user));
+            let filter = Filter::view(query.view, query.place, query.person, collection);
             Ok::<_, Error>(db::timeline::buckets(conn, libraries, &filter, query.order)?)
         })
         .await?;
@@ -137,7 +149,8 @@ pub(super) async fn month(
         .store()
         .read(move |conn| {
             let libraries = Libraries::of(conn, auth.user, query.scope)?;
-            let filter = Filter::view(query.view, query.place, query.person);
+            let collection = query.collection.map(|collection| Members::of(collection, auth.user));
+            let filter = Filter::view(query.view, query.place, query.person, collection);
             Ok::<_, Error>(db::timeline::month(conn, libraries, &filter, query.order, month, part)?)
         })
         .await?;
@@ -168,7 +181,8 @@ pub(super) async fn position(
         .store()
         .read(move |conn| {
             let libraries = Libraries::of(conn, auth.user, query.scope)?;
-            let filter = Filter::view(query.view, query.place, query.person);
+            let collection = query.collection.map(|collection| Members::of(collection, auth.user));
+            let filter = Filter::view(query.view, query.place, query.person, collection);
             Ok::<_, Error>(db::timeline::position(conn, libraries, &filter, query.order, id)?)
         })
         .await?;
@@ -199,7 +213,8 @@ pub(super) async fn stack(
         .store()
         .read(move |conn| {
             let libraries = Libraries::of(conn, auth.user, query.scope)?;
-            let filter = Filter::view(query.view, query.place, query.person);
+            let collection = query.collection.map(|collection| Members::of(collection, auth.user));
+            let filter = Filter::view(query.view, query.place, query.person, collection);
             Ok::<_, Error>(db::timeline::stack(conn, libraries, &filter, id)?)
         })
         .await?;
@@ -250,7 +265,7 @@ pub(super) mod tests {
         asset
     }
 
-    async fn add_resource(app: &TestApp, asset: Uuid, resource: Uuid, sha: &str, role: &str, raw: bool) {
+    pub(crate) async fn add_resource(app: &TestApp, asset: Uuid, resource: Uuid, sha: &str, role: &str, raw: bool) {
         app.sql(
             "INSERT INTO blobs (sha256, size, created_at) VALUES (?1, 3, 0) ON CONFLICT DO NOTHING",
             [sha.to_owned()],

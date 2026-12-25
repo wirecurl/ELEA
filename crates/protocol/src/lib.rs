@@ -1365,6 +1365,43 @@ pub struct PlaceSummary {
     pub cover_thumbhash: Option<String>,
 }
 
+/// Photos and videos that belong together by what is known about them. Nobody fills or keeps a collection: it always
+/// holds what fits now, for each user what they see.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub enum Collection {
+    /// What arrived in the last 30 days, by when it did.
+    RecentlyAdded,
+    /// The photos with an edit that the user themselves edited in the last 30 days, by when they last did.
+    RecentlyEdited,
+    /// What the user contributed and took with a camera: neither what a guest sent nor what they took over from another
+    /// member when leaving the shared library.
+    TakenByMe,
+    Videos,
+    LivePhotos,
+    Selfies,
+    /// Photos put together from several, photo spheres among them.
+    Panoramas,
+    /// Photos taken in a burst, which show as stacks.
+    Bursts,
+    Screenshots,
+    /// Photos with a camera RAW file.
+    Raw,
+}
+
+/// A collection that holds something.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct CollectionSummary {
+    pub collection: Collection,
+    /// A stack counts once.
+    pub asset_count: u32,
+    /// The first the timeline of the collection shows.
+    pub cover_asset_id: Uuid,
+    /// The thumbhash of the cover, which is new whenever its thumbnail is.
+    pub cover_thumbhash: Option<String>,
+}
+
 /// An asset with its files.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
@@ -2050,7 +2087,7 @@ impl fmt::Debug for ImmichSourceUpdate {
 }
 
 /// Which of the user's libraries a timeline shows.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "lowercase")]
 pub enum TimelineScope {
     /// Both libraries; a personal asset whose primary file the shared library shows as well is left out.
@@ -2072,7 +2109,7 @@ pub enum TimelineView {
     Archive,
 }
 
-/// What the timeline goes by.
+/// What the timeline goes by. What was added or edited last is always in that order.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "lowercase")]
 pub enum TimelineOrder {

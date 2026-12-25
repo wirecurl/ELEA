@@ -1,9 +1,10 @@
 //! The timeline: the assets a user sees, by month of their local capture date or of when they were added.
 //!
-//! It leaves out what is in the trash or still missing its primary resource, and shows the library outside the
-//! archive, its favourites outside the archive, or the archive, of all places or one, and of everyone or some people. A stack shows as its key asset,
-//! or as its earliest asset the timeline would show when the key is left out. In the view of both libraries a
-//! personal asset is left out when its primary file is in an asset the shared library shows.
+//! It leaves out what is in the trash or still missing its primary resource, and shows the library outside the archive,
+//! its favourites outside the archive, or the archive, of all places or one, of everyone or some people, and all of it
+//! or a collection. A stack shows as its key asset, or as its earliest asset the timeline would show when the key is
+//! left out. In the view of both libraries a personal asset is left out when its primary file is in an asset the shared
+//! library shows.
 
 use std::collections::hash_map::Entry;
 use std::collections::{HashMap, HashSet};
@@ -18,6 +19,7 @@ use rusqlite::{Connection, OptionalExtension, Row, named_params};
 use time::{Date, Month, OffsetDateTime, PrimitiveDateTime};
 use uuid::Uuid;
 
+use super::collections::{Members, Order};
 use super::{edits, unsigned, uuid};
 
 /// The libraries a timeline draws from; `None` where the scope leaves one out or the user has none.
@@ -69,16 +71,18 @@ pub struct Filter {
     pub place: Option<u32>,
     /// Only the assets that show every one of these people.
     pub people: Vec<Uuid>,
+    /// Only the assets of this collection.
+    pub collection: Option<Members>,
 }
 
 impl Filter {
-    pub fn view(view: TimelineView, place: Option<u32>, person: Option<Uuid>) -> Self {
+    pub fn view(view: TimelineView, place: Option<u32>, person: Option<Uuid>, collection: Option<Members>) -> Self {
         let (archived, favourites) = match view {
             TimelineView::Library => (false, false),
             TimelineView::Favourites => (false, true),
             TimelineView::Archive => (true, false),
         };
-        Self { archived, favourites, place, people: person.into_iter().collect() }
+        Self { archived, favourites, place, people: person.into_iter().collect(), collection }
     }
 
     /// The value of `:people`: a JSON list, or NULL for everyone.
@@ -121,8 +125,10 @@ impl View for Filter {
     fn takes_in(&self, x: &str) -> String {
         let archived = u8::from(self.archived);
         let favourite = if self.favourites { format!(" AND {x}.favourite = 1") } else { String::new() };
+        let collection =
+            self.collection.as_ref().map_or_else(String::new, |members| format!(" AND {}", members.takes_in(x)));
         format!(
-            "{x}.archived = {archived}{favourite} AND (:place IS NULL OR {x}.place_id = :place) \
+            "{x}.archived = {archived}{favourite}{collection} AND (:place IS NULL OR {x}.place_id = :place) \
              AND (:people IS NULL OR {x}.id IN ({SHOWING}))"
         )
     }
@@ -167,11 +173,26 @@ pub(super) fn shown(view: &impl View) -> String {
     )
 }
 
-/// The time that places an asset `a` in a timeline, in seconds, and the order by it, newest first.
-fn placing(order: TimelineOrder) -> (&'static str, &'static str) {
-    match order {
-        TimelineOrder::Captured => (PLACED, MONTH_ORDER),
-        TimelineOrder::Added => ("a.created_at", "a.created_at DESC, a.id DESC"),
+/// How a timeline places its assets `a`.
+pub(super) struct Placing {
+    /// The time that places an asset, in seconds.
+    pub time: String,
+    /// The order by it.
+    newest_first: String,
+    /// The index to find the assets by. Left to choose, SQLite sorts all of a library that is shown by when it was added
+    /// rather than stop once it has a part, and asks of each asset when the user edited it.
+    pub index: &'static str,
+}
+
+pub(super) fn placing(filter: &Filter, order: TimelineOrder) -> Placing {
+    let by = |time: String, index| Placing { newest_first: format!("{time} DESC, a.id DESC"), time, index };
+    let added = || by("a.created_at".to_owned(), "INDEXED BY assets_added");
+    match (filter.collection.as_ref().and_then(Members::order), order) {
+        (Some(Order::Edited(time)), _) => by(time, "INDEXED BY sqlite_autoindex_assets_1"),
+        (Some(Order::Added), _) | (None, TimelineOrder::Added) => added(),
+        (None, TimelineOrder::Captured) => {
+            Placing { time: PLACED.to_owned(), newest_first: MONTH_ORDER.to_owned(), index: "" }
+        }
     }
 }
 
@@ -182,9 +203,9 @@ pub fn buckets(
     filter: &Filter,
     order: TimelineOrder,
 ) -> rusqlite::Result<Vec<TimelineBucket>> {
-    let (placed, newest_first) = placing(order);
+    let Placing { time: placed, newest_first, index } = placing(filter, order);
     let sql = format!(
-        "SELECT strftime('%Y-%m', {placed}, 'unixepoch'), {width}, {height}, pl.id, pl.city, pl.city_de FROM assets a \
+        "SELECT strftime('%Y-%m', {placed}, 'unixepoch'), {width}, {height}, pl.id, pl.city, pl.city_de FROM assets a {index} \
          LEFT JOIN places pl ON pl.id = a.place_id WHERE {shown} ORDER BY {newest_first}",
         width = edits::shown!("width"),
         height = edits::shown!("height"),
@@ -298,7 +319,7 @@ fn aspect_code(aspect_ratio: f64) -> char {
 /// The places of the library view, the one with the most first, each with what the view shows of that place and the
 /// newest of it.
 pub fn places(conn: &Connection, libraries: Libraries) -> rusqlite::Result<Vec<PlaceSummary>> {
-    let everywhere = Filter::view(TimelineView::Library, None, None);
+    let everywhere = Filter::view(TimelineView::Library, None, None, None);
     let mut statement = conn.prepare(&places_sql(&everywhere))?;
     statement
         .query_map(
@@ -371,12 +392,7 @@ pub fn month(
 
 /// Lists `columns` of the assets a month shows, from `:from` to before `:to`, newest first.
 fn month_sql(columns: &str, filter: &Filter, order: TimelineOrder) -> String {
-    let (placed, newest_first) = placing(order);
-    // Left to choose, SQLite sorts all of a library that is shown rather than stop once it has a part.
-    let index = match order {
-        TimelineOrder::Captured => "",
-        TimelineOrder::Added => "INDEXED BY assets_added",
-    };
+    let Placing { time: placed, newest_first, index } = placing(filter, order);
     format!(
         "SELECT {columns} FROM assets a {index} WHERE {placed} >= :from AND {placed} < :to AND {shown} \
          ORDER BY {newest_first}",
@@ -402,7 +418,7 @@ pub fn position(
     order: TimelineOrder,
     asset: Uuid,
 ) -> rusqlite::Result<Option<TimelinePosition>> {
-    let (placed, _) = placing(order);
+    let Placing { time: placed, .. } = placing(filter, order);
     let sql = format!(
         "SELECT a.id, {placed} FROM assets a \
          WHERE (a.id = :asset OR a.stack_id = (SELECT stack_id FROM assets WHERE id = :asset)) AND {shown}",
@@ -617,14 +633,15 @@ pub(super) fn timeline_asset(row: &Row<'_>) -> rusqlite::Result<TimelineAsset> {
 
 #[cfg(test)]
 mod tests {
-    use elea_protocol::{TimelineOrder, TimelineView};
+    use elea_protocol::{Collection, TimelineOrder, TimelineView};
+    use uuid::Uuid;
 
-    use super::{Filter, aspect_code, aspect_ratio, month_sql, places_sql, shown};
+    use super::{Filter, Members, aspect_code, aspect_ratio, month_sql, places_sql, shown};
     use crate::testing::TestApp;
 
     #[tokio::test]
     async fn looks_for_a_file_in_the_shared_library_by_its_hash_not_through_the_whole_library() {
-        let filter = Filter::view(TimelineView::Library, None, None);
+        let filter = Filter::view(TimelineView::Library, None, None, None);
 
         for sql in [format!("SELECT a.id FROM assets a WHERE {}", shown(&filter)), places_sql(&filter)] {
             let plan = TestApp::new().query_plan(sql).await;
@@ -638,12 +655,28 @@ mod tests {
 
     #[tokio::test]
     async fn reads_a_part_of_what_was_added_without_sorting_all_of_it() {
-        let filter = Filter::view(TimelineView::Library, None, None);
+        let filter = Filter::view(TimelineView::Library, None, None, None);
 
         let plan = TestApp::new().query_plan(month_sql("a.id", &filter, TimelineOrder::Added)).await;
 
         assert_eq!(plan[0], "SEARCH a USING INDEX assets_added (created_at>? AND created_at<?)", "{plan:#?}");
         assert!(!plan.iter().any(|step| step.ends_with("FOR ORDER BY")), "{plan:#?}");
+    }
+
+    #[tokio::test]
+    async fn goes_through_what_the_user_edited_and_not_the_library_for_when_that_was() {
+        let edited = Members::of(Collection::RecentlyEdited, Uuid::nil());
+        let filter = Filter::view(TimelineView::Library, None, None, Some(edited));
+
+        let plan = TestApp::new().query_plan(month_sql("a.id", &filter, TimelineOrder::Captured)).await;
+
+        assert_eq!(plan[0], "SEARCH a USING INDEX sqlite_autoindex_assets_1 (id=?)", "{plan:#?}");
+        let times: Vec<_> = plan
+            .windows(2)
+            .filter(|steps| steps[0].starts_with("CORRELATED") && steps[1].starts_with("SEARCH h "))
+            .map(|steps| steps[1].as_str())
+            .collect();
+        assert_eq!(times, ["SEARCH h USING INDEX edit_history_asset (asset_id=?)"; 3], "{plan:#?}");
     }
 
     #[test]

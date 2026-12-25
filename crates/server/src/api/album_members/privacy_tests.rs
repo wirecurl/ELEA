@@ -263,6 +263,7 @@ fn route(house: &House, path: &str) -> Route {
             "/api/timeline?scope=all&month=2001-09",
             "/api/timeline?scope=all&month=2001-09&view=favourites",
             "/api/timeline?scope=all&month=2001-09&place=1",
+            "/api/timeline?scope=all&month=2001-09&collection=takenByMe",
         ]),
         "/api/timeline/buckets" => {
             lists(&["/api/timeline/buckets?scope=all", "/api/timeline/buckets?scope=all&view=favourites"])
@@ -273,6 +274,7 @@ fn route(house: &House, path: &str) -> Route {
         "/api/search/progress" => lists(&["/api/search/progress?scope=all"]),
         "/api/people/suggestions" => lists(&["/api/people/suggestions?scope=all"]),
         "/api/places" => lists(&["/api/places?scope=all"]),
+        "/api/collections" => lists(&["/api/collections?scope=all"]),
         "/api/cameras" => lists(&["/api/cameras?scope=all"]),
         "/api/duplicates"
         | "/api/exports"
