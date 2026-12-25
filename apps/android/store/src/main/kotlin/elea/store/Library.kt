@@ -698,6 +698,9 @@ public class Library private constructor(
     /** What can be laid on the light and colour of photos. */
     public val presets: Presets = Presets(api, requests, database, revision) { revision.update { it + 1 } }
 
+    /** What the server draws of an edit. */
+    public val serverEditing: ServerEditing = ServerEditing(api, directory.resolve("editing"))
+
     /** What the user's smart albums show. */
     public val albumRules: AlbumRules = AlbumRules(api, requests, database) { command(it) }
 
