@@ -410,7 +410,9 @@ Clients keep a full local store and read only from it; the server is the source 
   knows: 1, or 2 where it names a collection.
 - **Collections** can be told from the local store: an asset says whether its contributor took it, which kinds of photo
   it is (`traits`) and when the user last edited it. An app that synced before these fields existed has them only for
-  what changed since, so it syncs anew before it shows collections.
+  what changed since, so it syncs anew before it shows collections. A server that answers `GET /api/collections` with
+  404 does not tell them. `collection-cases.json` in `crates/protocol` holds examples of what belongs to each, which the
+  server and every client that tells collections itself are tested against.
 - A server-sent event stream (`GET /api/events`) sends the highest sequence number at which something the user sees
   changed, on connecting and whenever it moves; clients then pull. That includes invitations into the shared library, to
   the invitee and the members, suggested duplicates, to those who see them, shared albums, to their owner and members,
@@ -1071,6 +1073,19 @@ not bring them, and keeps the list and the albums opened before for offline.
   again.
 - **The order** of an album is the phone's own. By what was added last it goes without months. For albums the sync does
   not bring, only the server knows that order: the app asks for it while the album is open and keeps it for offline.
+
+### Collections on Android
+
+Collections have a page in the library, with the names, groups and rules of the web. The app tells them from its own
+store, so they are there offline, and an edit that still waits counts as one.
+
+- **After an update** the app fetches the library once more, since its store does not know yet what belongs to them.
+  Until then the page says so, and never that there are none. The photos, what waits for the server and the pictures on
+  the phone stay as they are; a fetch that breaks off goes on where it stopped.
+- **An older server** does not tell what belongs to them. The page says that, the search and smart albums do not offer
+  collections, and the app asks again after each sync.
+- **Files only on the phone** belong to none until they are backed up, as they have no place or people either.
+- **What was added or edited last** goes by that time, and its months say so.
 
 ### Corrections on Android
 
@@ -1833,6 +1848,10 @@ Choices made when building stage 1, with the reason for each.
   that is in the user's libraries only refers to it. Others get keys from 2^62 on, which no function for assets
   finds. Their pictures are in a directory apart from those of the libraries. An album is read in pages; an entry that
   was not in any of them goes once the last has arrived, so an attempt that breaks off removes nothing.
+- **Android collections:** the store keeps what an asset is as bits, null for one that came from a server that did not
+  tell. While there is such a row, the app asks the server after a sync whether it tells them and then begins a sync
+  from the start. All collections are counted in one pass, which takes about 0.7 s for 200,000 assets in an emulator,
+  where one timeline each takes two to three times as long; the last result shows until the next one is there.
 - **Android corrections:** a correction waits in the queue with its parameters, and the queue is folded over the values
   of the server in order. The values shown are written into the assets, with those of the server beside them, so
   reading the timeline costs no more than without corrections. The undo of a change the server took keeps the value
