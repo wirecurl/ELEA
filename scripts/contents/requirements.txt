@@ -1,0 +1,4 @@
+# The tools scripts/contents/train.py was run with.
+numpy==2.5.5
+pillow==13.0.0
+scikit-learn==1.10.0

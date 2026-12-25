@@ -1,0 +1,10 @@
+source	photos of	licence	from
+everyday	Open Images V7: a random sample of its test set	photos CC BY 2.0, labels of the dataset CC BY 4.0	https://storage.googleapis.com/openimages/web/index.html
+open-images	Open Images V7: found by the labels of the dataset	photos CC BY 2.0, labels of the dataset CC BY 4.0	https://storage.googleapis.com/openimages/web/index.html
+commons	Wikimedia Commons, by page id (https://commons.wikimedia.org/?curid=…)	public domain, CC0, CC BY or CC BY-SA, as each page says	https://commons.wikimedia.org
+smartdoc-2015	SmartDoc 2015, challenge 1: papers on desks	CC BY 4.0	https://github.com/jchazalon/smartdoc15-ch1-dataset
+smartdoc-qa	SmartDoc-QA: papers taken with phones	CC BY 4.0	https://zenodo.org/records/5293201
+doclaynet	DocLayNet v1.2: printed pages	CDLA-Permissive-1.0	https://huggingface.co/datasets/docling-project/DocLayNet-v1.2
+gnhk	GNHK: handwritten pages taken with phones	CC BY 4.0	https://huggingface.co/datasets/radhakrishnadeshpande/gnhk-pagelevel
+cord	CORD v2: receipts	CC BY 4.0	https://huggingface.co/datasets/naver-clova-ix/cord-v2
+wild-omr	Wild-OMR: filled-in answer sheets taken with phones	CC BY 4.0	https://zenodo.org/records/21710005
