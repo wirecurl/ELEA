@@ -45,7 +45,11 @@ pub(super) async fn list(
 
 #[cfg(test)]
 mod tests {
+    use std::collections::HashMap;
+
     use axum::http::{Method, StatusCode};
+    use jiff::civil::Date;
+    use serde::Deserialize;
     use serde_json::{Value, json};
     use uuid::Uuid;
 
@@ -185,6 +189,126 @@ mod tests {
             is(&app, photo, "selfie").await;
         }
         agrees(&app, &anna, "all").await;
+    }
+
+    /// See [`elea_protocol::Collection`].
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Cases {
+        assets: Vec<CaseAsset>,
+        stacks: Vec<CaseStack>,
+        shown: Vec<Shown>,
+    }
+
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase", deny_unknown_fields)]
+    #[expect(clippy::struct_excessive_bools, reason = "independent facts of the asset")]
+    struct CaseAsset {
+        name: String,
+        taken: String,
+        file: u32,
+        library: Option<String>,
+        by: Option<String>,
+        #[serde(default)]
+        video: bool,
+        #[serde(default)]
+        taken_by_contributor: bool,
+        #[serde(default)]
+        traits: Vec<String>,
+        #[serde(default)]
+        archived: bool,
+        #[serde(default)]
+        trashed: bool,
+        stack: Option<String>,
+        added: Option<i64>,
+        #[serde(default)]
+        edited: HashMap<String, i64>,
+    }
+
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct CaseStack {
+        name: String,
+        kind: String,
+        key: String,
+    }
+
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Shown {
+        scope: String,
+        collection: String,
+        assets: Vec<String>,
+    }
+
+    #[tokio::test]
+    async fn shows_what_the_cases_for_clients_say() {
+        let cases: Cases =
+            serde_json::from_str(include_str!("../../../protocol/collection-cases.json")).expect("cases");
+        let app = TestApp::new();
+        let users =
+            HashMap::from([("anna", app.sign_up("anna", false).await), ("ben", app.sign_up("ben", false).await)]);
+        let anna = &users["anna"];
+        shared_with(&app, anna, &[&users["ben"]]).await;
+        let now = db::now();
+        let midnight = now - now.rem_euclid(DAY);
+        let mut ids = HashMap::new();
+        let mut stacks: HashMap<String, Vec<Uuid>> = HashMap::new();
+        for asset in cases.assets {
+            let by = &users[asset.by.as_deref().unwrap_or("anna")];
+            let taken: Date = asset.taken.parse().expect("a date");
+            let noon = taken.duration_since(Date::constant(1970, 1, 1)).as_secs() + DAY / 2;
+            let id = add(&app, by, asset.library.as_deref().unwrap_or("personal"), asset.file, Some(noon)).await;
+            app.sql(
+                "UPDATE assets SET kind = ?2, camera_photo = ?3, archived = ?4, \
+                   trashed_at = CASE WHEN ?5 THEN 1 END, trashed_by = CASE WHEN ?5 THEN contributor_id END, \
+                   created_at = ?6 WHERE id = ?1",
+                (
+                    id.to_string(),
+                    if asset.video { "video" } else { "image" },
+                    asset.taken_by_contributor,
+                    asset.archived,
+                    asset.trashed,
+                    midnight + asset.added.unwrap_or(-400 * DAY),
+                ),
+            )
+            .await;
+            for kind in &asset.traits {
+                is(&app, id, kind).await;
+            }
+            if !asset.edited.is_empty() {
+                set(&app, "INSERT INTO edits (asset_id, settings, state) VALUES (?1, '{}', 'pending')", id).await;
+            }
+            for (user, at) in asset.edited {
+                let entry =
+                    "INSERT INTO edit_history (asset_id, user_id, created_at, action) VALUES (?1, ?2, ?3, 'edited')";
+                app.sql(entry, (id.to_string(), users[&*user].id.clone(), midnight + at)).await;
+            }
+            if let Some(name) = asset.stack {
+                stacks.entry(name).or_default().push(id);
+            }
+            assert!(ids.insert(asset.name, id).is_none(), "each has a name of its own");
+        }
+        for CaseStack { name, kind, key } in cases.stacks {
+            let id = Uuid::now_v7().to_string();
+            app.sql(
+                "INSERT INTO stacks (id, library_id, kind, burst_id, key_asset_id, created_at, seq) \
+                 SELECT ?1, library_id, ?2, CASE WHEN ?2 = 'burst' THEN 'b' END, id, 0, 1 FROM assets WHERE id = ?3",
+                [id.clone(), kind, ids[&key].to_string()],
+            )
+            .await;
+            for member in &stacks[&name] {
+                app.sql("UPDATE assets SET stack_id = ?1 WHERE id = ?2", [id.clone(), member.to_string()]).await;
+            }
+        }
+
+        for Shown { scope, collection, assets } in cases.shown {
+            let expected: Vec<Uuid> = assets.iter().map(|name| ids[name]).collect();
+            assert_eq!(holds(&app, anna, &scope, &collection).await, expected, "{collection} of {scope}");
+        }
+        for scope in ["all", "personal", "shared"] {
+            agrees(&app, anna, scope).await;
+        }
     }
 
     #[tokio::test]

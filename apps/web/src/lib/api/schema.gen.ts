@@ -3444,6 +3444,9 @@ export interface components {
         /**
          * @description Photos and videos that belong together by what is known about them. Nobody fills or keeps a collection: it always
          *     holds what fits now, for each user what they see.
+         *
+         *     `collection-cases.json` beside this crate's manifest holds the photos of a household, as they were `added` and `edited`
+         *     so many seconds after midnight in UTC, with what each collection shows Anna of them, to test a client's rules against.
          * @enum {string}
          */
         Collection: "recentlyAdded" | "recentlyEdited" | "takenByMe" | "videos" | "livePhotos" | "selfies" | "panoramas" | "bursts" | "screenshots" | "raw";

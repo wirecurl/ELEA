@@ -17839,7 +17839,7 @@
       },
       "Collection": {
         "type": "string",
-        "description": "Photos and videos that belong together by what is known about them. Nobody fills or keeps a collection: it always\nholds what fits now, for each user what they see.",
+        "description": "Photos and videos that belong together by what is known about them. Nobody fills or keeps a collection: it always\nholds what fits now, for each user what they see.\n\n`collection-cases.json` beside this crate's manifest holds the photos of a household, as they were `added` and `edited`\nso many seconds after midnight in UTC, with what each collection shows Anna of them, to test a client's rules against.",
         "enum": [
           "recentlyAdded",
           "recentlyEdited",
