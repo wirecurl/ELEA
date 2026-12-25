@@ -17,6 +17,7 @@ import elea.android.ui.photos.thumbnails
 import elea.store.FoundRow
 import elea.store.Kind
 import elea.store.Library
+import elea.store.PhotoCollection
 import elea.store.Scope
 import elea.store.SearchQuery
 import elea.store.Subject
@@ -84,7 +85,8 @@ internal class Search(
     fun save(): List<Any?> =
         with(query) {
             val filters =
-                listOf(scope.key, kind?.key, favourites, archived, subject.place, from?.toString(), to?.toString())
+                listOf(scope.key, kind?.key, favourites, archived, subject.place, from?.toString(), to?.toString()) +
+                    subject.collection?.key
             // The people last, as many as there are.
             listOf(library.userId, text, results.wanted) + filters + subject.people
         }
@@ -94,6 +96,7 @@ internal class Search(
         if (query != SearchQuery(text = "") || saved[0] != library.userId) return
         val scope = saved[3]
         val kind = saved[4]
+        val collection = saved[10]
         val restored =
             SearchQuery(
                 text = saved[1] as String,
@@ -101,7 +104,12 @@ internal class Search(
                 kind = Kind.entries.firstOrNull { it.key == kind },
                 favourites = saved[5] as Boolean,
                 archived = saved[6] as Boolean,
-                subject = Subject(place = saved[7] as Long?, people = saved.drop(10).map { it as String }),
+                subject =
+                    Subject(
+                        place = saved[7] as Long?,
+                        people = saved.drop(11).map { it as String },
+                        collection = PhotoCollection.entries.firstOrNull { it.key == collection },
+                    ),
                 from = (saved[8] as String?)?.let(LocalDate::parse),
                 to = (saved[9] as String?)?.let(LocalDate::parse),
             )

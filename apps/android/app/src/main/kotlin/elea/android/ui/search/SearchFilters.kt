@@ -34,6 +34,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import elea.android.R
+import elea.android.ui.collections.CollectionSheet
+import elea.android.ui.collections.label
 import elea.android.ui.components.Choice
 import elea.android.ui.components.ChoiceSheet
 import elea.android.ui.components.EleaIcon
@@ -51,7 +53,7 @@ import java.time.LocalDate
 import java.time.ZoneOffset
 
 /** What a filter asks for in a place of its own. */
-private enum class Asks { PEOPLE, PLACE, DATES }
+private enum class Asks { COLLECTION, PEOPLE, PLACE, DATES }
 
 /** The filters of a search in a row to swipe through; a tap on one that is set takes it back or asks anew. */
 @Composable
@@ -64,12 +66,16 @@ internal fun SearchFilters(
     val shared by library.hasSharedLibrary.collectAsStateWithLifecycle(null)
     // Somebody who left the shared library could not take back what they chose of it.
     LaunchedEffect(shared, query) {
-        if (shared == false && query.scope != Scope.ALL) onChange(query.copy(scope = Scope.ALL, subject = Subject.ANY))
+        if (shared == false && query.scope != Scope.ALL) {
+            onChange(query.copy(scope = Scope.ALL, subject = Subject(collection = query.subject.collection)))
+        }
     }
     val summaries by remember(library, query.scope) { library.places(query.scope) }.collectAsStateWithLifecycle(null)
     var asks by rememberSaveable { mutableStateOf<Asks?>(null) }
     val people by remember(library, query.scope) { library.people(query.scope) }.collectAsStateWithLifecycle(null)
     val chosen = people?.all.orEmpty().filter { it.person.id in query.subject.people }
+    val knowsCollections by library.knowsCollections.collectAsStateWithLifecycle(false)
+    val collection = query.subject.collection
     val place = query.subject.place?.let { id -> summaries?.firstOrNull { it.id == id } }
 
     Row(
@@ -84,6 +90,14 @@ internal fun SearchFilters(
             ),
             query.kind,
         ) { onChange(query.copy(kind = it)) }
+        // A server that does not know them would refuse the search.
+        if (knowsCollections || collection != null) {
+            Filter(
+                stringResource(collection?.label ?: R.string.collection),
+                R.drawable.lucide_gallery_vertical_end,
+                collection != null,
+            ) { asks = Asks.COLLECTION }
+        }
         Filter(stringResource(R.string.search_favourites), R.drawable.lucide_heart, query.favourites) {
             onChange(query.copy(favourites = !query.favourites))
         }
@@ -111,14 +125,14 @@ internal fun SearchFilters(
             asks = Asks.DATES
         }
         if (shared == true) {
-            // Places and people differ between the libraries, so chosen ones do not carry over.
+            // Places and people differ between the libraries, so chosen ones do not carry over. Collections do.
             Toggles(
                 listOf(
                     Choice(Scope.PERSONAL, stringResource(R.string.scope_personal)) to R.drawable.lucide_user,
                     Choice(Scope.SHARED, stringResource(R.string.scope_shared)) to R.drawable.lucide_users,
                 ),
                 query.scope,
-            ) { onChange(query.copy(scope = it ?: Scope.ALL, subject = Subject.ANY)) }
+            ) { onChange(query.copy(scope = it ?: Scope.ALL, subject = Subject(collection = collection))) }
         }
         if (query != SearchQuery(query.text)) {
             IconAction(R.drawable.lucide_x, stringResource(R.string.search_clear_filters)) {
@@ -128,6 +142,14 @@ internal fun SearchFilters(
     }
 
     when (asks) {
+        Asks.COLLECTION -> {
+            CollectionSheet(
+                collection,
+                onChoose = { onChange(query.copy(subject = query.subject.copy(collection = it))) },
+                onDismiss = { asks = null },
+            )
+        }
+
         Asks.PEOPLE -> {
             people?.let { read ->
                 PeopleSheet(

@@ -30,7 +30,7 @@ public data class SearchQuery(
     val favourites: Boolean = false,
     /** The archive instead of the library. */
     val archived: Boolean = false,
-    /** Only what was taken at a place or shows people, of whom the server takes [MAX_PEOPLE]. */
+    /** Only what was taken at a place, shows people, of whom the server takes [MAX_PEOPLE], or is in a collection. */
     val subject: Subject = Subject.ANY,
     /** The first and the last day. */
     val from: LocalDate? = null,
@@ -66,6 +66,8 @@ public data class SearchQuery(
             put("favourites", favourites)
             put("archived", archived)
             subject.place?.let { put("place", it) }
+            // Only when it is set, as a server from before refuses what it does not know.
+            subject.collection?.let { put("collection", it.key) }
             if (subject.people.isNotEmpty()) putJsonArray("people") { subject.people.forEach { add(it) } }
             from?.let { put("from", it.toString()) }
             to?.let { put("to", it.toString()) }

@@ -144,6 +144,22 @@ class SearchTest {
         assertEquals(3, one.timeline.photos(0))
     }
 
+    @Test
+    fun `leaves out what no longer belongs to the collection it searched, whose stacks hold what does`() {
+        val selfie = setOf("selfie")
+        apply(
+            asset(1, traits = selfie, stack = 9),
+            asset(2, traits = selfie, stack = 9),
+            asset(3, stack = 9),
+            asset(4),
+        )
+        val selfies = SearchQuery("x", subject = Subject(collection = PhotoCollection.SELFIES))
+        val found = found(4, 2, query = selfies)
+        assertEquals(listOf(id(2)), found.ids())
+        assertEquals(2, found.timeline.photos(0))
+        assertEquals(PlacedBy.TAKEN, found.timeline.placedBy)
+    }
+
     private fun matching(query: SearchQuery): List<String> {
         val timeline = database.scan { readMatching(it, query) }
         return Found(timeline, 0).ids()
@@ -216,6 +232,20 @@ class SearchTest {
     }
 
     @Test
+    fun `a collection goes with the other filters`() {
+        apply(
+            asset(1, kind = "video", live = false, taken = "2023-05-01T12:00:00", traits = setOf("screenshot")),
+            asset(2, taken = "2024-05-01T12:00:00", traits = setOf("screenshot")),
+            asset(3, taken = "2024-05-02T12:00:00"),
+        )
+        val screenshots = SearchQuery("", subject = Subject(collection = PhotoCollection.SCREENSHOTS))
+        assertEquals(listOf(id(2), id(1)), matching(screenshots))
+        assertEquals(listOf(id(1)), matching(screenshots.copy(kind = Kind.VIDEO)))
+        assertEquals(listOf(id(2)), matching(screenshots.copy(from = LocalDate.of(2024, 1, 1))))
+        assertEquals(emptyList<String>(), matching(screenshots.copy(archived = true)))
+    }
+
+    @Test
     fun `asks the server for no more than what is set`() {
         assertEquals(
             """{"text":"sunset","scope":"all","favourites":false,"archived":false,"offset":0,"limit":100}""",
@@ -228,13 +258,13 @@ class SearchTest {
                 Kind.VIDEO,
                 favourites = true,
                 archived = true,
-                subject = Subject(place = 7, people = listOf(id(8), id(9))),
+                subject = Subject(place = 7, people = listOf(id(8), id(9)), PhotoCollection.LIVE_PHOTOS),
                 from = LocalDate.of(2024, 1, 5),
                 to = LocalDate.of(2024, 12, 31),
             )
         assertEquals(
             """{"text":"Hund am Strand","scope":"shared","kind":"video","favourites":true,"archived":true,""" +
-                """"place":7,"people":["${id(8)}","${id(9)}"],"from":"2024-01-05","to":"2024-12-31","offset":99,"limit":500}""",
+                """"place":7,"collection":"livePhotos","people":["${id(8)}","${id(9)}"],"from":"2024-01-05","to":"2024-12-31","offset":99,"limit":500}""",
             query.body(99, 500).toString(),
         )
     }
