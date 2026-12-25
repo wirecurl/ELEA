@@ -469,7 +469,8 @@ fn edited(undo: &[EditUndo]) -> Result<Edited> {
     if undo.is_empty() {
         return Ok(Edited::default());
     }
-    let changed = |EditUndo { before, after, .. }: &EditUndo| before.iter().zip(after).filter(|(b, a)| b != a).count();
+    let changed =
+        |EditUndo { before, after, .. }: &EditUndo| before.iter().zip(after).filter(|(b, a)| b.edit != a.edit).count();
     let count = undo.iter().map(changed).sum();
     let undo = serde_json::to_string(undo).map_err(|error| rusqlite::Error::ToSqlConversionFailure(error.into()))?;
     Ok(Edited { count, undo })

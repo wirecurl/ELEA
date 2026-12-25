@@ -27,7 +27,7 @@ rust::Vec<elea::bridge::AssetRow> photos(int count)
 {
     rust::Vec<elea::bridge::AssetRow> rows;
     for (int key = 1; key <= count; ++key)
-        rows.push_back({key, 1'797'681'600 - key * 60, 1.5F, 0x808080, 0, 0, 0, 0});
+        rows.push_back({key, 1'797'681'600 - key * 60, 1'797'681'600 - key * 60, 1.5F, 0x808080, 0, 0, 0, 0});
     return rows;
 }
 

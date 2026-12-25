@@ -15,8 +15,10 @@ constexpr quint32 kVideo = 1 << 1;
 rust::Vec<elea::bridge::AssetRow> rows(const QList<qint64> &keys, quint32 version = 0)
 {
     rust::Vec<elea::bridge::AssetRow> rows;
-    for (const qint64 key : keys)
-        rows.push_back({key, 1'797'681'600 - key * 60, 1.5F, 0x808080, key == 3 ? kVideo : 0, 0, version, 0});
+    for (const qint64 key : keys) {
+        const qint64 taken = 1'797'681'600 - key * 60;
+        rows.push_back({key, taken, taken, 1.5F, 0x808080, key == 3 ? kVideo : 0, 0, version, 0});
+    }
     return rows;
 }
 

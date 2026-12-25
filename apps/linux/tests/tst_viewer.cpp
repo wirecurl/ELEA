@@ -35,7 +35,7 @@ constexpr qint64 kFirstShown = qint64(1) << 52;
 
 elea::bridge::AssetRow photo(qint64 key, quint32 flags = 0, float ratio = 1.5F)
 {
-    return {key, 1'797'681'600 - key * 60, ratio, 0x808080, flags, 0, 0, 0};
+    return {key, 1'797'681'600 - key * 60, 1'797'681'600 - key * 60, ratio, 0x808080, flags, 0, 0, 0};
 }
 
 // A view that shows each list of photos as one: a stack, behind its key photo or else its first.

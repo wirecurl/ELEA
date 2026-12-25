@@ -85,8 +85,8 @@ LibraryPage {
     // A smart album fills itself.
     readonly property bool takesOut: root.inAlbum && root.album?.smart !== true
     // Albums, people and searches show what they hold, whichever library it is in.
-    readonly property bool libraryFiltered: [Assets.Library, Assets.Favorites, Assets.Videos, Assets.RecentlyAdded,
-                                             Assets.Place, Assets.Memory, Assets.Archive, Assets.Trash].includes(root.scope)
+    readonly property bool libraryFiltered: [Assets.Library, Assets.Favorites, Assets.Collection, Assets.Place,
+                                             Assets.Memory, Assets.Archive, Assets.Trash].includes(root.scope)
     // A reload is when these change, so reading the count ties them to it.
     readonly property bool viewedFavorite: viewer.shown.count > 0 && viewer.shown.isFavorite(viewer.shownIndex)
     readonly property string viewedDate: viewedInfo.undated ? qsTr("No capture time")
@@ -950,7 +950,7 @@ LibraryPage {
                 // Out of date order, no month stands for what is in view.
                 if (!libraryAssets.chronological)
                     return [qsTr("%Ln item(s)", "", libraryAssets.count), about].filter(part => part !== "").join("  ·  ")
-                return root.monthInHeader ? libraryAssets.dateText(root.topMonth, Assets.Month)
+                return root.monthInHeader ? libraryAssets.monthText(root.topMonth)
                        : root.person?.hidden ? qsTr("Hidden") : about
             }
             detailColor: failed ? Theme.danger : Theme.secondaryText

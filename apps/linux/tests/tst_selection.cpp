@@ -17,7 +17,8 @@ rust::Vec<elea::bridge::AssetRow> rows(const QList<qint64> &keys, const QSet<qin
     rust::Vec<elea::bridge::AssetRow> result;
     for (qsizetype i = 0; i < keys.size(); ++i) {
         const qint64 key = keys[i];
-        result.push_back({key, kStart - i * 60, 1.5F, 0x808080, favorites.contains(key) ? kFavorite : 0U, 0, 0, 0});
+        const qint64 taken = kStart - i * 60;
+        result.push_back({key, taken, taken, 1.5F, 0x808080, favorites.contains(key) ? kFavorite : 0U, 0, 0, 0});
     }
     return result;
 }

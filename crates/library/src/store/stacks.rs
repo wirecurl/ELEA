@@ -6,7 +6,7 @@ use std::collections::hash_map::Entry;
 
 use rusqlite::{CachedStatement, Connection, Row, Rows, ToSql};
 
-use super::{COLUMNS, Store, asset_row, lock, visible};
+use super::{COLUMNS, Store, asset_row, collections, lock, visible};
 use crate::error::Result;
 use crate::model::{AssetRow, LibraryFilter, Scope, StackMember};
 
@@ -19,10 +19,10 @@ pub(super) const NEXT_COLUMN: usize = FIRST_STACK_COLUMN + 6;
 
 /// The part of a stack in one library. A queued move may have taken some of its photos to the other library, where the
 /// server will make them a stack of their own.
-type Group = (String, String);
+pub(super) type Group = (String, String);
 
 /// Where an asset stands in its stack.
-struct Standing {
+pub(super) struct Standing {
     group: Group,
     /// Whether it is another than the key photo.
     follows_key: bool,
@@ -31,7 +31,7 @@ struct Standing {
 
 /// Orders the photos of a stack: the undated last, then by local capture time, then by id.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
-struct Capture {
+pub(super) struct Capture {
     undated: bool,
     local_time: i64,
     nanos: i64,
@@ -40,7 +40,7 @@ struct Capture {
 
 impl Standing {
     /// Reads [`STACK_COLUMNS`]; `None` outside a stack.
-    fn read(row: &Row<'_>, asset: &AssetRow) -> rusqlite::Result<Option<Self>> {
+    pub fn read(row: &Row<'_>, asset: &AssetRow) -> rusqlite::Result<Option<Self>> {
         let Some(stack) = row.get(FIRST_STACK_COLUMN)? else { return Ok(None) };
         let dated: bool = row.get(FIRST_STACK_COLUMN + 3)?;
         Ok(Some(Self {
@@ -55,12 +55,19 @@ impl Standing {
             },
         }))
     }
+
+    /// Its stack, and how it ranks there: the least of those a view shows stands for all.
+    pub fn ranked(self) -> (Group, Rank) {
+        (self.group, (self.follows_key, self.capture))
+    }
 }
+
+pub(super) type Rank = (bool, Capture);
 
 /// The asset that stands for a stack so far, and how many were seen.
 struct Shown {
     position: usize,
-    rank: (bool, Capture),
+    rank: Rank,
     count: u32,
 }
 
@@ -78,8 +85,8 @@ pub(super) fn once_each<T>(
         let position = assets.len();
         assets.push((asset, with(row)?));
         let Some(standing) = Standing::read(row, &asset)? else { continue };
-        let rank = (standing.follows_key, standing.capture);
-        match stacks.entry(standing.group) {
+        let (group, rank) = standing.ranked();
+        match stacks.entry(group) {
             Entry::Vacant(entry) => {
                 entry.insert(Shown { position, rank, count: 1 });
             }
@@ -280,7 +287,6 @@ pub(super) fn condition(
 
 /// The part of [`condition`] without the libraries, on the asset `x`.
 fn shown(scope: &Scope, x: &str, now: i64) -> Option<String> {
-    let recent_since = now - 30 * 24 * 3600;
     let visible = visible(x);
     Some(match scope {
         Scope::Library => visible,
@@ -289,8 +295,7 @@ fn shown(scope: &Scope, x: &str, now: i64) -> Option<String> {
             "{x}.is_favorite = 1 AND {x}.is_trashed = 0
                 AND ({x}.visibility = 'timeline' OR {x}.visibility = 'archive' AND {x}.library_id IS NULL)"
         ),
-        Scope::Videos => format!("{visible} AND {x}.is_video = 1"),
-        Scope::RecentlyAdded => format!("{visible} AND {x}.uploaded_at >= {recent_since}"),
+        Scope::Collection(collection) => format!("{visible} AND {}", collections::fits(*collection, x, now)),
         Scope::Archive => format!("{x}.visibility = 'archive' AND {x}.is_trashed = 0"),
         Scope::Place(_) => format!("{visible} AND {x}.city = :place"),
         // Immich shows archived photos of a person too; it names them as members, an Elea server by their faces.
@@ -316,6 +321,7 @@ pub(super) fn parameter(scope: &Scope) -> Option<(&'static str, &str)> {
 mod tests {
     use std::collections::HashSet;
 
+    use elea_protocol::Collection;
     use serde_json::{Value, json};
     use uuid::Uuid;
 
@@ -476,8 +482,8 @@ mod tests {
         burst.change(Change::Favorite { ids: burst.ids(&[first, last]), favorite: true });
         assert_eq!(burst.shown_in(&Scope::Favorites, LibraryFilter::All), [(first, 2)], "the key photo is none");
         assert_eq!(burst.opened(&Scope::Favorites, last).0, [first, last]);
-        assert_eq!(burst.shown_in(&Scope::RecentlyAdded, LibraryFilter::All), [(key, 3)]);
-        assert_eq!(burst.shown_in(&Scope::Videos, LibraryFilter::All), []);
+        assert_eq!(burst.shown_in(&Scope::Collection(Collection::RecentlyAdded), LibraryFilter::All), [(key, 3)]);
+        assert_eq!(burst.shown_in(&Scope::Collection(Collection::Videos), LibraryFilter::All), []);
 
         let lisbon = Scope::Place("Lisbon".to_owned());
         assert_eq!(burst.shown_in(&lisbon, LibraryFilter::All), [(key, 3)]);
@@ -667,11 +673,11 @@ mod tests {
             (Scope::Favorites, [&no, &yes], shared),
             (Scope::Favorites, [&yes, &yes], shared),
             (Scope::Favorites, [&yes, &trashed], mine),
-            (Scope::Videos, [&video, &video], shared),
-            (Scope::Videos, [&video, &hidden_video], mine),
-            (Scope::RecentlyAdded, [&recent, &old], mine),
-            (Scope::RecentlyAdded, [&old, &recent], shared),
-            (Scope::RecentlyAdded, [&recent, &recent], shared),
+            (Scope::Collection(Collection::Videos), [&video, &video], shared),
+            (Scope::Collection(Collection::Videos), [&video, &hidden_video], mine),
+            (Scope::Collection(Collection::RecentlyAdded), [&recent, &old], mine),
+            (Scope::Collection(Collection::RecentlyAdded), [&old, &recent], shared),
+            (Scope::Collection(Collection::RecentlyAdded), [&recent, &recent], shared),
             (Scope::Archive, [&archived, &no], mine),
             (Scope::Archive, [&archived, &archived], shared),
             (place.clone(), [&here, &there], mine),

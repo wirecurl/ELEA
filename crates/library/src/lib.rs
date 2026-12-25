@@ -52,19 +52,19 @@ pub use elea_editing::{
 };
 pub use elea_immich::{AssetDetails, Location};
 pub use elea_protocol::{
-    Adjustments, AlbumRule, AssetKind, AssetTextLine, AssetTextWord, EditStyle, FacePlace, FoundIn, FoundPart,
-    FoundRow, LinkAccess, PeopleMatch, PhotoPoint, PictureSearch, PlaceNames, PresetNote, PresetNoteKind, RuleCamera,
-    RuleDates, RuleSpan, RuleTime, RuleYear, SpanUnit, TimelineScope,
+    Adjustments, AlbumRule, AssetKind, AssetTextLine, AssetTextWord, Collection as PhotoCollection, EditStyle,
+    FacePlace, FoundIn, FoundPart, FoundRow, LinkAccess, PeopleMatch, PhotoPoint, PictureSearch, PlaceNames,
+    PresetNote, PresetNoteKind, RuleCamera, RuleDates, RuleSpan, RuleTime, RuleYear, SpanUnit, TimelineScope,
 };
 pub use error::{Error, ErrorKind, Result};
 pub use model::{
     Account, AlbumChanged, AlbumEntry, AlbumLink, AlbumLinks, AlbumMember, AlbumOrder, AlbumRole, AlbumSharing,
-    AlbumSummary, Alert, AlertSubject, AlikePeople, AssetOrigin, AssetRow, CaptureTimes, CityNames, Corrected,
-    Correction, Details, Face, FaceChoice, FacePerson, FaceSuggestion, Found, FoundPlace, Household, ImageSize,
-    Invitation, LibraryFilter, Member, MemoryKind, MemorySummary, Moment, Moved, NewAlbumLink, Notice, Notices,
-    PeopleStatus, PeopleSuggestions, Person, PersonSummary, PhotoFaces, PlaceSummary, Queue, Rendition, RulePlace,
-    Scope, ServerKind, SharedAlbum, SharedLibrary, SharingRule, Shortage, StackMember, SuggestedFaces, Whereabouts,
-    Whose, flags,
+    AlbumSummary, Alert, AlertSubject, AlikePeople, AssetOrigin, AssetRow, CaptureTimes, CityNames, CollectionSummary,
+    Collections, Corrected, Correction, Details, Face, FaceChoice, FacePerson, FaceSuggestion, Found, FoundPlace,
+    Household, ImageSize, Invitation, LibraryFilter, Member, MemoryKind, MemorySummary, Moment, Moved, NewAlbumLink,
+    Notice, Notices, PeopleStatus, PeopleSuggestions, Person, PersonSummary, PhotoFaces, PlaceSummary, Queue,
+    Rendition, RulePlace, Scope, ServerKind, SharedAlbum, SharedLibrary, SharingRule, Shortage, StackMember,
+    SuggestedFaces, Whereabouts, Whose, collection_key, collection_with, flags,
 };
 
 pub use people::PeopleUndo;
@@ -677,6 +677,12 @@ impl Library {
         self.inner.store.places(*lock(&self.inner.filter))
     }
 
+    /// The collections of what the timeline shows from the libraries [`Library::set_library_filter`] chose, of an Elea
+    /// account. Takes a moment in a large library; call it from a worker thread.
+    pub fn collections(&self) -> Result<Collections> {
+        self.inner.store.collections(self.library_filter(), jiff::Timestamp::now().as_second())
+    }
+
     /// Of an Elea account the memories of today, computed from the libraries [`Library::set_library_filter`] chose; of
     /// Immich those the server put together that are due today or earlier.
     pub fn memories(&self) -> Result<Vec<MemorySummary>> {
@@ -1159,6 +1165,10 @@ fn refresh(inner: &Arc<Inner>) -> Option<u64> {
                     stay.keep(|| inner.keep_presets(asked, &presets)).transpose()?;
                     keep_sharing(&inner, stay, epoch, sharing);
                     keep_notices(&inner, stay, epoch, notices);
+                    if elea::sync::begins_anew(client, &inner.store, stay).await? {
+                        inner.events.send(Event::Changed);
+                        elea::sync::run(client, &inner.store, stay, begun, elea::sync::PAGE_ROWS).await?;
+                    }
                     Ok::<_, Error>(())
                 }
                 .await;

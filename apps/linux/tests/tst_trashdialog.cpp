@@ -85,7 +85,7 @@ private slots:
         QVERIFY(assets->parent()->setProperty("keepsTrash", true));
         rust::Vec<elea::bridge::AssetRow> rows;
         for (const qint64 key : {1, 2, 3})
-            rows.push_back({key, 1'797'681'600 - key * 60, 1.5F, 0x808080, 0, 0, 0, 0});
+            rows.push_back({key, 1'797'681'600 - key * 60, 1'797'681'600 - key * 60, 1.5F, 0x808080, 0, 0, 0, 0});
         assets->setRows(rows);
         auto *selection = m_root->findChild<QObject *>(u"timeline"_s)->property("selection").value<QObject *>();
         QVERIFY(selection);

@@ -1,6 +1,6 @@
 //! Bringing the store up to date with the server, a page at a time.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use elea_editing::Settings;
 use elea_protocol::SyncPage;
@@ -20,6 +20,8 @@ pub(crate) const PAGE_ROWS: u32 = 500;
 pub(crate) struct SyncedPage {
     pub rows: SyncPage,
     pub edits: HashMap<Uuid, Settings>,
+    /// The assets of which a server from before collections does not say what they are besides their kind.
+    pub untold: HashSet<Uuid>,
 }
 
 impl SyncedPage {
@@ -29,9 +31,11 @@ impl SyncedPage {
             assets: Vec<Asset>,
         }
         #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase")]
         struct Asset {
             id: Uuid,
             edit: Option<Edit>,
+            taken_by_contributor: Option<bool>,
         }
         #[derive(Deserialize)]
         struct Edit {
@@ -39,11 +43,14 @@ impl SyncedPage {
             style: Option<Value>,
         }
         let page: Page = serde_json::from_slice(json)?;
-        let edit = |Asset { id, edit }: Asset| {
+        let untold = page.assets.iter().filter(|asset| asset.taken_by_contributor.is_none()).map(|asset| asset.id);
+        let untold = untold.collect();
+        let edit = |Asset { id, edit, .. }: Asset| {
             let Edit { settings, style } = edit?;
             Some((id, Settings::with_style(settings, style)?))
         };
-        Ok(Self { rows: serde_json::from_slice(json)?, edits: page.assets.into_iter().filter_map(edit).collect() })
+        let edits = page.assets.into_iter().filter_map(edit).collect();
+        Ok(Self { rows: serde_json::from_slice(json)?, edits, untold })
     }
 }
 
@@ -68,4 +75,25 @@ pub(crate) async fn run(client: &Client, store: &Store, stay: &Stay, epoch: i64,
             Err(error) => return Err(error.into()),
         }
     }
+}
+
+/// Has the sync start over when the store has assets from before their server knew collections and it does by now, and
+/// says whether it is to run again. A server that does not is asked again after every sync, as it may be brought up to
+/// date any time.
+pub(crate) async fn begins_anew(client: &Client, store: &Store, stay: &Stay) -> crate::Result<bool> {
+    if !store.lacks_traits()? {
+        return Ok(false);
+    }
+    let tells = match client.tells_collections().await {
+        Ok(tells) => tells,
+        // That it cannot say now is no reason to call the sync that worked a failure.
+        Err(Error::Api { .. } | Error::Malformed(_)) => return Ok(false),
+        Err(error) => return Err(error.into()),
+    };
+    let note = || {
+        store.set_tells_collections(tells)?;
+        if tells { store.begin_resync() } else { Ok(()) }
+    };
+    stay.keep(note).ok_or(crate::Error::SignedOut)??;
+    Ok(tells)
 }

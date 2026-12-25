@@ -55,6 +55,9 @@ pub(crate) enum EditRequest {
 pub(crate) struct EditedPhoto {
     pub id: String,
     pub edit: Option<Settings>,
+    /// When the user last edited it, in seconds since 1970; `None` without an edit or as long as nobody has said.
+    #[serde(default)]
+    pub own_edit_at: Option<i64>,
 }
 
 /// What a change of edits did, to be undone while nothing edited the photos again.
@@ -123,7 +126,7 @@ impl EditChange {
     }
 
     pub(super) fn apply(&self, transaction: &Transaction<'_>) -> rusqlite::Result<()> {
-        self.photos.iter().try_for_each(|photo| show_edit(transaction, &photo.id, photo.edit.as_ref()))
+        self.photos.iter().try_for_each(|photo| show_edit(transaction, photo))
     }
 }
 
@@ -141,6 +144,10 @@ mod tests {
         *read
     }
 
+    fn edited(id: Uuid, edit: Option<Settings>) -> EditedPhoto {
+        EditedPhoto { id: id.to_string(), edit, own_edit_at: Some(1) }
+    }
+
     fn edit(adjustments: Value, style: Value) -> Option<Settings> {
         Settings::made(None, &PhotoEdit::none(), [adjustments, style])
     }
@@ -152,7 +159,7 @@ mod tests {
             EditorStep { edit: None, preset: None },
             EditorStep { edit: edit(json!({ "tint": 4.0 }), style.clone()), preset: Some("Mine".to_owned()) },
         ];
-        let photo = EditedPhoto { id: Uuid::now_v7().to_string(), edit: steps[1].edit.clone() };
+        let photo = EditedPhoto { id: Uuid::now_v7().to_string(), edit: steps[1].edit.clone(), own_edit_at: Some(1) };
         let PhotoEditChange { edit, style: sent, steps, .. } =
             read(&EditChange { request: EditRequest::Edit { steps }, photos: vec![photo] });
         assert_eq!((edit.adjustments.tint, json!(sent)), (4.0, style));
@@ -169,7 +176,7 @@ mod tests {
             "crop": { "left": 0.25, "top": 0.0, "width": 0.5, "height": 1.0 }, "adjustments": light,
         }));
         let shown = Settings::geometry_of(edit.as_ref());
-        let photo = EditedPhoto { id: Uuid::now_v7().to_string(), edit };
+        let photo = json!({ "id": Uuid::now_v7(), "edit": edit });
         let steps = vec![PhotoEdit::none().turned_by(1), PhotoEdit { crop: shown.crop, ..PhotoEdit::none() }];
         let queued = json!({ "request": { "edit": "save", "steps": steps }, "photos": [photo] });
         let change: EditChange = serde_json::from_value(queued).expect("what it queued");
@@ -190,8 +197,7 @@ mod tests {
             strength: 40.0,
             exact: true,
         };
-        let edited =
-            photos.map(|id| EditedPhoto { id: id.to_string(), edit: edit(json!({ "tint": 4.0 }), json!(null)) });
+        let edited = photos.map(|id| edited(id, edit(json!({ "tint": 4.0 }), json!(null))));
         let change = EditChange { request, photos: edited.to_vec() };
         let kept: EditChange = serde_json::from_str(&json!(change).to_string()).expect("as the store keeps it");
         let Some(Request::Command(CommandRequest { command: Command::AdjustPhotos(sent), .. })) =
@@ -209,10 +215,8 @@ mod tests {
         let photos = [Uuid::now_v7(), Uuid::now_v7()];
         let style = json!({ "strength": 100.0, "name": "Mine", "fitted": { "tint": 4.0 }, "grain": 2 });
         let copied = [json!({ "tint": 4.0, "haze": 3 }), style.clone()];
-        let mut edited = photos.map(|id| EditedPhoto {
-            id: id.to_string(),
-            edit: Settings::made(None, &PhotoEdit::none().turned_by(1), copied.clone()),
-        });
+        let mut edited =
+            photos.map(|id| edited(id, Settings::made(None, &PhotoEdit::none().turned_by(1), copied.clone())));
         let change = EditChange { request: EditRequest::Paste, photos: edited.to_vec() };
         let kept: EditChange = serde_json::from_str(&json!(change).to_string()).expect("as the store keeps it");
         let Some(Request::Edit(sent)) = kept.request(Uuid::now_v7()) else { panic!("an edit as JSON") };
@@ -232,7 +236,7 @@ mod tests {
 
     #[test]
     fn an_edit_back_to_the_file_is_sent_whole() {
-        let photo = EditedPhoto { id: Uuid::now_v7().to_string(), edit: None };
+        let photo = EditedPhoto { id: Uuid::now_v7().to_string(), edit: None, own_edit_at: None };
         let steps = vec![EditorStep { edit: None, preset: None }];
         let change = read(&EditChange { request: EditRequest::Edit { steps }, photos: vec![photo] });
         assert_eq!((change.edit, change.style), (PhotoEdit::none(), None));

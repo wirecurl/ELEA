@@ -13,7 +13,7 @@ use elea_protocol::{
 };
 use reqwest::header::{AUTHORIZATION, CONTENT_TYPE, IF_MATCH, RANGE};
 use reqwest::{Method, RequestBuilder, Response, StatusCode, Url, redirect};
-use serde::de::DeserializeOwned;
+use serde::de::{DeserializeOwned, IgnoredAny};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use uuid::Uuid;
@@ -25,6 +25,8 @@ use sync::SyncedPage;
 #[cfg(test)]
 mod album_tests;
 pub(crate) mod browser;
+#[cfg(test)]
+mod collection_tests;
 pub(crate) mod events;
 pub(crate) mod notices;
 #[cfg(test)]
@@ -363,6 +365,16 @@ impl Client {
             limit: Some(limit),
         };
         json(self.send(self.request(Method::POST, "search").json(&body)).await?).await
+    }
+
+    /// Whether the server knows collections, and with them tells of each asset what it is besides its kind.
+    pub async fn tells_collections(&self) -> Result<bool> {
+        match self.send(self.request(Method::GET, "collections").query(&[("scope", TimelineScope::All)])).await {
+            // Not what a network says that wants a sign-in first.
+            Ok(answer) => json::<Vec<IgnoredAny>>(answer).await.map(|_| true),
+            Err(Error::Api { status: 404, .. }) => Ok(false),
+            Err(error) => Err(error),
+        }
     }
 
     /// The people of the libraries in `scope`, and whether the server looks for more.

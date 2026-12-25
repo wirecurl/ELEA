@@ -22,7 +22,7 @@ public:
         m_version = version;
         rust::Vec<elea::bridge::AssetRow> rows;
         for (int i = 0; i < kPhotos; ++i)
-            rows.push_back({i + 1, 1'797'681'600 - i, 1.0F, 0x808080, 0, 0, version, 0});
+            rows.push_back({i + 1, 1'797'681'600 - i, 1'797'681'600 - i, 1.0F, 0x808080, 0, 0, version, 0});
         setRows(rows);
     }
 

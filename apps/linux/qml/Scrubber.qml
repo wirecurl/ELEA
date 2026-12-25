@@ -79,7 +79,7 @@ Item {
         Text {
             id: label
             anchors.centerIn: parent
-            text: root.timeline.assets ? root.timeline.assets.dateText(root.timeline.topIndex, Assets.Month) : ""
+            text: root.timeline.assets ? root.timeline.assets.monthText(root.timeline.topIndex) : ""
             color: root.thumbTextColor
             font.pixelSize: 12
             font.weight: Font.DemiBold
@@ -116,7 +116,7 @@ Item {
             id: aimLabel
             readonly property int index: root.aiming ? root.timeline.topIndexAtFraction(aim.fraction) : -1
             anchors.centerIn: parent
-            text: aimLabel.index >= 0 && root.timeline.assets ? root.timeline.assets.dateText(aimLabel.index, Assets.Month) : ""
+            text: aimLabel.index >= 0 && root.timeline.assets ? root.timeline.assets.monthText(aimLabel.index) : ""
             color: root.textColor
             font.pixelSize: 12
             font.weight: Font.DemiBold

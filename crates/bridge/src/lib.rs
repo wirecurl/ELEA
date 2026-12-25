@@ -16,6 +16,8 @@ mod ffi {
     struct AssetRow {
         key: i64,
         local_time: i64,
+        /// Seconds since 1970 as `local_time`, by which the scope puts it into a month.
+        placed_time: i64,
         ratio: f32,
         color: u32,
         flags: u32,
@@ -338,8 +340,7 @@ mod ffi {
     enum ScopeKind {
         Library,
         Favorites,
-        Videos,
-        RecentlyAdded,
+        Collection,
         Archive,
         Trash,
         Album,
@@ -403,6 +404,28 @@ mod ffi {
         taken_at: i64,
         width: u32,
         height: u32,
+    }
+
+    #[derive(Clone, Copy, PartialEq, Eq)]
+    enum CollectionsState {
+        Known,
+        /// The library has yet to fetch where some photos belong.
+        Incomplete,
+        /// The server is too old to say where photos belong.
+        Untold,
+    }
+
+    struct Collections {
+        state: CollectionsState,
+        /// Those that hold something, in the order they are listed in; empty unless they are known.
+        all: Vec<CollectionSummary>,
+    }
+
+    struct CollectionSummary {
+        /// Its key on the server.
+        id: String,
+        count: u32,
+        cover: i64,
     }
 
     struct PersonSummary {
@@ -955,8 +978,8 @@ mod ffi {
         cover: i64,
     }
 
-    /// `id` names the album, person, city, memory or notice, or holds the query of a search; it is ignored for the
-    /// other kinds.
+    /// `id` names the collection, album, person, city, memory or notice, or holds the query of a search; it is
+    /// ignored for the other kinds.
     struct Scope {
         kind: ScopeKind,
         id: String,
@@ -1400,6 +1423,8 @@ mod ffi {
         fn album_entry(self: &Library, album: &str, key: i64) -> Result<AlbumEntry>;
         fn album_order(self: &Library, id: &str) -> Result<AlbumOrder>;
         fn set_album_order(self: &Library, id: &str, order: AlbumOrder) -> Outcome;
+        /// Takes a moment in a large library.
+        fn collections(self: &Library) -> Result<Collections>;
         fn people(self: &Library) -> Result<Vec<PersonSummary>>;
         /// Those of every library, whichever the timelines show.
         fn all_people(self: &Library) -> Result<Vec<PersonSummary>>;
@@ -1842,21 +1867,24 @@ impl Library {
     }
 
     fn refresh_members(&self, scope: &ffi::Scope) {
-        self.0.refresh_members(&scope.into());
+        // Only a collection can be unknown, and it has no members to fetch.
+        if let Ok(scope) = scope.try_into() {
+            self.0.refresh_members(&scope);
+        }
     }
 
     fn timeline(&self, scope: &ffi::Scope) -> elea_library::Result<Vec<ffi::AssetRow>> {
-        Ok(self.0.timeline(&scope.into())?.into_iter().map(Into::into).collect())
+        Ok(self.0.timeline(&scope.try_into()?)?.into_iter().map(Into::into).collect())
     }
 
     fn stack(&self, scope: &ffi::Scope, key: i64) -> elea_library::Result<ffi::Stack> {
-        let members = self.0.stack(&scope.into(), key)?;
+        let members = self.0.stack(&scope.try_into()?, key)?;
         let key_photo = members.iter().find(|member| member.is_key).map_or(-1, |member| member.asset.key);
         Ok(ffi::Stack { photos: members.into_iter().map(|member| member.asset.into()).collect(), key_photo })
     }
 
     fn with_stacks(&self, scope: &ffi::Scope, keys: &[i64]) -> elea_library::Result<Vec<i64>> {
-        self.0.with_stacks(&scope.into(), keys)
+        self.0.with_stacks(&scope.try_into()?, keys)
     }
 
     fn library_filter(&self) -> ffi::LibraryFilter {
@@ -1966,6 +1994,21 @@ impl Library {
                 _ => elea_library::AlbumOrder::Oldest,
             },
         ))
+    }
+
+    fn collections(&self) -> elea_library::Result<ffi::Collections> {
+        let elea_library::Collections { all, is_told } = self.0.collections()?;
+        let state = match (&all, is_told) {
+            (Some(_), _) => ffi::CollectionsState::Known,
+            (None, Some(false)) => ffi::CollectionsState::Untold,
+            (None, _) => ffi::CollectionsState::Incomplete,
+        };
+        let summary = |elea_library::CollectionSummary { collection, count, cover }| ffi::CollectionSummary {
+            id: elea_library::collection_key(collection),
+            count,
+            cover,
+        };
+        Ok(ffi::Collections { state, all: all.unwrap_or_default().into_iter().map(summary).collect() })
     }
 
     fn people(&self) -> elea_library::Result<Vec<ffi::PersonSummary>> {
@@ -3291,6 +3334,7 @@ impl From<elea_library::AssetRow> for ffi::AssetRow {
         Self {
             key: row.key,
             local_time: row.local_time,
+            placed_time: row.placed_time,
             ratio: row.ratio,
             color: row.color,
             flags: row.flags,
@@ -3396,12 +3440,15 @@ impl From<ffi::SharingRule> for elea_library::SharingRule {
     }
 }
 
-impl From<&ffi::Scope> for elea_library::Scope {
-    fn from(scope: &ffi::Scope) -> Self {
-        match scope.kind {
+impl TryFrom<&ffi::Scope> for elea_library::Scope {
+    type Error = elea_library::Error;
+
+    fn try_from(scope: &ffi::Scope) -> elea_library::Result<Self> {
+        Ok(match scope.kind {
             ffi::ScopeKind::Favorites => Self::Favorites,
-            ffi::ScopeKind::Videos => Self::Videos,
-            ffi::ScopeKind::RecentlyAdded => Self::RecentlyAdded,
+            ffi::ScopeKind::Collection => {
+                Self::Collection(elea_library::collection_with(&scope.id).ok_or(elea_library::Error::Unsupported)?)
+            }
             ffi::ScopeKind::Archive => Self::Archive,
             ffi::ScopeKind::Trash => Self::Trash,
             ffi::ScopeKind::Album => Self::Album(scope.id.clone()),
@@ -3411,7 +3458,7 @@ impl From<&ffi::Scope> for elea_library::Scope {
             ffi::ScopeKind::Search => Self::Search(scope.id.clone()),
             ffi::ScopeKind::Notice => Self::Notice(scope.id.clone()),
             _ => Self::Library,
-        }
+        })
     }
 }
 

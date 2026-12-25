@@ -177,7 +177,7 @@ private slots:
     {
         // One of them is in the timeline.
         rust::Vec<elea::bridge::AssetRow> rows;
-        rows.push_back({3, 1'797'681'600, 1.5F, 0x808080, 0, 0, 0, 0});
+        rows.push_back({3, 1'797'681'600, 1'797'681'600, 1.5F, 0x808080, 0, 0, 0, 0});
         auto *assets = m_actions->property("assets").value<Assets *>();
         assets->setRows(std::move(rows));
         open(stylable(12));

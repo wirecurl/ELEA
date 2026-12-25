@@ -169,7 +169,8 @@ impl Undo {
             "INSERT OR IGNORE INTO assets ({ASSET_COLUMNS})
              VALUES ((SELECT ?1 WHERE NOT EXISTS (SELECT 1 FROM assets WHERE key = ?1)), ?2, ?3, ?4, ?5, ?6, ?7, ?8,
                 ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28,
-                ?29, ?30, ?31, ?32, ?33, ?34, ?35, ?36, ?37, ?38, ?39, ?40, ?41, ?42, ?43, ?44, ?45)"
+                ?29, ?30, ?31, ?32, ?33, ?34, ?35, ?36, ?37, ?38, ?39, ?40, ?41, ?42, ?43, ?44, ?45, ?46,
+                ?47, ?48)"
         ))?;
         for row in &self.removed {
             insert.execute(params![
@@ -219,6 +220,9 @@ impl Undo {
                 row.region,
                 row.city_de,
                 row.region_de,
+                row.traits,
+                row.own_edit_at,
+                row.server_own_edit_at,
             ])?;
         }
         Ok(())
@@ -304,6 +308,13 @@ struct StoredAsset {
     city_de: Option<String>,
     #[serde(default)]
     region_de: Option<String>,
+    /// What an earlier version queued is untold, until a sync tells.
+    #[serde(default)]
+    traits: Option<u32>,
+    #[serde(default)]
+    own_edit_at: Option<i64>,
+    #[serde(default)]
+    server_own_edit_at: Option<i64>,
 }
 
 fn dated() -> bool {
@@ -314,7 +325,8 @@ const ASSET_COLUMNS: &str = "key, id, owner_id, taken_at, utc_offset, uploaded_a
     duration_ms, is_favorite, visibility, is_trashed, live_video_id, city, country, latitude, longitude, library_id,
     stack_id, primary_resource_id, server_library_id, is_dated, taken_nanos, server_is_favorite, server_visibility,
     server_is_trashed, geometry_id, server_ratio, edit, server_edit, drawn_edit, rendering_id, edit_state, file_width,
-    file_height, file_thumbhash, made, file_id, untouched_id, untouched_type, region, city_de, region_de";
+    file_height, file_thumbhash, made, file_id, untouched_id, untouched_type, region, city_de, region_de,
+    traits, own_edit_at, server_own_edit_at";
 
 impl Change {
     /// Whether the change names no asset, so there is nothing to do.
@@ -735,6 +747,9 @@ fn read_asset(row: &rusqlite::Row<'_>) -> rusqlite::Result<StoredAsset> {
         region: row.get(42)?,
         city_de: row.get(43)?,
         region_de: row.get(44)?,
+        traits: row.get(45)?,
+        own_edit_at: row.get(46)?,
+        server_own_edit_at: row.get(47)?,
     })
 }
 

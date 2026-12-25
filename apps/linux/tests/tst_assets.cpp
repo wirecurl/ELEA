@@ -18,7 +18,7 @@ qint64 at(int year, int month, int day, int hour = 12, int minute = 0)
 elea::bridge::AssetRow row(qint64 key, qint64 localTime, quint32 flags = 0, quint32 durationMs = 0,
                            quint32 version = 0)
 {
-    return {key, localTime, 1.5F, 0x336699, flags, durationMs, version, 0};
+    return {key, localTime, localTime, 1.5F, 0x336699, flags, durationMs, version, 0};
 }
 
 rust::Vec<elea::bridge::AssetRow> rows(std::initializer_list<elea::bridge::AssetRow> list)
@@ -53,6 +53,41 @@ private slots:
         QCOMPARE(assets.monthKey(0), 2026 * 12 + 11);
         QCOMPARE(assets.monthKey(2), 2026 * 12 + 10);
         QCOMPARE(assets.monthKey(3), 2025 * 12);
+    }
+
+    void whatWasAddedOrEditedLastGoesByThat()
+    {
+        // Taken in summer, and added or edited at the end of one month and the beginning of the next.
+        elea::bridge::AssetRow first = row(1, at(2025, 7, 1, 8));
+        elea::bridge::AssetRow second = row(2, at(2025, 7, 3, 9));
+        first.placed_time = at(2025, 12, 1, 0, 5);
+        second.placed_time = at(2025, 11, 30, 23, 55);
+        Assets assets;
+        assets.setRows(rows({first, second}));
+        QCOMPARE(assets.monthKey(0), 2025 * 12 + 11);
+        QCOMPARE(assets.sectionSize(0, Assets::Span::Month), 1);
+        QCOMPARE(assets.monthText(0), u"December 2025"_s);
+        QCOMPARE(assets.dayText(1), u"30 November 2025"_s);
+        QCOMPARE(assets.weekdayText(1), u"Sunday"_s);
+
+        assets.setScope(Assets::Scope::Collection);
+        assets.setScopeId(u"recentlyAdded"_s);
+        assets.setRows(rows({first, second}));
+        QCOMPARE(assets.monthText(1), u"Added in November 2025"_s);
+        QCOMPARE(assets.dayText(0), u"1 December 2025"_s);
+        assets.setScopeId(u"recentlyEdited"_s);
+        assets.setRows(rows({first, second}));
+        QCOMPARE(assets.monthText(0), u"Edited in December 2025"_s);
+        QCOMPARE(assets.dayText(1), u"30 November 2025"_s);
+        // The photo itself still says when it was taken.
+        QCOMPARE(assets.longDateText(0), u"Tuesday, 1 July 2025"_s);
+        QCOMPARE(assets.timeText(0), u"08:00"_s);
+        QCOMPARE(assets.dateText(0, Assets::Span::Month), u"July 2025"_s);
+        assets.setScopeId(u"videos"_s);
+        assets.setRows(rows({first, second}));
+        QCOMPARE(assets.monthText(0), u"December 2025"_s);
+        QCOMPARE(assets.monthText(2), QString());
+        QCOMPARE(assets.dayText(-1), QString());
     }
 
     void sections()
@@ -174,8 +209,8 @@ private slots:
     {
         Assets assets;
         QVERIFY(assets.chronological());
-        assets.setScope(Assets::Scope::RecentlyAdded);
-        QVERIFY(!assets.chronological());
+        assets.setScope(Assets::Scope::Collection);
+        QVERIFY(assets.chronological());
         assets.setScope(Assets::Scope::Search);
         QVERIFY(!assets.chronological());
         assets.setScope(Assets::Scope::Notice);

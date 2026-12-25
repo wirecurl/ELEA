@@ -9,7 +9,9 @@ use elea_protocol::{
     Stack, Tombstone,
 };
 use rusqlite::{OptionalExtension, Transaction, params};
+use time::OffsetDateTime;
 
+use super::collections::Trait;
 use super::edits::{EDIT_COLUMNS, made, read_edits};
 use super::people::{put_face, put_person};
 use super::{FIRST_KEY, Store, average_color, drop_changes, forget_deleted, lock, people, replay};
@@ -76,7 +78,7 @@ impl Store {
     /// Applies one page: its tombstones, then its rows, then its cursor, with the queued changes on top again. After
     /// the last page, changes sent before the refresh of `epoch` began are dropped, and a resync removes what the
     /// pages did not bring.
-    pub fn apply_page(&self, SyncedPage { rows: page, edits }: &SyncedPage, epoch: i64) -> Result<()> {
+    pub fn apply_page(&self, SyncedPage { rows: page, edits, untold }: &SyncedPage, epoch: i64) -> Result<()> {
         let mut connection = lock(&self.writer);
         let transaction = connection.transaction()?;
         let resyncing: bool = transaction.query_row("SELECT resyncing FROM sync_state", [], |row| row.get(0))?;
@@ -126,7 +128,7 @@ impl Store {
             seen(Kind::Stack, &stack.id.to_string())?;
         }
         for asset in &page.assets {
-            put_asset(&transaction, asset, edits.get(&asset.id))?;
+            put_asset(&transaction, asset, edits.get(&asset.id), !untold.contains(&asset.id))?;
             seen(Kind::Asset, &asset.id.to_string())?;
         }
         for album in &page.albums {
@@ -351,17 +353,28 @@ fn untouched<'a>(asset: &'a AssetSummary, shown: &AssetResource) -> Option<&'a A
     earlier.min_by_key(|file| (file.camera_raw, file.id))
 }
 
-/// Writes an asset with its resources, keeping the local key of an asset the store has or had until this sync.
-fn put_asset(transaction: &Transaction<'_>, asset: &AssetSummary, edit: Option<&Settings>) -> rusqlite::Result<()> {
-    let id = asset.id.to_string();
-    // Placed by its local capture time, as UTC plus offset; without one by when it arrived.
-    let (taken_at, utc_offset, taken_nanos) = match asset.capture {
+/// When an asset was taken by the clock there, as UTC and an offset with the fraction in nanoseconds; when it arrived if
+/// nobody knows.
+fn taken(asset: &AssetSummary) -> (i64, i64, u32) {
+    match asset.capture {
         Some(capture) => {
             let offset = i64::from(capture.offset_seconds.unwrap_or(0));
             (capture.local.assume_utc().unix_timestamp() - offset, offset, capture.local.nanosecond())
         }
         None => (asset.created_at.unix_timestamp(), 0, 0),
-    };
+    }
+}
+
+/// Writes an asset with its resources, keeping the local key of an asset the store has or had until this sync.
+/// `is_told` says whether the server told what it is besides its kind.
+fn put_asset(
+    transaction: &Transaction<'_>,
+    asset: &AssetSummary,
+    edit: Option<&Settings>,
+    is_told: bool,
+) -> rusqlite::Result<()> {
+    let id = asset.id.to_string();
+    let (taken_at, utc_offset, taken_nanos) = taken(asset);
     let ratio = match (asset.width, asset.height) {
         (Some(width), Some(height)) if width > 0 && height > 0 => f64::from(width) / f64::from(height),
         _ => 1.0,
@@ -385,10 +398,11 @@ fn put_asset(transaction: &Transaction<'_>, asset: &AssetSummary, edit: Option<&
                 primary_resource_id, city, country_code, latitude, longitude, server_library_id, is_dated, taken_nanos,
                 server_is_favorite, server_visibility, server_is_trashed, geometry_id, server_ratio, edit, server_edit,
                 drawn_edit, rendering_id, edit_state, file_width, file_height, file_thumbhash, made, file_id,
-                untouched_id, untouched_type, region, city_de, region_de, key)
+                untouched_id, untouched_type, region, city_de, region_de, traits, own_edit_at, server_own_edit_at,
+                key)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21,
                 ?15, ?22, ?23, ?11, ?12, ?13, ?24, ?25, ?26, ?26, ?27, ?28, ?29, ?30, ?31, ?32, ?33,
-                ?34, ?35, ?36, ?37, ?38, ?39,
+                ?34, ?35, ?36, ?37, ?38, ?39, ?40, ?41, ?41,
                 IFNULL((SELECT key FROM departed WHERE id = ?1 AND key NOT IN (SELECT key FROM assets)), {FIRST_KEY}))
              ON CONFLICT (id) DO UPDATE SET owner_id = excluded.owner_id, taken_at = excluded.taken_at,
                 utc_offset = excluded.utc_offset, uploaded_at = excluded.uploaded_at, ratio = excluded.ratio,
@@ -408,7 +422,9 @@ fn put_asset(transaction: &Transaction<'_>, asset: &AssetSummary, edit: Option<&
                 file_width = excluded.file_width, file_height = excluded.file_height,
                 file_thumbhash = excluded.file_thumbhash, made = excluded.made,
                 file_id = excluded.file_id, untouched_id = excluded.untouched_id, untouched_type = excluded.untouched_type,
-                region = excluded.region, city_de = excluded.city_de, region_de = excluded.region_de",
+                region = excluded.region, city_de = excluded.city_de, region_de = excluded.region_de,
+                traits = excluded.traits, own_edit_at = excluded.own_edit_at,
+                server_own_edit_at = excluded.server_own_edit_at",
         ))?
         .execute(params![
             id,
@@ -450,6 +466,8 @@ fn put_asset(transaction: &Transaction<'_>, asset: &AssetSummary, edit: Option<&
             place.map(|place| &place.region),
             german.map(|names| &names.city),
             german.map(|names| &names.region),
+            is_told.then(|| Trait::of(asset)),
+            asset.own_edit_at.map(OffsetDateTime::unix_timestamp),
         ])?;
     put_resources(transaction, &id, &asset.resources)
 }

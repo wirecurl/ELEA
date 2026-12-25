@@ -4,6 +4,7 @@
 #include "thumbnailloader.h"
 
 #include <QColor>
+#include <QDate>
 #include <QHash>
 #include <QImage>
 #include <QObject>
@@ -21,18 +22,19 @@ class Assets : public QObject
     QML_ELEMENT
     Q_PROPERTY(PhotoLibrary *library READ library WRITE setLibrary NOTIFY libraryChanged)
     Q_PROPERTY(Scope scope READ scope WRITE setScope NOTIFY scopeChanged)
-    // The album, person, city, memory or notice of the scope, or the query of a search.
+    // The collection, album, person, city, memory or notice of the scope, or the query of a search.
     Q_PROPERTY(QString scopeId READ scopeId WRITE setScopeId NOTIFY scopeChanged)
     Q_PROPERTY(int count READ count NOTIFY reset)
     Q_PROPERTY(int videoCount READ videoCount NOTIFY reset)
-    // Whether assets are ordered by when they were taken; sections need that.
+    // Whether assets are ordered by when they were taken, or by when they came to belong to the collection of the scope;
+    // sections need that.
     Q_PROPERTY(bool chronological READ chronological NOTIFY orderChanged)
     // How the album of the scope is shown; of no meaning for another scope.
     Q_PROPERTY(PhotoLibrary::AlbumOrder albumOrder READ albumOrder NOTIFY orderChanged)
 
 public:
     // Notice: what one of the user's notices names that is still in the trash.
-    enum class Scope { Library, Favorites, Videos, RecentlyAdded, Archive, Trash, Album, Person, Place, Memory, Search, Notice };
+    enum class Scope { Library, Favorites, Collection, Archive, Trash, Album, Person, Place, Memory, Search, Notice };
     Q_ENUM(Scope)
 
     // Granularity of dates and sections.
@@ -58,7 +60,8 @@ public:
     void setAlbumOrder(PhotoLibrary::AlbumOrder order);
 
     Q_INVOKABLE qint64 assetKey(int index) const;
-    // Days and months since 1970 in the local time where the asset was taken.
+    // Days and months since 1970, in the local time where the asset was taken or, in collections that go by when it was
+    // added or edited, in UTC as on the server.
     int dayKey(int index) const;
     int monthKey(int index) const;
     // Width divided by height.
@@ -91,7 +94,9 @@ public:
     Q_INVOKABLE QString dateText(int index, Assets::Span span) const;
     // The date with the weekday, "Saturday, 19 December 2026".
     Q_INVOKABLE QString longDateText(int index) const;
-    // "19 December", or "19 December 2025" outside the current year.
+    // What stands over the month of the asset: "December 2026", or "Added in December 2026" where that is what counts.
+    Q_INVOKABLE QString monthText(int index) const;
+    // The day it is put on: "19 December", or "19 December 2025" outside the current year.
     Q_INVOKABLE QString dayText(int index) const;
     Q_INVOKABLE QString weekdayText(int index) const;
     Q_INVOKABLE QString timeText(int index) const;
@@ -141,12 +146,18 @@ private:
         int month;
     };
 
+    // What the time that puts an asset into a month says of it.
+    enum class PlacedBy { Capture, Added, Edited };
+
     void changeScope();
     // Shows what is stored and, for an album or a person, fetches its members.
     void load();
     void closeAlbum();
     bool valid(int index) const;
     int spanKey(size_t index, Span span) const;
+    // The day the timeline puts the asset on.
+    QDate placedOn(int index) const;
+    PlacedBy placedBy() const;
     elea::bridge::Scope bridgeScope() const;
 
     QPointer<PhotoLibrary> m_library;

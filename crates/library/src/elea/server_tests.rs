@@ -7,8 +7,8 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime};
 
 use elea_protocol::{
-    Adjustments, AlbumAssets, AlbumName, AssetSelection, AssetSummary, Command, CropArea, EditState, EditStyle,
-    LeaveKeep, LibraryKind, PeopleMerge, PhotoEdit, PhotoEditChange, PhotoTurn, StylesToFit, Vignette,
+    Adjustments, AlbumAssets, AlbumName, AssetSelection, AssetSummary, Collection, Command, CropArea, EditState,
+    EditStyle, LeaveKeep, LibraryKind, PeopleMerge, PhotoEdit, PhotoEditChange, PhotoTurn, StylesToFit, Vignette,
 };
 use serde_json::json;
 use uuid::Uuid;
@@ -573,7 +573,7 @@ fn plays_videos_through_the_local_proxy() {
     let video = server.upload_video(&anna);
     let (library, _events, _directory, _secrets) = signed_in(&server, &anna, 1);
     let key = key_of(&library, &Scope::Library, video);
-    assert_ne!(library.timeline(&Scope::Videos).expect("videos")[0].flags & flags::VIDEO, 0);
+    assert_ne!(library.timeline(&Scope::Collection(Collection::Videos)).expect("videos")[0].flags & flags::VIDEO, 0);
     let fetch = |range: Option<&str>| {
         let url = library.video_url(key, false).expect("a video url");
         server.runtime.block_on(async {

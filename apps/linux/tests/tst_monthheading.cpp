@@ -40,7 +40,7 @@ private:
     {
         rust::Vec<elea::bridge::AssetRow> rows;
         for (int i = 0; i < count; ++i)
-            rows.push_back({i + 1, 1'797'681'600 - i, 1.5F, 0x808080, 0, 0, 0, 0});
+            rows.push_back({i + 1, 1'797'681'600 - i, 1'797'681'600 - i, 1.5F, 0x808080, 0, 0, 0, 0});
         return rows;
     }
 

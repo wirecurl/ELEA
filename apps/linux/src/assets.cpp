@@ -47,6 +47,11 @@ elea::bridge::ImageSize bridgeSize(ThumbnailSize size)
     return elea::bridge::ImageSize::Regular;
 }
 
+QString monthOf(QDate date)
+{
+    return QLocale().toString(date, u"MMMM yyyy"_s);
+}
+
 PhotoLibrary::AlbumOrder toAlbumOrder(elea::bridge::AlbumOrder order)
 {
     switch (order) {
@@ -199,7 +204,7 @@ bool Assets::chronological() const
 {
     if (m_scope == Scope::Album)
         return m_albumOrder != PhotoLibrary::AlbumOrder::Added;
-    return m_scope != Scope::RecentlyAdded && m_scope != Scope::Memory && m_scope != Scope::Search;
+    return m_scope != Scope::Memory && m_scope != Scope::Search;
 }
 
 PhotoLibrary::AlbumOrder Assets::albumOrder() const
@@ -249,8 +254,8 @@ void Assets::reload()
         return;
     }
     const elea::bridge::Scope scope = bridgeScope();
-    const bool named = m_scope == Scope::Album || m_scope == Scope::Person || m_scope == Scope::Place
-        || m_scope == Scope::Memory || m_scope == Scope::Search || m_scope == Scope::Notice;
+    const bool named = m_scope == Scope::Collection || m_scope == Scope::Album || m_scope == Scope::Person
+        || m_scope == Scope::Place || m_scope == Scope::Memory || m_scope == Scope::Search || m_scope == Scope::Notice;
     if (named && m_scopeId.isEmpty()) {
         setRows({});
         return;
@@ -273,7 +278,7 @@ void Assets::setRows(const rust::Vec<elea::bridge::AssetRow> &rows)
     indexOfKey.reserve(qsizetype(rows.size()));
     for (const elea::bridge::AssetRow &row : rows) {
         using namespace std::chrono;
-        const auto days = floor<std::chrono::days>(sys_seconds(seconds(row.local_time)));
+        const auto days = floor<std::chrono::days>(sys_seconds(seconds(row.placed_time)));
         const year_month_day date(days);
         assets.push_back({row.key, row.local_time, row.ratio, QRgb(0xff000000 | row.color), row.flags,
                           row.duration_ms, row.version, int(row.stack), int(days.time_since_epoch().count()),
@@ -409,7 +414,7 @@ QString Assets::dateText(int index, Span span) const
     case Span::Year:
         return QString::number(date.year());
     case Span::Month:
-        return QLocale().toString(date, u"MMMM yyyy"_s);
+        return monthOf(date);
     case Span::Day:
         break;
     }
@@ -423,19 +428,39 @@ QString Assets::longDateText(int index) const
                         : QString();
 }
 
+QDate Assets::placedOn(int index) const
+{
+    return QDate(1970, 1, 1).addDays(m_assets[size_t(index)].day);
+}
+
+QString Assets::monthText(int index) const
+{
+    if (!valid(index))
+        return {};
+    const QString month = monthOf(placedOn(index));
+    switch (placedBy()) {
+    case PlacedBy::Added:
+        return tr("Added in %1").arg(month);
+    case PlacedBy::Edited:
+        return tr("Edited in %1").arg(month);
+    case PlacedBy::Capture:
+        break;
+    }
+    return month;
+}
+
 QString Assets::dayText(int index) const
 {
     if (!valid(index))
         return {};
-    const QDate date = wallClock(m_assets[size_t(index)].localTime).date();
+    const QDate date = placedOn(index);
     const QLocale locale;
     return locale.toString(date, dateFormat(locale, date.year() != QDate::currentDate().year()));
 }
 
 QString Assets::weekdayText(int index) const
 {
-    return valid(index) ? QLocale().toString(wallClock(m_assets[size_t(index)].localTime).date(), u"dddd"_s)
-                        : QString();
+    return valid(index) ? QLocale().toString(placedOn(index), u"dddd"_s) : QString();
 }
 
 QString Assets::timeText(int index) const
@@ -486,6 +511,15 @@ QString Assets::placesText(int index, Span span) const
     default:
         return tr("%1, %2 and %n more", nullptr, int(ranked.size() - 2)).arg(ranked[0].second, ranked[1].second);
     }
+}
+
+Assets::PlacedBy Assets::placedBy() const
+{
+    if (m_scope == Scope::Collection && m_scopeId == u"recentlyAdded")
+        return PlacedBy::Added;
+    if (m_scope == Scope::Collection && m_scopeId == u"recentlyEdited")
+        return PlacedBy::Edited;
+    return PlacedBy::Capture;
 }
 
 int Assets::spanKey(size_t index, Span span) const
@@ -559,9 +593,8 @@ QVariantList Assets::sections(Span span) const
 elea::bridge::Scope Assets::bridgeScope() const
 {
     using elea::bridge::ScopeKind;
-    static constexpr std::array kKinds{ScopeKind::Library, ScopeKind::Favorites, ScopeKind::Videos,
-                                       ScopeKind::RecentlyAdded, ScopeKind::Archive, ScopeKind::Trash,
-                                       ScopeKind::Album, ScopeKind::Person, ScopeKind::Place, ScopeKind::Memory,
-                                       ScopeKind::Search, ScopeKind::Notice};
+    static constexpr std::array kKinds{ScopeKind::Library, ScopeKind::Favorites, ScopeKind::Collection,
+                                       ScopeKind::Archive, ScopeKind::Trash, ScopeKind::Album, ScopeKind::Person,
+                                       ScopeKind::Place, ScopeKind::Memory, ScopeKind::Search, ScopeKind::Notice};
     return {kKinds[size_t(m_scope)], rust::String(m_scopeId.toStdString())};
 }

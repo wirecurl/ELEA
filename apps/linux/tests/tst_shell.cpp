@@ -72,7 +72,7 @@ private slots:
         QVERIFY(assets);
         const auto takenAt = [assets](qint64 local) {
             rust::Vec<elea::bridge::AssetRow> rows;
-            rows.push_back({1, local, 1.5F, 0x808080, 0, 0, 0, 0});
+            rows.push_back({1, local, local, 1.5F, 0x808080, 0, 0, 0, 0});
             assets->setRows(rows);
         };
         const auto shown = [page](const QString &text) {
@@ -126,7 +126,7 @@ private slots:
         auto *page = shell->property("page").value<QQuickItem *>();
         QVERIFY(page);
         rust::Vec<elea::bridge::AssetRow> rows;
-        rows.push_back({7, 1'714'572'300, 1.5F, 0x808080, 0, 0, 0, 0});
+        rows.push_back({7, 1'714'572'300, 1'714'572'300, 1.5F, 0x808080, 0, 0, 0, 0});
         page->findChild<Assets *>()->setRows(rows);
         const auto item = [page](const QString &name) { return page->findChild<QQuickItem *>(name); };
         // The button for the libraries shows only with a shared one.
@@ -214,9 +214,9 @@ private slots:
         QVERIFY(page && viewer);
         page->setProperty("scope", QVariant::fromValue(Assets::Scope::Album));
         rust::Vec<elea::bridge::AssetRow> rows;
-        rows.push_back({7, 1'714'572'300, 1.5F, 0x808080, 1 << 8 | 1 << 9, 0, 0, 0});
-        rows.push_back({(qint64(1) << 52) + 1, 1'714'572'300, 1.5F, 0x808080, 1 << 7, 0, 0, 0});
-        rows.push_back({(qint64(1) << 52) + 2, 1'714'572'300, 1.5F, 0x808080, 1 << 7 | 1 << 9, 0, 0, 0});
+        rows.push_back({7, 1'714'572'300, 1'714'572'300, 1.5F, 0x808080, 1 << 8 | 1 << 9, 0, 0, 0});
+        rows.push_back({(qint64(1) << 52) + 1, 1'714'572'300, 1'714'572'300, 1.5F, 0x808080, 1 << 7, 0, 0, 0});
+        rows.push_back({(qint64(1) << 52) + 2, 1'714'572'300, 1'714'572'300, 1.5F, 0x808080, 1 << 7 | 1 << 9, 0, 0, 0});
         page->findChild<Assets *>()->setRows(rows);
 
         const auto offers = [page](const QString &name) {
@@ -296,7 +296,7 @@ private slots:
         auto *page = shell->property("page").value<QQuickItem *>();
         QVERIFY(page);
         rust::Vec<elea::bridge::AssetRow> rows;
-        rows.push_back({7, 1'714'572'300, 1.5F, 0x808080, 0, 0, 0, 0});
+        rows.push_back({7, 1'714'572'300, 1'714'572'300, 1.5F, 0x808080, 0, 0, 0, 0});
         page->findChild<Assets *>()->setRows(rows);
         auto *select = page->findChild<QQuickItem *>(u"selectButton"_s);
         auto *done = page->findChild<QQuickItem *>(u"doneButton"_s);
@@ -390,10 +390,10 @@ private slots:
         const auto *message = shell->findChild<QQuickItem *>(u"message"_s);
         QVERIFY(page && viewer && message);
         rust::Vec<elea::bridge::AssetRow> rows;
-        rows.push_back({7, 1'714'572'300, 1.5F, 0x808080, 0, 0, 0, 0});
-        rows.push_back({8, 1'714'572'300, 1.5F, 0x808080, 1 << 1, 0, 0, 0});
-        rows.push_back({(qint64(1) << 52) + 1, 1'714'572'300, 1.5F, 0x808080, 1 << 7, 0, 0, 0});
-        rows.push_back({9, 1'714'572'300, 1.5F, 0x808080, 0, 0, 0, 0});
+        rows.push_back({7, 1'714'572'300, 1'714'572'300, 1.5F, 0x808080, 0, 0, 0, 0});
+        rows.push_back({8, 1'714'572'300, 1'714'572'300, 1.5F, 0x808080, 1 << 1, 0, 0, 0});
+        rows.push_back({(qint64(1) << 52) + 1, 1'714'572'300, 1'714'572'300, 1.5F, 0x808080, 1 << 7, 0, 0, 0});
+        rows.push_back({9, 1'714'572'300, 1'714'572'300, 1.5F, 0x808080, 0, 0, 0, 0});
         page->findChild<Assets *>()->setRows(rows);
         auto *picked = page->findChild<Selection *>();
         QVERIFY(picked);
@@ -441,7 +441,7 @@ private slots:
         auto *viewer = shell->findChild<QQuickItem *>(u"viewer"_s);
         QVERIFY(page && viewer);
         rust::Vec<elea::bridge::AssetRow> rows;
-        rows.push_back({7, 1'714'572'300, 1.5F, 0x808080, 0, 0, 0, 0});
+        rows.push_back({7, 1'714'572'300, 1'714'572'300, 1.5F, 0x808080, 0, 0, 0, 0});
         page->findChild<Assets *>()->setRows(rows);
         QVERIFY(QMetaObject::invokeMethod(viewer, "show", QVariant(0)));
         auto *editor = page->findChild<QObject *>(u"photoEditor"_s);

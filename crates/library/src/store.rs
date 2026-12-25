@@ -19,6 +19,7 @@ use crate::model::{
 
 mod albums;
 mod captures;
+mod collections;
 mod edits;
 mod entries;
 mod memories;
@@ -469,6 +470,25 @@ const MIGRATIONS: &[&str] = &[
     ) STRICT;
     CREATE INDEX online_entries_by_asset ON online_entries (asset_id);
 ",
+    r"
+    -- What the asset is besides its kind, by the bits of collections::Trait; null as long as it came from a server that did
+    -- not tell. When the user last edited it, null when it shows no edit.
+    ALTER TABLE assets ADD COLUMN traits INTEGER;
+    ALTER TABLE assets ADD COLUMN own_edit_at INTEGER;
+    ALTER TABLE assets ADD COLUMN server_own_edit_at INTEGER;
+    CREATE INDEX assets_untold ON assets (key) WHERE traits IS NULL AND library_id IS NOT NULL;
+    DROP INDEX assets_edited_here;
+    CREATE INDEX assets_edited_here ON assets (id)
+        WHERE edit IS NOT server_edit OR own_edit_at IS NOT server_own_edit_at;
+
+    -- Whether the server was found to tell the traits; null before it was asked. Once it does, a resync brings them.
+    ALTER TABLE sync_state ADD COLUMN tells_collections INTEGER;
+
+    -- When the edits in the queue were made nobody noted; that they wait still means that they are recent.
+    UPDATE changes SET change = json_set(change, '$.photos', json((
+        SELECT json_group_array(json_set(p.value, '$.own_edit_at', unixepoch())) FROM json_each(change, '$.photos') p)))
+    WHERE change ->> '$.kind' = 'edit' AND change ->> '$.request.edit' != 'undo';
+",
 ];
 
 /// The key of the first asset of an empty store, which [`Store::clear`] moves on; null for any other, which gets the
@@ -884,7 +904,7 @@ impl Store {
              DELETE FROM members; DELETE FROM faces; DELETE FROM dismissed_faces; DELETE FROM people;
              DELETE FROM albums; DELETE FROM album_orders; DELETE FROM online_albums; DELETE FROM assets;
              DELETE FROM presets; DELETE FROM resources; DELETE FROM stacks; DELETE FROM libraries; DELETE FROM users;
-             DELETE FROM resync_seen; UPDATE sync_state SET cursor = NULL, resyncing = 0;",
+             DELETE FROM resync_seen; UPDATE sync_state SET cursor = NULL, resyncing = 0, tells_collections = NULL;",
         )?;
         Ok(())
     }
@@ -930,7 +950,10 @@ impl Store {
             Some(parameter) => statement.query(&[parameter])?,
             None => statement.query([])?,
         };
-        Ok(stacks::once_each(&mut rows, |_| Ok(()))?.into_iter().map(|(asset, ())| asset).collect())
+        let is_placed = placed(scope).is_some();
+        let time = |row: &rusqlite::Row<'_>| if is_placed { row.get(stacks::NEXT_COLUMN).map(Some) } else { Ok(None) };
+        let assets = stacks::once_each(&mut rows, time)?.into_iter();
+        Ok(assets.map(|(asset, time)| AssetRow { placed_time: time.unwrap_or(asset.local_time), ..asset }).collect())
     }
 
     /// What the server found for `query`, best match first, with a stack as its best match.
@@ -1118,9 +1141,11 @@ fn german(row: &rusqlite::Row<'_>, index: usize) -> rusqlite::Result<Option<Plac
 fn asset_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<AssetRow> {
     let flag =
         |index: usize, bit: u32| -> rusqlite::Result<u32> { Ok(if row.get::<_, bool>(index)? { bit } else { 0 }) };
+    let local_time = row.get(1)?;
     Ok(AssetRow {
         key: row.get(0)?,
-        local_time: row.get(1)?,
+        local_time,
+        placed_time: local_time,
         ratio: row.get(2)?,
         color: row.get(3)?,
         flags: flag(4, flags::FAVORITE)?
@@ -1145,12 +1170,22 @@ fn places_sql(filter: LibraryFilter) -> String {
     format!("SELECT {COLUMNS}, {stacks}, a.city FROM assets a WHERE {visible} {once}")
 }
 
+/// As [`collections::placed`], for any scope.
+fn placed(scope: &Scope) -> Option<&'static str> {
+    match scope {
+        Scope::Collection(collection) => collections::placed(*collection),
+        _ => None,
+    }
+}
+
 fn view_sql(scope: &Scope, condition: &str) -> String {
-    let order = match scope {
-        Scope::RecentlyAdded => "ORDER BY a.uploaded_at DESC, a.key DESC",
-        _ => BY_TIME,
-    };
-    format!("SELECT {COLUMNS}, {STACK_COLUMNS} FROM assets a WHERE {condition} {order}")
+    let from = format!("FROM assets a WHERE {condition}");
+    match placed(scope) {
+        Some(placed) => {
+            format!("SELECT {COLUMNS}, {STACK_COLUMNS}, {placed} {from} ORDER BY {placed} DESC, a.key DESC")
+        }
+        None => format!("SELECT {COLUMNS}, {STACK_COLUMNS} {from} {BY_TIME}"),
+    }
 }
 
 /// Ids as a JSON array, for `json_each`.
@@ -1442,7 +1477,9 @@ mod tests {
 
     use elea_editing::Settings;
     use elea_immich::{AssetKind, MemoryKind};
+    use elea_protocol::Collection as PhotoCollection;
     use jiff::Timestamp;
+    use serde_json::json;
 
     use super::*;
     use crate::changes::{Change, EditRequest};
@@ -1544,12 +1581,13 @@ mod tests {
         };
         assert_eq!(ids(Scope::Library), ["elsewhere", "video", "favorite", "plain"]);
         assert_eq!(ids(Scope::Favorites), ["archived", "favorite"]);
-        assert_eq!(ids(Scope::Videos), ["video"]);
+        assert_eq!(ids(Scope::Collection(PhotoCollection::Videos)), ["video"]);
         assert_eq!(ids(Scope::Archive), ["archived"]);
         assert_eq!(ids(Scope::Trash), ["trashed"]);
         assert_eq!(ids(Scope::Place("Lisbon".to_owned())), ["elsewhere"]);
 
-        let video = store.timeline(&Scope::Videos, LibraryFilter::All, 0).expect("videos")[0];
+        let video =
+            store.timeline(&Scope::Collection(PhotoCollection::Videos), LibraryFilter::All, 0).expect("videos")[0];
         assert_eq!(video.flags & flags::VIDEO, flags::VIDEO);
         assert_eq!(video.duration_ms, 7189);
         let archived = store.timeline(&Scope::Archive, LibraryFilter::All, 0).expect("archive")[0];
@@ -1593,7 +1631,9 @@ mod tests {
         let mut stale = asset("stale", "2026-02-25T00:00:00Z");
         stale.uploaded_at = Timestamp::from_str("2026-01-01T00:00:00Z").expect("t");
         store.apply(&Snapshot { assets: vec![fresh, stale], ..Snapshot::default() }, 0).expect("apply");
-        let rows = store.timeline(&Scope::RecentlyAdded, LibraryFilter::All, now.as_second()).expect("recent");
+        let rows = store
+            .timeline(&Scope::Collection(PhotoCollection::RecentlyAdded), LibraryFilter::All, now.as_second())
+            .expect("recent");
         assert_eq!(rows.len(), 1);
         assert_eq!(store.asset_id(rows[0].key).expect("id").as_deref(), Some("fresh"));
     }
@@ -1892,6 +1932,55 @@ mod tests {
                 lock(&store.reader).query_row("SELECT count(*) FROM resync_seen", [], |row| row.get(0)).expect("seen");
             assert_eq!(seen, 0, "from version {version}");
         }
+    }
+
+    #[test]
+    fn what_an_earlier_version_left_in_the_queue_was_edited_just_now() {
+        let directory = tempfile::tempdir().expect("temp dir");
+        let path = directory.path().join("library.sqlite3");
+        let turned = Settings::turned_by(None, 1);
+        let change = |request: Value| {
+            let photos = ["a", "b"].map(|id| json!({ "id": id, "edit": turned }));
+            json!({ "kind": "edit", "request": request, "photos": photos }).to_string()
+        };
+        {
+            let connection = Connection::open(&path).expect("open");
+            for migration in &MIGRATIONS[..20] {
+                connection.execute_batch(migration).expect("earlier version");
+            }
+            connection.pragma_update(None, "user_version", 20).expect("version");
+            connection.execute("UPDATE sync_state SET cursor = '42', resyncing = 0", []).expect("cursor");
+            for request in
+                [json!({ "edit": "turn", "quarters": 1 }), json!({ "edit": "undo", "command": Uuid::now_v7() })]
+            {
+                connection
+                    .execute("INSERT INTO changes (change, undo) VALUES (?1, '{\"removed\":[]}')", [change(request)])
+                    .expect("queue");
+            }
+            connection
+                .execute("INSERT INTO changes (change, undo) VALUES ('{\"kind\":\"trash\",\"ids\":[\"a\"]}', '{}')", [])
+                .expect("queue");
+        }
+        let store = Store::open(&path).expect("migrate");
+        let connection = lock(&store.reader);
+        let queued = connection
+            .prepare("SELECT change FROM changes ORDER BY id")
+            .and_then(|mut rows| rows.query_map([], |row| row.get(0))?.collect::<rusqlite::Result<Vec<Change>>>())
+            .expect("the queue");
+        let [Change::Edit(turn), Change::Edit(undo), Change::Trash { .. }] = &queued[..] else { panic!("{queued:?}") };
+        let now = Timestamp::now().as_second();
+        for photo in &turn.photos {
+            assert!(photo.own_edit_at.is_some_and(|made| (now - 60..=now).contains(&made)), "{photo:?}");
+            assert_eq!(photo.edit, turned);
+        }
+        assert_eq!(turn.photos.len(), 2);
+        assert!(
+            undo.photos.iter().all(|photo| photo.own_edit_at.is_none()),
+            "nobody knows from when what it brings back is"
+        );
+        drop(connection);
+        let state = SyncState { cursor: Some("42".to_owned()), resyncing: false };
+        assert_eq!(store.sync_state().expect("state"), state, "until the server is known to tell more");
     }
 
     #[test]

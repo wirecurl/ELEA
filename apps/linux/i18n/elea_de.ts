@@ -593,6 +593,14 @@
 <context>
     <name>Assets</name>
     <message>
+        <source>Added in %1</source>
+        <translation>Hinzugefügt im %1</translation>
+    </message>
+    <message>
+        <source>Edited in %1</source>
+        <translation>Bearbeitet im %1</translation>
+    </message>
+    <message>
         <source>%1 and %2</source>
         <translation>%1 und %2</translation>
     </message>

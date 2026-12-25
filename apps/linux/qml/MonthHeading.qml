@@ -17,7 +17,7 @@ Item {
 
         Label {
             width: parent.width
-            text: root.assets.dateText(root.assetIndex, Assets.Month)
+            text: root.assets.monthText(root.assetIndex)
             elide: Text.ElideRight
             color: Theme.text
             font.pixelSize: 28

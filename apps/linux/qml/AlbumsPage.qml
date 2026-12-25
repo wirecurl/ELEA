@@ -9,8 +9,8 @@ CollectionPage {
 
     readonly property var utilities: [
         { scope: Assets.Favorites, icon: "heart", label: qsTr("Favorites") },
-        { scope: Assets.Videos, icon: "video", label: qsTr("Videos") },
-        { scope: Assets.RecentlyAdded, icon: "clock", label: qsTr("Recently Added") },
+        { scope: Assets.Collection, id: "videos", icon: "video", label: qsTr("Videos") },
+        { scope: Assets.Collection, id: "recentlyAdded", icon: "clock", label: qsTr("Recently Added") },
         { scope: Assets.Archive, icon: "archive", label: qsTr("Archive") },
         { scope: Assets.Trash, icon: "trash", label: qsTr("Trash") }
     ]
@@ -82,7 +82,7 @@ CollectionPage {
                 color: Theme.text
                 iconName: utility.modelData.icon
                 text: utility.modelData.label
-                onClicked: root.opened(utility.modelData.scope, "", utility.modelData.label)
+                onClicked: root.opened(utility.modelData.scope, utility.modelData.id ?? "", utility.modelData.label)
             }
         }
     }

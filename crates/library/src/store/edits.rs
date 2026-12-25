@@ -237,9 +237,14 @@ impl Store {
 /// Whether an asset is a video, and what it shows. `None` when it is gone or in the trash.
 fn editable(connection: &Connection, key: i64) -> rusqlite::Result<Option<(bool, EditedPhoto)>> {
     connection
-        .prepare_cached("SELECT id, is_video, edit FROM assets WHERE key = ?1 AND is_trashed = 0")?
-        .query_row([key], |row| Ok((row.get(1)?, EditedPhoto { id: row.get(0)?, edit: read_edit(row, 2)? })))
+        .prepare_cached("SELECT id, edit, own_edit_at, is_video FROM assets WHERE key = ?1 AND is_trashed = 0")?
+        .query_row([key], |row| Ok((row.get(3)?, edited_photo(row)?)))
         .optional()
+}
+
+/// Reads the id, the edit and when the user last made one, the first three columns.
+fn edited_photo(row: &rusqlite::Row<'_>) -> rusqlite::Result<EditedPhoto> {
+    Ok(EditedPhoto { id: row.get(0)?, edit: read_edit(row, 1)?, own_edit_at: row.get(2)? })
 }
 
 /// Queues an edit of photos, each with what it shows then. Returns how to undo it, unless nothing shows differently;
@@ -250,14 +255,17 @@ fn insert_edits(
     photos: Vec<(EditedPhoto, Option<Settings>)>,
 ) -> Result<Option<EditUndo>> {
     let command = Uuid::now_v7();
+    let now = jiff::Timestamp::now().as_second();
+    let is_changed = photos.iter().any(|(before, edit)| before.edit != *edit);
     let (before, after): (Vec<_>, Vec<_>) = photos
         .into_iter()
         .map(|(before, edit)| {
-            let after = EditedPhoto { id: before.id.clone(), edit };
+            // What shows its file again counts as not edited, and one that shows the same not as edited again.
+            let own_edit_at = if before.edit == edit { before.own_edit_at } else { edit.is_some().then_some(now) };
+            let after = EditedPhoto { id: before.id.clone(), edit, own_edit_at };
             (before, after)
         })
         .unzip();
-    let is_changed = before != after;
     if is_changed || matches!(request, EditRequest::Edit { .. }) {
         let change = EditChange { request, photos: after.clone() };
         insert_change(transaction, &Change::Edit(change), Some(command))?;
@@ -266,7 +274,7 @@ fn insert_edits(
 }
 
 /// Whether a photo is there and still shows an edit.
-fn is_shown(connection: &Connection, EditedPhoto { id, edit }: &EditedPhoto) -> rusqlite::Result<bool> {
+fn is_shown(connection: &Connection, EditedPhoto { id, edit, .. }: &EditedPhoto) -> rusqlite::Result<bool> {
     let shown = connection
         .prepare_cached("SELECT edit FROM assets WHERE id = ?1")?
         .query_row([id], |row| read_edit(row, 0))
@@ -274,28 +282,34 @@ fn is_shown(connection: &Connection, EditedPhoto { id, edit }: &EditedPhoto) -> 
     Ok(shown.is_some_and(|shown| Settings::quarters_between(edit.as_ref(), shown.as_ref()) == Some(0)))
 }
 
-/// Shows an asset by `edit` from now on, or by its file as it is.
-pub(crate) fn show_edit(transaction: &Transaction<'_>, id: &str, edit: Option<&Settings>) -> rusqlite::Result<()> {
+/// Shows an asset by an edit from now on, or by its file as it is.
+pub(crate) fn show_edit(
+    transaction: &Transaction<'_>,
+    EditedPhoto { id, edit, own_edit_at }: &EditedPhoto,
+) -> rusqlite::Result<()> {
     let sql = format!("SELECT a.server_ratio, {EDIT_COLUMNS} FROM assets a WHERE a.id = ?1");
     let found = transaction
         .prepare_cached(&sql)?
         .query_row([id], |row| Ok((row.get::<_, f64>(0)?, read_edits(row, 1)?)))
         .optional()?;
     let Some((ratio, edits)) = found else { return Ok(()) };
-    let edits = Edits { shown: edit.cloned(), ..edits };
+    let edits = Edits { shown: edit.clone(), ..edits };
     transaction
-        .prepare_cached("UPDATE assets SET edit = ?2, ratio = ?3, made = ?4 WHERE id = ?1")?
-        .execute(params![id, edits.shown.as_ref().map(Json), edits.ratio(ratio), made(&edits)])
+        .prepare_cached("UPDATE assets SET edit = ?2, ratio = ?3, made = ?4, own_edit_at = ?5 WHERE id = ?1")?
+        .execute(params![id, edits.shown.as_ref().map(Json), edits.ratio(ratio), made(&edits), own_edit_at])
         .map(drop)
 }
 
 /// Shows assets by the edits the server has; the queued changes must be applied again after it.
 pub(super) fn show_as_on_the_server(transaction: &Transaction<'_>) -> rusqlite::Result<()> {
-    let edited: Vec<(String, Option<Settings>)> = transaction
-        .prepare_cached("SELECT id, server_edit FROM assets WHERE edit IS NOT server_edit")?
-        .query_map([], |row| Ok((row.get(0)?, read_edit(row, 1)?)))?
+    let edited: Vec<EditedPhoto> = transaction
+        .prepare_cached(
+            "SELECT id, server_edit, server_own_edit_at FROM assets
+             WHERE edit IS NOT server_edit OR own_edit_at IS NOT server_own_edit_at",
+        )?
+        .query_map([], edited_photo)?
         .collect::<rusqlite::Result<_>>()?;
-    edited.iter().try_for_each(|(id, edit)| show_edit(transaction, id, edit.as_ref()))
+    edited.iter().try_for_each(|photo| show_edit(transaction, photo))
 }
 
 /// Tells the pictures made here of one of the server apart; 0 for the server's own.

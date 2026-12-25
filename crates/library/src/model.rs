@@ -1,7 +1,9 @@
 use std::fmt;
 
 use elea_editing::Image;
-use elea_protocol::{FacePlace, FoundRow, LinkAccess, PictureSearch, PlaceNames};
+use elea_protocol::{Collection as PhotoCollection, FacePlace, FoundRow, LinkAccess, PictureSearch, PlaceNames};
+use serde::Deserialize;
+use serde::de::value::StrDeserializer;
 
 use crate::error::ErrorKind;
 
@@ -12,6 +14,8 @@ pub struct AssetRow {
     pub key: i64,
     /// Local wall-clock time where the photo was taken, as seconds since 1970 read as UTC.
     pub local_time: i64,
+    /// Where the timeline places it: at `local_time`, or when it was added or edited in a collection of what recently was.
+    pub placed_time: i64,
     pub ratio: f32,
     /// Average colour from the thumbhash, `0xRRGGBB`.
     pub color: u32,
@@ -56,9 +60,8 @@ pub enum Scope {
     /// Everything in the timeline: not archived, hidden or trashed.
     Library,
     Favorites,
-    Videos,
-    /// Newest uploads first, regardless of when they were taken.
-    RecentlyAdded,
+    /// What fits by what is known of it. Recently Added and Recently Edited are in the order of that.
+    Collection(PhotoCollection),
     Archive,
     Trash,
     Album(String),
@@ -71,6 +74,22 @@ pub enum Scope {
     Search(String),
     /// The assets one of the user's notices names that are still in the trash.
     Notice(String),
+}
+
+/// The key a collection has on the server.
+#[must_use]
+pub fn collection_key(collection: PhotoCollection) -> String {
+    match serde_json::to_value(collection) {
+        Ok(serde_json::Value::String(key)) => key,
+        // A name without fields is always written as a string.
+        _ => String::new(),
+    }
+}
+
+/// The collection with a [`collection_key`]; `None` for one this version does not know.
+#[must_use]
+pub fn collection_with(key: &str) -> Option<PhotoCollection> {
+    PhotoCollection::deserialize(StrDeserializer::<serde::de::value::Error>::new(key)).ok()
 }
 
 /// Which of the user's libraries timelines show, on a server with a shared library.
@@ -303,6 +322,25 @@ pub struct AlbumEntry {
     pub taken_at: Option<i64>,
     /// In pixels, width first.
     pub size: Option<(u32, u32)>,
+}
+
+/// What can be said of the collections of a library.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Collections {
+    /// Those that hold something; `None` while there are photos of which nobody has said yet where they belong.
+    pub all: Option<Vec<CollectionSummary>>,
+    /// Whether the server can say where photos belong; `None` as long as there was no need to ask it.
+    pub is_told: Option<bool>,
+}
+
+/// A collection that holds something.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CollectionSummary {
+    pub collection: PhotoCollection,
+    /// A stack counts once.
+    pub count: u32,
+    /// Key of the first asset its timeline shows.
+    pub cover: i64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

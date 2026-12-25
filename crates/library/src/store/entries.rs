@@ -382,6 +382,7 @@ pub(super) fn seen_key(connection: &Connection, album: &str, id: &str) -> rusqli
 
 #[cfg(test)]
 mod tests {
+    use elea_protocol::Collection;
     use serde_json::{Value, json};
     use uuid::Uuid;
 
@@ -581,7 +582,13 @@ mod tests {
         assert_eq!((summary.start, summary.end), (Some(1_777_636_800), Some(1_777_809_600)));
 
         let store = &album.home.store;
-        for scope in [Scope::Library, Scope::Favorites, Scope::RecentlyAdded, Scope::Trash, Scope::Archive] {
+        for scope in [
+            Scope::Library,
+            Scope::Favorites,
+            Scope::Collection(Collection::RecentlyAdded),
+            Scope::Trash,
+            Scope::Archive,
+        ] {
             let keys = store.timeline(&scope, LibraryFilter::All, 0).expect("timeline");
             assert!(keys.iter().all(|row| row.key == own_key), "{scope:?}");
         }
