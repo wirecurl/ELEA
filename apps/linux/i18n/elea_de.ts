@@ -1447,6 +1447,41 @@
     </message>
 </context>
 <context>
+    <name>DetailControls</name>
+    <message>
+        <source>Texture</source>
+        <translation>Struktur</translation>
+    </message>
+    <message>
+        <source>Clarity</source>
+        <translation>Klarheit</translation>
+    </message>
+    <message>
+        <source>Dehaze</source>
+        <translation>Dunst entfernen</translation>
+    </message>
+    <message>
+        <source>Midpoint</source>
+        <translation>Mittelpunkt</translation>
+    </message>
+    <message>
+        <source>Feather</source>
+        <translation>Weiche Kante</translation>
+    </message>
+    <message>
+        <source>Roundness</source>
+        <translation>Rundheit</translation>
+    </message>
+    <message>
+        <source>Vignette</source>
+        <translation>Vignette</translation>
+    </message>
+    <message>
+        <source>Shape of the vignette</source>
+        <translation>Form der Vignette</translation>
+    </message>
+</context>
+<context>
     <name>EditBadge</name>
     <message>
         <source>Show the original</source>
@@ -3335,6 +3370,10 @@
     <message>
         <source>Looks</source>
         <translation>Looks</translation>
+    </message>
+    <message>
+        <source>Detail</source>
+        <translation>Details</translation>
     </message>
     <message>
         <source>Discard your changes?</source>

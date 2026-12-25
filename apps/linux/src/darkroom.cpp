@@ -74,6 +74,8 @@ void Darkroom::open(PhotoLibrary *library, rust::Box<elea::bridge::Darkroom> roo
     m_library = library;
     m_room = std::make_shared<const rust::Box<elea::bridge::Darkroom>>(std::move(room));
     m_light = std::make_shared<const rust::Box<elea::bridge::Light>>(std::move(light));
+    if (m_detailExpected)
+        surveyDetail();
     develop(true);
 }
 
@@ -99,6 +101,13 @@ void Darkroom::setLight(rust::Box<elea::bridge::Light> light)
     develop(false);
 }
 
+void Darkroom::expectDetail()
+{
+    if (std::exchange(m_detailExpected, true) || !m_room)
+        return;
+    surveyDetail();
+}
+
 void Darkroom::setDrawing(bool drawing)
 {
     if (m_drawing == drawing)
@@ -119,6 +128,12 @@ std::shared_ptr<const rust::Box<elea::bridge::Darkroom>> Darkroom::room() const
 std::shared_ptr<const DevelopedPhoto> Darkroom::photo() const
 {
     return m_photo;
+}
+
+void Darkroom::surveyDetail()
+{
+    if (m_library)
+        m_library->workers().start([room = m_room] { (*room)->survey_detail(); });
 }
 
 void Darkroom::develop(bool fine)

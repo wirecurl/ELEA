@@ -52,6 +52,8 @@ public:
     void open(PhotoLibrary *library, rust::Box<elea::bridge::Darkroom> room, rust::Box<elea::bridge::Light> light);
     void close();
     void setLight(rust::Box<elea::bridge::Light> light);
+    // Has what is needed for a change of detail ready before the first one, which would wait for it.
+    void expectDetail();
     // Whether photos are drawn here instead of on the graphics card.
     void setDrawing(bool drawing);
     // The photo without its edit; null while none is open.
@@ -63,6 +65,7 @@ signals:
     void developed();
 
 private:
+    void surveyDetail();
     void develop(bool fine);
 
     QPointer<PhotoLibrary> m_library;
@@ -71,6 +74,7 @@ private:
     std::shared_ptr<const rust::Box<elea::bridge::Darkroom>> m_room;
     std::shared_ptr<const rust::Box<elea::bridge::Light>> m_light;
     bool m_drawing = false;
+    bool m_detailExpected = false;
     bool m_busy = false;
     // Whether something changed since the last one was begun.
     bool m_stale = false;

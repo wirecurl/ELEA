@@ -15,6 +15,8 @@ RowLayout {
     property real step: 1
     property alias track: slider.track
     property real labelWidth: 104
+    // What belongs to it, beside its name.
+    property alias beside: name.data
 
     spacing: 10
 
@@ -25,16 +27,23 @@ RowLayout {
         index: root.index
     }
 
-    Label {
+    RowLayout {
+        id: name
         Layout.preferredWidth: root.labelWidth
-        text: root.label
-        elide: Text.ElideRight
-        color: Theme.text
-        font.pixelSize: 14
-        // The controls beside it have the name.
-        Accessible.ignored: true
+        Layout.fillWidth: false
+        spacing: 0
 
-        TapHandler { onDoubleTapped: amount.reset() }
+        Label {
+            Layout.fillWidth: true
+            text: root.label
+            elide: Text.ElideRight
+            color: enabled ? Theme.text : Theme.tertiaryText
+            font.pixelSize: 14
+            // The controls beside it have the name.
+            Accessible.ignored: true
+
+            TapHandler { onDoubleTapped: amount.reset() }
+        }
     }
     AppSlider {
         id: slider
@@ -50,6 +59,7 @@ RowLayout {
         stepSize: root.step
         neutral: amount.neutral
         value: amount.value
+        opacity: enabled ? 1 : 0.4
         Accessible.name: root.label
         onMoved: {
             amount.set(slider.value)

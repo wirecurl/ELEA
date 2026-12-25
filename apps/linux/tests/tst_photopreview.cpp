@@ -180,6 +180,23 @@ private slots:
         QCOMPARE(developed.size(), before);
     }
 
+    void detailIsExpectedWithAndWithoutAPhoto()
+    {
+        rust::Box<elea::bridge::Editor> settings = elea::bridge::new_editor(kWidth, kHeight);
+        Darkroom darkroom;
+        darkroom.expectDetail();
+        QVERIFY(!darkroom.photo());
+        darkroom.open(m_library.get(), room(), settings->light());
+        // Its map may be made still.
+        darkroom.close();
+        darkroom.open(m_library.get(), room(), settings->light());
+        darkroom.expectDetail();
+        settings->set_amount(LightSetting::Dehaze, 0, 50);
+        darkroom.setLight(settings->light());
+        QTRY_VERIFY(darkroom.photo() && darkroom.photo()->detail[2] == 0.5f);
+        QVERIFY(!darkroom.photo()->areas.isNull() && !darkroom.photo()->fine.isNull());
+    }
+
 private:
     QImage rendered()
     {

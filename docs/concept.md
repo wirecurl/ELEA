@@ -519,7 +519,8 @@ be changed by hand, with built-in looks and with presets, those of Lightroom inc
 - **The vignette** comes last of all, on what the crop leaves, however the photo is turned. `detail-cases.json` holds
   what becomes of a picture by these four. No correction chooses them, and a preset brings them only if it has them.
 - **A server says** in `GET /api/server` which settings it draws (`editing`), for the apps, which may be newer
-  than it.
+  than it. They hide what it does not draw, but keep it in a photo that has it. Until its picture is there they draw the
+  four themselves, a bright vignette over colours beyond sRGB a little differently: they only have the preview.
 - **How exact the table is:** 99 % of all colours are less than 0.2 hundredths of the Oklab scale from the function
   itself. Only strong brightening of dark photos reaches 1.1, up to one of 255 steps in greys. Gradients as in skies
   show no steps that the photo does not have.

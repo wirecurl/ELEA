@@ -776,6 +776,63 @@ private slots:
         QVERIFY(part("cropControls")->isVisible() && part("cropFrame")->isVisible());
     }
 
+    void detailIsThereForAServerThatDrawsIt()
+    {
+        show(photo(3000, 2000));
+        editor()->change([](elea::bridge::Editor &settings) { settings.set_amount(LightSetting::Clarity, 0, 30); });
+        QCOMPARE(part("parts")->property("count").toInt(), 4);
+        QCOMPARE(value(LightSetting::Clarity), 30.0);
+
+        QVERIFY(m_view->setProperty("detailed", true));
+        QCOMPARE(part("parts")->property("count").toInt(), 5);
+        open(Part::Detail);
+        QVERIFY(part("detailControls")->isVisible() && part("histogram")->isVisible());
+        QCOMPARE(find(amount(Setting::Clarity), u"slider"_s)->property("value").toReal(), 30.0);
+        const std::array settings{std::pair{Setting::Texture, LightSetting::Texture},
+                                  std::pair{Setting::Clarity, LightSetting::Clarity},
+                                  std::pair{Setting::Dehaze, LightSetting::Dehaze},
+                                  std::pair{Setting::Vignette, LightSetting::Vignette}};
+        for (const auto &[shown, setting] : settings) {
+            const double before = value(setting);
+            find(amount(shown), u"slider"_s)->forceActiveFocus();
+            QTest::keyClick(m_window.get(), Qt::Key_Left);
+            QCOMPARE(value(setting), before - 1);
+        }
+
+        // Another server while it is open.
+        QVERIFY(m_view->setProperty("detailed", false));
+        settleLayout();
+        QVERIFY(!part("detailControls")->isVisible() && part("colourControls")->isVisible());
+        QCOMPARE(value(LightSetting::Clarity), 29.0);
+    }
+
+    void theShapeOfAVignetteIsBehindItsIcon()
+    {
+        show(photo(3000, 2000));
+        QVERIFY(m_view->setProperty("detailed", true));
+        open(Part::Detail);
+        QVERIFY(!amount(Setting::VignetteMidpoint)->isVisible());
+        click("vignetteShape");
+        settleLayout();
+        QVERIFY(amount(Setting::VignetteMidpoint)->isVisible());
+        QVERIFY(!amount(Setting::VignetteMidpoint)->isEnabled());
+
+        editor()->change([](elea::bridge::Editor &settings) { settings.set_amount(LightSetting::Vignette, 0, -40); });
+        for (const auto &[shown, setting] : {std::pair{Setting::VignetteMidpoint, LightSetting::VignetteMidpoint},
+                                             std::pair{Setting::VignetteFeather, LightSetting::VignetteFeather},
+                                             std::pair{Setting::VignetteRoundness, LightSetting::VignetteRoundness}}) {
+            QVERIFY(amount(shown)->isEnabled());
+            const double before = value(setting);
+            find(amount(shown), u"slider"_s)->forceActiveFocus();
+            QTest::keyClick(m_window.get(), Qt::Key_Left);
+            QCOMPARE(value(setting), before - 1);
+            QTest::keyClick(m_window.get(), Qt::Key_Delete);
+            QCOMPARE(value(setting), before);
+        }
+        click("vignetteShape");
+        QVERIFY(!amount(Setting::VignetteMidpoint)->isVisible());
+    }
+
     void theVignetteLiesOverTheCrop()
     {
         show(photo(300, 200));
@@ -868,7 +925,7 @@ private:
     using Setting = EditAmount::Setting;
     using LightSetting = elea::bridge::LightSetting;
     using CurveChannel = elea::bridge::CurveChannel;
-    enum class Part { Crop, Looks, Light, Colour };
+    enum class Part { Crop, Looks, Light, Colour, Detail };
 
     void show(elea::bridge::OpenedEditor opened)
     {

@@ -33,6 +33,20 @@ LightSetting toBridge(EditAmount::Setting setting)
         return LightSetting::Vibrance;
     case EditAmount::Setting::Saturation:
         return LightSetting::Saturation;
+    case EditAmount::Setting::Texture:
+        return LightSetting::Texture;
+    case EditAmount::Setting::Clarity:
+        return LightSetting::Clarity;
+    case EditAmount::Setting::Dehaze:
+        return LightSetting::Dehaze;
+    case EditAmount::Setting::Vignette:
+        return LightSetting::Vignette;
+    case EditAmount::Setting::VignetteMidpoint:
+        return LightSetting::VignetteMidpoint;
+    case EditAmount::Setting::VignetteFeather:
+        return LightSetting::VignetteFeather;
+    case EditAmount::Setting::VignetteRoundness:
+        return LightSetting::VignetteRoundness;
     case EditAmount::Setting::RangeHue:
         return LightSetting::RangeHue;
     case EditAmount::Setting::RangeSaturation:

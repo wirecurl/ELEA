@@ -1568,6 +1568,8 @@ mod ffi {
         fn light_map(self: &Darkroom) -> Texels;
         /// The same for its texture, its clarity and its haze.
         fn detail_map(self: &Darkroom) -> DetailMap;
+        /// Finds out what the last one tells, which takes a while, before it is needed.
+        fn survey_detail(self: &Darkroom);
         /// How much of the photo in light and colour is how bright, from dark to bright in as many parts for red, then for
         /// green and for blue, 0 to 1.
         fn histogram(self: &Darkroom, development: &Development) -> Vec<f32>;
@@ -3095,6 +3097,10 @@ impl Darkroom {
     fn light_map(&self) -> ffi::Texels {
         let map = self.0.map();
         texels(map.size().0, map.cells().iter().copied().map(opaque))
+    }
+
+    fn survey_detail(&self) {
+        let _ = self.0.detail();
     }
 
     #[expect(clippy::cast_possible_truncation, reason = "sides of a map, all small")]

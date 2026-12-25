@@ -13,8 +13,10 @@ FocusScope {
     // Around the photo, so the handles at its edges can be taken.
     readonly property real margin: 32
     // What the panel shows, in the order of its tabs.
-    enum Part { Crop, Looks, Light, Colour }
+    enum Part { Crop, Looks, Light, Colour, Detail }
     property alias part: tabs.currentIndex
+    // An older server refuses these settings; those a photo has already are kept and drawn.
+    property bool detailed: Library.drawsDetail
     // In the place of the controls.
     property bool historyShown: false
     readonly property bool cropping: root.part === PhotoEditorView.Part.Crop && !root.historyShown
@@ -389,6 +391,12 @@ FocusScope {
             Part { iconName: "swatches"; text: qsTr("Looks") }
             Part { iconName: "sun"; text: qsTr("Light") }
             Part { iconName: "palette"; text: qsTr("Colour") }
+            // The last one, so that all others keep their places without it.
+            Repeater {
+                model: root.detailed ? 1 : 0
+
+                Part { iconName: "sparkles"; text: qsTr("Detail") }
+            }
         }
         Histogram {
             objectName: "histogram"
@@ -453,6 +461,17 @@ FocusScope {
                     x: colourPage.slack
                     y: x
                     width: colourPage.availableWidth - 2 * x
+                    editor: draft
+                }
+            }
+            Page {
+                id: detailPage
+
+                DetailControls {
+                    objectName: "detailControls"
+                    x: detailPage.slack
+                    y: x
+                    width: detailPage.availableWidth - 2 * x
                     editor: draft
                 }
             }

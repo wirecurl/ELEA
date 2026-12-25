@@ -347,9 +347,15 @@ colour, `H` shows the history. The file never changes.
   whole, and nothing stretches it. It stands in for one version of the photo only, so the next edit or an undo ends it,
   and it is replaced as soon as the server is back.
 - **Light and colour** are developed as on the server, by the crate they share. The editor draws them on the graphics
-  card, from a table of all colours and a map of the light; without one, or without OpenGL 3, the workers draw a smaller
-  picture. The table is coarse while a slider moves and fine a moment after it rests. A test compares the picture of the
-  shader with that of the crate.
+  card, from a table of all colours and maps of the light and the detail; without one, or without OpenGL 3, the workers
+  draw a smaller picture. The table is coarse while a slider moves and fine a moment after it rests. A map is made when
+  a setting first needs it, that of the detail when its part opens, and kept until the photo is closed. A test compares
+  the picture of the shader with that of the crate.
+- **The vignette** is a layer of its own over the crop, so it follows the frame while that is dragged and is the same
+  with and without a graphics card.
+- **An older server** does not draw texture, clarity, dehazing and vignettes and refuses them. The app keeps what the
+  server last said of that, so offline too it hides their part of the editor. A photo that has them already is drawn with
+  them and keeps them.
 - **Looks and presets** show as pictures of the very photo, and what is laid on keeps its strength between 0 and 100. The
   app fits them itself: by the thumbnail without the edit, which is what the server judges, with the crate they share,
   so both find the same settings, and a test asks both. Without that thumbnail a look is laid on without being fitted,

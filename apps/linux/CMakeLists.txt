@@ -134,6 +134,7 @@ qt_add_qml_module(eleaui
         qml/CropControls.qml
         qml/LightControls.qml
         qml/ColourControls.qml
+        qml/DetailControls.qml
         qml/LookControls.qml
         qml/LookActions.qml
         qml/LookDialog.qml
@@ -230,7 +231,7 @@ qt_add_qml_module(eleaui
         icons/check.svg icons/close.svg icons/more.svg icons/names.svg icons/person-add.svg
         icons/across.svg icons/compare.svg icons/edit.svg icons/history.svg icons/mirror.svg icons/palette.svg icons/redo.svg
         icons/reset.svg icons/select.svg icons/sort.svg icons/zap.svg icons/copy.svg icons/paste.svg icons/eye.svg icons/pencil.svg
-        icons/bookmark-plus.svg icons/crop.svg icons/sun.svg icons/swatches.svg icons/wand.svg
+        icons/bookmark-plus.svg icons/crop.svg icons/sliders.svg icons/sparkles.svg icons/sun.svg icons/swatches.svg icons/wand.svg
         icons/turn-left.svg icons/turn-right.svg icons/undo.svg icons/upright.svg icons/warning.svg
         icons/eye-off.svg icons/leave.svg icons/merge.svg icons/open.svg icons/person.svg icons/text.svg
         fonts/FiraSans-Regular.ttf fonts/FiraSans-Italic.ttf fonts/FiraSans-Medium.ttf fonts/FiraSans-SemiBold.ttf

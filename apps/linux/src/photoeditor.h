@@ -120,6 +120,8 @@ public:
     Q_INVOKABLE bool pasteColour();
     // Shows the photo as its file is.
     Q_INVOKABLE void reset();
+    // Before the detail of the photo is changed for the first time.
+    Q_INVOKABLE void expectDetail();
     Q_INVOKABLE void undo();
     Q_INVOKABLE void redo();
     // {count, undo, plain}: the first two as Library.turn() returns them, count being 0 when there was nothing to save,

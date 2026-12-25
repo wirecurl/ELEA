@@ -328,6 +328,11 @@ void PhotoEditor::reset()
     setState();
 }
 
+void PhotoEditor::expectDetail()
+{
+    m_darkroom.expectDetail();
+}
+
 void PhotoEditor::undo()
 {
     m_editor->undo();
