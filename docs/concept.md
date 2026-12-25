@@ -461,12 +461,12 @@ be changed by hand, with built-in looks and with presets, those of Lightroom inc
   holds the edited picture as `NAME-edited.jpg`. An export holds the original and the edited picture, with the settings
   and the history in the sidecar and the tables of imported looks. Snapshots hold all of it, and a restored server
   draws the pictures again. The Immich import takes originals only.
-- **The web app** edits from the viewer and the context menu (E), in the parts Crop, Looks, Light and Colour, and turns
-  a selection without the editor (R and Shift+R). Over a selection it also lays a look or preset, and the light and
-  colour copied from one photo (C and V). It draws the edit itself while it is made; the server's picture is the
-  reference. What it has drawn goes on showing after saving, in the viewer and on the tiles, until the server's picture
-  has loaded. The same holds for turning, for the way back to the original and for undo; over a selection it draws the
-  tiles on screen.
+- **The web app** edits from the viewer and the context menu (E), in the parts Crop, Looks, Light, Colour and Detail,
+  and turns a selection without the editor (R and Shift+R). Over a selection it also lays a look or preset, and the
+  light and colour copied from one photo (C and V). It draws the edit itself while it is made; the server's picture is
+  the reference. What it has drawn goes on showing after saving, in the viewer and on the tiles, until the server's
+  picture has loaded. The same holds for turning, for the way back to the original and for undo; over a selection it
+  draws the tiles on screen.
 - **The original is a key away:** O, or the badge of an edited photo, switches the viewer to the original and back, and
   shows it for as long as it is held, at the same spot as large as before. The editor has the same key. The original is
   the untouched photo where one arrived with an edit of a phone, otherwise the file the photo shows without the edit
@@ -488,12 +488,13 @@ be changed by hand, with built-in looks and with presets, those of Lightroom inc
 
 - **Settings:** exposure, contrast, highlights, shadows, whites, blacks, even light, temperature, tint, vibrance,
   saturation, a curve for all channels and one for each, hue, saturation and luminance of eight colour ranges, grading
-  of shadows, midtones, highlights and everything, and a look with a strength. What is neutral is left out, so an edit
-  made before these existed means what it did.
-- **One definition:** all but even light say what happens to a pixel by its colour alone. `crates/color` defines that
-  function and samples it into one table, 65 steps a side with a curve in front that puts the steps where the function
-  bends. The server, and every client on its graphics card, only look pixels up in such a table, so they need no colour
-  mathematics while they draw, and a look costs no more than a slider.
+  of shadows, midtones, highlights and everything, a look with a strength, texture, clarity, dehazing, and a vignette
+  with its midpoint, feather and roundness. What is neutral is left out, so an edit made before these existed means
+  what it did.
+- **One definition:** all but even light and the last four say what happens to a pixel by its colour alone.
+  `crates/color` defines that function and samples it into one table, 65 steps a side with a curve in front that puts
+  the steps where the function bends. The server, and every client on its graphics card, only look pixels up in such a
+  table, so they need no colour mathematics while they draw, and a look costs no more than a slider.
 - **Colour space:** the numbers are linear light with the primaries of ProPhoto RGB and the white of D65, wide enough
   for Display P3. Exposure and white balance multiply light, and what rises above white is rolled off. Tone bends one
   curve that keeps hues; ranges, vibrance, saturation and grading work in Oklab, where grey stays grey. The result is
@@ -504,6 +505,18 @@ be changed by hand, with built-in looks and with presets, those of Lightroom inc
   stays dark. The map is of the whole photo, so a crop changes nothing in it, and the light is the same in every size.
   It is off unless someone moves its slider: no style and no correction chooses it. `even-cases.json` holds a picture
   and what becomes of it.
+- **Texture, clarity and dehazing** come before the table too, and go by a second map of the whole photo with at most
+  512 cells a side, beside one of fine differences with at most 2048. Clarity strengthens or softens how far a pixel
+  is from the area around it, texture the fine differences alone. Neither draws a halo at a hard edge, as the areas end
+  there. Dehazing takes away as much of the colour of the haze as lies over each place, never all of a channel, so that
+  shadows do not drown, and leaves what is as bright as the haze, so that the sky keeps its gradient. A photo without
+  haze hardly changes. Below 0 it adds haze everywhere alike.
+- **Skin** gets half of what texture and clarity add and all of what they take. It is told by its hue alone, not by how
+  light it is, and tests ask for the same in all ten tones of the Monk scale, in warm and in cool light too.
+- **The vignette** comes last of all, on what the crop leaves, however the photo is turned. `detail-cases.json` holds
+  what becomes of a picture by these four. No correction chooses them, and a preset brings them only if it has them.
+- **A server says** in `GET /api/server` which settings it draws (`editing`), for the apps, which may be newer
+  than it.
 - **How exact the table is:** 99 % of all colours are less than 0.2 hundredths of the Oklab scale from the function
   itself. Only strong brightening of dark photos reaches 1.1, up to one of 255 steps in greys. Gradients as in skies
   show no steps that the photo does not have.
@@ -566,11 +579,13 @@ lights or colour skin. So a style, which is either of them, is fitted to each ph
   used as a path; the number of its files and what they unpack to are limited. A number out of its range refuses the
   preset.
 - **From Lightroom** come the basic sliders of the process of 2012 and later, the point curves, the colour ranges, the
-  mix of black and white, split toning, colour grading, and relative white balance. The parametric curve is
-  approximated by points. Not taken are Adobe's profiles and the tables in them, masks, texture, clarity, dehaze,
-  detail, grain, vignettes, lens corrections, calibration, white balance in kelvin, which needs the raw file, and the
-  sliders before 2012. Each preset lists what it had of those, in the result of the import and later. A file with
-  nothing usable is refused with the reason.
+  mix of black and white, split toning, colour grading, relative white balance, texture, clarity, dehaze and the
+  vignette of the cropped photo. The parametric curve is approximated by points. Not taken are Adobe's profiles and the
+  tables in them, masks, sharpening, noise reduction, grain, lens corrections, calibration, white balance in kelvin,
+  which needs the raw file, and the sliders before 2012. Each preset lists what it had of those, in the result of the
+  import and later. A file with nothing usable is refused with the reason.
+- **Importing a file again** adds nothing the user has already. A preset from before Elea drew a setting takes it over
+  then, if that is all it lacks.
 - **How close it comes:** the sliders do the same kind of thing with a similar reach, following what Adobe documents
   and what can be seen of it. The formulas are not public, and nothing here was compared with Lightroom itself. Expect
   small settings to look alike, strong highlights, shadows and colour ranges to differ, and presets built on a profile
