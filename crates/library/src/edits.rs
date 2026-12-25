@@ -369,7 +369,8 @@ impl Library {
         media::decode(&bytes, bound(size))
     }
 
-    /// Gives a picture the light and colour of an edit but no vignette, or leaves it as it is when a look for that cannot be had.
+    /// Gives a picture the light and colour of an edit but no vignette, or leaves it as it is when a look for that cannot
+    /// be had.
     fn develop(&self, source: Source, picture: &mut Image, edit: Option<&Settings>) -> Result<()> {
         let adjustments = edit.map(Settings::adjustments).unwrap_or_default();
         if adjustments == Adjustments::default() {
