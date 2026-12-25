@@ -52,18 +52,19 @@ pub use elea_editing::{
 };
 pub use elea_immich::{AssetDetails, Location};
 pub use elea_protocol::{
-    Adjustments, AlbumRule, AssetKind, AssetTextLine, AssetTextWord, EditStyle, FacePlace, LinkAccess, PeopleMatch,
-    PhotoPoint, PlaceNames, PresetNote, PresetNoteKind, RuleCamera, RuleDates, RuleSpan, RuleTime, RuleYear, SpanUnit,
-    TimelineScope,
+    Adjustments, AlbumRule, AssetKind, AssetTextLine, AssetTextWord, EditStyle, FacePlace, FoundIn, FoundPart,
+    FoundRow, LinkAccess, PeopleMatch, PhotoPoint, PictureSearch, PlaceNames, PresetNote, PresetNoteKind, RuleCamera,
+    RuleDates, RuleSpan, RuleTime, RuleYear, SpanUnit, TimelineScope,
 };
 pub use error::{Error, ErrorKind, Result};
 pub use model::{
     Account, AlbumChanged, AlbumEntry, AlbumLink, AlbumLinks, AlbumMember, AlbumOrder, AlbumRole, AlbumSharing,
     AlbumSummary, Alert, AlertSubject, AlikePeople, AssetOrigin, AssetRow, CaptureTimes, CityNames, Corrected,
-    Correction, Details, Face, FaceChoice, FacePerson, FaceSuggestion, FoundPlace, Household, ImageSize, Invitation,
-    LibraryFilter, Member, MemoryKind, MemorySummary, Moment, Moved, NewAlbumLink, Notice, Notices, PeopleStatus,
-    PeopleSuggestions, Person, PersonSummary, PhotoFaces, PlaceSummary, Queue, Rendition, RulePlace, Scope, ServerKind,
-    SharedAlbum, SharedLibrary, SharingRule, Shortage, StackMember, SuggestedFaces, Whereabouts, Whose, flags,
+    Correction, Details, Face, FaceChoice, FacePerson, FaceSuggestion, Found, FoundPlace, Household, ImageSize,
+    Invitation, LibraryFilter, Member, MemoryKind, MemorySummary, Moment, Moved, NewAlbumLink, Notice, Notices,
+    PeopleStatus, PeopleSuggestions, Person, PersonSummary, PhotoFaces, PlaceSummary, Queue, Rendition, RulePlace,
+    Scope, ServerKind, SharedAlbum, SharedLibrary, SharingRule, Shortage, StackMember, SuggestedFaces, Whereabouts,
+    Whose, flags,
 };
 
 pub use people::PeopleUndo;
@@ -924,21 +925,28 @@ impl Library {
         }
     }
 
-    /// Asks the server for assets matching a description and keeps the answer for
+    /// Asks the server for assets matching a description and keeps which they are for
     /// [`Scope::Search`]. `language` is the ISO 639-1 code of the query. Blocks; call it from a
     /// worker thread.
-    pub fn search(&self, query: &str, language: &str) -> Result<()> {
+    pub fn search(&self, query: &str, language: &str) -> Result<Found> {
         let session = self.live_session()?;
-        let ids = match &session.backend {
-            Backend::Immich(client) => self.inner.runtime.block_on(client.smart_search(query, language))?,
+        let (ids, texts, pictures) = match &session.backend {
+            Backend::Immich(client) => {
+                let ids = self.inner.runtime.block_on(client.smart_search(query, language))?;
+                (ids, Vec::new(), PictureSearch::Searched)
+            }
             // The server's model reads the query in any language.
             Backend::Elea(client) => {
                 let found = self.inner.runtime.block_on(client.search(query, SEARCH_RESULTS))?;
-                found.assets.into_iter().map(|asset| asset.id.to_string()).collect()
+                let ids: Vec<String> = found.assets.into_iter().map(|asset| asset.id.to_string()).collect();
+                (ids, found.texts, found.pictures)
             }
         };
         let now = jiff::Timestamp::now().as_second();
-        session.stay.keep(|| self.inner.store.set_search_results(query, &ids, now)).ok_or(Error::SignedOut)?
+        session.stay.keep(|| self.inner.store.set_search_results(query, &ids, now)).ok_or(Error::SignedOut)??;
+        let keys = self.inner.store.keys_by_id(&ids)?;
+        let rows = texts.into_iter().filter_map(|text| Some((*keys.get(&text.asset_id.to_string())?, text.rows)));
+        Ok(Found { rows: rows.collect(), pictures })
     }
 
     /// Where a media player streams the video of an asset from: the light version, which starts at once, unless there is

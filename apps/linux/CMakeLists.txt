@@ -52,6 +52,7 @@ qt_add_qml_module(eleaui
         src/editlooks.cpp src/editlooks.h
         src/exporter.cpp src/exporter.h
         src/faceframes.cpp src/faceframes.h
+        src/foundnotes.cpp src/foundnotes.h
         src/household.cpp src/household.h
         src/imageprovider.cpp src/imageprovider.h
         src/lookrun.cpp src/lookrun.h

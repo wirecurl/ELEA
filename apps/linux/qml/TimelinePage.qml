@@ -478,6 +478,19 @@ LibraryPage {
         interval: 6000
     }
 
+    // Why a search looked at texts alone; empty when it did not.
+    readonly property string onlyTextsNote: {
+        switch (contentSearch.pictures) {
+        case ContentSearch.Pictures.Disabled:
+            return qsTr("Only texts, file names and cameras were searched, since smart search is off.")
+        case ContentSearch.Pictures.NotReady:
+            return qsTr("Only texts, file names and cameras were searched. Smart search is still being set up.")
+        case ContentSearch.Pictures.Unavailable:
+            return qsTr("Only texts, file names and cameras were searched. Smart search cannot run right now.")
+        }
+        return ""
+    }
+
     ContentSearch {
         id: contentSearch
         library: Library
@@ -508,7 +521,7 @@ LibraryPage {
             marksShared: !root.libraryFiltered || Library.libraryFilter !== Library.LibraryFilter.Shared
             leftInset: Theme.margin
             rightInset: Theme.margin
-            topInset: Theme.headerHeight
+            topInset: Theme.headerHeight + (searchNote.text !== "" ? searchNote.height + 12 : 0)
             bottomInset: 220
             selectionColor: Theme.text
             selection: picked
@@ -593,6 +606,33 @@ LibraryPage {
         shared: visible && Library.whereabouts([viewedInfo.key]).shared
         onPersonRequested: (id, name) => root.opened(Assets.Person, id, name)
         onMoveRequested: face => faceLayer.draw(face)
+    }
+
+    FoundNotes {
+        anchors.fill: parent
+        visible: !viewer.active
+        timeline: timelineView
+        search: contentSearch
+        color: Theme.text
+        foundColor: Theme.found
+    }
+
+    // On top of what was found, and scrolling with it.
+    Label {
+        id: searchNote
+        objectName: "searchNote"
+        x: Theme.margin
+        y: {
+            // Where a tile is changes without notice, along with this.
+            void timelineView.contentBottom
+            return timelineView.tileRect(0).y - searchNote.height - 12
+        }
+        width: parent.width - 2 * Theme.margin
+        visible: text !== "" && libraryAssets.count > 0 && !viewer.active
+        wrapMode: Text.Wrap
+        text: root.onlyTextsNote
+        color: Theme.secondaryText
+        font.pixelSize: 14
     }
 
     // Month headings in the flow of the timeline.
@@ -745,7 +785,7 @@ LibraryPage {
             visible: parent.answered
             text: contentSearch.status === ContentSearch.Status.Failed
                   ? Library.describe(contentSearch.problem)
-                  : qsTr("Nothing in your library matches “%1”.").arg(root.scopeId)
+                  : [qsTr("Nothing in your library matches “%1”.").arg(root.scopeId), root.onlyTextsNote].filter(part => part !== "").join(" ")
             color: Theme.secondaryText
             font.pixelSize: 14
         }

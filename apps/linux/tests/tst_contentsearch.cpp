@@ -5,6 +5,38 @@
 
 using namespace Qt::StringLiterals;
 
+namespace {
+
+using elea::bridge::ErrorKind;
+using elea::bridge::FoundIn;
+using elea::bridge::FoundPart;
+using elea::bridge::FoundRow;
+using elea::bridge::PictureSearch;
+using elea::bridge::SearchResult;
+
+SearchResult answer(ErrorKind error, PictureSearch pictures = PictureSearch::Searched)
+{
+    return {error, rust::String(error == ErrorKind::None ? "" : "connection refused"), {}, pictures};
+}
+
+FoundRow row(FoundIn source, std::initializer_list<FoundPart> parts)
+{
+    FoundRow row{source, {}};
+    for (const FoundPart &part : parts)
+        row.parts.push_back(part);
+    return row;
+}
+
+QString written(const QList<FoundPiece> &pieces)
+{
+    QString text;
+    for (const FoundPiece &piece : pieces)
+        text += piece.found ? u"[%1]"_s.arg(piece.text) : piece.text;
+    return text;
+}
+
+} // namespace
+
 class TestContentSearch : public QObject
 {
     Q_OBJECT
@@ -14,7 +46,7 @@ private slots:
     {
         ContentSearch search;
         QSignalSpy found(&search, &ContentSearch::found);
-        search.setResult({elea::bridge::ErrorKind::None, rust::String()});
+        search.setResult(answer(ErrorKind::None));
         QCOMPARE(search.status(), ContentSearch::Status::Ready);
         QCOMPARE(search.problem(), PhotoLibrary::Problem::None);
         QCOMPARE(found.count(), 1);
@@ -24,10 +56,54 @@ private slots:
     {
         ContentSearch search;
         QSignalSpy found(&search, &ContentSearch::found);
-        search.setResult({elea::bridge::ErrorKind::Offline, rust::String("connection refused")});
+        search.setResult(answer(ErrorKind::Offline));
         QCOMPARE(search.status(), ContentSearch::Status::Failed);
         QCOMPARE(search.problem(), PhotoLibrary::Problem::Offline);
         QCOMPARE(found.count(), 0);
+    }
+
+    void tellsByWhichTextAPhotoWasFound()
+    {
+        ContentSearch search;
+        QVERIFY(!search.hasNotes());
+        SearchResult result = answer(ErrorKind::None);
+        elea::bridge::FoundText text{7, {}};
+        text.rows.push_back(row(FoundIn::Photo, {{"open on ", false}, {"Monday", true}, {" only", false}}));
+        text.rows.push_back(row(FoundIn::FileName, {{"monday", true}, {".jpg", false}}));
+        result.texts.push_back(text);
+        search.setResult(result);
+        QVERIFY(search.hasNotes());
+        QCOMPARE(written(search.noteOf(7)), u"Text: open on [Monday] only  ·  File: [monday].jpg"_s);
+        QVERIFY2(search.noteOf(8).isEmpty(), "found by what it shows");
+
+        search.setResult(answer(ErrorKind::None));
+        QVERIFY(!search.hasNotes());
+    }
+
+    void namesEverySource()
+    {
+        ContentSearch search;
+        SearchResult result = answer(ErrorKind::None);
+        elea::bridge::FoundText text{1, {}};
+        text.rows.push_back(row(FoundIn::Caption, {{"a", true}}));
+        text.rows.push_back(row(FoundIn::Camera, {{"b", true}}));
+        result.texts.push_back(text);
+        search.setResult(result);
+        QCOMPARE(written(search.noteOf(1)), u"Caption: [a]  ·  Camera: [b]"_s);
+    }
+
+    void saysWhyOnlyTextsWereSearched()
+    {
+        ContentSearch search;
+        search.setResult(answer(ErrorKind::None, PictureSearch::Disabled));
+        QCOMPARE(search.pictures(), ContentSearch::Pictures::Disabled);
+        search.setResult(answer(ErrorKind::None, PictureSearch::NotReady));
+        QCOMPARE(search.pictures(), ContentSearch::Pictures::NotReady);
+        search.setResult(answer(ErrorKind::None, PictureSearch::Unavailable));
+        QCOMPARE(search.pictures(), ContentSearch::Pictures::Unavailable);
+        // Another query has another answer.
+        search.setQuery(u"beach"_s);
+        QCOMPARE(search.pictures(), ContentSearch::Pictures::Searched);
     }
 
     void withoutALibraryNothingIsSearched()

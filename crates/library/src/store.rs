@@ -842,6 +842,15 @@ impl Store {
         Ok(())
     }
 
+    /// The keys of those assets among `ids` that are here, by their ids.
+    pub fn keys_by_id(&self, ids: &[String]) -> Result<HashMap<String, i64>> {
+        let connection = lock(&self.reader);
+        let mut statement = connection
+            .prepare_cached("SELECT a.id, a.key FROM assets a WHERE a.id IN (SELECT value FROM json_each(?1))")?;
+        let keys = statement.query_map([json_list(ids)], |row| Ok((row.get(0)?, row.get(1)?)))?;
+        Ok(keys.collect::<rusqlite::Result<_>>()?)
+    }
+
     /// The user's presets as the server last sent them.
     pub fn presets(&self) -> Result<Vec<Value>> {
         let connection = lock(&self.reader);

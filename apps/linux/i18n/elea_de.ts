@@ -887,6 +887,25 @@
     </message>
 </context>
 <context>
+    <name>ContentSearch</name>
+    <message>
+        <source>Caption:</source>
+        <translation>Beschreibung:</translation>
+    </message>
+    <message>
+        <source>File:</source>
+        <translation>Datei:</translation>
+    </message>
+    <message>
+        <source>Text:</source>
+        <translation>Text:</translation>
+    </message>
+    <message>
+        <source>Camera:</source>
+        <translation>Kamera:</translation>
+    </message>
+</context>
+<context>
     <name>CorrectionActions</name>
     <message numerus="yes">
         <source>Changed the time of %Ln item(s).</source>
@@ -4321,6 +4340,14 @@
         <source>Export</source>
         <translation>Exportieren</translation>
     </message>
+    <message>
+        <source>Only texts, file names and cameras were searched, since smart search is off.</source>
+        <translation>Nur Texte, Dateinamen und Kameras wurden durchsucht, da die intelligente Suche ausgeschaltet ist.</translation>
+    </message>
+    <message>
+        <source>Only texts, file names and cameras were searched. Smart search is still being set up.</source>
+        <translation>Nur Texte, Dateinamen und Kameras wurden durchsucht. Die intelligente Suche wird noch eingerichtet.</translation>
+    </message>
     <message numerus="yes">
         <source>%Ln photo(s)</source>
         <translation>
@@ -4617,6 +4644,10 @@
     <message>
         <source>Not %1</source>
         <translation>Nicht %1</translation>
+    </message>
+    <message>
+        <source>Only texts, file names and cameras were searched. Smart search cannot run right now.</source>
+        <translation>Nur Texte, Dateinamen und Kameras wurden durchsucht. Die intelligente Suche kann gerade nicht laufen.</translation>
     </message>
     <message>
         <source>Not this person</source>

@@ -8,6 +8,7 @@ use elea_library::AlbumCriteria;
 use criteria::{criteria_are_set, new_criteria};
 
 mod criteria;
+mod text;
 
 #[cxx::bridge(namespace = "elea::bridge")]
 mod ffi {
@@ -1152,6 +1153,48 @@ mod ffi {
         details: Details,
     }
 
+    /// Where a row of text is from; `Photo` is written in it.
+    enum FoundIn {
+        Caption,
+        FileName,
+        Photo,
+        Camera,
+    }
+
+    struct FoundPart {
+        text: String,
+        /// Whether it is what was looked for.
+        found: bool,
+    }
+
+    /// A row of text; its parts one after the other are the row, with its spaces.
+    struct FoundRow {
+        source: FoundIn,
+        parts: Vec<FoundPart>,
+    }
+
+    /// By which text an asset was found.
+    struct FoundText {
+        key: i64,
+        rows: Vec<FoundRow>,
+    }
+
+    /// Whether a search looked at what the photos show, or why it did not.
+    enum PictureSearch {
+        Searched,
+        Disabled,
+        NotReady,
+        Unavailable,
+    }
+
+    /// The rest is meaningful only when `error` is `None`.
+    struct SearchResult {
+        error: ErrorKind,
+        message: String,
+        texts: Vec<FoundText>,
+        pictures: PictureSearch,
+    }
+
     /// `path` is where the file went; meaningful only when `error` is `None`.
     struct ExportResult {
         error: ErrorKind,
@@ -1489,7 +1532,7 @@ mod ffi {
         /// `german` as for `places`.
         fn details(self: &Library, key: i64, german: bool) -> DetailsResult;
         /// Blocks on the network; the results are read with a search scope.
-        fn search(self: &Library, query: &str, language: &str) -> Outcome;
+        fn search(self: &Library, query: &str, language: &str) -> SearchResult;
         /// A local address a media player can stream the video from, as `elea_library::Library::video_url`.
         fn video_url(self: &Library, key: i64, original: bool) -> Result<String>;
         /// Whether a player got the light version of an original it decodes as well from this address. Blocks on the
@@ -2227,8 +2270,21 @@ impl Library {
         }
     }
 
-    fn search(&self, query: &str, language: &str) -> ffi::Outcome {
-        outcome(self.0.search(query, language))
+    fn search(&self, query: &str, language: &str) -> ffi::SearchResult {
+        match self.0.search(query, language) {
+            Ok(found) => ffi::SearchResult {
+                error: ffi::ErrorKind::None,
+                message: String::new(),
+                texts: found.rows.into_iter().map(|(key, rows)| text::found(key, rows)).collect(),
+                pictures: text::pictures(found.pictures),
+            },
+            Err(error) => ffi::SearchResult {
+                error: error_kind(error.kind()),
+                message: error.to_string(),
+                texts: Vec::new(),
+                pictures: ffi::PictureSearch::Searched,
+            },
+        }
     }
 
     fn queue(&self) -> elea_library::Result<ffi::Queue> {

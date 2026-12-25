@@ -1,4 +1,4 @@
-//! The text in photos against a server that answers as it is told.
+//! The text in photos and what a search tells of it, against a server that answers as it is told.
 
 use serde_json::{Value, json};
 use wiremock::matchers::{path, query_param, query_param_is_missing};
@@ -6,7 +6,10 @@ use wiremock::{Mock, MockServer, ResponseTemplate};
 
 use super::server_tests::{ASSET, DEVICE, one_user};
 use super::testing::{MemorySecrets, PASSWORD, open, paths, wait_for};
-use crate::{Error, Event, ImageSize, Library, Ratio, Scope, Setting, Strip, TextSheet};
+use crate::{
+    Error, Event, FoundIn, FoundPart, FoundRow, ImageSize, Library, PictureSearch, Ratio, Scope, Setting, Strip,
+    TextSheet,
+};
 
 /// A library signed in at a server of one photo of 400 by 300 pixels, and the key of that.
 struct Home {
@@ -144,4 +147,38 @@ fn a_server_without_text_or_with_a_broken_answer_is_an_error() {
     assert_eq!(home.text(true, 1.0), (String::new(), Vec::new()));
     home.library.sign_out().expect("sign out");
     assert!(matches!(home.library.text(home.key, "", false), Err(Error::SignedOut)));
+}
+
+#[test]
+fn a_search_tells_by_which_text_it_found_what() {
+    let home = Home::new();
+    let row = json!({ "source": "photo", "parts": [{ "text": "Hafer ", "found": false }, { "text": "Milch", "found": true }] });
+    let unknown = "0b6c9a3e-8f2d-4a71-9c55-000000000000";
+    let search = |body: Value| {
+        home.runtime.block_on(async {
+            let answer = ResponseTemplate::new(200).set_body_json(body);
+            Mock::given(path("/api/search")).respond_with(answer).up_to_n_times(1).mount(&home.server).await;
+        });
+        home.library.search("milch", "de").expect("found")
+    };
+    let texts = json!([{ "assetId": ASSET, "rows": [row] }, { "assetId": unknown, "rows": [row] }]);
+
+    let assets = json!([asset(ASSET), asset(unknown)]);
+    let found = search(json!({ "assets": assets, "total": 2, "texts": texts, "pictures": "notReady" }));
+
+    let part = |text: &str, found| FoundPart { text: text.to_owned(), found };
+    let row = FoundRow { source: FoundIn::Photo, parts: vec![part("Hafer ", false), part("Milch", true)] };
+    assert_eq!(found.rows, [(home.key, vec![row])], "what is not in the library yet shows nowhere");
+    assert_eq!(found.pictures, PictureSearch::NotReady);
+
+    let older = search(json!({ "assets": [asset(ASSET)], "total": 1 }));
+    assert_eq!(older, crate::Found::default(), "a server from before texts were read");
+}
+
+/// An asset as a search answers with it.
+fn asset(id: &str) -> Value {
+    json!({
+        "id": id, "libraryId": id, "contributorId": id, "kind": "image", "aspectRatio": 1.5, "thumbhash": null,
+        "capture": null, "durationMs": null, "favourite": false, "livePhoto": false, "raw": false, "stack": null,
+    })
 }

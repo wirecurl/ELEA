@@ -24,6 +24,8 @@ QtObject {
     readonly property color accent: "#4c8dff"
     readonly property color favorite: "#ff5a6e"
     readonly property color danger: "#ff6159"
+    // Words that were searched for, in photos and on them.
+    readonly property color found: "#f6ce00"
     // The channels of a photo, in its histogram and its curves.
     readonly property color channelRed: "#f75d59"
     readonly property color channelGreen: "#57c665"

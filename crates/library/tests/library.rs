@@ -282,7 +282,8 @@ fn searches_with_a_read_only_key_and_keeps_the_results() {
     library.sign_in(&server.uri(), "the-key", true).expect("sign in");
     wait_for(&events, |event| matches!(event, Event::RefreshFinished | Event::RefreshFailed(..)));
     assert_eq!(library.timeline(&scope).expect("before").len(), 0);
-    library.search("snow", "en").expect("search");
+    let found = library.search("snow", "en").expect("search");
+    assert_eq!(found, elea_library::Found::default(), "Immich tells of no texts, and searches what photos show");
     let rows = library.timeline(&scope).expect("results");
     assert_eq!(rows.len(), 1, "assets the library does not hold are left out");
     assert_eq!(library.asset_id(rows[0].key).expect("id"), ASSET);
@@ -640,7 +641,7 @@ fn what_arrives_after_signing_out_is_not_kept_for_the_next_account() {
         (format!("people/{USER}/thumbnail"), image(), |library, _| library.face(USER).map(drop)),
         (format!("users/{USER}/profile-image"), image(), |library, _| library.picture().map(drop)),
         ("search/smart".to_owned(), ResponseTemplate::new(200).set_body_json(found), |library, _| {
-            library.search("snow", "en")
+            library.search("snow", "en").map(drop)
         }),
         members(|library, _| {
             library.refresh_members(&Scope::Album(USER.to_owned()));

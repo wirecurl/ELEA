@@ -1,7 +1,7 @@
 use std::fmt;
 
 use elea_editing::Image;
-use elea_protocol::{FacePlace, LinkAccess, PlaceNames};
+use elea_protocol::{FacePlace, FoundRow, LinkAccess, PictureSearch, PlaceNames};
 
 use crate::error::ErrorKind;
 
@@ -691,6 +691,15 @@ pub struct SharingRule {
     /// Only what was taken on or after this day, as a Julian day number.
     pub start_day: Option<i32>,
     pub camera_only: bool,
+}
+
+/// What a search tells beside which assets it found.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Found {
+    /// By which text the assets with these keys were found, where it was one.
+    pub rows: Vec<(i64, Vec<FoundRow>)>,
+    /// Whether what the photos show was searched, too.
+    pub pictures: PictureSearch,
 }
 
 /// Changes on their way to the server.

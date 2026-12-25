@@ -923,7 +923,7 @@ fn what_arrives_after_someone_else_signed_in_is_not_kept() {
             Err(Error::SignedOut)
         }),
         ("/api/search".to_owned(), ResponseTemplate::new(200).set_body_json(found), |library| {
-            library.search("snow", "en")
+            library.search("snow", "en").map(drop)
         }),
     ];
     let runtime = tokio::runtime::Runtime::new().expect("runtime");
