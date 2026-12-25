@@ -36,6 +36,13 @@ describe('the form of a rule', () => {
     }
   })
 
+  it('is of a newer version with a collection alone', () => {
+    const rule: AlbumRule = { ...full, version: 2, collection: 'selfies' }
+    expect(ruleOf(draftOf(rule, undefined, today))).toEqual(rule)
+    expect(ruleOf({ ...draftOf(rule, undefined, today), collection: undefined })).toEqual(full)
+    expect(ruleOf({ ...empty, collection: 'raw' })).toMatchObject({ version: 2, collection: 'raw' })
+  })
+
   it('drops what is gone and keeps the rest', () => {
     const rule = ruleOf(draftOf(full, { people: ['ben', 'cleo'], places: [2, 3], albums: ['trip'] }, today))
     expect(rule).toEqual({ ...full, people: ['anna'], withoutPeople: [], places: [1], withoutPlaces: [], albums: [] })

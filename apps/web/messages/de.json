@@ -1803,6 +1803,8 @@
   "collections_media_types": "Medienarten",
   "collections_empty_title": "Noch keine Sammlungen",
   "collections_empty_description": "Fotos und Videos finden sich hier von selbst zusammen: was du zuletzt hinzugefügt oder bearbeitet hast, und nach ihrer Art, etwa Selfies, Panoramen und Bildschirmfotos.",
+  "collection": "Sammlung",
+  "collection_any": "Jede Sammlung",
   "collection_recently_added": "Zuletzt hinzugefügt",
   "collection_recently_edited": "Zuletzt bearbeitet",
   "collection_taken_by_me": "Von mir aufgenommen",

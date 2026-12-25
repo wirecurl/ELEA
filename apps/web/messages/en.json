@@ -1794,6 +1794,8 @@
   "collections_media_types": "Media types",
   "collections_empty_title": "No collections yet",
   "collections_empty_description": "Photos and videos gather here by themselves: what you added or edited last, and by kind, such as selfies, panoramas and screenshots.",
+  "collection": "Collection",
+  "collection_any": "Any collection",
   "collection_recently_added": "Recently added",
   "collection_recently_edited": "Recently edited",
   "collection_taken_by_me": "Taken by me",

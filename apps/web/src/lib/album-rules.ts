@@ -1,9 +1,17 @@
-import type { AlbumRule, AssetKind, PeopleMatch, RuleCamera, RuleGone, TimelineScope } from '@/lib/api/schema.gen'
+import type {
+  AlbumRule,
+  AssetKind,
+  Collection,
+  PeopleMatch,
+  RuleCamera,
+  RuleGone,
+  TimelineScope,
+} from '@/lib/api/schema.gen'
 import type { SearchOf } from '@/lib/search'
 import { m } from '@/paraglide/messages'
 
-/** The version of the rules this app writes and understands. */
-const VERSION = 1
+/** The version of a rule, which only one with a collection raises: apps from before read the others. */
+const versionOf = (collection: Collection | undefined) => (collection === undefined ? 1 : 2)
 const YEARS = { first: 1800, last: 9998 }
 const MAX_COUNT = 1000
 /** The most entries the server takes in a list. */
@@ -36,6 +44,7 @@ export interface RuleDraft {
   cameras: RuleCamera[]
   contributors: string[]
   albums: string[]
+  collection: Collection | undefined
 }
 
 const timeDraftOf = (time: AlbumRule['time'], today: Date): TimeDraft => {
@@ -76,6 +85,7 @@ export function draftOf(rule: AlbumRule | undefined, gone: RuleGone | undefined,
     cameras: rule?.cameras ?? [],
     contributors: rule?.contributors ?? [],
     albums: left(rule?.albums, gone?.albums),
+    collection: rule?.collection ?? undefined,
   }
 }
 
@@ -127,8 +137,9 @@ export function ruleOf({ time: entered, ...draft }: RuleDraft): AlbumRule | unde
     time !== null ||
     draft.kind !== undefined ||
     draft.favourites ||
+    draft.collection !== undefined ||
     lists.some((list) => list.length > 0)
-  return chosen ? { version: VERSION, ...draft, time } : undefined
+  return chosen ? { version: versionOf(draft.collection), ...draft, time } : undefined
 }
 
 /**
@@ -141,7 +152,7 @@ export function ruleOfSearch(search: SearchOf): AlbumRule | undefined {
   const dated = from !== undefined || to !== undefined
   if (kind === undefined && !favourites && place === undefined && people.length === 0 && !dated) return undefined
   return {
-    version: VERSION,
+    version: versionOf(undefined),
     scope: search.scope ?? 'all',
     kind,
     favourites,

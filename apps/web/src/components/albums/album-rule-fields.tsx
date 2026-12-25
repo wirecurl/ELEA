@@ -3,6 +3,7 @@ import { ChevronRightIcon, HeartIcon, XIcon } from 'lucide-react'
 import { type ReactNode, useId, useState } from 'react'
 
 import { type ChipOption, ChipsField } from '@/components/chips-field'
+import { CollectionSelect } from '@/components/collection-select'
 import { DatePicker } from '@/components/date-picker'
 import { IconButton } from '@/components/icon-button'
 import { KindToggle } from '@/components/kind-toggle'
@@ -59,8 +60,10 @@ export function AlbumRuleFields({
   const cameras = useQuery(camerasQuery).data ?? []
   const users = useQuery(userNamesQuery).data ?? []
   const albums = useQuery(albumsQuery).data ?? []
+  const collectionId = useId()
   const [more] = useState(
     () =>
+      draft.collection !== undefined ||
       draft.cameras.length > 0 ||
       draft.contributors.length > 0 ||
       draft.albums.length > 0 ||
@@ -146,6 +149,15 @@ export function AlbumRuleFields({
         </CollapsibleTrigger>
         <CollapsibleContent>
           <FieldGroup className="gap-5 pt-3">
+            <Field>
+              <FieldLabel htmlFor={collectionId}>{m.collection()}</FieldLabel>
+              <CollectionSelect
+                id={collectionId}
+                className="w-full sm:w-52"
+                collection={draft.collection}
+                onChange={(collection) => set({ collection })}
+              />
+            </Field>
             <Chips
               label={m.smart_cameras()}
               placeholder={m.smart_cameras_pick()}

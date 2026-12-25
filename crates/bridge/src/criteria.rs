@@ -106,6 +106,7 @@ impl TryFrom<&ffi::AlbumCriteria> for AlbumCriteria {
             cameras: told.cameras.iter().map(|key| camera(key)).collect(),
             contributors: ids(&told.contributors)?,
             albums: ids(&told.albums)?,
+            collection: criteria.rule.collection,
         };
         Ok(criteria.with(rule))
     }

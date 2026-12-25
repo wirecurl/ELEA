@@ -3484,16 +3484,18 @@ pub struct Album {
     pub newest_local: Option<PrimitiveDateTime>,
 }
 
-/// The version of [`AlbumRule`] this server writes and takes. A client that meets a higher one shows the album without
-/// its criteria.
+/// The version of an [`AlbumRule`] without a collection. A client that meets a higher one than it knows shows the album
+/// without its criteria.
 pub const ALBUM_RULE_VERSION: u32 = 1;
+/// The version of an [`AlbumRule`] with a collection. Rules that need none of it stay at 1, so every client reads them.
+pub const COLLECTION_RULE_VERSION: u32 = 2;
 
 /// The criteria of a smart album, which fills itself. An asset is in it while the owner's library view shows it, so
 /// neither from the archive nor from the trash, and all criteria hold. At least one is set. Lists hold at most 10.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct AlbumRule {
-    /// The version of this format, 1.
+    /// The version of this format: 1, or 2 with a collection.
     pub version: u32,
     /// A criterion as well when it is not `all`.
     pub scope: TimelineScope,
@@ -3529,6 +3531,10 @@ pub struct AlbumRule {
     /// The assets are in one of these albums, which are not smart albums themselves.
     #[serde(default)]
     pub albums: Vec<Uuid>,
+    /// The assets are in this collection as the owner of the album has it.
+    // Left out where there is none, as clients that know version 1 only refuse what they do not know.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub collection: Option<Collection>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, ToSchema)]

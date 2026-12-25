@@ -2907,6 +2907,7 @@ export interface components {
             albums?: string[];
             /** @description The assets were taken with one of these cameras. */
             cameras?: components["schemas"]["RuleCamera"][];
+            collection?: components["schemas"]["Collection"] | null;
             /** @description One of these users added the assets to the library. */
             contributors?: string[];
             /** @description Only favourites. */
@@ -2923,7 +2924,7 @@ export interface components {
             time?: components["schemas"]["RuleTime"] | null;
             /**
              * Format: int32
-             * @description The version of this format, 1.
+             * @description The version of this format: 1, or 2 with a collection.
              */
             version: number;
             /** @description People the assets do not show, as far as their faces are known. */

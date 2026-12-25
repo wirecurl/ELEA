@@ -5,8 +5,8 @@ use std::hash::Hash;
 
 use axum::extract::State;
 use elea_protocol::{
-    ALBUM_RULE_VERSION, AlbumCriteria, AlbumPreview, AlbumPreviewRequest, AlbumRule, CameraSummary, ErrorBody,
-    RuleDates, RuleSpan, RuleTime, RuleYear, TimelineScope,
+    ALBUM_RULE_VERSION, AlbumCriteria, AlbumPreview, AlbumPreviewRequest, AlbumRule, COLLECTION_RULE_VERSION,
+    CameraSummary, ErrorBody, RuleDates, RuleSpan, RuleTime, RuleYear, TimelineScope,
 };
 use serde::Deserialize;
 use utoipa::IntoParams;
@@ -29,8 +29,9 @@ fn invalid(message: &'static str) -> Error {
 
 /// Checks a rule and leaves each entry of its lists there once.
 pub(super) fn album_rule(mut rule: AlbumRule) -> Result<AlbumRule, Error> {
-    if rule.version != ALBUM_RULE_VERSION {
-        return Err(invalid("the version of a rule is 1"));
+    let version = if rule.collection.is_some() { COLLECTION_RULE_VERSION } else { ALBUM_RULE_VERSION };
+    if rule.version != version {
+        return Err(invalid("the version of a rule is 1, or 2 with a collection"));
     }
     each_once(&mut rule.people)?;
     each_once(&mut rule.without_people)?;
@@ -69,6 +70,7 @@ pub(super) fn album_rule(mut rule: AlbumRule) -> Result<AlbumRule, Error> {
         && rule.cameras.is_empty()
         && rule.contributors.is_empty()
         && rule.albums.is_empty()
+        && rule.collection.is_none()
     {
         return Err(invalid("a rule has at least one criterion"));
     }

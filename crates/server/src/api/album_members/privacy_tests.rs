@@ -401,6 +401,7 @@ async fn no_request_beside_the_albums_reaches_its_photos() {
         json!({ "albums": [house.album] }),
         json!({ "cameras": [{ "model": "Nikon" }] }),
         json!({ "contributors": [house.anna.id] }),
+        json!({ "version": 2, "collection": "bursts" }),
     ] {
         let mut rule = json!({ "version": 1, "scope": "all" });
         rule.as_object_mut().expect("an object").extend(criterion.as_object().expect("an object").clone());

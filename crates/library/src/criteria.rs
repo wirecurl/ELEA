@@ -167,6 +167,7 @@ fn unset() -> AlbumRule {
         cameras: Vec::new(),
         contributors: Vec::new(),
         albums: Vec::new(),
+        collection: None,
     }
 }
 

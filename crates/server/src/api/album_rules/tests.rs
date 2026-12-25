@@ -215,6 +215,38 @@ async fn each_criterion_takes_in_what_it_names_and_all_apply_together() {
 }
 
 #[tokio::test]
+async fn a_collection_is_that_of_the_owner_and_only_rules_with_one_are_of_a_newer_version() {
+    let app = TestApp::new();
+    let anna = app.sign_up("anna", false).await;
+    let ben = app.sign_up("ben", false).await;
+    shared_with(&app, &anna, &[&ben]).await;
+    let annas = add(&app, &anna, "shared", 1, Some(MAY)).await;
+    let bens = add(&app, &ben, "shared", 2, Some(MAY + DAY)).await;
+    let selfie = add(&app, &anna, "personal", 3, Some(MAY + 2 * DAY)).await;
+    set(&app, "INSERT INTO asset_traits (trait, asset_id) VALUES ('selfie', ?1)", selfie).await;
+    let of = |collection: &str| json!({ "version": 2, "collection": collection });
+
+    let own = smart(&app, &anna, &of("takenByMe")).await;
+    hand_out(&app, &anna, own, &ben).await;
+    for session in [&anna, &ben] {
+        let shown = album_assets(&app, session, own, "").await.json();
+        assert_eq!(shown["items"].as_array().map(Vec::len), Some(2), "Anna's, whoever looks: {shown}");
+    }
+    assert_eq!(shown(&app, &anna, own).await, [json!(annas), json!(selfie)]);
+    let selfies = smart(&app, &anna, &of("selfies")).await;
+    assert_eq!(shown(&app, &anna, selfies).await, [json!(selfie)]);
+    let shared = json!({ "version": 2, "collection": "takenByMe", "scope": "shared" });
+    assert_eq!(preview(&app, &ben, &shared).await.json()["assets"][0]["id"], json!(bens));
+
+    let rule = criteria(&app, &anna, selfies).await.json()["rule"].clone();
+    assert_eq!((&rule["version"], &rule["collection"]), (&json!(2), &json!("selfies")));
+    let change = change(&app, &anna, selfies, &json!({ "favourites": true }), false).await;
+    assert_eq!(change.status, StatusCode::OK, "{:?}", change.body);
+    let rule = criteria(&app, &anna, selfies).await.json()["rule"].clone();
+    assert_eq!((&rule["version"], rule.get("collection")), (&json!(1), None), "as clients from before know it");
+}
+
+#[tokio::test]
 async fn people_are_all_or_any_of_those_named_and_not_those_left_out() {
     let app = TestApp::new();
     let (anna, ben) = (app.sign_up("anna", false).await, app.sign_up("ben", false).await);
@@ -374,6 +406,9 @@ async fn criteria_that_make_no_sense_are_refused() {
         (json!({}), "invalid_album_rule"),
         (json!({ "peopleMatch": "any" }), "invalid_album_rule"),
         (json!({ "version": 2, "favourites": true }), "invalid_album_rule"),
+        (json!({ "version": 1, "collection": "selfies" }), "invalid_album_rule"),
+        (json!({ "version": 3, "collection": "selfies" }), "invalid_album_rule"),
+        (json!({ "version": 2, "collection": "pets" }), "invalid_request"),
         (json!({ "people": many }), "invalid_album_rule"),
         (json!({ "time": { "type": "dates" } }), "invalid_album_rule"),
         (json!({ "time": { "type": "dates", "from": "2024-02-01", "to": "2024-01-31" } }), "invalid_album_rule"),

@@ -16360,6 +16360,17 @@
             },
             "description": "The assets were taken with one of these cameras."
           },
+          "collection": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Collection",
+                "description": "The assets are in this collection as the owner of the album has it."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "contributors": {
             "type": "array",
             "items": {
@@ -16421,7 +16432,7 @@
           "version": {
             "type": "integer",
             "format": "int32",
-            "description": "The version of this format, 1.",
+            "description": "The version of this format: 1, or 2 with a collection.",
             "minimum": 0
           },
           "withoutPeople": {

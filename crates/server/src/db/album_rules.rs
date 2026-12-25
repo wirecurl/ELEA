@@ -21,6 +21,7 @@ use time::PrimitiveDateTime;
 use uuid::Uuid;
 
 use super::album_access::BELONGS;
+use super::collections::Members;
 use super::counted::Counted;
 use super::timeline::{self, Libraries, MONTH_ORDER, PLACED, View};
 use super::{next_seq, uuid};
@@ -314,6 +315,10 @@ impl Selection {
                 ":rule_albums",
                 &albums,
             )?;
+        }
+        if let Some(collection) = rule.collection {
+            let members = Members::on(collection, owner, today);
+            selection.push(&members.takes_in("{x}"), None);
         }
         Ok(selection)
     }
