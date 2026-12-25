@@ -141,6 +141,7 @@ private slots:
                 property alias strip: strip
                 property alias info: known
                 property alias badge: badge
+                property alias controls: controls
                 width: 1000
                 height: 700
                 Timeline { id: grid; anchors.fill: parent; assets: page.photos }
@@ -156,6 +157,16 @@ private slots:
                 }
                 AssetInfo { id: known }
                 EditBadge { id: badge; info: known; original: viewer.original }
+                VideoControls {
+                    id: controls
+                    width: 500
+                    source: grid
+                    backdrop: grid
+                    player: viewer.player
+                    offersOriginal: viewer.offersOriginal
+                    playsOriginal: viewer.playsOriginal
+                    onQualityChosen: original => viewer.playOriginal(original)
+                }
             })",
                           {});
         m_root.reset(qobject_cast<QQuickItem *>(component.createWithInitialProperties(
@@ -219,6 +230,82 @@ private slots:
         QCOMPARE(shown(), 21);
         QCOMPARE(m_viewer->property("aspect").toReal(), 2.0);
         QVERIFY(m_viewer->property("video").toBool());
+    }
+
+    void keepsTheQualityOfAVideoUntilItCloses()
+    {
+        const auto video = [](qint64 key) { return View::Pile{{photo(key, kVideo)}, -1}; };
+        const auto offered = [this] { return m_viewer->property("offersOriginal").toBool(); };
+        const auto original = [this] { return m_viewer->property("playsOriginal").toBool(); };
+        const auto choose = [this](bool wanted) {
+            QVERIFY(QMetaObject::invokeMethod(m_viewer, "playOriginal", Q_ARG(bool, wanted)));
+        };
+        m_view->show({video(20), video(21)});
+        open(0);
+        QVERIFY(!offered());
+        choose(true);
+        QVERIFY(!original());
+
+        emit m_library->originalFound(QUrl(u"http://127.0.0.1/another"_s));
+        QVERIFY(!offered());
+        // Without an account the address is empty.
+        emit m_library->originalFound(QUrl());
+        QVERIFY(offered());
+        QVERIFY(!original());
+        choose(true);
+        QVERIFY(original());
+
+        call("step", 1);
+        QVERIFY(!offered());
+        QVERIFY(!original());
+        call("step", -1);
+        QVERIFY(offered());
+        QVERIFY(original());
+        choose(false);
+        QVERIFY(!original());
+        choose(true);
+
+        QVERIFY(QMetaObject::invokeMethod(m_viewer, "close"));
+        QTRY_VERIFY(!m_viewer->isVisible());
+        open(0);
+        QVERIFY(!offered());
+        QVERIFY(!original());
+    }
+
+    void theControlsOfAVideoOfferItsOriginal()
+    {
+        auto *controls = m_root->property("controls").value<QQuickItem *>();
+        QVERIFY(controls);
+        auto *button = controls->findChild<QQuickItem *>(u"quality"_s);
+        QVERIFY(button);
+        m_view->show({{{photo(20, kVideo)}, -1}});
+        open(0);
+        QVERIFY(!button->isVisible());
+        emit m_library->originalFound(QUrl());
+        QVERIFY(button->isVisible());
+
+        QTRY_VERIFY(button->x() > controls->width() / 2);
+        controls->setZ(1);
+        click(button);
+        QTRY_VERIFY(controls->property("choosing").toBool());
+        QObject *menu = controls->findChild<QObject *>(u"qualityMenu"_s);
+        QVERIFY(menu);
+        QCOMPARE(menu->property("count").toInt(), 2);
+        const auto row = [menu](int index) {
+            QQuickItem *item = nullptr;
+            QMetaObject::invokeMethod(menu, "itemAt", Q_RETURN_ARG(QQuickItem *, item), Q_ARG(int, index));
+            return item;
+        };
+        QCOMPARE(row(0)->property("text").toString(), u"Light version"_s);
+        QVERIFY(row(0)->property("checked").toBool());
+        QCOMPARE(row(1)->property("text").toString(), u"Original quality"_s);
+        QVERIFY(!row(1)->property("checked").toBool());
+        QTRY_COMPARE(menu->property("opened").toBool(), true);
+        click(row(1));
+        QTRY_VERIFY(m_viewer->property("playsOriginal").toBool());
+        QTRY_VERIFY(!controls->property("choosing").toBool());
+        QVERIFY(row(1)->property("checked").toBool());
+        QVERIFY(!row(0)->property("checked").toBool());
     }
 
     void movesOnWithinTheStackFirst()

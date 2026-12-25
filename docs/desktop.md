@@ -164,8 +164,14 @@ The store holds assets with their metadata, albums and their assets, people, mem
 - Originals are downloaded on demand for export; on Elea the asset's primary resource.
 - Video plays through Qt Multimedia, which cannot send the key or token: a server on the loopback interface adds it
   and forwards byte ranges, guarded by a random token. On Elea it asks for `/api/assets/{id}/video` with the codecs
-  Qt Multimedia decodes on this computer, and waits while the server answers `202` for a transcode, as long as
-  `Retry-After` says, for at most 10 minutes.
+  Qt Multimedia decodes on this computer, first for the light version, then for what plays without one, and waits while
+  the server answers `202`, as long as `Retry-After` says, for at most 10 minutes.
+- Every start of a video has a local address of its own, and its first answer settles which file that address stands
+  for. Later ranges name the tag of that file, so a player never gets bytes of two files when a light version appears
+  or is replaced while it reads.
+- The still stays until the first frame of the video is drawn, and a spinner shows after half a second. While a light
+  version plays, the menu of the controls offers the original, which starts at the same place and holds until the
+  viewer closes.
 - The map of an Elea account loads its tiles from the same local server, under the same token: the dark ones, with names
   in the language of the app and for the density of the screen, others when the window moves to another screen. Each of
   these kinds is kept apart in the image cache, within the same limit, until the account signs out; Qt keeps none on

@@ -32,6 +32,12 @@ Item {
     property bool reshaping: false
     readonly property bool video: shown.isVideo(shownIndex)
     readonly property bool live: shown.isLivePhoto(shownIndex) && !video
+    // The videos whose light version plays although this computer can play the original, and those of them that play from
+    // it as the user chose. Both are forgotten when the viewer closes.
+    property list<string> withOriginal: []
+    property list<string> fromOriginal: []
+    readonly property bool offersOriginal: video && withOriginal.includes(key)
+    readonly property bool playsOriginal: video && fromOriginal.includes(key)
     // The motion of a Live Photo is fetched only once it is asked for.
     property bool motionWanted: false
     // Somebody else shows it through the album, so it is in no library of the user.
@@ -192,8 +198,29 @@ Item {
     }
 
     onKeyChanged: {
+        mediaPlayer.nextAt = -1
+        held.picture = null
         motionPlayer.stop()
         motionWanted = false
+    }
+
+    // Goes on from the same place in the original or the light version, below the last picture of the other.
+    function playOriginal(wanted: bool) {
+        if (!offersOriginal || wanted === playsOriginal)
+            return
+        const photo = key
+        const change = () => {
+            if (key !== photo)
+                return
+            mediaPlayer.leave(mediaPlayer.playbackState === MediaPlayer.PlayingState)
+            fromOriginal = wanted ? [...fromOriginal, photo] : fromOriginal.filter(one => one !== photo)
+        }
+        const grabbed = mediaPlayer.drawn && frames.grabToImage(result => {
+            held.picture = result
+            change()
+        })
+        if (!grabbed)
+            change()
     }
 
     function togglePlayback() {
@@ -325,10 +352,77 @@ Item {
 
     MediaPlayer {
         id: mediaPlayer
-        source: root.visible && root.video ? Library.videoUrl(Number(root.key)) : ""
+
+        // The first picture of the source is there.
+        property bool drawn: false
+        readonly property bool waiting: root.video && error === MediaPlayer.NoError
+                                        && (!drawn || mediaStatus === MediaPlayer.StalledMedia)
+        // Where the version that comes next goes on, and the one that loads, and whether it does by itself. Apart, since
+        // the one before still says that it is loaded as it goes.
+        property real nextAt: -1
+        property real resumeAt: -1
+        property bool resumePlaying: false
+
+        function leave(playing: bool) {
+            // It may not have got back to its place itself.
+            nextAt = resumeAt >= 0 ? resumeAt : position
+            resumePlaying = playing
+        }
+
+        source: root.visible && root.video ? Library.videoUrl(Number(root.key), root.playsOriginal) : ""
         videoOutput: frames
         audioOutput: AudioOutput {}
-        onSourceChanged: if (source.toString() !== "") play()
+        onSourceChanged: {
+            drawn = false
+            resumeAt = nextAt
+            nextAt = -1
+            if (source.toString() !== "" && resumeAt < 0)
+                play()
+        }
+        onMediaStatusChanged: {
+            if (mediaStatus !== MediaPlayer.LoadedMedia || resumeAt < 0)
+                return
+            position = resumeAt
+            resumeAt = -1
+            if (resumePlaying)
+                play()
+            else
+                pause()
+        }
+        onDrawnChanged: {
+            if (!drawn)
+                return
+            held.picture = null
+            if (!root.offersOriginal)
+                Library.lookForOriginal(source)
+        }
+        onErrorOccurred: {
+            if (!root.playsOriginal)
+                return
+            // The light version still plays.
+            const photo = root.key
+            leave(true)
+            root.withOriginal = root.withOriginal.filter(one => one !== photo)
+            root.fromOriginal = root.fromOriginal.filter(one => one !== photo)
+        }
+    }
+
+    Connections {
+        target: frames.videoSink
+        enabled: !mediaPlayer.drawn
+        function onVideoFrameChanged() {
+            // Those of the version before still come while the next one loads.
+            mediaPlayer.drawn = mediaPlayer.hasVideo && mediaPlayer.resumeAt < 0
+                    && mediaPlayer.mediaStatus !== MediaPlayer.LoadingMedia
+        }
+    }
+
+    Connections {
+        target: Library
+        function onOriginalFound(video: url) {
+            if (root.video && video.toString() === mediaPlayer.source.toString())
+                root.withOriginal = [...root.withOriginal, root.key]
+        }
     }
 
     MediaPlayer {
@@ -399,7 +493,16 @@ Item {
                 visible: root.video
                 fillMode: VideoOutput.PreserveAspectCrop
                 // The still stays until the first frame is there.
-                opacity: mediaPlayer.hasVideo && mediaPlayer.position > 0 ? 1 : 0
+                opacity: mediaPlayer.drawn ? 1 : 0
+            }
+
+            // The last picture of one version of a video, until the other one shows its first.
+            Image {
+                id: held
+                property var picture: null
+                anchors.fill: parent
+                visible: root.video && picture !== null
+                source: visible ? picture.url : ""
             }
 
             VideoOutput {
@@ -455,8 +558,17 @@ Item {
 
         AppBusyIndicator {
             anchors.centerIn: parent
-            running: root.video && (mediaPlayer.mediaStatus === MediaPlayer.LoadingMedia
-                                    || mediaPlayer.mediaStatus === MediaPlayer.StalledMedia)
+            running: mediaPlayer.waiting && patience.isOver
+
+            // Most videos are there before it would be more than a flicker.
+            Timer {
+                id: patience
+                property bool isOver: false
+                interval: 500
+                running: mediaPlayer.waiting
+                onRunningChanged: if (running) isOver = false
+                onTriggered: isOver = true
+            }
         }
 
         Label {
@@ -543,6 +655,8 @@ Item {
         ScriptAction {
             script: {
                 root.visible = false
+                root.withOriginal = []
+                root.fromOriginal = []
                 root.timeline.hiddenIndex = -1
                 root.timeline.forceActiveFocus()
             }

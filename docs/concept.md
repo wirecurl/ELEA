@@ -1175,7 +1175,8 @@ Choices made when building stage 1, with the reason for each.
   new. A job at the lowest priority looks for videos without a light version whenever the server starts.
 - **Transcodes beside other work:** ffmpeg runs with the lowest priority, at most one transcode runs that nobody waits
   for, and all of them leave a place for other jobs, or one job runs beside them where there is only one place. Opening
-  a video whose light version is missing moves that to the front.
+  a video whose light version is missing moves that to the front; on a machine with one or two places
+  it still waits for the transcode that runs.
 - **Video playback:** `GET /api/assets/{id}/video?quality=light` gives a light video or, while it is made, `202` with
   `Retry-After`; it never changes to another file while a video plays, as `<video src>` could not tell. Without
   `quality` a client gets the original when it decodes the codecs it names in the URL, since `<video src>` sends no

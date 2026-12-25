@@ -1358,7 +1358,10 @@ LibraryPage {
         backdrop: root.backdrop
         tint: root.frostTint
         player: viewer.player
-        opacity: viewer.active && viewer.video && (root.chromeVisible || player.playbackState !== MediaPlayer.PlayingState) ? 1 : 0
+        offersOriginal: viewer.offersOriginal
+        playsOriginal: viewer.playsOriginal
+        onQualityChosen: original => viewer.playOriginal(original)
+        opacity: viewer.active && viewer.video && (root.chromeVisible || choosing || player.playbackState !== MediaPlayer.PlayingState) ? 1 : 0
         visible: opacity > 0
         Behavior on opacity { NumberAnimation { duration: Theme.slow } }
     }

@@ -1,14 +1,26 @@
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
 import QtMultimedia
 import Elea
 
-// Play, pause, seek and mute for the video in the viewer, on a frosted bar.
+// Play, pause, seek and mute for the video in the viewer, and the choice of its original, on a frosted bar.
 Frost {
     id: root
 
     required property MediaPlayer player
     readonly property bool playing: player.playbackState === MediaPlayer.PlayingState
+    // It plays from a light version that stands in for the original, which can be chosen instead.
+    required property bool offersOriginal
+    required property bool playsOriginal
+    readonly property alias choosing: menu.visible
+
+    readonly property list<var> qualities: [
+        { value: false, label: qsTr("Light version") },
+        { value: true, label: qsTr("Original quality") }
+    ]
+
+    signal qualityChosen(original: bool)
 
     function clock(ms) {
         const seconds = Math.max(0, Math.round(ms / 1000))
@@ -48,6 +60,7 @@ Frost {
             id: seek
             anchors.verticalCenter: parent.verticalCenter
             width: parent.width - x - remaining.width - mute.width - 2 * parent.spacing
+                   - (more.visible ? more.width + parent.spacing : 0)
             from: 0
             to: Math.max(1, root.player.duration)
             value: root.player.position
@@ -73,6 +86,37 @@ Frost {
             iconName: root.player.audioOutput.muted ? "muted" : "sound"
             tip: root.player.audioOutput.muted ? qsTr("Unmute") : qsTr("Mute")
             onClicked: root.player.audioOutput.muted = !root.player.audioOutput.muted
+        }
+
+        IconButton {
+            id: more
+            objectName: "quality"
+            anchors.verticalCenter: parent.verticalCenter
+            visible: root.offersOriginal
+            iconName: "more"
+            tip: qsTr("Quality")
+            Accessible.description: root.qualities.find(quality => quality.value === root.playsOriginal).label
+            ToolTip.visible: hovered && !menu.visible
+            onClicked: menu.open()
+
+            AppMenu {
+                id: menu
+                objectName: "qualityMenu"
+                x: more.width - width
+                y: -height - 10
+
+                Repeater {
+                    model: root.qualities
+
+                    AppMenuItem {
+                        required property var modelData
+                        text: modelData.label
+                        checkable: true
+                        checked: root.playsOriginal === modelData.value
+                        onTriggered: root.qualityChosen(modelData.value)
+                    }
+                }
+            }
         }
     }
 }

@@ -4761,6 +4761,14 @@
 <context>
     <name>VideoControls</name>
     <message>
+        <source>Light version</source>
+        <translation>Leichte Fassung</translation>
+    </message>
+    <message>
+        <source>Original quality</source>
+        <translation>Originalqualität</translation>
+    </message>
+    <message>
         <source>Pause</source>
         <translation>Pause</translation>
     </message>
@@ -4779,6 +4787,10 @@
     <message>
         <source>Mute</source>
         <translation>Ton aus</translation>
+    </message>
+    <message>
+        <source>Quality</source>
+        <translation>Qualität</translation>
     </message>
 </context>
 <context>
