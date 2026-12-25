@@ -9,10 +9,8 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
@@ -31,10 +29,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInParent
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.pluralStringResource
@@ -42,6 +42,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import elea.android.R
@@ -56,6 +57,8 @@ data class TabItem(
 )
 
 private val BarPadding = 6.dp
+
+private val SmallestName = 9.sp
 
 /** How far above or below the bar a sliding finger still chooses a tab. */
 private val SlideReach = 48.dp
@@ -154,12 +157,13 @@ private fun RowScope.Tab(
         label = "content",
     )
     Row(
-        // On a narrow screen the name gives way, not a tab.
+        // On a narrow screen the name gives way, not a tab, which is called by it all the same.
         (if (shown) Modifier.weight(1f, fill = false) else Modifier)
             .then(modifier)
             .clip(CircleShape)
             .background(ground)
             .selectable(selected, role = Role.Tab, onClick = onClick)
+            .semantics { contentDescription = tab.label }
             .animateContentSize(Motion.control())
             .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
             .padding(horizontal = if (shown) 16.dp else 13.dp),
@@ -167,19 +171,38 @@ private fun RowScope.Tab(
         Alignment.CenterVertically,
     ) {
         BadgedBox({ if (tab.news > 0) NewsBadge(tab.news) }) {
-            EleaIcon(tab.icon, tab.label.takeUnless { shown }, tint = content)
+            EleaIcon(tab.icon, null, tint = content)
         }
-        if (shown) {
-            Spacer(Modifier.width(8.dp))
-            Text(
-                tab.label,
-                color = content,
-                autoSize = TextAutoSize.StepBased(minFontSize = 9.sp, maxFontSize = 14.sp),
-                maxLines = 1,
-                style = MaterialTheme.typography.labelLarge,
-            )
-        }
+        if (shown) Name(tab.label, content)
     }
+}
+
+/** As large as there is room for, and nothing at all rather than a part of it. */
+@Composable
+private fun Name(
+    label: String,
+    color: Color,
+) {
+    val style = MaterialTheme.typography.labelLarge
+    val measurer = rememberTextMeasurer()
+    Text(
+        label,
+        Modifier
+            .clearAndSetSemantics {}
+            .layout { name, room ->
+                val gap = 8.dp.roundToPx()
+                val left = room.maxWidth - gap
+                if (measurer.measure(label, style.copy(fontSize = SmallestName), maxLines = 1).size.width > left) {
+                    return@layout layout(0, 0) {}
+                }
+                val placeable = name.measure(room.copy(minWidth = 0, maxWidth = left))
+                layout(gap + placeable.width, placeable.height) { placeable.placeRelative(gap, 0) }
+            },
+        color = color,
+        autoSize = TextAutoSize.StepBased(minFontSize = SmallestName, maxFontSize = 14.sp),
+        maxLines = 1,
+        style = style,
+    )
 }
 
 /** Counts what is [news], which is more than none. */
