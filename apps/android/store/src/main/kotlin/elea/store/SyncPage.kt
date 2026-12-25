@@ -94,6 +94,19 @@ internal class SyncPage(
         val resources: List<Resource>,
         /** Missing from a server that does not edit yet. */
         val edit: Edit? = null,
+        /** Whether the contributor took it with a camera; missing from a server that knows no collections yet. */
+        val takenByContributor: Boolean? = null,
+        val traits: Traits = Traits(),
+        /** When the user last edited it; null when they did not or it shows no edit. */
+        @Serializable(InstantText::class) val ownEditAt: Long? = null,
+    )
+
+    /** What a photo is besides its kind. */
+    @Serializable
+    class Traits(
+        val selfie: Boolean = false,
+        val panorama: Boolean = false,
+        val screenshot: Boolean = false,
     )
 
     /** An edit and the picture the asset shows of it, or of the one before; null when it shows its file. */
@@ -242,6 +255,13 @@ internal object ScopeText :
 
 internal object KindText :
     ParsedText<Kind>("Kind", { key -> requireNotNull(Kind.entries.firstOrNull { it.key == key }) }, Kind::key)
+
+internal object CollectionText :
+    ParsedText<PhotoCollection>(
+        "PhotoCollection",
+        { key -> requireNotNull(PhotoCollection.entries.firstOrNull { it.key == key }) },
+        PhotoCollection::key,
+    )
 
 internal object Base64Text : ParsedText<ByteArray>("Base64", { Base64.getDecoder().decode(it) })
 

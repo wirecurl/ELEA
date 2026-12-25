@@ -39,12 +39,14 @@ public sealed class TimelineView(
     }
 }
 
-/** What photos have in common that are shown apart from the others: the place, the people or both. */
+/** What photos have in common that are shown apart from the others: the place, the people, a collection or all of it. */
 public data class Subject(
     /** The id of the place where they were taken; null for any. */
     val place: Long? = null,
     /** The ids of people of one library, all of whom each of the photos shows. */
     val people: List<String> = emptyList(),
+    /** What belongs there is told by the server, so the store has to know all about it: see [Collections.all]. */
+    val collection: PhotoCollection? = null,
 ) {
     /** The condition for an asset, by its [alias] in SQL; `?3` is the place and `?5` lists the people. */
     internal fun shown(alias: String): String =
@@ -57,6 +59,7 @@ public data class Subject(
             """.takeIf {
                 people.isNotEmpty()
             },
+            collection?.shown(alias),
         ).joinToString("") { " AND $it" }
 
     /** Counts no less than the assets it leaves, in SQL. */
@@ -78,6 +81,18 @@ public data class Subject(
         /** All there is. */
         public val ANY: Subject = Subject()
     }
+}
+
+/** What the months of a timeline go by. */
+public enum class PlacedBy {
+    /** When it was taken or, when that is unknown, when it arrived. */
+    TAKEN,
+
+    /** When it arrived. */
+    ADDED,
+
+    /** When the user last edited it. */
+    EDITED,
 }
 
 /** A month of a timeline: [count] assets from index [first] on, with the places most of them were taken at. */
@@ -133,6 +148,10 @@ public class Timeline(
     private val expiries: List<Expiry>? = null,
     /** Of what is in an album that others see or that fills itself. */
     private val entries: List<AlbumEntry>? = null,
+    /** What the [months] go by. */
+    public val placedBy: PlacedBy = PlacedBy.TAKEN,
+    /** When each was [PlacedBy], unless that is when it was taken. */
+    private val placedAt: LongArray? = null,
 ) {
     public val size: Int get() = keys.size
 
@@ -148,7 +167,7 @@ public class Timeline(
      * What it is sorted by, the greatest first or, when it is [oldestFirst], the least: the place of an asset that is
      * gone lies between the others.
      */
-    public fun order(index: Int): Long = ranks?.let { -it[index].toLong() } ?: takenAt[index]
+    public fun order(index: Int): Long = ranks?.let { -it[index].toLong() } ?: (placedAt ?: takenAt)[index]
 
     /** Width over height as displayed. */
     public fun ratio(index: Int): Float = ratios[index]
@@ -308,6 +327,8 @@ internal fun readTimeline(
     matches: (alias: String) -> String = { "TRUE" },
 ): Timeline {
     val album = view as? TimelineView.Album
+    val collection = subject.collection
+    val placedBy = collection?.placedBy ?: PlacedBy.TAKEN
     if (album?.order == AlbumOrder.ADDED) return readAdded(connection, album.id)
     val isOldestFirst = album?.order == AlbumOrder.OLDEST
     val order = if (isOldestFirst) "ASC" else "DESC"
@@ -317,7 +338,9 @@ internal fun readTimeline(
     val selected =
         when {
             view.once -> {
-                selectStacked(timelineColumns(STACKED_PHOTOS), shows, prefers = matches("a"))
+                val placed = collection?.placed?.takeIf { placedBy != PlacedBy.TAKEN }
+                val columns = listOfNotNull(timelineColumns(STACKED_PHOTOS), placed).joinToString()
+                selectStacked(columns, shows, prefers = matches("a"))
             }
 
             withEntries -> {
@@ -335,7 +358,7 @@ internal fun readTimeline(
     val sql =
         """
         $selected ${subject.shown("a")} AND ${matches("a")} AND (?4 IS NULL OR a.id IN (SELECT value FROM json_each(?4)))
-        ORDER BY a.taken_at $order, a.id $order
+        ORDER BY ${if (placedBy == PlacedBy.TAKEN) "a.taken_at" else "${TIMELINE_COLUMNS + 1}"} $order, a.id $order
         """
     val withPhone = view == TimelineView.LIBRARY && scope != Scope.SHARED && subject == Subject.ANY && among == null
     val capacity =
@@ -350,7 +373,7 @@ internal fun readTimeline(
                 it.step()
                 it.getLong(0).toInt()
             }
-    val rows = TimelineRows(capacity)
+    val rows = TimelineRows(capacity, placedBy)
     val expiries = if (isTrash) ArrayList<Expiry>() else null
     val entries = if (withEntries) ArrayList<AlbumEntry>() else null
     val kept = if (isTrash) trashDays(connection)?.times(DAY) else null
@@ -439,12 +462,14 @@ private fun expiryOf(
     )
 }
 
-/** Gathers the rows of a timeline, in order of time, and the months they fall into. */
+/** Gathers the rows of a timeline, in order of time, and the months they fall into by what they are [placedBy]. */
 internal class TimelineRows(
     capacity: Int,
+    private val placedBy: PlacedBy = PlacedBy.TAKEN,
 ) {
     private val keys = LongArray(capacity)
     private val takenAt = LongArray(capacity)
+    private val placedAt = if (placedBy == PlacedBy.TAKEN) null else LongArray(capacity)
     private val ratios = FloatArray(capacity)
     private val flags = ByteArray(capacity)
     private val durations = IntArray(capacity)
@@ -484,13 +509,14 @@ internal class TimelineRows(
         }
     }
 
-    /** Adds a row that begins with [timelineColumns]. */
+    /** Adds a row that begins with [timelineColumns], after which comes when it was placed unless that is when it was taken. */
     fun add(row: SQLiteStatement) {
         val width = row.longOrNull(2) ?: 0
         val height = row.longOrNull(3) ?: 0
         add(
             key = row.getLong(0),
             takenAt = row.getLong(1),
+            placedAt = row.getLong(if (placedAt == null) 1 else TIMELINE_COLUMNS),
             ratio = if (width > 0 && height > 0) width.toFloat() / height else 1f,
             flags = row.getLong(4).toInt(),
             durationMs = row.getLong(5).coerceAtMost(Int.MAX_VALUE.toLong()).toInt(),
@@ -503,6 +529,7 @@ internal class TimelineRows(
     private fun add(
         key: Long,
         takenAt: Long,
+        placedAt: Long,
         ratio: Float,
         flags: Int,
         durationMs: Int,
@@ -510,14 +537,15 @@ internal class TimelineRows(
         place: Long,
         photos: Int,
     ) {
-        if (takenAt !in lastMonth) {
-            val month = YearMonth.from(Instant.ofEpochMilli(takenAt).atOffset(ZoneOffset.UTC))
+        if (placedAt !in lastMonth) {
+            val month = YearMonth.from(Instant.ofEpochMilli(placedAt).atOffset(ZoneOffset.UTC))
             lastMonth = startOf(month) until startOf(month.plusMonths(1))
             months += Gathered(month, size, HashMap())
         }
         if (place >= 0) months.last().places.merge(place, 1, Int::plus)
         keys[size] = key
         this.takenAt[size] = takenAt
+        this.placedAt?.set(size, placedAt)
         ratios[size] = ratio
         this.flags[size] = flags.toByte()
         durations[size] = durationMs
@@ -574,6 +602,8 @@ internal class TimelineRows(
         ranks,
         expiries,
         entries,
+        placedBy,
+        placedAt?.copyOf(size),
     )
 
     private fun finished(

@@ -24,6 +24,8 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.transform
 import kotlinx.coroutines.flow.update
@@ -32,6 +34,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -168,6 +171,25 @@ public class Library private constructor(
 
     /** The places of what the library shows of [scope], and again whenever they may have changed. */
     public fun places(scope: Scope): Flow<List<PlaceSummary>> = following { readPlaces(it, scope) }
+
+    /**
+     * The collections of what the library shows of [scope], and again whenever they may have changed. To gather them takes
+     * a moment in a large library, so what was gathered last comes first.
+     */
+    public fun collections(scope: Scope): Flow<Collections> =
+        following { readCollections(it, scope) }
+            .onEach { if (it.all != null) gathered[scope] = it }
+            .onStart { gathered[scope]?.let { emit(it) } }
+            .distinctUntilChanged()
+
+    private val gathered = ConcurrentHashMap<Scope, Collections>()
+
+    /** Whether it is known of each photo to which collections it belongs. */
+    public val knowsCollections: Flow<Boolean> =
+        revision
+            .map { database.look(::knowsCollections) }
+            .distinctUntilChanged()
+            .flowOn(Dispatchers.IO)
 
     /** The memories of [day] in what the library shows of [scope], the latest year first, and again when they changed. */
     public fun memories(
@@ -1239,6 +1261,7 @@ public class Library private constructor(
                 outdated.trySend(Unit)
                 // The server answers again; changes that wait for it need not wait any longer.
                 outbox.trySend(Unit)
+                if (beginsAnew()) pull(sync)
             } catch (e: ApiException) {
                 report(e)
             } catch (_: SQLiteException) {
@@ -1248,6 +1271,27 @@ public class Library private constructor(
             }
             covered = covers
         }
+    }
+
+    /**
+     * Has the sync start over when the store has assets from before their server knew collections and it does by now.
+     * One that does not is asked again after every sync, as it may be brought up to date any time.
+     */
+    private suspend fun beginsAnew(): Boolean {
+        if (!withContext(Dispatchers.IO) { mirror.lacksTraits() }) return false
+        val tells =
+            try {
+                unlessMissing { api.get<JsonElement>("api/collections", mapOf("scope" to Scope.ALL.key)) } != null
+            } catch (e: ApiException) {
+                if (e is ApiException.Unreachable) throw e
+                // That it cannot say now is no reason to call the sync that worked a failure.
+                return false
+            }
+        withContext(Dispatchers.IO) {
+            if (tells) mirror.beginResync()
+            if (mirror.keepTellsCollections(tells)) revision.update { it + 1 }
+        }
+        return tells
     }
 
     /** Applies page after page. Each is applied with its cursor, so a sync that stops goes on from there. */

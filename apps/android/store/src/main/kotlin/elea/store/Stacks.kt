@@ -23,7 +23,7 @@ internal const val PICKED_KEYS =
     """
 
 /** The order within a stack: by capture time, those without one last. */
-private const val STACK_ORDER = "a.capture_source IS NULL, iif(a.capture_source IS NULL, 0, a.taken_at), a.id"
+internal const val STACK_ORDER = "a.capture_source IS NULL, iif(a.capture_source IS NULL, 0, a.taken_at), a.id"
 
 /**
  * Selects [columns] of what a view [shows], a condition for an asset `a`, with a stack as one: as its key photo or, if

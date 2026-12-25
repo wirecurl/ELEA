@@ -44,6 +44,10 @@ package elea.store
  * the cover of its album. `added_by` is the name of who added it, null for the user. `added_place` says how many came
  * into the album after it, null as long as nobody wanted to know. `album_orders` is how this phone shows albums.
  *
+ * `traits` says what an asset is besides, by the bits of [Trait], and is null as long as it came from a server that
+ * did not know that. `own_edit_at` is when the user last made an edit that still counts. `tells_collections` says whether
+ * the server was found to know the traits, null before it was asked.
+ *
  * `german_places` has what places are called in German, by their id, as far as either name differs from that beside
  * `place_id`. It says nothing of any photo, so it keeps places no photo is from any more.
  */
@@ -450,5 +454,12 @@ internal val MIGRATIONS =
         """
         ALTER TABLE edits ADD COLUMN untouched_file TEXT;
         ALTER TABLE edits ADD COLUMN untouched_thumbhash BLOB
+        """,
+        // Both come with a resync, which begins once the server is known to tell them.
+        """
+        ALTER TABLE assets ADD COLUMN traits INTEGER;
+        CREATE INDEX assets_untold ON assets (key) WHERE traits IS NULL;
+        ALTER TABLE edits ADD COLUMN own_edit_at INTEGER;
+        ALTER TABLE sync_state ADD COLUMN tells_collections INTEGER
         """,
     )

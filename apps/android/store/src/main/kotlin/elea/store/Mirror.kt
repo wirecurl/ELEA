@@ -30,6 +30,23 @@ internal class Mirror(
             it.execSQL("UPDATE sync_state SET cursor = NULL, resyncing = 1, generation = generation + 1")
         }
 
+    /** Whether there are assets a resync would tell more of, if the server does, and none is under way. */
+    fun lacksTraits(): Boolean {
+        val lacks = "NOT resyncing AND EXISTS (SELECT 1 FROM assets WHERE traits IS NULL)"
+        return database.look { it.query("SELECT $lacks FROM sync_state") { row -> row.getLong(0) }.single() == 1L }
+    }
+
+    /** Keeps whether the server [tells] what the store lacks for collections and says whether that is news. */
+    fun keepTellsCollections(tells: Boolean): Boolean =
+        database.write {
+            it
+                .query(
+                    "UPDATE sync_state SET tells_collections = ? WHERE tells_collections IS NOT ?1 RETURNING 1",
+                    tells,
+                ) {}
+                .isNotEmpty()
+        }
+
     /**
      * Applies a page of sync number [sync] in one transaction: what disappeared, then its rows with the queued changes
      * on top, then its cursor. After the last page, changes the server had when the sync began are no longer needed.
@@ -157,6 +174,17 @@ internal const val READY = "ready"
 private val PAIRED_VIDEOS = setOf(Role.PAIRED_VIDEO.text, Role.FULL_SIZE_PAIRED_VIDEO.text)
 private val PHOTOS = setOf(Role.PHOTO.text, Role.ALTERNATE_PHOTO.text)
 
+/** The bits of [Trait]; null from a server that does not know them yet. */
+private fun traitsOf(asset: SyncPage.Asset): Int? {
+    val isTaken = asset.takenByContributor ?: return null
+    return listOf(
+        Trait.TAKEN_BY_CONTRIBUTOR to isTaken,
+        Trait.SELFIE to asset.traits.selfie,
+        Trait.PANORAMA to asset.traits.panorama,
+        Trait.SCREENSHOT to asset.traits.screenshot,
+    ).sumOf { (bit, has) -> if (has) bit else 0 }
+}
+
 /** Writes the rows of a page, each replacing what the store has under its id. */
 private class Rows(
     private val connection: SQLiteConnection,
@@ -168,8 +196,8 @@ private class Rows(
             INSERT INTO assets (key, id, library_id, contributor_id, is_video, taken_at, offset_seconds, capture_source,
                 created_at, width, height, duration_ms, caption, display, thumbhash, stack_id, primary_resource_id,
                 place_id, city, region, country_code, latitude, longitude, server_library_id, server_favourite,
-                server_archived, server_trashed, trashed_at, trashed_by, live, raw, generation)
-            VALUES (?1, ?2, ?3, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?3, ?, ?, ?, ?, ?, ?, ?, ?)
+                server_archived, server_trashed, trashed_at, trashed_by, live, raw, traits, generation)
+            VALUES (?1, ?2, ?3, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?3, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT (id) DO UPDATE SET library_id = excluded.library_id, contributor_id = excluded.contributor_id,
                 is_video = excluded.is_video, taken_at = excluded.taken_at, offset_seconds = excluded.offset_seconds,
                 capture_source = excluded.capture_source, created_at = excluded.created_at, width = excluded.width,
@@ -182,7 +210,7 @@ private class Rows(
                 server_favourite = excluded.server_favourite, server_archived = excluded.server_archived,
                 server_trashed = excluded.server_trashed, trashed_at = excluded.trashed_at,
                 trashed_by = excluded.trashed_by, live = excluded.live, raw = excluded.raw,
-                generation = excluded.generation
+                traits = excluded.traits, generation = excluded.generation
             RETURNING key
             """,
         )
@@ -217,14 +245,15 @@ private class Rows(
         connection.prepare(
             """
             INSERT INTO edits (asset_id, settings, state, rendering_id, geometry_id, rendered, untouched_file,
-                untouched_thumbhash)
-            VALUES (?1, ?2, ?3, ?4, ?5, iif(?3 = '$READY', ?2, NULL), ?6, ?7)
+                untouched_thumbhash, own_edit_at)
+            VALUES (?1, ?2, ?3, ?4, ?5, iif(?3 = '$READY', ?2, NULL), ?6, ?7, ?8)
             ON CONFLICT (asset_id) DO UPDATE SET settings = excluded.settings, state = excluded.state,
                 rendering_id = excluded.rendering_id, geometry_id = excluded.geometry_id,
                 rendered = iif(excluded.state <> '$READY' AND excluded.rendering_id IS edits.rendering_id,
                     edits.rendered, excluded.rendered),
                 untouched_file = ifnull(excluded.untouched_file, edits.untouched_file),
-                untouched_thumbhash = ifnull(excluded.untouched_thumbhash, edits.untouched_thumbhash)
+                untouched_thumbhash = ifnull(excluded.untouched_thumbhash, edits.untouched_thumbhash),
+                own_edit_at = excluded.own_edit_at
             """,
         )
     private val noEdit = connection.prepare("DELETE FROM edits WHERE asset_id = ?")
@@ -356,6 +385,7 @@ private class Rows(
             row.trashedBy,
             row.livePhoto ?: (row.kind == "image" && row.resources.any { it.role in PAIRED_VIDEOS }),
             row.resources.any { it.cameraRaw && it.role in PHOTOS },
+            traitsOf(row),
             generation,
         )
         val key = asset.getLong(0)
@@ -374,6 +404,7 @@ private class Rows(
                     it.rendering?.geometryId,
                     before?.file,
                     before?.thumbhash,
+                    row.ownEditAt,
                 )
             }
         }

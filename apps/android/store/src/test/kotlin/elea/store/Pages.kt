@@ -69,6 +69,9 @@ internal fun asset(
     trashedBy: String? = null,
     resources: List<String> = listOf(resource(number + 0x1000, sha256 = sha256)),
     edit: String? = null,
+    takenByContributor: Boolean? = true,
+    traits: Set<String> = emptySet(),
+    ownEditAt: String? = null,
 ) = """
     {"id":"${id(number)}","libraryId":"$library","contributorId":"$contributor","kind":"$kind","cameraPhoto":true,
      "favourite":$favourite,"archived":$archived,"display":"$display","primaryResourceId":"${id(number + 0x1000)}",
@@ -82,6 +85,10 @@ internal fun asset(
         "region":${if (german == null) null else "\"Region of $it\""},
         "de":${german?.let { names -> """{"city":"${names.city}","region":${quoted(names.region)}}""" }}}"""
 }},
+     ${takenByContributor?.let { told ->
+    """"takenByContributor":$told,"ownEditAt":${quoted(ownEditAt)},"traits":{"selfie":${"selfie" in traits},
+        "panorama":${"panorama" in traits},"screenshot":${"screenshot" in traits}},"""
+}.orEmpty()}
      "resources":$resources,"edit":$edit}
     """
 
@@ -148,7 +155,8 @@ internal fun stack(
     number: Int,
     keyAsset: Int,
     library: String = PERSONAL,
-) = """{"id":"${id(number)}","libraryId":"$library","kind":"burst","keyAssetId":"${id(keyAsset)}"}"""
+    kind: String = "burst",
+) = """{"id":"${id(number)}","libraryId":"$library","kind":"$kind","keyAssetId":"${id(keyAsset)}"}"""
 
 internal fun album(
     number: Int,
