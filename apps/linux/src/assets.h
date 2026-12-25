@@ -22,7 +22,7 @@ class Assets : public QObject
     QML_ELEMENT
     Q_PROPERTY(PhotoLibrary *library READ library WRITE setLibrary NOTIFY libraryChanged)
     Q_PROPERTY(Scope scope READ scope WRITE setScope NOTIFY scopeChanged)
-    // The collection, album, person, city, memory or notice of the scope, or the query of a search.
+    // The collection, album, person, city, memory or notice of the scope, or the id of a search as ContentSearch has it.
     Q_PROPERTY(QString scopeId READ scopeId WRITE setScopeId NOTIFY scopeChanged)
     Q_PROPERTY(int count READ count NOTIFY reset)
     Q_PROPERTY(int videoCount READ videoCount NOTIFY reset)

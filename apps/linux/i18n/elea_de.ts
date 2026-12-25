@@ -3835,6 +3835,10 @@
 <context>
     <name>SearchPage</name>
     <message>
+        <source>Any collection</source>
+        <translation>Jede Sammlung</translation>
+    </message>
+    <message>
         <source>Search</source>
         <translation>Suchen</translation>
     </message>
@@ -3843,12 +3847,20 @@
         <translation>„%1“</translation>
     </message>
     <message>
+        <source>“%2” in %1</source>
+        <translation>„%2“ in %1</translation>
+    </message>
+    <message>
         <source>Search for what is in your photos, like “beach” or “birthday cake”, or for a person, place or album.</source>
         <translation>Suche nach dem, was auf deinen Fotos zu sehen ist, etwa „Strand“ oder „Geburtstagskuchen“, oder nach einer Person, einem Ort oder einem Album.</translation>
     </message>
     <message>
         <source>Photos matching “%1”</source>
         <translation>Fotos zu „%1“</translation>
+    </message>
+    <message>
+        <source>Photos matching “%2” in %1</source>
+        <translation>Fotos zu „%2“ in %1</translation>
     </message>
     <message>
         <source>People</source>
@@ -3870,8 +3882,16 @@
         <translation>Alben</translation>
     </message>
     <message>
+        <source>Collections</source>
+        <translation>Sammlungen</translation>
+    </message>
+    <message>
         <source>Photos, people, places, albums</source>
         <translation>Fotos, Personen, Orte, Alben</translation>
+    </message>
+    <message>
+        <source>Search in a collection</source>
+        <translation>In einer Sammlung suchen</translation>
     </message>
 </context>
 <context>
@@ -4641,6 +4661,10 @@
     <message>
         <source>Nothing in your library matches “%1”.</source>
         <translation>Nichts in deiner Mediathek passt zu „%1“.</translation>
+    </message>
+    <message>
+        <source>Nothing in %1 matches “%2”.</source>
+        <translation>Nichts in %1 passt zu „%2“.</translation>
     </message>
     <message>
         <source>Select items</source>

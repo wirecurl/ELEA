@@ -81,6 +81,19 @@ private slots:
         QVERIFY(suggestions.places().isEmpty());
     }
 
+    void findsCollectionsByName()
+    {
+        Suggestions suggestions;
+        suggestions.setAllCollections(named(u"name"_s, {u"Recently added"_s, u"Recently edited"_s, u"Selfies"_s}));
+        QVERIFY(suggestions.collections().isEmpty());
+        suggestions.setQuery(u"rec"_s);
+        QCOMPARE(names(suggestions.collections(), u"name"_s), QStringList({u"Recently added"_s, u"Recently edited"_s}));
+        suggestions.setQuery(u"edit rec"_s);
+        QCOMPARE(names(suggestions.collections(), u"name"_s), QStringList{u"Recently edited"_s});
+        suggestions.setAllCollections({});
+        QVERIFY(suggestions.collections().isEmpty());
+    }
+
     void showsAFewOfEach()
     {
         QVariantList places;

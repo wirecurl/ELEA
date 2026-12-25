@@ -981,7 +981,7 @@ mod ffi {
         cover: i64,
     }
 
-    /// `id` names the collection, album, person, city, memory or notice, or holds the query of a search; it is
+    /// `id` names the collection, album, person, city, memory or notice, or holds the `search_id` of a search; it is
     /// ignored for the other kinds.
     struct Scope {
         kind: ScopeKind,
@@ -1220,6 +1220,12 @@ mod ffi {
         Disabled,
         NotReady,
         Unavailable,
+    }
+
+    struct PhotoSearch {
+        text: String,
+        /// The key of the collection it stays within; empty for everything.
+        collection: String,
     }
 
     /// The rest is meaningful only when `error` is `None`.
@@ -1634,8 +1640,11 @@ mod ffi {
         /// Blocks on the network.
         /// `german` as for `places`.
         fn details(self: &Library, key: i64, german: bool) -> DetailsResult;
+        /// Tells a search apart from others.
+        fn search_id(search: &PhotoSearch) -> String;
+        fn search_with(id: &str) -> PhotoSearch;
         /// Blocks on the network; the results are read with a search scope.
-        fn search(self: &Library, query: &str, language: &str) -> SearchResult;
+        fn search(self: &Library, id: &str, language: &str) -> SearchResult;
         /// Blocks on the network. As `elea_library::Library::text`; what cannot be had now is an error.
         fn text(self: &Library, key: i64, find: &str, original: bool) -> Result<Vec<TextLine>>;
         /// A local address a media player can stream the video from, as `elea_library::Library::video_url`.
@@ -2393,8 +2402,8 @@ impl Library {
         }
     }
 
-    fn search(&self, query: &str, language: &str) -> ffi::SearchResult {
-        match self.0.search(query, language) {
+    fn search(&self, id: &str, language: &str) -> ffi::SearchResult {
+        match self.0.search(id, language) {
             Ok(found) => ffi::SearchResult {
                 error: ffi::ErrorKind::None,
                 message: String::new(),
@@ -3463,6 +3472,16 @@ impl TryFrom<&ffi::Scope> for elea_library::Scope {
             _ => Self::Library,
         })
     }
+}
+
+fn search_id(search: &ffi::PhotoSearch) -> String {
+    let collection = elea_library::collection_with(&search.collection);
+    elea_library::PhotoSearch { text: search.text.clone(), collection }.id()
+}
+
+fn search_with(id: &str) -> ffi::PhotoSearch {
+    let elea_library::PhotoSearch { text, collection } = elea_library::PhotoSearch::with_id(id);
+    ffi::PhotoSearch { text, collection: collection.map(elea_library::collection_key).unwrap_or_default() }
 }
 
 fn account(account: Option<elea_library::Account>) -> ffi::Account {

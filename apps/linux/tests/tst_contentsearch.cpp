@@ -115,6 +115,22 @@ private slots:
         QCOMPARE(search.status(), ContentSearch::Status::None);
     }
 
+    void tellsWhatItLooksForAndWhere()
+    {
+        ContentSearch search;
+        search.setQuery(ContentSearch::id(u"100 %1 beach"_s, {}));
+        QCOMPARE(search.query(), u"100 %1 beach"_s);
+        QCOMPARE(search.text(), u"100 %1 beach"_s);
+        QCOMPARE(search.within(), QString());
+
+        const QString query = ContentSearch::id(u"beach"_s, u"selfies"_s);
+        QVERIFY2(query != ContentSearch::id(u"beach"_s, u"videos"_s), "each has its own results");
+        search.setQuery(query);
+        QCOMPARE(search.text(), u"beach"_s);
+        QCOMPARE(search.within(), u"Selfies"_s);
+        QCOMPARE(ContentSearch::id(u"beach"_s, u"documents"_s), u"beach"_s);
+    }
+
     void asksInTheLanguageOfTheInterface()
     {
         QLocale::setDefault(QLocale(QLocale::German, QLocale::Switzerland));

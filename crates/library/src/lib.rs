@@ -62,8 +62,8 @@ pub use model::{
     AlbumSummary, Alert, AlertSubject, AlikePeople, AssetOrigin, AssetRow, CaptureTimes, CityNames, CollectionSummary,
     Collections, Corrected, Correction, Details, Face, FaceChoice, FacePerson, FaceSuggestion, Found, FoundPlace,
     Household, ImageSize, Invitation, LibraryFilter, Member, MemoryKind, MemorySummary, Moment, Moved, NewAlbumLink,
-    Notice, Notices, PeopleStatus, PeopleSuggestions, Person, PersonSummary, PhotoFaces, PlaceSummary, Queue,
-    Rendition, RulePlace, Scope, ServerKind, SharedAlbum, SharedLibrary, SharingRule, Shortage, StackMember,
+    Notice, Notices, PeopleStatus, PeopleSuggestions, Person, PersonSummary, PhotoFaces, PhotoSearch, PlaceSummary,
+    Queue, Rendition, RulePlace, Scope, ServerKind, SharedAlbum, SharedLibrary, SharingRule, Shortage, StackMember,
     SuggestedFaces, Whereabouts, Whose, collection_key, collection_with, flags,
 };
 
@@ -931,25 +931,26 @@ impl Library {
         }
     }
 
-    /// Asks the server for assets matching a description and keeps which they are for
-    /// [`Scope::Search`]. `language` is the ISO 639-1 code of the query. Blocks; call it from a
+    /// Asks the server for the assets of the [`PhotoSearch`] with an `id` and keeps which they are for
+    /// [`Scope::Search`]. `language` is the ISO 639-1 code of its text. Blocks; call it from a
     /// worker thread.
-    pub fn search(&self, query: &str, language: &str) -> Result<Found> {
+    pub fn search(&self, id: &str, language: &str) -> Result<Found> {
+        let PhotoSearch { text, collection } = PhotoSearch::with_id(id);
         let session = self.live_session()?;
         let (ids, texts, pictures) = match &session.backend {
             Backend::Immich(client) => {
-                let ids = self.inner.runtime.block_on(client.smart_search(query, language))?;
+                let ids = self.inner.runtime.block_on(client.smart_search(&text, language))?;
                 (ids, Vec::new(), PictureSearch::Searched)
             }
             // The server's model reads the query in any language.
             Backend::Elea(client) => {
-                let found = self.inner.runtime.block_on(client.search(query, SEARCH_RESULTS))?;
+                let found = self.inner.runtime.block_on(client.search(&text, collection, SEARCH_RESULTS))?;
                 let ids: Vec<String> = found.assets.into_iter().map(|asset| asset.id.to_string()).collect();
                 (ids, found.texts, found.pictures)
             }
         };
         let now = jiff::Timestamp::now().as_second();
-        session.stay.keep(|| self.inner.store.set_search_results(query, &ids, now)).ok_or(Error::SignedOut)??;
+        session.stay.keep(|| self.inner.store.set_search_results(id, &ids, now)).ok_or(Error::SignedOut)??;
         let keys = self.inner.store.keys_by_id(&ids)?;
         let rows = texts.into_iter().filter_map(|text| Some((*keys.get(&text.asset_id.to_string())?, text.rows)));
         Ok(Found { rows: rows.collect(), pictures })

@@ -579,7 +579,7 @@ LibraryPage {
         objectName: "textLayer"
         anchors.fill: parent
         photoViewer: viewer
-        find: contentSearch.query
+        find: contentSearch.text
         copyKey: copyTextKey.nativeText
         allKey: allTextKey.nativeText
         onTold: text => root.told(text, "")
@@ -796,7 +796,9 @@ LibraryPage {
             visible: parent.answered
             text: contentSearch.status === ContentSearch.Status.Failed
                   ? Library.describe(contentSearch.problem)
-                  : [qsTr("Nothing in your library matches “%1”.").arg(root.scopeId), root.onlyTextsNote].filter(part => part !== "").join(" ")
+                  : [contentSearch.within === "" ? qsTr("Nothing in your library matches “%1”.").arg(contentSearch.text)
+                     : qsTr("Nothing in %1 matches “%2”.").arg(contentSearch.within).arg(contentSearch.text),
+                     root.onlyTextsNote].filter(part => part !== "").join(" ")
             color: Theme.secondaryText
             font.pixelSize: 14
         }

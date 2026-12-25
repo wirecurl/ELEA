@@ -3,19 +3,31 @@ import QtQuick
 import QtQuick.Controls.Basic
 import Elea
 
-// Finds people, places and albums by name while typing, and photos by what is in them once the
-// search is sent to the server.
+// Finds people, places, albums and collections by name while typing, and photos by what is in them
+// once the search is sent to the server.
 LibraryPage {
     id: root
 
     readonly property string query: field.text.trim()
 
+    // The id of the collection photos are searched in; empty for everything.
+    property string collection
+    readonly property var collectionChoices: [{ value: "", label: qsTr("Any collection") }, ...Library.collectionChoices]
+    readonly property bool offersCollections: Library.collectionsState === Library.Collections.Known
+    readonly property string within: root.offersCollections ? root.collection : ""
+    readonly property string withinName: root.collectionChoices.find(choice => choice.value === root.within).label
+
     title: qsTr("Search")
 
     function searchPhotos() {
-        if (root.query !== "")
-            root.opened(Assets.Search, root.query, qsTr("“%1”").arg(root.query))
+        if (root.query === "")
+            return
+        root.opened(Assets.Search, contentSearch.id(root.query, root.within),
+                    root.within === "" ? qsTr("“%1”").arg(root.query)
+                                       : qsTr("“%2” in %1").arg(root.withinName).arg(root.query))
     }
+
+    ContentSearch { id: contentSearch }
 
     Suggestions {
         id: suggestions
@@ -23,6 +35,7 @@ LibraryPage {
         allPeople: Library.people.filter(person => !person.hidden)
         allPlaces: Library.places
         allAlbums: Library.albums
+        allCollections: Library.collections
     }
 
     Flickable {
@@ -64,7 +77,8 @@ LibraryPage {
                 hoverEnabled: true
                 icon.source: Theme.icon("photos")
                 icon.color: Theme.text
-                text: qsTr("Photos matching “%1”").arg(root.query)
+                text: root.within === "" ? qsTr("Photos matching “%1”").arg(root.query)
+                                         : qsTr("Photos matching “%2” in %1").arg(root.withinName).arg(root.query)
                 font.pixelSize: 15
                 font.weight: Font.DemiBold
                 palette.text: Theme.text
@@ -123,6 +137,21 @@ LibraryPage {
                     onClicked: root.opened(Assets.Album, modelData.id, modelData.name)
                 }
             }
+
+            CardSection {
+                width: parent.width
+                title: qsTr("Collections")
+                model: suggestions.collections
+
+                Card {
+                    required property var modelData
+                    width: 184
+                    source: modelData.cover
+                    caption: modelData.name
+                    detail: qsTr("%Ln item(s)", "", modelData.count)
+                    onClicked: root.opened(Assets.Collection, modelData.id, modelData.name)
+                }
+            }
         }
     }
 
@@ -155,12 +184,55 @@ LibraryPage {
             height: 48
             focus: true
             leftPadding: 46
-            rightPadding: 16
+            rightPadding: collectionButton.visible ? collectionButton.width + 12 : 16
             placeholderText: qsTr("Photos, people, places, albums")
             font.pixelSize: 16
             Accessible.name: qsTr("Search")
             onAccepted: root.searchPhotos()
             Keys.onEscapePressed: clear()
+
+            // Lit while the search leaves something out.
+            IconButton {
+                id: collectionButton
+                objectName: "collectionButton"
+                anchors.right: parent.right
+                anchors.rightMargin: 6
+                anchors.verticalCenter: parent.verticalCenter
+                width: 36
+                height: 36
+                visible: root.offersCollections
+                iconName: "collections"
+                fill: root.within !== "" ? Theme.accent : "transparent"
+                tip: root.within !== "" ? root.withinName : qsTr("Search in a collection")
+                ToolTip.visible: hovered && !collectionMenu.visible
+                onClicked: collectionMenu.open()
+
+                // Not the one of the text beneath.
+                HoverHandler { cursorShape: Qt.ArrowCursor }
+
+                AppMenu {
+                    id: collectionMenu
+                    x: collectionButton.width - width
+                    y: collectionButton.height + 10
+
+                    Repeater {
+                        model: root.collectionChoices
+
+                        AppMenuItem {
+                            id: choice
+                            required property var modelData
+                            text: choice.modelData.label
+                            checkable: true
+                            checked: root.collection === choice.modelData.value
+                            onTriggered: {
+                                root.collection = choice.modelData.value
+                                // The click changed the check mark as well.
+                                checked = Qt.binding(() => root.collection === choice.modelData.value)
+                            }
+                        }
+                    }
+                }
+            }
 
             background: FieldGround {
                 radius: 12

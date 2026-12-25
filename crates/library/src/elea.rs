@@ -5,11 +5,11 @@ use std::time::Duration;
 
 use elea_protocol::{
     Album, AlbumItemPage, AlbumLink, AlbumLinkCreate, AlbumLinkCreated, AlbumMemberUpdate, AlbumOrder, AlbumSharing,
-    AlbumSharingUpdate, AppSignInStart, AppSignInStarted, Asset, AssetMove, AssetText, CameraSummary, CommandResult,
-    ContributionRule, ContributionRules, DeviceCodeExchange, DeviceCreate, DeviceCreated, DevicePlatform, DeviceUse,
-    ErrorBody, LeaveKeep, Library, LibraryMember, Me, NoticePage, NoticeSettings, NoticesSeen, PeopleList,
-    PeopleSuggestions, Place, PlaceSummary, PresetCreate, SearchQuery, SearchResults, SharedLibraryInvitation,
-    SharedLibraryInvitationCreate, SharedLibraryLeave, SharedLibraryName, TimelineScope,
+    AlbumSharingUpdate, AppSignInStart, AppSignInStarted, Asset, AssetMove, AssetText, CameraSummary, Collection,
+    CommandResult, ContributionRule, ContributionRules, DeviceCodeExchange, DeviceCreate, DeviceCreated,
+    DevicePlatform, DeviceUse, ErrorBody, LeaveKeep, Library, LibraryMember, Me, NoticePage, NoticeSettings,
+    NoticesSeen, PeopleList, PeopleSuggestions, Place, PlaceSummary, PresetCreate, SearchQuery, SearchResults,
+    SharedLibraryInvitation, SharedLibraryInvitationCreate, SharedLibraryLeave, SharedLibraryName, TimelineScope,
 };
 use reqwest::header::{AUTHORIZATION, CONTENT_TYPE, IF_MATCH, RANGE};
 use reqwest::{Method, RequestBuilder, Response, StatusCode, Url, redirect};
@@ -348,8 +348,8 @@ impl Client {
         self.send(self.request(Method::PUT, "me/contribution-rules").json(&body)).await.map(drop)
     }
 
-    /// The best matches of a description in both libraries, the best first.
-    pub async fn search(&self, text: &str, limit: u32) -> Result<SearchResults> {
+    /// The best matches of a description in both libraries, or in a collection of them, the best first.
+    pub async fn search(&self, text: &str, collection: Option<Collection>, limit: u32) -> Result<SearchResults> {
         let body = SearchQuery {
             text: text.to_owned(),
             scope: TimelineScope::All,
@@ -360,7 +360,7 @@ impl Client {
             people: Vec::new(),
             from: None,
             to: None,
-            collection: None,
+            collection,
             offset: None,
             limit: Some(limit),
         };

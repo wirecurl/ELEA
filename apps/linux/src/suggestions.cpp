@@ -9,6 +9,7 @@ namespace {
 constexpr int kPeople = 12;
 constexpr int kPlaces = 8;
 constexpr int kAlbums = 8;
+constexpr int kCollections = 4;
 
 // Lower case without accents, split where letters and digits end: "Marčana-Süd" becomes
 // "marcana", "sud".
@@ -122,6 +123,18 @@ void Suggestions::setAllAlbums(const QVariantList &albums)
     update();
 }
 
+QVariantList Suggestions::allCollections() const
+{
+    return m_allCollections;
+}
+
+void Suggestions::setAllCollections(const QVariantList &collections)
+{
+    m_allCollections = collections;
+    emit sourcesChanged();
+    update();
+}
+
 QVariantList Suggestions::people() const
 {
     return m_people;
@@ -137,10 +150,16 @@ QVariantList Suggestions::albums() const
     return m_albums;
 }
 
+QVariantList Suggestions::collections() const
+{
+    return m_collections;
+}
+
 void Suggestions::update()
 {
     m_people = matching(m_allPeople, u"name"_s, m_query, kPeople);
     m_places = placesMatching(m_allPlaces, m_query);
     m_albums = matching(m_allAlbums, u"name"_s, m_query, kAlbums);
+    m_collections = matching(m_allCollections, u"name"_s, m_query, kCollections);
     emit changed();
 }

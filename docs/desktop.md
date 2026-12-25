@@ -96,6 +96,7 @@ and album entries, as `GET /api/sync` delivers them (see [Concept](concept.md#sy
   the update that added it syncs once from the start.
 - **Search** asks the server's smart search for the 250 best matches across both libraries, without the archive.
   While it is turned off or its model is not ready, the app says so and points to the web app's administration.
+  A search within a collection asks for the same among what belongs to it, and its results are kept apart.
 - **People** and their faces come with the sync into the store, so the list, a person's photos and who is in a photo need
   no server; only a face never shown before does. Those with a name come first, then those in more photos; the hidden
   ones only on request.
@@ -272,14 +273,15 @@ app tells them from its own store, so they are there offline, and an edit that s
 - **After an update** the store does not know yet what belongs to them, so the library is fetched once more. Until that
   is done the page says so, or why it cannot be, and never that there are none. The photos, what waits for the server and
   the pictures stay as they are; a fetch that breaks off goes on where it stopped.
-- **An older server** answers `GET /api/collections` with 404. The page says so, smart albums offer no collections, and
-  the app asks again after each sync. Videos and what was added last need no such server and stay beside the albums until
-  the collections have them. So they do on Immich, which has no others.
+- **An older server** answers `GET /api/collections` with 404. The page says so, search and smart albums offer no
+  collections, and the app asks again after each sync. Videos and what was added last need no such server and stay beside
+  the albums until the collections have them. So they do on Immich, which has no others.
 - **In the store** an asset has what it is as bits, null for one of a server that did not tell, and when the user last
   edited it, with the server's time beside it, as for the edit itself. All collections are counted in one pass on a
   reader of its own; the last result shows until the next one is there.
 - **What was added or edited last** goes by that time in the months, which say so, the days and the scale at the side.
   Months are those in UTC, as on the server and in the other apps. The viewer still tells when a photo was taken.
+- **Search** lists collections by name beside people and places, and stays within one chosen behind the icon in its field.
 - **A smart album** can take one as a criterion. Its rule then has version 2, and version 1 again without.
 
 ## People

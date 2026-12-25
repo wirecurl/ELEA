@@ -161,6 +161,38 @@ private slots:
         QVERIFY(texts().contains(u"Videos"_s) && texts().contains(u"Recently added"_s));
     }
 
+    void narrowsTheSearch()
+    {
+        open(u"SearchPage {}"_s);
+        QSignalSpy opened(m_page.get(), SIGNAL(opened(int, QString, QString)));
+        m_library->setCollections(collections(CollectionsState::Known, kEvery));
+        m_page->forceActiveFocus();
+        QTRY_VERIFY(m_window->activeFocusItem());
+        type(u"self"_s);
+        QTRY_COMPARE(captions(), QStringList{u"Selfies"_s});
+        press(u"Selfies"_s);
+        QTRY_COMPARE(opened.count(), 1);
+        QCOMPARE(opened.takeFirst().mid(1), QVariantList({u"selfies"_s, u"Selfies"_s}));
+
+        press(u"Search in a collection"_s);
+        QTRY_VERIFY(texts().contains(u"Any collection"_s) && texts().contains(u"RAW"_s));
+        press(u"Panoramas"_s);
+        QTRY_VERIFY(texts().contains(u"Photos matching “self” in Panoramas"_s));
+        press(u"Photos matching “self” in Panoramas"_s);
+        QTRY_COMPARE(opened.count(), 1);
+        const QString narrowed = opened[0][1].toString();
+        QVERIFY(narrowed != u"self"_s);
+        QCOMPARE(opened.takeFirst()[2].toString(), u"“self” in Panoramas"_s);
+
+        // A server that cannot do that is not asked to.
+        m_library->setCollections(collections(CollectionsState::Untold, {}));
+        QTRY_VERIFY(texts().contains(u"Photos matching “self”"_s));
+        QVERIFY(!m_page->findChild<QQuickItem *>(u"collectionButton"_s)->isVisible());
+        press(u"Photos matching “self”"_s);
+        QTRY_COMPARE(opened.count(), 1);
+        QCOMPARE(opened[0].mid(1), QVariantList({u"self"_s, u"“self”"_s}));
+    }
+
 private:
     void open(const QString &page)
     {
@@ -170,6 +202,12 @@ private:
         QVERIFY2(m_page, qPrintable(component.errorString()));
         m_page->setSize({1000, 700});
         m_page->setParentItem(m_window->contentItem());
+    }
+
+    void type(const QString &text)
+    {
+        for (const QChar letter : text)
+            QTest::keyClick(m_window.get(), letter.toLatin1());
     }
 
     QString focused() const

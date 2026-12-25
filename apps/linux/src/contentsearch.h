@@ -25,8 +25,11 @@ class ContentSearch : public QObject
     // QML takes in the enums of PhotoLibrary with its properties here, whose value names clash without their enum.
     Q_CLASSINFO("RegisterEnumClassesUnscoped", "false")
     Q_PROPERTY(PhotoLibrary *library READ library WRITE setLibrary NOTIFY libraryChanged)
-    // Searched as soon as it is set; empty for none.
+    // The id() of a search, which starts as soon as it is set; empty for none.
     Q_PROPERTY(QString query READ query WRITE setQuery NOTIFY queryChanged)
+    // What it looks for, and the name of the collection it stays within; empty for everything.
+    Q_PROPERTY(QString text READ text NOTIFY queryChanged)
+    Q_PROPERTY(QString within READ within NOTIFY queryChanged)
     Q_PROPERTY(Status status READ status NOTIFY statusChanged)
     Q_PROPERTY(PhotoLibrary::Problem problem READ problem NOTIFY statusChanged)
     // Whether what the photos show was searched, or why only their texts were.
@@ -44,6 +47,10 @@ public:
     void setLibrary(PhotoLibrary *library);
     QString query() const;
     void setQuery(const QString &query);
+    QString text() const;
+    QString within() const;
+    // Of a text, within the collection with this id unless it is empty.
+    Q_INVOKABLE static QString id(const QString &text, const QString &collection);
     Status status() const;
     PhotoLibrary::Problem problem() const;
     Pictures pictures() const;
