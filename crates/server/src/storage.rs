@@ -202,15 +202,12 @@ impl Storage {
     /// behind. Blocks; call it at start-up, before anything is staged.
     pub fn open(data_dir: &Path) -> io::Result<Self> {
         std::fs::create_dir_all(data_dir.join(ORIGINALS))?;
-        std::fs::create_dir_all(data_dir.join(TMP))?;
         std::fs::create_dir_all(data_dir.join(UPLOADS))?;
         std::fs::create_dir_all(data_dir.join(IMPORTS))?;
         std::fs::create_dir_all(data_dir.join(GUESTS))?;
         // The media tools need absolute paths.
         let data_dir = data_dir.canonicalize()?;
-        for entry in std::fs::read_dir(data_dir.join(TMP))? {
-            remove_leftover(&entry?)?;
-        }
+        remove_leftovers(&data_dir.join(TMP))?;
         Ok(Self::at(&data_dir))
     }
 
@@ -404,6 +401,12 @@ impl Storage {
         let originals = self.originals.clone();
         tokio::task::spawn_blocking(move || place(&originals, staged, &destination)).await.map_err(io::Error::other)?
     }
+}
+
+/// Empties the directory of unfinished files at `dir`, creating it when missing. Blocks.
+pub(crate) fn remove_leftovers(dir: &Path) -> io::Result<()> {
+    std::fs::create_dir_all(dir)?;
+    std::fs::read_dir(dir)?.try_for_each(|entry| remove_leftover(&entry?))
 }
 
 /// Removes a file, or a directory with all in it, that a crash left. Of a link only the link goes.

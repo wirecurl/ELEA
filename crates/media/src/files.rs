@@ -44,14 +44,8 @@ pub(crate) fn ffmpeg_input(path: &Path, clip: Option<Clip>) -> OsString {
     arg
 }
 
-/// The directory a tool may write to: next to `destination`, so what it makes can be renamed into place, and removed
-/// with everything in it.
-pub(crate) fn work_dir_beside(destination: &Path) -> Result<TempDir, Error> {
-    Ok(tempfile::Builder::new().prefix(".elea-").tempdir_in(parent(destination)?)?)
-}
-
-/// The same for a new version of `file`, wherever that lies: the name begins with that of the file, so whoever cleans
-/// up after the file knows what a crash left.
+/// The directory a tool may write a new version of `file` to: beside it, wherever that is, so it can be renamed into
+/// place. The name begins with that of the file, so whoever cleans up after the file knows what a crash left.
 pub(crate) fn work_dir_named_after(file: &Path) -> Result<TempDir, Error> {
     let mut name = file.file_name().unwrap_or_default().to_owned();
     name.push("-");

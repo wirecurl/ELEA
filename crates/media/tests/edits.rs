@@ -7,7 +7,7 @@ use std::process::Command;
 use std::sync::Arc;
 
 use elea_color::{Develop, Space};
-use elea_media::{Confine, EditedFiles, EditedPicture, Error, Limits, Media, Renditions, Tool, Tools};
+use elea_media::{Confine, EditedFiles, EditedPicture, Error, Limits, Media, Renditions, Tool, Tools, Workplaces};
 use elea_protocol::{Adjustments, CropArea, PhotoEdit};
 use serde::Deserialize;
 use tempfile::TempDir;
@@ -43,8 +43,13 @@ fn confine() -> Confine {
     Confine::new(env!("CARGO_BIN_EXE_elea-confine").into()).expect("the helper runs")
 }
 
+/// Test files lie in the same place, so a rename reaches them.
+fn workplaces() -> Workplaces {
+    Workplaces { copies: std::env::temp_dir(), drafts: std::env::temp_dir() }
+}
+
 fn media() -> Media {
-    Media::new(Tools::default(), Limits::for_resources(None, NonZeroUsize::MIN), confine(), std::env::temp_dir())
+    Media::new(Tools::default(), Limits::for_resources(None, NonZeroUsize::MIN), confine(), workplaces())
 }
 
 fn tool<S: AsRef<OsStr>>(program: &str, args: impl IntoIterator<Item = S>) {

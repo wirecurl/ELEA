@@ -8,10 +8,10 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 use std::time::{Duration, Instant};
 
-use elea_media::{Confine, Limits, Media, Tools};
+use elea_media::{Confine, Limits, Media, Tools, Workplaces};
 use elea_server::{
-    AppState, BUFFALO_L, Config, DISPLAY_NAME, Derived, Faces, Library, ModelFailure, PP_OCR, Passwords, Progress,
-    PublicUrl, RestoreError, SIGLIP2, Search, Space, Storage, Store, Target, TextReader, Worker, lock_data_dir, router,
+    AppState, BUFFALO_L, Config, DISPLAY_NAME, Derived, Faces, Library, PP_OCR, Passwords, Progress, PublicUrl,
+    RestoreError, SIGLIP2, Search, Space, Storage, Store, Target, TextReader, Worker, lock_data_dir, router,
     run_alerts, run_jobs, run_nightly,
 };
 use jiff::tz::TimeZone;
@@ -94,12 +94,8 @@ async fn main() -> ExitCode {
 
 /// Works beside a running server, which finds the files when an admin checks for them again.
 async fn import_models(config: &Config, source: PathBuf) -> ExitCode {
-    let derived_dir = config.derived_dir.clone();
-    let imported = tokio::task::spawn_blocking(move || {
-        let derived = Derived::open(&derived_dir).map_err(ModelFailure::Io)?;
-        elea_server::import_models(&derived, &source)
-    })
-    .await;
+    let derived = Derived::at(&config.derived_dir);
+    let imported = tokio::task::spawn_blocking(move || elea_server::import_models(&derived, &source)).await;
     match imported {
         Ok(Ok(imported)) => {
             println!("the models are in place for {}; check for them again on the admin page", imported.join(" and "));
@@ -118,7 +114,9 @@ async fn import_models(config: &Config, source: PathBuf) -> ExitCode {
 
 /// Works beside a running server: it reads the database a page at a time and never changes the library.
 async fn export(config: &Config, library: Library, target: &std::path::Path, link: bool) -> ExitCode {
-    let summary = match tokio::try_join!(open_store(config), media(std::env::temp_dir())) {
+    // The directories of the server are emptied when it starts.
+    let workplaces = Workplaces { copies: std::env::temp_dir(), drafts: std::env::temp_dir() };
+    let summary = match tokio::try_join!(open_store(config), media(workplaces)) {
         Ok((store, media)) => {
             let space = Space::new(config.data_dir.clone(), config.derived_dir.clone(), config.database_path());
             let (data_dir, derived_dir) = (&config.data_dir, &config.derived_dir);
@@ -276,9 +274,8 @@ fn size(bytes: u64) -> String {
     format!("{bytes} bytes")
 }
 
-/// The media tools, kept to the files they work on by `elea-confine`, which is installed beside the server. exiftool
-/// gets its copies in `rooms`.
-async fn media(rooms: PathBuf) -> Result<Media, Box<dyn std::error::Error>> {
+/// The media tools, kept to the files they work on by `elea-confine`, which is installed beside the server.
+async fn media(workplaces: Workplaces) -> Result<Media, Box<dyn std::error::Error>> {
     let helper = std::env::current_exe()?.with_file_name("elea-confine");
     let confine = tokio::task::spawn_blocking(move || Confine::new(helper)).await??;
     if let Some(gap) = confine.gap() {
@@ -287,7 +284,7 @@ async fn media(rooms: PathBuf) -> Result<Media, Box<dyn std::error::Error>> {
             "the media tools are not confined as they should be, so a flaw in one may reach all the server can read"
         );
     }
-    Ok(Media::new(Tools::default(), Limits::detect(), confine, rooms))
+    Ok(Media::new(Tools::default(), Limits::detect(), confine, workplaces))
 }
 
 async fn serve(config: Config) -> Result<(), Box<dyn std::error::Error>> {
@@ -297,7 +294,7 @@ async fn serve(config: Config) -> Result<(), Box<dyn std::error::Error>> {
     let (data_dir, derived_dir) = (config.data_dir.clone(), config.derived_dir.clone());
     let storage = tokio::task::spawn_blocking(move || Storage::open(&data_dir)).await??;
     let derived = tokio::task::spawn_blocking(move || Derived::open(&derived_dir)).await??;
-    let media = media(storage.tmp_dir().to_owned()).await?;
+    let media = media(Workplaces { copies: storage.tmp_dir().to_owned(), drafts: derived.tmp_dir() }).await?;
     media.check().await?;
     let passwords = tokio::task::spawn_blocking(Passwords::recommended).await??;
     // One photo at a time goes to `elea-ml`, so unlike the media tools it can take half of the processors. More than

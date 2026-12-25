@@ -6,10 +6,11 @@ use std::num::NonZeroUsize;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::time::Duration;
 
 use elea_media::{
     AudioCodec, CaptureTimeSource, Confine, Container, Error, Hdr, Limits, Media, MediaKind, Orientation, Playback,
-    Renditions, Tool, Tools, VideoCodec, needs_transcode,
+    Renditions, Tool, Tools, VideoCodec, Workplaces, needs_transcode,
 };
 use jiff::civil::date;
 use jiff::tz::Offset;
@@ -19,12 +20,17 @@ fn confine() -> Confine {
     Confine::new(env!("CARGO_BIN_EXE_elea-confine").into()).expect("the helper runs")
 }
 
+/// Test files lie in the same place, so a rename reaches them.
+fn workplaces() -> Workplaces {
+    Workplaces { copies: std::env::temp_dir(), drafts: std::env::temp_dir() }
+}
+
 fn media() -> Media {
     Media::new(
         Tools::default(),
         Limits::for_resources(None, NonZeroUsize::MIN.saturating_add(1)),
         confine(),
-        std::env::temp_dir(),
+        workplaces(),
     )
 }
 
@@ -471,20 +477,53 @@ fn shape(path: &Path) -> String {
     String::from_utf8(output.stdout).expect("text").trim().trim_end_matches(',').to_owned()
 }
 
+/// The tools with `script` in place of ffmpeg.
+fn with_ffmpeg(dir: &Path, script: &str) -> Tools {
+    let ffmpeg = dir.join("ffmpeg");
+    std::fs::write(&ffmpeg, format!("#!/bin/sh\n{script}\n")).expect("written");
+    std::fs::set_permissions(&ffmpeg, std::fs::Permissions::from_mode(0o755)).expect("executable");
+    Tools { ffmpeg, ..Tools::default() }
+}
+
+#[tokio::test]
+async fn unfinished_work_lies_among_the_drafts_until_it_is_given_up() {
+    let dir = tempfile::tempdir().expect("a temporary directory");
+    let clip = video(dir.path(), "clip.mov", &["-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "pcm_s16le"]);
+    let probe = media().probe(&clip, None).await.expect("probes");
+    // It begins with its last argument, the file to make, and does not come to an end.
+    let tools = with_ffmpeg(dir.path(), "for file; do :; done; echo half > \"${file#file:}\"; exec sleep 60");
+    let drafts = dir.path().join("derived/drafts");
+    let places = Workplaces { drafts: drafts.clone(), ..workplaces() };
+    let media = Media::new(tools, media().limits(), confine(), places);
+    let out = Out::new();
+    let light = out.dir.path().join("light.mp4");
+    let entries = |dir: &Path| -> Vec<PathBuf> {
+        let entries = std::fs::read_dir(dir).into_iter().flatten();
+        entries.map(|entry| entry.expect("an entry").path()).collect()
+    };
+    let begun = async {
+        while !entries(&drafts).iter().any(|work| work.join("transcode.mp4").exists()) {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    };
+
+    tokio::select! {
+        ended = media.transcode(&clip, None, &probe, &light) => panic!("{ended:?}"),
+        () = begun => assert!(out.leftovers().is_empty(), "{:?}", out.leftovers()),
+    }
+
+    assert_eq!(entries(&drafts), [] as [PathBuf; 0]);
+    assert!(out.leftovers().is_empty(), "{:?}", out.leftovers());
+}
+
 #[tokio::test]
 async fn only_making_a_light_version_gives_way_to_other_work() {
     let dir = tempfile::tempdir().expect("a temporary directory");
     let clip = video(dir.path(), "clip.mov", &["-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "pcm_s16le"]);
     let probe = media().probe(&clip, None).await.expect("probes");
-    let program = |name: &str, script: &str| {
-        let path = dir.path().join(name);
-        std::fs::write(&path, format!("#!/bin/sh\n{script}\n")).expect("written");
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).expect("executable");
-        path
-    };
     // It tells its niceness as the reason it fails.
-    let tools = Tools { ffmpeg: program("ffmpeg", "nice >&2; exit 1"), ..Tools::default() };
-    let media = Media::new(tools, media().limits(), confine(), std::env::temp_dir());
+    let tools = with_ffmpeg(dir.path(), "nice >&2; exit 1");
+    let media = Media::new(tools, media().limits(), confine(), workplaces());
     let niceness = |error: Error| match error {
         Error::Failed { tool: Tool::Ffmpeg, stderr, .. } => stderr.parse::<i32>().expect("a number"),
         other => panic!("{other:?}"),
@@ -816,7 +855,7 @@ async fn missing_tools_are_reported_by_name() {
         Tools { exiftool: nowhere.clone(), vips: nowhere.clone(), ffmpeg: nowhere.clone(), ffprobe: nowhere },
         present.limits(),
         confine(),
-        dir.path().to_owned(),
+        workplaces(),
     );
     let missing = |result: Result<_, Error>| match result {
         Err(Error::ToolMissing { tool, .. }) => Some(tool),
@@ -836,7 +875,7 @@ async fn the_check_names_the_first_missing_tool() {
     let limits = media().limits();
     assert!(media().check().await.is_ok());
     let missing = |tools: Tools| async move {
-        match Media::new(tools, limits, confine(), std::env::temp_dir()).check().await {
+        match Media::new(tools, limits, confine(), workplaces()).check().await {
             Err(Error::ToolMissing { tool, .. }) => Some(tool),
             _ => None,
         }

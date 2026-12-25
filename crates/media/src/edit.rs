@@ -11,7 +11,7 @@ use elea_protocol::{Adjustments, PhotoEdit, PixelArea};
 use crate::Media;
 use crate::confine::Reach;
 use crate::error::Error;
-use crate::files::{persist, private, regular_file, vips_input, work_dir_beside};
+use crate::files::{persist, private, regular_file, vips_input};
 use crate::metadata::Metadata;
 use crate::raster::{Depth, Kind, Profile, Raster};
 use crate::render::{Renditions, VIPS_TIMEOUT, strings};
@@ -56,7 +56,7 @@ impl Media {
         let develop =
             (!edit.adjustments.is_neutral()).then(|| Develop::new(&edit.adjustments, imported)).transpose()?;
         let source = regular_file(source).await?;
-        let work = work_dir_beside(out.full)?;
+        let work = self.work_dir()?;
         let input =
             if metadata.parsed.camera_raw { self.raw_input(&source, metadata, work.path()).await? } else { source };
         let mut steps = Steps { media: self, dir: work.path(), picture: input, count: 0 };

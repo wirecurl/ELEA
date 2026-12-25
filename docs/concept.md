@@ -1137,6 +1137,9 @@ Choices made when building stage 1, with the reason for each.
     process reads many files: each up to 64 MiB is copied into a directory of its own, where no other file is, and
     after 100 files a new process takes over. That directory is in `tmp/` beside the originals, where Btrfs and XFS
     share the content instead of copying it. Larger files and those of guests get a process each.
+  - What the tools make for the server is made in `tmp/` of the derived directory, which only the start of the server
+    empties: the commands beside it, such as an export, leave it alone. So half a video goes with the next start after
+    a crash. An export writes time and place into its copies in the target and removes its own leftovers there.
   - At its start `elea-confine --check` tells the server what the kernel and the container enforce. Only all of it
     counts as confined. Otherwise the tools run with what there is, the server warns in its log, and admins read it
     beside the switch for guests.

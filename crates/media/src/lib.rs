@@ -39,6 +39,8 @@ pub use phash::PerceptualHash;
 pub use render::{Rendered, Renditions};
 pub use video::{AudioCodec, Container, Hdr, Playback, Probe, VideoCodec, needs_transcode};
 
+use tempfile::TempDir;
+
 use crate::exiftool::ExifTool;
 use crate::process::{Run, Runner};
 
@@ -67,17 +69,24 @@ pub struct Media {
     tools: Tools,
     limits: Limits,
     runner: Runner,
-    /// Where exiftool gets its copies.
-    rooms: PathBuf,
+    workplaces: Workplaces,
     exiftool: ExifTool,
 }
 
+/// Directories for unfinished work. Whoever runs the tools empties them after a crash.
+#[derive(Debug, Clone)]
+pub struct Workplaces {
+    /// Exists, and exiftool reads copies of the files there. Some file systems share the content instead of copying it
+    /// when the originals lie on the same one.
+    pub copies: PathBuf,
+    /// Created when missing. Pictures and videos are made there, so it lies on the file system they are for.
+    pub drafts: PathBuf,
+}
+
 impl Media {
-    /// exiftool reads copies of the files in `rooms`, an existing directory. On the file system of the originals some
-    /// file systems share the content instead of copying it.
     #[must_use]
-    pub fn new(tools: Tools, limits: Limits, confine: Confine, rooms: PathBuf) -> Self {
-        Self::with(tools, limits, Runner { confine, strangers: false }, rooms)
+    pub fn new(tools: Tools, limits: Limits, confine: Confine, workplaces: Workplaces) -> Self {
+        Self::with(tools, limits, Runner { confine, strangers: false }, workplaces)
     }
 
     /// The same tools for files of strangers: with less memory, without RAW decoders and formats that were
@@ -88,13 +97,13 @@ impl Media {
             self.tools.clone(),
             self.limits,
             Runner { strangers: true, ..self.runner.clone() },
-            self.rooms.clone(),
+            self.workplaces.clone(),
         )
     }
 
-    fn with(tools: Tools, limits: Limits, runner: Runner, rooms: PathBuf) -> Self {
-        let exiftool = ExifTool::new(tools.exiftool.clone(), runner.clone(), rooms.clone());
-        Self { tools, limits, runner, rooms, exiftool }
+    fn with(tools: Tools, limits: Limits, runner: Runner, workplaces: Workplaces) -> Self {
+        let exiftool = ExifTool::new(tools.exiftool.clone(), runner.clone(), workplaces.copies.clone());
+        Self { tools, limits, runner, workplaces, exiftool }
     }
 
     /// How the tools are kept to the files they work on.
@@ -157,6 +166,13 @@ impl Media {
         let mut probe = video::parse_probe(&json)?;
         probe.index_last = probe.container == Container::Mp4 && motion::index_last(path, clip).await?;
         Ok(probe)
+    }
+
+    /// The directory a tool may write to, removed with everything in it.
+    pub(crate) fn work_dir(&self) -> Result<TempDir, Error> {
+        // Whoever deletes the derived files beside a running server deletes the directory with them.
+        std::fs::create_dir_all(&self.workplaces.drafts)?;
+        Ok(TempDir::new_in(&self.workplaces.drafts)?)
     }
 
     /// The options before a video ffmpeg and ffprobe open.

@@ -12,7 +12,7 @@ use elea_media::{Clip, Media, Probe};
 use uuid::Uuid;
 
 use crate::faces::{Area, Turn};
-use crate::storage::Sha256;
+use crate::storage::{Sha256, remove_leftovers};
 
 const THUMBNAIL: &str = "thumbnail.jpg";
 const PREVIEW: &str = "preview.jpg";
@@ -56,17 +56,25 @@ pub fn is_transcode(path: &Path) -> bool {
 }
 
 impl Derived {
-    /// Opens the directory, creating it when missing. The media tools need absolute paths, so the root is resolved.
-    /// Blocks.
+    /// Opens the directory, creating it when missing, and removes unfinished files a crash left behind. The media tools
+    /// need absolute paths, so the root is resolved. Blocks; call it at start-up, before anything is made.
     pub fn open(dir: &Path) -> io::Result<Self> {
         std::fs::create_dir_all(dir)?;
-        Ok(Self { root: dir.canonicalize()? })
+        let derived = Self { root: dir.canonicalize()? };
+        remove_leftovers(&derived.tmp_dir())?;
+        Ok(derived)
     }
 
-    /// The directory at `dir`, without creating anything, for reading it beside a running server.
+    /// The directory at `dir`, without creating or cleaning anything, for use beside a running server.
     #[must_use]
     pub fn at(dir: &Path) -> Self {
         Self { root: dir.to_owned() }
+    }
+
+    /// The directory where the media tools make the files, which then only need a rename.
+    #[must_use]
+    pub fn tmp_dir(&self) -> PathBuf {
+        self.root.join("tmp")
     }
 
     /// The directory that holds the files of the search model.
@@ -289,6 +297,27 @@ mod tests {
         ] {
             assert_eq!(path, thumbnail.with_file_name(name));
         }
+    }
+
+    #[test]
+    fn only_a_start_removes_unfinished_files() {
+        let dir = tempfile::tempdir().expect("temporary directory");
+        let root = dir.path().join("derived");
+        let derived = Derived::open(&root).expect("open");
+        let thumbnail = derived.path(Uuid::now_v7(), Rendition::Thumbnail);
+        let (work, own) = (derived.tmp_dir().join("a1B2c3"), dir.path().join("own"));
+        for file in [&work.join("transcode.mp4"), &derived.tmp_dir().join("file"), &own.join("file"), &thumbnail] {
+            std::fs::create_dir_all(file.parent().expect("a parent")).expect("directory");
+            std::fs::write(file, b"x").expect("file");
+        }
+        std::os::unix::fs::symlink(&own, derived.tmp_dir().join("link")).expect("link");
+
+        assert_eq!(Derived::at(&root).tmp_dir(), root.join("tmp"));
+        assert!(work.join("transcode.mp4").exists());
+
+        Derived::open(&root).expect("open again");
+        assert_eq!(std::fs::read_dir(derived.tmp_dir()).expect("kept").count(), 0);
+        assert!(own.join("file").exists() && thumbnail.exists());
     }
 
     #[tokio::test]

@@ -11,7 +11,7 @@ use axum::Router;
 use axum::body::{Body, Bytes};
 use axum::extract::ConnectInfo;
 use axum::http::{HeaderMap, Method, Request, Response, StatusCode, header, request};
-use elea_media::{Confine, Limits, Media, Tools};
+use elea_media::{Confine, Limits, Media, Tools, Workplaces};
 use elea_protocol::ResourceRole;
 use http_body_util::BodyExt;
 use serde_json::{Value, json};
@@ -53,13 +53,18 @@ pub fn elea_ml() -> PathBuf {
     built("elea-ml")
 }
 
-/// The media tools, confined as far as the machine allows it.
+/// The media tools, confined as far as the machine allows it, as a command beside a running server uses them.
 pub fn media() -> Media {
-    media_with(Confine::new(built("elea-confine")).expect("`cargo build -p elea-media` builds elea-confine"))
+    media_in(Workplaces { copies: std::env::temp_dir(), drafts: std::env::temp_dir() })
 }
 
-fn media_with(confine: Confine) -> Media {
-    Media::new(Tools::default(), Limits::for_resources(None, NonZeroUsize::MIN), confine, std::env::temp_dir())
+fn media_in(workplaces: Workplaces) -> Media {
+    let confine = Confine::new(built("elea-confine")).expect("`cargo build -p elea-media` builds elea-confine");
+    media_with(confine, workplaces)
+}
+
+fn media_with(confine: Confine, workplaces: Workplaces) -> Media {
+    Media::new(Tools::default(), Limits::for_resources(None, NonZeroUsize::MIN), confine, workplaces)
 }
 
 /// A file of the tiny model in `crates/ml/testdata`.
@@ -144,7 +149,8 @@ impl TestApp {
     pub fn with_confined_tools(confined: bool) -> Self {
         // `elea-confine --check` prints what is missing.
         let helper = if confined { "true" } else { "echo" };
-        let media = media_with(Confine::new(helper.into()).expect("a program every system has"));
+        let nowhere = Workplaces { copies: PathBuf::new(), drafts: PathBuf::new() };
+        let media = media_with(Confine::new(helper.into()).expect("a program every system has"), nowhere);
         Self::build(
             |_| {},
             &search::TINY,
@@ -183,7 +189,8 @@ impl TestApp {
         let store = Store::open(&config.database_path()).expect("open the store");
         let storage = Storage::open(&config.data_dir).expect("open the storage");
         let derived = Derived::open(&config.derived_dir).expect("open the derived files");
-        let media = media();
+        // Tests count what is left of uploads in the directory of the storage.
+        let media = media_in(Workplaces { copies: std::env::temp_dir(), drafts: derived.tmp_dir() });
         let ml = Worker::new(elea_ml(), threads, media.confine().clone(), config.derived_dir.clone());
         let search = Search::new(model, config.models_url.clone(), derived.models_dir(), ml.clone());
         let faces = Faces::new(face_set, config.models_url.clone(), derived.models_dir(), ml.clone());

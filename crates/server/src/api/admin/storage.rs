@@ -99,6 +99,8 @@ mod tests {
             (derived.all_faces_dir().join("ab/face.jpg"), 80),
             (derived.map_tiles_dir().join("1/1/1.png"), 160),
             (derived.models_dir().join("model.onnx"), 320),
+            // Unfinished work is none of it.
+            (derived.tmp_dir().join("a1B2c3/preview.jpg"), 2560),
             (config.data_dir.join("uploads/part"), 640),
             (config.data_dir.join("snapshots/elea-20261222T030000Z.sqlite"), 1280),
         ] {

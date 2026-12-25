@@ -14,7 +14,7 @@ use std::time::Duration;
 
 use elea_media::{
     Confine, Container, EditedFiles, Error, Facts, Limits, Media, Metadata, Probe, Reach, Renditions, Share, Tools,
-    VideoCodec, parse,
+    VideoCodec, Workplaces, parse,
 };
 use elea_protocol::{Camera, PhotoEdit};
 use serde_json::json;
@@ -226,6 +226,11 @@ fn sign(file: &Path) -> [&OsStr; 3] {
     [OsStr::new("-overwrite_original"), OsStr::new("-Artist=x"), file.as_os_str()]
 }
 
+/// Test files lie in the same place, so a rename reaches them.
+fn workplaces() -> Workplaces {
+    Workplaces { copies: std::env::temp_dir(), drafts: std::env::temp_dir() }
+}
+
 /// Stands in for every tool and tells on its standard error, or in its answer as exiftool, what it got at.
 fn spy(house: &House) -> PathBuf {
     let path = house.dir.path().join("spy");
@@ -275,7 +280,7 @@ async fn every_use_of_a_tool_is_confined_to_its_file() {
     std::fs::remove_file(house.dir.path().join("data/new")).expect("written by the spy");
 
     let tools = Tools { exiftool: spy.clone(), vips: spy.clone(), ffmpeg: spy.clone(), ffprobe: spy };
-    let media = Media::new(tools, Limits::for_resources(None, NonZeroUsize::MIN), confine, std::env::temp_dir());
+    let media = Media::new(tools, Limits::for_resources(None, NonZeroUsize::MIN), confine, workplaces());
     let strangers = media.for_strangers();
     let out = house.dir.path().join("derived");
     let paths = ["thumbnail.jpg", "preview.jpg", "full.jpg", "transcode.mp4"].map(|name| out.join(name));

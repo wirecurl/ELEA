@@ -9,7 +9,7 @@ use serde_json::{Map, Value};
 use crate::Media;
 use crate::confine::Reach;
 use crate::error::{Error, Tool};
-use crate::files::{ffmpeg_file, ffmpeg_input, persist, private, regular_file, vips_input, work_dir_beside};
+use crate::files::{ffmpeg_file, ffmpeg_input, persist, private, regular_file, vips_input};
 use crate::metadata::{Metadata, Parsed, Tags};
 use crate::motion::Clip;
 use crate::netpbm::{self, Pixels};
@@ -40,8 +40,10 @@ const POSTER: &str = "poster.jpg";
 /// Embedded JPEGs in RAW files, as exiftool names them.
 const EMBEDDED_JPEGS: &[&str] = &["JpgFromRaw", "PreviewImage", "OtherImage"];
 
-/// Where the derived images go. The directories must exist, on one file system; each file is made in a
-/// directory beside the preview and renamed into place when complete.
+/// Where the derived images go. The directories must exist, on the file system of [`Workplaces::drafts`]; each file is
+/// made there and renamed into place when complete.
+///
+/// [`Workplaces::drafts`]: crate::Workplaces::drafts
 #[derive(Debug, Clone, Copy)]
 pub struct Renditions<'a> {
     /// A JPEG that fits 512 x 512 pixels.
@@ -76,7 +78,7 @@ impl Media {
         if self.runner.strangers {
             return Err(Error::Unsupported { mime_type: metadata.parsed.mime_type.clone() });
         }
-        let work = work_dir_beside(out.preview)?;
+        let work = self.work_dir()?;
         let input = self.raw_input(&source, metadata, work.path()).await?;
         self.render_from(&input, out).await
     }
@@ -84,7 +86,7 @@ impl Media {
     /// Renders an image's preview alone, as [`render_image`](Self::render_image) does.
     pub async fn render_preview(&self, source: &Path, metadata: &Metadata, preview: &Path) -> Result<(), Error> {
         let source = regular_file(source).await?;
-        let work = work_dir_beside(preview)?;
+        let work = self.work_dir()?;
         let input =
             if metadata.parsed.camera_raw { self.raw_input(&source, metadata, work.path()).await? } else { source };
         let output = work.path().join("preview.jpg");
@@ -95,7 +97,7 @@ impl Media {
     /// Renders a video's poster frame as thumbnail and preview, and hashes it.
     pub async fn render_video(&self, source: &Path, probe: &Probe, out: Renditions<'_>) -> Result<Rendered, Error> {
         let source = regular_file(source).await?;
-        let work = work_dir_beside(out.preview)?;
+        let work = self.work_dir()?;
         let poster = work.path().join(POSTER);
         // A second in, past fades from black, but within very short clips.
         let seek = probe.duration.map_or(0.0, |duration| (duration.as_secs_f64() / 2.0).min(1.0));
@@ -121,7 +123,7 @@ impl Media {
     ) -> Result<(), Error> {
         let source = regular_file(source).await?;
         let input = ffmpeg_input(&source, clip);
-        let work = work_dir_beside(destination)?;
+        let work = self.work_dir()?;
         let output = work.path().join("transcode.mp4");
         // Generous for a Raspberry Pi's CPU that has other work first; a stuck encode still ends.
         let timeout = probe.duration.map_or(Duration::from_secs(6 * 3600), |duration| {
@@ -172,7 +174,7 @@ impl Media {
     }
 
     pub(crate) async fn render_from(&self, input: &Path, out: Renditions<'_>) -> Result<Rendered, Error> {
-        let work = work_dir_beside(out.preview)?;
+        let work = self.work_dir()?;
         let work = work.path();
         let preview = work.join("preview.jpg");
         self.thumbnail(input, &preview, &PREVIEW, work).await?;
