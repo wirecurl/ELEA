@@ -12,23 +12,27 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import elea.core.PhotoDraft
 import elea.core.PhotoEdit
+import elea.engine.Colour
 
 /** What the edit leaves of the photo in the [darkroom]. Held, it shows without the light and colour of the edit. */
 @Composable
 internal fun PhotoStage(
     state: EditorState,
     darkroom: Darkroom,
+    grain: GrainLayer,
     modifier: Modifier = Modifier,
 ) {
     val vignette = remember { VignetteLayer() }
     Canvas(
         modifier
             .clipToBounds()
+            .graphicsLayer { renderEffect = grain.effect(state) }
             .onSizeChanged {
                 state.room = Rect(Offset.Zero, Size(it.width.toFloat(), it.height.toFloat()))
             }.pointerInput(state) {
@@ -41,11 +45,11 @@ internal fun PhotoStage(
                 )
             },
     ) {
-        if (state.room.isEmpty) return@Canvas
+        if (state.room.isEmpty || grain.run { drawGrained(state) }) return@Canvas
         val photo = (if (state.compares) darkroom.plain else darkroom.shown) ?: return@Canvas
         val crop = state.placement.rectOf(state.draft.crop)
         clipRect(crop.left, crop.top, crop.right, crop.bottom) {
-            drawEdit(state, photo, vignette.takeUnless { state.compares })
+            state.run { drawEdit(draft, colour, placement, swing, photo, vignette.takeUnless { compares }) }
         }
     }
 }
@@ -59,14 +63,17 @@ internal fun DrawScope.drawOriginal(
     drawPhoto(photo, PhotoEdit.NONE, whole, Placement.of(whole.crop, state.room), Swing())
 }
 
-/** All of the photo, as the edit turns it, and over its crop the [vignette] of the edit. */
+/** All of the [photo], as the [draft] turns it, and over its crop the [vignette] in [colour]. */
 internal fun DrawScope.drawEdit(
-    state: EditorState,
+    draft: PhotoDraft,
+    colour: Colour,
+    placement: Placement,
+    swing: Swing,
     photo: Shown,
     vignette: VignetteLayer?,
 ) {
-    drawPhoto(photo, state.draft.edit, state.draft, state.placement, state.swing)
-    vignette?.run { drawVignette(state.colour, state.placement.rectOf(state.draft.crop), state.swing) }
+    drawPhoto(photo, draft.edit, draft, placement, swing)
+    vignette?.run { drawVignette(colour, placement.rectOf(draft.crop), swing) }
 }
 
 private fun DrawScope.drawPhoto(

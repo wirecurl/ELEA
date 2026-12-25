@@ -46,6 +46,7 @@
     <string name="edit_vignette_feather">Feather</string>
     <string name="edit_vignette_roundness">Roundness</string>
     <string name="edit_grain">Grain</string>
+    <string name="edit_grain_shape">Size and roughness of the grain</string>
     <string name="edit_grain_size">Size</string>
     <string name="edit_grain_roughness">Roughness</string>
     <string name="edit_hue">Hue</string>

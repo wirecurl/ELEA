@@ -1,0 +1,26 @@
+// The grain of an edit over a picture that is drawn already, as `GrainPattern` of `crates/color/src/grain.rs` lays it.
+
+uniform shader picture;
+// 256th parts of a step of 255 above 32768, in a high and a low byte.
+uniform shader pattern;
+// Where the pattern lies on the picture.
+uniform float2 origin;
+uniform float2 size;
+// 0 to 1
+uniform float amount;
+// How bright red, green and blue are.
+uniform float3 luminance;
+
+half4 main(float2 at)
+{
+    half4 pixel = picture.eval(at);
+    float2 place = floor(at - origin);
+    if (any(lessThan(place, float2(0.0))) || any(greaterThanEqual(place, size)))
+        return pixel;
+    float2 bytes = floor(pattern.eval(place + 0.5).rg * 255.0 + 0.5);
+    float step = (bytes.x * 256.0 + bytes.y - 32768.0) / 256.0 / 255.0 * amount;
+    float3 color = pixel.rgb;
+    float light = dot(color, luminance);
+    float3 room = min(color, 1.0 - color);
+    return half4(half3(color + clamp(float3(4.0 * light * (1.0 - light) * step), -room, room)), pixel.a);
+}

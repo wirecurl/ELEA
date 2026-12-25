@@ -88,6 +88,7 @@ import elea.core.PhotoEdit
 import elea.core.PhotoSize
 import elea.core.photoSizeOf
 import elea.engine.Colour
+import elea.engine.Setting
 import elea.store.Asset
 import elea.store.EditState
 import elea.store.Library
@@ -150,6 +151,7 @@ internal fun PhotoEditor(
                 val editing by library.serverEditing.level.collectAsStateWithLifecycle()
                 Editor(
                     EditorTab.entries.filter { editing >= it.since },
+                    detailOn(editing),
                     state,
                     darkroom,
                     looks,
@@ -189,7 +191,7 @@ internal fun rememberDarkroom(
                 unlessRefused { library.presets.table(sha256, fetch) }
             }
         }
-    LaunchedEffect(darkroom, state) { darkroom.develop(snapshotFlow { state.colour }) }
+    LaunchedEffect(darkroom, state) { darkroom.develop(snapshotFlow { state.colour.withoutFinish() }) }
     return darkroom
 }
 
@@ -302,6 +304,7 @@ private enum class EditorTab(
 @Composable
 private fun Editor(
     tabs: List<EditorTab>,
+    detail: List<Setting>,
     state: EditorState,
     darkroom: Darkroom,
     looks: Looks,
@@ -389,7 +392,7 @@ private fun Editor(
                                 }
 
                                 EditorTab.DETAIL -> {
-                                    Amounts(state, DETAIL, emptyList(), labels, room)
+                                    Amounts(state, detail, emptyList(), labels, room)
                                 }
                             }
                         }
@@ -435,7 +438,7 @@ private fun Editor(
                         }
 
                         EditorTab.DETAIL -> {
-                            ChosenAmount(state, DETAIL, emptyList(), labels, whole)
+                            ChosenAmount(state, detail, emptyList(), labels, whole)
                         }
                     }
                     Tabs(tabs, tab, { chosen = it }, PaddingValues(12.dp, 4.dp, 12.dp, 12.dp))
@@ -468,7 +471,8 @@ private fun Stage(
     modifier: Modifier,
 ) = Box(modifier) {
     val whole = Modifier.fillMaxSize()
-    if (isCrop) CropStage(state, darkroom, labels, whole) else PhotoStage(state, darkroom, whole)
+    val grain = rememberGrain(state, darkroom, isCropping = isCrop)
+    if (isCrop) CropStage(state, darkroom, labels, whole) else PhotoStage(state, darkroom, grain, whole)
     SnackbarHost(messages, Modifier.align(Alignment.BottomCenter))
 }
 

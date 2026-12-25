@@ -203,7 +203,7 @@ private fun Stage(
     messages: SnackbarHostState,
     modifier: Modifier,
 ) = Box(modifier) {
-    PhotoStage(state, darkroom, Modifier.fillMaxSize())
+    PhotoStage(state, darkroom, rememberGrain(state, darkroom), Modifier.fillMaxSize())
     SnackbarHost(messages, Modifier.align(Alignment.BottomCenter))
 }
 

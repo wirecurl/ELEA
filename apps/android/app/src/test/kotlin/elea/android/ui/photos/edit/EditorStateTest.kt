@@ -233,6 +233,32 @@ class EditorStateTest {
     }
 
     @Test
+    fun `grain goes by what the crop leaves, and there is none while that changes`() {
+        assertNull("without a room", state.grainShape(isCropping = false))
+        state.room = Rect(0f, 0f, 400f, 300f)
+        assertNull("without grain", state.grainShape(isCropping = false))
+        state.change(state.colour.with(Setting.GRAIN, 40.0))
+        val whole = checkNotNull(state.grainShape(isCropping = false))
+        assertEquals(400 to 300, whole.width to whole.height)
+        assertEquals(25.0 to 50.0, whole.size to whole.roughness)
+        assertNull(state.grainShape(isCropping = true))
+
+        state.change(state.colour.with(Setting.GRAIN, 80.0))
+        assertEquals("however strong it is", whole, state.grainShape(isCropping = false))
+        state.change(start.dragged(CropGrip(1, 0), -2000.0, 0.0))
+        val half = checkNotNull(state.grainShape(isCropping = false))
+        assertEquals(200 to 300, half.width to half.height)
+    }
+
+    @Test
+    fun `a server is only asked for the detail it draws`() {
+        assertEquals(emptyList<Setting>(), detailOn(0))
+        assertEquals(listOf(Setting.TEXTURE, Setting.CLARITY, Setting.DEHAZE, Setting.VIGNETTE), detailOn(1))
+        assertEquals(detailOn(1) + Setting.GRAIN, detailOn(2))
+        assertEquals(detailOn(2), detailOn(3))
+    }
+
+    @Test
     fun `the photo stays where it is while a side is dragged over it`() {
         state.room = Rect(0f, 0f, 400f, 300f)
         val before = state.placement

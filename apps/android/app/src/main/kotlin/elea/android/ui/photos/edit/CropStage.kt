@@ -101,8 +101,9 @@ internal fun CropStage(
             if (state.compares) {
                 drawOriginal(state, darkroom.plain)
             } else {
+                // Without grain, which goes by what the crop leaves in the end.
                 darkroom.shown?.let {
-                    drawEdit(state, it, vignette)
+                    state.run { drawEdit(draft, colour, placement, swing, it, vignette) }
                 }
             }
         }

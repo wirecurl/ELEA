@@ -87,7 +87,30 @@ internal val LIGHT =
 internal val LIGHT_SECTIONS = listOf(Section.CURVES)
 internal val COLOUR = listOf(Setting.TEMPERATURE, Setting.TINT, Setting.VIBRANCE, Setting.SATURATION)
 internal val COLOUR_SECTIONS = listOf(Section.RANGES, Section.GRADING)
-internal val DETAIL = listOf(Setting.TEXTURE, Setting.CLARITY, Setting.DEHAZE, Setting.VIGNETTE)
+
+/** From which level of [elea.store.ServerEditing] on a server draws each. */
+private val DETAIL =
+    listOf(
+        Setting.TEXTURE to 1,
+        Setting.CLARITY to 1,
+        Setting.DEHAZE to 1,
+        Setting.VIGNETTE to 1,
+        Setting.GRAIN to 2,
+    )
+
+internal fun detailOn(level: Int): List<Setting> = DETAIL.filter { (_, since) -> level >= since }.map { it.first }
+
+/** What more there is to a setting that says how strong something is, and how that is called. */
+private class ShapeOf(
+    @StringRes val name: Int,
+    val settings: List<Setting>,
+)
+
+private val SHAPES =
+    mapOf(
+        Setting.VIGNETTE to ShapeOf(R.string.edit_vignette_shape, SHAPE_OF_VIGNETTE),
+        Setting.GRAIN to ShapeOf(R.string.edit_grain_shape, SHAPE_OF_GRAIN),
+    )
 
 /** One slider for the one of the [settings] that is chosen below it, or the controls of one of the [sections]. */
 @Composable
@@ -104,8 +127,7 @@ internal fun ChosenAmount(
         Box(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
             when (val shown = chosen) {
                 is Section -> SectionControls(state, shown, labels, scrolls = false)
-                Setting.VIGNETTE -> VignetteAmounts(state, labels, Modifier.padding(horizontal = 24.dp))
-                is Setting -> Amount(state, shown, labels, Modifier.padding(horizontal = 24.dp))
+                is Setting -> Amounts(state, shown, labels, Modifier.padding(horizontal = 24.dp))
             }
         }
         Row(
@@ -154,13 +176,7 @@ internal fun Amounts(
     Column(modifier) {
         val isInLine = fitsInLine()
         Column(Modifier.padding(horizontal = 16.dp)) {
-            settings.forEach {
-                if (it == Setting.VIGNETTE) {
-                    VignetteAmounts(state, labels, isInLine = isInLine)
-                } else {
-                    Amount(state, it, labels, isInLine = isInLine)
-                }
-            }
+            settings.forEach { Amounts(state, it, labels, isInLine = isInLine) }
         }
         sections.forEach { section ->
             Text(
@@ -173,24 +189,27 @@ internal fun Amounts(
     }
 }
 
-/** How strong the vignette is, and behind a small icon what shape it has. */
+/** The slider of a [setting], and behind a small icon what shape it has if it has one. */
 @Composable
-private fun VignetteAmounts(
+private fun Amounts(
     state: EditorState,
+    setting: Setting,
     labels: Labels,
     modifier: Modifier = Modifier,
     isInLine: Boolean = false,
-) = Column(modifier) {
-    var showsShape by rememberSaveable { mutableStateOf(false) }
-    Amount(state, Setting.VIGNETTE, labels, isInLine = isInLine) {
-        val name = stringResource(R.string.edit_vignette_shape)
-        IconSwitch(R.drawable.lucide_sliders_horizontal, name, showsShape) { showsShape = it }
-    }
-    AnimatedVisibility(showsShape) {
-        Column {
-            // Without a vignette there is no shape to see.
-            val enabled = state.colour[Setting.VIGNETTE] != 0.0
-            SHAPE_OF_VIGNETTE.forEach { Amount(state, it, labels, isInLine = fitsInLine(), enabled = enabled) }
+) {
+    val shape = SHAPES[setting] ?: return Amount(state, setting, labels, modifier, isInLine)
+    Column(modifier) {
+        var showsShape by rememberSaveable(setting) { mutableStateOf(false) }
+        Amount(state, setting, labels, isInLine = isInLine) {
+            IconSwitch(R.drawable.lucide_sliders_horizontal, stringResource(shape.name), showsShape) { showsShape = it }
+        }
+        AnimatedVisibility(showsShape) {
+            Column {
+                // Without any of it there is no shape to see.
+                val enabled = state.colour[setting] != 0.0
+                shape.settings.forEach { Amount(state, it, labels, isInLine = fitsInLine(), enabled = enabled) }
+            }
         }
     }
 }

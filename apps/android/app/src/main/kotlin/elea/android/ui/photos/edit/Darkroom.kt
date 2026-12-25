@@ -54,8 +54,10 @@ internal interface Shown {
     )
 }
 
+/** [own] is the [bitmap] in the memory of the app, where a canvas there needs it. */
 internal class Picture(
     private val bitmap: Bitmap,
+    private val own: Lazy<Bitmap> = lazyOf(bitmap),
 ) : Shown {
     override val width get() = bitmap.width
     override val height get() = bitmap.height
@@ -63,7 +65,9 @@ internal class Picture(
     override fun drawOn(
         canvas: Canvas,
         matrix: Matrix,
-    ) = canvas.drawBitmap(bitmap, matrix, smooth)
+    ) = synchronized(bitmap) {
+        canvas.drawBitmap(if (canvas.isHardwareAccelerated) bitmap else own.value, matrix, smooth)
+    }
 }
 
 /** Finds the bytes of the table of an imported look, on the server only if it is to `fetch` them. */
@@ -120,7 +124,10 @@ internal class Darkroom(
         expectsDetail.complete(Unit)
     }
 
-    /** Follows [colours] until it is cancelled: roughly at once, and exactly once they stay. */
+    /**
+     * Follows [colours], which are [without what comes last][Colour.withoutFinish], until it is cancelled: roughly at
+     * once, and exactly once they stay.
+     */
     suspend fun develop(colours: Flow<Colour>) =
         withContext(work) {
             val developer = lazy(open)
@@ -187,11 +194,14 @@ internal fun darkroomOf(
     photo: Bitmap,
     resources: Resources,
     find: FindTable,
-) = Darkroom(Picture(photo), find) {
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-        ShaderDeveloper(photo.drawable(), resources)
-    } else {
-        PixelDeveloper(photo.drawable())
+): Darkroom {
+    val own = lazy { photo.drawable() }
+    return Darkroom(Picture(photo, own), find) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            ShaderDeveloper(own.value, resources)
+        } else {
+            PixelDeveloper(own.value)
+        }
     }
 }
 
@@ -261,7 +271,8 @@ internal class PixelDeveloper(
         source.copyInto(pixels)
         development.draw(pixels, Rows(0, small.height, small.width, small.height))
         turn = (turn + 1) % pictures.size
-        return pictures[turn].also { it.copyPixelsFromBuffer(ByteBuffer.wrap(pixels)) }
+        // Somebody may still be drawing with it on another thread.
+        return pictures[turn].also { synchronized(it) { it.copyPixelsFromBuffer(ByteBuffer.wrap(pixels)) } }
     }
 
     private fun whole(development: Development): Bitmap =
