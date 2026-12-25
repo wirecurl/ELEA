@@ -4,8 +4,7 @@
 //! Something a rule names that is gone matches nothing, and nothing at all when it is somebody to leave out: an album
 //! never shows more because a criterion lost its meaning.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
-use std::sync::{Mutex, PoisonError};
+use std::collections::{BTreeMap, BTreeSet};
 
 use axum::http::StatusCode;
 use elea_protocol::{
@@ -22,6 +21,7 @@ use time::PrimitiveDateTime;
 use uuid::Uuid;
 
 use super::album_access::BELONGS;
+use super::counted::Counted;
 use super::timeline::{self, Libraries, MONTH_ORDER, PLACED, View};
 use super::{next_seq, uuid};
 use crate::error::Error;
@@ -378,7 +378,12 @@ impl Selection {
         params
     }
 
-    fn summary(&self, conn: &Connection) -> rusqlite::Result<Summary> {
+    /// What it shows in short, which is that of `album`.
+    pub fn summary(&self, conn: &Connection, album: Uuid, counts: &Counts) -> rusqlite::Result<Summary> {
+        counts.get(conn, self.today, album, || self.count(conn))
+    }
+
+    fn count(&self, conn: &Connection) -> rusqlite::Result<Summary> {
         conn.query_row(
             &format!("SELECT count(*), a.id, max({PLACED}) FROM assets a WHERE {}", self.shown()),
             &*self.params(),
@@ -413,7 +418,7 @@ impl Selection {
 
 /// What a smart album shows in short.
 #[derive(Debug, Clone, Copy)]
-pub(super) struct Summary {
+pub struct Summary {
     pub count: u32,
     /// The asset placed last.
     pub newest: Option<Uuid>,
@@ -421,38 +426,8 @@ pub(super) struct Summary {
     pub newest_local: Option<PrimitiveDateTime>,
 }
 
-/// What the smart albums show as last counted, to answer a list of them without a pass through the library for each. It
-/// holds until anything in the server changes or the day does, which moves a time up to today.
-#[derive(Debug, Default)]
-pub struct Counts(Mutex<Counted>);
-
-#[derive(Debug, Default)]
-struct Counted {
-    /// The sequence number of the latest change and the day it was counted at.
-    at: (i64, Date),
-    albums: HashMap<Uuid, Summary>,
-}
-
-impl Counts {
-    /// [`Selection::summary`] of a smart album.
-    pub(super) fn summary(&self, conn: &Connection, album: Uuid, selection: &Selection) -> rusqlite::Result<Summary> {
-        let at = (super::current_seq(conn)?, selection.today);
-        let known = {
-            let counted = self.0.lock().unwrap_or_else(PoisonError::into_inner);
-            (counted.at == at).then(|| counted.albums.get(&album).copied()).flatten()
-        };
-        if let Some(known) = known {
-            return Ok(known);
-        }
-        let summary = selection.summary(conn)?;
-        let mut counted = self.0.lock().unwrap_or_else(PoisonError::into_inner);
-        if counted.at != at {
-            *counted = Counted { at, albums: HashMap::new() };
-        }
-        counted.albums.insert(album, summary);
-        Ok(summary)
-    }
-}
+/// What the smart albums show, to answer a list of them without a pass through the library for each.
+pub type Counts = Counted<Uuid, Summary>;
 
 /// From when until before when `time` is, as the timeline places assets. The time up to today takes in tomorrow, where
 /// somebody may be already, but not what a wrong clock put into later years.
@@ -551,7 +526,7 @@ mod tests {
         .expect("a rule");
         let count = move |conn: &Connection| {
             let selection = Selection::on(conn, owner, rule, today)?;
-            Ok::<_, Error>(counts.summary(conn, Uuid::nil(), &selection)?.count)
+            Ok::<_, Error>(selection.summary(conn, Uuid::nil(), &counts)?.count)
         };
         app.store().read(count).await.expect("a count")
     }

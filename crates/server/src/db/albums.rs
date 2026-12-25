@@ -416,7 +416,7 @@ fn fill(conn: &Connection, album: &mut Album, counts: &Counts) -> rusqlite::Resu
     let Some(selection) = selection(conn, album.id)? else {
         return Ok(None);
     };
-    let Summary { count, newest, newest_local } = counts.summary(conn, album.id, &selection)?;
+    let Summary { count, newest, newest_local } = selection.summary(conn, album.id, counts)?;
     album.asset_count = count;
     album.newest_local = newest_local;
     album.criteria_gone = album.role == AlbumRole::Owner && selection.gone != RuleGone::default();

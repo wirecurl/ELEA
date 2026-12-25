@@ -16,6 +16,7 @@ pub mod assets;
 pub mod blob_checks;
 pub mod commands;
 pub mod corrections;
+mod counted;
 pub mod deleted_files;
 pub mod device_backups;
 pub mod devices;
