@@ -47,7 +47,7 @@ describe('the libraries shown', () => {
     // A page without the choice in between does not lose it.
     await user.click(await nav(m.nav_albums()))
     await waitFor(() => expect(router.state.location.href).toBe('/albums'))
-    expect(libraryFilter(m.library_shared())).toBeNull()
+    await waitFor(() => expect(libraryFilter(m.library_shared())).toBeNull())
 
     await user.click(await nav(m.nav_places()))
     expect(await screen.findByText(m.places_empty_title())).toBeTruthy()
