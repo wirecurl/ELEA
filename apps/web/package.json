@@ -33,6 +33,7 @@
   },
   "devDependencies": {
     "@inlang/paraglide-js": "^3.5.1",
+    "@inlang/plugin-message-format": "^4.6.4",
     "@tailwindcss/vite": "^4.3.5",
     "@tanstack/router-plugin": "^1.170.1",
     "@testing-library/dom": "^10.4.2",
