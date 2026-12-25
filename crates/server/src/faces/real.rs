@@ -42,11 +42,7 @@ fn share(part: usize, whole: usize) -> f64 {
 #[ignore = "needs the real models and photos: mise run test:ml"]
 async fn the_real_models_tell_people_apart() {
     let app = TestApp::with_faces(&BUFFALO_L, NonZeroUsize::new(4).expect("threads"));
-    let models = app.state().derived().models_dir();
-    std::fs::create_dir_all(&models).expect("models directory");
-    for name in BUFFALO_L.package.files.iter().map(|spec| spec.name) {
-        std::os::unix::fs::symlink(measured_dir("ELEA_TEST_FACE_MODELS").join(name), models.join(name)).expect("link");
-    }
+    app.copy_models("ELEA_TEST_FACE_MODELS", &BUFFALO_L.package);
     app.state().faces().models().check().expect("check");
     assert!(app.state().faces().models().ready(), "the model files are in ELEA_TEST_FACE_MODELS");
     app.sql("UPDATE settings SET faces_enabled = 1", []).await;

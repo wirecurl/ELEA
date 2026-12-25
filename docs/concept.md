@@ -1478,7 +1478,9 @@ Choices made when building stage 1, with the reason for each.
   tower is loaded while indexing and unloaded after a minute without work, the text tower on the first search and
   after five minutes; the process ends after ten. It takes about 350 MB while indexing, 1 GB with both towers.
   Microsoft's builds of ONNX Runtime send usage data to Microsoft unless `ORT_DISABLE_TELEMETRY` is 1: the server
-  sets it, and `elea-ml` refuses to load the runtime without it.
+  sets it, and `elea-ml` refuses to load the runtime without it. It only opens previews the server made itself, never a
+  file as it came, and is confined all the same as the media tools are: it reads the derived files, writes nothing and
+  has no network.
 - **Face models:** InsightFace's `buffalo_l`, of which `elea-ml` runs the detector (SCRFD-10G) and the recogniser
   (ArcFace, ResNet-50, 512 values a face). They are licensed for non-commercial research only, so nothing is
   downloaded, looked for or stored until an admin turns faces on and accepts that licence in the same step. The

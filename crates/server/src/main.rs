@@ -305,7 +305,8 @@ async fn serve(config: Config) -> Result<(), Box<dyn std::error::Error>> {
     let processors = std::thread::available_parallelism().map_or(1, NonZeroUsize::get);
     let threads = NonZeroUsize::new((processors / 2).min(4)).unwrap_or(NonZeroUsize::MIN);
     // It is installed beside the server.
-    let ml = Worker::new(std::env::current_exe()?.with_file_name("elea-ml"), threads);
+    let program = std::env::current_exe()?.with_file_name("elea-ml");
+    let ml = Worker::new(program, threads, media.confine().clone(), config.derived_dir.clone());
     let search = Search::new(&SIGLIP2, config.models_url.clone(), derived.models_dir(), ml.clone());
     // Only their publisher may pass these on, so no mirror serves them.
     let faces = Faces::new(&BUFFALO_L, None, derived.models_dir(), ml.clone());

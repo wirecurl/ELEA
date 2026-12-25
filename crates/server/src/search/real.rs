@@ -38,12 +38,7 @@ fn label(path: &Path) -> String {
 /// A server with the real model, the photos uploaded and their thumbnails rendered, not yet embedded.
 async fn library(threads: usize) -> (TestApp, Session, HashMap<Uuid, String>) {
     let app = TestApp::with_model(&SIGLIP2, NonZeroUsize::new(threads).expect("threads"));
-    let models = app.state().derived().models_dir();
-    std::fs::create_dir_all(&models).expect("models directory");
-    for name in SIGLIP2.package.files.iter().map(|spec| spec.name) {
-        std::os::unix::fs::symlink(measured_dir("ELEA_TEST_MODELS").join(name), models.join(name))
-            .expect("link the model");
-    }
+    app.copy_models("ELEA_TEST_MODELS", &SIGLIP2.package);
     app.state().search().models().check().expect("check");
     assert!(app.state().search().models().ready(), "the model files are in ELEA_TEST_MODELS");
     let anna = app.sign_up("anna", false).await;

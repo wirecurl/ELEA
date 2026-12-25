@@ -7,14 +7,15 @@
 use std::collections::{HashMap, VecDeque};
 use std::fmt;
 use std::num::NonZeroUsize;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
+use elea_media::{Confine, Reach, Share};
 use elea_ml_protocol::{Call, Face, Outcome, PREFIX, Request, Response, TextLine};
 use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncReadExt, AsyncWriteExt, BufReader};
-use tokio::process::{ChildStdin, Command};
+use tokio::process::ChildStdin;
 use tokio::sync::{Notify, oneshot};
 use tokio::time::Instant;
 
@@ -36,6 +37,8 @@ pub struct Worker {
 struct Shared {
     program: PathBuf,
     threads: NonZeroUsize,
+    confine: Confine,
+    derived_dir: PathBuf,
     state: Mutex<State>,
 }
 
@@ -86,10 +89,12 @@ impl fmt::Display for Failure {
 impl std::error::Error for Failure {}
 
 impl Worker {
-    /// `program` is the `elea-ml` binary; each model it runs uses up to `threads` threads.
+    /// `program` is the `elea-ml` binary; each model it runs uses up to `threads` threads. The models and the photos
+    /// it opens are in `derived_dir`, and it reads nothing else.
     #[must_use]
-    pub fn new(program: PathBuf, threads: NonZeroUsize) -> Self {
-        Self { shared: Arc::new(Shared { program, threads, state: Mutex::new(State::default()) }) }
+    pub fn new(program: PathBuf, threads: NonZeroUsize, confine: Confine, derived_dir: PathBuf) -> Self {
+        let state = Mutex::new(State::default());
+        Self { shared: Arc::new(Shared { program, threads, confine, derived_dir, state }) }
     }
 
     /// Why the last process stopped or the last call failed, until a call succeeds.
@@ -215,7 +220,13 @@ impl Worker {
     }
 
     fn spawn(&self) -> std::io::Result<Arc<Process>> {
-        let mut child = Command::new(&self.shared.program)
+        // Where ONNX Runtime is, unless the system has it.
+        let runtime = std::env::var_os("ORT_DYLIB_PATH").map(PathBuf::from).filter(|path| path.is_file());
+        let read: Vec<&Path> = std::iter::once(&*self.shared.derived_dir).chain(runtime.as_deref()).collect();
+        let mut child = self
+            .shared
+            .confine
+            .command(&self.shared.program, Reach { read: &read, work: None }, Share::default())?
             .arg("--threads")
             .arg(self.shared.threads.to_string())
             .env("ORT_DISABLE_TELEMETRY", "1")

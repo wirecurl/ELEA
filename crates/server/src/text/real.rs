@@ -20,11 +20,7 @@ use crate::testing::{TestApp, measured_dir, peak_memory};
 #[ignore = "needs the real models and photos: mise run test:ml"]
 async fn the_real_models_read_what_photos_say() {
     let app = TestApp::with_texts(&PP_OCR, NonZeroUsize::new(4).expect("threads"));
-    let models = app.state().derived().models_dir();
-    std::fs::create_dir_all(&models).expect("models directory");
-    for name in PP_OCR.package.files.iter().map(|spec| spec.name) {
-        std::os::unix::fs::symlink(measured_dir("ELEA_TEST_TEXT_MODELS").join(name), models.join(name)).expect("link");
-    }
+    app.copy_models("ELEA_TEST_TEXT_MODELS", &PP_OCR.package);
     app.state().texts().models().check().expect("check");
     assert!(app.state().texts().models().ready(), "the model files are in ELEA_TEST_TEXT_MODELS");
     let anna = app.sign_up("anna", false).await;

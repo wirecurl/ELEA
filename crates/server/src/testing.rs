@@ -29,7 +29,7 @@ use crate::error::Error;
 use crate::faces::{self, FaceSet, Faces};
 use crate::ingest::{ClientFacts, Uploader, ingest};
 use crate::jobs::Priority;
-use crate::ml::Worker;
+use crate::ml::{Package, Worker};
 use crate::proxies::TrustedProxies;
 use crate::search::{self, ModelSet, Search};
 use crate::space::Room;
@@ -183,12 +183,13 @@ impl TestApp {
         let store = Store::open(&config.database_path()).expect("open the store");
         let storage = Storage::open(&config.data_dir).expect("open the storage");
         let derived = Derived::open(&config.derived_dir).expect("open the derived files");
-        let ml = Worker::new(elea_ml(), threads);
+        let media = media();
+        let ml = Worker::new(elea_ml(), threads, media.confine().clone(), config.derived_dir.clone());
         let search = Search::new(model, config.models_url.clone(), derived.models_dir(), ml.clone());
         let faces = Faces::new(face_set, config.models_url.clone(), derived.models_dir(), ml.clone());
         let texts = TextReader::new(text_set, config.models_url.clone(), derived.models_dir(), ml);
         let passwords = password::cheap();
-        let state = AppState::new("1.2.3", config, store, storage, derived, media(), passwords, search, faces, texts);
+        let state = AppState::new("1.2.3", config, store, storage, derived, media, passwords, search, faces, texts);
         // Whether the tests pass must not depend on how full the disk below them is.
         let state = adjust(state.with_room(|_| Ok(Room { total: VOLUME, free: VOLUME })));
         let router = router(state.clone());
@@ -232,6 +233,16 @@ impl TestApp {
             std::fs::copy(test_model(name), dir.join(name)).expect("model file");
         }
         self.state.texts().models().check().expect("check the models");
+    }
+
+    /// Puts the real files of `package` in place from the directory `variable` names. A link would lead `elea-ml` to
+    /// where it may not read.
+    pub fn copy_models(&self, variable: &str, package: &Package) {
+        let (from, dir) = (measured_dir(variable), self.state.derived().models_dir());
+        std::fs::create_dir_all(&dir).expect("models directory");
+        for name in package.files.iter().map(|spec| spec.name) {
+            std::fs::copy(from.join(name), dir.join(name)).expect("model file");
+        }
     }
 
     /// Sends a request; it comes from 127.0.0.1 unless it carries its own `ConnectInfo`.

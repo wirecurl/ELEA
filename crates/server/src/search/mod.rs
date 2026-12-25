@@ -194,13 +194,14 @@ pub const TINY: ModelSet = ModelSet {
 
 #[cfg(test)]
 mod tests {
+    use std::io::Write;
     use std::num::NonZeroUsize;
     use std::path::{Path, PathBuf};
     use std::time::Duration;
 
     use super::{Search, TINY};
     use crate::ml::{Failure, Worker};
-    use crate::testing::{elea_ml, fixtures, test_model};
+    use crate::testing::{elea_ml, fixtures, media, test_model};
 
     /// A search with the tiny model in place, run by `program`.
     fn search(dir: &Path, program: PathBuf) -> Search {
@@ -213,7 +214,7 @@ mod tests {
             &TINY,
             Some("http://127.0.0.1:9/m/".parse().expect("URL")),
             models,
-            Worker::new(program, NonZeroUsize::MIN),
+            Worker::new(program, NonZeroUsize::MIN, media().confine().clone(), dir.to_owned()),
         );
         search.models().check().expect("check");
         search
@@ -237,6 +238,26 @@ mod tests {
         let unreadable = search.embed_image(dir.path().join("missing.jpg")).await;
         assert!(matches!(unreadable, Err(Failure::ImageUnreadable(_))), "{unreadable:?}");
         assert_eq!(search.runtime_error(), None, "an unreadable photo is not a failure of elea-ml");
+    }
+
+    #[tokio::test]
+    async fn a_photo_elsewhere_is_out_of_reach() {
+        if let Some(gap) = media().confine().gap() {
+            assert!(std::env::var_os("CI").is_none(), "CI has to confine elea-ml: {gap}");
+            let _ = writeln!(std::io::stderr(), "SKIPPED: programs cannot be confined here: {gap}");
+            return;
+        }
+        let (dir, elsewhere) = (tempfile::tempdir().expect("directory"), tempfile::tempdir().expect("directory"));
+        let search = search(dir.path(), elea_ml());
+        let photo = fixtures::colour(elsewhere.path(), "red.jpg", "red");
+        let refused = search.embed_image(photo.clone()).await;
+        assert!(
+            matches!(&refused, Err(Failure::ImageUnreadable(message)) if message.contains("denied")),
+            "{refused:?}"
+        );
+        let inside = dir.path().join("red.jpg");
+        std::fs::copy(photo, &inside).expect("copied");
+        assert!(search.embed_image(inside).await.is_ok());
     }
 
     #[tokio::test]
