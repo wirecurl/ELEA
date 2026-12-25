@@ -63,6 +63,7 @@ qt_add_qml_module(eleaui
         src/photoeditor.cpp src/photoeditor.h
         src/photolibrary.cpp src/photolibrary.h
         src/photopreview.cpp src/photopreview.h
+        src/phototext.cpp src/phototext.h
         src/placeclusters.cpp src/placeclusters.h
         src/placesearch.cpp src/placesearch.h
         src/scrollmotion.cpp src/scrollmotion.h
@@ -108,6 +109,7 @@ qt_add_qml_module(eleaui
         qml/FaceLayer.qml
         qml/FaceMenu.qml
         qml/FaceTags.qml
+        qml/TextLayer.qml
         qml/CorrectionActions.qml
         qml/CaptureTimeDialog.qml
         qml/LocationDialog.qml
@@ -220,13 +222,13 @@ qt_add_qml_module(eleaui
         icons/reset.svg icons/select.svg icons/sort.svg icons/zap.svg icons/copy.svg icons/paste.svg icons/eye.svg icons/pencil.svg
         icons/bookmark-plus.svg icons/crop.svg icons/sun.svg icons/swatches.svg icons/wand.svg
         icons/turn-left.svg icons/turn-right.svg icons/undo.svg icons/upright.svg icons/warning.svg
-        icons/eye-off.svg icons/leave.svg icons/merge.svg icons/open.svg icons/person.svg
+        icons/eye-off.svg icons/leave.svg icons/merge.svg icons/open.svg icons/person.svg icons/text.svg
         fonts/FiraSans-Regular.ttf fonts/FiraSans-Italic.ttf fonts/FiraSans-Medium.ttf fonts/FiraSans-SemiBold.ttf
         fonts/FiraSans-Bold.ttf fonts/FiraSans-ExtraBold.ttf fonts/OFL.txt
 )
 qt_add_shaders(eleaui "shaders"
     PREFIX "/"
-    FILES shaders/frost.frag shaders/ambient.frag shaders/rounded.frag
+    FILES shaders/frost.frag shaders/ambient.frag shaders/rounded.frag shaders/veil.frag
 )
 # These look numbers up in tables, which older dialects cannot. They belong to a material of the scene graph.
 qt_add_shaders(eleaui "tables"

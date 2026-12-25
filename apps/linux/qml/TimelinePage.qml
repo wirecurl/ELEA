@@ -574,6 +574,17 @@ LibraryPage {
         }
     }
 
+    TextLayer {
+        id: textLayer
+        objectName: "textLayer"
+        anchors.fill: parent
+        photoViewer: viewer
+        find: contentSearch.query
+        copyKey: copyTextKey.nativeText
+        allKey: allTextKey.nativeText
+        onTold: text => root.told(text, "")
+    }
+
     FaceLayer {
         id: faceLayer
         objectName: "faceLayer"
@@ -1020,6 +1031,26 @@ LibraryPage {
                 color: Qt.rgba(1, 1, 1, 0.7)
                 font.pixelSize: 13
                 font.weight: Font.DemiBold
+            }
+            // At the left end, where they come and go without moving the others.
+            IconButton {
+                objectName: "copyTextButton"
+                height: 44
+                visible: textLayer.legible
+                iconName: "copy"
+                tip: qsTr("Copy all text")
+                onClicked: textLayer.copyAll()
+            }
+            IconButton {
+                objectName: "textButton"
+                height: 44
+                visible: textLayer.offered
+                iconName: "text"
+                fill: textLayer.shown ? Qt.rgba(1, 1, 1, 0.16) : "transparent"
+                tip: qsTr("Text in the photo (%1)").arg(textKey.nativeText)
+                Accessible.checkable: true
+                Accessible.checked: textLayer.shown
+                onClicked: textLayer.toggle()
             }
             IconButton {
                 objectName: "addPersonButton"
@@ -1917,7 +1948,7 @@ LibraryPage {
         }
     }
 
-    Shortcut { sequences: [StandardKey.Cancel]; enabled: root.takesKeys && viewer.active; onActivated: viewer.close() }
+    Shortcut { sequences: [StandardKey.Cancel]; enabled: root.takesKeys && viewer.active; onActivated: textLayer.hasSelection ? textLayer.clearSelection() : viewer.close() }
     Shortcut { sequences: [StandardKey.Cancel]; enabled: root.takesKeys && !viewer.active && picked.active; onActivated: picked.active = false }
     Shortcut { sequences: [StandardKey.Cancel]; enabled: root.takesKeys && !viewer.active && !picked.active && root.backTitle !== ""; onActivated: root.back() }
     Shortcut { id: selectAllKey; sequences: [StandardKey.SelectAll]; enabled: root.takesKeys && !viewer.active && root.period === TimelinePage.AllPhotos && libraryAssets.count > 0; onActivated: picked.selectAll() }
@@ -1932,9 +1963,13 @@ LibraryPage {
     Shortcut { id: turnRightKey; sequence: "R"; enabled: root.takesKeys && (root.canEditViewed || (root.canEdit && !viewer.active && picked.count > 0 && !picked.allAlbumOnly)); onActivated: root.turn(1) }
     Shortcut { id: turnLeftKey; sequence: "Shift+R"; enabled: turnRightKey.enabled; onActivated: root.turn(3) }
     // The first of their sequences is what the menus show. Text fields keep those with Ctrl for themselves.
-    Shortcut { id: copyColourKey; sequences: ["C", StandardKey.Copy]; enabled: root.takesKeys && root.canEdit && (viewer.active ? !viewer.albumOnly : picked.count > 0 && !picked.allAlbumOnly); onActivated: root.copyColour() }
+    Shortcut { id: copyColourKey; sequences: textLayer.shown ? ["C"] : ["C", StandardKey.Copy]; enabled: root.takesKeys && root.canEdit && (viewer.active ? !viewer.albumOnly : picked.count > 0 && !picked.allAlbumOnly); onActivated: root.copyColour() }
     Shortcut { id: pasteColourKey; sequences: ["V", StandardKey.Paste]; enabled: copyColourKey.enabled; onActivated: root.pasteColour() }
     Shortcut { id: originalKey; sequence: "O"; autoRepeat: false; enabled: root.takesKeys && viewer.active && viewer.knowsOriginal; onActivated: viewer.original.peek.press() }
+    Shortcut { id: textKey; sequence: "W"; enabled: root.takesKeys && textLayer.offered; onActivated: textLayer.toggle() }
+    // While the text shows, these are for it.
+    Shortcut { id: copyTextKey; sequences: [StandardKey.Copy]; enabled: root.takesKeys && textLayer.shown; onActivated: textLayer.copy() }
+    Shortcut { id: allTextKey; sequences: [StandardKey.SelectAll]; enabled: root.takesKeys && textLayer.shown; onActivated: textLayer.selectAll() }
     Shortcut { id: namesKey; sequence: "N"; enabled: root.takesKeys && faceLayer.offered; onActivated: faceLayer.toggleNames() }
     Shortcut { id: personKey; sequence: "P"; enabled: root.takesKeys && faceLayer.canDraw; onActivated: faceLayer.draw(null) }
     // As in the grid, the space bar opens and closes a photo; a video it plays and pauses.

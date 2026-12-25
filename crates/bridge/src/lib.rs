@@ -6,6 +6,7 @@ use std::path::PathBuf;
 use elea_library::AlbumCriteria;
 
 use criteria::{criteria_are_set, new_criteria};
+use text::{TextSheet, new_text_sheet};
 
 mod criteria;
 mod text;
@@ -522,6 +523,7 @@ mod ffi {
     }
 
     /// In parts of a picture, or a point of a curve.
+    #[derive(PartialEq)]
     struct Spot {
         x: f64,
         y: f64,
@@ -1195,6 +1197,43 @@ mod ffi {
         pictures: PictureSearch,
     }
 
+    /// A word, from `start` to `end` along its line in parts of that.
+    #[derive(PartialEq)]
+    struct TextWord {
+        text: String,
+        start: f64,
+        end: f64,
+        /// Whether it is what was looked for.
+        found: bool,
+    }
+
+    /// A line of text in a photo.
+    #[derive(PartialEq)]
+    struct TextLine {
+        /// In parts of the photo, from where the text begins along its upper edge and back along its lower one.
+        corners: Vec<Spot>,
+        words: Vec<TextWord>,
+        /// Whether it stands beside the line before, in the same row.
+        goes_on: bool,
+    }
+
+    /// A rectangle lying on a photo: its middle and its size in parts of the width of the photo, and by how many degrees
+    /// it is turned clockwise.
+    struct Strip {
+        x: f64,
+        y: f64,
+        width: f64,
+        height: f64,
+        turn: f64,
+    }
+
+    struct SheetLink {
+        strip: Strip,
+        text: String,
+        /// A page over http or https, `mailto:` or `tel:`.
+        address: String,
+    }
+
     /// `path` is where the file went; meaningful only when `error` is `None`.
     struct ExportResult {
         error: ErrorKind,
@@ -1279,6 +1318,35 @@ mod ffi {
         type Steps;
         /// A state a photo was in.
         type Stage;
+        /// The text of a photo as it lies on it, and what of it is selected. Points and strips are in parts of the width
+        /// of the photo, both ways.
+        type TextSheet;
+
+        fn new_text_sheet(lines: Vec<TextLine>) -> Box<TextSheet>;
+        fn is_empty(self: &TextSheet) -> bool;
+        /// Every word, to be measured.
+        fn words(self: &TextSheet) -> Vec<String>;
+        /// How far each UTF-16 unit of the word at that place in `words` reaches, in any measure.
+        fn measure(self: &mut TextSheet, word: usize, reaches: &[f64]);
+        /// For a photo that is `aspect` times as wide as it is high.
+        fn lay_on(self: &mut TextSheet, aspect: f64);
+        fn lines(self: &TextSheet) -> Vec<Strip>;
+        fn found(self: &TextSheet) -> Vec<Strip>;
+        fn links(self: &TextSheet) -> Vec<SheetLink>;
+        fn is_on_word(self: &TextSheet, x: f64, y: f64, slack: f64) -> bool;
+        /// Where the link at that point leads; empty for none.
+        fn link_at(self: &TextSheet, x: f64, y: f64, slack: f64) -> String;
+        /// Selects from the letter nearest to a point on, up to the one `extend` names.
+        fn begin(self: &mut TextSheet, x: f64, y: f64);
+        fn extend(self: &mut TextSheet, x: f64, y: f64);
+        fn select_word(self: &mut TextSheet, x: f64, y: f64);
+        fn select_row(self: &mut TextSheet, x: f64, y: f64);
+        fn select_all(self: &mut TextSheet);
+        fn clear(self: &mut TextSheet);
+        /// What is selected of each line.
+        fn selected(self: &TextSheet) -> Vec<Strip>;
+        fn selected_text(self: &TextSheet) -> String;
+        fn whole_text(self: &TextSheet) -> String;
 
         fn open_library(data: &str, cache: &str, sink: UniquePtr<EventSink>) -> Result<Box<Library>>;
         fn account(self: &Library) -> Account;
@@ -1533,6 +1601,8 @@ mod ffi {
         fn details(self: &Library, key: i64, german: bool) -> DetailsResult;
         /// Blocks on the network; the results are read with a search scope.
         fn search(self: &Library, query: &str, language: &str) -> SearchResult;
+        /// Blocks on the network. As `elea_library::Library::text`; what cannot be had now is an error.
+        fn text(self: &Library, key: i64, find: &str, original: bool) -> Result<Vec<TextLine>>;
         /// A local address a media player can stream the video from, as `elea_library::Library::video_url`.
         fn video_url(self: &Library, key: i64, original: bool) -> Result<String>;
         /// Whether a player got the light version of an original it decodes as well from this address. Blocks on the
@@ -2285,6 +2355,10 @@ impl Library {
                 pictures: ffi::PictureSearch::Searched,
             },
         }
+    }
+
+    fn text(&self, key: i64, find: &str, original: bool) -> elea_library::Result<Vec<ffi::TextLine>> {
+        Ok(self.0.text(key, find, original)?.into_iter().map(text::line).collect())
     }
 
     fn queue(&self) -> elea_library::Result<ffi::Queue> {

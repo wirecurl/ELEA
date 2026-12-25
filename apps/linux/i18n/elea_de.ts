@@ -4226,6 +4226,41 @@
     </message>
 </context>
 <context>
+    <name>TextLayer</name>
+    <message>
+        <source>Text copied</source>
+        <translation>Text kopiert</translation>
+    </message>
+    <message>
+        <source>Text in the photo</source>
+        <translation>Text im Foto</translation>
+    </message>
+    <message>
+        <source>Open link</source>
+        <translation>Link öffnen</translation>
+    </message>
+    <message>
+        <source>Copy link</source>
+        <translation>Link kopieren</translation>
+    </message>
+    <message>
+        <source>Link copied</source>
+        <translation>Link kopiert</translation>
+    </message>
+    <message>
+        <source>Copy</source>
+        <translation>Kopieren</translation>
+    </message>
+    <message>
+        <source>Select all</source>
+        <translation>Alles auswählen</translation>
+    </message>
+    <message>
+        <source>Copy all text</source>
+        <translation>Ganzen Text kopieren</translation>
+    </message>
+</context>
+<context>
     <name>TextMenu</name>
     <message>
         <source>Undo</source>
@@ -4504,6 +4539,14 @@
     <message>
         <source>Read-only</source>
         <translation>Nur lesend</translation>
+    </message>
+    <message>
+        <source>Copy all text</source>
+        <translation>Ganzen Text kopieren</translation>
+    </message>
+    <message>
+        <source>Text in the photo (%1)</source>
+        <translation>Text im Foto (%1)</translation>
     </message>
     <message>
         <source>Add person (%1)</source>
