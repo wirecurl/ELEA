@@ -17345,6 +17345,14 @@
             "type": "boolean",
             "description": "A photo with a motion video, in a file of its own or inside the photo, which plays from the video address. An\nedited photo stands still."
           },
+          "ownEditAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "When the user themselves last edited the photo; missing when they did not or it shows no edit."
+          },
           "place": {
             "oneOf": [
               {
@@ -17374,12 +17382,19 @@
             ],
             "format": "uuid"
           },
+          "takenByContributor": {
+            "type": "boolean",
+            "description": "The contributor took it with a camera, as [`Collection::TakenByMe`] counts."
+          },
           "thumbhash": {
             "type": [
               "string",
               "null"
             ],
             "description": "A tiny placeholder of the thumbnail, base64; missing until the thumbnail is made."
+          },
+          "traits": {
+            "$ref": "#/components/schemas/AssetTraits"
           },
           "trashedAt": {
             "type": [
@@ -17476,6 +17491,26 @@
           },
           "text": {
             "type": "string"
+          }
+        }
+      },
+      "AssetTraits": {
+        "type": "object",
+        "description": "What kind of photo it is, as far as its files say so. One can be several.",
+        "properties": {
+          "panorama": {
+            "type": "boolean",
+            "description": "Put together from several photos, as photo spheres are.",
+            "default": false
+          },
+          "screenshot": {
+            "type": "boolean",
+            "default": false
+          },
+          "selfie": {
+            "type": "boolean",
+            "description": "Taken with the front camera of a phone.",
+            "default": false
           }
         }
       },

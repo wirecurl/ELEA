@@ -143,7 +143,7 @@ pub fn list(
     let has_more = trashed.len() > usize::from(limit);
     trashed.truncate(usize::from(limit));
     for item in &mut trashed {
-        super::assets::add_resources(conn, &mut item.asset)?;
+        super::assets::complete(conn, user, &mut item.asset)?;
     }
     Ok((trashed, has_more))
 }

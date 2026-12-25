@@ -2552,6 +2552,14 @@ pub struct AssetSummary {
     /// edited photo stands still.
     pub live_photo: bool,
     pub camera_photo: bool,
+    /// The contributor took it with a camera, as [`Collection::TakenByMe`] counts.
+    #[serde(default)]
+    pub taken_by_contributor: bool,
+    #[serde(default)]
+    pub traits: AssetTraits,
+    /// When the user themselves last edited the photo; missing when they did not or it shows no edit.
+    #[serde(default, with = "time::serde::rfc3339::option")]
+    pub own_edit_at: Option<OffsetDateTime>,
     pub favourite: bool,
     pub archived: bool,
     pub caption: Option<String>,
@@ -2568,6 +2576,17 @@ pub struct AssetSummary {
     pub created_at: OffsetDateTime,
     /// Oldest first.
     pub resources: Vec<AssetResource>,
+}
+
+/// What kind of photo it is, as far as its files say so. One can be several.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", default)]
+pub struct AssetTraits {
+    /// Taken with the front camera of a phone.
+    pub selfie: bool,
+    /// Put together from several photos, as photo spheres are.
+    pub panorama: bool,
+    pub screenshot: bool,
 }
 
 /// Which part of a list to return.

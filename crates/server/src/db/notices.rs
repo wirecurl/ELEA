@@ -9,7 +9,7 @@ use elea_protocol::{LibraryMember, NoticePage, NoticeSettings, TrashNotice};
 use rusqlite::{Connection, OptionalExtension, ToSql};
 use uuid::Uuid;
 
-use super::assets::{SUMMARY, add_resources, optional_time, summary};
+use super::assets::{SUMMARY, complete, optional_time, summary};
 use super::{next_seq, time, uuid};
 use crate::error::Error;
 
@@ -184,7 +184,7 @@ pub fn list(conn: &Connection, user: Uuid, offset: u32, limit: u16) -> rusqlite:
         notice.asset_ids = ids.query_map((&id, &user_id), |row| uuid(row, 0))?.collect::<Result<_, _>>()?;
         notice.previews = previews.query_map((&id, &user_id), summary)?.collect::<Result<_, _>>()?;
         for asset in &mut notice.previews {
-            add_resources(&tx, asset)?;
+            complete(&tx, user, asset)?;
         }
     }
     let alerts = super::alerts::list(&tx, user)?;

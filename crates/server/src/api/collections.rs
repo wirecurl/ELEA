@@ -246,6 +246,14 @@ mod tests {
         let captured: Vec<&str> =
             kept.as_array().expect("a list").iter().filter_map(|asset| asset["capture"]["local"].as_str()).collect();
         assert_eq!(captured, ["2024-05-17T12:00:00.000000000"], "the copy of his own");
+        let synced = get(&app, &ben, "/api/sync").await;
+        let taken: Vec<bool> = synced["assets"]
+            .as_array()
+            .expect("assets")
+            .iter()
+            .filter_map(|asset| asset["takenByContributor"].as_bool())
+            .collect();
+        assert_eq!(taken.iter().filter(|taken| **taken).count(), 1, "clients are told the same: {synced:#}");
     }
 
     #[tokio::test]
@@ -303,6 +311,13 @@ mod tests {
         agrees(&app, &anna, "all").await;
         draw(&app, annas).await;
         assert_eq!(holds(&app, &anna, "all", "recentlyEdited").await, [annas, both], "drawn or not");
+        for (session, own) in [(&anna, [annas, both, undone]), (&ben, [bens, both, both])] {
+            let synced = get(&app, session, "/api/sync").await;
+            for asset in synced["assets"].as_array().expect("assets") {
+                let id: Uuid = asset["id"].as_str().and_then(|id| id.parse().ok()).expect("an id");
+                assert_eq!(asset["ownEditAt"].is_string(), own.contains(&id), "{asset:#}");
+            }
+        }
     }
 
     #[tokio::test]

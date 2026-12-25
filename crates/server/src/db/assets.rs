@@ -14,6 +14,7 @@ use uuid::Uuid;
 use time::{OffsetDateTime, PrimitiveDateTime};
 
 use super::edits::{shown, shows_edit};
+use super::traits::{taken_by_contributor, trait_columns};
 use super::{next_seq, time, unsigned, uuid};
 use crate::error::Error;
 use crate::storage::Sha256;
@@ -708,9 +709,13 @@ pub const SUMMARY: &str = concat!(
     place_columns!(),
     ", ",
     shown_live_photo!(),
+    ", ",
+    taken_by_contributor!(),
+    ", ",
+    trait_columns!(),
 );
 /// How many columns [`SUMMARY`] names; a query's further columns follow them.
-pub const SUMMARY_COLUMNS: usize = 31;
+pub const SUMMARY_COLUMNS: usize = 35;
 
 fn thumbhash(row: &Row<'_>, index: usize) -> rusqlite::Result<Option<String>> {
     Ok(row.get::<_, Option<Vec<u8>>>(index)?.map(|bytes| Base64::encode_string(&bytes)))
@@ -736,7 +741,7 @@ pub(super) fn known_place(row: &Row<'_>, index: usize) -> rusqlite::Result<Place
     })
 }
 
-/// An asset from the columns of [`SUMMARY`], without its edit and resources; [`add_resources`] adds them.
+/// An asset from the columns of [`SUMMARY`], without its edit and resources; [`complete`] adds them.
 pub fn summary(row: &Row<'_>) -> rusqlite::Result<AssetSummary> {
     Ok(AssetSummary {
         id: uuid(row, 0)?,
@@ -749,6 +754,9 @@ pub fn summary(row: &Row<'_>) -> rusqlite::Result<AssetSummary> {
         duration_ms: optional_unsigned(row, 10)?,
         live_photo: row.get(30)?,
         camera_photo: row.get(11)?,
+        taken_by_contributor: row.get(31)?,
+        traits: super::traits::traits(row, 32)?,
+        own_edit_at: None,
         favourite: row.get(12)?,
         archived: row.get(13)?,
         caption: row.get(14)?,
@@ -765,8 +773,12 @@ pub fn summary(row: &Row<'_>) -> rusqlite::Result<AssetSummary> {
     })
 }
 
-pub fn add_resources(conn: &Connection, asset: &mut AssetSummary) -> rusqlite::Result<()> {
+/// Adds the edit and the resources of the asset, for `user`.
+pub fn complete(conn: &Connection, user: Uuid, asset: &mut AssetSummary) -> rusqlite::Result<()> {
     asset.edit = super::edits::of_asset(conn, asset.id)?;
+    if asset.edit.is_some() {
+        asset.own_edit_at = super::collections::own_edit_at(conn, user, asset.id)?;
+    }
     asset.resources = resources_of(conn, asset.id)?;
     Ok(())
 }

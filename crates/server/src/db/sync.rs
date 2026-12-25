@@ -17,7 +17,7 @@ use elea_protocol::{
 use rusqlite::{Connection, OptionalExtension, Row};
 use uuid::Uuid;
 
-use super::assets::{SUMMARY, SUMMARY_COLUMNS, add_resources, optional_uuid, summary};
+use super::assets::{SUMMARY, SUMMARY_COLUMNS, complete, optional_uuid, summary};
 use super::{current_seq, time, uuid};
 use crate::error::Error;
 
@@ -205,7 +205,7 @@ pub fn page(conn: &Connection, user: Uuid, after: Option<&Cursor>, limit: u16) -
             }
             Item::Stack(stack) => page.stacks.push(stack),
             Item::Asset(mut asset) => {
-                add_resources(&tx, &mut asset)?;
+                complete(&tx, user, &mut asset)?;
                 asset.resources.extend(super::edits::resource(&tx, asset.id)?);
                 page.assets.push(*asset);
             }

@@ -1,7 +1,8 @@
 //! What an asset is besides its columns, see the table `asset_traits`.
 
 use elea_media::Trait;
-use rusqlite::Connection;
+use elea_protocol::AssetTraits;
+use rusqlite::{Connection, Row};
 use uuid::Uuid;
 
 use super::assets::{LIVE_PHOTO, sha256, touch};
@@ -11,6 +12,30 @@ use crate::storage::Sha256;
 /// Whether asset `a` has a camera RAW.
 pub(super) const HAS_RAW: &str = "EXISTS (SELECT 1 FROM resources r WHERE r.asset_id = a.id AND r.camera_raw = 1 \
     AND r.role IN ('photo', 'alternate_photo'))";
+
+/// Whether the contributor of asset `a` took it with a camera.
+macro_rules! taken_by_contributor {
+    () => {
+        "a.camera_photo = 1 AND a.guest_name IS NULL \
+         AND NOT EXISTS (SELECT 1 FROM asset_traits WHERE trait = 'taken_over' AND asset_id = a.id)"
+    };
+}
+pub(super) use taken_by_contributor;
+
+/// The columns of asset `a` that [`traits`] reads.
+macro_rules! trait_columns {
+    () => {
+        "EXISTS (SELECT 1 FROM asset_traits WHERE trait = 'selfie' AND asset_id = a.id), \
+         EXISTS (SELECT 1 FROM asset_traits WHERE trait = 'panorama' AND asset_id = a.id), \
+         EXISTS (SELECT 1 FROM asset_traits WHERE trait = 'screenshot' AND asset_id = a.id)"
+    };
+}
+pub(super) use trait_columns;
+
+/// The traits from the columns of `trait_columns!` starting at `index`.
+pub(super) fn traits(row: &Row<'_>, index: usize) -> rusqlite::Result<AssetTraits> {
+    Ok(AssetTraits { selfie: row.get(index)?, panorama: row.get(index + 1)?, screenshot: row.get(index + 2)? })
+}
 
 fn name(kind: Trait) -> &'static str {
     match kind {

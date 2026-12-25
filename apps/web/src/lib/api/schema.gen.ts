@@ -3218,6 +3218,11 @@ export interface components {
              *     edited photo stands still.
              */
             livePhoto: boolean;
+            /**
+             * Format: date-time
+             * @description When the user themselves last edited the photo; missing when they did not or it shows no edit.
+             */
+            ownEditAt?: string | null;
             place?: components["schemas"]["Place"] | null;
             /** Format: uuid */
             primaryResourceId: string;
@@ -3225,8 +3230,11 @@ export interface components {
             resources: components["schemas"]["AssetResource"][];
             /** Format: uuid */
             stackId?: string | null;
+            /** @description The contributor took it with a camera, as [`Collection::TakenByMe`] counts. */
+            takenByContributor?: boolean;
             /** @description A tiny placeholder of the thumbnail, base64; missing until the thumbnail is made. */
             thumbhash?: string | null;
+            traits?: components["schemas"]["AssetTraits"];
             /** Format: date-time */
             trashedAt?: string | null;
             /**
@@ -3269,6 +3277,21 @@ export interface components {
              */
             start: number;
             text: string;
+        };
+        /** @description What kind of photo it is, as far as its files say so. One can be several. */
+        AssetTraits: {
+            /**
+             * @description Put together from several photos, as photo spheres are.
+             * @default false
+             */
+            panorama?: boolean;
+            /** @default false */
+            screenshot?: boolean;
+            /**
+             * @description Taken with the front camera of a phone.
+             * @default false
+             */
+            selfie?: boolean;
         };
         /** @description What a server without accounts can be restored from. */
         Backup: {
@@ -6611,6 +6634,7 @@ export type AssetSummary = components['schemas']['AssetSummary'];
 export type AssetText = components['schemas']['AssetText'];
 export type AssetTextLine = components['schemas']['AssetTextLine'];
 export type AssetTextWord = components['schemas']['AssetTextWord'];
+export type AssetTraits = components['schemas']['AssetTraits'];
 export type Backup = components['schemas']['Backup'];
 export type BackupReport = components['schemas']['BackupReport'];
 export type BackupReported = components['schemas']['BackupReported'];

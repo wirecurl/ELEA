@@ -62,12 +62,14 @@ async fn traits(state: &AppState, pending: &Pending) -> Result<Vec<Trait>, JobEr
 mod tests {
     use std::path::{Path, PathBuf};
 
+    use axum::http::Method;
     use elea_protocol::ResourceRole::{self, Photo, Video};
+    use serde_json::json;
     use uuid::Uuid;
 
     use super::{BATCH, run};
     use crate::storage::Sha256;
-    use crate::testing::{Session, TestApp, fixtures};
+    use crate::testing::{Session, TestApp, fixtures, request};
 
     /// A photo whose trailer says that a phone by Samsung took it with the front camera.
     fn samsung_selfie(dir: &Path) -> PathBuf {
@@ -150,6 +152,10 @@ mod tests {
             // Whether a photo moves or has a RAW is what clients were told before.
             assert_eq!(seq(&app, asset).await > before[index], index < 3, "{}", expected[index]);
         }
+        let synced = app.send(request(Method::GET, "/api/sync").session(&anna).empty()).await.json();
+        let synced = synced["assets"].as_array().expect("assets").iter().find(|asset| asset["id"] == json!(assets[0]));
+        let expected = json!({ "selfie": true, "panorama": false, "screenshot": false });
+        assert_eq!(synced.map(|asset| &asset["traits"]), Some(&expected));
         assert!(*app.state().changes().borrow() >= app.latest(&anna).await, "event streams wake");
         assert_eq!((pending(&app).await, queued(&app).await), (0, 0));
         run(app.state()).await.expect("nothing left to do");

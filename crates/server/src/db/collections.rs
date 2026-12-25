@@ -8,8 +8,10 @@ use jiff::Timestamp;
 use jiff::civil::Date;
 use jiff::tz::TimeZone;
 use rusqlite::{Connection, OptionalExtension, named_params};
+use time::OffsetDateTime;
 use uuid::Uuid;
 
+use super::assets::optional_time;
 use super::counted::Counted;
 use super::edits;
 use super::timeline::{Filter, Libraries, Placing, placing, shown};
@@ -114,6 +116,11 @@ fn last_own_edit(asset: &str, user: Uuid) -> String {
         "SELECT max(h.created_at) FROM edit_history h INDEXED BY edit_history_asset WHERE h.asset_id = {asset} AND {}",
         own_edits(user)
     )
+}
+
+/// When `user` last edited the asset, which shows an edit.
+pub(super) fn own_edit_at(conn: &Connection, user: Uuid, asset: Uuid) -> rusqlite::Result<Option<OffsetDateTime>> {
+    conn.query_row(&last_own_edit("?1", user), [asset.to_string()], |row| optional_time(row, 0))
 }
 
 /// The collections of the scope that hold something.

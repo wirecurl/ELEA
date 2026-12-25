@@ -513,7 +513,7 @@ pub fn items(
     items.truncate(usize::from(limit));
     for item in &mut items {
         if let AlbumAsset::Library(asset) = &mut item.asset {
-            super::assets::add_resources(conn, asset)?;
+            super::assets::complete(conn, user, asset)?;
         }
     }
     Ok((items, has_more))
