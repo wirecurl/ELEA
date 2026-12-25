@@ -87,7 +87,7 @@ fn shows_what_others_share_and_keeps_it_for_offline() {
     assert_eq!(added.added_by.as_deref(), Some("BEN"));
 
     let clip = shared.iter().find(|row| row.flags & flags::VIDEO != 0).expect("the video").key;
-    let url = library.video_url(clip).expect("url");
+    let url = library.video_url(clip, false).expect("url");
     let answer = server.runtime.block_on(async {
         let answer = reqwest::get(url).await.expect("the proxy answers");
         (answer.status().as_u16(), answer.bytes().await.expect("body"))
@@ -140,7 +140,7 @@ fn an_album_that_ends_while_it_is_open_goes_with_its_pictures() {
         assert_eq!(rows(&library, album), []);
         assert!(matches!(library.image(shared[0].key, ImageSize::Regular), Err(Error::UnknownAsset)));
         assert!(matches!(library.kept_image(shared[0].key, ImageSize::Full), Err(Error::UnknownAsset)));
-        assert!(matches!(library.video_url(shared[0].key), Err(Error::UnknownAsset)));
+        assert!(matches!(library.video_url(shared[0].key, false), Err(Error::UnknownAsset)));
         assert_eq!(library.version(shared[0].key).expect("version"), 0);
     }
 }

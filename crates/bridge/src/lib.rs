@@ -1490,8 +1490,11 @@ mod ffi {
         fn details(self: &Library, key: i64, german: bool) -> DetailsResult;
         /// Blocks on the network; the results are read with a search scope.
         fn search(self: &Library, query: &str, language: &str) -> Outcome;
-        /// A local address a media player can stream the video from.
-        fn video_url(self: &Library, key: i64) -> Result<String>;
+        /// A local address a media player can stream the video from, as `elea_library::Library::video_url`.
+        fn video_url(self: &Library, key: i64, original: bool) -> Result<String>;
+        /// Whether a player got the light version of an original it decodes as well from this address. Blocks on the
+        /// network.
+        fn stands_in_for_original(self: &Library, url: &str) -> bool;
         /// As `video_url`, for the motion of a Live Photo; empty for other assets.
         fn live_video_url(self: &Library, key: i64) -> Result<String>;
         /// Where the map loads its tiles from, up to `{z}/{x}/{y}.png`; as `elea_library::Library::map_tiles_url`.
@@ -2539,8 +2542,13 @@ impl Library {
         }
     }
 
-    fn video_url(&self, key: i64) -> elea_library::Result<String> {
-        self.0.video_url(key)
+    fn video_url(&self, key: i64, original: bool) -> elea_library::Result<String> {
+        self.0.video_url(key, original)
+    }
+
+    fn stands_in_for_original(&self, url: &str) -> bool {
+        // Without an answer there is no choice to offer.
+        self.0.stands_in_for_original(url).unwrap_or_default()
     }
 
     fn live_video_url(&self, key: i64) -> elea_library::Result<String> {

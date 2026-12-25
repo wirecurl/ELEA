@@ -71,7 +71,7 @@ use albums::Albums;
 use backend::{Backend, Download, elea_id};
 use changes::{Answered, Change, Request};
 use media::{MediaCache, MediaKind};
-use proxy::Proxy;
+use proxy::{Proxy, Video};
 use runtime::Runtime;
 use stay::Stay;
 use store::{Collection, FacePicture, Store};
@@ -938,24 +938,44 @@ impl Library {
         session.stay.keep(|| self.inner.store.set_search_results(query, &ids, now)).ok_or(Error::SignedOut)?
     }
 
-    /// Where a media player streams the video of an asset from. Valid while the library is open;
-    /// call it outside the library's threads.
-    pub fn video_url(&self, key: i64) -> Result<String> {
-        if let Some(seen) = self.inner.store.seen_asset(key)? {
-            return Ok(self.proxy()?.album_video_url(&seen.album, &seen.id));
-        }
-        let id = self.asset_id(key)?;
-        Ok(self.proxy()?.video_url(&id))
+    /// Where a media player streams the video of an asset from: the light version, which starts at once, unless there is
+    /// none or the `original` is asked for. Each player needs an address of its own, which gives it the same file for as
+    /// long as it plays. Valid while the library is open; call it outside the library's threads.
+    pub fn video_url(&self, key: i64, original: bool) -> Result<String> {
+        let (asset, album) = match self.inner.store.seen_asset(key)? {
+            Some(seen) => (seen.id, Some(seen.album)),
+            None => (self.asset_id(key)?, None),
+        };
+        Ok(self.proxy()?.video_url(Video { asset, album, original }))
+    }
+
+    /// Whether what a player got from this `url` is the light version of an original it decodes as well. Blocks; call it
+    /// from a worker thread.
+    pub fn stands_in_for_original(&self, url: &str) -> Result<bool> {
+        let Some(video) = self.inner.proxy.get().and_then(|proxy| proxy.light_video(url)) else {
+            return Ok(false);
+        };
+        let Backend::Elea(client) = self.live_session()?.backend else {
+            return Ok(false);
+        };
+        let (asset, album) = (elea_id(&video.asset)?, video.album.as_deref().map(elea_id).transpose()?);
+        let codecs = lock(&self.inner.codecs).clone();
+        let request = elea::VideoRequest { range: Some("bytes=0-0"), ..elea::VideoRequest::default() };
+        let best = self.inner.runtime.block_on(client.video(asset, album, &codecs, request))?;
+        Ok(best.headers().contains_key(elea::HAS_LIGHT_VERSION))
     }
 
     /// Where a media player streams the motion of a Live Photo from; `None` for other assets.
     /// Valid while the library is open; call it outside the library's threads.
     pub fn live_video_url(&self, key: i64) -> Result<Option<String>> {
         if let Some(seen) = self.inner.store.seen_asset(key)? {
-            return if seen.is_live { self.video_url(key).map(Some) } else { Ok(None) };
+            return if seen.is_live { self.video_url(key, false).map(Some) } else { Ok(None) };
         }
         self.asset_id(key)?;
-        self.inner.store.live_video_id(key)?.map(|id| Ok(self.proxy()?.video_url(&id))).transpose()
+        let Some(asset) = self.inner.store.live_video_id(key)? else {
+            return Ok(None);
+        };
+        Ok(Some(self.proxy()?.video_url(Video { asset, album: None, original: false })))
     }
 
     /// Where the map loads its tiles from, up to `{z}/{x}/{y}.png`. The server draws those of an Elea account, dark, with

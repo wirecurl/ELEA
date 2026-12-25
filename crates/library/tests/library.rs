@@ -223,10 +223,10 @@ fn streams_videos_with_the_key_and_byte_ranges() {
     let key = library.timeline(&Scope::Library).expect("timeline")[0].key;
 
     assert_eq!(library.live_video_url(key).expect("not a live photo"), None);
-    let url = library.video_url(key).expect("url");
+    let url = library.video_url(key, false).expect("url");
     assert!(url.starts_with("http://127.0.0.1:"));
     assert!(!url.contains("the-key"));
-    assert_eq!(library.video_url(key).expect("same url"), url);
+    assert_ne!(library.video_url(key, false).expect("a url for another player"), url);
 
     let http = reqwest::Client::new();
     runtime.block_on(async {
@@ -237,9 +237,9 @@ fn streams_videos_with_the_key_and_byte_ranges() {
         assert!(response.headers().get("x-powered-by").is_none());
         assert_eq!(response.bytes().await.expect("body").as_ref(), b"2345");
 
-        let (base, _) = url.rsplit_once('/').expect("id in url");
+        let (base, video) = url.split_once("/videos/").expect("a video");
         let (origin, _) = base.rsplit_once('/').expect("token in url");
-        let guessed = http.get(format!("{origin}/0000/{ASSET}")).send().await.expect("response");
+        let guessed = http.get(format!("{origin}/0000/videos/{video}")).send().await.expect("response");
         assert_eq!(guessed.status(), 404);
         let posted = http.post(&url).send().await.expect("response");
         assert_eq!(posted.status(), 405);

@@ -249,8 +249,11 @@ public:
     static QString imageAddress(qint64 key, const QString &size, quint32 version);
     // The same for the picture of a face, or of a person on Immich; empty for none.
     Q_INVOKABLE QString faceSource(const QString &id) const;
-    // Where a media player streams the video of an asset from; empty when it cannot.
-    Q_INVOKABLE QUrl videoUrl(qint64 key) const;
+    // Where a media player streams the video of an asset from, an address for this player alone; empty when it cannot.
+    // It gives the light version if there is one, or the original.
+    Q_INVOKABLE QUrl videoUrl(qint64 key, bool original = false) const;
+    // Emits originalFound() if a player got the light version of an original it can play as well from this address.
+    Q_INVOKABLE void lookForOriginal(const QUrl &video);
     // Empty unless the asset is a Live Photo.
     Q_INVOKABLE QUrl liveVideoUrl(qint64 key) const;
     // Where the map loads its tiles for such a screen from, up to "{z}/{x}/{y}.png"; empty when there is none.
@@ -353,6 +356,8 @@ signals:
     void presetsChanged();
     // How asking the server for what is in an album went: None, or why that failed.
     void albumRead(const QString &id, PhotoLibrary::Problem problem);
+    // What plays from this address is the light version of an original that can be played instead.
+    void originalFound(const QUrl &video);
 
 private:
     class Events;

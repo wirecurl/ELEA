@@ -11,7 +11,7 @@ use elea_protocol::{
     PeopleSuggestions, Place, PlaceSummary, PresetCreate, SearchQuery, SearchResults, SharedLibraryInvitation,
     SharedLibraryInvitationCreate, SharedLibraryLeave, SharedLibraryName, TimelineScope,
 };
-use reqwest::header::{AUTHORIZATION, CONTENT_TYPE, RANGE};
+use reqwest::header::{AUTHORIZATION, CONTENT_TYPE, IF_MATCH, RANGE};
 use reqwest::{Method, RequestBuilder, Response, StatusCode, Url, redirect};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -88,6 +88,20 @@ pub(crate) mod code {
     pub const SEARCH_DISABLED: &str = "search_disabled";
     pub const SEARCH_NOT_READY: &str = "search_not_ready";
     pub const SEARCH_UNAVAILABLE: &str = "search_unavailable";
+}
+
+/// Set on an original that is not light, when the player asks for the best it decodes.
+pub(crate) const HAS_LIGHT_VERSION: &str = "elea-has-light-version";
+
+/// What a player asks for of a video.
+#[derive(Debug, Default, Clone, Copy)]
+pub(crate) struct VideoRequest<'a> {
+    /// Only one that starts at once will do.
+    pub light: bool,
+    /// Its `Range` header.
+    pub range: Option<&'a str>,
+    /// The `ETag` of the file it plays already; another one is refused.
+    pub etag: Option<&'a str>,
 }
 
 /// Everything that can go wrong when talking to an Elea server.
@@ -510,16 +524,27 @@ impl Client {
     }
 
     /// The video an asset plays, in a form the player decodes: `codecs` lists them as the API names them. Answers
-    /// `202 Accepted` while the server makes a transcode; `range` is the player's `Range` header. `album` is the one
-    /// the user sees the asset through if it is in none of their libraries.
-    pub async fn video(&self, id: Uuid, album: Option<Uuid>, codecs: &str, range: Option<&str>) -> Result<Response> {
+    /// `202 Accepted` while the server makes its light version. `album` is the one the user sees the asset through if
+    /// it is in none of their libraries.
+    pub async fn video(
+        &self,
+        id: Uuid,
+        album: Option<Uuid>,
+        codecs: &str,
+        VideoRequest { light, range, etag }: VideoRequest<'_>,
+    ) -> Result<Response> {
         let path = match album {
             Some(album) => format!("albums/{album}/assets/{id}/video"),
             None => format!("assets/{id}/video"),
         };
         let mut request = self.request(Method::GET, &path).query(&[("codecs", codecs)]);
-        if let Some(range) = range {
-            request = request.header(RANGE, range);
+        if light {
+            request = request.query(&[("quality", "light")]);
+        }
+        for (name, value) in [(RANGE, range), (IF_MATCH, etag)] {
+            if let Some(value) = value {
+                request = request.header(name, value);
+            }
         }
         self.send(request).await
     }

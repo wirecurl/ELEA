@@ -4,6 +4,7 @@
 #include "bridge/events.h"
 #include "contentsearch.h"
 #include "countries.h"
+#include "librarycall.h"
 #include "memorydays.h"
 
 #include <QCollator>
@@ -391,14 +392,26 @@ QString PhotoLibrary::faceSource(const QString &id) const
     return u"image://asset/face/%1/%2"_s.arg(id, QString::number(version));
 }
 
-QUrl PhotoLibrary::videoUrl(qint64 key) const
+QUrl PhotoLibrary::videoUrl(qint64 key, bool original) const
 {
     try {
-        return QUrl(toQString(m_bridge->video_url(key)));
+        return QUrl(toQString(m_bridge->video_url(key, original)));
     } catch (const rust::Error &error) {
         qWarning("No video for asset %lld: %s", key, error.what());
         return {};
     }
+}
+
+void PhotoLibrary::lookForOriginal(const QUrl &video)
+{
+    askLibrary(
+        this, this, [address = video.toString().toUtf8()](const elea::bridge::Library &library) {
+            return library.stands_in_for_original(toRust(address));
+        },
+        [video](PhotoLibrary *library, bool found) {
+            if (found)
+                emit library->originalFound(video);
+        });
 }
 
 QUrl PhotoLibrary::liveVideoUrl(qint64 key) const

@@ -575,7 +575,7 @@ fn plays_videos_through_the_local_proxy() {
     let key = key_of(&library, &Scope::Library, video);
     assert_ne!(library.timeline(&Scope::Videos).expect("videos")[0].flags & flags::VIDEO, 0);
     let fetch = |range: Option<&str>| {
-        let url = library.video_url(key).expect("a video url");
+        let url = library.video_url(key, false).expect("a video url");
         server.runtime.block_on(async {
             let request = reqwest::Client::new().get(url);
             let request = match range {
@@ -601,6 +601,162 @@ fn plays_videos_through_the_local_proxy() {
     let (status, _, body) = fetch(None);
     assert_eq!(status, 200);
     assert_eq!(&body[4..8], b"ftyp");
+}
+
+/// What a server answers for the light version and for the best the player decodes: a status and the `ETag`.
+#[derive(Clone, Copy)]
+struct Files {
+    light: (u16, &'static str),
+    best: (u16, &'static str),
+}
+
+/// A library whose server has the video of [`ASSET`] as `files` tells, with a log of what it is asked for.
+struct Screening {
+    runtime: tokio::runtime::Runtime,
+    files: Arc<Mutex<Files>>,
+    asked: Arc<Mutex<Vec<String>>>,
+    library: Library,
+    key: i64,
+    _server: MockServer,
+    _directory: tempfile::TempDir,
+}
+
+impl Screening {
+    fn new(files: Files) -> Self {
+        let runtime = tokio::runtime::Runtime::new().expect("runtime");
+        let (files, asked) = (Arc::new(Mutex::new(files)), Arc::new(Mutex::new(Vec::new())));
+        let answer = {
+            let (files, asked) = (Arc::clone(&files), Arc::clone(&asked));
+            move |request: &wiremock::Request| {
+                let wants_light = request.url.query().is_some_and(|query| query.contains("quality=light"));
+                let wanted = request.headers.get("if-match").and_then(|value| value.to_str().ok());
+                let which = if wants_light { "light" } else { "best" };
+                asked.lock().expect("lock").push(format!("{which} {}", wanted.unwrap_or("any")));
+                let Files { light, best } = *files.lock().expect("lock");
+                let (status, etag) = if wants_light { light } else { best };
+                if wanted.is_some_and(|wanted| wanted != etag) {
+                    return ResponseTemplate::new(412);
+                }
+                let response = ResponseTemplate::new(status).insert_header("etag", etag);
+                if wants_light { response } else { response.insert_header("elea-has-light-version", "?1") }
+            }
+        };
+        let server = runtime.block_on(async {
+            let server = one_user().await;
+            Mock::given(path(format!("/api/assets/{ASSET}/video"))).respond_with(answer).mount(&server).await;
+            server
+        });
+        let directory = tempfile::tempdir().expect("temp dir");
+        let (library, events) = open(&paths(&directory), &MemorySecrets::default());
+        library.sign_in_elea(&server.uri(), "anna", PASSWORD, DEVICE).expect("sign in");
+        wait_for(&events, |event| *event == Event::RefreshFinished);
+        let key = library.timeline(&Scope::Library).expect("timeline")[0].key;
+        Self { runtime, files, asked, library, key, _server: server, _directory: directory }
+    }
+
+    fn url(&self, original: bool) -> String {
+        self.library.video_url(self.key, original).expect("a video url")
+    }
+
+    fn change(&self, files: Files) {
+        *self.files.lock().expect("lock") = files;
+    }
+
+    /// The status a player gets, and what the server was asked for on the way.
+    fn get(&self, url: &str) -> (u16, Vec<String>) {
+        let response = self.runtime.block_on(reqwest::get(url)).expect("the proxy answers");
+        (response.status().as_u16(), std::mem::take(&mut *self.asked.lock().expect("lock")))
+    }
+}
+
+fn asked(requests: &[&str]) -> Vec<String> {
+    requests.iter().map(|&request| request.to_owned()).collect()
+}
+
+#[test]
+fn a_player_gets_the_light_version_to_the_end() {
+    let screening = Screening::new(Files { light: (200, "\"light\""), best: (200, "\"original\"") });
+    let url = screening.url(false);
+    assert_eq!(screening.get(&url), (200, asked(&["light any"])));
+    assert_eq!(screening.get(&url), (200, asked(&["light \"light\""])));
+
+    // Made again meanwhile, it may have other bytes.
+    screening.change(Files { light: (200, "\"newer\""), best: (200, "\"original\"") });
+    assert_eq!(screening.get(&url), (412, asked(&["light \"light\""])));
+    screening.change(Files { light: (202, "\"light\""), best: (200, "\"original\"") });
+    assert_eq!(screening.get(&url).0, 410);
+    let fresh = screening.url(false);
+    assert_ne!(url, fresh);
+    screening.change(Files { light: (200, "\"newer\""), best: (200, "\"original\"") });
+    assert_eq!(screening.get(&fresh), (200, asked(&["light any"])));
+}
+
+#[test]
+fn a_player_stays_with_the_original_when_the_light_version_comes_later() {
+    let making = Files { light: (202, ""), best: (200, "\"original\"") };
+    let ready = Files { light: (200, "\"light\""), ..making };
+    // Being made, impossible to make, and from a server that knows of none.
+    for status in [202, 404, 400] {
+        let screening = Screening::new(Files { light: (status, ""), ..making });
+        let url = screening.url(false);
+        assert_eq!(screening.get(&url), (200, asked(&["light any", "best any"])), "{status}");
+        screening.change(ready);
+        assert_eq!(screening.get(&url), (200, asked(&["best \"original\""])), "{status}");
+        assert_eq!(screening.get(&screening.url(false)), (200, asked(&["light any"])), "{status}");
+    }
+}
+
+#[test]
+fn a_player_waits_for_the_light_version_when_it_decodes_nothing_else() {
+    let screening = Screening::new(Files { light: (202, ""), best: (202, "") });
+    let url = screening.url(false);
+    let files = Arc::clone(&screening.files);
+    let made = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(500));
+        *files.lock().expect("lock") = Files { light: (200, "\"light\""), best: (200, "\"light\"") };
+    });
+    assert_eq!(screening.get(&url), (200, asked(&["light any", "best any", "light any"])));
+    made.join().expect("made");
+
+    let none = Files { light: (404, ""), best: (404, "") };
+    screening.change(none);
+    assert_eq!(screening.get(&screening.url(false)), (404, asked(&["light any", "best any"])));
+}
+
+#[test]
+fn only_a_light_version_has_an_original_to_choose() {
+    let screening = Screening::new(Files { light: (200, "\"light\""), best: (200, "\"original\"") });
+    let library = &screening.library;
+    let (light, original) = (screening.url(false), screening.url(true));
+    assert!(!library.stands_in_for_original(&light).expect("nothing played"));
+    assert_eq!(screening.get(&light).0, 200);
+    assert_eq!(screening.get(&original), (200, asked(&["best any"])));
+    assert!(library.stands_in_for_original(&light).expect("an answer"));
+    assert!(!library.stands_in_for_original(&original).expect("an answer"));
+    assert!(!library.stands_in_for_original("").expect("an answer"));
+    screening.change(Files { light: (200, "\"light\""), best: (404, "") });
+    assert!(library.stands_in_for_original(&light).is_err());
+
+    // Not every build of FFmpeg decodes H.264.
+    library.set_video_codecs("vp9,opus");
+    screening.change(Files { light: (200, "\"light\""), best: (200, "\"original\"") });
+    screening.asked.lock().expect("lock").clear();
+    assert_eq!(screening.get(&screening.url(false)), (200, asked(&["best any"])));
+}
+
+#[test]
+fn the_proxy_gives_nothing_without_its_token() {
+    let screening = Screening::new(Files { light: (200, "\"light\""), best: (200, "\"original\"") });
+    let url = screening.url(false);
+    let (address, number) = url.rsplit_once('/').expect("a number");
+    for wrong in [
+        url.replacen("/videos/", "0/videos/", 1),
+        format!("{address}/{}", number.parse::<u32>().expect("a number") + 1),
+        format!("{address}/x"),
+        format!("{url}/x"),
+    ] {
+        assert_eq!(screening.get(&wrong), (404, Vec::new()), "{wrong}");
+    }
 }
 
 #[test]
