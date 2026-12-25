@@ -975,6 +975,14 @@ photo was looked at for a moment and keeps it in memory while the viewer is open
 with the recognition off there is no button and nothing is said. In the results of a search the row stands at the foot
 of the tile, and what is around the words found makes room for them.
 
+So does the desktop app. The button is among those of the viewer, W does the same, and next to it "Copy all text" shows
+while the text does. With the mouse it is as in any text: a drag selects from letter to letter, a double click the word,
+a triple click the row, and Shift extends the selection; Ctrl+A and Ctrl+C are for the text while it shows, and Esc ends
+a selection before it closes the viewer. A click opens a link, and a right click has what else can be done with it.
+Beside the letters the photo moves and zooms as before. What the desktop draws itself, an edit still on its way to the
+server or the original, has its text where it belongs. In the results of a search the row stands at the foot of tiles
+wide enough for a word.
+
 ### People on Android
 
 The app keeps the people and faces the sync carries, so who is in a photo and which photos show somebody are there
@@ -1869,7 +1877,7 @@ crates stay GPL-3.0 like the clients, so linking them does not put the clients u
 4. **Search and faces:** smart search with SigLIP 2 through ONNX Runtime, and places from an offline geocoding
    dataset, are done, as are memories in the web app, on Android and on the desktop. So are faces on the server and
    people in the web app, on Android and on the desktop, off unless an admin turns them on, and names on the photo in
-   the web app, on Android and on the desktop. Text in photos is read on the server and shown in the web app and on
-   Android; the desktop follows. So do faces in videos.
+   the web app, on Android and on the desktop. Text in photos is read on the server and shown in the web app, on
+   Android and on the desktop. Faces in videos follow.
 5. **Editing:** crop, light, colour, looks, presets and the history are done on the server, in the web app, on the
    desktop and on Android (see Editing).
