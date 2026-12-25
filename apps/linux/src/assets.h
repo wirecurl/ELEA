@@ -70,7 +70,7 @@ public:
     // A blurred stand-in, decoded on demand; null when the asset has none.
     QImage placeholder(int index) const;
     // Null without a library.
-    ThumbnailLoader *loader() const;
+    virtual ThumbnailLoader *loader() const;
 
     Q_INVOKABLE int indexOfKey(qint64 key) const;
     Q_INVOKABLE bool isVideo(int index) const;

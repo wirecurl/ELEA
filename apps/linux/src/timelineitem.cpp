@@ -1714,6 +1714,8 @@ QSGNode *TimelineItem::updatePaintNode(QSGNode *oldNode, UpdatePaintNodeData *)
         node->uploadKeys.erase(node->uploads.front().first);
         node->uploads.pop_front();
     }
+    // Until no tile shows them any more: the renderer compares the material of a tile that changes with that of others.
+    std::vector<std::unique_ptr<QSGTexture>> replaced;
     QElapsedTimer budget;
     budget.start();
     const auto withinBudget = [&] { return budget.nsecsElapsed() < kTextureBudgetNs; };
@@ -1737,7 +1739,7 @@ QSGNode *TimelineItem::updatePaintNode(QSGNode *oldNode, UpdatePaintNodeData *)
             delete texture;
         } else {
             // Tiles still showing the old texture are all given theirs again below, before anything is drawn.
-            delete it->second.texture;
+            replaced.emplace_back(it->second.texture);
             it->second = thumb;
         }
     }
@@ -1832,7 +1834,7 @@ QSGNode *TimelineItem::updatePaintNode(QSGNode *oldNode, UpdatePaintNodeData *)
             auto it = node->placeholders.find(asset);
             // The placeholder comes from the thumbhash, which changes with the rendition.
             if (it != node->placeholders.end() && it->second.shows.version != version) {
-                delete it->second.texture;
+                replaced.emplace_back(it->second.texture);
                 node->placeholders.erase(it);
                 it = node->placeholders.end();
             }
@@ -1864,6 +1866,7 @@ QSGNode *TimelineItem::updatePaintNode(QSGNode *oldNode, UpdatePaintNodeData *)
         tile->setSourceRect(cropFor(texture->textureSize(), rect));
     }
     node->trim(used);
+    replaced.clear();
     node->setSwatches(swatches);
     node->setWashes(washes, m_checkColor);
     node->setShades(m_dayShades);
