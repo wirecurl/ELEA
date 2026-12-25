@@ -553,24 +553,24 @@ LibraryPage {
         }
     }
 
-    MouseArea {
-        anchors.fill: parent
+    // On the page itself: whatever has a hover handler on the photo keeps the movement from what lies below it.
+    HoverHandler {
+        id: movement
+        readonly property point spot: movement.point.scenePosition
         enabled: viewer.active
-        hoverEnabled: true
-        acceptedButtons: Qt.NoButton
-        onPositionChanged: {
+        onSpotChanged: {
             root.chromeVisible = true
             idle.restart()
         }
-        Timer {
-            id: idle
-            interval: 2200
-            onTriggered: {
-                if (faceLayer.overTag)
-                    idle.restart()
-                else
-                    root.chromeVisible = false
-            }
+    }
+    Timer {
+        id: idle
+        interval: 2200
+        onTriggered: {
+            if (faceLayer.overTag)
+                idle.restart()
+            else
+                root.chromeVisible = false
         }
     }
 
