@@ -1,6 +1,6 @@
 import { NumberField as NumberFieldPrimitive } from '@base-ui/react/number-field'
 import { cn } from 'cn'
-import { useId } from 'react'
+import { type ReactNode, useId } from 'react'
 
 import { NumberInput } from '@/components/number-input'
 import { Input } from '@/components/ui/input'
@@ -14,6 +14,7 @@ import { getLocale } from '@/paraglide/runtime'
  */
 export function AmountSlider({
   label,
+  labelEnd,
   value,
   neutral = 0,
   min = -100,
@@ -27,6 +28,8 @@ export function AmountSlider({
   className,
 }: {
   label: string
+  /** A small button behind the name. */
+  labelEnd?: ReactNode
   value: number
   neutral?: number
   min?: number
@@ -48,11 +51,14 @@ export function AmountSlider({
   const digits = step < 1 ? 2 : 0
   return (
     <div
-      className={cn('grid grid-cols-[6.25rem_minmax(0,1fr)_3.75rem] items-center gap-2.5', className)}
+      className={cn('grid grid-cols-[7rem_minmax(0,1fr)_3.75rem] items-center gap-2.5', className)}
       onDoubleClick={reset}
     >
-      <span id={id} title={m.edit_neutral({ name: label })} className="truncate text-sm select-none">
-        {label}
+      <span className="flex min-w-0 items-center gap-1">
+        <span id={id} title={m.edit_neutral({ name: label })} className="truncate text-sm select-none">
+          {label}
+        </span>
+        {labelEnd}
       </span>
       <Slider
         aria-labelledby={id}

@@ -1,4 +1,4 @@
-import type { Amount, CurveName } from '@/lib/adjustments'
+import type { Amount, CurveName, VignettePart } from '@/lib/adjustments'
 import type { RangeName, ToneName } from '@/lib/color/color'
 import { m } from '@/paraglide/messages'
 
@@ -17,6 +17,13 @@ export const AMOUNT_NAMES: Record<Amount, () => string> = {
   texture: m.edit_texture,
   clarity: m.edit_clarity,
   dehaze: m.edit_dehaze,
+}
+
+export const VIGNETTE_NAMES: Record<VignettePart, () => string> = {
+  amount: m.edit_vignette,
+  midpoint: m.edit_vignette_midpoint,
+  feather: m.edit_vignette_feather,
+  roundness: m.edit_vignette_roundness,
 }
 
 export const CURVE_NAMES: Record<CurveName, () => string> = {

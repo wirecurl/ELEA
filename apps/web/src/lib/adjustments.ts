@@ -10,10 +10,11 @@ import { CURVE_END } from '@/lib/color/curve'
 /** The sliders that are a number of their own: exposure in stops, even light from 0 to 100, the others from -100. */
 export const LIGHT = ['exposure', 'contrast', 'highlights', 'shadows', 'whites', 'blacks', 'evenLight'] as const
 export const COLOUR = ['temperature', 'tint', 'vibrance', 'saturation'] as const
-const DETAIL = ['texture', 'clarity', 'dehaze'] as const
+export const DETAIL = ['texture', 'clarity', 'dehaze'] as const
 export const AMOUNTS = [...LIGHT, ...COLOUR, ...DETAIL] as const
 export type Amount = (typeof AMOUNTS)[number]
-const VIGNETTE_PARTS = ['amount', 'midpoint', 'feather', 'roundness'] as const
+export const VIGNETTE_PARTS = ['amount', 'midpoint', 'feather', 'roundness'] as const
+export type VignettePart = (typeof VIGNETTE_PARTS)[number]
 /** What each part of a vignette is when it is left out. */
 export const VIGNETTE: Required<Vignette> = { amount: 0, midpoint: 50, feather: 50, roundness: 0 }
 export const MAX_EXPOSURE = 5
@@ -284,6 +285,9 @@ export const withLook = (settings: Adjustments, look: Look | undefined): Adjustm
 
 export const withAmount = (settings: Adjustments, name: Amount, value: number): Adjustments =>
   tidy({ ...settings, [name]: value })
+
+export const withVignette = (settings: Adjustments, change: Vignette): Adjustments =>
+  tidy({ ...settings, vignette: { ...settings.vignette, ...change } })
 
 export const withCurve = (settings: Adjustments, name: CurveName, points: CurvePoint[]): Adjustments =>
   tidy({ ...settings, curves: { ...settings.curves, [name]: points } })

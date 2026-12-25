@@ -6,6 +6,7 @@ import {
   PaletteIcon,
   Redo2Icon,
   SquareSplitHorizontalIcon,
+  SparklesIcon,
   SunIcon,
   SwatchBookIcon,
   Undo2Icon,
@@ -32,7 +33,7 @@ import { useMediaQuery } from '@/hooks/use-media-query'
 import { isNeutral } from '@/lib/adjustments'
 import { assetQuery } from '@/lib/api/endpoints'
 import type { Adjustments, EditStyle } from '@/lib/api/schema.gen'
-import { smallPicture } from '@/lib/color/painter'
+import { findDetail, smallPicture } from '@/lib/color/painter'
 import { useCopiedColour } from '@/lib/copied-colour'
 import { ownOf, resultOf, withOwnChange } from '@/lib/edit-style'
 import {
@@ -68,6 +69,7 @@ import { m } from '@/paraglide/messages'
 
 import { ColourControls } from './colour-controls'
 import { CropControls } from './crop-controls'
+import { DetailControls } from './detail-controls'
 import { EditHistory } from './edit-history'
 import { EditorCanvas } from './editor-canvas'
 import { EDITOR_KEYS, editorShortcuts } from './editor-shortcuts'
@@ -88,10 +90,11 @@ const PARTS = [
   { value: 'looks', label: m.edit_looks, icon: SwatchBookIcon },
   { value: 'light', label: m.edit_light, icon: SunIcon },
   { value: 'colour', label: m.edit_colour, icon: PaletteIcon },
+  { value: 'detail', label: m.edit_detail, icon: SparklesIcon },
 ] as const
 type Part = (typeof PARTS)[number]['value']
 
-/** Crops a photo and changes its light and colour on the whole screen. The file stays as it is. */
+/** Crops a photo and changes its light, colour and detail on the whole screen. The file stays as it is. */
 export function PhotoEditor({
   assetId,
   open,
@@ -399,7 +402,11 @@ function Editor({
           </div>
           <Tabs
             value={part}
-            onValueChange={(next) => setPart(PARTS.find(({ value }) => value === next)?.value ?? 'crop')}
+            onValueChange={(next) => {
+              setPart(PARTS.find(({ value }) => value === next)?.value ?? 'crop')
+              // It takes a moment, which the first slider would have to wait for.
+              if (next === 'detail' && image) void findDetail(image)
+            }}
             className="min-h-0 shrink-0 gap-0 border-t max-lg:max-h-[50svh] lg:w-88 lg:border-t-0 lg:border-l"
           >
             {/* Below the parts on phones: above them it would move with their height. */}
@@ -425,6 +432,10 @@ function Editor({
             <TabsContent value="colour" className={PANEL}>
               {counted}
               <ColourControls adjustments={adjustments} disabled={disabled} onAdjust={adjust} onSettle={settle} />
+            </TabsContent>
+            <TabsContent value="detail" className={PANEL}>
+              {counted}
+              <DetailControls adjustments={adjustments} disabled={disabled} onAdjust={adjust} onSettle={settle} />
             </TabsContent>
             <TabsContent value="looks" className={PANEL}>
               <LookControls

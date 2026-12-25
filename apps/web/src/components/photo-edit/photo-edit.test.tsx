@@ -248,6 +248,36 @@ describe('the photo editor', () => {
     expect(command.edit).toEqual({ ...UNEDITED, adjustments: { exposure: 0.35, ...blue } })
   })
 
+  it('changes detail and the vignette, whose shape waits for it behind a button', async () => {
+    const calls = api()
+    const { user } = renderApp('/photos/a')
+    const editor = await openEditor(user)
+    const { findByRole, getByRole, queryByRole } = within(editor)
+    await user.click(getByRole('tab', { name: m.edit_detail() }))
+    ;(await findByRole('slider', { name: m.edit_texture() })).focus()
+    await user.keyboard('{Shift>}{ArrowRight}{/Shift}')
+    expect(queryByRole('slider', { name: m.edit_vignette_feather() })).toBeNull()
+    await user.click(getByRole('button', { name: m.edit_vignette_shape() }))
+    const feather = await findByRole('textbox', { name: m.edit_vignette_feather() })
+    expect(feather.hasAttribute('disabled')).toBe(true)
+    const vignette = getByRole('textbox', { name: m.edit_vignette() })
+    await user.clear(vignette)
+    await user.type(vignette, '-40{Enter}')
+    await user.clear(feather)
+    await user.type(feather, '80{Enter}')
+    expect(getByRole('slider', { name: m.edit_vignette_feather() }).getAttribute('aria-valuenow')).toBe('80')
+    await save(user, editor)
+
+    await waitFor(() => expect(commandsIn(calls)).toHaveLength(1))
+    const [command] = commandsIn(calls)
+    if (command?.type !== 'setPhotoEdit') throw new Error('not an edit')
+    expect(command.steps?.map(({ edit }) => edit.adjustments)).toEqual([
+      { texture: 10 },
+      { texture: 10, vignette: { amount: -40 } },
+      { texture: 10, vignette: { amount: -40, feather: 80 } },
+    ])
+  })
+
   it('goes back and forth between the steps', async () => {
     const calls = api()
     const { user } = renderApp('/photos/a')
