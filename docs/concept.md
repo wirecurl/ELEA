@@ -490,10 +490,10 @@ be changed by hand, with built-in looks and with presets, those of Lightroom inc
 
 - **Settings:** exposure, contrast, highlights, shadows, whites, blacks, even light, temperature, tint, vibrance,
   saturation, a curve for all channels and one for each, hue, saturation and luminance of eight colour ranges, grading
-  of shadows, midtones, highlights and everything, a look with a strength, texture, clarity, dehazing, and a vignette
-  with its midpoint, feather and roundness. What is neutral is left out, so an edit made before these existed means
-  what it did.
-- **One definition:** all but even light and the last four say what happens to a pixel by its colour alone.
+  of shadows, midtones, highlights and everything, a look with a strength, texture, clarity, dehazing, a vignette with
+  its midpoint, feather and roundness, and grain with its size and roughness. What is neutral is left out, so an edit
+  made before these existed means what it did.
+- **One definition:** all but even light and the last five say what happens to a pixel by its colour alone.
   `crates/color` defines that function and samples it into one table, 65 steps a side with a curve in front that puts
   the steps where the function bends. The server, and every client on its graphics card, only look pixels up in such a
   table, so they need no colour mathematics while they draw, and a look costs no more than a slider.
@@ -516,11 +516,18 @@ be changed by hand, with built-in looks and with presets, those of Lightroom inc
 - **Skin** gets half of what texture and clarity add and all of what they take. It is told by its hue, not by how light
   it is, and where the shade leaves no hue by the skin around it. Tests ask for the same in all ten tones of the Monk
   scale, in warm and in cool light too.
-- **The vignette** comes last of all, on what the crop leaves, however the photo is turned. `detail-cases.json` holds
+- **The vignette** comes after that, on what the crop leaves, however the photo is turned. `detail-cases.json` holds
   what becomes of a picture by these four. No correction chooses them, and a preset brings them only if it has them.
+- **Grain** comes last of all and lies on what the crop leaves, too. Its size is a part of that picture, so every copy
+  of it has the same grain and a thumbnail shows less, as if the photo had been made smaller. It is a fixed pattern of
+  random numbers under smooth bumps, one in each of 900 to 3600 cells along the longer side: the same whenever it is
+  drawn, without an edge, a tile or a direction. All channels move alike, so it has no colour. It is strongest in the
+  middle tones and gone in black and white. Roughness mixes in clumps 2.6 times as large. `grain-cases.json` holds
+  examples. With much of it a JPEG takes up to three times the space.
 - **A server says** in `GET /api/server` which settings it draws (`editing`), for the apps, which may be newer
-  than it. They hide what it does not draw, but keep it in a photo that has it. Until its picture is there they draw the
-  four themselves, a bright vignette over colours beyond sRGB a little differently: they only have the preview.
+  than it. They hide what it does not draw, but keep it in a photo that has it. The apps do not draw grain yet and show
+  it in the server's picture only. Until that is there they draw the four before it themselves, a bright vignette over
+  colours beyond sRGB a little differently: they only have the preview.
 - **How exact the table is:** 99 % of all colours are less than 0.2 hundredths of the Oklab scale from the function
   itself. Only strong brightening of dark photos reaches 1.1, up to one of 255 steps in greys. Gradients as in skies
   show no steps that the photo does not have.
@@ -583,11 +590,11 @@ lights or colour skin. So a style, which is either of them, is fitted to each ph
   used as a path; the number of its files and what they unpack to are limited. A number out of its range refuses the
   preset.
 - **From Lightroom** come the basic sliders of the process of 2012 and later, the point curves, the colour ranges, the
-  mix of black and white, split toning, colour grading, relative white balance, texture, clarity, dehaze and the
-  vignette of the cropped photo. The parametric curve is approximated by points. Not taken are Adobe's profiles and the
-  tables in them, masks, sharpening, noise reduction, grain, lens corrections, calibration, white balance in kelvin,
-  which needs the raw file, and the sliders before 2012. Each preset lists what it had of those, in the result of the
-  import and later. A file with nothing usable is refused with the reason.
+  mix of black and white, split toning, colour grading, relative white balance, texture, clarity, dehaze, and the
+  vignette and the grain of the cropped photo. The parametric curve is approximated by points. Not taken are Adobe's
+  profiles and the tables in them, masks, sharpening, noise reduction, lens corrections, calibration, white balance in
+  kelvin, which needs the raw file, and the sliders before 2012. Each preset lists what it had of those, in the result
+  of the import and later. A file with nothing usable is refused with the reason.
 - **Importing a file again** adds nothing the user has already. A preset from before Elea drew a setting takes it over
   then, if that is all it lacks.
 - **How close it comes:** the sliders do the same kind of thing with a similar reach, following what Adobe documents
