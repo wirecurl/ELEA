@@ -13,14 +13,14 @@ use std::ops::Range;
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use elea_color::{
-    Corners, Cube, DetailMap, DetailSurvey, LightMap, Lut, Maps, Needs, Space, Survey, built_in_look_keys,
+    Corners, Cube, DetailMap, DetailSurvey, GrainPattern, LightMap, Lut, Maps, Needs, Space, Survey, built_in_look_keys,
 };
 use elea_editing::{FittingProblem, draw};
 use elea_protocol::Adjustments;
 use half::f16;
 use jni::Env;
 use jni::objects::{JByteArray, JFloatArray, JString};
-use jni::sys::{jboolean, jint, jlong};
+use jni::sys::{jboolean, jdouble, jint, jlong};
 
 use export::exported;
 use held::Held;
@@ -70,6 +70,12 @@ struct Vignette {
     full: (u32, u32),
 }
 
+/// The grain of a picture of this size.
+struct Grain {
+    pattern: GrainPattern,
+    full: (u32, u32),
+}
+
 /// That of an imported look, under its SHA-256.
 struct Table {
     name: String,
@@ -81,6 +87,7 @@ static DETAILS: Held<Detail> = Held::new();
 static TABLES: Held<Table> = Held::new();
 static DEVELOPMENTS: Held<Development> = Held::new();
 static VIGNETTES: Held<Vignette> = Held::new();
+static GRAINS: Held<Grain> = Held::new();
 
 impl<S, M> Seen<S, M> {
     fn new(survey: S, finish: fn(S) -> M) -> Self {
@@ -403,6 +410,46 @@ exported! { "elea.engine.Native"
 
     fn close_vignette<'local>(_env, vignette: jlong) -> () {
         VIGNETTES.close(vignette);
+        Ok(())
+    }
+
+    /// The grain in these for what the crop leaves of a photo, in this size; 0 without any. Its amount does not matter.
+    fn grain<'local>(env, adjustments: JString<'local>, width: jint, height: jint) -> jlong {
+        let Rows { full, .. } = Rows::new(0..height, width, height)?;
+        let adjustments: Adjustments = serde_json::from_str(&adjustments.try_to_string(env)?).unwrap_or_default();
+        let pattern = GrainPattern::new(&adjustments.grain, full);
+        Ok(pattern.map_or(0, |pattern| GRAINS.keep(Grain { pattern, full })))
+    }
+
+    /// Lays so much of it over rows of the picture in place.
+    fn draw_grain<'local>(
+        env,
+        grain: jlong,
+        amount: jdouble,
+        pixels: JByteArray<'local>,
+        row: jint,
+        rows: jint,
+        width: jint,
+        height: jint,
+    ) -> () {
+        let rows = Rows::new(row..row.saturating_add(rows), width, height)?;
+        let grain = GRAINS.get(grain)?;
+        if rows.full != grain.full {
+            return Err(Error::Rows);
+        }
+        let mut bytes = rows.read(env, &pixels)?;
+        grain.pattern.apply_8(amount, &mut bytes, 4, rows.first * rows.full.0 as usize);
+        pixels.set_region(env, 0, bytemuck::cast_slice(&bytes))?;
+        Ok(())
+    }
+
+    /// The pattern as RGBA with 8 bits each.
+    fn grain_texels<'local>(env, grain: jlong) -> JByteArray<'local> {
+        Ok(env.byte_array_from_slice(GRAINS.get(grain)?.pattern.texels())?)
+    }
+
+    fn close_grain<'local>(_env, grain: jlong) -> () {
+        GRAINS.close(grain);
         Ok(())
     }
 }

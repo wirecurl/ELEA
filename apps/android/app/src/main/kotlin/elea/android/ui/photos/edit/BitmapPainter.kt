@@ -68,7 +68,7 @@ internal class BitmapPainter(
                 (if (light == null) decoded else lit(decoded, light))?.let { photo ->
                     val jpeg = ByteArrayOutputStream()
                     val picture = paint(photo, edit, side)
-                    if (light != null) picture.addVignette(light.adjustments)
+                    if (light != null) picture.finish(light.adjustments)
                     picture.compress(Bitmap.CompressFormat.JPEG, QUALITY, jpeg)
                     jpeg.toByteArray()
                 }
@@ -96,7 +96,7 @@ internal class BitmapPainter(
 
     /**
      * The whole photo, which what depends on a place goes by, in the light and colour of an edit; null when they cannot
-     * be drawn. A vignette comes later.
+     * be drawn. A vignette and grain come later.
      */
     private fun lit(
         decoded: Bitmap,

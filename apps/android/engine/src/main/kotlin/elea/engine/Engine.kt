@@ -107,6 +107,45 @@ public class Vignette private constructor(
     }
 }
 
+/** The grain of a picture that the crop has left of a photo, which comes last. */
+public class Grain private constructor(
+    private val number: Long,
+    private val width: Int,
+    private val amount: Double,
+) : AutoCloseable {
+    /**
+     * Lays it over [rows] of the picture, [amount] percent strong: [pixels] in RGBA with 8 bits each, changed in place.
+     */
+    public fun draw(
+        pixels: ByteArray,
+        rows: Rows,
+        amount: Double = this.amount,
+    ): Unit = Native.drawGrain(number, amount, pixels, rows.first, rows.count, rows.width, rows.height)
+
+    /**
+     * How far all of it moves a middle grey at each pixel, for a graphics card: red and green are the high and the low
+     * byte of a number of 256th parts of a step of 255, and 32768 is not at all.
+     */
+    public fun texels(): Pixels {
+        val bytes = Native.grainTexels(number)
+        return Pixels(width, bytes.size / (width * Int.SIZE_BYTES), bytes)
+    }
+
+    override fun close(): Unit = Native.closeGrain(number)
+
+    public companion object {
+        /** The one in [adjustments], in the JSON of the server, for a picture of this size; null without any. */
+        public fun of(
+            adjustments: String,
+            width: Int,
+            height: Int,
+        ): Grain? =
+            Native.grain(adjustments, width, height).takeIf { it != 0L }?.let {
+                Grain(it, width, Colour.of("""{"adjustments":$adjustments}""")[Setting.GRAIN])
+            }
+    }
+}
+
 /** How many samples the table of a [Development] has along each side. More are closer to the settings and take longer. */
 public enum class Fineness(
     public val size: Int,
@@ -149,7 +188,7 @@ public class Development private constructor(
         public fun knows(adjustments: String): Boolean = Native.knows(adjustments)
 
         /**
-         * What [adjustments], in the JSON of the server, do to a photo in this [space], but for a [Vignette] and for what
+         * What [adjustments], in the JSON of the server, do to a photo in this [space], but for a [Vignette], [Grain] and what
          * a map is missing for. Null with a look or a form of them the app does not know, and without the [table] their
          * look needs. Takes a while.
          */
@@ -305,6 +344,30 @@ internal object Native {
     external fun closeVignette(vignette: Long)
 
     @JvmStatic
+    external fun grain(
+        adjustments: String,
+        width: Int,
+        height: Int,
+    ): Long
+
+    @JvmStatic
+    external fun drawGrain(
+        grain: Long,
+        amount: Double,
+        pixels: ByteArray,
+        row: Int,
+        rows: Int,
+        width: Int,
+        height: Int,
+    )
+
+    @JvmStatic
+    external fun grainTexels(grain: Long): ByteArray
+
+    @JvmStatic
+    external fun closeGrain(grain: Long)
+
+    @JvmStatic
     external fun colour(colour: String): String
 
     @JvmStatic
@@ -410,6 +473,9 @@ internal object Native {
 
     @JvmStatic
     external fun withoutLook(colour: String): String
+
+    @JvmStatic
+    external fun withoutFinish(colour: String): String
 
     @JvmStatic
     external fun withoutExposure(adjustments: String): String

@@ -1,5 +1,11 @@
 package elea.engine
 
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.int
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -8,6 +14,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
@@ -125,6 +132,59 @@ class EngineTest {
         vignette.close()
         assertThrows(RuntimeException::class.java) { vignette.veil() }
     }
+
+    @Test
+    fun `grain is drawn on a picture of its size as strong as asked, and its pattern says how far`() {
+        assertNull(Grain.of("""{"clarity": 5, "grain": {"size": 5}}""", 40, 30))
+        assertNull(Grain.of("much", 40, 30))
+        assertThrows(RuntimeException::class.java) { Grain.of("{}", 40, 0) }
+        val grain = checkNotNull(Grain.of("""{"grain": {"amount": 40, "size": 80}}""", 40, 30))
+        val (before, after) = pixelsOf(large) to drawn(grain::draw)
+        assertArrayEquals(after, drawn { pixels, rows -> grain.draw(pixels, rows, amount = 40.0) })
+        val texels = grain.texels()
+        assertEquals(40 to 30, texels.width to texels.height)
+
+        fun ByteArray.channel(at: Int) = this[at].toInt() and 0xff
+        for (index in 0 until 40 * 30) {
+            val number = texels.bytes.channel(index * 4) * 256 + texels.bytes.channel(index * 4 + 1) - 32768
+            val old = List(3) { before.channel(index * 4 + it) }
+            val light = (old[0] * 0.2126 + old[1] * 0.7152 + old[2] * 0.0722) / 255
+            for ((channel, value) in old.withIndex()) {
+                val room = minOf(value, 255 - value).toDouble()
+                val step = (number / 256.0 * 0.4 * 4 * light * (1 - light)).coerceIn(-room, room)
+                assertEquals(value + step, after.channel(index * 4 + channel).toDouble(), 0.51)
+            }
+            assertEquals(before[index * 4 + 3], after[index * 4 + 3])
+        }
+        assertThrows(RuntimeException::class.java) { grain.draw(pixelsOf(large), Rows(0, 20, 60, 20)) }
+        grain.close()
+        assertThrows(RuntimeException::class.java) { grain.texels() }
+    }
+
+    @Test
+    fun `grain is that of the server`() {
+        val cases = Json.parseToJsonElement(File("../../../crates/color/grain-cases.json").readText()).jsonArray
+        assertFalse(cases.isEmpty())
+        for (case in cases.map { it.jsonObject }) {
+            val (width, height) = listOf("width", "height").map { case.getValue(it).jsonPrimitive.int }
+            val colour = case.getValue("color").numbers().map(Int::toByte) + -1
+            val pixels = ByteArray(width * height * 4) { colour[it % 4] }
+            val grain = checkNotNull(Grain.of("""{"grain":${case["grain"]}}""", width, height))
+            grain.use { it.draw(pixels, Rows(0, height, width, height)) }
+            for ((place, expected) in case.getValue("pixels").jsonArray.map {
+                it.jsonArray.map { part -> part.numbers() }
+            }) {
+                val at = (place[1] * width + place[0]) * 4
+                val drawn = pixels.slice(at until at + 3).map { it.toInt() and 0xff }
+                // The pattern is rounded to 256th parts.
+                drawn.zip(expected) { one, other ->
+                    assertEquals("${case["grain"]} $place", other.toDouble(), one.toDouble(), 1.0)
+                }
+            }
+        }
+    }
+
+    private fun JsonElement.numbers() = jsonArray.map { it.jsonPrimitive.int }
 
     /** The first three halves of each texel, which are small whole numbers and fractions here. */
     private fun Texture.colours(): List<List<Float>> {

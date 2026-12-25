@@ -2,7 +2,7 @@
 //! left out when there is none. Kotlin keeps them, for that is what outlasts the end of the app.
 
 use elea_editing::{Channel, ColorPart, Colour, Section, Setting};
-use elea_protocol::{Adjustments, CurvePoint};
+use elea_protocol::{Adjustments, CurvePoint, Grain, Vignette};
 use jni::Env;
 use jni::objects::{JDoubleArray, JString};
 use jni::sys::{jboolean, jdouble, jint};
@@ -12,7 +12,7 @@ use crate::Error;
 use crate::export::exported;
 
 /// In the order of `elea.engine.Setting`. After them come the parts of the ranges and then those of the tones.
-pub(crate) const SETTINGS: [Setting; 20] = [
+pub(crate) const SETTINGS: [Setting; 23] = [
     Setting::Exposure,
     Setting::Contrast,
     Setting::Highlights,
@@ -31,6 +31,9 @@ pub(crate) const SETTINGS: [Setting; 20] = [
     Setting::VignetteMidpoint,
     Setting::VignetteFeather,
     Setting::VignetteRoundness,
+    Setting::Grain,
+    Setting::GrainSize,
+    Setting::GrainRoughness,
     Setting::Balance,
     Setting::Blending,
 ];
@@ -102,6 +105,13 @@ exported! { "elea.engine.Native"
         let adjustments = Adjustments { look: None, ..colour.adjustments };
         let without = Colour::of_json([json!(adjustments), Value::Null]);
         Ok(env.new_string(written(&without))?)
+    }
+
+    /// What of it changes a photo before it is cropped: all but the vignette and the grain.
+    fn without_finish<'local>(env, colour: JString<'local>) -> JString<'local> {
+        let adjustments = read(&text(env, &colour)?).adjustments;
+        let adjustments = Adjustments { vignette: Vignette::default(), grain: Grain::default(), ..adjustments };
+        Ok(env.new_string(written(&Colour::of_json([json!(adjustments), Value::Null])))?)
     }
 
     /// Adjustments without what is right for one photo only.

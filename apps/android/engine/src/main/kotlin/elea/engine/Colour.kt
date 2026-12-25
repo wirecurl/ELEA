@@ -36,6 +36,12 @@ public enum class Setting(
     VIGNETTE_FEATHER(0.0..100.0, neutral = 50.0),
     VIGNETTE_ROUNDNESS,
 
+    GRAIN(0.0..100.0),
+
+    /** How large grain is as a part of the photo, and how clumped. */
+    GRAIN_SIZE(0.0..100.0, neutral = 25.0),
+    GRAIN_ROUGHNESS(0.0..100.0, neutral = 50.0),
+
     /** Whether the grading takes more for shadows or for highlights. */
     BALANCE,
 
@@ -236,6 +242,9 @@ public class Colour private constructor(
 
     /** What is left to show of it where its look cannot be drawn. */
     public fun withoutLook(): Colour = Colour(Native.withoutLook(text))
+
+    /** What of it is drawn before a photo is cropped, which is all but the vignette and the grain. */
+    public fun withoutFinish(): Colour = Colour(Native.withoutFinish(text))
 
     override fun equals(other: Any?): Boolean = other is Colour && text == other.text
 

@@ -8,7 +8,10 @@ public data class ServerInfo(
     val version: String,
     val needsSetup: Boolean,
     val passkeys: Boolean,
-    /** What the server draws of an edit: from 1 on texture, clarity, haze and vignettes. One too old to say is at 0. */
+    /**
+     * What the server draws of an edit: from 1 on texture, clarity, haze and vignettes, from 2 on grain. One too old to
+     * say is at 0.
+     */
     val editing: Int = 0,
 )
 

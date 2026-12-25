@@ -19,7 +19,8 @@ class ColourTest {
         val plain =
             fields("exposure", "contrast", "highlights", "shadows", "whites", "blacks", "evenLight") +
                 fields("temperature", "tint", "vibrance", "saturation", "texture", "clarity", "dehaze") +
-                fields("amount", "midpoint", "feather", "roundness").map { "{\"vignette\":$it}" }
+                fields("amount", "midpoint", "feather", "roundness").map { "{\"vignette\":$it}" } +
+                fields("amount", "size", "roughness").map { "{\"grain\":$it}" }
         val parts = fields("hue", "saturation", "luminance")
         val colours = listOf("red", "orange", "yellow", "green", "aqua", "blue", "purple", "magenta")
         val expected =
@@ -34,6 +35,14 @@ class ColourTest {
             for (each in all) assertEquals("$each", if (each == setting) 3.0 else each.neutral, colour[each], 0.0)
             assertEquals(Colour.PLAIN, colour.with(setting, setting.neutral))
         }
+    }
+
+    @Test
+    fun `what comes last is no part of what is drawn before a photo is cropped`() {
+        val brighter = Colour.PLAIN.with(Setting.EXPOSURE, 1.0)
+        val finished = brighter.with(Setting.VIGNETTE, -20.0).with(Setting.GRAIN, 30.0).with(Setting.GRAIN_SIZE, 60.0)
+        assertEquals(brighter, finished.withoutFinish())
+        assertEquals(Colour.PLAIN, Colour.PLAIN.with(Setting.GRAIN, 30.0).withoutFinish())
     }
 
     @Test

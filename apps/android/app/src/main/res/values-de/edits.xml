@@ -45,6 +45,9 @@
     <string name="edit_vignette_midpoint">Mittelpunkt</string>
     <string name="edit_vignette_feather">Weiche Kante</string>
     <string name="edit_vignette_roundness">Rundheit</string>
+    <string name="edit_grain">Körnung</string>
+    <string name="edit_grain_size">Größe</string>
+    <string name="edit_grain_roughness">Rauheit</string>
     <string name="edit_hue">Farbton</string>
     <string name="edit_luminance">Helligkeit</string>
     <string name="edit_section_reset">Zurücksetzen: %1$s</string>

@@ -458,6 +458,9 @@ internal val Adjustable.label: Int
             Setting.VIGNETTE_MIDPOINT -> R.string.edit_vignette_midpoint
             Setting.VIGNETTE_FEATHER -> R.string.edit_vignette_feather
             Setting.VIGNETTE_ROUNDNESS -> R.string.edit_vignette_roundness
+            Setting.GRAIN -> R.string.edit_grain
+            Setting.GRAIN_SIZE -> R.string.edit_grain_size
+            Setting.GRAIN_ROUGHNESS -> R.string.edit_grain_roughness
             Setting.BALANCE -> R.string.edit_balance
             Setting.BLENDING -> R.string.edit_blending
             is RangePart -> part.label

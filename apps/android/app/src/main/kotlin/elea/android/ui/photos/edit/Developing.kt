@@ -9,6 +9,7 @@ import androidx.core.graphics.createBitmap
 import androidx.core.graphics.withClip
 import elea.engine.DetailMap
 import elea.engine.Development
+import elea.engine.Grain
 import elea.engine.LightMap
 import elea.engine.PhotoMap
 import elea.engine.Rows
@@ -59,9 +60,13 @@ private fun Bitmap.tell(map: PhotoMap) = strips { _, pixels, rows -> map.add(pix
 /** Gives this photo, which can be changed and is in the memory of the app, other light and colour. */
 internal fun Bitmap.develop(development: Development) = redraw(development::draw)
 
-/** Gives this picture, which is what the crop has left of a photo and can be changed, the vignette in [adjustments]. */
-internal fun Bitmap.addVignette(adjustments: String) {
+/**
+ * Gives this picture, which is what the crop has left of a photo and can be changed, what comes last in [adjustments]:
+ * their vignette, and their grain over that.
+ */
+internal fun Bitmap.finish(adjustments: String) {
     Vignette.of(adjustments, width, height)?.use { redraw(it::draw) }
+    Grain.of(adjustments, width, height)?.use { redraw { pixels, rows -> it.draw(pixels, rows) } }
 }
 
 private fun Bitmap.redraw(draw: (ByteArray, Rows) -> Unit) {
