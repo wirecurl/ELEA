@@ -756,7 +756,7 @@ public class Library private constructor(
     ): SearchPage {
         val answer =
             answered { api.send<JsonObject, SearchAnswer>("POST", "api/search", query.body(offset, limit)) }
-        return SearchPage(answer.assets.map { it.id }, answer.total)
+        return answer.page()
     }
 
     private val searches = MutableStateFlow(0L)

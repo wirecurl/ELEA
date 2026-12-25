@@ -1,5 +1,6 @@
 package elea.store
 
+import kotlinx.serialization.json.Json
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -236,6 +237,30 @@ class SearchTest {
                 """"place":7,"people":["${id(8)}","${id(9)}"],"from":"2024-01-05","to":"2024-12-31","offset":99,"limit":500}""",
             query.body(99, 500).toString(),
         )
+    }
+
+    private fun page(more: String) =
+        Json.decodeFromString<SearchAnswer>("""{"assets":[{"id":"a"},{"id":"b"}],"total":2$more}""").page()
+
+    @Test
+    fun `says by which rows of text something was found, and whether only those were searched`() {
+        val row = """{"parts":[{"text":"LATTE ","found":false},{"text":"2,19","found":true}],"source":"photo"}"""
+        val later = """{"parts":[{"text":"x","found":true}],"source":"smell"}"""
+        val answer =
+            page(
+                ""","pictures":"notReady","texts":[{"assetId":"a","rows":[$later,$row]},{"assetId":"b","rows":[$later]}]""",
+            )
+        assertEquals(listOf("a", "b"), answer.ids)
+        val parts = listOf(FoundPart("LATTE ", found = false), FoundPart("2,19", found = true))
+        assertEquals(mapOf("a" to listOf(FoundRow(FoundIn.PHOTO, parts))), answer.texts)
+        assertEquals(PictureSearch.NOT_READY, answer.pictures)
+    }
+
+    @Test
+    fun `an older server says nothing of texts, a newer one perhaps more`() {
+        assertEquals(emptyMap<String, List<FoundRow>>(), page("").texts)
+        assertEquals(PictureSearch.SEARCHED, page("").pictures)
+        assertEquals(PictureSearch.SEARCHED, page(""","pictures":"halfway"""").pictures)
     }
 
     @Test

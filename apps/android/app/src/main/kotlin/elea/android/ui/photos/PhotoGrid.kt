@@ -34,6 +34,7 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import elea.android.ui.theme.EleaTheme
 import elea.store.Timeline
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
@@ -42,6 +43,7 @@ import kotlinx.coroutines.flow.collectLatest
  * The timeline's photos by month, from edge to edge; [contentPadding] is what floats over them, of which only
  * the [bar] is left at the top once they are scrolled. The [lead] stands above the newest ones and scrolls with them.
  * [absent] is the one that is out in the viewer.
+ * [notes] say by which text some of them were found, by their keys.
  * [marksShared] tells those in the shared library from the user's own, and [onMenu] opens the menu of one where there is
  * one.
  */
@@ -58,6 +60,7 @@ internal fun PhotoGrid(
     modifier: Modifier = Modifier,
     contentPadding: PaddingValues = PaddingValues(),
     bar: Dp = 0.dp,
+    notes: Map<Long, FoundNote> = emptyMap(),
     lead: @Composable () -> Unit = {},
 ) {
     val density = LocalDensity.current
@@ -69,9 +72,10 @@ internal fun PhotoGrid(
     val measurer = rememberTextMeasurer(cacheSize = 0)
     val colours = MaterialTheme.colorScheme
     val typography = MaterialTheme.typography
+    val found = EleaTheme.colors.found
     val painter =
-        remember(context, density, measurer, labels, colours, typography) {
-            GridPainter(context, density, measurer, labels, colours, typography)
+        remember(context, density, measurer, labels, colours, typography, found) {
+            GridPainter(context, density, measurer, labels, colours, typography, found)
         }
     val gestures =
         remember(state, selection, haptics) {
@@ -104,10 +108,10 @@ internal fun PhotoGrid(
                     val stage = state.stage() ?: return@drawBehind
                     // Draws again when an image arrives.
                     images.arrivals
-                    with(painter) { draw(stage, timeline, images, selection, absent(), marksShared) }
+                    with(painter) { draw(stage, timeline, images, selection, absent(), marksShared, notes) }
                 },
         )
-        GridNodes(state, selection, labels, onOpen = { open(it) }, onMenu = onMenu)
+        GridNodes(state, selection, labels, notes, onOpen = { open(it) }, onMenu = onMenu)
     }
 }
 

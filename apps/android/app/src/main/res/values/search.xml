@@ -4,8 +4,8 @@
     <string name="search_clear_text">Clear text</string>
     <string name="search_recent">Recent searches</string>
     <string name="search_forget">Remove “%1$s”</string>
-    <string name="search_start_title">Search by what you see</string>
-    <string name="search_start_text">Describe what a photo shows, such as “dog on the beach” or “birthday cake”.</string>
+    <string name="search_start_title">Search by what you see or read</string>
+    <string name="search_start_text">Describe what a photo shows, such as “dog on the beach”, or type words written in it or in its caption, a file name such as “IMG_1234” or a camera.</string>
     <string name="search_loading_title">Searching</string>
     <string name="search_loading_text">The server looks through your photos and videos.</string>
     <string name="search_loading_more">Loading more</string>
@@ -16,15 +16,22 @@
     <string name="search_unknown_text">The server found something that is still on its way to this phone. It appears here once it has arrived.</string>
     <string name="search_offline_text">Searching needs the server, which cannot be reached. Check your connection.</string>
     <string name="search_disabled_title">Smart search is off</string>
-    <string name="search_disabled_text">An admin can turn it on in the administration.</string>
+    <string name="search_disabled_text">No photo with these words was found, and searching by what photos show is turned off. An admin can turn it on in the administration.</string>
     <string name="search_not_ready_title">Smart search is getting ready</string>
-    <string name="search_not_ready_text">The server is still setting up its model. Try again in a few minutes.</string>
+    <string name="search_not_ready_text">No photo with these words was found, and the server is still setting up the model that searches by what photos show. Try again in a few minutes.</string>
     <string name="search_unavailable_title">Smart search is not available right now</string>
     <string name="search_unavailable_text">The part of the server that looks at photos does not answer. Try again later.</string>
     <plurals name="search_unknown">
         <item quantity="one">%1$s not on this phone yet</item>
         <item quantity="other">%1$s not on this phone yet</item>
     </plurals>
+    <string name="search_found_caption">Caption: %1$s</string>
+    <string name="search_found_file_name">File: %1$s</string>
+    <string name="search_found_text">Text: %1$s</string>
+    <string name="search_found_camera">Camera: %1$s</string>
+    <string name="search_only_text_disabled">Only texts, file names and cameras were searched, since smart search is off.</string>
+    <string name="search_only_text_not_ready">Only texts, file names and cameras were searched. Smart search is still being set up.</string>
+    <string name="search_only_text_unavailable">Only texts, file names and cameras were searched. Smart search cannot run right now.</string>
 
     <string name="scope_all">All</string>
     <string name="scope_personal">Personal</string>

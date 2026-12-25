@@ -52,6 +52,7 @@ internal fun GridNodes(
     state: GridState,
     selection: Selection,
     labels: Labels,
+    notes: Map<Long, FoundNote>,
     onOpen: (Long) -> Unit,
     onMenu: ((MenuAt) -> Unit)?,
 ) {
@@ -81,7 +82,8 @@ internal fun GridNodes(
             val key = timeline.key(index)
             key(key) {
                 val picked = selection.contains(timeline, index)
-                val label = remember(timeline, index, labels) { labels.tile(timeline, index) }
+                val label =
+                    remember(timeline, index, labels, notes) { labels.tile(timeline, index, notes[key]) }
                 val pick = stringResource(if (picked) R.string.tile_deselect else R.string.tile_select)
                 val open = stringResource(R.string.tile_open)
                 val more = stringResource(R.string.more_actions)

@@ -7,6 +7,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import elea.core.ApiException
 import elea.store.Found
+import elea.store.FoundRow
+import elea.store.PictureSearch
 import elea.store.SearchPage
 import elea.store.SearchQuery
 import elea.store.Timeline
@@ -97,8 +99,19 @@ internal class Results(
     var failure: SearchFailure? by mutableStateOf(null)
         private set
 
+    /** The rows of text by which some of those [found] were, by their keys. */
+    var rows: Map<Long, List<FoundRow>> by mutableStateOf(emptyMap())
+        private set
+
+    /** Whether the server looked at more than texts. */
+    var pictures: PictureSearch by mutableStateOf(PictureSearch.SEARCHED)
+        private set
+
     /** The ids that have arrived from the server, the best first. */
     private var ids: List<String> by mutableStateOf(emptyList())
+
+    /** The rows of [ids] that were found by some. */
+    private var texts: Map<String, List<FoundRow>> = emptyMap()
 
     /** How many have arrived or were asked for last. */
     var wanted = 0
@@ -126,7 +139,7 @@ internal class Results(
     ) {
         clear()
         query = next
-        if (isByText) ask(next, emptyList(), wanted.coerceAtLeast(PAGE)) else follow(next)
+        if (isByText) ask(next, NONE, wanted.coerceAtLeast(PAGE)) else follow(next)
     }
 
     private fun follow(filters: SearchQuery) {
@@ -150,27 +163,32 @@ internal class Results(
         failure = null
         loading = false
         ids = emptyList()
+        texts = emptyMap()
+        rows = emptyMap()
+        pictures = PictureSearch.SEARCHED
     }
 
     /** Asks for the results after those that have arrived, unless that is under way or has just failed. */
     fun more() {
-        if (hasMore && !loading && failure == null) query?.let { ask(it, ids, ids.size + PAGE) }
+        if (hasMore && !loading && failure == null) query?.let { ask(it, arrived(), ids.size + PAGE) }
     }
 
     /** Asks again for what could not be had. */
     fun retry() {
-        if (failure != null) query?.let { ask(it, ids, wanted) }
+        if (failure != null) query?.let { ask(it, arrived(), wanted) }
     }
 
     /** Asks the server again for all that have arrived, which stay until the answer is there. */
     suspend fun reload() {
         val query = query?.takeIf { isByText } ?: return
-        ask(query, emptyList(), ids.size.coerceAtLeast(PAGE)).join()
+        ask(query, NONE, ids.size.coerceAtLeast(PAGE)).join()
     }
+
+    private fun arrived() = SearchPage(ids, total ?: 0, texts, pictures)
 
     private fun ask(
         query: SearchQuery,
-        known: List<String>,
+        known: SearchPage,
         wanted: Int,
     ): Job {
         asking?.cancel()
@@ -180,9 +198,10 @@ internal class Results(
         return scope
             .launch {
                 try {
-                    val (arrived, all) = gather(query, known, wanted)
-                    total = all
-                    if (arrived != ids || found == null) show(query, arrived)
+                    val arrived = gather(query, known, wanted)
+                    total = arrived.total
+                    pictures = arrived.pictures
+                    if (arrived.ids != ids || arrived.texts != texts || found == null) show(query, arrived)
                 } catch (e: ApiException) {
                     // What it asked for may no longer be wanted.
                     ensureActive()
@@ -198,10 +217,10 @@ internal class Results(
      */
     private suspend fun gather(
         query: SearchQuery,
-        known: List<String>,
+        known: SearchPage,
         wanted: Int,
-    ): Pair<List<String>, Int> {
-        var ids = known
+    ): SearchPage {
+        var (ids, texts) = known.ids to known.texts
         var tries = TRIES
         while (true) {
             val offset = (ids.size - 1).coerceAtLeast(0)
@@ -209,28 +228,35 @@ internal class Results(
             if (ids.isNotEmpty() && page.ids.firstOrNull() != ids.last() && tries > 0) {
                 tries -= 1
                 ids = emptyList()
+                texts = emptyMap()
                 continue
             }
             val all = (ids + page.ids).distinct()
-            if (all.size >= wanted || all.size >= page.total) return all to maxOf(page.total, all.size)
+            texts = texts + page.texts
+            val isEnough = all.size >= wanted || all.size >= page.total
             // Nothing new although there should be: what is there is all there is.
-            if (all.size == ids.size) return all to all.size
+            if (isEnough || all.size == ids.size) {
+                val total = if (isEnough) maxOf(page.total, all.size) else all.size
+                return SearchPage(all, total, texts, page.pictures)
+            }
             ids = all
         }
     }
 
     private fun show(
         query: SearchQuery,
-        arrived: List<String>,
+        arrived: SearchPage,
     ) {
-        ids = arrived
+        ids = arrived.ids
+        texts = arrived.texts
         looking?.cancel()
         looking =
             scope.launch {
                 var synced = false
-                source.found(arrived, query).collect {
+                source.found(arrived.ids, query).collect {
                     found = it
-                    gone = arrived.size - it.timeline.size - it.unknown
+                    rows = it.timeline.rowsOf(arrived)
+                    gone = arrived.ids.size - it.timeline.size - it.unknown
                     if (it.unknown > 0 && !synced) {
                         synced = true
                         launch { source.refresh() }
@@ -239,7 +265,18 @@ internal class Results(
             }
     }
 
+    /** The rows by which the server found what this shows, whose order is the place among the results. */
+    private fun Timeline.rowsOf(arrived: SearchPage): Map<Long, List<FoundRow>> {
+        if (arrived.texts.isEmpty()) return emptyMap()
+        return (0 until size)
+            .mapNotNull { index ->
+                arrived.texts[arrived.ids[-order(index).toInt()]]?.let { key(index) to it }
+            }.toMap()
+    }
+
     companion object {
+        private val NONE = SearchPage(emptyList(), total = 0)
+
         /** How many results are asked for at a time. */
         const val PAGE = 100
 

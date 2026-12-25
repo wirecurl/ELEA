@@ -19,6 +19,7 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
@@ -54,10 +55,13 @@ internal class GridPainter(
     private val labels: Labels,
     private val colours: ColorScheme,
     typography: Typography,
+    found: Color,
 ) {
     private val title = typography.titleMedium.copy(color = colours.onBackground, fontWeight = FontWeight.SemiBold)
     private val detail = typography.bodySmall.copy(color = colours.onSurfaceVariant)
     private val badge = typography.labelSmall.copy(color = OnScrim, fontWeight = FontWeight.SemiBold)
+
+    private val marker = badge.toSpanStyle().copy(color = found, fontWeight = FontWeight.Bold)
 
     private val heart = icon(context, R.drawable.lucide_heart_filled, 16, OnScrim)
     private val heartShadow = icon(context, R.drawable.lucide_heart_filled, 16, Scrim)
@@ -78,6 +82,7 @@ internal class GridPainter(
 
     private val placeholders = Placeholders()
     private val texts = LruCache<String, TextLayoutResult>(200)
+    private val founds = LruCache<Pair<FoundNote, Int>, List<TextLayoutResult>>(200)
 
     private fun icon(
         context: Context,
@@ -113,6 +118,7 @@ internal class GridPainter(
         selection: Selection,
         absent: Long?,
         marksShared: Boolean,
+        notes: Map<Long, FoundNote>,
     ) {
         val cell = stage.cell()
         val selecting = !selection.isEmpty
@@ -127,8 +133,13 @@ internal class GridPainter(
             if (cell < MARKED_FROM.toPx()) continue
             if (selecting) circle(Offset(rect.left + INSET.toPx(), rect.top + INSET.toPx()), selected, over = true)
             topBadges(rect, timeline, index, marksShared, selecting)
-            val note = timeline.expiry(index)?.let(labels::expiry).orEmpty()
-            if (note.isEmpty()) badges(rect, timeline, index) else note(rect, note)
+            val expiry = timeline.expiry(index)?.let(labels::expiry).orEmpty()
+            val note = notes[timeline.key(index)]
+            when {
+                note != null -> found(rect, note)
+                expiry.isEmpty() -> badges(rect, timeline, index)
+                else -> note(rect, expiry)
+            }
         }
         headings(stage, timeline, selection, selecting)
     }
@@ -268,16 +279,79 @@ internal class GridPainter(
                     ?.also { room -= it.size.height }
             }
         var top = rect.bottom - inset - texts.sumOf { it.size.height }
-        val shade = (top - 2 * inset).coerceAtLeast(rect.top)
-        drawRect(
-            Brush.verticalGradient(listOf(Color.Transparent, Scrim), startY = shade, endY = rect.bottom),
-            Offset(rect.left, shade),
-            Size(rect.width, rect.bottom - shade),
-        )
+        shade(rect, top)
         for (text in texts) {
             drawText(text, topLeft = Offset(rect.left + inset, top))
             top += text.size.height
         }
+    }
+
+    /** Darkens the foot of a tile below [top], and fades out above it. */
+    private fun DrawScope.shade(
+        rect: Rect,
+        top: Float,
+    ) {
+        val from = (top - 2 * INSET.toPx()).coerceAtLeast(rect.top)
+        drawRect(
+            Brush.verticalGradient(listOf(Color.Transparent, Scrim), startY = from, endY = rect.bottom),
+            Offset(rect.left, from),
+            Size(rect.width, rect.bottom - from),
+        )
+    }
+
+    /** By which text it was found, in place of what is at its foot elsewhere. */
+    private fun DrawScope.found(
+        rect: Rect,
+        note: FoundNote,
+    ) {
+        val inset = INSET.toPx()
+        val parts = laid(note, (rect.width - 2 * inset).toInt())
+        val height = parts.maxOf { it.size.height }
+        if (height > rect.height - 2 * inset) return
+        val top = rect.bottom - inset - height
+        shade(rect, top)
+        var left = rect.left + inset
+        for (part in parts) {
+            drawText(part, topLeft = Offset(left, top))
+            left += part.size.width
+        }
+    }
+
+    /**
+     * The parts of a [note] in one row of this [width]: what stands around the words found makes room for them, where
+     * they are from last.
+     */
+    private fun laid(
+        note: FoundNote,
+        width: Int,
+    ): List<TextLayoutResult> {
+        founds[note to width]?.let { return it }
+
+        fun measured(
+            part: AnnotatedString,
+            room: Int = Constraints.Infinity,
+            overflow: TextOverflow = TextOverflow.Ellipsis,
+        ) = measurer.measure(
+            part,
+            badge,
+            overflow,
+            softWrap = false,
+            maxLines = 1,
+            constraints = Constraints(maxWidth = room),
+        )
+
+        val (source, before, words, after) = note.parts(marker)
+        val found = measured(words, width)
+        val name = measured(source, width - found.size.width)
+        val room = width - found.size.width - name.size.width
+        val lead = measured(before).size.width
+        val scale = (room.toFloat() / (lead + measured(after).size.width).coerceAtLeast(1)).coerceAtMost(1f)
+        val space = (lead * scale).toInt()
+        // Less than the dots that stand for it would show only a part of these.
+        val fits = scale == 1f || space >= measured(AnnotatedString("…")).size.width
+        val start = if (fits) measured(before, space, TextOverflow.StartEllipsis) else measured(AnnotatedString(""))
+        return listOf(name, start, found, measured(after, room - start.size.width))
+            .also { founds.put(note to width, it) }
     }
 
     private fun DrawScope.badges(

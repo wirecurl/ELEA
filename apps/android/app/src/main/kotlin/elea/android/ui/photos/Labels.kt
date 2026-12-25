@@ -24,6 +24,8 @@ import elea.engine.Adjustable
 import elea.store.Album
 import elea.store.CityName
 import elea.store.Expiry
+import elea.store.FoundIn
+import elea.store.FoundRow
 import elea.store.Moment
 import elea.store.Month
 import elea.store.Place
@@ -230,6 +232,7 @@ internal class Labels(
     fun tile(
         timeline: Timeline,
         index: Int,
+        note: FoundNote? = null,
     ): String =
         listOfNotNull(
             resources.getString(
@@ -252,7 +255,21 @@ internal class Labels(
                 ?.let(::expiry)
                 .orEmpty()
                 .toTypedArray(),
+            note?.text,
         ).joinToString()
+
+    /** By which text a photo was found and where that is from, such as "Caption: At the lake · File: lake.jpg". */
+    fun found(rows: List<FoundRow>): FoundNote =
+        foundNote(rows) { source ->
+            val label =
+                when (source) {
+                    FoundIn.CAPTION -> R.string.search_found_caption
+                    FoundIn.FILE_NAME -> R.string.search_found_file_name
+                    FoundIn.PHOTO -> R.string.search_found_text
+                    FoundIn.CAMERA -> R.string.search_found_camera
+                }
+            resources.getString(label, "")
+        }
 
     /** Whose an [album] is, whom it is shared with and that it fills itself, as far as that is so. */
     fun about(album: Album): List<String> =

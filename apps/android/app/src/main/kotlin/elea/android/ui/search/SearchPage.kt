@@ -69,6 +69,7 @@ import elea.android.ui.photos.PhotosPage
 import elea.android.ui.photos.Statement
 import elea.android.ui.photos.rememberLabels
 import elea.android.ui.photos.rememberPhotosState
+import elea.store.PictureSearch
 import elea.store.SearchQuery
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.launch
@@ -333,7 +334,7 @@ private fun SearchField(
     }
 }
 
-/** How many were found, and how many of those the store does not have yet. */
+/** How many were found, how many of those the store does not have yet, and why only texts were searched if so. */
 @Composable
 private fun Count(results: Results) {
     val labels = rememberLabels()
@@ -343,8 +344,15 @@ private fun Count(results: Results) {
             results.count?.let { labels.count(R.plurals.timeline_count, it) },
             if (unknown > 0) labels.count(R.plurals.search_unknown, unknown) else null,
         )
+    val unseen =
+        when (results.pictures) {
+            PictureSearch.SEARCHED -> null
+            PictureSearch.DISABLED -> R.string.search_only_text_disabled
+            PictureSearch.NOT_READY -> R.string.search_only_text_not_ready
+            PictureSearch.UNAVAILABLE -> R.string.search_only_text_unavailable
+        }
     Text(
-        texts.joinToString(" · "),
+        listOfNotNull(texts.joinToString(" · "), unseen?.let { stringResource(it) }).joinToString("\n"),
         Modifier.padding(horizontal = 20.dp, vertical = 8.dp).semantics { liveRegion = LiveRegionMode.Polite },
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         style = MaterialTheme.typography.bodyMedium,

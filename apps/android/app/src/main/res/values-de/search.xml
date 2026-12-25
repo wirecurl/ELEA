@@ -4,8 +4,8 @@
     <string name="search_clear_text">Text löschen</string>
     <string name="search_recent">Letzte Suchen</string>
     <string name="search_forget">„%1$s“ entfernen</string>
-    <string name="search_start_title">Suche nach dem, was zu sehen ist</string>
-    <string name="search_start_text">Beschreibe, was ein Foto zeigt, etwa „Hund am Strand“ oder „Geburtstagstorte“.</string>
+    <string name="search_start_title">Suche nach dem, was zu sehen oder zu lesen ist</string>
+    <string name="search_start_text">Beschreibe, was ein Foto zeigt, etwa „Hund am Strand“, oder gib Wörter ein, die darin oder in seiner Beschreibung stehen, einen Dateinamen wie „IMG_1234“ oder eine Kamera.</string>
     <string name="search_loading_title">Suche läuft</string>
     <string name="search_loading_text">Der Server sieht deine Fotos und Videos durch.</string>
     <string name="search_loading_more">Weitere werden geladen</string>
@@ -16,15 +16,22 @@
     <string name="search_unknown_text">Der Server hat etwas gefunden, das noch auf dem Weg zu diesem Telefon ist. Es erscheint hier, sobald es angekommen ist.</string>
     <string name="search_offline_text">Zum Suchen braucht es den Server, und der ist nicht erreichbar. Prüfe die Verbindung.</string>
     <string name="search_disabled_title">Die intelligente Suche ist ausgeschaltet</string>
-    <string name="search_disabled_text">Ein Admin kann sie in der Verwaltung einschalten.</string>
+    <string name="search_disabled_text">Kein Foto mit diesen Wörtern gefunden, und die Suche nach dem, was Fotos zeigen, ist ausgeschaltet. Ein Admin kann sie in der Verwaltung einschalten.</string>
     <string name="search_not_ready_title">Die intelligente Suche wird vorbereitet</string>
-    <string name="search_not_ready_text">Der Server richtet sein Modell noch ein. Versuch es in ein paar Minuten noch einmal.</string>
+    <string name="search_not_ready_text">Kein Foto mit diesen Wörtern gefunden, und der Server richtet das Modell noch ein, das nach dem sucht, was Fotos zeigen. Versuch es in ein paar Minuten noch einmal.</string>
     <string name="search_unavailable_title">Die intelligente Suche ist gerade nicht verfügbar</string>
     <string name="search_unavailable_text">Der Teil des Servers, der die Fotos ansieht, antwortet nicht. Versuch es später noch einmal.</string>
     <plurals name="search_unknown">
         <item quantity="one">%1$s noch nicht auf diesem Telefon</item>
         <item quantity="other">%1$s noch nicht auf diesem Telefon</item>
     </plurals>
+    <string name="search_found_caption">Beschreibung: %1$s</string>
+    <string name="search_found_file_name">Datei: %1$s</string>
+    <string name="search_found_text">Text: %1$s</string>
+    <string name="search_found_camera">Kamera: %1$s</string>
+    <string name="search_only_text_disabled">Nur Texte, Dateinamen und Kameras wurden durchsucht, da die intelligente Suche ausgeschaltet ist.</string>
+    <string name="search_only_text_not_ready">Nur Texte, Dateinamen und Kameras wurden durchsucht. Die intelligente Suche wird noch eingerichtet.</string>
+    <string name="search_only_text_unavailable">Nur Texte, Dateinamen und Kameras wurden durchsucht. Die intelligente Suche kann gerade nicht laufen.</string>
 
     <string name="scope_all">Alle</string>
     <string name="scope_personal">Persönlich</string>

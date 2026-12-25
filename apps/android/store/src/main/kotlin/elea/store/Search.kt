@@ -87,17 +87,78 @@ public class SearchPage(
     public val ids: List<String>,
     /** How many there are in all. */
     public val total: Int,
+    /** The rows of text by which some of them were found, by their ids. */
+    public val texts: Map<String, List<FoundRow>> = emptyMap(),
+    public val pictures: PictureSearch = PictureSearch.SEARCHED,
 )
 
+/** Where a row of text is from by which an asset was found. */
+public enum class FoundIn(
+    internal val text: String,
+) {
+    CAPTION("caption"),
+    FILE_NAME("fileName"),
+    PHOTO("photo"),
+    CAMERA("camera"),
+}
+
+/** A row of text that holds what was looked for; its [parts] one after the other are the row, with its spaces. */
+public data class FoundRow(
+    val source: FoundIn,
+    val parts: List<FoundPart>,
+)
+
+/** Some characters of a row, and whether they are what was [found]. */
+@Serializable
+public data class FoundPart(
+    val text: String,
+    val found: Boolean,
+)
+
+/** Whether a search looked at what the photos show, or why only at texts. */
+public enum class PictureSearch(
+    internal val text: String,
+) {
+    SEARCHED("searched"),
+    DISABLED("disabled"),
+    NOT_READY("notReady"),
+    UNAVAILABLE("unavailable"),
+}
+
+/** Sources and states are texts here, as a newer server may have others. */
 @Serializable
 internal class SearchAnswer(
     val assets: List<Result>,
     val total: Int,
+    val texts: List<Text> = emptyList(),
+    val pictures: String? = null,
 ) {
     @Serializable
     class Result(
         val id: String,
     )
+
+    @Serializable
+    class Text(
+        val assetId: String,
+        val rows: List<Row>,
+    )
+
+    @Serializable
+    class Row(
+        val source: String,
+        val parts: List<FoundPart>,
+    )
+
+    fun page(): SearchPage =
+        SearchPage(
+            assets.map { it.id },
+            total,
+            texts.associate { it.assetId to it.rows.mapNotNull(::rowOf) }.filterValues { it.isNotEmpty() },
+            PictureSearch.entries.firstOrNull { it.text == pictures } ?: PictureSearch.SEARCHED,
+        )
+
+    private fun rowOf(row: Row) = FoundIn.entries.firstOrNull { it.text == row.source }?.let { FoundRow(it, row.parts) }
 }
 
 /** What the store has of the results of a search. */

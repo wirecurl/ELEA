@@ -3,7 +3,11 @@ package elea.android.ui.search
 import elea.android.ui.photos.timelineOf
 import elea.core.ApiException
 import elea.store.Found
+import elea.store.FoundIn
+import elea.store.FoundPart
+import elea.store.FoundRow
 import elea.store.Kind
+import elea.store.PictureSearch
 import elea.store.SearchPage
 import elea.store.SearchQuery
 import elea.store.Timeline
@@ -37,6 +41,10 @@ class ResultsTest {
         var refreshes = 0
         var failure: ApiException? = null
 
+        /** The texts by which some were found, by their ids. */
+        var texts = emptyMap<String, List<FoundRow>>()
+        var pictures = PictureSearch.SEARCHED
+
         /** Texts whose answer waits. */
         val held = HashMap<String, CompletableDeferred<Unit>>()
 
@@ -52,7 +60,8 @@ class ResultsTest {
             held[query.text]?.await()
             failure?.let { throw it }
             meanwhile()
-            return SearchPage(matches.drop(offset).take(limit).map { "${query.text}$it" }, matches.size)
+            val ids = matches.drop(offset).take(limit).map { "${query.text}$it" }
+            return SearchPage(ids, matches.size, texts.filterKeys { it in ids }, pictures)
         }
 
         override fun found(
@@ -81,6 +90,8 @@ class ResultsTest {
     private fun Results.keys() = found?.timeline?.let { all -> (0 until all.size).map(all::key) }
 
     private fun TestScope.results(source: SearchSource) = Results(backgroundScope, source)
+
+    private fun row(text: String) = listOf(FoundRow(FoundIn.PHOTO, listOf(FoundPart(text, found = true))))
 
     private fun refused(code: String) = ApiException.Refused(409, code, emptyList(), null, "")
 
@@ -386,5 +397,64 @@ class ResultsTest {
             assertEquals(0, results.count)
             assertEquals(emptyList<Long>(), results.keys())
             assertFalse(results.hasMore)
+        }
+
+    @Test
+    fun `says by which text each was found, also on later pages and when some are missing`() =
+        runTest {
+            val source = Source(150)
+            source.texts = mapOf("dog0" to row("a"), "dog2" to row("b"), "dog120" to row("c"))
+            source.gone.value = setOf("dog1")
+            source.unknown.value = setOf("dog0")
+            val results = results(source)
+            results.search(dog())
+            runCurrent()
+            assertEquals(mapOf(2L to row("b")), results.rows)
+
+            source.unknown.value = emptySet()
+            results.more()
+            runCurrent()
+            assertEquals(mapOf(0L to row("a"), 2L to row("b"), 120L to row("c")), results.rows)
+        }
+
+    @Test
+    fun `another text in the same photo is news, and none is left of the search before`() =
+        runTest {
+            val source = Source(2)
+            source.texts = mapOf("dog1" to row("old"))
+            source.pictures = PictureSearch.DISABLED
+            val results = results(source)
+            results.search(dog())
+            runCurrent()
+            assertEquals(PictureSearch.DISABLED, results.pictures)
+
+            source.texts = mapOf("dog1" to row("new"))
+            source.pictures = PictureSearch.SEARCHED
+            backgroundScope.launch { results.reload() }
+            runCurrent()
+            assertEquals(mapOf(1L to row("new")), results.rows)
+            assertEquals(PictureSearch.SEARCHED, results.pictures)
+
+            results.search(dog("cat"))
+            assertEquals(emptyMap<Long, List<FoundRow>>(), results.rows)
+            runCurrent()
+            assertEquals(emptyMap<Long, List<FoundRow>>(), results.rows)
+        }
+
+    @Test
+    fun `still knows how many there are when it asks again after a reload that failed`() =
+        runTest {
+            val source = Source(150)
+            val results = results(source)
+            results.search(dog())
+            runCurrent()
+            source.failure = ApiException.Unreachable(IOException())
+            backgroundScope.launch { results.reload() }
+            runCurrent()
+            source.failure = null
+            results.retry()
+            runCurrent()
+            assertEquals(150, results.count)
+            assertTrue(results.hasMore)
         }
 }

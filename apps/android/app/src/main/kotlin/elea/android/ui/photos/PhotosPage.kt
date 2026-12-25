@@ -97,6 +97,7 @@ import elea.android.ui.photos.viewer.ViewerState
 import elea.android.ui.theme.Motion
 import elea.store.AlbumChange
 import elea.store.Change
+import elea.store.FoundRow
 import elea.store.Library
 import elea.store.Scope
 import elea.store.Stack
@@ -258,6 +259,9 @@ internal interface PhotoSource {
 
     /** Whether to mark those in the shared library, which says nothing where all are. */
     val marksShared: Boolean get() = true
+
+    /** The rows of text by which some of them were found, by their keys. */
+    val rows: Map<Long, List<FoundRow>> get() = emptyMap()
 
     /** Whether they can be taken out of what they are shown in, which is an album somebody fills by hand. */
     val takesOut: Boolean get() = view is TimelineView.Album
@@ -784,6 +788,7 @@ private fun Timeline(
                     Modifier.fillMaxSize(),
                     contentPadding,
                     pageBarBottom(),
+                    remember(photos.rows, labels) { photos.rows.mapValues { (_, rows) -> labels.found(rows) } },
                     lead,
                 )
             }

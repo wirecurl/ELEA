@@ -14,6 +14,7 @@ import androidx.compose.runtime.setValue
 import elea.android.ui.photos.ImageLoader
 import elea.android.ui.photos.PhotoSource
 import elea.android.ui.photos.thumbnails
+import elea.store.FoundRow
 import elea.store.Kind
 import elea.store.Library
 import elea.store.Scope
@@ -141,6 +142,7 @@ internal class FoundPhotos(
     override val images: ImageLoader<Bitmap> = thumbnails(context, library, work)
     override val timeline: Timeline? get() = search.results.found?.timeline
     override val marksShared: Boolean get() = scope != Scope.SHARED
+    override val rows: Map<Long, List<FoundRow>> get() = search.results.rows
 
     override fun onRetained() = Unit
 

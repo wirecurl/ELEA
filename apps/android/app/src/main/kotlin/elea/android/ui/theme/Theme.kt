@@ -22,6 +22,8 @@ data class EleaColors(
     /** What is drawn on a photo itself, with an edge that sets it off from any. */
     val mark: Color = Color(0xFFFCFCFC),
     val markEdge: Color = Color(0x99000000),
+    /** A marker pen over words found in a photo. */
+    val found: Color = Color(0xFFF6CE00),
     /** What the ends of the sliders for the white of a photo stand for, and between them no colour. */
     val cold: Color = Color(0xFF2A74DD),
     val warm: Color = Color(0xFFE8B51C),
