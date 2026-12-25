@@ -17,6 +17,7 @@ import androidx.compose.runtime.retain.RetainObserver
 import androidx.compose.runtime.retain.retain
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
+import androidx.core.net.toUri
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.media3.common.AudioAttributes
@@ -26,19 +27,28 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSourceException
 import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.DefaultDataSource
+import androidx.media3.datasource.HttpDataSource
 import androidx.media3.datasource.ResolvingDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
+import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
-import elea.core.ApiException
+import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
+import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy
 import elea.media.Clip
 import elea.media.MediaStoreIndex
 import elea.store.Library
+import elea.store.VideoAnswer
 import elea.store.VideoCodec
+import elea.store.VideoFile
 import kotlinx.coroutines.delay
+import java.io.InterruptedIOException
+import java.net.HttpURLConnection
+import kotlin.time.Duration
 
 /**
  * Plays the video of one asset, or the motion of a photo. That begins only with [replay] and has no sound: a finger on a
@@ -51,6 +61,7 @@ internal class Playback(
     private val library: Library,
     private val key: Long,
     isMotion: Boolean = false,
+    original: Boolean = false,
 ) : RetainObserver {
     enum class Phase { LOADING, PREPARING, READY, FAILED }
 
@@ -59,6 +70,10 @@ internal class Playback(
 
     /** Whether it plays, or will as soon as it can. */
     var isPlaying by mutableStateOf(!isMotion)
+        private set
+
+    /** Whether it stands still because the next part is not there yet. */
+    var isWaiting by mutableStateOf(false)
         private set
 
     /** Whether it played to its end. */
@@ -79,6 +94,12 @@ internal class Playback(
     var duration by mutableLongStateOf(0)
         private set
 
+    /** Whether the phone could play the original in place of the light version. */
+    var offersOriginal by mutableStateOf(original)
+        private set
+    var playsOriginal by mutableStateOf(original)
+        private set
+
     /** Counts the tries to play; each asks the server anew. */
     var tries by mutableIntStateOf(0)
         private set
@@ -86,17 +107,23 @@ internal class Playback(
     /** Whether the phone's own copy did not play, so that only the server's is left. */
     private var ownFails = false
     private var playsOwn = false
+    private var originalFails = false
+
+    /** What it plays of the server's. */
+    private var video: VideoFile? = null
 
     /** What the server may send; less after the phone could not play what it said it could. */
     private var codecs = phoneCodecs()
 
-    private val files = DefaultDataSource.Factory(context, OkHttpDataSource.Factory(library.calls))
+    private val files = DefaultDataSource.Factory(context)
+    private val server = OkHttpDataSource.Factory(library.calls)
 
     private val player =
         ExoPlayer
             .Builder(context)
             .setAudioAttributes(AudioAttributes.DEFAULT, !isMotion)
             .setHandleAudioBecomingNoisy(true)
+            .setLoadControl(DefaultLoadControl.Builder().setBufferDurationsMs(FULL, FULL, START, AGAIN).build())
             .build()
 
     init {
@@ -114,6 +141,8 @@ internal class Playback(
                 ) {
                     hasEnded = player.playbackState == Player.STATE_ENDED
                     isPlaying = player.playWhenReady && !hasEnded
+                    isWaiting = player.playbackState == Player.STATE_BUFFERING
+                    if (player.playbackState == Player.STATE_READY) phase = Phase.READY
                     if (player.duration != C.TIME_UNSET) duration = player.duration
                 }
 
@@ -138,6 +167,12 @@ internal class Playback(
             tries += 1
             return
         }
+        if (playsOriginal) {
+            originalFails = true
+            offersOriginal = false
+            playOriginal(false)
+            return
+        }
         // From 3000 on the errors are about the file or decoding it, not about getting it.
         if (error.errorCode >= PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED && codecs != EVERY_PHONE) {
             codecs = EVERY_PHONE
@@ -154,34 +189,54 @@ internal class Playback(
         tries += 1
     }
 
-    /** Begins to play the phone's own copy or else asks the server for the video. */
+    /** Finds out whether there is an original to choose, once the light version plays. */
+    suspend fun lookForOriginal() {
+        if (phase != Phase.READY || offersOriginal || originalFails) return
+        offersOriginal = video?.let { library.standsInForOriginal(it) } == true
+    }
+
+    /** Goes on from the same place in the original or the light version. */
+    fun playOriginal(wanted: Boolean) {
+        position = player.currentPosition
+        playsOriginal = wanted
+        tries += 1
+    }
+
+    /** Begins to play the phone's own copy or else the server's. */
     suspend fun load() {
-        phase = Phase.LOADING
+        // Another version of the video begins below the last picture of the one before.
+        if (!isVisible) phase = Phase.LOADING
         val own = if (ownFails) null else library.phone.video(key)
         playsOwn = own != null
-        val address =
+        val media =
             if (own != null) {
-                MediaStoreIndex.uriOf(own.media, own.kind).toString()
+                val source = own.clip?.let { clip -> ResolvingDataSource.Factory(files, clip::within) } ?: files
+                mediaSources(source).createMediaSource(
+                    MediaItem.fromUri(MediaStoreIndex.uriOf(own.media, own.kind)),
+                )
             } else {
-                try {
-                    library.video(key, codecs, onPreparing = { phase = Phase.PREPARING })?.toString()
-                } catch (_: ApiException) {
-                    null
+                val served = library.video(key, codecs, playsOriginal)
+                video = served
+                served?.let {
+                    val source = DataSource.Factory { ServedVideo(server.createDataSource(), it) { prepares() } }
+                    mediaSources(source).createMediaSource(MediaItem.fromUri(it.best.toString()))
                 }
             }
-        if (address == null) {
+        if (media == null) {
             phase = Phase.FAILED
             return
         }
-        val source = own?.clip?.let { clip -> ResolvingDataSource.Factory(files, clip::within) } ?: files
-        player
-            .setMediaSource(
-                ProgressiveMediaSource.Factory(source).createMediaSource(MediaItem.fromUri(address)),
-                position,
-            )
+        player.setMediaSource(media, position)
         player.prepare()
-        phase = Phase.READY
     }
+
+    /** From the thread that loads the video. */
+    private fun prepares() {
+        phase = Phase.PREPARING
+    }
+
+    private fun mediaSources(source: DataSource.Factory) =
+        ProgressiveMediaSource.Factory(source).setLoadErrorHandlingPolicy(Tries)
 
     /** Keeps [position] up to date for as long as it runs. */
     suspend fun follow() {
@@ -249,6 +304,11 @@ internal class Playback(
     override fun onExitedComposition() = Unit
 
     private companion object {
+        /** How much of a video it keeps ahead, and how much has to be there to begin and to go on, in milliseconds. */
+        const val FULL = 50_000
+        const val START = 500
+        const val AGAIN = 2_000
+
         /** What Android requires every phone to decode. */
         val EVERY_PHONE = setOf(VideoCodec.H264, VideoCodec.AAC)
 
@@ -274,6 +334,65 @@ internal class Playback(
                 VideoCodec.OPUS to "audio/opus",
             )
     }
+}
+
+/** A refusal stays one; only a broken connection is worth another try. */
+@OptIn(UnstableApi::class)
+private object Tries : DefaultLoadErrorHandlingPolicy() {
+    override fun getRetryDelayMsFor(loadErrorInfo: LoadErrorHandlingPolicy.LoadErrorInfo): Long =
+        if (loadErrorInfo.exception is HttpDataSource.InvalidResponseCodeException) {
+            C.TIME_UNSET
+        } else {
+            super.getRetryDelayMsFor(loadErrorInfo)
+        }
+}
+
+/** Loads the parts of [video] through [http]. */
+@OptIn(UnstableApi::class)
+private class ServedVideo(
+    private val http: OkHttpDataSource,
+    private val video: VideoFile,
+    private val onPreparing: () -> Unit,
+) : DataSource by http {
+    override fun open(dataSpec: DataSpec): Long {
+        var length = 0L
+        var refusal: HttpDataSource.InvalidResponseCodeException? = null
+        val answer =
+            video.open(onPreparing, ::pause) { address, etag ->
+                http.close()
+                refusal = null
+                val part = dataSpec.withUri(address.toString().toUri())
+                try {
+                    length = http.open(etag?.let { part.withAdditionalHeaders(mapOf("If-Match" to it)) } ?: part)
+                    VideoAnswer(http.responseCode, http.header("ETag"), http.header("Retry-After"))
+                } catch (e: HttpDataSource.InvalidResponseCodeException) {
+                    refusal = e
+                    VideoAnswer(e.responseCode, null, null)
+                }
+            }
+        refusal?.let { throw it }
+        // The server is still making it.
+        if (answer.status == HttpURLConnection.HTTP_ACCEPTED) {
+            throw DataSourceException(PlaybackException.ERROR_CODE_TIMEOUT)
+        }
+        return length
+    }
+
+    override fun getResponseHeaders() = http.responseHeaders
+
+    private fun pause(time: Duration) =
+        try {
+            Thread.sleep(time.inWholeMilliseconds)
+        } catch (_: InterruptedException) {
+            // The player no longer wants it.
+            throw InterruptedIOException()
+        }
+
+    private fun OkHttpDataSource.header(name: String) =
+        responseHeaders.entries
+            .firstOrNull { it.key.equals(name, ignoreCase = true) }
+            ?.value
+            ?.firstOrNull()
 }
 
 /** Turns a [request] for a part of the clip into one for that part of the file around it. */
@@ -310,10 +429,11 @@ internal fun rememberPlayback(
     library: Library,
     key: Long,
     isMotion: Boolean = false,
+    original: Boolean = false,
 ): Playback {
     val context = LocalContext.current.applicationContext
     val activity = LocalActivity.current
-    val playback = retain(library, key) { Playback(context, library, key, isMotion) }
+    val playback = retain(library, key) { Playback(context, library, key, isMotion, original) }
     LaunchedEffect(playback, playback.tries) { playback.load() }
     if (!isMotion) LaunchedEffect(playback) { playback.follow() }
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { if (activity?.isChangingConfigurations != true) playback.pause() }

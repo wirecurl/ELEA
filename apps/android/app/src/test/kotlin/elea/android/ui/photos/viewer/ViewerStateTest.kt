@@ -272,6 +272,24 @@ class ViewerStateTest {
             assertEquals(1, state.indexIn(left))
         }
 
+    @Test
+    fun `a video plays from its original until it no longer shall or the viewer closes`() =
+        animated { scope ->
+            state.keepOriginal(true)
+            state.open(timeline, 1)
+            state.keepOriginal(true)
+            state.turnTo(timeline, 2)
+            assertFalse(state.playsOriginal(3))
+            state.keepOriginal(true)
+            state.keepOriginal(false)
+            assertFalse(state.playsOriginal(3))
+            assertTrue("turned away from", state.playsOriginal(2))
+
+            scope.launch { state.close() }
+            advanceUntilIdle()
+            assertFalse(state.playsOriginal(2))
+        }
+
     /** What the square photo shown is the right half of. */
     private val original = Original(PhotoSize(2000, 1000), PhotoEdit(crop = Area(0.5, 0.0, 0.5, 1.0)))
 

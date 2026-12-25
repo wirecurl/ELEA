@@ -18,10 +18,13 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
@@ -41,6 +44,8 @@ import elea.android.ui.components.EleaIcon
 import elea.android.ui.photos.Labels
 import elea.store.Library
 import elea.store.Timeline
+import kotlinx.coroutines.delay
+import kotlin.time.Duration.Companion.milliseconds
 
 /**
  * One photo or video, as large as fits or, if [isCurrent], as the user enlarged it. [stand] is what there is of it at
@@ -145,10 +150,9 @@ private fun PlayButton(onPlay: () -> Unit) {
 @Composable
 private fun Progress(playback: Playback) {
     when (playback.phase) {
-        Playback.Phase.READY -> {}
-
-        Playback.Phase.LOADING -> {
-            CircularProgressIndicator()
+        Playback.Phase.READY, Playback.Phase.LOADING -> {
+            val waits = playback.isWaiting || playback.phase == Playback.Phase.LOADING
+            if (isLate(waits)) CircularProgressIndicator()
         }
 
         Playback.Phase.PREPARING -> {
@@ -167,6 +171,22 @@ private fun Progress(playback: Playback) {
         }
     }
 }
+
+/** Whether something [waits] longer than most do, which are there before it would be more than a flicker. */
+@Composable
+internal fun isLate(waits: Boolean): Boolean {
+    var late by remember { mutableStateOf(false) }
+    LaunchedEffect(waits) {
+        late = false
+        if (waits) {
+            delay(PATIENCE)
+            late = true
+        }
+    }
+    return late && waits
+}
+
+private val PATIENCE = 500.milliseconds
 
 /** Holds what is said within a page. Not of glass, which cannot see the page it lies in. */
 @Composable

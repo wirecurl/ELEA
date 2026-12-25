@@ -1757,8 +1757,10 @@ Choices made when building stage 1, with the reason for each.
   tiles on screen while it runs. Images are loaded by little code of our own instead of an image library, because the
   order matters: what is on screen first, files on the phone apart from requests, and nothing for photos that fly
   past. The viewer decodes the original once the preview's pixels run out, up to 100 MB in memory, beyond which it is
-  sampled down. Video plays through Media3 with the device token; when the phone fails to decode what it said it
-  could, the app asks once more for H.264 and AAC. A photo with motion plays it while a finger holds it, and once from
+  sampled down. Video plays through Media3 with the device token, from the light version, and what the first answer
+  gave stays the file of that player, as on the desktop; it begins with half a second in hand. The still stays until
+  the first frame is drawn. When the phone fails to decode what it said it could, the app asks once more for H.264 and
+  AAC. A photo with motion plays it while a finger holds it, and once from
   its badge or TalkBack's actions; nothing plays by itself. The motion fades in over the still, which stays where it
   is, and has no sound, since a finger on a photo must not stop the music. A clip inside a file of the phone is read in
   place. To share an original of the server it is first saved whole to a

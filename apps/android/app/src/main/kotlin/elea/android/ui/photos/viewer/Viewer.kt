@@ -135,9 +135,10 @@ internal fun Viewer(
     val playback =
         when {
             live != null -> rememberPlayback(library, key, live)
-            plays -> rememberPlayback(library, key)
+            plays -> rememberPlayback(library, key, original = state.playsOriginal(key))
             else -> null
         }
+    if (live == null && playback != null) LaunchedEffect(playback, playback.phase) { playback.lookForOriginal() }
     val haptics = LocalHapticFeedback.current
     val tile = { grid.tileOnScreen(index) }
     val thumbnail = { photo: Shown ->

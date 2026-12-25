@@ -77,6 +77,7 @@
     <string name="video_mute">Ton ausschalten</string>
     <string name="video_unmute">Ton einschalten</string>
     <string name="video_position">Stelle im Video</string>
+    <string name="video_original">Originalqualität</string>
     <string name="video_preparing">Video wird vorbereitet …</string>
     <string name="video_failed">Dieses Video lässt sich gerade nicht abspielen.</string>
     <string name="role_unknown">Datei</string>

@@ -36,7 +36,6 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import okhttp3.Call
-import okhttp3.HttpUrl
 import okhttp3.Request
 import okio.Buffer
 import okio.BufferedSource
@@ -49,7 +48,6 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
-import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TimeSource
 
@@ -710,38 +708,36 @@ public class Library private constructor(
     }
 
     /**
-     * The address a video plays from, by a player that loads through [calls] and decodes [codecs]; null when there is
-     * nothing to play. The server may have to make a video for the player first: this waits for it, after
-     * [onPreparing]. Fails with an [ApiException] when the server cannot be asked or does not finish.
+     * The video of an asset for one player, which loads through [calls] and decodes [codecs]: its light version, unless
+     * the [original] is wanted. Null when there is nothing to play.
      */
     public suspend fun video(
         key: Long,
         codecs: Set<VideoCodec>,
-        onPreparing: () -> Unit = {},
-    ): HttpUrl? {
+        original: Boolean = false,
+    ): VideoFile? {
         val shared = withContext(Dispatchers.IO) { database.look { albumPicture(it, key) } }
         val path = shared?.path ?: idOf(key)?.let { "api/assets/$it" } ?: return null
-        val address = api.url("$path/video", mapOf("codecs" to codecs.joinToString(",") { it.text }))
+        val query = mapOf("codecs" to codecs.joinToString(",") { it.text })
+        return VideoFile(
+            light = if (original) null else api.url("$path/video", query + ("quality" to "light")),
+            best = api.url("$path/video", query),
+        )
+    }
+
+    /** Whether the player that plays [video] has its light version and could play the original as well. */
+    public suspend fun standsInForOriginal(video: VideoFile): Boolean {
+        if (!video.isLight) return false
         val request =
             Request
                 .Builder()
-                .url(address)
+                .url(video.best)
                 .header("Range", "bytes=0-0")
                 .build()
-        val started = TimeSource.Monotonic.markNow()
-        while (true) {
-            val pause =
-                unlessMissing {
-                    api.exchange(request) { response ->
-                        if (response.code != 202) return@exchange Duration.ZERO
-                        val seconds = response.header("Retry-After")?.toLongOrNull() ?: 0
-                        seconds.coerceIn(1, 30).seconds
-                    }
-                } ?: return null
-            if (pause == Duration.ZERO) return address
-            if (started.elapsedNow() > LONGEST_TRANSCODE) throw ApiException.Unexpected(202)
-            onPreparing()
-            delay(pause)
+        return try {
+            api.exchange(request) { it.header("Elea-Has-Light-Version") != null }
+        } catch (_: ApiException) {
+            false
         }
     }
 
@@ -1435,7 +1431,6 @@ public class Library private constructor(
 
         /** How long to wait for queued changes to reach a server that can be reached. */
         private val DELIVERY = 15.seconds
-        private val LONGEST_TRANSCODE = 10.minutes
 
         /**
          * Opens what the phone keeps for the user [userId], in a directory of their own below [files], and below

@@ -297,16 +297,17 @@ internal fun arranged(
     return Arranged(buttons, main - buttons + rare)
 }
 
-/** The buttons for [offers] in a bar with [room] for so many. */
+/** The buttons for [offers] in a bar with [room] for so many. The menu begins with a [choice], which can close it. */
 @Composable
 internal fun ActionButtons(
     offers: List<Offer>,
     room: Int,
+    choice: (@Composable (close: () -> Unit) -> Unit)? = null,
     onAction: (Action) -> Unit,
 ) {
     val (buttons, menu) = arranged(offers, room)
     buttons.forEach { (action) -> IconAction(action.icon, stringResource(action.label)) { onAction(action) } }
-    if (menu.isNotEmpty()) MoreActions(menu, onAction)
+    if (menu.isNotEmpty() || choice != null) MoreActions(menu, choice, onAction)
 }
 
 /** Buttons the bar for picked photos has room for on a phone, next to how many there are. */
@@ -325,7 +326,7 @@ internal fun SelectionBar(
     FloatingBar(modifier) {
         IconAction(R.drawable.lucide_x, stringResource(R.string.selection_clear), onClick = onClear)
         Count(picked.count, labels, Modifier.weight(1f).padding(horizontal = 4.dp))
-        ActionButtons(offers, MOST_BUTTONS, onAction)
+        ActionButtons(offers, MOST_BUTTONS, onAction = onAction)
     }
 }
 
@@ -356,12 +357,14 @@ private fun Count(
 @Composable
 private fun MoreActions(
     offers: List<Offer>,
+    choice: (@Composable (close: () -> Unit) -> Unit)?,
     onAction: (Action) -> Unit,
 ) {
     var open by remember { mutableStateOf(false) }
     Box {
         IconAction(R.drawable.lucide_ellipsis_vertical, stringResource(R.string.more_actions)) { open = true }
         DropdownMenu(open, onDismissRequest = { open = false }) {
+            choice?.invoke { open = false }
             offers.forEach { offer ->
                 OfferItem(offer) {
                     open = false

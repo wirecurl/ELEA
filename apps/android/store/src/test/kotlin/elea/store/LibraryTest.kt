@@ -24,8 +24,8 @@ import mockwebserver3.Dispatcher
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
 import mockwebserver3.RecordedRequest
+import okhttp3.HttpUrl
 import okhttp3.OkHttpClient
-import okhttp3.Request
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -599,44 +599,45 @@ class LibraryTest {
         }
 
     @Test
-    fun `a video is waited for while the server makes it`() =
+    fun `a video has an address of its light version and one of the best`() =
         test { library ->
             val key = library.with(asset(1, kind = "video"))
-            var asked = 0
-            var waited = 0
-            media = {
-                asked += 1
-                if (asked < 2) {
-                    MockResponse
-                        .Builder()
-                        .code(202)
-                        .addHeader("Retry-After", "1")
-                        .build()
-                } else {
-                    answer("v")
-                }
+            val codecs = setOf(VideoCodec.H264, VideoCodec.AAC)
+            var asked = emptyList<HttpUrl>()
+            val refuse = { address: HttpUrl, _: String? ->
+                asked = asked + address
+                VideoAnswer(404, null, null)
             }
 
-            val address = library.video(key, setOf(VideoCodec.H264, VideoCodec.AAC)) { waited += 1 }
+            library.video(key, codecs)?.open({}, {}, refuse)
+            library.video(key, codecs, original = true)?.open({}, {}, refuse)
 
-            assertEquals("/api/assets/${id(1)}/video", address?.encodedPath)
-            assertEquals("h264,aac", address?.queryParameter("codecs"))
-            assertEquals(2 to 1, asked to waited)
-            library.calls.newCall(Request.Builder().url(checkNotNull(address)).build()).execute().use {
-                assertEquals("v", it.body.string())
-            }
+            assertEquals(setOf("/api/assets/${id(1)}/video"), asked.map { it.encodedPath }.toSet())
+            assertEquals(listOf("light", null, null), asked.map { it.queryParameter("quality") })
+            assertEquals(setOf("h264,aac"), asked.map { it.queryParameter("codecs") }.toSet())
+            assertNull(library.video(4711, codecs))
         }
 
     @Test
-    fun `a video that cannot be had is no error, a server that cannot be asked is`() =
+    fun `only the light version of a video stands in for an original`() =
         test { library ->
             val key = library.with(asset(1, kind = "video"))
-            media = { refusal(404, "rendition_unavailable") }
-            assertNull(library.video(key, emptySet()))
-            assertNull(library.video(4711, emptySet()))
+            var isHeavy = true
+            media =
+                { answer("v").newBuilder().apply { if (isHeavy) addHeader("Elea-Has-Light-Version", "?1") }.build() }
+            val there = { _: HttpUrl, _: String? -> VideoAnswer(206, "a", null) }
+            val light = checkNotNull(library.video(key, emptySet()))
+            val original = checkNotNull(library.video(key, emptySet(), original = true))
+            assertFalse("nothing plays", library.standsInForOriginal(light))
+            light.open({}, {}, there)
+            original.open({}, {}, there)
 
+            assertTrue(library.standsInForOriginal(light))
+            assertFalse(library.standsInForOriginal(original))
+            isHeavy = false
+            assertFalse("it is light itself", library.standsInForOriginal(light))
             server.close()
-            assertThrows(ApiException.Unreachable::class.java) { runBlocking { library.video(key, emptySet()) } }
+            assertFalse("nobody can tell", library.standsInForOriginal(light))
         }
 
     @Test

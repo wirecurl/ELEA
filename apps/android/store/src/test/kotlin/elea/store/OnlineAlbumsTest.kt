@@ -275,7 +275,7 @@ class OnlineAlbumsTest {
             assertEquals("the cover is the same picture", photo, library.album()?.cover?.key)
             assertEquals(
                 "/api/albums/$album/assets/${id(3)}/video",
-                library.video(video, setOf(VideoCodec.H264))?.encodedPath,
+                library.video(video, setOf(VideoCodec.H264))?.best?.encodedPath,
             )
             assertNull(library.metadata(photo))
             assertTrue(asked.none { it.startsWith("GET /api/assets") })

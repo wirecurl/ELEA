@@ -83,6 +83,9 @@ internal class ViewerState(
     var editing by mutableStateOf(editing)
         private set
 
+    /** The videos that play from their original, as the user chose, until the viewer closes. */
+    private var originals = emptySet<Long>()
+
     /** How much of the bottom the bars take, in pixels. */
     var barsHeight by mutableIntStateOf(0)
     var zoom by mutableStateOf(Zoom())
@@ -199,7 +202,15 @@ internal class ViewerState(
         }
         key = null
         entry = null
+        originals = emptySet()
         closing = false
+    }
+
+    fun playsOriginal(video: Long): Boolean = video in originals
+
+    /** Notes whether the video shown plays from its original. */
+    fun keepOriginal(wanted: Boolean) {
+        key?.let { originals = if (wanted) originals + it else originals - it }
     }
 
     /** Finds what stands for the asset in [timeline], or what is now in its place; null when there is nothing. */

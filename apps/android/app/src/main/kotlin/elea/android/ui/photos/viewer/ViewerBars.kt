@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
@@ -35,9 +36,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import elea.android.R
@@ -212,7 +217,17 @@ internal fun BoxScope.ViewerBars(
                         cover = photos.ofCover(key),
                         hasColour = colour != null,
                     )
-                ActionButtons(offers, MOST_BUTTONS) { action ->
+                val quality: (@Composable (() -> Unit) -> Unit)? =
+                    playback?.takeIf { live == null && it.offersOriginal }?.let {
+                        { close ->
+                            QualityItem(it.playsOriginal) {
+                                close()
+                                state.keepOriginal(!it.playsOriginal)
+                                it.playOriginal(!it.playsOriginal)
+                            }
+                        }
+                    }
+                ActionButtons(offers, MOST_BUTTONS, quality) { action ->
                     if (action == Action.TRASH) trashes = true else onAction(action)
                 }
                 IconAction(R.drawable.lucide_info, stringResource(R.string.viewer_info)) { informs = true }
@@ -318,7 +333,7 @@ private fun LiveButton(
     // One button in both states, so that TalkBack stays on it.
     Named(label) {
         IconButton(live::play, Modifier.semantics { contentDescription = label }) {
-            if (waits) {
+            if (isLate(waits)) {
                 CircularProgressIndicator(Modifier.size(20.dp), LocalContentColor.current, 2.dp)
             } else {
                 EleaIcon(R.drawable.lucide_circle_dot_dashed, null)
@@ -326,6 +341,22 @@ private fun LiveButton(
         }
     }
 }
+
+/** Plays the video from its original instead of the light version, or that again. */
+@Composable
+private fun QualityItem(
+    isOriginal: Boolean,
+    onClick: () -> Unit,
+) = DropdownMenuItem(
+    text = { Text(stringResource(R.string.video_original)) },
+    onClick = onClick,
+    Modifier.semantics {
+        role = Role.Checkbox
+        toggleableState = ToggleableState(isOriginal)
+    },
+    leadingIcon = { EleaIcon(R.drawable.lucide_video, null, size = 20.dp) },
+    trailingIcon = { if (isOriginal) EleaIcon(R.drawable.lucide_check, null, size = 20.dp) },
+)
 
 @Composable
 private fun PlaybackBar(playback: Playback) {
