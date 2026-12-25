@@ -5,7 +5,7 @@ use axum::extract::{DefaultBodyLimit, State};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use elea_protocol::{
-    Adjustments, ErrorBody, Preset, PresetCreate, PresetFailure, PresetFailureReason, PresetImport, PresetMove,
+    Adjustments, ErrorBody, Grain, Preset, PresetCreate, PresetFailure, PresetFailureReason, PresetImport, PresetMove,
     PresetNoteKind, PresetRename, PresetSelection, Vignette,
 };
 use rusqlite::Connection;
@@ -258,22 +258,27 @@ fn imported_before(
     group: Option<&str>,
     adjustments: &Adjustments,
 ) -> rusqlite::Result<Option<Uuid>> {
-    let drawn_now: Vec<_> = [
+    // The import may be from before grain was drawn, or from before any of these was.
+    let older = Adjustments { grain: Grain::default(), ..adjustments.clone() };
+    let oldest =
+        Adjustments { texture: 0.0, clarity: 0.0, dehaze: 0.0, vignette: Vignette::default(), ..older.clone() };
+    let drawn = [
+        (adjustments.grain.amount, PresetNoteKind::Grain),
         (adjustments.texture, PresetNoteKind::Texture),
         (adjustments.clarity, PresetNoteKind::Clarity),
         (adjustments.dehaze, PresetNoteKind::Dehaze),
         (adjustments.vignette.amount, PresetNoteKind::Vignette),
-    ]
-    .into_iter()
-    .filter_map(|(amount, kind)| (amount != 0.0).then_some(kind))
-    .collect();
-    if drawn_now.is_empty() {
-        return Ok(None);
+    ];
+    for (before, drawn_since) in [(older, &drawn[..1]), (oldest, &drawn[..])] {
+        let missing: Vec<_> =
+            drawn_since.iter().filter_map(|(amount, kind)| (*amount != 0.0).then_some(*kind)).collect();
+        let is_noted = |preset: &Preset| missing.iter().all(|kind| preset.notes.iter().any(|note| note.kind == *kind));
+        let same = db::presets::same(conn, user, name, group, &before)?;
+        if let Some(preset) = same.into_iter().find(|preset| !missing.is_empty() && is_noted(preset)) {
+            return Ok(Some(preset.id));
+        }
     }
-    let vignette = Vignette::default();
-    let before = Adjustments { texture: 0.0, clarity: 0.0, dehaze: 0.0, vignette, ..adjustments.clone() };
-    let is_noted = |preset: &Preset| drawn_now.iter().all(|kind| preset.notes.iter().any(|note| note.kind == *kind));
-    Ok(db::presets::same(conn, user, name, group, &before)?.into_iter().find(is_noted).map(|preset| preset.id))
+    Ok(None)
 }
 
 /// Adds the preset unless the user would have too much, and says so then.

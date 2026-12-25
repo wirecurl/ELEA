@@ -197,7 +197,7 @@ async fn an_archive_is_imported_in_the_language_that_was_asked_for() {
     const NAMES: &str = r#"<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF
         xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><rdf:Description rdf:about=""
         xmlns:crs="http://ns.adobe.com/camera-raw-settings/1.0/" crs:PresetType="Normal" crs:Vibrance="+5"
-        crs:GrainAmount="20"><crs:Name><rdf:Alt><rdf:li xml:lang="x-default">Warm</rdf:li><rdf:li
+        crs:Sharpness="60"><crs:Name><rdf:Alt><rdf:li xml:lang="x-default">Warm</rdf:li><rdf:li
         xml:lang="de-DE">Warmes Licht</rdf:li></rdf:Alt></crs:Name></rdf:Description></rdf:RDF></x:xmpmeta>"#;
     let app = TestApp::new();
     let anna = app.sign_up("anna", false).await;
@@ -218,8 +218,8 @@ async fn an_archive_is_imported_in_the_language_that_was_asked_for() {
     assert_eq!(imported["failed"], json!([{ "file": "Bad.xmp", "reason": "damaged", "notes": [] }]));
     let presets = list(&app, &anna).await;
     let named: Vec<Value> = presets.iter().map(|p| json!([p["group"], p["name"], p["notes"]])).collect();
-    let grain = json!([{ "kind": "grain" }]);
-    assert_eq!(named, [json!(["Pack", "Swap", []]), json!(["Pack", "Warmes Licht", grain])]);
+    let sharpening = json!([{ "kind": "sharpening" }]);
+    assert_eq!(named, [json!(["Pack", "Swap", []]), json!(["Pack", "Warmes Licht", sharpening])]);
     assert_eq!(presets[1]["adjustments"], json!({ "vibrance": 5.0 }));
 }
 
@@ -263,17 +263,17 @@ async fn a_preset_that_left_something_out_does_it_after_another_import() {
     let app = TestApp::new();
     let (anna, ben) = (app.sign_up("anna", false).await, app.sign_up("ben", false).await);
     let before = json!({ "vibrance": 5.0 });
-    let insert = async |session: &Session, name: &str, notes: &[&str]| {
-        let id = create(&app, session, name, None, &before).await["id"].as_str().expect("an id").to_owned();
+    let insert = async |session: &Session, name: &str, notes: &[&str], settings: &Value| {
+        let id = create(&app, session, name, None, settings).await["id"].as_str().expect("an id").to_owned();
         let notes: Vec<Value> = notes.iter().map(|kind| json!({ "kind": kind })).collect();
         app.sql("UPDATE presets SET notes = ?2 WHERE id = ?1", [id.clone(), json!(notes).to_string()]).await;
         id
     };
-    let own = insert(&anna, "Warm", &[]).await;
-    let half = insert(&anna, "Warm", &["clarity", "grain"]).await;
-    let old = insert(&anna, "Warm", &["clarity", "grain", "vignette"]).await;
-    let renamed = insert(&anna, "Warmer", &["clarity", "grain", "vignette"]).await;
-    let bens = insert(&ben, "Warm", &["clarity", "grain", "vignette"]).await;
+    let own = insert(&anna, "Warm", &[], &before).await;
+    let half = insert(&anna, "Warm", &["clarity", "grain"], &before).await;
+    let old = insert(&anna, "Warm", &["clarity", "grain", "vignette"], &before).await;
+    let renamed = insert(&anna, "Warmer", &["clarity", "grain", "vignette"], &before).await;
+    let bens = insert(&ben, "Warm", &["clarity", "grain", "vignette"], &before).await;
     let state = async |session: &Session| -> Vec<(String, Value, Value)> {
         let of = |preset: &Value| {
             let id = preset["id"].as_str().expect("an id").to_owned();
@@ -291,10 +291,10 @@ async fn a_preset_that_left_something_out_does_it_after_another_import() {
         json!({ "presets": [], "existing": 0, "updated": 1, "failed": [], "ignored": 0 }),
         "of {own}, {half}, {old}, {renamed} and {bens}"
     );
-    let now = json!({ "vibrance": 5.0, "clarity": 20.0, "vignette": { "amount": -10.0 } });
+    let now = json!({ "vibrance": 5.0, "clarity": 20.0, "vignette": { "amount": -10.0 }, "grain": { "amount": 20.0 } });
     for ((id, adjustments, notes), before) in state(&anna).await.into_iter().zip(annas_before) {
         if id == old {
-            assert_eq!((adjustments, notes), (now.clone(), json!([{ "kind": "grain" }])));
+            assert_eq!((adjustments, notes), (now.clone(), json!([])));
         } else {
             assert_eq!((id, adjustments, notes), before);
         }
@@ -302,4 +302,14 @@ async fn a_preset_that_left_something_out_does_it_after_another_import() {
     assert_eq!(state(&ben).await, bens_before);
     let again = import_it().await;
     assert_eq!((&again["existing"], &again["updated"]), (&json!(1), &json!(0)));
+
+    // This one is from when only grain could not be drawn.
+    let mut without = now.clone();
+    without.as_object_mut().expect("settings").remove("grain");
+    let newer = insert(&ben, "Warm", &["grain"], &without).await;
+    assert_eq!(import(&app, &ben, "Warm.xmp", PRESET).await.json()["updated"], 1);
+    for (id, adjustments, notes) in state(&ben).await {
+        let expected = if id == newer { (now.clone(), json!([])) } else { (before.clone(), bens_before[0].2.clone()) };
+        assert_eq!((adjustments, notes), expected);
+    }
 }

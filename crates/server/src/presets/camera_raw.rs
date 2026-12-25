@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use elea_color::Spline;
 use elea_protocol::{
-    Adjustments, CURVE_END, ColorRange, ColorRanges, CurvePoint, Curves, Grading, MAX_AMOUNT, MAX_CURVE_POINTS,
+    Adjustments, CURVE_END, ColorRange, ColorRanges, CurvePoint, Curves, Grading, Grain, MAX_AMOUNT, MAX_CURVE_POINTS,
     MAX_EXPOSURE, PresetFailureReason, PresetNote, PresetNoteKind, Tone, Vignette,
 };
 
@@ -43,7 +43,6 @@ const LEFT_OUT: &[(PresetNoteKind, &str, &[f64])] = &[
     (PresetNoteKind::Sharpening, "Sharpness", &[0.0, 25.0, 40.0]),
     (PresetNoteKind::NoiseReduction, "LuminanceSmoothing", &[0.0]),
     (PresetNoteKind::NoiseReduction, "ColorNoiseReduction", &[0.0, 25.0]),
-    (PresetNoteKind::Grain, "GrainAmount", &[0.0]),
     (PresetNoteKind::Vignette, VIGNETTE_HIGHLIGHTS, &[0.0]),
     (PresetNoteKind::Vignette, "VignetteAmount", &[0.0]),
     (PresetNoteKind::LensCorrection, "LensProfileEnable", &[0.0]),
@@ -211,6 +210,7 @@ impl Settings {
             clarity: self.amount("Clarity2012")?,
             dehaze: self.amount("Dehaze")?,
             vignette: self.vignette()?,
+            grain: self.grain()?,
             // Camera Raw has no even light, and a look is not in the settings.
             ..Adjustments::default()
         };
@@ -261,27 +261,40 @@ impl Settings {
         self.number(name, MAX_AMOUNT)
     }
 
+    /// Takes an amount from `least` on, which is `usual` when it is not there.
+    fn part(&mut self, name: &str, usual: f64, least: f64) -> Result<f64, Refusal> {
+        if !self.values.contains_key(name) {
+            return Ok(usual);
+        }
+        let amount = self.amount(name)?;
+        if amount < least { Err(PresetFailureReason::Damaged.into()) } else { Ok(amount) }
+    }
+
     /// One that does nothing has no shape.
     fn vignette(&mut self) -> Result<Vignette, Refusal> {
         let usual = Vignette::default();
-        let mut part = |name: &str, usual: f64, least: f64| {
-            if !self.values.contains_key(name) {
-                return Ok(usual);
-            }
-            let amount = self.amount(name)?;
-            if amount < least { Err(Refusal::from(PresetFailureReason::Damaged)) } else { Ok(amount) }
-        };
         let vignette = Vignette {
-            amount: part("PostCropVignetteAmount", usual.amount, -MAX_AMOUNT)?,
-            midpoint: part("PostCropVignetteMidpoint", usual.midpoint, 0.0)?,
-            feather: part("PostCropVignetteFeather", usual.feather, 0.0)?,
-            roundness: part("PostCropVignetteRoundness", usual.roundness, -MAX_AMOUNT)?,
+            amount: self.part("PostCropVignetteAmount", usual.amount, -MAX_AMOUNT)?,
+            midpoint: self.part("PostCropVignetteMidpoint", usual.midpoint, 0.0)?,
+            feather: self.part("PostCropVignetteFeather", usual.feather, 0.0)?,
+            roundness: self.part("PostCropVignetteRoundness", usual.roundness, -MAX_AMOUNT)?,
         };
         if vignette.amount == 0.0 {
             self.values.remove(VIGNETTE_HIGHLIGHTS);
             return Ok(usual);
         }
         Ok(vignette)
+    }
+
+    /// None has no size either.
+    fn grain(&mut self) -> Result<Grain, Refusal> {
+        let usual = Grain::default();
+        let grain = Grain {
+            amount: self.part("GrainAmount", usual.amount, 0.0)?,
+            size: self.part("GrainSize", usual.size, 0.0)?,
+            roughness: self.part("GrainFrequency", usual.roughness, 0.0)?,
+        };
+        Ok(if grain.amount == 0.0 { usual } else { grain })
     }
 
     /// A black and white photo takes its brightness from the grey mix, and no other colour setting matters to it.
@@ -593,6 +606,16 @@ mod tests {
     }
 
     #[test]
+    fn grain_has_its_size_and_roughness() {
+        let grain = [("GrainAmount", "30"), ("GrainSize", "60"), ("GrainFrequency", "10"), ("GrainSeed", "4711")];
+        let whole = json!({ "grain": { "amount": 30.0, "size": 60.0, "roughness": 10.0 } });
+        assert_eq!(json_of(settings(&grain)), (whole, vec![]));
+        assert_eq!(json_of(settings(&grain[..1])), (json!({ "grain": { "amount": 30.0 } }), vec![]));
+        let nothing = [("Contrast2012", "10"), ("GrainAmount", "0"), grain[1], grain[2]];
+        assert_eq!(json_of(settings(&nothing)), (json!({ "contrast": 10.0 }), vec![]));
+    }
+
+    #[test]
     fn split_toning_reaches_further_than_grading() {
         let split = [
             ("SplitToningShadowHue", "220"),
@@ -699,8 +722,6 @@ mod tests {
             ("Clarity", "+20"),
             ("Sharpness", "80"),
             ("LuminanceSmoothing", "20"),
-            ("GrainAmount", "25"),
-            ("GrainSize", "30"),
             ("VignetteAmount", "-12"),
             ("LensProfileEnable", "1"),
             ("PerspectiveUpright", "1"),
@@ -731,7 +752,6 @@ mod tests {
                 PresetNoteKind::Clarity,
                 PresetNoteKind::Sharpening,
                 PresetNoteKind::NoiseReduction,
-                PresetNoteKind::Grain,
                 PresetNoteKind::Vignette,
                 PresetNoteKind::LensCorrection,
                 PresetNoteKind::LensBlur,
@@ -742,7 +762,7 @@ mod tests {
             ]
         );
         assert_eq!(notes[0].detail.as_deref(), Some("Camera Vivid"));
-        assert_eq!(notes[16].detail.as_deref(), Some("NewSlider, NewSwitch"));
+        assert_eq!(notes[15].detail.as_deref(), Some("NewSlider, NewSwitch"));
     }
 
     #[test]
@@ -763,6 +783,7 @@ mod tests {
             ("EnableEffects", "false"),
             ("Dehaze", "20"),
             ("PostCropVignetteAmount", "-20"),
+            ("GrainAmount", "20"),
             ("EnableDetail", "true"),
             ("Sharpness", "90"),
             ("Contrast2012", "10"),
@@ -796,6 +817,9 @@ mod tests {
             ("PostCropVignetteAmount", "-101"),
             ("PostCropVignetteMidpoint", "-1"),
             ("PostCropVignetteFeather", "nan"),
+            ("GrainAmount", "-1"),
+            ("GrainSize", "101"),
+            ("GrainFrequency", "-1"),
         ] {
             assert_eq!(reason(settings(&[(name, value)])), PresetFailureReason::Damaged, "{name} {value}");
         }

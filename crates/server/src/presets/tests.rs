@@ -195,7 +195,7 @@ fn templates_of_older_versions_are_read_and_never_run() {
     let text = template(
         "-- by hand\nContrast2012 = -12, Exposure2012 = 0.5, ConvertToGrayscale = false, EnableColorAdjustments = true,\n\
          HueAdjustmentRed = 10, ToneCurveName2012 = \"Custom\", ToneCurvePV2012 = { 0, 0, 128, 140, 255, 255, },\n\
-         ToneCurvePV2012Red = { 0, 0, 255, 255 }, RetouchInfo = {}, [\"GrainAmount\"] = 20,\n\
+         ToneCurvePV2012Red = { 0, 0, 255, 255 }, RetouchInfo = {}, Sharpness = 60,\n\
          GradientBasedCorrections = { { What = \"Correction\" } }, ProcessVersion = \"6.7\"",
     );
     let found = found("old.lrtemplate", text.as_bytes(), None);
@@ -208,7 +208,7 @@ fn templates_of_older_versions_are_read_and_never_run() {
             "ranges": { "red": { "hue": 10.0 } },
         })
     );
-    assert_eq!(kinds(&found), [PresetNoteKind::Masks, PresetNoteKind::Grain]);
+    assert_eq!(kinds(&found), [PresetNoteKind::Masks, PresetNoteKind::Sharpening]);
 
     let nested = format!("Vibrance = 1, X = {}{}", "{".repeat(100_000), "}".repeat(100_000));
     for (text, reason) in [
