@@ -1,13 +1,11 @@
 //! The jobs of text recognition: downloading the models, and reading the photos nobody has read.
 
-use std::time::Duration;
-
 use uuid::Uuid;
 
+use super::reading::{Batch, Outcome, Run, read_batch};
 use super::{Derive, Job, JobError, Priority, enqueue, enqueue_at};
 use crate::db;
 use crate::db::jobs::Status;
-use crate::derived::Rendition;
 use crate::error::Error;
 use crate::ml::Failure;
 use crate::state::AppState;
@@ -18,10 +16,6 @@ const BATCH: u32 = 16;
 /// How long reading waits for the search index and the faces, in seconds. `elea-ml` holds the models for one of them at
 /// a time, and taking turns would load each anew for every batch.
 const INDEX_WAIT: i64 = 30;
-/// After every so many failures in a row the run asks whether it is the photos.
-const FAILURES: usize = 2;
-/// Gives `elea-ml` the time to start again after as many crashes.
-const PAUSE: Duration = Duration::from_millis(1500);
 
 /// Looks at the model files at start, and downloads them when text recognition is on and they are missing.
 pub(super) async fn prepare(state: &AppState) {
@@ -51,14 +45,6 @@ pub(super) async fn download(state: &AppState) -> Result<(), JobError> {
     Ok(())
 }
 
-/// What became of a photo.
-enum Outcome {
-    Read(Vec<Line>),
-    Unreadable,
-    /// Its preview is missing and has to be rendered again.
-    Missing,
-}
-
 pub(super) async fn read(state: &AppState) -> Result<(), JobError> {
     let texts = state.texts();
     if !enabled(state).await? || !texts.models().ready() {
@@ -72,16 +58,18 @@ pub(super) async fn read(state: &AppState) -> Result<(), JobError> {
             for job in [Job::Embed, Job::FindFaces] {
                 others |= matches!(super::status(conn, &job)?, Status::Queued { .. } | Status::Running);
             }
-            Ok::<_, Error>((others, db::texts::unread(conn, model, BATCH)?))
+            let batch =
+                Batch { photos: db::texts::unread(conn, model, BATCH)?, readable: db::texts::readable(conn, model)? };
+            Ok::<_, Error>((others, batch))
         })
         .await?;
-    if others && !batch.is_empty() {
+    if others && !batch.photos.is_empty() {
         state.store().write(|tx| enqueue_at(tx, &Job::ReadTexts, Priority::Backlog, db::now() + INDEX_WAIT)).await?;
         state.jobs_queued();
         return Ok(());
     }
-    let full = batch.len() == usize::try_from(BATCH)?;
-    let Run { outcomes, failure } = read_batch(state, batch).await?;
+    let full = batch.photos.len() == usize::try_from(BATCH)?;
+    let Run { outcomes, failure } = read_batch(state, batch, |preview| texts.read(preview)).await?;
     record(state, outcomes, failure.is_none() && full).await?;
     let Some(failure) = failure else {
         return Ok(());
@@ -94,7 +82,11 @@ pub(super) async fn read(state: &AppState) -> Result<(), JobError> {
 }
 
 /// Stores what became of photos with a thumbhash, and queues the next run if there is `more`.
-async fn record(state: &AppState, outcomes: Vec<(Uuid, Vec<u8>, Outcome)>, more: bool) -> Result<(), JobError> {
+async fn record(
+    state: &AppState,
+    outcomes: Vec<(Uuid, Vec<u8>, Outcome<Vec<Line>>)>,
+    more: bool,
+) -> Result<(), JobError> {
     let model = state.texts().set().id;
     state
         .change(move |tx| {
@@ -103,7 +95,7 @@ async fn record(state: &AppState, outcomes: Vec<(Uuid, Vec<u8>, Outcome)>, more:
                 return Ok(());
             }
             for (asset, thumbhash, outcome) in &outcomes {
-                let lines = if let Outcome::Read(lines) = outcome { Some(lines.as_slice()) } else { None };
+                let lines = outcome.read().map(Vec::as_slice);
                 db::texts::record(tx, model, *asset, thumbhash, lines, db::now())?;
                 if matches!(outcome, Outcome::Missing) {
                     // Rendering it again has it read again.
@@ -118,81 +110,6 @@ async fn record(state: &AppState, outcomes: Vec<(Uuid, Vec<u8>, Outcome)>, more:
         .await?;
     state.jobs_queued();
     Ok(())
-}
-
-struct Run {
-    outcomes: Vec<(Uuid, Vec<u8>, Outcome)>,
-    /// Why the rest was not read: not for the photos.
-    failure: Option<Failure>,
-}
-
-/// Reads the photos one by one. One that `elea-ml` fails at twice while it can read another is given up, so no photo
-/// keeps those after it from being read.
-async fn read_batch(state: &AppState, batch: Vec<(Uuid, Vec<u8>)>) -> Result<Run, JobError> {
-    let mut run = Run { outcomes: Vec::with_capacity(batch.len()), failure: None };
-    let mut suspects = Vec::new();
-    let mut in_a_row = 0;
-    for (asset, thumbhash) in batch {
-        match read_one(state, asset).await? {
-            Ok(outcome) => {
-                in_a_row = 0;
-                run.outcomes.push((asset, thumbhash, outcome));
-            }
-            Err(failure) => {
-                tracing::warn!(%asset, error = %failure, "a photo could not be read");
-                let damaged = matches!(failure, Failure::ModelDamaged(_));
-                in_a_row += 1;
-                tokio::time::sleep(PAUSE).await;
-                if damaged || (in_a_row % FAILURES == 0 && reads_another(state, &run).await? == Some(false)) {
-                    run.failure = Some(failure);
-                    return Ok(run);
-                }
-                suspects.push((asset, thumbhash, failure));
-            }
-        }
-    }
-    for (asset, thumbhash, failure) in suspects {
-        if reads_another(state, &run).await? != Some(true) {
-            run.failure = Some(failure);
-            return Ok(run);
-        }
-        let outcome = match read_one(state, asset).await? {
-            Ok(outcome) => outcome,
-            Err(failure) => {
-                tracing::error!(%asset, error = %failure, "a photo cannot be read for text and is left out");
-                tokio::time::sleep(PAUSE).await;
-                Outcome::Unreadable
-            }
-        };
-        run.outcomes.push((asset, thumbhash, outcome));
-    }
-    Ok(run)
-}
-
-async fn read_one(state: &AppState, asset: Uuid) -> Result<Result<Outcome, Failure>, JobError> {
-    let preview = state.derived().path(asset, Rendition::Preview);
-    Ok(match state.texts().read(preview.clone()).await {
-        Ok(lines) => Ok(Outcome::Read(lines)),
-        Err(Failure::ImageUnreadable(message)) => {
-            tracing::warn!(%asset, error = message, "the preview cannot be read for text");
-            Ok(if tokio::fs::try_exists(&preview).await? { Outcome::Unreadable } else { Outcome::Missing })
-        }
-        Err(failure) => Err(failure),
-    })
-}
-
-/// Whether a photo that was read before can be read now, `None` when none was.
-async fn reads_another(state: &AppState, run: &Run) -> Result<Option<bool>, JobError> {
-    let in_run =
-        run.outcomes.iter().find(|(.., outcome)| matches!(outcome, Outcome::Read(_))).map(|(asset, ..)| *asset);
-    let known = if in_run.is_some() {
-        in_run
-    } else {
-        let model = state.texts().set().id;
-        state.store().read(move |conn| Ok::<_, Error>(db::texts::readable(conn, model)?)).await?
-    };
-    let Some(known) = known else { return Ok(None) };
-    Ok(Some(matches!(read_one(state, known).await?, Ok(Outcome::Read(_)))))
 }
 
 pub(super) async fn enabled(state: &AppState) -> Result<bool, Error> {

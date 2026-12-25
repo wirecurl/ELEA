@@ -30,6 +30,7 @@ pub mod faces;
 mod places;
 mod preview;
 mod prune;
+mod reading;
 pub mod search;
 pub mod texts;
 mod traits;
