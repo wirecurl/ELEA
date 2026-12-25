@@ -44,6 +44,7 @@ CollectionPage {
         // Beneath the header, which frosts it.
         z: -1
         visible: root.showsMap
+        covered: Math.max(Theme.headerHeight, Theme.dockHeight + Theme.dockMargin)
         places: Library.places
         onElea: root.onElea
         tiles: Library.mapTiles(root.Screen.devicePixelRatio)

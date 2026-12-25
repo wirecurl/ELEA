@@ -18,6 +18,10 @@ Item {
     // As in TileMap.
     property string emptyCache: ""
     property bool onElea: false
+    // How far other things reach over it from above and below, at most.
+    property real covered: 0
+    // Around the places it moves to, so that their pins show whole and clear of what covers it.
+    readonly property real margin: root.covered + 56
     property bool fitted: false
 
     signal placeChosen(string city, string name)
@@ -25,7 +29,7 @@ Item {
     function fit() {
         if (fitted || !located || !map.mapReady || map.width <= 0 || map.height <= 0)
             return
-        map.fitViewportToGeoShape(clusters.region, 80)
+        map.fitViewportToGeoShape(clusters.region, root.margin)
         fitted = true
     }
 
@@ -33,7 +37,7 @@ Item {
         if (cluster.names.length === 1 || map.zoomLevel >= map.maximumZoomLevel - 1)
             root.placeChosen(cluster.city, cluster.names[0])
         else
-            map.flyTo(cluster.region, 120)
+            map.flyTo(cluster.region, root.margin)
     }
 
     onLocatedChanged: fit()
@@ -69,6 +73,7 @@ Item {
 
             sourceItem: AbstractButton {
                 id: button
+                objectName: "place"
                 width: 64
                 height: 64
                 hoverEnabled: true

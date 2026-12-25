@@ -84,6 +84,15 @@ double opacityOf(const QQuickItem *root, const QString &text)
     return opacity;
 }
 
+// The pins of the places below root.
+void collectPins(QQuickItem *root, QList<QQuickItem *> &pins)
+{
+    if (root->objectName() == u"place")
+        pins.append(root);
+    for (QQuickItem *child : root->childItems())
+        collectPins(child, pins);
+}
+
 QString accessibleName(QQuickItem *item)
 {
     const QAccessibleInterface *spoken = QAccessible::queryAccessibleInterface(item);
@@ -184,6 +193,62 @@ private slots:
         QTRY_VERIFY(asked.count() >= 4);
         for (const QString &count : {u"10"_s, u"7"_s, u"5"_s})
             QCOMPARE(opacityOf(m_root.get(), count), 1.0);
+    }
+
+    void keepsThePinsClearOfWhatLiesOverIt_data()
+    {
+        QTest::addColumn<QVariantList>("shown");
+        QTest::addColumn<QSize>("size");
+        const auto place = [](const QString &name, double latitude, double longitude) {
+            return QVariantMap{{u"name"_s, name}, {u"count"_s, 1}, {u"cover"_s, 1}, {u"latitude"_s, latitude}, {u"longitude"_s, longitude}};
+        };
+        const QVariantList northToSouth{place(u"Hamburg"_s, 53.55, 9.99), place(u"Ulm"_s, 48.4, 9.99), place(u"Kempten"_s, 47.73, 10.32),
+                                        place(u"Tunis"_s, 36.8, 10.18)};
+        const QVariantList overTheWorld{place(u"Reykjavik"_s, 64.15, -21.94), place(u"Sydney"_s, -33.87, 151.21),
+                                        place(u"Lima"_s, -12.05, -77.04), place(u"Melbourne"_s, -37.81, 144.96)};
+        // The least the window can be, and an ordinary one.
+        for (const QSize size : {QSize(720, 520), QSize(1440, 920)}) {
+            QTest::addRow("north to south, %d", size.width()) << northToSouth << size;
+            QTest::addRow("over the world, %d", size.width()) << overTheWorld << size;
+        }
+    }
+
+    void keepsThePinsClearOfWhatLiesOverIt()
+    {
+        QFETCH(const QVariantList, shown);
+        QFETCH(const QSize, size);
+        TileServer server;
+        show(server.url(), true, shown, size, {{u"covered"_s, 86}});
+        const QRectF clear(0, 86, size.width(), size.height() - 2 * 86);
+        const auto pins = [this] {
+            QList<QQuickItem *> found;
+            collectPins(m_root.get(), found);
+            return found;
+        };
+        const auto allClear = [&pins, &clear] {
+            const QList<QQuickItem *> found = pins();
+            return !found.isEmpty() && std::ranges::all_of(found, [&clear](QQuickItem *pin) {
+                return clear.contains(pin->mapRectToScene(pin->boundingRect()));
+            });
+        };
+        QTRY_VERIFY(m_root->property("fitted").toBool());
+        QTRY_VERIFY(allClear());
+        QVERIFY(pins().size() < shown.size());
+
+        // A pin of several places zooms in on them.
+        const QList<QQuickItem *> before = pins();
+        const auto group = std::ranges::find_if(before, [](QQuickItem *pin) { return accessibleName(pin).contains(u','); });
+        QVERIFY(group != before.end());
+        const QStringList names = accessibleName(*group).split(u", "_s);
+        QTest::mouseClick(m_window.get(), Qt::LeftButton, {}, (*group)->mapToScene((*group)->boundingRect().center()).toPoint());
+        const auto isClear = [&pins, &clear](const QString &name) {
+            const QList<QQuickItem *> found = pins();
+            const auto pin = std::ranges::find_if(found, [&name](QQuickItem *of) { return accessibleName(of).split(u", "_s).contains(name); });
+            return pin != found.end() && clear.contains((*pin)->mapRectToScene((*pin)->boundingRect()));
+        };
+        QTRY_COMPARE_GT(pins().size(), before.size());
+        for (const QString &name : names)
+            QTRY_VERIFY2(isClear(name), qPrintable(name));
     }
 
     void putsAPinWithTheMouse()
@@ -475,15 +540,17 @@ public slots:
     void open(const QUrl &url) { m_opened.append(url.toString()); }
 
 private:
-    void show(const QString &tiles, bool kept, const QVariantList &shown = places)
+    void show(const QString &tiles, bool kept, const QVariantList &shown = places, QSize size = {800, 600}, const QVariantMap &more = {})
     {
         m_engine = std::make_unique<QQmlEngine>();
         m_engine->addImageProvider(u"asset"_s, new Blank);
         m_window = std::make_unique<QQuickWindow>();
-        m_window->resize(800, 600);
+        m_window->resize(size);
         QQmlComponent component(m_engine.get(), "Elea", "PlacesMap");
-        m_root.reset(qobject_cast<QQuickItem *>(component.createWithInitialProperties(
-            {{u"places"_s, shown}, {u"tiles"_s, tiles}, {u"emptyCache"_s, kept ? m_cache.filePath(u"map"_s) : QString()}, {u"width"_s, 800}, {u"height"_s, 600}})));
+        QVariantMap properties{{u"places"_s, shown}, {u"tiles"_s, tiles}, {u"emptyCache"_s, kept ? m_cache.filePath(u"map"_s) : QString()},
+                               {u"width"_s, size.width()}, {u"height"_s, size.height()}};
+        properties.insert(more);
+        m_root.reset(qobject_cast<QQuickItem *>(component.createWithInitialProperties(properties)));
         QVERIFY2(m_root, qPrintable(component.errorString()));
         m_root->setParentItem(m_window->contentItem());
         m_window->show();

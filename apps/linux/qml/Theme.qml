@@ -31,6 +31,9 @@ QtObject {
     readonly property color viewerBackground: "#050506"
     readonly property real margin: 32
     readonly property real headerHeight: 76
+    readonly property real dockHeight: 60
+    // Below the dock.
+    readonly property real dockMargin: 26
     // Corners of the pictures on cards; the timeline's tiles stay square.
     readonly property real pictureRadius: 12
     // Room the account button takes at the right end of every page header, and the bell beside it.

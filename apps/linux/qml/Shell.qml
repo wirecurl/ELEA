@@ -233,9 +233,9 @@ FocusScope {
         source: blurredScene
         backdrop: scene
         width: sectionsWidth + zoomReach
-        height: 60
+        height: Theme.dockHeight
         x: Math.min((parent.width - sectionsWidth) / 2, parent.width - sectionsWidth - zoomSpace - Theme.margin)
-        y: parent.height - height - 26
+        y: parent.height - height - Theme.dockMargin
         tint: root.frostTint
         opacity: root.viewing || root.picking ? 0 : 1
         visible: opacity > 0
