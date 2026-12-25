@@ -292,12 +292,21 @@ pub(super) fn go(
     since_albums(conn, album_name, now)?;
     files(conn, now)?;
     for asset in to_render.iter().chain(&to_refresh) {
+        db::traits::settle(conn, *asset)?;
         jobs::enqueue_derived(conn, *asset, Priority::Backlog).map_err(internal)?;
     }
     for asset in to_draw {
         jobs::enqueue(conn, &Job::DrawEdit(DrawEdit { asset }), Priority::Backlog).map_err(internal)?;
     }
-    for job in [Job::RemoveFiles, Job::FindPlaces, Job::FindDuplicates, Job::Embed, Job::FindFaces, Job::ReadTexts] {
+    for job in [
+        Job::RemoveFiles,
+        Job::FindPlaces,
+        Job::FindTraits,
+        Job::FindDuplicates,
+        Job::Embed,
+        Job::FindFaces,
+        Job::ReadTexts,
+    ] {
         jobs::enqueue(conn, &job, Priority::Backlog).map_err(internal)?;
     }
     let ahead: i64 = conn.query_row("SELECT value FROM snapshot.sequence", [], |row| row.get(0))?;
@@ -481,6 +490,8 @@ fn assets(conn: &Connection, now: i64) -> rusqlite::Result<()> {
         ),
         [],
     )?;
+    copy(conn, "asset_traits", "s.asset_id IN (SELECT id FROM main.assets)")?;
+    copy(conn, "asset_traits_pending", "s.asset_id IN (SELECT id FROM main.assets)")?;
     copy(conn, "embeddings", "s.asset_id IN (SELECT id FROM main.assets)")?;
     // Under ids of their own, as those of the snapshot may belong to other photos by now.
     conn.execute(

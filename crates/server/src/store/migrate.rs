@@ -65,6 +65,7 @@ pub(super) const MIGRATIONS: &[Migration] = &[
     migration!("0039_shown_size"),
     migration!("0040_added_order"),
     migration!("0041_navigation"),
+    migration!("0042_collections"),
 ];
 
 /// Brings the schema to `target` (at most `migrations.len()`), up or down one migration at a time.
@@ -168,6 +169,34 @@ mod tests {
                 (table, rows)
             })
             .collect()
+    }
+
+    #[test]
+    fn photos_from_before_collections_wait_to_be_looked_at() {
+        let mut conn = database_at(41);
+        conn.execute_batch(
+            "INSERT INTO users (id, username, name, password_hash, is_admin, created_at, seq) \
+               VALUES ('u', 'anna', 'Anna', 'x', 1, 0, 1); \
+             INSERT INTO libraries (id, kind, owner_id, created_at, seq) VALUES ('l', 'personal', 'u', 0, 1); \
+             INSERT INTO assets (id, library_id, contributor_id, kind, camera_photo, created_at, seq) \
+               VALUES ('a', 'l', 'u', 'image', 1, 0, 2), ('b', 'l', 'u', 'video', 1, 0, 3); \
+             INSERT INTO navigation_hidden (user_id, entry) VALUES ('u', 'places');",
+        )
+        .expect("a library");
+        let before = rows(&conn, 41);
+
+        migrate_to(&mut conn, MIGRATIONS, 42).expect("up");
+        let pending = "SELECT group_concat(asset_id || attempts, ' ' ORDER BY asset_id) FROM asset_traits_pending";
+        let pending: String = conn.query_row(pending, [], |row| row.get(0)).expect("the pending ones");
+        assert_eq!(pending, "a0 b0");
+        conn.execute_batch(
+            "INSERT INTO asset_traits (trait, asset_id) VALUES ('selfie', 'a'); \
+             INSERT INTO navigation_hidden (user_id, entry) VALUES ('u', 'collections');",
+        )
+        .expect("a selfie");
+
+        migrate_to(&mut conn, MIGRATIONS, 41).expect("down");
+        assert_eq!(rows(&conn, 41), before, "a server from before does not know the entry");
     }
 
     #[test]

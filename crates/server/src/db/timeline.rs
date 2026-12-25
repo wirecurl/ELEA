@@ -577,15 +577,14 @@ pub(super) fn columns(view: &impl View) -> String {
     format!(
         "a.id, a.library_id, a.contributor_id, a.kind, {width}, {height}, {thumbhash}, a.captured_local, \
          a.captured_nanos, a.captured_offset, a.capture_source, a.duration_ms, a.favourite, \
-         EXISTS (SELECT 1 FROM resources r WHERE r.asset_id = a.id AND r.camera_raw = 1 \
-           AND r.role IN ('photo', 'alternate_photo')), \
-         a.stack_id, CASE WHEN a.stack_id IS NOT NULL THEN \
+         {raw}, a.stack_id, CASE WHEN a.stack_id IS NOT NULL THEN \
            (SELECT count(*) FROM assets o WHERE o.stack_id = a.stack_id AND {o}) END, {live_photo}",
         o = eligible("+o", view),
         width = edits::shown!("width"),
         height = edits::shown!("height"),
         thumbhash = edits::shown!("thumbhash"),
         live_photo = super::assets::SHOWN_LIVE_PHOTO,
+        raw = super::traits::HAS_RAW,
     )
 }
 

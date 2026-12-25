@@ -32,6 +32,7 @@ mod preview;
 mod prune;
 pub mod search;
 pub mod texts;
+mod traits;
 mod transcode;
 mod trash;
 
@@ -123,6 +124,8 @@ pub enum Job {
     FindPlaces,
     /// Look for the video inside the photos stored before the server did so on arrival.
     FindClips,
+    /// Find out what kind of photo the assets stored before the server did so on arrival are.
+    FindTraits,
     /// Download the files of the search model that are missing or damaged.
     DownloadModels,
     /// Embed the thumbnails of the assets that have no embedding of the search model.
@@ -182,7 +185,7 @@ pub struct Import {
 struct Empty {}
 
 /// Maintenance that runs regularly, at backlog priority.
-const MAINTENANCE: [Job; 11] = [
+const MAINTENANCE: [Job; 12] = [
     Job::Prune,
     Job::TidyImports,
     Job::PurgeTrash,
@@ -190,6 +193,7 @@ const MAINTENANCE: [Job; 11] = [
     Job::FindDuplicates,
     Job::FindPlaces,
     Job::FindClips,
+    Job::FindTraits,
     Job::Embed,
     Job::FindFaces,
     Job::ReadTexts,
@@ -228,6 +232,7 @@ impl Job {
             Self::FindDuplicates => "find_duplicates",
             Self::FindPlaces => "find_places",
             Self::FindClips => "find_clips",
+            Self::FindTraits => "find_traits",
             Self::DownloadModels => "download_models",
             Self::Embed => "embed",
             Self::DownloadFaceModels => "download_face_models",
@@ -260,6 +265,7 @@ impl Job {
             | Self::FindDuplicates
             | Self::FindPlaces
             | Self::FindClips
+            | Self::FindTraits
             | Self::DownloadModels
             | Self::Embed
             | Self::DownloadFaceModels
@@ -293,6 +299,7 @@ impl Job {
             "find_duplicates" => unit(Self::FindDuplicates),
             "find_places" => unit(Self::FindPlaces),
             "find_clips" => unit(Self::FindClips),
+            "find_traits" => unit(Self::FindTraits),
             "download_models" => unit(Self::DownloadModels),
             "embed" => unit(Self::Embed),
             "download_face_models" => unit(Self::DownloadFaceModels),
@@ -433,6 +440,7 @@ async fn handle(state: AppState, job: Job) -> Result<(), JobError> {
         Job::FindDuplicates => duplicates::run(&state).await,
         Job::FindPlaces => places::run(&state).await,
         Job::FindClips => clips::run(&state).await,
+        Job::FindTraits => traits::run(&state).await,
         Job::DownloadModels => search::download(&state).await,
         Job::Embed => search::embed(&state).await,
         Job::DownloadFaceModels => faces::download(&state).await,
@@ -756,6 +764,7 @@ mod tests {
             | Job::FindDuplicates
             | Job::FindPlaces
             | Job::FindClips
+            | Job::FindTraits
             | Job::DownloadModels
             | Job::Embed
             | Job::DownloadFaceModels
@@ -784,6 +793,7 @@ mod tests {
             Job::FindDuplicates,
             Job::FindPlaces,
             Job::FindClips,
+            Job::FindTraits,
             Job::DownloadModels,
             Job::Embed,
             Job::DownloadFaceModels,

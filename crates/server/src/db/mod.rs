@@ -52,6 +52,7 @@ pub mod stacks;
 pub mod sync;
 pub mod texts;
 pub mod timeline;
+pub mod traits;
 pub mod trash;
 pub mod uploads;
 pub mod users;

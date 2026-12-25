@@ -33,6 +33,7 @@ fn image() -> MediaFacts {
         burst_id: None,
         camera_raw: false,
         clip: None,
+        traits: Vec::new(),
     }
 }
 

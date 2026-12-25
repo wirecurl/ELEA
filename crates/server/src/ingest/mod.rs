@@ -3,7 +3,7 @@
 //! [`ingest`] stores the bytes once, reads the metadata and then, in one write transaction, finds the asset the file
 //! belongs to or creates one (see [`place`] for the order of the checks).
 
-use elea_media::{CaptureTimeSource, Clip, MediaKind, Metadata};
+use elea_media::{CaptureTimeSource, MediaKind, Metadata};
 use elea_protocol::{LibraryKind, ResourceRole};
 use jiff::tz::Offset;
 use rusqlite::Connection;
@@ -111,6 +111,7 @@ where
             return Err(Error::bad_request("invalid_asset_key", "an Immich id needs an import source of the uploader"));
         }
     }
+    let original_filename = facts.original_filename.as_deref().and_then(filename);
     let media = if is_media(facts.role) {
         let metadata = state.media().read(staged.path()).await.map_err(|error| match error {
             elea_media::Error::Unsupported { .. } | elea_media::Error::Unreadable { .. } => {
@@ -118,8 +119,7 @@ where
             }
             error => Error::internal(error),
         })?;
-        let clip = state.media().find_clip(staged.path(), &metadata.raw).await.map_err(Error::internal)?;
-        let media = media_facts(metadata, clip)?;
+        let media = media_facts(state, &staged, metadata, original_filename.as_deref()).await?;
         if expected_kind(facts.role) != Some(media.kind) {
             return Err(Error::bad_request("role_mismatch", "the file's kind does not fit its resource role"));
         }
@@ -129,7 +129,7 @@ where
     };
     let resource = ResourceFacts {
         role: facts.role,
-        original_filename: facts.original_filename.as_deref().and_then(filename),
+        original_filename,
         client_created_at: facts.created_at.map(OffsetDateTime::unix_timestamp),
         camera_report: facts.camera_photo,
         media,
@@ -160,8 +160,9 @@ pub async fn ingest_from_guest<F>(
 where
     F: FnOnce(&Connection, Ingested) -> Result<(), Error> + Send + 'static,
 {
-    let clip = state.media().find_clip(staged.path(), &sent.metadata.raw).await.map_err(Error::internal)?;
-    let media = MediaFacts { burst_id: None, ..media_facts(sent.metadata, clip)? };
+    let original_filename = filename(&sent.filename);
+    let facts = media_facts(state, &staged, sent.metadata, original_filename.as_deref()).await?;
+    let media = MediaFacts { burst_id: None, ..facts };
     let arriving = Arriving {
         uploader: Uploader { user, device: None },
         resource: ResourceFacts {
@@ -169,7 +170,7 @@ where
                 MediaKind::Image => ResourceRole::Photo,
                 MediaKind::Video => ResourceRole::Video,
             },
-            original_filename: filename(&sent.filename),
+            original_filename,
             client_created_at: sent.modified_at,
             camera_report: None,
             media: Some(media),
@@ -302,8 +303,16 @@ fn expected_kind(role: ResourceRole) -> Option<elea_media::MediaKind> {
     }
 }
 
-fn media_facts(metadata: Metadata, clip: Option<Clip>) -> Result<MediaFacts, Error> {
+/// What the metadata and the file itself say about a photo or video of this name.
+async fn media_facts(
+    state: &AppState,
+    staged: &StagedFile,
+    metadata: Metadata,
+    filename: Option<&str>,
+) -> Result<MediaFacts, Error> {
     let Metadata { raw, parsed } = metadata;
+    let clip = state.media().find_clip(staged.path(), &raw).await.map_err(Error::internal)?;
+    let traits = state.media().traits(staged.path(), &raw, filename).await.map_err(Error::internal)?;
     let duration_ms = parsed
         .video
         .as_ref()
@@ -326,6 +335,7 @@ fn media_facts(metadata: Metadata, clip: Option<Clip>) -> Result<MediaFacts, Err
         camera_raw: parsed.camera_raw,
         mime_type: parsed.mime_type,
         clip,
+        traits,
     })
 }
 

@@ -1393,6 +1393,8 @@ async fn every_table_is_decided_about() {
         "album_assets",
         "albums",
         "asset_keys",
+        "asset_traits",
+        "asset_traits_pending",
         "asset_words",
         "assets",
         "blobs",

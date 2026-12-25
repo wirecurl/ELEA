@@ -1,4 +1,4 @@
-use elea_media::{Clip, MediaKind};
+use elea_media::{Clip, MediaKind, Trait};
 use elea_protocol::ResourceRole;
 use rusqlite::{Connection, OptionalExtension, Row};
 use uuid::Uuid;
@@ -41,6 +41,7 @@ pub struct MediaFacts {
     pub camera_raw: bool,
     /// The video inside a motion photo.
     pub clip: Option<Clip>,
+    pub traits: Vec<Trait>,
 }
 
 /// A capture time as stored: the wall clock in seconds as if it were UTC, its nanoseconds, the UTC offset when known.
@@ -124,6 +125,9 @@ pub fn insert(
             now,
         ],
     )?;
+    if let Some(media) = media {
+        super::traits::add(conn, asset, &media.traits)?;
+    }
     Ok(id)
 }
 

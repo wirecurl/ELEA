@@ -163,7 +163,8 @@ pub fn refresh(conn: &Connection, asset: Uuid) -> rusqlite::Result<Refreshed> {
     Ok(Refreshed { library, old_burst, new_burst, visible: primary.is_some() })
 }
 
-/// Takes the size and duration of the asset from the resource it shows, as [`display_source`] chooses it.
+/// Takes the size and duration of the asset from the resource it shows, as [`display_source`] chooses it, and whether it
+/// moves.
 fn measure(conn: &Connection, asset: Uuid) -> rusqlite::Result<()> {
     conn.execute(
         &format!(
@@ -173,6 +174,7 @@ fn measure(conn: &Connection, asset: Uuid) -> rusqlite::Result<()> {
         ),
         [asset.to_string()],
     )?;
+    super::traits::settle(conn, asset)?;
     Ok(())
 }
 
@@ -396,6 +398,7 @@ pub fn copy(conn: &Connection, asset: Uuid, library: Uuid, contributor: Uuid, no
         }
     }
     super::edits::copy(conn, asset, copy)?;
+    super::traits::copy(conn, asset, copy)?;
     Ok(copy)
 }
 
@@ -586,7 +589,11 @@ pub fn record_clip(conn: &Connection, pending: &ClipPending, clip: Option<Clip>)
         "UPDATE resources SET clip_offset = ?1, clip_length = ?2, clip_pending = 0 WHERE id = ?3",
         (offset, length, &pending.resource),
     )?;
-    if clip.is_some() && changed > 0 { touch(conn, pending.asset) } else { Ok(()) }
+    if clip.is_some() && changed > 0 {
+        touch(conn, pending.asset)?;
+        super::traits::settle(conn, pending.asset)?;
+    }
+    Ok(())
 }
 
 /// Puts a photo that could not be read behind the others.
