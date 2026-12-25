@@ -404,8 +404,12 @@
         <translation>Videos</translation>
     </message>
     <message>
-        <source>Recently Added</source>
+        <source>Recently added</source>
         <translation>Zuletzt hinzugefügt</translation>
+    </message>
+    <message>
+        <source>Collections</source>
+        <translation>Sammlungen</translation>
     </message>
     <message>
         <source>Archive</source>
@@ -745,6 +749,103 @@
     <message>
         <source>No capture time</source>
         <translation>Keine Aufnahmezeit</translation>
+    </message>
+</context>
+<context>
+    <name>Collections</name>
+    <message>
+        <source>Recently added</source>
+        <translation>Zuletzt hinzugefügt</translation>
+    </message>
+    <message>
+        <source>Recently edited</source>
+        <translation>Zuletzt bearbeitet</translation>
+    </message>
+    <message>
+        <source>Taken by me</source>
+        <translation>Von mir aufgenommen</translation>
+    </message>
+    <message>
+        <source>Videos</source>
+        <translation>Videos</translation>
+    </message>
+    <message>
+        <source>Live Photos</source>
+        <translation>Live Photos</translation>
+    </message>
+    <message>
+        <source>Selfies</source>
+        <translation>Selfies</translation>
+    </message>
+    <message>
+        <source>Panoramas</source>
+        <translation>Panoramen</translation>
+    </message>
+    <message>
+        <source>Bursts</source>
+        <translation>Serien</translation>
+    </message>
+    <message>
+        <source>Screenshots</source>
+        <translation>Bildschirmfotos</translation>
+    </message>
+    <message>
+        <source>RAW</source>
+        <translation>RAW</translation>
+    </message>
+</context>
+<context>
+    <name>CollectionsPage</name>
+    <message>
+        <source>For you</source>
+        <translation>Für dich</translation>
+    </message>
+    <message>
+        <source>Media types</source>
+        <translation>Medienarten</translation>
+    </message>
+    <message>
+        <source>Collections</source>
+        <translation>Sammlungen</translation>
+    </message>
+    <message numerus="yes">
+        <source>%Ln item(s)</source>
+        <translation>
+            <numerusform>%Ln Objekt</numerusform>
+            <numerusform>%Ln Objekte</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Putting the collections together</source>
+        <translation>Sammlungen werden zusammengestellt</translation>
+    </message>
+    <message>
+        <source>The server is too old for collections</source>
+        <translation>Der Server ist zu alt für Sammlungen</translation>
+    </message>
+    <message>
+        <source>No collections yet</source>
+        <translation>Noch keine Sammlungen</translation>
+    </message>
+    <message>
+        <source>What belongs to them comes from your server.</source>
+        <translation>Was dazugehört, kommt von deinem Server.</translation>
+    </message>
+    <message>
+        <source>This computer is still fetching what belongs to them. The photos are there meanwhile.</source>
+        <translation>Dieser Computer holt noch, was dazugehört. Die Fotos sind in der Zwischenzeit da.</translation>
+    </message>
+    <message>
+        <source>They appear here by themselves once it has been updated.</source>
+        <translation>Sie erscheinen hier von selbst, sobald er aktualisiert ist.</translation>
+    </message>
+    <message>
+        <source>Photos and videos gather here by themselves: what you added or edited last, and by kind, such as selfies, panoramas and screenshots.</source>
+        <translation>Fotos und Videos finden sich hier von selbst zusammen: was du zuletzt hinzugefügt oder bearbeitet hast, und nach ihrer Art, etwa Selfies, Panoramen und Bildschirmfotos.</translation>
+    </message>
+    <message>
+        <source>Try Again</source>
+        <translation>Erneut versuchen</translation>
     </message>
 </context>
 <context>

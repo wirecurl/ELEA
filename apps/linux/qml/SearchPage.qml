@@ -79,7 +79,8 @@ LibraryPage {
                 }
             }
 
-            Section {
+            CardSection {
+                width: parent.width
                 title: qsTr("People")
                 model: suggestions.people
 
@@ -93,7 +94,8 @@ LibraryPage {
                 }
             }
 
-            Section {
+            CardSection {
+                width: parent.width
                 title: qsTr("Places")
                 model: suggestions.places
 
@@ -107,7 +109,8 @@ LibraryPage {
                 }
             }
 
-            Section {
+            CardSection {
+                width: parent.width
                 title: qsTr("Albums")
                 model: suggestions.albums
 
@@ -173,35 +176,6 @@ LibraryPage {
                     sourceSize: Qt.size(19, 19)
                     opacity: 0.7
                 }
-            }
-        }
-    }
-
-    // A titled row of matches that wraps; hidden without any.
-    component Section: Column {
-        id: section
-
-        required property string title
-        property alias model: repeater.model
-        default property alias delegate: repeater.delegate
-
-        width: parent.width
-        visible: repeater.count > 0
-        spacing: 4
-
-        Label {
-            x: 8
-            text: section.title
-            color: Theme.text
-            font.pixelSize: 18
-            font.weight: Font.Bold
-        }
-
-        Flow {
-            width: parent.width
-
-            Repeater {
-                id: repeater
             }
         }
     }

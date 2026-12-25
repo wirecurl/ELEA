@@ -48,6 +48,7 @@ qt_add_qml_module(eleaui
         src/assetinfo.cpp src/assetinfo.h
         src/assets.cpp src/assets.h
         src/capturetimes.cpp src/capturetimes.h
+        src/collections.cpp src/collections.h
         src/contentsearch.cpp src/contentsearch.h
         src/corrections.cpp src/corrections.h
         src/countries.cpp src/countries.h
@@ -92,6 +93,8 @@ qt_add_qml_module(eleaui
         qml/CollectionPage.qml
         qml/Card.qml
         qml/AlbumsPage.qml
+        qml/CollectionsPage.qml
+        qml/CardSection.qml
         qml/PeoplePage.qml
         qml/PlacesPage.qml
         qml/PlaceNamesCredit.qml
@@ -222,7 +225,7 @@ qt_add_qml_module(eleaui
         icons/album.svg icons/archive.svg icons/back.svg icons/clock.svg icons/heart.svg icons/info.svg icons/link.svg icons/map.svg
         icons/minus.svg icons/next.svg icons/pause.svg icons/people.svg icons/photos.svg icons/pin.svg icons/play.svg icons/plus.svg icons/previous.svg
         icons/slideshow.svg icons/sound.svg icons/sparkle.svg icons/stack.svg icons/trash.svg icons/video.svg
-        icons/muted.svg icons/search.svg icons/export.svg icons/live.svg icons/bell.svg
+        icons/muted.svg icons/search.svg icons/export.svg icons/live.svg icons/bell.svg icons/collections.svg
         icons/check.svg icons/close.svg icons/more.svg icons/names.svg icons/person-add.svg
         icons/across.svg icons/compare.svg icons/edit.svg icons/history.svg icons/mirror.svg icons/palette.svg icons/redo.svg
         icons/reset.svg icons/select.svg icons/sort.svg icons/zap.svg icons/copy.svg icons/paste.svg icons/eye.svg icons/pencil.svg

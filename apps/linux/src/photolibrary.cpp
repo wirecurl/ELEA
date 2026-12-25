@@ -2,6 +2,7 @@
 
 #include "alerts.h"
 #include "bridge/events.h"
+#include "collections.h"
 #include "contentsearch.h"
 #include "countries.h"
 #include "librarycall.h"
@@ -25,6 +26,7 @@
 #include <chrono>
 #include <cstdint>
 #include <cstring>
+#include <optional>
 #include <vector>
 
 using namespace Qt::StringLiterals;
@@ -49,6 +51,19 @@ QStringList namesOf(const rust::Vec<rust::String> &names)
     for (const rust::String &name : names)
         list.append(toQString(name));
     return list;
+}
+
+PhotoLibrary::Collections toState(elea::bridge::CollectionsState state)
+{
+    switch (state) {
+    case elea::bridge::CollectionsState::Known:
+        return PhotoLibrary::Collections::Known;
+    case elea::bridge::CollectionsState::Incomplete:
+        return PhotoLibrary::Collections::Incomplete;
+    case elea::bridge::CollectionsState::Untold:
+        return PhotoLibrary::Collections::Untold;
+    }
+    Q_UNREACHABLE_RETURN(PhotoLibrary::Collections::Unread);
 }
 
 // The codecs Qt Multimedia decodes here, by the names the Elea server uses; it transcodes anything else.
@@ -319,6 +334,7 @@ PhotoLibrary::PhotoLibrary(const QString &dataDirectory, const QString &cacheDir
     m_bridge->set_video_codecs(toRust(codecs));
     readQueue();
     readPeople();
+    readCollections();
     readNotices();
 
     connect(this, &PhotoLibrary::changed, this, &PhotoLibrary::memoriesChanged);
@@ -330,6 +346,8 @@ PhotoLibrary::PhotoLibrary(const QString &dataDirectory, const QString &cacheDir
             return;
         day = today;
         emit memoriesChanged();
+        // Something was added or edited too long ago now.
+        readCollections();
     });
     dayTimer->start(std::chrono::minutes(1));
 }
@@ -633,6 +651,59 @@ void PhotoLibrary::readPeople()
             emit peopleChanged();
         }, Qt::QueuedConnection);
     });
+}
+
+QVariantList PhotoLibrary::collections() const
+{
+    return m_collections;
+}
+
+PhotoLibrary::Collections PhotoLibrary::collectionsState() const
+{
+    return m_collectionsState;
+}
+
+void PhotoLibrary::readCollections()
+{
+    m_collectionsStale = m_readingCollections;
+    if (m_readingCollections)
+        return;
+    m_readingCollections = true;
+    m_readers.start([this] {
+        // What was there stays when the store is unreadable.
+        std::optional<elea::bridge::Collections> read;
+        try {
+            read = m_bridge->collections();
+        } catch (const rust::Error &) {
+            // The next change reads them again.
+        }
+        QMetaObject::invokeMethod(this, [this, read = std::move(read)] {
+            m_readingCollections = false;
+            if (m_collectionsStale)
+                readCollections();
+            if (read)
+                setCollections(*read);
+        }, Qt::QueuedConnection);
+    });
+}
+
+void PhotoLibrary::setCollections(const elea::bridge::Collections &read)
+{
+    const Collections state = toState(read.state);
+    QVariantList collections;
+    for (const auto &collection : read.all) {
+        const QString id = toQString(collection.id);
+        collections.append(QVariantMap{{u"id"_s, id},
+                                       {u"name"_s, collectionName(id)},
+                                       {u"forYou"_s, isCollectionForYou(id)},
+                                       {u"count"_s, collection.count},
+                                       {u"cover"_s, imageSource(collection.cover, u"large"_s)}});
+    }
+    if (state == m_collectionsState && collections == m_collections)
+        return;
+    m_collectionsState = state;
+    m_collections = collections;
+    emit collectionsChanged();
 }
 
 QVariantList PhotoLibrary::places() const
@@ -1242,6 +1313,7 @@ void PhotoLibrary::deliver(elea::bridge::EventKind kind, elea::bridge::ErrorKind
             setLibraryFilter(LibraryFilter::All);
         emit changed();
         readPeople();
+        readCollections();
         // What the notices show of the trash follows the store.
         readNotices();
         break;

@@ -7,13 +7,24 @@ import Elea
 CollectionPage {
     id: root
 
+    property bool onElea: Library.backend === Library.Backend.Elea
+    // Among the collections, unless their page has none to show.
+    readonly property bool offersVideos: !root.onElea || Library.collectionsState === Library.Collections.Incomplete
+                                         || Library.collectionsState === Library.Collections.Untold
     readonly property var utilities: [
-        { scope: Assets.Favorites, icon: "heart", label: qsTr("Favorites") },
-        { scope: Assets.Collection, id: "videos", icon: "video", label: qsTr("Videos") },
-        { scope: Assets.Collection, id: "recentlyAdded", icon: "clock", label: qsTr("Recently Added") },
-        { scope: Assets.Archive, icon: "archive", label: qsTr("Archive") },
-        { scope: Assets.Trash, icon: "trash", label: qsTr("Trash") }
+        { icon: "heart", label: qsTr("Favorites"), scope: Assets.Favorites },
+        ...(root.offersVideos ? [
+            { icon: "video", label: qsTr("Videos"), scope: Assets.Collection, id: "videos" },
+            { icon: "clock", label: qsTr("Recently added"), scope: Assets.Collection, id: "recentlyAdded" }
+        ] : []),
+        ...(root.onElea ? [
+            { icon: "collections", label: qsTr("Collections"), open: () => root.collectionsRequested() }
+        ] : []),
+        { icon: "archive", label: qsTr("Archive"), scope: Assets.Archive },
+        { icon: "trash", label: qsTr("Trash"), scope: Assets.Trash }
     ]
+
+    signal collectionsRequested()
 
     title: qsTr("Albums")
     subtitle: qsTr("%Ln album(s)", "", Library.albums.length)
@@ -82,7 +93,12 @@ CollectionPage {
                 color: Theme.text
                 iconName: utility.modelData.icon
                 text: utility.modelData.label
-                onClicked: root.opened(utility.modelData.scope, utility.modelData.id ?? "", utility.modelData.label)
+                onClicked: {
+                    if (utility.modelData.open !== undefined)
+                        utility.modelData.open()
+                    else
+                        root.opened(utility.modelData.scope, utility.modelData.id ?? "", utility.modelData.label)
+                }
             }
         }
     }

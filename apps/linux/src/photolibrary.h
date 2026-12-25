@@ -75,6 +75,10 @@ class PhotoLibrary : public QObject
     // count 0 on Immich, cover the face to pass to faceSource(), empty without one, and coverVersion changes with its
     // picture. Counting takes long in a large library, so the list follows a change a moment later.
     Q_PROPERTY(QVariantList people READ people NOTIFY peopleChanged)
+    // [{id, name, forYou, count, cover}] that hold something, in the order they are listed in and empty unless they are
+    // known; cover is where an Image shows it from. They follow a change a moment later, as the people do.
+    Q_PROPERTY(QVariantList collections READ collections NOTIFY collectionsChanged)
+    Q_PROPERTY(Collections collectionsState READ collectionsState NOTIFY collectionsChanged)
     // [{city, name, country, cityNames, areaNames, count, cover}], the most photographed first: `city` tells a place
     // apart, `name` is what it is called in the user's language, and the lists hold what to find it by.
     Q_PROPERTY(QVariantList places READ places NOTIFY changed)
@@ -171,6 +175,11 @@ public:
     enum class AlbumOrder { Oldest, Newest, Added };
     Q_ENUM(AlbumOrder)
 
+    // Whether the library can say what is in the collections: not yet read, known, not before it has fetched where some
+    // photos belong, or not from a server as old as this one.
+    enum class Collections { Unread, Known, Incomplete, Untold };
+    Q_ENUM(Collections)
+
     enum class MemoryKind { OnThisDay, Birthday, Other };
     Q_ENUM(MemoryKind)
 
@@ -190,6 +199,8 @@ public:
     bool report(const elea::bridge::Outcome &outcome);
     // The same for a change of edits; {count, undo} as turn() returns it.
     QVariant reportEdited(const elea::bridge::PhotosEdited &edited);
+    // What the library answered about the collections.
+    void setCollections(const elea::bridge::Collections &collections);
     // The same for photos of an album; filed() tells what came of it.
     void reportFiled(const QString &albumId, bool added, const elea::bridge::AlbumChanged &changed);
 
@@ -218,6 +229,8 @@ public:
     QString problemDetails() const;
     QVariantList albums() const;
     QVariantList people() const;
+    QVariantList collections() const;
+    Collections collectionsState() const;
     QVariantList places() const;
     QVariantList memories() const;
     int pendingChanges() const;
@@ -326,6 +339,7 @@ signals:
     // The library changed, or a new day began.
     void memoriesChanged();
     void peopleChanged();
+    void collectionsChanged();
     void accountChanged();
     void signingInChanged();
     // Also when signing in again as the same account, which changes nothing.
@@ -371,6 +385,7 @@ private:
     void setProblem(Problem problem, const QString &details);
     void readQueue();
     void readPeople();
+    void readCollections();
     void readNotices();
     // Runs a call about notices on the workers, then reads them again; done runs when it succeeded.
     void saveNotices(std::function<elea::bridge::Outcome()> call, std::function<void()> done = [] {});
@@ -393,6 +408,10 @@ private:
     bool m_readingPeople = false;
     // They changed again while they were being read.
     bool m_peopleStale = false;
+    QVariantList m_collections;
+    Collections m_collectionsState = Collections::Unread;
+    bool m_readingCollections = false;
+    bool m_collectionsStale = false;
     QVariantList m_notices;
     int m_unseenNotices = 0;
     bool m_noticeSettingsKnown = false;

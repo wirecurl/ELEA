@@ -100,6 +100,16 @@
     </message>
 </context>
 <context>
+    <name>CollectionsPage</name>
+    <message numerus="yes">
+        <source>%Ln item(s)</source>
+        <translation>
+            <numerusform>%Ln item</numerusform>
+            <numerusform>%Ln items</numerusform>
+        </translation>
+    </message>
+</context>
+<context>
     <name>ColourActions</name>
     <message numerus="yes">
         <source>%Ln photo(s) changed.</source>

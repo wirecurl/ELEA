@@ -519,6 +519,15 @@ FocusScope {
         AlbumsPage {
             onOpened: (scope, id, title) => root.open(scope, id, title)
             onTold: (text, undo) => root.tell(text, undo)
+            onCollectionsRequested: pages.push(collectionsPage, { backTitle: title })
+        }
+    }
+
+    Component {
+        id: collectionsPage
+        CollectionsPage {
+            onBack: pages.pop()
+            onOpened: (scope, id, title) => root.open(scope, id, title)
         }
     }
 
