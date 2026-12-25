@@ -10,7 +10,7 @@ use std::time::Duration;
 
 use elea_media::{
     AudioCodec, CaptureTimeSource, Confine, Container, Error, Hdr, Limits, Media, MediaKind, Orientation, Playback,
-    Renditions, Tool, Tools, VideoCodec, Workplaces, needs_transcode,
+    Renditions, Tool, Tools, Trait, VideoCodec, Workplaces, needs_transcode,
 };
 use jiff::civil::date;
 use jiff::tz::Offset;
@@ -839,6 +839,87 @@ async fn motion_photos_are_known_by_what_exiftool_reports() {
         media.transcode(&path, Some(found), &probe, &transcode).await.expect("transcodes");
         assert_eq!(media.probe(&transcode, None).await.expect("probes").video_codec, VideoCodec::H264);
     }
+}
+
+/// Samsung's trailer with blocks of these types and names.
+fn samsung_trailer(blocks: &[([u8; 4], &str)]) -> Vec<u8> {
+    let bytes = |number: usize| u32::try_from(number).expect("small").to_le_bytes();
+    let written: Vec<Vec<u8>> = blocks
+        .iter()
+        .map(|(kind, name)| [kind.as_slice(), &bytes(name.len()), name.as_bytes(), name.as_bytes()].concat())
+        .collect();
+    let mut back: usize = written.iter().map(Vec::len).sum();
+    let mut directory = [b"SEFH".as_slice(), &bytes(107), &bytes(blocks.len())].concat();
+    for ((kind, _), block) in blocks.iter().zip(&written) {
+        directory.extend([kind.as_slice(), &bytes(back), &bytes(block.len())].concat());
+        back -= block.len();
+    }
+    [written.concat(), directory.clone(), bytes(directory.len()).to_vec(), b"SEFT".to_vec()].concat()
+}
+
+#[tokio::test]
+async fn traits_are_known_by_what_the_file_says() {
+    let dir = tempfile::tempdir().expect("a temporary directory");
+    let media = media();
+    let selfie = [([0, 0, 0x10, 0x09], "Front_Cam_Selfie_Info"), ([0, 0, 1, 0x0a], "Image_UTC_Data")];
+    let panorama = [([0, 0, 0xe0, 0x08], "Panorama_Shot_Info")];
+    let samsung = "-IFD0:Make=samsung";
+    let cases: [(&str, &str, Vec<u8>, &[Trait]); 9] = [
+        ("front.jpg", "-LensModel=iPhone 15 front camera 2.69mm f/1.9", Vec::new(), &[Trait::Selfie]),
+        ("sphere.jpg", "-XMP-GPano:ProjectionType=equirectangular", Vec::new(), &[Trait::Panorama]),
+        (
+            "pixel.jpg",
+            "-XMP-GCamera:SpecialTypeID=com.google.android.apps.camera.gallery.specialtype.SpecialType-PANORAMA",
+            Vec::new(),
+            &[Trait::Panorama],
+        ),
+        ("merged.jpg", "-XMP-aux:IsMergedPanorama=true", Vec::new(), &[Trait::Panorama]),
+        ("shot.png", "-UserComment=Screenshot", Vec::new(), &[Trait::Screenshot]),
+        ("galaxy.jpg", samsung, samsung_trailer(&selfie), &[Trait::Selfie]),
+        ("sweep.jpg", samsung, samsung_trailer(&panorama), &[Trait::Panorama]),
+        ("back.jpg", samsung, samsung_trailer(&selfie[1..]), &[]),
+        ("other.jpg", "-IFD0:Make=Other", samsung_trailer(&selfie), &[]),
+    ];
+    for (name, tags, behind, expected) in cases {
+        let path = picture(dir.path(), name, 64, 64);
+        write_tags(&path, &[tags]);
+        let photo = std::fs::read(&path).expect("readable");
+        std::fs::write(&path, [photo, behind].concat()).expect("written");
+        let metadata = media.read(&path).await.expect("readable");
+        assert_eq!(media.traits(&path, &metadata.raw, Some(name)).await.expect("readable"), expected, "{name}");
+    }
+}
+
+#[tokio::test]
+async fn a_broken_samsung_trailer_says_nothing() {
+    let dir = tempfile::tempdir().expect("a temporary directory");
+    let media = media();
+    let path = picture(dir.path(), "galaxy.jpg", 64, 64);
+    write_tags(&path, &["-IFD0:Make=samsung"]);
+    let metadata = media.read(&path).await.expect("readable");
+    let photo = std::fs::read(&path).expect("readable");
+    let trailer = samsung_trailer(&[([0, 0, 0x10, 0x09], "Front_Cam_Selfie_Info")]);
+    let traits = async |behind: &[u8]| {
+        std::fs::write(&path, [&photo, behind].concat()).expect("written");
+        media.traits(&path, &metadata.raw, None).await.expect("readable")
+    };
+    assert_eq!(traits(&trailer).await, [Trait::Selfie]);
+    for length in 0..trailer.len() {
+        assert_eq!(traits(&trailer[..length]).await, [], "cut to {length} bytes");
+    }
+    // The start of the block, the entries' number, distance and size and the length of the directory.
+    let directory = trailer.len() - 8 - 24;
+    for at in [0, directory + 8, directory + 16, directory + 20, trailer.len() - 8] {
+        for value in [0, 1, u32::MAX] {
+            let mut broken = trailer.clone();
+            broken[at..at + 4].copy_from_slice(&value.to_le_bytes());
+            let valid = at == directory + 8 && value != 0;
+            let expected: &[Trait] = if valid { &[Trait::Selfie] } else { &[] };
+            assert_eq!(traits(&broken).await, expected, "{value:#x} at {at}");
+        }
+    }
+    std::fs::remove_file(&path).expect("removed");
+    assert!(media.traits(&path, &metadata.raw, None).await.is_err(), "a missing file is no photo without traits");
 }
 
 #[tokio::test]

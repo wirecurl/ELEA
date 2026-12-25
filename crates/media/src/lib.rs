@@ -21,6 +21,7 @@ mod phash;
 mod process;
 mod raster;
 mod render;
+mod traits;
 mod video;
 
 use std::ffi::OsString;
@@ -37,6 +38,7 @@ pub use metadata::{Exposure, Gps, MediaKind, Metadata, Orientation, Parsed, Vide
 pub use motion::{Clip, speaks_of_clip};
 pub use phash::PerceptualHash;
 pub use render::{Rendered, Renditions};
+pub use traits::Trait;
 pub use video::{AudioCodec, Container, Hdr, Playback, Probe, VideoCodec, needs_transcode};
 
 use tempfile::TempDir;

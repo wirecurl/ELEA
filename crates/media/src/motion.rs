@@ -34,6 +34,8 @@ const MP4_BOXES: &[&[u8; 4]] = &[
 const MAX_BOXES: usize = 4096;
 const MAX_FTYP: u64 = 1024;
 const MAX_TRAILER_DIRECTORY: u32 = 0x1_0000;
+/// Cameras write a dozen or so.
+const MAX_TRAILER_ENTRIES: u32 = 512;
 /// The type of the trailer's block with the clip, 0x0a30, as entries write it.
 const MOTION_PHOTO_DATA: [u8; 4] = [0, 0, 0x30, 0x0a];
 
@@ -64,6 +66,20 @@ pub(crate) async fn index_last(path: PathBuf, clip: Option<Clip>) -> io::Result<
         let mut file = Photo::new(File::open(path)?)?;
         let (start, end) = clip.map_or((0, file.size), |clip| (clip.offset, clip.offset + clip.length));
         file.index_last(start, end)
+    };
+    tokio::task::spawn_blocking(find).await.map_err(io::Error::other)?
+}
+
+/// Which of these blocks the trailer of Samsung's camera has at the end of the photo at `path`. A type is written as its
+/// entries write it.
+pub(crate) async fn samsung_blocks<const N: usize>(path: PathBuf, types: [[u8; 4]; N]) -> io::Result<[bool; N]> {
+    let find = move || {
+        let mut photo = Photo::new(File::open(path)?)?;
+        let mut found = [false; N];
+        for (kind, found) in types.into_iter().zip(&mut found) {
+            *found = photo.samsung_block(kind)?.is_some();
+        }
+        Ok(found)
     };
     tokio::task::spawn_blocking(find).await.map_err(io::Error::other)?
 }
@@ -125,7 +141,8 @@ impl<R: Read + Seek> Photo<R> {
         {
             return Ok(Some(clip));
         }
-        if let Some((start, end)) = self.samsung_trailer()?
+        if let Some((start, end)) = self.samsung_block(MOTION_PHOTO_DATA)?
+            && let Some((start, end)) = self.samsung_video(start, end)?
             && let Some(clip) = self.mp4(start, end)?
         {
             return Ok(Some(clip));
@@ -219,9 +236,10 @@ impl<R: Read + Seek> Photo<R> {
         Ok(None)
     }
 
-    /// The video of Samsung's trailer, whose directory ends the file: `SEFH`, a version and the number of entries of 12
-    /// bytes, then its length and `SEFT`. Entries count their offset back from the directory.
-    fn samsung_trailer(&mut self) -> io::Result<Option<(u64, u64)>> {
+    /// The first block of this type in Samsung's trailer, whose directory ends the file: `SEFH`, a version and the number
+    /// of entries of 12 bytes, then its length and `SEFT`. An entry has the type of its block, how far before the
+    /// directory it starts and its size. The block repeats the type.
+    fn samsung_block(&mut self, kind: [u8; 4]) -> io::Result<Option<(u64, u64)>> {
         let mut end = self.size;
         // Sound recorded with the photo adds a block of its own behind the directory: its length, `QDIO` and `BS`.
         if let Some(tail) = self.tail::<10>(end)?.filter(|tail| tail.ends_with(b"QDIOBS")) {
@@ -236,12 +254,15 @@ impl<R: Read + Seek> Photo<R> {
             return Ok(None);
         };
         let Some(head) = self.bytes::<12>(directory)?.filter(|head| head.starts_with(b"SEFH")) else { return Ok(None) };
-        let entries = u32::from_le_bytes(word(&head, 8)).min(length / 12);
+        let entries = u32::from_le_bytes(word(&head, 8)).min(length / 12).min(MAX_TRAILER_ENTRIES);
         for index in 1..=u64::from(entries) {
             let Some(entry) = self.bytes::<12>(directory + index * 12)? else { break };
-            if entry[..4] == MOTION_PHOTO_DATA {
+            if entry[..4] == kind {
                 let [back, size] = [4, 8].map(|at| u64::from(u32::from_le_bytes(word(&entry, at))));
-                return self.samsung_video(directory, back, size);
+                let Some(start) = directory.checked_sub(back).filter(|_| (8..=back).contains(&size)) else {
+                    return Ok(None);
+                };
+                return Ok((self.bytes(start)? == Some(kind)).then_some((start, start + size)));
             }
         }
         Ok(None)
@@ -249,10 +270,9 @@ impl<R: Read + Seek> Photo<R> {
 
     /// The video of a trailer block: 4 bytes with its type, the length of its name, the name and the data, which in a
     /// HEIC only points to the video box.
-    fn samsung_video(&mut self, directory: u64, back: u64, size: u64) -> io::Result<Option<(u64, u64)>> {
-        let Some(start) = directory.checked_sub(back).filter(|_| size <= back) else { return Ok(None) };
+    fn samsung_video(&mut self, start: u64, end: u64) -> io::Result<Option<(u64, u64)>> {
         let Some(head) = self.bytes::<8>(start)? else { return Ok(None) };
-        let (data, end) = (start + 8 + u64::from(u32::from_le_bytes(word(&head, 4))), start + size);
+        let data = start + 8 + u64::from(u32::from_le_bytes(word(&head, 4)));
         if end.checked_sub(data) == Some(12)
             && let Some(pointer) = self.bytes::<12>(data)?.filter(|pointer| pointer.starts_with(b"mpv2"))
         {
@@ -423,6 +443,7 @@ mod tests {
             (directory + 16, 0),
             (directory + 20, u32::MAX),
             (directory + 20, 0),
+            (STILL.len(), 0),
             (STILL.len() + 4, u32::MAX),
         ] {
             let mut broken = photo.clone();
@@ -432,6 +453,24 @@ mod tests {
         assert_eq!(find(&trailer[trailer.len() - 8..], &[]), None);
         assert_eq!(find(b"QDIOBS", &[]), None);
         assert_eq!(find(&[&[0xff; 4], b"QDIOBS".as_slice()].concat(), &[]), None);
+    }
+
+    #[test]
+    fn a_long_directory_is_read_no_further_than_cameras_write() {
+        let video = video();
+        let mut photo = [STILL, &trailer(&video)].concat();
+        let (tail, directory) = (photo.len() - 8, photo.len() - 8 - 36);
+        let entry: [u8; 12] = photo[directory + 12..directory + 24].try_into().expect("an entry");
+        photo.truncate(tail);
+        let with_others = |others: u32| {
+            let others = usize::try_from(others).expect("small");
+            let entries = [vec![[0u8; 12]; others].concat(), entry.to_vec()].concat();
+            let count = u32::try_from(others + 1).expect("small").to_le_bytes();
+            let length = u32::try_from(12 + entries.len()).expect("small").to_le_bytes();
+            [&photo[..directory + 8], &count, &entries, &length, b"SEFT"].concat()
+        };
+        assert!(find(&with_others(MAX_TRAILER_ENTRIES - 1), &[]).is_some());
+        assert_eq!(find(&with_others(MAX_TRAILER_ENTRIES), &[]), None);
     }
 
     #[test]

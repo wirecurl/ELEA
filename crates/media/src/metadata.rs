@@ -315,6 +315,13 @@ impl<'a> Tags<'a> {
         })
     }
 
+    /// Whether an XMP boolean is set, which exiftool prints as one or as text.
+    pub fn is_true(&self, key: &str) -> bool {
+        self.0.get(key).is_some_and(|value| {
+            value.as_bool().unwrap_or_else(|| value.as_str().is_some_and(|text| text.eq_ignore_ascii_case("true")))
+        })
+    }
+
     /// The values of a list tag in any group, which exiftool prints without the list when there is only one.
     pub fn list(&self, tag: &str) -> &'a [Value] {
         self.first(&[&format!("*:{tag}")], |value| {
