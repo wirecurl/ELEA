@@ -13,7 +13,8 @@
 //! 6. Colours the photo's own space cannot show move towards the grey of the same brightness until it can.
 //!
 //! Before these steps [`LocalLight`] may take away haze, even out the light of areas and make the differences within them
-//! stronger, by what is around a pixel. After them [`Corners`] may darken the corners of what the crop leaves.
+//! stronger, by what is around a pixel. After them [`Corners`] may darken the corners of what the crop leaves,
+//! and [`Grains`] may lie over it.
 //!
 //! [`Develop`] is that function. Nobody runs it for each pixel: [`Lut`] samples it once and every client only looks
 //! pixels up. `cases.json` beside this crate's manifest holds settings with what they make of single colours, to test
@@ -28,6 +29,7 @@ mod detail;
 mod develop;
 mod even;
 mod fit;
+mod grain;
 mod grid;
 mod local;
 mod looks;
@@ -42,6 +44,7 @@ pub use detail::{DetailMap, DetailSurvey, Fine};
 pub use develop::{Develop, UnknownLook};
 pub use even::{LightMap, Survey};
 pub use fit::{Picture, corrected, fitted, with_style};
+pub use grain::Grains;
 pub use local::{LocalLight, Maps, Needs};
 pub use looks::{built_in_look_keys, built_in_looks};
 pub use lut::Lut;

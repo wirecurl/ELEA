@@ -16,6 +16,8 @@ pub const MAX_LOOK_NAME: usize = 100;
 const DEFAULT_BLENDING: f64 = 50.0;
 const DEFAULT_MIDPOINT: f64 = 50.0;
 const DEFAULT_FEATHER: f64 = 50.0;
+const DEFAULT_GRAIN_SIZE: f64 = 25.0;
+const DEFAULT_ROUGHNESS: f64 = 50.0;
 
 /// Light, colour and detail of a photo, applied to each pixel on its own but for `even_light`, `texture`, `clarity`,
 /// `dehaze` and `vignette`. Everything is neutral at 0 and left out then, and all amounts go from -100 to 100 unless they
@@ -87,6 +89,21 @@ pub struct Vignette {
     /// From the shape of the photo at 0 towards a rectangle below and a circle above.
     #[serde(skip_serializing_if = "is_zero")]
     pub roundness: f64,
+}
+
+/// Grain as of film over what the crop leaves of a photo.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Grain {
+    /// 0 to 100.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub amount: f64,
+    /// How large it is as a part of the picture, 0 to 100; 25 when it is left out.
+    #[serde(skip_serializing_if = "is_default_grain_size")]
+    pub size: f64,
+    /// From even at 0 to clumped at 100; 50 when it is left out.
+    #[serde(skip_serializing_if = "is_default_roughness")]
+    pub roughness: f64,
 }
 
 /// Tone curves: one for all three channels, and one for each that follows it. One without points changes nothing.
@@ -218,6 +235,16 @@ fn is_default_feather(value: &f64) -> bool {
     *value == DEFAULT_FEATHER
 }
 
+#[expect(clippy::trivially_copy_pass_by_ref, reason = "serde passes a reference")]
+fn is_default_grain_size(value: &f64) -> bool {
+    *value == DEFAULT_GRAIN_SIZE
+}
+
+#[expect(clippy::trivially_copy_pass_by_ref, reason = "serde passes a reference")]
+fn is_default_roughness(value: &f64) -> bool {
+    *value == DEFAULT_ROUGHNESS
+}
+
 fn is_neutral<T: Default + PartialEq>(value: &T) -> bool {
     *value == T::default()
 }
@@ -241,6 +268,12 @@ impl Default for Grading {
 impl Default for Vignette {
     fn default() -> Self {
         Self { amount: 0.0, midpoint: DEFAULT_MIDPOINT, feather: DEFAULT_FEATHER, roundness: 0.0 }
+    }
+}
+
+impl Default for Grain {
+    fn default() -> Self {
+        Self { amount: 0.0, size: DEFAULT_GRAIN_SIZE, roughness: DEFAULT_ROUGHNESS }
     }
 }
 
