@@ -1,8 +1,13 @@
 #include "assetinfo.h"
 
+#include <QScopeGuard>
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QTest>
+
+#include <array>
+#include <cstddef>
+#include <memory>
 
 using namespace Qt::StringLiterals;
 
@@ -53,6 +58,24 @@ private slots:
     void init()
     {
         QLocale::setDefault(QLocale(QLocale::English, QLocale::UnitedKingdom));
+    }
+
+    // Memory that held something else must not show through as an edit nobody made.
+    void knowsNothingBeforeItHasAPhoto()
+    {
+        alignas(AssetInfo) std::array<std::byte, sizeof(AssetInfo)> used{};
+        // Volatile, or the compiler drops what is written before an object begins.
+        for (std::byte &byte : used)
+            const_cast<volatile std::byte &>(byte) = std::byte{1};
+        AssetInfo *info = std::construct_at(reinterpret_cast<AssetInfo *>(used.data()));
+        const auto gone = qScopeGuard([info] { std::destroy_at(info); });
+        QCOMPARE(info->edit(), AssetInfo::Edit::NoEdit);
+        QVERIFY(!info->isEditShown() && !info->isEditedLater());
+        QCOMPARE(info->dimensions(), QString());
+        QCOMPARE(info->fileSize(), QString());
+        QCOMPARE(info->location(), QString());
+        QCOMPARE(info->coordinates(), QString());
+        QCOMPARE(info->libraryName(), QString());
     }
 
     void tellsHowAnEditStands()

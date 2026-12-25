@@ -171,10 +171,10 @@ private:
     QTimer m_delay;
     Status m_status = Status::None;
     PhotoLibrary::Problem m_problem = PhotoLibrary::Problem::None;
-    elea::bridge::Details m_details;
-    elea::bridge::Origin m_origin;
-    elea::bridge::AlbumEntry m_entry;
-    elea::bridge::PhotoFaces m_found;
-    elea::bridge::EditSummary m_edit;
+    elea::bridge::Details m_details{};
+    elea::bridge::Origin m_origin{};
+    elea::bridge::AlbumEntry m_entry{};
+    elea::bridge::PhotoFaces m_found{};
+    elea::bridge::EditSummary m_edit{};
     QVariantList m_faces;
 };
