@@ -37,6 +37,8 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import elea.android.R
+import elea.android.ui.collections.CollectionSheet
+import elea.android.ui.collections.label
 import elea.android.ui.components.Choice
 import elea.android.ui.components.ChoicesSheet
 import elea.android.ui.components.ChoicesTexts
@@ -58,6 +60,7 @@ import elea.store.Criterion
 import elea.store.Kind
 import elea.store.PeopleMatch
 import elea.store.PersonSummary
+import elea.store.PhotoCollection
 import elea.store.PlaceSummary
 import elea.store.RuleCamera
 import elea.store.Scope
@@ -77,6 +80,7 @@ internal fun ColumnScope.CriteriaFields(
     val people by remember(library) { library.people(Scope.ALL) }.collectAsStateWithLifecycle(null)
     val places by remember(library) { library.places(Scope.ALL) }.collectAsStateWithLifecycle(emptyList())
     val hasShared by library.hasSharedLibrary.collectAsStateWithLifecycle(false)
+    val knowsCollections by library.knowsCollections.collectAsStateWithLifecycle(false)
     val everyone = people?.all.orEmpty()
 
     Rows {
@@ -130,6 +134,9 @@ internal fun ColumnScope.CriteriaFields(
         users.load()
     }
     Rows {
+        if (knowsCollections || rule.collection != null || Criterion.COLLECTION in unreadable) {
+            CollectionRow(unreadable, rule.collection) { model.rule = rule.copy(collection = it) }
+        }
         CamerasRow(unreadable, names, rule.cameras, labels) { model.rule = rule.copy(cameras = it) }
         ChoicesRow(
             Criterion.CONTRIBUTORS,
@@ -161,6 +168,7 @@ internal fun ColumnScope.CriteriaFields(
 /** What the form keeps to itself until somebody asks for it. */
 private val MORE =
     listOf(
+        Criterion.COLLECTION,
         Criterion.CAMERAS,
         Criterion.CONTRIBUTORS,
         Criterion.ALBUMS,
@@ -169,7 +177,10 @@ private val MORE =
     )
 
 private fun setsMore(rule: AlbumRule): Boolean =
-    listOf(rule.cameras, rule.contributors, rule.albums, rule.withoutPeople, rule.withoutPlaces).any { it.isNotEmpty() }
+    rule.collection != null ||
+        listOf(rule.cameras, rule.contributors, rule.albums, rule.withoutPeople, rule.withoutPlaces).any {
+            it.isNotEmpty()
+        }
 
 @Composable
 private fun Rows(content: @Composable ColumnScope.() -> Unit) =
@@ -433,6 +444,26 @@ private fun PlacesRow(
         matches = { choice, text -> byId[choice.value]?.isCalled(text) ?: choice.isLabelled(text) },
         onChoose = onChoose,
     )
+}
+
+@Composable
+private fun CollectionRow(
+    unreadable: Set<Criterion>,
+    chosen: PhotoCollection?,
+    onChoose: (PhotoCollection?) -> Unit,
+) {
+    val title = stringResource(R.string.collection)
+    if (Criterion.COLLECTION in unreadable) {
+        return GroupRow(title, summary = stringResource(R.string.smart_unreadable))
+    }
+    var choosing by rememberSaveable { mutableStateOf(false) }
+    val focus = LocalFocusManager.current
+    GroupRow(title, summary = stringResource(chosen?.label ?: R.string.collection_any)) {
+        // Or the keyboard is back once the sheet has gone.
+        focus.clearFocus()
+        choosing = true
+    }
+    if (choosing) CollectionSheet(chosen, onChoose, onDismiss = { choosing = false })
 }
 
 @Composable

@@ -69,7 +69,7 @@ class AlbumCriteriaTest {
     @Test
     fun `every key of a rule belongs to a criterion, and the other way round`() {
         assertEquals(
-            AlbumCriteria.NONE.json.keys - "version",
+            AlbumCriteria.NONE.json.keys - "version" + "collection",
             Criterion.entries.flatMap { it.keys.toList() }.toSet(),
         )
     }
@@ -163,8 +163,37 @@ class AlbumCriteriaTest {
     }
 
     @Test
+    fun `only a rule with a collection is of the second version`() {
+        val told = rule("""{"version":2,"collection":"selfies"}""")
+        val criteria = AlbumCriteria.of(told)
+        assertFalse(criteria.isNewer || criteria.hasUnknown)
+        assertEquals(PhotoCollection.SELFIES, criteria.rule.collection)
+        assertEquals("nothing changed", told, criteria.with(criteria.rule).json)
+        assertEquals(json(FULL), criteria.with(criteria.rule.copy(collection = null)).json)
+        assertEquals(told, AlbumCriteria.of(json(FULL)).with(criteria.rule).json)
+
+        val none = AlbumCriteria.NONE
+        assertFalse("servers from before would refuse it", "collection" in none.json)
+        val raw = none.with(AlbumRule(collection = PhotoCollection.RAW))
+        assertTrue(raw.isSet)
+        assertEquals(JsonObject(none.json + json("""{"version":2,"collection":"raw"}""")), raw.json)
+        assertEquals(none, raw.with(AlbumRule()))
+    }
+
+    @Test
+    fun `a collection it does not know stays as it is`() {
+        val told = rule("""{"version":2,"collection":"documents"}""")
+        val criteria = AlbumCriteria.of(told)
+        assertEquals(setOf(Criterion.COLLECTION), criteria.unreadable)
+        assertTrue(criteria.isSet)
+        val changed = criteria.with(criteria.rule.copy(favourites = false))
+        assertEquals(JsonObject(told + json("""{"favourites":false}""")), changed.json)
+    }
+
+    @Test
     fun `a rule of another version is not for this app`() {
-        assertTrue(AlbumCriteria.of(rule("""{"version":2}""")).isNewer)
+        assertTrue(AlbumCriteria.of(rule("""{"version":3}""")).isNewer)
+        assertTrue(AlbumCriteria.of(rule("""{"version":0}""")).isNewer)
         assertTrue(AlbumCriteria.of(JsonObject(json(FULL) - "version")).isNewer)
     }
 }

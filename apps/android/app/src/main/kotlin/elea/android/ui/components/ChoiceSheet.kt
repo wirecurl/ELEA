@@ -29,15 +29,15 @@ import elea.android.R
 import kotlinx.coroutines.launch
 
 /**
- * Asks for one of [choices] that are too many to look through; what is typed under the label [field] leaves those that
- * [matches] says, or the text [empty]. With the label [none] there may be no choice.
+ * Asks for one of [choices]. Where they are too many to look through, what is typed under the label [field] leaves those
+ * that [matches] says, or the text [empty]. With the label [none] there may be no choice.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun <T : Any> ChoiceSheet(
     title: String,
-    field: String,
-    empty: String,
+    field: String?,
+    empty: String?,
     choices: List<Choice<T>>,
     current: T?,
     none: String?,
@@ -59,22 +59,24 @@ internal fun <T : Any> ChoiceSheet(
     ModalBottomSheet(onDismiss, sheetState = sheet, containerColor = MaterialTheme.colorScheme.surfaceContainer) {
         Text(
             title,
-            Modifier.padding(horizontal = 24.dp).semantics { heading() },
+            Modifier.padding(start = 24.dp, end = 24.dp, bottom = 12.dp).semantics { heading() },
             style = MaterialTheme.typography.titleLarge,
         )
-        OutlinedTextField(
-            typed,
-            Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 12.dp),
-            label = { Text(field) },
-            leadingIcon = { EleaIcon(R.drawable.lucide_search, null) },
-            lineLimits = TextFieldLineLimits.SingleLine,
-        )
+        if (field != null) {
+            OutlinedTextField(
+                typed,
+                Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, bottom = 12.dp),
+                label = { Text(field) },
+                leadingIcon = { EleaIcon(R.drawable.lucide_search, null) },
+                lineLimits = TextFieldLineLimits.SingleLine,
+            )
+        }
         LazyColumn(Modifier.weight(1f, fill = false).selectableGroup(), list) {
             if (none != null && text.isEmpty()) {
                 item { ChoiceRow(none, current == null) { choose(null) } }
             }
             items(shown, key = { it.value }) { ChoiceRow(it.label, it.value == current) { choose(it.value) } }
-            if (shown.isEmpty()) {
+            if (shown.isEmpty() && empty != null) {
                 item {
                     Text(
                         empty,

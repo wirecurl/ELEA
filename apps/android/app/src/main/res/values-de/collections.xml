@@ -9,6 +9,8 @@
     <string name="collections_loading_text">Dieses Gerät holt noch, was dazugehört. Die Fotos sind in der Zwischenzeit da.</string>
     <string name="collections_untold_title">Der Server ist zu alt für Sammlungen</string>
     <string name="collections_untold_text">Sie erscheinen hier von selbst, sobald er aktualisiert ist.</string>
+    <string name="collection">Sammlung</string>
+    <string name="collection_any">Jede Sammlung</string>
     <string name="collection_recently_added">Zuletzt hinzugefügt</string>
     <string name="collection_recently_edited">Zuletzt bearbeitet</string>
     <string name="collection_taken_by_me">Von mir aufgenommen</string>

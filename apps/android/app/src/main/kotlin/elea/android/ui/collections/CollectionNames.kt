@@ -1,7 +1,11 @@
 package elea.android.ui.collections
 
 import androidx.annotation.StringRes
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.res.stringResource
 import elea.android.R
+import elea.android.ui.components.Choice
+import elea.android.ui.components.ChoiceSheet
 import elea.store.PhotoCollection
 
 @get:StringRes
@@ -45,3 +49,20 @@ internal val PhotoCollection.group: CollectionGroup
             PhotoCollection.RAW,
             -> CollectionGroup.MEDIA_TYPES
         }
+
+/** Asks for a collection, or for none. */
+@Composable
+internal fun CollectionSheet(
+    current: PhotoCollection?,
+    onChoose: (PhotoCollection?) -> Unit,
+    onDismiss: () -> Unit,
+) = ChoiceSheet(
+    stringResource(R.string.collection),
+    field = null,
+    empty = null,
+    PhotoCollection.entries.map { Choice(it, stringResource(it.label)) },
+    current,
+    none = stringResource(R.string.collection_any),
+    onChoose,
+    onDismiss,
+)

@@ -9,6 +9,8 @@
     <string name="collections_loading_text">This phone is still fetching what belongs to them. The photos are there meanwhile.</string>
     <string name="collections_untold_title">The server is too old for collections</string>
     <string name="collections_untold_text">They appear here by themselves once it has been updated.</string>
+    <string name="collection">Collection</string>
+    <string name="collection_any">Any collection</string>
     <string name="collection_recently_added">Recently added</string>
     <string name="collection_recently_edited">Recently edited</string>
     <string name="collection_taken_by_me">Taken by me</string>

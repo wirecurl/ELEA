@@ -5,6 +5,7 @@ import elea.store.PersonSummary
 import elea.store.RuleTime
 import elea.store.SearchQuery
 import elea.store.SpanUnit
+import elea.store.Subject
 import java.time.LocalDate
 
 internal enum class TimeMode { ANY, YEAR, DATES, LAST }
@@ -75,8 +76,7 @@ internal data class TimeDraft(
  * album shows the archive. Null when that leaves nothing to go by; a library alone is no filter.
  */
 internal fun SearchQuery.rule(): AlbumRule? {
-    val isFiltered =
-        kind != null || favourites || subject.place != null || subject.people.isNotEmpty() || from != null || to != null
+    val isFiltered = kind != null || favourites || subject != Subject.ANY || from != null || to != null
     if (archived || !isFiltered) return null
     return AlbumRule(
         scope = scope,
@@ -85,6 +85,7 @@ internal fun SearchQuery.rule(): AlbumRule? {
         places = listOfNotNull(subject.place),
         kind = kind,
         favourites = favourites,
+        collection = subject.collection,
     )
 }
 

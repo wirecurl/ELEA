@@ -43,6 +43,8 @@ public data class AlbumRule(
     val contributors: List<String> = emptyList(),
     /** The ids of albums filled by hand, one of which they are in. */
     val albums: List<String> = emptyList(),
+    /** They are in this collection, as the owner of the album has it. */
+    @Serializable(CollectionText::class) val collection: PhotoCollection? = null,
 ) {
     public companion object {
         public const val MAX_ENTRIES: Int = 10
@@ -124,7 +126,10 @@ public enum class Criterion(
     CAMERAS("cameras"),
     CONTRIBUTORS("contributors"),
     ALBUMS("albums"),
+    COLLECTION(COLLECTION_KEY),
 }
+
+private const val COLLECTION_KEY = "collection"
 
 /** The criteria of a smart album as the server has them, also those this app does not know, which stay as they are. */
 public class AlbumCriteria private constructor(
@@ -143,7 +148,7 @@ public class AlbumCriteria private constructor(
     public val hasUnknown: Boolean = json.any { (key, value) -> key !in KNOWN && key != VERSION && value.saysSomething }
 
     /** Whether they are in a form that came after this app, which must not touch them. */
-    public val isNewer: Boolean = (json[VERSION] as? JsonPrimitive)?.intOrNull != CURRENT
+    public val isNewer: Boolean = (json[VERSION] as? JsonPrimitive)?.intOrNull !in setOf(FIRST, WITH_COLLECTION)
 
     /** Whether there is any; an album without one cannot be. */
     public val isSet: Boolean
@@ -153,7 +158,8 @@ public class AlbumCriteria private constructor(
     public fun with(rule: AlbumRule): AlbumCriteria {
         val before = written(this.rule)
         val changed = written(rule).filter { (key, value) -> value != before[key] }
-        return AlbumCriteria(JsonObject(json + changed), rule, lacksSomething)
+        val all = json + changed
+        return AlbumCriteria(JsonObject(if (COLLECTION_KEY in changed) versioned(all) else all), rule, lacksSomething)
     }
 
     override fun equals(other: Any?): Boolean = other is AlbumCriteria && other.json == json
@@ -163,8 +169,10 @@ public class AlbumCriteria private constructor(
     public companion object {
         private const val VERSION = "version"
 
-        /** The version of the rules this app knows. */
-        private const val CURRENT = 1
+        /** The version of the rules without a collection, which stay at it so that every app and server reads them. */
+        private const val FIRST = 1
+
+        private const val WITH_COLLECTION = 2
 
         /** Refuses what it does not know, so that nothing is lost unnoticed. */
         private val format = Json { encodeDefaults = true }
@@ -173,11 +181,7 @@ public class AlbumCriteria private constructor(
 
         /** Where a new album begins. */
         public val NONE: AlbumCriteria =
-            AlbumCriteria(
-                JsonObject(written(AlbumRule()) + (VERSION to JsonPrimitive(CURRENT))),
-                AlbumRule(),
-                lacksSomething = false,
-            )
+            AlbumCriteria(JsonObject(versioned(written(AlbumRule()))), AlbumRule(), lacksSomething = false)
 
         /** The [rule] the server told, without what is [gone]. */
         internal fun of(
@@ -196,6 +200,14 @@ public class AlbumCriteria private constructor(
                 )
             return AlbumCriteria(rule, told, lacksSomething = gone != RuleGone()).with(left)
         }
+
+        /** The [criteria] in the version they need, of which the first has never heard of collections. */
+        private fun versioned(criteria: Map<String, JsonElement>): Map<String, JsonElement> =
+            if (criteria[COLLECTION_KEY] == JsonNull) {
+                criteria - COLLECTION_KEY + (VERSION to JsonPrimitive(FIRST))
+            } else {
+                criteria + (VERSION to JsonPrimitive(WITH_COLLECTION))
+            }
 
         private fun written(rule: AlbumRule) = format.encodeToJsonElement(rule).jsonObject
 
