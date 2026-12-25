@@ -12,6 +12,10 @@ base64ct.workspace = true
 elea-color.workspace = true
 elea-protocol.workspace = true
 jiff.workspace = true
+landlock.workspace = true
+libc.workspace = true
+rustix = { workspace = true, features = ["process"] }
+seccompiler.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tempfile.workspace = true

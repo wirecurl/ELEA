@@ -1,19 +1,31 @@
-//! A long-lived exiftool process, driven through `-stay_open` so Perl starts once, not per file.
+//! exiftool, driven through `-stay_open` so Perl starts once for many files, not per file: that takes as long as thirty
+//! files.
+//!
+//! What a process may read is settled when it starts. So the one that stays gets a room of its own, into which each
+//! file is copied and from which it is gone before the next one comes. A link would do for files on the same file
+//! system, but would change the original's link count and time of change.
 
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::Duration;
 
 use serde_json::{Map, Value};
+use tempfile::TempDir;
 use tokio::io::{AsyncBufRead, AsyncBufReadExt, AsyncWriteExt, BufReader};
-use tokio::process::{Child, ChildStderr, ChildStdin, ChildStdout};
+use tokio::process::{Child, ChildStderr, ChildStdin, ChildStdout, Command};
 use tokio::sync::Mutex;
 
+use crate::confine::Reach;
 use crate::error::{Error, Tool};
-use crate::process::{command, spawn_error, stderr_tail};
+use crate::files::{persist, work_dir_named_after};
+use crate::process::{Runner, stderr_tail};
 
 const TIMEOUT: Duration = Duration::from_secs(60);
 const OUTPUT_LIMIT: usize = 64 * 1024 * 1024;
+/// Beyond this size a process for the file alone costs less than copying it.
+const LARGEST_COPY: u64 = 64 * 1024 * 1024;
+/// How many files a process gets. One that a file took over sees no more than these.
+const FILES_PER_PROCESS: u32 = 100;
 
 /// The options for reading metadata: JSON with family 1 group names, numeric values, duplicates
 /// kept, and without the file system's own properties (name, directory, dates, permissions).
@@ -22,15 +34,17 @@ const READ_OPTIONS: &[&str] = &["-json", "-n", "-G1", "-a", "--System:all", "-ap
 #[derive(Debug)]
 pub(crate) struct ExifTool {
     program: PathBuf,
-    /// Whether it reads files of strangers. Then each file gets a process of its own.
-    confined: bool,
-    state: Mutex<State>,
+    runner: Runner,
+    rooms: PathBuf,
+    resident: Mutex<Option<Resident>>,
 }
 
-#[derive(Debug, Default)]
-struct State {
-    process: Option<Process>,
-    sequence: u64,
+/// The process that stays, with its room.
+#[derive(Debug)]
+struct Resident {
+    process: Process,
+    room: TempDir,
+    files: u32,
 }
 
 pub(crate) struct Response {
@@ -39,17 +53,46 @@ pub(crate) struct Response {
 }
 
 impl ExifTool {
-    pub fn new(program: PathBuf, confined: bool) -> Self {
-        Self { program, confined, state: Mutex::new(State::default()) }
+    pub fn new(program: PathBuf, runner: Runner, rooms: PathBuf) -> Self {
+        Self { program, runner, rooms, resident: Mutex::new(None) }
     }
 
     /// Reads the metadata of one file as exiftool's JSON object for it.
     pub async fn read(&self, path: &Path) -> Result<Map<String, Value>, Error> {
-        let path = argument(path)?;
-        let mut args = READ_OPTIONS.to_vec();
-        args.push(path);
-        let response = self.execute(&args).await?;
+        // Files of strangers never share a process.
+        let response = if self.runner.strangers || tokio::fs::metadata(path).await?.len() > LARGEST_COPY {
+            let mut args = READ_OPTIONS.to_vec();
+            args.push(argument(path)?);
+            self.start(Reach { read: &[path], work: None })?.command(&args).await?
+        } else {
+            self.read_in_room(path).await?
+        };
         single_object(&response)
+    }
+
+    async fn read_in_room(&self, path: &Path) -> Result<Response, Error> {
+        argument(path)?;
+        let mut place = self.resident.lock().await;
+        let running =
+            place.take().and_then(|mut one| (one.files < FILES_PER_PROCESS && one.process.is_running()).then_some(one));
+        let mut resident = if let Some(resident) = running {
+            resident
+        } else {
+            let room = TempDir::new_in(&self.rooms)?;
+            let process = self.start(Reach { read: &[room.path()], work: None })?;
+            Resident { process, room, files: 0 }
+        };
+        // exiftool goes by the extension where the content leaves it open.
+        let copy = resident.room.path().join(path.file_name().unwrap_or_default());
+        tokio::fs::copy(path, &copy).await?;
+        let mut args = READ_OPTIONS.to_vec();
+        args.push(argument(&copy)?);
+        // A process that timed out or failed mid-command is dropped, which kills it.
+        let response = resident.process.command(&args).await?;
+        tokio::fs::remove_file(&copy).await?;
+        resident.files += 1;
+        *place = Some(resident);
+        Ok(response)
     }
 
     /// Sets the EXIF orientation of a file Elea wrote itself.
@@ -58,40 +101,29 @@ impl ExifTool {
     }
 
     /// Runs the assignments `tags`, with numeric values and without line breaks, on a file Elea wrote itself. exiftool
-    /// writes another file and puts it in place, so an error leaves the file as it was.
+    /// works on a copy that then replaces the file, so an error leaves the file as it was. The copy is in a directory
+    /// beside the file, whose name goes on after that of the file.
     pub async fn write(&self, path: &Path, tags: &[String]) -> Result<(), Error> {
-        let path = argument(path)?;
+        let work = work_dir_named_after(path)?;
+        let copy = work.path().join(path.file_name().unwrap_or_default());
+        tokio::fs::copy(path, &copy).await?;
         let mut args = vec!["-n", "-overwrite_original"];
         args.extend(tags.iter().map(String::as_str));
-        args.push(path);
-        let response = self.execute(&args).await?;
-        if String::from_utf8_lossy(&response.stdout).contains("1 image files updated") {
-            Ok(())
-        } else {
-            Err(Error::Failed {
+        args.push(argument(&copy)?);
+        let response = self.start(Reach { read: &[], work: Some(work.path()) })?.command(&args).await?;
+        if !String::from_utf8_lossy(&response.stdout).contains("1 image files updated") {
+            return Err(Error::Failed {
                 tool: Tool::ExifTool,
                 status: "no file updated".into(),
                 stderr: stderr_tail(&response.stderr),
-            })
+            });
         }
+        let permissions = tokio::fs::metadata(path).await?.permissions();
+        persist(&copy, path, permissions).await
     }
 
-    /// Runs one command in the long-lived process, starting it first if it is not running.
-    async fn execute(&self, args: &[&str]) -> Result<Response, Error> {
-        let mut state = self.state.lock().await;
-        state.sequence += 1;
-        let sequence = state.sequence;
-        let running = state.process.take().and_then(|mut process| process.is_running().then_some(process));
-        let mut process = match running {
-            Some(process) => process,
-            None => Process::spawn(&self.program, self.confined)?,
-        };
-        // A process that timed out or failed mid-command is dropped, which kills it.
-        let response = tokio::time::timeout(TIMEOUT, process.command(sequence, args))
-            .await
-            .map_err(|_| Error::Timeout { tool: Tool::ExifTool, timeout: TIMEOUT })??;
-        state.process = (!self.confined).then_some(process);
-        Ok(response)
+    fn start(&self, reach: Reach<'_>) -> Result<Process, Error> {
+        Process::spawn(self.runner.command(Tool::ExifTool, &self.program, reach, 0)?)
     }
 }
 
@@ -130,33 +162,42 @@ struct Process {
     stdin: ChildStdin,
     stdout: BufReader<ChildStdout>,
     stderr: BufReader<ChildStderr>,
+    commands: u64,
 }
 
 impl Process {
-    fn spawn(program: &Path, confined: bool) -> Result<Self, Error> {
-        let mut child = command(program, confined)
+    fn spawn(mut command: Command) -> Result<Self, Error> {
+        let mut child = command
             .args(["-stay_open", "True", "-@", "-"])
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .kill_on_drop(true)
             .spawn()
-            .map_err(|source| spawn_error(Tool::ExifTool, program, source))?;
+            .map_err(|source| Error::Spawn { tool: Tool::ExifTool, source })?;
         let (Some(stdin), Some(stdout), Some(stderr)) = (child.stdin.take(), child.stdout.take(), child.stderr.take())
         else {
             return Err(Error::Output { tool: Tool::ExifTool, message: "pipes are missing".into() });
         };
-        Ok(Self { child, stdin, stdout: BufReader::new(stdout), stderr: BufReader::new(stderr) })
+        Ok(Self { child, stdin, stdout: BufReader::new(stdout), stderr: BufReader::new(stderr), commands: 0 })
     }
 
     fn is_running(&mut self) -> bool {
         matches!(self.child.try_wait(), Ok(None))
     }
 
+    async fn command(&mut self, args: &[&str]) -> Result<Response, Error> {
+        tokio::time::timeout(TIMEOUT, self.exchange(args))
+            .await
+            .map_err(|_| Error::Timeout { tool: Tool::ExifTool, timeout: TIMEOUT })?
+    }
+
     /// Sends one command and reads both streams up to the marker that ends its output. The
     /// marker carries a sequence number, so output left over from an earlier command cannot end
     /// this one.
-    async fn command(&mut self, sequence: u64, args: &[&str]) -> Result<Response, Error> {
+    async fn exchange(&mut self, args: &[&str]) -> Result<Response, Error> {
+        self.commands += 1;
+        let sequence = self.commands;
         let marker = format!("{{ready{sequence}}}");
         let execute = format!("-execute{sequence}");
         let mut input = String::new();
@@ -200,7 +241,11 @@ async fn read_until_marker(reader: &mut (impl AsyncBufRead + Unpin), marker: &st
 
 #[cfg(test)]
 mod tests {
+    use std::os::unix::fs::PermissionsExt;
+
     use super::*;
+    use crate::confine::tests::confine;
+    use crate::files::private;
 
     fn response(stdout: &str) -> Response {
         Response { stdout: stdout.as_bytes().to_vec(), stderr: b"Error: File not found".to_vec() }
@@ -237,13 +282,33 @@ mod tests {
         }
     }
 
+    fn exiftool(strangers: bool) -> ExifTool {
+        ExifTool::new("exiftool".into(), Runner { confine: confine(), strangers }, std::env::temp_dir())
+    }
+
+    async fn pid(exiftool: &ExifTool) -> Option<u32> {
+        exiftool.resident.lock().await.as_ref().and_then(|resident| resident.process.child.id())
+    }
+
+    fn picture(dir: &Path, name: &str) -> PathBuf {
+        let path = dir.join(name);
+        let status = std::process::Command::new("ffmpeg")
+            .args(["-v", "error", "-f", "lavfi", "-i", "testsrc2=size=64x48", "-frames:v", "1", "-update", "1"])
+            .args(["-f", "image2"])
+            .arg(&path)
+            .status()
+            .expect("ffmpeg runs");
+        assert!(status.success());
+        path
+    }
+
     #[tokio::test]
     async fn a_dead_process_is_restarted() {
-        let exiftool = ExifTool::new("exiftool".into(), false);
+        let exiftool = exiftool(false);
         let file = Path::new(env!("CARGO_MANIFEST_DIR")).join("Cargo.toml");
         let first = exiftool.read(&file).await.expect("exiftool reads the manifest");
-        if let Some(process) = exiftool.state.lock().await.process.as_mut() {
-            process.child.kill().await.expect("the process can be killed");
+        if let Some(resident) = exiftool.resident.lock().await.as_mut() {
+            resident.process.child.kill().await.expect("the process can be killed");
         }
         let second = exiftool.read(&file).await.expect("a new process answers");
         assert_eq!(first, second);
@@ -251,23 +316,55 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_file_reads_the_same_in_the_room_and_in_a_process_of_its_own() {
+        let dir = tempfile::tempdir().expect("a temporary directory");
+        // Without an extension the content decides, and Elea's originals have none.
+        let mut files = vec![picture(dir.path(), "picture.jpg"), picture(dir.path(), "0a1b2c")];
+        // Here only the extension tells what it is.
+        files.push(dir.path().join("track.gpx.txt"));
+        std::fs::write(&files[2], "text\n").expect("written");
+        let (resident, alone) = (exiftool(false), exiftool(true));
+        for file in files {
+            let expected = alone.read(&file).await.expect("readable");
+            assert_eq!(resident.read(&file).await.expect("readable"), expected, "{}", file.display());
+        }
+        assert_eq!(pid(&alone).await, None);
+    }
+
+    #[tokio::test]
+    async fn a_process_goes_after_so_many_files_and_leaves_none_of_them() {
+        let dir = tempfile::tempdir().expect("a temporary directory");
+        let file = picture(dir.path(), "picture.jpg");
+        let exiftool = exiftool(false);
+        exiftool.read(&file).await.expect("readable");
+        let first = pid(&exiftool).await;
+        let room = exiftool.resident.lock().await.as_ref().map(|one| one.room.path().to_owned()).expect("a room");
+        assert_eq!(std::fs::read_dir(&room).expect("a room").count(), 0);
+        for _ in 1..FILES_PER_PROCESS {
+            exiftool.read(&file).await.expect("readable");
+        }
+        assert_eq!(pid(&exiftool).await, first);
+        exiftool.read(&file).await.expect("readable");
+        assert_ne!(pid(&exiftool).await, first);
+        assert!(!room.exists());
+    }
+
+    #[tokio::test]
     async fn the_orientation_is_written_only_into_images() {
         let dir = tempfile::tempdir().expect("a temporary directory");
-        let jpeg = dir.path().join("embedded.jpg");
-        let status = std::process::Command::new("ffmpeg")
-            .args(["-v", "error", "-f", "lavfi", "-i", "testsrc2=size=64x48", "-frames:v", "1", "-update", "1"])
-            .arg(&jpeg)
-            .status()
-            .expect("ffmpeg runs");
-        assert!(status.success());
-        let exiftool = ExifTool::new("exiftool".into(), false);
+        let jpeg = picture(dir.path(), "embedded.jpg");
+        std::fs::set_permissions(&jpeg, private()).expect("changed");
+        let exiftool = exiftool(false);
         exiftool.write_orientation(&jpeg, 6).await.expect("the orientation is written");
         let object = exiftool.read(&jpeg).await.expect("readable");
         assert_eq!(object.get("IFD0:Orientation").and_then(Value::as_u64), Some(6));
+        assert_eq!(std::fs::metadata(&jpeg).expect("there").permissions().mode() & 0o777, 0o600);
 
         let text = dir.path().join("notes.txt");
         std::fs::write(&text, "text\n").expect("writable");
         let result = exiftool.write_orientation(&text, 6).await;
         assert!(matches!(result, Err(Error::Failed { tool: Tool::ExifTool, .. })), "{result:?}");
+        assert_eq!(std::fs::read(&text).ok(), Some(b"text\n".to_vec()));
+        assert_eq!(std::fs::read_dir(dir.path()).expect("readable").count(), 2, "no work is left");
     }
 }

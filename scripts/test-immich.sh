@@ -123,6 +123,7 @@ case ${1:-} in
     keys=$(up)
     ELEA_TEST_IMMICH_SERVER=$address ELEA_TEST_IMMICH_KEY=${keys%%$'\n'*} \
       cargo test --package elea-immich --package elea-library --locked -- --ignored --test-threads 1
+    cargo build --package elea-media --locked
     ELEA_TEST_IMMICH_SERVER=$address ELEA_TEST_IMMICH_IMPORT_KEY=${keys##*$'\n'} \
       cargo test --package elea-server --locked -- --ignored
     ;;

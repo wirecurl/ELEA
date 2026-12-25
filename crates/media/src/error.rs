@@ -10,6 +10,8 @@ pub enum Tool {
     Vips,
     Ffmpeg,
     Ffprobe,
+    /// `elea-confine`, which starts the others.
+    Confine,
 }
 
 impl fmt::Display for Tool {
@@ -19,6 +21,7 @@ impl fmt::Display for Tool {
             Tool::Vips => "vips",
             Tool::Ffmpeg => "ffmpeg",
             Tool::Ffprobe => "ffprobe",
+            Tool::Confine => "elea-confine",
         })
     }
 }

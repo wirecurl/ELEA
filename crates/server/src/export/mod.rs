@@ -19,7 +19,7 @@ use std::path::{Path, PathBuf};
 use std::str::FromStr;
 
 use elea_color::Cube;
-use elea_media::{Limits, Media, Tools};
+use elea_media::Media;
 use elea_protocol::{Camera, Coordinates, EditHistoryEntry, EditState, PhotoEdit, ResourceRole};
 use jiff::Timestamp;
 use jiff::civil::DateTime;
@@ -33,7 +33,7 @@ use crate::db;
 use crate::db::edits::Rendering;
 use crate::derived::Derived;
 use crate::space::Space;
-use crate::storage::{Sha256, Storage};
+use crate::storage::{Sha256, Storage, remove_leftover};
 use crate::store::{self, Store};
 
 pub(crate) mod names;
@@ -149,16 +149,23 @@ impl<T> AtPath<T> for io::Result<T> {
     }
 }
 
-/// Exports `library` into `target`, with hard links to the originals when `link` is set and the target is on the
-/// data directory's file system. On that file system copies stop before they take the space `space` keeps for the
-/// server. Reads the database page by page, so it works beside a running server.
+/// Where an export goes.
+#[derive(Debug, Clone, Copy)]
+pub struct Target<'a> {
+    pub dir: &'a Path,
+    /// Makes hard links to the originals when the directory is on the data directory's file system.
+    pub link: bool,
+}
+
+/// Exports `library` into `target`. On the data directory's file system copies stop before they take the space `space`
+/// keeps for the server. Reads the database page by page, so it works beside a running server.
 pub async fn export(
     store: &Store,
     data_dir: &Path,
     derived_dir: &Path,
+    media: Media,
     library: Library,
-    target: &Path,
-    link: bool,
+    target: Target<'_>,
     space: Space,
 ) -> Result<Summary, ExportError> {
     let (library_id, owner) = store
@@ -168,8 +175,9 @@ pub async fn export(
         })
         .await?
         .ok_or(ExportError::UnknownLibrary(library))?;
-    let (target, storage, derived) = (target.to_owned(), Storage::at(data_dir), Derived::at(derived_dir));
-    let mut writer = blocking(move || Writer::open(&target, storage, derived, library_id, link, space)).await??;
+    let (dir, link) = (target.dir.to_owned(), target.link);
+    let (storage, derived) = (Storage::at(data_dir), Derived::at(derived_dir));
+    let mut writer = blocking(move || Writer::open(&dir, storage, derived, media, library_id, link, space)).await??;
     let assets = store.read(move |conn| Ok::<_, ExportError>(assets(conn, library_id)?)).await?;
     for ids in assets.chunks(PAGE) {
         let ids = ids.to_vec();
@@ -454,7 +462,6 @@ struct Writer {
     target: PathBuf,
     storage: Storage,
     derived: Derived,
-    /// One for the whole export, so exiftool starts once.
     media: Media,
     link: bool,
     space: Space,
@@ -469,6 +476,7 @@ impl Writer {
         target: &Path,
         storage: Storage,
         derived: Derived,
+        media: Media,
         library: Uuid,
         link: bool,
         space: Space,
@@ -476,7 +484,6 @@ impl Writer {
         std::fs::create_dir_all(target).at(target)?;
         // The media tools need absolute paths.
         let target = target.canonicalize().at(target)?;
-        let media = Media::new(Tools::default(), Limits::detect());
         let path = target.join(MANIFEST);
         let manifest = match std::fs::read(&path) {
             Ok(bytes) => serde_json::from_slice(&bytes).map_err(|error| ExportError::Manifest(error.to_string()))?,
@@ -609,7 +616,7 @@ impl Writer {
         Err(ExportError::Io { path: path.to_owned(), error: io::ErrorKind::StorageFull.into() })
     }
 
-    /// Lists a directory of the target once, removing temporary files an interrupted export left.
+    /// Lists a directory of the target once, removing what an interrupted export left unfinished.
     fn list(&mut self, dir_name: &str) -> Result<(), ExportError> {
         let dir = self.dirs.entry(dir_name.to_owned()).or_default();
         if dir.listed {
@@ -620,7 +627,7 @@ impl Writer {
             let entry = entry.at(&path)?;
             let name = entry.file_name().to_string_lossy().into_owned();
             if name.starts_with(TEMP_PREFIX) {
-                std::fs::remove_file(entry.path()).at(&entry.path())?;
+                remove_leftover(&entry).at(&entry.path())?;
             } else {
                 dir.on_disk.insert(name.to_lowercase(), name);
             }

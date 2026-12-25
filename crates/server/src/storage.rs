@@ -209,12 +209,7 @@ impl Storage {
         // The media tools need absolute paths.
         let data_dir = data_dir.canonicalize()?;
         for entry in std::fs::read_dir(data_dir.join(TMP))? {
-            let entry = entry?;
-            if entry.file_type()?.is_dir() {
-                std::fs::remove_dir_all(entry.path())?;
-            } else {
-                std::fs::remove_file(entry.path())?;
-            }
+            remove_leftover(&entry?)?;
         }
         Ok(Self::at(&data_dir))
     }
@@ -270,6 +265,12 @@ impl Storage {
     #[must_use]
     pub fn unfinished_dirs(&self) -> [&Path; 4] {
         [&self.uploads, &self.imports, &self.guests, &self.tmp]
+    }
+
+    /// Emptied when the storage is opened.
+    #[must_use]
+    pub fn tmp_dir(&self) -> &Path {
+        &self.tmp
     }
 
     /// The directories of the files each import collected, named by its id.
@@ -403,6 +404,11 @@ impl Storage {
         let originals = self.originals.clone();
         tokio::task::spawn_blocking(move || place(&originals, staged, &destination)).await.map_err(io::Error::other)?
     }
+}
+
+/// Removes a file, or a directory with all in it, that a crash left. Of a link only the link goes.
+pub(crate) fn remove_leftover(entry: &std::fs::DirEntry) -> io::Result<()> {
+    if entry.file_type()?.is_dir() { std::fs::remove_dir_all(entry.path()) } else { std::fs::remove_file(entry.path()) }
 }
 
 fn hash(file: &mut File) -> io::Result<Sha256> {

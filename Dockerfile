@@ -39,8 +39,9 @@ COPY apps/linux/fonts apps/linux/fonts
 RUN --mount=type=cache,id=elea-cargo-registry,target=/usr/local/cargo/registry,sharing=locked \
     --mount=type=cache,id=elea-target-$TARGETARCH,target=/src/target,sharing=locked \
     triple=$(cat /rust-target) \
-    && cargo build --release --locked --package elea-server --package elea-ml --target "$triple" \
-    && cp "target/$triple/release/elea-server" "target/$triple/release/elea-ml" /
+    && cargo build --release --locked --package elea-server --package elea-media --package elea-ml --target "$triple" \
+    && cd "target/$triple/release" \
+    && cp elea-server elea-confine elea-ml /
 
 # The script picks the release by the architecture it runs on, so this stage runs on the target.
 FROM debian:trixie-slim AS onnxruntime
@@ -59,7 +60,7 @@ RUN groupadd --gid 10001 elea \
     && useradd --uid 10001 --gid 10001 --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin elea \
     && mkdir /data /derived \
     && chown 10001:10001 /data /derived
-COPY --from=server /elea-server /elea-ml /usr/local/bin/
+COPY --from=server /elea-server /elea-confine /elea-ml /usr/local/bin/
 COPY --from=onnxruntime /onnxruntime /usr/local/lib/onnxruntime
 COPY --from=web /web/dist /app/web
 ENV ELEA_ADDR=0.0.0.0:8470 \

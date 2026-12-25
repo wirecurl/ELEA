@@ -9,8 +9,9 @@ use elea_color::{Cube, Develop, EvenLight, Lut, Space};
 use elea_protocol::{Adjustments, PhotoEdit, PixelArea};
 
 use crate::Media;
+use crate::confine::Reach;
 use crate::error::Error;
-use crate::files::{persist, regular_file, temp_beside, vips_input, work_dir_beside};
+use crate::files::{persist, private, regular_file, vips_input, work_dir_beside};
 use crate::metadata::Metadata;
 use crate::raster::{Depth, Kind, Profile, Raster};
 use crate::render::{Renditions, VIPS_TIMEOUT, strings};
@@ -82,7 +83,7 @@ impl Media {
         }
         let (turned_width, turned_height) = edit.turned(source_width, source_height);
         let crop = edit.crop_of(turned_width, turned_height);
-        let full = temp_beside(out.full, ".jpg")?;
+        let full = work.path().join("full.jpg");
         let margin = margin(edit, crop, turned_width, turned_height);
         if margin > 0 {
             let size = [turned_width, turned_height].map(|side| (side + 2 * margin).to_string());
@@ -98,7 +99,7 @@ impl Media {
             steps.save(step, &args, &full).await?;
         }
         let rendered = self.render_from(&full, out.renditions).await?;
-        persist(full, out.full).await?;
+        persist(&full, out.full, private()).await?;
         Ok(EditedPicture {
             source_width,
             source_height,
@@ -246,7 +247,8 @@ impl Steps<'_> {
         all.push("--".into());
         all.extend([input, output]);
         all.extend(values);
-        self.media.vips(&all, VIPS_TIMEOUT).await.map(drop)
+        let reach = Reach { read: &[&self.picture], work: Some(self.dir) };
+        self.media.vips(&all, reach, VIPS_TIMEOUT).await.map(drop)
     }
 }
 

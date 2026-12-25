@@ -7,7 +7,7 @@ use std::process::Command;
 use std::sync::Arc;
 
 use elea_color::{Develop, Space};
-use elea_media::{EditedFiles, EditedPicture, Error, Limits, Media, Renditions, Tool, Tools};
+use elea_media::{Confine, EditedFiles, EditedPicture, Error, Limits, Media, Renditions, Tool, Tools};
 use elea_protocol::{Adjustments, CropArea, PhotoEdit};
 use serde::Deserialize;
 use tempfile::TempDir;
@@ -39,8 +39,12 @@ fn cases() -> Vec<Case> {
     serde_json::from_str(include_str!("../../protocol/edit-cases.json")).expect("the cases are readable")
 }
 
+fn confine() -> Confine {
+    Confine::new(env!("CARGO_BIN_EXE_elea-confine").into()).expect("the helper runs")
+}
+
 fn media() -> Media {
-    Media::new(Tools::default(), Limits::for_resources(None, NonZeroUsize::MIN))
+    Media::new(Tools::default(), Limits::for_resources(None, NonZeroUsize::MIN), confine(), std::env::temp_dir())
 }
 
 fn tool<S: AsRef<OsStr>>(program: &str, args: impl IntoIterator<Item = S>) {
@@ -206,6 +210,18 @@ async fn the_full_picture_keeps_the_colour_profile_and_nothing_else() {
     assert!(!full.raw.keys().any(|key| key.contains("GPS") || key.ends_with(":Make") || key.ends_with(":Orientation")));
     let preview = media.read(&out.preview).await.expect("readable");
     assert!(!preview.raw.keys().any(|key| key.starts_with("ICC_Profile:")), "renditions are in sRGB");
+}
+
+/// vips keeps a picture that it reads more than once in a file when it is larger than 100 MB.
+#[tokio::test]
+async fn a_photo_that_vips_puts_aside_is_drawn() {
+    let dir = tempfile::tempdir().expect("a temporary directory");
+    let path = dir.path().join("large.jpg");
+    tool("vips", ["black", &path.display().to_string(), "6200", "6000", "--bands", "3"]);
+    tool("exiftool", ["-q", "-overwrite_original", "-Orientation#=6", &path.display().to_string()]);
+    let edit = PhotoEdit::none();
+    let drawn = Out::new().draw(&media(), &path, &edit).await.expect("drawn");
+    assert_eq!((drawn.source_width, drawn.source_height), (6000, 6200));
 }
 
 #[tokio::test]

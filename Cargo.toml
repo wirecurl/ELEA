@@ -54,6 +54,8 @@ ipnet = "2.12"
 jiff = "1.1"
 jni = "0.22"
 jsonwebtoken = { version = "12.0", default-features = false, features = ["aws_lc_rs"] }
+landlock = "0.4.8"
+libc = "0.2.186"
 oo7 = { version = "0.7", default-features = false, features = ["tokio", "native_crypto"] }
 p256 = "0.14"
 png = "0.18"
@@ -63,6 +65,7 @@ rusqlite = { version = "0.44", default-features = false, features = ["bundled"] 
 rustix = { version = "1.1", default-features = false, features = ["fs", "std"] }
 rustls = { version = "0.23", default-features = false }
 rustybuzz = { version = "0.20", default-features = false, features = ["std"] }
+seccompiler = "0.5"
 serde = { version = "1.0", features = ["derive"] }
 # What is stored and sent comes back as the very same number.
 serde_json = { version = "1.0", features = ["float_roundtrip"] }

@@ -13,7 +13,7 @@ use serde_json::{Value, json};
 use tempfile::TempDir;
 use uuid::Uuid;
 
-use super::{ExportError, Library, Summary, export};
+use super::{ExportError, Library, Summary, Target, export};
 use crate::api::command;
 use crate::db;
 use crate::db::resources::ResourceFacts;
@@ -21,7 +21,7 @@ use crate::error::Error;
 use crate::jobs::{DrawEdit, Job, run_now};
 use crate::space::{Room, Space};
 use crate::storage::{Sha256, Storage};
-use crate::testing::{Session, TestApp, fixtures, request};
+use crate::testing::{Session, TestApp, fixtures, media, request};
 
 struct Household {
     app: TestApp,
@@ -60,9 +60,9 @@ impl Household {
             self.app.store(),
             &config.data_dir,
             &config.derived_dir,
+            media(),
             library.parse().expect("a library"),
-            self.target.path(),
-            link,
+            Target { dir: self.target.path(), link },
             self.app.state().space().clone(),
         )
         .await
@@ -379,14 +379,40 @@ async fn without_its_manifest_an_export_takes_over_the_files_in_place() {
     house.export("personal:anna").await.expect("export");
     let before = files(house.target.path());
     std::fs::remove_file(house.path(".elea-export.json")).expect("lose the manifest");
-    for leftover in [".elea-export-crashed", ".elea-export-picture_exiftool_tmp"] {
-        std::fs::write(house.path("2024/06").join(leftover), "half a copy").expect("leftover");
-    }
 
     let again = house.export("personal:anna").await.expect("again");
 
     assert_eq!((again.copied, again.unchanged), (0, 2));
     assert_eq!(files(house.target.path()), before);
+}
+
+#[tokio::test]
+async fn an_export_removes_what_a_crash_left_and_nothing_of_the_user() {
+    let house = household().await;
+    house.photo(&house.anna, 1, "IMG_0001.JPG", Some("2024:06:10 08:00:00")).await;
+    house.export("personal:anna").await.expect("export");
+    let (month, mine) = (house.path("2024/06"), house.media.path().join("mine"));
+    for dir in [&mine, &month.join(".elea-mine"), &month.join(".elea-export-a1B2c3-d4E5f6")] {
+        std::fs::create_dir_all(dir).expect("directory");
+        std::fs::write(dir.join("picture.jpg"), "a picture").expect("written");
+    }
+    std::fs::write(month.join(".elea-export-a1B2c3"), "half a copy").expect("a copy");
+    std::fs::write(month.join(".elea-export.json"), "mine").expect("written");
+    for link in [".elea-export-link", ".elea-export-a1B2c3-d4E5f6/link"] {
+        std::os::unix::fs::symlink(&mine, month.join(link)).expect("linked");
+    }
+
+    house.export("personal:anna").await.expect("again");
+
+    let mut left: Vec<_> = std::fs::read_dir(&month)
+        .expect("a directory")
+        .map(|entry| entry.expect("an entry").file_name().into_string().expect("text"))
+        .collect();
+    left.sort();
+    assert_eq!(left, [".elea-export.json", ".elea-mine", "IMG_0001.JPG", "IMG_0001.JPG.json"]);
+    for kept in [mine, month.join(".elea-mine")] {
+        assert_eq!(std::fs::read(kept.join("picture.jpg")).expect("kept"), b"a picture");
+    }
 }
 
 #[tokio::test]
@@ -495,7 +521,8 @@ async fn links_to_the_originals_and_makes_them_read_only() {
     let space = house.app.state().space().clone();
 
     let library = "personal:anna".parse().expect("library");
-    let summary = export(house.app.store(), &config.data_dir, &config.derived_dir, library, &target, true, space)
+    let to = Target { dir: &target, link: true };
+    let summary = export(house.app.store(), &config.data_dir, &config.derived_dir, media(), library, to, space)
         .await
         .expect("export");
 
@@ -686,10 +713,13 @@ async fn copies_beside_the_library_leave_the_space_the_server_needs() {
     let config = house.app.state().config();
     let full = |_: &std::path::Path| Ok(Room { total: 1 << 40, free: 1 << 30 });
     let space = Space::with_probe(config.data_dir.clone(), config.derived_dir.clone(), config.database_path(), full);
-    let export_to = |target: PathBuf, link| {
+    let export_to = |dir: PathBuf, link| {
         let (space, library) = (space.clone(), "personal:anna".parse().expect("library"));
         let store = house.app.store();
-        async move { export(store, &config.data_dir, &config.derived_dir, library, &target, link, space).await }
+        async move {
+            let target = Target { dir: &dir, link };
+            export(store, &config.data_dir, &config.derived_dir, media(), library, target, space).await
+        }
     };
 
     let copied = export_to(config.data_dir.join("../export"), false).await;

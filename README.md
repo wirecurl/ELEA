@@ -12,7 +12,8 @@ Rules for changes: [CONTRIBUTING.md](CONTRIBUTING.md). Goals, design and the pla
 - `crates/map`: draws the tiles of the map from vector tiles
 - `crates/ml`: `elea-ml`, which runs the models of search, faces and text on ONNX Runtime in a process beside the server
 - `crates/ml-protocol`: the messages between the server and `elea-ml`
-- `crates/media`: metadata, thumbnails and video through exiftool, vips and ffmpeg
+- `crates/media`: metadata, thumbnails and video through exiftool, vips and ffmpeg, and `elea-confine`, which keeps
+  these tools to the files they work on
 - `crates/immich`: the Immich API client with its read-only guard, for the import and the desktop app
 - `crates/editing`: the state of a photo in the editor, its history in words, looks fitted to it, and drawing it
 - `crates/android`: what the Android app has Rust compute, as methods of its Kotlin classes
@@ -86,6 +87,9 @@ volumes:
 - To import from a disk on the server, mount it read-only and name it: `- /mnt/old-disk:/import:ro` under `volumes` and
   `ELEA_IMPORT_DIR: /import` under `environment`. UID 10001 must be able to read it.
 - Elea is made to run in 4 GB of memory; `mem_limit` (or `docker run --memory 4g`) holds it to that.
+- The media tools see only the file they work on and have no network, given a kernel from Linux 6.2 on with Landlock
+  (`cat /sys/kernel/security/lsm` on the host names it). Docker's default settings let it through. Without it, as with
+  the kernel of Raspberry Pi OS, the server works all the same and warns at start-up that the tools are not confined.
 - The port is published on localhost only; put TLS in front, with a reverse proxy or Tailscale.
 - `TZ` sets the time zone the nightly jobs follow (`ELEA_NIGHTLY_AT`). The image holds the time zone database; without
   `TZ` it runs in UTC. The log line `nightly jobs` at start-up names the zone in use.

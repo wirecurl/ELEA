@@ -3,19 +3,29 @@
 
 use std::ffi::OsStr;
 use std::num::NonZeroUsize;
+use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use elea_media::{
-    AudioCodec, CaptureTimeSource, Container, Error, Hdr, Limits, Media, MediaKind, Orientation, Playback, Renditions,
-    Tool, Tools, VideoCodec, needs_transcode,
+    AudioCodec, CaptureTimeSource, Confine, Container, Error, Hdr, Limits, Media, MediaKind, Orientation, Playback,
+    Renditions, Tool, Tools, VideoCodec, needs_transcode,
 };
 use jiff::civil::date;
 use jiff::tz::Offset;
 use tempfile::TempDir;
 
+fn confine() -> Confine {
+    Confine::new(env!("CARGO_BIN_EXE_elea-confine").into()).expect("the helper runs")
+}
+
 fn media() -> Media {
-    Media::new(Tools::default(), Limits::for_resources(None, NonZeroUsize::MIN.saturating_add(1)))
+    Media::new(
+        Tools::default(),
+        Limits::for_resources(None, NonZeroUsize::MIN.saturating_add(1)),
+        confine(),
+        std::env::temp_dir(),
+    )
 }
 
 fn tool<S: AsRef<OsStr>>(program: &str, args: impl IntoIterator<Item = S>) {
@@ -462,6 +472,34 @@ fn shape(path: &Path) -> String {
 }
 
 #[tokio::test]
+async fn only_making_a_light_version_gives_way_to_other_work() {
+    let dir = tempfile::tempdir().expect("a temporary directory");
+    let clip = video(dir.path(), "clip.mov", &["-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "pcm_s16le"]);
+    let probe = media().probe(&clip, None).await.expect("probes");
+    let program = |name: &str, script: &str| {
+        let path = dir.path().join(name);
+        std::fs::write(&path, format!("#!/bin/sh\n{script}\n")).expect("written");
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).expect("executable");
+        path
+    };
+    // It tells its niceness as the reason it fails.
+    let tools = Tools { ffmpeg: program("ffmpeg", "nice >&2; exit 1"), ..Tools::default() };
+    let media = Media::new(tools, media().limits(), confine(), std::env::temp_dir());
+    let niceness = |error: Error| match error {
+        Error::Failed { tool: Tool::Ffmpeg, stderr, .. } => stderr.parse::<i32>().expect("a number"),
+        other => panic!("{other:?}"),
+    };
+    let own = Command::new("nice").output().expect("nice runs");
+    let own: i32 = String::from_utf8_lossy(&own.stdout).trim().parse().expect("a number");
+
+    let transcode = media.transcode(&clip, None, &probe, &dir.path().join("light.mp4")).await;
+    let poster = media.render_video(&clip, &probe, Out::new().renditions()).await;
+
+    assert_eq!(niceness(transcode.expect_err("it fails")), (own + 19).min(19));
+    assert_eq!(niceness(poster.expect_err("it fails")), own);
+}
+
+#[tokio::test]
 async fn an_hdr_video_is_tone_mapped() {
     let dir = tempfile::tempdir().expect("a temporary directory");
     let path = video(
@@ -528,6 +566,140 @@ async fn a_raw_without_a_usable_embedded_jpeg_is_decoded() {
         "{result:?}"
     );
     assert!(out.leftovers().is_empty(), "{:?}", out.leftovers());
+}
+
+/// A DNG that holds `sensor`, the 16-bit values behind a colour filter array, or nothing but a JPEG as its preview.
+fn dng(width: u16, height: u16, orientation: u32, sensor: bool, image: &[u8]) -> Vec<u8> {
+    let (columns, rows) = (u32::from(width), u32::from(height));
+    let number = |tag: u16, value: u32| (tag, 4_u16, 1_u32, value.to_le_bytes().to_vec());
+    let bytes =
+        |tag: u16, kind: u16, bytes: &[u8]| (tag, kind, u32::try_from(bytes.len()).expect("few"), bytes.to_vec());
+    let fractions = |tag: u16, kind: u16, values: &[u32]| {
+        let bytes = values.iter().flat_map(|value| [value.to_le_bytes(), 1_u32.to_le_bytes()].concat()).collect();
+        (tag, kind, u32::try_from(values.len()).expect("few"), bytes)
+    };
+    // The position of the image, where the zero is, is filled in once it is known.
+    let mut fields = [
+        number(254, u32::from(!sensor)),
+        number(256, columns),
+        number(257, rows),
+        number(258, 16),
+        number(259, if sensor { 1 } else { 7 }),
+        number(262, 32803),
+        bytes(271, 2, b"Elea\0"),
+        bytes(272, 2, b"Test\0"),
+        number(273, 0),
+        number(274, orientation),
+        number(277, 1),
+        number(278, rows),
+        number(279, u32::try_from(image.len()).expect("small")),
+        (33421, 3, 2, [2, 0, 2, 0].to_vec()),
+        bytes(33422, 1, &[0, 1, 1, 2]),
+        bytes(50706, 1, &[1, 4, 0, 0]),
+        bytes(50708, 2, b"Elea Test\0"),
+        number(50717, 0xffff),
+        fractions(50721, 10, &[1, 0, 0, 0, 1, 0, 0, 0, 1]),
+        fractions(50728, 5, &[1, 1, 1]),
+        (50778, 3, 1, vec![21, 0]),
+    ];
+    let behind = 8 + 2 + 12 * u32::try_from(fields.len()).expect("few") + 4;
+    let long: usize = fields.iter().map(|field| field.3.len()).filter(|&length| length > 4).sum();
+    fields[8].3 = (behind + u32::try_from(long).expect("small")).to_le_bytes().to_vec();
+    let mut file = [b"II*\0".as_slice(), &8_u32.to_le_bytes()].concat();
+    let mut more = Vec::new();
+    file.extend(u16::try_from(fields.len()).expect("few").to_le_bytes());
+    for (tag, kind, count, mut value) in fields {
+        file.extend([tag.to_le_bytes(), kind.to_le_bytes()].concat());
+        file.extend(count.to_le_bytes());
+        if value.len() > 4 {
+            file.extend((behind + u32::try_from(more.len()).expect("small")).to_le_bytes());
+            more.extend(value);
+        } else {
+            value.resize(4, 0);
+            file.extend(value);
+        }
+    }
+    file.extend([0; 4]);
+    [&file, &more, image].concat()
+}
+
+#[tokio::test]
+async fn a_raw_is_rendered_from_its_sensor_data() {
+    let dir = tempfile::tempdir().expect("a temporary directory");
+    let path = dir.path().join("sensor");
+    let samples: Vec<u8> =
+        (0..480_u16).flat_map(|y| (0..640).map(move |x| x * 90 + y * 15)).flat_map(u16::to_le_bytes).collect();
+    std::fs::write(&path, dng(640, 480, 1, true, &samples)).expect("written");
+    let media = media();
+    let metadata = media.read(&path).await.expect("readable");
+    assert!(metadata.parsed.camera_raw);
+    let out = Out::new();
+    media.render_image(&path, &metadata, out.renditions()).await.expect("decoded");
+    assert_eq!(size(&media, &out.preview).await, (Some(640), Some(480)));
+    assert!(out.leftovers().is_empty(), "{:?}", out.leftovers());
+}
+
+#[tokio::test]
+async fn a_raw_is_rendered_from_its_preview_the_right_way_up() {
+    let dir = tempfile::tempdir().expect("a temporary directory");
+    let media = media();
+    let photo = picture(dir.path(), "photo.jpg", 640, 480);
+    // Which way up the RAW is counts, whatever its preview says.
+    for (in_raw, in_preview) in [(1, None), (6, None), (6, Some(6)), (6, Some(3)), (1, Some(3))] {
+        let path = dir.path().join("raw");
+        let preview = dir.path().join("preview.jpg");
+        std::fs::copy(&photo, &preview).expect("copied");
+        if let Some(orientation) = in_preview {
+            write_tags(&preview, &[&format!("-Orientation#={orientation}")]);
+        }
+        let jpeg = std::fs::read(&preview).expect("readable");
+        std::fs::write(&path, dng(640, 480, in_raw, false, &jpeg)).expect("written");
+        write_tags(&preview, &[&format!("-Orientation#={in_raw}")]);
+
+        let [from_raw, expected] = [&path, &preview].map(|path| {
+            let media = &media;
+            async move {
+                let metadata = media.read(path).await.expect("readable");
+                let out = Out::new();
+                let rendered = media.render_image(path, &metadata, out.renditions()).await.expect("renders");
+                (metadata.parsed.camera_raw, rendered, std::fs::read(&out.preview).expect("made"))
+            }
+        });
+        let (from_raw, expected) = (from_raw.await, expected.await);
+        assert_eq!((from_raw.0, expected.0), (true, false));
+        assert!((&from_raw.1, &from_raw.2) == (&expected.1, &expected.2), "{in_raw}, {in_preview:?}");
+    }
+}
+
+#[tokio::test]
+async fn files_behind_links_and_on_other_disks_are_read() {
+    let dir = tempfile::tempdir().expect("a temporary directory");
+    let memory = tempfile::tempdir_in("/dev/shm").expect("a file system of its own");
+    let link = dir.path().join("link.jpg");
+    std::os::unix::fs::symlink(picture(memory.path(), "picture.jpg", 640, 480), &link).expect("linked");
+    std::os::unix::fs::symlink(memory.path(), dir.path().join("disk")).expect("linked");
+    for media in [media(), media().for_strangers()] {
+        for path in [&link, &dir.path().join("disk/picture.jpg")] {
+            let metadata = media.read(path).await.expect("readable");
+            let out = Out::new();
+            media.render_image(path, &metadata, out.renditions()).await.expect("renders");
+        }
+    }
+}
+
+#[tokio::test]
+async fn what_the_tools_make_is_for_the_server_alone() {
+    let dir = tempfile::tempdir().expect("a temporary directory");
+    let clip = video(dir.path(), "clip.mp4", &["-c:v", "libx264", "-pix_fmt", "yuv420p"]);
+    let media = media();
+    let probe = media.probe(&clip, None).await.expect("probes");
+    let out = Out::new();
+    media.render_video(&clip, &probe, out.renditions()).await.expect("renders");
+    let transcode = dir.path().join("transcode.mp4");
+    media.transcode(&clip, None, &probe, &transcode).await.expect("transcodes");
+    for file in [&out.thumbnail, &out.preview, &transcode] {
+        assert_eq!(std::fs::metadata(file).expect("made").permissions().mode() & 0o777, 0o600, "{}", file.display());
+    }
 }
 
 #[tokio::test]
@@ -643,6 +815,8 @@ async fn missing_tools_are_reported_by_name() {
     let absent = Media::new(
         Tools { exiftool: nowhere.clone(), vips: nowhere.clone(), ffmpeg: nowhere.clone(), ffprobe: nowhere },
         present.limits(),
+        confine(),
+        dir.path().to_owned(),
     );
     let missing = |result: Result<_, Error>| match result {
         Err(Error::ToolMissing { tool, .. }) => Some(tool),
@@ -662,7 +836,7 @@ async fn the_check_names_the_first_missing_tool() {
     let limits = media().limits();
     assert!(media().check().await.is_ok());
     let missing = |tools: Tools| async move {
-        match Media::new(tools, limits).check().await {
+        match Media::new(tools, limits, confine(), std::env::temp_dir()).check().await {
             Err(Error::ToolMissing { tool, .. }) => Some(tool),
             _ => None,
         }

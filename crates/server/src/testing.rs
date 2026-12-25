@@ -11,7 +11,7 @@ use axum::Router;
 use axum::body::{Body, Bytes};
 use axum::extract::ConnectInfo;
 use axum::http::{HeaderMap, Method, Request, Response, StatusCode, header, request};
-use elea_media::{Limits, Media, Tools};
+use elea_media::{Confine, Limits, Media, Tools};
 use elea_protocol::ResourceRole;
 use http_body_util::BodyExt;
 use serde_json::{Value, json};
@@ -42,10 +42,21 @@ use crate::text::{self, TextReader, TextSet};
 const VOLUME: u64 = 1000 << 30;
 pub const PASSWORD: &str = "correct horse battery";
 
-/// `elea-ml` as built for the tests: `cargo test --workspace` builds it beside the test binaries' `deps`.
-pub fn elea_ml() -> PathBuf {
+/// A program of the workspace as built for the tests: `cargo test --workspace` builds it beside the test binaries'
+/// `deps`.
+fn built(name: &str) -> PathBuf {
     let exe = std::env::current_exe().expect("the test binary");
-    exe.parent().and_then(Path::parent).expect("the target directory").join("elea-ml")
+    exe.parent().and_then(Path::parent).expect("the target directory").join(name)
+}
+
+pub fn elea_ml() -> PathBuf {
+    built("elea-ml")
+}
+
+/// The media tools, confined as far as the machine allows it.
+pub fn media() -> Media {
+    let confine = Confine::new(built("elea-confine")).expect("`cargo build -p elea-media` builds elea-confine");
+    Media::new(Tools::default(), Limits::for_resources(None, NonZeroUsize::MIN), confine, std::env::temp_dir())
 }
 
 /// A file of the tiny model in `crates/ml/testdata`.
@@ -154,13 +165,12 @@ impl TestApp {
         let store = Store::open(&config.database_path()).expect("open the store");
         let storage = Storage::open(&config.data_dir).expect("open the storage");
         let derived = Derived::open(&config.derived_dir).expect("open the derived files");
-        let media = Media::new(Tools::default(), Limits::for_resources(None, NonZeroUsize::MIN));
         let ml = Worker::new(elea_ml(), threads);
         let search = Search::new(model, config.models_url.clone(), derived.models_dir(), ml.clone());
         let faces = Faces::new(face_set, config.models_url.clone(), derived.models_dir(), ml.clone());
         let texts = TextReader::new(text_set, config.models_url.clone(), derived.models_dir(), ml);
         let passwords = password::cheap();
-        let state = AppState::new("1.2.3", config, store, storage, derived, media, passwords, search, faces, texts);
+        let state = AppState::new("1.2.3", config, store, storage, derived, media(), passwords, search, faces, texts);
         // Whether the tests pass must not depend on how full the disk below them is.
         let state = adjust(state.with_room(|_| Ok(Room { total: VOLUME, free: VOLUME })));
         let router = router(state.clone());

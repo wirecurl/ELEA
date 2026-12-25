@@ -3,9 +3,11 @@
 //!
 //! Every tool runs as a subprocess with a timeout and is killed when it overruns or its future is
 //! dropped. File paths are made absolute before they reach a tool, so a name starting with `-`
-//! cannot become an option. [`Media`] is the entry point; share one per process.
+//! cannot become an option. It starts through [`Confine`] and reaches the file it works on, a directory for what it
+//! makes and nothing else. [`Media`] is the entry point; share one per process.
 
 mod capture_time;
+mod confine;
 mod edit;
 mod error;
 mod exiftool;
@@ -26,6 +28,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 pub use capture_time::{CaptureTime, CaptureTimeSource, local_time_at};
+pub use confine::{Confine, Reach, Share};
 pub use edit::{EditedFiles, EditedPicture};
 pub use error::{Error, Tool};
 pub use facts::Facts;
@@ -37,6 +40,7 @@ pub use render::{Rendered, Renditions};
 pub use video::{AudioCodec, Container, Hdr, Playback, Probe, VideoCodec, needs_transcode};
 
 use crate::exiftool::ExifTool;
+use crate::process::{Run, Runner};
 
 const PROBE_TIMEOUT: Duration = Duration::from_secs(30);
 const CHECK_TIMEOUT: Duration = Duration::from_secs(30);
@@ -62,25 +66,41 @@ impl Default for Tools {
 pub struct Media {
     tools: Tools,
     limits: Limits,
+    runner: Runner,
+    /// Where exiftool gets its copies.
+    rooms: PathBuf,
     exiftool: ExifTool,
-    /// Whether the files come from strangers.
-    confined: bool,
 }
 
 impl Media {
+    /// exiftool reads copies of the files in `rooms`, an existing directory. On the file system of the originals some
+    /// file systems share the content instead of copying it.
     #[must_use]
-    pub fn new(tools: Tools, limits: Limits) -> Self {
-        let exiftool = ExifTool::new(tools.exiftool.clone(), false);
-        Self { tools, limits, exiftool, confined: false }
+    pub fn new(tools: Tools, limits: Limits, confine: Confine, rooms: PathBuf) -> Self {
+        Self::with(tools, limits, Runner { confine, strangers: false }, rooms)
     }
 
     /// The same tools for files of strangers: with less memory, without RAW decoders and formats that were
-    /// not tested against hostile files, and with processes of their own, so none holds up the others. The tools still
-    /// run as the user of the server.
+    /// not tested against hostile files, and with processes of their own, so none holds up the others.
     #[must_use]
     pub fn for_strangers(&self) -> Self {
-        let exiftool = ExifTool::new(self.tools.exiftool.clone(), true);
-        Self { tools: self.tools.clone(), limits: self.limits, exiftool, confined: true }
+        Self::with(
+            self.tools.clone(),
+            self.limits,
+            Runner { strangers: true, ..self.runner.clone() },
+            self.rooms.clone(),
+        )
+    }
+
+    fn with(tools: Tools, limits: Limits, runner: Runner, rooms: PathBuf) -> Self {
+        let exiftool = ExifTool::new(tools.exiftool.clone(), runner.clone(), rooms.clone());
+        Self { tools, limits, runner, rooms, exiftool }
+    }
+
+    /// How the tools are kept to the files they work on.
+    #[must_use]
+    pub fn confine(&self) -> &Confine {
+        &self.runner.confine
     }
 
     #[must_use]
@@ -98,7 +118,10 @@ impl Media {
             (Tool::Ffprobe, &self.tools.ffprobe, "-version"),
         ];
         for (tool, program, version) in tools {
-            process::run(tool, program, self.confined, &[OsString::from(version)], &[], CHECK_TIMEOUT).await?;
+            let args = [OsString::from(version)];
+            let run =
+                Run { tool, program, reach: Reach::default(), args: &args, envs: &[], nice: 0, timeout: CHECK_TIMEOUT };
+            self.runner.run(run).await?;
         }
         Ok(())
     }
@@ -121,7 +144,16 @@ impl Media {
             .map(OsString::from)
             .chain([files::ffmpeg_input(&path, clip)])
             .collect();
-        let json = process::run(Tool::Ffprobe, &self.tools.ffprobe, self.confined, &args, &[], PROBE_TIMEOUT).await?;
+        let run = Run {
+            tool: Tool::Ffprobe,
+            program: &self.tools.ffprobe,
+            reach: Reach { read: &[&path], work: None },
+            args: &args,
+            envs: &[],
+            nice: 0,
+            timeout: PROBE_TIMEOUT,
+        };
+        let json = self.runner.run(run).await?;
         let mut probe = video::parse_probe(&json)?;
         probe.index_last = probe.container == Container::Mp4 && motion::index_last(path, clip).await?;
         Ok(probe)
@@ -129,6 +161,6 @@ impl Media {
 
     /// The options before a video ffmpeg and ffprobe open.
     pub(crate) fn video_input(&self) -> &'static [&'static str] {
-        if self.confined { video::STRANGERS_INPUT } else { &[] }
+        if self.runner.strangers { video::STRANGERS_INPUT } else { &[] }
     }
 }

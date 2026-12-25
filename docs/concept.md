@@ -679,6 +679,8 @@ lights or colour skin. So a style, which is either of them, is fitted to each ph
   that follows the available memory, and ML models are chosen to fit next to everything else.
 - A Raspberry Pi 5 has no hardware video encoder. Light versions are made on the CPU, one after the other and behind
   all other work, and only of videos that are not light.
+- Confining the media tools (see [Confined tools](#implementation)) takes Linux 6.2 or later with Landlock. The kernel
+  of Raspberry Pi OS is built without it.
 - ML runs on the CPU through ONNX Runtime everywhere. Acceleration (CUDA, OpenVINO) is an optional
   image variant; inside Docker on a Mac the Apple GPU is not reachable.
 
@@ -1123,6 +1125,30 @@ Choices made when building stage 1, with the reason for each.
   (kept running with `-stay_open`) for metadata. A crashing decoder cannot take the server down, its
   memory is returned when it exits, and no C library is linked into the server. `exiftool` is the
   only reader that knows the Apple maker notes (Live Photo content id, burst id) and RAW formats.
+- **Confined tools:** a tool runs as the user of the server and would reach every photo, the database and
+  `secret.key` through a hole in a decoder. So each starts through `elea-confine`, a small program installed beside
+  the server, which gives up everything the tool does not need and then becomes the tool:
+  - Landlock leaves it the files it works on, read-only, a new empty directory for what it makes, and the programs,
+    libraries, fonts and settings of the system. The server takes the results out of that directory. seccomp refuses
+    sockets of every kind, signals to other processes and changes to the mode, owner, times and attributes of files.
+    None of this needs privileges, a user namespace or a setting in Docker.
+  - Files of the household are treated like those of guests: they come from messengers and the web just as well.
+  - What a process may read is settled when it starts, and starting `exiftool` takes some eighty milliseconds, so one
+    process reads many files: each up to 64 MiB is copied into a directory of its own, where no other file is, and
+    after 100 files a new process takes over. That directory is in `tmp/` beside the originals, where Btrfs and XFS
+    share the content instead of copying it. Larger files and those of guests get a process each.
+  - At its start `elea-confine --check` tells the server what the kernel and the container enforce. Only all of it
+    counts as confined. Otherwise the tools run with what there is, and the server warns in its log.
+
+  | Kernel | What holds |
+  |---|---|
+  | Linux 6.2 or later with Landlock | all of it |
+  | Linux 5.13 to 6.1 with Landlock, such as Debian 12 | all but one thing: a tool taken over could empty files, so it does not count as confined |
+  | Without Landlock: older, built or started without it, as Raspberry Pi OS is, or behind a container runtime that refuses it | no network and no signals, but every file of the server is within reach |
+
+  What stays open even with all of it: a tool can find out whether a path exists and how large the file is, use up
+  memory and processor time until its time limit, and lie about the file it reads; an `exiftool` taken over sees and
+  can misreport the files after it, 100 at most; and a hole in the kernel itself leads out.
 - **Image:** Debian trixie with its own vips 8.16, ffmpeg 7.1 and exiftool. vips reads HEIC and AVIF
   through libheif, RAW only through ImageMagick's libraw coder: RAW files it decodes are opened with
   `magickload`, because vips' TIFF loader also takes TIFF-based RAWs (NEF, CR2, DNG, ARW) and
@@ -1143,9 +1169,9 @@ Choices made when building stage 1, with the reason for each.
   below, and a key frame every 2 seconds for jumps. Metadata such as the place is left out, since visitors of links get
   this file. A picture that is light already, with key frames at most 3 seconds apart, is copied and only the rest made
   new. A job at the lowest priority looks for videos without a light version whenever the server starts.
-- **Transcodes beside other work:** ffmpeg runs with `nice`, at most one transcode runs that nobody waits for, and all
-  of them leave a place for other jobs, or one job runs beside them where there is only one place. Opening a video whose
-  light version is missing moves that to the front.
+- **Transcodes beside other work:** ffmpeg runs with the lowest priority, at most one transcode runs that nobody waits
+  for, and all of them leave a place for other jobs, or one job runs beside them where there is only one place. Opening
+  a video whose light version is missing moves that to the front.
 - **Video playback:** `GET /api/assets/{id}/video?quality=light` gives a light video or, while it is made, `202` with
   `Retry-After`; it never changes to another file while a video plays, as `<video src>` could not tell. Without
   `quality` a client gets the original when it decodes the codecs it names in the URL, since `<video src>` sends no
@@ -1678,10 +1704,8 @@ Choices made when building stage 1, with the reason for each.
     most 210 megapixels.
   - Names of guests and files lose control and invisible characters and are only text.
   - Answers do not depend on what is in the library. The id of a batch is random and works only with its link.
-  - **There is no sandbox:** the tools run as the user of the server, so a hole in a decoder reaches the photos. That is
-    why an admin has to turn this on, and the switch says so. Closing it needs a tool that only sees its one file and no
-    network, with bubblewrap or Landlock. Bubblewrap needs user namespaces and Landlock a kernel and a container runtime
-    that let it through, which not every container has, so it would have to be decided what happens without them.
+  - The tools are confined as for every file (see "Confined tools" in this section). Not every kernel lets that
+    through, and even where it does strangers use the server's time and disk, so an admin has to turn this on.
 - **Invitations** are valid for 7 days unless the admin picks 1 hour to 30 days, and work once.
   The web app offers 1, 7 and 30 days and shows the link only once.
 - **Secrets** such as Immich API keys and OIDC client secrets are encrypted with XChaCha20-Poly1305 under a server key

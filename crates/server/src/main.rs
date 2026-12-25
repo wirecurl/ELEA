@@ -8,10 +8,10 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 use std::time::{Duration, Instant};
 
-use elea_media::{Limits, Media, Tools};
+use elea_media::{Confine, Limits, Media, Tools};
 use elea_server::{
     AppState, BUFFALO_L, Config, DISPLAY_NAME, Derived, Faces, Library, ModelFailure, PP_OCR, Passwords, Progress,
-    PublicUrl, RestoreError, SIGLIP2, Search, Space, Storage, Store, TextReader, Worker, lock_data_dir, router,
+    PublicUrl, RestoreError, SIGLIP2, Search, Space, Storage, Store, Target, TextReader, Worker, lock_data_dir, router,
     run_alerts, run_jobs, run_nightly,
 };
 use jiff::tz::TimeZone;
@@ -118,11 +118,12 @@ async fn import_models(config: &Config, source: PathBuf) -> ExitCode {
 
 /// Works beside a running server: it reads the database a page at a time and never changes the library.
 async fn export(config: &Config, library: Library, target: &std::path::Path, link: bool) -> ExitCode {
-    let summary = match open_store(config).await {
-        Ok(store) => {
+    let summary = match tokio::try_join!(open_store(config), media(std::env::temp_dir())) {
+        Ok((store, media)) => {
             let space = Space::new(config.data_dir.clone(), config.derived_dir.clone(), config.database_path());
             let (data_dir, derived_dir) = (&config.data_dir, &config.derived_dir);
-            elea_server::export(&store, data_dir, derived_dir, library, target, link, space).await.map_err(Into::into)
+            let target = Target { dir: target, link };
+            elea_server::export(&store, data_dir, derived_dir, media, library, target, space).await.map_err(Into::into)
         }
         Err(error) => Err(error),
     };
@@ -275,6 +276,20 @@ fn size(bytes: u64) -> String {
     format!("{bytes} bytes")
 }
 
+/// The media tools, kept to the files they work on by `elea-confine`, which is installed beside the server. exiftool
+/// gets its copies in `rooms`.
+async fn media(rooms: PathBuf) -> Result<Media, Box<dyn std::error::Error>> {
+    let helper = std::env::current_exe()?.with_file_name("elea-confine");
+    let confine = tokio::task::spawn_blocking(move || Confine::new(helper)).await??;
+    if let Some(gap) = confine.gap() {
+        tracing::warn!(
+            gap,
+            "the media tools are not confined as they should be, so a flaw in one may reach all the server can read"
+        );
+    }
+    Ok(Media::new(Tools::default(), Limits::detect(), confine, rooms))
+}
+
 async fn serve(config: Config) -> Result<(), Box<dyn std::error::Error>> {
     let _lock = lock_data_dir(&config.data_dir)?;
     elea_server::remove_restore_leftovers(&config.data_dir)?;
@@ -282,7 +297,7 @@ async fn serve(config: Config) -> Result<(), Box<dyn std::error::Error>> {
     let (data_dir, derived_dir) = (config.data_dir.clone(), config.derived_dir.clone());
     let storage = tokio::task::spawn_blocking(move || Storage::open(&data_dir)).await??;
     let derived = tokio::task::spawn_blocking(move || Derived::open(&derived_dir)).await??;
-    let media = Media::new(Tools::default(), Limits::detect());
+    let media = media(storage.tmp_dir().to_owned()).await?;
     media.check().await?;
     let passwords = tokio::task::spawn_blocking(Passwords::recommended).await??;
     // One photo at a time goes to `elea-ml`, so unlike the media tools it can take half of the processors. More than
