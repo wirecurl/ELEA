@@ -52,6 +52,13 @@ function oklab(working: Rgb): Rgb {
   return apply(LMS_TO_LAB, [Math.cbrt(l), Math.cbrt(m), Math.cbrt(s)])
 }
 
+/** How far a colour is from grey towards red and towards yellow over its lightness, in linear light of sRGB. */
+export function tint(color: Rgb): readonly [red: number, yellow: number] {
+  const [lightness, a, b] = oklab(apply(SRGB_TO_WORKING, color))
+  const whole = Math.max(lightness, 0.02)
+  return [a / whole, b / whole]
+}
+
 /** Colour ranges, vibrance, saturation and grading, or `undefined` when they change nothing. */
 export function color(adjustments: Adjustments): ((working: Rgb) => Rgb) | undefined {
   const { ranges, grading } = adjustments

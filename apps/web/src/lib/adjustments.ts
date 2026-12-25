@@ -15,7 +15,7 @@ export const AMOUNTS = [...LIGHT, ...COLOUR, ...DETAIL] as const
 export type Amount = (typeof AMOUNTS)[number]
 const VIGNETTE_PARTS = ['amount', 'midpoint', 'feather', 'roundness'] as const
 /** What each part of a vignette is when it is left out. */
-const VIGNETTE: Required<Vignette> = { amount: 0, midpoint: 50, feather: 50, roundness: 0 }
+export const VIGNETTE: Required<Vignette> = { amount: 0, midpoint: 50, feather: 50, roundness: 0 }
 export const MAX_EXPOSURE = 5
 export const MAX_AMOUNT = 100
 

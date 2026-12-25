@@ -3,9 +3,10 @@ import { useEffect, useRef, useState } from 'react'
 
 import { isNeutral } from '@/lib/adjustments'
 import type { PhotoEdit } from '@/lib/api/schema.gen'
+import { needsDetail } from '@/lib/color/local'
 import { SMALL_LUT_SIZE } from '@/lib/color/lut'
 import { requestLut } from '@/lib/color/luts'
-import { paintCut } from '@/lib/color/painter'
+import { findDetail, paintCut } from '@/lib/color/painter'
 import { draftOf } from '@/lib/photo-edit'
 
 import type { PreviewSource } from './use-preview-source'
@@ -54,6 +55,7 @@ export function EditPreview({
       const { adjustments } = settings
       const plain = !adjustments || isNeutral(adjustments)
       const lut = plain ? undefined : await requestLut(adjustments, SMALL_LUT_SIZE, 'previews')
+      if (lut && needsDetail(lut)) await findDetail(source.picture)
       if (!current || !canvas.current || !(plain || lut)) return
       paintCut(canvas.current, source.picture, draftOf(settings, source.size), source.size, side, lut)
     }

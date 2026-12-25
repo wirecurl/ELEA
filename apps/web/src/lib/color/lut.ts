@@ -8,9 +8,12 @@ export const LUT_SIZE = 65
 export const FAST_LUT_SIZE = 33
 export const SMALL_LUT_SIZE = 17
 
-/** How far light is evened out, 0 to 1, in a photo that is brightened by so many stops. */
-export interface Even {
-  amount: number
+/** What changes a pixel by what is around it: amounts as parts of 1, in a photo brightened by `exposure` stops. */
+export interface Local {
+  even: number
+  texture: number
+  clarity: number
+  dehaze: number
   exposure: number
 }
 
@@ -21,8 +24,8 @@ export interface Even {
  * a channel to its place along a side.
  */
 export interface Lut {
-  /** Set when the settings also even out light, which depends on the place and comes before the table. */
-  even?: Even
+  /** Set when the settings also change what depends on the place, which comes before the table. */
+  local?: Local
   size: number
   /** `SHAPER + 1` places, 0 to 1. */
   shaper: Float32Array<ArrayBuffer>

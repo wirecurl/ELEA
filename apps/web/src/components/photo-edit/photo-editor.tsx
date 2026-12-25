@@ -188,8 +188,8 @@ function Editor({
   const settings = draft && size && settingsOf(draft, size)
   const cut = settings && size && pixelsOf(settings.crop, turnedSize(size, settings.quarterTurns))
   const adjustments = settings?.adjustments ?? NEUTRAL
-  const lut = useLut(adjustments)
   const image = ready?.preview.image
+  const lut = useLut(adjustments, image)
   const picture = useMemo(() => image && smallPicture(image, COUNTED_PIXELS), [image])
   const source = usePreviewSource(image, size)
   const disabled = !draft
@@ -266,6 +266,9 @@ function Editor({
   }
 
   const isOriginal = size !== undefined && draft !== undefined && sameState(stateOf(draft, size), { edit: UNEDITED })
+  const counted = picture && (
+    <Histogram picture={picture} lut={lut === 'failed' ? undefined : lut} vignette={adjustments.vignette} />
+  )
   const states = now && source && (
     <EditHistory
       assetId={assetId}
@@ -416,11 +419,11 @@ function Editor({
               <CropControls draft={draft} size={size} onChange={change} onSettle={settle} />
             </TabsContent>
             <TabsContent value="light" className={PANEL}>
-              {picture && <Histogram picture={picture} lut={lut === 'failed' ? undefined : lut} />}
+              {counted}
               <LightControls adjustments={adjustments} disabled={disabled} onAdjust={adjust} onSettle={settle} />
             </TabsContent>
             <TabsContent value="colour" className={PANEL}>
-              {picture && <Histogram picture={picture} lut={lut === 'failed' ? undefined : lut} />}
+              {counted}
               <ColourControls adjustments={adjustments} disabled={disabled} onAdjust={adjust} onSettle={settle} />
             </TabsContent>
             <TabsContent value="looks" className={PANEL}>

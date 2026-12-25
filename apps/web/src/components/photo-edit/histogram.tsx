@@ -1,24 +1,38 @@
 import { useMemo } from 'react'
 
-import { drawPicture, lightMap } from '@/lib/color/even'
+import type { Vignette } from '@/lib/api/schema.gen'
+import { detailMap } from '@/lib/color/detail'
+import { lightMap } from '@/lib/color/even'
 import { BINS, histogram } from '@/lib/color/histogram'
+import { drawPicture, needsDetail, needsLight } from '@/lib/color/local'
 import type { Lut } from '@/lib/color/lut'
+import { drawVignette } from '@/lib/color/vignette'
 import { m } from '@/paraglide/messages'
 
 const HEIGHT = 24
 const CHANNELS = ['fill-channel-red', 'fill-channel-green', 'fill-channel-blue']
 
-/** How much of the photo is how bright in each channel, as `lut` draws it. */
-export function Histogram({ picture, lut }: { picture: ImageData; lut: Lut | undefined }) {
-  const isEven = lut?.even !== undefined
-  const map = useMemo(() => (isEven ? lightMap(picture) : undefined), [picture, isEven])
+/** How much of the whole photo is how bright in each channel, as `lut` draws it. */
+export function Histogram({
+  picture,
+  lut,
+  vignette,
+}: {
+  picture: ImageData
+  lut: Lut | undefined
+  vignette: Vignette | undefined
+}) {
+  const [hasLight, hasDetail] = [lut !== undefined && needsLight(lut), lut !== undefined && needsDetail(lut)]
+  const light = useMemo(() => (hasLight ? lightMap(picture) : undefined), [picture, hasLight])
+  const detail = useMemo(() => (hasDetail ? detailMap(picture) : undefined), [picture, hasDetail])
   const channels = useMemo(() => {
     if (!lut) return histogram(picture.data)
     const { width, height } = picture
     const data = new Uint8ClampedArray(picture.data)
-    drawPicture(lut, { data, width, height }, map)
+    drawPicture(lut, { data, width, height }, { light, detail })
+    if (vignette) drawVignette({ data, width, height }, vignette)
     return histogram(data)
-  }, [picture, lut, map])
+  }, [picture, lut, vignette, light, detail])
   return (
     <svg
       role="img"

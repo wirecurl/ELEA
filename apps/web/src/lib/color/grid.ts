@@ -1,0 +1,138 @@
+import { clamp, decode, SRGB_LUMINANCE } from './space'
+
+/** What the maps of a photo are made with, as in `grid.rs` of the crate `elea-color`. */
+
+/** 18 % grey in stops, from where all others count. */
+export const MIDDLE = -2.47
+/** Added to all light, so that noise in black does not count. */
+export const BLACK = 0.002
+
+export type Pixels = Pick<ImageData, 'data' | 'width' | 'height'>
+export type Values = Float32Array<ArrayBuffer>
+
+export interface Cells {
+  width: number
+  height: number
+}
+
+export function smooth(value: number): number {
+  const x = clamp(value)
+  return x * x * (3 - 2 * x)
+}
+
+export const stops = (light: number): number => Math.log2(light + BLACK) - MIDDLE
+
+export const LEVELS = Float64Array.from({ length: 256 }, (_, level) => decode(level / 255))
+
+/** What each level of red, green and blue adds to the light of a pixel. */
+const [RED, GREEN, BLUE] = SRGB_LUMINANCE.map((part) => LEVELS.map((light) => light * part))
+
+export const lightAt = (data: Uint8ClampedArray, index: number): number =>
+  RED[data[index]] + GREEN[data[index + 1]] + BLUE[data[index + 2]]
+
+/** How large a map is whose longer side is to have `most` cells: no more than there are pixels. */
+export function cellsOf({ width, height }: Cells, most: number): Cells {
+  const long = Math.max(width, height)
+  const cells = (side: number) => Math.max(1, Math.floor((side * Math.min(most, long)) / long))
+  return { width: cells(width), height: cells(height) }
+}
+
+/** For each of `of` pixels the two of `cells` it lies in, and which part of each it covers. */
+const covered = (of: number, cells: number) =>
+  Array.from({ length: of }, (_, pixel) => {
+    const first = Math.floor((pixel * cells) / of)
+    const last = Math.floor(((pixel + 1) * cells - 1) / of)
+    const second = last > first ? ((pixel + 1) * cells - last * of) / of : 0
+    return { first, last, second, rest: cells / of - second }
+  })
+
+/** For each of `of` pixels the two of `cells` its middle lies between and how far it is towards the second. */
+export const between = (of: number, cells: number) =>
+  Array.from({ length: of }, (_, pixel) => {
+    const place = Math.min(Math.max(((pixel + 0.5) / of) * cells - 0.5, 0), cells - 1)
+    const first = Math.floor(place)
+    return { first, second: Math.min(first + 1, cells - 1), part: place - first }
+  })
+
+/** The means of the areas of a picture, `channels` numbers a cell; `at` tells those of a pixel. */
+export function means(from: Cells, to: Cells, channels: number, at: (pixel: number, channel: number) => number) {
+  const columns = covered(from.width, to.width)
+  const sums = new Float64Array(channels * to.width * to.height)
+  const line = new Float64Array(channels * to.width)
+  let pixel = 0
+  for (const { first, last, second, rest } of covered(from.height, to.height)) {
+    line.fill(0)
+    for (const column of columns) {
+      const [left, right] = [channels * column.first, channels * column.last]
+      for (let channel = 0; channel < channels; channel += 1) {
+        const value = at(pixel, channel)
+        line[left + channel] += value * column.rest
+        line[right + channel] += value * column.second
+      }
+      pixel += 1
+    }
+    const [above, below] = [first * line.length, last * line.length]
+    for (let index = 0; index < line.length; index += 1) {
+      sums[above + index] += line[index] * rest
+      sums[below + index] += line[index] * second
+    }
+  }
+  return Float32Array.from(sums)
+}
+
+/** The mean of the square around each value, less of it at the borders. */
+export function blurred(values: Values, width: number, radius: number): Values {
+  const height = values.length / width
+  const lines = new Float32Array(values.length)
+  const before = new Float64Array(width + 1)
+  for (let start = 0; start < values.length; start += width) {
+    for (let at = 0; at < width; at += 1) before[at + 1] = before[at] + values[start + at]
+    for (let at = 0; at < width; at += 1) {
+      const [from, to] = [Math.max(at - radius, 0), Math.min(at + radius + 1, width)]
+      lines[start + at] = (before[to] - before[from]) / (to - from)
+    }
+  }
+  const result = new Float32Array(values.length)
+  const sums = new Float64Array(width)
+  let [seenFrom, seenTo] = [0, 0]
+  for (let row = 0; row < height; row += 1) {
+    const [from, to] = [Math.max(row - radius, 0), Math.min(row + radius + 1, height)]
+    for (; seenTo < to; seenTo += 1) {
+      for (let at = 0; at < width; at += 1) sums[at] += lines[seenTo * width + at]
+    }
+    for (; seenFrom < from; seenFrom += 1) {
+      for (let at = 0; at < width; at += 1) sums[at] -= lines[seenFrom * width + at]
+    }
+    for (let at = 0; at < width; at += 1) result[row * width + at] = sums[at] / (to - from)
+  }
+  return result
+}
+
+/**
+ * How `target` follows from `guide` in the areas around each place, as slopes and offsets. Differences of the guide below
+ * `detail`, which is squared, make no edges.
+ */
+export function guided(guide: Values, target: Values, width: number, radius: number, detail: number) {
+  const blur = (values: Values) => blurred(values, width, radius)
+  const [guides, targets] = [blur(guide), blur(target)]
+  const squares = blur(guide.map((value) => value * value))
+  const both = blur(guide.map((value, index) => value * target[index]))
+  const slopes = guides.map((mean, index) => {
+    const spread = Math.max(squares[index] - mean * mean, 0)
+    return (both[index] - mean * targets[index]) / (spread + detail)
+  })
+  const offsets = guides.map((mean, index) => targets[index] - slopes[index] * mean)
+  return { slopes: blur(slopes), offsets: blur(offsets) }
+}
+
+/** The cells between which a row of the picture lies, mixed into `line`. */
+export function mixRow(
+  line: Float64Array,
+  cells: ArrayLike<number>,
+  { first, second, part }: ReturnType<typeof between>[number],
+): void {
+  const [above, below] = [first * line.length, second * line.length]
+  for (let at = 0; at < line.length; at += 1) {
+    line[at] = cells[above + at] + (cells[below + at] - cells[above + at]) * part
+  }
+}

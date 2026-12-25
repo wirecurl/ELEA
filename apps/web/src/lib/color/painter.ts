@@ -1,12 +1,34 @@
+import type { Vignette } from '@/lib/api/schema.gen'
 import { cropOf, type Draft, photoMatrix, type Size } from '@/lib/photo-edit'
 
-import { BLACK, DEEP, drawPicture, FADE, HIGH, HOLD, LIFT, lightMap, type LightMap, MIDDLE, RELIEF } from './even'
+import { CLEARED, COARSE, type DetailMap } from './detail'
+import { requestDetailMap } from './detail-maps'
+import { DEEP, FADE, HIGH, HOLD, LIFT, lightMap, type LightMap, RELIEF } from './even'
+import { BLACK, MIDDLE } from './grid'
+import {
+  CLARITY,
+  CLEAR,
+  DENSE,
+  drawPicture,
+  EDGE,
+  HAZED,
+  type Maps,
+  needsDetail,
+  needsLight,
+  REPAID,
+  SMOOTHED,
+  SPARED,
+  TEXTURE,
+  TINTED,
+} from './local'
 import { type Lut, SHAPER } from './lut'
 import { SRGB_LUMINANCE } from './space'
+import { drawVignette } from './vignette'
 
 /** Draws a photo through the table of its settings into a canvas of its own. */
 export interface Painter {
   canvas: HTMLCanvasElement
+  /** Everything but a vignette. What needs {@link detailMapOf} the image is drawn once that was there before. */
   draw: (lut: Lut) => void
   dispose: () => void
 }
@@ -34,9 +56,17 @@ uniform sampler2D photo;
 uniform sampler2D shaper;
 uniform sampler3D table;
 uniform sampler2D map;
+uniform sampler2D areas;
+uniform sampler2D fine;
 // How far light is evened out, and the exposure.
 uniform vec2 even;
+// Texture, clarity and dehazing.
+uniform vec3 detail;
+// The light in the haze, and how many stops the photo gets darker without it.
+uniform vec4 haze;
 out vec4 result;
+
+const vec3 LUMINANCE = vec3(${SRGB_LUMINANCE.join()});
 
 float shape(float channel) {
   float place = channel * ${SHAPER}.0;
@@ -54,28 +84,64 @@ vec3 encode(vec3 light) {
   return mix(1.055 * pow(light, vec3(1.0 / 2.4)) - 0.055, light * 12.92, lessThanEqual(light, vec3(0.0031308)));
 }
 
-vec3 cellAt(ivec2 at) {
+vec4 cellAt(sampler2D map, ivec2 at) {
   ivec2 cells = textureSize(map, 0);
   vec2 place = (vec2(at) + 0.5) / vec2(textureSize(photo, 0)) * vec2(cells) - 0.5;
   place = clamp(place, vec2(0), vec2(cells - 1));
   ivec2 first = ivec2(place);
   ivec2 second = min(first + 1, cells - 1);
   vec2 part = place - vec2(first);
-  vec3 above = mix(texelFetch(map, first, 0).rgb, texelFetch(map, ivec2(second.x, first.y), 0).rgb, part.x);
-  vec3 below = mix(texelFetch(map, ivec2(first.x, second.y), 0).rgb, texelFetch(map, second, 0).rgb, part.x);
+  vec4 above = mix(texelFetch(map, first, 0), texelFetch(map, ivec2(second.x, first.y), 0), part.x);
+  vec4 below = mix(texelFetch(map, ivec2(first.x, second.y), 0), texelFetch(map, second, 0), part.x);
   return mix(above, below, part.y);
 }
 
-vec3 evened(vec3 color, ivec2 at) {
-  vec3 light = decode(color);
-  vec3 cell = cellAt(at);
-  float own = log2(dot(light, vec3(${SRGB_LUMINANCE.join()})) + float(${BLACK})) - float(${MIDDLE});
+vec4 clear(vec4 light, vec4 air, float more) {
+  vec4 below = max(air - light, 0.0);
+  vec4 veil = more * below * below / (below + float(${EDGE}) * air);
+  vec4 dense = veil / float(${DENSE});
+  return light - veil * light / sqrt(sqrt(light * light * light * light + dense * dense * dense * dense + 1e-12));
+}
+
+// Takes haze out of the light or puts it in, and tells how many stops more it gets by its detail.
+float detailed(inout vec3 light, float own, ivec2 at) {
+  vec4 cell = cellAt(areas, at);
+  vec2 close = cellAt(fine, at).rg * 255.0;
+  float area = cell.x * own + cell.y;
+  float off = own - area;
+  float stronger = detail.y * float(${CLARITY}) * off / sqrt(1.0 + pow(off / float(${CLEAR}), 2.0));
+  float finer = detail.x * (detail.x > 0.0 ? float(${TEXTURE}) : float(${SMOOTHED})) * float(${COARSE})
+    * (close.x - 128.0) / 127.0;
+  float spared = 1.0 - float(${SPARED}) * close.y / 255.0;
+  if (detail.z > 0.0) {
+    float part = float(${CLEARED}) * detail.z * clamp(cell.z * area + cell.w, 0.0, 1.0);
+    float whole = dot(light, LUMINANCE);
+    vec4 cleared = clear(vec4(light, whole), vec4(haze.rgb, dot(haze.rgb, LUMINANCE)), part / (1.0 - part));
+    light = mix(light * cleared.a / (whole + 1e-6), cleared.rgb, float(${TINTED}));
+  } else {
+    light = mix(light, haze.rgb, float(${HAZED}) * -detail.z);
+  }
+  return stronger * (detail.y > 0.0 ? spared : 1.0) + finer * (detail.x > 0.0 ? spared : 1.0)
+    + float(${REPAID}) * haze.a * max(detail.z, 0.0);
+}
+
+float evened(float own, ivec2 at) {
+  vec4 cell = cellAt(map, at);
   float area = cell.x * own + cell.y;
   float seen = area + even.y;
   float lift = float(${LIFT}) * smoothstep(0.0, float(${DEEP}), -seen)
     * (1.0 - smoothstep(float(${DEEP}), float(${DEEP + FADE}), -seen));
   float shown = (lift + float(${RELIEF}) * clamp(own - area, -1.5, 1.5)) * (1.0 - cell.z);
-  float gain = exp2(even.x * (shown - float(${HOLD}) * smoothstep(0.0, float(${HIGH}), seen)));
+  return even.x * (shown - float(${HOLD}) * smoothstep(0.0, float(${HIGH}), seen));
+}
+
+vec3 local(vec3 color, ivec2 at) {
+  vec3 light = decode(color);
+  float own = log2(dot(light, LUMINANCE) + float(${BLACK})) - float(${MIDDLE});
+  float more = 0.0;
+  if (detail != vec3(0)) more += detailed(light, own, at);
+  if (even.x > 0.0) more += evened(own, at);
+  float gain = exp2(more);
   float most = min(max(light.r, max(light.g, light.b)) * exp2(even.y), 1.0);
   return encode(min(light * gain / (1.0 + most * (gain - 1.0)), 1.0));
 }
@@ -83,7 +149,7 @@ vec3 evened(vec3 color, ivec2 at) {
 void main() {
   ivec2 at = ivec2(int(gl_FragCoord.x), textureSize(photo, 0).y - 1 - int(gl_FragCoord.y));
   vec3 pixel = texelFetch(photo, at, 0).rgb;
-  if (even.x > 0.0) pixel = evened(pixel, at);
+  if (even.x > 0.0 || detail != vec3(0)) pixel = local(pixel, at);
   int size = textureSize(table, 0).x;
   vec3 place = vec3(shape(pixel.r), shape(pixel.g), shape(pixel.b)) * float(size - 1);
   ivec3 start = min(ivec3(place), ivec3(size - 2));
@@ -139,6 +205,8 @@ function hardPainter(image: HTMLImageElement): Painter | undefined {
     [1, 'shaper', gl.TEXTURE_2D],
     [2, 'table', gl.TEXTURE_3D],
     [3, 'map', gl.TEXTURE_2D],
+    [4, 'areas', gl.TEXTURE_2D],
+    [5, 'fine', gl.TEXTURE_2D],
   ] as const) {
     gl.uniform1i(gl.getUniformLocation(program, name), unit)
     gl.activeTexture(gl.TEXTURE0 + unit)
@@ -150,21 +218,42 @@ function hardPainter(image: HTMLImageElement): Painter | undefined {
   }
   gl.activeTexture(gl.TEXTURE0)
   gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, image)
-  const evenPlace = gl.getUniformLocation(program, 'even')
-  let isMapped = false
-  const bringMap = () => {
+  const [evenPlace, detailPlace, hazePlace] = ['even', 'detail', 'haze'].map((name) =>
+    gl.getUniformLocation(program, name),
+  )
+  let hasLight = false
+  const bringLight = () => {
     const picture = smallPicture(image, Infinity)
     if (!picture) return
     const map = lightMap(picture)
     gl.activeTexture(gl.TEXTURE3)
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB32F, map.width, map.height, 0, gl.RGB, gl.FLOAT, map.cells)
-    isMapped = true
+    hasLight = true
+  }
+  let hasDetail = false
+  const bringDetail = () => {
+    const map = detailMaps.get(image)
+    if (!map) return
+    const { width: across, height: down, cells } = map.fine
+    gl.activeTexture(gl.TEXTURE4)
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, map.width, map.height, 0, gl.RGBA, gl.FLOAT, map.cells)
+    gl.activeTexture(gl.TEXTURE5)
+    // Two bytes a cell, whose rows need not end on whole words.
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1)
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RG8, across, down, 0, gl.RG, gl.UNSIGNED_BYTE, cells)
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4)
+    gl.uniform4f(hazePlace, ...map.air, map.lost)
+    hasDetail = true
   }
   return {
     canvas,
-    draw: ({ even, size, shaper, values }) => {
-      if (even && !isMapped) bringMap()
-      gl.uniform2f(evenPlace, isMapped && even ? even.amount : 0, even?.exposure ?? 0)
+    draw: (lut) => {
+      const { local, size, shaper, values } = lut
+      if (needsLight(lut) && !hasLight) bringLight()
+      if (needsDetail(lut) && !hasDetail) bringDetail()
+      gl.uniform2f(evenPlace, hasLight && local ? local.even : 0, local?.exposure ?? 0)
+      if (hasDetail && local) gl.uniform3f(detailPlace, local.texture, local.clarity, local.dehaze)
+      else gl.uniform3f(detailPlace, 0, 0, 0)
       gl.activeTexture(gl.TEXTURE1)
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.R32F, shaper.length, 1, 0, gl.RED, gl.FLOAT, shaper)
       gl.activeTexture(gl.TEXTURE2)
@@ -223,8 +312,25 @@ export function cut(
   return canvas
 }
 
-/** The maps of what previews are drawn from, each for many of them. */
-const maps = new WeakMap<HTMLCanvasElement, LightMap>()
+/** The detail of what photos and previews are drawn from, once it is found. */
+const detailMaps = new WeakMap<HTMLImageElement | HTMLCanvasElement, DetailMap>()
+const requested = new WeakMap<HTMLImageElement | HTMLCanvasElement, Promise<void>>()
+
+/** Finds the detail in a picture, which a painter of it and {@link paintCut} need for some tables. */
+export function findDetail(source: HTMLImageElement | HTMLCanvasElement): Promise<void> {
+  const known = requested.get(source)
+  if (known) return known
+  const find = async () => {
+    const picture = source instanceof HTMLImageElement ? smallPicture(source, Infinity) : pixelsOfCanvas(source)
+    if (picture) detailMaps.set(source, await requestDetailMap(picture))
+  }
+  const request = find()
+  requested.set(source, request)
+  return request
+}
+
+/** The light of what previews are drawn from, each for many of them. */
+const lightMaps = new WeakMap<HTMLCanvasElement, LightMap>()
 
 /** Draws what `cut` makes of `source` into a canvas, which takes its size, through a table if there is one. */
 export function paintCut(
@@ -235,11 +341,11 @@ export function paintCut(
   side: number,
   lut?: Lut,
 ): void {
-  // Light is evened out by what is where in the whole photo, so this is drawn before it is cut.
-  const whole = lut?.even && paintedWhole(source, draft, size, side, lut)
+  // What depends on what is where in the whole photo is drawn before it is cut.
+  const whole = lut?.local && paintedWhole(source, draft, size, side, lut)
   const part = cut(whole ?? source, draft, size, side, { willReadFrequently: true })
   const picture = part && pixelsOfCanvas(part)
-  if (picture) paint(canvas, picture, whole ? undefined : lut)
+  if (picture) paint(canvas, picture, whole ? undefined : lut, {}, draft.adjustments.vignette)
 }
 
 /** The whole photo in `source` through a table, no larger than a cut of it with a longer side of `side` pixels needs. */
@@ -254,22 +360,22 @@ function paintedWhole(
   const wanted = (side * size.width) / Math.max(crop.width, crop.height) / source.width
   const canvas = scaled(source, source, Math.min(1, wanted))
   const picture = pixelsOfCanvas(canvas)
-  const map = maps.get(source) ?? mapOfCanvas(source)
-  if (!picture || !map) return undefined
-  maps.set(source, map)
-  paint(canvas, picture, lut, map)
+  if (!picture) return undefined
+  paint(canvas, picture, lut, { light: needsLight(lut) ? lightOf(source) : undefined, detail: detailMaps.get(source) })
   return canvas
 }
 
-function mapOfCanvas(canvas: HTMLCanvasElement): LightMap | undefined {
-  const picture = pixelsOfCanvas(canvas)
-  return picture && lightMap(picture)
+function lightOf(canvas: HTMLCanvasElement): LightMap | undefined {
+  const picture = lightMaps.has(canvas) ? undefined : pixelsOfCanvas(canvas)
+  if (picture) lightMaps.set(canvas, lightMap(picture))
+  return lightMaps.get(canvas)
 }
 
-/** Draws a picture into a canvas, which takes the picture's size, through a table if there is one. */
-function paint(canvas: HTMLCanvasElement, picture: ImageData, lut?: Lut, map?: LightMap): void {
+/** Draws a picture into a canvas, which takes the picture's size, through a table and with a vignette if there are any. */
+function paint(canvas: HTMLCanvasElement, picture: ImageData, lut?: Lut, maps?: Maps, vignette?: Vignette): void {
   const drawn = new ImageData(new Uint8ClampedArray(picture.data), picture.width, picture.height)
-  if (lut) drawPicture(lut, drawn, map)
+  if (lut) drawPicture(lut, drawn, maps)
+  if (vignette) drawVignette(drawn, vignette)
   canvas.width = picture.width
   canvas.height = picture.height
   canvas.getContext('2d')?.putImageData(drawn, 0, 0)
@@ -279,10 +385,10 @@ function softPainter(image: HTMLImageElement): Painter | undefined {
   const picture = smallPicture(image, SOFT_PIXELS)
   if (!picture) return undefined
   const canvas = document.createElement('canvas')
-  let map: LightMap | undefined
+  let light: LightMap | undefined
   const draw = (lut: Lut) => {
-    if (lut.even) map ??= lightMap(picture)
-    paint(canvas, picture, lut, map)
+    if (needsLight(lut)) light ??= lightMap(picture)
+    paint(canvas, picture, lut, { light, detail: detailMaps.get(image) })
   }
   return { canvas, draw, dispose: () => {} }
 }

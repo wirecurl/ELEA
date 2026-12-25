@@ -9,6 +9,7 @@ import { cropOf, type Draft, photoMatrix, type Size, turnedSize, UNEDITED } from
 
 import { CropFrame } from './crop-frame'
 import { DevelopedPhoto } from './developed-photo'
+import { VignetteLayer } from './vignette-layer'
 
 /** Around the photo while it is cropped, so the handles at its edges can be taken. */
 const MARGIN = 28
@@ -59,6 +60,8 @@ export function EditorCanvas({
       height: size.height * scale,
       transform: `matrix(${photoMatrix(shown, size, scale).join()})`,
     }
+  const vignette = lut && !comparing ? draft?.adjustments.vignette : undefined
+  const cut = draft && size && cropOf(draft, size)
   return (
     <div ref={pane} className="relative min-h-0 flex-1 overflow-hidden bg-viewer select-none">
       <div
@@ -77,6 +80,19 @@ export function EditorCanvas({
           />
           {image && place && (lut || !cropping) && (
             <DevelopedPhoto image={image} lut={lut} shown={lut !== undefined && !comparing} style={place} />
+          )}
+          {image && vignette?.amount && cut && (
+            <VignetteLayer
+              vignette={vignette}
+              ratio={cut.width / cut.height}
+              // A pixel wider all around: put on whole pixels, it would leave a bright line at an edge.
+              style={{
+                left: cut.left * scale - 1,
+                top: cut.top * scale - 1,
+                width: cut.width * scale + 2,
+                height: cut.height * scale + 2,
+              }}
+            />
           )}
         </div>
         {cropping && draft && size && scale > 0 && !comparing && (
