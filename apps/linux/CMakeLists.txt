@@ -70,6 +70,7 @@ qt_add_qml_module(eleaui
         src/photoeditor.cpp src/photoeditor.h
         src/photolibrary.cpp src/photolibrary.h
         src/photopreview.cpp src/photopreview.h
+        src/vignettelayer.cpp src/vignettelayer.h
         src/phototext.cpp src/phototext.h
         src/placeclusters.cpp src/placeclusters.h
         src/placesearch.cpp src/placesearch.h

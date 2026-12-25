@@ -831,6 +831,16 @@ mod ffi {
         values: Vec<f32>,
     }
 
+    /// What is where in the detail of a photo.
+    struct DetailMap {
+        /// For areas: how their light follows from that of a pixel, how much haze is left there by both.
+        areas: Texels,
+        /// The fine differences in red, around 128, and how much it is skin in green.
+        fine: Image,
+        /// The light in the haze, red, green and blue, and how many stops the photo gets darker without it.
+        haze: [f32; 4],
+    }
+
     /// Whether the server looks for faces, whether the user may change that, and how many suggestions wait for an
     /// answer. Meaningful only when `error` is `None`.
     struct PeopleStatus {
@@ -1528,6 +1538,9 @@ mod ffi {
         /// Whether something was copied.
         fn paste_colour(self: &Library, editor: &mut Editor) -> bool;
         fn light(self: &Editor) -> Box<Light>;
+        /// The vignette to lay over what the crop leaves, in this size: RGBA with the alpha in the colour, without any
+        /// pixels when there is none.
+        fn veil(self: &Editor, width: u32, height: u32) -> Image;
         fn is_same(self: &Light, other: &Light) -> bool;
         /// Whether it changes nothing.
         fn is_neutral(self: &Light) -> bool;
@@ -1537,6 +1550,8 @@ mod ffi {
         fn is_complete(self: &Development) -> bool;
         /// How far light is evened out, 0 to 1.
         fn even_light(self: &Development) -> f32;
+        /// Texture, clarity and dehazing, -1 to 1.
+        fn detail(self: &Development) -> [f32; 3];
         /// In stops.
         fn exposure(self: &Development) -> f32;
         /// How many samples the table has along each side.
@@ -1551,6 +1566,8 @@ mod ffi {
         fn pixels(self: &Darkroom) -> &[u8];
         /// What is where in the photo, for evening out its light. The first call takes a while.
         fn light_map(self: &Darkroom) -> Texels;
+        /// The same for its texture, its clarity and its haze.
+        fn detail_map(self: &Darkroom) -> DetailMap;
         /// How much of the photo in light and colour is how bright, from dark to bright in as many parts for red, then for
         /// green and for blue, 0 to 1.
         fn histogram(self: &Darkroom, development: &Development) -> Vec<f32>;
@@ -2955,6 +2972,10 @@ impl Editor {
         self.0.remove_point(channel.into(), index.into());
     }
 
+    fn veil(&self, width: u32, height: u32) -> ffi::Image {
+        self.0.veil((width, height)).map_or_else(empty_image, image)
+    }
+
     fn light(&self) -> Box<Light> {
         Box::new(Light(self.0.adjustments().clone()))
     }
@@ -3046,9 +3067,13 @@ fn new_darkroom(width: u32, height: u32, pixels: Vec<u8>) -> Box<Darkroom> {
     Box::new(Darkroom(elea_library::Darkroom::new(picture)))
 }
 
+const fn opaque([red, green, blue]: [f32; 3]) -> [f32; 4] {
+    [red, green, blue, 1.0]
+}
+
 #[expect(clippy::cast_possible_truncation, reason = "sides of tables and maps, all small")]
-fn texels(width: usize, texels: impl Iterator<Item = [f32; 3]>) -> ffi::Texels {
-    let mut values: Vec<f32> = texels.flat_map(|[red, green, blue]| [red, green, blue, 1.0]).collect();
+fn texels(width: usize, texels: impl Iterator<Item = [f32; 4]>) -> ffi::Texels {
+    let mut values: Vec<f32> = texels.flatten().collect();
     let height = (values.len() / 4).div_ceil(width);
     values.resize(width * height * 4, 0.0);
     ffi::Texels { width: width as u32, height: height as u32, values }
@@ -3069,7 +3094,23 @@ impl Darkroom {
 
     fn light_map(&self) -> ffi::Texels {
         let map = self.0.map();
-        texels(map.size().0, map.cells().iter().copied())
+        texels(map.size().0, map.cells().iter().copied().map(opaque))
+    }
+
+    #[expect(clippy::cast_possible_truncation, reason = "sides of a map, all small")]
+    fn detail_map(&self) -> ffi::DetailMap {
+        let map = self.0.detail();
+        let fine = map.fine();
+        let ([red, green, blue], lost) = map.haze();
+        ffi::DetailMap {
+            areas: texels(map.size().0, map.cells().iter().copied()),
+            fine: ffi::Image {
+                width: fine.size.0 as u32,
+                height: fine.size.1 as u32,
+                pixels: fine.cells.iter().flat_map(|[texture, skin]| [*texture, *skin, 0, u8::MAX]).collect(),
+            },
+            haze: [red, green, blue, lost],
+        }
     }
 
     fn histogram(&self, development: &Development) -> Vec<f32> {
@@ -3316,6 +3357,10 @@ impl Development {
         self.0.even_light() as f32
     }
 
+    fn detail(&self) -> [f32; 3] {
+        self.0.detail().map(|amount| amount as f32)
+    }
+
     fn exposure(&self) -> f32 {
         self.0.exposure() as f32
     }
@@ -3326,7 +3371,7 @@ impl Development {
 
     fn table(&self) -> ffi::Texels {
         let shaper = self.0.lut().shaper().iter().map(|place| [*place as f32; 3]);
-        texels(TABLE_ROW, shaper.chain(self.0.lut().values().iter().copied()))
+        texels(TABLE_ROW, shaper.chain(self.0.lut().values().iter().copied()).map(opaque))
     }
 }
 

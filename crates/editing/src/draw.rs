@@ -117,6 +117,16 @@ pub fn vignette(picture: &mut Image, vignette: &Vignette) {
     }
 }
 
+/// A vignette as what is laid over a picture of this `size` that is cropped already, black or white and in part
+/// transparent, with the alpha in the colour; `None` without one.
+#[must_use]
+pub fn veil(vignette: &Vignette, size: (u32, u32)) -> Option<Image> {
+    let white = if vignette.amount > 0.0 { u8::MAX } else { 0 };
+    let parts = Corners::new(vignette, size)?.veil();
+    let pixels = parts.into_iter().flat_map(|part| [part & white, part & white, part & white, part]).collect();
+    Some(Image { width: size.0, height: size.1, pixels })
+}
+
 /// As [`develop`], for some rows of a photo that is `full` pixels across and down, of which `row` is the first.
 pub fn develop_rows(
     pixels: &mut [u8],
@@ -218,6 +228,27 @@ mod tests {
             let [red, green] = color(x, y);
             Rgba([red, green, 0, 255])
         }))
+    }
+
+    #[test]
+    fn a_veil_is_what_the_vignette_lays_over_the_picture() {
+        let with = |amount| Vignette { amount, ..Vignette::default() };
+        assert!(veil(&with(0.0), (30, 20)).is_none());
+        for (amount, white) in [(-80.0, 0.0), (80.0, 1.0)] {
+            let veil = veil(&with(amount), (30, 20)).expect("a vignette");
+            assert_eq!((veil.width, veil.height, veil.pixels.len()), (30, 20, 30 * 20 * 4));
+            let mut drawn = Image { pixels: [100, 150, 200, 255].repeat(30 * 20), ..veil.clone() };
+            vignette(&mut drawn, &with(amount));
+            for (veil, drawn) in veil.pixels.as_chunks::<4>().0.iter().zip(drawn.pixels.as_chunks::<4>().0) {
+                let part = f64::from(veil[3]) / 255.0;
+                assert_eq!(f64::from(veil[0]), white * f64::from(veil[3]), "with the alpha in the colour");
+                for (before, after) in [100.0, 150.0, 200.0].into_iter().zip(drawn) {
+                    let laid = f64::from(veil[0]) + before * (1.0 - part);
+                    assert!((laid - f64::from(*after)).abs() <= 1.0, "{laid} for {after}");
+                }
+            }
+            assert!(veil.pixels[3] > veil.pixels[(10 * 30 + 15) * 4 + 3], "most in the corner");
+        }
     }
 
     #[test]

@@ -55,7 +55,8 @@ impl Darkroom {
     }
 
     /// As [`map`](Self::map), for its texture, its clarity and its haze.
-    fn detail(&self) -> &DetailMap {
+    #[must_use]
+    pub fn detail(&self) -> &DetailMap {
         self.detail.get_or_init(|| draw::detail_map(&self.picture, SPACE))
     }
 
@@ -158,6 +159,13 @@ impl Development {
         self.adjustments.even_light / MAX_AMOUNT
     }
 
+    /// Texture, clarity and dehazing, -1 to 1.
+    #[must_use]
+    pub fn detail(&self) -> [f64; 3] {
+        let Adjustments { texture, clarity, dehaze, .. } = self.adjustments;
+        [texture, clarity, dehaze].map(|amount| amount / MAX_AMOUNT)
+    }
+
     /// In stops.
     #[must_use]
     pub fn exposure(&self) -> f64 {
@@ -187,6 +195,8 @@ mod tests {
         let even = Adjustments { even_light: 80.0, exposure: 0.5, ..Adjustments::default() };
         let development = developed(&even);
         assert_eq!((development.even_light(), development.exposure()), (0.8, 0.5));
+        let detail = Adjustments { texture: 10.0, clarity: -20.0, dehaze: 100.0, ..Adjustments::default() };
+        assert_eq!(developed(&detail).detail(), [0.1, -0.2, 1.0]);
         let small = room.drawn(&development);
         assert_eq!((small.width, small.height), (1152, 19));
         let mut whole = room.picture().clone();

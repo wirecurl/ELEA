@@ -18,11 +18,11 @@ using namespace Qt::StringLiterals;
 namespace {
 
 // In the order of their bindings in develop.frag, which begin with 1.
-enum Picture { Photo, Table, Map, PictureCount };
+enum Picture { Photo, Table, LightMap, Areas, Fine, PictureCount };
 
 // Ends of the uniform buffer in the shaders.
 constexpr int kMatrixSize = 64;
-constexpr int kUniformSize = 80;
+constexpr int kUniformSize = 112;
 
 class DevelopMaterial final : public QSGMaterial
 {
@@ -43,6 +43,8 @@ public:
     float tableSize = 0;
     float evenLight = 0;
     float exposure = 0;
+    std::array<float, 3> detail{};
+    std::array<float, 4> haze{};
 };
 
 class DevelopShader final : public QSGMaterialShader
@@ -60,7 +62,11 @@ public:
         char *buffer = state.uniformData()->data();
         const QMatrix4x4 matrix = state.combinedMatrix();
         std::memcpy(buffer, matrix.constData(), kMatrixSize);
-        const std::array numbers{state.opacity(), material->tableSize, material->evenLight, material->exposure};
+        const auto &[texture, clarity, dehaze] = material->detail;
+        const auto &[red, green, blue, lost] = material->haze;
+        // Three numbers take the place of four.
+        const std::array numbers{state.opacity(), material->tableSize, material->evenLight, material->exposure,
+                                 texture, clarity, dehaze, 0.0f, red, green, blue, lost};
         static_assert(kMatrixSize + sizeof(numbers) == kUniformSize);
         std::memcpy(buffer + kMatrixSize, numbers.data(), sizeof(numbers));
         return true;
@@ -153,9 +159,13 @@ private:
                 bring(Photo, photo.photo);
             bring(Table, photo.table);
             // Every binding needs a texture, also one that is not looked at.
-            bring(Map, photo.lightMap.isNull() ? photo.table : photo.lightMap);
+            bring(LightMap, photo.lightMap.isNull() ? photo.table : photo.lightMap);
+            bring(Areas, photo.areas.isNull() ? photo.table : photo.areas);
+            bring(Fine, photo.fine.isNull() ? photo.table : photo.fine);
             material->tableSize = float(photo.tableSize);
-            material->evenLight = photo.lightMap.isNull() ? 0 : photo.evenLight;
+            material->evenLight = photo.evenLight;
+            material->detail = photo.detail;
+            material->haze = photo.haze;
             material->exposure = photo.exposure;
             m_developed->markDirty(QSGNode::DirtyMaterial);
         }

@@ -137,7 +137,7 @@ void Darkroom::develop(bool fine)
     const elea::bridge::Library *bridge = &library->bridge();
     QPointer<Darkroom> self(this);
     library->workers().start([bridge, library, self, room = m_room, light = m_light, fine, drawing = m_drawing,
-                              known = m_photo ? m_photo->lightMap : QImage(), generation = m_generation] {
+                              known = m_photo, generation = m_generation] {
         const auto development = bridge->develop(**light, fine);
         auto photo = std::make_shared<DevelopedPhoto>();
         photo->complete = development->is_complete();
@@ -150,10 +150,22 @@ void Darkroom::develop(bool fine)
             photo->tableSize = int(development->table_size());
             photo->evenLight = development->even_light();
             photo->exposure = development->exposure();
-            // The same for as long as the photo is open.
-            photo->lightMap = known;
-            if (photo->evenLight > 0 && known.isNull())
+            // The maps are the same for as long as the photo is open.
+            if (known) {
+                photo->lightMap = known->lightMap;
+                photo->areas = known->areas;
+                photo->fine = known->fine;
+                photo->haze = known->haze;
+            }
+            if (photo->evenLight > 0 && photo->lightMap.isNull())
                 photo->lightMap = toImage((*room)->light_map());
+            photo->detail = development->detail();
+            if (photo->detail != std::array<float, 3>{} && photo->areas.isNull()) {
+                elea::bridge::DetailMap map = (*room)->detail_map();
+                photo->areas = toImage(std::move(map.areas));
+                photo->fine = toQImage(map.fine);
+                photo->haze = map.haze;
+            }
         }
         // The library outlives its workers; this object may not.
         QMetaObject::invokeMethod(

@@ -521,6 +521,7 @@ private slots:
         QVERIFY(!part("cropFrame")->isVisible());
         QTest::keyClick(m_window.get(), Qt::Key_O);
         QVERIFY(part("uncoloured")->isVisible() && !part("original")->isVisible() && !part("picture")->isVisible());
+        QVERIFY(!part("vignette")->isVisible());
         QCOMPARE(part("originalNote")->property("text").toString(), u"Without light and colour"_s);
         open(Part::Crop);
         QVERIFY(!part("uncoloured")->isVisible() && part("original")->isVisible());
@@ -773,6 +774,28 @@ private slots:
         QTest::keyClick(m_window.get(), Qt::Key_Left);
         QTest::keyClick(m_window.get(), Qt::Key_Left);
         QVERIFY(part("cropControls")->isVisible() && part("cropFrame")->isVisible());
+    }
+
+    void theVignetteLiesOverTheCrop()
+    {
+        show(photo(300, 200));
+        editor()->setRatio(PhotoEditor::Ratio::Square);
+        editor()->change([](elea::bridge::Editor &settings) { settings.set_amount(LightSetting::Vignette, 0, -100); });
+        open(Part::Light);
+        const auto *veil = part("vignette");
+        const QRectF shown = veil->mapRectToScene(veil->boundingRect());
+        const auto grey = [this, &shown](qreal x, qreal y) {
+            const QPointF at = shown.topLeft() + QPointF(x * shown.width(), y * shown.height());
+            return qGray(m_window->grabWindow().pixel(at.toPoint()));
+        };
+        QTRY_VERIFY(qAbs(grey(0.5, 0.5) - 128) <= 1);
+        QTRY_VERIFY(grey(0.02, 0.02) < 40);
+        QVERIFY(qAbs(grey(0.02, 0.02) - grey(0.98, 0.98)) <= 4);
+
+        editor()->change([](elea::bridge::Editor &settings) { settings.set_amount(LightSetting::Vignette, 0, 100); });
+        QTRY_VERIFY(grey(0.02, 0.02) > 200);
+        editor()->change([](elea::bridge::Editor &settings) { settings.set_amount(LightSetting::Vignette, 0, 0); });
+        QTRY_VERIFY(qAbs(grey(0.02, 0.02) - 128) <= 1);
     }
 
     void theMenuLeadsBackToTheOriginal()

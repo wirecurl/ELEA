@@ -9,6 +9,7 @@
 #include <QPointer>
 #include <QTimer>
 
+#include <array>
 #include <memory>
 
 // What light and colour make of a photo, for a PhotoPreview. The images share their pixels with whoever has them.
@@ -22,8 +23,14 @@ struct DevelopedPhoto
     // 0 to 1, and in stops.
     float evenLight = 0;
     float exposure = 0;
-    // As Darkroom::light_map has it; null when light is not evened out.
+    // As Darkroom::light_map has it; null until light was evened out.
     QImage lightMap;
+    // Texture, clarity and dehazing, -1 to 1.
+    std::array<float, 3> detail{};
+    // As Darkroom::detail_map has them; null until one of the three was changed.
+    QImage areas;
+    QImage fine;
+    std::array<float, 4> haze{};
     // The photo in its light and colour in place of all that, when it is drawn without the graphics card.
     QImage drawn;
     // How much of it is how bright, from dark to bright in red, green and blue: outlines within 0 to 1 but for the

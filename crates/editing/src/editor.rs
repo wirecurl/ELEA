@@ -8,8 +8,10 @@ use serde::{Deserialize, Serialize};
 use crate::Settings;
 use crate::colour::{Channel, Colour, Section, Setting};
 use crate::draft::{Draft, Grip, Ratio, Rect, Size};
+use crate::draw;
 use crate::history::{Stage, Words, words_of};
 use crate::looks::Ground;
+use crate::raster::Image;
 use crate::settings::is_same;
 
 /// Pauses this short between two changes of the same thing, as with an arrow key, do not make two steps.
@@ -224,6 +226,12 @@ impl Editor {
     #[must_use]
     pub fn amount(&self, setting: Setting) -> f64 {
         setting.of(self.adjustments())
+    }
+
+    /// The vignette to lay over what the crop leaves of the photo, as [`draw::veil`] draws it in this `size`.
+    #[must_use]
+    pub fn veil(&self, size: (u32, u32)) -> Option<Image> {
+        draw::veil(&self.adjustments().vignette, size)
     }
 
     /// Sets a number of light and colour, or as far towards it as its slider goes.

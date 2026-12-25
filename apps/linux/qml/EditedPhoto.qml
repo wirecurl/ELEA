@@ -49,5 +49,14 @@ Item {
             asynchronous: true
             antialiasing: true
         }
+        VignetteLayer {
+            objectName: "vignette"
+            x: root.editor.crop.x * root.scaling
+            y: root.editor.crop.y * root.scaling
+            width: root.editor.crop.width * root.scaling
+            height: root.editor.crop.height * root.scaling
+            visible: picture.visible
+            editor: root.editor
+        }
     }
 }

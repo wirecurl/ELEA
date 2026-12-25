@@ -97,6 +97,15 @@ private slots:
         QTest::newRow("even light and exposure")
             << QList<Amount>{{LightSetting::EvenLight, 0, 70}, {LightSetting::Exposure, 0, 1.2},
                              {LightSetting::Contrast, 0, -20}};
+        QTest::newRow("texture") << QList<Amount>{{LightSetting::Texture, 0, 100}};
+        QTest::newRow("smoothed") << QList<Amount>{{LightSetting::Texture, 0, -100}};
+        QTest::newRow("clarity") << QList<Amount>{{LightSetting::Clarity, 0, 100}};
+        QTest::newRow("softened") << QList<Amount>{{LightSetting::Clarity, 0, -100}};
+        QTest::newRow("dehazed") << QList<Amount>{{LightSetting::Dehaze, 0, 100}};
+        QTest::newRow("hazed") << QList<Amount>{{LightSetting::Dehaze, 0, -100}};
+        QTest::newRow("all of it") << QList<Amount>{{LightSetting::Texture, 0, 40}, {LightSetting::Clarity, 0, 60},
+                                                    {LightSetting::Dehaze, 0, 50}, {LightSetting::EvenLight, 0, 60},
+                                                    {LightSetting::Exposure, 0, 0.6}, {LightSetting::Vibrance, 0, 30}};
     }
 
     void theGraphicsCardDrawsWhatTheEngineDoes()
@@ -148,6 +157,19 @@ private slots:
         QCOMPARE(developed.size(), 4);
         QCOMPARE(darkroom.photo()->evenLight, 0.5f);
         QVERIFY(!darkroom.photo()->lightMap.isNull());
+        QVERIFY(darkroom.photo()->areas.isNull() && darkroom.photo()->fine.isNull());
+
+        settings->set_amount(LightSetting::Clarity, 0, 20);
+        darkroom.setLight(settings->light());
+        QTRY_VERIFY(!darkroom.photo()->areas.isNull());
+        const qint64 known = darkroom.photo()->areas.cacheKey();
+        settings->set_amount(LightSetting::Clarity, 0, 0);
+        settings->set_amount(LightSetting::Texture, 0, 50);
+        darkroom.setLight(settings->light());
+        QTRY_COMPARE(darkroom.photo()->detail[0], 0.5f);
+        QCOMPARE(darkroom.photo()->detail[1], 0.0f);
+        QCOMPARE(darkroom.photo()->areas.cacheKey(), known);
+        QTRY_COMPARE(darkroom.photo()->tableSize, fine);
 
         settings->set_amount(LightSetting::Exposure, 0, 1);
         darkroom.setLight(settings->light());

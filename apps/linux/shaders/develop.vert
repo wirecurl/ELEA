@@ -10,6 +10,8 @@ layout(std140, binding = 0) uniform buf {
     float tableSize;
     float evenLight;
     float exposure;
+    vec3 detail;
+    vec4 haze;
 };
 
 void main()
