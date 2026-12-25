@@ -66,6 +66,7 @@ rusqlite = { version = "0.44", default-features = false, features = ["bundled"] 
 rustix = { version = "1.1", default-features = false, features = ["fs", "std"] }
 rustls = { version = "0.23", default-features = false }
 rustybuzz = { version = "0.20", default-features = false, features = ["std"] }
+rxing = { version = "=0.9.4", default-features = false, features = ["encoding_rs", "qrcode"] }
 seccompiler = "0.5"
 serde = { version = "1.0", features = ["derive"] }
 # What is stored and sent comes back as the very same number.

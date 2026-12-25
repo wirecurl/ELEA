@@ -1,11 +1,13 @@
 //! `elea-ml` runs the machine-learning models of the Elea server, in a process of its own: a crash or the memory of
-//! a model never reaches the server, and the server links no C library for them.
+//! a model never reaches the server, and the server links no C library for them. It reads QR codes for the same reason,
+//! as that takes much code that works on what strangers made.
 //!
 //! It reads requests from standard input and writes each response to standard output when it is ready, framed as
 //! `elea_ml_protocol` describes. Every request runs on a thread of its own, so a search does not wait for a photo
 //! being indexed; calls to the same model take turns. Standard input closing ends the process.
 
 mod clip;
+mod codes;
 mod faces;
 mod models;
 mod photo;

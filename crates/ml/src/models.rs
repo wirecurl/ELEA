@@ -19,6 +19,7 @@ use ort::session::builder::{GraphOptimizationLevel, SessionBuilder};
 use sha2::{Digest, Sha256};
 
 use crate::clip::{ImageTower, TextTower};
+use crate::codes;
 use crate::faces::FaceModels;
 use crate::text::TextModels;
 
@@ -93,6 +94,7 @@ impl Models {
                     )?))
                 })
             }
+            Call::ReadCodes { image } => codes::read(&image),
             Call::EmbedText { model, tokenizer, text } => Self::with_model(
                 &self.text,
                 vec![model, tokenizer],

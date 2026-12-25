@@ -1,7 +1,7 @@
 [package]
 name = "elea-ml"
 version = "0.1.0"
-description = "Runs the machine-learning models of the Elea server in a process of their own"
+description = "Runs the machine-learning models of the Elea server and reads QR codes in a process of its own"
 license = "AGPL-3.0-only"
 edition.workspace = true
 rust-version.workspace = true
@@ -11,10 +11,12 @@ publish.workspace = true
 elea-ml-protocol.workspace = true
 image = { workspace = true, features = ["jpeg", "webp"] }
 ort = { version = "=2.0.0-rc.15", default-features = false, features = ["api-31", "load-dynamic", "std"] }
+rxing = { workspace = true, features = ["multi_barcode_readers"] }
 sha2.workspace = true
 tokenizers = { version = "=0.23.2", default-features = false, features = ["fancy-regex"] }
 
 [dev-dependencies]
+rxing = { workspace = true, features = ["encoders"] }
 tempfile.workspace = true
 
 [lints]

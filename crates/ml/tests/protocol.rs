@@ -5,7 +5,9 @@ use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 
-use elea_ml_protocol::{Call, Face, Failure, ModelFile, Outcome, PREFIX, Request, Response, TextLine};
+use elea_ml_protocol::{Call, Code, Face, Failure, MAX_CODES, ModelFile, Outcome, PREFIX, Request, Response, TextLine};
+use rxing::qrcode::QRCodeWriter;
+use rxing::{BarcodeFormat, Writer};
 use sha2::{Digest, Sha256};
 
 struct Ml {
@@ -166,6 +168,28 @@ fn page(texts: &[((u32, u32), &str)]) -> image::RgbImage {
     photo
 }
 
+fn codes(outcome: Outcome) -> Vec<Code> {
+    match outcome {
+        Outcome::Codes { codes } => codes,
+        other => panic!("expected codes, not {other:?}"),
+    }
+}
+
+/// A white photo with each code at its place, `side` pixels wide with its quiet zone.
+fn poster((width, height): (u32, u32), side: u32, texts: &[((u32, u32), &str)]) -> image::RgbImage {
+    let mut photo = image::RgbImage::from_pixel(width, height, image::Rgb([255; 3]));
+    let sized = i32::try_from(side).expect("small");
+    for &((left, top), text) in texts {
+        let code = QRCodeWriter.encode(text, &BarcodeFormat::QR_CODE, sized, sized).expect("a code");
+        for (x, y) in (0..side * side).map(|index| (index % side, index / side)) {
+            if code.get(x, y) {
+                photo.put_pixel(left + x, top + y, image::Rgb([0; 3]));
+            }
+        }
+    }
+    photo
+}
+
 fn saved(dir: &Path, name: &str, photo: &image::RgbImage) -> PathBuf {
     let path = dir.join(name);
     photo.save(&path).expect("saved");
@@ -282,6 +306,96 @@ fn a_photo_without_words_has_no_text() {
     ] {
         assert_eq!(lines(ml.call(read_text(saved(dir.path(), name, &photo)))), [], "{name}");
     }
+}
+
+#[test]
+fn reads_the_codes_of_a_photo_and_says_where_they_are_without_a_runtime() {
+    let dir = tempfile::tempdir().expect("temporary directory");
+    let mut ml = Ml::start_with(|command| command.env("ORT_DYLIB_PATH", "/nowhere/libonnxruntime.so"));
+    let wifi = "WIFI:T:WPA;S:Café Übersee;P:geheim;;";
+    let photo = poster((1200, 800), 300, &[((100, 200), "https://example.org/menu"), ((800, 400), wifi)]);
+
+    let mut read = codes(ml.call(Call::ReadCodes { image: saved(dir.path(), "poster.jpg", &photo) }));
+
+    read.sort_by(|a, b| a.corners[0][0].total_cmp(&b.corners[0][0]));
+    assert_eq!(read.iter().map(|code| code.text.as_str()).collect::<Vec<_>>(), ["https://example.org/menu", wifi]);
+    for (code, [left, top]) in read.iter().zip([[100.0, 200.0], [800.0, 400.0]]) {
+        // The quiet zone and what is left when each module takes whole pixels lie around it.
+        let [[x0, y0], [x1, y1], [x2, y2], [x3, y3]] = code.corners.map(|[x, y]| [x * 1200.0, y * 800.0]);
+        for (at, edge) in [(x0, left), (x3, left), (y0, top), (y1, top)] {
+            assert!((edge + 20.0..edge + 60.0).contains(&at), "{code:?}");
+        }
+        for (at, edge) in [(x1, left), (x2, left), (y2, top), (y3, top)] {
+            assert!((edge + 240.0..edge + 280.0).contains(&at), "{code:?}");
+        }
+    }
+}
+
+#[test]
+fn the_corners_of_a_code_turn_with_it() {
+    let dir = tempfile::tempdir().expect("temporary directory");
+    let mut ml = Ml::start();
+    let upright = poster((400, 400), 300, &[((50, 50), "https://example.org/menu")]);
+    // Turned by a quarter to the right, its upper left corner is at the upper right of the photo.
+    let turned = saved(dir.path(), "turned.jpg", &image::imageops::rotate90(&upright));
+
+    let read = codes(ml.call(Call::ReadCodes { image: turned }));
+
+    let [code] = &read[..] else { panic!("one code, not {read:?}") };
+    let quarters = code.corners.map(|[x, y]| [x > 0.5, y > 0.5]);
+    assert_eq!(quarters, [[true, false], [true, true], [false, true], [false, false]]);
+}
+
+#[test]
+fn a_photo_full_of_codes_answers_with_a_limited_number() {
+    let dir = tempfile::tempdir().expect("temporary directory");
+    let mut ml = Ml::start();
+    let texts: Vec<_> = (0..64).map(|index| (((index % 8) * 250, (index / 8) * 250), format!("Nr. {index}"))).collect();
+    let texts: Vec<_> = texts.iter().map(|(at, text)| (*at, text.as_str())).collect();
+
+    let read =
+        codes(ml.call(Call::ReadCodes { image: saved(dir.path(), "sheet.jpg", &poster((2048, 2048), 240, &texts)) }));
+
+    assert!((1..=MAX_CODES).contains(&read.len()), "{}", read.len());
+}
+
+#[test]
+fn a_photo_without_codes_has_none_and_a_broken_or_huge_one_fails_only_its_call() {
+    let dir = tempfile::tempdir().expect("temporary directory");
+    let mut ml = Ml::start();
+    let mut state = 1_u32;
+    let noise = image::RgbImage::from_fn(1024, 1024, |_, _| {
+        state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        image::Rgb([(state >> 24).to_le_bytes()[0]; 3])
+    });
+    for (name, photo) in [
+        ("black.jpg", image::RgbImage::new(640, 480)),
+        ("speck.jpg", image::RgbImage::new(1, 1)),
+        ("sliver.jpg", image::RgbImage::from_pixel(3000, 2, image::Rgb([255; 3]))),
+        ("noise.jpg", noise),
+    ] {
+        assert_eq!(codes(ml.call(Call::ReadCodes { image: saved(dir.path(), name, &photo) })), [], "{name}");
+    }
+
+    let whole = saved(dir.path(), "whole.jpg", &poster((640, 480), 300, &[((100, 100), "whole")]));
+    let whole = std::fs::read(whole).expect("read");
+    let cut = dir.path().join("cut.jpg");
+    std::fs::write(&cut, &whole[..whole.len() / 8]).expect("written");
+    // Says in its header that it is 65500 pixels wide and high.
+    let bomb = dir.path().join("bomb.jpg");
+    let frame = whole.windows(2).position(|marker| marker == [0xff, 0xc0]).expect("a frame header");
+    let mut huge = whole.clone();
+    huge[frame + 5..frame + 9].copy_from_slice(&[0xff, 0xdc, 0xff, 0xdc]);
+    std::fs::write(&bomb, huge).expect("written");
+    let wide = saved(dir.path(), "wide.jpg", &image::RgbImage::new(4097, 8));
+
+    for image in [bomb, wide, dir.path().join("gone.jpg")] {
+        assert_eq!(failure(&ml.call(Call::ReadCodes { image: image.clone() })), Failure::ImageUnreadable, "{image:?}");
+    }
+    // The decoder fills up what is missing, and nothing is found in it.
+    assert!(!matches!(ml.call(Call::ReadCodes { image: cut }), Outcome::Codes { codes } if !codes.is_empty()));
+    let read = codes(ml.call(Call::ReadCodes { image: dir.path().join("whole.jpg") }));
+    assert_eq!(read.len(), 1, "still answers: {read:?}");
 }
 
 #[test]

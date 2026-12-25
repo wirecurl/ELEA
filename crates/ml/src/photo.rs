@@ -7,8 +7,9 @@ use image::{ImageReader, Limits, Rgb, RgbImage};
 
 use crate::models::Failed;
 
-/// Previews fit 2048 px; this bounds what a damaged or unexpected file may make the decoder allocate.
+/// Previews fit 2048 px; these bound what a damaged or unexpected file may make the decoder allocate.
 const MAX_DECODE_BYTES: u64 = 256 * 1024 * 1024;
+const MAX_SIDE: u32 = 4096;
 
 pub fn decode(path: &Path) -> Result<RgbImage, Failed> {
     let unreadable =
@@ -19,6 +20,8 @@ pub fn decode(path: &Path) -> Result<RgbImage, Failed> {
         .map_err(|error| unreadable(&error))?;
     let mut limits = Limits::default();
     limits.max_alloc = Some(MAX_DECODE_BYTES);
+    limits.max_image_width = Some(MAX_SIDE);
+    limits.max_image_height = Some(MAX_SIDE);
     reader.limits(limits);
     Ok(reader.decode().map_err(|error| unreadable(&error))?.into_rgb8())
 }

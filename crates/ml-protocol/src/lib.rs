@@ -1,4 +1,5 @@
-//! The messages between the Elea server and `elea-ml`, the process that runs the machine-learning models.
+//! The messages between the Elea server and `elea-ml`, the process that runs the machine-learning models and reads QR
+//! codes.
 //!
 //! The server writes [`Request`]s to the standard input of `elea-ml`, which answers each with a [`Response`] of the
 //! same id on its standard output, in the order they finish. Every message is a frame: its length as a 32-bit
@@ -20,6 +21,10 @@ pub const MAX_FACES: usize = 80;
 /// The most lines and characters of text one photo answers with: a densely printed page, and what a frame holds.
 pub const MAX_LINES: usize = 400;
 pub const MAX_CHARACTERS: usize = 20_000;
+
+/// The most QR codes one photo answers with, and the most characters one of them holds by its standard.
+pub const MAX_CODES: usize = 20;
+pub const MAX_CODE_CHARACTERS: usize = 7_089;
 
 /// The length prefix of a frame.
 pub const PREFIX: usize = 4;
@@ -46,6 +51,8 @@ pub enum Call {
     /// The lines of text in a photo, an upright JPEG at `image`, found with the PP-OCR model in `detector` and read with
     /// the one in `recogniser`, whose configuration in `characters` lists the characters it knows.
     ReadText { detector: ModelFile, recogniser: ModelFile, characters: ModelFile, image: PathBuf },
+    /// The QR codes in a photo, an upright JPEG at `image`. It takes no model.
+    ReadCodes { image: PathBuf },
 }
 
 /// A file of a model, which `elea-ml` checks against its SHA-256 before it loads it.
@@ -79,6 +86,10 @@ pub enum Outcome {
     /// At most [`MAX_LINES`] with [`MAX_CHARACTERS`] in all, as they are read.
     Text {
         lines: Vec<TextLine>,
+    },
+    /// At most [`MAX_CODES`] of up to [`MAX_CODE_CHARACTERS`] each.
+    Codes {
+        codes: Vec<Code>,
     },
     Failed {
         failure: Failure,
@@ -120,6 +131,17 @@ pub struct TextLine {
     pub words: Vec<[f32; 2]>,
     /// Whether it stands beside the line before, in the same row.
     pub goes_on: bool,
+}
+
+/// A QR code in a photo.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Code {
+    /// What it says, as it stands there: whoever made the code chose it.
+    pub text: String,
+    /// The corners of the code, x and y as fractions of the photo's width and height, from its upper left one on
+    /// clockwise as the code is meant to be read. They may lie a little beyond the photo.
+    pub corners: [[f32; 2]; 4],
 }
 
 /// Why a call failed.
@@ -230,6 +252,16 @@ mod tests {
         };
         let response = Response { id: u64::MAX, outcome: Outcome::Text { lines: vec![line; MAX_LINES] } };
         assert_eq!(round_trip(&response), response);
+    }
+
+    #[test]
+    fn a_response_full_of_codes_fits_a_frame() {
+        // A code of bytes holds up to 2953, and JSON writes a control character with six.
+        for text in ["\u{1}".repeat(2_953), "7".repeat(MAX_CODE_CHARACTERS)] {
+            let code = Code { text, corners: [[-0.012_345_678; 2]; 4] };
+            let response = Response { id: u64::MAX, outcome: Outcome::Codes { codes: vec![code; MAX_CODES] } };
+            assert_eq!(round_trip(&response), response);
+        }
     }
 
     #[test]
