@@ -25,13 +25,10 @@ export function DevelopedPhoto({
     const made = painterFor(image, soft)
     if (!made || !host.current) return
     const { canvas } = made
-    const onLost = () => setSoft(true)
     canvas.className = 'block size-full'
-    canvas.addEventListener('webglcontextlost', onLost)
     host.current.append(canvas)
     painter.current = made
     return () => {
-      canvas.removeEventListener('webglcontextlost', onLost)
       canvas.remove()
       made.dispose()
       painter.current = undefined
@@ -39,7 +36,7 @@ export function DevelopedPhoto({
   }, [image, soft])
 
   useEffect(() => {
-    if (lut) painter.current?.draw(lut)
+    if (lut && painter.current?.draw(lut) === false) setSoft(true)
   }, [lut, image, soft])
 
   return (

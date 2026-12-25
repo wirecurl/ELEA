@@ -21,20 +21,28 @@ import {
   TEXTURE,
   TINTED,
 } from './local'
-import { type Lut, SHAPER } from './lut'
+import { drawThrough, type Lut, SHAPER } from './lut'
 import { SRGB_LUMINANCE } from './space'
 import { drawVignette } from './vignette'
 
 /** Draws a photo through the table of its settings into a canvas of its own. */
 export interface Painter {
   canvas: HTMLCanvasElement
-  /** Everything but a vignette. What needs {@link detailMapOf} the image is drawn once that was there before. */
-  draw: (lut: Lut) => void
+  /**
+   * Everything but a vignette. What needs {@link findDetail} is drawn once that was there before. `false` when the
+   * graphics card failed; then only a painter without it will do.
+   */
+  draw: (lut: Lut) => boolean
   dispose: () => void
 }
 
 /** The most pixels that are drawn without WebGL, so that a change stays quick. */
 const SOFT_PIXELS = 1_000_000
+
+/** How many pixels tell whether the graphics card draws at all. */
+const PROBE_PIXELS = 300
+/** Up to here a photo is too dark to tell. */
+const NEARLY_BLACK = 16
 
 /** On the graphics card where that works, unless `soft` asks to do without. */
 export const painterFor = (image: HTMLImageElement, soft: boolean): Painter | undefined =>
@@ -189,15 +197,19 @@ function programOf(gl: WebGL2RenderingContext): WebGLProgram | undefined {
 
 /** On the graphics card; `undefined` where there is no WebGL 2 or the photo is too large for it. */
 function hardPainter(image: HTMLImageElement): Painter | undefined {
+  const card = document.createElement('canvas')
+  // Some phones show a canvas of WebGL black that reads right, so what is shown is a copy.
   const canvas = document.createElement('canvas')
   const { naturalWidth: width, naturalHeight: height } = image
-  // What it last drew has to stay when the page is composed again without a change.
-  const gl = canvas.getContext('webgl2', { alpha: false, antialias: false, depth: false, preserveDrawingBuffer: true })
-  if (!gl || Math.max(width, height) > Number(gl.getParameter(gl.MAX_TEXTURE_SIZE))) return undefined
+  const gl = card.getContext('webgl2', { alpha: false, antialias: false, depth: false })
+  const context = canvas.getContext('2d', { alpha: false })
+  if (!gl || !context || Math.max(width, height) > Number(gl.getParameter(gl.MAX_TEXTURE_SIZE))) return undefined
   const program = programOf(gl)
   if (!program) return undefined
-  canvas.width = width
-  canvas.height = height
+  for (const each of [card, canvas]) {
+    each.width = width
+    each.height = height
+  }
   gl.viewport(0, 0, width, height)
   gl.useProgram(program)
   for (const [unit, name, target] of [
@@ -245,6 +257,17 @@ function hardPainter(image: HTMLImageElement): Painter | undefined {
     gl.uniform4f(hazePlace, ...map.air, map.lost)
     hasDetail = true
   }
+  let probe: ImageData | undefined
+  /** Whether the card left nothing but black of a photo that is none, as a failing one does without an error. */
+  const failed = (lut: Lut) => {
+    probe ??= smallPicture(image, PROBE_PIXELS)
+    const drawn = pixelsOfCanvas(shrunk(canvas, PROBE_PIXELS))
+    if (!probe || !drawn || !isBlack(drawn.data)) return false
+    const wanted = new Uint8ClampedArray(probe.data)
+    drawThrough(lut, wanted)
+    return !isBlack(wanted, NEARLY_BLACK)
+  }
+  let checked: string | undefined
   return {
     canvas,
     draw: (lut) => {
@@ -259,15 +282,27 @@ function hardPainter(image: HTMLImageElement): Painter | undefined {
       gl.activeTexture(gl.TEXTURE2)
       gl.texImage3D(gl.TEXTURE_3D, 0, gl.RGB32F, size, size, size, 0, gl.RGB, gl.FLOAT, values)
       gl.drawArrays(gl.TRIANGLES, 0, 3)
+      context.drawImage(card, 0, 0)
+      if (gl.isContextLost()) return false
+      // Reading takes time, so it is only done when something other than the values has changed.
+      const kind = [size, hasLight, hasDetail].join()
+      if (kind !== checked && failed(lut)) return false
+      checked = kind
+      return true
     },
     // The browser allows only a few contexts at a time and would take one from another canvas.
     dispose: () => gl.getExtension('WEBGL_lose_context')?.loseContext(),
   }
 }
 
+/** Whether no channel of the pixels is above `most`. */
+export const isBlack = (data: Uint8ClampedArray, most = 0): boolean =>
+  data.every((value, index) => index % 4 === 3 || value <= most)
+
 /** A photo in at most `pixels` pixels. */
-export function shrunk(image: HTMLImageElement, pixels: number): HTMLCanvasElement {
-  const { naturalWidth: width, naturalHeight: height } = image
+export function shrunk(image: HTMLImageElement | HTMLCanvasElement, pixels: number): HTMLCanvasElement {
+  const { width, height } =
+    image instanceof HTMLImageElement ? { width: image.naturalWidth, height: image.naturalHeight } : image
   return scaled(image, { width, height }, Math.min(1, Math.sqrt(pixels / (width * height))))
 }
 
@@ -389,6 +424,7 @@ function softPainter(image: HTMLImageElement): Painter | undefined {
   const draw = (lut: Lut) => {
     if (needsLight(lut)) light ??= lightMap(picture)
     paint(canvas, picture, lut, { light, detail: detailMaps.get(image) })
+    return true
   }
   return { canvas, draw, dispose: () => {} }
 }

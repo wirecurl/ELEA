@@ -23,9 +23,7 @@ export interface Drawing {
 function developed(image: HTMLImageElement, lut: Lut): { canvas: HTMLCanvasElement; dispose: () => void } | undefined {
   for (const soft of [false, true]) {
     const painter = painterFor(image, soft)
-    painter?.draw(lut)
-    // The graphics card may fail at any time and leaves black behind.
-    if (painter && !painter.canvas.getContext('webgl2')?.isContextLost()) return painter
+    if (painter?.draw(lut)) return painter
     painter?.dispose()
   }
   return undefined
