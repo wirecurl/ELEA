@@ -25,6 +25,12 @@ set(CXXBRIDGE_DIR ${CMAKE_BINARY_DIR}/cxxbridge)
 # to link; built from source, it ends up inside the bridge library.
 corrosion_set_env_vars(elea_bridge ELEA_CXXBRIDGE_DIR=${CXXBRIDGE_DIR} AWS_LC_SYS_USE_SYSTEM=0)
 target_include_directories(elea_bridge INTERFACE ${CXXBRIDGE_DIR} ${WORKSPACE_DIR}/crates/bridge/include)
+# Ninja would not see that cargo writes them and compile what includes them only in the build after.
+add_custom_command(TARGET cargo-build_elea_bridge POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E true
+    BYPRODUCTS ${CXXBRIDGE_DIR}/elea-bridge/src/lib.rs.h ${CXXBRIDGE_DIR}/rust/cxx.h
+    VERBATIM
+)
 
 # Everything but main(), so the tests can link it. Its sources include headers that cargo generates.
 qt_add_library(eleaui STATIC)
