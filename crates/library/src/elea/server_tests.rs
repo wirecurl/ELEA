@@ -8,7 +8,7 @@ use std::time::{Duration, Instant, SystemTime};
 
 use elea_protocol::{
     Adjustments, AlbumAssets, AlbumName, AssetSelection, AssetSummary, Command, CropArea, EditState, EditStyle,
-    LeaveKeep, LibraryKind, PeopleMerge, PhotoEdit, PhotoEditChange, PhotoTurn, StylesToFit,
+    LeaveKeep, LibraryKind, PeopleMerge, PhotoEdit, PhotoEditChange, PhotoTurn, StylesToFit, Vignette,
 };
 use serde_json::json;
 use uuid::Uuid;
@@ -1870,7 +1870,14 @@ fn an_edit_made_offline_shows_as_the_server_draws_it_and_keeps_light_and_colour(
     let mut server = TestServer::start();
     let anna = server.admin().clone();
     let asset = server.upload_quarters(&anna);
-    let light = Adjustments { exposure: -0.7, even_light: 60.0, ..Adjustments::default() };
+    let light = Adjustments {
+        exposure: -0.7,
+        even_light: 60.0,
+        clarity: 30.0,
+        dehaze: 20.0,
+        vignette: Vignette { amount: -40.0, midpoint: 20.0, ..Vignette::default() },
+        ..Adjustments::default()
+    };
     let edit = PhotoEdit { adjustments: light.clone(), ..PhotoEdit::none() };
     let style = EditStyle::exactly(light.clone(), Some("Mine".to_owned()), Adjustments::default());
     let change = PhotoEditChange { asset_id: asset, edit, style: Some(style.clone()), steps: Vec::new() };

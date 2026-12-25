@@ -1,9 +1,8 @@
 //! What an editor shows of a photo while its light and colour change.
 
-use std::borrow::Cow;
 use std::sync::{Arc, OnceLock};
 
-use elea_color::{LightMap, Lut, Space};
+use elea_color::{DetailMap, LightMap, Lut, Maps, Needs, Space};
 use elea_protocol::{Adjustments, MAX_AMOUNT, PhotoEdit};
 use image::imageops;
 
@@ -26,6 +25,7 @@ pub struct Darkroom {
     small: OnceLock<Image>,
     tiny: OnceLock<Image>,
     map: OnceLock<LightMap>,
+    detail: OnceLock<DetailMap>,
 }
 
 /// Light and colour, ready for any photo to be drawn with.
@@ -40,7 +40,7 @@ pub struct Development {
 impl Darkroom {
     #[must_use]
     pub fn new(picture: Image) -> Self {
-        Self { picture, small: OnceLock::new(), tiny: OnceLock::new(), map: OnceLock::new() }
+        Self { picture, small: OnceLock::new(), tiny: OnceLock::new(), map: OnceLock::new(), detail: OnceLock::new() }
     }
 
     #[must_use]
@@ -54,20 +54,32 @@ impl Darkroom {
         self.map.get_or_init(|| draw::light_map(&self.picture, SPACE))
     }
 
-    /// The photo with light and colour, no larger than is quick without a graphics card.
+    /// As [`map`](Self::map), for its texture, its clarity and its haze.
+    fn detail(&self) -> &DetailMap {
+        self.detail.get_or_init(|| draw::detail_map(&self.picture, SPACE))
+    }
+
+    fn maps(&self, adjustments: &Adjustments) -> Maps<'_> {
+        let needs = Needs::of(adjustments);
+        Maps { light: needs.light.then(|| self.map()), detail: needs.detail.then(|| self.detail()) }
+    }
+
+    /// The photo with light and colour but no vignette, no larger than is quick without a graphics card.
     #[must_use]
     pub fn drawn(&self, development: &Development) -> Image {
         self.developed(self.small.get_or_init(|| self.shrunk(PLAIN_SIDE)).clone(), development)
     }
 
-    /// How much of the photo is how bright in red, green and blue, from dark to bright as parts of the fullest bar.
+    /// How much of the photo is how bright in red, green and blue, from dark to bright as parts of the fullest bar. A
+    /// vignette lies around the whole of it.
     #[must_use]
     pub fn histogram(&self, development: &Development) -> [Vec<f32>; 3] {
         let (long, short) =
             (self.picture.width.max(self.picture.height), self.picture.width.min(self.picture.height).max(1));
         let side = (u64::from(COUNTED) * u64::from(long) / u64::from(short)).isqrt();
         let tiny = || self.shrunk(u32::try_from(side).unwrap_or(u32::MAX));
-        let picture = self.developed(self.tiny.get_or_init(tiny).clone(), development);
+        let mut picture = self.developed(self.tiny.get_or_init(tiny).clone(), development);
+        draw::vignette(&mut picture, &development.adjustments.vignette);
         let mut bins = [[0_u16; BINS]; 3];
         for pixel in picture.pixels.as_chunks::<4>().0 {
             for (bins, channel) in bins.iter_mut().zip(pixel) {
@@ -98,7 +110,7 @@ impl Darkroom {
     /// Gives a copy of the whole photo of any size the light and colour.
     fn developed(&self, mut picture: Image, development: &Development) -> Image {
         let Development { adjustments, lut, .. } = development;
-        draw::develop(&mut picture, adjustments, SPACE, lut, |_| Cow::Borrowed(self.map()));
+        draw::develop(&mut picture, adjustments, SPACE, lut, self.maps(adjustments));
         picture
     }
 
@@ -110,7 +122,9 @@ impl Darkroom {
         development: &Development,
         side: u32,
     ) -> Result<Image, SizeMismatch> {
-        let shown = raster(draw::cropped(self.developed(picture, development), edit)?)?;
+        let mut shown = draw::cropped(self.developed(picture, development), edit)?;
+        draw::vignette(&mut shown, &development.adjustments.vignette);
+        let shown = raster(shown)?;
         let edge = shown.width().min(shown.height());
         let (left, top) = ((shown.width() - edge) / 2, (shown.height() - edge) / 2);
         let square = imageops::crop_imm(&shown, left, top, edge, edge).to_image();
@@ -153,7 +167,7 @@ impl Development {
 
 #[cfg(test)]
 mod tests {
-    use elea_protocol::Look;
+    use elea_protocol::{CropArea, Look, Vignette};
 
     use super::*;
 
@@ -176,7 +190,8 @@ mod tests {
         let small = room.drawn(&development);
         assert_eq!((small.width, small.height), (1152, 19));
         let mut whole = room.picture().clone();
-        draw::develop(&mut whole, &even, SPACE, development.lut(), |photo| draw::of_itself(photo, SPACE));
+        let maps = draw::OwnMaps::of(&whole, &even, SPACE);
+        draw::develop(&mut whole, &even, SPACE, development.lut(), maps.maps());
         for part in [1, 3, 5, 7] {
             let at = |picture: &Image| {
                 let place = usize::try_from((picture.height / 2 * picture.width + picture.width * part / 8) * 4);
@@ -197,6 +212,28 @@ mod tests {
         assert!(plain.iter().all(|channel| channel.len() == BINS));
         let white = room.histogram(&developed(&Adjustments { exposure: 5.0, ..Adjustments::default() }));
         assert_eq!(fullest(&white[0]).last(), Some(&63), "what is cut off is as high as the rest at most");
+        let vignette = Vignette { amount: -100.0, ..Vignette::default() };
+        let framed = room.histogram(&developed(&Adjustments { vignette, ..Adjustments::default() }));
+        let between = |histogram: &[Vec<f32>; 3]| histogram[0][30..40].iter().sum::<f32>();
+        assert!(between(&framed) > between(&plain) + 0.5, "{} {}", between(&framed), between(&plain));
+    }
+
+    #[test]
+    fn detail_is_that_of_the_whole_photo_and_a_vignette_lies_around_what_is_left_of_it() {
+        let room = room(400, 200);
+        let half = PhotoEdit { crop: CropArea { width: 0.5, ..CropArea::WHOLE }, ..PhotoEdit::none() };
+        let square = |adjustments: Adjustments| {
+            let square = room.square(room.picture().clone(), &half, &developed(&adjustments), 200).expect("a square");
+            move |x: usize, y: usize| square.pixels.as_chunks::<4>().0[y * 200 + x]
+        };
+        let plain = square(Adjustments::default());
+        let clear = square(Adjustments { clarity: 100.0, ..Adjustments::default() });
+        assert!(clear(190, 100)[0] < plain(190, 100)[0], "beside what the crop took away");
+        assert!(clear(10, 100)[0].abs_diff(plain(10, 100)[0]) < 3);
+        let vignette = Vignette { amount: 100.0, ..Vignette::default() };
+        let framed = square(Adjustments { vignette, ..Adjustments::default() });
+        assert_eq!(framed(100, 100), plain(100, 100));
+        assert!([(0, 0), (199, 0), (0, 199), (199, 199)].iter().all(|(x, y)| framed(*x, *y)[0] > 100));
     }
 
     #[test]

@@ -12,7 +12,7 @@ mod looks;
 use std::ops::Range;
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
-use elea_color::{Cube, LightMap, Lut, Space, Survey, built_in_look_keys};
+use elea_color::{Cube, LightMap, Lut, Maps, Space, Survey, built_in_look_keys};
 use elea_editing::{FittingProblem, draw};
 use elea_protocol::Adjustments;
 use half::f16;
@@ -242,7 +242,8 @@ exported! { "elea.engine.Native"
             Some(light) if adjustments.even_light != 0.0 => Some(light.map()?),
             _ => None,
         };
-        draw::develop_rows(&mut bytes, rows.first, rows.full, adjustments, *space, lut, map);
+        let maps = Maps { light: map, detail: None };
+        draw::develop_rows(&mut bytes, rows.first, rows.full, adjustments, *space, lut, maps);
         pixels.set_region(env, 0, bytemuck::cast_slice(&bytes))?;
         Ok(())
     }

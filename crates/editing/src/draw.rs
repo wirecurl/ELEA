@@ -1,10 +1,11 @@
 //! Drawing an edit here, by the definition of [`PhotoEdit`], for the time until the server has drawn it.
 
-use std::borrow::Cow;
 use std::sync::Arc;
 
-use elea_color::{Cube, Develop, LightMap, LocalLight, Lut, Maps, Space, Survey, shared};
-use elea_protocol::{Adjustments, PhotoEdit};
+use elea_color::{
+    Corners, Cube, DetailMap, DetailSurvey, Develop, LightMap, LocalLight, Lut, Maps, Needs, Space, Survey, shared,
+};
+use elea_protocol::{Adjustments, PhotoEdit, Vignette};
 use image::{Rgba, RgbaImage, imageops};
 
 use crate::raster::{Image, SizeMismatch, raster};
@@ -13,6 +14,30 @@ use crate::raster::{Image, SizeMismatch, raster};
 const ROWS: usize = 16;
 /// The bytes below which one core is done sooner by itself.
 const SMALL: usize = 1 << 18;
+
+/// The maps of a photo that is drawn once.
+#[derive(Debug)]
+pub struct OwnMaps {
+    light: Option<LightMap>,
+    detail: Option<DetailMap>,
+}
+
+impl OwnMaps {
+    /// What `adjustments` need to know of a whole photo.
+    #[must_use]
+    pub fn of(picture: &Image, adjustments: &Adjustments, space: Space) -> Self {
+        let needs = Needs::of(adjustments);
+        Self {
+            light: needs.light.then(|| light_map(picture, space)),
+            detail: needs.detail.then(|| detail_map(picture, space)),
+        }
+    }
+
+    #[must_use]
+    pub fn maps(&self) -> Maps<'_> {
+        Maps { light: self.light.as_ref(), detail: self.detail.as_ref() }
+    }
+}
 
 /// Turns a picture clockwise by quarters.
 pub fn turned(picture: Image, quarters: u8) -> Result<Image, SizeMismatch> {
@@ -60,27 +85,34 @@ pub fn light_map(picture: &Image, space: Space) -> LightMap {
     survey.map()
 }
 
+/// What is where in a whole photo, for its texture, its clarity and its haze.
+#[must_use]
+pub fn detail_map(picture: &Image, space: Space) -> DetailMap {
+    let mut survey = DetailSurvey::new((picture.width, picture.height), space);
+    survey.add_8(&colors(&picture.pixels));
+    survey.map()
+}
+
 /// Adds the next pixels of a photo, RGBA, to what is known of it.
 pub fn survey(survey: &mut Survey, pixels: &[u8]) {
     survey.add_8(&colors(pixels));
 }
 
-/// Changes light and colour, which `lut` is the table of in the same `space`. With even light the picture has to show the
-/// whole photo, which `map` is of.
-pub fn develop<'a>(
-    picture: &mut Image,
-    adjustments: &Adjustments,
-    space: Space,
-    lut: &Lut,
-    map: impl FnOnce(&Image) -> Cow<'a, LightMap>,
-) {
-    let map = (adjustments.even_light != 0.0).then(|| map(picture));
+/// Changes light and colour, which `lut` is the table of in the same `space`. With `maps` the picture has to show the
+/// whole photo they are of; what one is missing for is left out.
+pub fn develop(picture: &mut Image, adjustments: &Adjustments, space: Space, lut: &Lut, maps: Maps) {
     let full = (picture.width, picture.height);
-    develop_rows(&mut picture.pixels, 0, full, adjustments, space, lut, map.as_deref());
+    develop_rows(&mut picture.pixels, 0, full, adjustments, space, lut, maps);
 }
 
-/// As [`develop`], for some rows of a photo that is `full` pixels across and down, of which `row` is the first. Without
-/// the `map` its light is not evened out.
+/// Draws the vignette of a photo that is cropped already.
+pub fn vignette(picture: &mut Image, vignette: &Vignette) {
+    if let Some(corners) = Corners::new(vignette, (picture.width, picture.height)) {
+        corners.apply_8(&mut picture.pixels, 4, 0);
+    }
+}
+
+/// As [`develop`], for some rows of a photo that is `full` pixels across and down, of which `row` is the first.
 pub fn develop_rows(
     pixels: &mut [u8],
     row: usize,
@@ -88,15 +120,15 @@ pub fn develop_rows(
     adjustments: &Adjustments,
     space: Space,
     lut: &Lut,
-    map: Option<&LightMap>,
+    maps: Maps,
 ) {
-    let maps = Maps { light: map, detail: None };
-    let even = map.map(|_| LocalLight::new(adjustments, space, lut, maps, full));
+    let has_maps = maps.light.is_some() || maps.detail.is_some();
+    let local = has_maps.then(|| LocalLight::new(adjustments, space, lut, maps, full));
     let is_small = pixels.len() < SMALL;
     let draw = |(index, part): (usize, &mut [u8])| {
         let mut colors = colors(part);
-        match &even {
-            Some(even) => even.apply_8(&mut colors, (row + index * ROWS) * full.0 as usize),
+        match &local {
+            Some(local) => local.apply_8(&mut colors, (row + index * ROWS) * full.0 as usize),
             None => lut.apply_8(&mut colors),
         }
         for (pixel, color) in part.as_chunks_mut::<4>().0.iter_mut().zip(colors.as_chunks::<3>().0) {
@@ -113,12 +145,6 @@ pub fn develop_rows(
 
 fn colors(pixels: &[u8]) -> Vec<u8> {
     pixels.as_chunks::<4>().0.iter().flat_map(|[r, g, b, _]| [*r, *g, *b]).collect()
-}
-
-/// For [`develop`], of a photo that is drawn once.
-#[must_use]
-pub fn of_itself<'a>(picture: &Image, space: Space) -> Cow<'a, LightMap> {
-    Cow::Owned(light_map(picture, space))
 }
 
 /// The bicubic mean of the pixels around a point, where whole numbers are the centres of pixels. Those at the edge
@@ -227,17 +253,17 @@ mod tests {
     #[test]
     fn light_and_colour_change_the_colours_alone() {
         const SPACE: Space = Space::Srgb;
-        let of_itself = |photo: &Image| of_itself(photo, SPACE);
         let mut picture = chart(40, 40);
         let before = picture.clone();
         let brighter = Adjustments { exposure: 1.0, ..Adjustments::default() };
-        develop(&mut picture, &brighter, SPACE, &lut(&brighter, None, SPACE, 33).expect("no look"), of_itself);
+        develop(&mut picture, &brighter, SPACE, &lut(&brighter, None, SPACE, 33).expect("no look"), Maps::default());
         assert_eq!((picture.width, picture.height, picture.pixels.len()), (40, 40, before.pixels.len()));
         assert!(picture.pixels[0..4] == [0, 0, 0, 255] && picture.pixels[4 * 20] > before.pixels[4 * 20]);
 
         let mut evened = before.clone();
         let even = Adjustments { even_light: 100.0, ..Adjustments::default() };
-        develop(&mut evened, &even, SPACE, &lut(&even, None, SPACE, 33).expect("no look"), of_itself);
+        let maps = OwnMaps::of(&before, &even, SPACE);
+        develop(&mut evened, &even, SPACE, &lut(&even, None, SPACE, 33).expect("no look"), maps.maps());
         let light = |picture: &Image| picture.pixels.as_chunks::<4>().0[5 * 40 + 5];
         assert!(light(&evened)[0] > light(&before)[0] && light(&evened)[3] == 255);
 
@@ -256,7 +282,8 @@ mod tests {
             let [srgb, p3] = [Space::Srgb, Space::DisplayP3].map(|space| {
                 let mut picture = picture.clone();
                 let lut = lut(&vivid, None, space, 33).expect("no look");
-                develop(&mut picture, &vivid, space, &lut, |photo| of_itself(photo, space));
+                let maps = OwnMaps::of(&picture, &vivid, space);
+                develop(&mut picture, &vivid, space, &lut, maps.maps());
                 picture.pixels
             });
             assert_ne!(srgb[..3], p3[..3]);
@@ -272,28 +299,44 @@ mod tests {
             |at: u32| [at % 251, at / width % 199, at * 7 % 241].map(|channel| u8::try_from(channel).expect("small"));
         let pixels = (0..width * height).flat_map(|at| pixel(at).into_iter().chain([255])).collect();
         let photo = Image { width, height, pixels };
-        let map = light_map(&photo, SPACE);
-        for even_light in [0.0, 70.0] {
-            let settings = Adjustments { even_light, exposure: 0.4, saturation: 30.0, ..Adjustments::default() };
+        let plain = Adjustments { exposure: 0.4, saturation: 30.0, ..Adjustments::default() };
+        for settings in [
+            plain.clone(),
+            Adjustments { even_light: 70.0, ..plain.clone() },
+            Adjustments { texture: 60.0, clarity: -40.0, dehaze: 50.0, ..plain.clone() },
+            Adjustments { even_light: 40.0, clarity: 80.0, ..plain },
+        ] {
             let lut = lut(&settings, None, SPACE, 17).expect("no look");
+            let own = OwnMaps::of(&photo, &settings, SPACE);
+            let maps = own.maps();
             let mut whole = photo.clone();
-            develop(&mut whole, &settings, SPACE, &lut, |photo| of_itself(photo, SPACE));
+            develop(&mut whole, &settings, SPACE, &lut, maps);
             let mut parts = photo.pixels.clone();
-            let map = (even_light > 0.0).then_some(&map);
             for (index, part) in parts.chunks_mut(400 * 4 * 37).enumerate() {
-                develop_rows(part, index * 37, (width, height), &settings, SPACE, &lut, map);
+                develop_rows(part, index * 37, (width, height), &settings, SPACE, &lut, maps);
             }
-            assert!(whole.pixels == parts, "{even_light}");
+            assert!(whole.pixels == parts, "{settings:?}");
             let mut colors = colors(&photo.pixels);
-            match map {
-                Some(_) => {
-                    let maps = Maps { light: map, detail: None };
-                    LocalLight::new(&settings, SPACE, &lut, maps, (width, height)).apply_8(&mut colors, 0);
-                }
-                None => lut.apply_8(&mut colors),
+            if Needs::of(&settings).nothing() {
+                lut.apply_8(&mut colors);
+            } else {
+                LocalLight::new(&settings, SPACE, &lut, maps, (width, height)).apply_8(&mut colors, 0);
             }
             let drawn: Vec<u8> = whole.pixels.as_chunks::<4>().0.iter().flat_map(|[r, g, b, _]| [*r, *g, *b]).collect();
-            assert!(drawn == colors, "{even_light}");
+            assert!(drawn == colors, "{settings:?}");
         }
+    }
+
+    #[test]
+    fn a_vignette_darkens_the_corners_alone() {
+        let grey = Image { width: 60, height: 40, pixels: vec![200; 60 * 40 * 4] };
+        let mut picture = grey.clone();
+        vignette(&mut picture, &Vignette { amount: -80.0, ..Vignette::default() });
+        let at = |x: usize, y: usize| picture.pixels.as_chunks::<4>().0[y * 60 + x];
+        assert_eq!(at(30, 20), [200; 4]);
+        assert!([(0, 0), (59, 0), (0, 39), (59, 39)].iter().all(|(x, y)| at(*x, *y)[0] < 120 && at(*x, *y)[3] == 200));
+        let mut plain = grey.clone();
+        vignette(&mut plain, &Vignette { amount: 0.0, midpoint: 10.0, ..Vignette::default() });
+        assert_eq!(plain, grey);
     }
 }

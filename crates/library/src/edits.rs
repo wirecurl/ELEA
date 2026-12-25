@@ -8,7 +8,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use elea_color::{Cube, Lut, Space};
+use elea_color::{Cube, Lut, Needs, Space};
 use elea_editing::{
     CopiedColour, Darkroom, Development, Editor, FittingProblem, Image, Picture, Settings, Stage, Version, bounded,
     draw, versions,
@@ -296,16 +296,18 @@ impl Library {
             Picture::File => self.file_picture(source, photo, of)?,
             Picture::Made(settings) => {
                 let mut file = self.file_picture(source, photo, of)?;
+                let adjustments = settings.adjustments();
                 // It depends on what is where in the whole photo. All else is quicker on what is left of it.
-                let is_even = settings.adjustments().even_light != 0.0;
-                if is_even {
+                let is_local = !Needs::of(&adjustments).nothing();
+                if is_local {
                     self.develop(source, &mut file, Some(settings))?;
                 }
                 let cropped = draw::cropped(file, &Settings::geometry_of(Some(settings)))?;
                 let mut picture = bounded(cropped, longest_side(size))?;
-                if !is_even {
+                if !is_local {
                     self.develop(source, &mut picture, Some(settings))?;
                 }
+                draw::vignette(&mut picture, &adjustments.vignette);
                 return Ok(picture);
             }
         };
@@ -367,14 +369,15 @@ impl Library {
         media::decode(&bytes, bound(size))
     }
 
-    /// Gives a picture the light and colour of an edit, or leaves it as it is when a look for that cannot be had.
+    /// Gives a picture the light and colour of an edit but no vignette, or leaves it as it is when a look for that cannot be had.
     fn develop(&self, source: Source, picture: &mut Image, edit: Option<&Settings>) -> Result<()> {
         let adjustments = edit.map(Settings::adjustments).unwrap_or_default();
         if adjustments == Adjustments::default() {
             return Ok(());
         }
         if let Some(lut) = self.lut(&adjustments, source) {
-            draw::develop(picture, &adjustments, SPACE, &lut, |photo| draw::of_itself(photo, SPACE));
+            let maps = draw::OwnMaps::of(picture, &adjustments, SPACE);
+            draw::develop(picture, &adjustments, SPACE, &lut, maps.maps());
             return Ok(());
         }
         // Without its look it would pass for a picture of the edit.
