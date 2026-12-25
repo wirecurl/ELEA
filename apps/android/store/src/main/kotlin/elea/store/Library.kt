@@ -688,6 +688,28 @@ public class Library private constructor(
     }
 
     /**
+     * Asks the server for the text in the photo with this [key], in the order one reads it and where the photo shows it,
+     * or where the [original] has it. The words that [find] looks for are marked. There is none in a photo the server
+     * does not have, and from a server that reads no text. Fails with an [ApiException] when it cannot be asked.
+     */
+    public suspend fun text(
+        key: Long,
+        find: String? = null,
+        original: Boolean = false,
+    ): List<TextLine> {
+        val photo = withContext(Dispatchers.IO) { database.look { readTextOf(it, key) } } ?: return emptyList()
+        val edit = photo.drawn.takeUnless { original }
+        if (edit != null && photo.size == null) return emptyList()
+        val query =
+            buildMap {
+                find?.let { put("find", it) }
+                if (original || edit != null) put("original", "true")
+            }
+        val lines = unlessMissing { api.get<AssetText>("api/assets/${photo.id}/text", query) }?.lines.orEmpty()
+        return if (edit == null || photo.size == null) lines else lines.shownIn(edit, photo.size)
+    }
+
+    /**
      * The address a video plays from, by a player that loads through [calls] and decodes [codecs]; null when there is
      * nothing to play. The server may have to make a video for the player first: this waits for it, after
      * [onPreparing]. Fails with an [ApiException] when the server cannot be asked or does not finish.

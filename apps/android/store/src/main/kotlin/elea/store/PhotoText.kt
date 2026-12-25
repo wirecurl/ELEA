@@ -1,0 +1,98 @@
+package elea.store
+
+import androidx.sqlite.SQLiteConnection
+import elea.core.Area
+import elea.core.PhotoEdit
+import elea.core.PhotoSize
+import kotlinx.serialization.Serializable
+
+/** A point of a photo, in parts of its width and height. */
+@Serializable
+public data class Spot(
+    val x: Double,
+    val y: Double,
+)
+
+/** A word, from [start] to [end] along its line in parts of that. */
+@Serializable
+public data class TextWord(
+    val text: String,
+    val start: Double,
+    val end: Double,
+    /** Whether it is one of those that were looked for. */
+    val found: Boolean = false,
+)
+
+/** A line of text in a photo, with the words of it that show. */
+@Serializable
+public data class TextLine(
+    /** From where the text begins along its upper edge and back along its lower one. */
+    val corners: List<Spot>,
+    val words: List<TextWord>,
+    /** Whether it stands beside the line before, in the same row, such as a price beside its product. */
+    val goesOn: Boolean = false,
+)
+
+@Serializable
+internal class AssetText(
+    val lines: List<TextLine>,
+)
+
+/** An asset to ask the server about the text of. */
+internal class TextOf(
+    val id: String,
+    /** The edit the phone draws of its file itself; null when it shows what the server has. */
+    val drawn: PhotoEdit?,
+    /** The size of its file, without which nobody can say where that takes the text. */
+    val size: PhotoSize?,
+)
+
+/** The asset with this [key] as [Library.text] asks for it; null for what the server knows nothing of. */
+internal fun readTextOf(
+    connection: SQLiteConnection,
+    key: Long,
+): TextOf? {
+    val id = connection.query("SELECT id FROM assets WHERE key = ?", key) { it.getText(0) }.firstOrNull() ?: return null
+    if (readRedrawn(connection, id) == null) return TextOf(id, drawn = null, size = null)
+    val edit = readEdit(connection, id)
+    val size = if (edit?.isKnown == false) null else readFileSize(connection, id)
+    return TextOf(id, edit?.settings ?: PhotoEdit.NONE, size)
+}
+
+/**
+ * These lines of an untouched photo of this [size] where its [edit] shows them, with the words left of them there, as the
+ * server does it for a picture it drew.
+ */
+internal fun List<TextLine>.shownIn(
+    edit: PhotoEdit,
+    size: PhotoSize,
+): List<TextLine> {
+    // Whether a line before in the same row still shows.
+    var rowShows = false
+    return mapNotNull { line ->
+        val corners =
+            line.corners.map { (x, y) -> edit.placeOf(Area(x, y, 0.0, 0.0), size).let { Spot(it.left, it.top) } }
+        val words = if (corners.size == 4) line.words.filter { isWithin(middleOf(corners, it)) } else emptyList()
+        rowShows = rowShows && line.goesOn
+        if (words.isEmpty()) return@mapNotNull null
+        TextLine(corners, words, goesOn = rowShows).also { rowShows = true }
+    }
+}
+
+/** The middle of a [word] of the line between these [corners]. */
+private fun middleOf(
+    corners: List<Spot>,
+    word: TextWord,
+): Spot {
+    val (start, end, belowEnd, belowStart) = corners
+    val along = (word.start + word.end) / 2
+
+    fun between(axis: (Spot) -> Double): Double {
+        val from = (axis(start) + axis(belowStart)) / 2
+        val to = (axis(end) + axis(belowEnd)) / 2
+        return from + (to - from) * along
+    }
+    return Spot(between(Spot::x), between(Spot::y))
+}
+
+private fun isWithin(spot: Spot) = spot.x in 0.0..1.0 && spot.y in 0.0..1.0
