@@ -40,6 +40,9 @@
     <string name="edit_clarity">Klarheit</string>
     <string name="edit_dehaze">Dunst entfernen</string>
     <string name="edit_vignette">Vignette</string>
+    <string name="edit_vignette_midpoint">Mittelpunkt</string>
+    <string name="edit_vignette_feather">Weiche Kante</string>
+    <string name="edit_vignette_roundness">Rundheit</string>
     <string name="edit_hue">Farbton</string>
     <string name="edit_luminance">Helligkeit</string>
     <string name="edit_section_reset">Zurücksetzen: %1$s</string>

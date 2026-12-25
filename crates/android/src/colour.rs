@@ -12,7 +12,7 @@ use crate::Error;
 use crate::export::exported;
 
 /// In the order of `elea.engine.Setting`. After them come the parts of the ranges and then those of the tones.
-pub(crate) const SETTINGS: [Setting; 17] = [
+pub(crate) const SETTINGS: [Setting; 20] = [
     Setting::Exposure,
     Setting::Contrast,
     Setting::Highlights,
@@ -28,6 +28,9 @@ pub(crate) const SETTINGS: [Setting; 17] = [
     Setting::Clarity,
     Setting::Dehaze,
     Setting::Vignette,
+    Setting::VignetteMidpoint,
+    Setting::VignetteFeather,
+    Setting::VignetteRoundness,
     Setting::Balance,
     Setting::Blending,
 ];

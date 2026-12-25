@@ -36,6 +36,12 @@ pub enum Setting {
     Dehaze,
     /// How dark or bright it makes the corners.
     Vignette,
+    /// How far from the middle of the photo it begins.
+    VignetteMidpoint,
+    /// How soft its edge is.
+    VignetteFeather,
+    /// From a rectangle over the shape of the photo to a circle.
+    VignetteRoundness,
     Range(usize, ColorPart),
     Tone(usize, ColorPart),
     Balance,
@@ -73,7 +79,11 @@ impl Setting {
         match self {
             Self::Exposure => (-MAX_EXPOSURE, MAX_EXPOSURE),
             Self::Tone(_, ColorPart::Hue) => (0.0, 360.0),
-            Self::EvenLight | Self::Tone(_, ColorPart::Saturation) | Self::Blending => (0.0, MAX_AMOUNT),
+            Self::EvenLight
+            | Self::VignetteMidpoint
+            | Self::VignetteFeather
+            | Self::Tone(_, ColorPart::Saturation)
+            | Self::Blending => (0.0, MAX_AMOUNT),
             _ => (-MAX_AMOUNT, MAX_AMOUNT),
         }
     }
@@ -108,6 +118,9 @@ impl Setting {
             Self::Clarity => &mut adjustments.clarity,
             Self::Dehaze => &mut adjustments.dehaze,
             Self::Vignette => &mut adjustments.vignette.amount,
+            Self::VignetteMidpoint => &mut adjustments.vignette.midpoint,
+            Self::VignetteFeather => &mut adjustments.vignette.feather,
+            Self::VignetteRoundness => &mut adjustments.vignette.roundness,
             Self::Range(index, part) => {
                 let ColorRange { hue, saturation, luminance } = adjustments.ranges.all_mut().into_iter().nth(index)?;
                 part.of(hue, saturation, luminance)
@@ -586,6 +599,9 @@ mod tests {
             (Setting::Tone(3, ColorPart::Hue), 400.0, 360.0),
             (Setting::Balance, f64::NAN, 0.0),
             (Setting::Blending, f64::NAN, 50.0),
+            (Setting::VignetteMidpoint, -4.0, 0.0),
+            (Setting::VignetteFeather, 400.0, 100.0),
+            (Setting::VignetteRoundness, -400.0, -100.0),
             (Setting::Exposure, 0.333_3, 0.33),
         ];
         for (setting, value, kept) in ends {

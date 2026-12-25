@@ -414,6 +414,9 @@ internal val Adjustable.label: Int
             Setting.CLARITY -> R.string.edit_clarity
             Setting.DEHAZE -> R.string.edit_dehaze
             Setting.VIGNETTE -> R.string.edit_vignette
+            Setting.VIGNETTE_MIDPOINT -> R.string.edit_vignette_midpoint
+            Setting.VIGNETTE_FEATHER -> R.string.edit_vignette_feather
+            Setting.VIGNETTE_ROUNDNESS -> R.string.edit_vignette_roundness
             Setting.BALANCE -> R.string.edit_balance
             Setting.BLENDING -> R.string.edit_blending
             is RangePart -> part.label

@@ -31,6 +31,11 @@ public enum class Setting(
     /** How dark or bright it makes the corners. */
     VIGNETTE,
 
+    /** How far from the middle a vignette begins, how soft its edge is, and how far it is from a rectangle to a circle. */
+    VIGNETTE_MIDPOINT(0.0..100.0, neutral = 50.0),
+    VIGNETTE_FEATHER(0.0..100.0, neutral = 50.0),
+    VIGNETTE_ROUNDNESS,
+
     /** Whether the grading takes more for shadows or for highlights. */
     BALANCE,
 

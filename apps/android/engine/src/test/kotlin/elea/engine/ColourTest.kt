@@ -19,7 +19,7 @@ class ColourTest {
         val plain =
             fields("exposure", "contrast", "highlights", "shadows", "whites", "blacks", "evenLight") +
                 fields("temperature", "tint", "vibrance", "saturation", "texture", "clarity", "dehaze") +
-                "{\"vignette\":{\"amount\":3.0}}"
+                fields("amount", "midpoint", "feather", "roundness").map { "{\"vignette\":$it}" }
         val parts = fields("hue", "saturation", "luminance")
         val colours = listOf("red", "orange", "yellow", "green", "aqua", "blue", "purple", "magenta")
         val expected =
