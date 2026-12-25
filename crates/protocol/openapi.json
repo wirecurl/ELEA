@@ -24585,6 +24585,17 @@
             "type": "boolean",
             "description": "The archive instead of the library."
           },
+          "collection": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Collection",
+                "description": "Only the assets of this collection."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "favourites": {
             "type": "boolean",
             "description": "Only favourites."

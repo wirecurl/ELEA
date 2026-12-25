@@ -499,13 +499,25 @@ pub fn stack(
     Ok((!assets.is_empty()).then_some(StackAssets { id: stack, key_asset_id: key, assets }))
 }
 
-/// The assets in any library that show all the people of `filter`; `None` when it asks for nobody.
-pub fn showing(conn: &Connection, filter: &Filter) -> rusqlite::Result<Option<HashSet<Uuid>>> {
-    let Some(people) = filter.people()? else {
-        return Ok(None);
+/// The assets in any library that show all the people of `filter` and are in its collection; `None` when it asks for
+/// neither.
+pub fn candidates(conn: &Connection, filter: &Filter) -> rusqlite::Result<Option<HashSet<Uuid>>> {
+    let showing = match filter.people()? {
+        Some(people) => Some(ids(conn, SHOWING, named_params! { ":people": people })?),
+        None => None,
     };
-    let mut statement = conn.prepare(SHOWING)?;
-    statement.query_map(named_params! { ":people": people }, |row| uuid(row, 0))?.collect::<Result<_, _>>().map(Some)
+    let Some(members) = &filter.collection else {
+        return Ok(showing);
+    };
+    let mut collected = ids(conn, &format!("SELECT a.id FROM assets a WHERE {}", members.takes_in("a")), [])?;
+    if let Some(showing) = showing {
+        collected.retain(|asset| showing.contains(asset));
+    }
+    Ok(Some(collected))
+}
+
+fn ids(conn: &Connection, sql: &str, params: impl rusqlite::Params) -> rusqlite::Result<HashSet<Uuid>> {
+    conn.prepare(sql)?.query_map(params, |row| uuid(row, 0))?.collect()
 }
 
 /// Of which kind assets are and from and before which times they are placed; `None` for all.

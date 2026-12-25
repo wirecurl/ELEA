@@ -14,6 +14,7 @@ describe('validateSearchOf', () => {
         favourites: true,
         archived: true,
         place: 2_661_604,
+        collection: 'selfies',
         people: [personId(1), personId(2)],
         from: '2024-01-01',
         to: '2024-12-31',
@@ -25,6 +26,7 @@ describe('validateSearchOf', () => {
       favourites: true,
       archived: true,
       place: 2_661_604,
+      collection: 'selfies',
       people: [personId(1), personId(2)],
       from: '2024-01-01',
       to: '2024-12-31',
@@ -43,13 +45,14 @@ describe('validateSearchOf', () => {
       favourites: 'yes',
       archived: 1,
       place: 1.5,
+      collection: 'pets',
       people: ['Anna'],
       from: '2024-13-01',
       to: '2024-02-30x',
       extra: 'kept by nobody',
     })
     expect(Object.keys(dropped).sort()).toEqual(
-      ['archived', 'favourites', 'from', 'kind', 'people', 'place', 'q', 'scope', 'to'].sort(),
+      ['archived', 'collection', 'favourites', 'from', 'kind', 'people', 'place', 'q', 'scope', 'to'].sort(),
     )
     expect(Object.values(dropped).every((value) => value === undefined)).toBe(true)
   })

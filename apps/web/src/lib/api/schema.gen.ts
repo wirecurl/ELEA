@@ -5818,6 +5818,7 @@ export interface components {
         SearchQuery: {
             /** @description The archive instead of the library. */
             archived?: boolean;
+            collection?: components["schemas"]["Collection"] | null;
             /** @description Only favourites. */
             favourites?: boolean;
             /**

@@ -217,6 +217,24 @@ describe('search', () => {
     expect(screen.queryByRole('button', { name: m.search_clear_filters() })).toBeNull()
   })
 
+  it('narrows a search to a collection and back', async () => {
+    const calls = searchApi()
+    const { router, user } = renderApp('/search?q=%22cake%22')
+    await tile('a')
+
+    const collection = () => screen.getByRole('combobox', { name: m.collection() })
+    expect(collection().textContent).toContain(m.collection_any())
+    await user.click(collection())
+    await user.click(await screen.findByRole('option', { name: m.collection_screenshots() }))
+    await waitFor(() => expect(router.state.location.search).toEqual({ q: 'cake', collection: 'screenshots' }))
+    await waitFor(() => expect(searches(calls).at(-1)).toMatchObject({ text: 'cake', collection: 'screenshots' }))
+    expect(collection().textContent).toContain(m.collection_screenshots())
+
+    await user.click(collection())
+    await user.click(await screen.findByRole('option', { name: m.collection_any() }))
+    await waitFor(() => expect(router.state.location.search).toEqual({ q: 'cake' }))
+  })
+
   it('narrows a search to photos of several people at once, of one library', async () => {
     const [anna, ben, ours] = [person(1, 'Anna'), person(2, 'Ben'), person(3, 'Anna', { libraryId: shared.id })]
     const calls = searchApi({

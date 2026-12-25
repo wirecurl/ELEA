@@ -1,4 +1,5 @@
-import type { AssetKind, SearchQuery, TimelineScope } from '@/lib/api/schema.gen'
+import type { AssetKind, Collection, SearchQuery, TimelineScope } from '@/lib/api/schema.gen'
+import { collectionOf } from '@/lib/collections'
 import type { TimelineOf } from '@/lib/timeline/views'
 
 /** A search as the address carries it: the text and the filters that narrow it. */
@@ -10,6 +11,7 @@ export interface SearchOf {
   favourites?: true
   archived?: true
   place?: number
+  collection?: Collection
   /** The people every asset found shows. */
   people?: string[]
   /** The first day, `YYYY-MM-DD`. */
@@ -46,6 +48,7 @@ export function validateSearchOf(search: Record<string, unknown>): SearchOf {
     archived: search.archived === true ? true : undefined,
     place:
       typeof place === 'number' && Number.isInteger(place) && place >= 0 && place <= MAX_PLACE_ID ? place : undefined,
+    collection: collectionOf(search.collection),
     people: peopleOf(search.people),
     from: day(search.from),
     to: day(search.to),
@@ -60,6 +63,7 @@ export const searchBody = (search: SearchOf, offset: number, limit: number): Sea
   favourites: search.favourites ?? false,
   archived: search.archived ?? false,
   place: search.place,
+  collection: search.collection,
   people: search.people,
   from: search.from,
   to: search.to,
@@ -72,5 +76,6 @@ export const timelineOfSearch = (search: SearchOf): TimelineOf => ({
   view: search.archived ? 'archive' : search.favourites ? 'favourites' : 'library',
   scope: search.scope ?? 'all',
   place: search.place,
+  collection: search.collection,
   person: search.people?.[0],
 })

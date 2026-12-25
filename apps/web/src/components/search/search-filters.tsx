@@ -6,6 +6,7 @@ import { useState } from 'react'
 import { de, enUS } from 'react-day-picker/locale'
 
 import { CreateSmartAlbumDialog } from '@/components/albums/smart-album-dialog'
+import { CollectionSelect } from '@/components/collection-select'
 import { IconButton } from '@/components/icon-button'
 import { KindToggle } from '@/components/kind-toggle'
 import { LibraryToggle } from '@/components/search/library-toggle'
@@ -40,8 +41,8 @@ function datesLabel({ from, to }: SearchOf): string | undefined {
   return undefined
 }
 
-/** The filters of a search, each shown and set on its own: the kind, favourites, the archive, the people, a place,
- *  when the assets were taken and the library. */
+/** The filters of a search, each shown and set on its own: the kind, a collection, favourites, the archive, the people,
+ *  a place, when the assets were taken and the library. */
 export function SearchFilters({ search }: { search: SearchOf }) {
   const navigate = useNavigate()
   const [saving, setSaving] = useState(false)
@@ -68,6 +69,7 @@ export function SearchFilters({ search }: { search: SearchOf }) {
     search.favourites === true ||
     search.archived === true ||
     search.place !== undefined ||
+    search.collection !== undefined ||
     search.people !== undefined ||
     dates !== undefined ||
     search.scope !== undefined
@@ -83,6 +85,12 @@ export function SearchFilters({ search }: { search: SearchOf }) {
         )}
       >
         <KindToggle kind={search.kind} onChange={(kind) => set({ kind })} />
+        <CollectionSelect
+          size="sm"
+          aria-label={m.collection()}
+          collection={search.collection}
+          onChange={(collection) => set({ collection })}
+        />
         <Toggle
           variant="outline"
           size="sm"

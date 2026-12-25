@@ -17,6 +17,7 @@ use uuid::Uuid;
 use super::Window;
 use crate::auth::Auth;
 use crate::db;
+use crate::db::collections::Members;
 use crate::db::timeline::{Bounds, Filter, Libraries};
 use crate::error::Error;
 use crate::extract::{Json, Query};
@@ -87,7 +88,7 @@ pub(super) async fn search(
         favourites: query.favourites,
         place: query.place,
         people: people.into_iter().collect(),
-        collection: None,
+        collection: query.collection.map(|collection| Members::of(collection, auth.user)),
     };
     let vector = match embedded(&state, text).await? {
         Ok(vector) => {
@@ -122,7 +123,7 @@ pub(super) async fn search(
                         archived: filter.archived,
                         place: filter.place,
                         placed: (bounds.from, bounds.before),
-                        assets: db::timeline::showing(conn, &filter)?,
+                        assets: db::timeline::candidates(conn, &filter)?,
                     };
                     let ids: Vec<Uuid> =
                         index.scan(vector, &scope, CANDIDATES).into_iter().map(|(asset, _)| asset).collect();
@@ -402,6 +403,14 @@ mod tests {
         assert_eq!(found(&app, &anna, "red", &june).await, [crimson]);
         let april = json!({ "archived": true, "to": "2024-04-30" });
         assert_eq!(found(&app, &anna, "red", &april).await, NONE);
+
+        let (selfies, videos) = (json!({ "collection": "selfies" }), json!({ "collection": "videos" }));
+        assert_eq!(found(&app, &anna, "red", &selfies).await, NONE);
+        app.sql("INSERT INTO asset_traits (trait, asset_id) SELECT 'selfie', id FROM assets", []).await;
+        assert_eq!(found(&app, &anna, "red", &selfies).await, [red], "as the archive stays out");
+        assert_eq!(found(&app, &anna, "red", &videos).await, NONE);
+        let nobodys = json!({ "collection": "selfies", "people": [Uuid::now_v7()] });
+        assert_eq!(found(&app, &anna, "red", &nobodys).await, NONE);
     }
 
     #[tokio::test]

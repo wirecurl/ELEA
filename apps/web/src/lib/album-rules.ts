@@ -148,15 +148,17 @@ export function ruleOf({ time: entered, ...draft }: RuleDraft): AlbumRule | unde
  */
 export function ruleOfSearch(search: SearchOf): AlbumRule | undefined {
   if (search.archived) return undefined
-  const { kind, favourites = false, place, people = [], from, to } = search
+  const { kind, favourites = false, place, collection, people = [], from, to } = search
   const dated = from !== undefined || to !== undefined
-  if (kind === undefined && !favourites && place === undefined && people.length === 0 && !dated) return undefined
+  const narrowed = [kind, place, collection].some((filter) => filter !== undefined)
+  if (!narrowed && !favourites && people.length === 0 && !dated) return undefined
   return {
-    version: versionOf(undefined),
+    version: versionOf(collection),
     scope: search.scope ?? 'all',
     kind,
     favourites,
     places: place === undefined ? [] : [place],
+    collection,
     people,
     time: dated ? { type: 'dates', from, to } : null,
   }

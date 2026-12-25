@@ -2254,6 +2254,10 @@ pub struct SearchQuery {
     /// The last day, by local capture date.
     #[serde(default)]
     pub to: Option<Date>,
+    /// Only the assets of this collection.
+    // Left out where there is none, as a server from before refuses what it does not know.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub collection: Option<Collection>,
     /// How many results to skip; none when left out.
     #[serde(default)]
     pub offset: Option<u32>,

@@ -358,6 +358,7 @@ impl Client {
             people: Vec::new(),
             from: None,
             to: None,
+            collection: None,
             offset: None,
             limit: Some(limit),
         };

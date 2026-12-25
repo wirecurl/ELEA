@@ -153,6 +153,30 @@ describe('creating a smart album', () => {
     expect(commandsIn(calls)[0]).toMatchObject({ type: 'createSmartAlbum', rule: { kind: 'video' } })
   })
 
+  it('takes a collection among the further criteria, which open where one is chosen', async () => {
+    const calls = smartApi({
+      'POST /api/search': () => json(200, { assets: [], total: 0 }),
+      'GET /api/search/progress': () => json(200, {}),
+    })
+    const { user } = renderApp('/search?q=%22cake%22&collection=screenshots')
+    await user.click(await screen.findByRole('button', { name: m.smart_save_search() }))
+
+    const dialog = await screen.findByRole('dialog')
+    const collection = within(dialog).getByRole('combobox', { name: m.collection() })
+    expect(collection.textContent).toContain(m.collection_screenshots())
+    await user.click(collection)
+    await user.click(await screen.findByRole('option', { name: m.collection_selfies() }))
+    await user.type(within(dialog).getByLabelText(m.name()), 'Selfies')
+    await user.click(within(dialog).getByRole('button', { name: m.album_create() }))
+
+    await waitFor(() =>
+      expect(commandsIn(calls)[0]).toMatchObject({
+        type: 'createSmartAlbum',
+        rule: { version: 2, collection: 'selfies' },
+      }),
+    )
+  })
+
   it('does not offer to save a search without filters', async () => {
     smartApi({
       'POST /api/search': () => json(200, { assets: [], total: 0 }),

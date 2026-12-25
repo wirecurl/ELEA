@@ -88,6 +88,10 @@ describe('the rule of a search', () => {
     })
   })
 
+  it('takes over a collection', () => {
+    expect(ruleOfSearch({ collection: 'screenshots' })).toMatchObject({ version: 2, collection: 'screenshots' })
+  })
+
   it('is none without a filter, or over the archive, which no album shows', () => {
     expect(ruleOfSearch({ q: 'beach' })).toBeUndefined()
     expect(ruleOfSearch({ q: 'beach', scope: 'shared' })).toBeUndefined()
