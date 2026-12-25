@@ -551,11 +551,18 @@ export const originalUrl = (id: string, resourceId: string) =>
 export const resourcePreviewUrl = (id: string, resourceId: string) =>
   `${assetPath(id)}/resources/${encodeURIComponent(resourceId)}/preview`
 
+/** `light` starts at once everywhere; without it comes the original, if the browser decodes it. */
+export type VideoQuality = 'light'
+
+const videoOf = (path: string, codecs: readonly string[], quality?: VideoQuality) =>
+  `${path}/video?codecs=${codecs.join(',')}${quality ? `&quality=${quality}` : ''}`
+
 /**
- * The video an asset plays, or the motion video of a Live Photo, as the original when the browser decodes its
- * `codecs`, else as a transcode. Answers 202 while the transcode is being made.
+ * The video an asset plays, or the motion video of a Live Photo, for a browser that decodes `codecs`. Answers 202 while
+ * the light version is made, unless the original will do.
  */
-export const videoUrl = (id: string, codecs: readonly string[]) => `${assetPath(id)}/video?codecs=${codecs.join(',')}`
+export const videoUrl = (id: string, codecs: readonly string[], quality?: VideoQuality) =>
+  videoOf(assetPath(id), codecs, quality)
 
 /** Groups are read a page at a time, as each card of the list shows its assets. */
 const DUPLICATES_PAGE_SIZE = 50
@@ -700,7 +707,7 @@ export const unlockLink = (token: string, password: string) =>
 const mediaUrls = (pathOf: (id: string) => string) => ({
   thumbnail: (id: string, version?: string | null) => versioned(`${pathOf(id)}/thumbnail`, version),
   preview: (id: string, version?: string | null) => versioned(`${pathOf(id)}/preview`, version),
-  video: (id: string, codecs: readonly string[]) => `${pathOf(id)}/video?codecs=${codecs.join(',')}`,
+  video: (id: string, codecs: readonly string[], quality?: VideoQuality) => videoOf(pathOf(id), codecs, quality),
 })
 
 /** Where the images and videos come from that the user sees through an album alone. */

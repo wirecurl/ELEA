@@ -57,36 +57,132 @@ function mediaApi(overrides: Record<string, () => Response>) {
   })
 }
 
+const LIGHT = '/api/assets/v/video?codecs=&quality=light'
+const BEST = '/api/assets/v/video?codecs='
+/** What the server answers when it is asked for the best version after the light one began. */
+const heavy = () => new Response('x', { status: 206, headers: { 'Elea-Has-Light-Version': '?1' } })
+
+const shownVideo = () =>
+  waitFor(() => {
+    const element = document.querySelector('video')
+    if (!element) throw new Error('no video yet')
+    return element
+  })
+
+/** As the browser does once the first picture is there and it plays. */
+function begin(player: HTMLVideoElement) {
+  fireEvent.loadedData(player)
+  fireEvent.play(player)
+  fireEvent.playing(player)
+}
+
 describe('a video in the viewer', () => {
-  it('says the video is being prepared, then plays it with the preview as its poster', async () => {
-    const answers = [new Response(null, { status: 202, headers: { 'Retry-After': '1' } })]
-    mediaApi({ [video('v')]: () => answers.shift() ?? new Response('x', { status: 206 }) })
+  it('plays from its light version at once, over its still and without a question first', async () => {
+    const calls = mediaApi({ [video('v')]: () => new Response('x', { status: 206 }) })
     renderApp('/photos/v')
 
-    expect(await screen.findByText(m.video_preparing())).toBeTruthy()
-    const player = await waitFor(() => {
-      const element = document.querySelector('video')
-      if (!element) throw new Error('no video yet')
-      return element
-    })
-
-    expect(player.getAttribute('src')).toBe('/api/assets/v/video?codecs=')
-    expect(player.getAttribute('poster')).toBe('/api/assets/v/preview')
+    const player = await shownVideo()
+    expect(player.getAttribute('src')).toBe(LIGHT)
+    expect(player.getAttribute('preload')).toBe('auto')
     expect(player.hasAttribute('controls')).toBe(true)
+    expect(document.querySelector('img[src="/api/assets/v/preview"]')).toBeTruthy()
+    expect(calls.some((call) => call.path.includes('/video'))).toBe(false)
+
+    begin(player)
+    await waitFor(() => expect(calls.filter((call) => call.path === BEST)).toHaveLength(1))
+    fireEvent.playing(player)
+    expect(calls.filter((call) => call.path.includes('/video'))).toHaveLength(1)
+  })
+
+  it('plays the original while the light version is missing, and waits when it cannot', async () => {
+    const answers = [new Response(null, { status: 202, headers: { 'Retry-After': '1' } })]
+    mediaApi({ [`GET ${LIGHT}`]: () => answers.shift() ?? new Response('x', { status: 206 }) })
+    renderApp('/photos/v')
+
+    const player = await shownVideo()
+    fireEvent.play(player)
+    fireEvent.error(player)
+    expect(player.getAttribute('src')).toBe(BEST)
+    fireEvent.loadStart(player)
+    expect(player.play, 'it was to play').toHaveBeenCalledTimes(1)
+    fireEvent.error(player)
+    expect(await screen.findByText(m.video_preparing())).toBeTruthy()
+    expect(document.querySelector('video')).toBeNull()
+
+    const prepared = await waitFor(shownVideo, { timeout: 3_000 })
+    expect(prepared.getAttribute('src')).toBe(LIGHT)
+    fireEvent.loadStart(prepared)
+    expect(prepared.play).toHaveBeenCalledTimes(2)
     expect(screen.queryByText(m.video_preparing())).toBeNull()
   })
 
-  it('says why a video cannot play and asks again on request', async () => {
-    const answers = [apiError(404, 'rendition_unavailable')]
-    const calls = mediaApi({ [video('v')]: () => answers.shift() ?? new Response('x', { status: 206 }) })
+  it('says why a video cannot play and tries again on request', async () => {
+    mediaApi({ [`GET ${LIGHT}`]: () => apiError(404, 'rendition_unavailable') })
     const { user } = renderApp('/photos/v')
+    fireEvent.error(await shownVideo())
+    fireEvent.error(await shownVideo())
 
     const alert = await screen.findByRole('alert')
     expect(alert.textContent).toContain(errorMessage(new ApiError(404, 'rendition_unavailable', '')))
     await user.click(screen.getByRole('button', { name: m.error_retry() }))
+    expect((await shownVideo()).getAttribute('src')).toBe(LIGHT)
+  })
 
-    await waitFor(() => expect(document.querySelector('video')).toBeTruthy())
-    expect(calls.filter((call) => call.path.includes('/video'))).toHaveLength(2)
+  it('stays with a video that breaks off in the middle, where the browser goes on by itself', async () => {
+    mediaApi({ [video('v')]: () => new Response('x', { status: 206 }) })
+    renderApp('/photos/v')
+    const player = await shownVideo()
+    begin(player)
+    fireEvent.error(player)
+    expect(player.getAttribute('src')).toBe(LIGHT)
+  })
+
+  it('offers the original once the light version plays, and goes on at the same place', async () => {
+    mediaApi({ [video('v')]: heavy })
+    const { user, router } = renderApp('/photos/v')
+    const player = await shownVideo()
+    const speed = await screen.findByRole('button', { name: m.video_speed_now({ speed: '1×' }) })
+    await user.click(speed)
+    expect(screen.queryByRole('menuitemradio', { name: m.video_quality_original() })).toBeNull()
+    begin(player)
+    const original = await screen.findByRole('menuitemradio', { name: m.video_quality_original() })
+    expect(original.getAttribute('aria-checked')).toBe('false')
+
+    player.currentTime = 2.5
+    await user.click(original)
+    expect(player.getAttribute('src')).toBe(`${BEST}#t=2.5`)
+    fireEvent.loadStart(player)
+    expect(player.play).toHaveBeenCalledTimes(1)
+
+    // Until the viewer closes, but from its start.
+    await act(() => router.navigate({ to: '/photos/$assetId', params: { assetId: 's' } }))
+    await waitFor(() => expect(document.querySelector('video')).toBeNull())
+    await act(() => router.navigate({ to: '/photos/$assetId', params: { assetId: 'v' } }))
+    expect((await shownVideo()).getAttribute('src')).toBe(BEST)
+  })
+
+  it('goes back to the light version when the original does not play after all', async () => {
+    mediaApi({ [video('v')]: heavy })
+    const { user } = renderApp('/photos/v')
+    const player = await shownVideo()
+    begin(player)
+    await user.click(await screen.findByRole('button', { name: m.video_speed_now({ speed: '1×' }) }))
+    await user.click(await screen.findByRole('menuitemradio', { name: m.video_quality_original() }))
+    begin(player)
+    fireEvent.error(player)
+    expect(player.getAttribute('src')).toBe(`${LIGHT}#t=0`)
+    await user.click(await screen.findByRole('button', { name: m.video_speed_now({ speed: '1×' }) }))
+    expect(screen.queryByRole('menuitemradio', { name: m.video_quality_original() })).toBeNull()
+  })
+
+  it('offers nothing where the light version is the original', async () => {
+    const calls = mediaApi({ [video('v')]: () => new Response('x', { status: 206 }) })
+    const { user } = renderApp('/photos/v')
+    begin(await shownVideo())
+    await waitFor(() => expect(calls.some((call) => call.path === BEST)).toBe(true))
+    await user.click(await screen.findByRole('button', { name: m.video_speed_now({ speed: '1×' }) }))
+    expect(await screen.findByRole('menuitemradio', { name: '1×' })).toBeTruthy()
+    expect(screen.queryByRole('menuitemradio', { name: m.video_quality_original() })).toBeNull()
   })
 
   it("keeps its own controls at its foot out from under the viewer's", async () => {

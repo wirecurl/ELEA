@@ -123,8 +123,7 @@ export function ViewerFrame({
 
   const original = useOriginal(assetId, asset.data, drawn?.edit)
 
-  // Its motion covers the still once its video is there, not while it is prepared or when it fails.
-  const still = !live || live.motion === 'still' || live.state.status !== 'ready'
+  const still = !live?.moving
   const faces = useFaceTools(asset.data, {
     image: (asset.data?.kind ?? listed?.kind) === 'image',
     still,
@@ -134,7 +133,7 @@ export function ViewerFrame({
   const text = useTextTools(asset.data, { still: still && !drawn, compared: original.shown, find })
 
   const display = useDisplaySwitch(asset.data)
-  const { ref: video, player } = usePlayer()
+  const { ref: video, player, quality } = usePlayer(assetId)
 
   // The neighbours while the asset was in the grid: an archived asset leaves it before the change is confirmed.
   const placed = useRef({ previous, next })
@@ -364,6 +363,7 @@ export function ViewerFrame({
           kind={asset.data?.kind ?? listed?.kind}
           live={live}
           player={video}
+          quality={quality}
           still={
             <>
               <div className={cn('size-full', original.shown && 'invisible')}>

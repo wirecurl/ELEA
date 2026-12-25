@@ -315,6 +315,8 @@ describe('names on a photo', () => {
       if (!element) throw new Error('no video yet')
       return element
     })
+    expect(tags().getByRole('button', { name: 'Anna' }), 'until it moves').toBeTruthy()
+    fireEvent.playing(motion)
     await waitFor(() => expect(screen.queryByRole('toolbar', { name: m.face_tags() })).toBeNull())
     fireEvent.ended(motion)
     expect(tags().getByRole('button', { name: 'Anna' })).toBeTruthy()

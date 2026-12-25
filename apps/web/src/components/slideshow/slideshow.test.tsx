@@ -37,7 +37,6 @@ type Handlers = Parameters<typeof mockApi>[0]
 
 const june = [entry('a', '2024-06', 20, { thumbhash: 'AAAA' }), entry('b', '2024-06', 10), entry('c', '2024-06', 5)]
 const may = [entry('d', '2024-05', 20), entry('e', '2024-05', 10)]
-const played = () => new Response('x', { status: 206 })
 
 const timelineApi = (months: Record<string, typeof june> = { '2024-06': june, '2024-05': may }, more: Handlers = {}) =>
   mockApi({
@@ -307,7 +306,7 @@ describe('videos and Live Photos in a slideshow', () => {
   const ready = (id: string) => waitFor(() => video(id) ?? Promise.reject(new Error(`no video of ${id}`)))
 
   it('play a video to its end, with its sound', async () => {
-    timelineApi({ '2024-06': [film, last] }, { 'GET /api/assets/v/video': played })
+    timelineApi({ '2024-06': [film, last] })
     const { user } = await start('v')
     await picture('v')
     await picture('z')
@@ -327,7 +326,7 @@ describe('videos and Live Photos in a slideshow', () => {
   })
 
   it('go on without sound where the browser refuses it', async () => {
-    timelineApi({ '2024-06': [film, last] }, { 'GET /api/assets/v/video': played })
+    timelineApi({ '2024-06': [film, last] })
     play.mockRejectedValueOnce(new DOMException('no sound', 'NotAllowedError'))
     await start('v')
     await picture('v')
@@ -343,22 +342,30 @@ describe('videos and Live Photos in a slideshow', () => {
     await start('v')
     await picture('v')
     await picture('z')
+    // First the light version, then the original, of which the browser plays neither.
+    fireEvent.error(await ready('v'))
+    fireEvent.error(await ready('v'))
     expect(video('v')).toBeUndefined()
     await pass(5.1)
     expect(shown()).toBe('z')
   })
 
   it('leave a video that breaks', async () => {
-    timelineApi({ '2024-06': [film, last] }, { 'GET /api/assets/v/video': played })
+    timelineApi({ '2024-06': [film, last] })
     await start('v')
     await picture('v')
     await picture('z')
-    fireEvent.error(await ready('v'))
+    const element = await ready('v')
+    expect(element.getAttribute('src')).toBe('/api/assets/v/video?codecs=&quality=light')
+    fireEvent.error(element)
+    expect(element.getAttribute('src'), 'the original').toBe('/api/assets/v/video?codecs=')
+    fireEvent.loadedData(element)
+    fireEvent.error(element)
     await waitFor(() => expect(shown()).toBe('z'))
   })
 
   it('move a Live Photo once, without sound, and then show it still', async () => {
-    timelineApi({ '2024-06': [live, last] }, { 'GET /api/assets/l/video': played })
+    timelineApi({ '2024-06': [live, last] })
     await start('l')
     await picture('l')
     await picture('z')

@@ -5,7 +5,7 @@ import { probe } from '@/lib/api/client'
 /** The codecs the server can be told about in `GET /api/assets/{id}/video`. */
 export type Codec = 'h264' | 'hevc' | 'vp9' | 'av1' | 'aac' | 'mp3' | 'opus'
 
-/** Media types that stand for each codec in an MP4 file, as the server delivers originals and transcodes. */
+/** Media types that stand for each codec in an MP4 file, as the server delivers videos. */
 const MEDIA_TYPES: Record<Codec, string[]> = {
   h264: ['video/mp4; codecs="avc1.640028"'],
   hevc: ['video/mp4; codecs="hvc1.1.6.L120.90"', 'video/mp4; codecs="hev1.1.6.L120.90"'],
@@ -37,7 +37,7 @@ export function playableCodecs(support: CodecSupport = browserSupport()): Codec[
 
 const isCodec = (value: string): value is Codec => value in MEDIA_TYPES
 
-/** How long to wait for a transcode when the server does not say. */
+/** How long to wait for a light version when the server does not say. */
 export const DEFAULT_RETRY_AFTER_MS = 5_000
 const MAX_RETRY_AFTER_MS = 60_000
 
@@ -48,12 +48,27 @@ export function retryAfterMs(header: string | null): number {
   return Math.min(MAX_RETRY_AFTER_MS, Math.max(1_000, seconds * 1_000))
 }
 
-export type VideoState =
-  { status: 'checking' } | { status: 'preparing' } | { status: 'ready' } | { status: 'failed'; error: unknown }
+/** The addresses of a video. */
+export interface VideoSources {
+  /** The light version, or the original where that is light itself. */
+  light: string
+  /** The original if the browser decodes it, else the light version. */
+  best: string
+}
 
 /**
- * Asks whether the video at `url` can play now, for its first byte only: `ready`, or `preparing` with the wait
- * before asking again while the server makes a transcode. Failures reject with an `ApiError`.
+ * Where a video plays from. The browser plays the light version without a question first; only when that and the
+ * original both fail is the server asked why, which prepares the light version or names the error.
+ */
+export type VideoState =
+  | { status: 'playable'; from: keyof VideoSources }
+  | { status: 'asking' }
+  | { status: 'preparing' }
+  | { status: 'failed'; error: unknown }
+
+/**
+ * Asks whether the light version at `url` can play now, for its first byte only: `ready`, or `preparing` with the wait
+ * before asking again while the server makes it. Failures reject with an `ApiError`.
  */
 export async function probeVideo(
   url: string,
@@ -66,27 +81,48 @@ export async function probeVideo(
   return { status: 'ready' }
 }
 
+/** Whether the best version is an original that the light version, which plays now, stands in for. */
+export async function hasOriginal(best: string, signal: AbortSignal): Promise<boolean> {
+  try {
+    return (await probe(best, signal)).headers.has('Elea-Has-Light-Version')
+  } catch {
+    return false
+  }
+}
+
+const FIRST: VideoState = { status: 'playable', from: 'light' }
+
 /**
- * Whether the video at `url` plays, asking again while it is being prepared. Nothing is asked while `url` is
- * `undefined`; `retry` asks again after a failure.
+ * Where the video with these sources plays from. `fail` says that the browser could not begin to play what it was
+ * given; `retry` begins anew after a failure. Nothing is asked without sources.
  */
-export function useVideo(url: string | undefined): { state: VideoState; retry: () => void } {
+export function useVideo(sources: VideoSources | undefined): {
+  state: VideoState
+  /** The address for the browser while it is playable. */
+  src: string | undefined
+  fail: () => void
+  retry: () => void
+} {
   const [attempt, setAttempt] = useState(0)
-  const [result, setResult] = useState<{ key: string; state: VideoState }>()
-  const key = `${url}#${attempt}`
+  const [result, setResult] = useState<{ key: string; state: VideoState; asked: boolean }>()
+  const light = sources?.light
+  const key = `${light}#${attempt}`
+  const { state, asked } = result?.key === key ? result : { state: FIRST, asked: false }
+  const isAsking = state.status === 'asking' || state.status === 'preparing'
 
   useEffect(() => {
-    if (!url) return
+    if (!light || !isAsking) return
     const controller = new AbortController()
     let timer: ReturnType<typeof setTimeout> | undefined
     const ask = () => {
-      probeVideo(url, controller.signal).then(
+      probeVideo(light, controller.signal).then(
         (answer) => {
-          setResult({ key, state: { status: answer.status } })
-          if (answer.status === 'preparing') timer = setTimeout(ask, answer.retryAfterMs)
+          if (answer.status === 'ready') return setResult({ key, state: FIRST, asked: true })
+          setResult({ key, state: { status: 'preparing' }, asked: false })
+          timer = setTimeout(ask, answer.retryAfterMs)
         },
         (error: unknown) => {
-          if (!controller.signal.aborted) setResult({ key, state: { status: 'failed', error } })
+          if (!controller.signal.aborted) setResult({ key, state: { status: 'failed', error }, asked: true })
         },
       )
     }
@@ -95,12 +131,37 @@ export function useVideo(url: string | undefined): { state: VideoState; retry: (
       controller.abort()
       clearTimeout(timer)
     }
-  }, [url, key])
+  }, [light, key, isAsking])
 
   return {
-    state: result?.key === key ? result.state : { status: 'checking' },
+    state,
+    src: sources && state.status === 'playable' ? sources[state.from] : undefined,
+    fail: () => {
+      if (state.status !== 'playable') return
+      const next: VideoState = asked
+        ? { status: 'failed', error: new Error('the browser cannot play the light version') }
+        : state.from === 'light'
+          ? { status: 'playable', from: 'best' }
+          : { status: 'asking' }
+      setResult({ key, state: next, asked })
+    },
     retry: () => setAttempt((current) => current + 1),
   }
+}
+
+/** How long something may take before a sign that it is under way. */
+const PATIENCE_MS = 500
+
+/** Whether `waiting` has lasted long enough to say so. */
+export function useLongWait(waiting: boolean): boolean {
+  const [isLong, setIsLong] = useState(false)
+  if (!waiting && isLong) setIsLong(false)
+  useEffect(() => {
+    if (!waiting) return
+    const timer = setTimeout(() => setIsLong(true), PATIENCE_MS)
+    return () => clearTimeout(timer)
+  }, [waiting])
+  return waiting && isLong
 }
 
 let detected: Codec[] | undefined

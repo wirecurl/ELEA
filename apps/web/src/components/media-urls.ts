@@ -1,14 +1,15 @@
 import { createContext, useContext, useMemo } from 'react'
 
-import { previewUrl, thumbnailUrl, videoUrl } from '@/lib/api/endpoints'
+import { previewUrl, thumbnailUrl, type VideoQuality, videoUrl } from '@/lib/api/endpoints'
 import { useDrawnEdit, useDrawnEdits } from '@/lib/drawn-edits'
+import { browserCodecs, type VideoSources } from '@/lib/video'
 
 /** Where the images and videos of assets come from: the signed-in user's API, a shared album or an album link. */
 export interface MediaUrls {
   /** `version` is the asset's thumbhash, which is new with every picture. */
   thumbnail: (id: string, version?: string | null) => string
   preview: (id: string, version?: string | null) => string
-  video: (id: string, codecs: readonly string[]) => string
+  video: (id: string, codecs: readonly string[], quality?: VideoQuality) => string
 }
 
 export const MediaUrlsContext = createContext<MediaUrls>({
@@ -30,6 +31,12 @@ export function useMediaUrls(): MediaUrls {
     [urls, drawn],
   )
 }
+
+/** The addresses of an asset's video for this browser. */
+export const videoSources = (urls: MediaUrls, id: string): VideoSources => ({
+  light: urls.video(id, browserCodecs(), 'light'),
+  best: urls.video(id, browserCodecs()),
+})
 
 /** The same for a single thumbnail, of which a grid has a thousand: the edits of others do not matter to it. */
 export function useThumbnailUrl(id: string, version: string | null | undefined): string {

@@ -4,7 +4,16 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { NETWORK_ERROR } from '@/lib/api/client'
 import { apiError, mockApi } from '@/test/api'
 
-import { DEFAULT_RETRY_AFTER_MS, playableCodecs, probeVideo, retryAfterMs, useVideo } from './video'
+import {
+  DEFAULT_RETRY_AFTER_MS,
+  hasOriginal,
+  playableCodecs,
+  probeVideo,
+  retryAfterMs,
+  useLongWait,
+  useVideo,
+  type VideoSources,
+} from './video'
 
 afterEach(() => {
   vi.useRealTimers()
@@ -64,7 +73,7 @@ describe('probeVideo', () => {
     expect(new Headers(init?.headers).get('Range')).toBe('bytes=0-0')
   })
 
-  it('waits as long as the server says while it prepares a transcode', async () => {
+  it('waits as long as the server says while it makes the light version', async () => {
     mockApi({ [`GET ${URL}`]: () => accepted('7') })
     expect(await probeVideo(URL, new AbortController().signal)).toEqual({ status: 'preparing', retryAfterMs: 7_000 })
   })
@@ -80,57 +89,104 @@ describe('probeVideo', () => {
   })
 })
 
-describe('useVideo', () => {
-  it('asks again after the wait while the transcode is made, until it is ready', async () => {
-    vi.useFakeTimers()
-    const answers = [accepted('5'), accepted('5'), partial()]
-    const calls = mockApi({ [`GET ${URL}`]: () => answers.shift() ?? partial() })
+describe('hasOriginal', () => {
+  it('is said by the server alone, and not when it cannot be asked', async () => {
+    const { signal } = new AbortController()
+    mockApi({ [`GET ${URL}`]: () => new Response('x', { status: 206, headers: { 'Elea-Has-Light-Version': '?1' } }) })
+    expect(await hasOriginal(URL, signal)).toBe(true)
+    mockApi({ [`GET ${URL}`]: partial })
+    expect(await hasOriginal(URL, signal)).toBe(false)
+    mockApi({ [`GET ${URL}`]: () => apiError(404, 'asset_not_found') })
+    expect(await hasOriginal(URL, signal)).toBe(false)
+  })
+})
 
-    const { result } = renderHook(() => useVideo(URL))
-    expect(result.current.state).toEqual({ status: 'checking' })
+describe('useVideo', () => {
+  const SOURCES = { light: `${URL}&quality=light`, best: URL }
+  const LIGHT = `GET ${SOURCES.light}`
+
+  it('plays the light version without a question, then the original', () => {
+    const calls = mockApi({})
+    const { result } = renderHook(() => useVideo(SOURCES))
+    expect(result.current.src).toBe(SOURCES.light)
+    act(() => result.current.fail())
+    expect(result.current.src).toBe(SOURCES.best)
+    expect(calls).toHaveLength(0)
+  })
+
+  it('asks again after the wait while the light version is made, until it is ready', async () => {
+    vi.useFakeTimers()
+    const answers = [accepted('2'), accepted('2')]
+    const calls = mockApi({ [LIGHT]: () => answers.shift() ?? partial() })
+
+    const { result } = renderHook(() => useVideo(SOURCES))
+    act(() => result.current.fail())
+    act(() => result.current.fail())
+    expect(result.current).toMatchObject({ state: { status: 'asking' }, src: undefined })
     await act(() => vi.advanceTimersByTimeAsync(0))
     expect(result.current.state).toEqual({ status: 'preparing' })
 
-    await act(() => vi.advanceTimersByTimeAsync(4_999))
+    await act(() => vi.advanceTimersByTimeAsync(1_999))
     expect(calls).toHaveLength(1)
     await act(() => vi.advanceTimersByTimeAsync(1))
     expect(calls).toHaveLength(2)
     expect(result.current.state).toEqual({ status: 'preparing' })
 
-    await act(() => vi.advanceTimersByTimeAsync(5_000))
-    expect(result.current.state).toEqual({ status: 'ready' })
+    await act(() => vi.advanceTimersByTimeAsync(2_000))
+    expect(result.current.src).toBe(SOURCES.light)
     expect(calls).toHaveLength(3)
+
+    // The server has it, so the browser is at fault: asking again would never end.
+    act(() => result.current.fail())
+    expect(result.current.state.status).toBe('failed')
   })
 
-  it('reports a failure and asks again on retry', async () => {
-    const answers = [apiError(500, 'internal'), partial()]
-    mockApi({ [`GET ${URL}`]: () => answers.shift() ?? partial() })
+  it('reports why there is none and begins anew on retry', async () => {
+    mockApi({ [LIGHT]: () => apiError(404, 'rendition_unavailable') })
 
-    const { result } = renderHook(() => useVideo(URL))
+    const { result } = renderHook(() => useVideo(SOURCES))
+    act(() => result.current.fail())
+    act(() => result.current.fail())
     await vi.waitFor(() => expect(result.current.state.status).toBe('failed'))
-    expect(result.current.state).toMatchObject({ error: { code: 'internal' } })
+    expect(result.current).toMatchObject({ state: { error: { code: 'rendition_unavailable' } }, src: undefined })
+    act(() => result.current.fail())
+    expect(result.current.state.status).toBe('failed')
 
     act(() => result.current.retry())
-    expect(result.current.state).toEqual({ status: 'checking' })
-    await vi.waitFor(() => expect(result.current.state).toEqual({ status: 'ready' }))
+    expect(result.current.src).toBe(SOURCES.light)
   })
 
-  it('asks nothing without a URL, and stops asking when it goes away', async () => {
+  it('has no address without sources, and stops asking when they go away', async () => {
     vi.useFakeTimers()
-    const calls = mockApi({ [`GET ${URL}`]: () => accepted('5') })
+    const calls = mockApi({ [LIGHT]: () => accepted('5') })
 
-    const { result, rerender, unmount } = renderHook(({ url }: { url?: string }) => useVideo(url), {
+    const { result, rerender } = renderHook(({ sources }: { sources?: VideoSources }) => useVideo(sources), {
       initialProps: {},
     })
-    await act(() => vi.advanceTimersByTimeAsync(10_000))
-    expect(calls).toHaveLength(0)
-    expect(result.current.state).toEqual({ status: 'checking' })
+    expect(result.current.src).toBeUndefined()
 
-    rerender({ url: URL })
+    rerender({ sources: SOURCES })
+    act(() => result.current.fail())
+    act(() => result.current.fail())
     await act(() => vi.advanceTimersByTimeAsync(0))
     expect(calls).toHaveLength(1)
-    unmount()
+    rerender({})
     await act(() => vi.advanceTimersByTimeAsync(10_000))
     expect(calls).toHaveLength(1)
+  })
+})
+
+describe('useLongWait', () => {
+  it('says so after half a second, and anew for the next wait', () => {
+    vi.useFakeTimers()
+    const { result, rerender } = renderHook(({ waiting }) => useLongWait(waiting), { initialProps: { waiting: true } })
+    act(() => vi.advanceTimersByTime(499))
+    expect(result.current).toBe(false)
+    act(() => vi.advanceTimersByTime(1))
+    expect(result.current).toBe(true)
+    rerender({ waiting: false })
+    expect(result.current).toBe(false)
+    rerender({ waiting: true })
+    expect(result.current).toBe(false)
   })
 })

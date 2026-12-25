@@ -26,6 +26,18 @@ const NOTE_MS = 900
 /** How long after a double tap it takes effect. */
 const TAP_SETTLES_MS = 100
 
+/** Which version of a video the viewer plays. */
+export interface Quality {
+  /** Whether the user chose the original over the light version. */
+  original: boolean
+  /** Where the version chosen now goes on, with the picture of the other one until then. */
+  resume?: { at: number; picture?: string }
+  /** The browser decodes an original for which the light version stands in. */
+  offerOriginal: () => void
+  /** The original does not play after all. */
+  refuseOriginal: () => void
+}
+
 /** A video of the viewer that can play. */
 export interface Player {
   /** Its entry in the menus. */
@@ -51,9 +63,31 @@ function playAt(video: HTMLVideoElement, speed: number) {
   video.playbackRate = speed
 }
 
-/** The video that `ref` is put on, for as long as it is there. Its speed goes with it. */
-export function usePlayer(): { ref: RefCallback<HTMLVideoElement>; player: Player | undefined } {
+/** The picture a video shows now, no larger than it is shown. */
+function pictureOf(video: HTMLVideoElement): string | undefined {
+  const scale = Math.min(1, (video.clientWidth * devicePixelRatio) / video.videoWidth)
+  const canvas = document.createElement('canvas')
+  canvas.width = video.videoWidth * scale
+  canvas.height = video.videoHeight * scale
+  if (!(canvas.width && canvas.height)) return undefined
+  canvas.getContext('2d')?.drawImage(video, 0, 0, canvas.width, canvas.height)
+  return canvas.toDataURL('image/jpeg')
+}
+
+/**
+ * The video of `assetId` that `ref` is put on, for as long as it is there. Its speed goes with it; whether it plays from
+ * the original is kept until the viewer closes.
+ */
+export function usePlayer(assetId: string): {
+  ref: RefCallback<HTMLVideoElement>
+  player: Player | undefined
+  quality: Quality
+} {
   const [video, setVideo] = useState<HTMLVideoElement | null>(null)
+  // The assets with an original to choose, and whether it is chosen.
+  const [originals, setOriginals] = useState<ReadonlyMap<string, boolean>>(new Map())
+  const [resume, setResume] = useState<{ assetId: string } & NonNullable<Quality['resume']>>()
+  if (resume && resume.assetId !== assetId) setResume(undefined)
   const [note, setNote] = useState<{ text: string }>()
   const settling = useRef<ReturnType<typeof setTimeout>>(undefined)
 
@@ -80,7 +114,15 @@ export function usePlayer(): { ref: RefCallback<HTMLVideoElement>; player: Playe
     [video],
   )
 
-  if (!video) return { ref: setVideo, player: undefined }
+  const original = originals.get(assetId)
+  const setOriginal = (next: boolean) => setOriginals((current) => new Map(current).set(assetId, next))
+  const quality: Quality = {
+    original: original ?? false,
+    resume,
+    offerOriginal: () => setOriginal(false),
+    refuseOriginal: () => setOriginals((current) => new Map([...current].filter(([id]) => id !== assetId))),
+  }
+  if (!video) return { ref: setVideo, player: undefined, quality }
 
   const labels = {
     back: m.video_back({ seconds: JUMP_SECONDS }),
@@ -96,6 +138,12 @@ export function usePlayer(): { ref: RefCallback<HTMLVideoElement>; player: Playe
     setNote({ text: times(next) })
   }
 
+  const playOriginal = (next: boolean) => {
+    if (next === original) return
+    setResume({ assetId, at: video.currentTime, picture: pictureOf(video) })
+    setOriginal(next)
+  }
+
   const entry: SubmenuEntry = {
     key: 'playback',
     label: m.video_playback(),
@@ -109,6 +157,26 @@ export function usePlayer(): { ref: RefCallback<HTMLVideoElement>; player: Playe
           chosen: one === speed,
           choose: () => setSpeed(one),
         })),
+      },
+      {
+        title: m.video_quality(),
+        entries:
+          original === undefined
+            ? []
+            : [
+                {
+                  key: 'light',
+                  label: m.video_quality_light(),
+                  chosen: !original,
+                  choose: () => playOriginal(false),
+                },
+                {
+                  key: 'original',
+                  label: m.video_quality_original(),
+                  chosen: original,
+                  choose: () => playOriginal(true),
+                },
+              ],
       },
       [
         {
@@ -131,6 +199,7 @@ export function usePlayer(): { ref: RefCallback<HTMLVideoElement>; player: Playe
 
   return {
     ref: setVideo,
+    quality,
     player: {
       entry,
       button: (

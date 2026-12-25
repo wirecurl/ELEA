@@ -1,10 +1,10 @@
 import { cn } from 'cn'
 import { useEffect, useRef, useState } from 'react'
 
-import { useMediaUrls } from '@/components/media-urls'
+import { useMediaUrls, videoSources } from '@/components/media-urls'
 import { assetLabel } from '@/components/timeline/labels'
 import type { Seconds, Slide } from '@/lib/slideshow'
-import { browserCodecs, useVideo } from '@/lib/video'
+import { useVideo } from '@/lib/video'
 
 /** Whether a slide shows, lies under the one that fades in over it, or is loading out of sight. */
 export type Role = 'shown' | 'under' | 'ahead'
@@ -45,12 +45,12 @@ export function SlideLayer({
   const shown = role === 'shown'
   const isVideo = slide.kind === 'video'
   const moves = isVideo || (slide.livePhoto && !prefersReducedMotion())
-  const videoUrl = urls.video(slide.id, browserCodecs())
-  const { state } = useVideo(moves && (shown || prepares) ? videoUrl : undefined)
+  const { src, fail } = useVideo(moves && (shown || prepares) ? videoSources(urls, slide.id) : undefined)
   const video = useRef<HTMLVideoElement>(null)
   const [over, setOver] = useState(false)
   const [timeUp, setTimeUp] = useState(false)
   const [visible, setVisible] = useState(false)
+  const [begun, setBegun] = useState<string>()
 
   // Shown again, it starts over.
   const [wasShown, setWasShown] = useState(shown)
@@ -63,7 +63,7 @@ export function SlideLayer({
     }
   }
 
-  const running = shown && moves && state.status === 'ready' && !over
+  const running = shown && src !== undefined && !over
   const latest = useRef({ onDone, onSilenced })
   useEffect(() => {
     latest.current = { onDone, onSilenced }
@@ -71,7 +71,7 @@ export function SlideLayer({
 
   useEffect(() => {
     if (shown && running && video.current) video.current.currentTime = 0
-  }, [shown, running])
+  }, [shown, running, src])
   useEffect(() => {
     const element = video.current
     if (!element) return
@@ -80,15 +80,14 @@ export function SlideLayer({
       return
     }
     element.play().catch((error: unknown) => {
-      if (error instanceof DOMException && error.name === 'NotAllowedError' && !element.muted) {
-        element.muted = true
-        latest.current.onSilenced()
-        element.play().catch(() => setOver(true))
-      } else if (!(error instanceof DOMException && error.name === 'AbortError')) {
-        setOver(true)
-      }
+      // Anything else ends in the error of the element, after which another version may play.
+      if (!(error instanceof DOMException && error.name === 'NotAllowedError')) return
+      if (element.muted) return setOver(true)
+      element.muted = true
+      latest.current.onSilenced()
+      element.play().catch(() => setOver(true))
     })
-  }, [running, playing])
+  }, [running, playing, src])
 
   useEffect(() => {
     if (!shown || !playing || timeUp) return
@@ -126,17 +125,18 @@ export function SlideLayer({
         onError={() => (isVideo ? onReady(slide.id) : onFail(slide.id))}
         className="absolute inset-0 size-full object-contain"
       />
-      {moves && state.status === 'ready' && (
+      {src && (
         <video
           ref={video}
-          src={videoUrl}
+          src={src}
           muted={muted || !isVideo}
           playsInline
           preload="auto"
           aria-hidden
+          onLoadedData={() => setBegun(src)}
           onPlaying={() => setVisible(true)}
           onEnded={() => setOver(true)}
-          onError={() => setOver(true)}
+          onError={() => (begun === src ? setOver(true) : fail())}
           className={cn(
             'absolute inset-0 size-full object-contain transition-opacity duration-200',
             // A Live Photo goes back to its still; a video stays at its last picture.

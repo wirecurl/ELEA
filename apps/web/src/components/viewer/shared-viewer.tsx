@@ -52,7 +52,7 @@ export function SharedViewer({
   const urls = useMediaUrls()
   const live = useLivePhoto(assetId, asset?.livePhoto ?? false)
 
-  const { ref: video, player } = usePlayer()
+  const { ref: video, player, quality } = usePlayer(assetId)
   const slideshow = useSlideshow(place, onShow)
   const play = () => {
     live?.stop()
@@ -129,6 +129,7 @@ export function SharedViewer({
         kind={asset?.kind}
         live={live}
         player={video}
+        quality={quality}
         still={<Stage assetId={assetId} version={asset?.thumbhash} />}
       />
     </ViewerSurface>
