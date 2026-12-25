@@ -5,7 +5,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use elea_color::{Cube, Develop, LocalLight, Lut, Maps, Space};
+use elea_color::{Corners, Cube, Develop, LocalLight, Lut, Maps, Needs, Space};
 use elea_protocol::{Adjustments, PhotoEdit, PixelArea};
 
 use crate::Media;
@@ -66,8 +66,8 @@ impl Media {
             Some(develop) => Some((develop, steps.bring_into_known_space().await?)),
             None => None,
         };
-        // Even light depends on what is where in the whole photo. All else waits until less of it is left.
-        if edit.adjustments.even_light != 0.0
+        // Some settings depend on what is where in the whole photo. All others wait until less of it is left.
+        if !Needs::of(&edit.adjustments).nothing()
             && let Some((develop, space)) = develop.take()
         {
             steps.develop(develop, &edit.adjustments, space).await?;
@@ -91,9 +91,15 @@ impl Media {
             steps.run("embed", &[&margin, &margin, &size[0], &size[1], "--extend=copy"]).await?;
         }
         let (step, args) = cut(edit, crop, turned_width, turned_height, margin);
-        if let Some((develop, space)) = develop {
+        let corners = Corners::new(&edit.adjustments.vignette, (crop.width, crop.height));
+        if develop.is_some() || corners.is_some() {
             steps.run(step, &args.iter().map(String::as_str).collect::<Vec<_>>()).await?;
-            steps.develop(develop, &edit.adjustments, space).await?;
+            if let Some((develop, space)) = develop {
+                steps.develop(develop, &edit.adjustments, space).await?;
+            }
+            if let Some(corners) = corners {
+                steps.darken(corners).await?;
+            }
             steps.save("copy", &[], &full).await?;
         } else {
             steps.save(step, &args, &full).await?;
@@ -210,18 +216,32 @@ impl Steps<'_> {
         blocking(move || {
             let lut = Lut::new(&develop, space, Lut::SIZE);
             let raster = Raster::read(&picture)?;
-            if adjustments.even_light == 0.0 {
+            let needs = Needs::of(&adjustments);
+            if needs.nothing() {
                 return raster.change(&picture, threads, |depth, pixels, _| match depth {
                     Depth::Eight => lut.apply_8(pixels),
                     Depth::Sixteen => lut.apply_16(pixels),
                 });
             }
-            let map = raster.survey(&picture, space)?;
-            let maps = Maps { light: Some(&map), detail: None };
+            let (light, detail) = raster.survey(&picture, space, needs)?;
+            let maps = Maps { light: light.as_ref(), detail: detail.as_ref() };
             let light = LocalLight::new(&adjustments, space, &lut, maps, (raster.width, raster.height));
             raster.change(&picture, threads, |depth, pixels, first| match depth {
                 Depth::Eight => light.apply_8(pixels, first),
                 Depth::Sixteen => light.apply_16(pixels, first),
+            })
+        })
+        .await
+    }
+
+    /// Changes the corners of the picture, which is a file of the steps' own and has its last size.
+    async fn darken(&self, corners: Corners) -> Result<(), Error> {
+        let picture = self.picture.clone();
+        let threads = self.media.limits.threads_awaited.get();
+        blocking(move || {
+            Raster::read(&picture)?.change(&picture, threads, |depth, pixels, first| match depth {
+                Depth::Eight => corners.apply_8(pixels, 3, first),
+                Depth::Sixteen => corners.apply_16(pixels, first),
             })
         })
         .await

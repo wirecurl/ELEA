@@ -24736,6 +24736,12 @@
           "passkeys"
         ],
         "properties": {
+          "editing": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Which settings of an edit the server knows beside those that every server does, which 0 stands for: from 1 on\ntexture, clarity, dehazing and the vignette.",
+            "minimum": 0
+          },
           "needsSetup": {
             "type": "boolean",
             "description": "No account exists yet, so the first admin still has to be invited (`elea-server invite-admin`)."

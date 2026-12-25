@@ -6,7 +6,7 @@ use std::os::unix::fs::FileExt;
 use std::path::Path;
 
 use base64ct::{Base64, Encoding};
-use elea_color::{LightMap, Space, Survey};
+use elea_color::{DetailMap, DetailSurvey, LightMap, Needs, Space, Survey};
 
 use crate::error::{Error, Tool};
 
@@ -106,24 +106,39 @@ impl Raster {
         self.depth.filter(|_| self.channels == 3).ok_or_else(|| unexpected("not a picture in colour"))
     }
 
-    /// What the picture has where. It has three channels.
-    pub fn survey(self, picture: &Path, space: Space) -> Result<LightMap, Error> {
+    /// What the picture has where, as far as that is needed. It has three channels.
+    pub fn survey(
+        self,
+        picture: &Path,
+        space: Space,
+        needs: Needs,
+    ) -> Result<(Option<LightMap>, Option<DetailMap>), Error> {
         let depth = self.colored()?;
         let mut pixels = File::open(picture)?;
         pixels.seek(SeekFrom::Start(HEADER))?;
-        let mut survey = Survey::new((self.width, self.height), space);
+        let full = (self.width, self.height);
+        let mut light = needs.light.then(|| Survey::new(full, space));
+        let mut detail = needs.detail.then(|| DetailSurvey::new(full, space));
         let mut buffer = vec![0; CHUNK];
         let mut left = self.row() * u64::from(self.height);
         while left > 0 {
             let part = &mut buffer[..usize::try_from(left.min(CHUNK as u64)).map_err(io::Error::other)?];
             pixels.read_exact(part)?;
-            match depth {
-                Depth::Eight => survey.add_8(part),
-                Depth::Sixteen => survey.add_16(part),
+            if let Some(survey) = &mut light {
+                match depth {
+                    Depth::Eight => survey.add_8(part),
+                    Depth::Sixteen => survey.add_16(part),
+                }
+            }
+            if let Some(survey) = &mut detail {
+                match depth {
+                    Depth::Eight => survey.add_8(part),
+                    Depth::Sixteen => survey.add_16(part),
+                }
             }
             left -= part.len() as u64;
         }
-        Ok(survey.map())
+        Ok((light.map(Survey::map), detail.map(DetailSurvey::map)))
     }
 
     /// Has `change` work on all pixels, in place and with `threads` threads. It gets some of them at a time and the

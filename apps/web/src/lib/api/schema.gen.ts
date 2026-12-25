@@ -5893,6 +5893,12 @@ export interface components {
         };
         /** @description What a client needs to know about the server before anyone signs in. */
         ServerInfo: {
+            /**
+             * Format: int32
+             * @description Which settings of an edit the server knows beside those that every server does, which 0 stands for: from 1 on
+             *     texture, clarity, dehazing and the vignette.
+             */
+            editing?: number;
             /** @description No account exists yet, so the first admin still has to be invited (`elea-server invite-admin`). */
             needsSetup: boolean;
             /** @description Users can sign in with passkeys: `ELEA_PUBLIC_URL` names an HTTPS or localhost address. */

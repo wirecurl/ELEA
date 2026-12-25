@@ -58,7 +58,14 @@ pub struct ServerInfo {
     pub needs_setup: bool,
     /// Users can sign in with passkeys: `ELEA_PUBLIC_URL` names an HTTPS or localhost address.
     pub passkeys: bool,
+    /// Which settings of an edit the server knows beside those that every server does, which 0 stands for: from 1 on
+    /// texture, clarity, dehazing and the vignette.
+    #[serde(default)]
+    pub editing: u32,
 }
+
+/// What this version has for [`ServerInfo::editing`].
+pub const EDITING: u32 = 1;
 
 /// The signed-in user.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
@@ -4354,7 +4361,7 @@ mod tests {
     use super::{
         AlbumLinkCreate, AlbumLinkUpdate, Capture, CaptureSource, Change, Command, CommandRequest, FavouriteChange,
         ImmichSourceCreate, ImmichSourceUpdate, LinkAccess, LinkUnlock, OidcProviderCreate, OidcProviderUpdate,
-        PublicAsset,
+        PublicAsset, ServerInfo,
     };
 
     #[test]
@@ -4478,6 +4485,13 @@ mod tests {
             assert!(!debug.contains("secret-value"), "{debug}");
         }
         assert!(format!("{create:?}").contains("Grandma"));
+    }
+
+    #[test]
+    fn a_server_that_says_nothing_of_editing_knows_what_all_do() {
+        let info: ServerInfo =
+            serde_json::from_value(json!({ "version": "1", "needsSetup": false, "passkeys": true })).expect("parsed");
+        assert_eq!(info.editing, 0);
     }
 
     #[test]

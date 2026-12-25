@@ -1094,6 +1094,45 @@ async fn light_and_colour_are_drawn_and_kept_apart_from_turning_and_cropping() {
 }
 
 #[tokio::test]
+async fn detail_and_a_vignette_are_kept_drawn_and_checked() {
+    let app = TestApp::new();
+    let anna = app.sign_up("anna", false).await;
+    let asset = photo(&app, &anna, 0).await;
+    let settings = json!({ "texture": 20.0, "clarity": -35.0, "dehaze": 100.0, "vignette": { "amount": 100.0 } });
+
+    applied(&app, &anna, &adjust(&[asset], &settings, "replace")).await;
+
+    assert_eq!(adjusted(&app, &anna, asset).await, settings, "what is as it always is stays out");
+    draw(&app, asset).await;
+    let response = get(&app, &anna, &format!("/api/assets/{asset}/thumbnail")).await;
+    let picture = image::load_from_memory(&response.body).expect("a picture").to_luma8();
+    let (corner, middle) = (picture.get_pixel(1, 1).0[0], picture.get_pixel(40, 30).0[0]);
+    assert!(corner > middle.saturating_add(40), "{corner} {middle}");
+
+    for (settings, code) in [
+        (r#"{"texture":101}"#, "invalid_edit"),
+        (r#"{"clarity":-100.5}"#, "invalid_edit"),
+        (r#"{"dehaze":1e300}"#, "invalid_edit"),
+        (r#"{"dehaze":1e999}"#, "invalid_request"),
+        (r#"{"dehaze":NaN}"#, "invalid_request"),
+        (r#"{"texture":null}"#, "invalid_request"),
+        (r#"{"vignette":{"amount":-101}}"#, "invalid_edit"),
+        (r#"{"vignette":{"amount":-10,"midpoint":-1}}"#, "invalid_edit"),
+        (r#"{"vignette":{"amount":-10,"feather":101}}"#, "invalid_edit"),
+        (r#"{"vignette":{"amount":-10,"roundness":-101}}"#, "invalid_edit"),
+        (r#"{"vignette":{"amount":-10,"style":1}}"#, "invalid_request"),
+    ] {
+        // Written by hand, as `json!` holds no number that is none.
+        let command = adjust(&[asset], &json!("settings"), "replace").to_string().replace("\"settings\"", settings);
+        let body = format!(r#"{{"id":"{}","command":{command}}}"#, Uuid::now_v7());
+        let request = request(Method::POST, "/api/commands").session(&anna);
+        let response = app.send(request.body("application/json", body)).await;
+        assert_eq!(error(&response), (StatusCode::BAD_REQUEST, code.to_owned()), "{settings}");
+    }
+    assert_eq!(adjusted(&app, &anna, asset).await, settings);
+}
+
+#[tokio::test]
 async fn a_style_keeps_the_exposure_and_a_copy_does_not() {
     let app = TestApp::new();
     let anna = app.sign_up("anna", false).await;

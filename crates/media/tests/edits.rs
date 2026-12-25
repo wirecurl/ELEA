@@ -435,3 +435,67 @@ async fn even_light_is_that_of_the_whole_photo_however_it_is_cropped_and_stored(
         assert!(near, "{drawn:?} instead of {:?}: {edit:?}", whole.at(room));
     }
 }
+
+#[tokio::test]
+async fn detail_is_that_of_the_whole_photo_and_corners_are_those_of_what_is_left_of_it() {
+    let dir = tempfile::tempdir().expect("a temporary directory");
+    let photo = room(dir.path());
+    let deep = dir.path().join("deep.tif");
+    let sixteen = dir.path().join("deep.v");
+    tool("vips", ["linear".as_ref(), photo.as_os_str(), sixteen.as_os_str(), "257".as_ref(), "0".as_ref()]);
+    tool("vips", ["cast".as_ref(), sixteen.as_os_str(), deep.as_os_str(), OsStr::new("ushort")]);
+    let (media, out) = (media(), Out::new());
+    let edit = |settings: serde_json::Value| PhotoEdit {
+        adjustments: serde_json::from_value(settings).expect("adjustments"),
+        ..PhotoEdit::none()
+    };
+    let detail = serde_json::json!({"texture": 100, "clarity": 100, "dehaze": 20});
+
+    out.draw(&media, &photo, &edit(detail.clone())).await.expect("drawn");
+    let whole = Pixels::read(&out.full);
+    let plain = Pixels::read(&photo);
+    // Two fields beside each other, light and dark.
+    let (light, dark) = ((300, 420), (340, 420));
+    let apart = |pixels: &Pixels| pixels.at(light)[1].abs_diff(pixels.at(dark)[1]);
+    assert!(apart(&whole) > apart(&plain) + 3, "{} {}", apart(&whole), apart(&plain));
+
+    let crop = CropArea { left: 0.0, top: 0.25, width: 0.5, height: 0.5 };
+    let cropped = PhotoEdit { crop, ..edit(detail.clone()) };
+    let mirrored = PhotoEdit { mirrored: true, crop: CropArea { left: 0.5, ..crop }, ..edit(detail.clone()) };
+    for (photo, edit, place) in
+        [(&deep, &edit(detail), light), (&photo, &cropped, (300, 220)), (&photo, &mirrored, (299, 220))]
+    {
+        out.draw(&media, photo, edit).await.expect("drawn");
+        let drawn = Pixels::read(&out.full).at(place);
+        let near = drawn.iter().zip(whole.at(light)).all(|(a, b)| a.abs_diff(b) <= 3);
+        assert!(near, "{drawn:?} instead of {:?}: {edit:?}", whole.at(light));
+    }
+
+    let grey = dir.path().join("grey.png");
+    tool(
+        "vips",
+        ["linear".as_ref(), photo.as_os_str(), grey.as_os_str(), "0".as_ref(), "160".as_ref(), "--uchar".as_ref()],
+    );
+    let crop = CropArea { left: 0.0, top: 0.0, width: 0.4, height: 0.6 };
+    for settings in [
+        serde_json::json!({"vignette": {"amount": -80}}),
+        serde_json::json!({"vignette": {"amount": -80}, "clarity": 30}),
+    ] {
+        for geometry in [
+            PhotoEdit { crop, ..PhotoEdit::none() },
+            PhotoEdit { crop, quarter_turns: 1, ..PhotoEdit::none() },
+            PhotoEdit { crop, quarter_turns: 2, mirrored: true, straighten: 5.0, ..PhotoEdit::none() },
+        ] {
+            let edit = PhotoEdit { adjustments: edit(settings.clone()).adjustments, ..geometry };
+            out.draw(&media, &grey, &edit).await.expect("drawn");
+            let drawn = Pixels::read(&out.full);
+            let (right, bottom) = (drawn.width - 1, drawn.height - 1);
+            let corners = [(0, 0), (right, 0), (0, bottom), (right, bottom)].map(|place| drawn.at(place)[1]);
+            assert!(
+                corners.iter().all(|corner| *corner < 90 && corner.abs_diff(corners[0]) < 3),
+                "{corners:?} {edit:?}"
+            );
+            assert_eq!(drawn.at((right / 2, bottom / 2)), [160; 3], "{edit:?}");
+        }
+    }
+}
