@@ -232,7 +232,8 @@ describe('signing in with a passkey', () => {
     await waitFor(() => expect(router.state.location.href).toBe('/albums'))
     expect(get.mock.calls[0]?.[0]?.mediation).toBe('conditional')
     expect(calls.find((call) => call.path === '/api/auth/passkey')?.body).toMatchObject({ challengeId: 'challenge 1' })
-    expect(screen.queryByLabelText(m.field_username())).toBeNull()
+    // The address changes before the page does.
+    await waitFor(() => expect(screen.queryByLabelText(m.field_username())).toBeNull())
   })
 
   it('names webauthn in the username field’s autocomplete', async () => {
