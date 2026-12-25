@@ -142,6 +142,7 @@ internal class FoundPhotos(
     override val images: ImageLoader<Bitmap> = thumbnails(context, library, work)
     override val timeline: Timeline? get() = search.results.found?.timeline
     override val marksShared: Boolean get() = scope != Scope.SHARED
+    override val find: String? get() = search.query.text.takeIf { it.isNotBlank() }
     override val rows: Map<Long, List<FoundRow>> get() = search.results.rows
 
     override fun onRetained() = Unit

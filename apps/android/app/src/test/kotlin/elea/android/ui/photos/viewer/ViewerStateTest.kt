@@ -330,4 +330,68 @@ class ViewerStateTest {
             state.compare(original)
             assertEquals(whole, state.place())
         }
+
+    @Test
+    fun `text stays on while turning, and the next photo to be opened has none`() =
+        animated { scope ->
+            scope.launch { state.open(timeline, 0) }
+            advanceUntilIdle()
+            assertTrue("words that were searched for", state.showsFound)
+            assertFalse(state.showsText)
+
+            state.toggleText()
+            state.turnTo(timeline, 1)
+            assertTrue(state.showsText)
+            assertFalse(state.showsFound)
+            state.controls = false
+            assertTrue("without the bars as well", state.showsText)
+            assertEquals(true, checkNotNull(restored()).text)
+
+            state.toggleText()
+            assertFalse(state.showsText)
+            state.controls = true
+            assertFalse("put away", state.showsFound)
+
+            state.show(timeline, 2)
+            assertTrue(state.showsFound)
+            assertNull(checkNotNull(restored()).text)
+        }
+
+    @Test
+    fun `text and names are not on the photo at once`() =
+        animated { scope ->
+            scope.launch { state.open(timeline, 0) }
+            advanceUntilIdle()
+            state.toggleNames()
+            assertFalse(state.showsFound)
+            state.toggleText()
+            assertTrue(state.showsText)
+            assertFalse(state.showsFaces)
+            state.toggleNames()
+            assertTrue(state.showsFaces)
+            assertFalse(state.showsText)
+            state.toggleText()
+            state.point(7)
+            assertTrue(state.showsFaces)
+            assertFalse(state.showsText)
+        }
+
+    @Test
+    fun `the bars make room for a selection, and text for what is done to the photo`() =
+        animated { scope ->
+            scope.launch { state.open(timeline, 0) }
+            advanceUntilIdle()
+            state.toggleText()
+            state.selects = true
+            assertFalse(state.showsBars)
+            assertTrue(state.showsText)
+            state.selects = false
+            assertTrue(state.showsBars)
+
+            state.edit()
+            assertFalse(state.showsText)
+            state.endEditing()
+            state.pullTo(Pull(Offset(0f, 20f), 0.1f))
+            assertFalse("not while it is pulled away", state.showsText)
+        }
 }

@@ -177,7 +177,8 @@ private fun HeadingNode(
     )
 }
 
-private fun Modifier.placedAt(bounds: () -> Rect) =
+/** Lays what stands for something drawn where that is. */
+internal fun Modifier.placedAt(bounds: () -> Rect) =
     layout { measurable, _ ->
         val rect = bounds()
         val placeable =

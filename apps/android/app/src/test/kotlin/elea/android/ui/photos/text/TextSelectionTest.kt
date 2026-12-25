@@ -1,6 +1,7 @@
 package elea.android.ui.photos.text
 
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -82,6 +83,15 @@ class TextSelectionTest {
     }
 
     @Test
+    fun `where it is on the screen follows the photo as it is moved and enlarged`() {
+        assertNull(selection.boundsAt(Rect(0f, 0f, 1000f, 500f)))
+        selection.selectWords(TextPlace(0, 1, 0))
+        assertNear(Rect(400f, 50f, 600f, 75f), selection.boundsAt(Rect(0f, 0f, 1000f, 500f)))
+        assertNear(Rect(1100f, 100f, 1500f, 150f), selection.boundsAt(Rect(300f, 0f, 2300f, 1000f)))
+        assertEquals(Offset(0.5f, 0.25f), Rect(300f, 0f, 2300f, 1000f).onPhoto(Offset(1300f, 500f)))
+    }
+
+    @Test
     fun `a finger is among the letters of the nearest line, however far off it is`() {
         fun assertHeld(
             expected: Offset,
@@ -97,5 +107,15 @@ class TextSelectionTest {
         assertTrue(selection.isHeld)
         selection.letGo()
         assertFalse(selection.isHeld)
+    }
+
+    private fun assertNear(
+        expected: Rect,
+        actual: Rect?,
+    ) {
+        assertEquals(expected.left, actual?.left ?: 0f, 0.1f)
+        assertEquals(expected.top, actual?.top ?: 0f, 0.1f)
+        assertEquals(expected.right, actual?.right ?: 0f, 0.1f)
+        assertEquals(expected.bottom, actual?.bottom ?: 0f, 0.1f)
     }
 }

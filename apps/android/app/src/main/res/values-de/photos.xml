@@ -67,6 +67,11 @@
     <string name="viewer_no_preview">Noch keine Vorschau. Sie wird gerade erstellt, oder die Datei lässt sich nicht anzeigen.</string>
     <string name="viewer_live_play">Live Photo abspielen</string>
     <string name="viewer_live_failed">Die Bewegung lässt sich gerade nicht abspielen.</string>
+    <string name="viewer_text">Text im Foto</string>
+    <string name="viewer_text_copy">Ganzen Text kopieren</string>
+    <string name="viewer_text_copied">Text kopiert</string>
+    <string name="viewer_text_open">%1$s öffnen</string>
+    <string name="viewer_text_no_app">Keine App kann das öffnen.</string>
     <string name="video_play">Abspielen</string>
     <string name="video_pause">Pause</string>
     <string name="video_mute">Ton ausschalten</string>

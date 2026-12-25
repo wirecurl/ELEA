@@ -61,6 +61,10 @@ import elea.android.ui.photos.TrashDialog
 import elea.android.ui.photos.actionsFor
 import elea.android.ui.photos.formatDuration
 import elea.android.ui.photos.pickedOf
+import elea.android.ui.photos.text.PhotoText
+import elea.android.ui.photos.text.TextActions
+import elea.android.ui.photos.text.placedOn
+import elea.android.ui.photos.text.wholeText
 import elea.store.Asset
 import elea.store.Change
 import elea.store.EditState
@@ -89,6 +93,8 @@ internal fun BoxScope.ViewerBars(
     playback: Playback?,
     live: LivePhoto?,
     look: OriginalLook?,
+    text: PhotoText?,
+    textActions: TextActions,
     onAction: (Action) -> Unit,
     onChange: (Change, Int) -> Unit,
     above: @Composable () -> Unit,
@@ -178,6 +184,19 @@ internal fun BoxScope.ViewerBars(
             Arrangement.spacedBy(8.dp),
             Alignment.CenterHorizontally,
         ) {
+            if (text?.exists == true) {
+                FloatingBar(Modifier.align(Alignment.End)) {
+                    val isOn = state.text == true
+                    if (isOn && text.lines.isNotEmpty()) {
+                        IconAction(R.drawable.lucide_copy, stringResource(R.string.viewer_text_copy)) {
+                            textActions.copy(text.lines.placedOn(aspect = 1f).wholeText())
+                        }
+                    }
+                    IconSwitch(R.drawable.lucide_scan_text, stringResource(R.string.viewer_text), isOn) {
+                        state.toggleText()
+                    }
+                }
+            }
             above()
             if (live == null && playback?.phase == Playback.Phase.READY) PlaybackBar(playback)
             FloatingBar {

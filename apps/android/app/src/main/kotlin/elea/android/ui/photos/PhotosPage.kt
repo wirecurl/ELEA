@@ -260,6 +260,9 @@ internal interface PhotoSource {
     /** Whether to mark those in the shared library, which says nothing where all are. */
     val marksShared: Boolean get() = true
 
+    /** The words that were searched for, to mark in the text of the photos. */
+    val find: String? get() = null
+
     /** The rows of text by which some of them were found, by their keys. */
     val rows: Map<Long, List<FoundRow>> get() = emptyMap()
 

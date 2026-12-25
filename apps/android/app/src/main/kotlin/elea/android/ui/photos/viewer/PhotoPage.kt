@@ -63,7 +63,7 @@ private const val OTHER_SHAPE = 0.05f
 
 /**
  * What fingers do to the photo shown: a tap, a double tap, pinching, moving it about, pulling it down and, if it is
- * [holdable], holding it. Nothing of that begins while it [isTurning] to another photo.
+ * [holdable], holding it. Nothing of that begins while it [isTurning] to another photo. The [text] on it comes first.
  */
 internal fun Modifier.photoGestures(
     state: ViewerState,
@@ -71,6 +71,7 @@ internal fun Modifier.photoGestures(
     zooms: Boolean,
     holdable: Holdable?,
     haptics: HapticFeedback,
+    text: () -> TextTouch? = { null },
     isTurning: () -> Boolean,
 ): Modifier =
     pointerInput(state, zooms) { detectMoves(state, scope, zooms, isTurning) }
@@ -82,14 +83,15 @@ internal fun Modifier.photoGestures(
                 },
                 onLongPress =
                     holdable?.let { photo ->
-                        {
-                            if (state.isOpen && !state.closing && !isTurning()) {
+                        { point ->
+                            val isOnText = text()?.isOnWord(point) == true
+                            if (state.isOpen && !state.closing && !isTurning() && !isOnText) {
                                 haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                                 photo.hold()
                             }
                         }
                     },
-                onTap = { state.controls = !state.controls },
+                onTap = { point -> if (text()?.tap(point) != true) state.controls = !state.controls },
                 onDoubleTap =
                     if (zooms) {
                         { point -> if (state.isOpen && !state.closing) scope.launch { state.toggleZoom(point) } }
@@ -98,6 +100,15 @@ internal fun Modifier.photoGestures(
                     },
             )
         }
+
+/** What fingers do to the text on a photo. */
+internal interface TextTouch {
+    /** Whether a finger at [point] would select. */
+    fun isOnWord(point: Offset): Boolean
+
+    /** Takes a tap at [point], and says whether that meant the text. */
+    fun tap(point: Offset): Boolean
+}
 
 /** Something that is so for as long as a finger holds the photo. */
 internal interface Holdable {

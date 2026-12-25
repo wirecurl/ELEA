@@ -39,6 +39,7 @@ internal class ViewerState(
     names: Boolean = false,
     framing: Framing? = null,
     editing: Boolean = false,
+    text: Boolean? = null,
 ) {
     /** The asset shown; null while the viewer is closed. */
     var key: Long? by mutableStateOf(key)
@@ -64,6 +65,16 @@ internal class ViewerState(
     /** The key of the one face that is shown while the others have no [names]. */
     var pointed: Long? by mutableStateOf(null)
         private set
+
+    /**
+     * Whether the text in the photos can be read and selected, until the viewer closes. Until somebody asks for it or puts
+     * it away it is null, and only the words that were searched for are marked.
+     */
+    var text: Boolean? by mutableStateOf(text)
+        private set
+
+    /** Whether some of the text is selected, which the bars would get in the way of. */
+    var selects by mutableStateOf(false)
 
     var framing by mutableStateOf(framing)
         private set
@@ -100,9 +111,14 @@ internal class ViewerState(
     /** Whether there is room for what floats over the photo. */
     private val isClear: Boolean get() = opened > 0f && !closing && pull.share == 0f && !isBusy
 
-    val showsBars: Boolean by derivedStateOf { this.controls && isClear }
+    val showsBars: Boolean by derivedStateOf { this.controls && isClear && !selects }
 
     val showsFaces: Boolean by derivedStateOf { showsBars && isOpen && (this.names || pointed != null) }
+
+    val showsText: Boolean by derivedStateOf { isOpen && isClear && this.text == true }
+
+    /** Whether the words that were searched for are marked. */
+    val showsFound: Boolean by derivedStateOf { isOpen && showsBars && this.text == null && !showsFaces }
 
     /** At rest, when a swipe goes on to the next photo. */
     val turns: Boolean by derivedStateOf { isOpen && !closing && zoom.isFit && pull == Pull() && !isBusy }
@@ -150,6 +166,7 @@ internal class ViewerState(
         stand(timeline, index)
         controls = true
         names = false
+        text = null
         zoom = Zoom()
         pull = Pull()
         opened = 0f
@@ -166,6 +183,7 @@ internal class ViewerState(
         stand(timeline, index)
         controls = true
         names = false
+        text = null
         zoom = Zoom()
         pull = Pull()
         opened = 1f
@@ -218,12 +236,26 @@ internal class ViewerState(
     fun toggleNames() {
         names = !names && pointed == null
         pointed = null
+        if (names) putTextAway()
+    }
+
+    /** Shows the text to read and select, or no longer. */
+    fun toggleText() {
+        text = text != true
+        names = false
+        pointed = null
+    }
+
+    /** Both on the photo would lie on top of each other. */
+    private fun putTextAway() {
+        if (text == true) text = false
     }
 
     /** Shows where the face with this key is. */
     fun point(face: Long) {
         controls = true
         pointed = face
+        putTextAway()
     }
 
     /** Has the user frame somebody to add or, with its key, a [face] anew. */
@@ -323,7 +355,7 @@ internal class ViewerState(
                     val (key, entry) = if (state.closing) null to null else state.key to state.entry
                     val framing = state.framing
                     val framed = listOf(framing != null, framing?.face)
-                    listOf(key, state.order, state.controls, entry, state.names) + framed + state.editing
+                    listOf(key, state.order, state.controls, entry, state.names) + framed + state.editing + state.text
                 },
                 restore = {
                     ViewerState(
@@ -334,6 +366,7 @@ internal class ViewerState(
                         names = it[4] as Boolean,
                         framing = if (it[5] as Boolean) Framing(it[6] as Long?) else null,
                         editing = it[7] as Boolean,
+                        text = it[8] as Boolean?,
                     )
                 },
             )
