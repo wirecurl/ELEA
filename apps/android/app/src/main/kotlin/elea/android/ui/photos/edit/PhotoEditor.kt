@@ -71,6 +71,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import elea.android.R
 import elea.android.ui.components.EleaIcon
 import elea.android.ui.components.IconAction
@@ -145,7 +146,10 @@ internal fun PhotoEditor(
                         EditHistory(state, LibraryHistory(library, asset.key), small) { photo.image.toPixels() }
                     }
                 DisposableEffect(history) { onDispose(history::close) }
+                LaunchedEffect(library) { unlessRefused { library.serverEditing.refresh() } }
+                val editing by library.serverEditing.level.collectAsStateWithLifecycle()
                 Editor(
+                    EditorTab.entries.filter { editing >= it.since },
                     state,
                     darkroom,
                     looks,
@@ -281,19 +285,23 @@ private fun FollowBack(
     }
 }
 
-/** What can be changed, each with its own controls. */
+/** What can be changed, each with its own controls, on servers that draw it. */
 private enum class EditorTab(
     @StringRes val label: Int,
     @DrawableRes val icon: Int,
+    /** From which level of [elea.store.ServerEditing] on. */
+    val since: Int = 0,
 ) {
     CROP(R.string.edit_crop, R.drawable.lucide_crop),
     LOOKS(R.string.looks, R.drawable.lucide_swatch_book),
     LIGHT(R.string.edit_light, R.drawable.lucide_sun),
     COLOUR(R.string.edit_colour, R.drawable.lucide_palette),
+    DETAIL(R.string.edit_detail, R.drawable.lucide_sparkles, since = 1),
 }
 
 @Composable
 private fun Editor(
+    tabs: List<EditorTab>,
     state: EditorState,
     darkroom: Darkroom,
     looks: Looks,
@@ -307,7 +315,9 @@ private fun Editor(
     onSave: () -> Unit,
 ) {
     var asks by rememberSaveable { mutableStateOf(false) }
-    var tab by rememberSaveable { mutableStateOf(EditorTab.CROP) }
+    var chosen by rememberSaveable { mutableStateOf(EditorTab.CROP) }
+    val tab = if (chosen in tabs) chosen else EditorTab.CROP
+    LaunchedEffect(tab, darkroom) { if (tab == EditorTab.DETAIL) darkroom.expectDetail() }
     // Saved again, an edit the server could not draw is tried once more.
     val canSave = !isSaving && (state.isChanged || saved == EditState.FAILED)
     val leave = { if (state.isChanged) asks = true else onClose() }
@@ -377,9 +387,13 @@ private fun Editor(
                                 EditorTab.COLOUR -> {
                                     Amounts(state, COLOUR, COLOUR_SECTIONS, labels, room)
                                 }
+
+                                EditorTab.DETAIL -> {
+                                    Amounts(state, DETAIL, emptyList(), labels, room)
+                                }
                             }
                         }
-                        Tabs(tab, onSelect = { tab = it }, PaddingValues(start = 12.dp, end = 12.dp, bottom = 4.dp))
+                        Tabs(tabs, tab, { chosen = it }, PaddingValues(start = 12.dp, end = 12.dp, bottom = 4.dp))
                     }
                 }
             }
@@ -419,8 +433,12 @@ private fun Editor(
                         EditorTab.COLOUR -> {
                             ChosenAmount(state, COLOUR, COLOUR_SECTIONS, labels, whole)
                         }
+
+                        EditorTab.DETAIL -> {
+                            ChosenAmount(state, DETAIL, emptyList(), labels, whole)
+                        }
                     }
-                    Tabs(tab, onSelect = { tab = it }, PaddingValues(12.dp, 4.dp, 12.dp, 12.dp))
+                    Tabs(tabs, tab, { chosen = it }, PaddingValues(12.dp, 4.dp, 12.dp, 12.dp))
                 }
             }
         }
@@ -470,6 +488,7 @@ private fun PresetsSaved(
 /** A place of its own for the bar with some [space] around it, so that it covers nothing. */
 @Composable
 private fun ColumnScope.Tabs(
+    tabs: List<EditorTab>,
     selected: EditorTab,
     onSelect: (EditorTab) -> Unit,
     space: PaddingValues,
@@ -477,9 +496,9 @@ private fun ColumnScope.Tabs(
     // The page below the editor must not show through the glass.
     Spacer(Modifier.matchParentSize().glassSource(depth = 2f).background(MaterialTheme.colorScheme.background))
     TabBar(
-        EditorTab.entries.map { TabItem(stringResource(it.label), it.icon) },
-        selected.ordinal,
-        onSelect = { onSelect(EditorTab.entries[it]) },
+        tabs.map { TabItem(stringResource(it.label), it.icon) },
+        tabs.indexOf(selected),
+        onSelect = { onSelect(tabs[it]) },
         Modifier.padding(space),
     )
 }

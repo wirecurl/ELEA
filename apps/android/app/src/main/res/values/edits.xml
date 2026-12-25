@@ -25,6 +25,7 @@
     <string name="edit_upright">Upright</string>
     <string name="edit_light">Light</string>
     <string name="edit_colour">Colour</string>
+    <string name="edit_detail">Detail</string>
     <string name="edit_exposure">Exposure</string>
     <string name="edit_contrast">Contrast</string>
     <string name="edit_highlights">Highlights</string>
@@ -40,6 +41,7 @@
     <string name="edit_clarity">Clarity</string>
     <string name="edit_dehaze">Dehaze</string>
     <string name="edit_vignette">Vignette</string>
+    <string name="edit_vignette_shape">Shape of the vignette</string>
     <string name="edit_vignette_midpoint">Midpoint</string>
     <string name="edit_vignette_feather">Feather</string>
     <string name="edit_vignette_roundness">Roundness</string>

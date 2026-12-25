@@ -1,6 +1,7 @@
 package elea.android.ui.photos.edit
 
 import androidx.annotation.StringRes
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -10,6 +11,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -58,6 +60,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import elea.android.R
+import elea.android.ui.components.IconSwitch
 import elea.android.ui.photos.Labels
 import elea.android.ui.theme.EleaTheme
 import elea.engine.Adjustable
@@ -84,6 +87,7 @@ internal val LIGHT =
 internal val LIGHT_SECTIONS = listOf(Section.CURVES)
 internal val COLOUR = listOf(Setting.TEMPERATURE, Setting.TINT, Setting.VIBRANCE, Setting.SATURATION)
 internal val COLOUR_SECTIONS = listOf(Section.RANGES, Section.GRADING)
+internal val DETAIL = listOf(Setting.TEXTURE, Setting.CLARITY, Setting.DEHAZE, Setting.VIGNETTE)
 
 /** One slider for the one of the [settings] that is chosen below it, or the controls of one of the [sections]. */
 @Composable
@@ -100,6 +104,7 @@ internal fun ChosenAmount(
         Box(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
             when (val shown = chosen) {
                 is Section -> SectionControls(state, shown, labels, scrolls = false)
+                Setting.VIGNETTE -> VignetteAmounts(state, labels, Modifier.padding(horizontal = 24.dp))
                 is Setting -> Amount(state, shown, labels, Modifier.padding(horizontal = 24.dp))
             }
         }
@@ -149,7 +154,13 @@ internal fun Amounts(
     Column(modifier) {
         val isInLine = fitsInLine()
         Column(Modifier.padding(horizontal = 16.dp)) {
-            settings.forEach { Amount(state, it, labels, isInLine = isInLine) }
+            settings.forEach {
+                if (it == Setting.VIGNETTE) {
+                    VignetteAmounts(state, labels, isInLine = isInLine)
+                } else {
+                    Amount(state, it, labels, isInLine = isInLine)
+                }
+            }
         }
         sections.forEach { section ->
             Text(
@@ -162,6 +173,28 @@ internal fun Amounts(
     }
 }
 
+/** How strong the vignette is, and behind a small icon what shape it has. */
+@Composable
+private fun VignetteAmounts(
+    state: EditorState,
+    labels: Labels,
+    modifier: Modifier = Modifier,
+    isInLine: Boolean = false,
+) = Column(modifier) {
+    var showsShape by rememberSaveable { mutableStateOf(false) }
+    Amount(state, Setting.VIGNETTE, labels, isInLine = isInLine) {
+        val name = stringResource(R.string.edit_vignette_shape)
+        IconSwitch(R.drawable.lucide_sliders_horizontal, name, showsShape) { showsShape = it }
+    }
+    AnimatedVisibility(showsShape) {
+        Column {
+            // Without a vignette there is no shape to see.
+            val enabled = state.colour[Setting.VIGNETTE] != 0.0
+            SHAPE_OF_VIGNETTE.forEach { Amount(state, it, labels, isInLine = fitsInLine(), enabled = enabled) }
+        }
+    }
+}
+
 @Composable
 internal fun Amount(
     state: EditorState,
@@ -170,6 +203,8 @@ internal fun Amount(
     modifier: Modifier = Modifier,
     isInLine: Boolean = false,
     track: List<Color>? = (setting as? Setting)?.track(),
+    enabled: Boolean = true,
+    beside: @Composable RowScope.() -> Unit = {},
 ) {
     val value = state.colour[setting]
     AmountSlider(
@@ -179,7 +214,9 @@ internal fun Amount(
         change = { state.colour.with(setting, it) },
         modifier,
         isInLine,
-        track = track,
+        enabled,
+        track,
+        beside,
     )
 }
 
@@ -221,7 +258,7 @@ private class Finger {
 /**
  * The [name] of an [amount] and its value, which is a button that sets it back, over its slider or with that [isInLine].
  * Two taps on the slider set it back too. [change] is what light and colour are with another one, and the colours of the
- * [track] show what the places on it stand for.
+ * [track] show what the places on it stand for. What belongs to it stands [beside] the name.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -234,6 +271,7 @@ internal fun AmountSlider(
     isInLine: Boolean = false,
     enabled: Boolean = true,
     track: List<Color>? = null,
+    beside: @Composable RowScope.() -> Unit = {},
 ) {
     val back = stringResource(R.string.edit_neutral, name)
     val (value, neutral) = amount.value to amount.neutral
@@ -241,7 +279,10 @@ internal fun AmountSlider(
     val finger = remember(state) { Finger() }
     val reset = { state.change(change(neutral)) }
     val title: @Composable (Modifier) -> Unit = {
-        Text(name, it.semantics { hideFromAccessibility() }, style = MaterialTheme.typography.labelLarge)
+        Row(it, verticalAlignment = Alignment.CenterVertically) {
+            Text(name, Modifier.semantics { hideFromAccessibility() }, style = MaterialTheme.typography.labelLarge)
+            beside()
+        }
     }
     val number: @Composable (Modifier) -> Unit = {
         TextButton(reset, it.semantics { contentDescription = back }, enabled = enabled && value != neutral) {
