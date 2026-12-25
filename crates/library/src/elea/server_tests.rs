@@ -760,6 +760,42 @@ fn the_proxy_gives_nothing_without_its_token() {
 }
 
 #[test]
+fn what_the_server_draws_of_an_edit_is_known_without_it_too() {
+    let runtime = tokio::runtime::Runtime::new().expect("runtime");
+    let info = |more| {
+        let mut info = json!({ "version": "0.1.0", "needsSetup": false, "passkeys": true });
+        info.as_object_mut().expect("an object").extend(more);
+        ResponseTemplate::new(200).set_body_json(info)
+    };
+    let answer = Arc::new(Mutex::new(info(serde_json::Map::from_iter([("editing".to_owned(), json!(1))]))));
+    let server = runtime.block_on(async {
+        let (server, answer) = (one_user().await, Arc::clone(&answer));
+        let answer = move |_: &wiremock::Request| answer.lock().expect("lock").clone();
+        Mock::given(path("/api/server")).respond_with(answer).with_priority(1).mount(&server).await;
+        server
+    });
+    let (directory, secrets) = (tempfile::tempdir().expect("temp dir"), MemorySecrets::default());
+    let editing = |library: &Library| library.account().expect("an account").editing;
+    let (library, events) = open(&paths(&directory), &secrets);
+    library.sign_in_elea(&server.uri(), "anna", PASSWORD, DEVICE).expect("sign in");
+    wait_for(&events, |event| *event == Event::RefreshFinished);
+    assert_eq!(editing(&library), 1);
+
+    *answer.lock().expect("lock") = ResponseTemplate::new(500);
+    library.refresh();
+    wait_for(&events, |event| matches!(event, Event::RefreshFailed(..)));
+    assert_eq!(editing(&library), 1);
+    drop(library);
+    let (library, events) = open(&paths(&directory), &secrets);
+    assert_eq!(editing(&library), 1, "from the last time");
+
+    // As a server answers that does not know texture, clarity, dehazing and the vignette yet.
+    *answer.lock().expect("lock") = info(serde_json::Map::new());
+    library.refresh();
+    wait_until(&events, || editing(&library) == 0);
+}
+
+#[test]
 fn the_tiles_of_the_map_come_through_the_server_and_stay_for_offline() {
     let runtime = tokio::runtime::Runtime::new().expect("runtime");
     // What the server has for every tile, and what it was asked for.
@@ -878,6 +914,7 @@ pub(super) async fn one_user() -> MockServer {
     let answers = [
         ("auth/device", json!({ "deviceId": id, "token": "token" })),
         ("me", json!({ "id": id, "username": "anna", "name": "Anna", "isAdmin": true, "personalLibraryId": id })),
+        ("server", json!({ "version": "0.1.0", "needsSetup": false, "passkeys": true, "editing": 1 })),
         ("me/notices", json!({ "notices": [], "unseen": 0, "alerts": [], "hasMore": false })),
         ("me/notice-settings", json!({ "trashed": true })),
         ("me/contribution-rules", json!({ "rules": [] })),

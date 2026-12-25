@@ -9,7 +9,8 @@ use elea_protocol::{
     CommandResult, ContributionRule, ContributionRules, DeviceCodeExchange, DeviceCreate, DeviceCreated,
     DevicePlatform, DeviceUse, ErrorBody, LeaveKeep, Library, LibraryMember, Me, NoticePage, NoticeSettings,
     NoticesSeen, PeopleList, PeopleSuggestions, Place, PlaceSummary, PresetCreate, SearchQuery, SearchResults,
-    SharedLibraryInvitation, SharedLibraryInvitationCreate, SharedLibraryLeave, SharedLibraryName, TimelineScope,
+    ServerInfo, SharedLibraryInvitation, SharedLibraryInvitationCreate, SharedLibraryLeave, SharedLibraryName,
+    TimelineScope,
 };
 use reqwest::header::{AUTHORIZATION, CONTENT_TYPE, IF_MATCH, RANGE};
 use reqwest::{Method, RequestBuilder, Response, StatusCode, Url, redirect};
@@ -236,6 +237,10 @@ impl Client {
 
     pub async fn me(&self) -> Result<Me> {
         json(self.send(self.request(Method::GET, "me")).await?).await
+    }
+
+    pub async fn server(&self) -> Result<ServerInfo> {
+        json(self.send(self.request(Method::GET, "server")).await?).await
     }
 
     /// Signs the device out for good: its token stops working.

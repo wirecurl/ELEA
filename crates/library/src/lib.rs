@@ -1154,8 +1154,8 @@ fn refresh(inner: &Arc<Inner>) -> Option<u64> {
             }
             Backend::Elea(client) => {
                 let synced = async {
-                    let me = client.me().await?;
-                    update_account(&inner, stay, |file| file.update_elea(me))?;
+                    let (me, server) = tokio::try_join!(client.me(), client.server())?;
+                    update_account(&inner, stay, |file| file.update_elea(me, &server))?;
                     // Read before the sync and kept after it, so the store already shows what they name in the trash.
                     let epoch = lock(&inner.notices).epoch;
                     let asked = inner.ask_presets();

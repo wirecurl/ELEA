@@ -3,7 +3,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use elea_immich::{ServerFeatures, User};
-use elea_protocol::Me;
+use elea_protocol::{Me, ServerInfo};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -36,6 +36,9 @@ pub(crate) struct AccountFile {
     /// Until the server says it does, trashing counts as deleting for good.
     #[serde(default)]
     pub keeps_trash: bool,
+    /// What an Elea server draws of an edit, as `ServerInfo::editing` counts it.
+    #[serde(default)]
+    pub editing: u32,
     /// The install's device on an Elea server, revoked when signing out.
     #[serde(default)]
     pub device_id: Option<Uuid>,
@@ -56,6 +59,7 @@ impl AccountFile {
             avatar_color: user.avatar_color,
             picture: user.picture,
             keeps_trash: features.trash,
+            editing: 0,
             device_id: None,
             expired: false,
         }
@@ -72,6 +76,7 @@ impl AccountFile {
             avatar_color: String::new(),
             picture: None,
             keeps_trash: true,
+            editing: 0,
             device_id: Some(device_id),
             expired: false,
         }
@@ -89,10 +94,11 @@ impl AccountFile {
     }
 
     /// Takes on what changed on an Elea server; false if nothing did.
-    pub fn update_elea(&mut self, me: Me) -> bool {
+    pub fn update_elea(&mut self, me: Me, server: &ServerInfo) -> bool {
         let before = self.clone();
         self.user_name = me.name;
         self.login = me.username;
+        self.editing = server.editing;
         *self != before
     }
 
@@ -111,6 +117,7 @@ impl AccountFile {
             avatar_color: self.avatar_color.clone(),
             picture: self.picture.clone(),
             keeps_trash: self.keeps_trash,
+            editing: self.editing,
             expired: self.expired,
         }
     }
@@ -203,6 +210,7 @@ mod tests {
         .expect("account file");
         assert!(!file.keeps_trash);
         assert!(!file.account().keeps_trash);
+        assert_eq!(file.account().editing, 0, "nor is it known what the server draws");
         assert_eq!(file.kind, ServerKind::Immich, "files from before Elea servers are Immich accounts");
         assert_eq!(file.login, "ada@example.com");
         assert!(!file.expired);
@@ -223,8 +231,13 @@ mod tests {
         let read: AccountFile = serde_json::from_slice(&serde_json::to_vec(&file).expect("json")).expect("parsed");
         assert_eq!(read, file);
         assert_eq!(read.secret_name(), format!("{}@https://photos.example/", me.id));
-        assert!(!file.update_elea(me.clone()), "nothing changed");
-        assert!(file.update_elea(Me { name: "Ada L.".to_owned(), ..me }));
+        let mut server =
+            ServerInfo { version: "1".to_owned(), needs_setup: false, passkeys: true, editing: file.editing };
+        assert!(!file.update_elea(me.clone(), &server), "nothing changed");
+        assert!(file.update_elea(Me { name: "Ada L.".to_owned(), ..me.clone() }, &server));
         assert_eq!(file.account().user_name, "Ada L.");
+        server.editing = 1;
+        assert!(file.update_elea(Me { name: "Ada L.".to_owned(), ..me }, &server));
+        assert_eq!(file.account().editing, 1);
     }
 }

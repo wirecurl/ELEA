@@ -502,6 +502,11 @@ bool PhotoLibrary::keepsTrash() const
     return m_account.keeps_trash;
 }
 
+bool PhotoLibrary::drawsDetail() const
+{
+    return m_account.editing >= 1;
+}
+
 QString PhotoLibrary::avatarColor() const
 {
     return toQString(m_account.avatar_color);
@@ -1369,7 +1374,8 @@ void PhotoLibrary::setAccount(const elea::bridge::Account &account)
         && account.kind == m_account.kind && account.expired == m_account.expired
         && account.user_name == m_account.user_name && account.login == m_account.login
         && account.read_only == m_account.read_only && account.avatar_color == m_account.avatar_color
-        && account.picture == m_account.picture && account.keeps_trash == m_account.keeps_trash;
+        && account.picture == m_account.picture && account.keeps_trash == m_account.keeps_trash
+        && account.editing == m_account.editing;
     m_account = account;
     if (!same)
         emit accountChanged();

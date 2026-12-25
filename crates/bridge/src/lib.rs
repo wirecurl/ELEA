@@ -69,6 +69,8 @@ mod ffi {
         picture: String,
         /// Without a trash the server deletes trashed assets for good.
         keeps_trash: bool,
+        /// What an Elea server draws of an edit: from 1 on texture, clarity, dehazing and the vignette.
+        editing: u32,
         /// The server signed the install out; the library stays until the user signs in again.
         expired: bool,
     }
@@ -3499,6 +3501,7 @@ fn account(account: Option<elea_library::Account>) -> ffi::Account {
             avatar_color: account.avatar_color,
             picture: account.picture.unwrap_or_default(),
             keeps_trash: account.keeps_trash,
+            editing: account.editing,
             expired: account.expired,
         },
         None => ffi::Account {
@@ -3511,6 +3514,7 @@ fn account(account: Option<elea_library::Account>) -> ffi::Account {
             avatar_color: String::new(),
             picture: String::new(),
             keeps_trash: false,
+            editing: 0,
             expired: false,
         },
     }

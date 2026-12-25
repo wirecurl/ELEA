@@ -49,6 +49,8 @@ class PhotoLibrary : public QObject
     Q_PROPERTY(bool readOnly READ readOnly NOTIFY accountChanged)
     // Without a trash the server deletes what is moved there for good, so that asks first.
     Q_PROPERTY(bool keepsTrash READ keepsTrash NOTIFY accountChanged)
+    // Whether the server draws texture, clarity, haze and vignettes; an older one refuses them.
+    Q_PROPERTY(bool drawsDetail READ drawsDetail NOTIFY accountChanged)
     // Immich's name for the colour of the user's initials, such as "purple"; may be empty.
     Q_PROPERTY(QString avatarColor READ avatarColor NOTIFY accountChanged)
     // Changes with the profile picture, shown as "image://asset/picture/<picture>"; empty without one.
@@ -217,6 +219,7 @@ public:
     QString login() const;
     bool readOnly() const;
     bool keepsTrash() const;
+    bool drawsDetail() const;
     QString avatarColor() const;
     QString picture() const;
     bool signingIn() const;
