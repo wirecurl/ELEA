@@ -54,6 +54,8 @@ QString nameOf(LightSetting setting)
         return EditHistory::tr("Dehaze");
     case LightSetting::Vignette:
         return EditHistory::tr("Vignette");
+    case LightSetting::Grain:
+        return EditHistory::tr("Grain");
     // The parts of ranges and tones are told as a whole.
     default:
         return EditHistory::tr("Exposure");

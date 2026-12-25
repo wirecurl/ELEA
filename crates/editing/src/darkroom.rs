@@ -65,14 +65,14 @@ impl Darkroom {
         Maps { light: needs.light.then(|| self.map()), detail: needs.detail.then(|| self.detail()) }
     }
 
-    /// The photo with light and colour but no vignette, no larger than is quick without a graphics card.
+    /// The photo with light and colour but no vignette and no grain, no larger than is quick without a graphics card.
     #[must_use]
     pub fn drawn(&self, development: &Development) -> Image {
         self.developed(self.small.get_or_init(|| self.shrunk(PLAIN_SIDE)).clone(), development)
     }
 
     /// How much of the photo is how bright in red, green and blue, from dark to bright as parts of the fullest bar. A
-    /// vignette lies around the whole of it.
+    /// vignette lies around the whole of it, and grain is left out.
     #[must_use]
     pub fn histogram(&self, development: &Development) -> [Vec<f32>; 3] {
         let (long, short) =
@@ -124,7 +124,7 @@ impl Darkroom {
         side: u32,
     ) -> Result<Image, SizeMismatch> {
         let mut shown = draw::cropped(self.developed(picture, development), edit)?;
-        draw::vignette(&mut shown, &development.adjustments.vignette);
+        draw::finish(&mut shown, &development.adjustments);
         let shown = raster(shown)?;
         let edge = shown.width().min(shown.height());
         let (left, top) = ((shown.width() - edge) / 2, (shown.height() - edge) / 2);

@@ -42,6 +42,12 @@ pub enum Setting {
     VignetteFeather,
     /// From a rectangle over the shape of the photo to a circle.
     VignetteRoundness,
+    /// How strong it is.
+    Grain,
+    /// How large it is as a part of the photo.
+    GrainSize,
+    /// From even to clumped.
+    GrainRoughness,
     Range(usize, ColorPart),
     Tone(usize, ColorPart),
     Balance,
@@ -82,6 +88,9 @@ impl Setting {
             Self::EvenLight
             | Self::VignetteMidpoint
             | Self::VignetteFeather
+            | Self::Grain
+            | Self::GrainSize
+            | Self::GrainRoughness
             | Self::Tone(_, ColorPart::Saturation)
             | Self::Blending => (0.0, MAX_AMOUNT),
             _ => (-MAX_AMOUNT, MAX_AMOUNT),
@@ -121,6 +130,9 @@ impl Setting {
             Self::VignetteMidpoint => &mut adjustments.vignette.midpoint,
             Self::VignetteFeather => &mut adjustments.vignette.feather,
             Self::VignetteRoundness => &mut adjustments.vignette.roundness,
+            Self::Grain => &mut adjustments.grain.amount,
+            Self::GrainSize => &mut adjustments.grain.size,
+            Self::GrainRoughness => &mut adjustments.grain.roughness,
             Self::Range(index, part) => {
                 let ColorRange { hue, saturation, luminance } = adjustments.ranges.all_mut().into_iter().nth(index)?;
                 part.of(hue, saturation, luminance)
@@ -602,6 +614,9 @@ mod tests {
             (Setting::VignetteMidpoint, -4.0, 0.0),
             (Setting::VignetteFeather, 400.0, 100.0),
             (Setting::VignetteRoundness, -400.0, -100.0),
+            (Setting::Grain, -4.0, 0.0),
+            (Setting::GrainSize, 400.0, 100.0),
+            (Setting::GrainRoughness, -4.0, 0.0),
             (Setting::Exposure, 0.333_3, 0.33),
         ];
         for (setting, value, kept) in ends {

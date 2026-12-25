@@ -3,7 +3,8 @@
 use std::sync::Arc;
 
 use elea_color::{
-    Corners, Cube, DetailMap, DetailSurvey, Develop, LightMap, LocalLight, Lut, Maps, Needs, Space, Survey, shared,
+    Corners, Cube, DetailMap, DetailSurvey, Develop, Grains, LightMap, LocalLight, Lut, Maps, Needs, Space, Survey,
+    shared,
 };
 use elea_protocol::{Adjustments, PhotoEdit, Vignette};
 use image::{Rgba, RgbaImage, imageops};
@@ -110,8 +111,15 @@ pub fn develop(picture: &mut Image, adjustments: &Adjustments, space: Space, lut
     develop_rows(&mut picture.pixels, 0, full, adjustments, space, lut, maps);
 }
 
-/// Draws the vignette of a photo that is cropped already.
-pub fn vignette(picture: &mut Image, vignette: &Vignette) {
+/// Draws what comes last in a photo that is cropped already: its vignette, and grain over that.
+pub fn finish(picture: &mut Image, adjustments: &Adjustments) {
+    vignette(picture, &adjustments.vignette);
+    if let Some(grains) = Grains::new(&adjustments.grain, (picture.width, picture.height)) {
+        grains.apply_8(&mut picture.pixels, 4, 0);
+    }
+}
+
+pub(crate) fn vignette(picture: &mut Image, vignette: &Vignette) {
     if let Some(corners) = Corners::new(vignette, (picture.width, picture.height)) {
         corners.apply_8(&mut picture.pixels, 4, 0);
     }
@@ -194,7 +202,7 @@ fn weights(part: f64) -> [f64; 4] {
 
 #[cfg(test)]
 mod tests {
-    use elea_protocol::CropArea;
+    use elea_protocol::{CropArea, Grain};
     use serde::Deserialize;
 
     use super::*;
@@ -373,6 +381,23 @@ mod tests {
         assert!([(0, 0), (59, 0), (0, 39), (59, 39)].iter().all(|(x, y)| at(*x, *y)[0] < 120 && at(*x, *y)[3] == 200));
         let mut plain = grey.clone();
         vignette(&mut plain, &Vignette { amount: 0.0, midpoint: 10.0, ..Vignette::default() });
+        assert_eq!(plain, grey);
+    }
+
+    #[test]
+    fn grain_lies_over_the_vignette() {
+        let grey = Image { width: 90, height: 60, pixels: vec![200; 90 * 60 * 4] };
+        let vignette = Vignette { amount: -100.0, ..Vignette::default() };
+        let grain = Grain { amount: 100.0, ..Grain::default() };
+        let mut dark = grey.clone();
+        finish(&mut dark, &Adjustments { vignette, ..Adjustments::default() });
+        let mut both = grey.clone();
+        finish(&mut both, &Adjustments { vignette, grain, ..Adjustments::default() });
+        assert!(both != dark && both.pixels.iter().skip(3).step_by(4).all(|alpha| *alpha == 200));
+        Grains::new(&grain, (90, 60)).expect("an amount").apply_8(&mut dark.pixels, 4, 0);
+        assert_eq!(both, dark);
+        let mut plain = grey.clone();
+        finish(&mut plain, &Adjustments { grain: Grain { size: 90.0, ..Grain::default() }, ..Adjustments::default() });
         assert_eq!(plain, grey);
     }
 }

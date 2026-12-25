@@ -1563,6 +1563,10 @@
         <translation>Vignette</translation>
     </message>
     <message>
+        <source>Grain</source>
+        <translation>Körnung</translation>
+    </message>
+    <message>
         <source>Exposure</source>
         <translation>Belichtung</translation>
     </message>

@@ -19,7 +19,7 @@ const RATIOS: [(u8, u8); 4] = [(1, 1), (4, 3), (3, 2), (16, 9)];
 const NEAR_RATIO: f64 = 0.005;
 /// So many phrases say what a change was about; more would only be long.
 const PHRASES: usize = 2;
-const AMOUNTS: [Setting; 15] = [
+const AMOUNTS: [Setting; 16] = [
     Setting::Exposure,
     Setting::Contrast,
     Setting::Highlights,
@@ -35,6 +35,7 @@ const AMOUNTS: [Setting; 15] = [
     Setting::Clarity,
     Setting::Dehaze,
     Setting::Vignette,
+    Setting::Grain,
 ];
 
 /// A state a photo was in.
@@ -307,6 +308,7 @@ fn colour_phrases(before: &Colour, after: &Colour) -> Vec<Phrase> {
     let differs = |setting: &Setting| match setting {
         // Its shape is told with it.
         Setting::Vignette => old.vignette != new.vignette,
+        Setting::Grain => old.grain != new.grain,
         _ => (setting.of(&old) - setting.of(&new)).abs() > 0.0,
     };
     let amounts = AMOUNTS.into_iter().filter(differs);
@@ -462,6 +464,9 @@ mod tests {
         for (before, after) in [(&original, &dark), (&dark, &wide)] {
             assert_eq!(words(before, after), [Phrase::Amount(Setting::Vignette, -30.0)]);
         }
+        let rough = adjusted(&json!({ "grain": { "amount": 30, "roughness": 80 } }));
+        assert_eq!(words(&original, &rough), [Phrase::Amount(Setting::Grain, 30.0)]);
+        assert_eq!(words(&rough, &adjusted(&json!({ "grain": { "amount": 30 } }))), words(&original, &rough));
         let bent = adjusted(&json!({ "curves": { "red": [{ "x": 0, "y": 9 }, { "x": 255, "y": 255 }] } }));
         assert_eq!(words(&original, &bent), [Phrase::Curve]);
         assert_eq!(words(&adjusted(&json!({ "exposure": 1 })), &original), [Phrase::Reset]);
