@@ -117,7 +117,9 @@ float detailed(inout vec3 light, float own, ivec2 at) {
   vec2 close = cellAt(fine, at).rg * 255.0;
   float area = cell.x * own + cell.y;
   float off = own - area;
-  float stronger = detail.y * float(${CLARITY}) * off / sqrt(1.0 + pow(off / float(${CLEAR}), 2.0));
+  // Not pow(), which is undefined for a pixel darker than its area.
+  float far = off / float(${CLEAR});
+  float stronger = detail.y * float(${CLARITY}) * off / sqrt(1.0 + far * far);
   float finer = detail.x * (detail.x > 0.0 ? float(${TEXTURE}) : float(${SMOOTHED})) * float(${COARSE})
     * (close.x - 128.0) / 127.0;
   float spared = 1.0 - float(${SPARED}) * close.y / 255.0;
