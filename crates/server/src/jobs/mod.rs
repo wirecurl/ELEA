@@ -16,7 +16,7 @@ use tokio::task::{JoinError, JoinSet};
 use uuid::Uuid;
 
 use crate::db;
-use crate::db::jobs::Claimed;
+use crate::db::jobs::{Claimed, Eligible};
 use crate::error::Error;
 use crate::state::AppState;
 use crate::{scrub, snapshots};
@@ -65,12 +65,14 @@ const STORE_RETRY: Duration = Duration::from_secs(1);
 const SPACE_RECHECK: Duration = Duration::from_secs(60);
 /// How long a job waits that found too little space for itself.
 const POSTPONED: i64 = 10 * 60;
+/// The kind that may take long, so it never takes every place.
+const TRANSCODE: &str = "transcode";
 /// Jobs that write derived files or what is made from them, which can wait for space.
 const DERIVED_KINDS: [&str; 11] = [
     "derive",
     "preview_resource",
     "draw_edit",
-    "transcode",
+    TRANSCODE,
     "download_models",
     "embed",
     "download_face_models",
@@ -99,8 +101,10 @@ pub enum Job {
     Import(Import),
     /// Remove a resumable upload once it expired, or look again when it was used meanwhile.
     ExpireUpload(ExpireUpload),
-    /// Transcode the video an asset plays to H.264 and AAC, unless that transcode exists.
+    /// Make the light version of the video an asset plays, unless that is light itself.
     Transcode(Transcode),
+    /// Queue the light versions that are missing.
+    FindHeavyVideos,
     /// Forget old applied commands, tombstones and notices.
     Prune,
     /// Forget imports that expired and remove the files they left.
@@ -213,7 +217,8 @@ impl Job {
             Self::ImmichImport(_) => "immich_import",
             Self::Import(_) => "import",
             Self::ExpireUpload(_) => "expire_upload",
-            Self::Transcode(_) => "transcode",
+            Self::Transcode(_) => TRANSCODE,
+            Self::FindHeavyVideos => "find_heavy_videos",
             Self::Prune => "prune",
             Self::TidyImports => "tidy_imports",
             Self::PurgeTrash => "purge_trash",
@@ -245,7 +250,8 @@ impl Job {
             Self::Import(payload) => serde_json::to_string(payload),
             Self::ExpireUpload(payload) => serde_json::to_string(payload),
             Self::Transcode(payload) => serde_json::to_string(payload),
-            Self::Prune
+            Self::FindHeavyVideos
+            | Self::Prune
             | Self::TidyImports
             | Self::PurgeTrash
             | Self::RemoveFiles
@@ -276,7 +282,8 @@ impl Job {
             "immich_import" => Ok(Self::ImmichImport(serde_json::from_str(payload)?)),
             "import" => Ok(Self::Import(serde_json::from_str(payload)?)),
             "expire_upload" => Ok(Self::ExpireUpload(serde_json::from_str(payload)?)),
-            "transcode" => Ok(Self::Transcode(serde_json::from_str(payload)?)),
+            TRANSCODE => Ok(Self::Transcode(serde_json::from_str(payload)?)),
+            "find_heavy_videos" => unit(Self::FindHeavyVideos),
             "prune" => unit(Self::Prune),
             "tidy_imports" => unit(Self::TidyImports),
             "purge_trash" => unit(Self::PurgeTrash),
@@ -309,8 +316,12 @@ pub enum Priority {
     Edit,
     /// For what a user just added or is looking at.
     Upload,
+    /// For the light versions of videos that just arrived.
+    Arrived,
     /// For work nobody waits for, such as the copies a member keeps when leaving the shared library, or an import.
     Backlog,
+    /// For the light versions of the videos that came with such work or were there before.
+    Idle,
 }
 
 impl Priority {
@@ -318,7 +329,9 @@ impl Priority {
         match self {
             Self::Edit => -10,
             Self::Upload => 0,
+            Self::Arrived => 5,
             Self::Backlog => 10,
+            Self::Idle => 20,
         }
     }
 }
@@ -334,6 +347,17 @@ pub fn enqueue(conn: &Connection, job: &Job, priority: Priority) -> Result<(), E
 pub fn enqueue_at(conn: &Connection, job: &Job, priority: Priority, run_after: i64) -> Result<(), Error> {
     let payload = job.payload().map_err(Error::internal)?;
     db::jobs::enqueue(conn, job.kind(), &payload, priority.value(), run_after, db::now())?;
+    Ok(())
+}
+
+/// Queues what is made of an asset that shows another file than before: its pictures and, after them, the light
+/// version of its video.
+pub fn enqueue_derived(conn: &Connection, asset: Uuid, priority: Priority) -> Result<(), Error> {
+    enqueue(conn, &Job::Derive(Derive { asset }), priority)?;
+    if db::assets::plays(conn, asset)? {
+        let behind = if priority < Priority::Backlog { Priority::Arrived } else { Priority::Idle };
+        enqueue(conn, &Job::Transcode(Transcode { asset }), behind)?;
+    }
     Ok(())
 }
 
@@ -366,6 +390,10 @@ pub fn waits_behind(status: db::jobs::Status, priority: Priority) -> bool {
 /// start and every hour.
 pub async fn run(state: AppState, shutdown: impl Future<Output = ()>) {
     prepare(&state).await;
+    // Once is enough: what arrives from now on queues its light version itself.
+    if let Err(error) = state.store().write(|tx| enqueue(tx, &Job::FindHeavyVideos, Priority::Idle)).await {
+        tracing::error!(%error, "cannot look for videos without a light version");
+    }
     let limits = state.media().limits();
     let runner = Runner { concurrency: limits.jobs, place_for_edit: limits.room_for_another, grace: GRACE };
     let maintenance = tokio::spawn(schedule_maintenance(state.clone()));
@@ -395,6 +423,7 @@ async fn handle(state: AppState, job: Job) -> Result<(), JobError> {
         Job::Import(Import { import }) => crate::imports::work(&state, import).await,
         Job::ExpireUpload(ExpireUpload { upload }) => expire_upload::run(&state, upload).await,
         Job::Transcode(Transcode { asset }) => transcode::run(&state, asset).await,
+        Job::FindHeavyVideos => transcode::find(&state).await,
         Job::Prune => prune::run(&state).await,
         Job::TidyImports => Ok(crate::imports::tidy(&state).await?),
         Job::PurgeTrash => trash::purge(&state).await,
@@ -444,7 +473,41 @@ struct Runner {
     grace: Duration,
 }
 
+/// The least urgent jobs that may start next.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Room {
+    any: Priority,
+    /// For transcodes, none of which may start without it.
+    transcode: Option<Priority>,
+}
+
 impl Runner {
+    /// What may start beside the jobs that run, if anything. Transcodes may take minutes, so there is always a place for
+    /// other work: they leave one free, or let one job run beside them where there is only one. Only one runs at a time
+    /// of those nobody waits for.
+    fn room<'a>(&self, running: impl Iterator<Item = &'a Claimed>) -> Option<Room> {
+        let (mut jobs, mut transcodes) = (0, 0);
+        for job in running {
+            jobs += 1;
+            transcodes += usize::from(job.kind == TRANSCODE);
+        }
+        let places = self.concurrency.get();
+        if jobs < places {
+            let transcode = match transcodes {
+                0 => Some(Priority::Idle),
+                _ if transcodes + 1 < places => Some(Priority::Upload),
+                _ => None,
+            };
+            Some(Room { any: Priority::Idle, transcode })
+        } else if jobs == transcodes {
+            Some(Room { any: Priority::Idle, transcode: None })
+        } else if jobs == places && self.place_for_edit {
+            Some(Room { any: Priority::Edit, transcode: None })
+        } else {
+            None
+        }
+    }
+
     async fn run<H, F>(&self, state: AppState, handler: H, shutdown: impl Future<Output = ()>)
     where
         H: Fn(AppState, Job) -> F,
@@ -455,22 +518,15 @@ impl Runner {
             tracing::error!(%error, "cannot queue the jobs that were running again");
         }
         let mut running = JoinSet::new();
-        let mut claimed = HashMap::new();
-        let places = self.concurrency.get() + usize::from(self.place_for_edit);
+        let mut claimed: HashMap<tokio::task::Id, Claimed> = HashMap::new();
         tokio::pin!(shutdown);
         loop {
-            let mut store_failed = false;
-            let mut waiting = Vec::new();
-            while running.len() < places {
+            let mut wait = None;
+            while let Some(room) = self.room(claimed.values()) {
                 let now = db::now();
-                let least = if running.len() < self.concurrency.get() { Priority::Backlog } else { Priority::Edit };
-                waiting = waiting_for_space(&state).await;
-                let held = waiting.clone();
-                match state
-                    .store()
-                    .write(move |tx| Ok::<_, Error>(db::jobs::claim(tx, &held, least.value(), now)?))
-                    .await
-                {
+                let eligible = eligible(&state, room).await;
+                let next = eligible.clone();
+                match state.store().write(move |tx| Ok::<_, Error>(db::jobs::claim(tx, &next, now)?)).await {
                     Ok(Some(job)) => match Job::parse(&job.kind, &job.payload) {
                         Ok(parsed) => {
                             let task = running.spawn(handler(state.clone(), parsed));
@@ -478,21 +534,17 @@ impl Runner {
                         }
                         Err(error) => finish(&state, &job, Err(error), false).await,
                     },
-                    Ok(None) => break,
+                    Ok(None) => {
+                        wait = next_due(&state, eligible).await;
+                        break;
+                    }
                     Err(error) => {
                         tracing::error!(%error, "cannot take the next job");
-                        store_failed = true;
+                        wait = Some(STORE_RETRY);
                         break;
                     }
                 }
             }
-            let wait = if store_failed {
-                Some(STORE_RETRY)
-            } else if running.len() < self.concurrency.get() {
-                next_due(&state, waiting).await
-            } else {
-                None
-            };
             tokio::select! {
                 () = &mut shutdown => break,
                 Some(done) = running.join_next_with_id(), if !running.is_empty() => {
@@ -517,6 +569,15 @@ impl Runner {
     }
 }
 
+/// The jobs that may start while there is `room`.
+async fn eligible(state: &AppState, room: Room) -> Eligible {
+    Eligible {
+        waiting: waiting_for_space(state).await,
+        least: room.any.value(),
+        least_of_kind: (TRANSCODE, room.transcode.map(Priority::value)),
+    }
+}
+
 /// The kinds of job that wait until there is more space.
 async fn waiting_for_space(state: &AppState) -> Vec<&'static str> {
     let (data, derived) = state.space().levels().await;
@@ -530,11 +591,10 @@ async fn waiting_for_space(state: &AppState) -> Vec<&'static str> {
     kinds
 }
 
-/// How long until the next queued job is due that does not wait for space; `None` when there is none and no kind of
-/// job waits.
-async fn next_due(state: &AppState, waiting: Vec<&'static str>) -> Option<Duration> {
-    let recheck = (!waiting.is_empty()).then_some(SPACE_RECHECK);
-    match state.store().read(move |conn| Ok::<_, Error>(db::jobs::next_run_after(conn, &waiting)?)).await {
+/// How long until the next of the `eligible` jobs is due; `None` when there is none and no kind of job waits for space.
+async fn next_due(state: &AppState, eligible: Eligible) -> Option<Duration> {
+    let recheck = (!eligible.waiting.is_empty()).then_some(SPACE_RECHECK);
+    match state.store().read(move |conn| Ok::<_, Error>(db::jobs::next_run_after(conn, &eligible)?)).await {
         Ok(next) => {
             let due = next.map(|at| Duration::from_secs(u64::try_from(at - db::now()).unwrap_or(0)));
             due.into_iter().chain(recheck).min()
@@ -610,7 +670,11 @@ mod tests {
     use tokio::sync::{Semaphore, mpsc, oneshot};
     use uuid::Uuid;
 
-    use super::{Derive, DrawEdit, Import, Job, JobError, PreviewResource, Priority, Runner, enqueue, handle};
+    use super::{
+        Derive, DrawEdit, Import, Job, JobError, PreviewResource, Priority, Room, Runner, TRANSCODE, Transcode,
+        enqueue, handle,
+    };
+    use crate::db::jobs::Claimed;
     use crate::error::Error;
     use crate::state::AppState;
     use crate::testing::TestApp;
@@ -682,6 +746,7 @@ mod tests {
             | Job::Import(_)
             | Job::ExpireUpload(_)
             | Job::Transcode(_)
+            | Job::FindHeavyVideos
             | Job::Prune
             | Job::TidyImports
             | Job::PurgeTrash
@@ -711,6 +776,7 @@ mod tests {
         for job in [
             derive(Uuid::now_v7()),
             Job::Import(Import { import: Uuid::now_v7() }),
+            Job::FindHeavyVideos,
             Job::Prune,
             Job::TidyImports,
             Job::PurgeTrash,
@@ -863,13 +929,12 @@ mod tests {
             .await
             .expect("queued");
         let claim = async || {
-            let waiting = super::waiting_for_space(app.state()).await;
-            let next = super::next_due(app.state(), waiting.clone()).await;
+            let room = Room { any: Priority::Idle, transcode: Some(Priority::Idle) };
+            let eligible = super::eligible(app.state(), room).await;
+            let next = super::next_due(app.state(), eligible.clone()).await;
             let claimed = app
                 .store()
-                .write(move |tx| {
-                    Ok::<_, Error>(crate::db::jobs::claim(tx, &waiting, Priority::Backlog.value(), crate::db::now())?)
-                })
+                .write(move |tx| Ok::<_, Error>(crate::db::jobs::claim(tx, &eligible, crate::db::now())?))
                 .await
                 .expect("claim");
             (claimed.map(|job| job.kind), next)
@@ -1012,6 +1077,75 @@ mod tests {
         stop.send(()).expect("stop");
         task.await.expect("runner");
         (at_once, next)
+    }
+
+    #[test]
+    fn transcodes_leave_a_place_for_other_work() {
+        let any = Priority::Idle;
+        let all = Some(Room { any, transcode: Some(Priority::Idle) });
+        let awaited = Some(Room { any, transcode: Some(Priority::Upload) });
+        let others = Some(Room { any, transcode: None });
+        for (places, transcodes, rest, room) in [
+            (1, 0, 0, all),
+            (1, 1, 0, others),
+            (1, 1, 1, None),
+            (1, 0, 1, None),
+            (2, 0, 1, all),
+            (2, 1, 0, others),
+            (2, 1, 1, None),
+            (4, 1, 0, awaited),
+            (4, 2, 1, awaited),
+            (4, 3, 0, others),
+            (4, 3, 1, None),
+        ] {
+            let job = |kind: &str| Claimed { id: Uuid::nil(), kind: kind.into(), payload: String::new(), attempts: 1 };
+            let running = [vec![job(TRANSCODE); transcodes], vec![job("derive"); rest]].concat();
+            let concurrency = NonZeroUsize::new(places).expect("non-zero");
+            let runner = Runner { concurrency, place_for_edit: false, grace: Duration::ZERO };
+            assert_eq!(runner.room(running.iter()), room, "{transcodes} transcodes and {rest} others on {places}");
+        }
+    }
+
+    #[tokio::test]
+    async fn light_versions_wait_for_what_people_see_and_one_somebody_waits_for_starts_beside_them() {
+        let app = TestApp::new();
+        let transcode = || Job::Transcode(Transcode { asset: Uuid::now_v7() });
+        app.store()
+            .write(move |tx| {
+                for priority in [Priority::Idle, Priority::Arrived] {
+                    enqueue(tx, &transcode(), priority)?;
+                }
+                enqueue(tx, &derive(Uuid::now_v7()), Priority::Backlog)?;
+                enqueue(tx, &derive(Uuid::now_v7()), Priority::Upload)
+            })
+            .await
+            .expect("queued");
+        let release = Arc::new(Semaphore::new(0));
+        let (sender, mut started) = mpsc::unbounded_channel();
+        let (stop, task) = start(&app, 3, {
+            let release = Arc::clone(&release);
+            move |_, job| {
+                let (release, sender) = (Arc::clone(&release), sender.clone());
+                async move {
+                    sender.send(job.kind()).expect("send");
+                    if job.kind() == TRANSCODE {
+                        release.acquire().await.expect("open").forget();
+                    }
+                    Ok(())
+                }
+            }
+        });
+
+        assert_eq!(until_quiet(&mut started).await, ["derive", TRANSCODE, "derive"], "only one that nobody waits for");
+        app.store().write(move |tx| enqueue(tx, &transcode(), Priority::Upload)).await.expect("queued");
+        app.state().jobs_queued();
+        assert_eq!(until_quiet(&mut started).await, [TRANSCODE], "beside the other");
+        release.add_permits(2);
+        assert_eq!(until_quiet(&mut started).await, [TRANSCODE], "the one from before comes last");
+
+        release.add_permits(1);
+        stop.send(()).expect("stop");
+        task.await.expect("runner");
     }
 
     async fn until_quiet(started: &mut mpsc::UnboundedReceiver<&'static str>) -> Vec<&'static str> {

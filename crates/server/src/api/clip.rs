@@ -1,4 +1,4 @@
-//! Serves the video inside a motion photo from the photo's own file, so it needs no copy.
+//! Serves videos with ranges. That inside a motion photo comes from the photo's own file, so it needs no copy.
 
 use std::io::SeekFrom;
 use std::path::Path;
@@ -11,32 +11,34 @@ use futures_util::stream;
 use tokio::fs::File;
 use tokio::io::{AsyncReadExt, AsyncSeekExt};
 
-use crate::storage::Sha256;
-
 const CHUNK: usize = 64 * 1024;
 
-/// Serves `clip` of the original at `path` with support for conditional and range requests; `None` when the original
-/// cannot be read.
-pub(super) async fn serve(path: &Path, sha256: Sha256, clip: Clip, request: &HeaderMap) -> Option<Response> {
+/// Serves the file at `path`, or the `clip` in it, with support for conditional and range requests; `None` when it cannot
+/// be read. `etag` names its bytes, so what a player has of one version never goes on with another.
+pub(super) async fn serve(path: &Path, clip: Option<Clip>, etag: &str, request: &HeaderMap) -> Option<Response> {
     let file = File::open(path).await.ok()?;
-    // The bytes never change under one hash, but another version may find the clip elsewhere.
-    let etag = format!("\"{sha256}-{}-{}\"", clip.offset, clip.length);
-    let mut response = if matches(request, &header::IF_NONE_MATCH, &etag) {
+    let Clip { offset, length } = match clip {
+        Some(clip) => clip,
+        None => Clip { offset: 0, length: file.metadata().await.ok()?.len() },
+    };
+    let mut response = if request.contains_key(header::IF_MATCH) && !matches(request, &header::IF_MATCH, etag) {
+        StatusCode::PRECONDITION_FAILED.into_response()
+    } else if matches(request, &header::IF_NONE_MATCH, etag) {
         StatusCode::NOT_MODIFIED.into_response()
     } else {
-        match range(request, clip.length, &etag) {
-            Ok(None) => section(StatusCode::OK, file, clip.offset, clip.length).await?,
+        match range(request, length, etag) {
+            Ok(None) => section(StatusCode::OK, file, offset, length).await?,
             Ok(Some((first, last))) => {
-                let part = section(StatusCode::PARTIAL_CONTENT, file, clip.offset + first, last - first + 1).await?;
-                content_range(part, &format!("bytes {first}-{last}/{}", clip.length))?
+                let part = section(StatusCode::PARTIAL_CONTENT, file, offset + first, last - first + 1).await?;
+                content_range(part, &format!("bytes {first}-{last}/{length}"))?
             }
             Err(Unsatisfiable) => {
-                content_range(StatusCode::RANGE_NOT_SATISFIABLE.into_response(), &format!("bytes */{}", clip.length))?
+                content_range(StatusCode::RANGE_NOT_SATISFIABLE.into_response(), &format!("bytes */{length}"))?
             }
         }
     };
     let headers = response.headers_mut();
-    headers.insert(header::ETAG, value(&etag)?);
+    headers.insert(header::ETAG, value(etag)?);
     headers.insert(header::ACCEPT_RANGES, HeaderValue::from_static("bytes"));
     Some(response)
 }

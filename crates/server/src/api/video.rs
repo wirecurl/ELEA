@@ -1,19 +1,23 @@
-//! Video playback: the original when the client decodes it, else a transcode made on first request. An asset plays
-//! the video it shows, or the motion video of a Live Photo, which may lie inside the photo's own file.
+//! Video playback: the light version, or the original when the client decodes it. An asset plays the video it shows, or
+//! the motion video of a Live Photo, which may lie inside the photo's own file.
+
+use std::path::{Path as FilePath, PathBuf};
+use std::time::UNIX_EPOCH;
 
 use axum::body::Body;
 use axum::extract::{Request, State};
-use axum::http::{HeaderValue, StatusCode, header};
+use axum::http::{HeaderMap, HeaderName, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use elea_media::{AudioCodec, Playback, VideoCodec};
 use elea_protocol::ErrorBody;
 use rusqlite::Connection;
 use uuid::Uuid;
 
-use super::assets::{media_type, serve};
+use super::assets::media_type;
 use super::clip;
 use crate::auth::Auth;
 use crate::db;
+use crate::db::assets::VideoSource;
 use crate::db::jobs::Status;
 use crate::error::Error;
 use crate::extract::Path;
@@ -21,7 +25,9 @@ use crate::jobs::{self, Job, Priority, Transcode};
 use crate::state::AppState;
 
 /// How long a client waits before it asks again for a transcode being made.
-const RETRY_AFTER_SECONDS: &str = "5";
+const RETRY_AFTER_SECONDS: &str = "1";
+/// Set on an original that is not light, so that a client which shows the light version knows of a better one.
+const HAS_LIGHT_VERSION: HeaderName = HeaderName::from_static("elea-has-light-version");
 
 #[utoipa::path(
     get,
@@ -32,16 +38,18 @@ const RETRY_AFTER_SECONDS: &str = "5";
     params(
         ("id" = Uuid, Path, description = "The asset"),
         ("codecs" = String, Query, description = "The codecs the client decodes, comma-separated, from `h264`, `hevc`, `vp9`, `av1`, `aac`, `mp3` and `opus`; may be empty"),
+        ("quality" = Option<String>, Query, description = "`light` asks for a video that every client plays, at once over a common connection, and for nothing else: the light version (H.264 and AAC in MP4 with the index in front, at most 1080p and about 8 Mbit/s), or the original where that is light itself. Without it comes the best the client decodes. The address with `light` never changes between the two while a video plays"),
     ),
     responses(
-        (status = OK, description = "The video the asset shows, or the motion video of a Live Photo: the original, when it is MP4 or QuickTime and the client decodes its codecs, else an H.264 and AAC transcode in MP4. `Range` and conditional requests are supported", content_type = "video/mp4"),
+        (status = OK, description = "The video the asset shows, or the motion video of a Live Photo: the original, when it is MP4 or QuickTime and the client decodes its codecs, else the light version; with `quality=light` always a light one. `Range` and conditional requests are supported, `ETag` tells the files apart", content_type = "video/mp4", headers(("Elea-Has-Light-Version" = Option<String>, description = "`?1` when this is the original and a light version stands in for it"))),
         (status = PARTIAL_CONTENT, description = "The requested range"),
         (status = NOT_MODIFIED, description = "The video is the one the client has"),
-        (status = ACCEPTED, description = "The transcode is being made; ask again after `Retry-After` seconds. The body is empty"),
+        (status = ACCEPTED, description = "The light version is being made; ask again after `Retry-After` seconds. The body is empty"),
         (status = BAD_REQUEST, description = "`invalid_request`", body = ErrorBody),
         (status = UNAUTHORIZED, description = "`unauthenticated`", body = ErrorBody),
-        (status = NOT_FOUND, description = "`asset_not_found`; `video_not_found` when the asset shows a photo without motion; `rendition_unavailable` when the video cannot be read or transcoded", body = ErrorBody),
-        (status = INSUFFICIENT_STORAGE, description = "`insufficient_storage`: too little space is left on the server for the transcode, which is made once there is", body = ErrorBody),
+        (status = NOT_FOUND, description = "`asset_not_found`; `video_not_found` when the asset shows a photo without motion; `rendition_unavailable` when the video cannot be read or no light version can be made", body = ErrorBody),
+        (status = INSUFFICIENT_STORAGE, description = "`insufficient_storage`: too little space is left on the server for the light version, which is made once there is", body = ErrorBody),
+        (status = PRECONDITION_FAILED, description = "The file is no longer the one `If-Match` names"),
         (status = RANGE_NOT_SATISFIABLE, description = "The range lies outside the file"),
     )
 )]
@@ -64,7 +72,7 @@ pub(super) async fn play(
     request: Request,
     check: impl FnOnce(&Connection) -> Result<(), Error> + Send + 'static,
 ) -> Result<Response, Error> {
-    let playback = playback(request.uri().query())?;
+    let Wish { playback, light } = wish(request.uri().query())?;
     let source = state
         .store()
         .read(move |conn| {
@@ -72,26 +80,69 @@ pub(super) async fn play(
             db::assets::video_source(conn, asset)?.ok_or_else(|| Error::not_found("video_not_found"))
         })
         .await?;
-    let original = state.storage().original_path(source.sha256);
-    let probe = state.probes().get(state.media(), source.sha256, &original, source.clip).await.map_err(unreadable)?;
-    if !elea_media::needs_transcode(&probe, &playback) {
-        let (response, mime_type) = match source.clip {
-            Some(clip) => (clip::serve(&original, source.sha256, clip, request.headers()).await, Some("video/mp4")),
-            None => (serve(&original, request).await, source.mime_type.as_deref()),
-        };
-        let Some(mut response) = response else {
-            return Err(Error::internal(format!("the original {} is missing", source.sha256)));
-        };
-        let headers = response.headers_mut();
-        headers.insert(header::CONTENT_TYPE, media_type(mime_type));
-        headers.insert(header::X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"));
-        headers.insert(header::CONTENT_SECURITY_POLICY, HeaderValue::from_static("default-src 'none'; sandbox"));
-        return Ok(revalidated(response));
+    let derived = state.derived();
+    let made = derived.transcode_path(asset, source.sha256);
+    if light {
+        // Neither needs a look into the original, which takes ffprobe longer than all the rest.
+        if let Some(response) = transcoded(&made, request.headers()).await {
+            return Ok(response);
+        }
+        let is_marked = tokio::fs::try_exists(derived.light_original_path(asset, source.sha256));
+        if is_marked.await.map_err(Error::internal)? {
+            return original(state, &source, request.headers()).await;
+        }
     }
-    let transcode = state.derived().transcode_path(asset, source.sha256);
-    if let Some(response) = serve(&transcode, request).await {
-        return Ok(revalidated(response));
+    let path = state.storage().original_path(source.sha256);
+    let probe = state.probes().get(state.media(), source.sha256, &path, source.clip).await.map_err(unreadable)?;
+    // A light one is H.264 and AAC in MP4 already, which no transcode would change.
+    if probe.is_light() {
+        return original(state, &source, request.headers()).await;
     }
+    if !light {
+        if !elea_media::needs_transcode(&probe, &playback) {
+            let mut response = original(state, &source, request.headers()).await?;
+            response.headers_mut().insert(HAS_LIGHT_VERSION, HeaderValue::from_static("?1"));
+            return Ok(response);
+        }
+        for path in [&made, &derived.first_transcode_path(asset, source.sha256)] {
+            if let Some(response) = transcoded(path, request.headers()).await {
+                return Ok(response);
+            }
+        }
+    }
+    prepare(state, asset, made).await
+}
+
+/// The original of the video, as it was stored.
+async fn original(state: &AppState, source: &VideoSource, request: &HeaderMap) -> Result<Response, Error> {
+    let VideoSource { sha256, clip, mime_type } = source;
+    let (etag, mime_type) = match clip {
+        // The bytes never change under one hash, but another version may find the clip elsewhere.
+        Some(clip) => (format!("\"{sha256}-{}-{}\"", clip.offset, clip.length), Some("video/mp4")),
+        None => (format!("\"{sha256}\""), mime_type.as_deref()),
+    };
+    let Some(mut response) = clip::serve(&state.storage().original_path(*sha256), *clip, &etag, request).await else {
+        return Err(Error::internal(format!("the original {sha256} is missing")));
+    };
+    let headers = response.headers_mut();
+    headers.insert(header::CONTENT_TYPE, media_type(mime_type));
+    headers.insert(header::X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"));
+    headers.insert(header::CONTENT_SECURITY_POLICY, HeaderValue::from_static("default-src 'none'; sandbox"));
+    Ok(revalidated(response))
+}
+
+/// The transcode at `path`, if it is there.
+async fn transcoded(path: &FilePath, request: &HeaderMap) -> Option<Response> {
+    // One that is made again may have other bytes.
+    let modified = tokio::fs::metadata(path).await.ok()?.modified().ok()?.duration_since(UNIX_EPOCH).ok()?;
+    let etag = format!("\"{}-{:x}\"", path.file_stem()?.to_str()?, modified.as_nanos());
+    let mut response = clip::serve(path, None, &etag, request).await?;
+    response.headers_mut().insert(header::CONTENT_TYPE, HeaderValue::from_static("video/mp4"));
+    Some(revalidated(response))
+}
+
+/// Has the light version made that will be at `made`, before those nobody waits for, and says when to ask again.
+async fn prepare(state: &AppState, asset: Uuid, made: PathBuf) -> Result<Response, Error> {
     // Status and queueing share one write transaction: a job that finished in between has left its file, so two
     // requests never queue the same transcode twice.
     let job = Job::Transcode(Transcode { asset });
@@ -104,19 +155,19 @@ pub(super) async fn play(
                 Status::Queued { .. } if jobs::waits_behind(status, Priority::Upload) => {
                     jobs::raise(tx, &job, Priority::Upload)?;
                 }
-                Status::Queued { .. } | Status::Running => {}
+                Status::Queued { .. } | Status::Running => return Ok(false),
                 Status::Absent => {
-                    if transcode.try_exists().map_err(Error::internal)? {
+                    if made.try_exists().map_err(Error::internal)? {
                         return Ok(false);
                     }
                     jobs::enqueue(tx, &job, Priority::Upload)?;
-                    return Ok(true);
                 }
             }
-            Ok(false)
+            Ok(true)
         })
         .await?;
     if queued {
+        // Raised, it may start beside a transcode that nobody waits for.
         state.jobs_queued();
     }
     if !state.space().fits_derived(0).await {
@@ -137,13 +188,24 @@ fn revalidated(mut response: Response) -> Response {
     response
 }
 
-/// Reads the only query parameter, `codecs`: a query rather than a header, because `<video src>` sends no headers.
-fn playback(query: Option<&str>) -> Result<Playback, Error> {
-    let mut codecs = None;
+/// What a client asks for.
+#[derive(Debug, PartialEq, Eq)]
+struct Wish {
+    playback: Playback,
+    /// Only a light video will do, and the client will find another if there is none.
+    light: bool,
+}
+
+/// Reads the query, which stands in for headers, because `<video src>` sends none.
+fn wish(query: Option<&str>) -> Result<Wish, Error> {
+    let (mut codecs, mut light) = (None, false);
     for pair in query.unwrap_or_default().split('&').filter(|pair| !pair.is_empty()) {
         match pair.split_once('=') {
             Some(("codecs", value)) if codecs.is_none() => codecs = Some(value),
-            _ => return Err(Error::invalid_request("the query takes codecs, once, and nothing else")),
+            Some(("quality", "light")) if !light => light = true,
+            _ => {
+                return Err(Error::invalid_request("the query takes codecs and quality=light, once, and nothing else"));
+            }
         }
     }
     let codecs = codecs.ok_or_else(|| Error::invalid_request("codecs must list the codecs the client decodes"))?;
@@ -160,7 +222,7 @@ fn playback(query: Option<&str>) -> Result<Playback, Error> {
             _ => return Err(Error::invalid_request("codecs are h264, hevc, vp9, av1, aac, mp3 and opus")),
         }
     }
-    Ok(playback)
+    Ok(Wish { playback, light })
 }
 
 /// A video ffprobe cannot read is unavailable; a missing tool or file is the server's fault.
@@ -187,7 +249,7 @@ mod tests {
     use elea_media::{AudioCodec, VideoCodec};
     use uuid::Uuid;
 
-    use super::playback;
+    use super::{Wish, wish};
     use crate::storage::Sha256;
     use crate::testing::{Session, TestApp, TestResponse, fixtures, request};
 
@@ -195,6 +257,27 @@ mod tests {
     async fn video_asset(app: &TestApp, session: &Session) -> Uuid {
         let dir = tempfile::tempdir().expect("temporary directory");
         app.upload(session, "video", &fixtures::video(dir.path(), "a.mp4")).await
+    }
+
+    /// Uploads the test video in HEVC, which has a light version, and returns its asset.
+    async fn heavy_asset(app: &TestApp, session: &Session) -> Uuid {
+        let dir = tempfile::tempdir().expect("temporary directory");
+        app.upload(session, "video", &fixtures::heavy_video(dir.path(), "a.mp4")).await
+    }
+
+    async fn sha256(app: &TestApp) -> Sha256 {
+        app.query_text("SELECT blob_sha256 FROM resources WHERE kind = 'video'").await.parse().expect("hash")
+    }
+
+    /// Writes `bytes` as what a transcode left at `path`.
+    fn leave(path: &std::path::Path, bytes: &[u8]) {
+        std::fs::create_dir_all(path.parent().expect("parent")).expect("directory");
+        std::fs::write(path, bytes).expect("transcode");
+    }
+
+    /// How many light versions are to be made, for which somebody waits.
+    async fn awaited(app: &TestApp) -> i64 {
+        app.query_i64("SELECT count(*) FROM jobs WHERE kind = 'transcode' AND priority = 0", []).await
     }
 
     async fn get(app: &TestApp, session: &Session, uri: &str) -> TestResponse {
@@ -207,10 +290,13 @@ mod tests {
 
     #[test]
     fn reads_the_codecs_a_client_decodes() {
-        let parsed = playback(Some("codecs=h264,hevc%2Cvp9%2cav1,aac,mp3,opus,")).expect("codecs");
-        assert_eq!(parsed.video, [VideoCodec::H264, VideoCodec::Hevc, VideoCodec::Vp9, VideoCodec::Av1]);
-        assert_eq!(parsed.audio, [AudioCodec::Aac, AudioCodec::Mp3, AudioCodec::Opus]);
-        assert_eq!(playback(Some("codecs=")).expect("none"), elea_media::Playback::default());
+        let Wish { playback, light } =
+            wish(Some("codecs=h264,hevc%2Cvp9%2cav1,aac,mp3,opus,&quality=light")).expect("codecs");
+        assert!(light);
+        assert_eq!(playback.video, [VideoCodec::H264, VideoCodec::Hevc, VideoCodec::Vp9, VideoCodec::Av1]);
+        assert_eq!(playback.audio, [AudioCodec::Aac, AudioCodec::Mp3, AudioCodec::Opus]);
+        let nothing = Wish { playback: elea_media::Playback::default(), light: false };
+        assert_eq!(wish(Some("codecs=")).expect("none"), nothing);
         for query in [
             None,
             Some(""),
@@ -219,8 +305,11 @@ mod tests {
             Some("codecs=h264&codecs=aac"),
             Some("codecs=h264&x=1"),
             Some("codecs"),
+            Some("quality=light"),
+            Some("codecs=h264&quality=original"),
+            Some("codecs=h264&quality=light&quality=light"),
         ] {
-            assert!(playback(query).is_err(), "{query:?}");
+            assert!(wish(query).is_err(), "{query:?}");
         }
     }
 
@@ -243,7 +332,8 @@ mod tests {
         assert_eq!(whole.headers[header::CACHE_CONTROL], "private, no-cache");
         assert_eq!(whole.headers[header::CONTENT_SECURITY_POLICY], "default-src 'none'; sandbox");
         assert_eq!((part.status, &part.body[..]), (StatusCode::PARTIAL_CONTENT, &original[..10]));
-        assert_eq!(app.query_i64("SELECT count(*) FROM jobs WHERE kind = 'transcode'", []).await, 0);
+        assert_eq!(whole.headers.get("elea-has-light-version"), None, "it is light itself");
+        assert_eq!(awaited(&app).await, 0);
     }
 
     #[tokio::test]
@@ -251,19 +341,14 @@ mod tests {
         let app = TestApp::new();
         let anna = app.sign_up("anna", false).await;
         let (_, token) = app.device("anna").await;
-        let asset = app.live_photo(&token).await;
-        let sha256: Sha256 = app
-            .query_text("SELECT blob_sha256 FROM resources WHERE role = 'paired_video'")
-            .await
-            .parse()
-            .expect("hash");
-        let motion = std::fs::read(app.state().storage().original_path(sha256)).expect("motion video");
+        let dir = tempfile::tempdir().expect("temporary directory");
+        let video = fixtures::heavy_video(dir.path(), "a.mov");
+        let asset = app.live_photo_with(&token, &video).await;
+        let motion = std::fs::read(&video).expect("motion video");
 
-        let original = get(&app, &anna, &format!("/api/assets/{asset}/video?codecs=h264")).await;
+        let original = get(&app, &anna, &format!("/api/assets/{asset}/video?codecs=hevc")).await;
         let queued = get(&app, &anna, &format!("/api/assets/{asset}/video?codecs=vp9")).await;
-        let path = app.state().derived().transcode_path(asset, sha256);
-        std::fs::create_dir_all(path.parent().expect("parent")).expect("directory");
-        std::fs::write(&path, b"transcoded").expect("transcode");
+        leave(&app.state().derived().transcode_path(asset, sha256(&app).await), b"transcoded");
         let transcode = get(&app, &anna, &format!("/api/assets/{asset}/video?codecs=vp9")).await;
 
         assert_eq!((original.status, &original.body[..]), (StatusCode::OK, &motion[..]));
@@ -336,9 +421,15 @@ mod tests {
         assert_eq!((part.status, part.body.len()), (StatusCode::PARTIAL_CONTENT, 2));
         let other = ask(&[(header::RANGE, "bytes=0-1"), (header::IF_RANGE, "\"x\"")]).await;
         assert_eq!((other.status, other.body.len()), (StatusCode::OK, size));
-        assert_eq!(app.query_i64("SELECT count(*) FROM jobs WHERE kind = 'transcode'", []).await, 0);
-        assert_eq!(ask(&[]).await.status, StatusCode::OK);
-        let codecs = format!("/api/assets/{asset}/video?codecs=vp9");
+        assert_eq!(ask(&[(header::IF_MATCH, &etag)]).await.status, StatusCode::OK);
+        let gone = ask(&[(header::RANGE, "bytes=0-1"), (header::IF_MATCH, "\"x\"")]).await;
+        assert_eq!((gone.status, gone.body.len()), (StatusCode::PRECONDITION_FAILED, 0));
+        assert_eq!(awaited(&app).await, 0);
+
+        let heavy = fixtures::heavy_video(dir.path(), "heavy.mp4");
+        let (path, _) = fixtures::motion_photo_with(dir.path(), "b.jpg", 40, &heavy);
+        let asset = app.upload(&anna, "photo", &path).await;
+        let codecs = format!("/api/assets/{asset}/video?codecs=h264");
         assert_eq!(get(&app, &anna, &codecs).await.status, StatusCode::ACCEPTED);
     }
 
@@ -390,58 +481,138 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_missing_transcode_is_queued_once_and_answered_with_accepted() {
+    async fn a_missing_light_version_is_moved_to_the_front_and_answered_with_accepted() {
         let app = TestApp::new();
         let anna = app.sign_up("anna", false).await;
-        let asset = video_asset(&app, &anna).await;
+        let asset = heavy_asset(&app, &anna).await;
+        assert_eq!(awaited(&app).await, 0, "it waits behind what others look at");
 
-        for codecs in ["vp9,opus", ""] {
-            let response = get(&app, &anna, &format!("/api/assets/{asset}/video?codecs={codecs}")).await;
-            assert_eq!(response.status, StatusCode::ACCEPTED);
-            assert_eq!(response.headers[header::RETRY_AFTER], "5");
+        for query in ["codecs=vp9,opus", "codecs=", "codecs=hevc,aac&quality=light"] {
+            let response = get(&app, &anna, &format!("/api/assets/{asset}/video?{query}")).await;
+            assert_eq!(response.status, StatusCode::ACCEPTED, "{query}");
+            assert_eq!(response.headers[header::RETRY_AFTER], "1");
             assert_eq!(response.headers[header::CACHE_CONTROL], "no-store");
             assert!(response.body.is_empty());
         }
 
-        assert_eq!(app.query_i64("SELECT count(*) FROM jobs WHERE kind = 'transcode' AND priority = 0", []).await, 1);
+        assert_eq!(awaited(&app).await, 1);
+        assert_eq!(app.query_i64("SELECT count(*) FROM jobs WHERE kind = 'transcode'", []).await, 1);
+
+        app.sql("DELETE FROM jobs", []).await;
+        get(&app, &anna, &format!("/api/assets/{asset}/video?codecs=&quality=light")).await;
+        assert_eq!(awaited(&app).await, 1, "queued if nothing did so before");
+    }
+
+    #[tokio::test]
+    async fn a_light_original_is_its_own_light_version() {
+        let app = TestApp::new();
+        let anna = app.sign_up("anna", false).await;
+        let asset = video_asset(&app, &anna).await;
+        let uri = format!("/api/assets/{asset}/video?codecs=vp9&quality=light");
+
+        let probed = get(&app, &anna, &uri).await;
+        leave(&app.state().derived().light_original_path(asset, sha256(&app).await), b"");
+        let marked = get(&app, &anna, &uri).await;
+
+        for response in [&probed, &marked] {
+            assert_eq!(response.status, StatusCode::OK);
+            assert_eq!(response.headers[header::ETAG], format!("\"{}\"", sha256(&app).await));
+            assert_eq!(response.headers.get("elea-has-light-version"), None);
+        }
+        assert_eq!(probed.body, marked.body);
+        assert_eq!(awaited(&app).await, 0);
+    }
+
+    #[tokio::test]
+    async fn the_original_plays_beside_its_light_version_and_says_so() {
+        let app = TestApp::new();
+        let anna = app.sign_up("anna", false).await;
+        let asset = heavy_asset(&app, &anna).await;
+        let original = std::fs::read(app.state().storage().original_path(sha256(&app).await)).expect("original");
+        let best = format!("/api/assets/{asset}/video?codecs=h264,hevc,aac");
+        let light = format!("{best}&quality=light");
+
+        let before = get(&app, &anna, &best).await;
+        assert_eq!((before.status, &before.body[..]), (StatusCode::OK, &original[..]));
+        assert_eq!(before.headers["elea-has-light-version"], "?1");
+        assert_eq!(get(&app, &anna, &light).await.status, StatusCode::ACCEPTED);
+
+        leave(&app.state().derived().transcode_path(asset, sha256(&app).await), b"transcoded");
+        let made = get(&app, &anna, &light).await;
+        let after = get(&app, &anna, &best).await;
+
+        assert_eq!((made.status, &made.body[..]), (StatusCode::OK, &b"transcoded"[..]));
+        assert_eq!((after.status, &after.body[..]), (StatusCode::OK, &original[..]), "a playing original goes on");
+        assert_ne!(made.headers[header::ETAG], after.headers[header::ETAG]);
+        let undecodable = get(&app, &anna, &format!("/api/assets/{asset}/video?codecs=h264,aac")).await;
+        assert_eq!(undecodable.body, made.body, "as for clients from before");
+    }
+
+    #[tokio::test]
+    async fn a_range_never_mixes_two_versions() {
+        let app = TestApp::new();
+        let anna = app.sign_up("anna", false).await;
+        let asset = heavy_asset(&app, &anna).await;
+        let derived = app.state().derived();
+        let first = derived.first_transcode_path(asset, sha256(&app).await);
+        leave(&first, b"of the first release");
+        let uri = format!("/api/assets/{asset}/video?codecs=h264,aac");
+        let resume = |condition: header::HeaderName, etag: &str| {
+            let get = request(Method::GET, &uri).session(&anna);
+            app.send(get.header(header::RANGE, "bytes=6-").header(condition, etag).empty())
+        };
+
+        let begun = get(&app, &anna, &uri).await;
+        assert_eq!((begun.status, &begun.body[..]), (StatusCode::OK, &b"of the first release"[..]));
+        let etag = begun.headers[header::ETAG].to_str().expect("an ETag").to_owned();
+        let more = resume(header::IF_RANGE, &etag).await;
+        assert_eq!((more.status, &more.body[..]), (StatusCode::PARTIAL_CONTENT, &b" first release"[..]));
+
+        std::fs::remove_file(&first).expect("removed");
+        leave(&derived.transcode_path(asset, sha256(&app).await), b"the light version");
+        let other = resume(header::IF_RANGE, &etag).await;
+        assert_eq!((other.status, &other.body[..]), (StatusCode::OK, &b"the light version"[..]), "from the start");
+        assert_eq!(resume(header::IF_MATCH, &etag).await.status, StatusCode::PRECONDITION_FAILED);
+        let get = request(Method::GET, &uri).session(&anna).header(header::IF_NONE_MATCH, &etag);
+        assert_eq!(app.send(get.empty()).await.status, StatusCode::OK);
     }
 
     #[tokio::test]
     async fn serves_a_transcode_with_ranges_once_it_exists() {
         let app = TestApp::new();
         let anna = app.sign_up("anna", false).await;
-        let asset = video_asset(&app, &anna).await;
-        let sha256 = app.query_text("SELECT blob_sha256 FROM resources").await;
-        let path = app.state().derived().transcode_path(asset, sha256.parse().expect("hash"));
-        std::fs::create_dir_all(path.parent().expect("parent")).expect("directory");
-        std::fs::write(&path, b"transcoded").expect("transcode");
-        let uri = format!("/api/assets/{asset}/video?codecs=vp9");
+        let asset = heavy_asset(&app, &anna).await;
+        leave(&app.state().derived().transcode_path(asset, sha256(&app).await), b"transcoded");
+        let uri = format!("/api/assets/{asset}/video?codecs=vp9&quality=light");
 
         let whole = get(&app, &anna, &uri).await;
         let part = app.send(request(Method::GET, &uri).session(&anna).header(header::RANGE, "bytes=5-").empty()).await;
+        let etag = whole.headers[header::ETAG].to_str().expect("an ETag").to_owned();
+        let same =
+            app.send(request(Method::GET, &uri).session(&anna).header(header::IF_NONE_MATCH, &etag).empty()).await;
 
         assert_eq!((whole.status, &whole.body[..]), (StatusCode::OK, &b"transcoded"[..]));
         assert_eq!(whole.headers[header::CONTENT_TYPE], "video/mp4");
         assert_eq!(whole.headers[header::CACHE_CONTROL], "private, no-cache");
         assert_eq!((part.status, &part.body[..]), (StatusCode::PARTIAL_CONTENT, &b"coded"[..]));
-        assert_eq!(app.query_i64("SELECT count(*) FROM jobs WHERE kind = 'transcode'", []).await, 0);
+        assert_eq!((same.status, same.body.len()), (StatusCode::NOT_MODIFIED, 0));
+        assert_eq!(awaited(&app).await, 0);
     }
 
     #[tokio::test]
-    async fn a_transcode_that_failed_for_good_is_unavailable() {
+    async fn a_light_version_that_failed_for_good_is_unavailable_and_the_original_still_plays() {
         let app = TestApp::new();
         let anna = app.sign_up("anna", false).await;
-        let asset = video_asset(&app, &anna).await;
-        app.sql(
-            "INSERT INTO jobs (id, kind, payload, priority, state, attempts, run_after, created_at, updated_at) \
-             VALUES ('j', 'transcode', ?1, 0, 'failed', 5, 0, 0, 0)",
-            [format!(r#"{{"asset":"{asset}"}}"#)],
-        )
-        .await;
+        let asset = heavy_asset(&app, &anna).await;
+        app.sql("UPDATE jobs SET state = 'failed', attempts = 5 WHERE kind = 'transcode'", []).await;
 
-        let response = get(&app, &anna, &format!("/api/assets/{asset}/video?codecs=vp9")).await;
+        for query in ["codecs=vp9", "codecs=hevc&quality=light"] {
+            let response = get(&app, &anna, &format!("/api/assets/{asset}/video?{query}")).await;
+            assert_eq!(error(&response), (StatusCode::NOT_FOUND, "rendition_unavailable".to_owned()), "{query}");
+        }
 
-        assert_eq!(error(&response), (StatusCode::NOT_FOUND, "rendition_unavailable".to_owned()));
+        let original = get(&app, &anna, &format!("/api/assets/{asset}/video?codecs=hevc")).await;
+        assert_eq!(original.status, StatusCode::OK);
         assert_eq!(app.query_i64("SELECT count(*) FROM jobs WHERE kind = 'transcode'", []).await, 1);
     }
 
@@ -464,7 +635,7 @@ mod tests {
         assert_eq!(error(&picture), (StatusCode::NOT_FOUND, "video_not_found".to_owned()));
         assert_eq!(error(&malformed), (StatusCode::BAD_REQUEST, "invalid_request".to_owned()));
         assert_eq!(anonymous.status, StatusCode::UNAUTHORIZED);
-        assert_eq!(app.query_i64("SELECT count(*) FROM jobs WHERE kind = 'transcode'", []).await, 0);
+        assert_eq!(awaited(&app).await, 0);
     }
 
     #[tokio::test]
@@ -476,8 +647,9 @@ mod tests {
         std::fs::write(app.state().storage().original_path(sha256.parse().expect("hash")), b"not a video")
             .expect("damaged");
 
-        let response = get(&app, &anna, &format!("/api/assets/{asset}/video?codecs=h264")).await;
-
-        assert_eq!(error(&response), (StatusCode::NOT_FOUND, "rendition_unavailable".to_owned()));
+        for query in ["codecs=h264", "codecs=h264&quality=light"] {
+            let response = get(&app, &anna, &format!("/api/assets/{asset}/video?{query}")).await;
+            assert_eq!(error(&response), (StatusCode::NOT_FOUND, "rendition_unavailable".to_owned()), "{query}");
+        }
     }
 }

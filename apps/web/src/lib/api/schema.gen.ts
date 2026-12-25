@@ -9191,6 +9191,8 @@ export interface operations {
             query: {
                 /** @description The codecs the client decodes, as for `GET /api/assets/{id}/video` */
                 codecs: string;
+                /** @description `light` for the light version, as for `GET /api/assets/{id}/video` */
+                quality?: string;
             };
             header?: never;
             path: {
@@ -9212,7 +9214,7 @@ export interface operations {
                     "video/mp4": unknown;
                 };
             };
-            /** @description The transcode is being made; ask again after `Retry-After` seconds */
+            /** @description The light version is being made; ask again after `Retry-After` seconds */
             202: {
                 headers: {
                     [name: string]: unknown;
@@ -9221,6 +9223,13 @@ export interface operations {
             };
             /** @description The requested range */
             206: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The video is the one the client has */
+            304: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -9253,6 +9262,13 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            /** @description The file is no longer the one `If-Match` names */
+            412: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             /** @description The range lies outside the file */
             416: {
                 headers: {
@@ -9260,7 +9276,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description `insufficient_storage`: too little space is left on the server for the transcode, which is made once there is */
+            /** @description `insufficient_storage`: too little space is left on the server for the light version, which is made once there is */
             507: {
                 headers: {
                     [name: string]: unknown;
@@ -10363,6 +10379,8 @@ export interface operations {
             query: {
                 /** @description The codecs the client decodes, comma-separated, from `h264`, `hevc`, `vp9`, `av1`, `aac`, `mp3` and `opus`; may be empty */
                 codecs: string;
+                /** @description `light` asks for a video that every client plays, at once over a common connection, and for nothing else: the light version (H.264 and AAC in MP4 with the index in front, at most 1080p and about 8 Mbit/s), or the original where that is light itself. Without it comes the best the client decodes. The address with `light` never changes between the two while a video plays */
+                quality?: string;
             };
             header?: never;
             path: {
@@ -10373,16 +10391,18 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The video the asset shows, or the motion video of a Live Photo: the original, when it is MP4 or QuickTime and the client decodes its codecs, else an H.264 and AAC transcode in MP4. `Range` and conditional requests are supported */
+            /** @description The video the asset shows, or the motion video of a Live Photo: the original, when it is MP4 or QuickTime and the client decodes its codecs, else the light version; with `quality=light` always a light one. `Range` and conditional requests are supported, `ETag` tells the files apart */
             200: {
                 headers: {
+                    /** @description `?1` when this is the original and a light version stands in for it */
+                    "Elea-Has-Light-Version"?: string | null;
                     [name: string]: unknown;
                 };
                 content: {
                     "video/mp4": unknown;
                 };
             };
-            /** @description The transcode is being made; ask again after `Retry-After` seconds. The body is empty */
+            /** @description The light version is being made; ask again after `Retry-After` seconds. The body is empty */
             202: {
                 headers: {
                     [name: string]: unknown;
@@ -10421,7 +10441,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description `asset_not_found`; `video_not_found` when the asset shows a photo without motion; `rendition_unavailable` when the video cannot be read or transcoded */
+            /** @description `asset_not_found`; `video_not_found` when the asset shows a photo without motion; `rendition_unavailable` when the video cannot be read or no light version can be made */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -10430,6 +10450,13 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            /** @description The file is no longer the one `If-Match` names */
+            412: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             /** @description The range lies outside the file */
             416: {
                 headers: {
@@ -10437,7 +10464,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description `insufficient_storage`: too little space is left on the server for the transcode, which is made once there is */
+            /** @description `insufficient_storage`: too little space is left on the server for the light version, which is made once there is */
             507: {
                 headers: {
                     [name: string]: unknown;
@@ -16571,6 +16598,8 @@ export interface operations {
             query: {
                 /** @description The codecs the client decodes, as for `GET /api/assets/{id}/video` */
                 codecs: string;
+                /** @description `light` for the light version, as for `GET /api/assets/{id}/video` */
+                quality?: string;
             };
             header?: never;
             path: {
@@ -16592,7 +16621,7 @@ export interface operations {
                     "video/mp4": unknown;
                 };
             };
-            /** @description The transcode is being made; ask again after `Retry-After` seconds */
+            /** @description The light version is being made; ask again after `Retry-After` seconds */
             202: {
                 headers: {
                     [name: string]: unknown;
@@ -16601,6 +16630,13 @@ export interface operations {
             };
             /** @description The requested range */
             206: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The video is the one the client has */
+            304: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -16633,6 +16669,13 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            /** @description The file is no longer the one `If-Match` names */
+            412: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             /** @description The range lies outside the file */
             416: {
                 headers: {
@@ -16649,7 +16692,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description `insufficient_storage`: too little space is left on the server for the transcode, which is made once there is */
+            /** @description `insufficient_storage`: too little space is left on the server for the light version, which is made once there is */
             507: {
                 headers: {
                     [name: string]: unknown;

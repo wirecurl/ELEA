@@ -16,7 +16,7 @@ use crate::db;
 use crate::db::keys::Key;
 use crate::db::resources::ResourceFacts;
 use crate::error::Error;
-use crate::jobs::{self, Derive, Job, Priority};
+use crate::jobs::{self, Job, Priority};
 use crate::storage::Sha256;
 
 #[derive(Debug)]
@@ -172,7 +172,7 @@ fn finish(conn: &Connection, incoming: &Incoming, asset: Uuid, outcome: Outcome)
             db::stacks::restack_burst(conn, refreshed.library, new, incoming.now)?;
         }
         if refreshed.visible && incoming.resource.media.is_some() {
-            jobs::enqueue(conn, &Job::Derive(Derive { asset }), incoming.priority)?;
+            jobs::enqueue_derived(conn, asset, incoming.priority)?;
             jobs::enqueue(conn, &Job::FindPlaces, incoming.priority)?;
             derive_queued = true;
         }

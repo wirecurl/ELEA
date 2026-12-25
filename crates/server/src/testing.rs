@@ -307,8 +307,14 @@ impl TestApp {
     /// Uploads a Live Photo from the app with `token`, a photo and its motion video, and returns its asset.
     pub async fn live_photo(&self, token: &str) -> Uuid {
         let dir = tempfile::tempdir().expect("temporary directory");
+        self.live_photo_with(token, &fixtures::video(dir.path(), "a.mov")).await
+    }
+
+    /// The same with this motion video.
+    pub async fn live_photo_with(&self, token: &str, video: &Path) -> Uuid {
+        let dir = tempfile::tempdir().expect("temporary directory");
         let photo = self.upload_from_app(token, "photo", "L1/001", &fixtures::picture(dir.path(), "a.jpg", 0)).await;
-        let video = self.upload_from_app(token, "pairedVideo", "L1/001", &fixtures::video(dir.path(), "a.mov")).await;
+        let video = self.upload_from_app(token, "pairedVideo", "L1/001", video).await;
         assert_eq!(photo, video);
         photo
     }
@@ -582,21 +588,33 @@ pub mod fixtures {
         path
     }
 
-    /// A two-second MP4.
+    /// A two-second video in H.264, which every client plays.
     pub fn video(dir: &Path, name: &str) -> PathBuf {
+        encode(dir, name, &["-c:v", "libx264"])
+    }
+
+    /// The same in HEVC, which not every client plays.
+    pub fn heavy_video(dir: &Path, name: &str) -> PathBuf {
+        encode(dir, name, &["-c:v", "libx265", "-x265-params", "log-level=error"])
+    }
+
+    fn encode(dir: &Path, name: &str, codec: &[&str]) -> PathBuf {
         let path = dir.join(name);
-        let args = ["-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=size=320x240:rate=30", "-t", "2"];
-        tool(
-            "ffmpeg",
-            args.iter().map(OsStr::new).chain(["-pix_fmt", "yuv420p"].map(OsStr::new)).chain([path.as_os_str()]),
-        );
+        let source = ["-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=size=320x240:rate=30", "-t", "2"];
+        let args = source.iter().chain(codec).chain(&["-pix_fmt", "yuv420p"]).map(OsStr::new);
+        tool("ffmpeg", args.chain([path.as_os_str()]));
         path
     }
 
     /// A motion photo as Google's cameras write it: a JPEG with an MP4 behind it, whose length the XMP names. Returns
     /// where the MP4 begins.
     pub fn motion_photo(dir: &Path, name: &str, seed: u32) -> (PathBuf, usize) {
-        let clip = std::fs::read(video(dir, &format!("{name}.mp4"))).expect("clip");
+        motion_photo_with(dir, name, seed, &video(dir, &format!("{name}.mp4")))
+    }
+
+    /// The same with this MP4.
+    pub fn motion_photo_with(dir: &Path, name: &str, seed: u32, clip: &Path) -> (PathBuf, usize) {
+        let clip = std::fs::read(clip).expect("clip");
         let path = picture(dir, name, seed);
         let items = format!(
             "[{{Item={{Mime=image/jpeg,Semantic=Primary}}}},{{Item={{Mime=video/mp4,Semantic=MotionPhoto,Length={}}}}}]",

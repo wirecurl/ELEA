@@ -156,15 +156,18 @@ async fn preview(
         ("id" = Uuid, Path, description = "An album of the user's or shared with them"),
         ("assetId" = Uuid, Path, description = "An asset the album shows them"),
         ("codecs" = String, Query, description = "The codecs the client decodes, as for `GET /api/assets/{id}/video`"),
+        ("quality" = Option<String>, Query, description = "`light` for the light version, as for `GET /api/assets/{id}/video`"),
     ),
     responses(
         (status = OK, description = "The video, as for `GET /api/assets/{id}/video`", content_type = "video/mp4"),
         (status = PARTIAL_CONTENT, description = "The requested range"),
-        (status = ACCEPTED, description = "The transcode is being made; ask again after `Retry-After` seconds"),
+        (status = NOT_MODIFIED, description = "The video is the one the client has"),
+        (status = ACCEPTED, description = "The light version is being made; ask again after `Retry-After` seconds"),
         (status = BAD_REQUEST, description = "`invalid_request`", body = ErrorBody),
         (status = UNAUTHORIZED, description = "`unauthenticated`", body = ErrorBody),
         (status = NOT_FOUND, description = "`asset_not_found`, `video_not_found`, also for an edited photo, or `rendition_unavailable`", body = ErrorBody),
-        (status = INSUFFICIENT_STORAGE, description = "`insufficient_storage`: too little space is left on the server for the transcode, which is made once there is", body = ErrorBody),
+        (status = INSUFFICIENT_STORAGE, description = "`insufficient_storage`: too little space is left on the server for the light version, which is made once there is", body = ErrorBody),
+        (status = PRECONDITION_FAILED, description = "The file is no longer the one `If-Match` names"),
         (status = RANGE_NOT_SATISFIABLE, description = "The range lies outside the file"),
     )
 )]

@@ -24,7 +24,7 @@ use uuid::Uuid;
 use super::RestoreError;
 use crate::db;
 use crate::db::removals::Removal;
-use crate::jobs::{self, Derive, DrawEdit, Job, Priority};
+use crate::jobs::{self, DrawEdit, Job, Priority};
 use crate::storage::{Sha256, Storage};
 
 /// The name the snapshot is attached under, beside the running database, which is `main`.
@@ -292,7 +292,7 @@ pub(super) fn go(
     since_albums(conn, album_name, now)?;
     files(conn, now)?;
     for asset in to_render.iter().chain(&to_refresh) {
-        jobs::enqueue(conn, &Job::Derive(Derive { asset: *asset }), Priority::Backlog).map_err(internal)?;
+        jobs::enqueue_derived(conn, *asset, Priority::Backlog).map_err(internal)?;
     }
     for asset in to_draw {
         jobs::enqueue(conn, &Job::DrawEdit(DrawEdit { asset }), Priority::Backlog).map_err(internal)?;

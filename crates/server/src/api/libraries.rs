@@ -8,7 +8,7 @@ use uuid::Uuid;
 use crate::auth::Auth;
 use crate::error::Error;
 use crate::extract::{Json, Path};
-use crate::jobs::{self, Derive, Job, Priority};
+use crate::jobs::{self, Job, Priority};
 use crate::state::AppState;
 use crate::{db, validate};
 
@@ -230,7 +230,7 @@ pub(super) async fn leave(
             }
             let copies = db::libraries::leave(tx, library, user, body.keep, now)?;
             for &asset in &copies {
-                jobs::enqueue(tx, &Job::Derive(Derive { asset }), Priority::Backlog)?;
+                jobs::enqueue_derived(tx, asset, Priority::Backlog)?;
             }
             Ok::<_, Error>(!copies.is_empty())
         })

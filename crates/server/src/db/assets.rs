@@ -524,6 +524,25 @@ pub fn video_source(conn: &Connection, asset: Uuid) -> rusqlite::Result<Option<V
     Ok(paired.or_else(|| shown.clip.is_some().then_some(shown)))
 }
 
+/// Whether the asset plays a video as it is shown: an edited photo stands still.
+pub fn plays(conn: &Connection, asset: Uuid) -> rusqlite::Result<bool> {
+    conn.query_row(
+        &format!("SELECT a.kind = 'video' OR {SHOWN_LIVE_PHOTO} FROM assets a WHERE a.id = ?1"),
+        [asset.to_string()],
+        |row| row.get(0),
+    )
+}
+
+/// Every visible asset outside the trash that plays a video as it is shown, newest first.
+pub fn all_that_play(conn: &Connection) -> rusqlite::Result<Vec<Uuid>> {
+    let mut statement = conn.prepare(&format!(
+        "SELECT a.id FROM assets a WHERE a.primary_resource_id IS NOT NULL AND a.trashed_at IS NULL \
+           AND (a.kind = 'video' OR {SHOWN_LIVE_PHOTO}) \
+         ORDER BY a.id DESC"
+    ))?;
+    statement.query_map([], |row| uuid(row, 0))?.collect()
+}
+
 fn video_row(row: &Row<'_>) -> rusqlite::Result<VideoSource> {
     let clip = match (optional_unsigned(row, 2)?, optional_unsigned(row, 3)?) {
         (Some(offset), Some(length)) => Some(Clip { offset, length }),

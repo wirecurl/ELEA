@@ -38,31 +38,43 @@ pub fn enqueue(
 const RUNS_ALREADY: &str =
     "EXISTS (SELECT 1 FROM jobs r WHERE (r.kind, r.payload) = (q.kind, q.payload) AND r.state = 'running')";
 
-/// Marks the most urgent job that may run now as running and returns it. Jobs of the `waiting` kinds and those less
-/// urgent than the priority `least` stay.
-pub fn claim(conn: &Connection, waiting: &[&str], least: i64, now: i64) -> rusqlite::Result<Option<Claimed>> {
+/// Which queued jobs may start.
+#[derive(Debug, Clone)]
+pub struct Eligible {
+    /// Kinds of which none may.
+    pub waiting: Vec<&'static str>,
+    /// The priority of the least urgent ones that may.
+    pub least: i64,
+    /// A kind with a bound of its own on top, of which none may without one.
+    pub least_of_kind: (&'static str, Option<i64>),
+}
+
+/// Whether the queued job `q` is one of [`Eligible`], whose parameters are `?1` to `?4`.
+const ELIGIBLE: &str = "q.kind NOT IN (SELECT value FROM json_each(?1)) AND q.priority <= ?2 \
+     AND (q.kind <> ?3 OR q.priority <= ?4)";
+
+/// Marks the most urgent of the `eligible` jobs that may run now as running and returns it.
+pub fn claim(conn: &Connection, eligible: &Eligible, now: i64) -> rusqlite::Result<Option<Claimed>> {
+    let (kind, least_of_kind) = eligible.least_of_kind;
     conn.query_row(
         &format!(
-            "UPDATE jobs SET state = 'running', attempts = attempts + 1, updated_at = ?1 WHERE id = ( \
-             SELECT id FROM jobs q WHERE state = 'queued' AND priority <= ?3 AND run_after <= ?1 AND NOT {RUNS_ALREADY} \
-               AND kind NOT IN (SELECT value FROM json_each(?2)) ORDER BY priority, run_after, id LIMIT 1) \
+            "UPDATE jobs SET state = 'running', attempts = attempts + 1, updated_at = ?5 WHERE id = ( \
+             SELECT id FROM jobs q WHERE state = 'queued' AND run_after <= ?5 AND {ELIGIBLE} AND NOT {RUNS_ALREADY} \
+             ORDER BY priority, run_after, id LIMIT 1) \
              RETURNING id, kind, payload, attempts"
         ),
-        (now, json(waiting)?, least),
+        (json(&eligible.waiting)?, eligible.least, kind, least_of_kind, now),
         |row| Ok(Claimed { id: uuid(row, 0)?, kind: row.get(1)?, payload: row.get(2)?, attempts: row.get(3)? }),
     )
     .optional()
 }
 
-/// When the next queued job may run, if any is queued that neither is of the `waiting` kinds nor waits for a run of the
-/// same work.
-pub fn next_run_after(conn: &Connection, waiting: &[&str]) -> rusqlite::Result<Option<i64>> {
+/// When the next of the `eligible` jobs may run, if any is queued that does not wait for a run of the same work.
+pub fn next_run_after(conn: &Connection, eligible: &Eligible) -> rusqlite::Result<Option<i64>> {
+    let (kind, least_of_kind) = eligible.least_of_kind;
     conn.query_row(
-        &format!(
-            "SELECT min(run_after) FROM jobs q WHERE state = 'queued' AND NOT {RUNS_ALREADY} \
-             AND kind NOT IN (SELECT value FROM json_each(?1))"
-        ),
-        [json(waiting)?],
+        &format!("SELECT min(run_after) FROM jobs q WHERE state = 'queued' AND {ELIGIBLE} AND NOT {RUNS_ALREADY}"),
+        (json(&eligible.waiting)?, eligible.least, kind, least_of_kind),
         |row| row.get(0),
     )
 }

@@ -24,7 +24,7 @@ use crate::db::edits::{Fitted, Shown};
 use crate::db::people::Frame;
 use crate::error::Error;
 use crate::extract::Json;
-use crate::jobs::{self, Derive, DrawEdit, Job, Priority};
+use crate::jobs::{self, DrawEdit, Job, Priority};
 use crate::state::AppState;
 use crate::storage::Sha256;
 use crate::{db, fitting, validate};
@@ -453,7 +453,7 @@ fn execute(
             }
             let changed = db::assets::set_display(tx, asset_ids, *display)?;
             for &asset in &changed {
-                jobs::enqueue(tx, &Job::Derive(Derive { asset }), Priority::Upload)?;
+                jobs::enqueue_derived(tx, asset, Priority::Upload)?;
             }
             return Ok(!changed.is_empty());
         }

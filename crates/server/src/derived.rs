@@ -18,6 +18,9 @@ const THUMBNAIL: &str = "thumbnail.jpg";
 const PREVIEW: &str = "preview.jpg";
 const FULL: &str = "full.jpg";
 const TRANSCODE_PREFIX: &str = "transcode-";
+/// Counted up when light versions are made in another way or other videos count as light, so that all are looked at
+/// again. The first ones had neither a number nor a bound on their size.
+const LIGHT_VERSION: u32 = 2;
 const EDITED_PREFIX: &str = "edited-";
 const RESOURCE_PREFIX: &str = "resource-";
 /// Probes are small; this many cover the videos a household watches at once.
@@ -182,11 +185,29 @@ impl Derived {
         self.root.join("exports")
     }
 
-    /// The transcode of the video with this hash, as the asset shows it. Named by the hash, so an edit that changes
-    /// the file the asset shows gets a transcode of its own.
+    /// The light version of the video with this hash, as the asset shows it. Named by the hash, so an edit that
+    /// changes the file the asset shows gets one of its own.
     #[must_use]
     pub fn transcode_path(&self, asset: Uuid, sha256: Sha256) -> PathBuf {
+        self.asset_dir(asset).join(format!("{TRANSCODE_PREFIX}{sha256}-{LIGHT_VERSION}.mp4"))
+    }
+
+    /// The transcode an earlier release made of the video. It plays until the light version takes its place.
+    #[must_use]
+    pub fn first_transcode_path(&self, asset: Uuid, sha256: Sha256) -> PathBuf {
         self.asset_dir(asset).join(format!("{TRANSCODE_PREFIX}{sha256}.mp4"))
+    }
+
+    /// An empty file that tells that the video with this hash is light itself.
+    #[must_use]
+    pub fn light_original_path(&self, asset: Uuid, sha256: Sha256) -> PathBuf {
+        self.asset_dir(asset).join(format!("{TRANSCODE_PREFIX}{sha256}-{LIGHT_VERSION}.original"))
+    }
+
+    /// Whether it is settled how the video plays lightly.
+    pub async fn is_light_settled(&self, asset: Uuid, sha256: Sha256) -> io::Result<bool> {
+        Ok(tokio::fs::try_exists(self.transcode_path(asset, sha256)).await?
+            || tokio::fs::try_exists(self.light_original_path(asset, sha256)).await?)
     }
 
     /// Removes the asset's transcodes other than `keep`.
@@ -261,7 +282,13 @@ mod tests {
         assert!(thumbnail.ends_with("derived/assets/ab/01936b2e-0000-7000-8000-0000000000ab/thumbnail.jpg"));
         assert_eq!(derived.path(asset, Rendition::Preview).with_file_name("thumbnail.jpg"), thumbnail);
         let sha256 = Sha256::of(b"video");
-        assert_eq!(derived.transcode_path(asset, sha256), thumbnail.with_file_name(format!("transcode-{sha256}.mp4")));
+        for (path, name) in [
+            (derived.transcode_path(asset, sha256), format!("transcode-{sha256}-2.mp4")),
+            (derived.first_transcode_path(asset, sha256), format!("transcode-{sha256}.mp4")),
+            (derived.light_original_path(asset, sha256), format!("transcode-{sha256}-2.original")),
+        ] {
+            assert_eq!(path, thumbnail.with_file_name(name));
+        }
     }
 
     #[tokio::test]
@@ -286,15 +313,16 @@ mod tests {
         let derived = Derived::open(dir.path()).expect("open");
         let asset = Uuid::now_v7();
         let (old, new) =
-            (derived.transcode_path(asset, Sha256::of(b"old")), derived.transcode_path(asset, Sha256::of(b"new")));
+            (derived.light_original_path(asset, Sha256::of(b"old")), derived.transcode_path(asset, Sha256::of(b"new")));
+        let first = derived.first_transcode_path(asset, Sha256::of(b"new"));
         let thumbnail = derived.path(asset, Rendition::Thumbnail);
         std::fs::create_dir_all(derived.asset_dir(asset)).expect("directory");
-        for path in [&old, &new, &thumbnail] {
+        for path in [&old, &first, &new, &thumbnail] {
             std::fs::write(path, b"x").expect("file");
         }
 
         derived.remove_other_transcodes(asset, &new).await.expect("removed");
 
-        assert_eq!((old.exists(), new.exists(), thumbnail.exists()), (false, true, true));
+        assert_eq!((old.exists(), first.exists(), new.exists(), thumbnail.exists()), (false, false, true, true));
     }
 }

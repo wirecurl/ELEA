@@ -405,10 +405,12 @@ Clients keep a full local store and read only from it; the server is the source 
 - Thumbnails and previews with libvips (HEIC, AVIF, RAW through libheif and libraw), video posters
   and transcodes with ffmpeg, a thumbhash per asset. Sizes and formats are picked by what the
   clients decode fastest, not fixed here.
-- Video plays from the original when the client can decode it; otherwise from a transcode made on
-  first request and kept.
+- Video plays from its **light version**, which starts at once everywhere: phones record at 50 Mbit/s and more, with the
+  index behind the media data, faster than many a Wi-Fi brings it. The server makes it ahead for every video that is not
+  light itself. The original stays a choice while a video plays, and downloads, shares and exports always give it.
 - Work runs from a persistent job table, so a restart resumes where it stopped. Uploads and
-  thumbnails for what a user just added come first, then the backlog.
+  thumbnails for what a user just added come first, then the light versions of new videos, then the backlog, and the
+  light versions of the videos that were there before last.
 
 ## Editing
 
@@ -675,8 +677,8 @@ lights or colour skin. So a style, which is either of them, is fitted to each ph
   (originals with the database, derived files) and a single configuration file or environment.
 - 4 GB of memory is the floor: images are processed in streaming mode, jobs run with a concurrency
   that follows the available memory, and ML models are chosen to fit next to everything else.
-- A Raspberry Pi 5 has no hardware video encoder. Transcodes are made on demand, on the CPU, and
-  only for clients that cannot play the original.
+- A Raspberry Pi 5 has no hardware video encoder. Light versions are made on the CPU, one after the other and behind
+  all other work, and only of videos that are not light.
 - ML runs on the CPU through ONNX Runtime everywhere. Acceleration (CUDA, OpenVINO) is an optional
   image variant; inside Docker on a Mac the Apple GPU is not reachable.
 
@@ -867,6 +869,9 @@ the personal or the shared library and, if they like, to which albums, also a ne
 - **A video** has its speed on a button, from half to double, which goes with the video and is not kept. Shift and the
   arrows, or a double tap at its left or right, jump 10 seconds; J and L are not free, as letters act on every photo.
   Space plays and pauses, `<` and `>` change the speed. The rest is left to the controls of the browser.
+  The still stays until the first picture is there. Beside the speeds is the choice of the original quality where the
+  light version stands in for an original the browser decodes; it goes on at the same place and holds for that video
+  until the viewer closes.
 - **The info** goes from what people look for to what they rarely need: caption, people, when, where, then camera and
   size in two lines, the edit, the library and the files, folded up when there are many. No fact is told twice.
 
@@ -1115,17 +1120,32 @@ Choices made when building stage 1, with the reason for each.
   returns only their small embedded preview. The server is cross-compiled for arm64 rather than
   built under emulation.
 - **Derived files:** thumbnails fit 512 px, previews 2048 px, both JPEG, which every client decodes
-  fastest. Transcodes are H.264 and AAC in MP4, at most 1080p, named by the hash of the video
-  they come from, so an edit gets its own. The pictures of an edit made in Elea carry an id that is new with every
+  fastest. Light versions are named by the hash of the video
+  they come from, so an edit gets its own, and by how they were made, so all are made again when that changes; the old
+  one stays until the new one is there. An empty file marks a video that is light itself. The pictures of an edit made in Elea carry an id that is new with every
   drawing, and the old ones go once it is done. The untouched photo beside the edit of a phone gets a preview when
   a client first asks for it. They live at
   `assets/<last two hex digits of the asset id>/<asset id>/`. A missing one is queued again when a
   client asks for it.
-- **Video playback:** a client names the codecs it decodes in the URL, since `<video src>` sends
-  no headers. It gets the original when it can play it, otherwise the transcode, or `202` with
-  `Retry-After` while the transcode is made: on a Raspberry Pi that takes minutes, longer than a
-  request should wait. Probes are kept in memory by hash, so range requests do not rerun ffprobe. An asset
-  that shows a photo plays the motion video of its Live Photo, one edited on the device before the original.
+- **Light** is H.264 with 8 bits and 4:2:0 in SDR and AAC or no sound, in MP4 or QuickTime with the index in front, at
+  most 12 Mbit/s: every client decodes it, and a connection of 20 Mbit/s brings it 1.6 times as fast as it plays. In a
+  file of up to 4 MB the index may come last, since its end is there about as soon. Anything else is transcoded to at most
+  1080p and 60 frames a second, tone-mapped to SDR, at constant quality with a bound of 8 Mbit/s, 5 for 720p and 2.5
+  below, and a key frame every 2 seconds for jumps. Metadata such as the place is left out, since visitors of links get
+  this file. A picture that is light already, with key frames at most 3 seconds apart, is copied and only the rest made
+  new. A job at the lowest priority looks for videos without a light version whenever the server starts.
+- **Transcodes beside other work:** ffmpeg runs with `nice`, at most one transcode runs that nobody waits for, and all
+  of them leave a place for other jobs, or one job runs beside them where there is only one place. Opening a video whose
+  light version is missing moves that to the front.
+- **Video playback:** `GET /api/assets/{id}/video?quality=light` gives a light video or, while it is made, `202` with
+  `Retry-After`; it never changes to another file while a video plays, as `<video src>` could not tell. Without
+  `quality` a client gets the original when it decodes the codecs it names in the URL, since `<video src>` sends no
+  headers, and the light version otherwise, as before there was a choice. So a client plays the light address, takes
+  the other one while that has nothing, and waits only if it cannot decode the original either; it asks nothing before
+  it plays. `Elea-Has-Light-Version` on an original tells a client that shows the light one that there is a better one to
+  offer. `ETag` tells the files apart: with `If-Range` or `If-Match` a client never mixes two of them. Probes are kept in
+  memory by hash, so range requests do not rerun ffprobe. An asset that shows a photo plays the motion video of its Live
+  Photo, one edited on the device before the original.
 - **Motion photos:** the server keeps only where the clip lies, its offset and length, and serves that range of
   the original: a second copy of a clip of several megabytes per photo would buy nothing, and the original never
   changes. ffmpeg reads the same range through its `subfile` protocol for probes and transcodes. No offset is
@@ -1162,8 +1182,8 @@ Choices made when building stage 1, with the reason for each.
   bytes or folder. ZIP64, Deflate64 and names in old encodings are read; an encrypted or damaged entry is reported and
   the rest comes in.
 - **Jobs:** rows in a table with kind, typed payload, priority and attempts; the same work is queued
-  once. Uploads come first, the backlog (the copies a leaving member keeps) after; backlog work a
-  client waits for moves up. A failed job is retried after 30 seconds, four times as long each
+  once. Uploads come first, then the light versions of new videos, the backlog (the copies a leaving member keeps) and
+  the light versions of older videos; work a client waits for moves up. A failed job is retried after 30 seconds, four times as long each
   time, and fails for good after five attempts. Jobs running at a crash or shutdown run again; a
   shutdown gives running jobs five seconds.
 - **Nightly jobs** (snapshot, scrub, an import run of each Immich source unless one is waiting or running) are queued
@@ -1563,8 +1583,7 @@ Choices made when building stage 1, with the reason for each.
   size, otherwise decoded: the camera's own rendering, in a fraction of the time and memory.
   Thumbhash and perceptual hash are computed from the thumbnail. A QuickTime `CreateDate`, which is
   UTC, keeps offset +00:00 when there is no position; a local time in a DST gap or fold takes the
-  offset in force before the transition. A client gets the original video when it is MP4 and the
-  client decodes both its codecs; posters and transcodes tone-map HDR to SDR. Media jobs run
+  offset in force before the transition. Posters and transcodes tone-map HDR to SDR. Media jobs run
   (memory − 1.5 GB) / 768 MB at a time, at least one and at most one per processor.
 - **Configuration:** environment variables (`ELEA_*`), listed in the README. Two directories: data
   (originals, database, snapshots) and derived files.

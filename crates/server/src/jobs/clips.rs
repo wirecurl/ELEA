@@ -3,7 +3,7 @@
 
 use elea_media::Clip;
 
-use super::{Job, JobError, Priority};
+use super::{Job, JobError, Priority, Transcode};
 use crate::db;
 use crate::db::assets::ClipPending;
 use crate::error::Error;
@@ -29,7 +29,13 @@ pub(super) async fn run(state: &AppState) -> Result<(), JobError> {
         .change(move |tx| {
             for (pending, clip) in &found {
                 match clip {
-                    Some(clip) => db::assets::record_clip(tx, pending, *clip)?,
+                    Some(clip) => {
+                        db::assets::record_clip(tx, pending, *clip)?;
+                        if clip.is_some() {
+                            let job = Job::Transcode(Transcode { asset: pending.asset });
+                            super::enqueue(tx, &job, Priority::Idle)?;
+                        }
+                    }
                     None => db::assets::postpone_clip(tx, pending)?,
                 }
             }
