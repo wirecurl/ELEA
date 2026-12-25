@@ -5,8 +5,8 @@ use axum::extract::{DefaultBodyLimit, State};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use elea_protocol::{
-    ErrorBody, Preset, PresetCreate, PresetFailure, PresetFailureReason, PresetImport, PresetMove, PresetRename,
-    PresetSelection,
+    Adjustments, ErrorBody, Preset, PresetCreate, PresetFailure, PresetFailureReason, PresetImport, PresetMove,
+    PresetNoteKind, PresetRename, PresetSelection, Vignette,
 };
 use rusqlite::Connection;
 use serde::Deserialize;
@@ -225,13 +225,18 @@ async fn import(
 
 fn store(conn: &Connection, user: Uuid, contents: Contents, created_at: OffsetDateTime) -> Result<PresetImport, Error> {
     let Contents { found, failed, ignored } = contents;
-    let mut import = PresetImport { presets: Vec::new(), existing: 0, failed, ignored };
+    let mut import = PresetImport { presets: Vec::new(), existing: 0, updated: 0, failed, ignored };
     for (file, Found { name, group, mut adjustments, notes, cube }) in found {
         if let (Some(cube), Some(look)) = (&cube, &mut adjustments.look) {
             look.lut = Some(db::luts::insert(conn, cube)?);
         }
-        if db::presets::has(conn, user, &name, group.as_deref(), &adjustments)? {
+        if !db::presets::same(conn, user, &name, group.as_deref(), &adjustments)?.is_empty() {
             import.existing += 1;
+            continue;
+        }
+        if let Some(id) = imported_before(conn, user, &name, group.as_deref(), &adjustments)? {
+            db::presets::replace(conn, user, id, &adjustments, &notes)?;
+            import.updated += 1;
             continue;
         }
         let preset = Preset { id: Uuid::now_v7(), name, group, adjustments, notes, created_at };
@@ -242,6 +247,33 @@ fn store(conn: &Connection, user: Uuid, contents: Contents, created_at: OffsetDa
     }
     db::luts::prune(conn)?;
     Ok(import)
+}
+
+/// The preset that the same file gave when some of its settings could only be noted. Without a note on each of them the
+/// preset has another origin.
+fn imported_before(
+    conn: &Connection,
+    user: Uuid,
+    name: &str,
+    group: Option<&str>,
+    adjustments: &Adjustments,
+) -> rusqlite::Result<Option<Uuid>> {
+    let drawn_now: Vec<_> = [
+        (adjustments.texture, PresetNoteKind::Texture),
+        (adjustments.clarity, PresetNoteKind::Clarity),
+        (adjustments.dehaze, PresetNoteKind::Dehaze),
+        (adjustments.vignette.amount, PresetNoteKind::Vignette),
+    ]
+    .into_iter()
+    .filter_map(|(amount, kind)| (amount != 0.0).then_some(kind))
+    .collect();
+    if drawn_now.is_empty() {
+        return Ok(None);
+    }
+    let vignette = Vignette::default();
+    let before = Adjustments { texture: 0.0, clarity: 0.0, dehaze: 0.0, vignette, ..adjustments.clone() };
+    let is_noted = |preset: &Preset| drawn_now.iter().all(|kind| preset.notes.iter().any(|note| note.kind == *kind));
+    Ok(db::presets::same(conn, user, name, group, &before)?.into_iter().find(is_noted).map(|preset| preset.id))
 }
 
 /// Adds the preset unless the user would have too much, and says so then.

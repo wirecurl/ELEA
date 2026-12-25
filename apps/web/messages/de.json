@@ -2504,6 +2504,16 @@
       }
     }
   ],
+  "presets_result_updated": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "{shown} aktualisiert",
+        "category=*": "{shown} aktualisiert"
+      }
+    }
+  ],
   "presets_result_existing": [
     {
       "declarations": ["input count", "input shown", "local category = count: plural"],

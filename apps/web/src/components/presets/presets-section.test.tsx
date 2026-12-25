@@ -144,12 +144,14 @@ describe('importing presets', () => {
       'S%C3%BCd.zip': {
         presets: [preset('9', 'South', 'Trips'), preset('8', 'North', 'Trips', { notes: [{ kind: 'clarity' }] })],
         existing: 1,
+        updated: 2,
         ignored: 3,
         failed: [{ file: 'Camera.dcp', reason: 'profile', notes: [] }],
       },
       'curves.xmp': {
         presets: [],
         existing: 0,
+        updated: 0,
         ignored: 0,
         failed: [{ file: 'curves.xmp', reason: 'nothingUsable', notes: [{ kind: 'masks' }] }],
       },
@@ -174,6 +176,7 @@ describe('importing presets', () => {
     const dialog = await screen.findByRole('dialog', { name: m.presets_result_title() })
     expect(names).toEqual(['S%C3%BCd.zip', 'broken.cube', 'curves.xmp'])
     expect(within(dialog).getByText(m.presets_result_new({ count: 2, shown: '2' }))).toBeTruthy()
+    expect(within(dialog).getByText(m.presets_result_updated({ count: 2, shown: '2' }))).toBeTruthy()
     expect(within(dialog).getByText(m.presets_result_existing({ count: 1, shown: '1' }))).toBeTruthy()
     expect(within(dialog).getByText(m.presets_result_ignored({ count: 3, shown: '3' }))).toBeTruthy()
     const lines = within(dialog)
@@ -206,15 +209,15 @@ describe('importing presets', () => {
     pick(section, [new File(['x'], 'a.xmp'), new File(['x'], 'b.xmp')])
     expect(await within(section).findByText(m.presets_importing({ done: '1', total: '2' }))).toBeTruthy()
     expect(buttons.map((button) => button.hasAttribute('disabled'))).toEqual([true, true])
-    answer(json(200, { presets: [], existing: 0, ignored: 0, failed: [] }))
+    answer(json(200, { presets: [], existing: 0, updated: 0, ignored: 0, failed: [] }))
     expect(await within(section).findByText(m.presets_importing({ done: '2', total: '2' }))).toBeTruthy()
-    answer(json(200, { presets: [], existing: 0, ignored: 0, failed: [] }))
+    answer(json(200, { presets: [], existing: 0, updated: 0, ignored: 0, failed: [] }))
     expect(await screen.findByText(m.presets_result_none())).toBeTruthy()
   })
 
   it('says when nothing was found', async () => {
     const { section } = await openPresets([], {
-      'POST /api/presets/import': () => json(200, { presets: [], existing: 0, ignored: 0, failed: [] }),
+      'POST /api/presets/import': () => json(200, { presets: [], existing: 0, updated: 0, ignored: 0, failed: [] }),
     })
     pick(section, [new File(['x'], 'empty.zip')])
     expect(await screen.findByText(m.presets_result_none())).toBeTruthy()

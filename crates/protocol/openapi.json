@@ -23995,6 +23995,7 @@
         "required": [
           "presets",
           "existing",
+          "updated",
           "failed",
           "ignored"
         ],
@@ -24023,6 +24024,12 @@
               "$ref": "#/components/schemas/Preset"
             },
             "description": "The new ones."
+          },
+          "updated": {
+            "type": "integer",
+            "format": "int32",
+            "description": "How many the user had from an earlier import that could only note what they do now.",
+            "minimum": 0
           }
         }
       },

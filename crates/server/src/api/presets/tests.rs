@@ -253,3 +253,53 @@ async fn an_imported_table_is_fitted_and_kept_while_a_style_uses_it() {
     assert_eq!(&shown["edit"]["style"]["fitted"], fitted);
     assert_eq!(lut(&app, &anna, sha256).await.status, StatusCode::OK, "the strength can be changed again");
 }
+
+#[tokio::test]
+async fn a_preset_that_left_something_out_does_it_after_another_import() {
+    const PRESET: &str = r#"<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF
+        xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><rdf:Description rdf:about=""
+        xmlns:crs="http://ns.adobe.com/camera-raw-settings/1.0/" crs:PresetType="Normal" crs:Vibrance="+5"
+        crs:Clarity2012="+20" crs:PostCropVignetteAmount="-10" crs:GrainAmount="20"/></rdf:RDF></x:xmpmeta>"#;
+    let app = TestApp::new();
+    let (anna, ben) = (app.sign_up("anna", false).await, app.sign_up("ben", false).await);
+    let before = json!({ "vibrance": 5.0 });
+    let insert = async |session: &Session, name: &str, notes: &[&str]| {
+        let id = create(&app, session, name, None, &before).await["id"].as_str().expect("an id").to_owned();
+        let notes: Vec<Value> = notes.iter().map(|kind| json!({ "kind": kind })).collect();
+        app.sql("UPDATE presets SET notes = ?2 WHERE id = ?1", [id.clone(), json!(notes).to_string()]).await;
+        id
+    };
+    let own = insert(&anna, "Warm", &[]).await;
+    let half = insert(&anna, "Warm", &["clarity", "grain"]).await;
+    let old = insert(&anna, "Warm", &["clarity", "grain", "vignette"]).await;
+    let renamed = insert(&anna, "Warmer", &["clarity", "grain", "vignette"]).await;
+    let bens = insert(&ben, "Warm", &["clarity", "grain", "vignette"]).await;
+    let state = async |session: &Session| -> Vec<(String, Value, Value)> {
+        let of = |preset: &Value| {
+            let id = preset["id"].as_str().expect("an id").to_owned();
+            (id, preset["adjustments"].clone(), preset["notes"].clone())
+        };
+        list(&app, session).await.iter().map(of).collect()
+    };
+    let (annas_before, bens_before) = (state(&anna).await, state(&ben).await);
+
+    let import_it = async || import(&app, &anna, "Warm.xmp", PRESET).await.json();
+    let imported = import_it().await;
+
+    assert_eq!(
+        imported,
+        json!({ "presets": [], "existing": 0, "updated": 1, "failed": [], "ignored": 0 }),
+        "of {own}, {half}, {old}, {renamed} and {bens}"
+    );
+    let now = json!({ "vibrance": 5.0, "clarity": 20.0, "vignette": { "amount": -10.0 } });
+    for ((id, adjustments, notes), before) in state(&anna).await.into_iter().zip(annas_before) {
+        if id == old {
+            assert_eq!((adjustments, notes), (now.clone(), json!([{ "kind": "grain" }])));
+        } else {
+            assert_eq!((id, adjustments, notes), before);
+        }
+    }
+    assert_eq!(state(&ben).await, bens_before);
+    let again = import_it().await;
+    assert_eq!((&again["existing"], &again["updated"]), (&json!(1), &json!(0)));
+}

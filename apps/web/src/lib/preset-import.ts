@@ -31,6 +31,7 @@ interface FailedFile {
 export interface ImportResult {
   presets: PresetImport['presets']
   existing: number
+  updated: number
   ignored: number
   failed: FailedFile[]
 }
@@ -43,6 +44,7 @@ const reasonOf = ({ reason, notes }: PresetFailure) =>
 const failedFile = (file: string, reason: string): ImportResult => ({
   presets: [],
   existing: 0,
+  updated: 0,
   ignored: 0,
   failed: [{ file, reason }],
 })
@@ -59,12 +61,13 @@ async function importFile(file: File): Promise<ImportResult> {
 
 /** Imports one file after the other; one that fails does not keep the others from it. */
 export async function importFiles(files: readonly File[], onProgress: (done: number) => void): Promise<ImportResult> {
-  const result: ImportResult = { presets: [], existing: 0, ignored: 0, failed: [] }
+  const result: ImportResult = { presets: [], existing: 0, updated: 0, ignored: 0, failed: [] }
   for (const [index, file] of files.entries()) {
     onProgress(index)
-    const { presets, existing, ignored, failed } = await importFile(file)
+    const { presets, existing, updated, ignored, failed } = await importFile(file)
     result.presets.push(...presets)
     result.existing += existing
+    result.updated += updated
     result.ignored += ignored
     result.failed.push(...failed)
   }

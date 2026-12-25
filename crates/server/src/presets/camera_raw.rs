@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use elea_color::Spline;
 use elea_protocol::{
     Adjustments, CURVE_END, ColorRange, ColorRanges, CurvePoint, Curves, Grading, MAX_AMOUNT, MAX_CURVE_POINTS,
-    MAX_EXPOSURE, PresetFailureReason, PresetNote, PresetNoteKind, Tone,
+    MAX_EXPOSURE, PresetFailureReason, PresetNote, PresetNoteKind, Tone, Vignette,
 };
 
 use super::Refusal;
@@ -35,17 +35,16 @@ const COLORS: [&str; 8] = ["Red", "Orange", "Yellow", "Green", "Aqua", "Blue", "
 const PLAIN_PROFILES: [&str; 6] =
     ["Adobe Color", "Adobe Standard", "Adobe Monochrome", "Color", "Monochrome", "Embedded"];
 
+/// How far a vignette spares what is bright.
+const VIGNETTE_HIGHLIGHTS: &str = "PostCropVignetteHighlightContrast";
 /// Settings without a counterpart: what they are about, their name and the values that do nothing.
 const LEFT_OUT: &[(PresetNoteKind, &str, &[f64])] = &[
-    (PresetNoteKind::Texture, "Texture", &[0.0]),
-    (PresetNoteKind::Clarity, "Clarity2012", &[0.0]),
     (PresetNoteKind::Clarity, "Clarity", &[0.0]),
-    (PresetNoteKind::Dehaze, "Dehaze", &[0.0]),
     (PresetNoteKind::Sharpening, "Sharpness", &[0.0, 25.0, 40.0]),
     (PresetNoteKind::NoiseReduction, "LuminanceSmoothing", &[0.0]),
     (PresetNoteKind::NoiseReduction, "ColorNoiseReduction", &[0.0, 25.0]),
     (PresetNoteKind::Grain, "GrainAmount", &[0.0]),
-    (PresetNoteKind::Vignette, "PostCropVignetteAmount", &[0.0]),
+    (PresetNoteKind::Vignette, VIGNETTE_HIGHLIGHTS, &[0.0]),
     (PresetNoteKind::Vignette, "VignetteAmount", &[0.0]),
     (PresetNoteKind::LensCorrection, "LensProfileEnable", &[0.0]),
     (PresetNoteKind::LensCorrection, "LensManualDistortionAmount", &[0.0]),
@@ -208,8 +207,11 @@ impl Settings {
             curves: self.curves(&mut notes)?,
             ranges: self.ranges(grey)?,
             grading: self.grading()?,
-            // Camera Raw has nothing like it.
-            even_light: 0.0,
+            texture: self.amount("Texture")?,
+            clarity: self.amount("Clarity2012")?,
+            dehaze: self.amount("Dehaze")?,
+            vignette: self.vignette()?,
+            // Camera Raw has no even light, and a look is not in the settings.
             ..Adjustments::default()
         };
         if grey {
@@ -257,6 +259,29 @@ impl Settings {
 
     fn amount(&mut self, name: &str) -> Result<f64, Refusal> {
         self.number(name, MAX_AMOUNT)
+    }
+
+    /// One that does nothing has no shape.
+    fn vignette(&mut self) -> Result<Vignette, Refusal> {
+        let usual = Vignette::default();
+        let mut part = |name: &str, usual: f64, least: f64| {
+            if !self.values.contains_key(name) {
+                return Ok(usual);
+            }
+            let amount = self.amount(name)?;
+            if amount < least { Err(Refusal::from(PresetFailureReason::Damaged)) } else { Ok(amount) }
+        };
+        let vignette = Vignette {
+            amount: part("PostCropVignetteAmount", usual.amount, -MAX_AMOUNT)?,
+            midpoint: part("PostCropVignetteMidpoint", usual.midpoint, 0.0)?,
+            feather: part("PostCropVignetteFeather", usual.feather, 0.0)?,
+            roundness: part("PostCropVignetteRoundness", usual.roundness, -MAX_AMOUNT)?,
+        };
+        if vignette.amount == 0.0 {
+            self.values.remove(VIGNETTE_HIGHLIGHTS);
+            return Ok(usual);
+        }
+        Ok(vignette)
     }
 
     /// A black and white photo takes its brightness from the grey mix, and no other colour setting matters to it.
@@ -519,7 +544,9 @@ mod tests {
             ("HueAdjustmentOrange", "-15"),
             ("SaturationAdjustmentGreen", "-60"),
             ("LuminanceAdjustmentMagenta", "+5"),
-            ("Texture", "0"),
+            ("Texture", "+25"),
+            ("Clarity2012", "-30"),
+            ("Dehaze", "+12"),
             ("Sharpness", "40"),
             ("ColorNoiseReduction", "25"),
             ("ColorNoiseReductionDetail", "50"),
@@ -534,12 +561,35 @@ mod tests {
             json!({
                 "exposure": 0.35, "contrast": -12.0, "highlights": -100.0, "shadows": 40.0, "blacks": -5.0,
                 "temperature": 8.0, "tint": -3.0, "vibrance": 20.0, "saturation": -10.0,
+                "texture": 25.0, "clarity": -30.0, "dehaze": 12.0,
                 "ranges": {
                     "orange": { "hue": -15.0 }, "green": { "saturation": -60.0 }, "magenta": { "luminance": 5.0 },
                 },
             })
         );
         assert_eq!(notes, []);
+    }
+
+    #[test]
+    fn a_vignette_is_that_of_the_cropped_photo_with_its_shape() {
+        let vignette = [
+            ("PostCropVignetteAmount", "-25"),
+            ("PostCropVignetteMidpoint", "40"),
+            ("PostCropVignetteFeather", "100"),
+            ("PostCropVignetteRoundness", "-30"),
+            ("PostCropVignetteStyle", "1"),
+            ("PostCropVignetteHighlightContrast", "0"),
+        ];
+        let shaped = json!({ "amount": -25.0, "midpoint": 40.0, "feather": 100.0, "roundness": -30.0 });
+        assert_eq!(json_of(settings(&vignette)), (json!({ "vignette": shaped }), vec![]));
+        assert_eq!(json_of(settings(&vignette[..1])).0, json!({ "vignette": { "amount": -25.0 } }));
+        let spared = [&vignette[..1], &[("PostCropVignetteHighlightContrast", "30")]].concat();
+        assert_eq!(kinds(&json_of(settings(&spared)).1), [PresetNoteKind::Vignette]);
+        let nothing = [("Contrast2012", "10"), ("PostCropVignetteAmount", "0"), vignette[1], spared[1]];
+        assert_eq!(json_of(settings(&nothing)), (json!({ "contrast": 10.0 }), vec![]));
+        let lens = [("Contrast2012", "10"), ("VignetteAmount", "+20"), ("VignetteMidpoint", "50")];
+        let (adjustments, notes) = json_of(settings(&lens));
+        assert_eq!((adjustments, kinds(&notes)), (json!({ "contrast": 10.0 }), vec![PresetNoteKind::Vignette]));
     }
 
     #[test]
@@ -646,14 +696,12 @@ mod tests {
     fn what_cannot_be_drawn_is_named_once_each() {
         let mut full = settings(&[
             ("Vibrance", "1"),
-            ("Texture", "+10"),
-            ("Clarity2012", "-20"),
-            ("Dehaze", "+5"),
+            ("Clarity", "+20"),
             ("Sharpness", "80"),
             ("LuminanceSmoothing", "20"),
             ("GrainAmount", "25"),
             ("GrainSize", "30"),
-            ("PostCropVignetteAmount", "-12"),
+            ("VignetteAmount", "-12"),
             ("LensProfileEnable", "1"),
             ("PerspectiveUpright", "1"),
             ("CropAngle", "1.5"),
@@ -680,9 +728,7 @@ mod tests {
                 PresetNoteKind::Masks,
                 PresetNoteKind::PointColor,
                 PresetNoteKind::Calibration,
-                PresetNoteKind::Texture,
                 PresetNoteKind::Clarity,
-                PresetNoteKind::Dehaze,
                 PresetNoteKind::Sharpening,
                 PresetNoteKind::NoiseReduction,
                 PresetNoteKind::Grain,
@@ -696,7 +742,7 @@ mod tests {
             ]
         );
         assert_eq!(notes[0].detail.as_deref(), Some("Camera Vivid"));
-        assert_eq!(notes[18].detail.as_deref(), Some("NewSlider, NewSwitch"));
+        assert_eq!(notes[16].detail.as_deref(), Some("NewSlider, NewSwitch"));
     }
 
     #[test]
@@ -714,14 +760,17 @@ mod tests {
             ("HueAdjustmentRed", "50"),
             ("EnableCalibration", "false"),
             ("RedHue", "50"),
-            ("EnableEffects", "true"),
-            ("GrainAmount", "10"),
+            ("EnableEffects", "false"),
+            ("Dehaze", "20"),
+            ("PostCropVignetteAmount", "-20"),
+            ("EnableDetail", "true"),
+            ("Sharpness", "90"),
             ("Contrast2012", "10"),
             ("EnablePaintBasedCorrections", "0"),
         ]);
         off.structures.insert("PaintBasedCorrections".into());
         let (adjustments, notes) = json_of(off);
-        assert_eq!((adjustments, kinds(&notes)), (json!({ "contrast": 10.0 }), vec![PresetNoteKind::Grain]));
+        assert_eq!((adjustments, kinds(&notes)), (json!({ "contrast": 10.0 }), vec![PresetNoteKind::Sharpening]));
     }
 
     #[test]
@@ -743,6 +792,10 @@ mod tests {
             ("HueAdjustmentRed", "-101"),
             ("SplitToningShadowHue", "-1"),
             ("ColorGradeMidtoneSat", "-1"),
+            ("Dehaze", "101"),
+            ("PostCropVignetteAmount", "-101"),
+            ("PostCropVignetteMidpoint", "-1"),
+            ("PostCropVignetteFeather", "nan"),
         ] {
             assert_eq!(reason(settings(&[(name, value)])), PresetFailureReason::Damaged, "{name} {value}");
         }

@@ -35,19 +35,34 @@ pub fn count(conn: &Connection, user: Uuid) -> rusqlite::Result<u32> {
     conn.query_row("SELECT count(*) FROM presets WHERE user_id = ?1", [user.to_string()], |row| row.get(0))
 }
 
-/// Whether the user has this very preset already.
-pub fn has(
+/// The user's presets of this name and group that set just this.
+pub fn same(
     conn: &Connection,
     user: Uuid,
     name: &str,
     group: Option<&str>,
     adjustments: &Adjustments,
-) -> rusqlite::Result<bool> {
-    conn.query_row(
-        "SELECT EXISTS (SELECT 1 FROM presets WHERE user_id = ?1 AND name = ?2 AND group_name IS ?3 AND adjustments = ?4)",
-        (user.to_string(), name, group, json(adjustments)?),
-        |row| row.get(0),
-    )
+) -> rusqlite::Result<Vec<Preset>> {
+    conn.prepare(&format!(
+        "SELECT {COLUMNS} FROM presets WHERE user_id = ?1 AND name = ?2 AND group_name IS ?3 AND adjustments = ?4"
+    ))?
+    .query_map((user.to_string(), name, group, json(adjustments)?), preset)?
+    .collect()
+}
+
+/// Changes what a preset does. Its look must stay the same: the LUT it refers to is not touched here.
+pub fn replace(
+    conn: &Connection,
+    user: Uuid,
+    id: Uuid,
+    adjustments: &Adjustments,
+    notes: &[PresetNote],
+) -> rusqlite::Result<()> {
+    conn.execute(
+        "UPDATE presets SET adjustments = ?3, notes = ?4 WHERE id = ?1 AND user_id = ?2",
+        (id.to_string(), user.to_string(), json(adjustments)?, json(&notes)?),
+    )?;
+    Ok(())
 }
 
 pub fn insert(conn: &Connection, user: Uuid, preset: &Preset) -> rusqlite::Result<()> {

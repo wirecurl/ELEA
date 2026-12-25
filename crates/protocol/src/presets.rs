@@ -111,6 +111,8 @@ pub struct PresetImport {
     pub presets: Vec<Preset>,
     /// How many the user had already, exactly the same.
     pub existing: u32,
+    /// How many the user had from an earlier import that could only note what they do now.
+    pub updated: u32,
     pub failed: Vec<PresetFailure>,
     /// How many files of an archive are something else than presets.
     pub ignored: u32,

@@ -32,15 +32,16 @@ export function ImportResultDialog({
   )
 }
 
-function Result({ result: { presets, existing, ignored, failed } }: { result: ImportResult }) {
+function Result({ result: { presets, existing, updated, ignored, failed } }: { result: ImportResult }) {
   const partly = presets.filter(({ notes }) => notes.length > 0)
   const counted = (count: number, text: (inputs: { count: number; shown: string }) => string) =>
     count > 0 && <p>{text({ count, shown: formatCount(count) })}</p>
   return (
     <div className="-mx-1 flex flex-col gap-5 px-1 text-sm tall:min-h-0 tall:overflow-y-auto">
       <div className="flex flex-col gap-1">
-        {presets.length === 0 && existing === 0 && <p>{m.presets_result_none()}</p>}
+        {presets.length === 0 && updated === 0 && existing === 0 && <p>{m.presets_result_none()}</p>}
         {counted(presets.length, m.presets_result_new)}
+        {counted(updated, m.presets_result_updated)}
         {counted(existing, m.presets_result_existing)}
         {counted(ignored, m.presets_result_ignored)}
       </div>

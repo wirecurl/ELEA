@@ -5658,6 +5658,11 @@ export interface components {
             ignored: number;
             /** @description The new ones. */
             presets: components["schemas"]["Preset"][];
+            /**
+             * Format: int32
+             * @description How many the user had from an earlier import that could only note what they do now.
+             */
+            updated: number;
         };
         PresetMove: {
             /** @description The group they go to; missing to take them out of theirs. */
