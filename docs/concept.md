@@ -964,6 +964,15 @@ The server reads the text; an app needs none of it in its store, and the sync ca
 - **On the phone:** Android and iOS can read text themselves. For photos not backed up yet an app may use that; for the
   others the server's text is the same on every device.
 
+The Android app does so with the server's text alone. A photo with text has a round button for it above the actions,
+which shows the same as in the web app and stays on until the viewer closes; it takes the place of the names, since both
+would lie on top of each other. Holding a word selects it, the handles move the ends from letter to letter, and the bar
+of the system copies, shares or selects all. A tap opens a link or, with something selected, ends that; everything else a
+finger does moves the photo as before. A screen reader gets one node for each row. The app asks for the text once a
+photo was looked at for a moment and keeps it in memory while the viewer is open, so offline, on an older server and
+with the recognition off there is no button and nothing is said. In the results of a search the row stands at the foot
+of the tile, and what is around the words found makes room for them.
+
 ### People on Android
 
 The app keeps the people and faces the sync carries, so who is in a photo and which photos show somebody are there
@@ -1826,7 +1835,7 @@ crates stay GPL-3.0 like the clients, so linking them does not put the clients u
 4. **Search and faces:** smart search with SigLIP 2 through ONNX Runtime, and places from an offline geocoding
    dataset, are done, as are memories in the web app, on Android and on the desktop. So are faces on the server and
    people in the web app, on Android and on the desktop, off unless an admin turns them on, and names on the photo in
-   the web app, on Android and on the desktop. Text in photos is read on the server and shown in the web app; the apps
-   follow. So do faces in videos.
+   the web app, on Android and on the desktop. Text in photos is read on the server and shown in the web app and on
+   Android; the desktop follows. So do faces in videos.
 5. **Editing:** crop, light, colour, looks, presets and the history are done on the server, in the web app, on the
    desktop and on Android (see Editing).

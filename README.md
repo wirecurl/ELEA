@@ -200,8 +200,8 @@ after a minute without work, the text tower after five, and the process ends aft
 ## Text in photos
 
 The server reads the text in photos, so a receipt, a sign or a screenshot is found by the words in it, and the text can
-be selected and copied in the web app. It is on unless an admin turns it off on the Text in photos page of
-administration. Nothing leaves the server. The models are PP-OCRv6 by PaddlePaddle (23 MB, Apache License 2.0), which
+be selected and copied in the web app and on Android. It is on unless an admin turns it off on the Text in photos page
+of administration. Nothing leaves the server. The models are PP-OCRv6 by PaddlePaddle (23 MB, Apache License 2.0), which
 the server downloads from their publisher at Hugging Face on first use and checks by SHA-256.
 
 They read print in the languages written in Latin letters, German umlauts and ß included, and in Chinese and Japanese:
