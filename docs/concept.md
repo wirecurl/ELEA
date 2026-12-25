@@ -132,9 +132,9 @@ exports and sync know the libraries alone.
 ### Smart albums
 
 A smart album holds criteria instead of photos and shows what matches all of them now: library, people (all or at least
-one of them), time (a year, dates, the last days or months), places, photos or videos, favourites, cameras, who added
-it, other albums, and people and places to leave out. Smart search is no criterion, as it ranks and does not decide. An
-album is smart from the start or never.
+one of them), time (a year, dates, the last days or months), places, photos or videos, favourites, a collection,
+cameras, who added it, other albums, and people and places to leave out. Smart search is no criterion, as it ranks and
+does not decide. An album is smart from the start or never.
 
 - **What it shows** is what its owner sees in the timeline: nothing from the trash or the archive, a stack once, a photo
   in both libraries once. New photos, corrected times and places and recognised people count at once. The last days
@@ -150,6 +150,22 @@ album is smart from the start or never.
   album. Members only look. They are not told the criteria, which name people and places.
 - **An album that leaves something out is not shared.** A face nobody recognised or a photo without a place would show
   the others what was to stay back.
+
+### Collections
+
+Collections need no criteria from anybody: photos and videos that belong together by what is known about them. They have
+a page of their own beside the albums, in two groups.
+
+- **For you:** recently added, recently edited and taken by me. "Recently" is the last 30 days, and the photos go by
+  when they arrived or were edited. Recently edited are the photos with an edit the user made themselves; going back
+  to the original is none. Taken by me is what the user contributed and a camera took, neither from a guest nor taken
+  over when leaving the shared library.
+- **Media types:** videos, Live Photos, selfies, panoramas, bursts, screenshots and RAW. They go by what the files say.
+  A photo sphere is a panorama, a stitched picture that says nothing of it is not.
+- **What they hold** is what the timeline of the chosen library shows: nothing from the trash or the archive, a stack
+  once, a photo in both libraries once. A collection without anything is not listed, nor is a group without any.
+- **Search and smart albums** take a collection as a criterion. Taken by me and recently edited are then the owner's,
+  also for those an album is shared with.
 
 ### Photos of guests
 
@@ -391,7 +407,10 @@ Clients keep a full local store and read only from it; the server is the source 
   longer holds. `GET /api/albums/{id}/criteria` answers the owner with the rule as it stands and what in it is gone,
   `POST /api/albums/preview` with what a rule would show, `GET /api/cameras` with the cameras to choose from; the
   commands are `createSmartAlbum` and `setAlbumRule`. A rule carries its version, so an app offers to edit only what it
-  knows.
+  knows: 1, or 2 where it names a collection.
+- **Collections** can be told from the local store: an asset says whether its contributor took it, which kinds of photo
+  it is (`traits`) and when the user last edited it. An app that synced before these fields existed has them only for
+  what changed since, so it syncs anew before it shows collections.
 - A server-sent event stream (`GET /api/events`) sends the highest sequence number at which something the user sees
   changed, on connecting and whenever it moves; clients then pull. That includes invitations into the shared library, to
   the invitee and the members, suggested duplicates, to those who see them, shared albums, to their owner and members,
@@ -880,7 +899,8 @@ the personal or the shared library and, if they like, to which albums, also a ne
 ### Order
 
 - **Photos** go by when they were taken, or by when they were added; the headings then say so. The favourites, the
-  archive, places and people always go by when photos were taken.
+  archive, places and people always go by when photos were taken, [collections](#collections) too, except what was
+  added or edited last.
 - **An album** goes from its oldest photo to its newest, the other way round, or by what was added last, in the grid, the
   viewer and the slideshow. A smart album has no moment of adding, so it takes the arrival in the library. A link shows
   the oldest first.
@@ -1406,7 +1426,7 @@ Choices made when building stage 1, with the reason for each.
   for all its assets.
 - **Maintenance** is queued hourly at backlog priority: forgetting old commands, tombstones and
   seen notices, purging the trash, removing files, looking for duplicates, naming places and looking
-  for the videos inside photos stored before.
+  for the videos inside photos stored before and for what kind of photo those are.
 - **Places:** the populated places of GeoNames (`cities500` with the regions of `admin1CodesASCII` and the German and
   English names of `alternateNamesV2`, CC BY 4.0, credited in the README and wherever clients list places) are embedded
   in the server, about 227,000 in a 5.5 MB file that `scripts/places-dataset.py` builds and that records the date of its
@@ -1475,6 +1495,18 @@ Choices made when building stage 1, with the reason for each.
   The Android and desktop apps compute them from their local store by the same rule and without the server, so they
   are there offline as well. On the phone, files it has not backed up yet belong to them by the date the timeline
   places them at.
+- **Collections:** `db/collections.rs` turns each into one condition on an asset, which the timeline, the search and
+  smart albums share, so nothing is stored that could go stale. `GET /api/collections` lists those of a scope that hold
+  something with count and cover; `collection` narrows the timeline and the search. Counting them all takes about a
+  second for 200,000 assets, so the answer is kept like the counts of smart albums. What only the files say is in the
+  table `asset_traits`, written on arrival and kept through moves and copies:
+  - **Selfies:** the lens is a "front camera" or "front TrueDepth camera", or Apple's `CameraType` is front. Samsung
+    names no lens but adds a block to the end of the file.
+  - **Panoramas:** Apple's `CustomRendered` 6, a `GPano` projection, Google's special type, `IsMergedPanorama` of
+    Lightroom, and the panorama fields of Sony and Fujifilm. A wide picture alone is none.
+  - **Screenshots:** Apple's comment says so. Elsewhere it is the name a system gives them, unless a camera is named.
+  - **Photos from before** wait in `asset_traits_pending`. A job looks at 200 at a time, the newest first, goes on after
+    a restart and lets other jobs go first. It reads the metadata stored with them and opens only files of Samsung.
 - **Smart search model:** SigLIP 2 ViT-B/16 at 224 px (Apache-2.0), whose text tower reads German as well as
   English, so a query needs no translation. `scripts/siglip2-model.py` exports both towers from pinned weights to
   ONNX and quantises them to int8, except the MLP output projections, which int8 breaks (cosine 0.85 against f32);
