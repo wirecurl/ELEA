@@ -17,7 +17,7 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-const key = ['timeline', 'library', 'all', null, null, null, 'month', '2024-06']
+const key = ['timeline', 'library', 'all', null, null, null, null, 'month', '2024-06']
 const ids = Array.from({ length: MAX_COMMAND_ASSETS + 1 }, (_, index) => `id-${index}`)
 
 function setup() {

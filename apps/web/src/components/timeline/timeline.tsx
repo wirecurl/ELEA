@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
-import { ArchiveIcon, HeartIcon, ImagesIcon, MapPinIcon, UserIcon } from 'lucide-react'
+import { ArchiveIcon, GalleryVerticalEndIcon, HeartIcon, ImagesIcon, MapPinIcon, UserIcon } from 'lucide-react'
 
 import { HeaderActions } from '@/components/header-actions'
 import { LibraryFilter } from '@/components/library-filter'
@@ -37,7 +37,7 @@ export function Timeline({ of, reveal }: { of: TimelineOf; reveal?: RevealReques
       <>
         {memories.data && memories.data.memories.length > 0 && <MemoriesStrip {...memories.data} scope={of.scope} />}
         <TimelineGrid
-          key={`${of.scope}:${of.place ?? ''}:${of.person ?? ''}:${of.order ?? ''}`}
+          key={`${of.scope}:${of.place ?? ''}:${of.person ?? ''}:${of.collection ?? ''}:${of.order ?? ''}`}
           of={of}
           buckets={buckets.data}
           sharedLibraryId={bothLibraries ? sharedLibraryId : undefined}
@@ -59,12 +59,21 @@ export function Timeline({ of, reveal }: { of: TimelineOf; reveal?: RevealReques
   )
 }
 
-function EmptyTimeline({ of: { view, scope, place, person } }: { of: TimelineOf }) {
+function EmptyTimeline({ of: { view, scope, place, person, collection } }: { of: TimelineOf }) {
   if (person !== undefined) {
     return <PagePlaceholder icon={UserIcon} title={m.person_empty_title()} description={m.person_empty_description()} />
   }
   if (place !== undefined) {
     return <PagePlaceholder icon={MapPinIcon} title={m.place_empty_title()} description={m.place_empty_description()} />
+  }
+  if (collection !== undefined) {
+    return (
+      <PagePlaceholder
+        icon={GalleryVerticalEndIcon}
+        title={m.collection_empty_title()}
+        description={m.collection_empty_description()}
+      />
+    )
   }
   if (view === 'favourites') {
     return (

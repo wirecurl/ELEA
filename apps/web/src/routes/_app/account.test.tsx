@@ -90,6 +90,7 @@ describe('the sidebar', () => {
   const all = [
     m.nav_photos(),
     m.nav_albums(),
+    m.nav_collections(),
     m.nav_people(),
     m.nav_places(),
     m.nav_favourites(),

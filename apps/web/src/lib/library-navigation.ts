@@ -4,6 +4,7 @@ import {
   ArchiveIcon,
   ContactRoundIcon,
   CopyIcon,
+  GalleryVerticalEndIcon,
   HeartIcon,
   ImagesIcon,
   InboxIcon,
@@ -28,6 +29,7 @@ export interface LibraryDestination {
 const LIBRARY: readonly LibraryDestination[] = [
   { to: '/', label: m.nav_photos, icon: ImagesIcon },
   { to: '/albums', label: m.nav_albums, icon: SquareLibraryIcon, entry: 'albums' },
+  { to: '/collections', label: m.nav_collections, icon: GalleryVerticalEndIcon, entry: 'collections' },
   { to: '/people', label: m.nav_people, icon: ContactRoundIcon, entry: 'people' },
   { to: '/places', label: m.nav_places, icon: MapPinIcon, entry: 'places' },
   { to: '/favourites', label: m.nav_favourites, icon: HeartIcon, entry: 'favourites' },

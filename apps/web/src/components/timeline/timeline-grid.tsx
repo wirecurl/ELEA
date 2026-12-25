@@ -460,12 +460,13 @@ export function TimelineGrid({
   )
   const selected = useMemo(() => actionAssets(picked), [actionAssets, picked])
 
-  const { view, scope, place: atPlace, person } = of
+  const { view, scope, place: atPlace, person, collection } = of
   const hrefOf = useMemo(() => {
     const placeholder = '__asset__'
-    const { href } = router.buildLocation(timelineAssetLink({ view, scope, place: atPlace, person }, placeholder))
+    const shown = { view, scope, place: atPlace, person, collection }
+    const { href } = router.buildLocation(timelineAssetLink(shown, placeholder))
     return (id: string) => href.replace(placeholder, encodeURIComponent(id))
-  }, [router, view, scope, atPlace, person])
+  }, [router, view, scope, atPlace, person, collection])
   const place = { timeline: of }
   const open = (id: string) => void navigate(tileLink(place, id))
   const corrections = usePersonPhotos(of)
@@ -718,7 +719,7 @@ export function TimelineGrid({
         style={{ top: section.top, height: metrics.headingHeight }}
       >
         <div className="min-w-0">
-          <h2 className="truncate text-headline md:text-title">{monthTitle(section.month, of.order)}</h2>
+          <h2 className="truncate text-headline md:text-title">{monthTitle(section.month, of)}</h2>
           <p className="truncate text-sm text-muted-foreground">{monthDetail(bucket, of.place === undefined)}</p>
         </div>
         <MonthPick

@@ -13,7 +13,7 @@ import {
 import type { StackAssets, TimelineAsset } from '@/lib/api/schema.gen'
 import { monthOf, neighbours } from '@/lib/timeline/neighbours'
 import { type MonthPart, PART_SIZE, partsOf } from '@/lib/timeline/parts'
-import type { TimelineOf } from '@/lib/timeline/views'
+import { placedBy, type TimelineOf } from '@/lib/timeline/views'
 
 import { backToGrid } from './back-to-grid'
 import { ViewerFrame } from './viewer-frame'
@@ -52,17 +52,18 @@ export function Viewer({ of, assetId }: { of: TimelineOf; assetId: string }) {
     parts.find((entry) => entry.month === month && entry.index === index)
   const [cachedMonth, cachedIndex] = cached?.[0].slice(-2) ?? []
   const known = partAt(cachedMonth, cachedIndex)
-  const month = asset.data && monthOf(asset.data, of.order)
+  const month = asset.data && monthOf(asset.data, of)
   // Only the server knows where in a large month an asset is that no grid has loaded.
+  const asksServer = placedBy(of) === 'edited' || partAt(month, 1) !== undefined
   const position = useQuery({
     ...timelinePositionQuery(of, assetId),
-    enabled: buckets.isSuccess && known === undefined && partAt(month, 1) !== undefined,
+    enabled: buckets.isSuccess && known === undefined && asksServer,
   })
   const part =
     known ??
     (position.data
       ? partAt(position.data.month, Math.floor(position.data.index / PART_SIZE))
-      : partAt(month, 1)
+      : asksServer
         ? undefined
         : partAt(month, 0))
   const assets = useQuery(partQuery(of, part)).data

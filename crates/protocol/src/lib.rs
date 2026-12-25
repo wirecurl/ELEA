@@ -76,6 +76,7 @@ pub struct Me {
 #[serde(rename_all = "camelCase")]
 pub enum NavigationEntry {
     Albums,
+    Collections,
     People,
     Places,
     Favourites,

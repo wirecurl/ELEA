@@ -5,21 +5,28 @@ import { searchOf, type TimelineOf, VIEW_ROUTES } from '@/lib/timeline/views'
 import type { TileOpen } from './tile'
 
 /** The page of a timeline. */
-export function timelineLink({ view, scope, place, person }: TimelineOf) {
+export function timelineLink({ view, scope, place, person, collection }: TimelineOf) {
   if (person !== undefined) return linkOptions({ to: '/people/$personId', params: { personId: person } })
   const search = searchOf(scope)
   if (place !== undefined) return linkOptions({ to: '/places/$placeId', params: { placeId: String(place) }, search })
+  if (collection !== undefined) {
+    return linkOptions({ to: '/collections/$collectionId', params: { collectionId: collection }, search })
+  }
   return linkOptions({ to: VIEW_ROUTES[view].list, search })
 }
 
 /** The viewer over a timeline. */
-export function timelineAssetLink({ view, scope, place, person }: TimelineOf, assetId: string) {
+export function timelineAssetLink({ view, scope, place, person, collection }: TimelineOf, assetId: string) {
   if (person !== undefined) {
     return linkOptions({ to: '/people/$personId/$assetId', params: { personId: person, assetId } })
   }
   const search = searchOf(scope)
   if (place !== undefined) {
     return linkOptions({ to: '/places/$placeId/$assetId', params: { placeId: String(place), assetId }, search })
+  }
+  if (collection !== undefined) {
+    const params = { collectionId: collection, assetId }
+    return linkOptions({ to: '/collections/$collectionId/$assetId', params, search })
   }
   return linkOptions({ to: VIEW_ROUTES[view].asset, params: { assetId }, search })
 }

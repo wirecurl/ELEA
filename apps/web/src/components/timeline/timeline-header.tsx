@@ -50,7 +50,7 @@ export function HeaderTitle({
   const title = spans
     ? m.timeline_span({ from: formatMonth(span.month), to: formatMonth(bucket.month) })
     : formatMonth(bucket.month)
-  const fullTitle = spans ? title : monthTitle(bucket.month, of.order)
+  const fullTitle = spans ? title : monthTitle(bucket.month, of)
   return (
     <p
       data-header-title

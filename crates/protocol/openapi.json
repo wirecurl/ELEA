@@ -22438,6 +22438,7 @@
         "description": "A page the navigation of the library leads to. The photos themselves are not among them, as they always stay.",
         "enum": [
           "albums",
+          "collections",
           "people",
           "places",
           "favourites",

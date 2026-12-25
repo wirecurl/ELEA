@@ -1,7 +1,7 @@
 import type { MonthPlaces, TimelineBucket } from '@/lib/api/schema.gen'
 import { formatCount, formatList, formatMonth, formatWallClock, inLocale } from '@/lib/format'
 import type { GridAsset } from '@/lib/timeline/layout'
-import type { TimelineOf } from '@/lib/timeline/views'
+import { placedBy, type TimelineOf } from '@/lib/timeline/views'
 import { m } from '@/paraglide/messages'
 
 /** What a tile is called for assistive technology, such as "Photo, 31 May 2024 at 23:30, favourite". */
@@ -26,9 +26,13 @@ export function assetLabel(
     .join(', ')
 }
 
-/** The heading of a month, which says so when it is the month its photos were added in. */
-export const monthTitle = (month: string, order: TimelineOf['order']) =>
-  order === 'added' ? m.timeline_added({ month: formatMonth(month) }) : formatMonth(month)
+/** The heading of a month, which says so when it is the month its photos were added or edited in. */
+export function monthTitle(month: string, of: TimelineOf): string {
+  const name = formatMonth(month)
+  return { captured: name, added: m.timeline_added({ month: name }), edited: m.timeline_edited({ month: name }) }[
+    placedBy(of)
+  ]
+}
 
 /** What a month holds, such as "Lisbon, Porto and 2 more places · 312 items". */
 export function monthDetail(bucket: TimelineBucket, withPlaces = true): string {

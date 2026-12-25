@@ -5,8 +5,9 @@ use rusqlite::Connection;
 use uuid::Uuid;
 
 /// Every entry in the order the navigation has them, with its name in `navigation_hidden`.
-const ENTRIES: [(NavigationEntry, &str); 8] = [
+const ENTRIES: [(NavigationEntry, &str); 9] = [
     (NavigationEntry::Albums, "albums"),
+    (NavigationEntry::Collections, "collections"),
     (NavigationEntry::People, "people"),
     (NavigationEntry::Places, "places"),
     (NavigationEntry::Favourites, "favourites"),

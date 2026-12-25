@@ -1,15 +1,16 @@
 import { useQuery } from '@tanstack/react-query'
-import { createFileRoute, Link, useNavigate } from '@tanstack/react-router'
+import { createFileRoute, useNavigate } from '@tanstack/react-router'
 import { LayoutGridIcon, MapIcon, MapPinIcon } from 'lucide-react'
 import { lazy, Suspense, useEffect, useState } from 'react'
 
+import { COVER_GRID, CoverCard } from '@/components/cover-card'
 import { HeaderActions } from '@/components/header-actions'
 import { IconButton } from '@/components/icon-button'
 import { LibraryFilter } from '@/components/library-filter'
 import { LoadError } from '@/components/load-error'
 import { PagePlaceholder } from '@/components/page-placeholder'
 import { Skeleton } from '@/components/ui/skeleton'
-import { placesQuery, thumbnailUrl } from '@/lib/api/endpoints'
+import { placesQuery } from '@/lib/api/endpoints'
 import type { PlaceSummary } from '@/lib/api/schema.gen'
 import { formatCity, formatCount, regionOf } from '@/lib/format'
 import { keepScope } from '@/lib/library-scope'
@@ -36,8 +37,6 @@ export const Route = createFileRoute('/_app/places/')({
 // Leaflet and its styles load with the map, not with the app.
 const PlacesMap = lazy(() => import('@/components/places/places-map'))
 
-const GRID = 'grid grid-cols-2 gap-x-4 gap-y-6 sm:grid-cols-3 lg:grid-cols-4 2xl:grid-cols-6'
-
 function Places() {
   const search = Route.useSearch()
   const scope = search.scope ?? 'all'
@@ -63,7 +62,7 @@ function Places() {
     content = <LoadError error={places.error} onRetry={() => void places.refetch()} />
   } else if (places.isPending) {
     content = (
-      <div role="status" aria-label={m.ui_loading()} className={GRID}>
+      <div role="status" aria-label={m.ui_loading()} className={COVER_GRID}>
         {[0, 1, 2, 3].map((index) => (
           <Skeleton key={index} className="aspect-square rounded-2xl" />
         ))}
@@ -87,9 +86,18 @@ function Places() {
         {byCountry(places.data).map((country) => (
           <section key={country.code} aria-label={country.name} className="flex flex-col gap-3">
             <h2 className="text-headline">{country.name}</h2>
-            <ul className={GRID}>
-              {country.places.map((summary) => (
-                <PlaceCard key={summary.place.id} summary={summary} />
+            <ul className={COVER_GRID}>
+              {country.places.map(({ place, assetCount, coverAssetId, coverThumbhash }) => (
+                <CoverCard
+                  key={place.id}
+                  link={{ to: '/places/$placeId', params: { placeId: String(place.id) } }}
+                  cover={coverAssetId}
+                  thumbhash={coverThumbhash}
+                  name={formatCity(place)}
+                  detail={[regionOf(place), m.timeline_count({ count: assetCount, shown: formatCount(assetCount) })]
+                    .filter(Boolean)
+                    .join(' · ')}
+                />
               ))}
             </ul>
           </section>
@@ -126,37 +134,5 @@ function Places() {
       </HeaderActions>
       {content}
     </div>
-  )
-}
-
-function PlaceCard({ summary }: { summary: PlaceSummary }) {
-  const { place, assetCount, coverAssetId, coverThumbhash } = summary
-  return (
-    <li>
-      <Link
-        to="/places/$placeId"
-        params={{ placeId: String(place.id) }}
-        className="flex flex-col gap-2 rounded-2xl outline-none focus-visible:ring-3 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
-      >
-        <span className="flex aspect-square overflow-hidden rounded-2xl bg-muted">
-          <img
-            src={thumbnailUrl(coverAssetId, coverThumbhash)}
-            alt=""
-            loading="lazy"
-            decoding="async"
-            draggable={false}
-            className="size-full object-cover"
-          />
-        </span>
-        <span className="flex min-w-0 flex-col px-1">
-          <span className="truncate font-medium">{formatCity(place)}</span>
-          <span className="truncate text-sm text-muted-foreground">
-            {[regionOf(place), m.timeline_count({ count: assetCount, shown: formatCount(assetCount) })]
-              .filter(Boolean)
-              .join(' · ')}
-          </span>
-        </span>
-      </Link>
-    </li>
   )
 }

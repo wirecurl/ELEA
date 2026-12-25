@@ -1,5 +1,6 @@
 import type { QueryClient, QueryFilters, QueryKey } from '@tanstack/react-query'
 
+import type { timelineKey } from '@/lib/api/endpoints'
 import type { Asset, Command, TimelineAsset, TimelineView } from '@/lib/api/schema.gen'
 
 /** Undoes an optimistic change. */
@@ -42,10 +43,9 @@ const queriesOf = (ids: ReadonlySet<unknown>): QueryFilters => ({
   predicate: ({ queryKey }) => ids.has(queryKey[1]),
 })
 
-const isMonthKey = (
-  key: QueryKey,
-): key is ['timeline', TimelineView, string, number | null, string | null, string | null, 'month', string, number] =>
-  key[0] === 'timeline' && key[6] === 'month'
+type MonthKey = [...ReturnType<typeof timelineKey>, 'month', string, number]
+
+const isMonthKey = (key: QueryKey): key is MonthKey => key[0] === 'timeline' && key[7] === 'month'
 
 /**
  * Shows a favourite or archive change at once, in the timeline views and the assets' details, before the server

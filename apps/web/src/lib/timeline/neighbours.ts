@@ -1,11 +1,17 @@
 import type { Asset, TimelineAsset } from '@/lib/api/schema.gen'
 
 import type { MonthPart } from './parts'
-import type { TimelineOf } from './views'
+import { placedBy, type TimelineOf } from './views'
 
-/** The month the timeline places an asset in: by its local capture date, else by when it arrived, or always by that. */
-export const monthOf = ({ capture, createdAt }: Pick<Asset, 'capture' | 'createdAt'>, order?: TimelineOf['order']) =>
-  (order === 'added' ? createdAt : (capture?.local ?? createdAt)).slice(0, 7)
+/**
+ * The month the timeline places an asset in: by its local capture date, else by when it arrived, or always by that.
+ * Only the server knows it where the timeline goes by when the user edited the asset.
+ */
+export function monthOf({ capture, createdAt }: Pick<Asset, 'capture' | 'createdAt'>, of: TimelineOf) {
+  const by = placedBy(of)
+  if (by === 'edited') return undefined
+  return (by === 'added' ? createdAt : (capture?.local ?? createdAt)).slice(0, 7)
+}
 
 export interface Neighbours {
   /** The asset as the timeline lists it; absent when the timeline does not show it. */

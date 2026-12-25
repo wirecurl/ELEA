@@ -43,6 +43,8 @@ import { Route as AppAlbumsIndexRouteImport } from './routes/_app/albums/index'
 import { Route as AppAlbumsAlbumIdRouteImport } from './routes/_app/albums/$albumId'
 import { Route as AppArchiveIndexRouteImport } from './routes/_app/archive/index'
 import { Route as AppArchiveAssetIdRouteImport } from './routes/_app/archive/$assetId'
+import { Route as AppCollectionsIndexRouteImport } from './routes/_app/collections/index'
+import { Route as AppCollectionsCollectionIdRouteImport } from './routes/_app/collections/$collectionId'
 import { Route as AppFavouritesIndexRouteImport } from './routes/_app/favourites/index'
 import { Route as AppFavouritesAssetIdRouteImport } from './routes/_app/favourites/$assetId'
 import { Route as AppGuestPhotosFileIdRouteImport } from './routes/_app/guest-photos/$fileId'
@@ -56,6 +58,7 @@ import { Route as AppSearchAssetIdRouteImport } from './routes/_app/search/$asse
 import { Route as STokenAssetIdRouteImport } from './routes/s.$token.$assetId'
 import { Route as AppPhotosPhotosAssetIdRouteImport } from './routes/_app/_photos/photos.$assetId'
 import { Route as AppAlbumsAlbumIdAssetIdRouteImport } from './routes/_app/albums/$albumId/$assetId'
+import { Route as AppCollectionsCollectionIdAssetIdRouteImport } from './routes/_app/collections/$collectionId/$assetId'
 import { Route as AppMemoriesDateYearRouteImport } from './routes/_app/memories/$date/$year'
 import { Route as AppPeoplePersonIdAssetIdRouteImport } from './routes/_app/people/$personId/$assetId'
 import { Route as AppPlacesPlaceIdAssetIdRouteImport } from './routes/_app/places/$placeId/$assetId'
@@ -229,6 +232,17 @@ const AppArchiveAssetIdRoute = AppArchiveAssetIdRouteImport.update({
   path: '/$assetId',
   getParentRoute: () => AppArchiveRoute,
 } as any)
+const AppCollectionsIndexRoute = AppCollectionsIndexRouteImport.update({
+  id: '/collections/',
+  path: '/collections/',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppCollectionsCollectionIdRoute =
+  AppCollectionsCollectionIdRouteImport.update({
+    id: '/collections/$collectionId',
+    path: '/collections/$collectionId',
+    getParentRoute: () => AppRoute,
+  } as any)
 const AppFavouritesIndexRoute = AppFavouritesIndexRouteImport.update({
   id: '/',
   path: '/',
@@ -294,6 +308,12 @@ const AppAlbumsAlbumIdAssetIdRoute = AppAlbumsAlbumIdAssetIdRouteImport.update({
   path: '/$assetId',
   getParentRoute: () => AppAlbumsAlbumIdRoute,
 } as any)
+const AppCollectionsCollectionIdAssetIdRoute =
+  AppCollectionsCollectionIdAssetIdRouteImport.update({
+    id: '/$assetId',
+    path: '/$assetId',
+    getParentRoute: () => AppCollectionsCollectionIdRoute,
+  } as any)
 const AppMemoriesDateYearRoute = AppMemoriesDateYearRouteImport.update({
   id: '/memories/$date/$year',
   path: '/memories/$date/$year',
@@ -347,6 +367,7 @@ export interface FileRoutesByFullPath {
   '/admin/users': typeof AppAdminUsersRoute
   '/albums/$albumId': typeof AppAlbumsAlbumIdRouteWithChildren
   '/archive/$assetId': typeof AppArchiveAssetIdRoute
+  '/collections/$collectionId': typeof AppCollectionsCollectionIdRouteWithChildren
   '/favourites/$assetId': typeof AppFavouritesAssetIdRoute
   '/guest-photos/$fileId': typeof AppGuestPhotosFileIdRoute
   '/people/$personId': typeof AppPeoplePersonIdRouteWithChildren
@@ -357,12 +378,14 @@ export interface FileRoutesByFullPath {
   '/admin/': typeof AppAdminIndexRoute
   '/albums/': typeof AppAlbumsIndexRoute
   '/archive/': typeof AppArchiveIndexRoute
+  '/collections/': typeof AppCollectionsIndexRoute
   '/favourites/': typeof AppFavouritesIndexRoute
   '/people/': typeof AppPeopleIndexRoute
   '/places/': typeof AppPlacesIndexRoute
   '/search/': typeof AppSearchIndexRoute
   '/photos/$assetId': typeof AppPhotosPhotosAssetIdRoute
   '/albums/$albumId/$assetId': typeof AppAlbumsAlbumIdAssetIdRoute
+  '/collections/$collectionId/$assetId': typeof AppCollectionsCollectionIdAssetIdRoute
   '/memories/$date/$year': typeof AppMemoriesDateYearRouteWithChildren
   '/people/$personId/$assetId': typeof AppPeoplePersonIdAssetIdRoute
   '/places/$placeId/$assetId': typeof AppPlacesPlaceIdAssetIdRoute
@@ -394,6 +417,7 @@ export interface FileRoutesByTo {
   '/admin/users': typeof AppAdminUsersRoute
   '/albums/$albumId': typeof AppAlbumsAlbumIdRouteWithChildren
   '/archive/$assetId': typeof AppArchiveAssetIdRoute
+  '/collections/$collectionId': typeof AppCollectionsCollectionIdRouteWithChildren
   '/favourites/$assetId': typeof AppFavouritesAssetIdRoute
   '/guest-photos/$fileId': typeof AppGuestPhotosFileIdRoute
   '/people/$personId': typeof AppPeoplePersonIdRouteWithChildren
@@ -404,12 +428,14 @@ export interface FileRoutesByTo {
   '/admin': typeof AppAdminIndexRoute
   '/albums': typeof AppAlbumsIndexRoute
   '/archive': typeof AppArchiveIndexRoute
+  '/collections': typeof AppCollectionsIndexRoute
   '/favourites': typeof AppFavouritesIndexRoute
   '/people': typeof AppPeopleIndexRoute
   '/places': typeof AppPlacesIndexRoute
   '/search': typeof AppSearchIndexRoute
   '/photos/$assetId': typeof AppPhotosPhotosAssetIdRoute
   '/albums/$albumId/$assetId': typeof AppAlbumsAlbumIdAssetIdRoute
+  '/collections/$collectionId/$assetId': typeof AppCollectionsCollectionIdAssetIdRoute
   '/memories/$date/$year': typeof AppMemoriesDateYearRouteWithChildren
   '/people/$personId/$assetId': typeof AppPeoplePersonIdAssetIdRoute
   '/places/$placeId/$assetId': typeof AppPlacesPlaceIdAssetIdRoute
@@ -447,6 +473,7 @@ export interface FileRoutesById {
   '/_app/admin/users': typeof AppAdminUsersRoute
   '/_app/albums/$albumId': typeof AppAlbumsAlbumIdRouteWithChildren
   '/_app/archive/$assetId': typeof AppArchiveAssetIdRoute
+  '/_app/collections/$collectionId': typeof AppCollectionsCollectionIdRouteWithChildren
   '/_app/favourites/$assetId': typeof AppFavouritesAssetIdRoute
   '/_app/guest-photos/$fileId': typeof AppGuestPhotosFileIdRoute
   '/_app/people/$personId': typeof AppPeoplePersonIdRouteWithChildren
@@ -458,12 +485,14 @@ export interface FileRoutesById {
   '/_app/admin/': typeof AppAdminIndexRoute
   '/_app/albums/': typeof AppAlbumsIndexRoute
   '/_app/archive/': typeof AppArchiveIndexRoute
+  '/_app/collections/': typeof AppCollectionsIndexRoute
   '/_app/favourites/': typeof AppFavouritesIndexRoute
   '/_app/people/': typeof AppPeopleIndexRoute
   '/_app/places/': typeof AppPlacesIndexRoute
   '/_app/search/': typeof AppSearchIndexRoute
   '/_app/_photos/photos/$assetId': typeof AppPhotosPhotosAssetIdRoute
   '/_app/albums/$albumId/$assetId': typeof AppAlbumsAlbumIdAssetIdRoute
+  '/_app/collections/$collectionId/$assetId': typeof AppCollectionsCollectionIdAssetIdRoute
   '/_app/memories/$date/$year': typeof AppMemoriesDateYearRouteWithChildren
   '/_app/people/$personId/$assetId': typeof AppPeoplePersonIdAssetIdRoute
   '/_app/places/$placeId/$assetId': typeof AppPlacesPlaceIdAssetIdRoute
@@ -501,6 +530,7 @@ export interface FileRouteTypes {
     | '/admin/users'
     | '/albums/$albumId'
     | '/archive/$assetId'
+    | '/collections/$collectionId'
     | '/favourites/$assetId'
     | '/guest-photos/$fileId'
     | '/people/$personId'
@@ -511,12 +541,14 @@ export interface FileRouteTypes {
     | '/admin/'
     | '/albums/'
     | '/archive/'
+    | '/collections/'
     | '/favourites/'
     | '/people/'
     | '/places/'
     | '/search/'
     | '/photos/$assetId'
     | '/albums/$albumId/$assetId'
+    | '/collections/$collectionId/$assetId'
     | '/memories/$date/$year'
     | '/people/$personId/$assetId'
     | '/places/$placeId/$assetId'
@@ -548,6 +580,7 @@ export interface FileRouteTypes {
     | '/admin/users'
     | '/albums/$albumId'
     | '/archive/$assetId'
+    | '/collections/$collectionId'
     | '/favourites/$assetId'
     | '/guest-photos/$fileId'
     | '/people/$personId'
@@ -558,12 +591,14 @@ export interface FileRouteTypes {
     | '/admin'
     | '/albums'
     | '/archive'
+    | '/collections'
     | '/favourites'
     | '/people'
     | '/places'
     | '/search'
     | '/photos/$assetId'
     | '/albums/$albumId/$assetId'
+    | '/collections/$collectionId/$assetId'
     | '/memories/$date/$year'
     | '/people/$personId/$assetId'
     | '/places/$placeId/$assetId'
@@ -600,6 +635,7 @@ export interface FileRouteTypes {
     | '/_app/admin/users'
     | '/_app/albums/$albumId'
     | '/_app/archive/$assetId'
+    | '/_app/collections/$collectionId'
     | '/_app/favourites/$assetId'
     | '/_app/guest-photos/$fileId'
     | '/_app/people/$personId'
@@ -611,12 +647,14 @@ export interface FileRouteTypes {
     | '/_app/admin/'
     | '/_app/albums/'
     | '/_app/archive/'
+    | '/_app/collections/'
     | '/_app/favourites/'
     | '/_app/people/'
     | '/_app/places/'
     | '/_app/search/'
     | '/_app/_photos/photos/$assetId'
     | '/_app/albums/$albumId/$assetId'
+    | '/_app/collections/$collectionId/$assetId'
     | '/_app/memories/$date/$year'
     | '/_app/people/$personId/$assetId'
     | '/_app/places/$placeId/$assetId'
@@ -872,6 +910,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppArchiveAssetIdRouteImport
       parentRoute: typeof AppArchiveRoute
     }
+    '/_app/collections/': {
+      id: '/_app/collections/'
+      path: '/collections'
+      fullPath: '/collections/'
+      preLoaderRoute: typeof AppCollectionsIndexRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/collections/$collectionId': {
+      id: '/_app/collections/$collectionId'
+      path: '/collections/$collectionId'
+      fullPath: '/collections/$collectionId'
+      preLoaderRoute: typeof AppCollectionsCollectionIdRouteImport
+      parentRoute: typeof AppRoute
+    }
     '/_app/favourites/': {
       id: '/_app/favourites/'
       path: '/'
@@ -962,6 +1014,13 @@ declare module '@tanstack/react-router' {
       fullPath: '/albums/$albumId/$assetId'
       preLoaderRoute: typeof AppAlbumsAlbumIdAssetIdRouteImport
       parentRoute: typeof AppAlbumsAlbumIdRoute
+    }
+    '/_app/collections/$collectionId/$assetId': {
+      id: '/_app/collections/$collectionId/$assetId'
+      path: '/$assetId'
+      fullPath: '/collections/$collectionId/$assetId'
+      preLoaderRoute: typeof AppCollectionsCollectionIdAssetIdRouteImport
+      parentRoute: typeof AppCollectionsCollectionIdRoute
     }
     '/_app/memories/$date/$year': {
       id: '/_app/memories/$date/$year'
@@ -1109,6 +1168,21 @@ const AppAlbumsAlbumIdRouteChildren: AppAlbumsAlbumIdRouteChildren = {
 const AppAlbumsAlbumIdRouteWithChildren =
   AppAlbumsAlbumIdRoute._addFileChildren(AppAlbumsAlbumIdRouteChildren)
 
+interface AppCollectionsCollectionIdRouteChildren {
+  AppCollectionsCollectionIdAssetIdRoute: typeof AppCollectionsCollectionIdAssetIdRoute
+}
+
+const AppCollectionsCollectionIdRouteChildren: AppCollectionsCollectionIdRouteChildren =
+  {
+    AppCollectionsCollectionIdAssetIdRoute:
+      AppCollectionsCollectionIdAssetIdRoute,
+  }
+
+const AppCollectionsCollectionIdRouteWithChildren =
+  AppCollectionsCollectionIdRoute._addFileChildren(
+    AppCollectionsCollectionIdRouteChildren,
+  )
+
 interface AppPeoplePersonIdRouteChildren {
   AppPeoplePersonIdAssetIdRoute: typeof AppPeoplePersonIdAssetIdRoute
 }
@@ -1154,10 +1228,12 @@ interface AppRouteChildren {
   AppSearchRoute: typeof AppSearchRouteWithChildren
   AppTrashRoute: typeof AppTrashRoute
   AppAlbumsAlbumIdRoute: typeof AppAlbumsAlbumIdRouteWithChildren
+  AppCollectionsCollectionIdRoute: typeof AppCollectionsCollectionIdRouteWithChildren
   AppPeoplePersonIdRoute: typeof AppPeoplePersonIdRouteWithChildren
   AppPeopleReviewRoute: typeof AppPeopleReviewRoute
   AppPlacesPlaceIdRoute: typeof AppPlacesPlaceIdRouteWithChildren
   AppAlbumsIndexRoute: typeof AppAlbumsIndexRoute
+  AppCollectionsIndexRoute: typeof AppCollectionsIndexRoute
   AppPeopleIndexRoute: typeof AppPeopleIndexRoute
   AppPlacesIndexRoute: typeof AppPlacesIndexRoute
   AppMemoriesDateYearRoute: typeof AppMemoriesDateYearRouteWithChildren
@@ -1175,10 +1251,12 @@ const AppRouteChildren: AppRouteChildren = {
   AppSearchRoute: AppSearchRouteWithChildren,
   AppTrashRoute: AppTrashRoute,
   AppAlbumsAlbumIdRoute: AppAlbumsAlbumIdRouteWithChildren,
+  AppCollectionsCollectionIdRoute: AppCollectionsCollectionIdRouteWithChildren,
   AppPeoplePersonIdRoute: AppPeoplePersonIdRouteWithChildren,
   AppPeopleReviewRoute: AppPeopleReviewRoute,
   AppPlacesPlaceIdRoute: AppPlacesPlaceIdRouteWithChildren,
   AppAlbumsIndexRoute: AppAlbumsIndexRoute,
+  AppCollectionsIndexRoute: AppCollectionsIndexRoute,
   AppPeopleIndexRoute: AppPeopleIndexRoute,
   AppPlacesIndexRoute: AppPlacesIndexRoute,
   AppMemoriesDateYearRoute: AppMemoriesDateYearRouteWithChildren,

@@ -5043,7 +5043,7 @@ export interface components {
          * @description A page the navigation of the library leads to. The photos themselves are not among them, as they always stay.
          * @enum {string}
          */
-        NavigationEntry: "albums" | "people" | "places" | "favourites" | "archive" | "duplicates" | "guestPhotos" | "trash";
+        NavigationEntry: "albums" | "collections" | "people" | "places" | "favourites" | "archive" | "duplicates" | "guestPhotos" | "trash";
         /** @description How the user has the navigation, in every browser. */
         NavigationSettings: {
             /** @description What the navigation leaves out. The pages themselves stay as they are. */

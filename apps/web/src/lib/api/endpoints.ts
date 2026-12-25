@@ -388,15 +388,16 @@ export const replaceContributionRules = (body: ContributionRules) =>
   request('put', '/api/me/contribution-rules', { body })
 
 /** The start of the query keys of a timeline. */
-export const timelineKey = ({ view, scope, place, person, order }: TimelineOf) =>
-  ['timeline', view, scope, place ?? null, person ?? null, order ?? null] as const
+export const timelineKey = ({ view, scope, place, person, order, collection }: TimelineOf) =>
+  ['timeline', view, scope, place ?? null, person ?? null, order ?? null, collection ?? null] as const
 
 /** The library view is the server's default and goes unnamed. */
-const timelineParams = ({ view, scope, place, person }: TimelineOf) => ({
+const timelineParams = ({ view, scope, place, person, collection }: TimelineOf) => ({
   scope,
   view: view === 'library' ? undefined : view,
   place,
   person,
+  collection,
 })
 
 export const timelineBucketsQuery = (timeline: TimelineOf) =>
@@ -460,6 +461,13 @@ export const placesQuery = (scope: TimelineScope) =>
   queryOptions({
     queryKey: ['timeline', 'places', scope],
     queryFn: ({ signal }) => request('get', '/api/places', { query: { scope }, signal }),
+  })
+
+/** The collections that hold something in the library view of the scope. */
+export const collectionsQuery = (scope: TimelineScope) =>
+  queryOptions({
+    queryKey: ['timeline', 'collections', scope],
+    queryFn: ({ signal }) => request('get', '/api/collections', { query: { scope }, signal }),
   })
 
 /** The people of the scope's libraries, those with a name first, hidden ones included. */

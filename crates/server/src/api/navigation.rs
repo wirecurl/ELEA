@@ -90,7 +90,8 @@ mod tests {
         let app = TestApp::new();
         let anna = app.sign_up("anna", false).await;
         let all = json!({ "hidden": [
-            "albums", "people", "places", "favourites", "archive", "duplicates", "guestPhotos", "trash"
+            "albums", "collections", "people", "places", "favourites", "archive", "duplicates", "guestPhotos",
+            "trash"
         ] });
 
         assert_eq!(set(&app, &anna, &all).await.json(), all);

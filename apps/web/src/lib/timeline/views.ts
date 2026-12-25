@@ -1,7 +1,7 @@
-import type { TimelineOrder, TimelineScope, TimelineView } from '@/lib/api/schema.gen'
+import type { Collection, TimelineOrder, TimelineScope, TimelineView } from '@/lib/api/schema.gen'
 
 /** What a timeline shows: one of its views, of both libraries or one, of every place or one, of
- *  everybody or one person. */
+ *  everybody or one person, everything or a collection. */
 export interface TimelineOf {
   view: TimelineView
   scope: TimelineScope
@@ -9,7 +9,9 @@ export interface TimelineOf {
   place?: number
   /** Only the assets that show the person with this id. */
   person?: string
-  /** What its months go by; absent for the capture time. */
+  /** Only the assets of this collection. */
+  collection?: Collection
+  /** What its months go by; absent for the capture time and in a collection that goes by its own. */
   order?: Exclude<TimelineOrder, 'captured'>
 }
 
@@ -21,8 +23,15 @@ export const libraryTimeline = (scope: TimelineScope = 'all', order: TimelineOrd
 })
 
 /** Whether a timeline shows all photos of its libraries. */
-export const showsEverything = ({ view, place, person }: TimelineOf) =>
-  view === 'library' && place === undefined && person === undefined
+export const showsEverything = ({ view, place, person, collection }: TimelineOf) =>
+  view === 'library' && place === undefined && person === undefined && collection === undefined
+
+/** What the months of a timeline go by. */
+export function placedBy({ collection, order }: TimelineOf): TimelineOrder | 'edited' {
+  if (collection === 'recentlyAdded') return 'added'
+  if (collection === 'recentlyEdited') return 'edited'
+  return order ?? 'captured'
+}
 
 /** The page of each timeline view, and the viewer over it. */
 export const VIEW_ROUTES = {
