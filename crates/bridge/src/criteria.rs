@@ -2,7 +2,7 @@
 
 use elea_library::{
     AlbumCriteria, AlbumRule, AssetKind, Criterion, Error, PeopleMatch, Result, RuleCamera, RuleSpan, RuleTime,
-    RuleYear, SpanUnit, TimelineScope, rule_dates, rule_days,
+    RuleYear, SpanUnit, TimelineScope, collection_key, collection_with, rule_dates, rule_days,
 };
 
 use crate::{error_kind, ffi, in_language};
@@ -48,6 +48,7 @@ impl From<AlbumCriteria> for ffi::AlbumCriteria {
             cameras: rule.cameras.iter().map(camera_key).collect(),
             contributors: texts(&rule.contributors),
             albums: texts(&rule.albums),
+            collection: rule.collection.map(collection_key).unwrap_or_default(),
         };
         match rule.time {
             None => {}
@@ -106,7 +107,10 @@ impl TryFrom<&ffi::AlbumCriteria> for AlbumCriteria {
             cameras: told.cameras.iter().map(|key| camera(key)).collect(),
             contributors: ids(&told.contributors)?,
             albums: ids(&told.albums)?,
-            collection: criteria.rule.collection,
+            collection: match told.collection.as_str() {
+                "" => None,
+                key => Some(collection_with(key).ok_or(Error::Unsupported)?),
+            },
         };
         Ok(criteria.with(rule))
     }
@@ -126,6 +130,7 @@ impl From<Criterion> for ffi::Criterion {
             Criterion::Cameras => Self::Cameras,
             Criterion::Contributors => Self::Contributors,
             Criterion::Albums => Self::Albums,
+            Criterion::Collection => Self::Collection,
         }
     }
 }
@@ -218,6 +223,7 @@ mod tests {
             r#"{ "version": 1, "scope": "shared", "time": { "type": "last", "count": 3, "unit": "days" },
                 "cameras": [{ "make": "Canon", "model": "EOS R6" }, { "make": null, "model": "D1" }] }"#,
             r#"{ "version": 1, "scope": "all", "time": { "type": "year", "year": 1998 }, "kind": "panorama" }"#,
+            r#"{ "version": 2, "scope": "all", "collection": "selfies" }"#,
         ];
         for rule in rules {
             let criteria = AlbumCriteria::from_json(rule).expect("criteria");
@@ -239,6 +245,23 @@ mod tests {
         assert_eq!((dates.from, dates.to.map(|day| day.to_string())), (None, Some("2024-02-29".to_owned())));
 
         told.places = vec!["here".to_owned()];
+        assert!(AlbumCriteria::try_from(&told).is_err());
+    }
+
+    #[test]
+    fn a_collection_comes_and_goes() {
+        let mut told = new_criteria();
+        told.collection = "livePhotos".to_owned();
+        let criteria = AlbumCriteria::try_from(&told).expect("criteria");
+        assert_eq!((criteria.rule.version, criteria.is_set()), (2, true));
+
+        let mut told = ffi::AlbumCriteria::from(criteria);
+        assert_eq!(told.collection, "livePhotos");
+        told.collection.clear();
+        let criteria = AlbumCriteria::try_from(&told).expect("criteria");
+        assert_eq!((criteria.rule.version, criteria.is_set()), (1, false));
+
+        told.collection = "documents".to_owned();
         assert!(AlbumCriteria::try_from(&told).is_err());
     }
 }

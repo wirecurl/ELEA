@@ -272,7 +272,7 @@ app tells them from its own store, so they are there offline, and an edit that s
 - **After an update** the store does not know yet what belongs to them, so the library is fetched once more. Until that
   is done the page says so, or why it cannot be, and never that there are none. The photos, what waits for the server and
   the pictures stay as they are; a fetch that breaks off goes on where it stopped.
-- **An older server** answers `GET /api/collections` with 404. The page says so, and
+- **An older server** answers `GET /api/collections` with 404. The page says so, smart albums offer no collections, and
   the app asks again after each sync. Videos and what was added last need no such server and stay beside the albums until
   the collections have them. So they do on Immich, which has no others.
 - **In the store** an asset has what it is as bits, null for one of a server that did not tell, and when the user last
@@ -280,6 +280,7 @@ app tells them from its own store, so they are there offline, and an edit that s
   reader of its own; the last result shows until the next one is there.
 - **What was added or edited last** goes by that time in the months, which say so, the days and the scale at the side.
   Months are those in UTC, as on the server and in the other apps. The viewer still tells when a photo was taken.
+- **A smart album** can take one as a criterion. Its rule then has version 2, and version 1 again without.
 
 ## People
 

@@ -663,6 +663,11 @@ PhotoLibrary::Collections PhotoLibrary::collectionsState() const
     return m_collectionsState;
 }
 
+QVariantList PhotoLibrary::collectionChoices()
+{
+    return ::collectionChoices();
+}
+
 void PhotoLibrary::readCollections()
 {
     m_collectionsStale = m_readingCollections;

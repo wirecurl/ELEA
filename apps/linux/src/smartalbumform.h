@@ -29,7 +29,7 @@ class SmartAlbumForm : public QObject
     // There are criteria this version does not know. They stay as they are.
     Q_PROPERTY(bool hasUnknown READ hasUnknown NOTIFY changed)
     // The names of the criteria that say something this version cannot read, as those of the lists and "scope", "time",
-    // "kind" and "favourites".
+    // "kind", "favourites" and "collection".
     Q_PROPERTY(QStringList unreadable READ unreadable NOTIFY changed)
 
     // The lists by name: "people", "places", "cameras", "contributors", "albums", "withoutPeople", "withoutPlaces". What
@@ -40,6 +40,8 @@ class SmartAlbumForm : public QObject
     Q_PROPERTY(bool anyPerson READ anyPerson WRITE setAnyPerson NOTIFY changed)
     Q_PROPERTY(Scope scope READ scope WRITE setScope NOTIFY changed)
     Q_PROPERTY(Kind kind READ kind WRITE setKind NOTIFY changed)
+    // As PhotoLibrary::collectionChoices has them; empty for any.
+    Q_PROPERTY(QString collection READ collection WRITE setCollection NOTIFY changed)
     Q_PROPERTY(bool favourites READ favourites WRITE setFavourites NOTIFY changed)
     // What was entered for one time stays while another is chosen.
     Q_PROPERTY(Time time READ time WRITE setTime NOTIFY changed)
@@ -99,6 +101,8 @@ public:
     void setScope(Scope scope);
     Kind kind() const;
     void setKind(Kind kind);
+    QString collection() const;
+    void setCollection(const QString &id);
     bool favourites() const;
     void setFavourites(bool favourites);
     Time time() const;

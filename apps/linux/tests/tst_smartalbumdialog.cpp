@@ -204,6 +204,29 @@ private slots:
         QVERIFY(!named(u"smartName"_s)->isVisible());
     }
 
+    void collectionsAreOfferedWhereTheServerKnowsThem()
+    {
+        using elea::bridge::CollectionsState;
+        // What it reads itself comes before what is said here.
+        QTRY_COMPARE(m_library->collectionsState(), PhotoLibrary::Collections::Known);
+        m_library->setCollections({CollectionsState::Untold, {}});
+        askNew(1);
+        QVERIFY(!named(u"collection"_s)->isVisible());
+        m_library->setCollections({CollectionsState::Known, {}});
+        QTRY_VERIFY(named(u"collection"_s)->isVisible());
+        QCOMPARE(named(u"collection"_s)->property("displayText").toString(), u"Any collection"_s);
+        named(u"collection"_s)->forceActiveFocus(Qt::TabFocusReason);
+        QTest::keyClick(m_window.get(), Qt::Key_Down);
+        QTRY_COMPARE(m_form->collection(), u"recentlyAdded"_s);
+        QCOMPARE(named(u"collection"_s)->property("displayText").toString(), u"Recently added"_s);
+
+        // One that is set can be taken out in any case.
+        m_library->setCollections({CollectionsState::Untold, {}});
+        QVERIFY(named(u"collection"_s)->isVisible());
+        m_form->setCollection({});
+        QTRY_VERIFY(!named(u"collection"_s)->isVisible());
+    }
+
     void whatThisVersionDoesNotKnowIsSaidAndLeftAlone()
     {
         auto later = criteria();

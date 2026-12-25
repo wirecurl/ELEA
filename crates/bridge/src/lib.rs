@@ -255,6 +255,7 @@ mod ffi {
         Cameras,
         Contributors,
         Albums,
+        Collection,
     }
 
     /// The criteria of a smart album. The lists hold ids, as `RuleChoices` names them.
@@ -293,6 +294,8 @@ mod ffi {
         cameras: Vec<String>,
         contributors: Vec<String>,
         albums: Vec<String>,
+        /// The key of a collection; empty for none.
+        collection: String,
     }
 
     /// The criteria are meaningful only when `error` is `None`.

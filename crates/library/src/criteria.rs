@@ -3,7 +3,9 @@
 
 use std::collections::HashSet;
 
-use elea_protocol::{ALBUM_RULE_VERSION, AlbumRule, RuleCamera, RuleDates, RuleGone, TimelineScope};
+use elea_protocol::{
+    ALBUM_RULE_VERSION, AlbumRule, COLLECTION_RULE_VERSION, RuleCamera, RuleDates, RuleGone, TimelineScope,
+};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 use time::Date;
@@ -14,6 +16,8 @@ use crate::model::{Person, PersonSummary, RulePlace};
 use crate::{Error, Library, LibraryFilter, Result};
 
 const VERSION: &str = "version";
+/// Missing where there is none, as only a later form of the rule has it.
+const COLLECTION: &str = "collection";
 
 /// The parts of a rule that change on their own.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -29,10 +33,11 @@ pub enum Criterion {
     Cameras,
     Contributors,
     Albums,
+    Collection,
 }
 
 impl Criterion {
-    const ALL: [Self; 11] = [
+    const ALL: [Self; 12] = [
         Self::Scope,
         Self::People,
         Self::WithoutPeople,
@@ -44,6 +49,7 @@ impl Criterion {
         Self::Cameras,
         Self::Contributors,
         Self::Albums,
+        Self::Collection,
     ];
 
     /// As the server calls what belongs to it.
@@ -60,6 +66,7 @@ impl Criterion {
             Self::Cameras => &["cameras"],
             Self::Contributors => &["contributors"],
             Self::Albums => &["albums"],
+            Self::Collection => &[COLLECTION],
         }
     }
 }
@@ -98,12 +105,12 @@ impl AlbumCriteria {
     fn told(json: Map<String, Value>, gone: &RuleGone) -> Self {
         let mut readable = written(&unset());
         for (key, value) in &json {
-            if key != VERSION && readable.contains_key(key) && reads(key, value) {
+            if key != VERSION && is_known(key) && reads(key, value) {
                 readable.insert(key.clone(), value.clone());
             }
         }
         // Each of its parts was read before.
-        let rule: AlbumRule = serde_json::from_value(Value::Object(readable)).unwrap_or_else(|_| unset());
+        let rule = serde_json::from_value(Value::Object(readable)).map_or_else(|_| unset(), in_its_version);
         let mut left = rule.clone();
         left.people.retain(|person| !gone.people.contains(person));
         left.without_people.retain(|person| !gone.people.contains(person));
@@ -117,7 +124,11 @@ impl AlbumCriteria {
     /// The same with another rule.
     #[must_use]
     pub fn with(mut self, rule: AlbumRule) -> Self {
-        let before = written(&self.rule);
+        let rule = in_its_version(rule);
+        if self.rule.collection.is_some() {
+            self.json.remove(COLLECTION);
+        }
+        let before = written(&AlbumRule { collection: None, ..self.rule });
         let changed = written(&rule).into_iter().filter(|(key, value)| before.get(key) != Some(value));
         self.json.extend(changed);
         self.rule = rule;
@@ -134,14 +145,15 @@ impl AlbumCriteria {
     /// Whether there are any this version has never heard of.
     #[must_use]
     pub fn has_unknown(&self) -> bool {
-        let known = written(&unset());
-        self.json.iter().any(|(key, value)| !known.contains_key(key) && says_something(value))
+        self.json.iter().any(|(key, value)| !is_known(key) && says_something(value))
     }
 
     /// Whether they are in a form that came after this version, which must not touch them.
     #[must_use]
     pub fn is_newer(&self) -> bool {
-        self.json.get(VERSION) != Some(&json!(ALBUM_RULE_VERSION))
+        let has_collection = self.json.get(COLLECTION).is_some_and(says_something);
+        let version = if has_collection { COLLECTION_RULE_VERSION } else { ALBUM_RULE_VERSION };
+        self.json.get(VERSION) != Some(&json!(version))
     }
 
     /// Whether there is any; no album can be without.
@@ -169,6 +181,16 @@ fn unset() -> AlbumRule {
         albums: Vec::new(),
         collection: None,
     }
+}
+
+/// Only a rule with a collection is in the later version, so whoever knows the first alone reads all others.
+fn in_its_version(rule: AlbumRule) -> AlbumRule {
+    let version = if rule.collection.is_some() { COLLECTION_RULE_VERSION } else { ALBUM_RULE_VERSION };
+    AlbumRule { version, ..rule }
+}
+
+fn is_known(key: &str) -> bool {
+    key == VERSION || Criterion::ALL.iter().any(|criterion| criterion.keys().contains(&key))
 }
 
 fn written(rule: &AlbumRule) -> Map<String, Value> {

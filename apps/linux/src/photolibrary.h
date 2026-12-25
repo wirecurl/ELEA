@@ -79,6 +79,8 @@ class PhotoLibrary : public QObject
     // known; cover is where an Image shows it from. They follow a change a moment later, as the people do.
     Q_PROPERTY(QVariantList collections READ collections NOTIFY collectionsChanged)
     Q_PROPERTY(Collections collectionsState READ collectionsState NOTIFY collectionsChanged)
+    // Every collection there is, as [{value, label}].
+    Q_PROPERTY(QVariantList collectionChoices READ collectionChoices CONSTANT)
     // [{city, name, country, cityNames, areaNames, count, cover}], the most photographed first: `city` tells a place
     // apart, `name` is what it is called in the user's language, and the lists hold what to find it by.
     Q_PROPERTY(QVariantList places READ places NOTIFY changed)
@@ -231,6 +233,7 @@ public:
     QVariantList people() const;
     QVariantList collections() const;
     Collections collectionsState() const;
+    static QVariantList collectionChoices();
     QVariantList places() const;
     QVariantList memories() const;
     int pendingChanges() const;

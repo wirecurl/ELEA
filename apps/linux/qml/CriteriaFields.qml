@@ -338,6 +338,28 @@ Column {
     }
 
     Section {
+        criterion: "collection"
+        title: qsTr("Collection")
+        // A server that does not know them refuses the album.
+        visible: Library.collectionsState === Library.Collections.Known || root.form.collection !== "" || !readable
+
+        AppComboBox {
+            objectName: "collection"
+            width: parent.width
+            textRole: "label"
+            valueRole: "value"
+            model: [{ value: "", label: qsTr("Any collection") }, ...Library.collectionChoices]
+            currentIndex: model.findIndex(choice => choice.value === root.form.collection)
+            Accessible.name: qsTr("Collection")
+            onActivated: {
+                root.form.collection = currentValue
+                // As for the time.
+                currentIndex = Qt.binding(() => model.findIndex(choice => choice.value === root.form.collection))
+            }
+        }
+    }
+
+    Section {
         criterion: "scope"
         title: qsTr("Library")
         visible: Library.hasSharedLibrary || root.form.scope !== SmartAlbumForm.Scope.All || !readable

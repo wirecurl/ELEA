@@ -48,3 +48,11 @@ bool isCollectionForYou(const QString &id)
     const auto *const found = std::ranges::find(kCollections, id, &Collection::id);
     return found != kCollections.end() && found->forYou;
 }
+
+QVariantList collectionChoices()
+{
+    QVariantList choices;
+    for (const Collection &collection : kCollections)
+        choices.append(QVariantMap{{u"value"_s, QString(collection.id)}, {u"label"_s, nameOf(collection)}});
+    return choices;
+}

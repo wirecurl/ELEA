@@ -150,6 +150,22 @@ private slots:
         QVERIFY(form.complete());
     }
 
+    void aCollectionIsACriterion()
+    {
+        SmartAlbumForm form;
+        start(form);
+        form.setCollection(u"selfies"_s);
+        QVERIFY(form.complete());
+        QCOMPARE(form.collection(), u"selfies"_s);
+        form.setCollection({});
+        QVERIFY(!form.complete());
+
+        auto told = criteria();
+        told.criteria.unreadable.push_back(elea::bridge::Criterion::Collection);
+        form.setCriteria(told);
+        QCOMPARE(form.unreadable(), QStringList{u"collection"_s});
+    }
+
     void criteriaOfALaterFormAreLeftAlone()
     {
         SmartAlbumForm form;

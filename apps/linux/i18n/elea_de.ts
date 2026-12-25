@@ -1215,6 +1215,14 @@
         <translation>Alles</translation>
     </message>
     <message>
+        <source>Collection</source>
+        <translation>Sammlung</translation>
+    </message>
+    <message>
+        <source>Any collection</source>
+        <translation>Jede Sammlung</translation>
+    </message>
+    <message>
         <source>Both</source>
         <translation>Beide</translation>
     </message>

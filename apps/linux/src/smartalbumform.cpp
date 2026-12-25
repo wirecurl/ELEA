@@ -78,6 +78,8 @@ QString nameOf(Criterion criterion)
         return u"contributors"_s;
     case Criterion::Albums:
         return u"albums"_s;
+    case Criterion::Collection:
+        return u"collection"_s;
     }
     return {};
 }
@@ -206,6 +208,16 @@ SmartAlbumForm::Kind SmartAlbumForm::kind() const
 void SmartAlbumForm::setKind(Kind kind)
 {
     change(m_criteria.kind, kind == Kind::Photos ? RuleKind::Photos : kind == Kind::Videos ? RuleKind::Videos : RuleKind::Any);
+}
+
+QString SmartAlbumForm::collection() const
+{
+    return toQString(m_criteria.collection);
+}
+
+void SmartAlbumForm::setCollection(const QString &id)
+{
+    change(m_criteria.collection, rust::String(id.toStdString()));
 }
 
 bool SmartAlbumForm::favourites() const

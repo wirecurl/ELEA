@@ -6,7 +6,7 @@ use uuid::Uuid;
 
 use super::{AlbumCriteria, Criterion, unset};
 use crate::elea::testing::{MemorySecrets, PASSWORD, TestServer, User, open, paths, wait_until};
-use crate::{AlbumRule, AlbumSummary, ErrorKind, Event, Library, Scope};
+use crate::{AlbumRule, AlbumSummary, ErrorKind, Event, Library, PhotoCollection, Scope};
 
 const ANNA: &str = "0199c2a4-0000-7000-8000-00000000000a";
 const BEN: &str = "0199c2a4-0000-7000-8000-00000000000b";
@@ -86,8 +86,43 @@ fn what_is_gone_is_taken_out() {
 #[test]
 fn a_later_form_of_the_rule_is_told_apart() {
     assert!(told(json!({ "version": 2, "all": [] }), nothing()).is_newer());
+    assert!(told(json!({ "version": 3, "scope": "all", "collection": "raw" }), nothing()).is_newer());
+    assert!(
+        told(json!({ "version": 1, "scope": "all", "collection": "raw" }), nothing()).is_newer(),
+        "nobody writes that"
+    );
     assert!(told(json!({}), nothing()).is_newer());
     assert_eq!(AlbumCriteria::from_json("[]"), None);
+}
+
+#[test]
+fn a_rule_is_in_the_later_form_only_with_a_collection() {
+    let with = |collection| AlbumRule { collection, ..unset() };
+    let criteria = AlbumCriteria::default().with(with(Some(PhotoCollection::Raw)));
+    assert!(criteria.is_set() && !criteria.is_newer() && !criteria.has_unknown());
+    let written = json_of(&criteria);
+    assert_eq!((&written["version"], &written["collection"]), (&json!(2), &json!("raw")));
+    let told = told(written, nothing());
+    assert_eq!((told.rule.collection, told.is_newer()), (Some(PhotoCollection::Raw), false));
+    let other = AlbumRule { favourites: true, ..told.rule.clone() };
+    assert_eq!(json_of(&told.clone().with(other))["version"], json!(2));
+
+    let without = told.with(with(None));
+    assert_eq!(json_of(&without), json_of(&AlbumCriteria::default()), "as a server from before collections wants it");
+    assert!(!without.is_set() && !without.is_newer());
+}
+
+#[test]
+fn a_collection_this_version_does_not_know_stays_until_another_takes_its_place() {
+    let criteria = told(json!({ "version": 2, "scope": "all", "collection": "pets" }), nothing());
+    assert_eq!((criteria.unreadable(), criteria.rule.collection), (vec![Criterion::Collection], None));
+    assert!(criteria.is_set() && !criteria.is_newer() && !criteria.has_unknown());
+    let favourites = criteria.clone().with(AlbumRule { favourites: true, ..criteria.rule.clone() });
+    let left = json_of(&favourites);
+    assert_eq!((&left["version"], &left["collection"], &left["favourites"]), (&json!(2), &json!("pets"), &json!(true)));
+
+    let selfies = criteria.with(AlbumRule { collection: Some(PhotoCollection::Selfies), ..unset() });
+    assert_eq!((selfies.unreadable(), &json_of(&selfies)["collection"]), (vec![], &json!("selfies")));
 }
 
 fn signed_in(server: &TestServer, user: &User) -> (Library, Receiver<Event>, tempfile::TempDir) {
