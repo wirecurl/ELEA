@@ -31,6 +31,11 @@ pub enum Setting {
     Tint,
     Vibrance,
     Saturation,
+    Texture,
+    Clarity,
+    Dehaze,
+    /// How dark or bright it makes the corners.
+    Vignette,
     Range(usize, ColorPart),
     Tone(usize, ColorPart),
     Balance,
@@ -99,6 +104,10 @@ impl Setting {
             Self::Tint => &mut adjustments.tint,
             Self::Vibrance => &mut adjustments.vibrance,
             Self::Saturation => &mut adjustments.saturation,
+            Self::Texture => &mut adjustments.texture,
+            Self::Clarity => &mut adjustments.clarity,
+            Self::Dehaze => &mut adjustments.dehaze,
+            Self::Vignette => &mut adjustments.vignette.amount,
             Self::Range(index, part) => {
                 let ColorRange { hue, saturation, luminance } = adjustments.ranges.all_mut().into_iter().nth(index)?;
                 part.of(hue, saturation, luminance)

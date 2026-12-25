@@ -18,7 +18,8 @@ class ColourTest {
         fun fields(vararg names: String) = names.map { """{"$it":3.0}""" }
         val plain =
             fields("exposure", "contrast", "highlights", "shadows", "whites", "blacks", "evenLight") +
-                fields("temperature", "tint", "vibrance", "saturation")
+                fields("temperature", "tint", "vibrance", "saturation", "texture", "clarity", "dehaze") +
+                "{\"vignette\":{\"amount\":3.0}}"
         val parts = fields("hue", "saturation", "luminance")
         val colours = listOf("red", "orange", "yellow", "green", "aqua", "blue", "purple", "magenta")
         val expected =

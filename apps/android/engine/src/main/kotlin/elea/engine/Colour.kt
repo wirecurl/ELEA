@@ -24,6 +24,12 @@ public enum class Setting(
     TINT,
     VIBRANCE,
     SATURATION,
+    TEXTURE,
+    CLARITY,
+    DEHAZE,
+
+    /** How dark or bright it makes the corners. */
+    VIGNETTE,
 
     /** Whether the grading takes more for shadows or for highlights. */
     BALANCE,

@@ -220,7 +220,7 @@ class EditorStateTest {
         assertEquals(0.0, amount(Setting.EXPOSURE).stepAt(-0.02f), 0.0)
         assertEquals(-12.0, amount(Setting.TINT).stepAt(-12.4f), 0.0)
         assertEquals(100.0, amount(Setting.EVEN_LIGHT).stepAt(100f), 0.0)
-        assertEquals(Setting.entries - Setting.BALANCE - Setting.BLENDING, LIGHT + COLOUR)
+        assertEquals(Setting.entries.takeWhile { it <= Setting.SATURATION }, LIGHT + COLOUR)
         assertEquals(Section.entries, LIGHT_SECTIONS + COLOUR_SECTIONS)
     }
 

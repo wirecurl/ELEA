@@ -19,7 +19,7 @@ const RATIOS: [(u8, u8); 4] = [(1, 1), (4, 3), (3, 2), (16, 9)];
 const NEAR_RATIO: f64 = 0.005;
 /// So many phrases say what a change was about; more would only be long.
 const PHRASES: usize = 2;
-const AMOUNTS: [Setting; 11] = [
+const AMOUNTS: [Setting; 15] = [
     Setting::Exposure,
     Setting::Contrast,
     Setting::Highlights,
@@ -31,6 +31,10 @@ const AMOUNTS: [Setting; 11] = [
     Setting::Tint,
     Setting::Vibrance,
     Setting::Saturation,
+    Setting::Texture,
+    Setting::Clarity,
+    Setting::Dehaze,
+    Setting::Vignette,
 ];
 
 /// A state a photo was in.
@@ -300,7 +304,11 @@ fn colour_phrases(before: &Colour, after: &Colour) -> Vec<Phrase> {
     let curves = |own: &Adjustments| {
         [Channel::All, Channel::Red, Channel::Green, Channel::Blue].map(|channel| channel.points(own))
     };
-    let differs = |setting: &Setting| (setting.of(&old) - setting.of(&new)).abs() > 0.0;
+    let differs = |setting: &Setting| match setting {
+        // Its shape is told with it.
+        Setting::Vignette => old.vignette != new.vignette,
+        _ => (setting.of(&old) - setting.of(&new)).abs() > 0.0,
+    };
     let amounts = AMOUNTS.into_iter().filter(differs);
     let sections = [
         (curves(&old) != curves(&new), Phrase::Curve),
@@ -445,6 +453,15 @@ mod tests {
         let told = Words::of_change(&original, &many, SIZE, None, &[]);
         let phrases = vec![Phrase::Amount(Setting::Exposure, 1.0), Phrase::Amount(Setting::Contrast, 5.0)];
         assert_eq!(told, Words { phrases, more: 3 });
+        let detail = [("texture", Setting::Texture), ("clarity", Setting::Clarity), ("dehaze", Setting::Dehaze)];
+        for (name, setting) in detail {
+            assert_eq!(words(&original, &adjusted(&json!({ name: -7 }))), [Phrase::Amount(setting, -7.0)]);
+        }
+        let (dark, wide) = (json!({ "amount": -30 }), json!({ "amount": -30, "midpoint": 80 }));
+        let [dark, wide] = [dark, wide].map(|vignette| adjusted(&json!({ "vignette": vignette })));
+        for (before, after) in [(&original, &dark), (&dark, &wide)] {
+            assert_eq!(words(before, after), [Phrase::Amount(Setting::Vignette, -30.0)]);
+        }
         let bent = adjusted(&json!({ "curves": { "red": [{ "x": 0, "y": 9 }, { "x": 255, "y": 255 }] } }));
         assert_eq!(words(&original, &bent), [Phrase::Curve]);
         assert_eq!(words(&adjusted(&json!({ "exposure": 1 })), &original), [Phrase::Reset]);

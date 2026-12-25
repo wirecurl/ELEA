@@ -36,6 +36,10 @@
     <string name="edit_tint">Tint</string>
     <string name="edit_vibrance">Vibrance</string>
     <string name="edit_saturation">Saturation</string>
+    <string name="edit_texture">Texture</string>
+    <string name="edit_clarity">Clarity</string>
+    <string name="edit_dehaze">Dehaze</string>
+    <string name="edit_vignette">Vignette</string>
     <string name="edit_hue">Hue</string>
     <string name="edit_luminance">Luminance</string>
     <string name="edit_section_reset">Set back: %1$s</string>

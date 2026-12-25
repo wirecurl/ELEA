@@ -410,6 +410,10 @@ internal val Adjustable.label: Int
             Setting.TINT -> R.string.edit_tint
             Setting.VIBRANCE -> R.string.edit_vibrance
             Setting.SATURATION -> R.string.edit_saturation
+            Setting.TEXTURE -> R.string.edit_texture
+            Setting.CLARITY -> R.string.edit_clarity
+            Setting.DEHAZE -> R.string.edit_dehaze
+            Setting.VIGNETTE -> R.string.edit_vignette
             Setting.BALANCE -> R.string.edit_balance
             Setting.BLENDING -> R.string.edit_blending
             is RangePart -> part.label
