@@ -340,8 +340,125 @@ async fn a_rotated_video_is_probed_rendered_and_transcoded() {
     let transcode = dir.path().join("transcode.mp4");
     media.transcode(&path, None, &probe, &transcode).await.expect("transcodes");
     let result = media.probe(&transcode, None).await.expect("probes");
-    assert_eq!((result.width, result.height, result.rotation), (240, 320, 0));
+    assert_eq!((result.width, result.height, result.rotation), (240, 320, 90), "the picture is kept as it is");
     assert_eq!((&result.video_codec, &result.audio_codec), (&VideoCodec::H264, &Some(AudioCodec::Aac)));
+}
+
+/// The key frames of a video, in seconds from its start.
+fn key_frames(path: &Path) -> Vec<f64> {
+    let output = Command::new("ffprobe")
+        .args(["-v", "error", "-select_streams", "v", "-skip_frame", "nokey"])
+        .args(["-show_entries", "frame=pts_time", "-of", "csv=p=0"])
+        .arg(path)
+        .output()
+        .expect("ffprobe runs");
+    let text = String::from_utf8(output.stdout).expect("text");
+    text.lines().map(|line| line.trim_end_matches(',').parse().expect("a time")).collect()
+}
+
+/// Noise at 60 frames a second, which takes far more bits than a light version may have.
+fn heavy_video(dir: &Path, name: &str, size: &str, codec_args: &[&str]) -> PathBuf {
+    let path = dir.join(name);
+    let source = format!("testsrc2=size={size}:rate=120,noise=alls=60:allf=t+u");
+    let mut args = vec!["-v", "error", "-y", "-f", "lavfi", "-i", &source, "-f", "lavfi", "-i", "sine", "-t", "5"];
+    args.extend(["-pix_fmt", "yuv420p", "-preset", "ultrafast"]);
+    args.extend(codec_args);
+    tool("ffmpeg", args.iter().map(OsStr::new).chain([path.as_os_str()]));
+    path
+}
+
+#[tokio::test]
+async fn a_heavy_video_becomes_light() {
+    let dir = tempfile::tempdir().expect("a temporary directory");
+    let path = heavy_video(
+        dir.path(),
+        "heavy.mov",
+        "640x360",
+        &["-c:v", "libx264", "-g", "600", "-c:a", "pcm_s16le", "-metadata", "location=+48.1+011.5/"],
+    );
+    let media = media();
+    let probe = media.probe(&path, None).await.expect("probes");
+    assert!(!probe.is_light());
+    assert_eq!((probe.size, probe.index_last), (std::fs::metadata(&path).ok().map(|file| file.len()), true));
+
+    let light = dir.path().join("light.mp4");
+    media.transcode(&path, None, &probe, &light).await.expect("transcodes");
+
+    let result = media.probe(&light, None).await.expect("probes");
+    assert!(result.is_light() && !result.index_last, "{result:?}");
+    assert_eq!(result.audio_codec, Some(AudioCodec::Aac));
+    assert!(result.frame_rate.is_some_and(|rate| (rate - 60.0).abs() < 0.5), "{:?}", result.frame_rate);
+    let seconds = result.duration.expect("a duration").as_secs_f64();
+    let bit_rate = std::fs::metadata(&light).expect("made").len() * 8 / 5;
+    assert!((seconds - 5.0).abs() < 0.2 && bit_rate < 3_200_000, "{bit_rate} bits a second over {seconds} s");
+    assert!(key_frames(&light).windows(2).all(|pair| pair[1] - pair[0] <= 2.05), "{:?}", key_frames(&light));
+    let raw = media.read(&light).await.expect("readable").raw;
+    assert!(!raw.keys().any(|key| key.contains("GPS")), "nothing of where it was taken: {raw:?}");
+}
+
+#[tokio::test]
+async fn a_light_picture_is_kept_with_its_turn_and_shape_when_only_the_rest_is_heavy() {
+    let dir = tempfile::tempdir().expect("a temporary directory");
+    let media = media();
+    let video = |name: &str, key_frames: &str| {
+        let path = video(
+            dir.path(),
+            name,
+            &[
+                "-c:v",
+                "libx264",
+                "-pix_fmt",
+                "yuv420p",
+                "-g",
+                key_frames,
+                "-t",
+                "8",
+                "-vf",
+                "setsar=4/3",
+                "-c:a",
+                "pcm_s16le",
+            ],
+        );
+        write_tags(&path, &["-Rotation=90"]);
+        path
+    };
+    // The picture as it is decoded, before it is turned.
+    let picture = |path: &Path| {
+        let args = ["-v", "error", "-noautorotate", "-i"].map(OsStr::new);
+        let output = Command::new("ffmpeg")
+            .args(args)
+            .arg(path)
+            .args(["-map", "0:v", "-f", "md5", "-"])
+            .output()
+            .expect("ffmpeg runs");
+        output.stdout
+    };
+
+    for (name, distance, kept) in [("close.mov", "30", true), ("far.mov", "250", false)] {
+        let path = video(name, distance);
+        let probe = media.probe(&path, None).await.expect("probes");
+        assert_eq!((probe.width, probe.height, probe.rotation), (240, 320, 90));
+        let light = dir.path().join(format!("{name}.mp4"));
+
+        media.transcode(&path, None, &probe, &light).await.expect("transcodes");
+
+        let result = media.probe(&light, None).await.expect("probes");
+        assert!(result.is_light(), "{result:?}");
+        assert_eq!((result.width, result.height), (240, 320), "{name}");
+        assert_eq!(result.rotation, if kept { 90 } else { 0 }, "{name}");
+        assert_eq!(picture(&light) == picture(&path), kept, "{name}");
+        assert_eq!(shape(&light), if kept { "4:3" } else { "3:4" }, "{name}: its pixels are not square");
+    }
+}
+
+/// How wide the pixels of a video are for their height.
+fn shape(path: &Path) -> String {
+    let output = Command::new("ffprobe")
+        .args(["-v", "error", "-select_streams", "v", "-show_entries", "stream=sample_aspect_ratio", "-of", "csv=p=0"])
+        .arg(path)
+        .output()
+        .expect("ffprobe runs");
+    String::from_utf8(output.stdout).expect("text").trim().trim_end_matches(',').to_owned()
 }
 
 #[tokio::test]
@@ -535,8 +652,7 @@ async fn missing_tools_are_reported_by_name() {
     assert_eq!(missing(absent.probe(&clip, None).await.map(drop)), Some(Tool::Ffprobe));
     let out = Out::new();
     assert_eq!(missing(absent.render_image(&picture, &metadata, out.renditions()).await.map(drop)), Some(Tool::Vips));
-    let transcode = dir.path().join("transcode.mp4");
-    assert_eq!(missing(absent.transcode(&clip, None, &probe, &transcode).await), Some(Tool::Ffmpeg));
+    assert_eq!(missing(absent.render_video(&clip, &probe, out.renditions()).await.map(drop)), Some(Tool::Ffmpeg));
 }
 
 #[tokio::test]

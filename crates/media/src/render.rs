@@ -14,7 +14,9 @@ use crate::motion::Clip;
 use crate::netpbm::{self, Pixels};
 use crate::phash::{self, PerceptualHash};
 use crate::process::run;
-use crate::video::{Probe, tone_map, transcode_size};
+use crate::video::{
+    KEY_FRAME_SECONDS, MAX_FRAME_RATE, Probe, key_frames_are_close, light_bit_rate, tone_map, transcode_size,
+};
 
 pub(crate) const VIPS_TIMEOUT: Duration = Duration::from_secs(120);
 /// A full RAW decode through `ImageMagick` takes seconds even on fast machines.
@@ -104,8 +106,9 @@ impl Media {
         self.render_from(&poster, out).await
     }
 
-    /// Transcodes a video, or the clip inside a motion photo, to H.264 and AAC in MP4, at most 1080p
-    /// and tone-mapped to SDR, for clients that cannot play the original.
+    /// Makes the light version of a video, or of the clip inside a motion photo, for every client and a common
+    /// connection: H.264 and AAC in MP4 with the index in front, at most 1080p, tone-mapped to SDR, with a bounded bit
+    /// rate and without what the metadata of the original tells. A picture that is light already is kept as it is.
     pub async fn transcode(
         &self,
         source: &Path,
@@ -114,31 +117,38 @@ impl Media {
         destination: &Path,
     ) -> Result<(), Error> {
         let source = regular_file(source).await?;
+        let input = ffmpeg_input(&source, clip);
         let output = temp_beside(destination, ".mp4")?;
-        let (width, height) = transcode_size(probe.width, probe.height);
-        let scale = format!("scale={width}:{height}");
-        let filter = match probe.hdr {
-            Some(hdr) => format!("{},{scale}", tone_map(hdr, false)),
-            None => scale,
-        };
-        let mut args = strings(&["-nostdin", "-hide_banner", "-loglevel", "error", "-i"]);
-        args.push(ffmpeg_input(&source, clip));
-        args.extend(strings(&["-map", "0:V:0", "-map", "0:a:0?", "-vf"]));
-        args.push(filter.into());
-        args.extend(strings(&["-c:v", "libx264", "-preset", "veryfast", "-crf", "23", "-pix_fmt", "yuv420p"]));
-        if probe.hdr.is_some() {
-            args.extend(strings(&["-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709"]));
+        // Generous for a Raspberry Pi's CPU that has other work first; a stuck encode still ends.
+        let timeout = probe.duration.map_or(Duration::from_secs(6 * 3600), |duration| {
+            Duration::from_secs(300).saturating_add(duration.saturating_mul(60))
+        });
+        let threads = self.limits.threads_awaited.to_string();
+        // `nice` gives its process to ffmpeg, which then leaves the processors to whatever else wants them.
+        let mut args = strings(&["-n", "19"]);
+        args.push(self.tools.ffmpeg.clone().into());
+        args.extend(strings(&["-nostdin", "-hide_banner", "-loglevel", "error", "-filter_threads", &threads]));
+        args.extend(strings(&["-threads", &threads, "-i"]));
+        args.push(input.clone());
+        args.extend(strings(&["-map", "0:V:0", "-map", "0:a:0?", "-map_metadata", "-1", "-map_chapters", "-1"]));
+        if probe.has_light_picture() && self.key_frames_are_close(input, timeout).await? {
+            args.extend(strings(&["-c:v", "copy"]));
+        } else {
+            args.extend(encoding(probe));
         }
-        args.extend(strings(&["-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", "-threads"]));
-        args.push(self.limits.threads_per_job.to_string().into());
+        args.extend(strings(&["-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", "-threads", &threads]));
         args.extend(strings(&["-y", "-f", "mp4"]));
         args.push(ffmpeg_file(&output));
-        // Generous for a Raspberry Pi's CPU; a stuck encode still ends.
-        let timeout = probe.duration.map_or(Duration::from_secs(3600), |duration| {
-            Duration::from_secs(60).saturating_add(duration.saturating_mul(10))
-        });
-        run(Tool::Ffmpeg, &self.tools.ffmpeg, self.confined, &args, &[], timeout).await?;
+        run(Tool::Ffmpeg, Path::new("nice"), self.confined, &args, &[], timeout).await?;
         persist(output, destination).await
+    }
+
+    async fn key_frames_are_close(&self, input: OsString, timeout: Duration) -> Result<bool, Error> {
+        let mut args = strings(&["-v", "error", "-select_streams", "V:0", "-show_entries", "packet=pts_time,flags"]);
+        args.extend(strings(&["-of", "csv=p=0"]));
+        args.push(input);
+        let packets = run(Tool::Ffprobe, &self.tools.ffprobe, self.confined, &args, &[], timeout).await?;
+        Ok(key_frames_are_close(&String::from_utf8_lossy(&packets)))
     }
 
     pub(crate) async fn render_from(&self, input: &Path, out: Renditions<'_>) -> Result<Rendered, Error> {
@@ -240,6 +250,28 @@ impl Media {
         args.push(ffmpeg_file(poster));
         run(Tool::Ffmpeg, &self.tools.ffmpeg, self.confined, &args, &[], POSTER_TIMEOUT).await.map(drop)
     }
+}
+
+/// The options that encode the picture of a light version.
+fn encoding(probe: &Probe) -> Vec<OsString> {
+    let (width, height) = transcode_size(probe.width, probe.height);
+    let mut filters = Vec::new();
+    if probe.frame_rate.is_some_and(|rate| rate > MAX_FRAME_RATE) {
+        filters.push(format!("fps={MAX_FRAME_RATE}"));
+    }
+    // Scaled first, a video in 4K has a quarter of the pixels to tone-map.
+    filters.push(format!("scale={width}:{height}"));
+    filters.extend(probe.hdr.map(|hdr| tone_map(hdr, false)));
+    let rate = light_bit_rate(width, height).to_string();
+    let key_frames = format!("expr:gte(t,n_forced*{KEY_FRAME_SECONDS})");
+    let mut args = strings(&["-vf", &filters.join(",")]);
+    args.extend(strings(&["-c:v", "libx264", "-preset", "veryfast", "-crf", "23", "-pix_fmt", "yuv420p"]));
+    // A buffer of one second lets no scene hold up the beginning.
+    args.extend(strings(&["-maxrate", &rate, "-bufsize", &rate, "-force_key_frames", &key_frames]));
+    if probe.hdr.is_some() {
+        args.extend(strings(&["-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709"]));
+    }
+    args
 }
 
 pub(crate) fn strings(args: &[&str]) -> Vec<OsString> {

@@ -29,11 +29,85 @@ pub struct Probe {
     /// Clockwise rotation for display in degrees: 0, 90, 180 or 270.
     pub rotation: u16,
     pub video_codec: VideoCodec,
+    /// Whether its pixels are 8 bits deep with 4:2:0 chroma, the only ones every decoder of H.264 takes.
+    pub common_pixels: bool,
     pub audio_codec: Option<AudioCodec>,
     pub frame_rate: Option<f64>,
     pub container: Container,
     pub hdr: Option<Hdr>,
+    /// The size of the file or clip in bytes.
+    pub size: Option<u64>,
+    /// Whether an MP4 has its index behind the media data, so that a player reads its end before it begins.
+    pub index_last: bool,
 }
+
+/// Above this many bits a second a video is not light. A connection of 20 Mbit/s then still brings it 1.6 times as fast
+/// as it plays, and from here down a light version would hardly be smaller.
+const LIGHT_BIT_RATE: u64 = 12_000_000;
+/// A smaller file is there about as soon as its end would be, so where its index lies does not matter.
+const SMALL: u64 = 4 << 20;
+
+impl Probe {
+    /// Whether every client plays the video as it is, and at once over a common connection. Any other gets a light
+    /// version from [`Media::transcode`](crate::Media::transcode).
+    #[must_use]
+    pub fn is_light(&self) -> bool {
+        self.has_light_picture()
+            && self.container == Container::Mp4
+            && matches!(self.audio_codec, None | Some(AudioCodec::Aac))
+            && !(self.index_last && self.size.is_none_or(|size| size > SMALL))
+    }
+
+    /// Whether a light version may keep the picture as it is, as far as this tells: its key frames may lie far apart.
+    pub(crate) fn has_light_picture(&self) -> bool {
+        self.video_codec == VideoCodec::H264
+            && self.common_pixels
+            && self.hdr.is_none()
+            && self.bit_rate().is_some_and(|rate| rate <= LIGHT_BIT_RATE)
+    }
+
+    /// Bits a second on average, sound included.
+    fn bit_rate(&self) -> Option<u64> {
+        let millis = u64::try_from(self.duration?.as_millis()).ok()?;
+        self.size?.saturating_mul(8000).checked_div(millis)
+    }
+}
+
+/// Key frames of a light version lie this many seconds apart at most, since a player that seeks decodes from the last.
+pub(crate) const KEY_FRAME_SECONDS: u32 = 2;
+/// Frames a second beyond what common decoders and screens show, as of slow motion.
+pub(crate) const MAX_FRAME_RATE: f64 = 60.0;
+
+/// The most bits a second of the picture of a light version of this size.
+pub(crate) fn light_bit_rate(width: u32, height: u32) -> u32 {
+    match u64::from(width) * u64::from(height) {
+        0..500_000 => 2_500_000,
+        500_000..1_300_000 => 5_000_000,
+        _ => 8_000_000,
+    }
+}
+
+/// Whether the key frames of a stream are close enough to seek in, from its packets as ffprobe lists them, each with its
+/// time and flags.
+pub(crate) fn key_frames_are_close(packets: &str) -> bool {
+    let mut last_key = 0.0;
+    let mut end = 0.0;
+    for packet in packets.lines() {
+        let mut fields = packet.split(',');
+        let Some(time) = fields.next().and_then(|time| time.parse::<f64>().ok()) else { return false };
+        end = f64::max(end, time);
+        if fields.next().is_some_and(|flags| flags.starts_with('K')) {
+            if time - last_key > KEPT_KEY_FRAME_SECONDS {
+                return false;
+            }
+            last_key = time;
+        }
+    }
+    end > 0.0 && end - last_key <= KEPT_KEY_FRAME_SECONDS
+}
+
+/// Key frames of a picture that is kept may lie a little further apart than those made here.
+const KEPT_KEY_FRAME_SECONDS: f64 = 3.0;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum VideoCodec {
@@ -136,6 +210,7 @@ struct Stream {
     avg_frame_rate: Option<String>,
     r_frame_rate: Option<String>,
     color_transfer: Option<String>,
+    pix_fmt: Option<String>,
     #[serde(default)]
     side_data_list: Vec<SideData>,
     tags: Option<StreamTags>,
@@ -160,11 +235,13 @@ struct Disposition {
 
 #[derive(Deserialize)]
 struct Format {
-    format_name: Option<String>,
+    #[serde(rename = "format_name")]
+    name: Option<String>,
     duration: Option<String>,
+    size: Option<String>,
 }
 
-/// Parses `ffprobe -print_format json -show_format -show_streams`.
+/// Parses `ffprobe -print_format json -show_format -show_streams`. Where the index lies is not in it.
 pub(crate) fn parse_probe(json: &[u8]) -> Result<Probe, Error> {
     let output: Output = serde_json::from_slice(json)
         .map_err(|error| Error::Output { tool: Tool::Ffprobe, message: error.to_string() })?;
@@ -195,6 +272,7 @@ pub(crate) fn parse_probe(json: &[u8]) -> Result<Probe, Error> {
             "av1" => VideoCodec::Av1,
             other => VideoCodec::Other(other.to_owned()),
         },
+        common_pixels: matches!(video.pix_fmt.as_deref(), Some("yuv420p" | "yuvj420p")),
         audio_codec: audio.map(|audio| match audio.codec_name.as_deref().unwrap_or_default() {
             "aac" => AudioCodec::Aac,
             "mp3" => AudioCodec::Mp3,
@@ -204,7 +282,7 @@ pub(crate) fn parse_probe(json: &[u8]) -> Result<Probe, Error> {
         frame_rate: [&video.avg_frame_rate, &video.r_frame_rate]
             .into_iter()
             .find_map(|rate| frame_rate(rate.as_deref()?)),
-        container: match format.and_then(|format| format.format_name.as_deref()) {
+        container: match format.and_then(|format| format.name.as_deref()) {
             Some(name) if name.split(',').any(|part| part == "mp4" || part == "mov") => Container::Mp4,
             name => Container::Other(name.unwrap_or_default().to_owned()),
         },
@@ -213,6 +291,8 @@ pub(crate) fn parse_probe(json: &[u8]) -> Result<Probe, Error> {
             Some("arib-std-b67") => Some(Hdr::Hlg),
             _ => None,
         },
+        size: format.and_then(|format| format.size.as_deref()?.parse().ok()),
+        index_last: false,
     })
 }
 
@@ -251,11 +331,12 @@ mod tests {
             "streams": [
                 {"codec_type": "video", "codec_name": "hevc", "width": 1920, "height": 1080,
                  "avg_frame_rate": "30000/1001", "r_frame_rate": "30/1", "color_transfer": "arib-std-b67",
+                 "pix_fmt": "yuv420p10le",
                  "side_data_list": side_data, "disposition": {"attached_pic": 0}},
                 {"codec_type": "audio", "codec_name": "aac"},
                 {"codec_type": "data", "codec_name": "none"}
             ],
-            "format": {"format_name": "mov,mp4,m4a,3gp,3g2,mj2", "duration": "3.033000"}
+            "format": {"format_name": "mov,mp4,m4a,3gp,3g2,mj2", "duration": "3.033000", "size": "21000000"}
         })
     }
 
@@ -270,6 +351,7 @@ mod tests {
         assert_eq!(probe.hdr, Some(Hdr::Hlg));
         assert_eq!(probe.duration, Some(Duration::from_millis(3033)));
         assert!(probe.frame_rate.is_some_and(|rate| (rate - 29.97).abs() < 0.01));
+        assert_eq!((probe.common_pixels, probe.size), (false, Some(21_000_000)));
     }
 
     #[test]
@@ -330,11 +412,70 @@ mod tests {
             height: 1080,
             rotation: 0,
             video_codec: video,
+            common_pixels: true,
             audio_codec: audio,
             frame_rate: None,
             container,
             hdr: None,
+            size: None,
+            index_last: false,
         }
+    }
+
+    /// Ten seconds of H.264 and AAC in MP4 at `rate` bits a second.
+    fn light(rate: u64) -> Probe {
+        Probe {
+            duration: Some(Duration::from_secs(10)),
+            size: Some(rate * 10 / 8),
+            ..sample(VideoCodec::H264, Some(AudioCodec::Aac), Container::Mp4)
+        }
+    }
+
+    #[test]
+    fn light_is_what_every_client_plays_at_once() {
+        let phone = light(8_000_000);
+        assert!(phone.is_light() && light(12_000_000).is_light());
+        assert!(Probe { audio_codec: None, ..phone.clone() }.is_light(), "silent");
+        for (heavy, why) in [
+            (light(12_000_100), "more bits than a common connection brings"),
+            (Probe { index_last: true, ..phone.clone() }, "a player reads its end first"),
+            (Probe { video_codec: VideoCodec::Hevc, ..phone.clone() }, "HEVC"),
+            (Probe { common_pixels: false, ..phone.clone() }, "10 bits or 4:2:2"),
+            (Probe { hdr: Some(Hdr::Hlg), ..phone.clone() }, "HDR"),
+            (Probe { audio_codec: Some(AudioCodec::Other("pcm_s16le".into())), ..phone.clone() }, "PCM"),
+            (Probe { audio_codec: Some(AudioCodec::Mp3), ..phone.clone() }, "MP3"),
+            (Probe { container: Container::Other("avi".into()), ..phone.clone() }, "AVI"),
+            (Probe { duration: None, ..phone.clone() }, "without a length nobody knows its rate"),
+            (Probe { duration: Some(Duration::ZERO), ..phone.clone() }, "nor without any"),
+            (Probe { size: None, ..phone.clone() }, "nor without its size"),
+        ] {
+            assert!(!heavy.is_light(), "{why}");
+        }
+        let small = Probe { index_last: true, size: Some(4 << 20), ..phone };
+        assert!(small.is_light(), "small enough that its index may come last");
+    }
+
+    #[test]
+    fn a_light_version_may_keep_a_light_picture() {
+        let tail = Probe { index_last: true, ..light(8_000_000) };
+        assert!(tail.has_light_picture() && !tail.is_light());
+        assert!(!light(20_000_000).has_light_picture());
+    }
+
+    #[test]
+    fn key_frames_are_close_when_no_gap_is_long() {
+        assert!(key_frames_are_close("0.000000,K__\n0.066667,___\n0.033333,___\n2.000000,K__\n4.900000,___\n"));
+        assert!(!key_frames_are_close("0.000000,K__\n2.000000,___\n4.000000,___\n8.000000,K__\n"), "between two");
+        assert!(!key_frames_are_close("0.000000,K__\n2.000000,___\n4.000000,___\n"), "after the last");
+        assert!(!key_frames_are_close("N/A,K__\n"));
+        assert!(!key_frames_are_close(""));
+    }
+
+    #[test]
+    fn small_pictures_get_fewer_bits() {
+        let rates = [(1920, 1080), (1080, 1920), (1440, 1080), (1280, 720), (960, 720), (640, 480)]
+            .map(|(width, height)| light_bit_rate(width, height));
+        assert_eq!(rates, [8_000_000, 8_000_000, 8_000_000, 5_000_000, 5_000_000, 2_500_000]);
     }
 
     #[test]

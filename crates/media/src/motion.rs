@@ -5,7 +5,7 @@
 
 use std::fs::File;
 use std::io::{self, Read, Seek, SeekFrom};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use serde_json::{Map, Value};
 
@@ -56,6 +56,16 @@ impl Media {
         let found = tokio::task::spawn_blocking(move || Photo::new(File::open(path)?)?.clip(&distances));
         Ok(found.await.map_err(io::Error::other)??)
     }
+}
+
+/// Whether the MP4 at `path`, or the `clip` in that file, has its index behind the media data.
+pub(crate) async fn index_last(path: PathBuf, clip: Option<Clip>) -> io::Result<bool> {
+    let find = move || {
+        let mut file = Photo::new(File::open(path)?)?;
+        let (start, end) = clip.map_or((0, file.size), |clip| (clip.offset, clip.offset + clip.length));
+        file.index_last(start, end)
+    };
+    tokio::task::spawn_blocking(find).await.map_err(io::Error::other)?
 }
 
 /// Whether a photo with this metadata, as exiftool reported it, may hold a video.
@@ -153,6 +163,21 @@ impl<R: Read + Seek> Photo<R> {
         };
         let valid = size >= header;
         Ok(valid.then(|| Mp4Box { kind: word(&head, 4), content: at + header, end: at.saturating_add(size) }))
+    }
+
+    /// Whether the media data comes before the index in the MP4 from `start` to `end`.
+    fn index_last(&mut self, start: u64, end: u64) -> io::Result<bool> {
+        let mut at = start;
+        for _ in 0..MAX_BOXES {
+            let next = if at < end { self.mp4_box(at, end)? } else { None };
+            match next {
+                Some(next) if next.kind == *b"moov" => return Ok(false),
+                Some(next) if next.kind == *b"mdat" => return Ok(true),
+                Some(next) => at = next.end,
+                None => return Ok(false),
+            }
+        }
+        Ok(false)
     }
 
     /// The MP4 that begins at `start` and lies before `end`, without what follows it there.
@@ -295,6 +320,23 @@ mod tests {
 
     fn at(offset: usize, video: &[u8]) -> Clip {
         Clip { offset: offset as u64, length: video.len() as u64 }
+    }
+
+    #[test]
+    fn an_index_behind_the_media_data_is_seen() {
+        let (ftyp, wide) = (mp4_box(*b"ftyp", b"qt  "), mp4_box(*b"wide", b""));
+        let (moov, mdat) = (mp4_box(*b"moov", b"index"), mp4_box(*b"mdat", &[7; 100]));
+        let last = |parts: &[&[u8]], start: usize| {
+            let file = parts.concat();
+            let mut file = Photo::new(Cursor::new(file)).expect("a file");
+            let end = file.size;
+            file.index_last(start as u64, end).expect("readable")
+        };
+        assert!(last(&[&ftyp, &wide, &mdat, &moov], 0));
+        assert!(!last(&[&ftyp, &moov, &wide, &mdat], 0));
+        assert!(last(&[STILL, &ftyp, &mdat, &moov], STILL.len()), "in a photo");
+        assert!(!last(&[&ftyp], 0), "neither");
+        assert!(!last(&[b"no boxes at all"], 0));
     }
 
     #[test]

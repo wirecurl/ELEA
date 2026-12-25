@@ -122,7 +122,9 @@ impl Media {
             .chain([files::ffmpeg_input(&path, clip)])
             .collect();
         let json = process::run(Tool::Ffprobe, &self.tools.ffprobe, self.confined, &args, &[], PROBE_TIMEOUT).await?;
-        video::parse_probe(&json)
+        let mut probe = video::parse_probe(&json)?;
+        probe.index_last = probe.container == Container::Mp4 && motion::index_last(path, clip).await?;
+        Ok(probe)
     }
 
     /// The options before a video ffmpeg and ffprobe open.
