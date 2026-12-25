@@ -26,6 +26,7 @@ export const FINE_SIDE = 2048
 const CLARITY_AREA = 40
 const HAZE_AREA = 40
 const HAZE_REACH = 16
+const SKIN_AREAS = [16, 32]
 const TEXTURE_AREA = 400
 const CLARITY_DETAIL = 0.6
 const HAZE_DETAIL = 0.03
@@ -74,13 +75,13 @@ export function detailMap(picture: Pixels): DetailMap {
   for (const [cell, slope] of light.slopes.entries()) {
     cells.set([slope, light.offsets[cell], haze.slopes[cell], haze.offsets[cell]], 4 * cell)
   }
-  return { width, height, cells, fine: fineOf(lights, fine, skinOf(tints, width), size), air, lost }
+  return { width, height, cells, fine: fineOf(lights, fine, skinOf(tints, size), size), air, lost }
 }
 
 type Tint = ReturnType<typeof tint>
 
-/** How much each cell looks like skin of whatever tone, by its colour alone. In cool light skin is as blue as grey is. */
-function skinOf(tints: readonly Tint[], width: number): Values {
+/** How much each cell looks like skin of whatever tone: by its colour, and without one by what is around it. */
+function skinOf(tints: readonly Tint[], { width, height }: Cells): Values {
   let [sum, weight] = [0, 1e-3]
   for (const [a, b] of tints) {
     const grey = 1 - smooth((Math.hypot(a, b) - 0.03) / 0.03)
@@ -88,12 +89,27 @@ function skinOf(tints: readonly Tint[], width: number): Values {
     weight += grey
   }
   const cool = Math.min(Math.max(sum / weight, -0.04), 0)
-  const looks = ([a, b]: Tint) =>
-    smooth((a + 0.03) / 0.022) *
-    (1 - smooth((a - 0.13) / 0.05)) *
-    smooth((b - cool + 0.012) / 0.018) *
-    (1 - smooth((b - 0.16) / 0.04))
-  return blurred(Float32Array.from(tints, looks), width, 2)
+  const cells = Float32Array.from(
+    tints,
+    ([a, b]) =>
+      smooth((a + 0.03) / 0.022) *
+      (1 - smooth((a - 0.17) / 0.05)) *
+      smooth((b - cool + 0.012) / 0.018) *
+      (1 - smooth((b - 0.16) / 0.04)),
+  )
+  const colored = Float32Array.from(tints, ([a, b]) => smooth((Math.hypot(a, b) - 0.08) / 0.05))
+  const clear = cells.map((part) => smooth((part - 0.75) / 0.2))
+  const told = colored.map((part, cell) => Math.max(part, clear[cell]))
+  for (const area of SKIN_AREAS) {
+    const radius = Math.max(Math.floor(Math.max(width, height) / area), 1)
+    const around = (values: Values) => blurred(blurred(values, width, radius), width, radius)
+    const [skin, all] = [around(clear), around(told)]
+    for (const [cell, part] of cells.entries()) {
+      const share = skin[cell] / Math.max(all[cell], 0.4)
+      cells[cell] = Math.max(part, smooth((share - 0.4) / 0.3) * (1 - colored[cell]))
+    }
+  }
+  return blurred(cells, width, 2)
 }
 
 /** The haze of a photo: how much of the light in each cell it is. */

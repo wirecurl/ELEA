@@ -51,6 +51,7 @@ fn valley() -> Scene {
             area("meadow", [0, 400, 960, 240], [[96, 120, 60], [124, 146, 82]]),
             area("light skin", [600, 440, 120, 140], [[222, 184, 158], [238, 204, 180]]),
             area("dark skin", [760, 440, 120, 140], [[78, 52, 42], [98, 68, 54]]),
+            area("shade", [800, 520, 50, 40], [[38, 43, 42], [60, 67, 65]]),
             area("sign", [100, 460, 90, 90], [[8, 8, 8], [252, 252, 252]]),
         ],
     }
@@ -391,8 +392,37 @@ fn every_tone_of_skin_is_spared_in_every_light() {
         let skins = skins(&TONES, light);
         assert!(skins.iter().all(|part| *part >= 0.95), "{light:?}: {skins:.2?}");
     }
+    // Dark skin in the evening sun, and flushed.
+    let red = skins(&[[116, 60, 52], [96, 50, 44]], [1.0; 3]);
+    assert!(red.iter().all(|part| *part >= 0.95), "{red:.2?}");
     let others = skins(&[[90, 122, 53], [127, 168, 216], [192, 32, 32], [58, 90, 106]], [1.0; 3]);
     assert!(others.iter().all(|part| *part < 0.05), "a meadow, a sky, red cloth and water: {others:.2?}");
+}
+
+/// A face in the shade of a hat, beside a grey wall, on a meadow.
+#[test]
+fn skin_that_the_shade_takes_the_colour_of_is_spared_too() {
+    let skin = [[66, 51, 45], [84, 66, 58]];
+    let scene = Scene {
+        field: 5,
+        width: 1000,
+        height: 600,
+        areas: vec![
+            area("meadow", [0, 0, 1000, 600], [[96, 120, 60], [124, 146, 82]]),
+            area("wall", [0, 0, 400, 600], [[120, 120, 120], [150, 150, 150]]),
+            area("face", [600, 100, 300, 400], skin),
+            area("eye", [650, 220, 60, 40], [[41, 42, 42], [55, 56, 56]]),
+            area("cheek", [790, 300, 50, 80], [[42, 45, 46], [55, 58, 60]]),
+        ],
+    };
+    let map = map(&scene.pixels(), (scene.width, scene.height));
+    let (size, cells) = (map.fine().size, &map.fine().cells);
+    let part =
+        |[column, row]: [usize; 2]| f64::from(cells[row * size.1 / 600 * size.0 + column * size.0 / 1000][1]) / 255.0;
+    let face = [[750, 200], [680, 240], [815, 340]].map(part);
+    assert!(face.iter().all(|part| *part >= 0.95), "{face:.2?}");
+    let [wall, meadow] = [[200, 300], [500, 300]].map(part);
+    assert!(wall < 0.8 && meadow < 0.05, "{wall:.2} and {meadow:.2}");
 }
 
 #[test]

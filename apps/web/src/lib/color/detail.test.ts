@@ -21,6 +21,18 @@ describe('texture, clarity and dehazing', () => {
     expect(drawn.data[3]).toBe(255)
   })
 
+  it('spare skin of every tone, in the shade as well', () => {
+    const { width, cells } = detail.fine
+    const skin = [
+      [660, 510],
+      [780, 470],
+      [825, 540],
+    ].map(([column, row]) => cells[2 * (row * width + column) + 1])
+    expect(Math.min(...skin)).toBeGreaterThan(242)
+    // The meadow.
+    expect(cells[2 * (600 * width + 300) + 1]).toBeLessThan(13)
+  })
+
   it('look the same in a smaller copy, by the map of the photo', () => {
     const lut = lutOf({ texture: 60, clarity: 60, dehaze: 40 })
     const [large, small] = [pictureOf(scene, 2), pictureOf(scene)]

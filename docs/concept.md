@@ -511,8 +511,9 @@ be changed by hand, with built-in looks and with presets, those of Lightroom inc
   there. Dehazing takes away as much of the colour of the haze as lies over each place, never all of a channel, so that
   shadows do not drown, and leaves what is as bright as the haze, so that the sky keeps its gradient. A photo without
   haze hardly changes. Below 0 it adds haze everywhere alike.
-- **Skin** gets half of what texture and clarity add and all of what they take. It is told by its hue alone, not by how
-  light it is, and tests ask for the same in all ten tones of the Monk scale, in warm and in cool light too.
+- **Skin** gets half of what texture and clarity add and all of what they take. It is told by its hue, not by how light
+  it is, and where the shade leaves no hue by the skin around it. Tests ask for the same in all ten tones of the Monk
+  scale, in warm and in cool light too.
 - **The vignette** comes last of all, on what the crop leaves, however the photo is turned. `detail-cases.json` holds
   what becomes of a picture by these four. No correction chooses them, and a preset brings them only if it has them.
 - **A server says** in `GET /api/server` which settings it draws (`editing`), for the apps, which may be newer

@@ -28,6 +28,8 @@ const FINE_SIDE: usize = 2048;
 /// How far the areas reach that clarity works within and that haze lies in, as parts of the longer side.
 const CLARITY_AREA: usize = 40;
 const HAZE_AREA: usize = 40;
+/// How far around a place without a colour is seen whether it is skin, for large faces and for small ones.
+const SKIN_AREAS: [usize; 2] = [16, 32];
 /// Texture is finer than this part of the longer side.
 const TEXTURE_AREA: usize = 400;
 /// Differences below these, in stops squared, are no edges.
@@ -136,8 +138,9 @@ fn tints(colors: &[[f32; 3]], space: Space) -> Vec<[f32; 2]> {
 }
 
 /// How much each cell looks like skin of whatever tone, 0 to 1: by its colour alone, since how bright it is says nothing.
-/// Sand, wood and brick look the same. In cool light pale skin is as blue as grey things are.
-fn skin(tints: &[[f32; 2]], (width, _): (usize, usize)) -> Vec<f32> {
+/// Sand, wood and brick look the same. In cool light pale skin is as blue as grey things are, and in the shade the
+/// darkest skin has no colour at all: what has none is skin where most of what has one around it clearly is.
+fn skin(tints: &[[f32; 2]], (width, height): (usize, usize)) -> Vec<f32> {
     let grey = |[a, b]: [f32; 2]| 1.0 - smooth((a.hypot(b) - 0.03) / 0.03);
     let (sum, weight) = tints.iter().fold((0.0, 1e-3), |(sum, weight), tint| {
         let part = grey(*tint);
@@ -145,10 +148,23 @@ fn skin(tints: &[[f32; 2]], (width, _): (usize, usize)) -> Vec<f32> {
     });
     let cool = (sum / weight).clamp(-0.04, 0.0);
     let looks = |[a, b]: &[f32; 2]| {
-        let red = smooth((a + 0.03) / 0.022) * (1.0 - smooth((a - 0.13) / 0.05));
+        let red = smooth((a + 0.03) / 0.022) * (1.0 - smooth((a - 0.17) / 0.05));
         red * smooth((b - cool + 0.012) / 0.018) * (1.0 - smooth((b - 0.16) / 0.04))
     };
-    softened(&tints.iter().map(looks).collect::<Vec<_>>(), width, 2)
+    let looks: Vec<f32> = tints.iter().map(looks).collect();
+    let colored = |[a, b]: &[f32; 2]| smooth((a.hypot(*b) - 0.08) / 0.05);
+    let clear: Vec<f32> = looks.iter().map(|looks| smooth((looks - 0.75) / 0.2)).collect();
+    let told: Vec<f32> = tints.iter().zip(&clear).map(|(tint, clear)| colored(tint).max(*clear)).collect();
+    let mut cells = looks;
+    for area in SKIN_AREAS {
+        let radius = (width.max(height) / area).max(1);
+        let around = |values: &[f32]| softened(&softened(values, width, radius), width, radius);
+        let shares = around(&clear).into_iter().zip(around(&told)).map(|(skin, told)| skin / told.max(0.4));
+        for ((cell, share), tint) in cells.iter_mut().zip(shares).zip(tints) {
+            *cell = cell.max(smooth((share - 0.4) / 0.3) * (1.0 - colored(tint)));
+        }
+    }
+    softened(&cells, width, 2)
 }
 
 /// The haze of a photo.

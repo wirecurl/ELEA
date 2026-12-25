@@ -226,10 +226,12 @@ mod tests {
             let square = room.square(room.picture().clone(), &half, &developed(&adjustments), 200).expect("a square");
             move |x: usize, y: usize| square.pixels.as_chunks::<4>().0[y * 200 + x]
         };
+        // Bright enough to see it in the dark half.
+        let clarity = |clarity: f64| square(Adjustments { clarity, exposure: 2.5, ..Adjustments::default() });
+        let (soft, bright) = (clarity(-100.0), clarity(0.0));
+        assert!(soft(199, 100)[0] > bright(199, 100)[0] + 3, "beside what the crop took away");
+        assert!(soft(10, 100)[0].abs_diff(bright(10, 100)[0]) < 2);
         let plain = square(Adjustments::default());
-        let clear = square(Adjustments { clarity: 100.0, ..Adjustments::default() });
-        assert!(clear(190, 100)[0] < plain(190, 100)[0], "beside what the crop took away");
-        assert!(clear(10, 100)[0].abs_diff(plain(10, 100)[0]) < 3);
         let vignette = Vignette { amount: 100.0, ..Vignette::default() };
         let framed = square(Adjustments { vignette, ..Adjustments::default() });
         assert_eq!(framed(100, 100), plain(100, 100));
