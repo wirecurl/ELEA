@@ -55,7 +55,10 @@ pub fn elea_ml() -> PathBuf {
 
 /// The media tools, confined as far as the machine allows it.
 pub fn media() -> Media {
-    let confine = Confine::new(built("elea-confine")).expect("`cargo build -p elea-media` builds elea-confine");
+    media_with(Confine::new(built("elea-confine")).expect("`cargo build -p elea-media` builds elea-confine"))
+}
+
+fn media_with(confine: Confine) -> Media {
     Media::new(Tools::default(), Limits::for_resources(None, NonZeroUsize::MIN), confine, std::env::temp_dir())
 }
 
@@ -134,6 +137,21 @@ impl TestApp {
             &text::TINY,
             NonZeroUsize::MIN,
             |state| state.with_tile_server(format!("{upstream}/"), cap),
+        )
+    }
+
+    /// A server that takes the media tools to be confined, or not, whatever this machine can do. They do not work.
+    pub fn with_confined_tools(confined: bool) -> Self {
+        // `elea-confine --check` prints what is missing.
+        let helper = if confined { "true" } else { "echo" };
+        let media = media_with(Confine::new(helper.into()).expect("a program every system has"));
+        Self::build(
+            |_| {},
+            &search::TINY,
+            &faces::TINY,
+            &text::TINY,
+            NonZeroUsize::MIN,
+            |state| state.with_media(media),
         )
     }
 

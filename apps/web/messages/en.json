@@ -3167,5 +3167,6 @@
   "link_only_adds": "Only for adding",
   "guests_admin_description": "People without an account can send photos and videos through links to albums that allow it. Whoever owns the album decides what goes into it.",
   "guests_enabled": "Guests may add photos through links",
-  "guests_enabled_description": "The server then opens files of strangers with its photo and video tools. Their time and memory are limited, but nothing seals them off from the rest of the server, so a flaw in them could be used by anyone who has such a link."
+  "guests_enabled_description": "The server then opens files of strangers with its photo and video tools. Their time and memory are limited, but this system can't fully seal them off from the rest of the server, so a flaw in them could be used by anyone who has such a link.",
+  "guests_enabled_description_confined": "The server then opens files of strangers with its photo and video tools. Their time and memory are limited, and each tool only gets the file it works on and has no network. So a flaw in one of them doesn't open the way to your photos."
 }

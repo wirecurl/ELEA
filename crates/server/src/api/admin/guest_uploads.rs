@@ -1,7 +1,7 @@
 //! Whether links to albums may let guests add photos and videos.
 
 use axum::extract::State;
-use elea_protocol::{ErrorBody, GuestAccess};
+use elea_protocol::{ErrorBody, GuestAccess, GuestAccessUpdate};
 
 use crate::auth::Admin;
 use crate::db;
@@ -23,7 +23,7 @@ use crate::state::AppState;
 )]
 pub(in crate::api) async fn show(State(state): State<AppState>, _: Admin) -> Result<axum::Json<GuestAccess>, Error> {
     let enabled = state.store().read(|conn| Ok::<_, Error>(db::settings::guests_may_add(conn)?)).await?;
-    Ok(axum::Json(GuestAccess { enabled }))
+    Ok(axum::Json(access(&state, enabled)))
 }
 
 #[utoipa::path(
@@ -32,7 +32,7 @@ pub(in crate::api) async fn show(State(state): State<AppState>, _: Admin) -> Res
     operation_id = "update_guest_access",
     tag = "admin",
     security(("session" = []), ("device" = [])),
-    request_body = GuestAccess,
+    request_body = GuestAccessUpdate,
     responses(
         (status = OK, description = "As changed. Turning it off stops uploads of guests under way; what arrived stays", body = GuestAccess),
         (status = BAD_REQUEST, description = "`invalid_request`", body = ErrorBody),
@@ -43,8 +43,12 @@ pub(in crate::api) async fn show(State(state): State<AppState>, _: Admin) -> Res
 pub(in crate::api) async fn update(
     State(state): State<AppState>,
     _: Admin,
-    Json(access): Json<GuestAccess>,
+    Json(update): Json<GuestAccessUpdate>,
 ) -> Result<axum::Json<GuestAccess>, Error> {
-    state.change(move |tx| Ok(db::settings::set_guests_may_add(tx, access.enabled)?)).await?;
-    Ok(axum::Json(access))
+    state.change(move |tx| Ok(db::settings::set_guests_may_add(tx, update.enabled)?)).await?;
+    Ok(axum::Json(access(&state, update.enabled)))
+}
+
+fn access(state: &AppState, enabled: bool) -> GuestAccess {
+    GuestAccess { enabled, tools_confined: state.strangers_media().confine().gap().is_none() }
 }

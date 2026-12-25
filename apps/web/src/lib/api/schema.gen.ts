@@ -4214,6 +4214,12 @@ export interface components {
         /** @description Whether links may let guests add photos and videos. The server then opens files of strangers with its media tools. */
         GuestAccess: {
             enabled: boolean;
+            /** @description Whether each of these tools is kept to the file it works on, without a network. Not every system can do that. */
+            toolsConfined: boolean;
+        };
+        /** @description An admin letting guests add photos and videos, or no longer. */
+        GuestAccessUpdate: {
+            enabled: boolean;
         };
         /** @description What a guest who adds photos should know before. */
         GuestAdding: {
@@ -6643,6 +6649,7 @@ export type FoundText = components['schemas']['FoundText'];
 export type Gone = components['schemas']['Gone'];
 export type Grading = components['schemas']['Grading'];
 export type GuestAccess = components['schemas']['GuestAccess'];
+export type GuestAccessUpdate = components['schemas']['GuestAccessUpdate'];
 export type GuestAdding = components['schemas']['GuestAdding'];
 export type GuestAlbum = components['schemas']['GuestAlbum'];
 export type GuestBatch = components['schemas']['GuestBatch'];
@@ -7078,7 +7085,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["GuestAccess"];
+                "application/json": components["schemas"]["GuestAccessUpdate"];
             };
         };
         responses: {

@@ -1138,7 +1138,8 @@ Choices made when building stage 1, with the reason for each.
     after 100 files a new process takes over. That directory is in `tmp/` beside the originals, where Btrfs and XFS
     share the content instead of copying it. Larger files and those of guests get a process each.
   - At its start `elea-confine --check` tells the server what the kernel and the container enforce. Only all of it
-    counts as confined. Otherwise the tools run with what there is, and the server warns in its log.
+    counts as confined. Otherwise the tools run with what there is, the server warns in its log, and admins read it
+    beside the switch for guests.
 
   | Kernel | What holds |
   |---|---|
@@ -1705,7 +1706,8 @@ Choices made when building stage 1, with the reason for each.
   - Names of guests and files lose control and invisible characters and are only text.
   - Answers do not depend on what is in the library. The id of a batch is random and works only with its link.
   - The tools are confined as for every file (see "Confined tools" in this section). Not every kernel lets that
-    through, and even where it does strangers use the server's time and disk, so an admin has to turn this on.
+    through, and even where it does strangers use the server's time and disk, so an admin has to turn this on, and the
+    switch says whether the tools are confined here.
 - **Invitations** are valid for 7 days unless the admin picks 1 hour to 30 days, and work once.
   The web app offers 1, 7 and 30 days and shows the link only once.
 - **Secrets** such as Immich API keys and OIDC client secrets are encrypted with XChaCha20-Poly1305 under a server key

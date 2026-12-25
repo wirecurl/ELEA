@@ -288,6 +288,15 @@ impl AppState {
         Self { inner: std::sync::Arc::new(inner) }
     }
 
+    /// The same state with other media tools.
+    #[cfg(test)]
+    pub(crate) fn with_media(self, media: Media) -> Self {
+        let Ok(mut inner) = std::sync::Arc::try_unwrap(self.inner) else { panic!("the state is still shared") };
+        inner.strangers_media = media.for_strangers();
+        inner.media = media;
+        Self { inner: std::sync::Arc::new(inner) }
+    }
+
     /// The same state on disks of which `room` tells how full they are.
     #[cfg(test)]
     pub(crate) fn with_room(

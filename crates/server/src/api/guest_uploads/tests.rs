@@ -91,7 +91,7 @@ pub(crate) async fn decide(app: &TestApp, who: &Session, what: &str, files: &[Uu
 pub(crate) async fn let_guests(app: &TestApp, admin: &Session, enabled: bool) {
     let request = request(Method::PATCH, "/api/admin/guest-uploads").session(admin);
     let response = app.send(request.json(&json!({ "enabled": enabled }))).await;
-    assert_eq!((response.status, response.json()), (StatusCode::OK, json!({ "enabled": enabled })));
+    assert_eq!((response.status, &response.json()["enabled"]), (StatusCode::OK, &json!(enabled)));
 }
 
 async fn begin(app: &TestApp, token: &str, name: &str) -> TestResponse {
@@ -622,7 +622,7 @@ async fn only_an_admin_lets_guests_add_and_it_is_off_at_first() {
     let (admin, ben) = (app.sign_up("root", true).await, app.sign_up("ben", false).await);
     let show = |session: &Session| request(Method::GET, "/api/admin/guest-uploads").session(session).empty();
 
-    assert_eq!(app.send(show(&admin)).await.json(), json!({ "enabled": false }));
+    assert_eq!(app.send(show(&admin)).await.json()["enabled"], false);
     assert_eq!(app.send(show(&ben)).await.status, StatusCode::FORBIDDEN);
     let change = request(Method::PATCH, "/api/admin/guest-uploads").session(&ben).json(&json!({ "enabled": true }));
     assert_eq!(app.send(change).await.status, StatusCode::FORBIDDEN);
@@ -631,6 +631,22 @@ async fn only_an_admin_lets_guests_add_and_it_is_off_at_first() {
     let_guests(&app, &admin, true).await;
     let page = app.send(request(Method::GET, "/api/guest-files").session(&ben).empty()).await.json();
     assert_eq!(page["enabled"], true);
+}
+
+#[tokio::test]
+async fn an_admin_is_told_whether_the_media_tools_are_confined() {
+    for confined in [true, false] {
+        let app = TestApp::with_confined_tools(confined);
+        let admin = app.sign_up("root", true).await;
+        let guests = |method| request(method, "/api/admin/guest-uploads").session(&admin);
+        let shown = app.send(guests(Method::GET).empty()).await.json();
+        assert_eq!(shown, json!({ "enabled": false, "toolsConfined": confined }));
+        let changed = app.send(guests(Method::PATCH).json(&json!({ "enabled": true }))).await.json();
+        assert_eq!(changed, json!({ "enabled": true, "toolsConfined": confined }));
+        // It is found out, not set.
+        let set = json!({ "enabled": true, "toolsConfined": true });
+        assert_eq!(app.send(guests(Method::PATCH).json(&set)).await.status, StatusCode::BAD_REQUEST);
+    }
 }
 
 #[tokio::test]

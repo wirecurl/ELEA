@@ -432,7 +432,7 @@ describe('album links', () => {
   it('leads an admin to the switch, and lets a link keep what it allows', async () => {
     const calls = linksApi(() => [{ ...open, access: 'viewAndAdd' }], {
       'GET /api/me': () => json(200, { ...me, isAdmin: true }),
-      'GET /api/admin/guest-uploads': () => json(200, { enabled: false }),
+      'GET /api/admin/guest-uploads': () => json(200, { enabled: false, toolsConfined: true }),
     })
     const { router, user, dialog } = await openLinks()
     await choose(user, dialog, m.link_unnamed({ date: formatDate(open.createdAt) }), m.link_edit())

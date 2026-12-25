@@ -38,7 +38,9 @@ export function GuestsSection() {
             <Field orientation="horizontal">
               <FieldContent>
                 <FieldLabel htmlFor={id}>{m.guests_enabled()}</FieldLabel>
-                <FieldDescription>{m.guests_enabled_description()}</FieldDescription>
+                <FieldDescription>
+                  {access.data.toolsConfined ? m.guests_enabled_description_confined() : m.guests_enabled_description()}
+                </FieldDescription>
               </FieldContent>
               <Switch
                 id={id}

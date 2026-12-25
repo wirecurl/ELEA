@@ -3182,5 +3182,6 @@
   "link_only_adds": "Nur zum Hinzufügen",
   "guests_admin_description": "Menschen ohne Konto können über Links zu Alben, die es erlauben, Fotos und Videos schicken. Die Person, der das Album gehört, entscheidet, was hineinkommt.",
   "guests_enabled": "Gäste dürfen über Links Fotos hinzufügen",
-  "guests_enabled_description": "Der Server öffnet dann Dateien von Fremden mit seinen Foto- und Videowerkzeugen. Deren Zeit und Speicher sind begrenzt, doch vom Rest des Servers sind sie nicht abgeschottet: Eine Lücke darin könnte ausnutzen, wer einen solchen Link hat."
+  "guests_enabled_description": "Der Server öffnet dann Dateien von Fremden mit seinen Foto- und Videowerkzeugen. Deren Zeit und Speicher sind begrenzt, doch dieses System kann sie nicht vollständig vom Rest des Servers abschotten: Eine Lücke darin könnte ausnutzen, wer einen solchen Link hat.",
+  "guests_enabled_description_confined": "Der Server öffnet dann Dateien von Fremden mit seinen Foto- und Videowerkzeugen. Deren Zeit und Speicher sind begrenzt, und jedes Werkzeug bekommt nur die Datei, an der es arbeitet, und kein Netz. Eine Lücke darin öffnet also nicht den Weg zu euren Fotos."
 }

@@ -4171,8 +4171,17 @@ pub struct GuestFilesTaken {
 
 /// Whether links may let guests add photos and videos. The server then opens files of strangers with its media tools.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[serde(rename_all = "camelCase")]
 pub struct GuestAccess {
+    pub enabled: bool,
+    /// Whether each of these tools is kept to the file it works on, without a network. Not every system can do that.
+    pub tools_confined: bool,
+}
+
+/// An admin letting guests add photos and videos, or no longer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct GuestAccessUpdate {
     pub enabled: bool,
 }
 
