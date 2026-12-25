@@ -16,6 +16,7 @@ use std::ops::Range;
 use elea_protocol::{Grain, MAX_AMOUNT};
 
 use crate::grid::{dot, luminance_of, sides};
+use crate::share::shared;
 use crate::space::Space;
 
 /// How far grain moves a middle grey at most, as the standard deviation in 255 steps.
@@ -27,6 +28,11 @@ const COARSER: f64 = 4.0;
 const CLUMPS: f64 = 2.6;
 /// The standard deviation of a pattern: that of its numbers and of the bump, which is a cubic B-spline both ways.
 const SPREAD: f64 = 0.577_350_269 * 151.0 / 315.0;
+/// Parts of a step of 255 in the numbers of a [`GrainPattern`], which leaves all of them within 16 bits.
+const PARTS: f32 = 256.0;
+const NONE: f32 = 32_768.0;
+/// How many rows of a pattern are found at a time.
+const ROWS: usize = 32;
 
 /// The grain of a picture.
 #[derive(Debug)]
@@ -35,6 +41,16 @@ pub struct Grains {
     luminance: [f32; 3],
     /// The grain itself, and clumps of it unless it is even.
     patterns: Vec<Pattern>,
+}
+
+/// The grain of a picture to be drawn in any strength, again and again or on a graphics card.
+#[derive(Debug)]
+pub struct GrainPattern {
+    width: usize,
+    luminance: [f32; 3],
+    /// How far the strongest grain moves a middle grey at each pixel, in 1/256 of a step of 255 and 32768 for not at
+    /// all: red has the high byte of that number and green the low one.
+    texels: Vec<[u8; 4]>,
 }
 
 #[derive(Debug)]
@@ -88,7 +104,7 @@ impl Grains {
         self.each_row(first, pixels.len() / channels, |part, moves| {
             let pixels = pixels[part.start * channels..part.end * channels].chunks_exact_mut(channels);
             for (pixel, step) in pixels.zip(moves) {
-                let changed = self.changed([pixel[0], pixel[1], pixel[2]], *step);
+                let changed = changed([pixel[0], pixel[1], pixel[2]], self.luminance, *step);
                 pixel[..3].copy_from_slice(&changed);
             }
         });
@@ -100,7 +116,7 @@ impl Grains {
         let pixels = pixels.as_chunks_mut::<6>().0;
         self.each_row(first, pixels.len(), |part, moves| {
             for (pixel, step) in pixels[part].iter_mut().zip(moves) {
-                let [red, green, blue] = self.changed([pixel[0], pixel[2], pixel[4]], *step);
+                let [red, green, blue] = changed([pixel[0], pixel[2], pixel[4]], self.luminance, *step);
                 *pixel = [red, red, green, green, blue, blue];
             }
         });
@@ -123,18 +139,58 @@ impl Grains {
             done += moves.len();
         }
     }
+}
 
-    /// All channels move as far, so there is no colour in the grain. Black and white stay, and a channel that is near its
-    /// end moves less both ways, or a deep colour would fade.
-    fn changed(&self, pixel: [u8; 3], step: f32) -> [u8; 3] {
-        let pixel = pixel.map(f32::from);
-        let light = dot(pixel, self.luminance) / 255.0;
-        let step = 4.0 * light * (1.0 - light) * step;
-        pixel.map(|channel| {
-            let room = channel.min(255.0 - channel);
-            (channel + step.clamp(-room, room) + 0.5) as u8
-        })
+impl GrainPattern {
+    /// For a picture that is `full` pixels across and down, whatever the strength of `grain`; `None` when it has none.
+    #[must_use]
+    pub fn new(grain: &Grain, full: (u32, u32)) -> Option<Self> {
+        if grain.amount == 0.0 {
+            return None;
+        }
+        let grains = Grains::new(&Grain { amount: MAX_AMOUNT, ..*grain }, full)?;
+        let mut texels = vec![[0, 0, 0, u8::MAX]; grains.width * sides(full).1];
+        shared(texels.chunks_mut(grains.width * ROWS).enumerate(), |(index, texels)| {
+            grains.each_row(index * ROWS * grains.width, texels.len(), |part, moves| {
+                for (texel, step) in texels[part].iter_mut().zip(moves) {
+                    let [high, low] = ((step * PARTS + NONE).round() as u16).to_be_bytes();
+                    [texel[0], texel[1]] = [high, low];
+                }
+            });
+        });
+        Some(Self { width: grains.width, luminance: grains.luminance, texels })
     }
+
+    /// The pattern as a picture for a graphics card, whose shader does what [`apply_8`](Self::apply_8) does.
+    #[must_use]
+    pub fn texels(&self) -> &[u8] {
+        self.texels.as_flattened()
+    }
+
+    /// As [`Grains::apply_8`] for grain of this `amount`.
+    pub fn apply_8(&self, amount: f64, pixels: &mut [u8], channels: usize, first: usize) {
+        let part = (amount / MAX_AMOUNT) as f32 / PARTS;
+        let rows = pixels.chunks_mut(self.width * channels * ROWS).zip(self.texels[first..].chunks(self.width * ROWS));
+        shared(rows, |(pixels, texels)| {
+            for (pixel, [high, low, ..]) in pixels.chunks_exact_mut(channels).zip(texels) {
+                let step = (f32::from(u16::from_be_bytes([*high, *low])) - NONE) * part;
+                let changed = changed([pixel[0], pixel[1], pixel[2]], self.luminance, step);
+                pixel[..3].copy_from_slice(&changed);
+            }
+        });
+    }
+}
+
+/// All channels move as far, so there is no colour in the grain. Black and white stay, and a channel that is near its end
+/// moves less both ways, or a deep colour would fade.
+fn changed(pixel: [u8; 3], luminance: [f32; 3], step: f32) -> [u8; 3] {
+    let pixel = pixel.map(f32::from);
+    let light = dot(pixel, luminance) / 255.0;
+    let step = 4.0 * light * (1.0 - light) * step;
+    pixel.map(|channel| {
+        let room = channel.min(255.0 - channel);
+        (channel + step.clamp(-room, room) + 0.5) as u8
+    })
 }
 
 /// Works a pattern out row by row and keeps the cells that the next row needs, too.

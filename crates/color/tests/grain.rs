@@ -1,7 +1,7 @@
 //! Grain. `grain-cases.json` holds what the settings make of pictures of one colour, for the tests of every other
 //! implementation.
 
-use elea_color::Grains;
+use elea_color::{GrainPattern, Grains};
 use elea_protocol::Grain;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -197,4 +197,33 @@ fn pictures_of_any_shape_can_have_it() {
         let drawn = grained(&Grain { size: 0.0, ..grain(100.0) }, full, GREY);
         assert_eq!(drawn.len(), (3 * full.0 * full.1) as usize);
     }
+}
+
+#[test]
+fn a_pattern_draws_the_same_in_every_strength() {
+    let photo: Vec<u8> = (0..300 * 200 * 4_u32).map(|at| u8::try_from(at * 31 % 251).expect("a channel")).collect();
+    for shape in [grain(100.0), Grain { size: 0.0, roughness: 100.0, ..grain(100.0) }] {
+        let pattern = GrainPattern::new(&shape, (300, 200)).expect("an amount");
+        assert_eq!(pattern.texels().len(), photo.len());
+        for amount in [1.0, 35.0, 100.0] {
+            let (mut whole, mut parts) = (photo.clone(), photo.clone());
+            Grains::new(&Grain { amount, ..shape }, (300, 200)).expect("an amount").apply_8(&mut whole, 4, 0);
+            for (index, part) in parts.chunks_mut(300 * 4 * 70).enumerate() {
+                pattern.apply_8(amount, part, 4, index * 300 * 70);
+            }
+            let apart = whole.iter().zip(&parts).filter(|(one, other)| one != other);
+            // The numbers of the pattern are rounded.
+            assert!(apart.clone().all(|(one, other)| one.abs_diff(*other) == 1));
+            assert!(apart.count() < whole.len() / 100, "{amount} {shape:?}");
+        }
+    }
+    assert!(GrainPattern::new(&grain(0.0), (30, 20)).is_none());
+}
+
+#[test]
+fn a_pattern_holds_the_strongest_grain() {
+    let pattern = GrainPattern::new(&Grain { size: 100.0, ..grain(1.0) }, (3000, 1500)).expect("an amount");
+    let numbers = pattern.texels().as_chunks::<4>().0.iter().map(|texel| u16::from_be_bytes([texel[0], texel[1]]));
+    let (least, most) = (numbers.clone().min(), numbers.max());
+    assert!(least > Some(0) && most < Some(u16::MAX), "{least:?} {most:?}");
 }

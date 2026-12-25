@@ -44,7 +44,7 @@ pub use detail::{DetailMap, DetailSurvey, Fine};
 pub use develop::{Develop, UnknownLook};
 pub use even::{LightMap, Survey};
 pub use fit::{Picture, corrected, fitted, with_style};
-pub use grain::Grains;
+pub use grain::{GrainPattern, Grains};
 pub use local::{LocalLight, Maps, Needs};
 pub use looks::{built_in_look_keys, built_in_looks};
 pub use lut::Lut;
