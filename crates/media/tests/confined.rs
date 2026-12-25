@@ -6,7 +6,6 @@ use std::ffi::OsStr;
 use std::io::{self, Write};
 use std::net::{TcpListener, UdpSocket};
 use std::num::NonZeroUsize;
-use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::UnixListener;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -19,6 +18,8 @@ use elea_media::{
 use elea_protocol::{Camera, PhotoEdit};
 use serde_json::json;
 use tempfile::TempDir;
+
+mod script;
 
 /// `None` on a system that cannot confine programs, which is said aloud. CI can, so there it is an error.
 fn confine() -> Option<Confine> {
@@ -234,7 +235,7 @@ fn workplaces() -> Workplaces {
 /// Stands in for every tool and tells on its standard error, or in its answer as exiftool, what it got at.
 fn spy(house: &House) -> PathBuf {
     let path = house.dir.path().join("spy");
-    let script = r#"#!/bin/sh
+    let text = r#"#!/bin/sh
 look() {
   for file in SECRETS; do cat "$file" > /dev/null 2>&1 && printf 'read %s ' "$file"; done
   ( : > "DATA/new" ) 2> /dev/null && printf 'wrote '
@@ -258,12 +259,11 @@ done
 "#;
     let secrets: Vec<_> =
         [&house.key, &house.database, &house.neighbour].iter().map(|path| format!("'{}'", path.display())).collect();
-    let script = script
+    let text = text
         .replace("SECRETS", &secrets.join(" "))
         .replace("DATA", &house.dir.path().join("data").display().to_string())
         .replace("HOME", &house.dir.path().display().to_string());
-    std::fs::write(&path, script).expect("written");
-    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).expect("changed");
+    script::write(&path, &text);
     path
 }
 

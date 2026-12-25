@@ -16,6 +16,8 @@ use jiff::civil::date;
 use jiff::tz::Offset;
 use tempfile::TempDir;
 
+mod script;
+
 fn confine() -> Confine {
     Confine::new(env!("CARGO_BIN_EXE_elea-confine").into()).expect("the helper runs")
 }
@@ -480,8 +482,7 @@ fn shape(path: &Path) -> String {
 /// The tools with `script` in place of ffmpeg.
 fn with_ffmpeg(dir: &Path, script: &str) -> Tools {
     let ffmpeg = dir.join("ffmpeg");
-    std::fs::write(&ffmpeg, format!("#!/bin/sh\n{script}\n")).expect("written");
-    std::fs::set_permissions(&ffmpeg, std::fs::Permissions::from_mode(0o755)).expect("executable");
+    script::write(&ffmpeg, &format!("#!/bin/sh\n{script}\n"));
     Tools { ffmpeg, ..Tools::default() }
 }
 
