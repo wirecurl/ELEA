@@ -278,6 +278,32 @@ describe('the photo editor', () => {
     ])
   })
 
+  it('changes the grain, whose size waits for it behind a button', async () => {
+    const calls = api()
+    const { user } = renderApp('/photos/a')
+    const editor = await openEditor(user)
+    const { findByRole, getByRole, queryByRole } = within(editor)
+    await user.click(getByRole('tab', { name: m.edit_detail() }))
+    const grain = await findByRole('textbox', { name: m.edit_grain() })
+    expect(queryByRole('slider', { name: m.edit_grain_size() })).toBeNull()
+    await user.click(getByRole('button', { name: m.edit_grain_shape() }))
+    const size = await findByRole('textbox', { name: m.edit_grain_size() })
+    expect(size.hasAttribute('disabled')).toBe(true)
+    await user.clear(grain)
+    await user.type(grain, '30{Enter}')
+    await user.clear(size)
+    await user.type(size, '60{Enter}')
+    await save(user, editor)
+
+    await waitFor(() => expect(commandsIn(calls)).toHaveLength(1))
+    const [command] = commandsIn(calls)
+    if (command?.type !== 'setPhotoEdit') throw new Error('not an edit')
+    expect(command.steps?.map(({ edit }) => edit.adjustments)).toEqual([
+      { grain: { amount: 30 } },
+      { grain: { amount: 30, size: 60 } },
+    ])
+  })
+
   it('goes back and forth between the steps', async () => {
     const calls = api()
     const { user } = renderApp('/photos/a')

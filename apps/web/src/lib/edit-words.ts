@@ -108,6 +108,7 @@ function colourWords(before: EditState, after: EditState): string[] {
     ...(differs('vignette')
       ? [m.history_amount({ name: m.edit_vignette(), value: signed(shown.vignette?.amount ?? 0) })]
       : []),
+    ...(differs('grain') ? [m.history_amount({ name: m.edit_grain(), value: signed(shown.grain?.amount ?? 0) })] : []),
     ...(differs('curves') ? [m.edit_curve()] : []),
     ...(differs('ranges') ? [m.edit_ranges()] : []),
     ...(differs('grading') ? [m.edit_grading()] : []),

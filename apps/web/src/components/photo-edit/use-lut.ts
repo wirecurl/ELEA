@@ -27,8 +27,8 @@ async function isReady(lut: Lut, { image }: Wanted): Promise<boolean> {
  * cannot be drawn.
  */
 export function useLut(adjustments: Adjustments, image: HTMLImageElement | undefined): Lut | 'failed' | undefined {
-  // The vignette is no part of it.
-  const settings = JSON.stringify({ ...adjustments, vignette: undefined })
+  // What comes last is no part of it.
+  const settings = JSON.stringify({ ...adjustments, vignette: undefined, grain: undefined })
   const [lut, setLut] = useState<Lut | 'failed'>()
   const wanted = useRef<Wanted>(undefined)
   const busy = useRef(false)

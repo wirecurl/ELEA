@@ -17,9 +17,11 @@ test('goes on without the graphics card once that fails', async () => {
   vi.mocked(painterFor).mockImplementation((_, soft) =>
     soft ? { canvas: made.soft, draw: drawn, dispose: () => {} } : { canvas: made.hard, draw: () => false, dispose },
   )
-  const { container } = render(<DevelopedPhoto image={new Image()} lut={lut} shown style={{}} />)
+  const onDrawn = vi.fn()
+  const { container } = render(<DevelopedPhoto image={new Image()} lut={lut} shown style={{}} onDrawn={onDrawn} />)
   await waitFor(() => expect(container.contains(made.soft)).toBe(true))
   expect(container.contains(made.hard)).toBe(false)
   expect(dispose).toHaveBeenCalledOnce()
   expect(drawn).toHaveBeenCalledWith(lut)
+  expect(onDrawn).toHaveBeenCalledExactlyOnceWith({ canvas: made.soft })
 })

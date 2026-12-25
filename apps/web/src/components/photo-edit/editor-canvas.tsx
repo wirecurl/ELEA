@@ -1,5 +1,5 @@
 import { cn } from 'cn'
-import { useRef } from 'react'
+import { useRef, useState } from 'react'
 
 import { Spinner } from '@/components/ui/spinner'
 import { useSize } from '@/hooks/use-size'
@@ -9,6 +9,7 @@ import { cropOf, type Draft, photoMatrix, type Size, turnedSize, UNEDITED } from
 
 import { CropFrame } from './crop-frame'
 import { DevelopedPhoto } from './developed-photo'
+import { type Developed, GrainLayer } from './grain-layer'
 import { VignetteLayer } from './vignette-layer'
 
 /** Around the photo while it is cropped, so the handles at its edges can be taken. */
@@ -62,6 +63,9 @@ export function EditorCanvas({
     }
   const vignette = lut && !comparing ? draft?.adjustments.vignette : undefined
   const cut = draft && size && cropOf(draft, size)
+  // It belongs to what the crop leaves, so there is none while that changes.
+  const hasGrain = lut !== undefined && !comparing && !cropping && Boolean(draft?.adjustments.grain?.amount)
+  const [developed, setDeveloped] = useState<Developed>()
   return (
     <div ref={pane} className="relative min-h-0 flex-1 overflow-hidden bg-viewer select-none">
       <div
@@ -79,7 +83,13 @@ export function EditorCanvas({
             style={place}
           />
           {image && place && (lut || !cropping) && (
-            <DevelopedPhoto image={image} lut={lut} shown={lut !== undefined && !comparing} style={place} />
+            <DevelopedPhoto
+              image={image}
+              lut={lut}
+              shown={lut !== undefined && !comparing}
+              style={place}
+              onDrawn={hasGrain ? setDeveloped : undefined}
+            />
           )}
           {image && vignette?.amount && cut && (
             <VignetteLayer
@@ -95,6 +105,9 @@ export function EditorCanvas({
             />
           )}
         </div>
+        {hasGrain && developed && draft && size && view && scale > 0 && (
+          <GrainLayer photo={developed} draft={draft} size={size} shown={Math.max(view.width, view.height) * scale} />
+        )}
         {cropping && draft && size && scale > 0 && !comparing && (
           <CropFrame draft={draft} size={size} scale={scale} onChange={onChange} onSettle={onSettle} />
         )}

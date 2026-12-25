@@ -23,6 +23,10 @@ describe('what an edit changed', () => {
     const vignette = { amount: -30 }
     expect(words(UNEDITED, adjusted({ clarity: 20, vignette }))).toBe('Clarity +20, Vignette -30')
     expect(words(adjusted({ vignette }), adjusted({ vignette: { ...vignette, feather: 10 } }))).toBe('Vignette -30')
+    const grain = { amount: 25 }
+    expect(words(UNEDITED, adjusted({ grain }))).toBe('Grain +25')
+    expect(words(adjusted({ grain }), adjusted({ grain: { ...grain, size: 10 } }))).toBe('Grain +25')
+    expect(words(adjusted({ grain, tint: 3 }), adjusted({ tint: 3 }))).toBe('Grain 0')
     overwriteGetLocale(() => 'de')
     expect(words(UNEDITED, adjusted({ exposure: -1.25 }))).toBe('Belichtung -1,25')
     expect(words(UNEDITED, adjusted({ dehaze: 40 }))).toBe('Dunst entfernen +40')

@@ -1,12 +1,12 @@
 import { shownResource } from '@/components/viewer/resource'
 import { isNeutral } from '@/lib/adjustments'
 import { uneditedPreviewUrl, uneditedThumbnailUrl } from '@/lib/api/endpoints'
-import type { Asset, PhotoEdit, Vignette } from '@/lib/api/schema.gen'
+import type { Adjustments, Asset, PhotoEdit } from '@/lib/api/schema.gen'
+import { finish } from '@/lib/color/finish'
 import { type Lut, LUT_SIZE, SMALL_LUT_SIZE } from '@/lib/color/lut'
 import { requestLut } from '@/lib/color/luts'
 import { needsDetail } from '@/lib/color/local'
 import { cut, findDetail, painterFor } from '@/lib/color/painter'
-import { drawVignette } from '@/lib/color/vignette'
 import { draftOf, photoSize, pixelsOf, turnedSize } from '@/lib/photo-edit'
 
 /** The quality of the pictures the browser keeps; they are looked at for seconds. */
@@ -29,12 +29,12 @@ function developed(image: HTMLImageElement, lut: Lut): { canvas: HTMLCanvasEleme
   return undefined
 }
 
-/** Gives a finished picture its vignette. */
-function lay(vignette: Vignette, canvas: HTMLCanvasElement): void {
+/** Gives a picture its vignette and grain. */
+function lay(adjustments: Adjustments, canvas: HTMLCanvasElement): void {
   const context = canvas.getContext('2d')
   const picture = context?.getImageData(0, 0, canvas.width, canvas.height)
   if (!context || !picture) return
-  drawVignette(picture, vignette)
+  finish(picture, adjustments)
   context.putImageData(picture, 0, 0)
 }
 
@@ -66,7 +66,7 @@ export async function drawEdit(asset: Asset, edit: PhotoEdit, small: boolean): P
   // Without a table the colours outside sRGB stay as they are.
   const canvas = cut(source?.canvas ?? image, draftOf(edit, size), size, side, lut ? {} : { colorSpace: 'display-p3' })
   source?.dispose()
-  if (canvas && adjustments.vignette) lay(adjustments.vignette, canvas)
+  if (canvas && (adjustments.vignette?.amount || adjustments.grain?.amount)) lay(adjustments, canvas)
   const picture = await new Promise<Blob | null>((resolve) => {
     if (canvas) canvas.toBlob(resolve, 'image/jpeg', QUALITY)
     else resolve(null)

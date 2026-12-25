@@ -1,9 +1,10 @@
-import type { Vignette } from '@/lib/api/schema.gen'
+import type { Adjustments } from '@/lib/api/schema.gen'
 import { cropOf, type Draft, photoMatrix, type Size } from '@/lib/photo-edit'
 
 import { CLEARED, COARSE, type DetailMap } from './detail'
 import { requestDetailMap } from './detail-maps'
 import { DEEP, FADE, HIGH, HOLD, LIFT, lightMap, type LightMap, RELIEF } from './even'
+import { finish } from './finish'
 import { BLACK, MIDDLE } from './grid'
 import {
   CLARITY,
@@ -23,14 +24,13 @@ import {
 } from './local'
 import { drawThrough, type Lut, SHAPER } from './lut'
 import { SRGB_LUMINANCE } from './space'
-import { drawVignette } from './vignette'
 
 /** Draws a photo through the table of its settings into a canvas of its own. */
 export interface Painter {
   canvas: HTMLCanvasElement
   /**
-   * Everything but a vignette. What needs {@link findDetail} is drawn once that was there before. `false` when the
-   * graphics card failed; then only a painter without it will do.
+   * Everything but a vignette and grain. What needs {@link findDetail} is drawn once that was there before. `false`
+   * when the graphics card failed; then only a painter without it will do.
    */
   draw: (lut: Lut) => boolean
   dispose: () => void
@@ -382,7 +382,7 @@ export function paintCut(
   const whole = lut?.local && paintedWhole(source, draft, size, side, lut)
   const part = cut(whole ?? source, draft, size, side, { willReadFrequently: true })
   const picture = part && pixelsOfCanvas(part)
-  if (picture) paint(canvas, picture, whole ? undefined : lut, {}, draft.adjustments.vignette)
+  if (picture) paint(canvas, picture, whole ? undefined : lut, {}, draft.adjustments)
 }
 
 /** The whole photo in `source` through a table, no larger than a cut of it with a longer side of `side` pixels needs. */
@@ -408,11 +408,11 @@ function lightOf(canvas: HTMLCanvasElement): LightMap | undefined {
   return lightMaps.get(canvas)
 }
 
-/** Draws a picture into a canvas, which takes the picture's size, through a table and with a vignette if there are any. */
-function paint(canvas: HTMLCanvasElement, picture: ImageData, lut?: Lut, maps?: Maps, vignette?: Vignette): void {
+/** Draws a picture into a canvas, which takes the picture's size, through a table and with what comes last. */
+function paint(canvas: HTMLCanvasElement, picture: ImageData, lut?: Lut, maps?: Maps, last: Adjustments = {}): void {
   const drawn = new ImageData(new Uint8ClampedArray(picture.data), picture.width, picture.height)
   if (lut) drawPicture(lut, drawn, maps)
-  if (vignette) drawVignette(drawn, vignette)
+  finish(drawn, last)
   canvas.width = picture.width
   canvas.height = picture.height
   canvas.getContext('2d')?.putImageData(drawn, 0, 0)
