@@ -178,7 +178,7 @@ pub(super) struct Placing {
     /// The time that places an asset, in seconds.
     pub time: String,
     /// The order by it.
-    newest_first: String,
+    pub newest_first: String,
     /// The index to find the assets by. Left to choose, SQLite sorts all of a library that is shown by when it was added
     /// rather than stop once it has a part, and asks of each asset when the user edited it.
     pub index: &'static str,

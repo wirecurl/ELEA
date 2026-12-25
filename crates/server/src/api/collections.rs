@@ -177,6 +177,17 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn of_those_taken_at_once_the_first_of_the_timeline_is_the_cover() {
+        let app = TestApp::new();
+        let anna = app.sign_up("anna", false).await;
+        for number in 0..3 {
+            let photo = add(&app, &anna, "personal", number, Some(MAY)).await;
+            is(&app, photo, "selfie").await;
+        }
+        agrees(&app, &anna, "all").await;
+    }
+
+    #[tokio::test]
     async fn the_archive_and_the_trash_stay_out() {
         let app = TestApp::new();
         let anna = app.sign_up("anna", false).await;

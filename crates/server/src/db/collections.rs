@@ -169,11 +169,13 @@ fn summary(conn: &Connection, libraries: Libraries, members: Members) -> rusqlit
 }
 
 fn summary_sql(filter: &Filter) -> String {
-    let Placing { time: placed, index, .. } = placing(filter, TimelineOrder::Captured);
+    let Placing { time: placed, newest_first, index } = placing(filter, TimelineOrder::Captured);
+    // What max() finds beside the time is any of those of that time.
     format!(
-        "SELECT s.count, s.cover, {thumbhash} FROM ( \
-           SELECT count(*) AS count, a.id AS cover, max({placed}) FROM assets a {index} WHERE {shown}) AS s \
-         JOIN assets a ON a.id = s.cover",
+        "SELECT s.count, a.id, {thumbhash} FROM ( \
+           SELECT count(*) AS count, max({placed}) AS newest FROM assets a {index} WHERE {shown}) AS s \
+         JOIN assets a {index} ON {placed} = s.newest WHERE {shown} \
+         ORDER BY {newest_first} LIMIT 1",
         shown = shown(filter),
         thumbhash = edits::shown!("thumbhash"),
     )
