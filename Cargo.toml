@@ -38,6 +38,7 @@ elea-map = { path = "crates/map" }
 elea-media = { path = "crates/media" }
 elea-ml-protocol = { path = "crates/ml-protocol" }
 elea-protocol = { path = "crates/protocol" }
+fancy-regex = "0.17"
 flate2 = { version = "1.1", default-features = false, features = ["zlib-rs"] }
 futures-util = { version = "0.3", default-features = false }
 getrandom = "0.4"

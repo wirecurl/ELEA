@@ -13,6 +13,8 @@ elea-color.workspace = true
 elea-editing.workspace = true
 elea-immich.workspace = true
 elea-protocol.workspace = true
+# The text in photos: what a link is depends on what stands around it, which plain regular expressions cannot see.
+fancy-regex.workspace = true
 getrandom.workspace = true
 hyper.workspace = true
 hyper-util.workspace = true

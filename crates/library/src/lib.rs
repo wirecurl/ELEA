@@ -26,6 +26,7 @@ mod runtime;
 mod stay;
 mod store;
 mod sync;
+mod texts;
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -51,8 +52,9 @@ pub use elea_editing::{
 };
 pub use elea_immich::{AssetDetails, Location};
 pub use elea_protocol::{
-    Adjustments, AlbumRule, AssetKind, EditStyle, FacePlace, LinkAccess, PeopleMatch, PlaceNames, PresetNote,
-    PresetNoteKind, RuleCamera, RuleDates, RuleSpan, RuleTime, RuleYear, SpanUnit, TimelineScope,
+    Adjustments, AlbumRule, AssetKind, AssetTextLine, AssetTextWord, EditStyle, FacePlace, LinkAccess, PeopleMatch,
+    PhotoPoint, PlaceNames, PresetNote, PresetNoteKind, RuleCamera, RuleDates, RuleSpan, RuleTime, RuleYear, SpanUnit,
+    TimelineScope,
 };
 pub use error::{Error, ErrorKind, Result};
 pub use model::{
@@ -65,6 +67,7 @@ pub use model::{
 };
 
 pub use people::PeopleUndo;
+pub use texts::{SheetLink, Spot, Strip, TextSheet};
 
 use account::AccountFile;
 use albums::Albums;
