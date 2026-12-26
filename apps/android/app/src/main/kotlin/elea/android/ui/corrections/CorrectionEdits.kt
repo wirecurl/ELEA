@@ -20,15 +20,19 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import elea.android.R
+import elea.android.ui.collections.label
 import elea.android.ui.photos.Labels
 import elea.android.ui.places.MapState
 import elea.core.ApiException
+import elea.store.ContentUndo
 import elea.store.Coordinates
 import elea.store.Correction
 import elea.store.CorrectionUndo
 import elea.store.KnownPlace
 import elea.store.Library
 import elea.store.Moment
+import elea.store.PhotoCollection
+import elea.store.PhotoContent
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -66,6 +70,22 @@ internal sealed class CorrectionQuestion(
         val map = MapState()
         var pin: Pin? by mutableStateOf(null)
     }
+
+    class Contents(
+        val key: Long,
+    ) : CorrectionQuestion(longArrayOf(key)) {
+        /** What the photo was recognised as; null until that is read. */
+        var before: Set<PhotoContent>? by mutableStateOf(null)
+            private set
+
+        /** What it is to be. */
+        var shown: Set<PhotoContent> by mutableStateOf(emptySet())
+
+        fun begin(contents: Set<PhotoContent>) {
+            before = contents
+            shown = contents
+        }
+    }
 }
 
 /** Where the user says that photos were taken. */
@@ -82,6 +102,7 @@ internal enum class Corrected {
     LOCATION_REMOVED,
     TIME_RESET,
     LOCATION_RESET,
+    CONTENTS,
 }
 
 /** What came of a correction. */
@@ -91,6 +112,12 @@ internal sealed interface CorrectionOutcome {
         val change: CorrectionMade,
         /** Whether the server did not do the rest. */
         val isPartial: Boolean = false,
+    ) : CorrectionOutcome
+
+    /** Photos were said not to show this [content]. */
+    class Denied(
+        val content: PhotoContent,
+        val change: CorrectionMade,
     ) : CorrectionOutcome
 
     class Failed(
@@ -112,6 +139,18 @@ internal interface CorrectionStore {
         keys: LongArray,
     ): CorrectionMade?
 
+    /** Says that photos do not show [content]; null when none did. */
+    suspend fun deny(
+        content: PhotoContent,
+        keys: LongArray,
+    ): CorrectionMade?
+
+    /** Says that a photo [shows] just these; null when it is so already. */
+    suspend fun recognise(
+        key: Long,
+        shows: Set<PhotoContent>,
+    ): CorrectionMade?
+
     /** Goes back to what the files say; what was done may be only a part when the server fails in between. */
     suspend fun reset(
         ofLocation: Boolean,
@@ -127,6 +166,16 @@ private class LibraryCorrections(
         keys: LongArray,
     ) = library.correct(correction, keys)?.let(::made)
 
+    override suspend fun deny(
+        content: PhotoContent,
+        keys: LongArray,
+    ) = library.deny(content, keys)?.let(::made)
+
+    override suspend fun recognise(
+        key: Long,
+        shows: Set<PhotoContent>,
+    ) = library.recognise(key, shows)?.let(::made)
+
     override suspend fun reset(
         ofLocation: Boolean,
         keys: LongArray,
@@ -136,10 +185,12 @@ private class LibraryCorrections(
     }
 
     private fun made(undo: CorrectionUndo) = CorrectionMade(undo.count) { library.undo(undo) }
+
+    private fun made(undo: ContentUndo) = CorrectionMade(undo.count) { library.undo(undo) }
 }
 
 /**
- * What a page corrects about when and where photos were taken, and the question it asks before that. It outlasts a
+ * What a page corrects about when and where photos were taken and what they show, and the question it asks before that. It outlasts a
  * rotation. Going back to what the files say takes the server; the question stays open until it answers.
  */
 @Stable
@@ -187,10 +238,31 @@ internal class CorrectionEdits(
                 is Correction.SetLocation -> Corrected.LOCATION
                 Correction.RemoveLocation -> Corrected.LOCATION_REMOVED
             }
+        tell({ CorrectionOutcome.Done(what, it) }) { store.correct(correction, keys) }
+    }
+
+    fun recognise(
+        key: Long,
+        shows: Set<PhotoContent>,
+    ) {
+        if (busy) return
+        dismiss()
+        tell({ CorrectionOutcome.Done(Corrected.CONTENTS, it) }) { store.recognise(key, shows) }
+    }
+
+    fun deny(
+        content: PhotoContent,
+        keys: LongArray,
+    ) = tell({ CorrectionOutcome.Denied(content, it) }) { store.deny(content, keys) }
+
+    private fun tell(
+        outcomeOf: (CorrectionMade) -> CorrectionOutcome,
+        correct: suspend () -> CorrectionMade?,
+    ) {
         work.launch {
-            val made = store.correct(correction, keys) ?: return@launch
+            val made = correct() ?: return@launch
             said += 1
-            told.send(CorrectionOutcome.Done(what, made))
+            told.send(outcomeOf(made))
         }
     }
 
@@ -230,9 +302,9 @@ internal class CorrectionEdits(
         }
     }
 
-    fun undo(done: CorrectionOutcome.Done) {
+    fun undo(change: CorrectionMade) {
         work.launch {
-            done.change.undo()
+            change.undo()
             said += 1
         }
     }
@@ -276,8 +348,17 @@ private fun CorrectionOutcome.Done.text(
             Corrected.LOCATION_REMOVED -> labels.count(R.plurals.correct_location_removed, change.count)
             Corrected.TIME_RESET -> resources.getString(R.string.correct_time_reset_done)
             Corrected.LOCATION_RESET -> resources.getString(R.string.correct_location_reset_done)
+            Corrected.CONTENTS -> resources.getString(R.string.content_changed)
         }
     }
+
+private fun CorrectionOutcome.Denied.text(
+    resources: Resources,
+    labels: Labels,
+): String {
+    val collection = PhotoCollection.entries.first { it.content == content }
+    return labels.count(R.plurals.content_removed, change.count, resources.getString(collection.label))
+}
 
 /** Tells in [messages] what came of the [edits], and takes one back if the user wants that. */
 @Composable
@@ -294,19 +375,26 @@ internal fun CorrectionOutcomes(
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             // The next one takes the place of the one before.
             edits.outcomes.collectLatest {
-                when (it) {
-                    is CorrectionOutcome.Failed -> {
-                        messages.showSnackbar(it.failure.correctionText(resources))
-                    }
+                val (text, change) =
+                    when (it) {
+                        is CorrectionOutcome.Failed -> {
+                            messages.showSnackbar(it.failure.correctionText(resources))
+                            return@collectLatest
+                        }
 
-                    is CorrectionOutcome.Done -> {
-                        done()
-                        val undo = resources.getString(R.string.undo)
-                        val text = it.text(resources, labels)
-                        val answer = messages.showSnackbar(text, undo, duration = SnackbarDuration.Long)
-                        if (answer == SnackbarResult.ActionPerformed) edits.undo(it)
+                        is CorrectionOutcome.Done -> {
+                            done()
+                            it.text(resources, labels) to it.change
+                        }
+
+                        // Those are no longer picked, and others may be by now.
+                        is CorrectionOutcome.Denied -> {
+                            it.text(resources, labels) to it.change
+                        }
                     }
-                }
+                val undo = resources.getString(R.string.undo)
+                val answer = messages.showSnackbar(text, undo, duration = SnackbarDuration.Long)
+                if (answer == SnackbarResult.ActionPerformed) edits.undo(change)
             }
         }
     }

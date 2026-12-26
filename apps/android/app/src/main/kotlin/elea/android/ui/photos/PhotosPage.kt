@@ -99,6 +99,7 @@ import elea.store.AlbumChange
 import elea.store.Change
 import elea.store.FoundRow
 import elea.store.Library
+import elea.store.PhotoContent
 import elea.store.Scope
 import elea.store.Stack
 import elea.store.Subject
@@ -253,6 +254,9 @@ internal interface PhotoSource {
 
     /** The id of the person they are here for showing, on whose page they can be said not to; null elsewhere. */
     val person: String? get() = null
+
+    /** What they are here for showing, of which can be said that they do not; null elsewhere. */
+    val content: PhotoContent? get() = subject.collection?.content
 
     /** Null until it is known. */
     val timeline: Timeline?
@@ -596,6 +600,14 @@ internal fun PhotosPage(
                     corrections.ask(CorrectionQuestion.Location(keys))
                 }
 
+                action == Action.CORRECT_CONTENT -> {
+                    corrections.ask(CorrectionQuestion.Contents(keys.single()))
+                }
+
+                action.denies != null -> {
+                    corrections.deny(action.denies, keys)
+                }
+
                 action == Action.EDIT -> {
                     state.viewer.edit()
                 }
@@ -877,6 +889,7 @@ private val KeepsPicked =
         Action.SOMEBODY_ELSE,
         Action.CORRECT_TIME,
         Action.CORRECT_LOCATION,
+        Action.CORRECT_CONTENT,
         Action.TURN_LEFT,
         Action.TURN_RIGHT,
         Action.LOOK,
@@ -900,6 +913,7 @@ private fun BoxScope.Selected(
     val keys = selection.keys
     val picked = remember(timeline, keys) { timeline?.let { all -> pickedOf(all) { all.key(it) in keys } } }
     val colour by photos.library.copiedColour.collectAsStateWithLifecycle()
+    val recognises by photos.library.recognises.collectAsStateWithLifecycle(false)
     var trashing by remember { mutableStateOf(false) }
     val act = { action: Action ->
         timeline?.let { onAction(action, keys.toLongArray(), it) }
@@ -912,9 +926,11 @@ private fun BoxScope.Selected(
             shown,
             isMember,
             ofPerson = photos.person != null,
+            ofContent = photos.content,
             takenOut = photos.takesOut,
             cover = keys.singleOrNull()?.let(photos::ofCover),
             hasColour = colour != null,
+            recognises = recognises,
         )
     }
     val ask = { action: Action -> if (action == Action.TRASH) trashing = true else act(action) }

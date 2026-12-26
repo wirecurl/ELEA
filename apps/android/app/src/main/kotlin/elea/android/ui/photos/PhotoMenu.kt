@@ -48,7 +48,9 @@ private val Groups =
             Action.PASTE_COLOUR,
             Action.RESET_EDIT,
         ),
-        listOf(Action.CORRECT_TIME, Action.CORRECT_LOCATION, Action.NOT_THIS_PERSON, Action.SOMEBODY_ELSE),
+        listOf(Action.CORRECT_TIME, Action.CORRECT_LOCATION, Action.CORRECT_CONTENT) +
+            Action.entries.filter { it.denies != null } +
+            listOf(Action.NOT_THIS_PERSON, Action.SOMEBODY_ELSE),
         listOf(Action.ARCHIVE, Action.UNARCHIVE, Action.SHARE, Action.UNSHARE, Action.SEND),
         listOf(Action.RESTORE, Action.DELETE_FROM_PHONE, Action.TRASH),
     )

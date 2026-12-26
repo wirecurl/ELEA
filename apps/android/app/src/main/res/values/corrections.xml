@@ -2,6 +2,22 @@
 <resources>
     <string name="action_correct_time">Adjust date and time</string>
     <string name="action_correct_location">Adjust location</string>
+    <string name="action_correct_content">Recognised as…</string>
+    <string name="content_document">Document</string>
+    <string name="content_receipt">Receipt</string>
+    <string name="content_handwriting">Handwriting</string>
+    <string name="content_illustration">Illustration</string>
+    <string name="content_not_document">Not a document</string>
+    <string name="content_not_receipt">Not a receipt</string>
+    <string name="content_not_handwriting">No handwriting</string>
+    <string name="content_not_illustration">Not an illustration</string>
+    <string name="content_title">What this photo is recognised as</string>
+    <string name="content_description">What you choose counts for everyone who sees this library, and the server leaves it as it is.</string>
+    <string name="content_changed">Changed.</string>
+    <plurals name="content_removed">
+        <item quantity="one">%1$s photo taken out of “%2$s”</item>
+        <item quantity="other">%1$s photos taken out of “%2$s”</item>
+    </plurals>
     <string name="correct_not_backed_up">Only what is backed up can be adjusted.</string>
     <string name="correct_waits">Adjusted. Waits for the server.</string>
     <string name="correct_before_after">Before and after</string>

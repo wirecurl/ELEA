@@ -5,6 +5,7 @@ import elea.android.R
 import elea.android.ui.photos.viewer.ViewerState
 import elea.store.AlbumEntry
 import elea.store.Change
+import elea.store.PhotoContent
 import elea.store.Timeline
 import elea.store.TimelineView
 import kotlinx.coroutines.test.runTest
@@ -248,6 +249,43 @@ class SelectionTest {
     }
 
     @Test
+    fun `in a collection of a content photos can be said not to show it`() {
+        for ((content, action) in listOf(
+            PhotoContent.DOCUMENT to Action.NOT_A_DOCUMENT,
+            PhotoContent.RECEIPT to Action.NOT_A_RECEIPT,
+            PhotoContent.HANDWRITING to Action.NO_HANDWRITING,
+            PhotoContent.ILLUSTRATION to Action.NOT_AN_ILLUSTRATION,
+        )) {
+            val offers = actionsFor(TimelineView.LIBRARY, picked(2), isMember = false, ofContent = content)
+            assertEquals("first of all", Offer(action), offers.first())
+            assertTrue("of all its photos in a stack", action.takesStacks)
+            assertEquals(1, offers.count { it.action.denies != null })
+        }
+        val local =
+            actionsFor(TimelineView.LIBRARY, picked(1, onlyOnPhone = 1), false, ofContent = PhotoContent.RECEIPT)
+        assertTrue("the server does not have it", local.none { it.action.denies != null })
+    }
+
+    @Test
+    fun `what one photo was recognised as can be corrected where anything is recognised`() {
+        fun isOffered(
+            picked: Picked,
+            view: TimelineView = TimelineView.LIBRARY,
+            alone: Boolean = false,
+            recognises: Boolean = true,
+        ) = actionsFor(view, picked, isMember = true, alone = alone, recognises = recognises)
+            .any { it.action == Action.CORRECT_CONTENT }
+        assertTrue(isOffered(picked(1)))
+        assertFalse("for one at a time", isOffered(picked(2)))
+        assertFalse("a video is not looked at", isOffered(picked(1, videos = 1)))
+        assertFalse(isOffered(picked(1, onlyOnPhone = 1)))
+        assertFalse("seen through an album of others alone", isOffered(picked(1).copy(onlyInAlbum = 1)))
+        assertFalse(isOffered(picked(1), TimelineView.TRASH))
+        assertFalse("its information has it", isOffered(picked(1), alone = true))
+        assertFalse(isOffered(picked(1), recognises = false))
+    }
+
+    @Test
     fun `on the page of a person photos can be said to show somebody else`() {
         val offers = actionsFor(TimelineView.LIBRARY, picked(2), isMember = false, ofPerson = true)
         assertEquals(
@@ -357,6 +395,10 @@ class SelectionTest {
             setOf(
                 Action.NOT_THIS_PERSON,
                 Action.SOMEBODY_ELSE,
+                Action.NOT_A_DOCUMENT,
+                Action.NOT_A_RECEIPT,
+                Action.NO_HANDWRITING,
+                Action.NOT_AN_ILLUSTRATION,
                 Action.CORRECT_TIME,
                 Action.CORRECT_LOCATION,
                 Action.ARCHIVE,

@@ -92,6 +92,8 @@
     <string name="info_dimensions">Size</string>
     <string name="info_pixels">%1$s × %2$s pixels</string>
     <string name="info_location">Location</string>
+    <string name="info_recognised">Recognised as</string>
+    <string name="info_recognised_nothing">Nothing so far</string>
     <string name="info_library">Library</string>
     <string name="info_contributor">Added by %1$s</string>
     <string name="info_contributor_you">Added by you</string>

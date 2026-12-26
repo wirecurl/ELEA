@@ -211,6 +211,7 @@ internal fun BoxScope.ViewerBars(
                         picked,
                         isMember,
                         ofPerson = photos.person != null,
+                        ofContent = photos.content,
                         alone = true,
                         isEdited = asset?.edit != null,
                         takenOut = photos.takesOut,

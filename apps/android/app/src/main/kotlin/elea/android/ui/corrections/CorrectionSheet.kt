@@ -68,6 +68,10 @@ internal fun CorrectionQuestions(
         is CorrectionQuestion.Location -> {
             LocationSheet(question, library, edits, labels)
         }
+
+        is CorrectionQuestion.Contents -> {
+            ContentsSheet(question, library, edits)
+        }
     }
 }
 

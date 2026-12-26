@@ -3,6 +3,7 @@ package elea.android.ui.corrections
 import elea.core.ApiException
 import elea.store.Coordinates
 import elea.store.Correction
+import elea.store.PhotoContent
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.launch
@@ -41,6 +42,16 @@ class CorrectionEditsTest {
             keys: LongArray,
         ) = if (changes) made("$correction", keys.size) else null
 
+        override suspend fun deny(
+            content: PhotoContent,
+            keys: LongArray,
+        ) = if (changes) made("no $content", keys.size) else null
+
+        override suspend fun recognise(
+            key: Long,
+            shows: Set<PhotoContent>,
+        ) = if (changes) made("$key shows $shows", 1) else null
+
         override suspend fun reset(
             ofLocation: Boolean,
             keys: LongArray,
@@ -71,7 +82,7 @@ class CorrectionEditsTest {
             assertEquals(listOf(Corrected.TIME to 3), done().map { it.what to it.change.count })
             assertEquals(1, edits.said)
 
-            edits.undo(done().single())
+            edits.undo(done().single().change)
             runCurrent()
             assertEquals(listOf("$shift", "undo $shift"), store.done)
             assertEquals("others ask again after that, too", 2, edits.said)
@@ -96,6 +107,39 @@ class CorrectionEditsTest {
             runCurrent()
             assertEquals(emptyList<CorrectionOutcome>(), outcomes)
             assertEquals(0, edits.said)
+        }
+
+    @Test
+    fun `what photos show can be denied and taken back`() =
+        runTest {
+            val edits = edits()
+            edits.deny(PhotoContent.RECEIPT, keys)
+            runCurrent()
+            val denied = outcomes.single() as CorrectionOutcome.Denied
+            assertEquals(PhotoContent.RECEIPT to 3, denied.content to denied.change.count)
+            edits.undo(denied.change)
+            store.changes = false
+            edits.deny(PhotoContent.RECEIPT, keys)
+            runCurrent()
+            assertEquals(listOf("no RECEIPT", "undo no RECEIPT"), store.done)
+            assertEquals("when none does, there is nothing to tell", 1, outcomes.size)
+        }
+
+    @Test
+    fun `what a photo is recognised as is asked with what it is now`() =
+        runTest {
+            val edits = edits()
+            val question = CorrectionQuestion.Contents(7)
+            assertNull(question.before)
+            question.begin(setOf(PhotoContent.RECEIPT))
+            edits.ask(question)
+            assertEquals(question.before, question.shown)
+            question.shown += PhotoContent.HANDWRITING
+            edits.recognise(question.key, question.shown)
+            assertNull(edits.question)
+            runCurrent()
+            assertEquals(listOf("7 shows [RECEIPT, HANDWRITING]"), store.done)
+            assertEquals(listOf(Corrected.CONTENTS to 1), done().map { it.what to it.change.count })
         }
 
     @Test
@@ -163,7 +207,7 @@ class CorrectionEditsTest {
             runCurrent()
             assertTrue(done().single().isPartial)
             assertNull(edits.question)
-            edits.undo(done().single())
+            edits.undo(done().single().change)
             runCurrent()
             assertEquals(listOf("reset time", "undo reset time"), store.done)
         }

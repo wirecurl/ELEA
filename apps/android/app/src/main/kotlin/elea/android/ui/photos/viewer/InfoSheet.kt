@@ -35,6 +35,7 @@ import elea.android.ui.components.IconAction
 import elea.android.ui.corrections.CorrectionEdits
 import elea.android.ui.corrections.CorrectionQuestion
 import elea.android.ui.corrections.formatOffset
+import elea.android.ui.corrections.label
 import elea.android.ui.corrections.locationInFile
 import elea.android.ui.corrections.noLocation
 import elea.android.ui.corrections.positionOf
@@ -56,13 +57,14 @@ import elea.store.EditState
 import elea.store.Library
 import elea.store.Metadata
 import elea.store.PhoneFile
+import elea.store.PhotoContent
 import elea.store.Resource
 import elea.store.Role
 import elea.store.SharedPicture
 
 /**
- * What is known of the photo or video shown. With [corrections] the user can change when and where it was taken, and with
- * [onPhoto] whose faces are where. [onResetEdit] takes back how the photo was edited.
+ * What is known of the photo or video shown. With [corrections] the user can change when and where it was taken and what
+ * it was recognised as, and with [onPhoto] whose faces are where. [onResetEdit] takes back how the photo was edited.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -143,6 +145,7 @@ private fun AssetInfo(
     metadata?.camera?.let { CameraEntry(it) }
     Dimensions(asset.width, asset.height)
     Location(asset, metadata, labels, corrections)
+    asset.contents?.let { Contents(asset.key, it, labels, corrections) }
     EditEntry(asset, onResetEdit)
     LibraryEntry(asset)
     Entry(R.string.info_files) { asset.resources.forEach { File(it, labels) } }
@@ -309,6 +312,22 @@ private fun Location(
     }
     if (corrections != null && correction != null && !isQueued) {
         ResetButton(corrections) { corrections.resetLocation(longArrayOf(asset.key)) }
+    }
+}
+
+@Composable
+private fun Contents(
+    key: Long,
+    contents: Set<PhotoContent>,
+    labels: Labels,
+    corrections: CorrectionEdits?,
+) = Correctable(
+    R.string.action_correct_content,
+    corrections?.let { { it.ask(CorrectionQuestion.Contents(key)) } },
+) {
+    Entry(R.string.info_recognised) {
+        val shown = PhotoContent.entries.filter { it in contents }.map { stringResource(it.label) }
+        Text(if (shown.isEmpty()) stringResource(R.string.info_recognised_nothing) else labels.list(shown))
     }
 }
 

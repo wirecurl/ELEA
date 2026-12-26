@@ -35,6 +35,7 @@ import elea.android.ui.components.EleaIcon
 import elea.android.ui.components.IconAction
 import elea.android.ui.components.floatingGlass
 import elea.store.Change
+import elea.store.PhotoContent
 import elea.store.Timeline
 import elea.store.TimelineView
 
@@ -129,6 +130,8 @@ internal enum class Action(
     val change: Change? = null,
     /** Too rare, and its icon too vague, to ever be a button of its own. */
     val onlyInMenu: Boolean = false,
+    /** What it says that the photos do not show. */
+    val denies: PhotoContent? = null,
 ) {
     FAVOURITE(R.drawable.lucide_heart, R.string.action_favourite, Change.FAVOURITE),
     UNFAVOURITE(R.drawable.lucide_heart_off, R.string.action_unfavourite, Change.UNFAVOURITE),
@@ -140,6 +143,14 @@ internal enum class Action(
     REMOVE_FROM_ALBUM(R.drawable.lucide_image_minus, R.string.album_remove),
     NOT_THIS_PERSON(R.drawable.lucide_user_x, R.string.person_not_them),
     SOMEBODY_ELSE(R.drawable.lucide_user_pen, R.string.person_somebody_else, onlyInMenu = true),
+    NOT_A_DOCUMENT(R.drawable.lucide_circle_slash, R.string.content_not_document, denies = PhotoContent.DOCUMENT),
+    NOT_A_RECEIPT(R.drawable.lucide_circle_slash, R.string.content_not_receipt, denies = PhotoContent.RECEIPT),
+    NO_HANDWRITING(R.drawable.lucide_circle_slash, R.string.content_not_handwriting, denies = PhotoContent.HANDWRITING),
+    NOT_AN_ILLUSTRATION(
+        R.drawable.lucide_circle_slash,
+        R.string.content_not_illustration,
+        denies = PhotoContent.ILLUSTRATION,
+    ),
     TURN_LEFT(R.drawable.lucide_rotate_ccw_square, R.string.action_turn_left, onlyInMenu = true),
     TURN_RIGHT(R.drawable.lucide_rotate_cw_square, R.string.action_turn_right, onlyInMenu = true),
     LOOK(R.drawable.lucide_swatch_book, R.string.action_look, onlyInMenu = true),
@@ -149,6 +160,7 @@ internal enum class Action(
     SLIDESHOW(R.drawable.lucide_monitor_play, R.string.slideshow, onlyInMenu = true),
     CORRECT_TIME(R.drawable.lucide_calendar_clock, R.string.action_correct_time, onlyInMenu = true),
     CORRECT_LOCATION(R.drawable.lucide_map_pin, R.string.action_correct_location, onlyInMenu = true),
+    CORRECT_CONTENT(R.drawable.lucide_scan_search, R.string.action_correct_content, onlyInMenu = true),
     ARCHIVE(R.drawable.lucide_archive, R.string.action_archive, Change.ARCHIVE),
     UNARCHIVE(R.drawable.lucide_archive_arrow_up, R.string.action_unarchive, Change.UNARCHIVE),
     TRASH(R.drawable.lucide_trash, R.string.action_trash, Change.TRASH),
@@ -170,7 +182,8 @@ internal val Action.takesStacks: Boolean
             // Of a stack, too, the page shows only the photos the person is in.
             Action.NOT_THIS_PERSON, Action.SOMEBODY_ELSE -> true
 
-            else -> false
+            // As a collection shows only what belongs there.
+            else -> denies != null
         }
 
 /** An [action] to offer, or what keeps it from being done. */
@@ -181,11 +194,12 @@ internal data class Offer(
 
 /**
  * What can be done with [picked] photos in [view], in the order of the bar; [isMember] of the shared library, and
- * [ofPerson] when all of them are there for showing one. The server does not know what is only on the phone, so with any
- * of that among them there is only what works without it. When the photo is open [alone], its information has what
- * corrects it, and one that [isEdited] can go back to its original. Of an album photos can be [takenOut] unless it fills
- * itself, and [cover] is what a single one can do for its cover. Light and colour can be pasted once they were copied,
- * which [hasColour] tells.
+ * [ofPerson] or [ofContent] when all of them are there for showing one or that. The server does not know what is only on
+ * the phone, so with any of that among them there is only what works without it. When the photo is open [alone], its
+ * information has what corrects it, and one that [isEdited] can go back to its original. Of an album photos can be
+ * [takenOut] unless it fills itself, and [cover] is what a single one can do for its cover. Light and colour can be
+ * pasted once they were copied, which [hasColour] tells, and what a photo was recognised as can be corrected where the
+ * server [recognises] anything.
  */
 internal fun actionsFor(
     view: TimelineView,
@@ -193,11 +207,13 @@ internal fun actionsFor(
     isMember: Boolean,
     deletesFromPhone: Boolean = PhoneDeletion.isPossible,
     ofPerson: Boolean = false,
+    ofContent: PhotoContent? = null,
     alone: Boolean = false,
     isEdited: Boolean = false,
     takenOut: Boolean = view is TimelineView.Album,
     cover: Action? = null,
     hasColour: Boolean = false,
+    recognises: Boolean = false,
 ): List<Offer> {
     if (view == TimelineView.TRASH) return listOf(Offer(Action.RESTORE))
     val removal =
@@ -231,8 +247,9 @@ internal fun actionsFor(
         )
     }
     return listOfNotNull(
-        // First, as it is what somebody picks photos for on the page of a person.
+        // First, as it is what somebody picks photos for on the page of a person or of such a collection.
         Offer(Action.NOT_THIS_PERSON).takeIf { ofPerson },
+        ofContent?.let { content -> Offer(Action.entries.first { it.denies == content }) },
         Offer(if (picked.allFavourites) Action.UNFAVOURITE else Action.FAVOURITE),
         Offer(Action.SEND),
         Offer(Action.EDIT).takeIf { alone && !onlyVideos },
@@ -252,6 +269,7 @@ internal fun actionsFor(
         Offer(Action.RESET_EDIT).takeIf { isEdited },
         Offer(Action.CORRECT_TIME).takeIf { !alone },
         Offer(Action.CORRECT_LOCATION).takeIf { !alone },
+        Offer(Action.CORRECT_CONTENT).takeIf { recognises && !alone && !onlyVideos && picked.count == 1 },
         Offer(Action.SHARE).takeIf { isMember && !picked.allShared },
         Offer(Action.UNSHARE, R.string.move_not_contributor.takeIf { picked.anyForeign })
             .takeIf { isMember && picked.anyShared },

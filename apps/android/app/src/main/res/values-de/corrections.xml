@@ -2,6 +2,22 @@
 <resources>
     <string name="action_correct_time">Datum und Uhrzeit anpassen</string>
     <string name="action_correct_location">Ort anpassen</string>
+    <string name="action_correct_content">Erkannt als …</string>
+    <string name="content_document">Dokument</string>
+    <string name="content_receipt">Beleg</string>
+    <string name="content_handwriting">Handschrift</string>
+    <string name="content_illustration">Illustration</string>
+    <string name="content_not_document">Kein Dokument</string>
+    <string name="content_not_receipt">Kein Beleg</string>
+    <string name="content_not_handwriting">Keine Handschrift</string>
+    <string name="content_not_illustration">Keine Illustration</string>
+    <string name="content_title">Als was dieses Foto erkannt ist</string>
+    <string name="content_description">Was du auswählst, gilt für alle, die diese Mediathek sehen, und der Server ändert es nicht mehr.</string>
+    <string name="content_changed">Geändert.</string>
+    <plurals name="content_removed">
+        <item quantity="one">%1$s Foto aus „%2$s“ genommen</item>
+        <item quantity="other">%1$s Fotos aus „%2$s“ genommen</item>
+    </plurals>
     <string name="correct_not_backed_up">Nur was gesichert ist, lässt sich anpassen.</string>
     <string name="correct_waits">Angepasst. Wartet auf den Server.</string>
     <string name="correct_before_after">Vorher und nachher</string>
