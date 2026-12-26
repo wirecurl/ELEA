@@ -130,6 +130,7 @@
     <string name="refused_edit_video">Nicht geändert: Nur Fotos lassen sich bearbeiten, keine Videos.</string>
     <string name="refused_edit_undo">Diese Bearbeitung lässt sich nicht mehr rückgängig machen.</string>
     <string name="refused_edit_unknown">Nicht geändert: Dieses Foto wurde mit einer neueren Version bearbeitet, deren Einstellungen verloren gingen.</string>
+    <string name="refused_edit_elsewhere">Das Foto wurde inzwischen anderswo geändert, deshalb wurde deine Bearbeitung nicht übernommen.</string>
     <string name="share_failed_not_drawn">Dein Server muss die Bearbeitung eines der Fotos noch berechnen. Die Datei zeigt das Foto bis dahin wie zuvor.</string>
     <plurals name="edit_turned">
         <item quantity="one">%1$s Foto gedreht.</item>

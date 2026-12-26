@@ -806,6 +806,14 @@ class PhotoEditsTest {
         assertEquals(0L, leftovers())
     }
 
+    @Test
+    fun `an edit of a photo that was changed elsewhere is given up as one, with its steps`() {
+        changes.enqueue(set(half).copy(steps = """[{"edit":${settings()}},{"edit":${settings()}}]"""), keys(1))
+        assertEquals(RefusedChange("picture_changed", isEdit = true), changes.refused(next(), "picture_changed"))
+        assertNull(asset(1).edit)
+        assertEquals(0L, leftovers())
+    }
+
     private fun json(text: String) = Json.parseToJsonElement(text)
 
     private fun faces(number: Int) = database.look { readFaces(it, key(number)) }

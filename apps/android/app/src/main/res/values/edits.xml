@@ -130,6 +130,7 @@
     <string name="refused_edit_video">Not changed: only photos can be edited, no videos.</string>
     <string name="refused_edit_undo">This edit can no longer be undone.</string>
     <string name="refused_edit_unknown">Not changed: this photo was edited with a newer version, whose settings would be lost.</string>
+    <string name="refused_edit_elsewhere">The photo was changed elsewhere in the meantime, so your edit was not saved.</string>
     <string name="share_failed_not_drawn">Your server has yet to draw the edit of one of the photos. Its file would still show the photo as it was before.</string>
     <plurals name="edit_turned">
         <item quantity="one">Turned %1$s photo.</item>

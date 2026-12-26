@@ -86,7 +86,7 @@ private fun RefusedChange.text(
             "move_forbidden" -> R.string.refused_move
             "person_not_found" -> R.string.refused_person_gone
             "face_not_found", "faces_not_found" -> R.string.refused_face_gone
-            "picture_changed" -> R.string.refused_picture_changed
+            "picture_changed" -> if (isEdit) R.string.refused_edit_elsewhere else R.string.refused_picture_changed
             "place_taken" -> R.string.refused_place_taken
             "too_many_faces" -> R.string.refused_too_many_faces
             "face_not_drawn" -> R.string.refused_face_not_drawn

@@ -3,6 +3,7 @@ package elea.store
 import androidx.sqlite.SQLiteConnection
 import androidx.sqlite.execSQL
 import elea.core.ApiException
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.add
 import kotlinx.serialization.json.buildJsonObject
@@ -199,13 +200,17 @@ public sealed class AlbumChange(
 internal fun newId() = Uuid.generateV7().toString()
 
 /** A change the server refused for good, or the phone could not keep. Its effect is undone. */
-public class RefusedChange(
+@Serializable
+public data class RefusedChange(
     /** The server's code for the reason; null when the phone could not keep the change. */
     public val code: String?,
     /** The assets the change does without while the others of it go on. */
     public val leftOut: LeftOut? = null,
+    /** Whether it was an edit made in the editor. */
+    public val isEdit: Boolean = false,
 )
 
+@Serializable
 public data class LeftOut(
     /** The album they were on their way into; null for any other change. */
     val album: String?,
@@ -564,7 +569,8 @@ internal class Changes(
      * Undoes a [change] the server refused with [code], and says what to tell the user, if anything. The changes after
      * it keep their effect, except those to an album or a person that is gone. When only the [refused] ones of its assets
      * are in the way, as they are gone, in the trash, not for the album or without the thumbnail a style is fitted by,
-     * the change goes again without them. So does an edit without the steps that led to it, for they are not worth losing it.
+     * the change goes again without them. So does an edit without the steps that led to it, for they are not worth losing
+     * it, unless the photo was changed elsewhere.
      */
     fun refused(
         change: QueuedChange,
@@ -578,7 +584,7 @@ internal class Changes(
             sent(change.id)
             return null
         }
-        if (change.steps != null && !saysGone(code)) {
+        if (change.steps != null && !saysGone(code) && code != PICTURE_CHANGED) {
             database.write { dropSteps(it, change.id) }
             return null
         }
@@ -627,7 +633,7 @@ internal class Changes(
             when {
                 !told || (leavesOut && isWished) -> null
                 leavesOut && (change.album == null || name != null) -> RefusedChange(code, leftOut)
-                else -> RefusedChange(code)
+                else -> RefusedChange(code, isEdit = change.field == Field.PHOTO_EDIT)
             }
         }
     }
@@ -676,6 +682,9 @@ private fun dependentOn(
 }
 
 internal const val ASSETS_NOT_FOUND = "assets_not_found"
+
+/** The photo looks different by now than the one a change was made for. */
+private const val PICTURE_CHANGED = "picture_changed"
 
 /** The server has no thumbnail of some photos yet to fit a style by. */
 internal const val PHOTOS_NOT_READY = "photos_not_ready"

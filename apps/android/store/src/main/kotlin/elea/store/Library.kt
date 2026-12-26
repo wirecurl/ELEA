@@ -28,7 +28,6 @@ import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.onStart
-import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.transform
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -135,10 +134,10 @@ public class Library private constructor(
     /** The albums that are open, which [reading] keeps up to date. */
     private val openAlbums = ConcurrentHashMap.newKeySet<String>()
 
-    private val refusals = Channel<RefusedChange>(Channel.UNLIMITED)
+    private val refusals = Refusals(directory.resolve("refusals.json"), scope)
 
-    /** Changes that were undone, each told once, to whoever listens then. */
-    public val refused: Flow<RefusedChange> = refusals.receiveAsFlow()
+    /** Changes that were undone, each told once, to whoever listens then, also when that was before the app was closed. */
+    public val refused: Flow<RefusedChange> = refusals.told
 
     private val mutableCopied = MutableStateFlow<String?>(null)
 
@@ -1006,7 +1005,7 @@ public class Library private constructor(
                 if (done.isEmpty()) {
                     failure = failure ?: leftOut.lastOrNull()
                 } else {
-                    leftOut.forEach { refusals.send(RefusedChange(it.code, LeftOut(null, it.assetIds.size))) }
+                    leftOut.forEach { refusals.add(RefusedChange(it.code, LeftOut(null, it.assetIds.size))) }
                 }
                 val field = if (ofLocation) Field.LOCATION else Field.CAPTURE_TIME
                 ResetOutcome(if (done.isEmpty()) null else CorrectionUndo(field, done), failure)
@@ -1187,10 +1186,10 @@ public class Library private constructor(
                     }
                     true
                 } catch (e: Impossible) {
-                    refusals.send(RefusedChange(e.code))
+                    refusals.add(RefusedChange(e.code))
                     false
                 } catch (_: SQLiteException) {
-                    refusals.send(RefusedChange(code = null))
+                    refusals.add(RefusedChange(code = null))
                     false
                 }
             }.await()
@@ -1241,7 +1240,7 @@ public class Library private constructor(
             if (e !is ApiException.Refused || e.passes()) throw e
             val refused = changes.refused(next, e.code, e.assetIds)
             changed(next.field.isOfPeople)
-            refused?.let { refusals.send(it) }
+            refused?.let(refusals::add)
         }
         // Brings what the server made of it, after which the change is no longer needed.
         if (status.value.waiting == 0) scope.launch { refresh() }
