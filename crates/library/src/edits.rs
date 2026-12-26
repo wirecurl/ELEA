@@ -8,14 +8,14 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use elea_color::{Cube, Lut, Needs, Space};
+use elea_color::{Coverage, Cube, Lut, MaskLayer, Needs, Space};
 use elea_editing::draw::Recipe;
 use elea_editing::{
     CopiedColour, Darkroom, Development, Editor, FittingProblem, Image, Picture, Settings, Stage, Version, bounded,
     draw, versions,
 };
 use elea_immich::MediaSize;
-use elea_protocol::{Adjustments, CropArea, Projection};
+use elea_protocol::{Adjustments, CropArea, Mask, Projection};
 
 use crate::changes::{EditRequest, EditUndo};
 use crate::media::{self, MediaKind};
@@ -82,7 +82,7 @@ impl Library {
         }
         self.edit(&[key], |edit| {
             let (edit, steps) = editor.result(edit);
-            (edit, EditRequest::Edit { steps, knows_perspective: true })
+            (edit, EditRequest::Edit { steps, knows_perspective: true, knows_masks: true })
         })
     }
 
@@ -167,10 +167,14 @@ impl Library {
         Ok(None)
     }
 
-    /// What light and colour make of any photo, coarsely unless `fine`, which takes several times as long. An imported
-    /// look has to be fetched. Blocks; call it from a worker thread.
+    /// What light and colour and the masks make of the photo of `room`, coarsely unless `fine`, which takes several times
+    /// as long. An imported look has to be fetched. Blocks; call it from a worker thread.
     #[must_use]
-    pub fn development(&self, adjustments: &Adjustments, fine: bool) -> Development {
+    pub fn development(&self, room: &Darkroom, adjustments: &Adjustments, masks: &[Mask], fine: bool) -> Development {
+        if !masks.is_empty() {
+            let make = |adjustments: &Adjustments, steps| self.new_lut(adjustments, steps, Source::Anywhere);
+            return room.development(adjustments, masks, fine, make);
+        }
         let table = |adjustments: &Adjustments| {
             if fine { self.lut(adjustments, Source::Anywhere) } else { self.coarse_lut(adjustments) }
         };
@@ -299,14 +303,14 @@ impl Library {
                 let mut file = self.file_picture(source, photo, of)?;
                 let adjustments = settings.adjustments();
                 // It depends on what is where in the whole photo. All else is quicker on what is left of it.
-                let is_local = !Needs::of(&adjustments, &[]).nothing();
+                let is_local = !Needs::of(&adjustments, &settings.masks()).nothing();
                 if is_local {
-                    self.develop(source, &mut file, Some(settings))?;
+                    self.develop(source, &mut file, settings)?;
                 }
                 let cropped = draw::cropped(file, &Settings::geometry_of(Some(settings)))?;
                 let mut picture = bounded(cropped, longest_side(size))?;
                 if !is_local {
-                    self.develop(source, &mut picture, Some(settings))?;
+                    self.develop(source, &mut picture, settings)?;
                 }
                 draw::finish(&mut picture, &adjustments);
                 return Ok(picture);
@@ -371,15 +375,24 @@ impl Library {
     }
 
     /// Gives a picture the light and colour of an edit but no vignette and no grain, or leaves it as it is when a look
-    /// for that cannot be had.
-    fn develop(&self, source: Source, picture: &mut Image, edit: Option<&Settings>) -> Result<()> {
-        let adjustments = edit.map(Settings::adjustments).unwrap_or_default();
-        if adjustments == Adjustments::default() {
+    /// for that cannot be had. With masks it has to be the whole photo.
+    fn develop(&self, source: Source, picture: &mut Image, edit: &Settings) -> Result<()> {
+        let (adjustments, mut masks) = (edit.adjustments(), edit.masks());
+        masks.retain(|mask| !mask.adjustments.is_neutral());
+        if adjustments == Adjustments::default() && masks.is_empty() {
             return Ok(());
         }
-        if let Some(lut) = self.lut(&adjustments, source) {
-            let maps = draw::OwnMaps::of(picture, Needs::of(&adjustments, &[]), SPACE);
-            let recipe = Recipe { adjustments: &adjustments, space: SPACE, lut: &lut, masks: &[], maps: maps.maps() };
+        let full = (picture.width, picture.height);
+        let layer = |mask: &Mask| {
+            let lut = self.new_lut(&mask.adjustments.on(&adjustments), Lut::SIZE, source)?;
+            Some(MaskLayer::new(mask, &adjustments, Arc::new(lut), Arc::new(Coverage::new(mask, full))))
+        };
+        if let Some(lut) = self.lut(&adjustments, source)
+            && let Some(layers) = masks.iter().map(layer).collect::<Option<Vec<_>>>()
+        {
+            let maps = draw::OwnMaps::of(picture, Needs::of(&adjustments, &masks), SPACE);
+            let recipe =
+                Recipe { adjustments: &adjustments, space: SPACE, lut: &lut, masks: &layers, maps: maps.maps() };
             draw::develop(picture, recipe);
             return Ok(());
         }

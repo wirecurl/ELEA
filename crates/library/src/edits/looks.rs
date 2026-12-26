@@ -89,7 +89,7 @@ impl Library {
     /// The middle of what is shown of a photo as a square, with all of `style` or without any. `room` is that of the
     /// photo. Blocks; call it from a worker thread.
     pub fn tile(&self, room: &Darkroom, sitting: &Sitting, style: Option<&EditStyle>) -> Result<Image> {
-        Ok(sitting.tile(room, style, |adjustments| self.development(adjustments, false))?)
+        Ok(sitting.tile(room, style, |adjustments| self.development(room, adjustments, &[], false))?)
     }
 
     fn presets(&self) -> Result<Arc<Presets>> {

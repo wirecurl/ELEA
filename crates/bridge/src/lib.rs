@@ -1,15 +1,19 @@
 //! The library as the C++ app sees it. Types are flattened to what `cxx` can carry: options
 //! become empty values and scopes a kind with an id.
 
+use std::iter;
 use std::path::PathBuf;
 
-use elea_library::{AlbumCriteria, MAX_TILT, Projection, Tilt};
+use elea_library::masks::MaskName;
+use elea_library::{AlbumCriteria, Lut, MAX_TILT, Mask, MaskLayer, Projection, Tilt};
 
 use criteria::{criteria_are_set, new_criteria};
+use masks::{MaskArea, Stroke, brush_radius, number};
 use text::{TextSheet, new_text_sheet, place_codes, read_code};
 
 mod contents;
 mod criteria;
+mod masks;
 mod text;
 
 #[cxx::bridge(namespace = "elea::bridge")]
@@ -689,6 +693,55 @@ mod ffi {
         /// Of the perspective, as the photo is shown.
         TiltVertical,
         TiltHorizontal,
+        /// How softly the circle of a mask ends.
+        MaskFeather,
+    }
+
+    enum MaskKind {
+        Gradient,
+        Circle,
+        Brush,
+    }
+
+    /// What a mask is dragged by: all of it, an end of its gradient, a side or the whole edge of its circle, or what
+    /// turns that.
+    enum MaskGrip {
+        Whole,
+        From,
+        To,
+        Width,
+        Height,
+        Edge,
+        Turn,
+    }
+
+    /// A mask of a photo. Its name is its kind and its number among those of that kind, from 1 on.
+    struct MaskSummary {
+        kind: MaskKind,
+        number: u32,
+        inverted: bool,
+        /// How bright the photo is where the mask is, from 0 to 100, which is all of it.
+        low: f64,
+        high: f64,
+        /// How far its circle is turned, clockwise in degrees.
+        angle: f64,
+    }
+
+    /// How a mask lies in the frame of the crop.
+    struct MaskOutline {
+        /// Its middle and what it is dragged by: the two ends of a gradient, else the left, right, lower and upper side
+        /// of a circle. Empty for strokes alone.
+        grips: Vec<Spot>,
+        /// Of a gradient the ends of three lines across it, through each of its grips. Of a circle its edge, and then
+        /// the line within which all of it is, in as many points each.
+        lines: Vec<Spot>,
+    }
+
+    /// How a brush paints. The size is 1 to 100, the softness in percent.
+    struct Brush {
+        size: f64,
+        softness: f64,
+        erases: bool,
     }
 
     /// Which channels a tone curve bends.
@@ -858,6 +911,13 @@ mod ffi {
         Curve,
         Ranges,
         Grading,
+        /// The mask of the kind `mask` with this `number`, as all that follow.
+        MaskAdded,
+        MaskRemoved,
+        /// What it does to `setting` is `value` by now.
+        MaskAmount,
+        /// Its shape, its strokes or its range.
+        MaskChanged,
     }
 
     /// Only what its kind names is meaningful.
@@ -873,6 +933,8 @@ mod ffi {
         is_exact: bool,
         /// Whether a style came with the light and colour of another photo.
         is_copied: bool,
+        mask: MaskKind,
+        number: u32,
     }
 
     /// The few phrases that say most of a change, and how many more there would be.
@@ -1472,6 +1534,10 @@ mod ffi {
         type Darkroom;
         /// Light and colour, ready for any photo to be drawn with.
         type Development;
+        /// A stroke of a brush while it is drawn.
+        type Stroke;
+        /// Where a mask is, as it is to be shown.
+        type MaskArea;
         /// What styles are laid on: the light and colour of a photo without one, and what is shown of it.
         type Ground;
         /// A photo as styles are fitted to it.
@@ -1668,6 +1734,46 @@ mod ffi {
         /// Whether something was copied.
         fn paste_colour(self: &Library, editor: &mut Editor) -> bool;
         fn light(self: &Editor) -> Box<Light>;
+        fn masks(self: &Editor) -> Vec<MaskSummary>;
+        /// Adds a gradient or a circle that changes nothing yet to the middle of what the crop leaves; its place, -1 when
+        /// there is no room for one.
+        fn add_mask(self: &mut Editor, kind: MaskKind) -> i32;
+        /// The place of the copy, as `add_mask`.
+        fn duplicate_mask(self: &mut Editor, index: u32) -> i32;
+        fn remove_mask(self: &mut Editor, index: u32);
+        fn invert_mask(self: &mut Editor, index: u32);
+        /// 0 for what no mask changes.
+        fn mask_amount(self: &Editor, index: u32, setting: LightSetting) -> f64;
+        fn set_mask_amount(self: &mut Editor, index: u32, setting: LightSetting, value: f64);
+        fn set_mask_range(self: &mut Editor, index: u32, low: f64, high: f64);
+        /// The lines of a gradient are `reach` pixels of the photo long to either side.
+        fn mask_outline(self: &Editor, index: u32, reach: f64) -> MaskOutline;
+        /// The point on the edge of its circle on the way from the middle to a point of the frame.
+        fn mask_edge(self: &Editor, index: u32, x: f64, y: f64) -> Spot;
+        /// Brings what is held of a mask to a point of the frame.
+        fn drag_mask(self: &mut Editor, index: u32, grip: MaskGrip, x: f64, y: f64);
+        /// Turns its circle clockwise by degrees.
+        fn turn_mask(self: &mut Editor, index: u32, degrees: f64);
+        /// Whether a further stroke fits; for the place after the last mask one of a new mask.
+        fn takes_stroke(self: &Editor, index: u32) -> bool;
+        /// Begins one of the mask with this place at a point of the frame, each pixel of which is `scaling` of the screen.
+        fn begin_stroke(self: &Editor, index: u32, brush: &Brush, x: f64, y: f64, scaling: f64) -> Box<Stroke>;
+        /// Keeps a stroke, in a new mask if that is after the last; the place of the mask, -1 when it does not fit.
+        fn add_stroke(self: &mut Editor, stroke: &Stroke) -> i32;
+        /// Goes on to a point of the frame.
+        fn go_to(self: &mut Stroke, x: f64, y: f64);
+        /// How wide a brush paints at a point of the frame, in pixels of the screen, of which each of the photo has
+        /// `scaling`.
+        fn brush_radius(editor: &Editor, brush: &Brush, x: f64, y: f64, scaling: f64) -> f64;
+        /// The same for a stroke, whose size in the photo stays.
+        fn radius_at(self: &Stroke, x: f64, y: f64, scaling: f64) -> f64;
+        fn area(self: &Editor, index: u32) -> Box<MaskArea>;
+        /// With a stroke of it that is being drawn.
+        fn painted_area(self: &Editor, stroke: &Stroke) -> Box<MaskArea>;
+        fn is_same(self: &MaskArea, other: &MaskArea) -> bool;
+        /// `color`, whose channels are red, green, blue and the alpha, as opaque as there is of the mask, with the alpha in
+        /// the colour. The first call may take a while.
+        fn area(self: &Darkroom, area: &MaskArea, color: [u8; 4]) -> Image;
         /// The vignette to lay over what the crop leaves, in this size: RGBA with the alpha in the colour, without any
         /// pixels when there is none.
         fn veil(self: &Editor, width: u32, height: u32) -> Image;
@@ -1682,10 +1788,11 @@ mod ffi {
         fn draw(self: &Finish, pixels: &[u8], width: u32, height: u32, grain: &Grain) -> Image;
         /// Whether a photo is developed the same with either: grain is laid over it later.
         fn develops_as(self: &Light, other: &Light) -> bool;
-        /// Whether it changes nothing.
+        /// Whether it changes nothing, apart from its masks.
         fn is_neutral(self: &Light) -> bool;
-        /// Coarsely unless `fine`, which takes several times as long. Blocks on the network for an imported look.
-        fn develop(self: &Library, light: &Light, fine: bool) -> Box<Development>;
+        /// Coarsely unless `fine`, which takes several times as long. `room` is that of the photo. Blocks on the network
+        /// for an imported look.
+        fn develop(self: &Library, room: &Darkroom, light: &Light, fine: bool) -> Box<Development>;
         /// Whether the look of the light and colour is in it; otherwise all else is.
         fn is_complete(self: &Development) -> bool;
         /// How far light is evened out, 0 to 1.
@@ -1694,10 +1801,23 @@ mod ffi {
         fn detail(self: &Development) -> [f32; 3];
         /// In stops.
         fn exposure(self: &Development) -> f32;
-        /// How many samples the table has along each side.
+        /// Whether the photo or a mask of it changes its detail.
+        fn needs_detail(self: &Development) -> bool;
+        /// How many samples a table has along each side.
         fn table_size(self: &Development) -> u32;
-        /// The shaper of the table and then its samples, red changing first and blue last.
-        fn table(self: &Development) -> Texels;
+        /// The table of the photo and then those of its masks that change something: each its shaper and then its
+        /// samples, red changing first and blue last.
+        fn tables(self: &Development) -> Texels;
+        /// What each of these masks adds to texture, clarity, dehazing and exposure.
+        fn mask_amounts(self: &Development) -> Vec<f32>;
+        /// The brightness each of them begins and ends at, 0 to 1.
+        fn mask_ranges(self: &Development) -> Vec<f32>;
+        /// Whether one of them has such ends.
+        fn needs_brightness(self: &Development) -> bool;
+        /// Whether these masks lie where those of another development of the photo do.
+        fn covers_as(self: &Development, other: &Development) -> bool;
+        /// How much of them is where: four in the channels of a picture, and the next four below it.
+        fn coverage(self: &Development) -> Image;
         /// For a picture from elsewhere; a single black pixel when it has not that many `pixels`.
         fn new_darkroom(width: u32, height: u32, pixels: Vec<u8>) -> Box<Darkroom>;
         fn width(self: &Darkroom) -> u32;
@@ -1708,7 +1828,9 @@ mod ffi {
         fn light_map(self: &Darkroom) -> Texels;
         /// The same for its texture, its clarity and its haze.
         fn detail_map(self: &Darkroom) -> DetailMap;
-        /// Finds out what the last one tells, which takes a while, before it is needed.
+        /// The same for how bright it is: that is the root of the light of a pixel times the first number plus the second.
+        fn brightness_map(self: &Darkroom) -> Texels;
+        /// Finds out what the one of its detail tells, which takes a while, before it is needed.
         fn survey_detail(self: &Darkroom);
         /// How much of the photo in light and colour is how bright, from dark to bright in as many parts for red, then for
         /// green and for blue, 0 to 1.
@@ -1935,7 +2057,12 @@ pub struct Library(elea_library::Library);
 
 pub struct Editor(elea_library::Editor);
 
-pub struct Light(elea_library::Adjustments);
+pub struct Light {
+    adjustments: elea_library::Adjustments,
+    /// Those that change something.
+    masks: Vec<Mask>,
+}
+
 pub struct Finish(elea_library::Finish);
 pub struct Grain {
     pattern: Option<elea_library::GrainPattern>,
@@ -2460,8 +2587,8 @@ impl Library {
         self.0.paste_colour(&mut editor.0)
     }
 
-    fn develop(&self, light: &Light, fine: bool) -> Box<Development> {
-        Box::new(Development(self.0.development(&light.0, fine)))
+    fn develop(&self, room: &Darkroom, light: &Light, fine: bool) -> Box<Development> {
+        Box::new(Development(self.0.development(&room.0, &light.adjustments, &light.masks, fine)))
     }
 
     fn style_offers(&self) -> elea_library::Result<Vec<ffi::StyleOffer>> {
@@ -2477,7 +2604,7 @@ impl Library {
     }
 
     fn create_preset(&self, light: &Light, name: &str, group: &str, whole: bool) -> ffi::Outcome {
-        outcome(self.0.create_preset(&light.0, name, named(group), whole))
+        outcome(self.0.create_preset(&light.adjustments, name, named(group), whole))
     }
 
     fn laid_style(&self, editor: &Editor) -> ffi::LaidStyle {
@@ -3182,7 +3309,8 @@ impl Editor {
     }
 
     fn light(&self) -> Box<Light> {
-        Box::new(Light(self.0.adjustments().clone()))
+        let masks = self.0.masks().iter().filter(|mask| !mask.adjustments.is_neutral()).cloned().collect();
+        Box::new(Light { adjustments: self.0.adjustments().clone(), masks })
     }
 
     fn finish(&self) -> Box<Finish> {
@@ -3218,6 +3346,7 @@ fn limits(setting: ffi::LightSetting) -> ffi::Limits {
         ffi::LightSetting::TiltVertical | ffi::LightSetting::TiltHorizontal => {
             return ffi::Limits { least: -MAX_TILT, greatest: MAX_TILT, neutral: 0.0 };
         }
+        ffi::LightSetting::MaskFeather => return ffi::Limits { least: 0.0, greatest: 100.0, neutral: 50.0 },
         _ => {}
     }
     let setting = of_index(setting, 0);
@@ -3331,6 +3460,11 @@ impl Darkroom {
         texels(map.size().0, map.cells().iter().copied().map(opaque))
     }
 
+    fn brightness_map(&self) -> ffi::Texels {
+        let map = self.0.brightness();
+        texels(map.size().0, map.cells().iter().map(|[slope, offset]| [*slope, *offset, 0.0, 1.0]))
+    }
+
     fn survey_detail(&self) {
         let _ = self.0.detail();
     }
@@ -3415,8 +3549,7 @@ impl Stage {
     }
 
     fn is_known(&self) -> bool {
-        // The desktop app does not draw masks.
-        self.0.is_known && self.0.masks().is_empty()
+        self.0.is_known
     }
 }
 
@@ -3450,7 +3583,10 @@ fn phrase(phrase: &elea_library::Phrase) -> ffi::Phrase {
         time: 0,
         is_exact: false,
         is_copied: false,
+        mask: ffi::MaskKind::Brush,
+        number: 0,
     };
+    let of_mask = |kind, name: &MaskName| ffi::Phrase { mask: name.kind.into(), number: number(name), ..plain(kind) };
     match phrase {
         Phrase::Nothing => plain(ffi::PhraseKind::Nothing),
         Phrase::Unknown => plain(ffi::PhraseKind::Unknown),
@@ -3482,10 +3618,14 @@ fn phrase(phrase: &elea_library::Phrase) -> ffi::Phrase {
         Phrase::Curve => plain(ffi::PhraseKind::Curve),
         Phrase::Ranges => plain(ffi::PhraseKind::Ranges),
         Phrase::Grading => plain(ffi::PhraseKind::Grading),
-        // Only of masks, whose edits are of a later version for the app.
-        Phrase::MaskAdded(_) | Phrase::MaskRemoved(_) | Phrase::MaskAmount(..) | Phrase::MaskChanged(_) => {
-            plain(ffi::PhraseKind::Unknown)
-        }
+        Phrase::MaskAdded(name) => of_mask(ffi::PhraseKind::MaskAdded, name),
+        Phrase::MaskRemoved(name) => of_mask(ffi::PhraseKind::MaskRemoved, name),
+        Phrase::MaskAmount(name, setting, value) => ffi::Phrase {
+            setting: light_setting(*setting),
+            value: *value,
+            ..of_mask(ffi::PhraseKind::MaskAmount, name)
+        },
+        Phrase::MaskChanged(name) => of_mask(ffi::PhraseKind::MaskChanged, name),
     }
 }
 
@@ -3590,11 +3730,13 @@ fn preset_note(note: &elea_library::PresetNote) -> ffi::PresetNote {
 
 impl Light {
     fn is_neutral(&self) -> bool {
-        self.0.is_neutral()
+        self.adjustments.is_neutral()
     }
 
     fn develops_as(&self, other: &Self) -> bool {
-        self.0 == elea_library::Adjustments { grain: self.0.grain, ..other.0.clone() }
+        let grain = self.adjustments.grain;
+        self.masks == other.masks
+            && self.adjustments == elea_library::Adjustments { grain, ..other.adjustments.clone() }
     }
 }
 
@@ -3620,9 +3762,21 @@ impl Development {
         self.0.lut().size() as u32
     }
 
-    fn table(&self) -> ffi::Texels {
-        let shaper = self.0.lut().shaper().iter().map(|place| [*place as f32; 3]);
-        texels(TABLE_ROW, shaper.chain(self.0.lut().values().iter().copied()).map(opaque))
+    fn tables(&self) -> ffi::Texels {
+        let table = |lut: &Lut| {
+            let shaper = lut.shaper().iter().map(|place| [*place as f32; 3]);
+            shaper.chain(lut.values().iter().copied()).map(opaque).collect::<Vec<_>>()
+        };
+        let masks = self.0.masks().iter().map(MaskLayer::lut);
+        texels(TABLE_ROW, iter::once(self.0.lut()).chain(masks).flat_map(table))
+    }
+
+    fn needs_detail(&self) -> bool {
+        self.0.needs().detail
+    }
+
+    fn needs_brightness(&self) -> bool {
+        self.0.needs().brightness
     }
 }
 

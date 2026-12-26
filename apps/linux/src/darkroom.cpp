@@ -153,15 +153,17 @@ void Darkroom::develop(bool fine)
     QPointer<Darkroom> self(this);
     library->workers().start([bridge, library, self, room = m_room, light = m_light, fine, drawing = m_drawing,
                               known = m_photo, generation = m_generation] {
-        const auto development = bridge->develop(**light, fine);
         auto photo = std::make_shared<DevelopedPhoto>();
+        photo->development =
+            std::make_shared<const rust::Box<elea::bridge::Development>>(bridge->develop(**room, **light, fine));
+        const auto &development = *photo->development;
         photo->complete = development->is_complete();
         photo->histogram = areas((*room)->histogram(*development));
         if (drawing) {
             photo->drawn = toQImage((*room)->drawn(*development));
         } else {
             photo->photo = picture(room);
-            photo->table = toImage(development->table());
+            photo->tables = toImage(development->tables());
             photo->tableSize = int(development->table_size());
             photo->evenLight = development->even_light();
             photo->exposure = development->exposure();
@@ -171,16 +173,31 @@ void Darkroom::develop(bool fine)
                 photo->areas = known->areas;
                 photo->fine = known->fine;
                 photo->haze = known->haze;
+                photo->brightness = known->brightness;
             }
             if (photo->evenLight > 0 && photo->lightMap.isNull())
                 photo->lightMap = toImage((*room)->light_map());
             photo->detail = development->detail();
-            if (photo->detail != std::array<float, 3>{} && photo->areas.isNull()) {
+            if (development->needs_detail() && photo->areas.isNull()) {
                 elea::bridge::DetailMap map = (*room)->detail_map();
                 photo->areas = toImage(std::move(map.areas));
                 photo->fine = toQImage(map.fine);
                 photo->haze = map.haze;
             }
+            if (development->needs_brightness() && photo->brightness.isNull())
+                photo->brightness = toImage((*room)->brightness_map());
+            // Of a slider only the numbers change.
+            if (known && !known->coverage.isNull() && development->covers_as(**known->development)) {
+                photo->coverage = known->coverage;
+            } else {
+                photo->coverage = toQImage(development->coverage());
+                // The alpha is a mask like the other channels, by which none of them may be multiplied.
+                photo->coverage.reinterpretAsFormat(QImage::Format_RGBA8888_Premultiplied);
+            }
+            const rust::Vec<float> ranges = development->mask_ranges();
+            photo->maskRanges.assign(ranges.begin(), ranges.end());
+            const rust::Vec<float> amounts = development->mask_amounts();
+            photo->maskAmounts.assign(amounts.begin(), amounts.end());
         }
         // The library outlives its workers; this object may not.
         QMetaObject::invokeMethod(

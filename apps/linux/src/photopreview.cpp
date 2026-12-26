@@ -10,6 +10,7 @@
 #include <QSGRendererInterface>
 #include <QSGTexture>
 
+#include <algorithm>
 #include <array>
 #include <cstring>
 
@@ -18,11 +19,14 @@ using namespace Qt::StringLiterals;
 namespace {
 
 // In the order of their bindings in develop.frag, which begin with 1.
-enum Picture { Photo, Table, LightMap, Areas, Fine, PictureCount };
+enum Picture { Photo, Tables, LightMap, Areas, Fine, Brightness, Coverage, PictureCount };
 
 // Ends of the uniform buffer in the shaders.
 constexpr int kMatrixSize = 64;
-constexpr int kUniformSize = 112;
+constexpr int kUniformSize = 304;
+// As many masks as the shader has room for: a channel of a texel for each.
+constexpr size_t kChannels = 4;
+constexpr size_t kMostMasks = 8;
 
 const QImage &nothing()
 {
@@ -55,6 +59,11 @@ public:
     float exposure = 0;
     std::array<float, 3> detail{};
     std::array<float, 4> haze{};
+    float planes = 0;
+    std::array<float, kMostMasks> low{};
+    std::array<float, kMostMasks> high{};
+    // Four for each.
+    std::array<float, kMostMasks * 4> more{};
 };
 
 class DevelopShader final : public QSGMaterialShader
@@ -74,11 +83,20 @@ public:
         std::memcpy(buffer, matrix.constData(), kMatrixSize);
         const auto &[texture, clarity, dehaze] = material->detail;
         const auto &[red, green, blue, lost] = material->haze;
-        // Three numbers take the place of four.
         const std::array numbers{state.opacity(), material->tableSize, material->evenLight, material->exposure,
-                                 texture, clarity, dehaze, 0.0f, red, green, blue, lost};
-        static_assert(kMatrixSize + sizeof(numbers) == kUniformSize);
-        std::memcpy(buffer + kMatrixSize, numbers.data(), sizeof(numbers));
+                                 texture, clarity, dehaze, material->planes, red, green, blue, lost};
+        static_assert(kMatrixSize + sizeof(numbers) + sizeof(material->low) + sizeof(material->high)
+                          + sizeof(material->more)
+                      == kUniformSize);
+        buffer += kMatrixSize;
+        const auto write = [&buffer](const auto &values) {
+            std::memcpy(buffer, values.data(), sizeof(values));
+            buffer += sizeof(values);
+        };
+        write(numbers);
+        write(material->low);
+        write(material->high);
+        write(material->more);
         return true;
     }
 
@@ -164,16 +182,26 @@ private:
             // The photo is the same until another one is opened, whatever wraps it.
             if (!m_shown || !material->textures[Photo] || m_shown->photo.constBits() != photo.photo.constBits())
                 bring(Photo, photo.photo);
-            bring(Table, photo.table);
+            bring(Tables, photo.tables);
             // Every binding needs a texture, also one that is not looked at: always the same, which is brought once.
             bring(LightMap, photo.lightMap.isNull() ? nothing() : photo.lightMap);
             bring(Areas, photo.areas.isNull() ? nothing() : photo.areas);
             bring(Fine, photo.fine.isNull() ? nothing() : photo.fine);
+            bring(Brightness, photo.brightness.isNull() ? nothing() : photo.brightness);
+            bring(Coverage, photo.coverage.isNull() ? nothing() : photo.coverage);
             material->tableSize = float(photo.tableSize);
             material->evenLight = photo.evenLight;
             material->detail = photo.detail;
             material->haze = photo.haze;
             material->exposure = photo.exposure;
+            const size_t masks = std::min(photo.maskRanges.size() / 2, kMostMasks);
+            material->planes = float((masks + kChannels - 1) / kChannels);
+            for (size_t mask = 0; mask < masks; ++mask) {
+                material->low[mask] = photo.maskRanges[2 * mask];
+                material->high[mask] = photo.maskRanges[2 * mask + 1];
+            }
+            std::copy_n(photo.maskAmounts.begin(), std::min(photo.maskAmounts.size(), material->more.size()),
+                        material->more.begin());
             m_developed->markDirty(QSGNode::DirtyMaterial);
         }
         QSGGeometry::updateTexturedRectGeometry(m_developed->geometry(), rect, QRectF(0, 0, 1, 1));

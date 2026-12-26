@@ -16,6 +16,7 @@ using namespace Qt::StringLiterals;
 namespace {
 
 using elea::bridge::LightSetting;
+using elea::bridge::MaskKind;
 using elea::bridge::Phrase;
 using elea::bridge::PhraseKind;
 using elea::bridge::Words;
@@ -120,6 +121,16 @@ QString perspectiveOf(const Phrase &phrase)
     return EditHistory::tr("Perspective: %1").arg(ways.join(u" / "_s));
 }
 
+QString maskOf(const Phrase &phrase)
+{
+    QString kind = EditHistory::tr("Brush");
+    if (phrase.mask == MaskKind::Gradient)
+        kind = EditHistory::tr("Gradient");
+    else if (phrase.mask == MaskKind::Circle)
+        kind = EditHistory::tr("Circle");
+    return kind + u' ' + QLocale().toString(phrase.number);
+}
+
 QString toText(const Phrase &phrase)
 {
     switch (phrase.kind) {
@@ -171,6 +182,14 @@ QString toText(const Phrase &phrase)
         return EditHistory::tr("Colour ranges");
     case PhraseKind::Grading:
         return EditHistory::tr("Colour grading");
+    case PhraseKind::MaskAdded:
+        return EditHistory::tr("%1 added").arg(maskOf(phrase));
+    case PhraseKind::MaskRemoved:
+        return EditHistory::tr("%1 removed").arg(maskOf(phrase));
+    case PhraseKind::MaskAmount:
+        return maskOf(phrase) + u": "_s + nameOf(phrase.setting) + u' ' + withSign(phrase.value, 2);
+    case PhraseKind::MaskChanged:
+        return EditHistory::tr("%1 changed").arg(maskOf(phrase));
     }
     return {};
 }

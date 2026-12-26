@@ -54,6 +54,24 @@ impl MaskLayer {
         &self.lut
     }
 
+    /// The light and colour of the photo there.
+    #[must_use]
+    pub fn adjustments(&self) -> &Adjustments {
+        &self.adjustments
+    }
+
+    /// Without what the range leaves of it.
+    #[must_use]
+    pub fn coverage(&self) -> &Arc<Coverage> {
+        &self.coverage
+    }
+
+    /// The ends of the range of brightness it is left in, 0 to 1; both ends of all for one without a range.
+    #[must_use]
+    pub fn range(&self) -> [f32; 2] {
+        self.range.map_or([0.0, 1.0], |Range { low, high }| [low, high])
+    }
+
     /// Those of `masks` that change something, on a photo of `full` pixels with the light and colour `photo`, their tables
     /// with `steps` samples along each side. `imported` is the table of the look of `photo`.
     pub fn all(

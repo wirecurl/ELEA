@@ -21,6 +21,10 @@ const COUNTED: u32 = 20_000;
 const BINS: usize = 64;
 /// How many masks it is kept of where they are: those of the photo and as many from before the last changes.
 const COVERAGES: usize = 2 * MAX_MASKS;
+/// How many samples along each side the tables of a photo with masks have while something moves.
+const QUICK: usize = 17;
+/// The table of a photo and those of its masks.
+const TABLES: usize = MAX_MASKS + 1;
 
 /// Where the masks of a photo are.
 #[derive(Debug)]
@@ -61,6 +65,8 @@ pub struct Darkroom {
     detail: OnceLock<DetailMap>,
     brightness: OnceLock<BrightnessMap>,
     coverages: Coverages,
+    /// Quick ones and fine ones, which a slider leaves alone.
+    tables: [Recent<Adjustments, Lut>; 2],
 }
 
 /// Light and colour, ready to be drawn with: without masks on any photo, else on the one these are of.
@@ -85,6 +91,7 @@ impl Darkroom {
             map: OnceLock::new(),
             detail: OnceLock::new(),
             brightness: OnceLock::new(),
+            tables: [Recent::new(TABLES), Recent::new(TABLES)],
         }
     }
 
@@ -114,6 +121,36 @@ impl Darkroom {
     #[must_use]
     pub fn coverages(&self) -> &Coverages {
         &self.coverages
+    }
+
+    /// Light and colour with masks, coarsely unless `fine`. `make` makes a table of so many samples along each side, or
+    /// none when its look is not to be had. Only the tables of what changed are made.
+    #[must_use]
+    pub fn development(
+        &self,
+        adjustments: &Adjustments,
+        masks: &[Mask],
+        fine: bool,
+        make: impl Fn(&Adjustments, usize) -> Option<Lut>,
+    ) -> Development {
+        let (tables, steps) = (&self.tables[usize::from(fine)], if fine { Lut::SIZE } else { QUICK });
+        let lut = |adjustments: &Adjustments| {
+            tables.get(adjustments.clone(), |adjustments| make(adjustments, steps).ok_or(())).ok()
+        };
+        Development::new(adjustments, lut).masked(masks, self, lut)
+    }
+
+    /// Where a mask is, as far as its brightness range leaves it, with a stroke that is still being drawn.
+    #[must_use]
+    pub fn area(&self, mask: &Mask, stroke: Option<&BrushStroke>) -> Arc<Coverage> {
+        let coverage = match stroke {
+            Some(stroke) => Arc::new(self.coverages.with_stroke(mask, stroke)),
+            None => self.coverages.of(mask),
+        };
+        match mask.brightness {
+            Some(range) => Arc::new(coverage.within(range, self.brightness())),
+            None => coverage,
+        }
     }
 
     fn maps(&self, needs: Needs) -> Maps<'_> {
@@ -241,8 +278,7 @@ impl Development {
     /// Texture, clarity and dehazing, -1 to 1.
     #[must_use]
     pub fn detail(&self) -> [f64; 3] {
-        let Adjustments { texture, clarity, dehaze, .. } = self.adjustments;
-        [texture, clarity, dehaze].map(|amount| amount / MAX_AMOUNT)
+        detail_of(&self.adjustments)
     }
 
     /// In stops.
@@ -250,10 +286,44 @@ impl Development {
     pub fn exposure(&self) -> f64 {
         self.adjustments.exposure
     }
+
+    /// The masks that change something.
+    #[must_use]
+    pub fn masks(&self) -> &[MaskLayer] {
+        &self.masks
+    }
+
+    /// What each of them adds to texture, clarity, dehazing and exposure, as [`Self::detail`] and [`Self::exposure`]
+    /// have them.
+    #[must_use]
+    pub fn mask_amounts(&self) -> Vec<[f64; 4]> {
+        let of = |adjustments: &Adjustments| {
+            let [texture, clarity, dehaze] = detail_of(adjustments);
+            [texture, clarity, dehaze, adjustments.exposure]
+        };
+        let own = of(&self.adjustments);
+        let more = |mask: &MaskLayer| {
+            let there = of(mask.adjustments());
+            [0, 1, 2, 3].map(|index| there[index] - own[index])
+        };
+        self.masks.iter().map(more).collect()
+    }
+
+    /// What it takes beside the tables.
+    #[must_use]
+    pub fn needs(&self) -> Needs {
+        self.needs
+    }
+}
+
+fn detail_of(&Adjustments { texture, clarity, dehaze, .. }: &Adjustments) -> [f64; 3] {
+    [texture, clarity, dehaze].map(|amount| amount / MAX_AMOUNT)
 }
 
 #[cfg(test)]
 mod tests {
+    use std::cell::RefCell;
+
     use elea_protocol::{BrightnessRange, CropArea, Look, MaskGradient, Vignette};
 
     use super::*;
@@ -270,6 +340,15 @@ mod tests {
 
     fn developed(adjustments: &Adjustments) -> Development {
         Development::new(adjustments, table)
+    }
+
+    fn developed_with(adjustments: &Adjustments, masks: &[Mask], room: &Darkroom) -> Development {
+        let table = |adjustments: &Adjustments| draw::lut(adjustments, None, SPACE, Lut::SIZE).map(Arc::new);
+        Development::new(adjustments, table).masked(masks, room, table)
+    }
+
+    fn exposed(mask: Mask, exposure: f64) -> Mask {
+        Mask { adjustments: MaskAdjustments { exposure, ..mask.adjustments }, ..mask }
     }
 
     /// The left of a photo, which it makes darker.
@@ -377,6 +456,43 @@ mod tests {
             assert!(Arc::ptr_eq(&first, &coverages.of(&left(0.5))));
         }
         assert!(!Arc::ptr_eq(&inverted, &coverages.of(&Mask { inverted: true, ..left(0.5) })));
+    }
+
+    #[test]
+    fn only_the_tables_of_what_changed_are_made() {
+        let room = room(120, 80);
+        let made = RefCell::new(Vec::new());
+        let develop = |adjustments: &Adjustments, masks: &[Mask], fine: bool| {
+            let development = room.development(adjustments, masks, fine, |adjustments, steps| {
+                made.borrow_mut().push(steps);
+                draw::lut(adjustments, None, SPACE, steps)
+            });
+            (development, made.take())
+        };
+        let masks = [left(0.5), exposed(left(0.8), 1.0)];
+        let plain = Adjustments::default();
+        assert_eq!(develop(&plain, &masks, false).1, [QUICK; 3]);
+        assert_eq!(develop(&plain, &[masks[0].clone(), exposed(masks[1].clone(), 2.0)], false).1, [QUICK]);
+        assert_eq!(develop(&plain, &masks, false).1, [0; 0]);
+        let (fine, tables) = develop(&plain, &masks, true);
+        assert_eq!((tables, fine.masks().len()), (vec![Lut::SIZE; 3], 2));
+        assert_eq!(develop(&plain, &masks, true).1, [0; 0]);
+        assert_eq!(room.drawn(&fine), room.drawn(&developed_with(&plain, &masks, &room)));
+        assert_eq!(develop(&Adjustments { contrast: 5.0, ..plain }, &masks, false).1, [QUICK; 3], "all start from it");
+    }
+
+    #[test]
+    fn an_area_ends_where_the_range_does_and_has_the_stroke_being_drawn() {
+        let room = room(1024, 512);
+        let at = |area: &Coverage, x: usize| area.cells()[area.size().0 * 100 + x];
+        let all = room.area(&left(0.9), None);
+        assert_eq!((at(&all, 100), at(&all, 700), at(&all, 1000)), (255, 255, 0));
+        let bright = Mask { brightness: Some(BrightnessRange { low: 60.0, high: 100.0 }), ..left(0.9) };
+        let area = room.area(&bright, None);
+        assert_eq!((at(&area, 100), at(&area, 700), at(&area, 1000)), (0, 255, 0));
+        let stroke = BrushStroke { radius: 0.05, softness: 0.0, erases: false, points: vec![[0.976, 0.098]] };
+        let area = room.area(&bright, Some(&stroke));
+        assert_eq!((at(&area, 100), at(&area, 1000)), (0, 255));
     }
 
     #[test]

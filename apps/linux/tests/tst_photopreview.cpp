@@ -22,6 +22,7 @@ Q_IMPORT_QML_PLUGIN(EleaPlugin)
 
 using namespace Qt::StringLiterals;
 using elea::bridge::LightSetting;
+using elea::bridge::MaskKind;
 
 namespace {
 
@@ -34,6 +35,37 @@ struct Amount
     quint8 index;
     qreal value;
 };
+
+// One that is where it is put, or stroked across the photo.
+struct Masked
+{
+    MaskKind kind;
+    QList<Amount> amounts;
+    bool inverted = false;
+    qreal low = 0;
+    qreal high = 100;
+};
+
+void add(elea::bridge::Editor &settings, const Masked &masked)
+{
+    std::int32_t place = -1;
+    if (masked.kind == MaskKind::Brush) {
+        const std::uint32_t next = std::uint32_t(settings.masks().size());
+        auto stroke = settings.begin_stroke(next, {30, 60, false}, 20, 150, 1);
+        stroke->go_to(kWidth / 2.0, 40);
+        stroke->go_to(kWidth - 20, 160);
+        place = settings.add_stroke(*stroke);
+    } else {
+        place = settings.add_mask(masked.kind);
+    }
+    QVERIFY(place >= 0);
+    const std::uint32_t index = std::uint32_t(place);
+    for (const auto &[setting, part, value] : masked.amounts)
+        settings.set_mask_amount(index, setting, value);
+    if (masked.inverted)
+        settings.invert_mask(index);
+    settings.set_mask_range(index, masked.low, masked.high);
+}
 
 // Every hue from dark to bright, beside a dark area with something in it and one without.
 rust::Box<elea::bridge::Darkroom> room()
@@ -57,6 +89,7 @@ rust::Box<elea::bridge::Darkroom> room()
 } // namespace
 
 Q_DECLARE_METATYPE(QList<Amount>)
+Q_DECLARE_METATYPE(QList<Masked>)
 
 class TestPhotoPreview : public QObject
 {
@@ -120,24 +153,50 @@ private slots:
         rust::Box<elea::bridge::Editor> settings = elea::bridge::new_editor(kWidth, kHeight);
         for (const auto &[setting, index, value] : amounts)
             settings->set_amount(setting, index, value);
+        compareWithTheEngine(*settings);
+    }
 
-        // The engine alone.
-        Darkroom engine;
-        engine.setDrawing(true);
-        engine.open(m_library.get(), room(), settings->light());
-        QTRY_VERIFY(engine.photo());
+    void theGraphicsCardDrawsMasksAsTheEngineDoes_data()
+    {
+        QTest::addColumn<QList<Amount>>("amounts");
+        QTest::addColumn<QList<Masked>>("masks");
+        QTest::newRow("a gradient") << QList<Amount>{}
+                                    << QList<Masked>{{MaskKind::Gradient, {{LightSetting::Exposure, 0, -1.5}}}};
+        QTest::newRow("a circle over light")
+            << QList<Amount>{{LightSetting::Exposure, 0, 0.8}, {LightSetting::Contrast, 0, 30}}
+            << QList<Masked>{{MaskKind::Circle, {{LightSetting::Temperature, 0, 60}, {LightSetting::Shadows, 0, 40}}, true}};
+        QTest::newRow("a brush of detail")
+            << QList<Amount>{}
+            << QList<Masked>{{MaskKind::Brush, {{LightSetting::Clarity, 0, 80}, {LightSetting::Dehaze, 0, 40}}}};
+        QTest::newRow("ranges, detail and even light")
+            << QList<Amount>{{LightSetting::EvenLight, 0, 60}, {LightSetting::Texture, 0, -50}}
+            << QList<Masked>{{MaskKind::Circle, {{LightSetting::Exposure, 0, 1.5}}, false, 0, 40},
+                             {MaskKind::Gradient, {{LightSetting::Texture, 0, 90}, {LightSetting::Saturation, 0, -60}},
+                              true, 60, 100}};
+        QTest::newRow("as many as there may be")
+            << QList<Amount>{{LightSetting::Exposure, 0, 0.4}}
+            << QList<Masked>{{MaskKind::Gradient, {{LightSetting::Exposure, 0, -2}}},
+                             {MaskKind::Circle, {{LightSetting::Tint, 0, 50}}},
+                             {MaskKind::Brush, {{LightSetting::Blacks, 0, 40}}},
+                             {MaskKind::Circle, {{LightSetting::Vibrance, 0, 70}}, true},
+                             {MaskKind::Gradient, {{LightSetting::Clarity, 0, 70}}, true},
+                             {MaskKind::Circle, {{LightSetting::Contrast, 0, 60}}, false, 30, 60},
+                             {MaskKind::Brush, {{LightSetting::Dehaze, 0, -40}}, true},
+                             {MaskKind::Circle, {{LightSetting::Whites, 0, -50}}}};
+    }
 
-        PhotoEditor editor;
-        PhotoPreview preview;
-        preview.setSize(QSizeF(kWidth, kHeight));
-        preview.setEditor(&editor);
-        preview.setParentItem(m_window->contentItem());
-        QVERIFY(!preview.isReady());
-        editor.darkroom()->open(m_library.get(), room(), settings->light());
-        QTRY_VERIFY(preview.isReady());
-        QVERIFY(editor.darkroom()->photo()->drawn.isNull());
-        QCOMPARE(preview.pixels(), QSize(kWidth, kHeight));
-        compare(rendered(), engine.photo()->drawn);
+    void theGraphicsCardDrawsMasksAsTheEngineDoes()
+    {
+        QFETCH(const QList<Amount>, amounts);
+        QFETCH(const QList<Masked>, masks);
+        rust::Box<elea::bridge::Editor> settings = elea::bridge::new_editor(kWidth, kHeight);
+        for (const auto &[setting, index, value] : amounts)
+            settings->set_amount(setting, index, value);
+        for (const Masked &masked : masks) {
+            add(*settings, masked);
+            QVERIFY(!QTest::currentTestFailed());
+        }
+        compareWithTheEngine(*settings);
     }
 
     void aPhotoLiesAsTheEngineLaysIt_data()
@@ -316,6 +375,41 @@ private slots:
         QCOMPARE(developed.size(), before);
     }
 
+    void theAreasOfMasksStayWhileTheirSlidersMove()
+    {
+        rust::Box<elea::bridge::Editor> settings = elea::bridge::new_editor(kWidth, kHeight);
+        Darkroom darkroom;
+        darkroom.open(m_library.get(), room(), settings->light());
+        QTRY_VERIFY(darkroom.photo());
+        QVERIFY(darkroom.photo()->coverage.isNull() && darkroom.photo()->maskRanges.empty());
+        const auto shows = [&darkroom](size_t masks, float exposure) {
+            const auto photo = darkroom.photo();
+            return photo->maskRanges.size() == 2 * masks && (masks == 0 || photo->maskAmounts[3] == exposure);
+        };
+
+        QCOMPARE(settings->add_mask(MaskKind::Circle), 0);
+        settings->set_mask_amount(0, LightSetting::Exposure, 1);
+        darkroom.setLight(settings->light());
+        QTRY_VERIFY(shows(1, 1));
+        const qint64 known = darkroom.photo()->coverage.cacheKey();
+        QVERIFY(darkroom.photo()->brightness.isNull());
+        settings->set_mask_amount(0, LightSetting::Exposure, 2);
+        settings->set_mask_range(0, 20, 100);
+        darkroom.setLight(settings->light());
+        QTRY_VERIFY(shows(1, 2));
+        QCOMPARE(darkroom.photo()->coverage.cacheKey(), known);
+        QCOMPARE(darkroom.photo()->maskRanges.front(), 0.2f);
+        QVERIFY(!darkroom.photo()->brightness.isNull());
+
+        settings->drag_mask(0, elea::bridge::MaskGrip::Whole, 40, 40);
+        darkroom.setLight(settings->light());
+        QTRY_VERIFY(darkroom.photo()->coverage.cacheKey() != known);
+        settings->remove_mask(0);
+        darkroom.setLight(settings->light());
+        QTRY_VERIFY(shows(0, 0));
+        QVERIFY(darkroom.photo()->coverage.isNull());
+    }
+
     void detailIsExpectedWithAndWithoutAPhoto()
     {
         rust::Box<elea::bridge::Editor> settings = elea::bridge::new_editor(kWidth, kHeight);
@@ -334,6 +428,27 @@ private slots:
     }
 
 private:
+    void compareWithTheEngine(const elea::bridge::Editor &settings)
+    {
+        // The engine alone.
+        Darkroom engine;
+        engine.setDrawing(true);
+        engine.open(m_library.get(), room(), settings.light());
+        QTRY_VERIFY(engine.photo());
+
+        PhotoEditor editor;
+        PhotoPreview preview;
+        preview.setSize(QSizeF(kWidth, kHeight));
+        preview.setEditor(&editor);
+        preview.setParentItem(m_window->contentItem());
+        QVERIFY(!preview.isReady());
+        editor.darkroom()->open(m_library.get(), room(), settings.light());
+        QTRY_VERIFY(preview.isReady());
+        QVERIFY(editor.darkroom()->photo()->drawn.isNull());
+        QCOMPARE(preview.pixels(), QSize(kWidth, kHeight));
+        compare(rendered(), engine.photo()->drawn);
+    }
+
     QImage rendered()
     {
         m_control.polishItems();

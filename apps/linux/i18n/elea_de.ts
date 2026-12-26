@@ -1790,6 +1790,18 @@
         <translation>%1, von einem anderen Foto</translation>
     </message>
     <message>
+        <source>Brush</source>
+        <translation>Pinsel</translation>
+    </message>
+    <message>
+        <source>Gradient</source>
+        <translation>Linearer Verlauf</translation>
+    </message>
+    <message>
+        <source>Circle</source>
+        <translation>Kreis</translation>
+    </message>
+    <message>
         <source>No change</source>
         <translation>Keine Änderung</translation>
     </message>
@@ -1876,6 +1888,18 @@
     <message>
         <source>Colour grading</source>
         <translation>Color Grading</translation>
+    </message>
+    <message>
+        <source>%1 added</source>
+        <translation>%1 hinzugefügt</translation>
+    </message>
+    <message>
+        <source>%1 removed</source>
+        <translation>%1 entfernt</translation>
+    </message>
+    <message>
+        <source>%1 changed</source>
+        <translation>%1 geändert</translation>
     </message>
     <message numerus="yes">
         <source>%1 and %n more</source>

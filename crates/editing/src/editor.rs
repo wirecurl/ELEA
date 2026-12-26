@@ -3,7 +3,9 @@
 use std::time::{Duration, Instant};
 
 use elea_color::GrainPattern;
-use elea_protocol::{Adjustments, CurvePoint, EditStyle, MAX_AMOUNT, Mask, Perspective, PhotoEdit, Projection};
+use elea_protocol::{
+    Adjustments, BrushStroke, CurvePoint, EditStyle, MAX_AMOUNT, Mask, Perspective, PhotoEdit, Projection,
+};
 use serde::{Deserialize, Serialize};
 
 use crate::Settings;
@@ -12,6 +14,7 @@ use crate::draft::{Draft, Grip, Ratio, Rect, Size, Tilt};
 use crate::draw;
 use crate::history::{Stage, Words, words_of};
 use crate::looks::Ground;
+use crate::masks::MaskMap;
 use crate::raster::{Image, SizeMismatch};
 use crate::settings::is_same;
 
@@ -418,6 +421,34 @@ impl Editor {
         }
     }
 
+    /// Adds a stroke to the mask at `index`, or as a new mask where there is none yet; whether it fits.
+    pub fn add_stroke(&mut self, index: usize, stroke: BrushStroke) -> bool {
+        let mut masks = self.masks().to_vec();
+        match masks.get_mut(index) {
+            Some(mask) => mask.strokes.push(stroke),
+            None => masks.push(Mask { strokes: vec![stroke], ..Mask::default() }),
+        }
+        self.change_masks(masks, None)
+    }
+
+    /// How large the photo is as its file is displayed.
+    #[must_use]
+    pub fn size(&self) -> (u32, u32) {
+        (whole(self.size.width), whole(self.size.height))
+    }
+
+    /// How the photo lies now, for making a mask.
+    #[must_use]
+    pub fn geometry(&self) -> PhotoEdit {
+        self.draft().edit(self.size)
+    }
+
+    /// Where its masks are in the frame.
+    #[must_use]
+    pub fn mask_map(&self) -> MaskMap {
+        MaskMap::of(&self.geometry(), self.size.width, self.size.height)
+    }
+
     /// Whether these are the masks now.
     fn change_masks(&mut self, masks: Vec<Mask>, subject: Option<Subject>) -> bool {
         let is_valid = Mask::are_valid(&masks);
@@ -453,7 +484,7 @@ impl Editor {
         let stage =
             |step: &Step| Stage::new(step.draft.edit(self.size), step.colour.clone()).with_masks(step.masks.clone());
         let stages: Vec<Stage> = self.steps.iter().map(stage).collect();
-        words_of(&stages, (whole(self.size.width), whole(self.size.height))).into_iter().zip(stages).collect()
+        words_of(&stages, self.size()).into_iter().zip(stages).collect()
     }
 
     /// Which of the [stages](Self::stages) is shown.
@@ -884,6 +915,23 @@ mod tests {
         assert_eq!(editor.masks().len(), 1);
         let words: Vec<_> = editor.stages().pop().expect("a stage").0.phrases;
         assert_eq!(words, [Phrase::MaskRemoved(MaskName { kind: MaskKind::Circle, number: 1 })]);
+    }
+
+    #[test]
+    fn a_stroke_is_a_step_and_the_first_one_begins_a_mask() {
+        let (mut editor, circle) = masked();
+        let stroke = |x: f64| BrushStroke { radius: 0.05, softness: 20.0, erases: false, points: vec![[x, 0.3]] };
+        assert!(editor.add_stroke(0, stroke(0.1)) && editor.add_stroke(0, stroke(0.2)));
+        assert!(editor.add_stroke(1, stroke(0.3)));
+        let strokes = |editor: &Editor| editor.masks().iter().map(|mask| mask.strokes.len()).collect::<Vec<_>>();
+        assert_eq!((strokes(&editor), editor.masks()[0].circle), (vec![2, 1], circle.circle));
+        editor.undo();
+        editor.undo();
+        assert_eq!(strokes(&editor), [1]);
+        assert!(!editor.add_stroke(0, BrushStroke { points: vec![], ..stroke(0.1) }));
+        assert_eq!(strokes(&editor), [1]);
+        editor.turn(1);
+        assert_eq!(editor.mask_map().to_frame([0.0, 0.0]), [3000.0, 0.0]);
     }
 
     #[test]

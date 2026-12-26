@@ -109,8 +109,8 @@ impl BrightnessMap {
 /// The ends of a range, 0 to 1.
 #[derive(Debug, Clone, Copy)]
 pub struct Range {
-    low: f32,
-    high: f32,
+    pub(crate) low: f32,
+    pub(crate) high: f32,
 }
 
 impl From<BrightnessRange> for Range {

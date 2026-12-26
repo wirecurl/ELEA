@@ -120,7 +120,7 @@ impl Store {
                     (Some(_), _) => EditStatus::Pending,
                 };
                 let shown = status == EditStatus::Ready || edits.picture() != Picture::Drawn;
-                let later = edits.shown.is_some_and(|shown| shown.is_beyond_the_desktop());
+                let later = edits.shown.is_some_and(|shown| shown.is_of_a_later_version());
                 Ok(EditSummary { status, later, shown })
             })
             .optional()?)
@@ -204,7 +204,7 @@ impl Store {
         for &key in keys {
             match editable(&connection, key)? {
                 Some((true, _)) => found.videos += 1,
-                Some((_, photo)) if photo.edit.as_ref().is_some_and(Settings::is_beyond_the_desktop) => {
+                Some((_, photo)) if photo.edit.as_ref().is_some_and(Settings::is_of_a_later_version) => {
                     found.later += 1;
                 }
                 Some(_) => found.photos.push(key),
@@ -397,7 +397,11 @@ mod tests {
                 let edit = Settings::with_geometry(edit, &cropped());
                 (
                     edit.clone(),
-                    EditRequest::Edit { steps: vec![EditorStep { edit, preset: None }], knows_perspective: true },
+                    EditRequest::Edit {
+                        steps: vec![EditorStep { edit, preset: None }],
+                        knows_perspective: true,
+                        knows_masks: true,
+                    },
                 )
             };
             self.home.store.enqueue_edits(&[self.key], 1000, next).expect("crop")

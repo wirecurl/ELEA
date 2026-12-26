@@ -162,12 +162,6 @@ impl Settings {
         !has_crop_only || !self.others().iter().all(is_known)
     }
 
-    /// Whether the desktop app cannot draw it, which knows no masks.
-    #[must_use]
-    pub fn is_beyond_the_desktop(&self) -> bool {
-        self.is_of_a_later_version() || !self.masks().is_empty()
-    }
-
     /// By how many quarters the result of `from` is to be turned for that of `to`; `None` when the two differ in more.
     pub fn quarters_between(from: Option<&Self>, to: Option<&Self>) -> Option<u8> {
         if from.map(Self::others).unwrap_or_default() != to.map(Self::others).unwrap_or_default() {
@@ -370,8 +364,7 @@ pub(crate) mod tests {
 
         let round = json!({ "circle": { "centre": [0.5, 0.5], "radii": [0.1, 0.1], "feather": 20 } });
         let masked = settings(&json!({ "masks": [round] }));
-        assert!(!masked.is_of_a_later_version() && masked.is_beyond_the_desktop());
-        assert!(!settings(&json!({})).is_beyond_the_desktop());
+        assert!(!masked.is_of_a_later_version());
         let mut glowing = round.clone();
         glowing["circle"]["glow"] = json!(3);
         let mut flat = round;

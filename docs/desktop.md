@@ -376,6 +376,10 @@ colour, `H` shows the history. The file never changes.
   card puts the photo in place with the matrix of `crates/protocol`, the one it is turned and mirrored with too; a test
   compares that with the picture the crate draws. Zoomed in, the original shows the same spot as large as the edit does
   there.
+- **Masks** (see [Concept](concept.md#masks)) are drawn and kept. Their tables lie one after another in the texture of
+  that of the photo, and where they are is in the channels of another: of a slider only one table is new. With masks the
+  tables have 17 steps a side while something moves and 65 at rest. The test that compares the shader with the crate has
+  eight masks at once as well.
 - **An older server** does not draw texture, clarity, dehazing, vignettes, grain or a perspective and refuses them. The
   app keeps what the server last said of that, so offline too it hides them in the editor. A photo that has them already
   is drawn with them and keeps them.

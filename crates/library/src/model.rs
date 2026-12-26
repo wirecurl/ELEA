@@ -2,8 +2,8 @@ use std::fmt;
 
 use elea_editing::Image;
 use elea_protocol::{
-    Collection as PhotoCollection, FacePlace, FoundRow, LinkAccess, PERSPECTIVE_SINCE, PictureSearch, PlaceNames,
-    TimelineScope,
+    Collection as PhotoCollection, FacePlace, FoundRow, LinkAccess, MASKS_SINCE, PERSPECTIVE_SINCE, PictureSearch,
+    PlaceNames, TimelineScope,
 };
 use serde::Deserialize;
 use serde::de::value::StrDeserializer;
@@ -870,5 +870,11 @@ impl Account {
     #[must_use]
     pub fn draws_perspective(&self) -> bool {
         self.editing >= PERSPECTIVE_SINCE
+    }
+
+    /// The same for masks.
+    #[must_use]
+    pub fn draws_masks(&self) -> bool {
+        self.editing >= MASKS_SINCE
     }
 }

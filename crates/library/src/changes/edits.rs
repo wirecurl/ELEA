@@ -3,8 +3,8 @@
 
 use elea_editing::{EditorStep, Settings};
 use elea_protocol::{
-    AdjustmentMode, Adjustments, AssetSelection, Command, CommandRequest, MAX_AMOUNT, PERSPECTIVE_SINCE, PhotoEdit,
-    PhotoEditUndo, PhotoTurn, PhotosAdjustment,
+    AdjustmentMode, Adjustments, AssetSelection, Command, CommandRequest, MASKS_SINCE, MAX_AMOUNT, PERSPECTIVE_SINCE,
+    PhotoEdit, PhotoEditUndo, PhotoTurn, PhotosAdjustment,
 };
 use rusqlite::Transaction;
 use serde::{Deserialize, Serialize};
@@ -33,6 +33,9 @@ pub(crate) enum EditRequest {
         /// Whether it was made by a version that would have shown a perspective.
         #[serde(default)]
         knows_perspective: bool,
+        /// The same for masks.
+        #[serde(default)]
+        knows_masks: bool,
     },
     /// Queued by an earlier version, whose editor only turned and cropped.
     Save {
@@ -93,10 +96,13 @@ impl EditChange {
             EditRequest::Paste => return self.pasting(id, &ids()?),
             EditRequest::Reset => Command::ResetPhotoEdit(AssetSelection { asset_ids: ids()? }),
             EditRequest::Undo { command } => Command::UndoPhotoEdit(PhotoEditUndo { command_id: *command }),
-            EditRequest::Edit { steps, knows_perspective } => {
-                let says = *knows_perspective && editing >= PERSPECTIVE_SINCE;
-                let told = if says { Settings::with_perspective } else { |edit| edit };
-                return self.saving(id, steps, told);
+            EditRequest::Edit { steps, knows_perspective, knows_masks } => {
+                let says_perspective = *knows_perspective && editing >= PERSPECTIVE_SINCE;
+                let says_masks = *knows_masks && editing >= MASKS_SINCE;
+                return self.saving(id, steps, |edit| {
+                    let edit = if says_perspective { Settings::with_perspective(edit) } else { edit };
+                    if says_masks { Settings::telling_masks(edit) } else { edit }
+                });
             }
             EditRequest::Save { steps } => {
                 let edit = self.photos.first()?.edit.as_ref();
@@ -118,7 +124,7 @@ impl EditChange {
     }
 
     /// Written as JSON, since the types of the protocol would leave out light and colour of a later version.
-    fn saving(&self, id: Uuid, steps: &[EditorStep], told: fn(Value) -> Value) -> Option<Request> {
+    fn saving(&self, id: Uuid, steps: &[EditorStep], told: impl Fn(Value) -> Value) -> Option<Request> {
         let step = |EditorStep { edit, preset }: &EditorStep| {
             let (edit, style) = Settings::to_send(edit.as_ref());
             json!({ "edit": told(edit), "style": style, "name": preset })
@@ -157,12 +163,12 @@ mod tests {
     }
 
     fn saved(steps: Vec<EditorStep>) -> EditRequest {
-        EditRequest::Edit { steps, knows_perspective: true }
+        EditRequest::Edit { steps, knows_perspective: true, knows_masks: true }
     }
 
-    /// Without a perspective, which it says.
+    /// Without a perspective and masks, which it says.
     fn untilted() -> PhotoEdit {
-        PhotoEdit { perspective: Some(Perspective::default()), ..PhotoEdit::none() }
+        PhotoEdit { perspective: Some(Perspective::default()), masks: Some(Vec::new()), ..PhotoEdit::none() }
     }
 
     fn edit(adjustments: Value, style: Value) -> Option<Settings> {
@@ -205,12 +211,25 @@ mod tests {
     }
 
     #[test]
-    fn an_edit_queued_before_there_were_perspectives_does_not_claim_that_there_is_none() {
+    fn an_edit_queued_before_there_were_perspectives_and_masks_does_not_claim_that_there_are_none() {
         let photo = json!({ "id": Uuid::now_v7(), "edit": null });
         let queued =
             json!({ "request": { "edit": "edit", "steps": [{ "edit": null, "preset": null }] }, "photos": [photo] });
         let change = read(&serde_json::from_value(queued).expect("what it queued"));
         assert_eq!((change.edit.perspective, change.steps[0].edit.perspective), (None, None), "the server decides");
+        assert_eq!((change.edit.masks, change.steps[0].edit.masks.clone()), (None, None));
+    }
+
+    #[test]
+    fn only_a_server_that_draws_masks_is_told_of_none() {
+        let photo = EditedPhoto { id: Uuid::now_v7().to_string(), edit: None, own_edit_at: None };
+        let steps = vec![EditorStep { edit: None, preset: None }];
+        let change = EditChange { request: saved(steps), photos: vec![photo] };
+        for (editing, told) in [(MASKS_SINCE - 1, Value::Null), (MASKS_SINCE, json!([]))] {
+            let Some(Request::Edit(sent)) = change.request(Uuid::now_v7(), editing) else { panic!("an edit as JSON") };
+            let command = &sent["command"];
+            assert_eq!((&command["edit"]["masks"], &command["steps"][0]["edit"]["masks"]), (&told, &told));
+        }
     }
 
     #[test]

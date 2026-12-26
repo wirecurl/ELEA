@@ -17,16 +17,25 @@ layout(std140, binding = 0) uniform buf {
     float exposure;
     // Texture, clarity and dehazing, -1 to 1.
     vec3 detail;
+    // How many times four masks there are.
+    float planes;
     // The light in the haze, and how many stops the photo gets darker without it.
     vec4 haze;
+    // The ends of their brightness ranges, and in a column for each what it adds to detail and exposure.
+    vec4 low[2];
+    vec4 high[2];
+    mat4 more[2];
 };
 
 layout(binding = 1) uniform highp sampler2D photo;
-// The shaper and then the samples, row by row.
-layout(binding = 2) uniform highp sampler2D table;
+// The shaper and then the samples, row by row: first of the photo, then of each mask.
+layout(binding = 2) uniform highp sampler2D tables;
 layout(binding = 3) uniform highp sampler2D map;
 layout(binding = 4) uniform highp sampler2D areas;
 layout(binding = 5) uniform highp sampler2D fine;
+layout(binding = 6) uniform highp sampler2D brightness;
+// Four masks in the channels, and the next ones below them.
+layout(binding = 7) uniform highp sampler2D coverage;
 
 const int SHAPER = 256;
 const vec3 LUMINANCE = vec3(0.21263900587151036, 0.7151686787677559, 0.07219231536073371);
@@ -50,24 +59,27 @@ const float EDGE = 0.15;
 const float TINTED = 0.6;
 const float REPAID = 0.6;
 const float HAZED = 0.3;
+const float FADING = 0.2;
+const float MAX_EXPOSURE = 5.0;
 
 vec3 texel(int index)
 {
-    int width = textureSize(table, 0).x;
-    return texelFetch(table, ivec2(index % width, index / width), 0).rgb;
+    int width = textureSize(tables, 0).x;
+    return texelFetch(tables, ivec2(index % width, index / width), 0).rgb;
 }
 
-vec3 colorAt(ivec3 cell)
+// Of the table that begins at a texel.
+vec3 colorAt(ivec3 cell, int first)
 {
     int size = int(tableSize);
-    return texel(SHAPER + 1 + cell.r + size * (cell.g + size * cell.b));
+    return texel(first + SHAPER + 1 + cell.r + size * (cell.g + size * cell.b));
 }
 
-float shape(float channel)
+float shape(float channel, int first)
 {
     float place = channel * float(SHAPER);
     int index = min(int(place), SHAPER - 1);
-    return mix(texel(index).r, texel(index + 1).r, place - float(index));
+    return mix(texel(first + index).r, texel(first + index + 1).r, place - float(index));
 }
 
 vec3 decode(vec3 color)
@@ -80,18 +92,26 @@ vec3 encode(vec3 light)
     return mix(1.055 * pow(light, vec3(1.0 / 2.4)) - 0.055, light * 12.92, lessThanEqual(light, vec3(0.0031308)));
 }
 
-// What a map has for a pixel, between the middles of its cells.
-vec4 between(highp sampler2D cells, ivec2 pixel)
+// What a map has for a pixel, between the middles of its cells. Of several of a size below each other it is that `plane`.
+vec4 between(highp sampler2D cells, ivec2 pixel, int plane, int planeCount)
 {
     ivec2 size = textureSize(cells, 0);
+    size.y /= planeCount;
     vec2 place = (vec2(pixel) + 0.5) / vec2(textureSize(photo, 0)) * vec2(size) - 0.5;
     place = clamp(place, vec2(0.0), vec2(size - 1));
     ivec2 first = ivec2(place);
     ivec2 second = min(first + 1, size - 1);
     vec2 part = place - vec2(first);
+    first.y += plane * size.y;
+    second.y += plane * size.y;
     vec4 above = mix(texelFetch(cells, first, 0), texelFetch(cells, ivec2(second.x, first.y), 0), part.x);
     vec4 below = mix(texelFetch(cells, ivec2(first.x, second.y), 0), texelFetch(cells, second, 0), part.x);
     return mix(above, below, part.y);
+}
+
+vec4 between(highp sampler2D cells, ivec2 pixel)
+{
+    return between(cells, pixel, 0, 1);
 }
 
 // Light, or in the last channel how bright it is, without so much `more` haze than what is left.
@@ -103,18 +123,18 @@ vec4 clear(vec4 light, vec4 air, float more)
     return light - veil * light / sqrt(sqrt(light * light * light * light + dense * dense * dense * dense + 1e-12));
 }
 
-vec3 cleared(vec3 light, float area, vec4 cell)
+vec3 cleared(vec3 light, float amount, float area, vec4 cell)
 {
-    if (detail.z <= 0.0)
-        return mix(light, haze.rgb, HAZED * -detail.z);
-    float part = CLEARED * detail.z * clamp(cell.z * area + cell.w, 0.0, 1.0);
+    if (amount <= 0.0)
+        return mix(light, haze.rgb, HAZED * -amount);
+    float part = CLEARED * amount * clamp(cell.z * area + cell.w, 0.0, 1.0);
     float whole = dot(light, LUMINANCE);
     vec4 without = clear(vec4(light, whole), vec4(haze.rgb, dot(haze.rgb, LUMINANCE)), part / (1.0 - part));
     return mix(light * without.a / (whole + 1e-6), without.rgb, TINTED);
 }
 
 // How many stops a pixel gets by its detail.
-float detailed(float off, vec2 close)
+float detailed(vec3 detail, float off, vec2 close)
 {
     float clearer = detail.y * CLARITY * off / sqrt(1.0 + (off / CLEAR) * (off / CLEAR));
     float finer = detail.x * (detail.x > 0.0 ? TEXTURE : SMOOTHED) * COARSE * (close.x * 255.0 - 128.0) / 127.0;
@@ -124,7 +144,7 @@ float detailed(float off, vec2 close)
 }
 
 // How many stops a pixel gets by the light of the area around it, which follows from its own.
-float evened(float own, vec3 cell)
+float evened(float own, float exposure, vec3 cell)
 {
     float area = cell.x * own + cell.y;
     float seen = area + exposure;
@@ -133,28 +153,25 @@ float evened(float own, vec3 cell)
     return evenLight * (shown - HOLD * smoothstep(0.0, HIGH, seen));
 }
 
-vec3 local(vec3 color, ivec2 pixel)
+// The colour of light that gets so many stops, in a photo with this exposure.
+vec3 lit(vec3 light, float stops, float exposure)
 {
-    vec3 light = decode(color);
-    float own = log2(dot(light, LUMINANCE) + BLACK) - MIDDLE;
-    float more = 0.0;
-    if (detail != vec3(0.0)) {
-        vec4 cell = between(areas, pixel);
-        float area = cell.x * own + cell.y;
-        more += detailed(own - area, between(fine, pixel).rg);
-        light = cleared(light, area, cell);
-    }
-    if (evenLight > 0.0)
-        more += evened(own, between(map, pixel).rgb);
-    float gain = exp2(more);
+    float gain = exp2(stops);
     float most = min(max(light.r, max(light.g, light.b)) * exp2(exposure), 1.0);
     return encode(min(light * gain / (1.0 + most * (gain - 1.0)), 1.0));
 }
 
-// Between the four corners of the tetrahedron of a cell that a colour lies in.
-vec3 lookedUp(vec3 color)
+// How much of four masks there is where the photo is so bright.
+vec4 left(int plane, float bright)
 {
-    vec3 place = vec3(shape(color.r), shape(color.g), shape(color.b)) * (tableSize - 1.0);
+    return smoothstep(0.0, 1.0, 1.0 + (bright - low[plane]) / FADING)
+        * (1.0 - smoothstep(0.0, 1.0, (bright - high[plane]) / FADING));
+}
+
+// Between the four corners of the tetrahedron of a cell that a colour lies in.
+vec3 lookedUp(vec3 color, int first)
+{
+    vec3 place = vec3(shape(color.r, first), shape(color.g, first), shape(color.b, first)) * (tableSize - 1.0);
     ivec3 start = min(ivec3(place), ivec3(int(tableSize) - 2));
     vec3 p = place - vec3(start);
     ivec3 one;
@@ -187,8 +204,8 @@ vec3 lookedUp(vec3 color)
         two = ivec3(0, 1, 1);
         parts = p.bgr;
     }
-    return colorAt(start) * (1.0 - parts.x) + colorAt(start + one) * (parts.x - parts.y)
-        + colorAt(start + two) * (parts.y - parts.z) + colorAt(start + 1) * parts.z;
+    return colorAt(start, first) * (1.0 - parts.x) + colorAt(start + one, first) * (parts.x - parts.y)
+        + colorAt(start + two, first) * (parts.y - parts.z) + colorAt(start + 1, first) * parts.z;
 }
 
 void main()
@@ -196,7 +213,45 @@ void main()
     ivec2 size = textureSize(photo, 0);
     ivec2 pixel = clamp(ivec2(floor(at * vec2(size))), ivec2(0), size - 1);
     vec3 color = texelFetch(photo, pixel, 0).rgb;
-    if (evenLight > 0.0 || detail != vec3(0.0))
-        color = local(color, pixel);
-    fragColor = vec4(lookedUp(color), 1.0) * opacity;
+    vec3 light = decode(color);
+    float whole = dot(light, LUMINANCE);
+    vec4 here = vec4(detail, exposure);
+    vec4 parts[2];
+    int planeCount = int(planes);
+    if (planeCount > 0) {
+        vec2 cell = between(brightness, pixel).rg;
+        float bright = clamp(cell.r * sqrt(whole) + cell.g, 0.0, 1.0);
+        for (int plane = 0; plane < planeCount; ++plane) {
+            parts[plane] = between(coverage, pixel, plane, planeCount) * left(plane, bright);
+            here += more[plane] * parts[plane];
+        }
+        here = clamp(here, vec4(-1.0, -1.0, -1.0, -MAX_EXPOSURE), vec4(1.0, 1.0, 1.0, MAX_EXPOSURE));
+    }
+    bool changes = evenLight > 0.0 || here.xyz != vec3(0.0);
+    float stops = 0.0;
+    if (changes) {
+        float own = log2(whole + BLACK) - MIDDLE;
+        if (here.xyz != vec3(0.0)) {
+            vec4 cell = between(areas, pixel);
+            float area = cell.x * own + cell.y;
+            stops += detailed(here.xyz, own - area, between(fine, pixel).rg);
+            light = cleared(light, here.z, area, cell);
+        }
+        if (evenLight > 0.0)
+            stops += evened(own, here.w, between(map, pixel).rgb);
+    }
+    vec3 plain = lookedUp(changes ? lit(light, stops, exposure) : color, 0);
+    vec3 drawn = plain;
+    int samples = int(tableSize);
+    int length = SHAPER + 1 + samples * samples * samples;
+    for (int plane = 0; plane < planeCount; ++plane) {
+        for (int index = 0; index < 4; ++index) {
+            float part = parts[plane][index];
+            if (part > 0.0) {
+                vec3 given = changes ? lit(light, stops, exposure + more[plane][index].w) : color;
+                drawn += part * (lookedUp(given, (1 + 4 * plane + index) * length) - plain);
+            }
+        }
+    }
+    fragColor = vec4(clamp(drawn, 0.0, 1.0), 1.0) * opacity;
 }

@@ -2078,6 +2078,57 @@ fn a_perspective_made_offline_shows_as_the_server_draws_it() {
     assert!(server.asset(&anna, asset).expect("the photo").edit.is_none());
 }
 
+#[test]
+fn masks_made_offline_show_as_the_server_draws_them() {
+    let mut server = TestServer::start();
+    let anna = server.admin().clone();
+    let asset = server.upload_quarters(&anna);
+    let (library, events, _directory, _secrets) = signed_in(&server, &anna, 1);
+    let key = key_of(&library, &Scope::Library, asset);
+    library.editor(key).expect("the editor");
+    settle(&events);
+    let (plain, _) = quarters(&library, key);
+    server.stop();
+
+    // Over the upper left quarter, and over what is dark of the lower half.
+    let masks = serde_json::json!([
+        { "circle": { "centre": [0.3, 0.2], "radii": [0.15, 0.15], "feather": 30 }, "adjustments": { "exposure": 1.5 } },
+        {
+            "gradient": { "from": [0.5, 0.55], "to": [0.5, 0.45] }, "brightness": { "low": 0, "high": 40 },
+            "adjustments": { "exposure": 1, "clarity": 20 }
+        }
+    ]);
+    let masks: Vec<crate::Mask> = serde_json::from_value(masks).expect("masks");
+    let mut editor = library.editor(key).expect("offline as well");
+    for mask in &masks {
+        editor.add_mask(mask.clone()).expect("room for it");
+    }
+    // They lie on the photo, whatever is left of it.
+    editor.set_ratio(Ratio::Square);
+    library.save_edit(key, &editor).expect("save");
+    let (here, size) = quarters(&library, key);
+    assert_eq!(size, (240, 240));
+    let brighter = |quarter: usize| here[quarter].iter().zip(plain[quarter]).any(|(now, then)| *now > then + 20);
+    assert_eq!([0, 1, 2, 3].map(brighter), [true, false, true, false], "{here:?} {plain:?}");
+    server.restart();
+    library.refresh();
+    wait_until(&events, || library.edit_summary(key).expect("edit").status == EditStatus::Ready);
+    let (there, _) = quarters(&library, key);
+    for (one, other) in here.iter().zip(&there) {
+        assert!(one.iter().zip(other).all(|(one, other)| one.abs_diff(*other) < 8), "{here:?} {there:?}");
+    }
+    assert_eq!(drawn(&server, &anna, asset).masks, Some(masks));
+    assert!(!library.editor(key).expect("the editor").state().unsaved);
+
+    let mut editor = library.editor(key).expect("the editor");
+    editor.remove_mask(0);
+    editor.remove_mask(0);
+    library.save_edit(key, &editor).expect("save");
+    sent(&library, &events);
+    let none = |edit: PhotoEdit| edit.masks.is_none_or(|masks| masks.is_empty());
+    assert!(none(drawn(&server, &anna, asset)), "it was told that there are none");
+}
+
 /// A look that swaps red and blue.
 const SWAP: &str = "TITLE \"Swap\"\nLUT_3D_SIZE 2\n0 0 0\n0 0 1\n0 1 0\n0 1 1\n1 0 0\n1 0 1\n1 1 0\n1 1 1\n";
 
@@ -2888,42 +2939,6 @@ fn an_edit_that_cannot_be_drawn_offline_leaves_the_picture_of_before() {
 
     std::fs::remove_dir_all(paths(&directory).cache.join("media")).expect("the pictures go");
     assert!(matches!(library.kept_image(second, ImageSize::Regular), Err(Error::NotKept)));
-}
-
-/// Which this app cannot draw.
-#[test]
-fn a_photo_with_masks_is_never_shown_as_if_it_had_none() {
-    let mut server = TestServer::start();
-    let anna = server.admin().clone();
-    let asset = server.upload_quarters(&anna);
-    let (library, events, _directory, _secrets) = signed_in(&server, &anna, 1);
-    let key = key_of(&library, &Scope::Library, asset);
-    wait_until(&events, || library.version(key).expect("version") != rendition_version(None));
-    for size in [ImageSize::Regular, ImageSize::Full] {
-        library.image(key, size).expect("the photo without them");
-    }
-    // So small that the picture hardly changes.
-    let mask = serde_json::json!({
-        "circle": { "centre": [0.5, 0.5], "radii": [0.01, 0.01], "feather": 0 }, "adjustments": { "exposure": 0.5 }
-    });
-    let masks = Some(vec![serde_json::from_value(mask).expect("a mask")]);
-    let edit = PhotoEdit { masks, ..PhotoEdit::none() };
-    let change = PhotoEditChange { asset_id: asset, edit, style: None, steps: Vec::new() };
-    assert_eq!(server.command(&anna, Command::SetPhotoEdit(Box::new(change))), 200);
-    drawn(&server, &anna, asset);
-    wait_until(&events, || library.edit_summary(key).expect("edit").status == EditStatus::Ready);
-    settle(&events);
-    server.stop();
-
-    for size in [ImageSize::Regular, ImageSize::Full] {
-        assert_eq!(library.image(key, size).expect_err("it takes the server").kind(), ErrorKind::Offline);
-        assert!(matches!(library.kept_image(key, size), Err(Error::NotKept)), "the one without them stays away");
-    }
-    assert!(library.placeholder(key).expect("a blur").is_some());
-    library.turn(&[key], 1).expect("turn");
-    let summary = library.edit_summary(key).expect("edit");
-    assert_eq!((summary.status, summary.later), (EditStatus::Pending, true));
-    assert!(matches!(library.kept_image(key, ImageSize::Full), Err(Error::NotKept)));
 }
 
 #[test]

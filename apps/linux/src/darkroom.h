@@ -11,14 +11,15 @@
 
 #include <array>
 #include <memory>
+#include <vector>
 
 // What light and colour make of a photo, for a PhotoPreview. The images share their pixels with whoever has them.
 struct DevelopedPhoto
 {
     // The photo without its edit.
     QImage photo;
-    // Four numbers a texel: the shaper of the table and then its samples, as Development::table has them.
-    QImage table;
+    // Four numbers a texel: the tables of the photo and its masks, as Development::tables has them.
+    QImage tables;
     int tableSize = 0;
     // 0 to 1, and in stops.
     float evenLight = 0;
@@ -27,10 +28,16 @@ struct DevelopedPhoto
     QImage lightMap;
     // Texture, clarity and dehazing, -1 to 1.
     std::array<float, 3> detail{};
-    // As Darkroom::detail_map has them; null until one of the three was changed.
+    // As Darkroom::detail_map has them; null until one of the three was changed, if only by a mask.
     QImage areas;
     QImage fine;
     std::array<float, 4> haze{};
+    // As Darkroom::brightness_map has it; null until a mask had a range of it.
+    QImage brightness;
+    // As Development::coverage, mask_ranges and mask_amounts have the masks; empty without any.
+    QImage coverage;
+    std::vector<float> maskRanges;
+    std::vector<float> maskAmounts;
     // The photo in its light and colour in place of all that, when it is drawn without the graphics card.
     QImage drawn;
     // How much of it is how bright, from dark to bright in red, green and blue: outlines within 0 to 1 but for the
@@ -38,6 +45,8 @@ struct DevelopedPhoto
     QList<QList<QPointF>> histogram;
     // Whether the look is in it, which may be out of reach.
     bool complete = true;
+    // What all this is made of.
+    std::shared_ptr<const rust::Box<elea::bridge::Development>> development;
 };
 
 // Develops one photo on the workers while its light and colour change: coarsely at once, finely as soon as they rest.
