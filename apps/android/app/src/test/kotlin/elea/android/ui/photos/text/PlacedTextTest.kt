@@ -1,6 +1,7 @@
 package elea.android.ui.photos.text
 
 import androidx.compose.ui.geometry.Offset
+import elea.store.PhotoCode
 import elea.store.Spot
 import elea.store.TextLine
 import org.junit.Assert.assertEquals
@@ -141,6 +142,26 @@ class PlacedTextTest {
         val number = TextLink(1..3, "tel:076112345")
         val middles = lines.single().words.map { lines.linkAt(Offset(0.1f + it.left + it.width / 2, 0.06f), 0f) }
         assertEquals(listOf(null, number, number, number, null), middles)
+    }
+
+    @Test
+    fun `a finger means the code it is on or beside`() {
+        fun code(
+            text: String,
+            left: Double,
+            width: Double = 0.1,
+        ) = PhotoCode(text, textLine("x", left, top = 0.4, width, height = 0.2).corners)
+
+        val turned = textLine("x", 0.7, 0.4, 0.1, 0.2).moved { (x, y) -> Spot(1.5 - x, 1 - y) }
+        val codes =
+            listOf(code("left", 0.1), code("right", 0.3), PhotoCode("turned", turned.corners), code("none", 0.5, 0.0))
+                .placedOn(2f)
+        assertEquals("one without an area is left out", listOf("left", "right", "turned"), codes.map { it.text })
+        assertEquals("left", codes.codeAt(at(0.15, 0.5), 0f)?.text)
+        assertEquals("turned", codes.codeAt(at(0.75, 0.5), 0f)?.text)
+        assertEquals("the nearer one", "right", codes.codeAt(at(0.27, 0.5), 0.1f)?.text)
+        assertNull(codes.codeAt(at(0.25, 0.5), 0.01f))
+        assertNull("a code cannot stand for text", codes.map(PlacedCode::area).wordAt(at(0.15, 0.5), 0f))
     }
 
     @Test

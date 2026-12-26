@@ -76,6 +76,14 @@
     <string name="viewer_text_copied">Text kopiert</string>
     <string name="viewer_text_open">%1$s öffnen</string>
     <string name="viewer_text_no_app">Keine App kann das öffnen.</string>
+    <string name="viewer_code">QR-Code</string>
+    <string name="viewer_code_in_photo">QR-Code im Foto</string>
+    <string name="viewer_code_of">QR-Code: %1$s</string>
+    <string name="viewer_text_and_code">Text und QR-Code im Foto</string>
+    <string name="viewer_code_address">Führt zu %1$s</string>
+    <string name="viewer_code_text">Darin steht dieser Text:</string>
+    <string name="viewer_code_foreign">Diese Adresse enthält Buchstaben anderer Alphabete. Sie können vertrauten zum Verwechseln ähnlich sehen.</string>
+    <string name="viewer_code_open">Seite öffnen</string>
     <string name="video_play">Abspielen</string>
     <string name="video_pause">Pause</string>
     <string name="video_mute">Ton ausschalten</string>

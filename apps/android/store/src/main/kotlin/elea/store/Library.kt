@@ -4,6 +4,8 @@ import androidx.sqlite.SQLiteConnection
 import androidx.sqlite.SQLiteException
 import elea.core.ApiClient
 import elea.core.ApiException
+import elea.core.PhotoEdit
+import elea.core.PhotoSize
 import elea.media.BUFFER
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -740,17 +742,34 @@ public class Library private constructor(
         key: Long,
         find: String? = null,
         original: Boolean = false,
-    ): List<TextLine> {
+    ): List<TextLine> =
+        seenIn(key, original, List<TextLine>::shownIn) { id, query ->
+            val asked = query + listOfNotNull(find?.let { "find" to it })
+            api.get<AssetText>("api/assets/$id/text", asked).lines
+        }
+
+    /** Asks for the QR codes in a photo, as [text] does for what is written there. */
+    public suspend fun codes(
+        key: Long,
+        original: Boolean = false,
+    ): List<PhotoCode> =
+        seenIn(key, original, List<PhotoCode>::shownIn) { id, query ->
+            api.get<AssetCodes>("api/assets/$id/codes", query).codes
+        }
+
+    /** What to [ask] of a photo by its id, and where an edit that the phone draws itself shows it. */
+    private suspend fun <T : Any> seenIn(
+        key: Long,
+        original: Boolean,
+        shownIn: List<T>.(PhotoEdit, PhotoSize) -> List<T>,
+        ask: suspend (String, Map<String, String>) -> List<T>,
+    ): List<T> {
         val photo = withContext(Dispatchers.IO) { database.look { readTextOf(it, key) } } ?: return emptyList()
         val edit = photo.drawn.takeUnless { original }
         if (edit != null && photo.size == null) return emptyList()
-        val query =
-            buildMap {
-                find?.let { put("find", it) }
-                if (original || edit != null) put("original", "true")
-            }
-        val lines = unlessMissing { api.get<AssetText>("api/assets/${photo.id}/text", query) }?.lines.orEmpty()
-        return if (edit == null || photo.size == null) lines else lines.shownIn(edit, photo.size)
+        val query = if (original || edit != null) mapOf("original" to "true") else emptyMap()
+        val seen = unlessMissing { ask(photo.id, query) }.orEmpty()
+        return if (edit == null || photo.size == null) seen else seen.shownIn(edit, photo.size)
     }
 
     /**

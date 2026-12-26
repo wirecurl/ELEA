@@ -2,6 +2,7 @@ package elea.android.ui.photos.text
 
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import elea.store.PhotoCode
 import elea.store.TextLine
 import kotlin.math.hypot
 
@@ -94,6 +95,25 @@ internal fun List<TextLine>.placedOn(aspect: Float): List<PlacedLine> =
             line.goesOn,
         )
     }
+
+/** A QR code as it lies on the photo. */
+internal class PlacedCode(
+    val text: String,
+    val area: PlacedLine,
+)
+
+/** Lays the codes out as [placedOn] does lines, which lie on a photo in the same way. */
+@JvmName("codesPlacedOn")
+internal fun List<PhotoCode>.placedOn(aspect: Float): List<PlacedCode> =
+    flatMap { code ->
+        listOf(TextLine(code.corners, words = emptyList())).placedOn(aspect).map { PlacedCode(code.text, it) }
+    }
+
+/** The code at [point] of the photo or closer to it than [slack]. */
+internal fun List<PlacedCode>.codeAt(
+    point: Offset,
+    slack: Float,
+): PlacedCode? = filter { it.area.distanceTo(point) <= slack }.minByOrNull { it.area.distanceTo(point) }
 
 private fun outside(
     value: Float,

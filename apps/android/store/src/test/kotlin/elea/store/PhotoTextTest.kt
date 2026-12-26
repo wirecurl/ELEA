@@ -50,7 +50,7 @@ class PhotoTextTest {
                 override fun dispatch(request: RecordedRequest): MockResponse {
                     val path = request.url.encodedPath
                     if (path == "/api/sync") return answer(sync)
-                    if (!path.endsWith("/text")) return refusal(404, "not_found")
+                    if (!path.endsWith("/text") && !path.endsWith("/codes")) return refusal(404, "not_found")
                     asked += path.removePrefix("/api/assets/") +
                         request.url.query
                             ?.let { "?$it" }
@@ -249,6 +249,45 @@ class PhotoTextTest {
         val untouched = lines.shownIn(PhotoEdit.NONE, Landscape)
         assertEquals(lines.map { it.words to it.goesOn }, untouched.map { it.words to it.goesOn })
     }
+
+    private val codes =
+        """
+        {"codes":[{"text":"https://example.org","corners":[{"x":0.1,"y":0.1},{"x":0.3,"y":0.1},{"x":0.3,"y":0.4},
+         {"x":0.1,"y":0.4}]}]}
+        """
+
+    @Test
+    fun `codes come as text does, where the photo shows them`() =
+        test { library ->
+            val key = library.with(edit(state = "pending"))
+            answer = { answer(codes) }
+            val code = library.codes(key).single()
+            assertEquals("https://example.org", code.text)
+            code.corners.first().let { assertTrue("$it", abs(it.x - 0.9) < 0.002 && abs(it.y - 0.1) < 0.002) }
+            assertEquals(
+                Spot(0.1, 0.1),
+                library
+                    .codes(key, original = true)
+                    .single()
+                    .corners
+                    .first(),
+            )
+            assertEquals(List(2) { "${id(1)}/codes?original=true" }, asked)
+
+            library.edit(EditChange.Set(PhotoEdit(crop = Area(0.5, 0.0, 0.5, 1.0)), "{}"), longArrayOf(key))
+            assertEquals("cut off", emptyList<PhotoCode>(), library.codes(key))
+        }
+
+    @Test
+    fun `a server from before knows no codes, and one that fails says so`() =
+        test { library ->
+            val key = library.with()
+            answer = { refusal(404, "not_found") }
+            assertEquals(emptyList<PhotoCode>(), library.codes(key))
+            assertEquals("only on the phone", emptyList<PhotoCode>(), library.codes(key + 1))
+            answer = { refusal(503, "unavailable") }
+            assertThrows(ApiException.Refused::class.java) { runBlocking { library.codes(key) } }
+        }
 
     @Test
     fun `a line without its corners is left out`() {

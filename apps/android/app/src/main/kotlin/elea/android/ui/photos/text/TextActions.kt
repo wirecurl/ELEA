@@ -1,5 +1,6 @@
 package elea.android.ui.photos.text
 
+import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.Context
 import android.content.Intent
@@ -30,15 +31,21 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.isTraversalGroup
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.text
 import androidx.compose.ui.semantics.traversalIndex
 import androidx.compose.ui.text.AnnotatedString
+import androidx.core.net.toUri
 import elea.android.R
 import elea.android.ui.photos.accessibilityServiceRuns
 import elea.android.ui.photos.placedAt
+import elea.engine.CodeText
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.coroutineScope
@@ -71,6 +78,16 @@ internal class TextActions(
         try {
             browser.openUri(link.address)
         } catch (_: IllegalArgumentException) {
+            scope.launch { say(R.string.viewer_text_no_app) }
+        }
+    }
+
+    /** Opens the page a QR code leads to, as a browser opens a link. An [address] is never anything but a page. */
+    fun open(address: CodeText.Address) {
+        val view = Intent(Intent.ACTION_VIEW, address.href.toUri()).addCategory(Intent.CATEGORY_BROWSABLE)
+        try {
+            context.startActivity(view)
+        } catch (_: ActivityNotFoundException) {
             scope.launch { say(R.string.viewer_text_no_app) }
         }
     }
@@ -179,12 +196,17 @@ private class TextBar(
     }
 }
 
-/** The text as nodes for accessibility services, row by row; there are none while no such service runs. */
+/**
+ * The text as nodes for accessibility services, row by row, and after it the [codes]; there are none while no such
+ * service runs.
+ */
 @Composable
 internal fun TextRows(
     lines: List<PlacedLine>,
+    codes: List<PlacedCode>,
     boundsOf: (PlacedLine) -> Rect,
     actions: TextActions,
+    onCode: (String) -> Unit,
 ) {
     if (!accessibilityServiceRuns()) return
     val rows = remember(lines) { lines.rows() }
@@ -222,5 +244,23 @@ internal fun TextRows(
                     },
             )
         }
+        codes.forEachIndexed { index, code ->
+            val said = remember(code) { CodeText.of(code.text).address?.host ?: code.text.take(SPOKEN) }
+            val label = stringResource(R.string.viewer_code_of, said)
+            Spacer(
+                Modifier.placedAt { boundsOf(code.area) }.semantics {
+                    contentDescription = label
+                    role = Role.Button
+                    traversalIndex = (rows.size + index).toFloat()
+                    onClick {
+                        onCode(code.text)
+                        true
+                    }
+                },
+            )
+        }
     }
 }
+
+/** The most letters of a code that are read out. */
+private const val SPOKEN = 80

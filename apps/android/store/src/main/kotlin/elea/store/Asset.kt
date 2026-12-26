@@ -116,6 +116,8 @@ public data class Asset(
      * recognise anything.
      */
     val contents: Set<PhotoContent>? = null,
+    /** Whether the server found a QR code in it, which it may still have to look for. */
+    val hasCode: Boolean = false,
 ) {
     /** Whether it can show either: the server shows a RAW only if it could read it, which it tells by its type. */
     public val isRawPair: Boolean
@@ -311,6 +313,7 @@ internal fun readAsset(
                 file = shownOf(files, isVideo, showsRaw, row.getText(14)) ?: return@query null,
                 contents =
                     row.intOrNull(20)?.takeIf { !isVideo && row.getLong(21) == 1L }?.let(::contentsOf),
+                hasCode = row.intOrNull(20)?.let { it and Trait.QR_CODE != 0 } == true,
             )
         }.firstOrNull()
 }

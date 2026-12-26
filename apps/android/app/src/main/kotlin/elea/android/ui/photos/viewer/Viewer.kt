@@ -20,6 +20,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.retain.retain
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
@@ -40,12 +41,16 @@ import elea.android.ui.photos.Placeholders
 import elea.android.ui.photos.edit.PhotoEditor
 import elea.android.ui.photos.edit.PhotoEdits
 import elea.android.ui.photos.rememberCovers
+import elea.android.ui.photos.text.CodeDialog
+import elea.android.ui.photos.text.PlacedCode
 import elea.android.ui.photos.text.SystemLetters
 import elea.android.ui.photos.text.TextActions
 import elea.android.ui.photos.text.TextOnPhoto
 import elea.android.ui.photos.text.TextSelection
 import elea.android.ui.photos.text.TextShelf
+import elea.android.ui.photos.text.TextShelves
 import elea.android.ui.photos.text.TextSlack
+import elea.android.ui.photos.text.codeAt
 import elea.android.ui.photos.text.linkAt
 import elea.android.ui.photos.text.onPhoto
 import elea.android.ui.photos.text.placedOn
@@ -128,9 +133,17 @@ internal fun Viewer(
     var plays by retain(key) { mutableStateOf(false) }
     val live = if (shown.timeline.isLive(shown.index)) retain(key) { LivePhoto() } else null
     val look = rememberOriginalLook(library, asset, state, live)
-    val shelf = retain(library) { TextShelf { library.text(it.key, it.find, it.isOriginal) } }
-    val text = rememberPhotoText(shelf, asset, photos.find, state.isOpen, online, showsOriginal = look?.shown != null)
+    val shelves =
+        retain(library) {
+            TextShelves(
+                lines = TextShelf { library.text(it.key, it.find, it.isOriginal) },
+                codes = TextShelf { library.codes(it.key, it.isOriginal) },
+            )
+        }
+    val text = rememberPhotoText(shelves, asset, photos.find, state.isOpen, online, showsOriginal = look?.shown != null)
     val textActions = rememberTextActions(messages)
+    // What the code says that was tapped.
+    var said by rememberSaveable(key) { mutableStateOf<String?>(null) }
     SideEffect { state.compare(look?.original) }
     val playback =
         when {
@@ -161,12 +174,16 @@ internal fun Viewer(
             val isCurrent = page == index
             val photo = shownAt(page)
             key(photo.key) {
-                val lines = if (isCurrent) text?.lines.orEmpty() else shelf.of(photo.key)
+                val lines = if (isCurrent) text?.lines.orEmpty() else shelves.lines.of(photo.key)
+                val found = if (isCurrent) text?.codes.orEmpty() else shelves.codes.of(photo.key)
                 val aspect = look?.original?.aspect?.takeIf { isCurrent } ?: photo.timeline.ratio(photo.index)
                 val selection = remember(lines, aspect) { TextSelection(lines.placedOn(aspect), SystemLetters) }
+                val codes = remember(found, aspect) { found.placedOn(aspect) }
                 val slack = with(LocalDensity.current) { TextSlack.toPx() }
                 val touch =
-                    remember(selection, textActions, slack) { TouchedText(selection, state, textActions, slack) }
+                    remember(selection, codes, textActions, slack) {
+                        TouchedText(selection, codes, state, textActions, slack) { said = it }
+                    }
                 if (isCurrent) SelectionHidesBars(state, selection)
                 Page(
                     state,
@@ -193,17 +210,18 @@ internal fun Viewer(
                             text = { touch.takeIf { isCurrent && state.showsText && live?.plays != true } },
                         ) { pager.currentPageOffsetFraction != 0f },
                 ) { place ->
+                    val isWritten = lines.isNotEmpty() || codes.isNotEmpty()
                     AnimatedVisibility(
-                        lines.isNotEmpty() && (state.showsText || state.showsFound) &&
+                        isWritten && (state.showsText || state.showsFound) &&
                             (!isCurrent || live?.plays != true),
                         enter = fadeIn(),
                         // Another picture has its text elsewhere.
-                        exit = if (lines.isEmpty()) ExitTransition.None else fadeOut(),
+                        exit = if (isWritten) fadeOut() else ExitTransition.None,
                     ) {
                         // It stays as it is while it goes.
                         val isReadable = remember { mutableStateOf(state.text == true) }
                         if (state.showsText || state.showsFound) SideEffect { isReadable.value = state.text == true }
-                        TextOnPhoto(selection, place, isReadable.value, textActions)
+                        TextOnPhoto(selection, codes, place, isReadable.value, textActions) { said = it }
                     }
                     AnimatedVisibility(
                         state.showsFaces && !photo.timeline.isVideo(photo.index) && look?.shown == null,
@@ -258,6 +276,7 @@ internal fun Viewer(
                 )
             }
         }
+        said?.let { CodeDialog(it, textActions) { said = null } }
         state.framing?.let { if (asset != null) Framer(state, it, asset, library, edits, labels) }
         AnimatedVisibility(state.editing && asset != null, enter = fadeIn(), exit = fadeOut()) {
             if (asset != null) PhotoEditor(asset, library, photoEdits, labels, onClose = state::endEditing)
@@ -283,21 +302,29 @@ private fun SelectionHidesBars(
     DisposableEffect(selection) { onDispose { selection.clear() } }
 }
 
-/** The text of a photo as the viewer's [state] shows it, under a finger that means what is closer than [slack]. */
+/**
+ * The text and the [codes] of a photo as the viewer's [state] shows them, under a finger that means what is closer than
+ * [slack].
+ */
 private class TouchedText(
     private val selection: TextSelection,
+    private val codes: List<PlacedCode>,
     private val state: ViewerState,
     private val actions: TextActions,
     private val slack: Float,
+    private val onCode: (String) -> Unit,
 ) : TextTouch {
     override fun isOnWord(point: Offset) =
         state.place().let { selection.lines.wordAt(it.onPhoto(point), slack / it.width) } != null
 
     override fun tap(point: Offset): Boolean {
         val place = state.place()
-        val link = selection.lines.linkAt(place.onPhoto(point), slack / place.width)
+        val (at, near) = place.onPhoto(point) to slack / place.width
+        val link = selection.lines.linkAt(at, near)
+        val code = codes.codeAt(at, near)
         when {
             selection.selected != null -> selection.clear()
+            code != null -> onCode(code.text)
             link != null -> actions.open(link)
             else -> return false
         }

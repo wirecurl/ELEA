@@ -113,22 +113,25 @@ private fun TextSelection.handles(
 private fun TextEdge.onScreen(place: Rect): Offset = place.onScreen(line.onPhoto(Offset(along, line.height / 2)))
 
 /**
- * The text of a photo at its [place] on the screen, in units of [selection]: with the rest of the photo dimmed, to select
- * and to open its links. While not [isReadable] only the words that were searched for are marked.
+ * The text and the [codes] of a photo at its [place] on the screen, in units of [selection]: with the rest of the photo
+ * dimmed, to select and to open its links and codes. While not [isReadable] only the words that were searched for are
+ * marked.
  */
 @Composable
 internal fun TextOnPhoto(
     selection: TextSelection,
+    codes: List<PlacedCode>,
     place: () -> Rect,
     isReadable: Boolean,
     actions: TextActions,
+    onCode: (String) -> Unit,
 ) {
     val colours = MaterialTheme.colorScheme
     val (found, edge) = EleaTheme.colors.let { it.found to it.markEdge }
     if (!isReadable) {
         Spacer(
             Modifier.fillMaxSize().drawBehind {
-                eachLine(selection, place()) { _, line, scale -> found(line, scale, found, edge) }
+                eachLine(selection.lines, place()) { _, line, scale -> found(line, scale, found, edge) }
             },
         )
         return
@@ -154,12 +157,13 @@ internal fun TextOnPhoto(
             Modifier
                 .fillMaxSize()
                 .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-                .drawBehind { veil(selection, place(), colours.scrim) },
+                .drawBehind { veil(selection.lines + codes.map(PlacedCode::area), place(), colours.scrim) },
         )
         Spacer(
             Modifier.fillMaxSize().drawBehind {
                 val at = place()
-                eachLine(selection, at) { index, line, scale ->
+                eachLine(codes.map(PlacedCode::area), at) { _, code, scale -> code(code, scale, colours.primary, edge) }
+                eachLine(selection.lines, at) { index, line, scale ->
                     links(line, scale, colours.primary)
                     found(line, scale, found, edge)
                     selection.spanOf(index)?.let { (from, to) ->
@@ -170,7 +174,7 @@ internal fun TextOnPhoto(
                 handles(selection, at, colours.primary)
             },
         )
-        TextRows(selection.lines, boundsOf = { place().onScreen(it.bounds) }, actions)
+        TextRows(selection.lines, codes, boundsOf = { place().onScreen(it.bounds) }, actions, onCode)
     }
     TextToolbar(selection, bounds = { selection.boundsAt(place()) }, actions)
 }
@@ -237,17 +241,17 @@ private suspend fun AwaitPointerEventScope.follow(
 }
 
 /**
- * Draws on each line of the text that is on the screen, in pixels along it and down from its upper edge, of which there
+ * Draws on each of the [lines] that is on the screen, in pixels along it and down from its upper edge, of which there
  * are so many in the width of the photo.
  */
 private inline fun DrawScope.eachLine(
-    selection: TextSelection,
+    lines: List<PlacedLine>,
     place: Rect,
     draw: DrawScope.(index: Int, line: PlacedLine, scale: Float) -> Unit,
 ) {
     val screen = Rect(Offset.Zero, size)
     val matrix = Matrix()
-    selection.lines.forEachIndexed { index, line ->
+    lines.forEachIndexed { index, line ->
         if (!screen.overlaps(place.onScreen(line.bounds).inflate(line.height * place.width))) return@forEachIndexed
         withTransform({ transform(matrix.apply { turnTo(line, place.onScreen(line.start)) }) }) {
             draw(index, line, place.width)
@@ -269,15 +273,16 @@ private fun Matrix.turnTo(
     this[3, 1] = start.y
 }
 
-/** Dims the photo but for its lines, which shows where there is text. */
+/** Dims the photo but for these [lines], which shows where there is text. */
 private fun DrawScope.veil(
-    selection: TextSelection,
+    lines: List<PlacedLine>,
     place: Rect,
     colour: Color,
 ) {
     drawRect(colour, place.topLeft, place.size, alpha = 0.7f)
-    eachLine(selection, place) { _, line, scale ->
-        val air = line.height * scale * 0.15f
+    eachLine(lines, place) { _, line, scale ->
+        // A code is as high as many lines, and has a margin of its own.
+        val air = if (line.words.isEmpty()) 0f else line.height * scale * 0.15f
         drawRoundRect(
             Color.Black,
             Offset(-air, -air),
@@ -304,6 +309,20 @@ private fun DrawScope.found(
         area.inflate(outline / 2).let { drawRoundRect(colour, it.topLeft, it.size, corner, Stroke(outline)) }
         drawRect(colour, area.topLeft, area.size, alpha = 0.3f)
     }
+}
+
+/** Frames a [code], which a tap opens; the [edge] sets it off from any photo. */
+private fun DrawScope.code(
+    code: PlacedLine,
+    scale: Float,
+    colour: Color,
+    edge: Color,
+) {
+    val outline = 3.dp.toPx()
+    val area = Rect(Offset.Zero, Size(code.width, code.height) * scale).inflate(outline / 2)
+    val corner = CornerRadius(6.dp.toPx())
+    drawRoundRect(edge, area.topLeft, area.size, corner, Stroke(outline + 2.dp.toPx()))
+    drawRoundRect(colour, area.topLeft, area.size, corner, Stroke(outline))
 }
 
 private fun DrawScope.links(

@@ -76,6 +76,14 @@
     <string name="viewer_text_copied">Text copied</string>
     <string name="viewer_text_open">Open %1$s</string>
     <string name="viewer_text_no_app">No app can open this.</string>
+    <string name="viewer_code">QR code</string>
+    <string name="viewer_code_in_photo">QR code in the photo</string>
+    <string name="viewer_code_of">QR code: %1$s</string>
+    <string name="viewer_text_and_code">Text and QR code in the photo</string>
+    <string name="viewer_code_address">Leads to %1$s</string>
+    <string name="viewer_code_text">It holds this text:</string>
+    <string name="viewer_code_foreign">This address has letters of other alphabets, which can look like familiar ones.</string>
+    <string name="viewer_code_open">Open page</string>
     <string name="video_play">Play</string>
     <string name="video_pause">Pause</string>
     <string name="video_mute">Turn the sound off</string>

@@ -33,12 +33,25 @@ public data class TextLine(
     val goesOn: Boolean = false,
 )
 
+/** A QR code in a photo. */
+@Serializable
+public data class PhotoCode(
+    val text: String,
+    /** Around it, from where its upper left is when it stands upright. */
+    val corners: List<Spot>,
+)
+
+@Serializable
+internal class AssetCodes(
+    val codes: List<PhotoCode>,
+)
+
 @Serializable
 internal class AssetText(
     val lines: List<TextLine>,
 )
 
-/** An asset to ask the server about the text of. */
+/** An asset to ask the server about the text and the codes of. */
 internal class TextOf(
     val id: String,
     /** The edit the phone draws of its file itself; null when it shows what the server has. */
@@ -71,13 +84,29 @@ internal fun List<TextLine>.shownIn(
     var rowShows = false
     return mapNotNull { line ->
         val corners =
-            line.corners.map { (x, y) -> edit.placeOf(Area(x, y, 0.0, 0.0), size).let { Spot(it.left, it.top) } }
+            line.corners.map { it.shownIn(edit, size) }
         val words = if (corners.size == 4) line.words.filter { isWithin(middleOf(corners, it)) } else emptyList()
         rowShows = rowShows && line.goesOn
         if (words.isEmpty()) return@mapNotNull null
         TextLine(corners, words, goesOn = rowShows).also { rowShows = true }
     }
 }
+
+/** These codes of an untouched photo of this [size] where its [edit] shows them, without those it has cut off. */
+@JvmName("codesShownIn")
+internal fun List<PhotoCode>.shownIn(
+    edit: PhotoEdit,
+    size: PhotoSize,
+): List<PhotoCode> =
+    map { code -> code.copy(corners = code.corners.map { it.shownIn(edit, size) }) }
+        .filter { code -> code.corners.isNotEmpty() && isWithin(code.corners.middle) }
+
+private fun Spot.shownIn(
+    edit: PhotoEdit,
+    size: PhotoSize,
+): Spot = edit.placeOf(Area(x, y, 0.0, 0.0), size).let { Spot(it.left, it.top) }
+
+private val List<Spot>.middle: Spot get() = Spot(sumOf { it.x } / size, sumOf { it.y } / size)
 
 /** The middle of a [word] of the line between these [corners]. */
 private fun middleOf(

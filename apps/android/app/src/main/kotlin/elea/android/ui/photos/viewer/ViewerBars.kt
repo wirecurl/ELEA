@@ -197,9 +197,8 @@ internal fun BoxScope.ViewerBars(
                             textActions.copy(text.lines.placedOn(aspect = 1f).wholeText())
                         }
                     }
-                    IconSwitch(R.drawable.lucide_scan_text, stringResource(R.string.viewer_text), isOn) {
-                        state.toggleText()
-                    }
+                    val (icon, label) = text.icon to stringResource(text.label)
+                    IconSwitch(icon, label, isOn) { state.toggleText() }
                 }
             }
             above()
@@ -275,6 +274,17 @@ internal fun BoxScope.ViewerBars(
         }
     }
 }
+
+private val PhotoText.icon: Int
+    get() = if (hasLines) R.drawable.lucide_scan_text else R.drawable.lucide_scan_qr_code
+
+private val PhotoText.label: Int
+    get() =
+        when {
+            !hasCodes -> R.string.viewer_text
+            !hasLines -> R.string.viewer_code_in_photo
+            else -> R.string.viewer_text_and_code
+        }
 
 private val OriginalNote.text: Int
     get() =
