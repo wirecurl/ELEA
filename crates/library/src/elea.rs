@@ -769,7 +769,10 @@ mod tests {
     #[tokio::test]
     async fn reads_a_page_of_the_sync_packed_or_not() {
         use std::io::Write;
-        use wiremock::{Mock, MockServer, ResponseTemplate, matchers::header};
+        use wiremock::{
+            Mock, MockServer, ResponseTemplate,
+            matchers::{header, path},
+        };
         let page = serde_json::json!({
             "users": [], "libraries": [], "stacks": [], "assets": [], "albums": [], "albumAssets": [], "people": [],
             "faces": [], "tombstones": [], "cursor": "after this", "hasMore": false, "trashDays": 30,
@@ -787,7 +790,8 @@ mod tests {
             (gzip(page.as_bytes()), false),
         ] {
             let server = MockServer::start().await;
-            Mock::given(header("accept-encoding", "gzip")).respond_with(answer).expect(1).mount(&server).await;
+            let asked = Mock::given(path("/api/sync")).and(header("accept-encoding", "gzip"));
+            asked.respond_with(answer).expect(1).mount(&server).await;
             let base = elea_immich::parse_server_address(&server.uri()).expect("address");
             let synced = Client::new(base, "secret").expect("client").sync(None, 500).await;
             match synced {

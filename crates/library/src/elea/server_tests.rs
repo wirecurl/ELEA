@@ -969,9 +969,10 @@ pub(super) async fn holding_back(address: String, answer: ResponseTemplate) -> (
     (server, asked, go)
 }
 
-/// An Elea server of one user, whose library holds one asset.
+/// An Elea server of one user, whose library holds one asset. It is not one of those `MockServer::start` lends to one test
+/// after another: a library still syncs after its test, and would ask the server of the next one.
 pub(super) async fn one_user() -> MockServer {
-    let server = MockServer::start().await;
+    let server = MockServer::builder().start().await;
     let id = Uuid::now_v7();
     let answers = [
         ("auth/device", json!({ "deviceId": id, "token": "token" })),

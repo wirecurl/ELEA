@@ -34,9 +34,10 @@ async fn server() -> MockServer {
     server
 }
 
-/// A library of one asset; who the user is, the test decides.
+/// A library of one asset; who the user is, the test decides. The server is not lent to another test afterwards, as those
+/// of `MockServer::start` are: a library still syncs after its test.
 async fn server_without_user() -> MockServer {
-    let server = MockServer::start().await;
+    let server = MockServer::builder().start().await;
     let ok = |body: serde_json::Value| ResponseTemplate::new(200).set_body_json(body);
     Mock::given(path("/api/server/version"))
         .respond_with(ok(json!({ "major": 3, "minor": 4, "patch": 2 })))
@@ -173,7 +174,7 @@ fn a_kept_image_asks_nothing_of_the_server() {
 fn a_rejected_key_leaves_the_library_signed_out() {
     let runtime = tokio::runtime::Runtime::new().expect("runtime");
     let server = runtime.block_on(async {
-        let server = MockServer::start().await;
+        let server = MockServer::builder().start().await;
         Mock::given(path("/api/server/version"))
             .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "major": 3, "minor": 4, "patch": 2 })))
             .mount(&server)
