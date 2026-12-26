@@ -1,6 +1,8 @@
 //! Masks while they are made. One lies in the photo as its file is, in parts of its longer side; whoever moves it sees it
 //! in the frame of the crop, which is turned, straightened and tilted against that.
 
+use std::f64::consts::TAU;
+
 use elea_protocol::{
     BrightnessRange, CIRCLE_RADII, CropArea, MASK_REACH, MAX_AMOUNT, MIN_GRADIENT, Mask, MaskAdjustments, MaskCircle,
     MaskGradient, PhotoEdit, Projection,
@@ -14,6 +16,8 @@ const NEW_GRADIENT: [f64; 2] = [0.15, 0.6];
 const NEW_CIRCLE: f64 = 0.25;
 const NEW_FEATHER: f64 = 50.0;
 const HALF_TURN: f64 = 180.0;
+/// The corners an ellipse is drawn with.
+const CORNERS: u8 = 72;
 
 /// What a mask can change, in the order in which it is offered.
 pub const MASK_SETTINGS: [Setting; 12] = [
@@ -59,6 +63,29 @@ pub enum GradientEnd {
 pub enum Radius {
     Width,
     Height,
+}
+
+/// What a mask is dragged by.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MaskGrip {
+    Whole,
+    End(GradientEnd),
+    Side(Radius),
+    /// Any place on the edge of a circle, which keeps its shape.
+    Edge,
+    /// What turns a circle.
+    Turn,
+}
+
+/// The shape of a mask in the frame of the crop.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct MaskOutline {
+    /// Its middle, then the two ends of a gradient or the left, right, lower and upper side of a circle. None without a
+    /// shape.
+    pub grips: Vec<[f64; 2]>,
+    /// The two ends of a line across a gradient through each of these, or the outline of a circle and the one within
+    /// which all of it is, in as many points each.
+    pub lines: Vec<[f64; 2]>,
 }
 
 /// Leads from a place of a mask to the frame of the crop, in pixels of the photo, and back.
@@ -192,6 +219,40 @@ pub fn with_end(mut mask: Mask, end: GradientEnd, place: [f64; 2]) -> Mask {
         }
     }
     mask
+}
+
+/// The mask with what is held of it at a place.
+#[must_use]
+pub fn dragged(mask: Mask, grip: MaskGrip, place: [f64; 2]) -> Mask {
+    match grip {
+        MaskGrip::Whole => moved_to(mask, place),
+        MaskGrip::End(end) => with_end(mask, end, place),
+        MaskGrip::Side(radius) => with_radius(mask, radius, place),
+        MaskGrip::Edge => resized_to(mask, place),
+        MaskGrip::Turn => turned_to(mask, place),
+    }
+}
+
+/// How a mask is seen, the lines of a gradient `reach` pixels long to either side.
+#[must_use]
+pub fn outline(mask: &Mask, map: &MaskMap, reach: f64) -> MaskOutline {
+    let Some(middle) = middle_of(mask) else { return MaskOutline::default() };
+    let seen = |places: Vec<[f64; 2]>| places.into_iter().map(|place| map.to_frame(place)).collect();
+    if let Some(gradient) = &mask.gradient {
+        let places = [middle, gradient.from, gradient.to];
+        let lines = places.iter().flat_map(|place| map.line_across(gradient, *place, reach)).collect();
+        return MaskOutline { grips: seen(places.to_vec()), lines };
+    }
+    let Some(circle) = &mask.circle else { return MaskOutline::default() };
+    let sides = [[-1.0, 0.0], [1.0, 0.0], [0.0, 1.0], [0.0, -1.0]].map(|[x, y]| on_circle(circle, x, y));
+    let edge = |part: f64| {
+        (0..CORNERS).map(move |corner| {
+            let (sin, cos) = (f64::from(corner) / f64::from(CORNERS) * TAU).sin_cos();
+            on_circle(circle, part * cos, part * sin)
+        })
+    };
+    let lines = edge(1.0).chain(edge(1.0 - circle.feather / MAX_AMOUNT)).collect();
+    MaskOutline { grips: seen([&[middle], &sides[..]].concat()), lines: seen(lines) }
 }
 
 /// The way from the centre of a circle to a place, along its width and along its height.
@@ -397,6 +458,45 @@ mod tests {
         assert!(((to_x - x) * 0.5 + (to_y - y) * 0.2).abs() < 1e-6, "at right angles in the photo");
         let off = (0.5 - x) * (to_y - y) - (0.5 - y) * (to_x - x);
         assert!(off.abs() < 1e-6, "through the place");
+    }
+
+    #[test]
+    fn a_mask_is_seen_by_what_it_is_dragged_by_and_the_lines_through_it() {
+        let turned = map(&PhotoEdit::none().turned_by(1));
+        let MaskOutline { grips, lines } = outline(&gradient(), &turned, 500.0);
+        let places = [[0.2, 0.3], [0.2, 0.1], [0.2, 0.5]];
+        assert_eq!((grips.len(), lines.len()), (3, 6));
+        for ((grip, line), place) in grips.iter().zip(lines.as_chunks::<2>().0).zip(places) {
+            assert_near(*grip, turned.to_frame(place));
+            assert_near([0, 1].map(|axis| f64::midpoint(line[0][axis], line[1][axis])), *grip);
+            assert!(((line[1][0] - line[0][0]).hypot(line[1][1] - line[0][1]) - 1000.0).abs() < 1e-6);
+        }
+
+        let MaskOutline { grips, lines } = outline(&turned_circle(0.0), &map(&PhotoEdit::none()), 500.0);
+        let sides = [[0.5, 0.4], [0.3, 0.4], [0.7, 0.4], [0.5, 0.5], [0.5, 0.3]];
+        assert_eq!((grips.len(), lines.len()), (5, 144));
+        for (grip, [x, y]) in grips.into_iter().zip(sides) {
+            assert_near(grip, [x * 4000.0, y * 4000.0]);
+        }
+        assert_near(lines[0], [2800.0, 1600.0]);
+        assert_near(lines[72], [2400.0, 1600.0]);
+        assert_eq!(outline(&strokes(), &turned, 500.0), MaskOutline::default());
+    }
+
+    #[test]
+    fn a_mask_goes_where_what_is_held_of_it_does() {
+        let place = [0.6, 0.45];
+        let line = |grip| ends(&dragged(gradient(), grip, place));
+        assert_eq!(line(MaskGrip::End(GradientEnd::From)), [place, [0.2, 0.5]]);
+        assert_eq!(line(MaskGrip::End(GradientEnd::To)), [[0.2, 0.1], place]);
+        assert_eq!(dragged(gradient(), MaskGrip::Whole, place), moved_to(gradient(), place));
+        let round = turned_circle(0.0);
+        assert_eq!(dragged(round.clone(), MaskGrip::Whole, place), moved_to(round.clone(), place));
+        let radii = |grip| circle(&dragged(round.clone(), grip, place)).radii;
+        assert_near(radii(MaskGrip::Side(Radius::Width)), [0.1, 0.1]);
+        assert_near(radii(MaskGrip::Side(Radius::Height)), [0.2, 0.05]);
+        assert_eq!(dragged(round.clone(), MaskGrip::Edge, place), resized_to(round.clone(), place));
+        assert_eq!(dragged(round.clone(), MaskGrip::Turn, place), turned_to(round, place));
     }
 
     #[test]

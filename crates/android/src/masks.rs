@@ -4,10 +4,10 @@
 use std::sync::Arc;
 
 use elea_color::{Coverage, Lut, MaskLayer, Space};
-use elea_editing::masks::{self, GradientEnd, MaskMap, Radius};
+use elea_editing::masks::{self, GradientEnd, MaskGrip, MaskMap, MaskOutline, Radius};
 use elea_editing::stroke::{Brush, room_in};
 use elea_editing::{Coverages, Recent, draw};
-use elea_protocol::{Adjustments, BrushStroke, MAX_MASKS, Mask, MaskGradient, PhotoEdit};
+use elea_protocol::{Adjustments, BrushStroke, MAX_MASKS, Mask, PhotoEdit};
 use jni::Env;
 use jni::objects::{JByteArray, JDoubleArray, JString};
 use jni::sys::{jboolean, jdouble, jint, jlong};
@@ -18,9 +18,6 @@ use crate::colour::text;
 use crate::export::exported;
 use crate::held::Held;
 use crate::{BRIGHTNESSES, Error, Rows, table_for};
-
-/// The corners an ellipse is drawn with.
-const CORNERS: u8 = 72;
 
 /// What is worked out of the masks of one photo.
 pub(crate) struct Places {
@@ -80,31 +77,6 @@ fn cells<'local>(env: &mut Env<'local>, coverage: &Coverage) -> Result<JByteArra
     Ok(env.byte_array_from_slice(coverage.cells())?)
 }
 
-/// The shape of a mask in the frame of the crop: its middle and the points it is dragged by, then its lines. Of a
-/// gradient those points are its two ends, and there is a line across through each of the three; of a circle they are its
-/// left, right, lower and upper side, and there are its outline and the one within which all of it is.
-fn outline(mask: &Mask, map: &MaskMap, reach: f64) -> Vec<[f64; 2]> {
-    let Some(middle) = masks::middle_of(mask) else { return Vec::new() };
-    let mut points = vec![middle];
-    if let Some(MaskGradient { from, to }) = mask.gradient {
-        points.extend([from, to]);
-    }
-    if let Some(circle) = &mask.circle {
-        points.extend([[-1.0, 0.0], [1.0, 0.0], [0.0, 1.0], [0.0, -1.0]].map(|[x, y]| masks::on_circle(circle, x, y)));
-        for part in [1.0, 1.0 - circle.feather / 100.0] {
-            points.extend((0..CORNERS).map(|corner| {
-                let (sin, cos) = (f64::from(corner) / f64::from(CORNERS) * std::f64::consts::TAU).sin_cos();
-                masks::on_circle(circle, part * cos, part * sin)
-            }));
-        }
-    }
-    let mut seen: Vec<_> = points.iter().map(|point| map.to_frame(*point)).collect();
-    if let Some(gradient) = &mask.gradient {
-        seen.extend(points.iter().flat_map(|point| map.line_across(gradient, *point, reach)));
-    }
-    seen
-}
-
 exported! { "elea.engine.Native"
     /// A gradient or a circle in the middle of what an edit leaves of a photo of this size.
     fn new_mask<'local>(
@@ -123,16 +95,17 @@ exported! { "elea.engine.Native"
     /// With what `elea.engine.MaskGrip` counts as `grip` at another place.
     fn dragged_mask<'local>(env, mask: JString<'local>, grip: jint, x: jdouble, y: jdouble) -> JString<'local> {
         let (mask, place) = (read(env, &mask)?, [x, y]);
-        let mask = match grip {
-            0 => masks::moved_to(mask, place),
-            1 => masks::with_end(mask, GradientEnd::From, place),
-            2 => masks::with_end(mask, GradientEnd::To, place),
-            3 => masks::with_radius(mask, Radius::Width, place),
-            4 => masks::with_radius(mask, Radius::Height, place),
-            5 => masks::resized_to(mask, place),
-            6 => masks::turned_to(mask, place),
+        let grip = match grip {
+            0 => MaskGrip::Whole,
+            1 => MaskGrip::End(GradientEnd::From),
+            2 => MaskGrip::End(GradientEnd::To),
+            3 => MaskGrip::Side(Radius::Width),
+            4 => MaskGrip::Side(Radius::Height),
+            5 => MaskGrip::Edge,
+            6 => MaskGrip::Turn,
             _ => return Err(Error::Mask),
         };
+        let mask = masks::dragged(mask, grip, place);
         written(env, &mask)
     }
 
@@ -141,7 +114,7 @@ exported! { "elea.engine.Native"
         written(env, &mask)
     }
 
-    /// As [`outline`], the lines of a gradient `reach` pixels long to either side.
+    /// The grips of [`MaskOutline`] and then its lines.
     fn mask_outline<'local>(
         env,
         mask: JString<'local>,
@@ -151,7 +124,9 @@ exported! { "elea.engine.Native"
         reach: jdouble,
     ) -> JDoubleArray<'local> {
         let (mask, edit): (Mask, PhotoEdit) = (read(env, &mask)?, read(env, &geometry)?);
-        numbers(env, &outline(&mask, &MaskMap::of(&edit, width.into(), height.into()), reach))
+        let MaskOutline { grips, lines } =
+            masks::outline(&mask, &MaskMap::of(&edit, width.into(), height.into()), reach);
+        numbers(env, &[grips, lines].concat())
     }
 
     /// The point on the edge of a circle on the way from its middle to a place.
