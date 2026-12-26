@@ -32,7 +32,6 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
@@ -56,7 +55,7 @@ import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
 /** Around the crop, so that its handles stay clear of the edges, where Android takes a finger for a way back. */
-private val Margin = 28.dp
+internal val CropMargin = 28.dp
 
 /** From how far a finger takes hold of a side or corner. */
 private val Reach = 28.dp
@@ -68,23 +67,26 @@ private val Target = 48.dp
 private const val MOVE = 0.1
 private const val GROWTH = 1.15
 
-/** The whole photo of the [darkroom], turned as [state] says, with the crop over it for fingers to change. */
+/**
+ * The whole photo of the [darkroom], turned as [state] says, with the crop over it for fingers to change. It comes from
+ * where [zoom] had it.
+ */
 @Composable
 internal fun CropStage(
     state: EditorState,
     darkroom: Darkroom,
+    zoom: StageZoom,
     labels: Labels,
     modifier: Modifier = Modifier,
 ) {
     val scope = rememberCoroutineScope()
     val haptics = LocalHapticFeedback.current
-    val margin = with(LocalDensity.current) { Margin.toPx() }
     val vignette = remember { VignetteLayer() }
     Box(
         modifier
             .clipToBounds()
             .onSizeChanged {
-                state.room = Rect(Offset.Zero, Size(it.width.toFloat(), it.height.toFloat())).deflate(margin)
+                state.stage = Rect(Offset.Zero, Size(it.width.toFloat(), it.height.toFloat()))
             }.systemGestureExclusion()
             .pointerInput(state) {
                 detectCropping(state, scope) {
@@ -99,12 +101,12 @@ internal fun CropStage(
             } else {
                 // Without grain, which goes by what the crop leaves in the end.
                 darkroom.shown?.let {
-                    state.run { drawEdit(draft, colour, placement, swing, it, vignette) }
+                    state.run { drawEdit(draft, colour, zoom.placementOf(this), swing, it, vignette) }
                 }
             }
         }
-        Overlay(state)
-        SIDES.forEach { (grip, label) -> SideForReaders(state, grip, label, labels) }
+        Overlay(state, zoom)
+        SIDES.forEach { (grip, label) -> SideForReaders(state, zoom, grip, label, labels) }
     }
 }
 
@@ -118,12 +120,15 @@ private val SIDES =
 
 /** Dims what the crop leaves out, less so while the photo is turned, tilted or cropped, and draws its handles. */
 @Composable
-private fun Overlay(state: EditorState) {
+private fun Overlay(
+    state: EditorState,
+    zoom: StageZoom,
+) {
     val scrim = MaterialTheme.colorScheme.background
     val colours = EleaTheme.colors
     Canvas(Modifier.fillMaxSize()) {
         if (state.compares || state.room.isEmpty) return@Canvas
-        val crop = state.placement.rectOf(state.draft.crop)
+        val crop = zoom.placementOf(state).rectOf(state.draft.crop)
         clipRect(crop.left, crop.top, crop.right, crop.bottom, ClipOp.Difference) {
             drawRect(scrim, alpha = if (state.isMoving) 0.6f else 0.85f)
         }
@@ -277,6 +282,7 @@ private fun PhotoDraft.enlarged(factor: Double) = zoomed(factor, crop.centreX, c
 @Composable
 private fun SideForReaders(
     state: EditorState,
+    zoom: StageZoom,
     grip: CropGrip,
     @StringRes label: Int,
     labels: Labels,
@@ -289,7 +295,7 @@ private fun SideForReaders(
     Box(
         Modifier
             .offset {
-                val crop = state.placement.rectOf(state.draft.crop)
+                val crop = zoom.placementOf(state).rectOf(state.draft.crop)
                 val middle =
                     Offset(
                         crop.center.x + grip.across * crop.width / 2,

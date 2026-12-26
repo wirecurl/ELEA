@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
@@ -48,6 +47,7 @@ import androidx.compose.ui.input.pointer.AwaitPointerEventScope
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
@@ -58,6 +58,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import elea.android.R
 import elea.android.ui.components.IconSwitch
@@ -111,22 +112,32 @@ private val SHAPES =
         Setting.GRAIN to ShapeOf(R.string.edit_grain_shape, SHAPE_OF_GRAIN),
     )
 
-/** One slider for the one of the [settings] that is chosen below it, or the controls of one of the [sections]. */
+/** The numbers and sections among the controls of an editor, and which of them is [chosen]: one of either. */
+@Immutable
+internal class Offered(
+    val settings: List<Setting>,
+    val sections: List<Section>,
+    chosen: Enum<*>?,
+) {
+    val chosen: Enum<*> = chosen?.takeIf { it in settings || it in sections } ?: settings.first()
+}
+
+/** One slider for the setting that is chosen below it, or the controls of the section. */
 @Composable
 internal fun ChosenAmount(
     state: EditorState,
-    settings: List<Setting>,
-    sections: List<Section>,
+    offered: Offered,
+    onChoose: (Enum<*>) -> Unit,
     labels: Labels,
     modifier: Modifier = Modifier,
 ) {
-    var chosen by rememberSaveable(settings) { mutableStateOf<Enum<*>>(settings.first()) }
+    val (settings, sections, chosen) = Triple(offered.settings, offered.sections, offered.chosen)
     Column(modifier, Arrangement.spacedBy(8.dp)) {
         // What is chosen among stays in sight, however large the text makes the controls.
         Box(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
-            when (val shown = chosen) {
-                is Section -> SectionControls(state, shown, labels, scrolls = false)
-                is Setting -> Amounts(state, shown, labels, Modifier.padding(horizontal = 24.dp))
+            when (chosen) {
+                is Section -> SectionControls(state, chosen, labels, scrolls = false)
+                is Setting -> Amounts(state, chosen, labels, Modifier.padding(horizontal = 24.dp))
             }
         }
         Row(
@@ -144,14 +155,14 @@ internal fun ChosenAmount(
                 val told = if (value == setting.neutral || setting == chosen) "" else labels.amount(setting, value)
                 FilterChip(
                     selected = setting == chosen,
-                    onClick = { chosen = setting },
+                    onClick = { onChoose(setting) },
                     label = { Text("$name $told".trim(), maxLines = 1) },
                 )
             }
             sections.forEach { section ->
                 FilterChip(
                     selected = section == chosen,
-                    onClick = { chosen = section },
+                    onClick = { onChoose(section) },
                     label = { Text(stringResource(section.label), maxLines = 1) },
                 )
             }
@@ -163,21 +174,31 @@ internal fun ChosenAmount(
 @Composable
 internal fun fitsInLine(): Boolean = LocalDensity.current.fontScale <= 1.15f
 
-/** A slider for each of the [settings] and then the [sections], where there is room for them. */
+/** A slider for each setting and then the sections, where there is room for them. Touched, a setting is chosen. */
 @Composable
 internal fun Amounts(
     state: EditorState,
-    settings: List<Setting>,
-    sections: List<Section>,
+    offered: Offered,
+    onChoose: (Enum<*>) -> Unit,
     labels: Labels,
     modifier: Modifier = Modifier,
 ) {
+    val choose by rememberUpdatedState(onChoose)
     Column(modifier) {
         val isInLine = fitsInLine()
         Column(Modifier.padding(horizontal = 16.dp)) {
-            settings.forEach { Amounts(state, it, labels, isInLine = isInLine) }
+            offered.settings.forEach { setting ->
+                val touched =
+                    Modifier.pointerInput(setting) {
+                        awaitEachGesture {
+                            awaitFirstDown(requireUnconsumed = false, PointerEventPass.Initial)
+                            choose(setting)
+                        }
+                    }
+                Amounts(state, setting, labels, touched, isInLine, isChosen = setting == offered.chosen)
+            }
         }
-        sections.forEach { section ->
+        offered.sections.forEach { section ->
             Text(
                 stringResource(section.label),
                 Modifier.padding(start = 16.dp, top = 16.dp, end = 16.dp).semantics { heading() },
@@ -190,17 +211,18 @@ internal fun Amounts(
 
 /** The slider of a [setting], and behind a small icon what shape it has if it has one. */
 @Composable
-private fun Amounts(
+internal fun Amounts(
     state: EditorState,
     setting: Setting,
     labels: Labels,
     modifier: Modifier = Modifier,
     isInLine: Boolean = false,
+    isChosen: Boolean = false,
 ) {
-    val shape = SHAPES[setting] ?: return Amount(state, setting, labels, modifier, isInLine)
+    val shape = SHAPES[setting] ?: return Amount(state, setting, labels, modifier, isInLine, isChosen = isChosen)
     Column(modifier) {
         var showsShape by rememberSaveable(setting) { mutableStateOf(false) }
-        Amount(state, setting, labels, isInLine = isInLine) {
+        Amount(state, setting, labels, isInLine = isInLine, isChosen = isChosen) {
             IconSwitch(R.drawable.lucide_sliders_horizontal, stringResource(shape.name), showsShape) { showsShape = it }
         }
         AnimatedVisibility(showsShape) {
@@ -222,27 +244,15 @@ internal fun Amount(
     isInLine: Boolean = false,
     track: List<Color>? = (setting as? Setting)?.track(),
     enabled: Boolean = true,
+    isChosen: Boolean = false,
     beside: @Composable RowScope.() -> Unit = {},
-) {
-    val value = state.colour[setting]
-    AmountSlider(
-        state,
-        stringResource(setting.label),
-        Amount(value, labels.amount(setting, value), setting.range, setting.step, setting.neutral, setting.mark),
-        change = { state.now.copy(colour = state.colour.with(setting, it)) },
-        modifier,
-        isInLine,
-        enabled,
-        track,
-        beside,
-    )
-}
+) = AmountSlider(state, dialOf(state, setting, labels), modifier, isInLine, enabled, track, isChosen, beside)
 
 /** Steps from one mark on a slider to the next: a finger feels that it moves, and no humming. */
 private const val STEPS_A_MARK = 5
 
 /** The hue of a tone goes all the way round. */
-private val Adjustable.mark: Double
+internal val Adjustable.mark: Double
     get() = if (this is TonePart && part == ColourPart.HUE) 15.0 else step * STEPS_A_MARK
 
 /** A number between the ends of a [range], as the user reads it and in whole steps from [neutral], with its [marks]. */
@@ -274,36 +284,41 @@ private class Finger {
 }
 
 /**
- * The [name] of an [amount] and its value, which is a button that sets it back, over its slider or with that [isInLine].
- * Two taps on the slider set it back too. [change] is what the edit is with another one, and the colours of the [track]
- * show what the places on it stand for. What belongs to it stands [beside] the name.
+ * The name of a [dial] and its value, which is a button that sets it back, over its slider or with that [isInLine]. Two
+ * taps on the slider set it back too. The colours of the [track] show what the places on it stand for. The one that a
+ * swipe over the photo turns [is chosen][isChosen]. What belongs to it stands [beside] the name.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun AmountSlider(
     state: EditorState,
-    name: String,
-    amount: Amount,
-    change: (Double) -> Step,
+    dial: Dial,
     modifier: Modifier = Modifier,
     isInLine: Boolean = false,
     enabled: Boolean = true,
     track: List<Color>? = null,
+    isChosen: Boolean = false,
     beside: @Composable RowScope.() -> Unit = {},
 ) {
+    val (name, amount, change) = Triple(dial.name, dial.amount, dial.change)
     val back = stringResource(R.string.edit_neutral, name)
     val (value, neutral) = amount.value to amount.neutral
     val haptics = LocalHapticFeedback.current
     val finger = remember(state) { Finger() }
     val reset = { state.change(change(neutral)) }
-    val title: @Composable (Modifier) -> Unit = {
-        Row(it, verticalAlignment = Alignment.CenterVertically) {
-            Text(name, Modifier.semantics { hideFromAccessibility() }, style = MaterialTheme.typography.labelLarge)
+    val title: @Composable () -> Unit = {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                name,
+                Modifier.semantics { hideFromAccessibility() },
+                color = if (isChosen) MaterialTheme.colorScheme.primary else Color.Unspecified,
+                style = MaterialTheme.typography.labelLarge,
+            )
             beside()
         }
     }
-    val number: @Composable (Modifier) -> Unit = {
-        TextButton(reset, it.semantics { contentDescription = back }, enabled = enabled && value != neutral) {
+    val number: @Composable () -> Unit = {
+        TextButton(reset, Modifier.semantics { contentDescription = back }, enabled = enabled && value != neutral) {
             Text(
                 amount.told,
                 maxLines = 1,
@@ -311,7 +326,7 @@ internal fun AmountSlider(
             )
         }
     }
-    val slider: @Composable (Modifier) -> Unit = {
+    val slider: @Composable () -> Unit = {
         Slider(
             value = value.toFloat(),
             onValueChange = { place ->
@@ -323,7 +338,7 @@ internal fun AmountSlider(
                 state.begin()
                 state.show(change(next))
             },
-            it
+            Modifier
                 .systemGestureExclusion()
                 .touched(state, finger, enabled, reset)
                 .semantics {
@@ -346,20 +361,54 @@ internal fun AmountSlider(
             track = { slider -> Track(track, slider, enabled) },
         )
     }
-    if (isInLine) {
-        Row(modifier, verticalAlignment = Alignment.CenterVertically) {
-            val scale = LocalDensity.current.fontScale
-            title(Modifier.width(104.dp * scale))
-            slider(Modifier.weight(1f))
-            number(Modifier.width(72.dp * scale))
+    SliderLayout(title, number, slider, isInLine, modifier)
+}
+
+/** The least width for a slider in one line with its name. */
+private val LineWidth = 320.dp
+
+/** By how much the text of a button stands back from its edge, which is where a slider ends. */
+private val ButtonInset = 12.dp
+
+/** A [slider] below its [title] and [number], or between them if it [is to be in line][isInLine] and there is room. */
+@Composable
+private fun SliderLayout(
+    title: @Composable () -> Unit,
+    number: @Composable () -> Unit,
+    slider: @Composable () -> Unit,
+    isInLine: Boolean,
+    modifier: Modifier,
+) = Layout(
+    {
+        title()
+        number()
+        slider()
+    },
+    modifier,
+) { (title, number, slider), room ->
+    val free = room.copy(minWidth = 0, minHeight = 0)
+    val width = room.maxWidth
+    if (isInLine && width >= LineWidth.roundToPx()) {
+        val name = title.measure(free.copy(maxWidth = (104.dp * fontScale).roundToPx()))
+        val told = number.measure(Constraints.fixedWidth((72.dp * fontScale).roundToPx()))
+        val start = (104.dp * fontScale).roundToPx()
+        val bar = slider.measure(Constraints.fixedWidth(width - start - told.width))
+        val height = maxOf(name.height, told.height, bar.height)
+        layout(width, height) {
+            name.placeRelative(0, (height - name.height) / 2)
+            bar.placeRelative(start, (height - bar.height) / 2)
+            told.placeRelative(width - told.width, (height - told.height) / 2)
         }
     } else {
-        Column(modifier) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                title(Modifier.weight(1f))
-                number(Modifier)
-            }
-            slider(Modifier)
+        val told = number.measure(free)
+        val end = width - told.width + ButtonInset.roundToPx()
+        val name = title.measure(free.copy(maxWidth = end.coerceAtLeast(0)))
+        val bar = slider.measure(free.copy(minWidth = width))
+        val line = maxOf(name.height, told.height)
+        layout(width, line + bar.height) {
+            name.placeRelative(0, (line - name.height) / 2)
+            told.placeRelative(end, (line - told.height) / 2)
+            bar.placeRelative(0, line)
         }
     }
 }

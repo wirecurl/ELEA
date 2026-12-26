@@ -93,8 +93,12 @@ internal class EditorState(
     /** Whether the photo shows without the edit, or without its light and colour where those are changed. */
     var compares by mutableStateOf(false)
 
+    /** What the photo is shown on, and what of it is left free around the crop. */
+    var stage by mutableStateOf(Rect.Zero)
+    var margin by mutableFloatStateOf(0f)
+
     /** The room the crop is shown in. */
-    var room by mutableStateOf(Rect.Zero)
+    val room: Rect get() = stage.deflate(margin)
 
     var swing by mutableStateOf(Swing())
         private set

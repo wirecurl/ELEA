@@ -37,24 +37,37 @@ import elea.engine.Rows
 import elea.engine.Setting
 import elea.engine.Space
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.withContext
 import java.nio.ByteBuffer
+import kotlin.math.abs
 import kotlin.math.max
+import kotlin.math.min
 import kotlin.math.roundToInt
 import androidx.compose.ui.graphics.RenderEffect as ComposeRenderEffect
 
 internal val SHAPE_OF_GRAIN = listOf(Setting.GRAIN_SIZE, Setting.GRAIN_ROUGHNESS)
 
-/** What grain is but for how strong it is, over what the crop leaves of a photo in so many pixels of the screen. */
+/** The most pixels of a pattern of grain, 32 MB: finer grain than that has no cells. */
+private const val MOST_PIXELS = 8_000_000
+
+/**
+ * What grain is but for how strong it is, over what the crop leaves of a photo in so many pixels of the screen, and how
+ * many [times] as many it is found for when that is enlarged.
+ */
 internal data class GrainShape(
     val size: Double,
     val roughness: Double,
     val width: Int,
     val height: Int,
+    val times: Int = 1,
 ) {
+    /** Whether [other] is the same in another size. */
+    fun isLike(other: GrainShape): Boolean = size == other.size && roughness == other.roughness
+
     /** Takes a while. */
     fun find(): Grain {
         val grain =
@@ -62,16 +75,30 @@ internal data class GrainShape(
                 .with(Setting.GRAIN, 100.0)
                 .with(Setting.GRAIN_SIZE, size)
                 .with(Setting.GRAIN_ROUGHNESS, roughness)
-        return checkNotNull(Grain.of(grain.adjustments, width, height))
+        return checkNotNull(Grain.of(grain.adjustments, width * times, height * times))
     }
 }
 
-/** Null without grain, and while the crop changes that it goes by. */
-internal fun EditorState.grainShape(isCropping: Boolean): GrainShape? {
+/** Null without grain, and while the crop changes that it goes by. It is enlarged as [zoom] says. */
+internal fun EditorState.grainShape(
+    isCropping: Boolean,
+    zoom: StageZoom,
+): GrainShape? {
     if (isCropping || room.isEmpty || colour[Setting.GRAIN] == 0.0) return null
-    val (width, height) = Placement.of(draft.crop, room).pixelsOf(draft)
-    return GrainShape(colour[Setting.GRAIN_SIZE], colour[Setting.GRAIN_ROUGHNESS], width, height)
+    val rest = Placement.of(draft.crop, room)
+    val (width, height) = rest.pixelsOf(draft)
+    val shape = GrainShape(colour[Setting.GRAIN_SIZE], colour[Setting.GRAIN_ROUGHNESS], width, height)
+    // Only every doubling is found anew, not each pixel two fingers go.
+    val enlarged = zoom.placementOf(this).scale / rest.scale * ROUNDED
+    val times = generateSequence(1) { it * 2 }.takeWhile { it <= enlarged && it * it * width * height <= MOST_PIXELS }
+    return shape.copy(times = times.lastOrNull() ?: 1)
 }
+
+/** How long the photo has to rest in its size before grain is found for that, in milliseconds. */
+private const val RESTED = 120L
+
+/** A pattern is stretched by at most as much as it is squeezed. */
+private const val ROUNDED = 1.41f
 
 private fun Placement.pixelsOf(draft: PhotoDraft): Pair<Int, Int> {
     val crop = rectOf(draft.crop)
@@ -82,11 +109,17 @@ private fun Placement.pixelsOf(draft: PhotoDraft): Pair<Int, Int> {
 private fun EditorState.placeOfGrain(
     width: Int,
     height: Int,
-): Offset? {
+    zoom: StageZoom,
+): Rect? {
     if (compares || swing != Swing() || room.isEmpty || colour[Setting.GRAIN] == 0.0) return null
-    if (placement.pixelsOf(draft) != width to height) return null
-    val corner = placement.rectOf(draft.crop).topLeft
-    return Offset(corner.x.roundToInt().toFloat(), corner.y.roundToInt().toFloat())
+    // It is not that of this crop, but for the rounding to whole pixels.
+    val crop = draft.crop
+    if (abs(width / crop.width - height / crop.height) * min(crop.width, crop.height) > 1) return null
+    val shown = zoom.placementOf(this)
+    val place = shown.rectOf(crop)
+    if (shown.pixelsOf(draft) != width to height) return place
+    val corner = Offset(place.left.roundToInt().toFloat(), place.top.roundToInt().toFloat())
+    return Rect(corner, Size(width.toFloat(), height.toFloat()))
 }
 
 /**
@@ -102,17 +135,24 @@ internal interface GrainLayer {
     )
 
     /** Has the screen lay it over what the stage draws; null when there is nothing to lay. */
-    fun effect(state: EditorState): ComposeRenderEffect? = null
+    fun effect(
+        state: EditorState,
+        zoom: StageZoom,
+    ): ComposeRenderEffect? = null
 
     /** Draws the photo with it in place of all else the stage draws, or says that it does not. */
-    fun DrawScope.drawGrained(state: EditorState): Boolean = false
+    fun DrawScope.drawGrained(
+        state: EditorState,
+        zoom: StageZoom,
+    ): Boolean = false
 }
 
-/** For a stage that shows the photo in the [darkroom]. It stays while the photo [is cropped][isCropping]. */
+/** For a stage that shows the photo in the [darkroom] and [zoom]. It stays while the photo [is cropped][isCropping]. */
 @Composable
 internal fun rememberGrain(
     state: EditorState,
     darkroom: Darkroom,
+    zoom: StageZoom,
     isCropping: Boolean = false,
 ): GrainLayer {
     val resources = LocalResources.current
@@ -121,7 +161,7 @@ internal fun rememberGrain(
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) ShaderGrain(resources) else PixelGrain(darkroom)
         }
     val crops by rememberUpdatedState(isCropping)
-    LaunchedEffect(layer, state) { layer.follow(state) { state.grainShape(crops) } }
+    LaunchedEffect(layer, state, zoom) { layer.follow(state) { state.grainShape(crops, zoom) } }
     return layer
 }
 
@@ -130,7 +170,7 @@ internal fun rememberGrain(
 private class ShaderGrain(
     resources: Resources,
 ) : GrainLayer {
-    private var pattern: Bitmap? by mutableStateOf(null)
+    private var pattern: Pair<GrainShape, Bitmap>? by mutableStateOf(null)
     private val shader =
         RuntimeShader(resources.openRawResource(R.raw.grain).bufferedReader().use { it.readText() }).apply {
             val toLight = Space.SRGB.rgb.transform
@@ -142,16 +182,22 @@ private class ShaderGrain(
         shape: () -> GrainShape?,
     ) = withContext(Dispatchers.Default) {
         // The last one stays until the next is found, and for when there is grain again.
-        snapshotFlow(shape).filterNotNull().conflate().collect { wanted ->
-            pattern = wanted.find().use { it.texels().toBitmap() }
+        snapshotFlow(shape).filterNotNull().collectLatest { wanted ->
+            // While the photo glides or is zoomed, the last one is stretched.
+            if (pattern?.first?.isLike(wanted) == true) delay(RESTED)
+            pattern = wanted to wanted.find().use { it.texels().toBitmap() }
         }
     }
 
-    override fun effect(state: EditorState): ComposeRenderEffect? {
-        val pattern = pattern ?: return null
-        val place = state.placeOfGrain(pattern.width, pattern.height) ?: return null
+    override fun effect(
+        state: EditorState,
+        zoom: StageZoom,
+    ): ComposeRenderEffect? {
+        val (shape, pattern) = pattern ?: return null
+        val place = state.placeOfGrain(shape.width, shape.height, zoom) ?: return null
         shader.setInputBuffer("pattern", BitmapShader(pattern, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP))
-        shader.setFloatUniform("origin", place.x, place.y)
+        shader.setFloatUniform("origin", place.left, place.top)
+        shader.setFloatUniform("stretch", pattern.width / place.width, pattern.height / place.height)
         shader.setFloatUniform("size", pattern.width.toFloat(), pattern.height.toFloat())
         shader.setFloatUniform("amount", (state.colour[Setting.GRAIN] / 100).toFloat())
         return RenderEffect.createRuntimeShaderEffect(shader, "picture").asComposeRenderEffect()
@@ -185,11 +231,15 @@ private class PixelGrain(
         }
     }
 
-    override fun DrawScope.drawGrained(state: EditorState): Boolean {
+    override fun DrawScope.drawGrained(
+        state: EditorState,
+        zoom: StageZoom,
+    ): Boolean {
         val (view, picture) = painted ?: return false
-        val place = state.placeOfGrain(picture.width, picture.height)
-        if (place == null || view.draft != state.draft) return false
-        drawImage(picture.asImageBitmap(), place)
+        val place = state.placeOfGrain(picture.width, picture.height, zoom)
+        // Enlarged, the pixels of the picture would show and not the photo.
+        if (place == null || place.width.roundToInt() != picture.width || view.draft != state.draft) return false
+        drawImage(picture.asImageBitmap(), place.topLeft)
         return true
     }
 }

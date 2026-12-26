@@ -35,6 +35,7 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.retain.retain
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -53,7 +54,6 @@ import androidx.compose.ui.unit.dp
 import elea.android.R
 import elea.android.ui.components.IconAction
 import elea.android.ui.photos.Labels
-import elea.android.ui.photos.PhoneImages
 import elea.android.ui.photos.WHOLE
 import elea.android.ui.photos.decode
 import elea.store.Asset
@@ -130,7 +130,7 @@ private fun Choice(
         val (width, height) = maxWidth to maxHeight
         if (height < Tall || width > height * 1.2f) {
             Row {
-                Stage(state, darkroom, messages, Modifier.weight(1f).fillMaxHeight())
+                Stage(state, darkroom, labels, messages, Modifier.weight(1f).fillMaxHeight())
                 Column(Modifier.width(SidePanel.coerceAtMost(width / 2)).fillMaxHeight()) {
                     Bar(title, run::close)
                     if (darkroom.isLacking) LackingNote()
@@ -157,7 +157,7 @@ private fun Choice(
             Column {
                 Bar(title, run::close)
                 if (darkroom.isLacking) LackingNote()
-                Stage(state, darkroom, messages, Modifier.weight(1f).fillMaxWidth())
+                Stage(state, darkroom, labels, messages, Modifier.weight(1f).fillMaxWidth())
                 // As high as the controls it takes the place of, so that the photo stays put.
                 var least by remember { mutableIntStateOf(0) }
                 if (run.isRunning) {
@@ -200,10 +200,13 @@ private suspend fun exampleOf(
 private fun Stage(
     state: EditorState,
     darkroom: Darkroom,
+    labels: Labels,
     messages: SnackbarHostState,
     modifier: Modifier,
 ) = Box(modifier) {
-    PhotoStage(state, darkroom, rememberGrain(state, darkroom), Modifier.fillMaxSize())
+    val zoom = rememberSaveable(saver = StageZoom.Saver) { StageZoom() }
+    val strength = strengthOf(state, labels).takeIf { state.colour.style?.isMixable == true }
+    PhotoStage(state, darkroom, rememberGrain(state, darkroom, zoom), zoom, strength, Modifier.fillMaxSize())
     SnackbarHost(messages, Modifier.align(Alignment.BottomCenter))
 }
 

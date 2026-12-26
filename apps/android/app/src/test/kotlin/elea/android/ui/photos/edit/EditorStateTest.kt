@@ -23,6 +23,7 @@ import org.junit.Test
 class EditorStateTest {
     private val start = PhotoDraft(PhotoSize(4000, 3000))
     private val state = EditorState(Step(start))
+    private val zoom = StageZoom()
     private val brighter = Colour.PLAIN.with(Setting.EXPOSURE, 1.0)
 
     @Test
@@ -237,19 +238,19 @@ class EditorStateTest {
 
     @Test
     fun `grain goes by what the crop leaves, and there is none while that changes`() {
-        assertNull("without a room", state.grainShape(isCropping = false))
-        state.room = Rect(0f, 0f, 400f, 300f)
-        assertNull("without grain", state.grainShape(isCropping = false))
+        assertNull("without a room", state.grainShape(isCropping = false, zoom))
+        state.stage = Rect(0f, 0f, 400f, 300f)
+        assertNull("without grain", state.grainShape(isCropping = false, zoom))
         state.change(state.colour.with(Setting.GRAIN, 40.0))
-        val whole = checkNotNull(state.grainShape(isCropping = false))
+        val whole = checkNotNull(state.grainShape(isCropping = false, zoom))
         assertEquals(400 to 300, whole.width to whole.height)
         assertEquals(25.0 to 50.0, whole.size to whole.roughness)
-        assertNull(state.grainShape(isCropping = true))
+        assertNull(state.grainShape(isCropping = true, zoom))
 
         state.change(state.colour.with(Setting.GRAIN, 80.0))
-        assertEquals("however strong it is", whole, state.grainShape(isCropping = false))
+        assertEquals("however strong it is", whole, state.grainShape(isCropping = false, zoom))
         state.change(start.dragged(CropGrip(1, 0), -2000.0, 0.0))
-        val half = checkNotNull(state.grainShape(isCropping = false))
+        val half = checkNotNull(state.grainShape(isCropping = false, zoom))
         assertEquals(200 to 300, half.width to half.height)
     }
 
@@ -263,7 +264,7 @@ class EditorStateTest {
 
     @Test
     fun `the photo stays where it is while a side is dragged over it`() {
-        state.room = Rect(0f, 0f, 400f, 300f)
+        state.stage = Rect(0f, 0f, 400f, 300f)
         val before = state.placement
         state.hold()
         state.show(start.dragged(CropGrip(1, 0), -2000.0, 0.0))

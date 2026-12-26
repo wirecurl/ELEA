@@ -9,6 +9,8 @@
     <string name="edit_shows_edit">Shows the edit</string>
     <string name="edit_compare_colour">Hold to see it without light and colour</string>
     <string name="edit_shows_plain">Shows it without light and colour</string>
+    <string name="edit_photo">Photo</string>
+    <string name="edit_compare_switch">Compare</string>
     <string name="edit_mirror">Mirror</string>
     <string name="edit_straighten">Straighten</string>
     <string name="edit_level">Back to 0°</string>

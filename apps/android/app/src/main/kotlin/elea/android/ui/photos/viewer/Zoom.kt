@@ -89,11 +89,12 @@ internal data class Frame(
         return clamp(zoom.copy(x = zoom.x - distance.x / size.width, y = zoom.y - distance.y / size.height))
     }
 
-    /** In to a close-up of what is under [point], or back out when the photo is enlarged already. */
+    /** In to what is under [point], [factor] times as large, or back out when the photo is enlarged already. */
     fun toggle(
         zoom: Zoom,
         point: Offset,
-    ): Zoom = if (zoom.isFit) zoomAt(zoom, CLOSE_UP, point) else Zoom()
+        factor: Float = CLOSE_UP,
+    ): Zoom = if (zoom.isFit) zoomAt(zoom, factor, point) else Zoom()
 
     internal companion object {
         /** Enough to show each pixel of a large photo as a few. */

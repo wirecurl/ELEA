@@ -91,9 +91,10 @@ private fun TiltSlider(
     val value = state.draft.tilt[way]
     AmountSlider(
         state,
-        stringResource(way.label),
-        Amount(value, labels.signed(value.roundToInt()), -MAX_TILT..MAX_TILT, step = 1.0),
-        change = { state.now.copy(draft = state.draft.tiltedTo(way, it)) },
+        Dial(
+            stringResource(way.label),
+            Amount(value, labels.signed(value.roundToInt()), -MAX_TILT..MAX_TILT, step = 1.0),
+        ) { state.now.copy(draft = state.draft.tiltedTo(way, it)) },
         isInLine = fitsInLine(),
     )
 }

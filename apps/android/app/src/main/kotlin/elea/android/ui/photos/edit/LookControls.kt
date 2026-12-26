@@ -368,17 +368,25 @@ private fun Strength(
     labels: Labels,
     isInLine: Boolean,
 ) {
-    val style = state.colour.style
-    val strength = style?.strength ?: 0.0
     AmountSlider(
         state,
-        stringResource(R.string.look_strength),
-        Amount(strength, labels.number(strength.roundToInt()), 0.0..100.0, step = 1.0, neutral = 100.0),
-        change = { state.now.copy(colour = state.colour.withStrength(it)) },
+        strengthOf(state, labels),
         Modifier.padding(horizontal = 24.dp),
         isInLine,
-        enabled = style?.isMixable == true,
+        enabled = state.colour.style?.isMixable == true,
     )
+}
+
+@Composable
+internal fun strengthOf(
+    state: EditorState,
+    labels: Labels,
+): Dial {
+    val strength = state.colour.style?.strength ?: 0.0
+    return Dial(
+        stringResource(R.string.look_strength),
+        Amount(strength, labels.number(strength.roundToInt()), 0.0..100.0, step = 1.0, neutral = 100.0),
+    ) { state.now.copy(colour = state.colour.withStrength(it)) }
 }
 
 /** Whether the look is fitted to the photo, as each is when it is chosen, or laid on with its values as they are. */

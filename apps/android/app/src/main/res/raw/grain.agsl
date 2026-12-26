@@ -3,24 +3,34 @@
 uniform shader picture;
 // 256th parts of a step of 255 above 32768, in a high and a low byte.
 uniform shader pattern;
-// Where the pattern lies on the picture.
+// Where the pattern lies on the picture, and how much of it a pixel there is.
 uniform float2 origin;
+uniform float2 stretch;
 uniform float2 size;
 // 0 to 1
 uniform float amount;
 // How bright red, green and blue are.
 uniform float3 luminance;
 
+float moved(float2 cell)
+{
+    float2 bytes = floor(pattern.eval(cell + 0.5).rg * 255.0 + 0.5);
+    return (bytes.x * 256.0 + bytes.y - 32768.0) / 256.0 / 255.0;
+}
+
 half4 main(float2 at)
 {
     half4 pixel = picture.eval(at);
-    float2 place = floor(at - origin);
+    float2 place = (at - origin) * stretch;
     if (any(lessThan(place, float2(0.0))) || any(greaterThanEqual(place, size)))
         return pixel;
-    float2 bytes = floor(pattern.eval(place + 0.5).rg * 255.0 + 0.5);
-    float step = (bytes.x * 256.0 + bytes.y - 32768.0) / 256.0 / 255.0 * amount;
+    float2 cell = floor(place - 0.5);
+    float2 part = place - 0.5 - cell;
+    float upper = mix(moved(cell), moved(cell + float2(1.0, 0.0)), part.x);
+    float lower = mix(moved(cell + float2(0.0, 1.0)), moved(cell + 1.0), part.x);
+    float move = mix(upper, lower, part.y) * amount;
     float3 color = pixel.rgb;
     float light = dot(color, luminance);
     float3 room = min(color, 1.0 - color);
-    return half4(half3(color + clamp(float3(4.0 * light * (1.0 - light) * step), -room, room)), pixel.a);
+    return half4(half3(color + clamp(float3(4.0 * light * (1.0 - light) * move), -room, room)), pixel.a);
 }

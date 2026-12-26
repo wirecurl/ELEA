@@ -9,6 +9,8 @@
     <string name="edit_shows_edit">Zeigt die Bearbeitung</string>
     <string name="edit_compare_colour">Halten, um das Foto ohne Licht und Farbe zu sehen</string>
     <string name="edit_shows_plain">Zeigt das Foto ohne Licht und Farbe</string>
+    <string name="edit_photo">Foto</string>
+    <string name="edit_compare_switch">Vergleichen</string>
     <string name="edit_mirror">Spiegeln</string>
     <string name="edit_straighten">Ausrichten</string>
     <string name="edit_level">Zurück auf 0°</string>
