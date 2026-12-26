@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use elea_color::{Corners, Cube, Develop, Grains, LocalLight, Lut, Maps, Needs, Space};
-use elea_protocol::{Adjustments, PhotoEdit, PixelArea};
+use elea_protocol::{Adjustments, PhotoEdit, PixelArea, Projection};
 
 use crate::Media;
 use crate::confine::Reach;
@@ -72,39 +72,30 @@ impl Media {
         {
             steps.develop(develop, &edit.adjustments, space).await?;
         }
-        if edit.mirrored {
-            steps.run("flip", &["horizontal"]).await?;
-        }
-        match edit.quarter_turns {
-            0 => {}
-            1 => steps.run("rot", &["d90"]).await?,
-            2 => steps.run("rot", &["d180"]).await?,
-            _ => steps.run("rot", &["d270"]).await?,
-        }
         let (turned_width, turned_height) = edit.turned(source_width, source_height);
         let crop = edit.crop_of(turned_width, turned_height);
         let full = work.path().join("full.jpg");
-        let margin = margin(edit, crop, turned_width, turned_height);
-        if margin > 0 {
-            let size = [turned_width, turned_height].map(|side| (side + 2 * margin).to_string());
-            let margin = margin.to_string();
-            steps.run("embed", &[&margin, &margin, &size[0], &size[1], "--extend=copy"]).await?;
-        }
-        let (step, args) = cut(edit, crop, turned_width, turned_height, margin);
+        let mut last = if edit.tilt().is_some() {
+            steps.draw(edit, (source_width, source_height), crop).await?;
+            None
+        } else {
+            Some(steps.turn(edit, crop, (turned_width, turned_height)).await?)
+        };
         let corners = Corners::new(&edit.adjustments.vignette, (crop.width, crop.height));
         let grains = Grains::new(&edit.adjustments.grain, (crop.width, crop.height));
         if develop.is_some() || corners.is_some() || grains.is_some() {
-            steps.run(step, &args.iter().map(String::as_str).collect::<Vec<_>>()).await?;
+            if let Some((step, args)) = last.take() {
+                steps.run(step, &args.iter().map(String::as_str).collect::<Vec<_>>()).await?;
+            }
             if let Some((develop, space)) = develop {
                 steps.develop(develop, &edit.adjustments, space).await?;
             }
             if corners.is_some() || grains.is_some() {
                 steps.finish(corners, grains).await?;
             }
-            steps.save("copy", &[], &full).await?;
-        } else {
-            steps.save(step, &args, &full).await?;
         }
+        let (step, args) = last.unwrap_or(("copy", Vec::new()));
+        steps.save(step, &args, &full).await?;
         let rendered = self.render_from(&full, out.renditions).await?;
         persist(&full, out.full, private()).await?;
         Ok(EditedPicture {
@@ -168,6 +159,58 @@ impl Steps<'_> {
     async fn run(&mut self, operation: &str, args: &[&str]) -> Result<(), Error> {
         let output = self.dir.join(format!("step-{}.v", self.count));
         self.apply(operation, &strings(args), output.clone().into()).await?;
+        self.take(output).await
+    }
+
+    /// Mirrors the picture and turns it by quarters. What is left to do is one step of vips, which straightens and crops
+    /// it.
+    async fn turn(
+        &mut self,
+        edit: &PhotoEdit,
+        crop: PixelArea,
+        (width, height): (u32, u32),
+    ) -> Result<(&'static str, Vec<String>), Error> {
+        if edit.mirrored {
+            self.run("flip", &["horizontal"]).await?;
+        }
+        match edit.quarter_turns {
+            0 => {}
+            1 => self.run("rot", &["d90"]).await?,
+            2 => self.run("rot", &["d180"]).await?,
+            _ => self.run("rot", &["d270"]).await?,
+        }
+        let margin = margin(edit, crop, width, height);
+        if margin > 0 {
+            let size = [width, height].map(|side| (side + 2 * margin).to_string());
+            let margin = margin.to_string();
+            self.run("embed", &[&margin, &margin, &size[0], &size[1], "--extend=copy"]).await?;
+        }
+        Ok(cut(edit, crop, width, height, margin))
+    }
+
+    /// Draws what `edit` leaves of the picture of `width` x `height` pixels in perspective, for which vips has no step
+    /// that does without a map as large as many pictures.
+    async fn draw(&mut self, edit: &PhotoEdit, (width, height): (u32, u32), crop: PixelArea) -> Result<(), Error> {
+        let mut raster = raster_of(&self.picture).await?;
+        if raster.has_transparency() {
+            self.run("flatten", &["--background=255"]).await?;
+            raster = raster_of(&self.picture).await?;
+        }
+        if raster.depth.is_none() || !matches!(raster.channels, 1 | 3 | 4) {
+            self.bring_into_known_space().await?;
+            raster = raster_of(&self.picture).await?;
+        }
+        let source = Projection::shift(f64::from(crop.left), f64::from(crop.top))
+            .then(&edit.source(f64::from(width), f64::from(height)));
+        let output = self.dir.join(format!("step-{}.v", self.count));
+        let (picture, target) = (self.picture.clone(), output.clone());
+        let threads = self.media.limits.threads_awaited.get();
+        blocking(move || raster.draw(&picture, &source, (crop.width, crop.height), &target, threads)).await?;
+        self.take(output).await
+    }
+
+    /// Goes on with the picture a step left in `output`.
+    async fn take(&mut self, output: PathBuf) -> Result<(), Error> {
         // The original is not a step's own.
         if self.count > 0 {
             tokio::fs::remove_file(&self.picture).await?;
@@ -181,7 +224,7 @@ impl Steps<'_> {
     /// goes to Display P3, which holds nearly all that cameras write.
     async fn bring_into_known_space(&mut self) -> Result<Space, Error> {
         let mut raster = raster_of(&self.picture).await?;
-        if matches!((raster.kind, raster.channels), (Kind::Grey, 2) | (Kind::Rgb, 4)) {
+        if raster.has_transparency() {
             self.run("flatten", &["--background=255"]).await?;
             raster = raster_of(&self.picture).await?;
         }

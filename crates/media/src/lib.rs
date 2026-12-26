@@ -23,6 +23,7 @@ mod raster;
 mod render;
 mod traits;
 mod video;
+mod warp;
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};

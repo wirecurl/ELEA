@@ -10,11 +10,11 @@ use elea_color::{DetailMap, DetailSurvey, LightMap, Needs, Space, Survey};
 
 use crate::error::{Error, Tool};
 
-const HEADER: u64 = 64;
+pub(crate) const HEADER: u64 = 64;
 /// The first bytes of a header, whose numbers are as the machine that writes them has them.
 const MAGIC: [[u8; 4]; 2] = [[0x08, 0xf2, 0xa6, 0xb6], [0xb6, 0xa6, 0xf2, 0x08]];
 /// Far more than the metadata of a photo; what is beyond is not read.
-const MAX_METADATA: u64 = 64 * 1024 * 1024;
+pub(crate) const MAX_METADATA: u64 = 64 * 1024 * 1024;
 /// How much of a picture each thread holds in memory. A multiple of both sizes a pixel can have.
 const CHUNK: usize = 6 * 256 * 1024;
 
@@ -48,13 +48,14 @@ pub struct Raster {
 impl Raster {
     pub fn read(picture: &Path) -> Result<Self, Error> {
         let mut header = [0; 32];
-        File::open(picture)?.read_exact_at(&mut header, 0)?;
+        let file = File::open(picture)?;
+        file.read_exact_at(&mut header, 0)?;
         let ([magic, words @ ..], _) = header.as_chunks::<4>() else { unreachable!("32 bytes are 8 words") };
         if !MAGIC.contains(magic) {
             return Err(unexpected("not a picture in vips' format"));
         }
         let number = |index: usize| u32::from_ne_bytes(words[index]);
-        Ok(Self {
+        let raster = Self {
             width: number(0),
             height: number(1),
             channels: number(2),
@@ -70,15 +71,32 @@ impl Raster {
                 17 | 22 | 25 => Kind::Rgb,
                 _ => Kind::Other,
             },
-        })
+        };
+        // What is worked out with the sizes from here on neither overflows nor leaves the file.
+        let length = [raster.width, raster.height, raster.channels]
+            .into_iter()
+            .try_fold(raster.channel_size(), |length, side| length.checked_mul(u64::from(side)))
+            .and_then(|length| length.checked_add(HEADER));
+        if length.is_none_or(|length| length == HEADER || length > file.metadata().map_or(0, |file| file.len())) {
+            return Err(unexpected("a picture that is not as large as it says"));
+        }
+        Ok(raster)
     }
 
-    fn pixel_size(self) -> u64 {
-        let channel = if self.depth == Some(Depth::Sixteen) { 2 } else { 1 };
-        u64::from(self.channels) * channel
+    pub fn has_transparency(self) -> bool {
+        matches!((self.kind, self.channels), (Kind::Grey, 2) | (Kind::Rgb, 4))
     }
 
-    fn row(self) -> u64 {
+    /// In bytes, or less for a format that no photo is decoded to.
+    fn channel_size(self) -> u64 {
+        if self.depth == Some(Depth::Sixteen) { 2 } else { 1 }
+    }
+
+    pub fn pixel_size(self) -> u64 {
+        u64::from(self.channels) * self.channel_size()
+    }
+
+    pub fn row(self) -> u64 {
         u64::from(self.width) * self.pixel_size()
     }
 
@@ -205,7 +223,7 @@ fn description(icc: &[u8]) -> Option<String> {
     }
 }
 
-fn unexpected(message: &str) -> Error {
+pub(crate) fn unexpected(message: &str) -> Error {
     Error::Output { tool: Tool::Vips, message: message.into() }
 }
 
@@ -222,6 +240,23 @@ mod tests {
         icc.extend(u32::try_from(text.len()).expect("short").to_be_bytes());
         icc.extend(text);
         icc
+    }
+
+    #[test]
+    fn a_header_that_promises_more_than_there_is_is_refused() {
+        let dir = tempfile::tempdir().expect("a temporary directory");
+        let picture = dir.path().join("picture.v");
+        let read = |width: u32, height: u32, channels: u32, pixels: usize| {
+            let mut bytes = MAGIC[0].to_vec();
+            bytes.extend([width, height, channels, 0, 0, 0, 22].iter().flat_map(|number| number.to_ne_bytes()));
+            bytes.resize(64 + pixels, 0);
+            std::fs::write(&picture, bytes).expect("writable");
+            Raster::read(&picture)
+        };
+        assert!(read(4, 5, 3, 60).is_ok());
+        assert!(read(4, 5, 3, 59).is_err());
+        assert!(read(u32::MAX, u32::MAX, u32::MAX, 60).is_err());
+        assert!(read(0, 5, 3, 60).is_err() && read(4, 0, 3, 60).is_err() && read(4, 5, 0, 60).is_err());
     }
 
     #[test]

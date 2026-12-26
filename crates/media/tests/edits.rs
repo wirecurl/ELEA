@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use elea_color::{Develop, Grains, Space};
 use elea_media::{Confine, EditedFiles, EditedPicture, Error, Limits, Media, Renditions, Tool, Tools, Workplaces};
-use elea_protocol::{Adjustments, CropArea, Grain, PhotoEdit};
+use elea_protocol::{Adjustments, CropArea, Grain, Perspective, PhotoEdit};
 use serde::Deserialize;
 use tempfile::TempDir;
 use tokio::task::JoinSet;
@@ -35,8 +35,18 @@ struct Point {
     shows: (f64, f64),
 }
 
+#[derive(Debug, Deserialize)]
+struct PerspectiveCases {
+    pictures: Vec<Case>,
+}
+
 fn cases() -> Vec<Case> {
-    serde_json::from_str(include_str!("../../protocol/edit-cases.json")).expect("the cases are readable")
+    let read = "the cases are readable";
+    let mut cases: Vec<Case> = serde_json::from_str(include_str!("../../protocol/edit-cases.json")).expect(read);
+    let tilted: PerspectiveCases =
+        serde_json::from_str(include_str!("../../protocol/perspective-cases.json")).expect(read);
+    cases.extend(tilted.pictures);
+    cases
 }
 
 fn confine() -> Confine {
@@ -244,6 +254,92 @@ async fn transparency_becomes_white() {
     out.draw(&media, &clear, &edit).await.expect("drawn");
 
     assert_eq!(Pixels::read(&out.full).at((20, 10)), [255; 3]);
+}
+
+/// As good as none, so the picture is the same however it was drawn.
+const FAINT: Perspective = Perspective { vertical: 0.01, horizontal: 0.0 };
+/// It moves nothing out of a field.
+const SLIGHT: Perspective = Perspective { vertical: 0.0, horizontal: 1.0 };
+
+#[tokio::test]
+async fn a_perspective_keeps_the_colours_of_every_kind_of_file() {
+    let dir = tempfile::tempdir().expect("a temporary directory");
+    let (png, _) = fields(dir.path());
+    let path = |name: &str| dir.path().join(name);
+    let vips = |operation: &str, input: &Path, output: &str, rest: &[&str]| {
+        let output = path(output);
+        let files = [OsStr::new(operation), input.as_os_str(), output.as_os_str()];
+        tool("vips", files.into_iter().chain(rest.iter().map(OsStr::new)));
+        output
+    };
+    let wide = vips("icc_transform", &png, "wide.png", &["p3", "--input-profile=srgb"]);
+    let grey = vips("colourspace", &png, "grey.png", &["b-w"]);
+    let print = vips("icc_transform", &png, "print.tif", &["cmyk", "--input-profile=srgb"]);
+    let deep = vips("cast", &vips("linear", &png, "deep.v", &["257", "0"]), "deep.tif", &["ushort"]);
+    let floats = vips("cast", &png, "floats.tif", &["float"]);
+    let half_clear = vips("bandjoin_const", &png, "half-clear.png", &["128"]);
+    let half_clear_grey = vips("bandjoin_const", &grey, "half-clear-grey.png", &["128"]);
+    let (media, out) = (media(), Out::new());
+    let crop = CropArea { left: 0.1, top: 0.0, width: 0.7, height: 1.0 };
+    for photo in [&png, &wide, &grey, &print, &deep, &floats, &half_clear, &half_clear_grey] {
+        for edit in [PhotoEdit::none(), PhotoEdit { mirrored: true, quarter_turns: 1, crop, ..adjusted() }] {
+            let name = photo.display();
+            out.draw(&media, photo, &edit).await.expect("drawn");
+            let plain = (Pixels::read(&out.full), media.read(&out.full).await.expect("metadata").raw);
+            out.draw(&media, photo, &PhotoEdit { perspective: Some(FAINT), ..edit }).await.expect("drawn");
+            let drawn = (Pixels::read(&out.full), media.read(&out.full).await.expect("metadata").raw);
+            assert_eq!((drawn.0.width, drawn.0.height), (plain.0.width, plain.0.height), "{name}");
+            let furthest = drawn.0.rgb.iter().zip(&plain.0.rgb).map(|(a, b)| a.abs_diff(*b)).max();
+            assert!(furthest <= Some(4), "{name} is {furthest:?} off");
+            for key in ["ICC_Profile:ProfileDescription", "File:ColorComponents", "File:BitsPerSample"] {
+                assert_eq!(drawn.1.get(key), plain.1.get(key), "{key} of {name}");
+            }
+        }
+        out.draw(&media, photo, &PhotoEdit::none()).await.expect("drawn");
+        let plain = Pixels::read(&out.full);
+        let edit = PhotoEdit { perspective: Some(SLIGHT), ..PhotoEdit::none() };
+        out.draw(&media, photo, &edit).await.expect("drawn");
+        let drawn = Pixels::read(&out.full);
+        for middle in (0..16).map(|field| (32 * field + 16, 16)) {
+            let near = drawn.at(middle).iter().zip(plain.at(middle)).all(|(a, b)| a.abs_diff(b) <= 3);
+            assert!(near, "{:?} instead of {:?}: {}", drawn.at(middle), plain.at(middle), photo.display());
+        }
+    }
+}
+
+#[tokio::test]
+async fn an_empty_perspective_is_drawn_as_none() {
+    let dir = tempfile::tempdir().expect("a temporary directory");
+    let source = photo(dir.path(), 200, 120, 6);
+    let crop = CropArea { left: 0.2, top: 0.2, width: 0.6, height: 0.6 };
+    let edit = PhotoEdit { straighten: 5.0, crop, ..PhotoEdit::none() };
+    let (media, out) = (media(), Out::new());
+    out.draw(&media, &source, &edit).await.expect("drawn");
+    let none = std::fs::read(&out.full).expect("readable");
+    let edit = PhotoEdit { perspective: Some(Perspective::default()), ..edit };
+    out.draw(&media, &source, &edit).await.expect("drawn");
+    assert_eq!(std::fs::read(&out.full).expect("readable"), none);
+}
+
+/// Stripes a pixel wide are too fine to be drawn where the photo gets smaller. They have to run into one grey there and
+/// not into other stripes.
+#[tokio::test]
+async fn fine_patterns_run_into_one_where_a_photo_gets_smaller() {
+    let dir = tempfile::tempdir().expect("a temporary directory");
+    let source = dir.path().join("stripes.ppm");
+    let row: Vec<u8> = (0..1200).flat_map(|column| [if column % 2 == 0 { 40 } else { 200 }; 3]).collect();
+    std::fs::write(&source, [b"P6\n1200 900\n255\n".as_slice(), &row.repeat(900)].concat()).expect("writable");
+    let (media, out) = (media(), Out::new());
+    let perspective = Some(Perspective { vertical: 100.0, horizontal: 100.0 });
+    let mut contrasts = Vec::new();
+    for (left, top) in [(0.05, 0.05), (0.79, 0.81)] {
+        let crop = CropArea { left, top, width: 0.06, height: 0.06 };
+        out.draw(&media, &source, &PhotoEdit { crop, perspective, ..PhotoEdit::none() }).await.expect("drawn");
+        let drawn = Pixels::read(&out.full);
+        let off = drawn.rgb.iter().map(|level| (f64::from(*level) - 120.0).powi(2)).sum::<f64>();
+        contrasts.push((off / f64::from(3 * drawn.width * drawn.height)).sqrt());
+    }
+    assert!(contrasts[0] > 50.0 && contrasts[1] < 12.0, "{contrasts:?}");
 }
 
 #[tokio::test]
