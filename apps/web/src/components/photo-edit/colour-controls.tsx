@@ -3,17 +3,13 @@ import { useState } from 'react'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { COLOUR, withAmount, withGrading, withRange, withTone } from '@/lib/adjustments'
 import { DEFAULT_BLENDING, RANGES, type RangeName, TONES, type ToneName, wheelColor } from '@/lib/color/color'
-import type { Rgb } from '@/lib/color/space'
 import { m } from '@/paraglide/messages'
 
 import { AmountSlider } from './amount-slider'
 import { EditSection } from './edit-section'
 import type { AdjustProps } from './light-controls'
+import { css, gradient, TRACKS } from './slider-ranges'
 import { AMOUNT_NAMES, RANGE_NAMES, TONE_NAMES } from '@/lib/setting-names'
-
-const css = (color: Rgb, part = 1) =>
-  `rgb(${color.map((channel) => Math.round((0.55 + (channel - 0.55) * part) * 255)).join(' ')})`
-const gradient = (...colors: string[]) => `linear-gradient(to right, ${colors.join(', ')})`
 
 /** Where the ranges lie on the colour wheel. */
 const RANGE_DEGREES: Record<RangeName, number> = {
@@ -28,14 +24,6 @@ const RANGE_DEGREES: Record<RangeName, number> = {
 }
 
 const WHEEL = gradient(...[0, 60, 120, 180, 240, 300, 360].map((degrees) => css(wheelColor(degrees), 0.8)))
-/** What the ends of the sliders stand for, in the colours of a photo. */
-const TRACKS = {
-  temperature: gradient(css(wheelColor(215), 0.7), css(wheelColor(0), 0), css(wheelColor(45), 0.8)),
-  tint: gradient(css(wheelColor(120), 0.6), css(wheelColor(0), 0), css(wheelColor(300), 0.6)),
-  vibrance: undefined,
-  saturation: undefined,
-}
-
 const DARK = 'rgb(20 20 20)'
 const LIGHT = 'rgb(240 240 240)'
 

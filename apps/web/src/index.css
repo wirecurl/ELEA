@@ -38,6 +38,7 @@
   --color-frosted: var(--frosted);
   --color-scrim: var(--scrim);
   --color-scrim-foreground: var(--scrim-foreground);
+  --color-mask: var(--mask);
   --color-found: var(--found);
   --color-glass: var(--glass);
   --color-glass-border: var(--glass-border);
@@ -113,6 +114,8 @@
   /* Labels over photos; the same in light and dark, since the photo is the ground. */
   --scrim: oklch(0 0 0 / 55%);
   --scrim-foreground: oklch(1 0 0);
+  /* Over the part of a photo that a mask covers. */
+  --mask: oklch(0.6 0.24 25 / 55%);
   /* A marker pen over words found in a photo. */
   --found: oklch(0.86 0.18 95);
   /* Controls floating over a photo. */

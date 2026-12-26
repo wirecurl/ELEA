@@ -5,8 +5,8 @@ import { cropOf, type Draft, dragged, type Grip, moved, type Size, turnedSize } 
 import { m } from '@/paraglide/messages'
 
 /** How far an arrow key goes, in parts of the photo, and with Shift. */
-const STEP = 0.01
-const LONG_STEP = 0.1
+export const STEP = 0.01
+export const LONG_STEP = 0.1
 
 type Side = 'left' | 'top' | 'right' | 'bottom'
 
@@ -67,7 +67,7 @@ const CORNERS: { grip: Grip; area: string; mark: string }[] = [
 ]
 
 /** Where an arrow key goes, as steps to the right and down. */
-const ARROWS = new Map<string, readonly [number, number]>([
+export const ARROWS = new Map<string, readonly [number, number]>([
   ['ArrowLeft', [-1, 0]],
   ['ArrowRight', [1, 0]],
   ['ArrowUp', [0, -1]],

@@ -1,7 +1,18 @@
 import { Slider as SliderPrimitive } from '@base-ui/react/slider'
 import { cn } from 'cn'
 
-function Slider({ className, defaultValue, value, min = 0, max = 100, ...props }: SliderPrimitive.Root.Props) {
+function Slider({
+  className,
+  defaultValue,
+  value,
+  min = 0,
+  max = 100,
+  thumbText,
+  ...props
+}: SliderPrimitive.Root.Props & {
+  /** What a screen reader says for the value of a thumb, which is its number unless there are two. */
+  thumbText?: (value: number, index: number) => string
+}) {
   const _values = Array.isArray(value) ? value : Array.isArray(defaultValue) ? defaultValue : [min, max]
 
   return (
@@ -29,6 +40,7 @@ function Slider({ className, defaultValue, value, min = 0, max = 100, ...props }
           <SliderPrimitive.Thumb
             data-slot="slider-thumb"
             key={index}
+            getAriaValueText={thumbText && ((_, held, thumb) => thumbText(held, thumb))}
             className="block h-4 w-6 shrink-0 rounded-full bg-scrim-foreground shadow-md ring-1 ring-border transition-[color,box-shadow,background-color] select-none not-dark:bg-clip-padding hover:ring-4 hover:ring-ring/30 focus-visible:ring-4 focus-visible:ring-ring/30 focus-visible:outline-hidden disabled:pointer-events-none disabled:opacity-50 data-vertical:h-6 data-vertical:w-4"
           />
         ))}

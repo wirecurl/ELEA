@@ -1,6 +1,7 @@
 import { Dialog as DialogPrimitive } from '@base-ui/react/dialog'
 import { useQuery } from '@tanstack/react-query'
 import {
+  CircleDashedIcon,
   CropIcon,
   HistoryIcon,
   InfoIcon,
@@ -34,7 +35,7 @@ import { PictureNote } from '@/components/viewer/picture-note'
 import { shownResource } from '@/components/viewer/resource'
 import { useMediaQuery } from '@/hooks/use-media-query'
 import { assetQuery } from '@/lib/api/endpoints'
-import type { Adjustments, EditStyle } from '@/lib/api/schema.gen'
+import type { Adjustments, EditStyle, Mask } from '@/lib/api/schema.gen'
 import { findMap, smallPicture } from '@/lib/color/painter'
 import { useCopiedColour } from '@/lib/copied-colour'
 import { ownOf, resultOf, withOwnChange } from '@/lib/edit-style'
@@ -80,6 +81,7 @@ import { EDITOR_KEYS, editorShortcuts } from './editor-shortcuts'
 import { Histogram } from './histogram'
 import { LightControls } from './light-controls'
 import { LookControls } from './look-controls'
+import { MaskControls } from './mask-controls'
 import { useCopyColour } from './use-copy-colour'
 import { PEEK_KEY, usePeek } from './use-peek'
 import { useLut } from './use-lut'
@@ -95,6 +97,7 @@ const PARTS = [
   { value: 'light', label: m.edit_light, icon: SunIcon },
   { value: 'colour', label: m.edit_colour, icon: PaletteIcon },
   { value: 'detail', label: m.edit_detail, icon: SparklesIcon },
+  { value: 'masks', label: m.edit_masks, icon: CircleDashedIcon },
 ] as const
 type Part = (typeof PARTS)[number]['value']
 
@@ -180,6 +183,10 @@ function Editor({
   const [session, setSession] = useState<Session>()
   const [part, setPart] = useState<Part>('crop')
   const [compares, setComparing] = useState(false)
+  const [picked, setPicked] = useState(0)
+  // Where the mask is shows when asked for, and for as long as that is being changed.
+  const [showsArea, setShowsArea] = useState(false)
+  const [moving, setMoving] = useState(false)
   const [helpOpen, setHelpOpen] = useState(false)
   const [showsHistory, setShowsHistory] = useState(history)
   const wide = useMediaQuery('(min-width: 1280px)')
@@ -237,8 +244,21 @@ function Editor({
       (held) => ({ ...held, adjustments: style ? resultOf(style) : ownOf(held.adjustments, held.style), style }),
       subject,
     )
+  const setMasks = (masks: readonly Mask[], subject?: string) => change((held) => ({ ...held, masks }), subject)
   const undo = () => now && update(undone(now))
   const redo = () => now && update(redone(now))
+
+  const masks = draft?.masks ?? []
+  // The last one when the one that was picked is gone.
+  const chosen = Math.min(picked, masks.length - 1)
+  const removeMask = () => {
+    setMasks(masks.toSpliced(chosen, 1))
+    setPicked(Math.max(chosen - 1, 0))
+    // Nothing tells that it was let go of when it goes with the pointer or a key still down.
+    setMoving(false)
+    // Its handles and buttons may go with it, and the shortcuts with the focus on them.
+    ref.current?.focus()
+  }
 
   const copy = () => settings && copyColour(assetId, adjustments, draft.style)
   const paste = () => {
@@ -260,7 +280,7 @@ function Editor({
     // From a dialog over the editor.
     if (!(event.target instanceof Node && event.currentTarget.contains(event.target))) return
     if (event.target instanceof HTMLInputElement && event.target.type !== 'range') return
-    if (peek.onKey(event)) return
+    if (event.defaultPrevented || peek.onKey(event)) return
     if (isShortcut(event, EDITOR_KEYS.undo)) undo()
     else if (isShortcut(event, EDITOR_KEYS.redo)) redo()
     else if (isShortcut(event, ASSET_KEYS.copyColour) && !isForText(event)) copy()
@@ -270,6 +290,7 @@ function Editor({
     else if (isShortcut(event, EDITOR_KEYS.turnLeft)) change((held) => turn(held, 3))
     else if (isShortcut(event, EDITOR_KEYS.mirror)) change(mirror)
     else if (isShortcut(event, EDITOR_KEYS.history)) setShowsHistory((shown) => !shown)
+    else if (isShortcut(event, EDITOR_KEYS.removeMask) && part === 'masks' && chosen >= 0) removeMask()
     else return
     event.preventDefault()
   }
@@ -399,6 +420,16 @@ function Editor({
               image={image}
               // The browser scales the bare photo with other edges, which must not show as a look fades to nothing.
               lut={lut === 'failed' || (isPlain(colours) && !draft?.style) ? undefined : lut}
+              mask={
+                part === 'masks' && chosen >= 0
+                  ? {
+                      mask: masks[chosen],
+                      showsArea: showsArea || moving,
+                      onChange: (mask) => setMasks(masks.with(chosen, mask), `masks.${chosen}.shape`),
+                      onMoving: setMoving,
+                    }
+                  : undefined
+              }
               onLoad={(loaded) =>
                 setPreview({ width: loaded.naturalWidth, height: loaded.naturalHeight, image: loaded })
               }
@@ -453,6 +484,20 @@ function Editor({
             <TabsContent value="detail" className={PANEL}>
               {counted}
               <DetailControls adjustments={adjustments} disabled={disabled} onAdjust={adjust} onSettle={settle} />
+            </TabsContent>
+            <TabsContent value="masks" className={PANEL}>
+              <MaskControls
+                draft={draft}
+                size={size}
+                chosen={chosen}
+                showsArea={showsArea}
+                onChoose={setPicked}
+                onShowArea={setShowsArea}
+                onMasks={setMasks}
+                onRemove={removeMask}
+                onMoving={setMoving}
+                onSettle={settle}
+              />
             </TabsContent>
             <TabsContent value="looks" className={PANEL}>
               <LookControls

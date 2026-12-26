@@ -4,17 +4,27 @@ import { useRef, useState } from 'react'
 import { Spinner } from '@/components/ui/spinner'
 import { useSize } from '@/hooks/use-size'
 import { uneditedPreviewUrl } from '@/lib/api/endpoints'
+import type { Mask } from '@/lib/api/schema.gen'
 import type { Lut } from '@/lib/color/lut'
 import { cropOf, type Draft, photoTransform, type Size, turnedSize, UNEDITED } from '@/lib/photo-edit'
 
 import { CropFrame } from './crop-frame'
 import { DevelopedPhoto } from './developed-photo'
 import { type Developed, GrainLayer } from './grain-layer'
+import { MaskArea } from './mask-area'
+import { MaskFrame } from './mask-frame'
 import { VignetteLayer } from './vignette-layer'
 
 /** Around the photo while it is cropped, so the handles at its edges can be taken. */
 const MARGIN = 28
 const NARROW_MARGIN = 12
+
+export interface MaskOnPhoto {
+  mask: Mask
+  showsArea: boolean
+  onChange: (mask: Mask) => void
+  onMoving: (moving: boolean) => void
+}
 
 /**
  * The photo as the draft has it: while `cropping` all of it, with the crop to draw over it, otherwise what the crop
@@ -28,6 +38,7 @@ export function EditorCanvas({
   comparing,
   image,
   lut,
+  mask,
   onLoad,
   onError,
   onChange,
@@ -41,6 +52,8 @@ export function EditorCanvas({
   image: HTMLImageElement | undefined
   /** Light and colour, unless they are neutral. */
   lut: Lut | undefined
+  /** The mask whose shape can be moved. */
+  mask: MaskOnPhoto | undefined
   onLoad: (image: HTMLImageElement) => void
   onError: () => void
   onChange: (draft: Draft) => void
@@ -108,10 +121,34 @@ export function EditorCanvas({
         {hasGrain && developed && draft && size && view && scale > 0 && (
           <GrainLayer photo={developed} draft={draft} size={size} shown={Math.max(view.width, view.height) * scale} />
         )}
+        {image && place && view && mask?.showsArea && !comparing && (
+          <div className="absolute" style={{ left: -view.left * scale, top: -view.top * scale }}>
+            <MaskArea image={image} mask={mask.mask} style={place} />
+          </div>
+        )}
         {cropping && draft && size && scale > 0 && !comparing && (
           <CropFrame draft={draft} size={size} scale={scale} onChange={onChange} onSettle={onSettle} />
         )}
       </div>
+      {/* Its handles may lie beyond what the crop leaves. */}
+      {mask && draft && size && view && scale > 0 && !comparing && (
+        <div
+          className="absolute top-1/2 left-1/2"
+          style={{
+            translate: `${(-view.width / 2 - view.left) * scale}px ${(-view.height / 2 - view.top) * scale}px`,
+          }}
+        >
+          <MaskFrame
+            mask={mask.mask}
+            draft={draft}
+            size={size}
+            scale={scale}
+            onChange={mask.onChange}
+            onMoving={mask.onMoving}
+            onSettle={onSettle}
+          />
+        </div>
+      )}
       {!frame && (
         <div className="absolute inset-0 flex items-center justify-center">
           <Spinner className="size-6 text-muted-foreground" />

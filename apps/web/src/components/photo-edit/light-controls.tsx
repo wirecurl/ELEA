@@ -1,8 +1,9 @@
 import type { Adjustments } from '@/lib/api/schema.gen'
-import { LIGHT, MAX_EXPOSURE, withAmount } from '@/lib/adjustments'
+import { LIGHT, withAmount } from '@/lib/adjustments'
 
 import { AmountSlider } from './amount-slider'
 import { AMOUNT_NAMES } from '@/lib/setting-names'
+import { EXPOSURE_RANGE } from './slider-ranges'
 import { ToneCurve } from './tone-curve'
 
 /** What every group of controls gets: the settings, and how to change them. */
@@ -13,9 +14,6 @@ export interface AdjustProps {
   onAdjust: (adjustments: Adjustments, subject: string) => void
   onSettle: () => void
 }
-
-/** In stops. */
-const EXPOSURE_RANGE = { min: -MAX_EXPOSURE, max: MAX_EXPOSURE, step: 0.05, largeStep: 0.5 }
 
 export function LightControls({ adjustments, disabled, onAdjust, onSettle }: AdjustProps) {
   return (

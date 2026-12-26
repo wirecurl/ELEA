@@ -10,6 +10,7 @@ export const EDITOR_KEYS = {
   turnLeft: 'Shift+R',
   mirror: 'M',
   history: 'H',
+  removeMask: 'Delete',
   undo: 'Control+Z',
   redo: 'Control+Shift+Z Control+Y',
 }
@@ -23,6 +24,7 @@ export const editorShortcuts = (): ShortcutSection => ({
     { keys: [EDITOR_KEYS.mirror], label: m.edit_mirror() },
     { keys: [ASSET_KEYS.copyColour], label: m.action_colour_copy() },
     { keys: [ASSET_KEYS.pasteColour], label: m.action_colour_paste() },
+    { keys: [EDITOR_KEYS.removeMask], label: m.edit_mask_delete() },
     { keys: [EDITOR_KEYS.undo], label: m.edit_undo() },
     { keys: [EDITOR_KEYS.redo], label: m.edit_redo() },
     { keys: [EDITOR_KEYS.history], label: m.history_title() },

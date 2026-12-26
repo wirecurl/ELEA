@@ -624,6 +624,13 @@ Their light and colour can be changed by hand, with built-in looks and with pres
   not mention the masks a photo has.
 - **Limits:** 100 strokes in a mask and 3000 points in all strokes of a photo, which is about 35 KB. The history keeps of
   each step only the masks and strokes that changed.
+- **The web app** adds a gradient or a circle in the middle of what the crop leaves. Handles, lines and the arrow keys
+  move the shape over the photo, and a small picture in the list shows where each mask is. An eye lays its area over the
+  photo in red, which also shows while the shape or the brightness range changes and goes as soon as a slider changes
+  light or colour, as nobody could judge that under it. Strokes of a brush are drawn and may be changed, not made.
+- **While a slider moves** the web app draws masks with tables of 17 steps a side, else of 33, and works out only what
+  changed: the area of a mask that moves, the table of one whose slider does. Without WebGL the processor draws the
+  same, smaller.
 - **The desktop and the Android app** do not know masks yet: they show the picture of the server, say in the history that
   a newer version made a step, turn and set back such a photo, and do not open it in the editor.
 
