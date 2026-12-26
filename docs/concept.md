@@ -1787,6 +1787,10 @@ Choices made when building stage 1, with the reason for each.
 - **Originals** are served as stored, with ranges, cached for good. Only photos, videos and audio
   keep their media type; anything else is plain bytes, and a sandboxing content security policy
   keeps a file from running as a page of the server.
+- **The web app** is packed with gzip when it is built, not on every request: `<file>.gz` lies beside each file from
+  2 KB on that gets smaller by it, and whoever takes gzip gets that one. The photos open with 0.7 MB that way instead of
+  1.8 MB. Smaller files stay as they are, since a page of many is there sooner without unpacking each. Brotli would save
+  another tenth, but browsers take it over HTTPS alone, and it would be a third copy of every file.
 - **Perceptual hash:** a 64-bit DCT hash of a 32 x 32 greyscale rendering; time zones from GPS
   through an offline boundary dataset.
 - **Media:** metadata is read with `exiftool -json -n -G1 -a`, and that object is the raw metadata

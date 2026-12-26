@@ -6,6 +6,8 @@ import { tanstackRouter } from '@tanstack/router-plugin/vite'
 import react from '@vitejs/plugin-react'
 import { defineConfig } from 'vite'
 
+import { gzipBuild } from './gzip-files.ts'
+
 export default defineConfig({
   plugins: [
     // Must come before the React plugin.
@@ -18,6 +20,7 @@ export default defineConfig({
       // Saved choice, then browser language, then English.
       strategy: ['localStorage', 'preferredLanguage', 'baseLocale'],
     }),
+    gzipBuild(),
   ],
   build: {
     rolldownOptions: {

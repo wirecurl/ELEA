@@ -79,6 +79,8 @@ jobs:
           for _ in $(seq 1 60); do curl -sf "$address/api/health" && break; sleep 2; done
           curl -sf "$address/api/server"
           curl -sf -o /dev/null "$address/"
+          script=$(curl -sf "$address/" | grep -o '/assets/index-[^"]*\.js')
+          curl -sf -o /dev/null -D - -H 'Accept-Encoding: gzip' "$address$script" | grep -qi '^content-encoding: gzip'
           docker exec "$NAME" elea-server invite-admin
           docker exec "$NAME" sh -c 'vips --version && ffmpeg -version | head -1 && exiftool -ver'
           gap=$(docker exec "$NAME" elea-confine --check)
