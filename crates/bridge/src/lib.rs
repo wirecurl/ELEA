@@ -440,6 +440,21 @@ mod ffi {
         cover: i64,
     }
 
+    /// What a server recognises in a photo and the user can correct.
+    #[derive(Clone, Copy, PartialEq, Eq)]
+    enum PhotoContent {
+        Document,
+        Receipt,
+        Handwriting,
+        Illustration,
+    }
+
+    struct PhotoContents {
+        /// Whether it can be told and corrected: not of a video, nor on a server that recognises nothing.
+        known: bool,
+        all: Vec<PhotoContent>,
+    }
+
     enum RecognitionState {
         /// Turned off with the smart search. What was found stays.
         Off,
@@ -536,8 +551,8 @@ mod ffi {
         shown: bool,
     }
 
-    /// `count` photos show differently now; `undo` takes that back when it is handed to `undo_edits`, and is empty when
-    /// there is nothing to undo.
+    /// `count` photos show differently now, or are recognised as something else; `undo` takes that back when it is
+    /// handed to `undo_edits` or `undo_contents`, and is empty when there is nothing to undo.
     struct PhotosEdited {
         error: ErrorKind,
         message: String,
@@ -1537,6 +1552,13 @@ mod ffi {
         fn paste_colour_into(self: &Library, keys: &[i64]) -> PhotosEdited;
         fn undo_edits(self: &Library, undo: &str) -> Outcome;
         fn edit_summary(self: &Library, key: i64) -> Result<EditSummary>;
+        fn contents(self: &Library, key: i64) -> Result<PhotoContents>;
+        // What is said of photos is queued as the changes below.
+        /// Says of those of the photos that show `content` that they do not.
+        fn deny_content(self: &Library, keys: &[i64], content: PhotoContent) -> PhotosEdited;
+        /// Says that a photo shows just `shows`.
+        fn recognise(self: &Library, key: i64, shows: &[PhotoContent]) -> PhotosEdited;
+        fn undo_contents(self: &Library, undo: &str) -> Outcome;
         /// Blocks on the network.
         fn collection_progress(self: &Library) -> CollectionProgress;
         /// Blocks on the network.
@@ -2256,6 +2278,23 @@ impl Library {
 
     fn undo_edits(&self, undo: &str) -> ffi::Outcome {
         outcome(self.0.undo_edits(undo))
+    }
+
+    fn contents(&self, key: i64) -> elea_library::Result<ffi::PhotoContents> {
+        Ok(contents::shown(self.0.contents(key)?))
+    }
+
+    fn deny_content(&self, keys: &[i64], content: ffi::PhotoContent) -> ffi::PhotosEdited {
+        contents::corrected(contents::known(content).and_then(|content| self.0.deny_content(keys, content)))
+    }
+
+    fn recognise(&self, key: i64, shows: &[ffi::PhotoContent]) -> ffi::PhotosEdited {
+        let shows = shows.iter().map(|&content| contents::known(content)).collect::<elea_library::Result<Vec<_>>>();
+        contents::corrected(shows.and_then(|shows| self.0.recognise(key, &shows)))
+    }
+
+    fn undo_contents(&self, undo: &str) -> ffi::Outcome {
+        outcome(self.0.undo_contents(undo))
     }
 
     fn collection_progress(&self) -> ffi::CollectionProgress {

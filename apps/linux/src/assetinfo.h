@@ -81,6 +81,8 @@ class AssetInfo : public QObject
     Q_PROPERTY(Edit edit READ edit NOTIFY changed)
     Q_PROPERTY(bool editShown READ isEditShown NOTIFY changed)
     Q_PROPERTY(bool editedLater READ isEditedLater NOTIFY changed)
+    // As PhotoLibrary::contents() has them.
+    Q_PROPERTY(QVariant contents READ contents NOTIFY changed)
 
 public:
     enum class Status { None, Loading, Ready, Failed };
@@ -131,6 +133,7 @@ public:
     Edit edit() const;
     bool isEditShown() const;
     bool isEditedLater() const;
+    QVariant contents() const;
 
     // Such as "48,7758° N, 9,1829° O"; empty when it is not valid.
     Q_INVOKABLE static QString coordinatesText(const QGeoCoordinate &coordinate);
@@ -143,6 +146,7 @@ public:
     void setAlbumEntry(const elea::bridge::AlbumEntry &entry);
     void setFaces(const elea::bridge::PhotoFaces &faces);
     void setEdit(const elea::bridge::EditSummary &edit);
+    void setContents(const elea::bridge::PhotoContents &contents);
 
 signals:
     void libraryChanged();
@@ -176,5 +180,6 @@ private:
     elea::bridge::AlbumEntry m_entry{};
     elea::bridge::PhotoFaces m_found{};
     elea::bridge::EditSummary m_edit{};
+    elea::bridge::PhotoContents m_contents{};
     QVariantList m_faces;
 };

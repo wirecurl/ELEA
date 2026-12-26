@@ -75,6 +75,10 @@ LibraryPage {
     // From the trash nothing moves.
     readonly property bool canMove: Library.hasSharedLibrary && root.canChange && !root.inTrash
     readonly property bool canCorrect: correctionActions.offered && !root.inTrash
+    readonly property bool canRecognise: contentActions.offered && !root.inTrash
+    // What the photos of the page were recognised as, of Library.Content; undefined where that is nothing to correct.
+    readonly property var content: root.canRecognise && root.scope === Assets.Collection ? Library.contentOf(root.scopeId) : undefined
+    readonly property bool ofContent: root.content !== undefined
     readonly property bool canEdit: root.canChange && !root.inTrash && Library.backend === Library.Backend.Elea
     readonly property bool canEditViewed: root.canEdit && viewer.active && !viewer.video && !viewer.albumOnly
     // Whether all an action applies to is in a library of the user: what is not, others show through an album, and it
@@ -271,6 +275,16 @@ LibraryPage {
         correctionActions.askLocation(root.whole(target).keys, () => root.finish(target))
     }
 
+    // The photos do not show what the page gathers.
+    function denyContent(target = root.target()) {
+        if (contentActions.deny(root.whole(target).keys, root.content, root.title))
+            root.finish(target)
+    }
+
+    function correctContents(target = root.target()) {
+        contentActions.ask(target.keys[0], () => root.finish(target))
+    }
+
     function readPerson() {
         root.person = root.ofPerson ? personActions.people.find(root.scopeId) ?? null : null
         if (root.person !== null)
@@ -371,6 +385,11 @@ LibraryPage {
     CorrectionActions {
         id: correctionActions
         onCorrected: (text, details, undo) => root.corrected(text, details, undo)
+    }
+
+    ContentActions {
+        id: contentActions
+        onCorrected: (text, undo) => root.recognised(text, undo)
     }
 
     Recognition {
@@ -1189,6 +1208,19 @@ LibraryPage {
                         onCopyChosen: root.copyColour()
                         onPasteChosen: root.pasteColour()
                     }
+                    AppMenuItem {
+                        visible: root.ofContent
+                        iconName: "close"
+                        text: photoMenu.denial
+                        onTriggered: root.denyContent()
+                    }
+                    AppMenuItem {
+                        objectName: "viewerContentsItem"
+                        visible: root.canRecognise && viewedInfo.contents !== undefined
+                        iconName: "recognise"
+                        text: qsTr("Recognised as…")
+                        onTriggered: root.correctContents()
+                    }
                     MoveMenu {
                         offered: root.canMove && !viewer.albumOnly
                         key: moveKey.nativeText
@@ -1553,7 +1585,7 @@ LibraryPage {
             }
             Action {
                 objectName: "favoriteAction"
-                visible: !root.inTrash && !root.takesOut && root.person === null
+                visible: !root.inTrash && !root.takesOut && root.person === null && !root.ofContent
                 iconName: "heart"
                 color: picked.allFavorite ? Theme.favorite : Theme.text
                 tip: picked.allFavorite ? qsTr("Unfavorite") : qsTr("Favorite")
@@ -1573,6 +1605,13 @@ LibraryPage {
                 iconName: "close"
                 tip: photoMenu.notThem
                 onClicked: root.rejectPerson()
+            }
+            Action {
+                objectName: "denyContentAction"
+                visible: root.ofContent
+                iconName: "close"
+                tip: photoMenu.denial
+                onClicked: root.denyContent()
             }
             Action {
                 visible: !root.inTrash
@@ -1644,6 +1683,8 @@ LibraryPage {
         readonly property string notThem: (root.person?.name ?? "") !== "" ? qsTr("Not %1").arg(root.person.name)
                                                                            : qsTr("Not this person")
 
+        readonly property string denial: root.ofContent ? contentActions.denial(root.content) : ""
+
         function show(index: int, position: point) {
             const key = libraryAssets.assetKey(index)
             photoMenu.rest = false
@@ -1692,7 +1733,7 @@ LibraryPage {
         }
         AppMenuItem {
             // Where something else takes its place in the bar, it is part of the rest.
-            visible: !root.inTrash && photoMenu.owned && (!photoMenu.rest || root.takesOut || root.person !== null)
+            visible: !root.inTrash && photoMenu.owned && (!photoMenu.rest || root.takesOut || root.person !== null || root.ofContent)
             enabled: root.canChange
             iconName: "heart"
             text: photoMenu.favorite ? qsTr("Unfavorite") : qsTr("Favorite")
@@ -1732,6 +1773,13 @@ LibraryPage {
             iconName: "person-add"
             text: qsTr("Somebody else…")
             onTriggered: root.askWhoElse(photoMenu.target)
+        }
+        AppMenuItem {
+            objectName: "denyContentItem"
+            visible: root.ofContent && !photoMenu.rest
+            iconName: "close"
+            text: photoMenu.denial
+            onTriggered: root.denyContent(photoMenu.target)
         }
         AppMenuItem {
             visible: !root.inTrash && photoMenu.owned
@@ -1788,6 +1836,13 @@ LibraryPage {
             text: qsTr("Adjust location…")
             hint: locationKey.nativeText
             onTriggered: root.correctLocation(photoMenu.target)
+        }
+        AppMenuItem {
+            objectName: "contentsItem"
+            visible: root.canRecognise && photoMenu.target.keys.length === 1 && contentActions.knows(photoMenu.target.keys[0])
+            iconName: "recognise"
+            text: qsTr("Recognised as…")
+            onTriggered: root.correctContents(photoMenu.target)
         }
         MoveMenu {
             offered: root.canMove && photoMenu.owned
@@ -1858,6 +1913,7 @@ LibraryPage {
         actions: personActions
         enabled: !faceLayer.drawing
         canCorrect: root.canCorrect && !viewer.albumOnly
+        canRecognise: root.canRecognise
         canChange: !root.inTrash
         faceMenuShown: faceMenu.visible
         opacity: root.infoShown && viewer.active ? 1 : 0
@@ -1867,6 +1923,7 @@ LibraryPage {
         onOpened: (scope, id, title) => root.opened(scope, id, title)
         onTimeRequested: root.correctTime()
         onLocationRequested: root.correctLocation()
+        onContentsRequested: root.correctContents()
         onHistoryRequested: root.edit(root.target(), true)
         onResetRequested: root.resetEdit()
         onFaceMenuRequested: (face, button) => faceMenu.show(face, button, true)

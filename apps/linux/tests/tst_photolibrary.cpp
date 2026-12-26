@@ -73,10 +73,14 @@ private slots:
         // There is nothing to paste, so there is nobody to ask.
         QCOMPARE(library.pasteColour({1, 2}).toMap(), (QVariantMap{{u"count"_s, 0U}, {u"undo"_s, QString()}}));
         library.undoEdits(u"[]"_s);
-        QCOMPARE(failed.count(), 3);
+        QVERIFY(!library.denyContent({1}, PhotoLibrary::Content::Receipt).isValid());
+        QVERIFY(!library.recognise(1, {int(PhotoLibrary::Content::Document)}).isValid());
+        library.undoContents(u"[]"_s);
+        QCOMPARE(failed.count(), 6);
         for (const QList<QVariant> &signal : failed)
             QVERIFY(signal.last().toString().contains(u"signed in"_s));
         QVERIFY(library.originals(1).isEmpty());
+        QVERIFY(!library.contents(1).isValid());
         QCOMPARE(library.pendingChanges(), 0);
     }
 

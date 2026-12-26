@@ -109,12 +109,12 @@ bool Recognition::isConcerned() const
 
 bool Recognition::concernsContents() const
 {
-    return isConcerned() && m_collection != "qrCodes"_L1;
+    return m_collection.isEmpty() || collectionContent(m_collection).has_value();
 }
 
 bool Recognition::concernsCodes() const
 {
-    return m_collection.isEmpty() || m_collection == "qrCodes"_L1;
+    return isConcerned() && !collectionContent(m_collection);
 }
 
 bool Recognition::isUnfinished() const

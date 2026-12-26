@@ -1,0 +1,244 @@
+#include "assets.h"
+#include "photolibrary.h"
+#include "recognition.h"
+#include "selection.h"
+
+#include <QLocale>
+#include <QQmlComponent>
+#include <QQmlEngine>
+#include <QQuickItem>
+#include <QQuickWindow>
+#include <QTemporaryDir>
+#include <QTest>
+#include <QtQml/QQmlExtensionPlugin>
+
+#include <algorithm>
+#include <memory>
+
+Q_IMPORT_QML_PLUGIN(EleaPlugin)
+
+using namespace Qt::StringLiterals;
+
+namespace {
+
+using elea::bridge::CollectionsState;
+
+QList<QQuickItem *> visibleItems(QQuickItem *root)
+{
+    QList<QQuickItem *> found;
+    QList<QQuickItem *> open{root};
+    while (!open.isEmpty()) {
+        QQuickItem *item = open.takeFirst();
+        if (!item->isVisible())
+            continue;
+        found.append(item);
+        open.append(item->childItems());
+    }
+    return found;
+}
+
+} // namespace
+
+// Taking photos out of what they were recognised as, on the page of a collection and with the dialog.
+class TestContentActions : public QObject
+{
+    Q_OBJECT
+
+private slots:
+    void init()
+    {
+        QLocale::setDefault(QLocale(QLocale::English, QLocale::UnitedKingdom));
+        QVERIFY(m_directory.isValid());
+        m_library = std::make_unique<PhotoLibrary>(m_directory.filePath(u"data"_s), m_directory.filePath(u"cache"_s));
+        // What it reads itself comes before what a test says.
+        QTRY_COMPARE(m_library->collectionsState(), PhotoLibrary::Collections::Known);
+        m_library->setCollections({CollectionsState::Known, true, true, {}});
+        PhotoLibrary::setInstance(m_library.get());
+        m_engine = std::make_unique<QQmlEngine>();
+        m_window = std::make_unique<QQuickWindow>();
+        m_window->resize(1200, 800);
+        m_window->show();
+        QVERIFY(QTest::qWaitForWindowExposed(m_window.get()));
+    }
+
+    void cleanup()
+    {
+        m_root.reset();
+        m_window.reset();
+        m_engine.reset();
+        m_library.reset();
+    }
+
+    void onlyWhereACollectionIsOfItAPhotoIsTakenOut()
+    {
+        openShell();
+        const auto offers = [this](const QString &id) {
+            setCollection(id);
+            const auto *action = item(u"denyContentAction"_s);
+            return action->isVisible() ? action->property("tip").toString() : QString();
+        };
+        page()->findChild<Selection *>()->toggle(0);
+        QTRY_VERIFY(item(u"favoriteAction"_s)->isVisible());
+        QCOMPARE(offers(u"selfies"_s), QString());
+        QCOMPARE(offers(u"documents"_s), u"Not a document"_s);
+        QCOMPARE(offers(u"receipts"_s), u"Not a receipt"_s);
+        QCOMPARE(offers(u"handwriting"_s), u"No handwriting"_s);
+        QCOMPARE(offers(u"illustrations"_s), u"Not an illustration"_s);
+        QVERIFY2(!item(u"favoriteAction"_s)->isVisible(), "the bar holds no more than four");
+        QCOMPARE(offers(u"qrCodes"_s), QString());
+
+        m_library->setCollections({CollectionsState::Known, false, true, {}});
+        QCOMPARE(offers(u"receipts"_s), QString());
+    }
+
+    void aCollectionIsNotEmptyBeforeThatIsCertain()
+    {
+        openShell();
+        page()->findChild<Assets *>()->setRows({});
+        setCollection(u"receipts"_s);
+        page()->findChild<Assets *>()->setRows({});
+        auto *recognition = page()->findChild<Recognition *>();
+        QVERIFY(recognition);
+        using State = elea::bridge::RecognitionState;
+        const auto say = [&](State state) {
+            recognition->setProgress({elea::bridge::ErrorKind::None, {}, true, {state, 1, 5}, {state, 1, 5}});
+        };
+        say(State::Working);
+        QTRY_VERIFY(shows(u"Nothing found so far"_s));
+        QVERIFY(shows(u"1 of 5 photos looked at so far."_s) && !shows(u"Nothing here"_s));
+        say(State::Complete);
+        QTRY_VERIFY(shows(u"Nothing here"_s));
+        m_library->setCollections({CollectionsState::Known, true, false, {}});
+        QTRY_VERIFY(shows(u"Not loaded yet"_s));
+        QVERIFY(!shows(u"Nothing here"_s));
+    }
+
+    void aNoteStandsAboveWhatWasFound()
+    {
+        openShell();
+        setCollection(u"receipts"_s);
+        QTRY_VERIFY(page()->findChild<Recognition *>());
+        page()->findChild<Assets *>()->setRows(rows());
+        const elea::bridge::Recognition half{elea::bridge::RecognitionState::Working, 1, 5};
+        page()->findChild<Recognition *>()->setProgress({elea::bridge::ErrorKind::None, {}, true, half, half});
+        const auto *note = item(u"pageNote"_s);
+        QTRY_VERIFY(note->isVisible());
+        QCOMPARE(note->property("text").toString(), u"1 of 5 photos looked at so far."_s);
+        const auto monthTop = [this] {
+            const QList<QQuickItem *> all = visibleItems(page());
+            const auto month = std::ranges::find(all, u"monthHeading"_s, &QObject::objectName);
+            return month == all.end() ? 0.0 : (*month)->mapToScene({}).y();
+        };
+        QTRY_VERIFY2(note->mapToScene({0, note->height()}).y() <= monthTop(), "the month has its place below");
+        QVERIFY(note->mapToScene({}).y() > 0);
+    }
+
+    void theDialogSaysWhatIsChosen()
+    {
+        load("import Elea\nContentsDialog {}");
+        QVERIFY(QMetaObject::invokeMethod(m_root.get(), "ask", 7.0, QVariant(QVariantList{1})));
+        QTRY_VERIFY(m_root->property("opened").toBool());
+        const auto is = [this](const QString &name) { return button(name)->property("checked").toBool(); };
+        QVERIFY(is(u"Receipt"_s) && !is(u"Document"_s) && !is(u"Handwriting"_s) && !is(u"Illustration"_s));
+        QVERIFY2(!button(u"Save"_s)->isEnabled(), "nothing is another");
+        press(u"Receipt"_s);
+        press(u"Document"_s);
+        QVERIFY(button(u"Save"_s)->isEnabled());
+        QCOMPARE(m_root->property("shown").value<QList<int>>(), QList<int>{0});
+        press(u"Receipt"_s);
+        press(u"Document"_s);
+        QVERIFY(!button(u"Save"_s)->isEnabled());
+        press(u"Handwriting"_s);
+        press(u"Save"_s);
+        QTRY_VERIFY(!m_root->property("visible").toBool());
+
+        QVERIFY(QMetaObject::invokeMethod(m_root.get(), "ask", 8.0, QVariant(QVariantList{})));
+        QTRY_VERIFY(m_root->property("opened").toBool());
+        QVERIFY2(!is(u"Receipt"_s) && !is(u"Handwriting"_s), "another photo begins anew");
+    }
+
+    void whatWasSaidCanBeTakenBack()
+    {
+        openShell();
+        QVERIFY(QMetaObject::invokeMethod(page(), "recognised", Q_ARG(QString, u"1 photo taken out."_s), Q_ARG(QString, u"[]"_s)));
+        const auto *message = item(u"message"_s);
+        QTRY_VERIFY(message->isVisible());
+        QCOMPARE(message->property("text").toString(), u"1 photo taken out."_s);
+        QCOMPARE(message->property("action").toString(), u"Undo"_s);
+    }
+
+private:
+    static rust::Vec<elea::bridge::AssetRow> rows()
+    {
+        rust::Vec<elea::bridge::AssetRow> rows;
+        rows.push_back({7, 1'714'572'300, 1'714'572'300, 1.5F, 0x808080, 0, 0, 0, 0});
+        return rows;
+    }
+
+    void load(const QByteArray &qml)
+    {
+        QQmlComponent component(m_engine.get());
+        component.setData(qml, {});
+        m_root.reset(component.create());
+        QVERIFY2(m_root, qPrintable(component.errorString()));
+        if (auto *item = qobject_cast<QQuickItem *>(m_root.get()))
+            item->setParentItem(m_window->contentItem());
+        else
+            m_root->setProperty("parent", QVariant::fromValue(m_window->contentItem()));
+    }
+
+    void openShell()
+    {
+        load("import Elea\nShell { width: 1200; height: 800 }");
+        page()->findChild<Assets *>()->setRows(rows());
+    }
+
+    void setCollection(const QString &id) const
+    {
+        page()->setProperty("scope", QVariant::fromValue(Assets::Scope::Collection));
+        page()->setProperty("scopeId", id);
+    }
+
+    QQuickItem *page() const
+    {
+        return m_root->property("page").value<QQuickItem *>();
+    }
+
+    QQuickItem *item(const QString &name) const
+    {
+        auto *found = m_root->findChild<QQuickItem *>(name);
+        if (!found)
+            qFatal("No %s", qPrintable(name));
+        return found;
+    }
+
+    bool shows(const QString &text) const
+    {
+        return std::ranges::any_of(visibleItems(m_window->contentItem()),
+                                   [&](const QQuickItem *item) { return item->property("text").toString() == text; });
+    }
+
+    QQuickItem *button(const QString &name) const
+    {
+        for (QQuickItem *item : visibleItems(m_window->contentItem())) {
+            if (item->property("down").isValid() && item->property("text").toString() == name)
+                return item;
+        }
+        qFatal("No button %s", qPrintable(name));
+    }
+
+    void press(const QString &name) const
+    {
+        QQuickItem *item = button(name);
+        QTest::mouseClick(m_window.get(), Qt::LeftButton, {}, item->mapToScene({item->width() / 2, item->height() / 2}).toPoint());
+    }
+
+    const QTemporaryDir m_directory;
+    std::unique_ptr<PhotoLibrary> m_library;
+    std::unique_ptr<QQmlEngine> m_engine;
+    std::unique_ptr<QQuickWindow> m_window;
+    std::unique_ptr<QObject> m_root;
+};
+
+QTEST_MAIN(TestContentActions)
+#include "tst_contentactions.moc"

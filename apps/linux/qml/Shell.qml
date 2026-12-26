@@ -82,6 +82,10 @@ FocusScope {
         message.show(text, "", undo !== "" ? qsTr("Undo") : "", () => Library.undoEdits(undo))
     }
 
+    function tellRecognised(text, undo) {
+        message.show(text, "", qsTr("Undo"), () => Library.undoContents(undo))
+    }
+
     // Corrected photos may have moved away, so there is more time to look and take it back.
     function tellCorrected(text, details, undo) {
         message.show(text, details, qsTr("Undo"), () => corrections.undo(undo), 12000)
@@ -505,6 +509,7 @@ FocusScope {
             onTold: (text, undo) => root.tell(text, undo)
             onCorrected: (text, details, undo) => root.tellCorrected(text, details, undo)
             onEdited: (text, undo) => root.tellEdited(text, undo)
+            onRecognised: (text, undo) => root.tellRecognised(text, undo)
         }
     }
 
@@ -518,6 +523,7 @@ FocusScope {
             onTold: (text, undo) => root.tell(text, undo)
             onCorrected: (text, details, undo) => root.tellCorrected(text, details, undo)
             onEdited: (text, undo) => root.tellEdited(text, undo)
+            onRecognised: (text, undo) => root.tellRecognised(text, undo)
         }
     }
 

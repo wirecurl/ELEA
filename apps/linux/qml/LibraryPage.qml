@@ -24,6 +24,8 @@ FocusScope {
     signal told(string text, string undo)
     // Photos were turned, cropped or shown as they were; undo is what Library.undoEdits takes.
     signal edited(string text, string undo)
+    // It was corrected what photos were recognised as; undo is what Library.undoContents takes.
+    signal recognised(string text, string undo)
     // The time or place of photos was corrected, what went wrong with the rest, and what Corrections.undo takes.
     signal corrected(string text, string details, string undo)
 

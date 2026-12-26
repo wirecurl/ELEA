@@ -813,6 +813,26 @@
         <source>QR codes</source>
         <translation>QR-Codes</translation>
     </message>
+    <message>
+        <source>Document</source>
+        <comment>what a photo shows</comment>
+        <translation>Dokument</translation>
+    </message>
+    <message>
+        <source>Receipt</source>
+        <comment>what a photo shows</comment>
+        <translation>Beleg</translation>
+    </message>
+    <message>
+        <source>Handwriting</source>
+        <comment>what a photo shows</comment>
+        <translation>Handschrift</translation>
+    </message>
+    <message>
+        <source>Illustration</source>
+        <comment>what a photo shows</comment>
+        <translation>Illustration</translation>
+    </message>
 </context>
 <context>
     <name>CollectionsPage</name>
@@ -1020,6 +1040,36 @@
     </message>
 </context>
 <context>
+    <name>ContentActions</name>
+    <message>
+        <source>Not a document</source>
+        <translation>Kein Dokument</translation>
+    </message>
+    <message>
+        <source>Not a receipt</source>
+        <translation>Kein Beleg</translation>
+    </message>
+    <message>
+        <source>No handwriting</source>
+        <translation>Keine Handschrift</translation>
+    </message>
+    <message>
+        <source>Not an illustration</source>
+        <translation>Keine Illustration</translation>
+    </message>
+    <message numerus="yes">
+        <source>%Ln photo(s) taken out of “%1”.</source>
+        <translation>
+            <numerusform>%Ln Foto aus „%1“ genommen.</numerusform>
+            <numerusform>%Ln Fotos aus „%1“ genommen.</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Changed what the photo is recognised as.</source>
+        <translation>Geändert, als was das Foto erkannt ist.</translation>
+    </message>
+</context>
+<context>
     <name>ContentSearch</name>
     <message>
         <source>Caption:</source>
@@ -1036,6 +1086,21 @@
     <message>
         <source>Camera:</source>
         <translation>Kamera:</translation>
+    </message>
+</context>
+<context>
+    <name>ContentsDialog</name>
+    <message>
+        <source>What this photo is recognised as</source>
+        <translation>Als was dieses Foto erkannt ist</translation>
+    </message>
+    <message>
+        <source>Save</source>
+        <translation>Speichern</translation>
+    </message>
+    <message>
+        <source>What you choose counts for everyone who sees this library, and the server leaves it as it is.</source>
+        <translation>Was du auswählst, gilt für alle, die diese Mediathek sehen, und der Server ändert es nicht mehr.</translation>
     </message>
 </context>
 <context>
@@ -2349,6 +2414,18 @@
     <message>
         <source>Show on Map</source>
         <translation>Auf Karte zeigen</translation>
+    </message>
+    <message>
+        <source>Recognised as</source>
+        <translation>Erkannt als</translation>
+    </message>
+    <message>
+        <source>Recognised as…</source>
+        <translation>Erkannt als …</translation>
+    </message>
+    <message>
+        <source>Nothing so far</source>
+        <translation>Bisher nichts</translation>
     </message>
     <message>
         <source>Edited</source>
@@ -5002,6 +5079,10 @@
     <message>
         <source>Only texts, file names and cameras were searched. Smart search cannot run right now.</source>
         <translation>Nur Texte, Dateinamen und Kameras wurden durchsucht. Die intelligente Suche kann gerade nicht laufen.</translation>
+    </message>
+    <message>
+        <source>Recognised as…</source>
+        <translation>Erkannt als …</translation>
     </message>
     <message>
         <source>Not this person</source>

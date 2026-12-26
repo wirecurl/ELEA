@@ -201,6 +201,10 @@ public:
     enum class CollectionGroup { ForYou, Content, MediaTypes };
     Q_ENUM(CollectionGroup)
 
+    // What a server recognises in a photo and the user can correct.
+    enum class Content { Document, Receipt, Handwriting, Illustration };
+    Q_ENUM(Content)
+
     enum class MemoryKind { OnThisDay, Birthday, Other };
     Q_ENUM(MemoryKind)
 
@@ -218,7 +222,7 @@ public:
     QThreadPool &longWorker();
     // Whether a change was made; when not, changeFailed() says why.
     bool report(const elea::bridge::Outcome &outcome);
-    // The same for a change of edits; {count, undo} as turn() returns it.
+    // The same for a change of edits, or of what photos were recognised as; {count, undo} as turn() returns it.
     QVariant reportEdited(const elea::bridge::PhotosEdited &edited);
     // What the library answered about the collections.
     void setCollections(const elea::bridge::Collections &collections);
@@ -342,6 +346,17 @@ public:
     // Gives photos the light and colour copied last in place of their own; returns the same as turn().
     Q_INVOKABLE QVariant pasteColour(const QList<qint64> &keys);
     Q_INVOKABLE void undoEdits(const QString &undo);
+    // What a photo was recognised as, a list of Content; undefined where that is not known, as of a video.
+    Q_INVOKABLE QVariant contents(qint64 key) const;
+    static QVariant contentsOf(const elea::bridge::PhotoContents &contents);
+    // What the photos of a collection were recognised as; undefined where that cannot be corrected.
+    Q_INVOKABLE static QVariant contentOf(const QString &collection);
+    Q_INVOKABLE static QString contentName(PhotoLibrary::Content content);
+    // Says of those of the photos that show this that they do not; returns the same as turn(), for undoContents().
+    Q_INVOKABLE QVariant denyContent(const QList<qint64> &keys, PhotoLibrary::Content content);
+    // Says that a photo shows just what is in the list of Content; returns the same.
+    Q_INVOKABLE QVariant recognise(qint64 key, const QList<int> &contents);
+    Q_INVOKABLE void undoContents(const QString &undo);
     // What there is of a photo from before it was edited, as {sizes, isOriginal, map}: the sizes imageSource() takes for
     // it, the best first and none when it is not edited, whether the first is the photo as it was taken, and where a
     // point of the picture shown lies in these, both in parts of the picture. A file that came with its edit and cannot

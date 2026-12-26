@@ -155,12 +155,14 @@ void AssetInfo::readLocal()
         setOrigin(bridge.origin(m_key));
         setFaces(bridge.faces(m_key));
         setEdit(bridge.edit_summary(m_key));
+        setContents(bridge.contents(m_key));
     } catch (const rust::Error &) {
         // The asset went away; the next change clears the key.
         setAlbumEntry({});
         setOrigin({});
         setFaces({});
         setEdit({});
+        setContents({});
     }
 }
 
@@ -190,6 +192,12 @@ void AssetInfo::setFaces(const elea::bridge::PhotoFaces &faces)
 void AssetInfo::setEdit(const elea::bridge::EditSummary &edit)
 {
     m_edit = edit;
+    emit changed();
+}
+
+void AssetInfo::setContents(const elea::bridge::PhotoContents &contents)
+{
+    m_contents = contents;
     emit changed();
 }
 
@@ -229,6 +237,7 @@ void AssetInfo::clear(Status status)
     m_origin = {};
     m_entry = {};
     m_edit = {};
+    m_contents = {};
     m_problem = PhotoLibrary::Problem::None;
     m_status = status;
     emit changed();
@@ -464,6 +473,11 @@ bool AssetInfo::isEditShown() const
 bool AssetInfo::isEditedLater() const
 {
     return m_edit.later;
+}
+
+QVariant AssetInfo::contents() const
+{
+    return PhotoLibrary::contentsOf(m_contents);
 }
 
 void AssetInfo::updateFaces()

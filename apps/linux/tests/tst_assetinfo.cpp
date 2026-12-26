@@ -76,6 +76,7 @@ private slots:
         QCOMPARE(info->location(), QString());
         QCOMPARE(info->coordinates(), QString());
         QCOMPARE(info->libraryName(), QString());
+        QVERIFY(!info->contents().isValid());
     }
 
     void tellsHowAnEditStands()
@@ -93,6 +94,21 @@ private slots:
         info.setEdit({elea::bridge::EditStatus::Failed, false, false});
         QCOMPARE(info.edit(), AssetInfo::Edit::NotDrawn);
         QVERIFY(!info.isEditShown());
+    }
+
+    void tellsWhatAPhotoWasRecognisedAs()
+    {
+        AssetInfo info;
+        QVERIFY(!info.contents().isValid());
+        elea::bridge::PhotoContents contents{true, {}};
+        info.setContents(contents);
+        QCOMPARE(info.contents(), QVariant(QVariantList()));
+        contents.all.push_back(elea::bridge::PhotoContent::Receipt);
+        contents.all.push_back(elea::bridge::PhotoContent::Handwriting);
+        info.setContents(contents);
+        QCOMPARE(info.contents(), QVariant(QVariantList{int(PhotoLibrary::Content::Receipt), int(PhotoLibrary::Content::Handwriting)}));
+        info.setContents({false, {}});
+        QVERIFY(!info.contents().isValid());
     }
 
     void formatsWhatTheServerKnows()

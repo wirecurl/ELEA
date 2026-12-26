@@ -127,6 +127,16 @@
     </message>
 </context>
 <context>
+    <name>ContentActions</name>
+    <message numerus="yes">
+        <source>%Ln photo(s) taken out of “%1”.</source>
+        <translation>
+            <numerusform>%Ln photo taken out of “%1”.</numerusform>
+            <numerusform>%Ln photos taken out of “%1”.</numerusform>
+        </translation>
+    </message>
+</context>
+<context>
     <name>CorrectionActions</name>
     <message numerus="yes">
         <source>Changed the time of %Ln item(s).</source>

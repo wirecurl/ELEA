@@ -65,6 +65,17 @@ PhotoLibrary::Collections toState(elea::bridge::CollectionsState state)
     Q_UNREACHABLE_RETURN(PhotoLibrary::Collections::Unread);
 }
 
+// In the same order.
+static_assert(int(PhotoLibrary::Content::Document) == int(elea::bridge::PhotoContent::Document));
+static_assert(int(PhotoLibrary::Content::Receipt) == int(elea::bridge::PhotoContent::Receipt));
+static_assert(int(PhotoLibrary::Content::Handwriting) == int(elea::bridge::PhotoContent::Handwriting));
+static_assert(int(PhotoLibrary::Content::Illustration) == int(elea::bridge::PhotoContent::Illustration));
+
+elea::bridge::PhotoContent toBridge(PhotoLibrary::Content content)
+{
+    return elea::bridge::PhotoContent(content);
+}
+
 // The codecs Qt Multimedia decodes here, by the names the Elea server uses; it transcodes anything else.
 QByteArray decodedCodecs()
 {
@@ -958,6 +969,55 @@ QVariant PhotoLibrary::pasteColour(const QList<qint64> &keys)
 void PhotoLibrary::undoEdits(const QString &undo)
 {
     report(m_bridge->undo_edits(toRust(undo.toUtf8())));
+}
+
+QVariant PhotoLibrary::contents(qint64 key) const
+{
+    try {
+        return contentsOf(m_bridge->contents(key));
+    } catch (const rust::Error &) {
+        // The photo went away, and with it what shows it.
+        return {};
+    }
+}
+
+QVariant PhotoLibrary::contentsOf(const elea::bridge::PhotoContents &contents)
+{
+    if (!contents.known)
+        return {};
+    QVariantList shown;
+    for (const elea::bridge::PhotoContent content : contents.all)
+        shown.append(int(content));
+    return shown;
+}
+
+QVariant PhotoLibrary::contentOf(const QString &collection)
+{
+    const std::optional<Content> content = collectionContent(collection);
+    return content ? QVariant(int(*content)) : QVariant();
+}
+
+QString PhotoLibrary::contentName(Content content)
+{
+    return ::contentName(content);
+}
+
+QVariant PhotoLibrary::denyContent(const QList<qint64> &keys, Content content)
+{
+    return reportEdited(m_bridge->deny_content(toRust(toKeys(keys)), toBridge(content)));
+}
+
+QVariant PhotoLibrary::recognise(qint64 key, const QList<int> &contents)
+{
+    std::vector<elea::bridge::PhotoContent> shows;
+    for (const int content : contents)
+        shows.push_back(toBridge(Content(content)));
+    return reportEdited(m_bridge->recognise(key, rust::Slice<const elea::bridge::PhotoContent>(shows.data(), shows.size())));
+}
+
+void PhotoLibrary::undoContents(const QString &undo)
+{
+    report(m_bridge->undo_contents(toRust(undo.toUtf8())));
 }
 
 QVariantMap PhotoLibrary::originals(qint64 key) const

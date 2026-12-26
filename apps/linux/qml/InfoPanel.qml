@@ -35,6 +35,8 @@ Frost {
 
     // Whether the time and the location can be corrected.
     property bool canCorrect: false
+    // Whether the same goes for what it was recognised as.
+    property bool canRecognise: false
     // Off in the trash, where the faces can only be looked at.
     property bool canChange: true
     property bool faceMenuShown: false
@@ -43,6 +45,7 @@ Frost {
     signal opened(int scope, string id, string title)
     signal timeRequested()
     signal locationRequested()
+    signal contentsRequested()
     signal historyRequested()
     signal resetRequested()
     signal faceMenuRequested(var face, Item button)
@@ -520,6 +523,36 @@ Frost {
                     visible: root.info.mapUrl.toString() !== ""
                     text: qsTr("Show on Map")
                     onClicked: Qt.openUrlExternally(root.info.mapUrl)
+                }
+            }
+
+            Group {
+                objectName: "contentsGroup"
+                visible: root.info.contents !== undefined
+
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 4
+
+                    Heading {
+                        Layout.fillWidth: true
+                        text: qsTr("Recognised as")
+                    }
+                    IconButton {
+                        objectName: "correctContents"
+                        visible: root.canRecognise
+                        implicitHeight: 32
+                        iconName: "pencil"
+                        tip: qsTr("Recognised as…")
+                        onClicked: root.contentsRequested()
+                    }
+                }
+
+                Value {
+                    readonly property list<int> contents: root.info.contents ?? []
+                    text: contents.length > 0 ? contents.map(content => Library.contentName(content)).join(", ")
+                                              : qsTr("Nothing so far")
+                    color: contents.length > 0 ? Theme.text : Theme.secondaryText
                 }
             }
 
