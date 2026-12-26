@@ -309,6 +309,8 @@ async fn numbers_that_make_no_sense_are_refused() {
         turned(4),
         with("straighten", json!(45.1)),
         with("straighten", json!(-46)),
+        with("perspective", json!({ "vertical": 100.1 })),
+        with("perspective", json!({ "vertical": 10 })),
         edit(0, (-0.1, 0.0, 0.5, 0.5)),
         edit(0, (0.6, 0.0, 0.5, 1.0)),
         edit(0, (0.0, 0.0, 1.0, 0.0)),
@@ -323,6 +325,9 @@ async fn numbers_that_make_no_sense_are_refused() {
         with("quarterTurns", json!(-1)),
         with("quarterTurns", json!(1.5)),
         with("straighten", json!(null)),
+        with("perspective", json!(10)),
+        with("perspective", json!({ "vertical": null })),
+        with("perspective", json!({ "aspect": 1 })),
         with("crop", json!({ "left": 0, "top": 0, "width": 1 })),
         with("crop", json!({ "left": 0, "top": 0, "width": 1, "height": 1, "right": 1 })),
     ] {
@@ -336,6 +341,107 @@ async fn numbers_that_make_no_sense_are_refused() {
     }
     assert_eq!(app.query_i64("SELECT count(*) FROM edits", []).await, 0);
     assert_eq!(app.query_i64("SELECT count(*) FROM edit_history", []).await, 0);
+}
+
+/// The lower half of the photo shrinks away from the sides. All colours stay in its quarters.
+fn tilted() -> Value {
+    let mut edit = edit(0, (0.07, 0.0, 0.86, 0.86));
+    edit["perspective"] = json!({ "vertical": 60.0 });
+    edit
+}
+
+#[tokio::test]
+async fn a_perspective_is_drawn_and_goes_with_the_photo() {
+    let app = TestApp::new();
+    let anna = app.sign_up("anna", false).await;
+    let (asset, other) = (photo(&app, &anna, 0).await, photo(&app, &anna, 1).await);
+    let settings = async |asset: Uuid| shown(&app, &anna, asset).await["edit"]["settings"].clone();
+
+    let saved = applied(&app, &anna, &set(asset, &tilted())).await;
+    assert_eq!(settings(asset).await, tilted());
+    draw(&app, asset).await;
+    let full = shown(&app, &anna, asset).await["edit"]["rendering"].clone();
+    assert_eq!((&full["width"], &full["height"]), (&json!(275), &json!(206)));
+    let response = get(&app, &anna, &format!("/api/assets/{asset}/preview")).await;
+    let picture = image::load_from_memory(&response.body).expect("a picture").into_rgb8();
+    let is = |x: u32, y: u32, colour: [bool; 3]| picture.get_pixel(x, y).0.map(|level| level > 128) == colour;
+    let (right, bottom) = (picture.width() - 3, picture.height() - 3);
+    assert!(is(2, 2, [true, false, false]) && is(right, 2, [false, true, false]), "no corner is empty");
+    assert!(is(2, bottom, [false, false, true]) && is(right, bottom, [true; 3]));
+    // The middle of the photo stays where it was, which is below the middle of the crop.
+    let middle = picture.height() * 120 / 206;
+    assert!(is(20, middle - 6, [true, false, false]) && is(20, middle + 6, [false, false, true]));
+
+    applied(&app, &anna, &json!({ "type": "turnPhotos", "assetIds": [asset], "quarterTurns": 1 })).await;
+    let turned_since = settings(asset).await;
+    assert_eq!(
+        (&turned_since["perspective"], &turned_since["quarterTurns"]),
+        (&json!({ "vertical": 60.0 }), &json!(1)),
+        "an app that turns it need not know"
+    );
+    draw(&app, asset).await;
+    assert_eq!(thumbnail(&app, &anna, asset).await.1, TURNED);
+
+    applied(&app, &anna, &adjust(&[asset], &json!({ "exposure": 1.0 }), "replace")).await;
+    assert_eq!(settings(asset).await["perspective"], json!({ "vertical": 60.0 }), "light and colour leave it alone");
+    let history = history(&app, &anna, asset).await;
+    assert_eq!(history[0]["edit"], tilted());
+    assert_eq!(settings(other).await, Value::Null);
+    let undone = undo(&app, &anna, saved).await;
+    assert_eq!(undone.status, StatusCode::OK);
+}
+
+/// What each app sends that was made before there was a perspective, and what the photo had before.
+#[tokio::test]
+async fn an_app_that_does_not_know_a_perspective_cannot_take_it_away_by_accident() {
+    let app = TestApp::new();
+    let anna = app.sign_up("anna", false).await;
+    let asset = photo(&app, &anna, 0).await;
+    applied(&app, &anna, &set(asset, &tilted())).await;
+    let web = r#"{"type":"setPhotoEdit","assetId":"ASSET","edit":{"mirrored":false,"quarterTurns":0,"straighten":0,
+        "crop":{"left":0.07,"top":0,"width":0.86,"height":0.86},"adjustments":{"exposure":0.5}},
+        "steps":[{"edit":{"mirrored":false,"quarterTurns":0,"straighten":0,
+        "crop":{"left":0.07,"top":0,"width":0.86,"height":0.86},"adjustments":{"exposure":0.5}}}]}"#;
+    let desktop = r#"{"type":"setPhotoEdit","assetId":"ASSET","edit":{"mirrored":true,"quarterTurns":0,
+        "straighten":0.0,"crop":{"left":0.0,"top":0.0,"width":1.0,"height":1.0}},"style":null,
+        "steps":[{"edit":{"mirrored":true,"quarterTurns":0,"straighten":0.0,
+        "crop":{"left":0.0,"top":0.0,"width":1.0,"height":1.0}},"style":null,"name":null}]}"#;
+    let android = r#"{"type":"setPhotoEdit","assetId":"ASSET","edit":{"mirrored":false,"quarterTurns":0,
+        "straighten":2.5,"crop":{"left":0.1,"top":0.1,"width":0.8,"height":0.8}},
+        "steps":[{"edit":{"mirrored":false,"quarterTurns":0,"straighten":2.5,
+        "crop":{"left":0.1,"top":0.1,"width":0.8,"height":0.8}}}]}"#;
+    let sent = |body: &str| -> Value {
+        serde_json::from_str(&body.replace("ASSET", &asset.to_string())).expect("a body as an app sends it")
+    };
+    for body in [web, desktop, android] {
+        let response = command(&app, &anna, &sent(body)).await;
+        assert_eq!(error(&response), (StatusCode::CONFLICT, "picture_changed".to_owned()), "{body}");
+        assert_eq!(shown(&app, &anna, asset).await["edit"]["settings"], tilted(), "nothing changed");
+    }
+
+    // One that knows of it takes it away with an empty one, which is not kept. The steps need not say so.
+    let mut without = edit(0, (0.1, 0.1, 0.8, 0.8));
+    let kept = without.clone();
+    without["perspective"] = json!({});
+    let mut change = set(asset, &without);
+    change["steps"] = json!([{ "edit": tilted() }, { "edit": kept }]);
+    applied(&app, &anna, &change).await;
+    assert_eq!(shown(&app, &anna, asset).await["edit"]["settings"], kept);
+    let steps = history(&app, &anna, asset).await[1]["steps"].clone();
+    assert_eq!((&steps[0]["edit"], &steps[1]["edit"]), (&tilted(), &kept));
+    applied(&app, &anna, &sent(web)).await;
+
+    // To take away all of an edit is what the user asked for, however the app says it.
+    for body in [set(asset, &turned(0)), json!({ "type": "resetPhotoEdit", "assetIds": [asset] })] {
+        applied(&app, &anna, &set(asset, &tilted())).await;
+        applied(&app, &anna, &body).await;
+        assert_eq!(shown(&app, &anna, asset).await["edit"], Value::Null, "{body}");
+    }
+    let mut empty = turned(0);
+    empty["perspective"] = json!({ "vertical": 0 });
+    applied(&app, &anna, &set(asset, &tilted())).await;
+    applied(&app, &anna, &set(asset, &empty)).await;
+    assert_eq!(shown(&app, &anna, asset).await["edit"], Value::Null);
 }
 
 #[tokio::test]

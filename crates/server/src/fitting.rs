@@ -45,7 +45,7 @@ impl Subject {
     /// The part that `edit` shows.
     pub fn new(conn: &Connection, derived: &Derived, asset: Uuid, edit: &PhotoEdit) -> rusqlite::Result<Self> {
         let part = match db::edits::size(conn, asset)? {
-            Some((width, height)) => edit.part_at(CropArea::WHOLE, width, height),
+            Some((width, height)) => edit.seen(width, height),
             None => CropArea::WHOLE,
         };
         Ok(Self { thumbnail: derived.path(asset, Rendition::Thumbnail), part })

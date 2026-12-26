@@ -3,7 +3,7 @@
 use std::path::Path;
 
 use axum::http::{Method, StatusCode, header};
-use elea_protocol::{Adjustments, CropArea, PhotoEdit};
+use elea_protocol::{Adjustments, CropArea, Perspective, PhotoEdit};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
@@ -698,6 +698,19 @@ async fn a_frame_in_an_edited_photo_is_around_the_same_part_of_its_file() {
             crop: crop(0.25, 0.55, 0.6, 0.4),
             ..PhotoEdit::none()
         },
+        PhotoEdit {
+            crop: crop(0.035, 0.07, 0.93, 0.93),
+            perspective: Some(Perspective { vertical: -50.0, horizontal: 0.0 }),
+            ..PhotoEdit::none()
+        },
+        PhotoEdit {
+            mirrored: true,
+            quarter_turns: 1,
+            straighten: -2.0,
+            crop: crop(0.0, 0.081, 0.919, 0.919),
+            perspective: Some(Perspective { vertical: -30.0, horizontal: 20.0 }),
+            ..PhotoEdit::none()
+        },
     ];
     for edit in edits {
         let rendering = edited(&app, &anna, asset, &edit).await;
@@ -790,10 +803,17 @@ async fn a_place_stays_right_while_only_light_and_colour_change() {
     run(&app, &anna, &on(id_in(&geometry), moving(face, at))).await;
     assert_near(place_of(&app, &anna, asset, face).await, at, "in the turned photo");
 
-    let (_, other) = shows(PhotoEdit { adjustments: brighter(0.5), ..turned.turned_by(1) }).await;
-    assert_ne!(other, geometry);
-    let refused = refusal(&app, &anna, &on(id_in(&geometry), moving(face, at))).await;
-    assert_eq!(refused, (StatusCode::CONFLICT, "picture_changed".to_owned()));
+    let crop = CropArea { left: 0.2, top: 0.2, width: 0.6, height: 0.6 };
+    let cropped = PhotoEdit { crop, ..turned.turned_by(1) };
+    let tilted = PhotoEdit { perspective: Some(Perspective { vertical: 1.0, horizontal: 0.0 }), ..cropped.clone() };
+    let mut last = geometry;
+    for edit in [cropped, tilted] {
+        let (_, other) = shows(edit).await;
+        assert_ne!(other, last);
+        let refused = refusal(&app, &anna, &on(id_in(&last), moving(face, at))).await;
+        assert_eq!(refused, (StatusCode::CONFLICT, "picture_changed".to_owned()));
+        last = other;
+    }
 }
 
 #[tokio::test]

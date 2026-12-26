@@ -56,6 +56,7 @@ pub(super) async fn show(
 /// The lines where the picture `shown` has them, or the file without one, with what is left of them there.
 fn placed(lines: &[Line], query: Option<&text::Query>, shown: Option<&Rendering>) -> Vec<AssetTextLine> {
     let found = query.map(|query| query.found(lines)).unwrap_or_default();
+    let tilted = shown.filter(|shown| shown.settings.tilt().is_some());
     let mut placed = Vec::new();
     // Whether a line before in the same row still shows.
     let mut row_shows = false;
@@ -65,9 +66,10 @@ fn placed(lines: &[Line], query: Option<&text::Query>, shown: Option<&Rendering>
             .text
             .split_whitespace()
             .zip(&line.words)
+            .map(|(text, &ends)| (text, tilted.map_or(ends, |shown| ends.map(|end| along(line, &corners, shown, end)))))
             .enumerate()
             .filter(|(_, (_, [start, end]))| shown.is_none() || within(middle(&corners, f64::midpoint(*start, *end))))
-            .map(|(word, (text, &[start, end]))| AssetTextWord {
+            .map(|(word, (text, [start, end]))| AssetTextWord {
                 text: text.to_owned(),
                 start,
                 end,
@@ -82,6 +84,19 @@ fn placed(lines: &[Line], query: Option<&text::Query>, shown: Option<&Rendering>
         row_shows = true;
     }
     placed
+}
+
+/// How far along the line at `corners` the point is that was that far along it in the file. In perspective what is nearer
+/// takes more of it.
+fn along(line: &Line, corners: &[PhotoPoint; 4], shown: &Rendering, place: f64) -> f64 {
+    let in_file = middle(&line.corners.map(|[x, y]| PhotoPoint { x, y }), place);
+    let at = point([in_file.x, in_file.y], Some(shown));
+    let (start, end) = (middle(corners, 0.0), middle(corners, 1.0));
+    let (width, height) = (f64::from(shown.width), f64::from(shown.height));
+    let from_start = |point: PhotoPoint| ((point.x - start.x) * width, (point.y - start.y) * height);
+    let (whole, part) = (from_start(end), from_start(at));
+    let length = whole.0 * whole.0 + whole.1 * whole.1;
+    if length > 0.0 { ((whole.0 * part.0 + whole.1 * part.1) / length).clamp(0.0, 1.0) } else { place }
 }
 
 pub(super) fn point([x, y]: [f64; 2], shown: Option<&Rendering>) -> PhotoPoint {
@@ -108,6 +123,7 @@ pub(super) fn within(point: PhotoPoint) -> bool {
 #[cfg(test)]
 mod tests {
     use axum::http::{Method, StatusCode};
+    use elea_protocol::{CropArea, PhotoEdit};
     use serde_json::{Value, json};
     use uuid::Uuid;
 
@@ -189,6 +205,46 @@ mod tests {
         draw(&app, asset).await;
         assert_eq!(words(&text(&app, &anna, asset, "").await.json()), ["2,19"]);
         assert_eq!(words(&text(&app, &anna, asset, "?original=true").await.json()), ["LATTE 2,19", "TÜRE"]);
+    }
+
+    #[tokio::test]
+    async fn words_stay_where_they_are_written_in_perspective() {
+        let app = TestApp::new();
+        app.install_text_models();
+        let anna = app.sign_up("anna", false).await;
+        let dir = tempfile::tempdir().expect("directory");
+        let asset = page(&app, &anna, dir.path(), &["LATTE 2,19"]).await;
+        recognised(&app).await;
+        let starts = |body: &Value| -> Vec<(f64, f64)> {
+            let line = &body["lines"][0];
+            let number = |value: &Value| value.as_f64().expect("a number");
+            let ends = |axis: &str| {
+                let of = |corner: usize| number(&line["corners"][corner][axis]);
+                (f64::midpoint(of(0), of(3)), f64::midpoint(of(1), of(2)))
+            };
+            let ((left, right), (top, bottom)) = (ends("x"), ends("y"));
+            let word = |word: &Value| {
+                let start = number(&word["start"]);
+                (left + (right - left) * start, top + (bottom - top) * start)
+            };
+            line["words"].as_array().expect("words").iter().map(word).collect()
+        };
+        let before = starts(&text(&app, &anna, asset, "").await.json());
+
+        let mut tilted = turned(0);
+        tilted["perspective"] = json!({ "horizontal": -40.0 });
+        tilted["crop"] = json!({ "left": 0.13, "top": 0.06, "width": 0.87, "height": 0.87 });
+        assert_eq!(command(&app, &anna, &set(asset, &tilted)).await.status, StatusCode::OK);
+        draw(&app, asset).await;
+
+        let edit: PhotoEdit = serde_json::from_value(tilted).expect("an edit");
+        let after = starts(&text(&app, &anna, asset, "").await.json());
+        assert_eq!(after.len(), 2);
+        for ((x, y), shown) in before.into_iter().zip(after) {
+            let CropArea { left, top, .. } =
+                edit.place_of(CropArea { left: x, top: y, width: 0.0, height: 0.0 }, 640, 480);
+            assert!((left - shown.0).abs() < 1e-6 && (top - shown.1).abs() < 1e-6, "{left}, {top}: {shown:?}");
+        }
     }
 
     #[tokio::test]

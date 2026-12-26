@@ -68,7 +68,9 @@ impl Shown {
     }
 }
 
-/// Sets the edit of a photo, which went through `steps`, and returns whether that changed it.
+/// Sets the edit of a photo, which went through `steps`, and returns whether that changed it. Refuses with
+/// `picture_changed` to take away a perspective that the edit does not mention: it comes from an app from before there
+/// were any, or one that made it before it heard of this one. Taking away the whole edit is no accident.
 pub fn set(conn: &Connection, by: &Author, asset: Uuid, edit: Shown, steps: &[EditStep]) -> Result<bool, Error> {
     check_photos(conn, &[asset])?;
     check_edits(conn, by.user, asset, steps.iter().map(|step| &step.edit).chain([&edit.settings]))?;
@@ -81,16 +83,25 @@ pub fn set(conn: &Connection, by: &Author, asset: Uuid, edit: Shown, steps: &[Ed
             check_look(conn, by.user, adjustments)?;
         }
     }
+    let before = current(conn, asset)?;
+    if edit.settings.perspective.is_none()
+        && edit.settings != PhotoEdit::none()
+        && before.as_ref().is_some_and(|before| before.settings.perspective.is_some())
+    {
+        return Err(Error::conflict("picture_changed", "the photo has a perspective, which the edit does not mention"));
+    }
+    let edit = Shown { settings: edit.settings.tidied(), ..edit };
+    let steps: Vec<_> = steps.iter().cloned().map(|step| EditStep { edit: step.edit.tidied(), ..step }).collect();
     let action = if edit.settings == PhotoEdit::none() { EditAction::Reset } else { EditAction::Edited };
     let style = match edit.style {
         Some(style) => Some(style),
         // An app that does not know of styles turns and crops without losing them.
-        None => current(conn, asset)?
+        None => before
             .filter(|before| before.settings.adjustments == edit.settings.adjustments)
             .and_then(|before| before.style),
     };
     let edit = Shown { style, ..edit };
-    Ok(change(conn, by, asset, Change { action, name: None, steps }, Some(edit), next_seq(conn)?)?)
+    Ok(change(conn, by, asset, Change { action, name: None, steps: &steps }, Some(edit), next_seq(conn)?)?)
 }
 
 /// Refuses with `invalid_edit` when an edit does not fit the photo, and as [`check_look`] does.

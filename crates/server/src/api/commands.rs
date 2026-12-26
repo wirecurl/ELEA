@@ -8,9 +8,9 @@ use elea_protocol::{
     AdjustmentMode, AlbumAssets, AlbumChangeUndo, AlbumCover, AlbumName, AlbumRuleChange, AlbumSelection,
     ArchiveChange, AssetDisplay, AssetSelection, CaptionChange, CaptureOffsetChange, CaptureTimeChange,
     CaptureTimeShift, Command, CommandRequest, CommandResult, ContentChange, CorrectionUndo, CropArea, DisplayChange,
-    DuplicateMerge, ErrorBody, FaceAddition, FaceDismissal, FaceIds, FaceMove, FacePlace, FaceSelection, FacesOfPerson,
-    FavouriteChange, LocationChange, PeopleEdit, PeopleMerge, PeoplePair, PersonCover, PersonCreate, PersonHiding,
-    PersonName, PersonPhotos, PhotoEditChange, PhotoEditUndo, PhotoTurn, SmartAlbum, StackKeyChange,
+    DuplicateMerge, EditStep, ErrorBody, FaceAddition, FaceDismissal, FaceIds, FaceMove, FacePlace, FaceSelection,
+    FacesOfPerson, FavouriteChange, LocationChange, PeopleEdit, PeopleMerge, PeoplePair, PersonCover, PersonCreate,
+    PersonHiding, PersonName, PersonPhotos, PhotoEditChange, PhotoEditUndo, PhotoTurn, SmartAlbum, StackKeyChange,
 };
 use rusqlite::Transaction;
 use time::OffsetDateTime;
@@ -59,7 +59,7 @@ const MAX_OFFSET: i32 = 14 * 60 * 60;
         (status = UNAUTHORIZED, description = "`unauthenticated`", body = ErrorBody),
         (status = FORBIDDEN, description = "`delete_forbidden` lists in `assetIds` the assets of the shared library someone else contributed, `album_entry_forbidden` those others added to an album shared with the user; `album_forbidden` when the user's role in the album does not allow it; also `origin_not_allowed`. Nothing changed", body = ErrorBody),
         (status = NOT_FOUND, description = "`assets_not_found` lists in `assetIds` the assets the user does not see; `album_not_found` when the album is neither the user's nor shared with them; `album_change_not_found` when the user made no such change to an album or it can no longer be undone; `duplicate_group_not_found` when the group is not open or not shown to the user; `person_not_found`, `faces_not_found`, `user_not_found` when criteria name an unknown user, and `face_not_found` when the cover is not a face of the person; `edit_not_found` when there is nothing of the user's to undo; `correction_not_found` when the user made no such correction or it can no longer be undone, and `photo_edit_not_found` likewise. Nothing changed", body = ErrorBody),
-        (status = CONFLICT, description = "`command_conflict`: another command has this id. `asset_trashed` lists in `assetIds` the assets in the trash, `asset_not_trashed` those not in it, `no_raw` those without a RAW to show, `no_capture_time` those without a capture time to change, `not_a_photo` the videos an edit, what a photo shows or a face to add names, `photos_not_ready` the photos without a thumbnail to fit a style to, `photos_changed` one that was edited while a style was fitted, send that again; `album_exists` when an album has the id; `smart_album` when assets are added to or taken out of an album that fills itself and `not_a_smart_album` when criteria are for one that does not, `criteria_gone` when criteria name something that is gone, `future_photos_not_accepted` when others see the album and `acceptsFuturePhotos` is not set, `album_not_shareable` when they do and the criteria leave something out; `duplicates_changed` when the group shows other assets than the merge names, `caption_conflict` or `capture_conflict` when captions or capture times differ and the merge picks none; `asset_not_stacked` when the asset is in no stack; `another_library` when faces and people are of different libraries, `person_exists` when a person has or had the id; `face_exists` when a face has or had the id, `place_taken` when the photo has another face at the place, `too_many_faces` when users drew 100 in the photo already, `face_not_drawn` when the frame to move is not one a user drew, and `picture_changed` when the photo shows another picture than the place of a face is in. Nothing changed", body = ErrorBody),
+        (status = CONFLICT, description = "`command_conflict`: another command has this id. `asset_trashed` lists in `assetIds` the assets in the trash, `asset_not_trashed` those not in it, `no_raw` those without a RAW to show, `no_capture_time` those without a capture time to change, `not_a_photo` the videos an edit, what a photo shows or a face to add names, `photos_not_ready` the photos without a thumbnail to fit a style to, `photos_changed` one that was edited while a style was fitted, send that again; `album_exists` when an album has the id; `smart_album` when assets are added to or taken out of an album that fills itself and `not_a_smart_album` when criteria are for one that does not, `criteria_gone` when criteria name something that is gone, `future_photos_not_accepted` when others see the album and `acceptsFuturePhotos` is not set, `album_not_shareable` when they do and the criteria leave something out; `duplicates_changed` when the group shows other assets than the merge names, `caption_conflict` or `capture_conflict` when captions or capture times differ and the merge picks none; `asset_not_stacked` when the asset is in no stack; `another_library` when faces and people are of different libraries, `person_exists` when a person has or had the id; `face_exists` when a face has or had the id, `place_taken` when the photo has another face at the place, `too_many_faces` when users drew 100 in the photo already, `face_not_drawn` when the frame to move is not one a user drew, and `picture_changed` when the photo shows another picture than the place of a face is in, or has a perspective that an edit does not mention. Nothing changed", body = ErrorBody),
     )
 )]
 pub(super) async fn apply(
@@ -268,9 +268,10 @@ fn normalize(command: Command) -> Result<Command, Error> {
             Command::AdjustPhotos(change)
         }
         Command::SetPhotoEdit(mut change) => {
-            if change.steps.len() > MAX_STEPS
-                || change.steps.last().is_some_and(|step| (&step.edit, &step.style) != (&change.edit, &change.style))
-            {
+            let is_edit = |step: &EditStep| {
+                (step.edit.clone().tidied(), &step.style) == (change.edit.clone().tidied(), &change.style)
+            };
+            if change.steps.len() > MAX_STEPS || !change.steps.last().is_none_or(is_edit) {
                 return Err(Error::invalid_request("steps holds at most 200 steps, the last of them the edit"));
             }
             for step in &mut change.steps {
