@@ -3436,6 +3436,10 @@ fn phrase(phrase: &elea_library::Phrase) -> ffi::Phrase {
         Phrase::Curve => plain(ffi::PhraseKind::Curve),
         Phrase::Ranges => plain(ffi::PhraseKind::Ranges),
         Phrase::Grading => plain(ffi::PhraseKind::Grading),
+        // Only of masks, whose edits are of a later version for the app.
+        Phrase::MaskAdded(_) | Phrase::MaskRemoved(_) | Phrase::MaskAmount(..) | Phrase::MaskChanged(_) => {
+            plain(ffi::PhraseKind::Unknown)
+        }
     }
 }
 

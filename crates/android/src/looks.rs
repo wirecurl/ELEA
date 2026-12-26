@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use elea_color::Space;
+use elea_color::{Lut, Space};
 use elea_editing::{Darkroom, Development, Ground, Image, Offer, Presets, Sitting, draw};
 use elea_protocol::{Adjustments, EditStyle, PhotoEdit};
 use jni::Env;
@@ -69,12 +69,10 @@ fn described(offer: &Offer) -> Value {
     }
 }
 
-/// Light and colour for a tile; none of it without the table their look needs.
-pub(crate) fn tile_development(adjustments: &Adjustments, table: jlong) -> Development {
-    Development::new(adjustments, |adjustments| {
-        let table = table_for(adjustments, table).ok()?;
-        draw::lut(adjustments, table, Space::Srgb, TILE_TABLE).map(Arc::new)
-    })
+/// The table of light and colour for a tile; `None` without the one their look needs.
+pub(crate) fn tile_lut(adjustments: &Adjustments, table: jlong) -> Option<Arc<Lut>> {
+    let table = table_for(adjustments, table).ok()?;
+    draw::lut(adjustments, table, Space::Srgb, TILE_TABLE).map(Arc::new)
 }
 
 /// What there is to say of the style in light and colour.
@@ -268,7 +266,9 @@ exported! { "elea.engine.Native"
         let style: Option<EditStyle> =
             if style.is_null() { None } else { serde_json::from_str(&text(env, &style)?).ok() };
         let Seated { subject, sitting } = &*SITTINGS.get(sitting)?;
-        let development = |adjustments: &Adjustments| tile_development(adjustments, table);
+        let development = |adjustments: &Adjustments| {
+            Development::new(adjustments, |adjustments| tile_lut(adjustments, table))
+        };
         let tile = sitting.tile(&subject.room, style.as_ref(), development).map_err(|_| Error::Rows)?;
         Ok(env.byte_array_from_slice(&tile.pixels)?)
     }

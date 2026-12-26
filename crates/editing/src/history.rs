@@ -1,7 +1,10 @@
 //! What a photo went through, in words and as states to go back to: every edit that was ever saved, and the steps in the
 //! editor.
 
-use elea_protocol::{Adjustments, CropArea, EditStyle, Perspective, PhotoEdit};
+use std::sync::Arc;
+
+use elea_color::Lut;
+use elea_protocol::{Adjustments, CropArea, EditStyle, Mask, Perspective, PhotoEdit};
 use serde_json::Value;
 use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
@@ -9,6 +12,7 @@ use time::format_description::well_known::Rfc3339;
 use crate::colour::{Channel, Colour, Setting};
 use crate::draft::{Draft, Size, as_seen};
 use crate::editor::whole;
+use crate::masks::{MASK_SETTINGS, MaskName, mask_amount, mask_name};
 use crate::settings::is_near;
 use crate::{Darkroom, Development, Image, Settings, SizeMismatch};
 
@@ -43,6 +47,7 @@ const AMOUNTS: [Setting; 16] = [
 pub struct Stage {
     pub(crate) geometry: PhotoEdit,
     pub(crate) colour: Colour,
+    pub(crate) masks: Vec<Mask>,
     /// Whether this version knows all that shows; otherwise nobody can go back to it here.
     pub is_known: bool,
 }
@@ -90,6 +95,12 @@ pub enum Phrase {
     Curve,
     Ranges,
     Grading,
+    MaskAdded(MaskName),
+    MaskRemoved(MaskName),
+    /// The value a setting of a mask has now.
+    MaskAmount(MaskName, Setting, f64),
+    /// In where it is.
+    MaskChanged(MaskName),
 }
 
 /// Which style it is and how strong.
@@ -124,10 +135,15 @@ pub struct Version {
 }
 
 impl Stage {
-    /// One that this version made.
+    /// One that this version made, without masks.
     #[must_use]
     pub fn new(geometry: PhotoEdit, colour: Colour) -> Self {
-        Self { geometry, colour, is_known: true }
+        Self { geometry, colour, masks: Vec::new(), is_known: true }
+    }
+
+    #[must_use]
+    pub fn with_masks(self, masks: Vec<Mask>) -> Self {
+        Self { masks, ..self }
     }
 
     #[must_use]
@@ -140,16 +156,18 @@ impl Stage {
         &self.colour
     }
 
-    /// The middle of the photo as a square of `side` pixels, in the state it was in. `room` is that of the photo.
+    /// The middle of the photo as a square of `side` pixels, in the state it was in. `room` is that of the photo, and
+    /// `lut` makes tables as for [`Development::new`].
     pub fn tile(
         &self,
         room: &Darkroom,
         side: u32,
-        development: impl FnOnce(&Adjustments) -> Development,
+        lut: impl Fn(&Adjustments) -> Option<Arc<Lut>>,
     ) -> Result<Image, SizeMismatch> {
         let side = side.max(1);
         let shown = room.for_squares(&self.geometry, side);
-        room.square(shown, &self.geometry, &development(&self.colour.adjustments), side)
+        let development = Development::new(&self.colour.adjustments, &lut).masked(&self.masks, room, &lut);
+        room.square(shown, &self.geometry, &development, side)
     }
 
     /// The file as it is.
@@ -162,6 +180,7 @@ impl Stage {
         Self {
             geometry: Settings::geometry_of(settings),
             colour: Colour::of(settings),
+            masks: settings.map(Settings::masks).unwrap_or_default(),
             is_known: !settings.is_some_and(Settings::is_of_a_later_version),
         }
     }
@@ -180,11 +199,12 @@ impl Stage {
         self.is_known == other.is_known
             && is_near(&self.geometry, &other.geometry, NEAR)
             && self.colour.adjustments == other.colour.adjustments
+            && self.masks == other.masks
             && (self.is_plain() || self.colour.style == other.colour.style)
     }
 
     fn is_plain(&self) -> bool {
-        self.is_known && self.colour.settings(None, &self.geometry).is_none()
+        self.is_known && self.colour.settings(None, &self.geometry).is_none() && self.masks.is_empty()
     }
 }
 
@@ -223,8 +243,12 @@ impl Words {
             return Self::of([Phrase::Preset(name.to_owned())].into_iter().chain(geometry).collect());
         }
         let style = style_phrase(&before.colour, &after.colour);
-        let phrases: Vec<_> =
-            style.into_iter().chain(geometry).chain(colour_phrases(&before.colour, &after.colour)).collect();
+        let phrases: Vec<_> = style
+            .into_iter()
+            .chain(geometry)
+            .chain(colour_phrases(&before.colour, &after.colour))
+            .chain(mask_phrases(&before.masks, &after.masks))
+            .collect();
         let back = (phrases.len() > 1).then(|| earlier.iter().rfind(|version| version.stage.is_same(after))).flatten();
         back.map_or_else(|| Self::of(phrases), |version| Self::one(Phrase::Back(version.created_at)))
     }
@@ -335,6 +359,38 @@ fn colour_phrases(before: &Colour, after: &Colour) -> Vec<Phrase> {
         .collect()
 }
 
+/// What changed about the masks.
+fn mask_phrases(before: &[Mask], after: &[Mask]) -> Vec<Phrase> {
+    if after.len() > before.len() {
+        return (before.len()..after.len())
+            .filter_map(|index| mask_name(after, index))
+            .map(Phrase::MaskAdded)
+            .collect();
+    }
+    if after.len() < before.len() {
+        let mut left = after.iter().peekable();
+        let removed = (0..before.len()).filter(|index| left.next_if(|mask| **mask == before[*index]).is_none());
+        return removed
+            .take(before.len() - after.len())
+            .filter_map(|index| mask_name(before, index))
+            .map(Phrase::MaskRemoved)
+            .collect();
+    }
+    let changed = after.iter().zip(before).enumerate().filter(|(_, (mask, was))| mask != was);
+    changed
+        .filter_map(|(index, (mask, was))| Some((mask_name(after, index)?, mask, was)))
+        .flat_map(|(name, mask, was)| {
+            let amounts: Vec<_> = MASK_SETTINGS
+                .into_iter()
+                .map(|setting| (setting, mask_amount(mask, setting), mask_amount(was, setting)))
+                .filter(|(_, now, before)| (now - before).abs() > 0.0)
+                .map(|(setting, now, _)| Phrase::MaskAmount(name, setting, now))
+                .collect();
+            if amounts.is_empty() { vec![Phrase::MaskChanged(name)] } else { amounts }
+        })
+        .collect()
+}
+
 /// What each of the `stages` of a photo of `size` pixels as displayed changed in the one before; the first of them
 /// changed nothing.
 #[must_use]
@@ -412,7 +468,10 @@ fn steps(steps: &[Value], mut before: Stage, size: Size) -> Vec<(Words, Stage)> 
 mod tests {
     use serde_json::json;
 
+    use elea_color::Space;
+
     use super::*;
+    use crate::masks::{MaskKind, moved_to, new_circle, new_gradient, with_mask_amount};
     use crate::{Ratio, Tilt};
 
     const SIZE: Size = Size { width: 3000.0, height: 2000.0 };
@@ -483,6 +542,54 @@ mod tests {
         assert_eq!(words(&original, &bent), [Phrase::Curve]);
         assert_eq!(words(&adjusted(&json!({ "exposure": 1 })), &original), [Phrase::Reset]);
         assert_eq!(words(&original, &original), [Phrase::Nothing]);
+    }
+
+    #[test]
+    fn masks_are_named_by_their_kind_and_number_and_what_changed_about_one() {
+        let line = new_gradient(&PhotoEdit::none(), (3000, 2000));
+        let round = new_circle(&PhotoEdit::none(), (3000, 2000));
+        let masked = |masks: &[&Mask]| {
+            let masks = masks.iter().map(|mask| (*mask).clone()).collect();
+            Stage::new(PhotoEdit::none(), Colour::default()).with_masks(masks)
+        };
+        let gradient = |number| MaskName { kind: MaskKind::Gradient, number };
+        let circle = MaskName { kind: MaskKind::Circle, number: 1 };
+        let original = Stage::original();
+        assert_eq!(words(&original, &masked(&[&line])), [Phrase::MaskAdded(gradient(1))]);
+        assert_eq!(
+            words(&masked(&[&line, &round]), &masked(&[&line, &round, &line])),
+            [Phrase::MaskAdded(gradient(2))]
+        );
+        assert_eq!(
+            words(&masked(&[&line, &round, &line]), &masked(&[&round, &line])),
+            [Phrase::MaskRemoved(gradient(1))]
+        );
+        assert_eq!(words(&masked(&[&line, &round]), &masked(&[&line])), [Phrase::MaskRemoved(circle)]);
+
+        let strong = with_mask_amount(with_mask_amount(round.clone(), Setting::Exposure, 1.0), Setting::Clarity, -20.0);
+        assert_eq!(
+            words(&masked(&[&line, &round]), &masked(&[&line, &strong])),
+            [Phrase::MaskAmount(circle, Setting::Exposure, 1.0), Phrase::MaskAmount(circle, Setting::Clarity, -20.0)]
+        );
+        let moved = with_mask_amount(moved_to(strong.clone(), [0.1, 0.1]), Setting::Clarity, 0.0);
+        assert_eq!(words(&masked(&[&strong]), &masked(&[&moved])), [Phrase::MaskAmount(circle, Setting::Clarity, 0.0)]);
+        let inverted = Mask { inverted: true, ..line.clone() };
+        assert_eq!(words(&masked(&[&line]), &masked(&[&inverted])), [Phrase::MaskChanged(gradient(1))]);
+        assert_eq!(words(&masked(&[&line]), &original), [Phrase::Reset]);
+        let tinted = Stage { colour: adjusted(&json!({ "tint": 3 })).colour, ..masked(&[]) };
+        assert_eq!(words(&Stage { masks: vec![line], ..tinted.clone() }, &tinted), [Phrase::MaskRemoved(gradient(1))]);
+    }
+
+    #[test]
+    fn a_tile_shows_the_masks_of_its_time() {
+        let picture = Image { width: 80, height: 80, pixels: vec![120; 80 * 80 * 4] };
+        let room = Darkroom::new(picture);
+        let lut = |adjustments: &Adjustments| crate::draw::lut(adjustments, None, Space::Srgb, 17).map(Arc::new);
+        let round = with_mask_amount(new_circle(&PhotoEdit::none(), (80, 80)), Setting::Exposure, 2.0);
+        let stage = Stage::original().with_masks(vec![round]);
+        let [plain, masked] = [&Stage::original(), &stage].map(|stage| stage.tile(&room, 20, lut).expect("a tile"));
+        let at = |tile: &Image, index: usize| tile.pixels.as_chunks::<4>().0[index][0];
+        assert!(at(&masked, 210) > at(&plain, 210) + 40 && at(&masked, 0) == at(&plain, 0));
     }
 
     #[test]

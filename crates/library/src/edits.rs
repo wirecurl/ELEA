@@ -171,14 +171,14 @@ impl Library {
     /// look has to be fetched. Blocks; call it from a worker thread.
     #[must_use]
     pub fn development(&self, adjustments: &Adjustments, fine: bool) -> Development {
-        let lut = |adjustments: &Adjustments| {
-            if fine {
-                self.lut(adjustments, Source::Anywhere)
-            } else {
-                self.new_lut(adjustments, COARSE, Source::Anywhere).map(Arc::new)
-            }
+        let table = |adjustments: &Adjustments| {
+            if fine { self.lut(adjustments, Source::Anywhere) } else { self.coarse_lut(adjustments) }
         };
-        Development::new(adjustments, lut)
+        Development::new(adjustments, table)
+    }
+
+    fn coarse_lut(&self, adjustments: &Adjustments) -> Option<Arc<Lut>> {
+        self.new_lut(adjustments, COARSE, Source::Anywhere).map(Arc::new)
     }
 
     /// Every edit a photo of `size` pixels as displayed ever had, the oldest first. The first was made of the photo as
@@ -193,7 +193,7 @@ impl Library {
     /// The middle of the photo as a square of `side` pixels, in the state it was in. `room` is that of the photo. Blocks;
     /// call it from a worker thread.
     pub fn stage_tile(&self, room: &Darkroom, stage: &Stage, side: u32) -> Result<Image> {
-        Ok(stage.tile(room, side, |adjustments| self.development(adjustments, false))?)
+        Ok(stage.tile(room, side, |adjustments| self.coarse_lut(adjustments))?)
     }
 
     /// The photo without its edit. Blocks; call it from a worker thread.

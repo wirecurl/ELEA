@@ -1,6 +1,6 @@
 //! The settings of an edit as the server sent them, with whatever a later version of it added.
 
-use elea_protocol::{Adjustments, CropArea, EditStyle, Perspective, PhotoEdit};
+use elea_protocol::{Adjustments, CropArea, EditStyle, Mask, Perspective, PhotoEdit};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
@@ -12,6 +12,7 @@ const SAME: f64 = 1e-9;
 /// The field that holds the style in the light and colour, which the server keeps beside the settings.
 const STYLE: &str = "style";
 const PERSPECTIVE: &str = "perspective";
+const MASKS: &str = "masks";
 
 /// Never holds settings that show the file as it is: those are no edit.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -42,6 +43,20 @@ impl Settings {
     #[must_use]
     pub fn with_geometry(this: Option<&Self>, edit: &PhotoEdit) -> Option<Self> {
         Self::of(Value::Object(Self::placed(this, edit)))
+    }
+
+    /// This edit, or none, with `masks` in the place of its own, which stay as they came where they are the same.
+    #[must_use]
+    pub fn with_masks(this: Option<&Self>, masks: &[Mask]) -> Option<Self> {
+        if this.map(Self::masks).unwrap_or_default() == masks {
+            return this.cloned();
+        }
+        let mut fields = Self::placed(this, &Self::geometry_of(this));
+        fields.remove(MASKS);
+        if !masks.is_empty() {
+            fields.insert(MASKS.to_owned(), json!(masks));
+        }
+        Self::of(Value::Object(fields))
     }
 
     /// The settings and the style of an edit, or of none, as the server takes them. It refuses one without a word of the
@@ -91,6 +106,11 @@ impl Settings {
     #[must_use]
     pub fn adjustments(&self) -> Adjustments {
         self.known().map(|edit| edit.adjustments).unwrap_or_default()
+    }
+
+    #[must_use]
+    pub fn masks(&self) -> Vec<Mask> {
+        self.known().and_then(|edit| edit.masks).unwrap_or_default()
     }
 
     #[must_use]
@@ -275,6 +295,25 @@ pub(crate) mod tests {
             "crop": { "left": 0, "top": 0, "width": 1, "height": 1 },
         });
         assert_eq!(Settings::of(named), None);
+    }
+
+    #[test]
+    fn masks_take_the_place_of_those_there_were_and_all_else_stays() {
+        let round = json!({ "circle": { "centre": [0.5, 0.5], "radii": [0.1, 0.1], "feather": 20 }, "glow": 1 });
+        let masked = settings(&json!({ "masks": [round], "lens": 3 }));
+        let masks = masked.masks();
+        assert_eq!(masks.len(), 1);
+        let kept = Settings::with_masks(Some(&masked), &masks).expect("an edit");
+        assert_eq!(kept, masked, "to the last field of a later version");
+        assert_eq!(Settings::turned_by(Some(&masked), 1).expect("an edit").0["masks"], json!([round]));
+        assert_eq!(Settings::quarters_between(Some(&masked), Settings::with_masks(Some(&masked), &[]).as_ref()), None);
+
+        let twice = Settings::with_masks(Some(&masked), &[masks[0].clone(), masks[0].clone()]).expect("an edit");
+        assert_eq!((twice.masks().len(), twice.colour(), &twice.0["lens"]), (2, masked.colour(), &json!(3)));
+        let alone = Settings::with_masks(None, &masks);
+        assert_eq!(alone.as_ref().map(Settings::masks), Some(masks));
+        assert_eq!(Settings::with_masks(alone.as_ref(), &[]), None, "then the file shows");
+        assert_eq!(Settings::with_masks(None, &[]), None);
     }
 
     #[test]

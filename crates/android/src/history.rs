@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 use crate::colour::{SETTINGS, read, text, written};
 use crate::export::exported;
 use crate::held::Held;
-use crate::looks::{SUBJECTS, tile_development};
+use crate::looks::{SUBJECTS, tile_lut};
 use crate::{Error, Rows};
 
 static HISTORIES: Held<Vec<Version>> = Held::new();
@@ -102,6 +102,10 @@ fn phrase(phrase: &Phrase) -> Value {
         Phrase::Curve => plain("curve"),
         Phrase::Ranges => plain("ranges"),
         Phrase::Grading => plain("grading"),
+        // Only of masks, whose edits are of a later version for the app.
+        Phrase::MaskAdded(_) | Phrase::MaskRemoved(_) | Phrase::MaskAmount(..) | Phrase::MaskChanged(_) => {
+            plain("unknown")
+        }
     }
 }
 
@@ -182,8 +186,8 @@ exported! { "elea.engine.Native"
         let side = u32::try_from(side).map_err(|_| Error::Rows)?;
         let stage = read_stage(env, &stage)?;
         let subject = SUBJECTS.get(subject)?;
-        let development = |adjustments: &_| tile_development(adjustments, table);
-        let tile = stage.tile(&subject.room, side, development).map_err(|_| Error::Rows)?;
+        let tile = stage.tile(&subject.room, side, |adjustments| tile_lut(adjustments, table));
+        let tile = tile.map_err(|_| Error::Rows)?;
         Ok(env.byte_array_from_slice(&tile.pixels)?)
     }
 }
