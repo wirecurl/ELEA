@@ -1,6 +1,5 @@
 pragma ComponentBehavior: Bound
 import QtQuick
-import QtQuick.Controls.Basic
 import Elea
 
 // Copies light and colour from a photo to others, or says why not. Read only when it opens, as MoveMenu.
@@ -16,16 +15,9 @@ AppMenu {
     signal copyChosen()
     signal pasteChosen()
 
-    component Refusal: Label {
-        visible: text !== ""
-        height: visible ? implicitHeight : 0
+    component Refusal: MenuNote {
         width: root.availableWidth
         leftPadding: 42
-        rightPadding: 12
-        bottomPadding: 8
-        wrapMode: Text.Wrap
-        color: Theme.secondaryText
-        font.pixelSize: 12
     }
 
     title: qsTr("Light and colour")

@@ -26,13 +26,24 @@ LibraryPage {
         mayGrow: group === Library.CollectionGroup.Content && recognition.unfinished
     })).filter(group => group.collections.length > 0 || group.mayGrow)
     readonly property int columns: Math.max(2, Math.floor(content.width / 200))
-    // The collection the keys are at, by its id: every change of the library makes the cards anew.
+    // The collection the keys went to last, by its id: every change of the library makes the cards anew.
     property string cursor
-    readonly property string focused: root.groups.some(group => group.collections.some(collection => collection.id === root.cursor))
-                                      ? root.cursor : root.groups.find(group => group.collections.length > 0)?.collections[0].id ?? ""
+    // The one they are at: that, or the first where it is none any more. Set rather than bound to the cursor, since the
+    // card that takes the focus from it sets the cursor in turn.
+    property string focused
 
     signal back()
     signal placesRequested()
+
+    function goTo(id: string): void {
+        root.cursor = id
+        root.findFocused()
+    }
+
+    function findFocused(): void {
+        const all = [].concat(...root.groups.map(group => group.collections))
+        root.focused = (all.find(collection => collection.id === root.cursor) ?? all[0])?.id ?? ""
+    }
 
     function countOf(count: int): string {
         return qsTr("%Ln item(s)", "", count)
@@ -101,6 +112,7 @@ LibraryPage {
     }
 
     title: qsTr("Collections")
+    onGroupsChanged: root.findFocused()
 
     Recognition {
         id: recognition
@@ -123,7 +135,7 @@ LibraryPage {
         onActiveFocusChanged: {
             if (!card.activeFocus)
                 return
-            root.cursor = card.modelData.id
+            root.goTo(card.modelData.id)
             // A click must find the card where it was.
             if (card.focusReason === Qt.MouseFocusReason)
                 return
@@ -159,7 +171,7 @@ LibraryPage {
         readonly property int place: root.pinned.findIndex(card => card.id === pinMenu.card?.id)
 
         function move(before: var): void {
-            root.cursor = pinMenu.card.id
+            root.goTo(pinMenu.card.id)
             Library.movePin(pinMenu.card.pin, before)
         }
 
@@ -185,7 +197,7 @@ LibraryPage {
             pin: pinMenu.card?.pin ?? null
             onTriggered: {
                 if (pinMenu.neighbour !== "")
-                    root.cursor = pinMenu.neighbour
+                    root.goTo(pinMenu.neighbour)
             }
         }
     }
@@ -202,10 +214,10 @@ LibraryPage {
         focus: true
         ScrollBar.vertical: PageScrollBar {}
 
-        Keys.onLeftPressed: root.cursor = root.beside(-1, 0)
-        Keys.onRightPressed: root.cursor = root.beside(1, 0)
-        Keys.onUpPressed: root.cursor = root.beside(0, -1)
-        Keys.onDownPressed: root.cursor = root.beside(0, 1)
+        Keys.onLeftPressed: root.goTo(root.beside(-1, 0))
+        Keys.onRightPressed: root.goTo(root.beside(1, 0))
+        Keys.onUpPressed: root.goTo(root.beside(0, -1))
+        Keys.onDownPressed: root.goTo(root.beside(0, 1))
 
         SmoothScroll { flickable: results }
 

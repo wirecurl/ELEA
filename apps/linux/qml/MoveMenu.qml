@@ -1,5 +1,4 @@
 import QtQuick
-import QtQuick.Controls.Basic
 import Elea
 
 // Moves photos into the shared library or back into the user's own. Read only when it opens, as asking where a large
@@ -30,18 +29,10 @@ AppMenu {
         onTriggered: root.chosen(false)
     }
 
-    // Why the photos cannot come back; not a choice.
-    Label {
+    MenuNote {
         visible: root.where.others
-        height: visible ? implicitHeight : 0
         width: root.availableWidth
-        leftPadding: 12
-        rightPadding: 12
         topPadding: 4
-        bottomPadding: 8
         text: qsTr("Only the person who added a photo to the shared library can move it back.")
-        wrapMode: Text.Wrap
-        color: Theme.secondaryText
-        font.pixelSize: 12
     }
 }

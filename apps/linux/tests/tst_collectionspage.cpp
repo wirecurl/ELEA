@@ -183,6 +183,30 @@ private slots:
         QTRY_COMPARE(focused(), u"RAW"_s);
     }
 
+    void aCollectionComingInFrontTakesTheKeysOnlyBeforeTheyWereUsed()
+    {
+        open(u"CollectionsPage { backTitle: 'Albums' }"_s);
+        m_library->setCollections(collections(CollectionsState::Known, {u"videos"_s, u"raw"_s}));
+        QTRY_COMPARE(captions().size(), 2);
+        m_library->setCollections(collections(CollectionsState::Known, {u"takenByMe"_s, u"videos"_s, u"raw"_s}));
+        QTRY_COMPARE(captions().size(), 3);
+        m_page->forceActiveFocus();
+        QTRY_COMPARE(focused(), u"Taken by me"_s);
+
+        m_library->setCollections(collections(CollectionsState::Known, {u"recentlyAdded"_s, u"takenByMe"_s, u"raw"_s}));
+        QTRY_COMPARE(captions(), QStringList({u"Recently added"_s, u"Taken by me"_s, u"RAW"_s}));
+        QTRY_COMPARE(focused(), u"Taken by me"_s);
+        QTest::keyClick(m_window.get(), Qt::Key_Left);
+        QCOMPARE(focused(), u"Recently added"_s);
+
+        m_library->setCollections(collections(CollectionsState::Known, {u"takenByMe"_s, u"raw"_s}));
+        QTRY_COMPARE(captions().size(), 2);
+        QTRY_COMPARE(focused(), u"Taken by me"_s);
+        m_library->setCollections(collections(CollectionsState::Known, {u"recentlyAdded"_s, u"takenByMe"_s, u"raw"_s}));
+        QTRY_COMPARE(captions().size(), 3);
+        QTRY_COMPARE(focused(), u"Taken by me"_s);
+    }
+
     void showsPinsAboveAsFarAsTheLibraryKnowsThem()
     {
         open(u"CollectionsPage { backTitle: 'Albums' }"_s);

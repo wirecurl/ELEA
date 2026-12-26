@@ -215,6 +215,7 @@ qt_add_qml_module(eleaui
         qml/Avatar.qml
         qml/SignInView.qml
         qml/Theme.qml
+        qml/MenuNote.qml
         qml/MonthHeading.qml
         qml/MoveMenu.qml
         qml/ColourActions.qml

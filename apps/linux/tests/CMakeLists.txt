@@ -6,6 +6,8 @@ function(elea_test name)
     # Without the theme of the desktop they run on, which also changes how some controls behave, and its session bus.
     set_tests_properties(${name} PROPERTIES ENVIRONMENT
         "QT_QPA_PLATFORM=offscreen;QT_QPA_PLATFORMTHEME=;QT_QPA_PLATFORMTHEME_QT6=;DBUS_SESSION_BUS_ADDRESS=unix:path=/dev/null")
+    # Qt only warns of it and gives up on the binding.
+    set_tests_properties(${name} PROPERTIES FAIL_REGULAR_EXPRESSION "Binding loop detected")
 endfunction()
 
 elea_test(tst_albumactions)
