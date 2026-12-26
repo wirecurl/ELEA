@@ -9,16 +9,18 @@ use std::fs::File;
 use std::panic::{self, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex, PoisonError};
-use std::time::Duration;
+use std::thread;
+use std::time::{Duration, Instant};
 
 use rusqlite::backup::{Backup, StepResult};
 use rusqlite::functions::FunctionFlags;
-use rusqlite::{Connection, OpenFlags, Transaction, TransactionBehavior};
+use rusqlite::{Connection, ErrorCode, OpenFlags, Transaction, TransactionBehavior};
 
 mod migrate;
 
 const READERS: usize = 4;
 const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
+const WAL_PAUSE: Duration = Duration::from_millis(10);
 /// A backup copies this many pages (4 MiB at the default page size) and then pauses, so it shares the disk.
 const BACKUP_PAGES: i32 = 1024;
 const BACKUP_PAUSE: Duration = Duration::from_millis(10);
@@ -45,7 +47,7 @@ impl Store {
     /// Opens or creates the database at `path` and migrates it to the latest schema. Blocks.
     pub fn open(path: &Path) -> Result<Self, Error> {
         let mut writer = Connection::open(path)?;
-        let mode: String = writer.query_row("PRAGMA journal_mode = WAL", [], |row| row.get(0))?;
+        let mode = enter_wal(&writer)?;
         if !mode.eq_ignore_ascii_case("wal") {
             return Err(Error::NoWal(mode));
         }
@@ -119,7 +121,7 @@ impl Store {
         {
             let backup = Backup::new(&source, &mut copy)?;
             while backup.step(BACKUP_PAGES)? != StepResult::Done {
-                std::thread::sleep(BACKUP_PAUSE);
+                thread::sleep(BACKUP_PAUSE);
             }
         }
         copy.query_row("PRAGMA journal_mode = DELETE", [], |_| Ok(()))?;
@@ -162,6 +164,22 @@ pub fn schema_version(conn: &Connection) -> Result<usize, Error> {
 /// The schema version this server brings databases to.
 pub fn latest_version() -> usize {
     migrate::MIGRATIONS.len()
+}
+
+/// Returns the journal mode the database is in then. SQLite does not wait for another process that does the same to a new
+/// database, whatever the timeout.
+fn enter_wal(conn: &Connection) -> rusqlite::Result<String> {
+    let start = Instant::now();
+    loop {
+        match conn.query_row("PRAGMA journal_mode = WAL", [], |row| row.get(0)) {
+            Err(error)
+                if error.sqlite_error_code() == Some(ErrorCode::DatabaseBusy) && start.elapsed() < BUSY_TIMEOUT =>
+            {
+                thread::sleep(WAL_PAUSE);
+            }
+            result => return result,
+        }
+    }
 }
 
 fn open_reader(path: &Path) -> Result<Connection, Error> {

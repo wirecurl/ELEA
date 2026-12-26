@@ -1,7 +1,7 @@
 //! Schema migrations: numbered pairs of SQL files embedded in the binary. The schema version is kept in
 //! `PRAGMA user_version`; each step runs in its own transaction.
 
-use rusqlite::Connection;
+use rusqlite::{Connection, TransactionBehavior};
 
 use super::Error;
 
@@ -76,10 +76,10 @@ pub(super) fn migrate_to(conn: &mut Connection, migrations: &[Migration], target
         return Err(Error::SchemaTooNew { found: current, latest: migrations.len() });
     }
     for (index, migration) in migrations.iter().enumerate().take(target).skip(current) {
-        step(conn, migration.name, migration.up, index + 1)?;
+        step(conn, migration.name, migration.up, index, index + 1)?;
     }
     for (index, migration) in migrations.iter().enumerate().take(current).skip(target).rev() {
-        step(conn, migration.name, migration.down, index)?;
+        step(conn, migration.name, migration.down, index + 1, index)?;
     }
     Ok(())
 }
@@ -89,24 +89,29 @@ pub(super) fn version(conn: &Connection) -> Result<usize, Error> {
     usize::try_from(version).map_err(|_| Error::UnknownVersion(version))
 }
 
-fn step(conn: &mut Connection, name: &'static str, sql: &str, version: usize) -> Result<(), Error> {
-    apply(conn, sql, version).map_err(|source| Error::Migration { name, source })
-}
-
-fn apply(conn: &mut Connection, sql: &str, version: usize) -> rusqlite::Result<()> {
-    let tx = conn.transaction()?;
-    tx.execute_batch(sql)?;
-    tx.execute_batch(&format!("PRAGMA user_version = {version}"))?;
-    tx.commit()
+/// Does nothing when the database is no longer at version `from`: another process, such as `invite-admin` next to a server
+/// that starts for the first time, took the step in the meantime.
+fn step(conn: &mut Connection, name: &'static str, sql: &str, from: usize, to: usize) -> Result<(), Error> {
+    let failed = |source| Error::Migration { name, source };
+    let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate).map_err(failed)?;
+    if version(&tx)? != from {
+        return Ok(());
+    }
+    tx.execute_batch(sql).map_err(failed)?;
+    tx.execute_batch(&format!("PRAGMA user_version = {to}")).map_err(failed)?;
+    tx.commit().map_err(failed)
 }
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Barrier;
+    use std::thread;
+
     use rusqlite::Connection;
     use rusqlite::types::Value;
 
     use super::{MIGRATIONS, Migration, migrate_to, version};
-    use crate::store::{Error, configure};
+    use crate::store::{Error, Store, configure};
 
     fn schema(conn: &Connection) -> Vec<(String, String, Option<String>)> {
         let mut statement = conn
@@ -469,6 +474,26 @@ mod tests {
         assert_eq!((hits(&conn, "photo_words", "latte"), hits(&conn, "photo_words", "kase")), (1, 0));
         conn.execute("DELETE FROM photo_texts", []).expect("deleted");
         assert_eq!(hits(&conn, "photo_words", "latte"), 0);
+    }
+
+    #[test]
+    fn processes_that_start_at_once_migrate_a_new_database_together() {
+        for _ in 0..5 {
+            let directory = tempfile::tempdir().expect("a directory");
+            let path = directory.path().join("elea.db");
+            let start = Barrier::new(4);
+            thread::scope(|scope| {
+                for _ in 0..4 {
+                    scope.spawn(|| {
+                        start.wait();
+                        Store::open(&path).expect("open");
+                    });
+                }
+            });
+            let conn = Connection::open(&path).expect("open");
+            assert_eq!(schema(&conn), schema(&database_at(MIGRATIONS.len())));
+            assert_eq!(version(&conn).expect("version"), MIGRATIONS.len());
+        }
     }
 
     #[test]
