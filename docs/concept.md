@@ -652,8 +652,7 @@ Their light and colour can be changed by hand, with built-in looks and with pres
   same, smaller.
 - **The Android app** has them as an own part of the editor, described [there](#editing-on-android), if the server is new
   enough to draw them.
-- **The desktop app** draws photos with masks offline and keeps the masks in its editor, which has no controls for them
-  yet.
+- **The desktop app** has them as a part of its [editor](desktop.md#editing) too, and draws photos with masks offline.
 
 ### Styles fitted to the photo
 

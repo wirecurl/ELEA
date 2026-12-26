@@ -320,6 +320,7 @@ bool PhotoEditor::pasteColour()
 void PhotoEditor::reset()
 {
     m_editor->reset();
+    emit leapt();
     setState();
 }
 
@@ -331,12 +332,14 @@ void PhotoEditor::expectDetail()
 void PhotoEditor::undo()
 {
     m_editor->undo();
+    emit leapt();
     setState();
 }
 
 void PhotoEditor::redo()
 {
     m_editor->redo();
+    emit leapt();
     setState();
 }
 

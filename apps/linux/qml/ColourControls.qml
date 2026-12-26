@@ -31,13 +31,6 @@ ColumnLayout {
     readonly property color dark: Qt.rgba(0.08, 0.08, 0.08, 1)
     readonly property color light: Qt.rgba(0.94, 0.94, 0.94, 1)
 
-    // A colour of the wheel, mixed with grey as `part` says.
-    function wheel(degrees: real, part: real): color {
-        const pure = Qt.hsva(((degrees % 360) + 360) % 360 / 360, 1, 1, 1)
-        const mixed = channel => 0.55 + (channel - 0.55) * part
-        return Qt.rgba(mixed(pure.r), mixed(pure.g), mixed(pure.b), 1)
-    }
-
     function neighbour(offset: int): real {
         return root.ranges[(root.range + offset + root.ranges.length) % root.ranges.length].degrees
     }
@@ -50,7 +43,7 @@ ColumnLayout {
         editor: root.editor
         setting: EditAmount.Setting.Temperature
         label: qsTr("Temperature")
-        track: [root.wheel(215, 0.7), root.wheel(0, 0), root.wheel(45, 0.8)]
+        track: Theme.temperatures
     }
     AmountSlider {
         objectName: "amount" + setting
@@ -58,7 +51,7 @@ ColumnLayout {
         editor: root.editor
         setting: EditAmount.Setting.Tint
         label: qsTr("Tint")
-        track: [root.wheel(120, 0.6), root.wheel(0, 0), root.wheel(300, 0.6)]
+        track: Theme.tints
     }
     AmountSlider {
         objectName: "amount" + setting
@@ -109,7 +102,7 @@ ColumnLayout {
                             width: 20
                             height: 20
                             radius: 10
-                            color: root.wheel(swatch.modelData.degrees, 0.85)
+                            color: Theme.wheel(swatch.modelData.degrees, 0.85)
                             border.width: 1
                             border.color: Theme.surfaceBorder
                         }
@@ -124,7 +117,7 @@ ColumnLayout {
             setting: EditAmount.Setting.RangeHue
             index: root.range
             label: qsTr("Hue")
-            track: [root.wheel(root.neighbour(-1), 0.8), root.wheel(root.degrees, 0.8), root.wheel(root.neighbour(1), 0.8)]
+            track: [Theme.wheel(root.neighbour(-1), 0.8), Theme.wheel(root.degrees, 0.8), Theme.wheel(root.neighbour(1), 0.8)]
         }
         AmountSlider {
             objectName: "amount" + setting
@@ -133,7 +126,7 @@ ColumnLayout {
             setting: EditAmount.Setting.RangeSaturation
             index: root.range
             label: qsTr("Saturation")
-            track: [root.wheel(root.degrees, 0), root.wheel(root.degrees, 0.9)]
+            track: [Theme.wheel(root.degrees, 0), Theme.wheel(root.degrees, 0.9)]
         }
         AmountSlider {
             objectName: "amount" + setting
@@ -142,7 +135,7 @@ ColumnLayout {
             setting: EditAmount.Setting.RangeLuminance
             index: root.range
             label: qsTr("Luminance")
-            track: [root.dark, root.wheel(root.degrees, 0.8), root.light]
+            track: [root.dark, Theme.wheel(root.degrees, 0.8), root.light]
         }
     }
 
@@ -182,7 +175,7 @@ ColumnLayout {
             setting: EditAmount.Setting.ToneHue
             index: root.tone
             label: qsTr("Hue")
-            track: [0, 60, 120, 180, 240, 300, 360].map(degrees => root.wheel(degrees, 0.8))
+            track: [0, 60, 120, 180, 240, 300, 360].map(degrees => Theme.wheel(degrees, 0.8))
         }
         AmountSlider {
             objectName: "amount" + setting
@@ -191,7 +184,7 @@ ColumnLayout {
             setting: EditAmount.Setting.ToneSaturation
             index: root.tone
             label: qsTr("Saturation")
-            track: [root.wheel(toneHue.value, 0), root.wheel(toneHue.value, 0.9)]
+            track: [Theme.wheel(toneHue.value, 0), Theme.wheel(toneHue.value, 0.9)]
         }
         AmountSlider {
             objectName: "amount" + setting

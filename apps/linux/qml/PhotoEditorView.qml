@@ -13,12 +13,13 @@ FocusScope {
     // Around the photo, so the handles at its edges can be taken.
     readonly property real margin: 32
     // What the panel shows, in the order of its tabs.
-    enum Part { Crop, Looks, Light, Colour, Detail }
+    enum Part { Crop, Looks, Light, Colour, Detail, Masks }
     property alias part: tabs.currentIndex
     // An older server refuses these settings; those a photo has already are kept and drawn.
     property bool detailed: Library.drawsDetail
     property bool grained: Library.drawsGrain
     property bool tilting: Library.drawsPerspective
+    property bool masking: Library.drawsMasks
     // In the place of the controls.
     property bool historyShown: false
     readonly property bool cropping: root.part === PhotoEditorView.Part.Crop && !root.historyShown
@@ -57,6 +58,34 @@ FocusScope {
             note.say(qsTr("Copy light and colour from a photo first (%1).").arg(copyKey.nativeText))
     }
 
+    function removeMask() {
+        maskTool.remove()
+        // Its handles and buttons may go with it, and the keys with the focus on them.
+        canvas.forceActiveFocus()
+    }
+
+    // Whether the key did something to the masks.
+    function takeForMasks(event: var): bool {
+        if (event.modifiers & ~Qt.KeypadModifier)
+            return false
+        const chosen = maskTool.chosen >= 0
+        if (event.key === Qt.Key_Delete && chosen && !maskTool.begins)
+            root.removeMask()
+        else if (event.key === Qt.Key_B && !chosen)
+            maskTool.beginBrush()
+        else if (event.key === Qt.Key_B && maskTool.kind !== MaskTool.Kind.Brush)
+            maskTool.painting = !maskTool.painting
+        else if (!maskTool.painting)
+            return false
+        else if (event.key === Qt.Key_X && !maskTool.begins)
+            maskTool.erasing = !maskTool.erasing
+        else if (event.key === Qt.Key_Comma || event.key === Qt.Key_Period)
+            maskTool.brushSize += event.key === Qt.Key_Comma ? -5 : 5
+        else
+            return false
+        return true
+    }
+
     // By a key, which goes on in what it opened.
     function toggleHistory() {
         root.historyShown = !root.historyShown
@@ -75,6 +104,8 @@ FocusScope {
             root.leave()
         else if (!root.ready)
             return false
+        else if (root.part === PhotoEditorView.Part.Masks && !root.historyShown && root.takeForMasks(event))
+            return true
         else if (event.matches(StandardKey.Undo))
             draft.undo()
         else if (event.matches(StandardKey.Redo) || (event.modifiers === Qt.ControlModifier && event.key === Qt.Key_Y))
@@ -118,6 +149,13 @@ FocusScope {
         onChanged: comparing.end()
     }
 
+    MaskTool {
+        id: maskTool
+        objectName: "maskTool"
+        editor: draft
+        active: root.part === PhotoEditorView.Part.Masks && !root.historyShown && !comparing.on
+    }
+
     Peek { id: comparing }
 
     // Nothing below takes the pointer.
@@ -143,6 +181,8 @@ FocusScope {
     Shortcut { id: historyKey; enabled: false; sequence: "H" }
     Shortcut { id: copyKey; enabled: false; sequence: "C" }
     Shortcut { id: pasteKey; enabled: false; sequence: "V" }
+    Shortcut { id: paintKey; enabled: false; sequence: "B" }
+    Shortcut { id: removeMaskKey; enabled: false; sequence: "Del" }
 
     component Tool: IconButton {
         implicitHeight: 44
@@ -254,6 +294,7 @@ FocusScope {
         clip: true
 
         Item {
+            id: stage
             anchors.centerIn: parent
             width: canvas.shown.width * canvas.scaling
             height: canvas.shown.height * canvas.scaling
@@ -275,6 +316,33 @@ FocusScope {
                 source: draft.original
                 asynchronous: true
             }
+            Item {
+                anchors.fill: parent
+                clip: true
+
+                MaskAreaLayer {
+                    objectName: "maskArea"
+                    x: -draft.crop.x * canvas.scaling
+                    y: -draft.crop.y * canvas.scaling
+                    width: draft.photo.width * canvas.scaling
+                    height: draft.photo.height * canvas.scaling
+                    transform: Matrix4x4 { matrix: picture.placing }
+                    tool: maskTool
+                    color: Theme.maskArea
+                }
+            }
+            MaskFrame {
+                objectName: "maskFrame"
+                x: -draft.crop.x * canvas.scaling
+                y: -draft.crop.y * canvas.scaling
+                width: draft.frame.width * canvas.scaling
+                height: draft.frame.height * canvas.scaling
+                visible: root.ready && maskTool.active && maskTool.grips.length > 0 && !maskTool.painting
+                editor: draft
+                tool: maskTool
+                scaling: canvas.scaling
+                margin: root.margin
+            }
             CropFrame {
                 objectName: "cropFrame"
                 anchors.fill: parent
@@ -282,6 +350,15 @@ FocusScope {
                 editor: draft
                 scaling: canvas.scaling
             }
+        }
+
+        BrushLayer {
+            objectName: "brushLayer"
+            anchors.fill: parent
+            visible: root.ready && maskTool.active && maskTool.painting
+            tool: maskTool
+            scaling: canvas.scaling
+            corner: Qt.point(stage.x - draft.crop.x * canvas.scaling, stage.y - draft.crop.y * canvas.scaling)
         }
 
         AppBusyIndicator {
@@ -366,7 +443,7 @@ FocusScope {
 
                 required property string iconName
 
-                implicitWidth: 60
+                implicitWidth: 52
                 implicitHeight: 36
                 hoverEnabled: true
                 ToolTip.text: tab.text
@@ -393,11 +470,16 @@ FocusScope {
             Part { iconName: "swatches"; text: qsTr("Looks") }
             Part { iconName: "sun"; text: qsTr("Light") }
             Part { iconName: "palette"; text: qsTr("Colour") }
-            // The last one, so that all others keep their places without it.
+            // The last ones, so that all others keep their places without them. No server draws masks but not detail.
             Repeater {
                 model: root.detailed ? 1 : 0
 
                 Part { iconName: "sparkles"; text: qsTr("Detail") }
+            }
+            Repeater {
+                model: root.detailed && root.masking ? 1 : 0
+
+                Part { iconName: "circle-dashed"; text: qsTr("Masks") }
             }
         }
         Histogram {
@@ -477,6 +559,21 @@ FocusScope {
                     width: detailPage.availableWidth - 2 * x
                     editor: draft
                     grained: root.grained
+                }
+            }
+            Page {
+                id: maskPage
+
+                MaskControls {
+                    objectName: "maskControls"
+                    x: maskPage.slack
+                    y: x
+                    width: maskPage.availableWidth - 2 * x
+                    editor: draft
+                    tool: maskTool
+                    brushKey: paintKey.nativeText
+                    removeKey: removeMaskKey.nativeText
+                    onRemoved: root.removeMask()
                 }
             }
         }

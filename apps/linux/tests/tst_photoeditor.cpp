@@ -1,6 +1,7 @@
 #include "editcontrols.h"
 #include "edithistory.h"
 #include "editlooks.h"
+#include "masktool.h"
 #include "photoeditor.h"
 
 #include <QQmlComponent>
@@ -656,6 +657,319 @@ private slots:
         QTRY_COMPARE(grey(), 128);
     }
 
+    void masksAreAddedChosenAndRemoved()
+    {
+        show(photo(300, 200));
+        openMasks();
+        const auto *masks = tool();
+        QVERIFY(part("noMasks")->isVisible() && !part("maskArea")->property("shown").toBool());
+        pick("addMask", "addMaskMenu", "addCircle");
+        QCOMPARE(masks->chosen(), 0);
+        QCOMPARE(masks->kind(), MaskTool::Kind::Circle);
+        QVERIFY(!part("noMasks")->isVisible() && part("maskFrame")->isVisible());
+        QTRY_VERIFY(part("maskArea")->property("shown").toBool());
+        pick("addMask", "addMaskMenu", "addGradient");
+        pick("addMask", "addMaskMenu", "addCircle");
+        QCOMPARE(chips(), (QStringList{u"Circle 1"_s, u"Gradient 1"_s, u"Circle 2"_s}));
+        QCOMPARE(masks->chosen(), 2);
+
+        settleLayout();
+        click("mask1");
+        QCOMPARE(masks->kind(), MaskTool::Kind::Gradient);
+        QVERIFY(!amount(Setting::MaskFeather)->isVisible());
+        click("invert");
+        QVERIFY(masks->isInverted());
+        pick("maskMore", "maskMenu", "duplicateMask");
+        QCOMPARE(masks->chosen(), 3);
+        QVERIFY(masks->isInverted());
+        while (masks->canAdd())
+            tool()->add(MaskTool::Kind::Circle);
+        QCOMPARE(masks->names().size(), 8);
+        QVERIFY(!part("addMask")->isEnabled());
+
+        pick("maskMore", "maskMenu", "removeMask");
+        QCOMPARE(masks->chosen(), 6);
+        QTest::keyClick(m_window.get(), Qt::Key_Delete);
+        QCOMPARE(masks->names().size(), 6);
+        editor()->undo();
+        QCOMPARE(masks->names().size(), 7);
+        editor()->reset();
+        QVERIFY(part("noMasks")->isVisible() && !part("maskFrame")->isVisible());
+        QTest::keyClick(m_window.get(), Qt::Key_Delete);
+        QVERIFY(editor()->isPlain());
+    }
+
+    void aMaskIsMovedAndTurnedByThePointerAndByKeys()
+    {
+        show(photo(300, 200));
+        openMasks();
+        tool()->add(MaskTool::Kind::Circle);
+        settleLayout();
+        const qreal scaling = part("picture")->width() / 300;
+        const auto middle = [this] { return tool()->grips().front(); };
+        const auto apart = [](QPointF one, QPointF other) { return QLineF(one, other).length(); };
+        const QPointF before = middle();
+        const QPoint from = middleOf(part("maskHandle0"));
+        drag(from, from + QPoint(30, -20));
+        QVERIFY(apart(middle(), before + QPointF(30, -20) / scaling) < 1);
+        QVERIFY(!tool()->isReshaping());
+        editor()->undo();
+        QVERIFY(apart(middle(), before) < 0.01);
+
+        // Within its edge it is moved as well, on the edge it grows, and beside it nothing happens.
+        const auto width = [&] { return apart(tool()->grips()[1], tool()->grips()[2]); };
+        const qreal wide = width();
+        drag(from + QPoint(26, 26), from + QPoint(36, 36));
+        QVERIFY(apart(middle(), before + QPointF(10, 10) / scaling) < 1);
+        QCOMPARE(width(), wide);
+        editor()->undo();
+        const QPointF edge = m_view->mapFromItem(part("maskFrame"), tool()->lines()[9] * scaling);
+        const QPointF centre = m_view->mapFromItem(part("maskFrame"), middle() * scaling);
+        drag(edge.toPoint(), (centre + (edge - centre) * 1.5).toPoint());
+        QVERIFY(qAbs(width() / wide - 1.5) < 0.05);
+        editor()->undo();
+        drag(part("canvas")->mapToScene(QPointF(4, 4)).toPoint(), from);
+        QVERIFY(apart(middle(), before) < 0.01);
+
+        part("maskHandle0")->forceActiveFocus();
+        QTest::keyPress(m_window.get(), Qt::Key_Right);
+        QVERIFY(tool()->isReshaping());
+        QTest::keyRelease(m_window.get(), Qt::Key_Right);
+        QVERIFY(!tool()->isReshaping());
+        QVERIFY(apart(middle(), before + QPointF(3, 0)) < 0.05);
+        QTest::keyClick(m_window.get(), Qt::Key_Up, Qt::ShiftModifier);
+        QVERIFY(apart(middle(), before + QPointF(3, -30)) < 0.05);
+        part("maskHandle4")->forceActiveFocus();
+        QTest::keyClick(m_window.get(), Qt::Key_Right, Qt::ShiftModifier);
+        QTest::keyClick(m_window.get(), Qt::Key_Left);
+        QCOMPARE(tool()->angle(), 14.0);
+        QTest::keyClick(m_window.get(), Qt::Key_Delete);
+        QCOMPARE(tool()->chosen(), -1);
+        QTest::keyClick(m_window.get(), Qt::Key_R);
+        QCOMPARE(turned(*editor()), 90.0);
+    }
+
+    void aGradientIsHeldByItsLinesAndEnds()
+    {
+        show(photo(300, 200));
+        // They lie on the photo, whatever is left of it.
+        editor()->setRatio(PhotoEditor::Ratio::Square);
+        editor()->turn(1);
+        openMasks();
+        tool()->add(MaskTool::Kind::Gradient);
+        settleLayout();
+        auto *frame = part("maskFrame");
+        const qreal scaling = frame->width() / editor()->frame().width();
+        const auto onScreen = [&](QPointF point) { return frame->mapToScene(point * scaling).toPoint(); };
+        const QList<QPointF> before = tool()->grips();
+        const QPointF way = before[2] - before[1];
+        const QPointF across = QPointF(-way.y(), way.x()) / std::hypot(way.x(), way.y());
+        const QPoint held = onScreen(before[1] + across * 40);
+        drag(held, held + (way * scaling * 0.2).toPoint());
+        const QList<QPointF> after = tool()->grips();
+        QVERIFY(QLineF(after[1], before[1] + way * 0.2).length() < 1);
+        QVERIFY(QLineF(after[2], before[2]).length() < 0.01);
+        const QPoint middle = onScreen(after[0] + across * 40);
+        drag(middle, middle + QPoint(20, 10));
+        QVERIFY(QLineF(tool()->grips()[2], before[2] + QPointF(20, 10) / scaling).length() < 1);
+        QCOMPARE(tool()->lineAt(before[2] + way * 2, 1), MaskTool::Grip::None);
+    }
+
+    void aBrushPaintsAndErases()
+    {
+        show(photo(300, 200));
+        openMasks();
+        QTest::keyClick(m_window.get(), Qt::Key_B);
+        QVERIFY(tool()->begins() && tool()->isPainting() && part("brushControls")->isVisible());
+        QCOMPARE(chips(), QStringList{u"Brush 1"_s});
+        QVERIFY(!editor()->isUnsaved() && !part("paints")->isVisible());
+        const QPoint middle = middleOf(part("brushLayer"));
+        QTest::mouseMove(m_window.get(), middle);
+        const qreal ring = part("ring")->width();
+        QTest::keyClick(m_window.get(), Qt::Key_Period);
+        QCOMPARE(tool()->brushSize(), 55.0);
+        QVERIFY(part("ring")->width() > ring);
+
+        QTest::mousePress(m_window.get(), Qt::LeftButton, {}, middle);
+        QTest::mouseMove(m_window.get(), middle + QPoint(40, 0));
+        QVERIFY(tool()->isReshaping());
+        QTRY_VERIFY(part("maskArea")->property("shown").toBool());
+        QVERIFY(!editor()->isUnsaved());
+        QTest::mouseRelease(m_window.get(), Qt::LeftButton, {}, middle + QPoint(40, 0));
+        QVERIFY(!tool()->begins() && !tool()->isReshaping() && editor()->isUnsaved());
+        QCOMPARE(tool()->chosen(), 0);
+        QVERIFY(tool()->isPainting() && part("paints")->isVisible());
+
+        const auto covered = [&] {
+            const QImage picture = qobject_cast<MaskAreaLayer *>(part("maskArea"))->picture();
+            return qAlpha(picture.pixel(picture.rect().center()));
+        };
+        QTRY_VERIFY(covered() > 100);
+        QTest::keyClick(m_window.get(), Qt::Key_X);
+        QVERIFY(tool()->isErasing());
+        drag(middle - QPoint(30, 0), middle + QPoint(30, 0));
+        QTRY_VERIFY(covered() < 50);
+        editor()->undo();
+        QTRY_VERIFY(covered() > 100);
+        // Without its first stroke it is to begin again, which paints whatever was chosen.
+        editor()->undo();
+        QVERIFY(tool()->begins() && !tool()->isErasing());
+        tool()->choose(-1);
+        QCOMPARE(chips(), QStringList());
+    }
+
+    void theBrushPaintsInAShapeWhenAskedTo()
+    {
+        show(photo(300, 200));
+        openMasks();
+        tool()->add(MaskTool::Kind::Circle);
+        settleLayout();
+        QVERIFY(part("maskFrame")->isVisible() && !part("brushLayer")->isVisible());
+        QTest::keyClick(m_window.get(), Qt::Key_B);
+        QVERIFY(!part("maskFrame")->isVisible() && part("brushLayer")->isVisible());
+        const QPoint middle = middleOf(part("brushLayer"));
+        drag(middle, middle + QPoint(20, 0));
+        QCOMPARE(tool()->names().size(), 1);
+        QCOMPARE(tool()->kind(), MaskTool::Kind::Circle);
+        // Seen in none of the other parts, and gone with a comparison.
+        QTest::keyPress(m_window.get(), Qt::Key_O);
+        QVERIFY(!part("brushLayer")->isVisible() && !part("maskArea")->property("shown").toBool());
+        QTest::qWait(400);
+        QTest::keyRelease(m_window.get(), Qt::Key_O);
+        QTRY_VERIFY(part("maskArea")->property("shown").toBool());
+        open(Part::Light);
+        QVERIFY(!part("brushLayer")->isVisible() && !part("maskArea")->property("shown").toBool());
+        QTest::keyClick(m_window.get(), Qt::Key_Delete);
+        QCOMPARE(tool()->names().size(), 1);
+    }
+
+    void aMaskHasItsOwnLightAndRange()
+    {
+        show(photo(300, 200));
+        openMasks();
+        tool()->add(MaskTool::Kind::Gradient);
+        tool()->add(MaskTool::Kind::Circle);
+        settleLayout();
+        QVERIFY(tool()->showsArea());
+        const auto given = [this](std::uint32_t mask, LightSetting setting) {
+            return editor()->settings().mask_amount(mask, setting);
+        };
+        bringIntoView(part("maskAmount0"));
+        find(part("maskAmount0"), u"slider"_s)->forceActiveFocus();
+        QTest::keyClick(m_window.get(), Qt::Key_Right, Qt::ShiftModifier);
+        QCOMPARE(given(1, LightSetting::Exposure), 0.5);
+        QCOMPARE(given(0, LightSetting::Exposure), 0.0);
+        QCOMPARE(value(LightSetting::Exposure), 0.0);
+        QVERIFY2(!tool()->showsArea(), "under it the change could not be seen");
+        find(amount(Setting::MaskFeather), u"slider"_s)->forceActiveFocus();
+        QTest::keyClick(m_window.get(), Qt::Key_Right, Qt::ShiftModifier);
+        QCOMPARE(given(1, LightSetting::MaskFeather), 60.0);
+        QTest::keyClick(m_window.get(), Qt::Key_Delete);
+        QCOMPARE(given(1, LightSetting::MaskFeather), 50.0);
+        tool()->choose(0);
+        QCOMPARE(find(part("maskAmount0"), u"slider"_s)->property("value").toReal(), 0.0);
+
+        tool()->choose(1);
+        auto *range = part("brightnessRange");
+        bringIntoView(range);
+        const auto at = [range](qreal place) {
+            return range->mapToScene(QPointF(13 + place * (range->width() - 26), range->height() / 2)).toPoint();
+        };
+        drag(at(0), at(0.4));
+        QVERIFY(qAbs(tool()->low() - 40) <= 2);
+        QCOMPARE(tool()->high(), 100.0);
+        QVERIFY(!tool()->isReshaping());
+        find(range, u"second"_s)->forceActiveFocus();
+        QTest::keyClick(m_window.get(), Qt::Key_Left, Qt::ShiftModifier);
+        QCOMPARE(tool()->high(), 90.0);
+        QCOMPARE(part("rangeText")->property("text").toString(), u"%1–90"_s.arg(tool()->low()));
+        // Both ends come back at once, though each keeps from going beyond the other.
+        editor()->settle();
+        tool()->setRange(10, 20);
+        tool()->setRange(60, 100);
+        QCOMPARE(find(range, u"first"_s)->property("value").toReal(), 60.0);
+        QCOMPARE(find(range, u"second"_s)->property("value").toReal(), 100.0);
+        QTest::mouseDClick(m_window.get(), Qt::LeftButton, {}, at(0.8));
+        QTRY_COMPARE(tool()->low(), 0.0);
+    }
+
+    void whatIsUndoneIsLetGoOf_data()
+    {
+        QTest::addColumn<QString>("held");
+        QTest::newRow("handle") << u"maskHandle0"_s;
+        QTest::newRow("line") << u"maskBody"_s;
+        QTest::newRow("slider") << u"maskAmount0"_s;
+        QTest::newRow("range") << u"brightnessRange"_s;
+        QTest::newRow("brush") << u"brushLayer"_s;
+    }
+
+    void whatIsUndoneIsLetGoOf()
+    {
+        QFETCH(const QString, held);
+        show(photo(300, 200));
+        openMasks();
+        tool()->add(MaskTool::Kind::Gradient);
+        const QList<QPointF> lies = tool()->grips();
+        tool()->add(MaskTool::Kind::Circle);
+        tool()->setPainting(held == u"brushLayer"_s);
+        settleLayout();
+        QQuickItem *item = find(m_view, held);
+        QVERIFY(item);
+        if (held == u"maskAmount0"_s || held == u"brightnessRange"_s)
+            bringIntoView(item);
+        QPoint from = middleOf(item);
+        if (held == u"maskAmount0"_s)
+            from = middleOf(find(item, u"slider"_s));
+        else if (held == u"brightnessRange"_s)
+            from = middleOf(find(item, u"first"_s));
+        else if (held == u"maskBody"_s)
+            from += QPoint(26, 26);
+        QTest::mousePress(m_window.get(), Qt::LeftButton, {}, from);
+        // A range that was moved lets go by itself when undoing sets it back.
+        if (held != u"brightnessRange"_s) {
+            QTest::mouseMove(m_window.get(), from + QPoint(15, 0));
+            QTest::mouseMove(m_window.get(), from + QPoint(25, 0));
+            QVERIFY(tool()->isReshaping() || editor()->settings().mask_amount(1, LightSetting::Exposure) > 0);
+        }
+        // By a key, or by a finger on the button.
+        while (tool()->names().size() > 1)
+            editor()->undo();
+        QTest::mouseMove(m_window.get(), from + QPoint(35, 0));
+        QTest::mouseMove(m_window.get(), from + QPoint(45, 10));
+        QTest::mouseRelease(m_window.get(), Qt::LeftButton, {}, from + QPoint(45, 10));
+        QCOMPARE(chips(), QStringList{u"Gradient 1"_s});
+        QCOMPARE(tool()->grips(), lies);
+        QCOMPARE(tool()->low(), 0.0);
+        QCOMPARE(editor()->settings().mask_amount(0, LightSetting::Exposure), 0.0);
+        QVERIFY(!tool()->isReshaping());
+        QVERIFY(editor()->canRedo());
+    }
+
+    void theHistoryTellsOfMasks()
+    {
+        show(photo(300, 200));
+        editor()->mirror();
+        openMasks();
+        tool()->add(MaskTool::Kind::Circle);
+        editor()->change([](elea::bridge::Editor &settings) { settings.set_mask_amount(0, LightSetting::Exposure, 1); });
+        editor()->settle();
+        tool()->invert();
+        tool()->remove();
+        choose("showHistory");
+        QCOMPARE(titles(), (QStringList{u"Circle 1 removed"_s, u"Circle 1 changed"_s, u"Circle 1: Exposure +1"_s,
+                                        u"Circle 1 added"_s, u"Mirrored"_s, u"As it was opened"_s}));
+        QVERIFY(!part("maskFrame")->isVisible());
+    }
+
+    void anOlderServerIsGivenNoMasks()
+    {
+        show(photo(300, 200));
+        openMasks();
+        QCOMPARE(part("parts")->property("count").toInt(), 6);
+        QVERIFY(m_view->setProperty("masking", false));
+        QCOMPARE(part("parts")->property("count").toInt(), 5);
+    }
+
     void theHistoryGoesToEveryStateThereWas()
     {
         show(photo(300, 200));
@@ -1050,7 +1364,7 @@ private:
     using Setting = EditAmount::Setting;
     using LightSetting = elea::bridge::LightSetting;
     using CurveChannel = elea::bridge::CurveChannel;
-    enum class Part { Crop, Looks, Light, Colour, Detail };
+    enum class Part { Crop, Looks, Light, Colour, Detail, Masks };
 
     void show(elea::bridge::OpenedEditor opened)
     {
@@ -1094,6 +1408,34 @@ private:
         settleLayout();
     }
 
+    // Which only a server that draws them lets one change.
+    void openMasks()
+    {
+        QVERIFY(m_view->setProperty("detailed", true) && m_view->setProperty("masking", true));
+        open(Part::Masks);
+    }
+
+    MaskTool *tool() const
+    {
+        return m_view->findChild<MaskTool *>(u"maskTool"_s);
+    }
+
+    QStringList chips() const
+    {
+        QStringList names;
+        for (int index = 0; QQuickItem *chip = find(m_view, u"mask%1"_s.arg(index)); ++index)
+            names.append(chip->property("text").toString());
+        return names;
+    }
+
+    void drag(QPoint from, QPoint to)
+    {
+        QTest::mousePress(m_window.get(), Qt::LeftButton, {}, from);
+        QTest::mouseMove(m_window.get(), (from + to) / 2);
+        QTest::mouseMove(m_window.get(), to);
+        QTest::mouseRelease(m_window.get(), Qt::LeftButton, {}, to);
+    }
+
     // The section of that name.
     void open(const char *name)
     {
@@ -1112,8 +1454,15 @@ private:
     // From the menu of the header.
     void choose(const char *name)
     {
-        click("more");
-        const auto *menu = m_view->findChild<QObject *>(u"moreMenu"_s);
+        pick("more", "moreMenu", name);
+    }
+
+    // From the menu a button opens.
+    void pick(const char *button, const char *menuName, const char *name)
+    {
+        settleLayout();
+        click(button);
+        const auto *menu = m_view->findChild<QObject *>(QString::fromLatin1(menuName));
         QVERIFY(menu);
         QTRY_VERIFY(menu->property("opened").toBool());
         auto *item = m_view->findChild<QQuickItem *>(QString::fromLatin1(name));

@@ -149,6 +149,8 @@ public:
 signals:
     void opened();
     void changed();
+    // Undone, redone or reset, which whoever holds something of it with the pointer did not count on.
+    void leapt();
     void developed();
 
 private:

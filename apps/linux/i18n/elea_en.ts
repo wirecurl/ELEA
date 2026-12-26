@@ -304,6 +304,16 @@
     </message>
 </context>
 <context>
+    <name>MaskControls</name>
+    <message numerus="yes">
+        <source>A photo has at most %n masks.</source>
+        <translation>
+            <numerusform>A photo has at most %n mask.</numerusform>
+            <numerusform>A photo has at most %n masks.</numerusform>
+        </translation>
+    </message>
+</context>
+<context>
     <name>MemoriesPage</name>
     <message numerus="yes">
         <source>%Ln year(s) ago</source>

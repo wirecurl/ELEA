@@ -7,8 +7,8 @@
 #include <QPointer>
 #include <QtQml/qqmlregistration.h>
 
-// One number of the light and colour or the perspective in an editor, for a slider and a field. Before it is given an
-// editor it is neutral.
+// One number of the light and colour, the perspective or a mask in an editor, for a slider and a field. Before it is given
+// an editor it is neutral.
 class EditAmount : public QObject
 {
     Q_OBJECT
@@ -17,6 +17,8 @@ class EditAmount : public QObject
     Q_PROPERTY(Setting setting MEMBER m_setting NOTIFY changed)
     // Which of the colour ranges, in the order of their hues from red, or of the tones: dark, middle, light and all.
     Q_PROPERTY(int index MEMBER m_index NOTIFY changed)
+    // The place of the mask that adds to the setting, or whose own it is; -1 for the photo itself.
+    Q_PROPERTY(int mask MEMBER m_mask NOTIFY changed)
     Q_PROPERTY(qreal value READ value NOTIFY changed)
     Q_PROPERTY(qreal least READ least NOTIFY changed)
     Q_PROPERTY(qreal greatest READ greatest NOTIFY changed)
@@ -58,7 +60,9 @@ public:
         Strength,
         // Of the perspective, as the photo is shown.
         TiltVertical,
-        TiltHorizontal
+        TiltHorizontal,
+        // Of the circle of a mask.
+        MaskFeather
     };
     Q_ENUM(Setting)
 
@@ -86,6 +90,7 @@ private:
     QPointer<PhotoEditor> m_editor;
     Setting m_setting = Setting::Exposure;
     int m_index = 0;
+    int m_mask = -1;
 };
 
 // A tone curve in an editor. What goes in and what comes out are 0 to 255.

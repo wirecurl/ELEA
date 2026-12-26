@@ -73,6 +73,8 @@ LightSetting toBridge(EditAmount::Setting setting)
         return LightSetting::TiltVertical;
     case EditAmount::Setting::TiltHorizontal:
         return LightSetting::TiltHorizontal;
+    case EditAmount::Setting::MaskFeather:
+        return LightSetting::MaskFeather;
     case EditAmount::Setting::Blending:
         break;
     }
@@ -129,7 +131,10 @@ elea::bridge::Limits EditAmount::limits() const
 
 qreal EditAmount::value() const
 {
-    return m_editor ? m_editor->settings().amount(toBridge(m_setting), toIndex(m_index)) : neutral();
+    if (!m_editor)
+        return neutral();
+    return m_mask < 0 ? m_editor->settings().amount(toBridge(m_setting), toIndex(m_index))
+                      : m_editor->settings().mask_amount(std::uint32_t(m_mask), toBridge(m_setting));
 }
 
 qreal EditAmount::least() const
@@ -152,7 +157,10 @@ void EditAmount::set(qreal value)
     if (!m_editor)
         return;
     m_editor->change([&](elea::bridge::Editor &editor) {
-        editor.set_amount(toBridge(m_setting), toIndex(m_index), value);
+        if (m_mask < 0)
+            editor.set_amount(toBridge(m_setting), toIndex(m_index), value);
+        else
+            editor.set_mask_amount(std::uint32_t(m_mask), toBridge(m_setting), value);
     });
 }
 

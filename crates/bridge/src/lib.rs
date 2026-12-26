@@ -8,7 +8,7 @@ use elea_library::masks::MaskName;
 use elea_library::{AlbumCriteria, Lut, MAX_TILT, Mask, MaskLayer, Projection, Tilt};
 
 use criteria::{criteria_are_set, new_criteria};
-use masks::{MaskArea, Stroke, brush_radius, number};
+use masks::{MaskArea, Stroke, brush_radius, most_masks, number};
 use text::{TextSheet, new_text_sheet, place_codes, read_code};
 
 mod contents;
@@ -78,6 +78,7 @@ mod ffi {
         /// 2 on grain.
         editing: u32,
         draws_perspective: bool,
+        draws_masks: bool,
         /// The server signed the install out; the library stays until the user signs in again.
         expired: bool,
     }
@@ -1735,6 +1736,8 @@ mod ffi {
         fn paste_colour(self: &Library, editor: &mut Editor) -> bool;
         fn light(self: &Editor) -> Box<Light>;
         fn masks(self: &Editor) -> Vec<MaskSummary>;
+        /// How many a photo can have.
+        fn most_masks() -> usize;
         /// Adds a gradient or a circle that changes nothing yet to the middle of what the crop leaves; its place, -1 when
         /// there is no room for one.
         fn add_mask(self: &mut Editor, kind: MaskKind) -> i32;
@@ -3976,6 +3979,7 @@ fn account(account: Option<elea_library::Account>) -> ffi::Account {
         Some(account) => ffi::Account {
             signed_in: true,
             draws_perspective: account.draws_perspective(),
+            draws_masks: account.draws_masks(),
             kind: match account.kind {
                 elea_library::ServerKind::Immich => ffi::ServerKind::Immich,
                 elea_library::ServerKind::Elea => ffi::ServerKind::Elea,
@@ -4002,6 +4006,7 @@ fn account(account: Option<elea_library::Account>) -> ffi::Account {
             keeps_trash: false,
             editing: 0,
             draws_perspective: false,
+            draws_masks: false,
             expired: false,
         },
     }

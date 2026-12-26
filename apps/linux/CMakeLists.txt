@@ -66,6 +66,7 @@ qt_add_qml_module(eleaui
         src/imageprovider.cpp src/imageprovider.h
         src/lookrun.cpp src/lookrun.h
         src/mapflight.cpp src/mapflight.h
+        src/masktool.cpp src/masktool.h
         src/memorydays.cpp src/memorydays.h
         src/mousebackbutton.cpp src/mousebackbutton.h
         src/people.cpp src/people.h
@@ -140,6 +141,9 @@ qt_add_qml_module(eleaui
         qml/PhotoEditorView.qml
         qml/CropFrame.qml
         qml/CropControls.qml
+        qml/MaskControls.qml
+        qml/MaskFrame.qml
+        qml/BrushLayer.qml
         qml/LightControls.qml
         qml/ColourControls.qml
         qml/DetailControls.qml
@@ -153,6 +157,7 @@ qt_add_qml_module(eleaui
         qml/SavePresetDialog.qml
         qml/AmountField.qml
         qml/AmountSlider.qml
+        qml/ValueSlider.qml
         qml/ToneCurve.qml
         qml/Histogram.qml
         qml/EditSection.qml
@@ -195,6 +200,7 @@ qt_add_qml_module(eleaui
         qml/AppSettings.qml
         qml/AppProgressBar.qml
         qml/AppSlider.qml
+        qml/AppRangeSlider.qml
         qml/AppBusyIndicator.qml
         qml/AppComboBox.qml
         qml/AppRadioButton.qml
@@ -241,6 +247,7 @@ qt_add_qml_module(eleaui
         icons/reset.svg icons/rotate-3d.svg icons/select.svg icons/sort.svg icons/zap.svg icons/copy.svg icons/paste.svg icons/eye.svg icons/pencil.svg
         icons/bookmark-plus.svg icons/crop.svg icons/sliders.svg icons/sparkles.svg icons/sun.svg icons/swatches.svg icons/wand.svg
         icons/turn-left.svg icons/turn-right.svg icons/undo.svg icons/upright.svg icons/warning.svg
+        icons/brush.svg icons/circle-dashed.svg icons/contrast.svg icons/eraser.svg icons/square-axis-horizontal.svg
         icons/eye-off.svg icons/leave.svg icons/merge.svg icons/open.svg icons/person.svg icons/text.svg icons/qr-code.svg icons/recognise.svg
         fonts/FiraSans-Regular.ttf fonts/FiraSans-Italic.ttf fonts/FiraSans-Medium.ttf fonts/FiraSans-SemiBold.ttf
         fonts/FiraSans-Bold.ttf fonts/FiraSans-ExtraBold.ttf fonts/OFL.txt

@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use elea_library::masks::{self, GradientEnd, MaskGrip, MaskKind, MaskMap, MaskName, Radius};
 use elea_library::stroke::{Brush, room_in};
-use elea_library::{BrushStroke, Coverage, MAX_AMOUNT, Mask, MaskPart, Setting};
+use elea_library::{BrushStroke, Coverage, MAX_AMOUNT, MAX_MASKS, Mask, MaskPart, Setting};
 
 use crate::{Darkroom, Development, Editor, at, empty_image, ffi, of_index, place};
 
@@ -37,6 +37,10 @@ impl From<MaskKind> for ffi::MaskKind {
             MaskKind::Brush => Self::Brush,
         }
     }
+}
+
+pub(crate) fn most_masks() -> usize {
+    MAX_MASKS
 }
 
 pub(crate) fn number(name: &MaskName) -> u32 {

@@ -3001,6 +3001,187 @@
     </message>
 </context>
 <context>
+    <name>MaskControls</name>
+    <message>
+        <source>Exposure</source>
+        <translation>Belichtung</translation>
+    </message>
+    <message>
+        <source>Contrast</source>
+        <translation>Kontrast</translation>
+    </message>
+    <message>
+        <source>Highlights</source>
+        <translation>Lichter</translation>
+    </message>
+    <message>
+        <source>Shadows</source>
+        <translation>Tiefen</translation>
+    </message>
+    <message>
+        <source>Whites</source>
+        <translation>Weiß</translation>
+    </message>
+    <message>
+        <source>Blacks</source>
+        <translation>Schwarz</translation>
+    </message>
+    <message>
+        <source>Temperature</source>
+        <translation>Temperatur</translation>
+    </message>
+    <message>
+        <source>Tint</source>
+        <translation>Tönung</translation>
+    </message>
+    <message>
+        <source>Saturation</source>
+        <translation>Sättigung</translation>
+    </message>
+    <message>
+        <source>Texture</source>
+        <translation>Struktur</translation>
+    </message>
+    <message>
+        <source>Clarity</source>
+        <translation>Klarheit</translation>
+    </message>
+    <message>
+        <source>Dehaze</source>
+        <translation>Dunst entfernen</translation>
+    </message>
+    <message>
+        <source>Gradient</source>
+        <translation>Linearer Verlauf</translation>
+    </message>
+    <message>
+        <source>Circle</source>
+        <translation>Kreis</translation>
+    </message>
+    <message>
+        <source>Brush</source>
+        <translation>Pinsel</translation>
+    </message>
+    <message>
+        <source>Masks</source>
+        <translation>Masken</translation>
+    </message>
+    <message>
+        <source>Add a mask</source>
+        <translation>Maske hinzufügen</translation>
+    </message>
+    <message numerus="yes">
+        <source>A photo has at most %n masks.</source>
+        <translation>
+            <numerusform>Ein Foto hat höchstens %n Maske.</numerusform>
+            <numerusform>Ein Foto hat höchstens %n Masken.</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>A mask changes light and colour in one part of the photo only. Add one with the plus.</source>
+        <translation>Eine Maske ändert Licht und Farbe nur in einem Teil des Fotos. Füge mit dem Plus eine hinzu.</translation>
+    </message>
+    <message>
+        <source>Show area</source>
+        <translation>Bereich zeigen</translation>
+    </message>
+    <message>
+        <source>Brush (%1)</source>
+        <translation>Pinsel (%1)</translation>
+    </message>
+    <message>
+        <source>Invert</source>
+        <translation>Umkehren</translation>
+    </message>
+    <message>
+        <source>More</source>
+        <translation>Mehr</translation>
+    </message>
+    <message>
+        <source>Duplicate</source>
+        <translation>Duplizieren</translation>
+    </message>
+    <message>
+        <source>Delete the mask</source>
+        <translation>Maske löschen</translation>
+    </message>
+    <message>
+        <source>Paint over the part of the photo that is to change.</source>
+        <translation>Male über den Teil des Fotos, der sich ändern soll.</translation>
+    </message>
+    <message>
+        <source>Paint</source>
+        <translation>Malen</translation>
+    </message>
+    <message>
+        <source>Erase</source>
+        <translation>Radieren</translation>
+    </message>
+    <message>
+        <source>Size</source>
+        <translation>Größe</translation>
+    </message>
+    <message>
+        <source>Soft edge</source>
+        <translation>Weiche Kante</translation>
+    </message>
+    <message>
+        <source>No further stroke fits: a mask has at most 100, and winding ones take more room.</source>
+        <translation>Kein weiterer Strich passt: Eine Maske hat höchstens 100, und verschlungene brauchen mehr Platz.</translation>
+    </message>
+    <message>
+        <source>Brightness range</source>
+        <translation>Helligkeitsbereich</translation>
+    </message>
+    <message>
+        <source>Brightness range, from</source>
+        <translation>Helligkeitsbereich, ab</translation>
+    </message>
+    <message>
+        <source>Brightness range, up to</source>
+        <translation>Helligkeitsbereich, bis</translation>
+    </message>
+</context>
+<context>
+    <name>MaskFrame</name>
+    <message>
+        <source>Move the mask</source>
+        <translation>Maske bewegen</translation>
+    </message>
+    <message>
+        <source>Left side of the circle</source>
+        <translation>Linke Seite des Kreises</translation>
+    </message>
+    <message>
+        <source>Right side of the circle</source>
+        <translation>Rechte Seite des Kreises</translation>
+    </message>
+    <message>
+        <source>Lower side of the circle</source>
+        <translation>Untere Seite des Kreises</translation>
+    </message>
+    <message>
+        <source>Turn the circle</source>
+        <translation>Kreis drehen</translation>
+    </message>
+    <message>
+        <source>From here on it fades</source>
+        <translation>Ab hier läuft sie aus</translation>
+    </message>
+    <message>
+        <source>Up to here it fades</source>
+        <translation>Bis hier läuft sie aus</translation>
+    </message>
+    <message>
+        <source>%1°</source>
+        <translation>%1°</translation>
+    </message>
+    <message>
+        <source>%1 % from the left, %2 % from the top</source>
+        <translation>%1 % von links, %2 % von oben</translation>
+    </message>
+</context>
+<context>
     <name>MemoriesPage</name>
     <message numerus="yes">
         <source>%Ln year(s) ago</source>
@@ -3624,6 +3805,10 @@
     <message>
         <source>Detail</source>
         <translation>Details</translation>
+    </message>
+    <message>
+        <source>Masks</source>
+        <translation>Masken</translation>
     </message>
     <message>
         <source>Discard your changes?</source>

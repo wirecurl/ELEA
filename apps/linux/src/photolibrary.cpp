@@ -554,6 +554,11 @@ bool PhotoLibrary::drawsPerspective() const
     return m_account.draws_perspective;
 }
 
+bool PhotoLibrary::drawsMasks() const
+{
+    return m_account.draws_masks;
+}
+
 QString PhotoLibrary::avatarColor() const
 {
     return toQString(m_account.avatar_color);
