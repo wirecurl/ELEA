@@ -14,7 +14,7 @@ const plain = (width: number, height: number, color: readonly number[]) => ({
 describe('grain', () => {
   it.each(cases)('is drawn like on the server with $grain', ({ grain, width, height, color, pixels }) => {
     const drawn = plain(width, height, color)
-    drawGrain(drawn, grain)
+    drawGrain(drawn, grain, grainOf(grain, drawn))
     for (const [place, expected] of pixels) {
       const found = colorAt(drawn, place)
       expect(apart(found, expected), `${place.join()} is ${found.join()}`).toBeLessThanOrEqual(1)
@@ -25,7 +25,7 @@ describe('grain', () => {
   it('is the same at every amount, only stronger', () => {
     const [weak, strong] = [{ amount: 20 }, { amount: 40 }].map((grain) => {
       const drawn = plain(120, 90, [128, 128, 128])
-      drawGrain(drawn, grain, grainOf({ amount: 100 }, 120, 90))
+      drawGrain(drawn, grain, grainOf({ amount: 100 }, drawn))
       return drawn.data
     })
     const off = weak.map((level, index) => Math.abs(2 * (level - 128) - (strong[index] - 128)))
@@ -33,8 +33,8 @@ describe('grain', () => {
   })
 
   it('is of the usual size unless it has another', () => {
-    const usual = grainOf({ size: 25, roughness: 50 }, 60, 40)
-    expect(grainOf({ size: undefined, roughness: undefined }, 60, 40)).toEqual(usual)
+    const usual = grainOf({ size: 25, roughness: 50 }, { width: 60, height: 40 })
+    expect(grainOf({ size: undefined, roughness: undefined }, { width: 60, height: 40 })).toEqual(usual)
     expect(Math.max(...usual)).toBeGreaterThan(1)
   })
 
@@ -44,7 +44,7 @@ describe('grain', () => {
       [1, 300],
       [2300, 3],
     ]) {
-      expect(grainOf({ size: 0 }, width, height).every(Number.isFinite)).toBe(true)
+      expect(grainOf({ size: 0 }, { width, height }).every(Number.isFinite)).toBe(true)
     }
   })
 })

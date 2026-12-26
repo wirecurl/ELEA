@@ -15,6 +15,15 @@ export interface Cells {
   height: number
 }
 
+/** Where a picture lies in a larger one it is a part of: how large that is, and where in it the picture begins. */
+export interface Whole extends Cells {
+  left: number
+  top: number
+}
+
+/** Of a picture that is a part of none. */
+export const wholeOf = ({ width, height }: Cells): Whole => ({ width, height, left: 0, top: 0 })
+
 export function smooth(value: number): number {
   const x = clamp(value)
   return x * x * (3 - 2 * x)
@@ -46,10 +55,13 @@ const covered = (of: number, cells: number) =>
     return { first, last, second, rest: cells / of - second }
   })
 
-/** For each of `of` pixels the two of `cells` its middle lies between and how far it is towards the second. */
-export const between = (of: number, cells: number) =>
-  Array.from({ length: of }, (_, pixel) => {
-    const place = Math.min(Math.max(((pixel + 0.5) / of) * cells - 0.5, 0), cells - 1)
+/**
+ * For each of `count` of `of` pixels the two of `cells` its middle lies between and how far it is towards the second;
+ * `from` is the first of these pixels.
+ */
+export const between = (of: number, cells: number, from = 0, count = of) =>
+  Array.from({ length: count }, (_, pixel) => {
+    const place = Math.min(Math.max(((from + pixel + 0.5) / of) * cells - 0.5, 0), cells - 1)
     const first = Math.floor(place)
     return { first, second: Math.min(first + 1, cells - 1), part: place - first }
   })

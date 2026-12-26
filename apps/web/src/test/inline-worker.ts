@@ -35,4 +35,4 @@ const map = ({ id, kind, picture }: MapRequest): MapAnswer => ({
   maps: kind === 'detail' ? { detail: detailMap(picture) } : { brightness: brightnessMap(picture) },
 })
 
-const grain = ({ id, shape }: GrainRequest): GrainAnswer => ({ id, moves: grainOf(shape, shape.width, shape.height) })
+const grain = ({ id, shape }: GrainRequest): GrainAnswer => ({ id, moves: grainOf(shape, shape, shape.whole) })

@@ -1,5 +1,5 @@
 import { MAX_EXPOSURE } from '@/lib/adjustments'
-import type { Adjustments } from '@/lib/api/schema.gen'
+import type { CropArea } from '@/lib/api/schema.gen'
 import { MAX_MASKS } from '@/lib/masks'
 import {
   cropOf,
@@ -10,6 +10,7 @@ import {
   type Rect,
   type Size,
   wayBackOf,
+  WHOLE,
 } from '@/lib/photo-edit'
 import { affine, enlargement, followedBy } from '@/lib/projection'
 
@@ -18,7 +19,7 @@ import { PER_PLANE } from './coverage'
 import { CLEARED, COARSE } from './detail'
 import { DEEP, FADE, HIGH, HOLD, LIFT, lightMap, type LightMap, RELIEF } from './even'
 import { finish } from './finish'
-import { BLACK, MIDDLE } from './grid'
+import { BLACK, MIDDLE, type Whole } from './grid'
 import {
   CLARITY,
   CLEAR,
@@ -41,9 +42,18 @@ import { type MapKind, type PhotoMaps, requestMap } from './photo-maps'
 import { SRGB_LUMINANCE } from './space'
 import { halvings, warp } from './warp'
 
+/** A photo or a part of it, in any size. */
+export interface Piece {
+  picture: Source
+  /** Where it is in the photo, whose sides go from 0 to 1. */
+  area: CropArea
+}
+
 /** Draws a photo through the table of its settings into a canvas of its own. */
 export interface Painter {
   canvas: HTMLCanvasElement
+  /** Takes another piece of the photo, which shows once that is drawn. */
+  take: (piece: Piece) => void
   /**
    * Everything but a vignette and grain. What needs {@link findMaps} is drawn once that was there before. `false` when
    * the graphics card failed; then only a painter without it will do.
@@ -59,6 +69,15 @@ const SOFT_PIXELS = 1_000_000
 const PROBE_PIXELS = 300
 /** Up to here a photo is too dark to tell. */
 const NEARLY_BLACK = 16
+
+/** All of a picture. */
+const pieceOf = (picture: Source): Piece => ({ picture, area: WHOLE })
+
+/** What a picture is a part of that is this `area` of it. */
+const wholeAround = ({ width, height }: Size, area: CropArea): Whole => {
+  const whole = { width: width / area.width, height: height / area.height }
+  return { ...whole, left: area.left * whole.width, top: area.top * whole.height }
+}
 
 /** On the graphics card where that works, unless `soft` asks to do without. */
 export const painterFor = (image: HTMLImageElement, soft: boolean): Painter | undefined =>
@@ -78,6 +97,8 @@ precision highp sampler2D;
 precision highp sampler3D;
 precision highp sampler2DArray;
 uniform sampler2D photo;
+// Where its first pixel is in the whole photo, and how large that is.
+uniform vec4 whole;
 // A row for the table of the photo and one for that of each mask.
 uniform sampler2D shaper;
 uniform sampler3D table;
@@ -120,7 +141,7 @@ vec3 encode(vec3 light) {
 
 // The cells a pixel lies between, and how far it is towards the second ones.
 vec2 between(ivec2 at, ivec2 cells, out ivec2 first, out ivec2 second) {
-  vec2 place = (vec2(at) + 0.5) / vec2(textureSize(photo, 0)) * vec2(cells) - 0.5;
+  vec2 place = (whole.xy + vec2(at) + 0.5) / whole.zw * vec2(cells) - 0.5;
   place = clamp(place, vec2(0), vec2(cells - 1));
   first = ivec2(place);
   second = min(first + 1, cells - 1);
@@ -242,14 +263,14 @@ void main() {
     if (here.xyz != vec3(0)) more += detailed(light, own, here.xyz, at);
     if (even > 0.0) more += evened(own, here.w, at);
   }
-  vec3 whole = through(table, textureSize(table, 0).x, ivec3(0), 0, changes ? lit(light, more, amounts.w) : pixel);
-  vec3 color = whole;
+  vec3 plain = through(table, textureSize(table, 0).x, ivec3(0), 0, changes ? lit(light, more, amounts.w) : pixel);
+  vec3 color = plain;
   int size = textureSize(maskTables, 0).x / 2;
   for (int index = 0; index < masks; index++) {
     if (parts[index] == 0.0) continue;
     vec3 given = changes ? lit(light, more, amounts.w + added[index].w) : pixel;
     ivec3 origin = ivec3(index % 2, 0, index / 2) * size;
-    color += parts[index] * (through(maskTables, size, origin, index + 1, given) - whole);
+    color += parts[index] * (through(maskTables, size, origin, index + 1, given) - plain);
   }
   result = vec4(color, 1.0);
 }`
@@ -276,17 +297,12 @@ function hardPainter(image: HTMLImageElement): Painter | undefined {
   const card = document.createElement('canvas')
   // Some phones show a canvas of WebGL black that reads right, so what is shown is a copy.
   const canvas = document.createElement('canvas')
-  const { naturalWidth: width, naturalHeight: height } = image
+  const { width, height } = sizeOf(image)
   const gl = card.getContext('webgl2', { alpha: false, antialias: false, depth: false })
   const context = canvas.getContext('2d', { alpha: false })
   if (!gl || !context || Math.max(width, height) > Number(gl.getParameter(gl.MAX_TEXTURE_SIZE))) return undefined
   const program = programOf(gl)
   if (!program) return undefined
-  for (const each of [card, canvas]) {
-    each.width = width
-    each.height = height
-  }
-  gl.viewport(0, 0, width, height)
   gl.useProgram(program)
   for (const [unit, name, target] of [
     [0, 'photo', gl.TEXTURE_2D],
@@ -307,9 +323,8 @@ function hardPainter(image: HTMLImageElement): Painter | undefined {
     gl.texParameteri(target, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
     gl.texParameteri(target, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
   }
-  gl.activeTexture(gl.TEXTURE0)
-  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, image)
-  const [evenPlace, amountsPlace, hazePlace, masksPlace, rangesPlace, addedPlace] = [
+  const [wholePlace, evenPlace, amountsPlace, hazePlace, masksPlace, rangesPlace, addedPlace] = [
+    'whole',
     'even',
     'amounts',
     'haze',
@@ -317,11 +332,25 @@ function hardPainter(image: HTMLImageElement): Painter | undefined {
     'ranges',
     'added',
   ].map((name) => gl.getUniformLocation(program, name))
+  let taken: Source = image
+  let probe: ImageData | undefined
+  let checked: string | undefined
+  const take = ({ picture, area }: Piece) => {
+    const whole = wholeAround(sizeOf(picture), area)
+    for (const each of [card, canvas]) Object.assign(each, sizeOf(picture))
+    gl.viewport(0, 0, card.width, card.height)
+    gl.activeTexture(gl.TEXTURE0)
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, picture)
+    gl.uniform4f(wholePlace, whole.left, whole.top, whole.width, whole.height)
+    taken = picture
+    probe = undefined
+    checked = undefined
+  }
+  take(pieceOf(image))
   let hasLight = false
   const bringLight = () => {
-    const picture = smallPicture(image, Infinity)
-    if (!picture) return
-    const map = lightMap(picture)
+    const map = lightOf(image)
+    if (!map) return
     gl.activeTexture(gl.TEXTURE3)
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB32F, map.width, map.height, 0, gl.RGB, gl.FLOAT, map.cells)
     hasLight = true
@@ -374,10 +403,9 @@ function hardPainter(image: HTMLImageElement): Painter | undefined {
       layers.flatMap(({ more }) => vectorOf(more, hasDetail)),
     )
   }
-  let probe: ImageData | undefined
   /** Whether the card left nothing but black of a photo that is none, as a failing one does without an error. */
   const failed = (lut: Lut) => {
-    probe ??= smallPicture(image, PROBE_PIXELS)
+    probe ??= smallPicture(taken, PROBE_PIXELS)
     const drawn = pixelsOfCanvas(shrunk(canvas, PROBE_PIXELS))
     if (!probe || !drawn || !isBlack(drawn.data)) return false
     const { width: across, height: down } = probe
@@ -385,9 +413,9 @@ function hardPainter(image: HTMLImageElement): Painter | undefined {
     drawPicture(lut, wanted)
     return !isBlack(wanted.data, NEARLY_BLACK)
   }
-  let checked: string | undefined
   return {
     canvas,
+    take,
     draw: (lut) => {
       const { local, masks, size, shaper, values } = lut
       if (needsLight(lut) && !hasLight) bringLight()
@@ -481,21 +509,33 @@ export const pictureIn = (image: HTMLImageElement, size: Size): ImageData | unde
   pixelsOfCanvas(drawnIn(image, size))
 
 /** The same as pixels, to work on without the graphics card. */
-export const smallPicture = (image: HTMLImageElement, pixels: number): ImageData | undefined =>
+export const smallPicture = (image: Source, pixels: number): ImageData | undefined =>
   pixelsOfCanvas(shrunk(image, pixels))
+
+const allOf = (source: Source) =>
+  source instanceof HTMLImageElement ? smallPicture(source, Infinity) : pixelsOfCanvas(source)
 
 const pixelsOfCanvas = (canvas: HTMLCanvasElement) =>
   canvas.getContext('2d')?.getImageData(0, 0, canvas.width, canvas.height)
 
 /** What the crop of `draft` leaves of the photo in `source`, its longer side `side` pixels long. */
-export function cut(
+export const cut = (
   source: Source,
   draft: Draft,
   size: Size,
   side: number,
+  settings?: CanvasRenderingContext2DSettings,
+): HTMLCanvasElement | undefined => cutOut(pieceOf(source), draft, size, cropOf(draft, size), side, settings)
+
+/** The same for any `crop`, as far as a piece of the photo has it. */
+export function cutOut(
+  piece: Piece,
+  draft: Draft,
+  size: Size,
+  crop: Rect,
+  side: number,
   settings: CanvasRenderingContext2DSettings = {},
 ): HTMLCanvasElement | undefined {
-  const crop = cropOf(draft, size)
   const scale = side / Math.max(crop.width, crop.height)
   const canvas = document.createElement('canvas')
   canvas.width = Math.max(1, Math.round(crop.width * scale))
@@ -503,19 +543,21 @@ export function cut(
   const context = canvas.getContext('2d', settings)
   if (!context) return undefined
   if (isTilted(draft)) {
-    warpCut(source, draft, size, crop, context, settings)
+    warpCut(piece, draft, size, crop, context, settings)
     return canvas
   }
   context.imageSmoothingQuality = 'high'
   context.translate(-crop.left * scale, -crop.top * scale)
   context.transform(...photoMatrix(draft, size, scale))
-  context.drawImage(source, 0, 0, size.width * scale, size.height * scale)
+  const { picture, area } = piece
+  const [across, down] = [size.width * scale, size.height * scale]
+  context.drawImage(picture, area.left * across, area.top * down, area.width * across, area.height * down)
   return canvas
 }
 
 /** Fills a canvas with what a crop leaves of a photo with a perspective. */
 function warpCut(
-  source: Source,
+  { picture, area }: Piece,
   draft: Draft,
   size: Size,
   crop: Rect,
@@ -523,17 +565,18 @@ function warpCut(
   settings: CanvasRenderingContext2DSettings,
 ): void {
   const { width, height } = context.canvas
-  const natural = sizeOf(source)
-  /** From the pixels of the canvas to those of the photo in `across` x `down` pixels. */
+  const natural = sizeOf(picture)
+  /** From the pixels of the canvas to those of the piece in `across` x `down` pixels. */
   const backTo = (across: number, down: number) => {
     const toFrame = affine(crop.width / width, 0, 0, crop.height / height, crop.left, crop.top)
-    const toPixels = affine(across / size.width, 0, 0, down / size.height, 0, 0)
+    const whole = wholeAround({ width: across, height: down }, area)
+    const toPixels = affine(whole.width / size.width, 0, 0, whole.height / size.height, -whole.left, -whole.top)
     return followedBy(followedBy(toFrame, wayBackOf(draft, size)), toPixels)
   }
   const back = backTo(natural.width, natural.height)
   const met = [0, width].flatMap((x) => [0, height].map((y) => enlargement(back, { x, y })))
   // Shrinking is what the browser does best, so what is left to do is little anywhere.
-  const first = scaled(source, natural, Math.min(1, 1 / Math.min(...met)), settings)
+  const first = scaled(picture, natural, Math.min(1, 1 / Math.min(...met)), settings)
   const levels = [first]
   const most = Math.max(...met) * (first.width / natural.width)
   while (levels.length - 1 < halvings(most)) levels.push(scaled(first, first, 0.5 ** levels.length, settings))
@@ -557,7 +600,7 @@ export function findMap(source: Source, kind: MapKind): Promise<void> {
   const known = requests.get(kind)
   if (known) return known
   const find = async () => {
-    const picture = source instanceof HTMLImageElement ? smallPicture(source, Infinity) : pixelsOfCanvas(source)
+    const picture = allOf(source)
     const maps = picture && (await requestMap(kind, picture))
     if (maps) photoMaps.set(source, { ...mapsOf(source), ...maps })
   }
@@ -577,8 +620,8 @@ export async function findMaps(source: Source, lut: Lut): Promise<void> {
   ])
 }
 
-/** The light of what previews are drawn from, each for many of them. */
-const lightMaps = new WeakMap<HTMLCanvasElement, LightMap>()
+/** The light of what photos and previews are drawn from. */
+const lightMaps = new WeakMap<Source, LightMap>()
 
 /** Draws what `cut` makes of `source` into a canvas, which takes its size, through a table if there is one. */
 export function paintCut(
@@ -593,7 +636,11 @@ export function paintCut(
   const whole = lut?.local && paintedWhole(source, draft, size, side, lut)
   const part = cut(whole ?? source, draft, size, side, { willReadFrequently: true })
   const picture = part && pixelsOfCanvas(part)
-  if (picture) paint(canvas, picture, whole ? undefined : lut, {}, draft.adjustments)
+  if (!picture) return
+  paint(canvas, picture, (drawn) => {
+    if (lut && !whole) drawPicture(lut, drawn)
+    finish(drawn, draft.adjustments ?? {})
+  })
 }
 
 /** The whole photo in `source` through a table, no larger than a cut of it with a longer side of `side` pixels needs. */
@@ -610,35 +657,48 @@ function paintedWhole(
   const canvas = scaled(source, source, Math.min(1, wanted))
   const picture = pixelsOfCanvas(canvas)
   if (!picture) return undefined
-  paint(canvas, picture, lut, { light: needsLight(lut) ? lightOf(source) : undefined, ...mapsOf(source) })
+  paint(canvas, picture, (drawn) => drawPicture(lut, drawn, mapsFor(source, lut)))
   return canvas
 }
 
-function lightOf(canvas: HTMLCanvasElement): LightMap | undefined {
-  const picture = lightMaps.has(canvas) ? undefined : pixelsOfCanvas(canvas)
-  if (picture) lightMaps.set(canvas, lightMap(picture))
-  return lightMaps.get(canvas)
+const mapsFor = (source: Source, lut: Lut): Maps => ({
+  light: needsLight(lut) ? lightOf(source) : undefined,
+  ...mapsOf(source),
+})
+
+function lightOf(source: Source): LightMap | undefined {
+  const picture = lightMaps.has(source) ? undefined : allOf(source)
+  if (picture) lightMaps.set(source, lightMap(picture))
+  return lightMaps.get(source)
 }
 
-/** Draws a picture into a canvas, which takes the picture's size, through a table and with what comes last. */
-function paint(canvas: HTMLCanvasElement, picture: ImageData, lut?: Lut, maps?: Maps, last: Adjustments = {}): void {
+/** Draws a picture into a canvas, which takes the picture's size, as `change` leaves it. */
+function paint(canvas: HTMLCanvasElement, picture: ImageData, change: (drawn: ImageData) => void): void {
   const drawn = new ImageData(new Uint8ClampedArray(picture.data), picture.width, picture.height)
-  if (lut) drawPicture(lut, drawn, maps)
-  finish(drawn, last)
+  change(drawn)
   canvas.width = picture.width
   canvas.height = picture.height
   canvas.getContext('2d')?.putImageData(drawn, 0, 0)
 }
 
 function softPainter(image: HTMLImageElement): Painter | undefined {
-  const picture = smallPicture(image, SOFT_PIXELS)
-  if (!picture) return undefined
-  const canvas = document.createElement('canvas')
-  let light: LightMap | undefined
-  const draw = (lut: Lut) => {
-    if (needsLight(lut)) light ??= lightMap(picture)
-    paint(canvas, picture, lut, { light, ...mapsOf(image) })
-    return true
+  const shrink = ({ picture, area }: Piece) => {
+    const small = smallPicture(picture, SOFT_PIXELS)
+    return small && { picture: small, whole: wholeAround(small, area) }
   }
-  return { canvas, draw, dispose: () => {} }
+  let taken = shrink(pieceOf(image))
+  if (!taken) return undefined
+  const canvas = document.createElement('canvas')
+  return {
+    canvas,
+    take: (next) => {
+      taken = shrink(next)
+    },
+    draw: (lut) => {
+      const { picture, whole } = taken ?? {}
+      if (picture) paint(canvas, picture, (drawn) => drawPicture(lut, drawn, mapsFor(image, lut), whole))
+      return true
+    },
+    dispose: () => {},
+  }
 }

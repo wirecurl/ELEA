@@ -1,11 +1,11 @@
 import type { Grain } from '@/lib/api/schema.gen'
 
-import type { Values } from './grid'
+import type { Cells, Values, Whole } from './grid'
 
 /** What the grain of a picture is but for how strong it is. */
-export interface GrainShape extends Pick<Grain, 'size' | 'roughness'> {
-  width: number
-  height: number
+export interface GrainShape extends Pick<Grain, 'size' | 'roughness'>, Cells {
+  /** What the picture is a part of. */
+  whole: Whole
 }
 
 export interface GrainRequest {

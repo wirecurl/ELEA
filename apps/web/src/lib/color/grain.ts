@@ -1,7 +1,7 @@
 import { GRAIN } from '@/lib/adjustments'
 import type { Grain } from '@/lib/api/schema.gen'
 
-import type { Pixels, Values } from './grid'
+import { type Cells, type Pixels, type Values, wholeOf } from './grid'
 import { clamp, SRGB_LUMINANCE } from './space'
 
 /*
@@ -21,17 +21,22 @@ function bumpBelow(place: number): number {
   return [1, -4, 6, -4, 1].reduce((sum, part, knot) => sum + part * Math.max(from - knot, 0) ** 4, 0) / 24
 }
 
-/** The cells that count for each of `pixels` along a side, which are `cells` wide: the first of them, and their parts. */
-function side(pixels: number, cells: number) {
+/**
+ * The cells that count for each of `pixels` along a side, which are `cells` wide and begin with number `from`: the first
+ * of them, counted from the `first` of all, and their parts.
+ */
+function side(from: number, pixels: number, cells: number) {
   const count = Math.ceil(cells) + 4
-  const firsts = Int32Array.from({ length: pixels }, (_, pixel) => Math.floor(pixel * cells))
+  const first = Math.floor(from * cells)
+  const firsts = Int32Array.from({ length: pixels }, (_, pixel) => Math.floor((from + pixel) * cells) - first)
   const parts = Float32Array.from({ length: pixels * count }, (_, index) => {
     const pixel = Math.floor(index / count)
     // The middle of a cell is one before its number.
-    const middle = firsts[pixel] + (index % count) - 1
-    return (bumpBelow((pixel + 1) * cells - middle) - bumpBelow(pixel * cells - middle)) / cells
+    const middle = first + firsts[pixel] + (index % count) - 1
+    const start = from + pixel
+    return (bumpBelow((start + 1) * cells - middle) - bumpBelow(start * cells - middle)) / cells
   })
-  return { count, firsts, parts, cells: firsts[pixels - 1] + count }
+  return { count, first, firsts, parts, cells: firsts[pixels - 1] + count }
 }
 
 /** The number in a cell, -1 to 1, which is always the same. */
@@ -43,9 +48,16 @@ function numberIn(column: number, row: number, seed: number): number {
   return (bits >>> 8) / 0x800000 - 1
 }
 
+/** Where the pixels of a picture lie in its grain. */
+interface Place extends Cells {
+  left: number
+  top: number
+}
+
 /** Adds a pattern whose pixels are `cells` wide to `moves`. */
-function addPattern(moves: Values, width: number, height: number, cells: number, seed: number, much: number): void {
-  const [across, down] = [side(width, cells), side(height, cells)]
+function addPattern(moves: Values, place: Place, cells: number, seed: number, much: number): void {
+  const { width, height } = place
+  const [across, down] = [side(place.left, width, cells), side(place.top, height, cells)]
   // The rows of cells that count for a row of pixels, each where its number leaves it when divided by how many there are.
   const held = Array.from({ length: down.count }, () => ({ number: -1, line: new Float32Array(across.cells) }))
   const mixed = new Float32Array(across.cells)
@@ -56,7 +68,7 @@ function addPattern(moves: Values, width: number, height: number, cells: number,
       const cell = held[number % down.count]
       if (cell.number !== number) {
         cell.number = number
-        fill(cell.line, number, seed)
+        fill(cell.line, across.first, down.first + number, seed)
       }
       add(mixed, cell.line, down.parts[row * down.count + index] * much)
     }
@@ -64,8 +76,8 @@ function addPattern(moves: Values, width: number, height: number, cells: number,
   }
 }
 
-function fill(line: Values, row: number, seed: number): void {
-  for (let column = 0; column < line.length; column += 1) line[column] = numberIn(column, row, seed)
+function fill(line: Values, first: number, row: number, seed: number): void {
+  for (let column = 0; column < line.length; column += 1) line[column] = numberIn(first + column, row, seed)
 }
 
 function add(mixed: Values, line: Values, part: number): void {
@@ -82,22 +94,26 @@ function spread(moves: Values, start: number, mixed: Values, { count, firsts, pa
   }
 }
 
-/** How far grain at its full amount moves a middle grey at each pixel of a picture, in 255 steps. */
+/**
+ * How far grain at its full amount moves a middle grey at each pixel of a picture, or of the part of the `whole` it is,
+ * in 255 steps.
+ */
 export function grainOf(
   { size = GRAIN.size, roughness = GRAIN.roughness }: Grain,
-  width: number,
-  height: number,
+  { width, height }: Cells,
+  whole = wholeOf({ width, height }),
 ): Values {
-  const cells = (FINEST * COARSER ** (-size / 100)) / Math.max(width, height)
+  const place = { width, height, left: whole.left, top: whole.top }
+  const cells = (FINEST * COARSER ** (-size / 100)) / Math.max(whole.width, whole.height)
   const clumps = (roughness / 100) * (Math.PI / 4)
   const moves = new Float32Array(width * height)
-  addPattern(moves, width, height, cells, 11, (DEPTH * Math.cos(clumps)) / SPREAD)
-  if (clumps > 0) addPattern(moves, width, height, cells / CLUMPS, 12, (DEPTH * Math.sin(clumps)) / SPREAD)
+  addPattern(moves, place, cells, 11, (DEPTH * Math.cos(clumps)) / SPREAD)
+  if (clumps > 0) addPattern(moves, place, cells / CLUMPS, 12, (DEPTH * Math.sin(clumps)) / SPREAD)
   return moves
 }
 
 /** Lays grain over a picture as the server does; `moves` is what {@link grainOf} finds for it. */
-export function drawGrain({ data, width, height }: Pixels, grain: Grain, moves = grainOf(grain, width, height)): void {
+export function drawGrain({ data }: Pixels, grain: Grain, moves: Values): void {
   const [red, green, blue] = SRGB_LUMINANCE.map((part) => part / 255)
   const amount = (4 * (grain.amount ?? 0)) / 100
   for (let index = 0, at = 0; index < moves.length; index += 1, at += 4) {

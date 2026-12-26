@@ -26,7 +26,7 @@ const MIN_CROP = 64
 /** Far below a pixel: a crop lying on an edge may still slide along it. */
 const HAIR = 1e-6
 
-const WHOLE: CropArea = { left: 0, top: 0, width: 1, height: 1 }
+export const WHOLE: CropArea = { left: 0, top: 0, width: 1, height: 1 }
 
 export const UNEDITED: PhotoEdit = { mirrored: false, quarterTurns: 0, straighten: 0, crop: WHOLE }
 

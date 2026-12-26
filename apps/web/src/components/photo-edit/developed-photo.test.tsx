@@ -15,7 +15,9 @@ test('goes on without the graphics card once that fails', async () => {
   const drawn = vi.fn(() => true)
   const dispose = vi.fn()
   vi.mocked(painterFor).mockImplementation((_, soft) =>
-    soft ? { canvas: made.soft, draw: drawn, dispose: () => {} } : { canvas: made.hard, draw: () => false, dispose },
+    soft
+      ? { canvas: made.soft, take: () => {}, draw: drawn, dispose: () => {} }
+      : { canvas: made.hard, take: () => {}, draw: () => false, dispose },
   )
   const onDrawn = vi.fn()
   const { container } = render(<DevelopedPhoto image={new Image()} lut={lut} shown style={{}} onDrawn={onDrawn} />)

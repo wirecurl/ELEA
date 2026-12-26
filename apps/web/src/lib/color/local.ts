@@ -5,7 +5,7 @@ import { type BrightnessMap, brightnessMap, leaves } from './brightness'
 import { PER_PLANE } from './coverage'
 import { CLEARED, COARSE, type DetailMap, detailMap, fitting } from './detail'
 import { change, type LightMap, lightMap } from './even'
-import { between, type Cells, LEVELS, lightAt, mixRow, type Pixels, stops } from './grid'
+import { between, type Cells, LEVELS, lightAt, mixRow, type Pixels, stops, type Whole, wholeOf } from './grid'
 import { type Amounts, drawThrough, type Local, type Lut, type MaskLayers, put, shape, type Table } from './lut'
 import { dot, encode, SRGB_LUMINANCE } from './space'
 
@@ -65,9 +65,15 @@ export interface Maps {
   brightness?: BrightnessMap
 }
 
+/** The pixels of a picture, and what it is a part of. */
+interface Shown extends Cells {
+  whole: Whole
+}
+
 /** Reads a map pixel by pixel, row by row, mixing the cells a pixel lies between. */
-function reader(cells: ArrayLike<number>, size: Cells, channels: number, { width, height }: Cells) {
-  const [columns, rows] = [between(width, size.width), between(height, size.height)]
+function reader(cells: ArrayLike<number>, size: Cells, channels: number, { width, height, whole }: Shown) {
+  const columns = between(whole.width, size.width, whole.left, width)
+  const rows = between(whole.height, size.height, whole.top, height)
   const line = new Float64Array(channels * size.width)
   let first = 0
   let second = 0
@@ -91,7 +97,7 @@ interface Layer {
   step: (column: number) => Step
 }
 
-function evenly({ even }: Local, map: LightMap, size: Cells): Layer {
+function evenly({ even }: Local, map: LightMap, size: Shown): Layer {
   const cell = reader(map.cells, map, 3, size)
   const step: Step = (_, own, { exposure }) => {
     const area = cell.at(0) * own + cell.at(1)
@@ -106,8 +112,8 @@ function evenly({ even }: Local, map: LightMap, size: Cells): Layer {
   }
 }
 
-function detailed(map: DetailMap, size: Cells): Layer {
-  const small = fitting(map.fine, size)
+function detailed(map: DetailMap, size: Shown): Layer {
+  const small = fitting(map.fine, { width: Math.round(size.whole.width), height: Math.round(size.whole.height) })
   const cell = reader(map.cells, map, 4, size)
   const fine = reader(small.cells, small, 2, size)
   const { air, lost } = map
@@ -175,7 +181,7 @@ function placer(table: Table, exposure: number) {
 }
 
 /** Tells how much of each mask is at a pixel, and what they make of it. */
-function masked({ layers, coverage }: MaskLayers, photo: Local, map: BrightnessMap | undefined, size: Cells) {
+function masked({ layers, coverage }: MaskLayers, photo: Local, map: BrightnessMap | undefined, size: Shown) {
   const planes = coverage.planes.map((cells) => reader(cells, coverage, PER_PLANE, size))
   const bright = map && reader(map.cells, map, 2, size)
   const puts = layers.map(({ table, exposure }) => placer(table, exposure))
@@ -234,22 +240,23 @@ function masked({ layers, coverage }: MaskLayers, photo: Local, map: BrightnessM
 }
 
 /**
- * Gives a picture its light and colour as the server does, but for a vignette. `maps` are of the photo it is a copy of, in
- * any size; those that are missing are made of the picture itself.
+ * Gives a picture its light and colour as the server does, but for a vignette. `maps` are of the photo it is a copy of, or
+ * a part as `whole` tells, in any size; those that are missing are made of the picture itself.
  */
-export function drawPicture(lut: Lut, picture: Pixels, maps: Maps = {}): void {
+export function drawPicture(lut: Lut, picture: Pixels, maps: Maps = {}, whole = wholeOf(picture)): void {
   const { local } = lut
   const { data, width, height } = picture
   if (!local) {
     drawThrough(lut, data)
     return
   }
+  const shown = { width, height, whole }
   const layers = [
-    ...(needsDetail(lut) ? [detailed(maps.detail ?? detailMap(picture), picture)] : []),
-    ...(needsLight(lut) ? [evenly(local, maps.light ?? lightMap(picture), picture)] : []),
+    ...(needsDetail(lut) ? [detailed(maps.detail ?? detailMap(picture), shown)] : []),
+    ...(needsLight(lut) ? [evenly(local, maps.light ?? lightMap(picture), shown)] : []),
   ]
   const brightness = needsBrightness(lut) ? (maps.brightness ?? brightnessMap(picture)) : undefined
-  const masks = lut.masks && masked(lut.masks, local, brightness, picture)
+  const masks = lut.masks && masked(lut.masks, local, brightness, shown)
   const place = placer(lut, local.exposure)
   const light = new Float64Array(3)
   const result = new Float64Array(3)

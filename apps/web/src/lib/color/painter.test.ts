@@ -134,3 +134,38 @@ test('a mask leaves out what its brightness range does', () => {
   painter?.draw(masked({ low: 90, high: 100 }))
   expect(painter && greys.get(painter.canvas)).toBe(150)
 })
+
+test('a piece of the photo has the masks that are there', () => {
+  const picture = document.createElement('canvas')
+  picture.width = 10
+  picture.height = 10
+  greys.set(picture, 150)
+  const lut = masked()
+  if (!lut.masks) throw new Error('no masks')
+  // The mask is on the right half only.
+  lut.masks.coverage = {
+    width: 40,
+    height: 1,
+    planes: [Uint8Array.from({ length: 160 }, (_, at) => (at < 80 ? 0 : 255))],
+  }
+  const painter = painterFor(image(), true)
+  const drawnAt = (left: number) => {
+    painter?.take({ picture, area: { left, top: 0, width: 0.25, height: 0.25 } })
+    painter?.draw(lut)
+    return painter && greys.get(painter.canvas)
+  }
+  expect(drawnAt(0)).toBe(150)
+  expect(drawnAt(0.75)).toBe(255)
+})
+
+test('black of a piece that is none is a failure, too', () => {
+  const painter = painterFor(image(), false)
+  expect(painter?.draw(plain(3))).toBe(true)
+  const picture = document.createElement('canvas')
+  picture.width = 10
+  picture.height = 10
+  greys.set(picture, 150)
+  painter?.take({ picture, area: { left: 0, top: 0, width: 0.25, height: 0.25 } })
+  card = 0
+  expect(painter?.draw(plain(3))).toBe(false)
+})
