@@ -137,11 +137,61 @@ private slots:
         QTRY_VERIFY(preview.isReady());
         QVERIFY(editor.darkroom()->photo()->drawn.isNull());
         QCOMPARE(preview.pixels(), QSize(kWidth, kHeight));
-        const QImage expected = engine.photo()->drawn;
-        compare(rendered(), expected);
+        compare(rendered(), engine.photo()->drawn);
+    }
 
-        preview.setMirror(true);
-        compare(rendered(), expected.flipped(Qt::Horizontal));
+    void aPhotoLiesAsTheEngineLaysIt_data()
+    {
+        QTest::addColumn<int>("quarters");
+        QTest::addColumn<bool>("mirrored");
+        QTest::addColumn<qreal>("straighten");
+        QTest::newRow("straight") << 0 << false << 0.0;
+        QTest::newRow("turned and mirrored") << 1 << true << 7.5;
+    }
+
+    void aPhotoLiesAsTheEngineLaysIt()
+    {
+        QFETCH(const int, quarters);
+        QFETCH(const bool, mirrored);
+        QFETCH(const qreal, straighten);
+        constexpr int side = 200;
+        // Even, so the filters make no difference, and another colour everywhere.
+        rust::Vec<std::uint8_t> pixels;
+        for (int y = 0; y < side; ++y) {
+            for (int x = 0; x < side; ++x) {
+                for (const int channel : {x, y, side - x, 255})
+                    pixels.push_back(std::uint8_t(channel));
+            }
+        }
+        PhotoEditor editor;
+        QQmlEngine qml;
+        QQmlComponent component(&qml, "Elea", "EditedPhoto");
+        const std::unique_ptr<QQuickItem> item(qobject_cast<QQuickItem *>(component.createWithInitialProperties(
+            {{u"editor"_s, QVariant::fromValue(&editor)}, {u"scaling"_s, 1.0}})));
+        QVERIFY2(item, qPrintable(component.errorString()));
+        item->setParentItem(m_window->contentItem());
+        editor.setProperty("library", QVariant::fromValue(m_library.get()));
+        editor.setResult({elea::bridge::ErrorKind::None, {}, elea::bridge::new_editor(side, side),
+                          elea::bridge::new_darkroom(side, side, std::move(pixels))});
+        QTRY_VERIFY(item->property("ready").toBool());
+        editor.change([&](elea::bridge::Editor &settings) {
+            settings.turn(quint8(quarters));
+            if (mirrored)
+                settings.mirror();
+            settings.straighten(straighten);
+        });
+        item->setSize(editor.crop().size());
+
+        const QSize shown = editor.pixels();
+        const QImage photo = editor.darkroom()->photo()->photo;
+        const auto finish = editor.settings().finish();
+        const auto grain = finish->grain(quint32(shown.width()), quint32(shown.height()));
+        const QImage expected = toQImage(finish->draw({photo.constBits(), size_t(photo.sizeInBytes())}, side, side, *grain));
+        QCOMPARE(expected.size(), shown);
+        // Without what lies on the edge.
+        const QRect inside = QRect(QPoint(), shown).adjusted(1, 1, -1, -1);
+        const int most = apart(rendered().copy(inside), expected.copy(inside));
+        QVERIFY2(most <= 3, qPrintable(u"%1 steps apart"_s.arg(most)));
     }
 
     void theGraphicsCardLaysTheGrainOfTheEngine()

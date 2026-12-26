@@ -15,7 +15,6 @@
 #include <QImageReader>
 #include <QJSEngine>
 #include <QLocale>
-#include <QMatrix4x4>
 #include <QMediaFormat>
 #include <QPointer>
 #include <QSysInfo>
@@ -269,6 +268,15 @@ QImage toQImage(const elea::bridge::Image &image)
     // Four bytes per pixel keep every row aligned, so QImage adds no padding.
     std::memcpy(result.bits(), image.pixels.data(), image.pixels.size());
     return result;
+}
+
+QMatrix4x4 toQMatrix(const std::array<double, 9> &map)
+{
+    const auto &[a, b, c, d, e, f, g, h, i] = map;
+    return {float(a), float(b), 0, float(c), //
+            float(d), float(e), 0, float(f), //
+            0,        0,        1, 0,        //
+            float(g), float(h), 0, float(i)};
 }
 
 QVariantMap toVariant(const elea::bridge::PersonSummary &person)
@@ -948,12 +956,7 @@ QVariantMap PhotoLibrary::originals(qint64 key) const
     const bool isOriginal = !sizes.isEmpty() || untouched.isEmpty();
     if (found.unedited)
         sizes << u"unedited"_s;
-    const auto &[left, top] = found.top_left;
-    const QMatrix4x4 map(float(found.top_right.x - left), float(found.bottom_left.x - left), 0, float(left), //
-                         float(found.top_right.y - top), float(found.bottom_left.y - top), 0, float(top),   //
-                         0, 0, 1, 0,                                                                          //
-                         0, 0, 0, 1);
-    return {{u"sizes"_s, sizes}, {u"isOriginal"_s, isOriginal}, {u"map"_s, map}};
+    return {{u"sizes"_s, sizes}, {u"isOriginal"_s, isOriginal}, {u"map"_s, toQMatrix(found.map)}};
 }
 
 void PhotoLibrary::setKeyPhoto(qint64 key)

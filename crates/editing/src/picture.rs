@@ -1,6 +1,6 @@
 //! What a photo shows while its edit is another than the one of the picture the server has.
 
-use elea_protocol::{CropArea, FacePlace, PhotoEdit};
+use elea_protocol::{CropArea, FacePlace, PhotoEdit, Projection};
 
 use crate::Settings;
 
@@ -73,17 +73,23 @@ impl Edits {
         }
     }
 
-    /// Where the top left, the top right and the bottom left corner of what is shown lie in the file, in parts of it.
+    /// From what is shown to the file, both in parts of them: which point of it each one shows.
     #[must_use]
-    pub fn corners(&self) -> [(f64, f64); 3] {
+    pub fn in_file(&self) -> Projection {
         let shown = if self.picture() == Picture::Drawn { &self.drawn } else { &self.shown };
         let edit = Settings::geometry_of(shown.as_ref());
         // Without a size it is turned at most, which needs none.
-        let (width, height) = self.file.unwrap_or((1, 1));
-        [(0.0, 0.0), (1.0, 0.0), (0.0, 1.0)].map(|(left, top)| {
-            let corner = edit.part_at(CropArea { left, top, width: 0.0, height: 0.0 }, width, height);
-            (corner.left, corner.top)
-        })
+        let size = self.file.unwrap_or((1, 1));
+        let (width, height) = (f64::from(size.0), f64::from(size.1));
+        let turned = edit.turned(size.0, size.1);
+        let (turned_width, turned_height) = (f64::from(turned.0), f64::from(turned.1));
+        let CropArea { left, top, width: crop_width, height: crop_height } = edit.crop;
+        Projection::affine(
+            [crop_width * turned_width, 0.0, left * turned_width],
+            [0.0, crop_height * turned_height, top * turned_height],
+        )
+        .then(&edit.source(width, height))
+        .then(&Projection::affine([1.0 / width, 0.0, 0.0], [0.0, 1.0 / height, 0.0]))
     }
 
     /// Where something is that the server has at `place` in its picture; an empty place at the edge when it is cut away.
@@ -131,6 +137,7 @@ pub fn file_size(edit: &PhotoEdit, (width, height): (u32, u32), told: Option<(u3
 
 #[cfg(test)]
 mod tests {
+    use elea_protocol::Perspective;
     use serde_json::json;
 
     use super::*;
@@ -215,8 +222,10 @@ mod tests {
 
     #[test]
     fn tells_where_in_the_file_the_picture_is() {
+        // Of its top left, top right and bottom left corner.
         let near = |edits: &Edits, expected: [(f64, f64); 3]| {
-            let corners = edits.corners();
+            let map = edits.in_file();
+            let corners = [(0.0, 0.0), (1.0, 0.0), (0.0, 1.0)].map(|(x, y)| map.point(x, y));
             let far = |(one, other): (&(f64, f64), (f64, f64))| (one.0 - other.0).hypot(one.1 - other.1) > 1e-9;
             assert!(!corners.iter().zip(expected).any(far), "{corners:?}");
         };
@@ -236,6 +245,16 @@ mod tests {
         let square = Edits { shown: Settings::with_geometry(None, &straightened), drawn: None, file: Some((8, 8)) };
         let side = 0.25 * std::f64::consts::FRAC_1_SQRT_2;
         near(&square, [(0.5, 0.5), (0.5 + side, 0.5 - side), (0.5 + side, 0.5 + side)]);
+        let upright = Perspective { vertical: 80.0, horizontal: -30.0 };
+        let tilted = PhotoEdit { perspective: Some(upright), ..crop(0.25, 0.25, 0.5, 0.5) }.turned_by(1);
+        let edits = Edits { shown: Settings::with_geometry(None, &tilted), drawn: None, file: Some((400, 300)) };
+        let place = |x: f64, y: f64| {
+            let part = tilted.part_at(CropArea { left: x, top: y, width: 0.0, height: 0.0 }, 400, 300);
+            (part.left, part.top)
+        };
+        near(&edits, [place(0.0, 0.0), place(1.0, 0.0), place(0.0, 1.0)]);
+        let (last, expected) = (edits.in_file().point(1.0, 1.0), place(1.0, 1.0));
+        assert!((last.0 - expected.0).hypot(last.1 - expected.1) < 1e-9, "all four corners: {last:?}");
     }
 
     #[test]

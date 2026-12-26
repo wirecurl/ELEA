@@ -14,6 +14,7 @@
 #include <QtQml/QQmlExtensionPlugin>
 
 #include <algorithm>
+#include <cmath>
 #include <functional>
 #include <iterator>
 #include <memory>
@@ -441,6 +442,35 @@ private slots:
         const QRectF back = m_viewer->property("photoRect").toRectF();
         QVERIFY(qAbs(back.width() - edited.width()) < 0.5);
         QVERIFY(qAbs(back.x() - edited.x()) < 0.5 && qAbs(back.y() - edited.y()) < 0.5);
+    }
+
+    void theOriginalOfAPhotoInPerspectiveIsAsLargeAroundTheSameSpot()
+    {
+        m_view->show({single(5)});
+        // Whose right side is further away.
+        const QMatrix4x4 map(1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0.5F, 0, 0, 1);
+        openEdited(0, {u"unedited"_s}, map);
+        QTRY_COMPARE(m_viewer->property("photoRect").toRectF().height(), 700 / 1.05);
+        const QPointF middle(500, 350);
+        QVERIFY(QMetaObject::invokeMethod(m_viewer, "zoomAt", Q_ARG(QVariant, 6), Q_ARG(QVariant, 350), Q_ARG(QVariant, 350)));
+        const auto place = [&] {
+            const QRectF rect = m_viewer->property("photoRect").toRectF();
+            return QPointF((middle.x() - rect.x()) / rect.width(), (middle.y() - rect.y()) / rect.height());
+        };
+        const QRectF edited = m_viewer->property("photoRect").toRectF();
+        const QPointF spot = place();
+        press();
+        QTRY_VERIFY(m_viewer->property("originalShown").toBool());
+        const QPointF there = place();
+        const double depth = 1 + 0.5 * spot.x();
+        QVERIFY(qAbs(there.x() - spot.x() / depth) < 0.001 && qAbs(there.y() - spot.y() / depth) < 0.001);
+        // By how much it moves along, across the picture; the one of the test is square.
+        const double share = std::hypot(1, -0.5 * spot.y()) / (depth * depth);
+        const double width = m_viewer->property("photoRect").toRectF().width();
+        QVERIFY2(qAbs(width - edited.width() / share) < 2, qPrintable(u"%1 for %2"_s.arg(width).arg(edited.width() / share)));
+        press();
+        const QRectF back = m_viewer->property("photoRect").toRectF();
+        QVERIFY(qAbs(back.width() - edited.width()) < 2 && qAbs(back.x() - edited.x()) < 2);
     }
 
     void saysThatAnUneditedPhotoIsTheOriginal()

@@ -3,6 +3,7 @@
 #include "elea-bridge/src/lib.rs.h"
 
 #include <QImage>
+#include <QMatrix4x4>
 #include <QObject>
 #include <QUrl>
 #include <QVariantList>
@@ -10,6 +11,7 @@
 #include <QThreadPool>
 #include <QtQml/qqmlregistration.h>
 
+#include <array>
 #include <cstdint>
 #include <functional>
 #include <memory>
@@ -26,6 +28,8 @@ rust::Slice<const std::int64_t> toRust(const std::vector<std::int64_t> &keys);
 QString toQString(const rust::String &text);
 // Copies the pixels; a null image when the bridge returned none.
 QImage toQImage(const elea::bridge::Image &image);
+// Of a map of the plane, given row by row.
+QMatrix4x4 toQMatrix(const std::array<double, 9> &map);
 // As PhotoLibrary::people lists them, but for the version of the cover.
 QVariantMap toVariant(const elea::bridge::PersonSummary &person);
 

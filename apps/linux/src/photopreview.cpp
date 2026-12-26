@@ -94,17 +94,16 @@ public:
     {
     }
 
-    void show(const std::shared_ptr<const DevelopedPhoto> &photo, const QRectF &rect, bool mirror)
+    void show(const std::shared_ptr<const DevelopedPhoto> &photo, const QRectF &rect)
     {
         const bool changed = photo != m_shown;
         const bool drawn = !photo->drawn.isNull();
         if (changed && m_shown && drawn != !m_shown->drawn.isNull())
             clear();
-        const QRectF part = mirror ? QRectF(1, 0, -1, 1) : QRectF(0, 0, 1, 1);
         if (drawn)
-            showDrawn(*photo, rect, mirror, changed);
+            showDrawn(*photo, rect, changed);
         else
-            develop(*photo, rect, part, changed);
+            develop(*photo, rect, changed);
         m_shown = photo;
     }
 
@@ -116,7 +115,7 @@ private:
         m_image.reset();
     }
 
-    void showDrawn(const DevelopedPhoto &photo, const QRectF &rect, bool mirror, bool changed)
+    void showDrawn(const DevelopedPhoto &photo, const QRectF &rect, bool changed)
     {
         if (!m_image) {
             m_image.reset(m_window->createImageNode());
@@ -127,14 +126,12 @@ private:
         }
         if (changed)
             m_image->setTexture(m_window->createTextureFromImage(photo.drawn, QQuickWindow::TextureIsOpaque));
-        m_image->setTextureCoordinatesTransform(mirror ? QSGImageNode::MirrorHorizontally
-                                                       : QSGImageNode::NoTransform);
         m_image->setRect(rect);
         if (!m_image->parent())
             appendChildNode(m_image.get());
     }
 
-    void develop(const DevelopedPhoto &photo, const QRectF &rect, const QRectF &part, bool changed)
+    void develop(const DevelopedPhoto &photo, const QRectF &rect, bool changed)
     {
         if (!m_developed) {
             m_developed = std::make_unique<QSGGeometryNode>();
@@ -169,7 +166,7 @@ private:
             material->exposure = photo.exposure;
             m_developed->markDirty(QSGNode::DirtyMaterial);
         }
-        QSGGeometry::updateTexturedRectGeometry(m_developed->geometry(), rect, part);
+        QSGGeometry::updateTexturedRectGeometry(m_developed->geometry(), rect, QRectF(0, 0, 1, 1));
         m_developed->markDirty(QSGNode::DirtyGeometry);
         if (!m_developed->parent())
             appendChildNode(m_developed.get());
@@ -212,20 +209,6 @@ void PhotoPreview::setEditor(PhotoEditor *editor)
     update();
     emit editorChanged();
     emit developed();
-}
-
-bool PhotoPreview::isMirror() const
-{
-    return m_mirror;
-}
-
-void PhotoPreview::setMirror(bool mirror)
-{
-    if (m_mirror == mirror)
-        return;
-    m_mirror = mirror;
-    update();
-    emit mirrorChanged();
 }
 
 bool PhotoPreview::isReady() const
@@ -281,6 +264,6 @@ QSGNode *PhotoPreview::updatePaintNode(QSGNode *oldNode, UpdatePaintNodeData *)
     }
     if (!node)
         node = new PreviewNode(window());
-    node->show(photo, boundingRect(), m_mirror);
+    node->show(photo, boundingRect());
     return node;
 }

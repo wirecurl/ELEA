@@ -56,7 +56,8 @@ pub use elea_immich::{AssetDetails, Location};
 pub use elea_protocol::{
     Adjustments, AlbumRule, AssetKind, AssetTextLine, AssetTextWord, Collection as PhotoCollection, EditStyle,
     FacePlace, FoundIn, FoundPart, FoundRow, LinkAccess, PeopleMatch, PhotoPoint, PictureSearch, PlaceNames,
-    PresetNote, PresetNoteKind, RuleCamera, RuleDates, RuleSpan, RuleTime, RuleYear, SpanUnit, TimelineScope,
+    PresetNote, PresetNoteKind, Projection, RuleCamera, RuleDates, RuleSpan, RuleTime, RuleYear, SpanUnit,
+    TimelineScope,
 };
 pub use error::{Error, ErrorKind, Result};
 pub use model::{

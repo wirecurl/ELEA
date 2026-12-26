@@ -251,7 +251,8 @@ Item {
         const middle = Qt.point(target.x + target.width / 2, target.y + target.height / 2)
         const spot = Qt.point((middle.x - photoRect.x) / photoRect.width, (middle.y - photoRect.y) / photoRect.height)
         const there = toOriginal ? before.inOriginal(spot) : before.inEdited(spot)
-        const wide = photoRect.width * (toOriginal ? 1 / before.share : before.share)
+        const share = before.shareAt(toOriginal ? spot : there)
+        const wide = photoRect.width * (toOriginal ? 1 / share : share)
         const wasZoomed = zoomed
         originalShown = toOriginal
         if (openAnimation.running)

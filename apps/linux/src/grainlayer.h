@@ -76,8 +76,7 @@ private:
     {
         quint64 photo = 0;
         QRectF crop;
-        qreal turned = 0;
-        bool mirrored = false;
+        QMatrix4x4 placing;
 
         bool operator==(const Part &) const = default;
     };

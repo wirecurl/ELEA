@@ -11,8 +11,10 @@
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QTest>
+#include <QtMath>
 #include <QtQml/QQmlExtensionPlugin>
 
+#include <cmath>
 #include <memory>
 
 Q_IMPORT_QML_PLUGIN(EleaPlugin)
@@ -49,6 +51,21 @@ elea::bridge::OpenedHistory twoEdits()
 elea::bridge::OpenedEditor refusal(elea::bridge::ErrorKind error)
 {
     return {error, {}, elea::bridge::new_editor(1, 1), elea::bridge::new_darkroom(1, 1, {})};
+}
+
+// Whether the photo shows the wrong way round.
+bool isMirrored(const PhotoEditor &editor)
+{
+    const QMatrix4x4 placing = editor.placing();
+    return placing(0, 0) * placing(1, 1) < placing(0, 1) * placing(1, 0);
+}
+
+// By how many degrees the photo is turned clockwise, 0 to 360.
+qreal turned(const PhotoEditor &editor)
+{
+    const QMatrix4x4 placing = editor.placing();
+    const qreal degrees = qRadiansToDegrees(std::atan2(-placing(0, 1), placing(1, 1)));
+    return qRound(degrees < 0 ? degrees + 360 : degrees);
 }
 
 class Blank : public QQuickImageProvider
@@ -99,19 +116,19 @@ private slots:
         QCOMPARE(editor.crop(), QRectF(0, 0, 3000, 2000));
 
         editor.turn(1);
-        QCOMPARE(editor.turned(), 90.0);
+        QCOMPARE(turned(editor), 90.0);
         QCOMPARE(editor.frame(), QSizeF(2000, 3000));
         QCOMPARE(editor.photo(), QSizeF(3000, 2000));
         QCOMPARE(editor.pixels(), QSize(2000, 3000));
         QVERIFY(!editor.isPlain() && editor.isUnsaved());
         editor.mirror();
-        QVERIFY(editor.isMirrored());
+        QVERIFY(isMirrored(editor));
         editor.undo();
-        QVERIFY(!editor.isMirrored() && editor.canRedo());
+        QVERIFY(!isMirrored(editor) && editor.canRedo());
         editor.undo();
         QVERIFY(editor.isPlain() && !editor.isUnsaved() && !editor.canUndo());
         editor.redo();
-        QCOMPARE(editor.turned(), 90.0);
+        QCOMPARE(turned(editor), 90.0);
         editor.reset();
         QVERIFY(editor.isPlain() && editor.canUndo() && !editor.canRedo());
     }
@@ -200,18 +217,18 @@ private slots:
     {
         show(photo(3000, 2000));
         QTest::keyClick(m_window.get(), Qt::Key_R);
-        QCOMPARE(editor()->turned(), 90.0);
+        QCOMPARE(turned(*editor()), 90.0);
         QTest::keyClick(m_window.get(), Qt::Key_R, Qt::ShiftModifier);
-        QCOMPARE(editor()->turned(), 0.0);
+        QCOMPARE(turned(*editor()), 0.0);
         QTest::keyClick(m_window.get(), Qt::Key_M);
-        QVERIFY(editor()->isMirrored());
+        QVERIFY(isMirrored(*editor()));
         QTest::keyClick(m_window.get(), Qt::Key_Z, Qt::ControlModifier);
-        QVERIFY(!editor()->isMirrored());
+        QVERIFY(!isMirrored(*editor()));
         QTest::keyClick(m_window.get(), Qt::Key_Y, Qt::ControlModifier);
-        QVERIFY(editor()->isMirrored());
+        QVERIFY(isMirrored(*editor()));
         QTest::keyClick(m_window.get(), Qt::Key_Z, Qt::ControlModifier);
         QTest::keyClick(m_window.get(), Qt::Key_Z, Qt::ControlModifier | Qt::ShiftModifier);
-        QVERIFY(editor()->isMirrored());
+        QVERIFY(isMirrored(*editor()));
     }
 
     void theCropIsDraggedAndMovedByKeys()
@@ -306,7 +323,7 @@ private slots:
         QTest::keyClick(m_window.get(), Qt::Key_O);
         QTest::keyClick(m_window.get(), Qt::Key_R);
         QVERIFY(!shown());
-        QCOMPARE(editor()->turned(), 180.0);
+        QCOMPARE(turned(*editor()), 180.0);
     }
 
     void slidersAreMovedAndSetBackByKeys()
@@ -391,11 +408,11 @@ private slots:
         QTest::keyClick(m_window.get(), Qt::Key_Return);
         QCOMPARE(value(LightSetting::Exposure), exposure);
         QCOMPARE(field->property("displayText").toString(), shown);
-        QVERIFY(!editor()->isMirrored());
-        QCOMPARE(editor()->turned(), 0.0);
+        QVERIFY(!isMirrored(*editor()));
+        QCOMPARE(turned(*editor()), 0.0);
         // The keys belong to the editor again.
         QTest::keyClick(m_window.get(), Qt::Key_M);
-        QVERIFY(editor()->isMirrored());
+        QVERIFY(isMirrored(*editor()));
     }
 
     void rangesAndTonesHaveTheirOwnValues()
@@ -509,7 +526,7 @@ private slots:
         QTest::keyClick(m_window.get(), Qt::Key_V, Qt::ControlModifier);
         QCOMPARE(value(LightSetting::Contrast), 40.0);
         // The turn belongs to the other one.
-        QCOMPARE(editor()->turned(), 0.0);
+        QCOMPARE(turned(*editor()), 0.0);
         QVERIFY(editor()->isUnsaved());
     }
 
@@ -709,14 +726,14 @@ private slots:
         QVERIFY(part("state2")->hasActiveFocus());
         QTest::keyClick(m_window.get(), Qt::Key_Return);
         QCOMPARE(value(LightSetting::Contrast), -10.0);
-        QVERIFY(!editor()->isMirrored());
+        QVERIFY(!isMirrored(*editor()));
         // It has moved down by the step this was, and keeps the focus.
         QVERIFY(part("state3")->hasActiveFocus());
 
         QTest::keyClick(m_window.get(), Qt::Key_H);
         QVERIFY(!part("historyPanel")->isVisible() && part("parts")->isVisible());
         QTest::keyClick(m_window.get(), Qt::Key_R);
-        QCOMPARE(editor()->turned(), 90.0);
+        QCOMPARE(turned(*editor()), 90.0);
     }
 
     void aPresetThatCannotBeSavedStaysInTheDialog()
@@ -951,7 +968,7 @@ private slots:
         QVERIFY(QMetaObject::invokeMethod(dialog, "reject"));
         QTRY_VERIFY(!dialog->property("visible").toBool());
         QCOMPARE(closed.count(), 0);
-        QVERIFY(editor()->isMirrored());
+        QVERIFY(isMirrored(*editor()));
 
         editor()->undo();
         QTest::keyClick(m_window.get(), Qt::Key_Escape);
@@ -968,7 +985,7 @@ private slots:
         QTest::keyClick(m_window.get(), Qt::Key_S, Qt::ControlModifier);
         QCOMPARE(failed.count(), 1);
         QCOMPARE(closed.count(), 0);
-        QVERIFY(editor()->isMirrored() && editor()->canUndo());
+        QVERIFY(isMirrored(*editor()) && editor()->canUndo());
 
         // Without a change there is nothing to save.
         editor()->undo();

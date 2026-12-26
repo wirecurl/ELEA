@@ -3,7 +3,7 @@
 use std::time::{Duration, Instant};
 
 use elea_color::GrainPattern;
-use elea_protocol::{Adjustments, CurvePoint, EditStyle, MAX_AMOUNT, Perspective, PhotoEdit};
+use elea_protocol::{Adjustments, CurvePoint, EditStyle, MAX_AMOUNT, Perspective, PhotoEdit, Projection};
 use serde::{Deserialize, Serialize};
 
 use crate::Settings;
@@ -104,8 +104,8 @@ pub struct EditorState {
     /// Of the photo as displayed.
     pub width: f64,
     pub height: f64,
-    pub mirrored: bool,
-    pub quarter_turns: u8,
+    /// From its pixels to where they show in the frame.
+    pub placing: Projection,
     pub straighten: f64,
     /// As the photo is mirrored and turned.
     pub tilt: Perspective,
@@ -168,8 +168,7 @@ impl Editor {
         EditorState {
             width: self.size.width,
             height: self.size.height,
-            mirrored: draft.mirrored,
-            quarter_turns: draft.quarter_turns,
+            placing: edit.projection(self.size.width, self.size.height),
             straighten: draft.straighten,
             tilt: draft.tilt(),
             frame_width: frame.width,
@@ -573,7 +572,7 @@ mod tests {
         assert!(mirrored.unsaved && mirrored.can_undo && !mirrored.plain);
         assert_eq!((mirrored.frame_width, mirrored.pixel_width), (3000.0, 3000));
         editor.undo();
-        assert_eq!((editor.state().quarter_turns, editor.state().mirrored), (1, false));
+        assert_eq!((editor.draft().quarter_turns, editor.draft().mirrored), (1, false));
         editor.undo();
         assert_eq!(EditorState { can_redo: false, ..editor.state() }, start);
         editor.redo();
@@ -629,7 +628,7 @@ mod tests {
         assert_eq!(editor.result(None).0, None, "turned back, it is no edit");
         assert!(!editor.state().unsaved && !editor.state().can_redo);
         editor.undo();
-        assert_eq!(editor.state().quarter_turns, 1);
+        assert_eq!(editor.draft().quarter_turns, 1);
     }
 
     #[test]
@@ -654,7 +653,7 @@ mod tests {
         assert!(editor.stage() == 5 && editor.stages()[5].1.is_same(&tinted));
         assert_eq!(editor.stages()[5].0, Words { phrases: vec![Phrase::Mirrored, Phrase::Turned], more: 1 });
         editor.undo();
-        assert!(editor.state().mirrored);
+        assert!(editor.draft().mirrored);
         editor.go_back_to(&editor.stages()[4].1);
         assert_eq!(editor.stages().len(), 6, "it is so already");
     }

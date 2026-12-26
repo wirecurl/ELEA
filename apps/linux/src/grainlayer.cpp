@@ -173,7 +173,7 @@ void GrainLayer::follow()
 
 GrainLayer::Part GrainLayer::part() const
 {
-    return {m_photo, m_editor->crop(), m_editor->turned(), m_editor->isMirrored()};
+    return {m_photo, m_editor->crop(), m_editor->placing()};
 }
 
 bool GrainLayer::showsPicture() const

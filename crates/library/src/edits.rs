@@ -14,7 +14,7 @@ use elea_editing::{
     draw, versions,
 };
 use elea_immich::MediaSize;
-use elea_protocol::{Adjustments, CropArea};
+use elea_protocol::{Adjustments, CropArea, Projection};
 
 use crate::changes::{EditRequest, EditUndo};
 use crate::media::{self, MediaKind};
@@ -41,8 +41,8 @@ pub struct Originals {
     pub unedited: bool,
     /// The MIME type of [`Library::untouched`], which is the original of a photo that came with an edit made elsewhere.
     pub untouched: Option<String>,
-    /// Where the top left, the top right and the bottom left corner of the picture shown lie in these, in parts of them.
-    pub corners: [(f64, f64); 3],
+    /// From the picture shown to these, in parts of them: which point of them each one shows.
+    pub map: Projection,
 }
 
 /// The table of the light and colour a picture was drawn with last, and that of the last imported look by its hash.
@@ -211,8 +211,8 @@ impl Library {
             Picture::Drawn => photo.is_rendered,
             Picture::Turned(_) | Picture::Made(_) => true,
         };
-        let corners = photo.edits.corners();
-        Ok(Originals { unedited, untouched: photo.untouched.map(|(_, mime_type)| mime_type), corners })
+        let map = photo.edits.in_file();
+        Ok(Originals { unedited, untouched: photo.untouched.map(|(_, mime_type)| mime_type), map })
     }
 
     /// The file of the photo as it was taken and its MIME type, where it came with an edit made of it elsewhere. Blocks;

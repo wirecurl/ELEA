@@ -26,12 +26,6 @@ Image {
     readonly property bool noting: root.peek.on && root.size === ""
     // The height is one pixel at least.
     readonly property real aspect: root.implicitHeight > 0 ? root.implicitWidth / root.implicitHeight : 1.5
-    // How wide the edited picture is in widths of this one.
-    readonly property real share: {
-        const side = root.inOriginal(Qt.point(1, 0))
-        const start = root.inOriginal(Qt.point(0, 0))
-        return Math.hypot(side.x - start.x, (side.y - start.y) / root.aspect)
-    }
     readonly property string note: {
         if (!root.peek.on)
             return ""
@@ -54,6 +48,15 @@ Image {
     function inEdited(spot: point): point {
         const at = root.known?.map?.inverted().times(Qt.vector3d(spot.x, spot.y, 0)) ?? spot
         return Qt.point(at.x, at.y)
+    }
+
+    // How wide the edited picture is in widths of this one, by what it shows around a point of it: a perspective does not
+    // enlarge all of a photo alike.
+    function shareAt(spot: point): real {
+        const reach = 0.01
+        const from = root.inOriginal(Qt.point(spot.x - reach, spot.y))
+        const to = root.inOriginal(Qt.point(spot.x + reach, spot.y))
+        return Math.hypot(to.x - from.x, (to.y - from.y) / root.aspect) / (2 * reach)
     }
 
     function forget() {

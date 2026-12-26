@@ -33,9 +33,9 @@ class PhotoEditor : public QObject
     Q_PROPERTY(bool complete READ isComplete NOTIFY developed)
     // Of the photo as displayed, before the edit.
     Q_PROPERTY(QSizeF photo READ photo NOTIFY changed)
-    Q_PROPERTY(bool mirrored READ isMirrored NOTIFY changed)
-    // Clockwise in degrees, the quarter turns and the straightening.
-    Q_PROPERTY(qreal turned READ turned NOTIFY changed)
+    // From its pixels to where they show in the frame: mirrored, turned, straightened and in perspective.
+    Q_PROPERTY(QMatrix4x4 placing READ placing NOTIFY changed)
+    // Clockwise in degrees.
     Q_PROPERTY(qreal straightened READ straightened NOTIFY changed)
     Q_PROPERTY(QSizeF frame READ frame NOTIFY changed)
     Q_PROPERTY(QRectF crop READ crop NOTIFY changed)
@@ -80,8 +80,7 @@ public:
     QString original() const;
     bool isComplete() const;
     QSizeF photo() const;
-    bool isMirrored() const;
-    qreal turned() const;
+    QMatrix4x4 placing() const;
     qreal straightened() const;
     QSizeF frame() const;
     QRectF crop() const;

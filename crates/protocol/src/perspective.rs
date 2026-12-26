@@ -98,6 +98,12 @@ impl Projection {
         Self::affine([1.0, 0.0, x], [0.0, 1.0, y])
     }
 
+    /// The matrix, row by row.
+    #[must_use]
+    pub fn rows(&self) -> [[f64; 3]; 3] {
+        self.0
+    }
+
     /// First this, then `next`.
     #[must_use]
     pub fn then(&self, next: &Self) -> Self {

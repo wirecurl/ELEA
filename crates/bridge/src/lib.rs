@@ -3,7 +3,7 @@
 
 use std::path::PathBuf;
 
-use elea_library::AlbumCriteria;
+use elea_library::{AlbumCriteria, Projection};
 
 use criteria::{criteria_are_set, new_criteria};
 use text::{TextSheet, new_text_sheet};
@@ -559,14 +559,12 @@ mod ffi {
     }
 
     /// Which picture of a photo there is from before it was edited: `Library::original` when `unedited`, and
-    /// `Library::untouched` of this MIME type where it came with an edit made elsewhere, else empty. The corners are
-    /// where those of the picture shown lie in these.
+    /// `Library::untouched` of this MIME type where it came with an edit made elsewhere, else empty. The matrix, row by
+    /// row, tells for each point of the picture shown which one of these it is, in parts of them.
     struct Originals {
         unedited: bool,
         untouched: String,
-        top_left: Spot,
-        top_right: Spot,
-        bottom_left: Spot,
+        map: [f64; 9],
     }
 
     /// The bytes of a file and its MIME type, which may be empty.
@@ -648,8 +646,8 @@ mod ffi {
         /// Of the photo as displayed.
         width: f64,
         height: f64,
-        mirrored: bool,
-        quarter_turns: u8,
+        /// The matrix, row by row, from its pixels to where they show in the frame.
+        placing: [f64; 9],
         straighten: f64,
         frame_width: f64,
         frame_height: f64,
@@ -2275,9 +2273,8 @@ impl Library {
     }
 
     fn originals(&self, key: i64) -> elea_library::Result<ffi::Originals> {
-        let elea_library::Originals { unedited, untouched, corners } = self.0.originals(key)?;
-        let [top_left, top_right, bottom_left] = corners.map(|(x, y)| ffi::Spot { x, y });
-        Ok(ffi::Originals { unedited, untouched: untouched.unwrap_or_default(), top_left, top_right, bottom_left })
+        let elea_library::Originals { unedited, untouched, map } = self.0.originals(key)?;
+        Ok(ffi::Originals { unedited, untouched: untouched.unwrap_or_default(), map: matrix(&map) })
     }
 
     fn original(&self, key: i64) -> elea_library::Result<ffi::Image> {
@@ -2831,6 +2828,12 @@ impl Library {
     }
 }
 
+/// Row by row.
+fn matrix(map: &Projection) -> [f64; 9] {
+    let rows = map.rows();
+    std::array::from_fn(|index| rows[index / 3][index % 3])
+}
+
 fn new_editor(width: u32, height: u32) -> Box<Editor> {
     Box::new(Editor(elea_library::Editor::of((width, height))))
 }
@@ -2841,8 +2844,7 @@ impl Editor {
         ffi::EditorState {
             width: state.width,
             height: state.height,
-            mirrored: state.mirrored,
-            quarter_turns: state.quarter_turns,
+            placing: matrix(&state.placing),
             straighten: state.straighten,
             frame_width: state.frame_width,
             frame_height: state.frame_height,

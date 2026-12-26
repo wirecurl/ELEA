@@ -169,14 +169,9 @@ QSizeF PhotoEditor::photo() const
     return {m_state.width, m_state.height};
 }
 
-bool PhotoEditor::isMirrored() const
+QMatrix4x4 PhotoEditor::placing() const
 {
-    return m_state.mirrored;
-}
-
-qreal PhotoEditor::turned() const
-{
-    return m_state.quarter_turns * 90 + m_state.straighten;
+    return toQMatrix(m_state.placing);
 }
 
 qreal PhotoEditor::straightened() const
