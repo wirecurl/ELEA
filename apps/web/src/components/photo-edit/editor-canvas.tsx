@@ -14,18 +14,20 @@ import { Resolution } from '@/components/zoom/resolution'
 import { ZoomControls } from '@/components/zoom/zoom-controls'
 import { useSize } from '@/hooks/use-size'
 import { uneditedPreviewUrl } from '@/lib/api/endpoints'
-import type { Mask } from '@/lib/api/schema.gen'
+import type { BrushStroke, Mask } from '@/lib/api/schema.gen'
 import { type Sight, sightOf } from '@/lib/close-up'
 import type { Lut } from '@/lib/color/lut'
 import type { Piece } from '@/lib/color/painter'
 import { cropOf, type Draft, photoTransform, type Size, turnedSize, UNEDITED } from '@/lib/photo-edit'
+import type { Brush } from '@/lib/stroke'
 import { actualScale, type Frame, placement } from '@/lib/zoom'
 
+import { BrushLayer } from './brush-layer'
 import { CloseUpLayer } from './close-up-layer'
 import { CropFrame } from './crop-frame'
 import { DevelopedPhoto } from './developed-photo'
 import { GrainLayer } from './grain-layer'
-import { MaskArea } from './mask-area'
+import { MaskArea, type ShowCells } from './mask-area'
 import { MaskFrame } from './mask-frame'
 import { useCloseUp } from './use-close-up'
 import { useStageZoom } from './use-stage-zoom'
@@ -38,6 +40,8 @@ const NARROW_MARGIN = 12
 export interface MaskOnPhoto {
   mask: Mask
   showsArea: boolean
+  /** Set while a brush has the pointer instead of the handles of the shape; `room` are the points a stroke may have. */
+  painting: { brush: Brush; room: number; onStroke: (stroke: BrushStroke) => void } | undefined
   onChange: (mask: Mask) => void
   onMoving: (moving: boolean) => void
 }
@@ -121,6 +125,7 @@ export function EditorCanvas({
   // It belongs to what the crop leaves, so there is none while that changes.
   const hasGrain = lut !== undefined && !comparing && !cropping && Boolean(draft?.adjustments.grain?.amount)
   const [developed, setDeveloped] = useState<Piece>()
+  const showCells = useRef<ShowCells>(null)
   const [closer, setCloser] = useState<Piece>()
   const enlarged = room && view && !cropping && zoom.view.scale > 1 && scale > 0
   const seen = enlarged ? sightOf(zoom.view, room, view, scale * window.devicePixelRatio) : undefined
@@ -193,9 +198,9 @@ export function EditorCanvas({
           {hasGrain && developed && draft && size && sight && scale > 0 && (
             <GrainLayer photo={(piece && closer) ?? developed} draft={draft} size={size} sight={sight} />
           )}
-          {image && place && view && mask?.showsArea && !comparing && (
+          {image && place && view && mask && (mask.showsArea || mask.painting) && !comparing && (
             <div className="absolute" style={{ left: -view.left * scale, top: -view.top * scale }}>
-              <MaskArea image={image} mask={mask.mask} style={place} />
+              <MaskArea ref={showCells} image={image} mask={mask.mask} hidden={!mask.showsArea} style={place} />
             </div>
           )}
           {cropping && draft && size && scale > 0 && !comparing && (
@@ -203,7 +208,7 @@ export function EditorCanvas({
           )}
         </div>
         {/* Its handles may lie beyond what the crop leaves. */}
-        {mask && draft && size && view && corner && scale > 0 && !comparing && (
+        {mask && !mask.painting && draft && size && view && corner && scale > 0 && !comparing && (
           <div
             className="absolute"
             style={{ left: corner.left - view.left * scale, top: corner.top - view.top * scale }}
@@ -218,6 +223,19 @@ export function EditorCanvas({
               onSettle={onSettle}
             />
           </div>
+        )}
+        {mask?.painting && image && draft && size && view && corner && scale > 0 && !comparing && (
+          <BrushLayer
+            {...mask.painting}
+            image={image}
+            mask={mask.mask}
+            draft={draft}
+            size={size}
+            scale={scale}
+            corner={{ left: corner.left - view.left * scale, top: corner.top - view.top * scale }}
+            onCells={(cells, changed) => showCells.current?.(cells, changed)}
+            onMoving={mask.onMoving}
+          />
         )}
         {!frame && (
           <div className="absolute inset-0 flex items-center justify-center">

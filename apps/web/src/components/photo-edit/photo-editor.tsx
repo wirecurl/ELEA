@@ -35,7 +35,7 @@ import { PictureNote } from '@/components/viewer/picture-note'
 import { shownResource, uneditedFile } from '@/components/viewer/resource'
 import { useMediaQuery } from '@/hooks/use-media-query'
 import { assetQuery } from '@/lib/api/endpoints'
-import type { Adjustments, EditStyle, Mask } from '@/lib/api/schema.gen'
+import type { Adjustments, BrushStroke, EditStyle, Mask } from '@/lib/api/schema.gen'
 import { findMap, smallPicture } from '@/lib/color/painter'
 import { useCopiedColour } from '@/lib/copied-colour'
 import { ownOf, resultOf, withOwnChange } from '@/lib/edit-style'
@@ -52,6 +52,7 @@ import {
   undone,
   wentTo,
 } from '@/lib/edit-steps'
+import { hasShape } from '@/lib/masks'
 import {
   type Draft,
   draftOf,
@@ -70,6 +71,7 @@ import {
   UNEDITED,
 } from '@/lib/photo-edit'
 import { asksForShortcuts, isForText, isShortcut, shortcutLabel } from '@/lib/shortcuts'
+import { BRUSH_SIZES, NEW_BRUSH, roomIn } from '@/lib/stroke'
 import { m } from '@/paraglide/messages'
 
 import { ColourControls } from './colour-controls'
@@ -185,6 +187,11 @@ function Editor({
   const [part, setPart] = useState<Part>('crop')
   const [compares, setComparing] = useState(false)
   const [picked, setPicked] = useState(0)
+  // Which mask the first stroke of a brush is to begin; before that it would be a mask of nothing.
+  const [begun, setBegun] = useState<number>()
+  const [heldBrush, setBrush] = useState(NEW_BRUSH)
+  // A mask without a shape has nothing else to do with the pointer.
+  const [paints, setPaints] = useState<boolean>()
   // Where the mask is shows when asked for, and for as long as that is being changed.
   const [showsArea, setShowsArea] = useState(false)
   const [moving, setMoving] = useState(false)
@@ -250,11 +257,36 @@ function Editor({
   const redo = () => now && update(redone(now))
 
   const masks = draft?.masks ?? []
+  const begins = begun === masks.length
   // The last one when the one that was picked is gone.
-  const chosen = Math.min(picked, masks.length - 1)
+  const chosen = begins ? begun : Math.min(picked, masks.length - 1)
+  const chosenMask: Mask | undefined = begins ? {} : chosen < 0 ? undefined : masks[chosen]
+  // There is nothing to erase yet.
+  const brush = begins ? { ...heldBrush, erases: false } : heldBrush
+  const painting = chosenMask !== undefined && (paints ?? !hasShape(chosenMask))
+  const choose = (index: number) => {
+    setPicked(index)
+    setBegun(undefined)
+    setPaints(undefined)
+  }
+  const beginBrush = () => {
+    if (!draft) return
+    choose(masks.length)
+    setBegun(masks.length)
+    setShowsArea(true)
+  }
+  const addStroke = (stroke: BrushStroke) => {
+    if (begins) {
+      setMasks([...masks, { strokes: [stroke] }])
+      setBrush(brush)
+    } else if (chosenMask)
+      setMasks(masks.with(chosen, { ...chosenMask, strokes: [...(chosenMask.strokes ?? []), stroke] }))
+  }
+  const resizeBrush = (steps: number) =>
+    setBrush((held) => ({ ...held, size: Math.min(Math.max(held.size + steps, BRUSH_SIZES[0]), BRUSH_SIZES[1]) }))
   const removeMask = () => {
     setMasks(masks.toSpliced(chosen, 1))
-    setPicked(Math.max(chosen - 1, 0))
+    choose(Math.max(chosen - 1, 0))
     // Nothing tells that it was let go of when it goes with the pointer or a key still down.
     setMoving(false)
     // Its handles and buttons may go with it, and the shortcuts with the focus on them.
@@ -285,6 +317,18 @@ function Editor({
     event.preventDefault()
     event.stopPropagation()
   }
+  /** Says whether it took the key. */
+  const onMaskKey = (event: KeyboardEvent) => {
+    if (isShortcut(event, EDITOR_KEYS.removeMask) && chosen >= 0 && !begins) removeMask()
+    else if (isShortcut(event, EDITOR_KEYS.brush) && chosenMask && hasShape(chosenMask)) setPaints(!painting)
+    else if (isShortcut(event, EDITOR_KEYS.brush) && !chosenMask) beginBrush()
+    else if (!painting) return false
+    else if (isShortcut(event, EDITOR_KEYS.erase) && !begins) setBrush((held) => ({ ...held, erases: !held.erases }))
+    else if (isShortcut(event, EDITOR_KEYS.smaller)) resizeBrush(-SIZE_STEP)
+    else if (isShortcut(event, EDITOR_KEYS.larger)) resizeBrush(SIZE_STEP)
+    else return false
+    return true
+  }
   const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
     if (!isOwn(event)) return
     if (event.target instanceof HTMLInputElement && event.target.type !== 'range') return
@@ -298,8 +342,7 @@ function Editor({
     else if (isShortcut(event, EDITOR_KEYS.turnLeft)) change((held) => turn(held, 3))
     else if (isShortcut(event, EDITOR_KEYS.mirror)) change(mirror)
     else if (isShortcut(event, EDITOR_KEYS.history)) setShowsHistory((shown) => !shown)
-    else if (isShortcut(event, EDITOR_KEYS.removeMask) && part === 'masks' && chosen >= 0) removeMask()
-    else return
+    else if (part !== 'masks' || !onMaskKey(event)) return
     event.preventDefault()
   }
 
@@ -448,10 +491,11 @@ function Editor({
               // The browser scales the bare photo with other edges, which must not show as a look fades to nothing.
               lut={lut === 'failed' || (isPlain(colours) && !draft?.style) ? undefined : lut}
               mask={
-                part === 'masks' && chosen >= 0
+                part === 'masks' && chosenMask
                   ? {
-                      mask: masks[chosen],
+                      mask: chosenMask,
                       showsArea: showsArea || moving,
+                      painting: painting ? { brush, room: roomIn(masks, chosenMask), onStroke: addStroke } : undefined,
                       onChange: (mask) => setMasks(masks.with(chosen, mask), `masks.${chosen}.shape`),
                       onMoving: setMoving,
                     }
@@ -515,7 +559,12 @@ function Editor({
                 size={size}
                 chosen={chosen}
                 showsArea={showsArea}
-                onChoose={setPicked}
+                painting={painting}
+                brush={brush}
+                onPainting={setPaints}
+                onBrush={setBrush}
+                onBeginBrush={beginBrush}
+                onChoose={choose}
                 onShowArea={setShowsArea}
                 onMasks={setMasks}
                 onRemove={removeMask}
@@ -542,6 +591,8 @@ function Editor({
 }
 
 const NEUTRAL: Adjustments = {}
+/** How much a key makes the brush larger. */
+const SIZE_STEP = 5
 // The part that is left goes at once, or both would share the height for a moment and the new one scroll.
 const PANEL =
   'flex min-h-0 data-ending-style:hidden flex-col gap-3 overflow-y-auto p-3 lg:p-4 lg:pb-[max(--spacing(4),env(safe-area-inset-bottom))]'

@@ -30,7 +30,7 @@ const CORNERS = 72
 /** How far a finger goes, in pixels of the screen, before it moves something: a second one may be on its way. */
 const SLOP = 6
 /** A second finger this soon after the first landed with it, in milliseconds. */
-const TOGETHER_MS = 300
+export const TOGETHER_MS = 300
 
 /** What can be taken hold of: where it is in the frame, and what the mask becomes when it is somewhere else. */
 interface Grip {

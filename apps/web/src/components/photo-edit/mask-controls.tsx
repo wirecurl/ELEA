@@ -1,7 +1,9 @@
 import {
+  BrushIcon,
   CircleDashedIcon,
   ContrastIcon,
   CopyIcon,
+  EraserIcon,
   EyeIcon,
   PlusIcon,
   SquareSplitVerticalIcon,
@@ -12,11 +14,13 @@ import { EntryMenu } from '@/components/entry-menus'
 import { IconButton } from '@/components/icon-button'
 import { Button } from '@/components/ui/button'
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from '@/components/ui/empty'
+import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import type { Mask } from '@/lib/api/schema.gen'
 import { MASK_NAMES, maskAmountName, maskName, rangeWords } from '@/lib/mask-names'
 import { newMask } from '@/lib/mask-shape'
-import { MASK_AMOUNTS, MAX_MASKS } from '@/lib/masks'
+import { hasShape, MASK_AMOUNTS, MAX_MASKS } from '@/lib/masks'
 import type { Draft, Size } from '@/lib/photo-edit'
+import { type Brush, BRUSH_SIZES, NEW_BRUSH, roomIn } from '@/lib/stroke'
 import { m } from '@/paraglide/messages'
 
 import { AmountSlider } from './amount-slider'
@@ -36,6 +40,11 @@ export function MaskControls({
   size,
   chosen,
   showsArea,
+  painting,
+  brush,
+  onPainting,
+  onBrush,
+  onBeginBrush,
   onChoose,
   onShowArea,
   onMasks,
@@ -45,10 +54,16 @@ export function MaskControls({
 }: {
   draft: Draft | undefined
   size: Size | undefined
-  /** Which mask is chosen, -1 when there is none. */
+  /** Which mask is chosen, -1 when there is none, and the one after the last while a brush is to begin that. */
   chosen: number
   /** Whether the photo shows where the mask is. */
   showsArea: boolean
+  /** Whether the brush has the pointer over the photo. */
+  painting: boolean
+  brush: Brush
+  onPainting: (paints: boolean) => void
+  onBrush: (brush: Brush) => void
+  onBeginBrush: () => void
   onChoose: (index: number) => void
   onShowArea: (shows: boolean) => void
   /** `subject` is what was changed: changes of the same thing in a row are one step. */
@@ -60,6 +75,8 @@ export function MaskControls({
 }) {
   const masks = draft?.masks ?? []
   const mask = masks[chosen] as Mask | undefined
+  const begins = chosen === masks.length
+  const shown = begins ? [...masks, {}] : masks
   const change = (next: Partial<Mask>, part?: string) =>
     onMasks(masks.with(chosen, { ...mask, ...next }), part && `masks.${chosen}.${part}`)
   const add = (added: Mask) => {
@@ -77,17 +94,20 @@ export function MaskControls({
           label={m.edit_mask_add()}
           icon={PlusIcon}
           groups={[
-            KINDS.map(({ kind, icon }) => ({
-              key: kind,
-              label: MASK_NAMES[kind](),
-              icon,
-              blocked,
-              run: () => draft && size && add(newMask(kind, draft, size)),
-            })),
+            [
+              ...KINDS.map(({ kind, icon }) => ({
+                key: kind,
+                label: MASK_NAMES[kind](),
+                icon,
+                blocked,
+                run: () => draft && size && add(newMask(kind, draft, size)),
+              })),
+              { key: 'brush', label: MASK_NAMES.brush(), icon: BrushIcon, blocked, run: onBeginBrush },
+            ],
           ]}
         />
       </div>
-      {masks.length === 0 && (
+      {shown.length === 0 && (
         <Empty className="p-6">
           <EmptyHeader>
             <EmptyTitle>{m.edit_masks_empty()}</EmptyTitle>
@@ -95,9 +115,9 @@ export function MaskControls({
           </EmptyHeader>
         </Empty>
       )}
-      {draft && size && masks.length > 0 && (
+      {draft && size && shown.length > 0 && (
         <ul aria-label={m.edit_masks()} className="flex flex-col">
-          {masks.map((each, index) => (
+          {shown.map((each, index) => (
             <li key={index}>
               <Button
                 variant="ghost"
@@ -107,7 +127,7 @@ export function MaskControls({
               >
                 <MaskPicture mask={each} draft={draft} size={size} />
                 <span className="flex min-w-0 flex-col">
-                  <span className="truncate text-sm font-medium">{maskName(masks, index)}</span>
+                  <span className="truncate text-sm font-medium">{maskName(shown, index)}</span>
                   {each.brightness && (
                     <span className="truncate text-xs font-normal text-muted-foreground">
                       {rangeWords(each.brightness)}
@@ -118,6 +138,12 @@ export function MaskControls({
             </li>
           ))}
         </ul>
+      )}
+      {begins && (
+        <section aria-label={maskName(shown, chosen)} className="flex flex-col gap-2 pt-1">
+          <p className="text-sm text-muted-foreground">{m.edit_brush_about()}</p>
+          <BrushControls brush={brush} onBrush={onBrush} />
+        </section>
       )}
       {mask && (
         <section aria-label={maskName(masks, chosen)} className="flex flex-col gap-2">
@@ -131,6 +157,17 @@ export function MaskControls({
             >
               <EyeIcon />
             </IconButton>
+            {hasShape(mask) && (
+              <IconButton
+                label={m.edit_brush()}
+                shortcut={EDITOR_KEYS.brush}
+                aria-pressed={painting}
+                className="aria-pressed:bg-muted"
+                onClick={() => onPainting(!painting)}
+              >
+                <BrushIcon />
+              </IconButton>
+            )}
             <IconButton
               label={m.edit_mask_invert()}
               aria-pressed={mask.inverted ?? false}
@@ -164,6 +201,7 @@ export function MaskControls({
               ]}
             />
           </div>
+          {painting && <BrushControls brush={brush} onBrush={onBrush} erasable full={roomIn(masks, mask) < 1} />}
           <BrightnessSlider
             range={mask.brightness}
             onChange={(brightness) => {
@@ -209,6 +247,70 @@ export function MaskControls({
             />
           ))}
         </section>
+      )}
+    </div>
+  )
+}
+
+/** How the brush paints. */
+function BrushControls({
+  brush,
+  onBrush,
+  erasable = false,
+  full = false,
+}: {
+  brush: Brush
+  onBrush: (brush: Brush) => void
+  /** Whether there is something to erase. */
+  erasable?: boolean
+  /** Whether no further stroke fits. */
+  full?: boolean
+}) {
+  return (
+    <div role="group" aria-label={m.edit_brush()} className="flex flex-col gap-2 border-y py-3">
+      {erasable && (
+        <ToggleGroup
+          aria-label={m.edit_brush_switch()}
+          variant="outline"
+          size="sm"
+          spacing={0}
+          value={[brush.erases ? 'erase' : 'paint']}
+          onValueChange={([value]) => value && onBrush({ ...brush, erases: value === 'erase' })}
+          className="self-center"
+        >
+          <ToggleGroupItem value="paint">
+            <BrushIcon data-icon="inline-start" />
+            {m.edit_brush_paint()}
+          </ToggleGroupItem>
+          <ToggleGroupItem value="erase">
+            <EraserIcon data-icon="inline-start" />
+            {m.edit_brush_erase()}
+          </ToggleGroupItem>
+        </ToggleGroup>
+      )}
+      <AmountSlider
+        label={m.edit_brush_size()}
+        value={brush.size}
+        neutral={NEW_BRUSH.size}
+        min={BRUSH_SIZES[0]}
+        max={BRUSH_SIZES[1]}
+        disabled={false}
+        onChange={(size) => onBrush({ ...brush, size })}
+        onSettle={() => {}}
+      />
+      <AmountSlider
+        label={m.edit_mask_feather()}
+        value={brush.softness}
+        neutral={NEW_BRUSH.softness}
+        min={0}
+        disabled={false}
+        onChange={(softness) => onBrush({ ...brush, softness })}
+        onSettle={() => {}}
+      />
+      {full && (
+        <p role="alert" className="text-sm text-muted-foreground">
+          {m.edit_brush_full()}
+        </p>
       )}
     </div>
   )

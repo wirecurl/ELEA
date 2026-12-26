@@ -1,4 +1,4 @@
-import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, screen, within } from '@testing-library/react'
 import { beforeEach, describe, expect, it } from 'vitest'
 
 import type { Mask } from '@/lib/api/schema.gen'
@@ -6,9 +6,9 @@ import { copyColour, forgetCopiedColour } from '@/lib/copied-colour'
 import { MAX_MASKS } from '@/lib/masks'
 import { UNEDITED } from '@/lib/photo-edit'
 import { m } from '@/paraglide/messages'
-import { type ApiCall, commandsIn } from '@/test/api'
 import { renderApp } from '@/test/app'
-import { api, edited, editorEnvironment, openEditor, pressed, save, type User } from '@/test/photo-editor'
+import { addMask, current, entries, named, names, openMasks, saved, settingsFor } from '@/test/editor-masks'
+import { api, edited, editorEnvironment, pressed, type User } from '@/test/photo-editor'
 
 editorEnvironment()
 beforeEach(() => forgetCopiedColour())
@@ -21,18 +21,6 @@ const brushed: Mask = {
 }
 const withMasks = (...masks: Mask[]) => edited({ settings: { ...UNEDITED, masks } })
 
-async function openMasks(user: User) {
-  const editor = await openEditor(user)
-  await user.click(within(editor).getByRole('tab', { name: m.edit_masks() }))
-  await within(editor).findByRole('button', { name: m.edit_mask_add() })
-  return editor
-}
-
-async function add(user: User, editor: HTMLElement, kind: string) {
-  await user.click(within(editor).getByRole('button', { name: m.edit_mask_add() }))
-  await user.click(await screen.findByRole('menuitem', { name: kind }))
-}
-
 async function choose(user: User, chosen: HTMLElement, entry: string | RegExp) {
   await user.click(within(chosen).getByRole('button', { name: m.menu_more() }))
   await user.click(await screen.findByRole('menuitem', { name: entry }))
@@ -40,25 +28,7 @@ async function choose(user: User, chosen: HTMLElement, entry: string | RegExp) {
 
 const GRADIENT = m.edit_mask_gradient()
 const CIRCLE = m.edit_mask_circle()
-const named = (kind: string, number: number) => m.edit_mask_name({ kind, number })
-const settingsFor = (editor: HTMLElement, name: string) => within(editor).getByRole('region', { name })
-const entries = (editor: HTMLElement) => {
-  const list = within(editor).queryByRole('list', { name: m.edit_masks() })
-  return list ? within(list).getAllByRole('button') : []
-}
-const names = (editor: HTMLElement) => entries(editor).map(({ textContent }) => textContent)
-const current = (editor: HTMLElement) =>
-  entries(editor).find((entry) => entry.hasAttribute('aria-current'))?.textContent
 const handle = (editor: HTMLElement, name: string) => within(editor).getByRole('slider', { name })
-
-/** What was saved last. */
-async function saved(user: User, editor: HTMLElement, calls: ApiCall[]) {
-  await save(user, editor)
-  await waitFor(() => expect(commandsIn(calls)).toHaveLength(1))
-  const [command] = commandsIn(calls)
-  if (command?.type !== 'setPhotoEdit') throw new Error('not an edit')
-  return command
-}
 
 describe('masks in the editor', () => {
   it('are added in the middle of the photo, changed and saved step by step', async () => {
@@ -67,7 +37,7 @@ describe('masks in the editor', () => {
     const editor = await openMasks(user)
     expect(within(editor).getByText(m.edit_masks_empty())).toBeTruthy()
 
-    await add(user, editor, CIRCLE)
+    await addMask(user, editor, CIRCLE)
     expect(current(editor)).toBe(named(CIRCLE, 1))
     expect(pressed(editor, m.edit_mask_area())).toBe('true')
     const chosen = settingsFor(editor, named(CIRCLE, 1))

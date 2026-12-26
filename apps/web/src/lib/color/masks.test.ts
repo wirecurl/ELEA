@@ -5,7 +5,7 @@ import { apart, colorAt, lutOf, pictureOf } from '@/test/scene'
 
 import { masks as cases, scene } from '../../../../../crates/color/mask-cases.json'
 import { brightnessMap, leaves } from './brightness'
-import { cellsOfMask, coverageOf, coverageSize } from './coverage'
+import { cellsOfMask, coverageOf, coverageSize, openStroke } from './coverage'
 import { drawPicture, needsBrightness, needsDetail } from './local'
 
 describe('masks', () => {
@@ -201,5 +201,87 @@ describe('a brightness range', () => {
       [0.9, 0],
     ])
       expect(leaves({ low: 50, high: 70 }, brightness)).toBeCloseTo(left)
+  })
+})
+
+describe('a stroke while it is drawn', () => {
+  const photo = { width: 400, height: 300 }
+  const points = [
+    [0.2, 0.2],
+    [0.7, 0.25],
+    [0.7, 0.25],
+    [0.1, 0.6],
+    [1.2, 0.5],
+  ]
+  const gradient = { from: [0.1, 0.1], to: [0.9, 0.6] }
+  const stroke = { radius: 0.07, softness: 60, points: points.toReversed() }
+
+  it.each<[string, Mask]>([
+    ['nothing', { strokes: [] }],
+    ['a gradient', { gradient }],
+    ['strokes, inverted', { strokes: [stroke], inverted: true }],
+  ])('makes of %s what the mask will have there', (_, mask) => {
+    for (const erases of [false, true]) {
+      const brush = { radius: 0.05, softness: 40, erases }
+      const open = openStroke(mask, photo, brush)
+      for (const point of points) open.to(point)
+      const drawn = cellsOfMask({ ...mask, strokes: [...(mask.strokes ?? []), { ...brush, points }] }, photo)
+      const off = drawn.map((value, cell) => Math.abs(value - open.cells[cell]))
+      expect(off.reduce((most, each) => Math.max(most, each))).toBeLessThanOrEqual(1)
+    }
+  })
+
+  it('changes no cells but those it tells of', () => {
+    const open = openStroke({ gradient }, photo, { radius: 0.05, softness: 40 })
+    for (const point of points) {
+      const before = open.cells.slice()
+      const { left, top, width, height } = open.to(point)
+      const changed = [...open.cells.keys()].filter((cell) => open.cells[cell] !== before[cell])
+      for (const cell of changed) {
+        const [x, y] = [cell % photo.width, Math.floor(cell / photo.width)]
+        expect(x >= left && x < left + width && y >= top && y < top + height).toBe(true)
+      }
+    }
+  })
+
+  it('leaves what was drawn before as it was', () => {
+    const mask: Mask = { strokes: [stroke] }
+    const before = cellsOfMask(mask, photo)
+    const open = openStroke(mask, photo, { radius: 0.2, softness: 0 })
+    open.to([0.5, 0.4])
+    expect(cellsOfMask(mask, photo)).toEqual(before)
+    expect(open.cells).not.toEqual(before)
+  })
+})
+
+describe('the strokes of a mask', () => {
+  const photo = { width: 1024, height: 768 }
+  const dab = (x: number, erases = false) => ({ radius: 0.1, softness: 80, erases, points: [[x, 0.3]] })
+  it('are the same whether they came one by one, were taken back or changed', () => {
+    const strokes = [dab(0.2), dab(0.3, true), dab(0.35), dab(0.8)]
+    const steps = [
+      strokes.slice(0, 1),
+      strokes.slice(0, 2),
+      strokes.slice(0, 3),
+      strokes.slice(0, 2),
+      [strokes[0], strokes[3]],
+      strokes,
+      [strokes[1], strokes[0]],
+      [],
+    ]
+    for (const [index, step] of steps.entries()) {
+      // A larger photo has the same cells, and nothing is remembered of one that comes once.
+      const once = { width: photo.width * (index + 2), height: photo.height * (index + 2) }
+      const fresh = cellsOfMask({ strokes: step }, once)
+      expect(cellsOfMask({ strokes: step }, photo).every((value, cell) => value === fresh[cell])).toBe(true)
+    }
+  })
+
+  it('are drawn over the shape they belong to', () => {
+    const strokes = [dab(0.5)]
+    const half = (from: number, to: number): Mask => ({ gradient: { from: [from, 0.3], to: [to, 0.3] }, strokes })
+    const [one, other] = [half(0.1, 0.9), half(0.9, 0.1)].map((mask) => cellsOfMask(mask, photo))
+    expect(one[307 * 1024 + 51]).toBeGreaterThan(240)
+    expect(other[307 * 1024 + 51]).toBeLessThan(15)
   })
 })

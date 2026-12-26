@@ -498,10 +498,10 @@ Their light and colour can be changed by hand, with built-in looks and with pres
   and the history in the sidecar and the tables of imported looks. Snapshots hold all of it, and a restored server
   draws the pictures again. The Immich import takes originals only.
 - **An edit of a later version** the web app does not take for one of its own: it asks to load the page again.
-- **The web app** edits from the viewer and the context menu (E), in the parts Crop, Looks, Light, Colour and Detail,
-  and turns a selection without the editor (R and Shift+R). Over a selection it also lays a look or preset, and the
-  light and colour copied from one photo (C and V). It draws the edit itself while it is made; the server's picture is
-  the reference. What it has drawn goes on showing after saving, in the viewer and on the tiles, until the server's
+- **The web app** edits from the viewer and the context menu (E), in the parts Crop, Looks, Light, Colour, Detail and
+  Masks, and turns a selection without the editor (R and Shift+R). Over a selection it also lays a look or preset, and
+  the light and colour copied from one photo (C and V). It draws the edit itself while it is made; the server's picture
+  is the reference. What it has drawn goes on showing after saving, in the viewer and on the tiles, until the server's
   picture has loaded. The same holds for turning, for the way back to the original and for undo; over a selection it
   draws the tiles on screen.
 - **A closer look in the web editor** is there in every part but the crop: Ctrl and the wheel or two fingers zoom at the
@@ -632,7 +632,11 @@ Their light and colour can be changed by hand, with built-in looks and with pres
 - **The web app** adds a gradient or a circle in the middle of what the crop leaves. Handles, lines and the arrow keys
   move the shape over the photo, and a small picture in the list shows where each mask is. An eye lays its area over the
   photo in red, which also shows while the shape or the brightness range changes and goes as soon as a slider changes
-  light or colour, as nobody could judge that under it. Strokes of a brush are drawn and may be changed, not made.
+  light or colour, as nobody could judge that under it.
+- **The brush** in the web app begins a mask with its first stroke, or paints and erases on a gradient or circle. It has
+  a size on the screen, so a closer look makes it finer. While a stroke is drawn only the cells around it are worked out
+  and shown in red; light and colour follow when it ends. It keeps no more points than tell where it went, to 3 % of its
+  radius, and is dropped when it was only the first of two fingers. Undo takes it back.
 - **While a slider moves** the web app draws masks with tables of 17 steps a side, else of 33, and works out only what
   changed: the area of a mask that moves, the table of one whose slider does. Without WebGL the processor draws the
   same, smaller.

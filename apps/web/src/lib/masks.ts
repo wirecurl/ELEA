@@ -26,11 +26,11 @@ export const MASK_AMOUNTS = [
 export type MaskAmount = (typeof MASK_AMOUNTS)[number]
 
 export const MAX_MASKS = 8
-const MAX_STROKES = 100
-const MAX_POINTS = 3000
+export const MAX_STROKES = 100
+export const MAX_POINTS = 3000
 export const MIN_GRADIENT = 0.001
 export const CIRCLE_RADII = [0.005, 2] as const
-const BRUSH_RADII = [0.002, 0.25] as const
+export const BRUSH_RADII = [0.002, 0.25] as const
 /** How far a point may lie from the upper left corner, either way. */
 export const REACH = 3
 
@@ -69,6 +69,9 @@ export function tidyMask({ gradient, circle, strokes, inverted, brightness, adju
 
 export const sameMasks = (a: readonly Mask[] = [], b: readonly Mask[] = []): boolean =>
   a === b || JSON.stringify(a.map(tidyMask)) === JSON.stringify(b.map(tidyMask))
+
+/** Whether a mask is more than strokes of a brush. */
+export const hasShape = ({ gradient, circle }: Mask): boolean => Boolean(gradient ?? circle)
 
 /** Those of `masks` that change something. */
 export const activeMasks = (masks: readonly Mask[] = []): Mask[] =>

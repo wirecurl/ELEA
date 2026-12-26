@@ -1,4 +1,5 @@
 import type { BrushStroke, Mask, MaskCircle, MaskGradient } from '@/lib/api/schema.gen'
+import type { Rect } from '@/lib/photo-edit'
 
 import { MASK_SIDE } from './brightness'
 import { type Cells, cellsOf, smooth } from './grid'
@@ -34,20 +35,91 @@ export const coverageSize = (photo: Cells): Cells => cellsOf(photo, MASK_SIDE)
 
 /** How much of a mask is in each cell for a photo in `photo` pixels, 0 to 255. */
 export function cellsOfMask(mask: Mask, photo: Cells): Uint8Array<ArrayBuffer> {
-  const { width, height } = coverageSize(photo)
-  const long = Math.max(photo.width, photo.height)
-  const grid = { width, height, across: photo.width / long / width, down: photo.height / long / height }
-  const parts = new Float32Array(width * height)
-  if (mask.gradient) fill(parts, grid, along(mask.gradient))
-  else if (mask.circle) fill(parts, grid, inside(mask.circle))
-  for (const stroke of mask.strokes ?? []) paint(parts, grid, stroke)
+  const parts = partsOf(mask, photo)
   // A loop, as `Uint8Array.from` with a function takes a hundred times as long.
   const cells = new Uint8Array(parts.length)
-  for (let cell = 0; cell < cells.length; cell += 1) {
-    cells[cell] = (mask.inverted ? 1 - parts[cell] : parts[cell]) * 255 + 0.5
-  }
+  for (let cell = 0; cell < cells.length; cell += 1) cells[cell] = cellOf(parts[cell], mask)
   return cells
 }
+
+const cellOf = (part: number, { inverted }: Mask) => (inverted ? 1 - part : part) * 255 + 0.5
+
+/** What strokes made of masks, the last ones first. */
+const kept: { shape: string; strokes: string[]; parts: Float32Array }[] = []
+/** How many of them: enough to paint in one mask, undo and go on. */
+const MOST_KEPT = 4
+
+/**
+ * The same as parts of 1 before it is inverted; nobody may change them. All strokes of a mask can take seconds, so one
+ * that is only added to those of a mask that was drawn last is laid over what is there.
+ */
+function partsOf({ gradient, circle, strokes = [] }: Mask, photo: Cells): Float32Array {
+  const { width, height } = photo
+  const shape = JSON.stringify([gradient, circle, width, height])
+  const keys = strokes.map((stroke) => JSON.stringify(stroke))
+  const last = kept
+    .filter((each) => each.shape === shape && each.strokes.every((stroke, index) => stroke === keys[index]))
+    .toSorted((a, b) => b.strokes.length - a.strokes.length)[0]
+  if (last?.strokes.length === keys.length) return last.parts
+  const grid = gridOf(photo)
+  const parts = last ? last.parts.slice() : new Float32Array(grid.width * grid.height)
+  if (!last && gradient) fill(parts, grid, along(gradient))
+  else if (!last && circle) fill(parts, grid, inside(circle))
+  for (const stroke of strokes.slice(last?.strokes.length ?? 0)) paint(parts, grid, stroke)
+  if (keys.length > 0) kept.splice(0, kept.length, { shape, strokes: keys, parts }, ...kept.slice(0, MOST_KEPT - 1))
+  return parts
+}
+
+function gridOf(photo: Cells): Grid {
+  const { width, height } = coverageSize(photo)
+  const long = Math.max(photo.width, photo.height)
+  return { width, height, across: photo.width / long / width, down: photo.height / long / height }
+}
+
+/** A stroke while it is drawn, over what the mask has there already. */
+export interface OpenStroke {
+  /** Those of the mask with the stroke as it is so far. */
+  cells: Uint8Array<ArrayBuffer>
+  /** Goes on to a point, and tells where that changes the cells. */
+  to: (point: number[]) => Rect
+}
+
+export function openStroke(mask: Mask, photo: Cells, brush: Omit<BrushStroke, 'points'>): OpenStroke {
+  const before = partsOf(mask, photo)
+  const cells = cellsOfMask(mask, photo)
+  const { width, height, across, down } = gridOf(photo)
+  const { radius, softness, erases = false } = brush
+  const covers = faded(softness, radius)
+  const nearest = new Float32Array(before.length).fill(Infinity)
+  let last: number[] | undefined
+  return {
+    cells,
+    to: (point) => {
+      const stretch = stretchesOf([last ?? point, point]).subarray(STRETCH)
+      const span = (axis: 0 | 1, cell: number, most: number) => {
+        const [one, other] = [point[axis], (last ?? point)[axis]]
+        const first = Math.floor((Math.min(one, other) - radius) / cell)
+        const end = Math.ceil((Math.max(one, other) + radius) / cell)
+        return [Math.min(Math.max(first, 0), most), Math.min(Math.max(end, 0), most)]
+      }
+      const [[left, right], [top, bottom]] = [span(0, across, width), span(1, down, height)]
+      last = point
+      for (let row = top; row < bottom; row += 1) {
+        for (let column = left; column < right; column += 1) {
+          const cell = row * width + column
+          const off = offStretch(stretch, 0, (column + 0.5) * across, (row + 0.5) * down)
+          if (off >= nearest[cell] || off >= radius * radius) continue
+          nearest[cell] = off
+          cells[cell] = cellOf(laid(before[cell], covers(Math.sqrt(off) / radius), erases), mask)
+        }
+      }
+      return { left, top, width: right - left, height: bottom - top }
+    },
+  }
+}
+
+/** What becomes of a part of a mask where a stroke covers so much. */
+const laid = (part: number, more: number, erases: boolean) => (erases ? part * (1 - more) : part + more * (1 - part))
 
 /** Cells and how large each is in parts of the longer side. */
 interface Grid extends Cells {
@@ -161,8 +233,7 @@ function paint(parts: Float32Array, { width, height, across, down }: Grid, strok
         }
         if (nearest >= radius * radius) continue
         const cell = row * width + column
-        const more = brush(Math.sqrt(nearest) / radius)
-        parts[cell] = erases ? parts[cell] * (1 - more) : parts[cell] + more * (1 - parts[cell])
+        parts[cell] = laid(parts[cell], brush(Math.sqrt(nearest) / radius), erases)
       }
     }
   }
