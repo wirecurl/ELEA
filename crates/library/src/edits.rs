@@ -81,7 +81,7 @@ impl Library {
         }
         self.edit(&[key], |edit| {
             let (edit, steps) = editor.result(edit);
-            (edit, EditRequest::Edit { steps })
+            (edit, EditRequest::Edit { steps, knows_perspective: true })
         })
     }
 
@@ -146,6 +146,10 @@ impl Library {
         }
         let picture = self.original(key)?;
         let photo = self.photo_source(key)?;
+        // The editor of the desktop shows no perspective yet.
+        if Settings::geometry_of(photo.edits.shown.as_ref()).tilt().is_some() {
+            return Err(Error::LaterEdit);
+        }
         let size = photo.edits.file.unwrap_or((picture.width, picture.height));
         Ok(Editor::new(size, photo.edits.shown, summary.status == EditStatus::Failed))
     }

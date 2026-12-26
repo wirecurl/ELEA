@@ -1,7 +1,7 @@
 //! What a photo went through: the steps in the editor, which Kotlin keeps, and the edits the server has saved.
 
 use elea_editing::{EditorStep, Phrase, Settings, Stage, StyleWords, Version, Words, steps_of, words_of};
-use elea_protocol::{CropArea, PhotoEdit};
+use elea_protocol::{CropArea, Perspective, PhotoEdit};
 use jni::Env;
 use jni::objects::{JByteArray, JString};
 use jni::sys::{jboolean, jint, jlong};
@@ -28,13 +28,15 @@ struct Sent {
 
 impl Sent {
     fn of(stage: &Stage) -> Self {
-        let PhotoEdit { mirrored, quarter_turns, straighten, crop, .. } = stage.geometry();
+        let geometry = stage.geometry();
+        let PhotoEdit { mirrored, quarter_turns, straighten, crop, .. } = geometry;
         let CropArea { left, top, width, height } = crop;
         let geometry = json!({
             "mirrored": mirrored,
             "quarterTurns": quarter_turns,
             "straighten": straighten,
             "crop": { "left": left, "top": top, "width": width, "height": height },
+            "perspective": geometry.tilt().unwrap_or_default(),
         });
         Self { geometry: geometry.to_string(), colour: written(stage.colour()), is_known: stage.is_known }
     }
@@ -83,6 +85,10 @@ fn phrase(phrase: &Phrase) -> Value {
         Phrase::Turned => plain("turned"),
         Phrase::Straightened(degrees) => json!({ "type": "straightened", "degrees": degrees }),
         Phrase::StraightenedNot => plain("straightenedNot"),
+        Phrase::Perspective(Perspective { vertical, horizontal }) => {
+            json!({ "type": "perspective", "vertical": vertical, "horizontal": horizontal })
+        }
+        Phrase::PerspectiveNot => plain("perspectiveNot"),
         Phrase::Cropped => plain("cropped"),
         Phrase::CroppedTo(width, height) => json!({ "type": "croppedTo", "width": width, "height": height }),
         Phrase::CroppedNot => plain("croppedNot"),
@@ -106,7 +112,7 @@ fn told(Words { phrases, more }: &Words) -> Value {
 /// As the server takes it.
 fn step(EditorStep { edit, preset }: &EditorStep) -> Value {
     let (edit, style) = Settings::to_send(edit.as_ref());
-    json!({ "edit": edit, "style": style, "name": preset })
+    json!({ "edit": Settings::with_perspective(edit), "style": style, "name": preset })
 }
 
 exported! { "elea.engine.Native"

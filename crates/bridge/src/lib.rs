@@ -766,6 +766,9 @@ mod ffi {
         /// By `value` degrees.
         Straightened,
         StraightenedNot,
+        /// The one there is now, as the photo is seen: `value` up and down, `across` from side to side.
+        Perspective,
+        PerspectiveNot,
         Cropped,
         /// To the ratio in `text`.
         CroppedTo,
@@ -793,6 +796,7 @@ mod ffi {
         text: String,
         setting: LightSetting,
         value: f64,
+        across: f64,
         /// In seconds since 1970.
         time: i64,
         /// Whether a style is laid on as it is instead of fitted.
@@ -3261,6 +3265,7 @@ fn phrase(phrase: &elea_library::Phrase) -> ffi::Phrase {
         text: String::new(),
         setting: ffi::LightSetting::Exposure,
         value: 100.0,
+        across: 0.0,
         time: 0,
         is_exact: false,
         is_copied: false,
@@ -3278,6 +3283,10 @@ fn phrase(phrase: &elea_library::Phrase) -> ffi::Phrase {
         Phrase::Turned => plain(ffi::PhraseKind::Turned),
         Phrase::Straightened(degrees) => ffi::Phrase { value: *degrees, ..plain(ffi::PhraseKind::Straightened) },
         Phrase::StraightenedNot => plain(ffi::PhraseKind::StraightenedNot),
+        Phrase::Perspective(tilt) => {
+            ffi::Phrase { value: tilt.vertical, across: tilt.horizontal, ..plain(ffi::PhraseKind::Perspective) }
+        }
+        Phrase::PerspectiveNot => plain(ffi::PhraseKind::PerspectiveNot),
         Phrase::Cropped => plain(ffi::PhraseKind::Cropped),
         Phrase::CroppedTo(width, height) => {
             ffi::Phrase { text: format!("{width}:{height}"), ..plain(ffi::PhraseKind::CroppedTo) }

@@ -8,7 +8,7 @@ use elea_protocol::{
 };
 use rusqlite::Transaction;
 use serde::{Deserialize, Serialize};
-use serde_json::json;
+use serde_json::{Value, json};
 use uuid::Uuid;
 
 use super::Request;
@@ -30,6 +30,9 @@ pub(crate) enum EditRequest {
     /// With what one photo went through in the editor.
     Edit {
         steps: Vec<EditorStep>,
+        /// Whether it was made by a version that would have shown a perspective.
+        #[serde(default)]
+        knows_perspective: bool,
     },
     /// Queued by an earlier version, whose editor only turned and cropped.
     Save {
@@ -90,11 +93,14 @@ impl EditChange {
             EditRequest::Paste => return self.pasting(id, &ids()?),
             EditRequest::Reset => Command::ResetPhotoEdit(AssetSelection { asset_ids: ids()? }),
             EditRequest::Undo { command } => Command::UndoPhotoEdit(PhotoEditUndo { command_id: *command }),
-            EditRequest::Edit { steps } => return self.saving(id, steps),
+            EditRequest::Edit { steps, knows_perspective } => {
+                let told = if *knows_perspective { Settings::with_perspective } else { |edit| edit };
+                return self.saving(id, steps, told);
+            }
             EditRequest::Save { steps } => {
                 let edit = self.photos.first()?.edit.as_ref();
                 let step = |step| EditorStep { edit: Settings::with_geometry(edit, step), preset: None };
-                return self.saving(id, &steps.iter().map(step).collect::<Vec<_>>());
+                return self.saving(id, &steps.iter().map(step).collect::<Vec<_>>(), |edit| edit);
             }
         };
         Some(Request::Command(CommandRequest { id, command }))
@@ -111,15 +117,15 @@ impl EditChange {
     }
 
     /// Written as JSON, since the types of the protocol would leave out light and colour of a later version.
-    fn saving(&self, id: Uuid, steps: &[EditorStep]) -> Option<Request> {
+    fn saving(&self, id: Uuid, steps: &[EditorStep], told: fn(Value) -> Value) -> Option<Request> {
         let step = |EditorStep { edit, preset }: &EditorStep| {
             let (edit, style) = Settings::to_send(edit.as_ref());
-            json!({ "edit": edit, "style": style, "name": preset })
+            json!({ "edit": told(edit), "style": style, "name": preset })
         };
         let photo = self.photos.first()?;
         let (edit, style) = Settings::to_send(photo.edit.as_ref());
         let command = json!({
-            "type": "setPhotoEdit", "assetId": Uuid::parse_str(&photo.id).ok()?, "edit": edit, "style": style,
+            "type": "setPhotoEdit", "assetId": Uuid::parse_str(&photo.id).ok()?, "edit": told(edit), "style": style,
             "steps": steps.iter().map(step).collect::<Vec<_>>(),
         });
         Some(Request::Edit(json!({ "id": id, "command": command })))
@@ -132,8 +138,7 @@ impl EditChange {
 
 #[cfg(test)]
 mod tests {
-    use elea_protocol::PhotoEditChange;
-    use serde_json::Value;
+    use elea_protocol::{Perspective, PhotoEditChange};
 
     use super::*;
 
@@ -146,6 +151,15 @@ mod tests {
 
     fn edited(id: Uuid, edit: Option<Settings>) -> EditedPhoto {
         EditedPhoto { id: id.to_string(), edit, own_edit_at: Some(1) }
+    }
+
+    fn saved(steps: Vec<EditorStep>) -> EditRequest {
+        EditRequest::Edit { steps, knows_perspective: true }
+    }
+
+    /// Without a perspective, which it says.
+    fn untilted() -> PhotoEdit {
+        PhotoEdit { perspective: Some(Perspective::default()), ..PhotoEdit::none() }
     }
 
     fn edit(adjustments: Value, style: Value) -> Option<Settings> {
@@ -161,9 +175,9 @@ mod tests {
         ];
         let photo = EditedPhoto { id: Uuid::now_v7().to_string(), edit: steps[1].edit.clone(), own_edit_at: Some(1) };
         let PhotoEditChange { edit, style: sent, steps, .. } =
-            read(&EditChange { request: EditRequest::Edit { steps }, photos: vec![photo] });
+            read(&EditChange { request: saved(steps), photos: vec![photo] });
         assert_eq!((edit.adjustments.tint, json!(sent)), (4.0, style));
-        assert_eq!((&steps[0].edit, &steps[0].style, &steps[0].name), (&PhotoEdit::none(), &None, &None));
+        assert_eq!((&steps[0].edit, &steps[0].style, &steps[0].name), (&untilted(), &None, &None));
         assert_eq!((&steps[1].edit, &steps[1].style), (&edit, &sent), "the server refuses other steps");
         assert_eq!(steps[1].name.as_deref(), Some("Mine"));
     }
@@ -185,6 +199,15 @@ mod tests {
         assert_eq!(edit, shown);
         assert_eq!(steps.last().map(|step| &step.edit), Some(&edit), "the server refuses other steps");
         assert_eq!(steps[0].edit.adjustments, shown.adjustments);
+    }
+
+    #[test]
+    fn an_edit_queued_before_there_were_perspectives_does_not_claim_that_there_is_none() {
+        let photo = json!({ "id": Uuid::now_v7(), "edit": null });
+        let queued =
+            json!({ "request": { "edit": "edit", "steps": [{ "edit": null, "preset": null }] }, "photos": [photo] });
+        let change = read(&serde_json::from_value(queued).expect("what it queued"));
+        assert_eq!((change.edit.perspective, change.steps[0].edit.perspective), (None, None), "the server decides");
     }
 
     #[test]
@@ -238,7 +261,7 @@ mod tests {
     fn an_edit_back_to_the_file_is_sent_whole() {
         let photo = EditedPhoto { id: Uuid::now_v7().to_string(), edit: None, own_edit_at: None };
         let steps = vec![EditorStep { edit: None, preset: None }];
-        let change = read(&EditChange { request: EditRequest::Edit { steps }, photos: vec![photo] });
-        assert_eq!((change.edit, change.style), (PhotoEdit::none(), None));
+        let change = read(&EditChange { request: saved(steps), photos: vec![photo] });
+        assert_eq!((change.edit, change.style), (untilted(), None));
     }
 }

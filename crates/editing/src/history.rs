@@ -1,13 +1,13 @@
 //! What a photo went through, in words and as states to go back to: every edit that was ever saved, and the steps in the
 //! editor.
 
-use elea_protocol::{Adjustments, EditStyle, PhotoEdit};
+use elea_protocol::{Adjustments, CropArea, EditStyle, Perspective, PhotoEdit};
 use serde_json::Value;
 use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
 
 use crate::colour::{Channel, Colour, Setting};
-use crate::draft::{Draft, Size};
+use crate::draft::{Draft, Size, as_seen};
 use crate::editor::whole;
 use crate::settings::is_near;
 use crate::{Darkroom, Development, Image, Settings, SizeMismatch};
@@ -74,6 +74,9 @@ pub enum Phrase {
     /// By degrees.
     Straightened(f64),
     StraightenedNot,
+    /// As the photo shows it, never neutral.
+    Perspective(Perspective),
+    PerspectiveNot,
     Cropped,
     /// To a ratio, such as 4 to 3, upright 3 to 4.
     CroppedTo(u8, u8),
@@ -232,6 +235,10 @@ fn geometry_phrases(before: &PhotoEdit, after: &PhotoEdit, size: Size) -> Vec<Ph
     let mut phrases = Vec::new();
     // A crop goes along with the photo when it is turned or mirrored, which is no change of its own.
     let mut lying = Draft::of(before, size);
+    let uncropped = Draft { area: CropArea::WHOLE, ..lying };
+    if is_near(&uncropped.edit(size), before, NEAR) {
+        lying = uncropped;
+    }
     if before.mirrored != after.mirrored {
         lying = lying.mirrored();
         phrases.push(Phrase::Mirrored);
@@ -248,7 +255,12 @@ fn geometry_phrases(before: &PhotoEdit, after: &PhotoEdit, size: Size) -> Vec<Ph
             Phrase::Straightened(after.straighten)
         });
     }
-    // Straightening narrows the crop by itself, and going back widens it.
+    let tilt = as_seen(after.perspective.unwrap_or_default(), after.mirrored, after.quarter_turns);
+    if lying.tilt() != tilt {
+        lying.perspective = after.perspective.unwrap_or_default();
+        phrases.push(if tilt.is_neutral() { Phrase::PerspectiveNot } else { Phrase::Perspective(tilt) });
+    }
+    // Straightening and a perspective narrow a crop by themselves, and going back does not widen one made by hand.
     if !is_near(&lying.edit(size), after, NEAR) {
         let is_whole = is_near(&PhotoEdit { crop: after.crop, ..PhotoEdit::none() }, &PhotoEdit::none(), NEAR);
         phrases.push(match ratio(after, size) {
@@ -401,7 +413,7 @@ mod tests {
     use serde_json::json;
 
     use super::*;
-    use crate::Ratio;
+    use crate::{Ratio, Tilt};
 
     const SIZE: Size = Size { width: 3000.0, height: 2000.0 };
 
@@ -527,13 +539,27 @@ mod tests {
         assert_eq!(words(&original, &lying(square)), [Phrase::Straightened(2.5), Phrase::CroppedTo(1, 1)]);
         let coloured = adjusted(&json!({ "tint": 1 }));
         let both = Stage { geometry: tilted.edit(SIZE), ..coloured.clone() };
-        assert_eq!(words(&both, &coloured), [Phrase::StraightenedNot, Phrase::CroppedNot]);
+        assert_eq!(words(&both, &coloured), [Phrase::StraightenedNot]);
+        assert_eq!(words(&lying(tilted), &lying(tilted.straightened(SIZE, 1.0))), [Phrase::Straightened(1.0)]);
 
-        let crop = elea_protocol::CropArea { left: 0.1, top: 0.1, width: 0.5, height: 0.2 };
+        let crop = CropArea { left: 0.1, top: 0.1, width: 0.5, height: 0.2 };
         let narrow = Stage { geometry: PhotoEdit { crop, ..PhotoEdit::none() }, ..Stage::original() };
         assert_eq!(words(&original, &narrow), [Phrase::Cropped]);
         let named = Words::of_change(&original, &narrow, SIZE, Some("Portrait"), &[]);
         assert_eq!(named.phrases, [Phrase::Preset("Portrait".to_owned()), Phrase::Cropped]);
+    }
+
+    #[test]
+    fn a_perspective_is_told_as_the_photo_shows_it_and_not_the_crop_it_takes() {
+        let tilted = start().tilted(SIZE, Tilt::Vertical, 40.0);
+        let told = |vertical, horizontal| Phrase::Perspective(Perspective { vertical, horizontal });
+        assert_eq!(words(&Stage::original(), &lying(tilted)), [told(40.0, 0.0)]);
+        assert_eq!(words(&lying(tilted), &lying(tilted.turned(1).mirrored())), [Phrase::Mirrored, Phrase::Turned]);
+        let both = tilted.turned(1).tilted(SIZE, Tilt::Vertical, 10.0);
+        assert_eq!(words(&lying(tilted), &lying(both)), [Phrase::Turned, told(10.0, -40.0)]);
+        let coloured = adjusted(&json!({ "tint": 1 }));
+        let both = Stage { geometry: tilted.edit(SIZE), ..coloured.clone() };
+        assert_eq!(words(&both, &coloured), [Phrase::PerspectiveNot]);
     }
 
     #[test]

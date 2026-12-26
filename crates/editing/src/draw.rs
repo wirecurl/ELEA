@@ -6,8 +6,8 @@ use elea_color::{
     Corners, Cube, DetailMap, DetailSurvey, Develop, GrainPattern, Grains, LightMap, LocalLight, Lut, Maps, Needs,
     Space, Survey, shared,
 };
-use elea_protocol::{Adjustments, PhotoEdit, Vignette};
-use image::{Rgba, RgbaImage, imageops, imageops::FilterType};
+use elea_protocol::{Adjustments, PhotoEdit, Projection, Vignette};
+use image::{RgbaImage, imageops, imageops::FilterType};
 
 use crate::raster::{Image, SizeMismatch, raster};
 
@@ -15,6 +15,11 @@ use crate::raster::{Image, SizeMismatch, raster};
 const ROWS: usize = 16;
 /// The bytes below which one core is done sooner by itself.
 const SMALL: usize = 1 << 18;
+/// How far a pixel reaches at most where the picture gets smaller, in the pixels it would take there otherwise. The
+/// steepest perspective makes parts of a photo 2.2 times smaller.
+const WIDEST: f64 = 4.0;
+/// The most pixels of a row or column that one pixel is made of: twice [`WIDEST`] to either side.
+const TAPS: usize = 17;
 
 /// The maps of a photo that is drawn once.
 #[derive(Debug)]
@@ -51,23 +56,30 @@ pub fn turned(picture: Image, quarters: u8) -> Result<Image, SizeMismatch> {
     }))
 }
 
-/// Turns, mirrors, straightens and crops the picture of a file.
+/// Puts the picture of a file in perspective, turns, mirrors, straightens and crops it.
 pub fn cropped(picture: Image, edit: &PhotoEdit) -> Result<Image, SizeMismatch> {
     let mut picture = raster(picture)?;
-    if edit.mirrored {
-        imageops::flip_horizontal_in_place(&mut picture);
-    }
-    let picture = raster(turned(picture.into(), edit.quarter_turns)?)?;
-    let crop = edit.crop_of(picture.width(), picture.height());
-    if edit.straighten == 0.0 {
+    let turned_size = edit.turned(picture.width(), picture.height());
+    let crop = edit.crop_of(turned_size.0, turned_size.1);
+    if edit.straighten == 0.0 && edit.tilt().is_none() {
+        if edit.mirrored {
+            imageops::flip_horizontal_in_place(&mut picture);
+        }
+        let picture = raster(turned(picture.into(), edit.quarter_turns)?)?;
         return Ok(Image::from(imageops::crop_imm(&picture, crop.left, crop.top, crop.width, crop.height).to_image()));
     }
-    let size = (f64::from(picture.width()), f64::from(picture.height()));
-    Ok(Image::from(RgbaImage::from_fn(crop.width, crop.height, |x, y| {
-        let (x, y) = (f64::from(crop.left + x) + 0.5, f64::from(crop.top + y) + 0.5);
-        let (x, y) = edit.source_of(x, y, size);
-        sample(&picture, x - 0.5, y - 0.5)
-    })))
+    let source = Projection::shift(f64::from(crop.left), f64::from(crop.top))
+        .then(&edit.source(f64::from(picture.width()), f64::from(picture.height())));
+    let mut drawn = RgbaImage::new(crop.width, crop.height);
+    let row = |(y, row): (usize, &mut [u8])| {
+        // As wide as the picture, whose sides are of 32 bits.
+        let y = f64::from(u32::try_from(y).unwrap_or(u32::MAX)) + 0.5;
+        for (x, pixel) in (0_u32..).zip(row.as_chunks_mut::<4>().0) {
+            *pixel = sample(&picture, &source, (f64::from(x) + 0.5, y));
+        }
+    };
+    shared(drawn.chunks_exact_mut(crop.width as usize * 4).enumerate(), row);
+    Ok(Image::from(drawn))
 }
 
 /// What settings of light and colour do to the numbers of a picture in `space`, sampled `size` times along each side;
@@ -187,39 +199,80 @@ fn colors(pixels: &[u8]) -> Vec<u8> {
     pixels.as_chunks::<4>().0.iter().flat_map(|[r, g, b, _]| [*r, *g, *b]).collect()
 }
 
-/// The bicubic mean of the pixels around a point, where whole numbers are the centres of pixels. Those at the edge
-/// go on beyond it.
+/// The colour of a pixel at `place`, by a bicubic filter that covers as much of the picture as the pixel does. The
+/// pixels at the edge go on beyond it.
 #[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "every value is clamped to its range")]
-fn sample(picture: &RgbaImage, x: f64, y: f64) -> Rgba<u8> {
-    let (left, top) = (x.floor(), y.floor());
-    let (across, down) = (weights(x - left), weights(y - top));
-    let last = (f64::from(picture.width() - 1), f64::from(picture.height() - 1));
+fn sample(picture: &RgbaImage, source: &Projection, place: (f64, f64)) -> [u8; 4] {
+    let (x, y) = source.point(place.0, place.1);
+    let [across, down] =
+        source.slopes(place.0, place.1).map(|[right, down]| (right * right + down * down).sqrt().clamp(1.0, WIDEST));
+    let (across, down) = (Taps::new(x, across), Taps::new(y, down));
     let mut sums = [0.0; 4];
-    for (row, down) in (-1_i32..).zip(down) {
-        let y = (top + f64::from(row)).clamp(0.0, last.1) as u32;
-        for (column, across) in (-1_i32..).zip(across) {
-            let x = (left + f64::from(column)).clamp(0.0, last.0) as u32;
+    for (y, down) in down.places(picture.height()) {
+        for (x, across) in across.places(picture.width()) {
             let weight = across * down;
             for (sum, channel) in sums.iter_mut().zip(picture.get_pixel(x, y).0) {
                 *sum += weight * f64::from(channel);
             }
         }
     }
-    Rgba(sums.map(|sum| sum.round().clamp(0.0, 255.0) as u8))
+    sums.map(|sum| sum.round().clamp(0.0, 255.0) as u8)
 }
 
-/// How much the pixels before, at, after and two after a point count that is `part` of the way from one to the next
-/// (Catmull-Rom).
-fn weights(part: f64) -> [f64; 4] {
-    let (square, cube) = (part * part, part * part * part);
-    let twice =
-        [-part + 2.0 * square - cube, 2.0 - 5.0 * square + 3.0 * cube, part + 4.0 * square - 3.0 * cube, cube - square];
-    twice.map(|weight| weight / 2.0)
+/// What a pixel takes from a row or column: the first of its pixels, which may lie outside the picture, and by how much
+/// it takes each.
+struct Taps {
+    first: f64,
+    count: usize,
+    weights: [f64; TAPS],
+}
+
+impl Taps {
+    /// `at` a point, `reach` pixels to either side for each that the filter covers without a change of size.
+    fn new(at: f64, reach: f64) -> Self {
+        // From here on pixels are counted from their centres.
+        let at = at - 0.5;
+        let first = (at - 2.0 * reach).floor() + 1.0;
+        let mut taps = Self { first, count: 0, weights: [0.0; TAPS] };
+        let mut distance = (first - at) / reach;
+        let mut whole = 0.0;
+        for weight in &mut taps.weights {
+            if distance >= 2.0 {
+                break;
+            }
+            *weight = bicubic(distance.abs());
+            whole += *weight;
+            taps.count += 1;
+            distance += reach.recip();
+        }
+        for weight in &mut taps.weights[..taps.count] {
+            *weight /= whole;
+        }
+        taps
+    }
+
+    /// The pixels along a side of `side` pixels with their weights.
+    #[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "clamped to the side")]
+    fn places(&self, side: u32) -> impl Iterator<Item = (u32, f64)> {
+        let last = f64::from(side - 1);
+        let place = move |index: u32| (self.first + f64::from(index)).clamp(0.0, last) as u32;
+        (0..).map(place).zip(self.weights[..self.count].iter().copied())
+    }
+}
+
+/// The filter of Catmull and Rom.
+fn bicubic(distance: f64) -> f64 {
+    if distance < 1.0 {
+        (1.5 * distance - 2.5) * distance * distance + 1.0
+    } else {
+        ((-0.5 * distance + 2.5) * distance - 4.0) * distance + 2.0
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use elea_protocol::{CropArea, Grain};
+    use image::Rgba;
     use serde::Deserialize;
 
     use super::*;
@@ -231,6 +284,11 @@ mod tests {
         edit: PhotoEdit,
         result: Size,
         points: Vec<Point>,
+    }
+
+    #[derive(Deserialize)]
+    struct Tilted {
+        pictures: Vec<Case>,
     }
 
     #[derive(Deserialize)]
@@ -246,9 +304,16 @@ mod tests {
         shows: [f64; 2],
     }
 
-    /// Each pixel says where it is: four steps of red a column, four of green a row.
+    /// How many steps of red a column has in a [`chart`], and of green a row.
+    fn steps(width: u32, height: u32) -> u32 {
+        (255 / width.max(height)).min(4)
+    }
+
+    /// Each pixel says where it is.
     fn chart(width: u32, height: u32) -> Image {
-        let color = |x: u32, y: u32| [x * 4, y * 4].map(|channel| u8::try_from(channel).expect("a small picture"));
+        let steps = steps(width, height);
+        let color =
+            |x: u32, y: u32| [x * steps, y * steps].map(|channel| u8::try_from(channel).expect("a small picture"));
         Image::from(RgbaImage::from_fn(width, height, |x, y| {
             let [red, green] = color(x, y);
             Rgba([red, green, 0, 255])
@@ -278,17 +343,20 @@ mod tests {
 
     #[test]
     fn draws_what_the_shared_cases_say() {
-        let cases: Vec<Case> =
+        let plain: Vec<Case> =
             serde_json::from_str(include_str!("../../protocol/edit-cases.json")).expect("the cases are readable");
-        assert!(!cases.is_empty());
-        for Case { width, height, edit, result, points } in cases {
+        let tilted: Tilted = serde_json::from_str(include_str!("../../protocol/perspective-cases.json"))
+            .expect("the cases are readable");
+        assert!(!plain.is_empty() && !tilted.pictures.is_empty());
+        for Case { width, height, edit, result, points } in plain.into_iter().chain(tilted.pictures) {
             let drawn = raster(cropped(chart(width, height), &edit).expect("draw")).expect("raster");
             assert_eq!(drawn.dimensions(), (result.width, result.height), "{edit:?}");
+            let steps = f64::from(steps(width, height));
             for Point { pixel: [x, y], shows } in points {
                 let Rgba([red, green, _, alpha]) = *drawn.get_pixel(x, y);
                 let most = [f64::from(width - 1), f64::from(height - 1)];
                 for (channel, (at, most)) in [red, green].into_iter().zip(shows.into_iter().zip(most)) {
-                    let expected = (at - 0.5).clamp(0.0, most) * 4.0;
+                    let expected = (at - 0.5).clamp(0.0, most) * steps;
                     let off = (f64::from(channel) - expected).abs();
                     // Beside the edge the filter also sees the pixels repeated there.
                     let allowed = if at < 2.0 || at > most - 1.0 { 1.5 } else { 0.6 };

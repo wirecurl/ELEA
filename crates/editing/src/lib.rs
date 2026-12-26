@@ -14,7 +14,7 @@ mod settings;
 
 pub use colour::{Channel, ColorPart, Colour, Section, Setting};
 pub use darkroom::{Darkroom, Development};
-pub use draft::{Grip, Ratio, Rect};
+pub use draft::{Grip, Ratio, Rect, Tilt};
 pub use editor::{CopiedColour, Editor, EditorState, EditorStep, Finish, steps_of};
 pub use history::{Phrase, Stage, StyleWords, Version, Words, history_of, versions, words_of};
 pub use looks::{Fitting, FittingProblem, Ground, Offer, Preset, Presets, Sitting, without_exposure};

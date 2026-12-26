@@ -105,6 +105,21 @@ QString styleOf(const Phrase &phrase)
     return phrase.is_copied ? EditHistory::tr("%1, from another photo").arg(style) : style;
 }
 
+QString withSign(double value, int digits)
+{
+    return (value > 0 ? QLocale().positiveSign() : QString()) + number(value, digits);
+}
+
+QString perspectiveOf(const Phrase &phrase)
+{
+    QStringList ways;
+    if (phrase.value != 0)
+        ways.append(EditHistory::tr("Vertical") + u' ' + withSign(phrase.value, 0));
+    if (phrase.across != 0)
+        ways.append(EditHistory::tr("Horizontal") + u' ' + withSign(phrase.across, 0));
+    return EditHistory::tr("Perspective: %1").arg(ways.join(u" / "_s));
+}
+
 QString toText(const Phrase &phrase)
 {
     switch (phrase.kind) {
@@ -130,6 +145,10 @@ QString toText(const Phrase &phrase)
         return EditHistory::tr("Straightened by %1°").arg(number(phrase.value, 1));
     case PhraseKind::StraightenedNot:
         return EditHistory::tr("No longer straightened");
+    case PhraseKind::Perspective:
+        return perspectiveOf(phrase);
+    case PhraseKind::PerspectiveNot:
+        return EditHistory::tr("Perspective removed");
     case PhraseKind::Cropped:
         return EditHistory::tr("Cropped");
     case PhraseKind::CroppedTo:
@@ -145,8 +164,7 @@ QString toText(const Phrase &phrase)
     case PhraseKind::StyleRemoved:
         return EditHistory::tr("Look removed");
     case PhraseKind::Amount:
-        return nameOf(phrase.setting) + u' ' + (phrase.value > 0 ? QLocale().positiveSign() : QString())
-            + number(phrase.value, 2);
+        return nameOf(phrase.setting) + u' ' + withSign(phrase.value, 2);
     case PhraseKind::Curve:
         return EditHistory::tr("Tone curve");
     case PhraseKind::Ranges:

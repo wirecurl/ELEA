@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 
 import type { PhotoEdit } from '@/lib/api/schema.gen'
 
+import crops from '../../../../crates/protocol/crop-cases.json'
 import cases from '../../../../crates/protocol/edit-cases.json'
 import tilted from '../../../../crates/protocol/perspective-cases.json'
 import {
@@ -215,7 +216,55 @@ describe('straightening', () => {
   )
 })
 
+type Step = {
+  vertical?: number
+  horizontal?: number
+  straighten?: number
+  turn?: number
+  mirror?: boolean
+  ratio?: string
+  drag?: { grip: number[]; by: number[] }
+}
+
+/** Does to a draft what a step of the shared cases says. */
+function take(draft: Draft, size: Size, step: Step): Draft {
+  if (step.vertical !== undefined) return tiltTo(draft, size, 'vertical', step.vertical)
+  if (step.horizontal !== undefined) return tiltTo(draft, size, 'horizontal', step.horizontal)
+  if (step.straighten !== undefined) return straightenTo(draft, size, step.straighten)
+  if (step.turn !== undefined) {
+    return Array.from({ length: step.turn }).reduce<Draft>((turned) => turn(turned, 1), draft)
+  }
+  if (step.mirror) return mirror(draft)
+  if (step.ratio !== undefined) return withRatio(draft, size, RATIOS_OF_CASES[step.ratio] ?? 'free')
+  const [[gripX = 0, gripY = 0] = [], [x = 0, y = 0] = []] = [step.drag?.grip, step.drag?.by]
+  const side = (at: number) => (at < 0 ? -1 : at > 0 ? 1 : 0)
+  return gripX === 0 && gripY === 0
+    ? moved(draft, size, x, y)
+    : dragged(draft, size, { x: side(gripX), y: side(gripY) }, x, y)
+}
+
+const RATIOS_OF_CASES: Record<string, Ratio> = { original: 'original', square: 'square', '16:9': '16:9' }
+
 describe('a perspective', () => {
+  it.each(crops.drafts.map((entry, index) => ({ ...entry, index })))(
+    'is cut as in the apps, case $index',
+    ({ width, height, edit, steps, result }) => {
+      const size = { width, height }
+      const drawn = settingsOf(
+        steps.reduce((draft: Draft, step: Step) => take(draft, size, step), draftOf(edit, size)),
+        size,
+      )
+      expect({ ...drawn, crop: undefined, perspective: drawn.perspective ?? {} }).toEqual({
+        ...result,
+        crop: undefined,
+        perspective: result.perspective ?? {},
+      })
+      for (const side of ['left', 'top', 'width', 'height'] as const) {
+        expect(drawn.crop[side]).toBeCloseTo(result.crop[side], 6)
+      }
+    },
+  )
+
   const tilt = (draft: Draft, size: Size, vertical: number, horizontal = 0) =>
     tiltTo(tiltTo(draft, size, 'vertical', vertical), size, 'horizontal', horizontal)
 

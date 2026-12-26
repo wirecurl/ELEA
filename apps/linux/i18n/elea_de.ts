@@ -1656,6 +1656,22 @@
         <translation>Nicht mehr ausgerichtet</translation>
     </message>
     <message>
+        <source>Perspective removed</source>
+        <translation>Perspektive entfernt</translation>
+    </message>
+    <message>
+        <source>Vertical</source>
+        <translation>Vertikal</translation>
+    </message>
+    <message>
+        <source>Horizontal</source>
+        <translation>Horizontal</translation>
+    </message>
+    <message>
+        <source>Perspective: %1</source>
+        <translation>Perspektive: %1</translation>
+    </message>
+    <message>
         <source>Cropped</source>
         <translation>Zugeschnitten</translation>
     </message>

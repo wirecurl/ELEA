@@ -395,7 +395,10 @@ mod tests {
         fn crop(&self) -> Vec<EditUndo> {
             let next = |edit: Option<&Settings>| {
                 let edit = Settings::with_geometry(edit, &cropped());
-                (edit.clone(), EditRequest::Edit { steps: vec![EditorStep { edit, preset: None }] })
+                (
+                    edit.clone(),
+                    EditRequest::Edit { steps: vec![EditorStep { edit, preset: None }], knows_perspective: true },
+                )
             };
             self.home.store.enqueue_edits(&[self.key], 1000, next).expect("crop")
         }

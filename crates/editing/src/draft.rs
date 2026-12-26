@@ -1,11 +1,13 @@
 //! The turn and crop of a photo while they are made, in pixels of the photo as displayed.
 
-use elea_protocol::{CropArea, MAX_STRAIGHTEN, MIN_CROP, PhotoEdit};
+use elea_protocol::{CropArea, MAX_STRAIGHTEN, MAX_TILT, MIN_CROP, Perspective, PhotoEdit};
 
 /// Steps of the angle per degree.
 const STEPS: f64 = 10.0;
 /// Far below a pixel: a crop lying on an edge may still slide along it.
 const HAIR: f64 = 1e-6;
+/// How often the span is halved in which the largest crop is looked for, until that is far below a pixel.
+const HALVINGS: usize = 40;
 
 /// The ratios a crop can keep.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -17,6 +19,13 @@ pub enum Ratio {
     FourToThree,
     ThreeToTwo,
     SixteenToNine,
+}
+
+/// The two numbers of a perspective.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Tilt {
+    Vertical,
+    Horizontal,
 }
 
 /// The side or corner of a crop that is dragged: -1 for its left or top, 1 for its right or bottom, 0 for neither.
@@ -46,8 +55,10 @@ pub(crate) struct Draft {
     pub mirrored: bool,
     pub quarter_turns: u8,
     pub straighten: f64,
-    /// The crop as last drawn by hand. The ratio and the angle only narrow it down for as long as they are chosen, so
-    /// trying them out loses nothing.
+    /// In the photo as its file is, before it is mirrored and turned.
+    pub perspective: Perspective,
+    /// The crop as last drawn by hand. The ratio, the angle and the perspective only narrow it down for as long as they
+    /// are chosen, so trying them out loses nothing.
     pub area: CropArea,
     pub ratio: Ratio,
     /// Whether the crop is taller than wide, for the ratios with a longer side.
@@ -61,6 +72,7 @@ impl Draft {
             mirrored: edit.mirrored,
             quarter_turns: edit.quarter_turns,
             straighten: edit.straighten,
+            perspective: edit.perspective.unwrap_or_default(),
             area: edit.crop,
             ratio: Ratio::Free,
             upright: crop.height > crop.width,
@@ -68,12 +80,20 @@ impl Draft {
     }
 
     pub fn edit(&self, size: Size) -> PhotoEdit {
-        PhotoEdit {
-            mirrored: self.mirrored,
-            quarter_turns: self.quarter_turns,
-            straighten: self.straighten,
-            crop: to_fractions(self.crop(size), self.frame(size)),
-            ..PhotoEdit::none()
+        PhotoEdit { crop: to_fractions(self.crop(size), self.frame(size)), ..self.lying() }
+    }
+
+    /// How the photo lies in its frame, uncropped.
+    fn lying(&self) -> PhotoEdit {
+        let Self { mirrored, quarter_turns, straighten, perspective, .. } = *self;
+        PhotoEdit { mirrored, quarter_turns, straighten, perspective: Some(perspective), ..PhotoEdit::none() }.tidied()
+    }
+
+    fn limits(&self, size: Size) -> Limits {
+        if self.perspective.is_neutral() {
+            Limits::Straightened(self.frame(size), self.straighten)
+        } else {
+            Limits::Edges(edges_of(&self.lying(), size, self.frame(size)))
         }
     }
 
@@ -86,7 +106,10 @@ impl Draft {
         let frame = self.frame(size);
         let area = to_pixels(self.area, frame);
         let shaped = self.aspect(frame).map_or(area, |aspect| reshape(area, aspect, frame));
-        fit(shaped, frame, self.straighten)
+        match self.limits(size) {
+            Limits::Straightened(..) => fit(shaped, frame, self.straighten),
+            Limits::Edges(edges) => fit_within(shaped, &edges),
+        }
     }
 
     /// Turns what the draft shows clockwise by quarters.
@@ -127,6 +150,31 @@ impl Draft {
         at(step + 0.0)
     }
 
+    /// The perspective as the mirrored and turned photo has it.
+    pub fn tilt(&self) -> Perspective {
+        as_seen(self.perspective, self.mirrored, self.quarter_turns)
+    }
+
+    /// Tilts what the draft shows one way by `amount`, or as far towards it as the photo is large enough for.
+    pub fn tilted(self, size: Size, way: Tilt, amount: f64) -> Self {
+        let wanted = if amount.is_nan() { 0.0 } else { amount.clamp(-MAX_TILT, MAX_TILT) };
+        let mut value = wanted.round();
+        let at = |value: f64| {
+            let tilt = self.tilt();
+            let tilt = match way {
+                Tilt::Vertical => Perspective { vertical: value, ..tilt },
+                Tilt::Horizontal => Perspective { horizontal: value, ..tilt },
+            };
+            let Perspective { vertical, horizontal } = as_seen(tilt, false, (4 - self.quarter_turns) % 4);
+            let horizontal = if self.mirrored { 0.0 - horizontal } else { horizontal };
+            Self { perspective: Perspective { vertical, horizontal }, ..self }
+        };
+        while value != 0.0 && !at(value).is_possible(size) {
+            value -= value.signum();
+        }
+        at(value + 0.0)
+    }
+
     /// Keeps the crop to a ratio from now on, across or upright as it is; `None` when the photo is too small for it.
     pub fn with_ratio(self, size: Size, ratio: Ratio) -> Option<Self> {
         let frame = self.frame(size);
@@ -149,7 +197,8 @@ impl Draft {
     pub fn dragged(self, size: Size, grip: Grip, x: f64, y: f64) -> Self {
         let frame = self.frame(size);
         let start = self.crop(size);
-        let inside = |rect: Rect| excess(rect, frame, self.straighten);
+        let limits = self.limits(size);
+        let inside = |rect: Rect| limits.excess(rect);
         let large = |rect: Rect| [inside(rect), too_small(rect, frame).to_vec()].concat();
         let (grip_x, grip_y) = (f64::from(grip.x), f64::from(grip.y));
         let crop = match (grip, self.aspect(frame)) {
@@ -234,8 +283,133 @@ fn to_fractions(rect: Rect, frame: Size) -> CropArea {
     CropArea { left, top, width, height }
 }
 
-/// How far a crop reaches over each of its limits: the frame, and the edges of the photo turned inside it. All of them
-/// are linear in the crop's sides, which [`advance`] relies on.
+/// The perspective of a file as the photo has it once it is mirrored and turned.
+pub(crate) fn as_seen(perspective: Perspective, mirrored: bool, quarter_turns: u8) -> Perspective {
+    // The two numbers are an arrow to where the photo gets smaller, which turns along with it.
+    let Perspective { mut vertical, mut horizontal } = perspective;
+    if mirrored {
+        horizontal = 0.0 - horizontal;
+    }
+    for _ in 0..quarter_turns % 4 {
+        (horizontal, vertical) = (0.0 - vertical, horizontal);
+    }
+    Perspective { vertical, horizontal }
+}
+
+/// What a crop has to stay within.
+enum Limits {
+    /// The frame and the photo that is turned in it by an angle.
+    Straightened(Size, f64),
+    Edges(Vec<Edge>),
+}
+
+/// The points `x`, `y` of a frame with `across x + down y <= most`, where `across` and `down` are a vector of length 1.
+#[derive(Debug, Clone, Copy)]
+struct Edge {
+    across: f64,
+    down: f64,
+    most: f64,
+}
+
+impl Limits {
+    /// How far a crop reaches over each limit. All of them are linear in its sides, which [`advance`] relies on.
+    fn excess(&self, rect: Rect) -> Vec<f64> {
+        match self {
+            Self::Straightened(frame, straighten) => excess(rect, *frame, *straighten),
+            Self::Edges(edges) => edges.iter().map(|edge| edge.excess(rect)).collect(),
+        }
+    }
+}
+
+impl Edge {
+    fn beyond(&self, (x, y): (f64, f64)) -> f64 {
+        self.across * x + self.down * y - self.most
+    }
+
+    /// That of the corner of a crop that is the furthest out.
+    fn excess(&self, Rect { left, top, width, height }: Rect) -> f64 {
+        self.beyond((
+            if self.across > 0.0 { left + width } else { left },
+            if self.down > 0.0 { top + height } else { top },
+        ))
+    }
+
+    /// The edge that the middle of a crop has to stay within for all of it to be within this one.
+    fn around(self, width: f64, height: f64) -> Self {
+        Self { most: self.most - f64::midpoint(self.across.abs() * width, self.down.abs() * height), ..self }
+    }
+}
+
+/// The edges of the frame and of the photo as a perspective shows it in there.
+fn edges_of(lying: &PhotoEdit, size: Size, frame: Size) -> Vec<Edge> {
+    let there = lying.projection(size.width, size.height);
+    let corners =
+        [(0.0, 0.0), (size.width, 0.0), (size.width, size.height), (0.0, size.height)].map(|(x, y)| there.point(x, y));
+    // Mirrored, the corners go the other way round.
+    let outwards = if lying.mirrored { -1.0 } else { 1.0 };
+    let sides = (0..corners.len()).map(|index| {
+        let (from, to) = (corners[index], corners[(index + 1) % corners.len()]);
+        let (x, y) = (to.0 - from.0, to.1 - from.1);
+        let by = outwards / x.hypot(y);
+        let (across, down) = (y * by, (0.0 - x) * by);
+        Edge { across, down, most: across * from.0 + down * from.1 }
+    });
+    let of_frame = [
+        Edge { across: -1.0, down: 0.0, most: 0.0 },
+        Edge { across: 0.0, down: -1.0, most: 0.0 },
+        Edge { across: 1.0, down: 0.0, most: frame.width },
+        Edge { across: 0.0, down: 1.0, most: frame.height },
+    ];
+    of_frame.into_iter().chain(sides).collect()
+}
+
+/// The point within `edges` that is closest to `to`, if there is any.
+fn closest(to: (f64, f64), edges: &[Edge]) -> Option<(f64, f64)> {
+    let on_edges = edges.iter().map(|edge| {
+        let beyond = edge.beyond(to);
+        (to.0 - edge.across * beyond, to.1 - edge.down * beyond)
+    });
+    let crossings = edges.iter().enumerate().flat_map(|(index, one)| {
+        edges[index + 1..].iter().map(|other| {
+            let determinant = one.across * other.down - other.across * one.down;
+            let x = (one.most * other.down - other.most * one.down) / determinant;
+            (x, (one.across * other.most - other.across * one.most) / determinant)
+        })
+    });
+    let distance = |(x, y): (f64, f64)| (x - to.0).hypot(y - to.1);
+    // Parallel edges cross nowhere, and what is no number is not within any.
+    std::iter::once(to)
+        .chain(on_edges)
+        .chain(crossings)
+        .filter(|point| edges.iter().all(|edge| edge.beyond(*point) <= HAIR))
+        .min_by(|one, other| distance(*one).total_cmp(&distance(*other)))
+}
+
+/// The largest crop of the shape of `rect` within `edges` that is no larger, at the place closest to it. A perspective
+/// leaves a photo that is no longer the same on all sides of its centre, so growing it from there would end too early.
+fn fit_within(rect: Rect, edges: &[Edge]) -> Rect {
+    let Rect { width, height, .. } = rect;
+    let wanted = middle(rect);
+    let middle_of = |scale: f64| {
+        let edges: Vec<Edge> = edges.iter().map(|edge| edge.around(scale * width, scale * height)).collect();
+        closest(wanted, &edges)
+    };
+    if let Some(found) = middle_of(1.0) {
+        return around(found, width, height);
+    }
+    let (mut scale, mut too_large) = (0.0, 1.0);
+    let mut at = wanted;
+    for _ in 0..HALVINGS {
+        let between = f64::midpoint(scale, too_large);
+        match middle_of(between) {
+            Some(found) => (scale, at) = (between, found),
+            None => too_large = between,
+        }
+    }
+    around(at, width * scale, height * scale)
+}
+
+/// How far a crop reaches over the frame, and over the edges of the photo turned inside it.
 fn excess(Rect { left, top, width, height }: Rect, frame: Size, straighten: f64) -> Vec<f64> {
     let mut over = vec![-left, -top, left + width - frame.width, top + height - frame.height];
     if straighten == 0.0 {
@@ -308,7 +482,66 @@ fn reshape(rect: Rect, aspect: f64, frame: Size) -> Rect {
 
 #[cfg(test)]
 mod tests {
+    use serde::Deserialize;
+
     use super::*;
+
+    #[derive(Deserialize)]
+    struct Cases {
+        drafts: Vec<Case>,
+    }
+
+    /// What a draft is after some steps, as another program found it from the model of a camera.
+    #[derive(Deserialize)]
+    struct Case {
+        width: f64,
+        height: f64,
+        edit: PhotoEdit,
+        steps: Vec<Step>,
+        result: PhotoEdit,
+    }
+
+    #[derive(Debug, Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    enum Step {
+        Vertical(f64),
+        Horizontal(f64),
+        Straighten(f64),
+        Turn(u8),
+        Mirror(bool),
+        Ratio(String),
+        Drag { grip: [i8; 2], by: [f64; 2] },
+    }
+
+    impl Step {
+        fn take(&self, draft: Draft, size: Size) -> Draft {
+            match self {
+                Self::Vertical(amount) => draft.tilted(size, Tilt::Vertical, *amount),
+                Self::Horizontal(amount) => draft.tilted(size, Tilt::Horizontal, *amount),
+                Self::Straighten(degrees) => draft.straightened(size, *degrees),
+                Self::Turn(quarters) => draft.turned(*quarters),
+                Self::Mirror(is_on) => {
+                    if *is_on {
+                        draft.mirrored()
+                    } else {
+                        draft
+                    }
+                }
+                Self::Ratio(name) => {
+                    let ratio = match name.as_str() {
+                        "original" => Ratio::Original,
+                        "square" => Ratio::Square,
+                        "16:9" => Ratio::SixteenToNine,
+                        _ => panic!("{name} is no ratio of the cases"),
+                    };
+                    draft.with_ratio(size, ratio).expect("large enough")
+                }
+                Self::Drag { grip: [x, y], by } => draft.dragged(size, Grip { x: *x, y: *y }, by[0], by[1]),
+            }
+        }
+    }
+
+    use crate::settings::is_near;
 
     const LANDSCAPE: Size = Size { width: 4000.0, height: 3000.0 };
 
@@ -392,6 +625,46 @@ mod tests {
         assert_crop(back, LANDSCAPE, [0.0, 0.0, 4000.0, 3000.0]);
         assert!(draft().straightened(LANDSCAPE, f64::NAN).straighten.abs() < f64::EPSILON);
         assert!((draft().straightened(LANDSCAPE, 100.0).straighten - 45.0).abs() < f64::EPSILON);
+    }
+
+    #[test]
+    fn a_draft_in_perspective_is_cut_as_the_shared_cases_say() {
+        let cases: Cases =
+            serde_json::from_str(include_str!("../../protocol/crop-cases.json")).expect("the cases are readable");
+        assert!(!cases.drafts.is_empty());
+        for Case { width, height, edit, steps, result } in cases.drafts {
+            let size = Size { width, height };
+            let draft = steps.iter().fold(Draft::of(&edit, size), |draft, step| step.take(draft, size));
+            assert!(is_valid(draft, size), "{edit:?} {steps:?}");
+            let drawn = draft.edit(size);
+            assert!(is_near(&drawn, &result, 1e-6), "{edit:?} {steps:?}: {drawn:?} is not {result:?}");
+        }
+    }
+
+    #[test]
+    fn a_tilt_goes_by_what_the_photo_shows() {
+        for mirrored in [false, true] {
+            for quarters in 0..4 {
+                let turned = draft().turned(quarters);
+                let turned = if mirrored { turned.mirrored() } else { turned };
+                let tilted = turned.tilted(LANDSCAPE, Tilt::Vertical, 50.0).tilted(LANDSCAPE, Tilt::Horizontal, -20.0);
+                assert_eq!(tilted.tilt(), Perspective { vertical: 50.0, horizontal: -20.0 });
+                assert_eq!(tilted.turned(1).tilt(), Perspective { vertical: -20.0, horizontal: -50.0 });
+                assert_eq!(tilted.mirrored().tilt(), Perspective { vertical: 50.0, horizontal: 20.0 });
+                let frame = tilted.frame(LANDSCAPE);
+                let source = tilted.edit(LANDSCAPE).source(LANDSCAPE.width, LANDSCAPE.height);
+                let across = |y: f64| {
+                    let ((left, top), (right, bottom)) =
+                        (source.point(frame.width / 2.0 - 1.0, y), source.point(frame.width / 2.0 + 1.0, y));
+                    (right - left).hypot(bottom - top) / 2.0
+                };
+                assert!(across(100.0) < 0.95 && across(frame.height - 100.0) > 1.05, "it leans back: larger above");
+            }
+        }
+        for amount in [f64::NAN, -0.3] {
+            assert_eq!(draft().tilted(LANDSCAPE, Tilt::Vertical, amount).edit(LANDSCAPE), PhotoEdit::none());
+        }
+        assert_eq!(draft().tilted(LANDSCAPE, Tilt::Horizontal, 500.0).tilt().horizontal, 100.0);
     }
 
     #[test]

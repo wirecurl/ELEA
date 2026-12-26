@@ -5,9 +5,7 @@ use std::borrow::Cow;
 use std::sync::Arc;
 
 use elea_color::{Cube, Picture, built_in_look_keys, with_style};
-use elea_protocol::{
-    Adjustments, CropArea, EditStyle, Look, PhotoEdit, PixelArea, PresetCreate, PresetNote, PresetNoteKind,
-};
+use elea_protocol::{Adjustments, EditStyle, Look, PhotoEdit, PixelArea, PresetCreate, PresetNote, PresetNoteKind};
 use serde_json::{Value, json};
 
 use crate::colour::Colour;
@@ -295,7 +293,7 @@ pub fn without_exposure(adjustments: &Adjustments) -> Adjustments {
 /// The colours of what the edit shows of a thumbnail.
 fn judged(thumbnail: &Image, ground: &Ground) -> Picture {
     let Ground { geometry, size, .. } = ground;
-    let part = geometry.part_at(CropArea::WHOLE, whole(size.width), whole(size.height));
+    let part = geometry.seen(whole(size.width), whole(size.height));
     let PixelArea { left, top, width, height } = part.pixels_of(thumbnail.width, thumbnail.height);
     let place = |value: u32| usize::try_from(value).unwrap_or(usize::MAX);
     let row = place(thumbnail.width);
@@ -315,6 +313,7 @@ fn judged(thumbnail: &Image, ground: &Ground) -> Picture {
 #[cfg(test)]
 mod tests {
     use elea_color::Space;
+    use elea_protocol::CropArea;
 
     use super::*;
     use crate::draw;

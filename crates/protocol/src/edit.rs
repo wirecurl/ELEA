@@ -581,6 +581,25 @@ impl PhotoEdit {
         self.tilt().map_or(source, |tilt| source.then(&tilt.way_back(width, height)))
     }
 
+    /// From the photo of `width` x `height` pixels as displayed to the frame that the crop is cut out of: where each
+    /// point shows. The way back from [`Self::source`].
+    #[must_use]
+    pub fn projection(&self, width: f64, height: f64) -> Projection {
+        let (turned_width, turned_height) = if self.quarter_turns % 2 == 1 { (height, width) } else { (width, height) };
+        let (sin, cos) = self.straighten.to_radians().sin_cos();
+        let mut there = Projection::shift(-width / 2.0, -height / 2.0);
+        if self.mirrored {
+            there = there.then(&Projection::affine([-1.0, 0.0, 0.0], [0.0, 1.0, 0.0]));
+        }
+        for _ in 0..self.quarter_turns % 4 {
+            there = there.then(&Projection::affine([0.0, -1.0, 0.0], [1.0, 0.0, 0.0]));
+        }
+        let there = there
+            .then(&Projection::affine([cos, -sin, 0.0], [sin, cos, 0.0]))
+            .then(&Projection::shift(turned_width / 2.0, turned_height / 2.0));
+        self.tilt().map_or(there, |tilt| tilt.projection(width, height).then(&there))
+    }
+
     /// The point of the turned picture of `width` x `height` pixels that the point `x`, `y` shows once it is
     /// straightened.
     #[must_use]
@@ -887,7 +906,10 @@ mod tests {
             let (width, height) = (f64::from(*width), f64::from(*height));
             for PointCase { pixel, shows } in points {
                 let (x, y) = (f64::from(crop.left + pixel.0) + 0.5, f64::from(crop.top + pixel.1) + 0.5);
-                let (x, y) = edit.source(width, height).point(x, y);
+                let source = edit.source(width, height).point(x, y);
+                let there = edit.projection(width, height).point(source.0, source.1);
+                assert!((there.0 - x).hypot(there.1 - y) < 1e-9, "{edit:?} at {pixel:?}: {there:?}");
+                let (x, y) = source;
                 let (x, y) = (x.clamp(0.5, width - 0.5), y.clamp(0.5, height - 0.5));
                 assert!((x - shows.0).abs() < 1e-3 && (y - shows.1).abs() < 1e-3, "{x}, {y}: {pixel:?} of {case:?}");
             }

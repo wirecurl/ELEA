@@ -4,7 +4,7 @@ use serde::{Deserialize, Deserializer, Serialize};
 use utoipa::ToSchema;
 
 /// The furthest either number of a [`Perspective`] goes.
-const MOST: f64 = 100.0;
+pub const MAX_TILT: f64 = 100.0;
 /// The tilt of the camera that stands for, as its tangent: 30 degrees.
 const STEEPEST: f64 = 0.577_350_269_189_625_8;
 /// How far the camera is taken to be from the picture, in halves of its diagonal: the main lens of a phone, about 26 mm.
@@ -49,7 +49,7 @@ impl Perspective {
     /// Whether both numbers are in their range.
     #[must_use]
     pub fn is_valid(self) -> bool {
-        [self.vertical, self.horizontal].iter().all(|number| (-MOST..=MOST).contains(number))
+        [self.vertical, self.horizontal].iter().all(|number| (-MAX_TILT..=MAX_TILT).contains(number))
     }
 
     /// From the pixels of a photo of `width` x `height` to where they show, in pixels of a frame as large.
@@ -66,7 +66,7 @@ impl Perspective {
 
     /// A turn of the camera and the one the other way round are the inverse of each other, but for the scale.
     fn along(self, width: f64, height: f64, direction: f64) -> Projection {
-        let [h, v] = [self.horizontal, self.vertical].map(|number| number / MOST * STEEPEST);
+        let [h, v] = [self.horizontal, self.vertical].map(|number| number / MAX_TILT * STEEPEST);
         let slope = (1.0 + h * h + v * v).sqrt();
         let fade = direction * 2.0 / (DISTANCE * width.hypot(height));
         let part = direction / (1.0 + slope);

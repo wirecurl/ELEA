@@ -1,6 +1,6 @@
 //! The settings of an edit as the server sent them, with whatever a later version of it added.
 
-use elea_protocol::{Adjustments, CropArea, EditStyle, PhotoEdit};
+use elea_protocol::{Adjustments, CropArea, EditStyle, Perspective, PhotoEdit};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
@@ -11,6 +11,7 @@ const SAME: f64 = 1e-9;
 
 /// The field that holds the style in the light and colour, which the server keeps beside the settings.
 const STYLE: &str = "style";
+const PERSPECTIVE: &str = "perspective";
 
 /// Never holds settings that show the file as it is: those are no edit.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -43,7 +44,8 @@ impl Settings {
         Self::of(Value::Object(Self::placed(this, edit)))
     }
 
-    /// The settings and the style of an edit, or of none, as the server takes them.
+    /// The settings and the style of an edit, or of none, as the server takes them. It refuses one without a word of the
+    /// perspective that the photo has, unless [`Self::with_perspective`] says that there is to be none.
     #[must_use]
     pub fn to_send(this: Option<&Self>) -> (Value, Option<Value>) {
         let mut fields = Self::placed(this, &Self::geometry_of(this));
@@ -51,9 +53,23 @@ impl Settings {
         (Value::Object(fields), style)
     }
 
+    /// Settings from [`Self::to_send`] that say so when they have no perspective: from who would have known of one.
+    #[must_use]
+    pub fn with_perspective(mut sent: Value) -> Value {
+        if let Value::Object(fields) = &mut sent {
+            fields.entry(PERSPECTIVE).or_insert_with(|| json!({}));
+        }
+        sent
+    }
+
     fn placed(this: Option<&Self>, edit: &PhotoEdit) -> Map<String, Value> {
         let CropArea { left, top, width, height } = edit.crop;
         let mut fields = this.map(|settings| settings.0.clone()).unwrap_or_default();
+        // One that stays keeps what a later version wrote in it.
+        if edit.tilt() != Self::geometry_of(this).tilt() {
+            fields.remove(PERSPECTIVE);
+            fields.extend(edit.tilt().map(|tilt| (PERSPECTIVE.to_owned(), json!(tilt))));
+        }
         fields.insert("mirrored".to_owned(), json!(edit.mirrored));
         fields.insert("quarterTurns".to_owned(), json!(edit.quarter_turns));
         fields.insert("straighten".to_owned(), json!(edit.straighten));
@@ -130,10 +146,21 @@ impl Settings {
         serde_json::from_value(Value::Object(self.0.clone())).ok()
     }
 
-    /// What is neither turn nor crop. The style only tells how the light and colour came about.
+    /// What says nothing of how the photo lies and what of it is left. The style only tells how the light and colour came
+    /// about.
     fn others(&self) -> Vec<(&str, &Value)> {
-        let is_other = |name: &str| !matches!(name, "mirrored" | "quarterTurns" | "straighten" | "crop" | STYLE);
-        self.0.iter().filter(|(name, _)| is_other(name)).map(|(name, value)| (name.as_str(), value)).collect()
+        let is_other = |name: &str, value: &Value| match name {
+            "mirrored" | "quarterTurns" | "straighten" | "crop" | STYLE => false,
+            PERSPECTIVE => value
+                .as_object()
+                .is_some_and(|fields| fields.keys().any(|name| !matches!(name.as_str(), "vertical" | "horizontal"))),
+            _ => true,
+        };
+        self.0
+            .iter()
+            .filter(|(name, value)| is_other(name, value))
+            .map(|(name, value)| (name.as_str(), value))
+            .collect()
     }
 }
 
@@ -146,7 +173,8 @@ pub(crate) fn is_same(one: &PhotoEdit, other: &PhotoEdit) -> bool {
 pub(crate) fn is_near(one: &PhotoEdit, other: &PhotoEdit, distance: f64) -> bool {
     let numbers = |edit: &PhotoEdit| {
         let CropArea { left, top, width, height } = edit.crop;
-        [edit.straighten, left, top, width, height]
+        let Perspective { vertical, horizontal } = edit.perspective.unwrap_or_default();
+        [edit.straighten, vertical, horizontal, left, top, width, height]
     };
     (one.mirrored, one.quarter_turns) == (other.mirrored, other.quarter_turns)
         && numbers(one).iter().zip(numbers(other)).all(|(one, other)| (one - other).abs() < distance)
@@ -223,6 +251,33 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn a_perspective_can_always_be_told_and_keeps_what_a_later_version_wrote() {
+        let sent =
+            |edit: Option<&Settings>| Settings::with_perspective(Settings::to_send(edit).0)["perspective"].clone();
+        assert_eq!(Settings::to_send(None).0.get("perspective"), None, "an earlier version did not know");
+        assert_eq!((sent(None), sent(Some(&settings(&json!({}))))), (json!({}), json!({})));
+        let tilted = settings(&json!({ "perspective": { "vertical": 40.0 } }));
+        assert_eq!(sent(Some(&tilted)), json!({ "vertical": 40.0 }));
+        assert_eq!(sent(Settings::turned_by(Some(&tilted), 1).as_ref()), json!({ "vertical": 40.0 }));
+        let rolled = json!({ "vertical": 40.0, "roll": 1 });
+        let later = settings(&json!({ "perspective": rolled }));
+        assert_eq!(sent(Settings::turned_by(Some(&later), 1).as_ref()), rolled);
+
+        let other = Perspective { vertical: 0.0, horizontal: -7.0 };
+        let geometry = PhotoEdit { perspective: Some(other), ..Settings::geometry_of(Some(&tilted)) };
+        let changed = Settings::with_geometry(Some(&tilted), &geometry);
+        assert_eq!(sent(changed.as_ref()), json!({ "horizontal": -7.0 }));
+        assert_eq!(Settings::quarters_between(Some(&tilted), changed.as_ref()), None);
+        let gone = Settings::with_geometry(None, &PhotoEdit { perspective: Some(other), ..PhotoEdit::none() });
+        assert_eq!(Settings::with_geometry(gone.as_ref(), &PhotoEdit::none()), None);
+        let named = json!({
+            "mirrored": false, "quarterTurns": 0, "straighten": 0, "perspective": {},
+            "crop": { "left": 0, "top": 0, "width": 1, "height": 1 },
+        });
+        assert_eq!(Settings::of(named), None);
+    }
+
+    #[test]
     fn turns_are_told_from_other_edits() {
         let edit = settings(&json!({}));
         for quarters in 0..4 {
@@ -241,9 +296,8 @@ pub(crate) mod tests {
     fn only_what_changes_more_than_light_and_colour_is_of_a_later_version() {
         assert!(!settings(&json!({})).is_of_a_later_version());
         assert!(settings(&json!({ "lens": 3 })).is_of_a_later_version());
-        let tilted = settings(&json!({ "perspective": { "vertical": 40.0 } }));
-        assert!(tilted.is_of_a_later_version(), "nothing here draws one yet");
-        assert_eq!(Settings::to_send(Some(&tilted)).0["perspective"], json!({ "vertical": 40.0 }));
+        assert!(!settings(&json!({ "perspective": { "vertical": 40.0 } })).is_of_a_later_version());
+        assert!(settings(&json!({ "perspective": { "vertical": 40.0, "roll": 1 } })).is_of_a_later_version());
         let bent = json!({ "crop": { "left": 0.1, "top": 0.2, "width": 0.5, "height": 0.6, "angle": 1 } });
         assert!(settings(&bent).is_of_a_later_version());
     }

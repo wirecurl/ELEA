@@ -3,12 +3,12 @@
 use std::time::{Duration, Instant};
 
 use elea_color::GrainPattern;
-use elea_protocol::{Adjustments, CurvePoint, EditStyle, MAX_AMOUNT, PhotoEdit};
+use elea_protocol::{Adjustments, CurvePoint, EditStyle, MAX_AMOUNT, Perspective, PhotoEdit};
 use serde::{Deserialize, Serialize};
 
 use crate::Settings;
 use crate::colour::{Channel, Colour, Section, Setting};
-use crate::draft::{Draft, Grip, Ratio, Rect, Size};
+use crate::draft::{Draft, Grip, Ratio, Rect, Size, Tilt};
 use crate::draw;
 use crate::history::{Stage, Words, words_of};
 use crate::looks::Ground;
@@ -26,6 +26,7 @@ const MAX_BYTES: usize = 800_000;
 enum Subject {
     Crop,
     Straighten,
+    Tilt(Tilt),
     Amount(Setting),
     Curve(Channel),
     Strength,
@@ -106,6 +107,8 @@ pub struct EditorState {
     pub mirrored: bool,
     pub quarter_turns: u8,
     pub straighten: f64,
+    /// As the photo is mirrored and turned.
+    pub tilt: Perspective,
     pub frame_width: f64,
     pub frame_height: f64,
     pub crop: Rect,
@@ -168,6 +171,7 @@ impl Editor {
             mirrored: draft.mirrored,
             quarter_turns: draft.quarter_turns,
             straighten: draft.straighten,
+            tilt: draft.tilt(),
             frame_width: frame.width,
             frame_height: frame.height,
             crop: draft.crop(self.size),
@@ -195,6 +199,11 @@ impl Editor {
     /// Straightens by `degrees`, or as far towards it as the photo is large enough for.
     pub fn straighten(&mut self, degrees: f64) {
         self.change(self.draft().straightened(self.size, degrees), Some(Subject::Straighten));
+    }
+
+    /// Tilts the photo one way, as it is shown, by -100 to 100, or as far towards it as it is large enough for.
+    pub fn tilt(&mut self, way: Tilt, amount: f64) {
+        self.change(self.draft().tilted(self.size, way, amount), Some(Subject::Tilt(way)));
     }
 
     /// Whether the photo is large enough to be cut to a ratio.
@@ -670,6 +679,26 @@ mod tests {
         assert_eq!((editor.state().pixel_width, editor.state().straighten.abs() < 1e-9), (3400, true));
         editor.undo();
         assert!(editor.state().plain);
+    }
+
+    #[test]
+    fn each_way_of_a_perspective_is_a_step_that_goes_back_and_is_reset() {
+        let mut editor = Editor::new(SIZE, None, false);
+        editor.turn(1);
+        for amount in [10.0, 30.0, 45.0] {
+            editor.tilt(Tilt::Vertical, amount);
+        }
+        editor.tilt(Tilt::Horizontal, -5.0);
+        editor.settle();
+        let (edit, steps) = editor.result(None);
+        assert_eq!((steps.len(), editor.state().tilt), (3, Perspective { vertical: 45.0, horizontal: -5.0 }));
+        let tilt = Settings::geometry_of(edit.as_ref()).perspective;
+        assert_eq!(tilt, Some(Perspective { vertical: 5.0, horizontal: 45.0 }), "in the photo before it was turned");
+        assert_eq!(Editor::new(SIZE, edit, false).state().tilt, editor.state().tilt);
+        editor.undo();
+        assert_eq!(editor.state().tilt, Perspective { vertical: 45.0, horizontal: 0.0 });
+        editor.reset();
+        assert!(editor.state().plain && editor.state().tilt.is_neutral());
     }
 
     #[test]
