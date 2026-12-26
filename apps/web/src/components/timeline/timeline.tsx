@@ -1,12 +1,14 @@
 import { useQuery } from '@tanstack/react-query'
 import { ArchiveIcon, GalleryVerticalEndIcon, HeartIcon, ImagesIcon, MapPinIcon, UserIcon } from 'lucide-react'
 
+import { useRecognition } from '@/components/collections/use-recognition'
 import { HeaderActions } from '@/components/header-actions'
 import { LibraryFilter } from '@/components/library-filter'
 import { LoadError } from '@/components/load-error'
 import { PagePlaceholder } from '@/components/page-placeholder'
 import { Skeleton } from '@/components/ui/skeleton'
 import { librariesQuery, timelineBucketsQuery } from '@/lib/api/endpoints'
+import type { Collection, TimelineScope } from '@/lib/api/schema.gen'
 import { showsEverything, type TimelineOf } from '@/lib/timeline/views'
 import { m } from '@/paraglide/messages'
 
@@ -66,15 +68,7 @@ function EmptyTimeline({ of: { view, scope, place, person, collection } }: { of:
   if (place !== undefined) {
     return <PagePlaceholder icon={MapPinIcon} title={m.place_empty_title()} description={m.place_empty_description()} />
   }
-  if (collection !== undefined) {
-    return (
-      <PagePlaceholder
-        icon={GalleryVerticalEndIcon}
-        title={m.collection_empty_title()}
-        description={m.collection_empty_description()}
-      />
-    )
-  }
+  if (collection !== undefined) return <EmptyCollection collection={collection} scope={scope} />
   if (view === 'favourites') {
     return (
       <PagePlaceholder
@@ -95,6 +89,19 @@ function EmptyTimeline({ of: { view, scope, place, person, collection } }: { of:
     shared: [m.photos_empty_shared_title, m.photos_empty_shared_description],
   }[scope]
   return <PagePlaceholder icon={ImagesIcon} title={title()} description={description()} />
+}
+
+/** Says that there is nothing in a collection only once every photo was looked at for it. */
+function EmptyCollection({ collection, scope }: { collection: Collection; scope: TimelineScope }) {
+  const { pending, unfinished, note } = useRecognition(collection, scope)
+  if (pending) return <TimelineSkeleton />
+  return (
+    <PagePlaceholder
+      icon={GalleryVerticalEndIcon}
+      title={unfinished ? m.collection_unfinished_title() : m.collection_empty_title()}
+      description={note ?? m.collection_empty_description()}
+    />
+  )
 }
 
 function TimelineSkeleton() {

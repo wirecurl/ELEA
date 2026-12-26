@@ -1,7 +1,7 @@
 import { cleanup, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import type { Collection, CollectionSummary } from '@/lib/api/schema.gen'
+import type { Collection, CollectionProgress, CollectionSummary, RecognitionState } from '@/lib/api/schema.gen'
 import { formatMonth } from '@/lib/format'
 import { m } from '@/paraglide/messages'
 import { baseLocale, setLocale } from '@/paraglide/runtime'
@@ -27,6 +27,15 @@ const summary = (collection: Collection, assetCount: number, cover = 'a'): Colle
   coverThumbhash: null,
 })
 
+const recognition = (state: RecognitionState, read: number, total: number) => ({ state, photos: { read, total } })
+const recognised: CollectionProgress = {
+  contents: recognition('complete', 3, 3),
+  qrCodes: recognition('complete', 3, 3),
+}
+const progressOf = (progress: Partial<CollectionProgress>) => ({
+  'GET /api/collections/progress?scope=all': () => json(200, { ...recognised, ...progress }),
+})
+
 const here = [entry('a', '2024-06', 20), entry('b', '2024-06', 10)]
 
 function collectionsApi(overrides: Parameters<typeof mockApi>[0] = {}) {
@@ -36,6 +45,9 @@ function collectionsApi(overrides: Parameters<typeof mockApi>[0] = {}) {
     ...shellApi(),
     'GET /api/collections?scope=all': () =>
       json(200, [summary('recentlyAdded', 1), summary('takenByMe', 3), summary('selfies', 2, 'b')]),
+    ...progressOf({}),
+    'GET /api/collections/progress?scope=shared': () => json(200, recognised),
+    'GET /api/collections/progress?scope=personal': () => json(200, recognised),
     'GET /api/timeline/buckets?scope=all&collection=selfies': () => json(200, [bucket('2024-06', 2)]),
     'GET /api/timeline?scope=all&collection=selfies&month=2024-06&offset=0&limit=2000': () => json(200, here),
     'GET /api/assets/a': () => json(200, detail(here[0] ?? entry('a', '2024-06'))),
@@ -67,6 +79,8 @@ describe('collections', () => {
   it.each([
     ['takenByMe', m.collections_for_you],
     ['raw', m.collections_media_types],
+    ['receipts', m.collections_content],
+    ['qrCodes', m.collections_content],
   ] as const)('leaves out the heading of a group without any beside %s', async (collection, heading) => {
     collectionsApi({ 'GET /api/collections?scope=all': () => json(200, [summary(collection, 1)]) })
     renderApp('/collections')
@@ -168,6 +182,88 @@ describe('collections', () => {
     await waitFor(async () => {
       await user.keyboard('{ArrowRight}')
       expect(router.state.location.pathname).toBe('/collections/recentlyEdited/b')
+    })
+  })
+
+  describe('of what photos show', () => {
+    it('says how far looking at them is, once where that is the same for all', async () => {
+      const working = recognition('working', 1200, 48_000)
+      collectionsApi(progressOf({ contents: working, qrCodes: working }))
+      renderApp('/collections')
+
+      const content = within(await screen.findByRole('region', { name: m.collections_content() }))
+      expect(content.getAllByText(/48,000/).map((note) => note.textContent)).toEqual([
+        m.recognition_working({ read: '1,200', total: '48,000' }),
+      ])
+      expect(content.queryByRole('list')).toBeNull()
+    })
+
+    it('says it for the codes and the rest where they differ', async () => {
+      collectionsApi({
+        ...progressOf({ contents: recognition('off', 1, 3), qrCodes: recognition('unavailable', 0, 3) }),
+        'GET /api/collections?scope=all': () => json(200, [summary('documents', 1)]),
+      })
+      renderApp('/collections')
+
+      expect(await screen.findByText(m.recognition_of_contents({ note: m.recognition_off() }))).toBeTruthy()
+      expect(screen.getByText(m.recognition_of_codes({ note: m.recognition_unavailable() }))).toBeTruthy()
+      expect(screen.getByText(m.collection_documents())).toBeTruthy()
+    })
+
+    it('has nothing to say in a library without photos', async () => {
+      collectionsApi({
+        ...progressOf({ contents: recognition('off', 0, 0), qrCodes: recognition('complete', 0, 0) }),
+        'GET /api/collections?scope=all': () => json(200, []),
+      })
+      renderApp('/collections')
+
+      expect(await screen.findByText(m.collections_empty_title())).toBeTruthy()
+      expect(screen.queryByText(m.recognition_off())).toBeNull()
+    })
+
+    const empty = { 'GET /api/timeline/buckets?scope=all&collection=receipts': () => json(200, []) }
+    it.each([
+      ['off', m.recognition_off],
+      ['modelMissing', m.recognition_model_missing],
+      ['unavailable', m.recognition_unavailable],
+      ['working', () => m.recognition_working({ read: '2', total: '3' })],
+    ] as const)('never says that there is nothing before all are looked at: %s', async (state, note) => {
+      collectionsApi({ ...empty, ...progressOf({ contents: recognition(state, 2, 3) }) })
+      renderApp('/collections/receipts')
+
+      expect(await screen.findByText(m.collection_unfinished_title())).toBeTruthy()
+      expect(screen.getByText(note())).toBeTruthy()
+      expect(screen.queryByText(m.collection_empty_title())).toBeNull()
+    })
+
+    it('says that how far it is could not be loaded', async () => {
+      collectionsApi({
+        ...empty,
+        'GET /api/collections/progress?scope=all': () => json(400, { error: 'invalid_request', message: '' }),
+      })
+      renderApp('/collections/receipts')
+
+      expect(await screen.findByText(m.collection_unfinished_title())).toBeTruthy()
+      expect(screen.getByText(m.recognition_unknown())).toBeTruthy()
+    })
+
+    it('says that there is nothing once all are looked at', async () => {
+      collectionsApi(empty)
+      renderApp('/collections/receipts')
+
+      expect(await screen.findByText(m.collection_empty_title())).toBeTruthy()
+    })
+
+    it('says beside what was found that there may be more', async () => {
+      collectionsApi({
+        ...progressOf({ qrCodes: recognition('working', 2, 3) }),
+        'GET /api/timeline/buckets?scope=all&collection=qrCodes': () => json(200, [bucket('2024-06', 2)]),
+        'GET /api/timeline?scope=all&collection=qrCodes&month=2024-06&offset=0&limit=2000': () => json(200, here),
+      })
+      renderApp('/collections/qrCodes')
+
+      expect(await screen.findByText(m.recognition_working({ read: '2', total: '3' }))).toBeTruthy()
+      await waitFor(() => expect(tile('a')).toBeTruthy())
     })
   })
 

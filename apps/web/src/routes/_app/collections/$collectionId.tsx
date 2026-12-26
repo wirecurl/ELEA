@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query'
 import { createFileRoute, Link } from '@tanstack/react-router'
 import { ChevronLeftIcon, GalleryVerticalEndIcon } from 'lucide-react'
 
+import { useRecognition } from '@/components/collections/use-recognition'
 import { IconLink } from '@/components/icon-button'
 import { PagePlaceholder } from '@/components/page-placeholder'
 import { TimelinePage } from '@/components/timeline/timeline-page'
@@ -26,6 +27,7 @@ function CollectionPage() {
   const collection = collectionOf(collectionId)
   const timeline = { view: 'library', scope, collection } as const
   const buckets = useQuery({ ...timelineBucketsQuery(timeline), enabled: collection !== undefined })
+  const { note } = useRecognition(collection, scope)
   const count = buckets.data?.reduce((sum, bucket) => sum + bucket.count, 0)
 
   return (
@@ -45,6 +47,9 @@ function CollectionPage() {
           </div>
         )}
       </div>
+      {note !== undefined && count !== undefined && count > 0 && (
+        <p className="text-sm text-muted-foreground">{note}</p>
+      )}
       {collection === undefined ? (
         <PagePlaceholder
           icon={GalleryVerticalEndIcon}

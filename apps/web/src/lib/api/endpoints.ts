@@ -48,6 +48,7 @@ import type {
   UserUpdate,
 } from './schema.gen'
 import type { MemoryOf } from '@/lib/memories'
+import { isUnfinished } from '@/lib/recognition'
 import { isRestoring } from '@/lib/snapshots'
 import { type SearchOf, searchBody } from '@/lib/search'
 import { type MonthPart, PART_SIZE } from '@/lib/timeline/parts'
@@ -55,6 +56,8 @@ import type { TimelineOf } from '@/lib/timeline/views'
 
 /** How often to ask how far a restore is. */
 const RESTORE_POLL_MS = 1_000
+/** How often to ask how far looking at the photos is. */
+const PROGRESS_INTERVAL = 30_000
 
 export const serverInfoQuery = queryOptions({
   queryKey: ['server'],
@@ -470,6 +473,15 @@ export const collectionsQuery = (scope: TimelineScope) =>
     queryFn: ({ signal }) => request('get', '/api/collections', { query: { scope }, signal }),
   })
 
+/** How far recognising what the photos of the collections show is, asked for again while it goes on. */
+export const collectionProgressQuery = (scope: TimelineScope) =>
+  queryOptions({
+    queryKey: ['collection-progress', scope],
+    queryFn: ({ signal }) => request('get', '/api/collections/progress', { query: { scope }, signal }),
+    refetchInterval: ({ state: { data } }) =>
+      data && [data.contents, data.qrCodes].some(isUnfinished) ? PROGRESS_INTERVAL : false,
+  })
+
 /** The people of the scope's libraries, those with a name first, hidden ones included. */
 export const peopleQuery = (scope: TimelineScope) =>
   queryOptions({
@@ -853,8 +865,6 @@ export const searchQuery = (search: SearchOf) =>
       return last.assets.length > 0 && loaded < last.total ? loaded : undefined
     },
   })
-
-const PROGRESS_INTERVAL = 30_000
 
 /** How far reading what a search goes by is, asked for again until all is read. */
 export const searchProgressQuery = (scope: TimelineScope) =>

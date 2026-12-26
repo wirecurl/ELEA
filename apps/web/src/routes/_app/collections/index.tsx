@@ -8,9 +8,10 @@ import { LibraryFilter } from '@/components/library-filter'
 import { LoadError } from '@/components/load-error'
 import { PagePlaceholder } from '@/components/page-placeholder'
 import { Skeleton } from '@/components/ui/skeleton'
-import { collectionsQuery } from '@/lib/api/endpoints'
+import { collectionProgressQuery, collectionsQuery } from '@/lib/api/endpoints'
 import { collectionName, inGroups } from '@/lib/collections'
 import { formatCount } from '@/lib/format'
+import { isUnfinished, recognitionNotes } from '@/lib/recognition'
 import { keepScope } from '@/lib/library-scope'
 import { validatePhotosSearch } from '@/lib/timeline/views'
 import { m } from '@/paraglide/messages'
@@ -25,11 +26,16 @@ export const Route = createFileRoute('/_app/collections/')({
 function Collections() {
   const scope = Route.useSearch({ select: (search) => search.scope ?? 'all' })
   const collections = useQuery(collectionsQuery(scope))
+  const recognition = useQuery(collectionProgressQuery(scope))
+  const progress = recognition.data
+  const groups = inGroups(collections.data ?? [], {
+    unfinished: progress !== undefined && [progress.contents, progress.qrCodes].some(isUnfinished),
+  })
 
   let content
   if (collections.isError) {
     content = <LoadError error={collections.error} onRetry={() => void collections.refetch()} />
-  } else if (collections.isPending) {
+  } else if (collections.isPending || (collections.data.length === 0 && recognition.isPending)) {
     content = (
       <div role="status" aria-label={m.ui_loading()} className={COVER_GRID}>
         {[0, 1, 2, 3].map((index) => (
@@ -37,7 +43,7 @@ function Collections() {
         ))}
       </div>
     )
-  } else if (collections.data.length === 0) {
+  } else if (groups.length === 0) {
     content = (
       <PagePlaceholder
         icon={GalleryVerticalEndIcon}
@@ -46,21 +52,32 @@ function Collections() {
       />
     )
   } else {
-    content = inGroups(collections.data).map((group) => (
+    content = groups.map((group) => (
       <section key={group.key} aria-label={group.name} className="flex flex-col gap-3">
-        <h2 className="text-headline">{group.name}</h2>
-        <ul className={COVER_GRID}>
-          {group.collections.map(({ collection, assetCount, coverAssetId, coverThumbhash }) => (
-            <CoverCard
-              key={collection}
-              link={{ to: '/collections/$collectionId', params: { collectionId: collection } }}
-              cover={coverAssetId}
-              thumbhash={coverThumbhash}
-              name={collectionName(collection)}
-              detail={m.timeline_count({ count: assetCount, shown: formatCount(assetCount) })}
-            />
-          ))}
-        </ul>
+        <div>
+          <h2 className="text-headline">{group.name}</h2>
+          {group.key === 'content' &&
+            progress &&
+            recognitionNotes(progress).map((note) => (
+              <p key={note} className="text-sm text-muted-foreground">
+                {note}
+              </p>
+            ))}
+        </div>
+        {group.collections.length > 0 && (
+          <ul className={COVER_GRID}>
+            {group.collections.map(({ collection, assetCount, coverAssetId, coverThumbhash }) => (
+              <CoverCard
+                key={collection}
+                link={{ to: '/collections/$collectionId', params: { collectionId: collection } }}
+                cover={coverAssetId}
+                thumbhash={coverThumbhash}
+                name={collectionName(collection)}
+                detail={m.timeline_count({ count: assetCount, shown: formatCount(assetCount) })}
+              />
+            ))}
+          </ul>
+        )}
       </section>
     ))
   }
