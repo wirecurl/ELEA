@@ -1,9 +1,14 @@
 //! Schema migrations: numbered pairs of SQL files embedded in the binary. The schema version is kept in
 //! `PRAGMA user_version`; each step runs in its own transaction.
 
+use std::time::Duration;
+
 use rusqlite::{Connection, TransactionBehavior};
 
-use super::Error;
+use super::{BUSY_TIMEOUT, Error};
+
+/// How long to wait for another process that migrates the same database: a large one on a slow disk takes its time.
+const MIGRATION_TIMEOUT: Duration = Duration::from_secs(300);
 
 #[derive(Debug)]
 pub(super) struct Migration {
@@ -75,13 +80,14 @@ pub(super) fn migrate_to(conn: &mut Connection, migrations: &[Migration], target
     if current > migrations.len() {
         return Err(Error::SchemaTooNew { found: current, latest: migrations.len() });
     }
+    conn.busy_timeout(MIGRATION_TIMEOUT)?;
     for (index, migration) in migrations.iter().enumerate().take(target).skip(current) {
         step(conn, migration.name, migration.up, index, index + 1)?;
     }
     for (index, migration) in migrations.iter().enumerate().take(current).skip(target).rev() {
         step(conn, migration.name, migration.down, index + 1, index)?;
     }
-    Ok(())
+    Ok(conn.busy_timeout(BUSY_TIMEOUT)?)
 }
 
 pub(super) fn version(conn: &Connection) -> Result<usize, Error> {
@@ -106,12 +112,13 @@ fn step(conn: &mut Connection, name: &'static str, sql: &str, from: usize, to: u
 mod tests {
     use std::sync::Barrier;
     use std::thread;
+    use std::time::Duration;
 
-    use rusqlite::Connection;
     use rusqlite::types::Value;
+    use rusqlite::{Connection, TransactionBehavior};
 
     use super::{MIGRATIONS, Migration, migrate_to, version};
-    use crate::store::{Error, Store, configure};
+    use crate::store::{BUSY_TIMEOUT, Error, Store, configure, enter_wal};
 
     fn schema(conn: &Connection) -> Vec<(String, String, Option<String>)> {
         let mut statement = conn
@@ -494,6 +501,25 @@ mod tests {
             assert_eq!(schema(&conn), schema(&database_at(MIGRATIONS.len())));
             assert_eq!(version(&conn).expect("version"), MIGRATIONS.len());
         }
+    }
+
+    #[test]
+    fn waits_for_a_migration_of_another_process_longer_than_for_a_write() {
+        let directory = tempfile::tempdir().expect("a directory");
+        let path = directory.path().join("elea.db");
+        let mut other = Connection::open(&path).expect("open");
+        enter_wal(&other).expect("WAL");
+        let held = other.transaction_with_behavior(TransactionBehavior::Immediate).expect("the lock");
+        let store = thread::scope(|scope| {
+            let opening = scope.spawn(|| Store::open(&path));
+            thread::sleep(BUSY_TIMEOUT + Duration::from_millis(500));
+            drop(held);
+            opening.join().expect("no panic")
+        });
+        let timeout = store.expect("open").exclusively(|conn| {
+            conn.pragma_query_value(None, "busy_timeout", |row| row.get::<_, u32>(0)).expect("the timeout")
+        });
+        assert_eq!(u128::from(timeout), BUSY_TIMEOUT.as_millis(), "only for the migration");
     }
 
     #[test]
