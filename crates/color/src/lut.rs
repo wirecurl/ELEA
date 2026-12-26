@@ -103,6 +103,11 @@ impl Lut {
         narrow(self.shape(channel) * part(self.size - 1, 1))
     }
 
+    /// [`at`](Self::at) for millions of pixels, in steps of 8 bits.
+    pub(crate) fn fast(&self, place: [f32; 3]) -> [u8; 3] {
+        self.color(place).map(byte)
+    }
+
     /// [`at`](Self::at) for millions of pixels.
     #[expect(
         clippy::cast_possible_truncation,
@@ -110,7 +115,7 @@ impl Lut {
         clippy::cast_sign_loss,
         reason = "places and colours are in range"
     )]
-    pub(crate) fn fast(&self, place: [f32; 3]) -> [u8; 3] {
+    pub(crate) fn color(&self, place: [f32; 3]) -> [f32; 3] {
         let last = self.size - 2;
         let cells = place.map(|place| (place as usize).min(last));
         let [red, green, blue] = [0, 1, 2].map(|axis| place[axis] - cells[axis] as f32);
@@ -134,11 +139,14 @@ impl Lut {
         };
         let corners = [start, start + one, start + two, start + 1 + on_green + on_blue].map(|index| self.values[index]);
         let weights = [1.0 - parts[0], parts[0] - parts[1], parts[1] - parts[2], parts[2]];
-        [0, 1, 2].map(|channel| {
-            let value: f32 = corners.iter().zip(weights).map(|(corner, weight)| corner[channel] * weight).sum();
-            value.mul_add(255.0, 0.5) as u8
-        })
+        [0, 1, 2].map(|channel| corners.iter().zip(weights).map(|(corner, weight)| corner[channel] * weight).sum())
     }
+}
+
+/// A channel, 0 to 1, in steps of 8 bits.
+#[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "cut off at both ends")]
+pub fn byte(value: f32) -> u8 {
+    value.mul_add(255.0, 0.5) as u8
 }
 
 /// Half of a side goes by the channel itself, the other half by how much grey changes along it.

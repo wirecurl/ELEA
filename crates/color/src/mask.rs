@@ -1,0 +1,264 @@
+//! Masks: how much of one is where, and the light and colour of the photo with it.
+//!
+//! Every kind of mask is drawn into a small picture of its own once, so what looks pixels up needs to know only that. Its
+//! cells are too large to be seen since no mask has an edge harder than one of them; the hard edges are those of the
+//! photo, which a brightness range follows.
+#![expect(
+    clippy::cast_precision_loss,
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "places in a picture and parts of 1"
+)]
+
+use std::sync::Arc;
+
+use elea_protocol::{Adjustments, BrushStroke, Mask, MaskCircle, MaskGradient};
+
+use crate::brightness::{Range, SIDE};
+use crate::cube::Cube;
+use crate::develop::{Develop, UnknownLook};
+use crate::grid::{cells_of, row_of, sides};
+use crate::lut::Lut;
+use crate::space::Space;
+
+/// The least way over which a mask fades, in parts of the longer side: one cell.
+const SHARPEST: f64 = 1.0 / SIDE as f64;
+
+/// How much of a mask is where, without its brightness range.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Coverage {
+    size: (usize, usize),
+    cells: Vec<u8>,
+}
+
+/// A mask of a photo, made ready to be drawn.
+#[derive(Debug)]
+pub struct MaskLayer {
+    pub(crate) adjustments: Adjustments,
+    pub(crate) lut: Lut,
+    pub(crate) coverage: Coverage,
+    pub(crate) range: Option<Range>,
+}
+
+impl MaskLayer {
+    /// Those of `masks` that change something, on a photo of `full` pixels with the light and colour `photo`, their tables
+    /// with `steps` samples along each side. `imported` is the table of the look of `photo`.
+    pub fn all(
+        masks: &[Mask],
+        photo: &Adjustments,
+        imported: Option<&Arc<Cube>>,
+        space: Space,
+        steps: usize,
+        full: (u32, u32),
+    ) -> Result<Vec<Self>, UnknownLook> {
+        let layer = |mask: &Mask| {
+            let adjustments = mask.adjustments.on(photo);
+            let lut = Lut::new(&Develop::new(&adjustments, imported.cloned())?, space, steps);
+            Ok(Self { adjustments, lut, coverage: Coverage::new(mask, full), range: mask.brightness.map(Range::from) })
+        };
+        masks.iter().filter(|mask| !mask.adjustments.is_neutral()).map(layer).collect()
+    }
+}
+
+impl Coverage {
+    /// For a photo of `full` pixels across and down as its file is displayed.
+    #[must_use]
+    pub fn new(mask: &Mask, full: (u32, u32)) -> Self {
+        let size = cells_of(sides(full), SIDE);
+        let long = f64::from(full.0.max(full.1));
+        let cell = [f64::from(full.0) / long / size.0 as f64, f64::from(full.1) / long / size.1 as f64];
+        let place =
+            |index: usize| [((index % size.0) as f64 + 0.5) * cell[0], ((index / size.0) as f64 + 0.5) * cell[1]];
+        let count = size.0 * size.1;
+        let mut parts: Vec<f64> = match (&mask.gradient, &mask.circle) {
+            (Some(gradient), _) => (0..count).map(|index| along(gradient, place(index))).collect(),
+            (_, Some(circle)) => (0..count).map(|index| inside(circle, place(index))).collect(),
+            (None, None) => vec![0.0; count],
+        };
+        for stroke in &mask.strokes {
+            paint(&mut parts, size, cell, stroke);
+        }
+        let whole = |part: f64| if mask.inverted { 1.0 - part } else { part };
+        Self { size, cells: parts.into_iter().map(|part| (whole(part) * 255.0 + 0.5) as u8).collect() }
+    }
+
+    /// How many cells there are across and down.
+    #[must_use]
+    pub fn size(&self) -> (usize, usize) {
+        self.size
+    }
+
+    /// The cells row by row, 0 to 255, for drawing on a graphics card.
+    #[must_use]
+    pub fn cells(&self) -> &[u8] {
+        &self.cells
+    }
+
+    pub(crate) fn row(&self, row: usize, rows: usize) -> Vec<f32> {
+        let cells: &[[u8; 1]] = self.cells.as_chunks().0;
+        row_of(cells, self.size, row, rows).into_iter().map(|[part]| part / 255.0).collect()
+    }
+}
+
+fn smooth(value: f64) -> f64 {
+    let value = value.clamp(0.0, 1.0);
+    value * value * (3.0 - 2.0 * value)
+}
+
+fn along(MaskGradient { from, to }: &MaskGradient, [x, y]: [f64; 2]) -> f64 {
+    let way = [to[0] - from[0], to[1] - from[1]];
+    let length = way[0] * way[0] + way[1] * way[1];
+    1.0 - smooth(((x - from[0]) * way[0] + (y - from[1]) * way[1]) / length)
+}
+
+fn inside(MaskCircle { centre, radii, angle, feather }: &MaskCircle, [x, y]: [f64; 2]) -> f64 {
+    let (sin, cos) = angle.to_radians().sin_cos();
+    let (x, y) = (x - centre[0], y - centre[1]);
+    let off = ((x * cos + y * sin) / radii[0]).hypot((y * cos - x * sin) / radii[1]);
+    faded(off, *feather, radii[0].min(radii[1]))
+}
+
+/// What a round thing of this radius has at a place, `off` radii from its middle, that fades on `soft` percent of them.
+fn faded(off: f64, soft: f64, radius: f64) -> f64 {
+    let width = (soft / 100.0).max(SHARPEST / radius).min(1.0);
+    1.0 - smooth((off - 1.0 + width) / width)
+}
+
+/// Lays a stroke over what is there. `cell` is the size of a cell.
+fn paint(parts: &mut [f64], (width, height): (usize, usize), cell: [f64; 2], stroke: &BrushStroke) {
+    let BrushStroke { radius, softness, erases, points } = stroke;
+    // Cells whose middle is within the radius of a stretch from one end to the other.
+    let reached = |ends: [f64; 2], cell: f64, cells: usize| {
+        let from = (ends[0].min(ends[1]) - radius) / cell - 0.5;
+        let to = (ends[0].max(ends[1]) + radius) / cell + 0.5;
+        (from.ceil().max(0.0) as usize)..(to.floor().clamp(0.0, cells as f64) as usize)
+    };
+    let mut nearest = vec![f64::INFINITY; parts.len()];
+    let stretches = points.windows(2).map(|pair| [pair[0], pair[1]]).chain(points.first().map(|first| [*first; 2]));
+    for [[ax, ay], [bx, by]] in stretches {
+        let (along_x, along_y) = (bx - ax, by - ay);
+        let length = along_x * along_x + along_y * along_y;
+        for row in reached([ay, by], cell[1], height) {
+            let y = (row as f64 + 0.5) * cell[1] - ay;
+            for column in reached([ax, bx], cell[0], width) {
+                let x = (column as f64 + 0.5) * cell[0] - ax;
+                let part = if length > 0.0 { ((x * along_x + y * along_y) / length).clamp(0.0, 1.0) } else { 0.0 };
+                let (x, y) = (x - part * along_x, y - part * along_y);
+                let near = &mut nearest[row * width + column];
+                *near = near.min(x * x + y * y);
+            }
+        }
+    }
+    for (part, near) in parts.iter_mut().zip(nearest).filter(|(_, near)| *near < radius * radius) {
+        let brush = faded(near.sqrt() / radius, *softness, *radius);
+        *part = if *erases { *part * (1.0 - brush) } else { *part + brush * (1.0 - *part) };
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::{Value, json};
+
+    use super::*;
+
+    /// What a mask has at a place, 0 to 1, on a photo of these pixels.
+    fn at(mask: Value, full: (u32, u32), [x, y]: [f64; 2]) -> f64 {
+        let mask: Mask = serde_json::from_value(mask).expect("a mask");
+        assert!(mask.is_valid(), "{mask:?}");
+        let coverage = Coverage::new(&mask, full);
+        let (width, height) = coverage.size();
+        let long = f64::from(full.0.max(full.1));
+        let cell =
+            |at: f64, side: u32, cells: usize| ((at * long / f64::from(side) * cells as f64) as usize).min(cells - 1);
+        f64::from(coverage.cells()[cell(y, full.1, height) * width + cell(x, full.0, width)]) / 255.0
+    }
+
+    fn assert_near(actual: f64, expected: f64) {
+        assert!((actual - expected).abs() < 0.02, "{actual} is not {expected}");
+    }
+
+    #[test]
+    fn lengths_are_parts_of_the_longer_side_whatever_the_shape_of_the_photo() {
+        for full in [(4000, 3000), (3000, 4000), (500, 500), (6000, 1000)] {
+            let round = json!({ "circle": { "centre": [0.1, 0.08], "radii": [0.12, 0.12], "feather": 100 } });
+            for place in [[0.16, 0.08], [0.04, 0.08], [0.1, 0.02], [0.1, 0.14]] {
+                assert_near(at(round.clone(), full, place), 0.5);
+            }
+        }
+    }
+
+    #[test]
+    fn a_gradient_fades_from_one_line_to_the_other() {
+        let mask = json!({ "gradient": { "from": [0.2, 0.2], "to": [0.6, 0.2] } });
+        for (x, part) in [(0.05, 1.0), (0.2, 1.0), (0.3, 0.844), (0.4, 0.5), (0.6, 0.0), (0.9, 0.0)] {
+            assert_near(at(mask.clone(), (4000, 3000), [x, 0.1]), part);
+            assert_near(at(mask.clone(), (4000, 3000), [x, 0.7]), part);
+        }
+    }
+
+    #[test]
+    fn a_circle_is_turned_clockwise() {
+        let mask = json!({ "circle": { "centre": [0.5, 0.4], "radii": [0.3, 0.05], "angle": 45, "feather": 0 } });
+        assert_near(at(mask.clone(), (1000, 800), [0.65, 0.55]), 1.0);
+        assert_near(at(mask, (1000, 800), [0.65, 0.25]), 0.0);
+    }
+
+    #[test]
+    fn strokes_add_and_erase_in_turn_and_do_not_add_up_with_themselves() {
+        let stroke =
+            |erases: bool, points: Value| json!({ "radius": 0.1, "softness": 100, "erases": erases, "points": points });
+        let line = json!([[0.2, 0.3], [0.6, 0.3]]);
+        let there_and_back = json!([[0.2, 0.3], [0.6, 0.3], [0.2, 0.3]]);
+        let painted = |strokes: Value| at(json!({ "strokes": strokes }), (1000, 800), [0.4, 0.35]);
+        assert_near(painted(json!([stroke(false, line.clone())])), 0.5);
+        assert_near(painted(json!([stroke(false, there_and_back)])), 0.5);
+        assert_near(painted(json!([stroke(false, line.clone()), stroke(false, line.clone())])), 0.75);
+        assert_near(painted(json!([stroke(false, line.clone()), stroke(true, line.clone())])), 0.25);
+        assert_near(painted(json!([stroke(true, line.clone()), stroke(false, line.clone())])), 0.5);
+        let dot = json!({ "strokes": [stroke(false, json!([[0.4, 0.4]]))] });
+        assert_near(at(dot.clone(), (1000, 800), [0.45, 0.4]), 0.5);
+        assert_near(at(dot, (1000, 800), [0.55, 0.4]), 0.0);
+        let inverted = json!({ "strokes": [stroke(false, line)], "inverted": true });
+        assert_near(at(inverted.clone(), (1000, 800), [0.4, 0.3]), 0.0);
+        assert_near(at(inverted, (1000, 800), [0.4, 0.7]), 1.0);
+    }
+
+    #[test]
+    fn a_brush_changes_a_shape_and_may_lie_outside_the_photo() {
+        let erased = json!({
+            "gradient": { "from": [0.0, 0.1], "to": [0.0, 0.15] },
+            "strokes": [
+                { "radius": 0.1, "softness": 0, "erases": true, "points": [[0.5, 0.0]] },
+                { "radius": 0.2, "softness": 0, "points": [[-1.0, 2.2], [2.8, -1.6], [-0.5, 0.2]] },
+            ],
+        });
+        assert_near(at(erased.clone(), (1000, 800), [0.5, 0.05]), 0.0);
+        assert_near(at(erased, (1000, 800), [0.8, 0.2]), 1.0);
+    }
+
+    /// Even the hardest edge leaves no steps between cells as large as many pixels.
+    #[test]
+    fn no_edge_is_harder_than_a_cell() {
+        let mask = json!({ "circle": { "centre": [0.5, 0.35], "radii": [0.2, 0.2], "feather": 0 } });
+        let coverage = Coverage::new(&serde_json::from_value(mask).expect("a mask"), (12_000, 8000));
+        assert_eq!(coverage.size(), (1024, 682));
+        assert!(coverage.cells().iter().any(|part| (30..225).contains(part)));
+    }
+
+    #[test]
+    fn only_masks_that_change_something_are_drawn() {
+        let shape = json!({ "gradient": { "from": [0, 0], "to": [1, 0] } });
+        let masks: Vec<Mask> = [json!({}), json!({ "exposure": 1 })]
+            .into_iter()
+            .map(|adjustments| {
+                let mut mask = shape.clone();
+                mask["adjustments"] = adjustments;
+                serde_json::from_value(mask).expect("a mask")
+            })
+            .collect();
+        let photo = Adjustments { exposure: 0.5, ..Adjustments::default() };
+        let layers = MaskLayer::all(&masks, &photo, None, Space::Srgb, 17, (40, 30)).expect("no look");
+        assert_eq!(layers.iter().map(|layer| layer.adjustments.exposure).collect::<Vec<_>>(), [1.5]);
+        assert_eq!(layers[0].coverage.size(), (40, 30));
+    }
+}

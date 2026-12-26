@@ -32,7 +32,7 @@ impl OwnMaps {
     /// What `adjustments` need to know of a whole photo.
     #[must_use]
     pub fn of(picture: &Image, adjustments: &Adjustments, space: Space) -> Self {
-        let needs = Needs::of(adjustments);
+        let needs = Needs::of(adjustments, &[]);
         Self {
             light: needs.light.then(|| light_map(picture, space)),
             detail: needs.detail.then(|| detail_map(picture, space)),
@@ -41,7 +41,7 @@ impl OwnMaps {
 
     #[must_use]
     pub fn maps(&self) -> Maps<'_> {
-        Maps { light: self.light.as_ref(), detail: self.detail.as_ref() }
+        Maps { light: self.light.as_ref(), detail: self.detail.as_ref(), ..Maps::default() }
     }
 }
 
@@ -175,7 +175,7 @@ pub fn develop_rows(
     maps: Maps,
 ) {
     let has_maps = maps.light.is_some() || maps.detail.is_some();
-    let local = has_maps.then(|| LocalLight::new(adjustments, space, lut, maps, full));
+    let local = has_maps.then(|| LocalLight::new(adjustments, space, lut, &[], maps, full));
     let is_small = pixels.len() < SMALL;
     let draw = |(index, part): (usize, &mut [u8])| {
         let mut colors = colors(part);
@@ -446,10 +446,10 @@ mod tests {
             }
             assert!(whole.pixels == parts, "{settings:?}");
             let mut colors = colors(&photo.pixels);
-            if Needs::of(&settings).nothing() {
+            if Needs::of(&settings, &[]).nothing() {
                 lut.apply_8(&mut colors);
             } else {
-                LocalLight::new(&settings, SPACE, &lut, maps, (width, height)).apply_8(&mut colors, 0);
+                LocalLight::new(&settings, SPACE, &lut, &[], maps, (width, height)).apply_8(&mut colors, 0);
             }
             let drawn: Vec<u8> = whole.pixels.as_chunks::<4>().0.iter().flat_map(|[r, g, b, _]| [*r, *g, *b]).collect();
             assert!(drawn == colors, "{settings:?}");

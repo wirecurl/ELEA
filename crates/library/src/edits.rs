@@ -298,7 +298,7 @@ impl Library {
                 let mut file = self.file_picture(source, photo, of)?;
                 let adjustments = settings.adjustments();
                 // It depends on what is where in the whole photo. All else is quicker on what is left of it.
-                let is_local = !Needs::of(&adjustments).nothing();
+                let is_local = !Needs::of(&adjustments, &[]).nothing();
                 if is_local {
                     self.develop(source, &mut file, Some(settings))?;
                 }

@@ -61,8 +61,8 @@ impl Darkroom {
     }
 
     fn maps(&self, adjustments: &Adjustments) -> Maps<'_> {
-        let needs = Needs::of(adjustments);
-        Maps { light: needs.light.then(|| self.map()), detail: needs.detail.then(|| self.detail()) }
+        let needs = Needs::of(adjustments, &[]);
+        Maps { light: needs.light.then(|| self.map()), detail: needs.detail.then(|| self.detail()), ..Maps::default() }
     }
 
     /// The photo with light and colour but no vignette and no grain, no larger than is quick without a graphics card.

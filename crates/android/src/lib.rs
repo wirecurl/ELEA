@@ -115,17 +115,18 @@ impl<S, M> Seen<S, M> {
 impl Development {
     /// The maps it was given, as far as it needs them.
     fn maps(&self) -> Result<Maps<'_>, Error> {
-        let needs = Needs::of(&self.adjustments);
+        let needs = Needs::of(&self.adjustments, &[]);
         Ok(Maps {
             light: self.light.as_ref().filter(|_| needs.light).map(|light| light.map()).transpose()?,
             detail: self.detail.as_ref().filter(|_| needs.detail).map(|detail| detail.map()).transpose()?,
+            ..Maps::default()
         })
     }
 }
 
 /// None at all when these are no adjustments this version can read.
 fn needs(adjustments: &str) -> Needs {
-    Needs::of(&serde_json::from_str(adjustments).unwrap_or_default())
+    Needs::of(&serde_json::from_str(adjustments).unwrap_or_default(), &[])
 }
 
 /// The table under a SHA-256, if that is what is `held`.

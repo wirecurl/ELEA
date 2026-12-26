@@ -16,12 +16,17 @@
 //! stronger, by what is around a pixel. After them [`Corners`] may darken the corners of what the crop leaves,
 //! and [`Grains`] may lie over it.
 //!
+//! A [`Mask`](elea_protocol::Mask) gives a part of the photo these steps with further settings of its own. [`Coverage`]
+//! tells how much of it is where, [`BrightnessMap`] where its brightness range leaves it, and [`LocalLight`] lays it on
+//! the photo.
+//!
 //! [`Develop`] is that function. Nobody runs it for each pixel: [`Lut`] samples it once and every client only looks
 //! pixels up. `cases.json` beside this crate's manifest holds settings with what they make of single colours, to test
 //! another implementation against.
 //!
 //! [`fitted`] and [`corrected`] choose settings for one photo by what this function would make of it.
 
+mod brightness;
 mod color;
 mod cube;
 mod curve;
@@ -34,10 +39,12 @@ mod grid;
 mod local;
 mod looks;
 mod lut;
+mod mask;
 mod share;
 mod space;
 mod vignette;
 
+pub use brightness::{BrightnessMap, BrightnessSurvey};
 pub use cube::{Cube, CubeError, MAX_CUBE_SIZE, MAX_CUBE_TEXT};
 pub use curve::Spline;
 pub use detail::{DetailMap, DetailSurvey, Fine};
@@ -48,6 +55,7 @@ pub use grain::{GrainPattern, Grains};
 pub use local::{LocalLight, Maps, Needs};
 pub use looks::{built_in_look_keys, built_in_looks};
 pub use lut::Lut;
+pub use mask::{Coverage, MaskLayer};
 pub use share::shared;
 pub use space::Space;
 pub use vignette::{Corners, Shape};

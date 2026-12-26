@@ -112,9 +112,9 @@ fn drawn(pixels: &[u8], full: (u32, u32), settings: &Value) -> Vec<u8> {
     light.add_8(pixels);
     let (light, detail) = (light.map(), map(pixels, full));
     let lut = table(&settings, Space::Srgb);
-    let maps = Maps { light: Some(&light), detail: Some(&detail) };
+    let maps = Maps { light: Some(&light), detail: Some(&detail), ..Maps::default() };
     let mut pixels = pixels.to_vec();
-    LocalLight::new(&settings, Space::Srgb, &lut, maps, full).apply_8(&mut pixels, 0);
+    LocalLight::new(&settings, Space::Srgb, &lut, &[], maps, full).apply_8(&mut pixels, 0);
     pixels
 }
 
@@ -184,11 +184,11 @@ fn the_cases_are_what_the_settings_make() {
 
 #[test]
 fn only_what_is_set_needs_a_map() {
-    let needs = |value: Value| Needs::of(&adjustments(&value));
+    let needs = |value: Value| Needs::of(&adjustments(&value), &[]);
     assert!(needs(json!({"exposure": 1, "vignette": {"amount": -50}})).nothing());
-    assert_eq!(needs(json!({"evenLight": 1})), Needs { light: true, detail: false });
+    assert_eq!(needs(json!({"evenLight": 1})), Needs { light: true, ..needs(json!({})) });
     for name in ["texture", "clarity", "dehaze"] {
-        assert_eq!(needs(json!({ name: -1 })), Needs { light: false, detail: true });
+        assert_eq!(needs(json!({ name: -1 })), Needs { detail: true, ..needs(json!({})) });
     }
 }
 
@@ -231,7 +231,8 @@ fn every_way_of_reading_gets_the_same_picture() {
         pixels.chunks(3 * 1001).for_each(|part| survey.add_8(part));
         let detail = survey.map();
         assert!(at_once == detail, "{space:?}");
-        let light = LocalLight::new(&settings, space, &lut, Maps { light: None, detail: Some(&detail) }, full);
+        let light =
+            LocalLight::new(&settings, space, &lut, &[], Maps { detail: Some(&detail), ..Maps::default() }, full);
         let mut parts = pixels.clone();
         for (index, part) in parts.chunks_mut(3 * 1001).enumerate() {
             light.apply_8(part, index * 1001);
@@ -245,7 +246,7 @@ fn every_way_of_reading_gets_the_same_picture() {
         let mut survey = DetailSurvey::new(full, space);
         survey.add_16(&deep);
         let detail = survey.map();
-        LocalLight::new(&settings, space, &lut, Maps { light: None, detail: Some(&detail) }, full)
+        LocalLight::new(&settings, space, &lut, &[], Maps { detail: Some(&detail), ..Maps::default() }, full)
             .apply_16(&mut deep, 0);
         assert!(near(&deep, &wide(&parts), 1));
     }
@@ -268,8 +269,8 @@ fn every_size_gets_the_same_picture() {
         let lut = table(&settings, Space::Srgb);
         let draw = |pixels: &[u8], full: (u32, u32)| {
             let mut pixels = pixels.to_vec();
-            let maps = Maps { light: None, detail: Some(&detail) };
-            LocalLight::new(&settings, Space::Srgb, &lut, maps, full).apply_8(&mut pixels, 0);
+            let maps = Maps { detail: Some(&detail), ..Maps::default() };
+            LocalLight::new(&settings, Space::Srgb, &lut, &[], maps, full).apply_8(&mut pixels, 0);
             pixels
         };
         let (small, large) = (draw(&pixels, full), draw(&large, thrice));

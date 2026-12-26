@@ -152,10 +152,32 @@ impl<const N: usize> Means<N> {
 }
 
 /// The cells of a map that is `size` across and down between which `row` of `rows` lies, mixed.
-pub fn row_of<const N: usize>(cells: &[[f32; N]], size: (usize, usize), row: usize, rows: usize) -> Vec<[f32; N]> {
+pub fn row_of<T: Copy + Into<f32>, const N: usize>(
+    cells: &[[T; N]],
+    size: (usize, usize),
+    row: usize,
+    rows: usize,
+) -> Vec<[f32; N]> {
     let (above, below, part) = between(row, rows, size.1);
     let [above, below] = [above, below].map(|row| &cells[row * size.0..][..size.0]);
-    above.iter().zip(below).map(|(above, below)| mixed(*above, *below, part)).collect()
+    above.iter().zip(below).map(|(above, below)| mixed(above.map(Into::into), below.map(Into::into), part)).collect()
+}
+
+/// The largest value of the square around each.
+pub fn spread(values: &[f32], width: usize, radius: usize) -> Vec<f32> {
+    let height = values.len() / width;
+    let around = |at: usize, of: usize| at.saturating_sub(radius)..(at + radius + 1).min(of);
+    let lines: Vec<f32> = values
+        .chunks(width)
+        .flat_map(|line| (0..width).map(|column| line[around(column, width)].iter().copied().fold(0.0, f32::max)))
+        .collect();
+    let mut result = vec![0.0_f32; values.len()];
+    for (row, most) in result.chunks_mut(width).enumerate() {
+        for line in lines[around(row, height).start * width..around(row, height).end * width].chunks(width) {
+            most.iter_mut().zip(line).for_each(|(most, value)| *most = most.max(*value));
+        }
+    }
+    result
 }
 
 /// As [`blurred`], for the many cells of a fine map: a few cores share the work, and it goes through them row by row.

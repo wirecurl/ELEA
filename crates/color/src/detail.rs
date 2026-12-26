@@ -268,10 +268,7 @@ impl Fine {
 
     /// The cells between which `row` of `rows` lies, mixed: texture from -1 to 1, and skin.
     pub(crate) fn row(&self, row: usize, rows: usize) -> Vec<[f32; 2]> {
-        let (above, below, part) = between(row, rows, self.size.1);
-        let line = |row: usize| &self.cells[row * self.size.0..][..self.size.0];
-        let cells = line(above).iter().zip(line(below));
-        let cells = cells.map(|(above, below)| mixed(above.map(f32::from), below.map(f32::from), part));
+        let cells = row_of(&self.cells, self.size, row, rows).into_iter();
         cells.map(|[texture, skin]| [(texture - 128.0) / 127.0, skin / 255.0]).collect()
     }
 }

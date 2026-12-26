@@ -5,8 +5,8 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use elea_color::{Corners, Cube, Develop, Grains, LocalLight, Lut, Maps, Needs, Space};
-use elea_protocol::{Adjustments, PhotoEdit, PixelArea, Projection};
+use elea_color::{Corners, Cube, Develop, Grains, LocalLight, Lut, MaskLayer, Needs, Space};
+use elea_protocol::{PhotoEdit, PixelArea, Projection};
 
 use crate::Media;
 use crate::confine::Reach;
@@ -53,8 +53,10 @@ impl Media {
         imported: Option<Arc<Cube>>,
         out: EditedFiles<'_>,
     ) -> Result<EditedPicture, Error> {
-        let develop =
-            (!edit.adjustments.is_neutral()).then(|| Develop::new(&edit.adjustments, imported)).transpose()?;
+        let needs = Needs::of(&edit.adjustments, edit.masks());
+        let develop = (needs.masks || !edit.adjustments.is_neutral())
+            .then(|| Develop::new(&edit.adjustments, imported.clone()))
+            .transpose()?;
         let source = regular_file(source).await?;
         let work = self.work_dir()?;
         let input =
@@ -67,10 +69,10 @@ impl Media {
             None => None,
         };
         // Some settings depend on what is where in the whole photo. All others wait until less of it is left.
-        if !Needs::of(&edit.adjustments).nothing()
+        if !needs.nothing()
             && let Some((develop, space)) = develop.take()
         {
-            steps.develop(develop, &edit.adjustments, space).await?;
+            steps.develop(develop, edit, imported.clone(), space).await?;
         }
         let (turned_width, turned_height) = edit.turned(source_width, source_height);
         let crop = edit.crop_of(turned_width, turned_height);
@@ -88,7 +90,7 @@ impl Media {
                 steps.run(step, &args.iter().map(String::as_str).collect::<Vec<_>>()).await?;
             }
             if let Some((develop, space)) = develop {
-                steps.develop(develop, &edit.adjustments, space).await?;
+                steps.develop(develop, edit, imported, space).await?;
             }
             if corners.is_some() || grains.is_some() {
                 steps.finish(corners, grains).await?;
@@ -251,25 +253,32 @@ impl Steps<'_> {
         }
     }
 
-    /// Changes light and colour of the picture, which is a file of the steps' own, as `develop` made of `adjustments`
-    /// says.
-    async fn develop(&self, develop: Develop, adjustments: &Adjustments, space: Space) -> Result<(), Error> {
-        let adjustments = adjustments.clone();
+    /// Changes light and colour of the picture, which is a file of the steps' own, as `edit` says. `develop` was
+    /// made of its settings of the whole photo, and `imported` is the table of their look.
+    async fn develop(
+        &self,
+        develop: Develop,
+        edit: &PhotoEdit,
+        imported: Option<Arc<Cube>>,
+        space: Space,
+    ) -> Result<(), Error> {
+        let (adjustments, masks) = (edit.adjustments.clone(), edit.masks().to_vec());
         let picture = self.picture.clone();
         let threads = self.media.limits.threads_awaited.get();
         blocking(move || {
             let lut = Lut::new(&develop, space, Lut::SIZE);
             let raster = Raster::read(&picture)?;
-            let needs = Needs::of(&adjustments);
+            let needs = Needs::of(&adjustments, &masks);
             if needs.nothing() {
                 return raster.change(&picture, threads, |depth, pixels, _| match depth {
                     Depth::Eight => lut.apply_8(pixels),
                     Depth::Sixteen => lut.apply_16(pixels),
                 });
             }
-            let (light, detail) = raster.survey(&picture, space, needs)?;
-            let maps = Maps { light: light.as_ref(), detail: detail.as_ref() };
-            let light = LocalLight::new(&adjustments, space, &lut, maps, (raster.width, raster.height));
+            let surveyed = raster.survey(&picture, space, needs)?;
+            let full = (raster.width, raster.height);
+            let masks = MaskLayer::all(&masks, &adjustments, imported.as_ref(), space, Lut::SIZE, full)?;
+            let light = LocalLight::new(&adjustments, space, &lut, &masks, surveyed.maps(), full);
             raster.change(&picture, threads, |depth, pixels, first| match depth {
                 Depth::Eight => light.apply_8(pixels, first),
                 Depth::Sixteen => light.apply_16(pixels, first),

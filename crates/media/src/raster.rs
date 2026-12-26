@@ -6,7 +6,7 @@ use std::os::unix::fs::FileExt;
 use std::path::Path;
 
 use base64ct::{Base64, Encoding};
-use elea_color::{DetailMap, DetailSurvey, LightMap, Needs, Space, Survey};
+use elea_color::{BrightnessMap, BrightnessSurvey, DetailMap, DetailSurvey, LightMap, Maps, Needs, Space, Survey};
 
 use crate::error::{Error, Tool};
 
@@ -125,18 +125,14 @@ impl Raster {
     }
 
     /// What the picture has where, as far as that is needed. It has three channels.
-    pub fn survey(
-        self,
-        picture: &Path,
-        space: Space,
-        needs: Needs,
-    ) -> Result<(Option<LightMap>, Option<DetailMap>), Error> {
+    pub fn survey(self, picture: &Path, space: Space, needs: Needs) -> Result<Surveyed, Error> {
         let depth = self.colored()?;
         let mut pixels = File::open(picture)?;
         pixels.seek(SeekFrom::Start(HEADER))?;
         let full = (self.width, self.height);
         let mut light = needs.light.then(|| Survey::new(full, space));
         let mut detail = needs.detail.then(|| DetailSurvey::new(full, space));
+        let mut brightness = needs.brightness.then(|| BrightnessSurvey::new(full, space));
         let mut buffer = vec![0; CHUNK];
         let mut left = self.row() * u64::from(self.height);
         while left > 0 {
@@ -154,9 +150,19 @@ impl Raster {
                     Depth::Sixteen => survey.add_16(part),
                 }
             }
+            if let Some(survey) = &mut brightness {
+                match depth {
+                    Depth::Eight => survey.add_8(part),
+                    Depth::Sixteen => survey.add_16(part),
+                }
+            }
             left -= part.len() as u64;
         }
-        Ok((light.map(Survey::map), detail.map(DetailSurvey::map)))
+        Ok(Surveyed {
+            light: light.map(Survey::map),
+            detail: detail.map(DetailSurvey::map),
+            brightness: brightness.map(BrightnessSurvey::map),
+        })
     }
 
     /// Has `change` work on all pixels, in place and with `threads` threads. It gets some of them at a time and the
@@ -191,6 +197,20 @@ impl Raster {
             })
         })?;
         Ok(())
+    }
+}
+
+/// The maps of a picture that its settings need.
+#[derive(Debug)]
+pub struct Surveyed {
+    light: Option<LightMap>,
+    detail: Option<DetailMap>,
+    brightness: Option<BrightnessMap>,
+}
+
+impl Surveyed {
+    pub fn maps(&self) -> Maps<'_> {
+        Maps { light: self.light.as_ref(), detail: self.detail.as_ref(), brightness: self.brightness.as_ref() }
     }
 }
 

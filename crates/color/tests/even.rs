@@ -63,7 +63,7 @@ fn settings() -> Vec<Value> {
 }
 
 fn maps(map: &LightMap) -> Maps<'_> {
-    Maps { light: Some(map), detail: None }
+    Maps { light: Some(map), ..Maps::default() }
 }
 
 fn map(pixels: &[u8], full: (u32, u32)) -> LightMap {
@@ -84,7 +84,7 @@ fn drawn(pixels: &[u8], full: (u32, u32), adjustments: &Value) -> Vec<u8> {
     let (adjustments, lut) = table(adjustments);
     let map = map(pixels, full);
     let mut pixels = pixels.to_vec();
-    LocalLight::new(&adjustments, Space::Srgb, &lut, maps(&map), full).apply_8(&mut pixels, 0);
+    LocalLight::new(&adjustments, Space::Srgb, &lut, &[], maps(&map), full).apply_8(&mut pixels, 0);
     pixels
 }
 
@@ -163,7 +163,7 @@ fn every_size_and_every_way_of_reading_gets_the_same_light() {
     pixels.chunks(3 * 1001).for_each(|part| survey.add_8(part));
     let in_parts = survey.map();
     assert_eq!(in_parts, map(&pixels, full));
-    let light = LocalLight::new(&adjustments, Space::Srgb, &lut, maps(&in_parts), full);
+    let light = LocalLight::new(&adjustments, Space::Srgb, &lut, &[], maps(&in_parts), full);
     let mut parts = pixels.clone();
     for (index, part) in parts.chunks_mut(3 * 1001).enumerate() {
         light.apply_8(part, index * 1001);
@@ -177,7 +177,7 @@ fn every_size_and_every_way_of_reading_gets_the_same_light() {
     let mut survey = Survey::new(full, Space::Srgb);
     survey.add_16(&deep);
     let deep_map = survey.map();
-    LocalLight::new(&adjustments, Space::Srgb, &lut, maps(&deep_map), full).apply_16(&mut deep, 0);
+    LocalLight::new(&adjustments, Space::Srgb, &lut, &[], maps(&deep_map), full).apply_16(&mut deep, 0);
     let near = |a: &[u8], b: &[u8]| a.iter().zip(b).all(|(a, b)| a.abs_diff(*b) <= 1);
     assert!(near(&deep, &wide(&whole)));
 

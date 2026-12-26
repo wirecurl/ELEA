@@ -6,9 +6,9 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::Arc;
 
-use elea_color::{Develop, Grains, Space};
+use elea_color::{Cube, Develop, Grains, Space};
 use elea_media::{Confine, EditedFiles, EditedPicture, Error, Limits, Media, Renditions, Tool, Tools, Workplaces};
-use elea_protocol::{Adjustments, CropArea, Grain, Perspective, PhotoEdit};
+use elea_protocol::{Adjustments, CropArea, Grain, Mask, Perspective, PhotoEdit};
 use serde::Deserialize;
 use tempfile::TempDir;
 use tokio::task::JoinSet;
@@ -149,9 +149,19 @@ impl Out {
     }
 
     async fn draw(&self, media: &Media, photo: &Path, edit: &PhotoEdit) -> Result<EditedPicture, Error> {
+        self.draw_with(media, photo, edit, None).await
+    }
+
+    async fn draw_with(
+        &self,
+        media: &Media,
+        photo: &Path,
+        edit: &PhotoEdit,
+        imported: Option<Arc<Cube>>,
+    ) -> Result<EditedPicture, Error> {
         let metadata = media.read(photo).await.expect("metadata");
         let renditions = Renditions { thumbnail: &self.thumbnail, preview: &self.preview };
-        media.render_edit(photo, &metadata, edit, None, EditedFiles { full: &self.full, renditions }).await
+        media.render_edit(photo, &metadata, edit, imported, EditedFiles { full: &self.full, renditions }).await
     }
 
     fn files(&self) -> usize {
@@ -632,4 +642,75 @@ async fn grain_is_that_of_what_is_left_of_the_photo_in_every_picture_of_it() {
             assert!(moved > 5.0 && off < part * moved, "{}: {moved} {off}, {edit:?}", picture.display());
         }
     }
+}
+
+#[tokio::test]
+async fn masks_lie_in_the_whole_photo_however_it_is_cropped_and_stored() {
+    let dir = tempfile::tempdir().expect("a temporary directory");
+    let photo = room(dir.path());
+    let (deep, sixteen) = (dir.path().join("deep.tif"), dir.path().join("deep.v"));
+    tool("vips", ["linear".as_ref(), photo.as_os_str(), sixteen.as_os_str(), "257".as_ref(), "0".as_ref()]);
+    tool("vips", ["cast".as_ref(), sixteen.as_os_str(), deep.as_os_str(), OsStr::new("ushort")]);
+    let (media, out) = (media(), Out::new());
+    let masks = serde_json::json!([
+        {
+            "gradient": { "from": [0.0, 0.3], "to": [0.0, 0.34] },
+            "brightness": { "low": 60, "high": 100 },
+            "adjustments": { "exposure": -2 },
+        },
+        { "circle": { "centre": [0.25, 0.5], "radii": [0.1, 0.1], "feather": 10 }, "adjustments": { "exposure": 1.5 } },
+    ]);
+    let masks: Option<Vec<Mask>> = Some(serde_json::from_value(masks).expect("masks"));
+    let edit = PhotoEdit { masks, ..PhotoEdit::none() };
+    let plain = Pixels::read(&photo);
+
+    out.draw(&media, &photo, &edit).await.expect("drawn");
+    let whole = Pixels::read(&out.full);
+    let green = |pixels: &Pixels, at| i16::from(pixels.at(at)[1]);
+    let (window, room, below, circle) = ((980, 180), (300, 180), (980, 700), (300, 620));
+    assert!(green(&whole, window) < green(&plain, window) - 80, "{:?}", whole.at(window));
+    for untouched in [room, below] {
+        assert!((green(&whole, untouched) - green(&plain, untouched)).abs() <= 4, "{:?}", whole.at(untouched));
+    }
+    assert!(green(&whole, circle) > green(&plain, circle) + 15, "{:?}", whole.at(circle));
+
+    let crop = CropArea { left: 0.0, top: 0.0, width: 1.0, height: 0.5 };
+    let turned = PhotoEdit { quarter_turns: 2, crop: CropArea { top: 0.5, ..crop }, ..edit.clone() };
+    for (photo, edit, place) in
+        [(&deep, &edit, window), (&photo, &PhotoEdit { crop, ..edit.clone() }, window), (&photo, &turned, (219, 219))]
+    {
+        out.draw(&media, photo, edit).await.expect("drawn");
+        let drawn = Pixels::read(&out.full).at(place);
+        let near = drawn.iter().zip(whole.at(window)).all(|(a, b)| a.abs_diff(b) <= 3);
+        assert!(near, "{drawn:?} instead of {:?}: {edit:?}", whole.at(window));
+    }
+}
+
+/// The look of the photo counts for its masks, too, also where its table was imported.
+#[tokio::test]
+async fn a_mask_is_drawn_with_the_imported_look_of_its_photo() {
+    let dir = tempfile::tempdir().expect("a temporary directory");
+    let photo = room(dir.path());
+    let swap = b"LUT_3D_SIZE 2\n0 0 0\n0 0 1\n0 1 0\n0 1 1\n1 0 0\n1 0 1\n1 1 0\n1 1 1\n";
+    let cube = Arc::new(Cube::parse(swap).expect("a table").0);
+    let look = serde_json::json!({"look": {"name": "Swap", "lut": "0".repeat(64), "strength": 100}});
+    let whole = serde_json::json!([{
+        "gradient": { "from": [0, 2], "to": [0, 3] }, "adjustments": { "exposure": -0.5 },
+    }]);
+    let masked = PhotoEdit {
+        adjustments: serde_json::from_value(look.clone()).expect("a look"),
+        masks: Some(serde_json::from_value(whole).expect("masks")),
+        ..PhotoEdit::none()
+    };
+    let mut darker = look;
+    darker["exposure"] = serde_json::json!(-0.5);
+    let darker = PhotoEdit { adjustments: serde_json::from_value(darker).expect("adjustments"), ..PhotoEdit::none() };
+    let (media, out) = (media(), Out::new());
+    let mut drawn = Vec::new();
+    for edit in [&masked, &darker] {
+        out.draw_with(&media, &photo, edit, Some(Arc::clone(&cube))).await.expect("drawn");
+        drawn.push(Pixels::read(&out.full).at((980, 420)));
+    }
+    assert!(drawn[0][0] > drawn[0][2] + 10, "red and blue changed places: {drawn:?}");
+    assert!(drawn[0].iter().zip(drawn[1]).all(|(a, b)| a.abs_diff(b) <= 2), "{drawn:?}");
 }
