@@ -1,5 +1,6 @@
 //! The built web app. Vite puts content-hashed files under `assets/`, which may be cached for good; everything else,
-//! `index.html` above all, is revalidated so a new release shows up at once.
+//! `index.html` above all, is revalidated so a new release shows up at once. The build puts a file packed with gzip beside
+//! those worth it, and whoever takes gzip gets that.
 
 use std::path::Path;
 
@@ -11,12 +12,13 @@ use tower_http::set_header::SetResponseHeaderLayer;
 use crate::state::AppState;
 
 pub(super) fn router(web_dir: &Path) -> Router<AppState> {
-    let assets = ServeDir::new(web_dir.join("assets"));
+    let assets = ServeDir::new(web_dir.join("assets")).precompressed_gzip();
+    let index = ServeFile::new(web_dir.join("index.html")).precompressed_gzip();
     // Paths the server does not know are routes of the web app, which `index.html` resolves.
-    let app = ServeDir::new(web_dir).fallback(ServeFile::new(web_dir.join("index.html")));
+    let app = ServeDir::new(web_dir).precompressed_gzip().fallback(index.clone());
     // The page of an album link carries its token in the address.
     let link_page = Router::new()
-        .route_service("/s/{*rest}", ServeFile::new(web_dir.join("index.html")))
+        .route_service("/s/{*rest}", index)
         .layer(super::public::noindex())
         .layer(super::public::no_referrer());
     Router::new()
@@ -25,6 +27,8 @@ pub(super) fn router(web_dir: &Path) -> Router<AppState> {
         .merge(link_page)
         .fallback_service(app)
         .layer(cache_control("no-cache"))
+        // `ServeDir` leaves it out of a 304, where a cache needs it as well.
+        .layer(SetResponseHeaderLayer::if_not_present(header::VARY, HeaderValue::from_static("accept-encoding")))
 }
 
 fn cache_control(value: &'static str) -> SetResponseHeaderLayer<HeaderValue> {
@@ -33,7 +37,12 @@ fn cache_control(value: &'static str) -> SetResponseHeaderLayer<HeaderValue> {
 
 #[cfg(test)]
 mod tests {
+    use std::io::{Read, Write};
+
     use axum::http::{Method, StatusCode, header};
+    use flate2::Compression;
+    use flate2::read::GzDecoder;
+    use flate2::write::GzEncoder;
 
     use crate::testing::{TestApp, request};
 
@@ -90,6 +99,121 @@ mod tests {
         assert_eq!(asset.body, "console.log(1)");
         assert_eq!(asset.headers[header::CACHE_CONTROL], "public, max-age=31536000, immutable");
         assert!(asset.headers[header::CONTENT_TYPE].to_str().expect("ASCII").contains("javascript"));
+    }
+
+    /// The app with its page and a script packed beside the plain ones, as the build leaves them.
+    fn packed_app() -> (tempfile::TempDir, TestApp) {
+        let (web, app) = app();
+        for name in ["index.html", "assets/index-C_SLIGa2.js"] {
+            let plain = std::fs::read(web.path().join(name)).expect("file");
+            let mut encoder = GzEncoder::new(Vec::new(), Compression::best());
+            encoder.write_all(&plain).expect("gzip");
+            std::fs::write(web.path().join(format!("{name}.gz")), encoder.finish().expect("gzip"))
+                .expect("packed file");
+        }
+        (web, app)
+    }
+
+    #[tokio::test]
+    async fn serves_the_packed_file_to_who_takes_it_and_the_plain_one_to_others() {
+        let (web, app) = packed_app();
+
+        for (uri, name, media_type, caching) in [
+            ("/", "index.html", "text/html", "no-cache"),
+            ("/albums", "index.html", "text/html", "no-cache"),
+            ("/s/some-token", "index.html", "text/html", "no-cache"),
+            (
+                "/assets/index-C_SLIGa2.js",
+                "assets/index-C_SLIGa2.js",
+                "text/javascript",
+                "public, max-age=31536000, immutable",
+            ),
+        ] {
+            let plain = std::fs::read(web.path().join(name)).expect("file");
+            for accepted in ["gzip", "gzip, deflate, br, zstd", "br;q=1.0, gzip;q=0.5"] {
+                let packed = app.send(request(Method::GET, uri).header("accept-encoding", accepted).empty()).await;
+
+                assert_eq!(packed.status, StatusCode::OK, "{uri}");
+                assert_eq!(packed.headers[header::CONTENT_ENCODING], "gzip", "{uri} {accepted}");
+                assert_eq!(packed.headers[header::VARY], "accept-encoding", "{uri}");
+                assert_eq!(packed.headers[header::CONTENT_TYPE], media_type, "{uri}");
+                assert_eq!(packed.headers[header::CACHE_CONTROL], caching, "{uri}");
+                let mut unpacked = Vec::new();
+                GzDecoder::new(&packed.body[..]).read_to_end(&mut unpacked).expect("gzip");
+                assert_eq!(unpacked, plain, "{uri}");
+            }
+            for accepted in [None, Some("identity"), Some("br"), Some("gzip;q=0")] {
+                let asked = request(Method::GET, uri);
+                let asked =
+                    if let Some(accepted) = accepted { asked.header("accept-encoding", accepted) } else { asked };
+                let answer = app.send(asked.empty()).await;
+
+                assert_eq!(answer.status, StatusCode::OK, "{uri}");
+                assert!(!answer.headers.contains_key(header::CONTENT_ENCODING), "{uri} {accepted:?}");
+                assert_eq!(answer.headers[header::VARY], "accept-encoding", "{uri}");
+                assert_eq!(answer.headers[header::CONTENT_TYPE], media_type, "{uri}");
+                assert_eq!(answer.body, plain, "{uri}");
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn serves_a_file_that_was_not_packed_as_it_is() {
+        let (_web, app) = packed_app();
+
+        let icon = app.send(request(Method::GET, "/favicon.svg").header("accept-encoding", "gzip").empty()).await;
+
+        assert_eq!((icon.status, &icon.body[..]), (StatusCode::OK, &b"<svg/>"[..]));
+        assert!(!icon.headers.contains_key(header::CONTENT_ENCODING));
+        assert_eq!(icon.headers[header::CONTENT_TYPE], "image/svg+xml");
+    }
+
+    #[tokio::test]
+    async fn revalidates_the_index_packed_and_plain_until_a_release_changes_it() {
+        let (web, app) = packed_app();
+        let ask = async |accepted: &str, tag: Option<&str>| {
+            let asked = request(Method::GET, "/").header("accept-encoding", accepted);
+            let asked = if let Some(tag) = tag { asked.header("if-none-match", tag) } else { asked };
+            app.send(asked.empty()).await
+        };
+        let tag_of =
+            async |accepted: &str| ask(accepted, None).await.headers[header::ETAG].to_str().expect("ASCII").to_owned();
+        let (packed, plain) = (tag_of("gzip").await, tag_of("identity").await);
+        assert_ne!(packed, plain);
+
+        for (accepted, tag) in [("gzip", &packed), ("identity", &plain)] {
+            let same = ask(accepted, Some(tag)).await;
+            assert_eq!((same.status, same.body.len()), (StatusCode::NOT_MODIFIED, 0), "{accepted}");
+            assert_eq!(same.headers[header::ETAG], tag.as_str());
+            assert_eq!(same.headers[header::VARY], "accept-encoding");
+            assert_eq!(same.headers[header::CACHE_CONTROL], "no-cache");
+        }
+        assert_eq!(ask("gzip", Some(&plain)).await.status, StatusCode::OK);
+
+        for name in ["index.html", "index.html.gz"] {
+            std::fs::write(web.path().join(name), "the next release").expect("index");
+        }
+        for (accepted, tag) in [("gzip", &packed), ("identity", &plain)] {
+            let next = ask(accepted, Some(tag)).await;
+            assert_eq!((next.status, &next.body[..]), (StatusCode::OK, &b"the next release"[..]), "{accepted}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_range_is_one_of_the_file_that_is_sent() {
+        let (web, app) = packed_app();
+        let uri = "/assets/index-C_SLIGa2.js";
+
+        for (accepted, name) in [("gzip", "assets/index-C_SLIGa2.js.gz"), ("identity", "assets/index-C_SLIGa2.js")] {
+            let file = std::fs::read(web.path().join(name)).expect("file");
+            let asked = request(Method::GET, uri).header("accept-encoding", accepted).header("range", "bytes=2-5");
+            let part = app.send(asked.empty()).await;
+
+            assert_eq!(part.status, StatusCode::PARTIAL_CONTENT, "{accepted}");
+            assert_eq!(part.body, file[2..=5], "{accepted}");
+            assert_eq!(part.headers[header::CONTENT_RANGE], format!("bytes 2-5/{}", file.len()).as_str());
+            assert_eq!(part.headers.contains_key(header::CONTENT_ENCODING), accepted == "gzip");
+        }
     }
 
     #[tokio::test]
