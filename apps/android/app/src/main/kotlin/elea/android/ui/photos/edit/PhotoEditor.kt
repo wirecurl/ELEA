@@ -2,6 +2,7 @@ package elea.android.ui.photos.edit
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.annotation.DrawableRes
@@ -97,6 +98,7 @@ import elea.store.EditState
 import elea.store.Library
 import elea.store.PERSPECTIVE_SINCE
 import elea.store.Resource
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.math.max
@@ -169,6 +171,7 @@ internal fun PhotoEditor(
                         labels,
                     )
                 val zoom = rememberSaveable(asset.key, saver = StageZoom.Saver) { StageZoom() }
+                CloseUps(asset, library, photo, state, zoom)
                 Editor(
                     desk,
                     zoom,
@@ -202,11 +205,16 @@ internal fun rememberDarkroom(
     val resources = LocalContext.current.applicationContext.resources
     val darkroom =
         retain(photo) {
-            darkroomOf(photo.image, resources) { sha256, fetch ->
+            darkroomOf(photo.negative, resources) { sha256, fetch ->
                 unlessRefused { library.presets.table(sha256, fetch) }
             }
         }
-    LaunchedEffect(darkroom, state) { darkroom.develop(snapshotFlow { state.colour.withoutFinish() }) }
+    LaunchedEffect(darkroom, state) {
+        // The graphics chip takes the pixels of the photo anew with each frame.
+        val isLive = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+        val pixels = if (isLive) flowOf(null) else snapshotFlow { photo.negative.closeUp }
+        darkroom.develop(snapshotFlow { state.colour.withoutFinish() }, pixels)
+    }
     return darkroom
 }
 
@@ -235,7 +243,9 @@ internal sealed interface Source {
     class Ready(
         val image: Bitmap,
         val size: PhotoSize,
-    ) : Source
+    ) : Source {
+        val negative = Negative(image)
+    }
 }
 
 internal suspend fun sourceOf(

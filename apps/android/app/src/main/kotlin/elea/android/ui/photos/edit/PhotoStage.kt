@@ -1,6 +1,5 @@
 package elea.android.ui.photos.edit
 
-import android.graphics.Matrix
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.systemGestures
@@ -171,13 +170,11 @@ private fun DrawScope.drawPhoto(
     placement: Placement,
     swing: Swing,
 ) {
-    val matrix = Matrix()
-    matrix.setScale(draft.size.width / photo.width.toFloat(), draft.size.height / photo.height.toFloat())
-    matrix.postConcat(edit.projection(draft.size).toMatrix())
+    val matrix = edit.projection(draft.size).toMatrix()
     matrix.postScale(placement.scale, placement.scale)
     matrix.postTranslate(placement.origin.x, placement.origin.y)
     val middle = placement.rectOf(draft.crop).center
     matrix.postRotate(swing.degrees, middle.x, middle.y)
     matrix.postScale(swing.scale * swing.scaleX, swing.scale, middle.x, middle.y)
-    photo.drawOn(drawContext.canvas.nativeCanvas, matrix)
+    photo.drawOn(drawContext.canvas.nativeCanvas, matrix, draft.size, placement.scale)
 }

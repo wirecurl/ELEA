@@ -13,6 +13,7 @@ import androidx.annotation.RequiresApi
 import androidx.core.graphics.createBitmap
 import androidx.core.graphics.withMatrix
 import elea.android.R
+import elea.core.PhotoSize
 import elea.engine.Colour
 import elea.engine.DetailMap
 import elea.engine.Development
@@ -26,13 +27,12 @@ import java.nio.ByteBuffer
 /** Has the graphics chip do it, by tables from the same code as on the server. */
 @RequiresApi(Build.VERSION_CODES.TIRAMISU)
 internal class ShaderDeveloper(
-    private val photo: Bitmap,
+    private val negative: Negative,
     resources: Resources,
 ) : Developer {
+    private val photo = negative.own
     private val shader =
         RuntimeShader(resources.openRawResource(R.raw.develop).bufferedReader().use { it.readText() }).apply {
-            setInputBuffer("photo", photo.toShader(BitmapShader.FILTER_MODE_LINEAR))
-            setFloatUniform("photoSize", photo.width.toFloat(), photo.height.toFloat())
             val toLight = photo.space.rgb.transform
             setFloatUniform("luminance", toLight[1], toLight[4], toLight[7])
             setFloatUniform("toSrgb", product(Space.SRGB.rgb.inverseTransform, toLight))
@@ -56,7 +56,7 @@ internal class ShaderDeveloper(
                 ?: return null
         return Developed(
             development.use { it.texture().toBitmap() },
-            fineness.size,
+            fineness,
             if (colour.evensLight) map else null,
             if (colour.changesDetail) detail.value else null,
             colour,
@@ -67,7 +67,7 @@ internal class ShaderDeveloper(
 
     private inner class Developed(
         private val table: Bitmap,
-        private val size: Int,
+        private val fineness: Fineness,
         private val map: Bitmap?,
         private val detail: DetailBitmaps?,
         colour: Colour,
@@ -77,16 +77,15 @@ internal class ShaderDeveloper(
         private val amounts =
             listOf(Setting.TEXTURE, Setting.CLARITY, Setting.DEHAZE).map(colour::part).toFloatArray()
 
-        override val width get() = photo.width
-        override val height get() = photo.height
-
         override fun drawOn(
             canvas: Canvas,
             matrix: Matrix,
+            size: PhotoSize,
+            scale: Float,
         ) {
             // There is one shader for all of them, so each gives it its own numbers.
             shader.setInputBuffer("table", table.toShader(BitmapShader.FILTER_MODE_NEAREST))
-            shader.setFloatUniform("tableSize", size.toFloat())
+            shader.setFloatUniform("tableSize", fineness.size.toFloat())
             // It has to have some maps, also when it does not look at them.
             shader.setMap("map", map ?: table)
             shader.setMap("areas", detail?.areas ?: table)
@@ -95,8 +94,17 @@ internal class ShaderDeveloper(
             shader.setFloatUniform("detail", amounts)
             shader.setFloatUniform("evenLight", evenLight)
             shader.setFloatUniform("exposure", exposure)
-            paint.shader = shader
-            canvas.withMatrix(matrix) { drawRect(0f, 0f, photo.width.toFloat(), photo.height.toFloat(), paint) }
+            for (piece in negative.piecesOn(canvas, photo, matrix, size, scale)) {
+                val (pixels, lie) = piece.bitmap to piece.lie
+                shader.setInputBuffer("photo", pixels.toShader(BitmapShader.FILTER_MODE_LINEAR))
+                shader.setFloatUniform("corner", lie.corner.x, lie.corner.y)
+                shader.setFloatUniform("across", lie.across.x, lie.across.y)
+                shader.setFloatUniform("down", lie.down.x, lie.down.y)
+                paint.shader = shader
+                canvas.withMatrix(lie.placed(matrix, size)) {
+                    drawRect(0f, 0f, pixels.width.toFloat(), pixels.height.toFloat(), paint)
+                }
+            }
         }
     }
 }

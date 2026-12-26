@@ -3,6 +3,7 @@ package elea.android.ui.photos
 import android.app.ActivityManager
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.ColorSpace
 import android.graphics.ImageDecoder
 import elea.core.ApiException
 import elea.store.Library
@@ -152,12 +153,13 @@ internal fun decode(
 internal suspend fun decodeWithin(
     source: ImageDecoder.Source,
     bytes: Int,
+    space: ColorSpace? = null,
 ): Bitmap? =
     withContext(decoding) {
         try {
             // Photos with more than 8 bits a channel take twice as much, which shows only afterwards.
             generateSequence(4) { it * 2 }
-                .map { perPixel -> decode(source, bytes / perPixel.toDouble()) }
+                .map { perPixel -> decode(source, bytes / perPixel.toDouble(), space) }
                 .first { it.allocationByteCount <= bytes }
         } catch (_: IOException) {
             null
@@ -167,8 +169,10 @@ internal suspend fun decodeWithin(
 private fun decode(
     source: ImageDecoder.Source,
     pixels: Double,
+    space: ColorSpace?,
 ): Bitmap =
     ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
+        space?.let(decoder::setTargetColorSpace)
         val size = info.size.width.toDouble() * info.size.height
         decoder.setTargetSampleSize(ceil(sqrt(size / pixels)).toInt().coerceAtLeast(1))
     }

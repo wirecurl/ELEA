@@ -3,6 +3,7 @@ package elea.android.ui.photos.edit
 import android.graphics.Canvas
 import android.graphics.Matrix
 import androidx.compose.runtime.BroadcastFrameClock
+import elea.core.PhotoSize
 import elea.engine.Colour
 import elea.engine.LookTable
 import elea.engine.Setting
@@ -31,12 +32,11 @@ class DarkroomTest {
         val exposure: Double,
         val isExact: Boolean = false,
     ) : Shown {
-        override val width = 3
-        override val height = 2
-
         override fun drawOn(
             canvas: Canvas,
             matrix: Matrix,
+            size: PhotoSize,
+            scale: Float,
         ) = Unit
     }
 
@@ -151,6 +151,21 @@ class DarkroomTest {
             runCurrent()
             assertSame(plain, room.shown)
             assertEquals(1, opened)
+        }
+
+    @Test
+    fun `with more of the photo it is exact once more`() =
+        runTest {
+            val pixels = MutableStateFlow(0)
+            colours.value = exposure(1.0)
+            val room = Darkroom(plain, ::find, StandardTestDispatcher(testScheduler)) { developer }
+            backgroundScope.launch(frames) { room.develop(colours, pixels) }
+            advanceTimeBy(200)
+            assertEquals(1, developer.made.count { it.isExact })
+            pixels.value = 1
+            advanceTimeBy(200)
+            assertEquals(Drawn(1.0, isExact = true), room.shown)
+            assertEquals(2, developer.made.count { it.isExact })
         }
 
     @Test

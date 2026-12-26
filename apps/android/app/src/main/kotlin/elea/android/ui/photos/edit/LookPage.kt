@@ -130,7 +130,7 @@ private fun Choice(
         val (width, height) = maxWidth to maxHeight
         if (height < Tall || width > height * 1.2f) {
             Row {
-                Stage(state, darkroom, labels, messages, Modifier.weight(1f).fillMaxHeight())
+                Stage(example, library, state, darkroom, labels, messages, Modifier.weight(1f).fillMaxHeight())
                 Column(Modifier.width(SidePanel.coerceAtMost(width / 2)).fillMaxHeight()) {
                     Bar(title, run::close)
                     if (darkroom.isLacking) LackingNote()
@@ -157,7 +157,7 @@ private fun Choice(
             Column {
                 Bar(title, run::close)
                 if (darkroom.isLacking) LackingNote()
-                Stage(state, darkroom, labels, messages, Modifier.weight(1f).fillMaxWidth())
+                Stage(example, library, state, darkroom, labels, messages, Modifier.weight(1f).fillMaxWidth())
                 // As high as the controls it takes the place of, so that the photo stays put.
                 var least by remember { mutableIntStateOf(0) }
                 if (run.isRunning) {
@@ -198,6 +198,8 @@ private suspend fun exampleOf(
 
 @Composable
 private fun Stage(
+    example: Example,
+    library: Library,
     state: EditorState,
     darkroom: Darkroom,
     labels: Labels,
@@ -205,6 +207,7 @@ private fun Stage(
     modifier: Modifier,
 ) = Box(modifier) {
     val zoom = rememberSaveable(saver = StageZoom.Saver) { StageZoom() }
+    CloseUps(example.asset, library, example.photo, state, zoom)
     val strength = strengthOf(state, labels).takeIf { state.colour.style?.isMixable == true }
     PhotoStage(state, darkroom, rememberGrain(state, darkroom, zoom), zoom, strength, Modifier.fillMaxSize())
     SnackbarHost(messages, Modifier.align(Alignment.BottomCenter))

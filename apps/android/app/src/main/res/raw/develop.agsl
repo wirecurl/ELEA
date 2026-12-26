@@ -6,7 +6,10 @@ uniform shader table;
 uniform shader map;
 uniform shader areas;
 uniform shader fine;
-uniform float2 photoSize;
+// Where the first pixel of it lies on the photo, from 0 to 1, and how far one goes on along a row and a column.
+uniform float2 corner;
+uniform float2 across;
+uniform float2 down;
 uniform float2 mapSize;
 uniform float2 areasSize;
 uniform float2 fineSize;
@@ -116,7 +119,7 @@ float evened(float own, vec3 cell)
 vec3 local(vec3 color, vec2 at)
 {
     vec3 light = decode(color);
-    vec2 place = at / photoSize;
+    vec2 place = corner + at.x * across + at.y * down;
     float own = log2(dot(light, luminance) + BLACK) - MIDDLE;
     float more = 0.0;
     if (detail != vec3(0.0)) {

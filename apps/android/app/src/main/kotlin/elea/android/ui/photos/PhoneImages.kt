@@ -3,8 +3,10 @@ package elea.android.ui.photos
 import android.content.ContentResolver
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.ColorSpace
 import android.graphics.ImageDecoder
 import android.os.CancellationSignal
+import android.os.ParcelFileDescriptor
 import android.util.Size
 import elea.media.MediaKind
 import elea.media.MediaStoreIndex
@@ -43,11 +45,18 @@ internal class PhoneImages(
         return if (file.kind == MediaKind.VIDEO) thumbnail(file, VIDEO_PIXELS) else photo(file, bytes)
     }
 
-    /** The photo without its edit in at most [bytes]; null without a file or if it cannot be read. */
+    /** The photo without its edit in at most [bytes] and in [space], if any; null without a file or if it cannot be read. */
     suspend fun unedited(
         key: Long,
         bytes: Int,
-    ): Bitmap? = phone.unedited(key)?.let { photo(it, bytes) }
+        space: ColorSpace? = null,
+    ): Bitmap? = phone.unedited(key)?.let { photo(it, bytes, space) }
+
+    /** The file of the photo without its edit; null without one or if it cannot be read. */
+    suspend fun uneditedFile(key: Long): ParcelFileDescriptor? =
+        phone.unedited(key)?.let { file ->
+            withContext(decoding) { unlessUnreadable { resolver.openFileDescriptor(uri(file), "r") } }
+        }
 
     /** The photo as it was taken in at most [bytes]; null without a file or if it cannot be read. */
     suspend fun original(
@@ -58,10 +67,11 @@ internal class PhoneImages(
     private suspend fun photo(
         file: PhoneFile,
         bytes: Int,
+        space: ColorSpace? = null,
     ): Bitmap? {
         val type = file.mimeType
         if (type != null && !ImageDecoder.isMimeTypeSupported(type)) return null
-        return unlessUnreadable { decodeWithin(source(file), bytes) }
+        return unlessUnreadable { decodeWithin(source(file), bytes, space) }
     }
 
     private suspend fun thumbnail(
