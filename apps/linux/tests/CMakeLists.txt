@@ -73,6 +73,7 @@ elea_test(tst_placesmap)
 # A socket stands in for the server of the tiles.
 target_sources(tst_placesmap PRIVATE tileserver.h)
 target_link_libraries(tst_placesmap PRIVATE eleauiplugin Qt6::Network)
+elea_test(tst_recognition)
 elea_test(tst_screenawake)
 # A bus and a service of its own stand in for the desktop.
 target_link_libraries(tst_screenawake PRIVATE Qt6::DBus)

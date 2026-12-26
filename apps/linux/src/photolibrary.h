@@ -85,11 +85,15 @@ class PhotoLibrary : public QObject
     // count 0 on Immich, cover the face to pass to faceSource(), empty without one, and coverVersion changes with its
     // picture. Counting takes long in a large library, so the list follows a change a moment later.
     Q_PROPERTY(QVariantList people READ people NOTIFY peopleChanged)
-    // [{id, name, forYou, count, cover}] that hold something, in the order they are listed in and empty unless they are
+    // [{id, name, group, count, cover}] that hold something, in the order they are listed in and empty unless they are
     // known; cover is where an Image shows it from. They follow a change a moment later, as the people do.
     Q_PROPERTY(QVariantList collections READ collections NOTIFY collectionsChanged)
     Q_PROPERTY(Collections collectionsState READ collectionsState NOTIFY collectionsChanged)
-    // Every collection there is, as [{value, label}].
+    // Whether everything the server has is here. Before that, a collection without photos may yet get some.
+    Q_PROPERTY(bool collectionsComplete READ collectionsComplete NOTIFY collectionsChanged)
+    // Whether the server recognises what photos show, as far as it has told.
+    Q_PROPERTY(bool recognises READ recognises NOTIFY recognisesChanged)
+    // Every collection there is, as [{value, label, recognised}]; those with recognised need a server that does.
     Q_PROPERTY(QVariantList collectionChoices READ collectionChoices CONSTANT)
     // [{city, name, country, cityNames, areaNames, count, cover}], the most photographed first: `city` tells a place
     // apart, `name` is what it is called in the user's language, and the lists hold what to find it by.
@@ -194,6 +198,9 @@ public:
     enum class Collections { Unread, Known, Incomplete, Untold };
     Q_ENUM(Collections)
 
+    enum class CollectionGroup { ForYou, Content, MediaTypes };
+    Q_ENUM(CollectionGroup)
+
     enum class MemoryKind { OnThisDay, Birthday, Other };
     Q_ENUM(MemoryKind)
 
@@ -248,6 +255,8 @@ public:
     QVariantList people() const;
     QVariantList collections() const;
     Collections collectionsState() const;
+    bool collectionsComplete() const;
+    bool recognises() const;
     static QVariantList collectionChoices();
     QVariantList places() const;
     QVariantList memories() const;
@@ -358,6 +367,7 @@ signals:
     void memoriesChanged();
     void peopleChanged();
     void collectionsChanged();
+    void recognisesChanged();
     void accountChanged();
     void signingInChanged();
     // Also when signing in again as the same account, which changes nothing.
@@ -428,6 +438,8 @@ private:
     bool m_peopleStale = false;
     QVariantList m_collections;
     Collections m_collectionsState = Collections::Unread;
+    bool m_collectionsComplete = false;
+    bool m_recognises = false;
     bool m_readingCollections = false;
     bool m_collectionsStale = false;
     QVariantList m_notices;

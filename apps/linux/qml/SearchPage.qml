@@ -12,9 +12,11 @@ LibraryPage {
 
     // The id of the collection photos are searched in; empty for everything.
     property string collection
-    readonly property var collectionChoices: [{ value: "", label: qsTr("Any collection") }, ...Library.collectionChoices]
+    readonly property var collectionChoices: [{ value: "", label: qsTr("Any collection") },
+        ...Library.collectionChoices.filter(choice => !choice.recognised || Library.recognises)]
     readonly property bool offersCollections: Library.collectionsState === Library.Collections.Known
-    readonly property string within: root.offersCollections ? root.collection : ""
+    readonly property string within: root.offersCollections && root.collectionChoices.some(choice => choice.value === root.collection)
+                                     ? root.collection : ""
     readonly property string withinName: root.collectionChoices.find(choice => choice.value === root.within).label
 
     title: qsTr("Search")

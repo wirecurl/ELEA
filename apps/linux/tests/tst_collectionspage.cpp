@@ -1,4 +1,5 @@
 #include "photolibrary.h"
+#include "recognition.h"
 
 #include <QQmlComponent>
 #include <QQmlEngine>
@@ -22,7 +23,7 @@ using elea::bridge::CollectionsState;
 
 elea::bridge::Collections collections(CollectionsState state, const QStringList &ids)
 {
-    elea::bridge::Collections collections{state, {}};
+    elea::bridge::Collections collections{state, true, true, {}};
     for (const QString &id : ids)
         collections.all.push_back({rust::String(id.toStdString()), std::uint32_t(collections.all.size() + 1), -1});
     return collections;
@@ -30,6 +31,7 @@ elea::bridge::Collections collections(CollectionsState state, const QStringList 
 
 const QStringList kEvery{u"recentlyAdded"_s, u"recentlyEdited"_s, u"takenByMe"_s, u"videos"_s,      u"livePhotos"_s,
                          u"selfies"_s,       u"panoramas"_s,      u"bursts"_s,    u"screenshots"_s, u"raw"_s};
+const QStringList kContents{u"documents"_s, u"receipts"_s, u"handwriting"_s, u"illustrations"_s, u"qrCodes"_s};
 
 } // namespace
 
@@ -74,6 +76,39 @@ private slots:
         m_library->setCollections(collections(CollectionsState::Known, {u"selfies"_s}));
         QTRY_COMPARE(captions(), QStringList{u"Selfies"_s});
         QVERIFY2(!texts().contains(u"For you"_s), "a group without any has no title");
+    }
+
+    void gathersWhatPhotosShowBetweenTheOtherGroups()
+    {
+        open(u"CollectionsPage { backTitle: 'Albums' }"_s);
+        m_library->setCollections(collections(CollectionsState::Known, u"takenByMe raw"_s.split(u' ') + kContents));
+        QTRY_COMPARE(captions(), QStringList({u"Taken by me"_s, u"Documents"_s, u"Receipts"_s, u"Handwriting"_s,
+                                              u"Illustrations"_s, u"QR codes"_s, u"RAW"_s}));
+        QVERIFY(texts().contains(u"Content"_s));
+    }
+
+    void saysHowFarRecognisingIs()
+    {
+        open(u"CollectionsPage { backTitle: 'Albums' }"_s);
+        auto *recognition = m_page->findChild<Recognition *>();
+        QVERIFY(recognition);
+        using State = elea::bridge::RecognitionState;
+        const auto say = [recognition](State contents, State codes) {
+            recognition->setProgress({elea::bridge::ErrorKind::None, {}, true, {contents, 1, 5}, {codes, 2, 5}});
+        };
+        m_library->setCollections(collections(CollectionsState::Known, {}));
+        say(State::Working, State::Working);
+        QTRY_VERIFY2(texts().contains(u"Content"_s), "something may be found yet");
+        QVERIFY(!texts().contains(u"No collections yet"_s));
+        QVERIFY(texts().contains(u"QR codes: 2 of 5 photos looked at so far."_s));
+        QCOMPARE(focused(), QString());
+
+        say(State::Complete, State::Complete);
+        QTRY_VERIFY(texts().contains(u"No collections yet"_s));
+        QVERIFY(!texts().contains(u"Content"_s));
+        m_library->setCollections(collections(CollectionsState::Known, {u"receipts"_s}));
+        QTRY_VERIFY(texts().contains(u"Content"_s));
+        QVERIFY(std::ranges::none_of(texts(), [](const QString &text) { return text.contains(u"looked at"_s); }));
     }
 
     void neverSaysNoneBeforeThatIsKnown()
@@ -176,6 +211,7 @@ private slots:
 
         press(u"Search in a collection"_s);
         QTRY_VERIFY(texts().contains(u"Any collection"_s) && texts().contains(u"RAW"_s));
+        QVERIFY(texts().contains(u"Receipts"_s));
         press(u"Panoramas"_s);
         QTRY_VERIFY(texts().contains(u"Photos matching “self” in Panoramas"_s));
         press(u"Photos matching “self” in Panoramas"_s);

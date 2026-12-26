@@ -3,7 +3,7 @@ import QtQuick
 import QtQuick.Controls.Basic
 import Elea
 
-// The collections that hold something, those of what the user did above those by kind of photo.
+// The collections that hold something: those of what the user did, then by what photos show, then by their kind.
 LibraryPage {
     id: root
 
@@ -14,14 +14,18 @@ LibraryPage {
 
     readonly property int known: Library.collectionsState
     readonly property list<var> groups: [
-        { title: qsTr("For you"), collections: Library.collections.filter(collection => collection.forYou) },
-        { title: qsTr("Media types"), collections: Library.collections.filter(collection => !collection.forYou) }
-    ].filter(group => group.collections.length > 0)
+        { title: qsTr("For you"), group: Library.CollectionGroup.ForYou },
+        { title: qsTr("Content"), group: Library.CollectionGroup.Content, notes: recognition.notes },
+        { title: qsTr("Media types"), group: Library.CollectionGroup.MediaTypes }
+    ].map(({ title, group, notes = [] }) => ({
+        title, notes, collections: Library.collections.filter(collection => collection.group === group),
+        mayGrow: group === Library.CollectionGroup.Content && recognition.unfinished
+    })).filter(group => group.collections.length > 0 || group.mayGrow)
     readonly property int columns: Math.max(2, Math.floor(content.width / 200))
     // The collection the keys are at, by its id: every change of the library makes the cards anew.
     property string cursor
     readonly property string focused: Library.collections.some(collection => collection.id === root.cursor)
-                                      ? root.cursor : root.groups[0]?.collections[0].id ?? ""
+                                      ? root.cursor : root.groups.find(group => group.collections.length > 0)?.collections[0].id ?? ""
 
     signal back()
 
@@ -46,6 +50,12 @@ LibraryPage {
     }
 
     title: qsTr("Collections")
+
+    Recognition {
+        id: recognition
+        library: Library
+        active: root.current
+    }
 
     component Collection: Card {
         id: card
@@ -105,6 +115,7 @@ LibraryPage {
                     required property var modelData
                     width: content.width
                     title: modelData.title
+                    notes: modelData.notes
                     model: modelData.collections
                     delegate: Collection {}
                 }

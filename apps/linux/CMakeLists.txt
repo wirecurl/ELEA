@@ -75,6 +75,7 @@ qt_add_qml_module(eleaui
         src/phototext.cpp src/phototext.h
         src/placeclusters.cpp src/placeclusters.h
         src/placesearch.cpp src/placesearch.h
+        src/recognition.cpp src/recognition.h
         src/scrollmotion.cpp src/scrollmotion.h
         src/screenawake.cpp src/screenawake.h
         src/selection.cpp src/selection.h

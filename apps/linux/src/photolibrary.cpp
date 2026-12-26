@@ -688,6 +688,16 @@ PhotoLibrary::Collections PhotoLibrary::collectionsState() const
     return m_collectionsState;
 }
 
+bool PhotoLibrary::collectionsComplete() const
+{
+    return m_collectionsComplete;
+}
+
+bool PhotoLibrary::recognises() const
+{
+    return m_recognises;
+}
+
 QVariantList PhotoLibrary::collectionChoices()
 {
     return ::collectionChoices();
@@ -725,13 +735,18 @@ void PhotoLibrary::setCollections(const elea::bridge::Collections &read)
         const QString id = toQString(collection.id);
         collections.append(QVariantMap{{u"id"_s, id},
                                        {u"name"_s, collectionName(id)},
-                                       {u"forYou"_s, isCollectionForYou(id)},
+                                       {u"group"_s, QVariant::fromValue(collectionGroup(id))},
                                        {u"count"_s, collection.count},
                                        {u"cover"_s, imageSource(collection.cover, u"large"_s)}});
     }
-    if (state == m_collectionsState && collections == m_collections)
+    if (m_recognises != read.tells_contents) {
+        m_recognises = read.tells_contents;
+        emit recognisesChanged();
+    }
+    if (state == m_collectionsState && read.complete == m_collectionsComplete && collections == m_collections)
         return;
     m_collectionsState = state;
+    m_collectionsComplete = read.complete;
     m_collections = collections;
     emit collectionsChanged();
 }

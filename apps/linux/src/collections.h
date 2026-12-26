@@ -1,5 +1,7 @@
 #pragma once
 
+#include "photolibrary.h"
+
 #include <QString>
 #include <QVariantList>
 
@@ -7,7 +9,6 @@
 
 // Empty for a key this version does not know.
 QString collectionName(const QString &id);
-// Whether it goes by what the user did, and not by what kind of photo it holds.
-bool isCollectionForYou(const QString &id);
-// All of them as [{value, label}], in the order they are listed in.
+PhotoLibrary::CollectionGroup collectionGroup(const QString &id);
+// All of them as [{value, label, recognised}], in the order they are listed in.
 QVariantList collectionChoices();

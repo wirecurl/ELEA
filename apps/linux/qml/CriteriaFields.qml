@@ -348,7 +348,11 @@ Column {
             width: parent.width
             textRole: "label"
             valueRole: "value"
-            model: [{ value: "", label: qsTr("Any collection") }, ...Library.collectionChoices]
+            // One chosen elsewhere stays, whatever this server has told so far.
+            readonly property bool recognised: Library.recognises
+                                               || Library.collectionChoices.some(choice => choice.recognised && choice.value === root.form.collection)
+            model: [{ value: "", label: qsTr("Any collection") },
+                    ...Library.collectionChoices.filter(choice => !choice.recognised || recognised)]
             currentIndex: model.findIndex(choice => choice.value === root.form.collection)
             Accessible.name: qsTr("Collection")
             onActivated: {

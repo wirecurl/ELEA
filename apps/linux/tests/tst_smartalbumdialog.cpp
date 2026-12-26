@@ -209,10 +209,10 @@ private slots:
         using elea::bridge::CollectionsState;
         // What it reads itself comes before what is said here.
         QTRY_COMPARE(m_library->collectionsState(), PhotoLibrary::Collections::Known);
-        m_library->setCollections({CollectionsState::Untold, {}});
+        m_library->setCollections({CollectionsState::Untold, false, true, {}});
         askNew(1);
         QVERIFY(!named(u"collection"_s)->isVisible());
-        m_library->setCollections({CollectionsState::Known, {}});
+        m_library->setCollections({CollectionsState::Known, false, true, {}});
         QTRY_VERIFY(named(u"collection"_s)->isVisible());
         QCOMPARE(named(u"collection"_s)->property("displayText").toString(), u"Any collection"_s);
         named(u"collection"_s)->forceActiveFocus(Qt::TabFocusReason);
@@ -220,8 +220,21 @@ private slots:
         QTRY_COMPARE(m_form->collection(), u"recentlyAdded"_s);
         QCOMPARE(named(u"collection"_s)->property("displayText").toString(), u"Recently added"_s);
 
+        // Those a server has to recognise are there if it does, or if one is set.
+        const auto choices = [&] { return named(u"collection"_s)->property("count").toInt(); };
+        QCOMPARE(choices(), 11);
+        m_library->setCollections({CollectionsState::Known, true, true, {}});
+        QTRY_COMPARE(choices(), 16);
+        m_form->setCollection(u"receipts"_s);
+        m_library->setCollections({CollectionsState::Known, false, true, {}});
+        QCOMPARE(choices(), 16);
+        QCOMPARE(named(u"collection"_s)->property("displayText").toString(), u"Receipts"_s);
+        m_form->setCollection(u"selfies"_s);
+        QTRY_COMPARE(choices(), 11);
+        QTRY_COMPARE(named(u"collection"_s)->property("displayText").toString(), u"Selfies"_s);
+
         // One that is set can be taken out in any case.
-        m_library->setCollections({CollectionsState::Untold, {}});
+        m_library->setCollections({CollectionsState::Untold, false, true, {}});
         QVERIFY(named(u"collection"_s)->isVisible());
         m_form->setCollection({});
         QTRY_VERIFY(!named(u"collection"_s)->isVisible());

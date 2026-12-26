@@ -10,29 +10,31 @@ using namespace Qt::StringLiterals;
 
 namespace {
 
+using Group = PhotoLibrary::CollectionGroup;
+
 struct Collection
 {
     QLatin1StringView id;
     const char *name;
-    bool forYou;
+    Group group;
 };
 
 constexpr std::array kCollections{
-    Collection{"recentlyAdded"_L1, QT_TRANSLATE_NOOP("Collections", "Recently added"), true},
-    Collection{"recentlyEdited"_L1, QT_TRANSLATE_NOOP("Collections", "Recently edited"), true},
-    Collection{"takenByMe"_L1, QT_TRANSLATE_NOOP("Collections", "Taken by me"), true},
-    Collection{"videos"_L1, QT_TRANSLATE_NOOP("Collections", "Videos"), false},
-    Collection{"livePhotos"_L1, QT_TRANSLATE_NOOP("Collections", "Live Photos"), false},
-    Collection{"selfies"_L1, QT_TRANSLATE_NOOP("Collections", "Selfies"), false},
-    Collection{"panoramas"_L1, QT_TRANSLATE_NOOP("Collections", "Panoramas"), false},
-    Collection{"bursts"_L1, QT_TRANSLATE_NOOP("Collections", "Bursts"), false},
-    Collection{"screenshots"_L1, QT_TRANSLATE_NOOP("Collections", "Screenshots"), false},
-    Collection{"raw"_L1, QT_TRANSLATE_NOOP("Collections", "RAW"), false},
-    Collection{"documents"_L1, QT_TRANSLATE_NOOP("Collections", "Documents"), false},
-    Collection{"receipts"_L1, QT_TRANSLATE_NOOP("Collections", "Receipts"), false},
-    Collection{"handwriting"_L1, QT_TRANSLATE_NOOP("Collections", "Handwriting"), false},
-    Collection{"illustrations"_L1, QT_TRANSLATE_NOOP("Collections", "Illustrations"), false},
-    Collection{"qrCodes"_L1, QT_TRANSLATE_NOOP("Collections", "QR codes"), false},
+    Collection{"recentlyAdded"_L1, QT_TRANSLATE_NOOP("Collections", "Recently added"), Group::ForYou},
+    Collection{"recentlyEdited"_L1, QT_TRANSLATE_NOOP("Collections", "Recently edited"), Group::ForYou},
+    Collection{"takenByMe"_L1, QT_TRANSLATE_NOOP("Collections", "Taken by me"), Group::ForYou},
+    Collection{"videos"_L1, QT_TRANSLATE_NOOP("Collections", "Videos"), Group::MediaTypes},
+    Collection{"livePhotos"_L1, QT_TRANSLATE_NOOP("Collections", "Live Photos"), Group::MediaTypes},
+    Collection{"selfies"_L1, QT_TRANSLATE_NOOP("Collections", "Selfies"), Group::MediaTypes},
+    Collection{"panoramas"_L1, QT_TRANSLATE_NOOP("Collections", "Panoramas"), Group::MediaTypes},
+    Collection{"bursts"_L1, QT_TRANSLATE_NOOP("Collections", "Bursts"), Group::MediaTypes},
+    Collection{"screenshots"_L1, QT_TRANSLATE_NOOP("Collections", "Screenshots"), Group::MediaTypes},
+    Collection{"raw"_L1, QT_TRANSLATE_NOOP("Collections", "RAW"), Group::MediaTypes},
+    Collection{"documents"_L1, QT_TRANSLATE_NOOP("Collections", "Documents"), Group::Content},
+    Collection{"receipts"_L1, QT_TRANSLATE_NOOP("Collections", "Receipts"), Group::Content},
+    Collection{"handwriting"_L1, QT_TRANSLATE_NOOP("Collections", "Handwriting"), Group::Content},
+    Collection{"illustrations"_L1, QT_TRANSLATE_NOOP("Collections", "Illustrations"), Group::Content},
+    Collection{"qrCodes"_L1, QT_TRANSLATE_NOOP("Collections", "QR codes"), Group::Content},
 };
 
 QString nameOf(const Collection &collection)
@@ -40,24 +42,32 @@ QString nameOf(const Collection &collection)
     return QCoreApplication::translate("Collections", collection.name);
 }
 
+const Collection *find(const QString &id)
+{
+    const auto found = std::ranges::find(kCollections, id, &Collection::id);
+    return found != kCollections.end() ? &*found : nullptr;
+}
+
 } // namespace
 
 QString collectionName(const QString &id)
 {
-    const auto *const found = std::ranges::find(kCollections, id, &Collection::id);
-    return found != kCollections.end() ? nameOf(*found) : QString();
+    const Collection *collection = find(id);
+    return collection != nullptr ? nameOf(*collection) : QString();
 }
 
-bool isCollectionForYou(const QString &id)
+PhotoLibrary::CollectionGroup collectionGroup(const QString &id)
 {
-    const auto *const found = std::ranges::find(kCollections, id, &Collection::id);
-    return found != kCollections.end() && found->forYou;
+    const Collection *collection = find(id);
+    return collection != nullptr ? collection->group : Group::MediaTypes;
 }
 
 QVariantList collectionChoices()
 {
     QVariantList choices;
     for (const Collection &collection : kCollections)
-        choices.append(QVariantMap{{u"value"_s, QString(collection.id)}, {u"label"_s, nameOf(collection)}});
+        choices.append(QVariantMap{{u"value"_s, QString(collection.id)},
+                                   {u"label"_s, nameOf(collection)},
+                                   {u"recognised"_s, collection.group == Group::Content}});
     return choices;
 }

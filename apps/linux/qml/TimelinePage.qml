@@ -22,9 +22,9 @@ LibraryPage {
     readonly property color frostTint: Qt.rgba(ground.r, ground.g, ground.b, 0.62)
     // Height of the title at the bottom of a month heading; the room above it separates months.
     readonly property real headingTitleHeight: 70
+    readonly property bool headed: timelineView.sections !== Timeline.None && timelineView.columns <= timelineView.sectionsUpTo
     // The month at the top edge, named in the header once its own heading has scrolled beneath it.
-    readonly property int topMonth: libraryAssets.count > 0 && timelineView.sections !== Timeline.None
-                                    && timelineView.columns <= timelineView.sectionsUpTo
+    readonly property int topMonth: libraryAssets.count > 0 && root.headed
                                     ? libraryAssets.sectionStart(timelineView.topIndex, Assets.Month) : -1
     readonly property bool monthInHeader: {
         if (topMonth < 0 || period !== TimelinePage.AllPhotos)
@@ -373,6 +373,13 @@ LibraryPage {
         onCorrected: (text, details, undo) => root.corrected(text, details, undo)
     }
 
+    Recognition {
+        id: recognition
+        library: Library
+        collection: root.scope === Assets.Collection ? root.scopeId : ""
+        active: root.current && root.scope === Assets.Collection
+    }
+
     LookActions {
         id: lookActions
         assets: libraryAssets
@@ -521,7 +528,7 @@ LibraryPage {
             marksShared: !root.libraryFiltered || Library.libraryFilter !== Library.LibraryFilter.Shared
             leftInset: Theme.margin
             rightInset: Theme.margin
-            topInset: Theme.headerHeight + (searchNote.text !== "" ? searchNote.height + 12 : 0)
+            topInset: Theme.headerHeight + (pageNote.text !== "" ? pageNote.height + 12 : 0)
             bottomInset: 220
             selectionColor: Theme.text
             selection: picked
@@ -628,20 +635,20 @@ LibraryPage {
         foundColor: Theme.found
     }
 
-    // On top of what was found, and scrolling with it.
+    // On top of what was found or recognised, and scrolling with it.
     Label {
-        id: searchNote
-        objectName: "searchNote"
+        id: pageNote
+        objectName: "pageNote"
         x: Theme.margin
         y: {
             // Where a tile is changes without notice, along with this.
             void timelineView.contentBottom
-            return timelineView.tileRect(0).y - searchNote.height - 12
+            return timelineView.tileRect(0).y - (root.headed ? timelineView.headerHeight : 0) - pageNote.height - 12
         }
         width: parent.width - 2 * Theme.margin
         visible: text !== "" && libraryAssets.count > 0 && !viewer.active
         wrapMode: Text.Wrap
-        text: root.onlyTextsNote
+        text: root.scope === Assets.Collection ? recognition.notes.join(" ") : root.onlyTextsNote
         color: Theme.secondaryText
         font.pixelSize: 14
     }
@@ -652,6 +659,7 @@ LibraryPage {
 
         MonthHeading {
             id: heading
+            objectName: "monthHeading"
             required property var modelData
             x: Theme.margin
             y: heading.modelData.y
@@ -703,15 +711,19 @@ LibraryPage {
         spacing: 10
         visible: libraryAssets.count === 0 && !viewer.active && root.scope !== Assets.Search
         width: Math.min(420, parent.width - 2 * Theme.margin)
+        // Nothing is said to be empty that may not be.
+        readonly property int emptiness: recognition.emptiness
 
         AppBusyIndicator {
             anchors.horizontalCenter: parent.horizontalCenter
-            running: root.ofAlbum ? root.albumUnread && !root.albumFailed : Library.refreshing
+            running: root.ofAlbum ? root.albumUnread && !root.albumFailed
+                                  : Library.refreshing || parent.emptiness === Recognition.Asking
             visible: running
         }
         Label {
             width: parent.width
             horizontalAlignment: Text.AlignHCenter
+            visible: text !== ""
             text: root.ofAlbum ? root.album === null ? qsTr("Album not found")
                                  : root.albumFailed ? qsTr("Not loaded yet")
                                  : root.albumUnread ? qsTr("Loading the album")
@@ -720,6 +732,9 @@ LibraryPage {
                   : root.scope === Assets.Library ? qsTr("No photos yet")
                   : root.inNotice ? qsTr("None of these are in the trash any more")
                   : root.ofPerson && root.person === null ? qsTr("This person is not here")
+                  : parent.emptiness === Recognition.Fetching ? qsTr("Not loaded yet")
+                  : parent.emptiness === Recognition.Asking ? ""
+                  : parent.emptiness === Recognition.SoFar ? qsTr("Nothing found so far")
                   : qsTr("Nothing here")
             color: Theme.text
             font.pixelSize: 20
@@ -729,7 +744,7 @@ LibraryPage {
             width: parent.width
             horizontalAlignment: Text.AlignHCenter
             wrapMode: Text.Wrap
-            visible: root.ofAlbum || !Library.refreshing
+            visible: (root.ofAlbum || !Library.refreshing) && text !== ""
             text: root.ofAlbum ? root.album === null ? qsTr("It may have been deleted, or is no longer shared with you.")
                                  : root.albumFailed ? qsTr("What is in this album comes from your server, which can’t be reached right now.")
                                  : root.albumUnread ? qsTr("What is in it comes from your server.")
@@ -739,6 +754,9 @@ LibraryPage {
                                                      : qsTr("Select photos in the library and add them to this album.")
                   : Library.problem !== Library.Problem.None
                   ? Library.describe(Library.problem)
+                  : parent.emptiness === Recognition.Fetching ? qsTr("What belongs here comes from your server.")
+                  : parent.emptiness === Recognition.SoFar ? recognition.notes.length > 0 ? recognition.notes.join(" ")
+                                                             : Library.describe(Library.Problem.Offline)
                   : root.inNotice ? qsTr("They were restored or deleted permanently.")
                   : root.ofPerson && root.person === null ? qsTr("They were merged with somebody, or no photo shows them any more.")
                   : root.ofPerson ? qsTr("Photos in the trash or the archive are not shown here.")

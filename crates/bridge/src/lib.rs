@@ -8,6 +8,7 @@ use elea_library::{AlbumCriteria, MAX_TILT, Projection, Tilt};
 use criteria::{criteria_are_set, new_criteria};
 use text::{TextSheet, new_text_sheet};
 
+mod contents;
 mod criteria;
 mod text;
 
@@ -424,6 +425,10 @@ mod ffi {
 
     struct Collections {
         state: CollectionsState,
+        /// Whether the server recognises what photos show, as far as it has told.
+        tells_contents: bool,
+        /// Whether everything the server has is here. Before that, one that holds nothing may yet hold something.
+        complete: bool,
         /// Those that hold something, in the order they are listed in; empty unless they are known.
         all: Vec<CollectionSummary>,
     }
@@ -433,6 +438,31 @@ mod ffi {
         id: String,
         count: u32,
         cover: i64,
+    }
+
+    enum RecognitionState {
+        /// Turned off with the smart search. What was found stays.
+        Off,
+        ModelMissing,
+        Unavailable,
+        Working,
+        Complete,
+    }
+
+    /// How many of the photos the server looked at.
+    struct Recognition {
+        state: RecognitionState,
+        read: u64,
+        total: u64,
+    }
+
+    /// The rest is meaningful only when `error` is `None`, and what is recognised only by a server that does.
+    struct CollectionProgress {
+        error: ErrorKind,
+        message: String,
+        recognises: bool,
+        contents: Recognition,
+        qr_codes: Recognition,
     }
 
     struct PersonSummary {
@@ -1508,6 +1538,8 @@ mod ffi {
         fn undo_edits(self: &Library, undo: &str) -> Outcome;
         fn edit_summary(self: &Library, key: i64) -> Result<EditSummary>;
         /// Blocks on the network.
+        fn collection_progress(self: &Library) -> CollectionProgress;
+        /// Blocks on the network.
         fn open_editor(self: &Library, key: i64) -> OpenedEditor;
         fn save_edit(self: &Library, key: i64, editor: &Editor) -> PhotosEdited;
         /// Of a photo of this size that nobody edited yet.
@@ -2060,7 +2092,7 @@ impl Library {
     }
 
     fn collections(&self) -> elea_library::Result<ffi::Collections> {
-        let elea_library::Collections { all, is_told, .. } = self.0.collections()?;
+        let elea_library::Collections { all, is_told, tells_contents, is_complete } = self.0.collections()?;
         let state = match (&all, is_told) {
             (Some(_), _) => ffi::CollectionsState::Known,
             (None, Some(false)) => ffi::CollectionsState::Untold,
@@ -2071,7 +2103,12 @@ impl Library {
             count,
             cover,
         };
-        Ok(ffi::Collections { state, all: all.unwrap_or_default().into_iter().map(summary).collect() })
+        Ok(ffi::Collections {
+            state,
+            tells_contents,
+            complete: is_complete,
+            all: all.unwrap_or_default().into_iter().map(summary).collect(),
+        })
     }
 
     fn people(&self) -> elea_library::Result<Vec<ffi::PersonSummary>> {
@@ -2219,6 +2256,10 @@ impl Library {
 
     fn undo_edits(&self, undo: &str) -> ffi::Outcome {
         outcome(self.0.undo_edits(undo))
+    }
+
+    fn collection_progress(&self) -> ffi::CollectionProgress {
+        contents::progress(self.0.collection_progress())
     }
 
     fn edit_summary(&self, key: i64) -> elea_library::Result<ffi::EditSummary> {

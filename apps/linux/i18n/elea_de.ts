@@ -821,6 +821,10 @@
         <translation>Für dich</translation>
     </message>
     <message>
+        <source>Content</source>
+        <translation>Inhalt</translation>
+    </message>
+    <message>
         <source>Media types</source>
         <translation>Medienarten</translation>
     </message>
@@ -3764,6 +3768,37 @@
     </message>
 </context>
 <context>
+    <name>Recognition</name>
+    <message>
+        <source>Smart search is off, so nothing new is recognised here. What was found stays.</source>
+        <translation>Die intelligente Suche ist aus, deshalb wird hier nichts Neues erkannt. Was gefunden ist, bleibt.</translation>
+    </message>
+    <message>
+        <source>The server does not have the model for this yet. It goes on once it is there.</source>
+        <translation>Dem Server fehlt noch das Modell dafür. Sobald es da ist, geht es weiter.</translation>
+    </message>
+    <message>
+        <source>The server cannot recognise anything at the moment.</source>
+        <translation>Der Server kann gerade nichts erkennen.</translation>
+    </message>
+    <message>
+        <source>%1 of %2 photos looked at so far.</source>
+        <translation>Bisher %1 von %2 Fotos angesehen.</translation>
+    </message>
+    <message>
+        <source>How many photos were looked at could not be loaded.</source>
+        <translation>Wie viele Fotos angesehen sind, ließ sich nicht laden.</translation>
+    </message>
+    <message>
+        <source>Documents, receipts, handwriting and illustrations: %1</source>
+        <translation>Dokumente, Belege, Handschrift und Illustrationen: %1</translation>
+    </message>
+    <message>
+        <source>QR codes: %1</source>
+        <translation>QR-Codes: %1</translation>
+    </message>
+</context>
+<context>
     <name>ReviewPage</name>
     <message>
         <source>Is this the same person?</source>
@@ -4702,6 +4737,10 @@
         <translation>Diese Person gibt es hier nicht</translation>
     </message>
     <message>
+        <source>Nothing found so far</source>
+        <translation>Bisher nichts gefunden</translation>
+    </message>
+    <message>
         <source>Nothing here</source>
         <translation>Hier ist nichts</translation>
     </message>
@@ -4732,6 +4771,10 @@
     <message>
         <source>Select photos in the library and add them to this album.</source>
         <translation>Wähle Fotos in der Mediathek aus und füge sie diesem Album hinzu.</translation>
+    </message>
+    <message>
+        <source>What belongs here comes from your server.</source>
+        <translation>Was hierher gehört, kommt von deinem Server.</translation>
     </message>
     <message>
         <source>They were restored or deleted permanently.</source>
