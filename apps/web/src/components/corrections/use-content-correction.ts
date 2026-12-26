@@ -10,6 +10,8 @@ interface ContentCorrection {
   content: PhotoContent
   /** Whether the photos show it. */
   belongs: boolean
+  /** Whether nothing shows of it, so undoing leaves it. */
+  unseen?: boolean
 }
 
 /**
@@ -38,7 +40,7 @@ export function useContentCorrection() {
       if (!first) return []
       const undo = async () => {
         let undone = false
-        for (const { correction, done } of made) {
+        for (const { correction, done } of made.filter(({ correction }) => !correction.unseen)) {
           undone = (await send(done, { ...correction, belongs: !correction.belongs })).length > 0 || undone
         }
         if (undone) toast.success(m.correction_undone())

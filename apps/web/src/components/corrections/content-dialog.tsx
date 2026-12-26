@@ -46,9 +46,12 @@ export function ContentDialog({
   const asset = useQuery({ ...assetQuery(assetId), enabled: open })
 
   const save = async (traits: AssetTraits, shown: ReadonlySet<PhotoContent>) => {
-    const changes = LABELS.map(({ content }) => ({ content, belongs: shown.has(content) })).filter(
+    const changed = LABELS.map(({ content }) => ({ content, belongs: shown.has(content) })).filter(
       ({ content, belongs }) => belongs !== (traits[content] ?? false),
     )
+    // A receipt found to be a document too shows only as a receipt, and would turn into a document once it is none.
+    const mayTurn = traits.receipt && !traits.document && !shown.has('receipt') && !shown.has('document')
+    const changes = mayTurn ? [{ content: 'document', belongs: false, unseen: true } as const, ...changed] : changed
     const made = await correct([assetId], changes, m.content_changed)
     if (made.length < changes.length) return
     onOpenChange(false)

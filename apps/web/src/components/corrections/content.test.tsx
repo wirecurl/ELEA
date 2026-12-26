@@ -140,6 +140,25 @@ describe('what a photo was recognised as', () => {
     expect(commandsIn(calls).slice(2)).toEqual(changes.map((change) => ({ ...change, belongs: !change.belongs })))
   })
 
+  it('is nothing at all when a receipt is said to be none, though it was found to be a document too', async () => {
+    const calls = api()
+    const { user } = renderApp('/photos/a')
+    const dialog = await ask(user)
+    await user.click(dialog.getByRole('checkbox', { name: m.content_receipt() }))
+    await user.click(dialog.getByRole('button', { name: m.ui_save() }))
+
+    await screen.findByText(m.content_changed())
+    expect(commandsIn(calls)).toEqual([
+      { type: 'setContent', assetIds: ['a'], content: 'document', belongs: false },
+      { type: 'setContent', assetIds: ['a'], content: 'receipt', belongs: false },
+    ])
+    await user.click(screen.getByRole('button', { name: m.action_undo() }))
+    await screen.findByText(m.correction_undone())
+    expect(commandsIn(calls).slice(2)).toEqual([
+      { type: 'setContent', assetIds: ['a'], content: 'receipt', belongs: true },
+    ])
+  })
+
   it('moves the viewer on when the photo leaves the collection it shows', async () => {
     api()
     const { user, router } = renderApp('/collections/receipts/a')
