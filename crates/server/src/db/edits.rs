@@ -69,8 +69,8 @@ impl Shown {
 }
 
 /// Sets the edit of a photo, which went through `steps`, and returns whether that changed it. Refuses with
-/// `picture_changed` to take away a perspective that the edit does not mention: it comes from an app from before there
-/// were any, or one that made it before it heard of this one. Taking away the whole edit is no accident.
+/// `picture_changed` to take away a perspective or masks that the edit does not mention: it comes from an app from before
+/// there were any, or one that made it before it heard of these. Taking away the whole edit is no accident.
 pub fn set(conn: &Connection, by: &Author, asset: Uuid, edit: Shown, steps: &[EditStep]) -> Result<bool, Error> {
     check_photos(conn, &[asset])?;
     check_edits(conn, by.user, asset, steps.iter().map(|step| &step.edit).chain([&edit.settings]))?;
@@ -84,11 +84,23 @@ pub fn set(conn: &Connection, by: &Author, asset: Uuid, edit: Shown, steps: &[Ed
         }
     }
     let before = current(conn, asset)?;
-    if edit.settings.perspective.is_none()
-        && edit.settings != PhotoEdit::none()
-        && before.as_ref().is_some_and(|before| before.settings.perspective.is_some())
+    if edit.settings != PhotoEdit::none()
+        && let Some(Shown { settings: before, .. }) = &before
     {
-        return Err(Error::conflict("picture_changed", "the photo has a perspective, which the edit does not mention"));
+        for (is_lost, message) in [
+            (
+                before.perspective.is_some() && edit.settings.perspective.is_none(),
+                "the photo has a perspective, which the edit does not mention",
+            ),
+            (
+                before.masks.is_some() && edit.settings.masks.is_none(),
+                "the photo has masks, which the edit does not mention",
+            ),
+        ] {
+            if is_lost {
+                return Err(Error::conflict("picture_changed", message));
+            }
+        }
     }
     let edit = Shown { settings: edit.settings.tidied(), ..edit };
     let steps: Vec<_> = steps.iter().cloned().map(|step| EditStep { edit: step.edit.tidied(), ..step }).collect();

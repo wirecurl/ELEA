@@ -25332,7 +25332,7 @@
           "editing": {
             "type": "integer",
             "format": "int32",
-            "description": "Which settings of an edit the server knows beside those that every server does, which 0 stands for: from 1 on\ntexture, clarity, dehazing and the vignette, from 2 on grain, from 3 on the perspective.",
+            "description": "Which settings of an edit the server knows beside those that every server does, which 0 stands for: from 1 on\ntexture, clarity, dehazing and the vignette, from 2 on grain, from 3 on the perspective, from 4 on masks.",
             "minimum": 0
           },
           "needsSetup": {

@@ -787,6 +787,27 @@ async fn an_edited_photo_goes_out_as_its_original_with_the_edited_picture_beside
 }
 
 #[tokio::test]
+async fn masks_go_out_with_the_other_settings() {
+    let house = household().await;
+    let asset = house.photo(&house.anna, 1, "IMG_0001.JPG", None).await;
+    let edit = json!({
+        "mirrored": false, "quarterTurns": 0, "straighten": 0.0,
+        "crop": { "left": 0.0, "top": 0.0, "width": 1.0, "height": 1.0 },
+        "masks": [{
+            "circle": { "centre": [0.5, 0.4], "radii": [0.2, 0.1], "feather": 50.0 }, "inverted": true,
+            "adjustments": { "saturation": -40.0 },
+        }],
+    });
+    let change = json!({ "type": "setPhotoEdit", "assetId": asset, "edit": edit });
+    assert_eq!(command(&house.app, &house.anna, &change).await.status, StatusCode::OK);
+
+    house.export("personal:anna").await.expect("export");
+
+    let sidecar = house.sidecar("undated/IMG_0001.JPG.json");
+    assert_eq!((&sidecar["edit"], &sidecar["editHistory"][0]["edit"]), (&edit, &edit));
+}
+
+#[tokio::test]
 async fn the_tables_of_imported_looks_go_out_with_the_photos_that_have_or_had_them() {
     let house = household().await;
     let asset = house.photo(&house.anna, 1, "IMG_0001.JPG", None).await;

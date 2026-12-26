@@ -693,6 +693,9 @@ mod correction_tests;
 pub(super) mod edit_tests;
 
 #[cfg(test)]
+mod mask_tests;
+
+#[cfg(test)]
 mod style_tests;
 
 #[cfg(test)]

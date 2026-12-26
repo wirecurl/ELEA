@@ -6217,7 +6217,7 @@ export interface components {
             /**
              * Format: int32
              * @description Which settings of an edit the server knows beside those that every server does, which 0 stands for: from 1 on
-             *     texture, clarity, dehazing and the vignette, from 2 on grain, from 3 on the perspective.
+             *     texture, clarity, dehazing and the vignette, from 2 on grain, from 3 on the perspective, from 4 on masks.
              */
             editing?: number;
             /** @description No account exists yet, so the first admin still has to be invited (`elea-server invite-admin`). */

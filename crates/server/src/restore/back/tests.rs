@@ -735,6 +735,31 @@ async fn presets_and_the_tables_of_looks_are_those_of_the_snapshot() {
 }
 
 #[tokio::test]
+async fn masks_are_as_they_were() {
+    let app = TestApp::new();
+    let anna = app.sign_up("anna", true).await;
+    let dir = tempfile::tempdir().expect("temporary directory");
+    let asset = app.upload(&anna, "photo", &fixtures::picture(dir.path(), "a.jpg", 60)).await;
+    let masked = json!({
+        "mirrored": false, "quarterTurns": 0, "straighten": 0.0,
+        "crop": { "left": 0.0, "top": 0.0, "width": 1.0, "height": 1.0 },
+        "masks": [{
+            "gradient": { "from": [0.0, 0.2], "to": [0.0, 0.4] }, "brightness": { "low": 50.0, "high": 100.0 },
+            "adjustments": { "exposure": -1.0 },
+        }],
+    });
+    run(&app, &anna, json!({ "type": "setPhotoEdit", "assetId": asset, "edit": masked })).await;
+    let before = snapshot(&app).await;
+    run(&app, &anna, json!({ "type": "resetPhotoEdit", "assetIds": [asset] })).await;
+
+    go_back(&app, &anna, &before).await;
+
+    assert_eq!(shown(&app, &anna, asset).await["edit"]["settings"], masked);
+    let history = request(Method::GET, &format!("/api/assets/{asset}/edits")).session(&anna).empty();
+    assert_eq!(app.send(history).await.json()["entries"][0]["edit"], masked);
+}
+
+#[tokio::test]
 async fn an_album_link_does_not_show_again_what_was_cut_off_since() {
     let app = TestApp::new();
     let anna = app.sign_up("anna", true).await;

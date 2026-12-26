@@ -551,10 +551,10 @@ Their light and colour can be changed by hand, with built-in looks and with pres
   of shadows, midtones, highlights and everything, a look with a strength, texture, clarity, dehazing, a vignette with
   its midpoint, feather and roundness, and grain with its size and roughness. What is neutral is left out, so an edit
   made before these existed means what it did.
-- **One definition:** all but even light and the last five say what happens to a pixel by its colour alone.
-  `crates/color` defines that function and samples it into one table, 65 steps a side with a curve in front that puts
-  the steps where the function bends. The server, and every client on its graphics card, only look pixels up in such a
-  table, so they need no colour mathematics while they draw, and a look costs no more than a slider.
+- **One definition:** all but even light, the last five and [masks](#masks) say what happens to a pixel by its colour
+  alone. `crates/color` defines that function and samples it into one table, 65 steps a side with a curve in front that
+  puts the steps where the function bends. The server, and every client on its graphics card, only look pixels up in
+  such a table, so they need no colour mathematics while they draw, and a look costs no more than a slider.
 - **Colour space:** the numbers are linear light with the primaries of ProPhoto RGB and the white of D65, wide enough
   for Display P3. Exposure and white balance multiply light, and what rises above white is rolled off. Tone bends one
   curve that keeps hues; ranges, vibrance, saturation and grading work in Oklab, where grey stays grey. The result is
@@ -603,6 +603,29 @@ Their light and colour can be changed by hand, with built-in looks and with pres
   slowly.
 - **Looks:** fifteen, eleven in colour and four in black and white. They are settings as anyone could make them, with
   names of their own in both languages.
+
+### Masks
+
+- **A mask gives a part of a photo light and colour of its own:** exposure, contrast, highlights, shadows, whites,
+  blacks, temperature, tint, saturation, texture, clarity and dehazing, on top of those of the photo. It is a gradient, a
+  circle or strokes of a brush, may be inverted, and a brightness range can narrow it. A photo has at most eight.
+- **It lies in the photo as its file is displayed,** in parts of the longer side, so it stays on what it was made for
+  whatever is cropped, turned or straightened later.
+- **Its sliders are those of the photo.** A mask over all of a photo does the same as moving the sliders of the photo as
+  far, with its look, and no two add up beyond the end of a slider. Where masks meet, what each changes adds up, so
+  their order does not matter. Each has a colour table of its own; what depends on the place is worked out once, with
+  the amounts of the photo and all masks there.
+- **The brightness range** goes by the file, not by what the edit makes of it, so no slider moves it. It asks how bright
+  the brightest thing right around a pixel is: judged by itself, each twig in front of the sky would be left out. A
+  guided filter carries that to the edges of the photo itself in every size, so nothing shines around a roof, also at
+  200 megapixels. `mask-cases.json` in `crates/color` holds examples of all of this.
+- **Copying light and colour**, a look, a correction and a preset leave the masks of a photo alone, and what is copied
+  has none. Only setting everything back takes them away. As with the perspective the server refuses an edit that does
+  not mention the masks a photo has.
+- **Limits:** 100 strokes in a mask and 3000 points in all strokes of a photo, which is about 35 KB. The history keeps of
+  each step only the masks and strokes that changed.
+- **The desktop and the Android app** do not know masks yet: they show the picture of the server, say in the history that
+  a newer version made a step, turn and set back such a photo, and do not open it in the editor.
 
 ### Styles fitted to the photo
 
