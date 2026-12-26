@@ -3,28 +3,37 @@ import { describe, expect, it } from 'vitest'
 import type { PhotoEdit } from '@/lib/api/schema.gen'
 
 import cases from '../../../../crates/protocol/edit-cases.json'
+import tilted from '../../../../crates/protocol/perspective-cases.json'
 import {
   cropOf,
   type Draft,
   dragged,
   draftOf,
   type Grip,
+  isKnown,
+  lyingOf,
   mirror,
+  mostEnlarged,
   moved,
   photoMatrix,
   photoSize,
+  photoTransform,
   pixelsOf,
   type Ratio,
   sameEdit,
   settingsOf,
   type Size,
   straightenTo,
+  tiltOf,
+  tiltTo,
   turn,
   turnedSize,
   UNEDITED,
+  wayBackOf,
   withRatio,
   withUpright,
 } from './photo-edit'
+import { enlargement, pointOf } from './projection'
 
 const LANDSCAPE = { width: 4000, height: 3000 }
 const PORTRAIT = { width: 3000, height: 4000 }
@@ -33,7 +42,7 @@ const start = (size: Size, edit: Partial<PhotoEdit> = {}) => draftOf({ ...UNEDIT
 
 /** Checks an edit as the server does. */
 function expectValid(edit: PhotoEdit, size: Size) {
-  const { crop, straighten } = edit
+  const { crop } = edit
   const frame = turnedSize(size, edit.quarterTurns)
   expect(crop.left).toBeGreaterThanOrEqual(0)
   expect(crop.top).toBeGreaterThanOrEqual(0)
@@ -41,38 +50,71 @@ function expectValid(edit: PhotoEdit, size: Size) {
   expect(crop.top + crop.height).toBeLessThanOrEqual(1 + Number.EPSILON)
   expect(crop.width * frame.width).toBeGreaterThanOrEqual(Math.min(64, frame.width) - 0.5)
   expect(crop.height * frame.height).toBeGreaterThanOrEqual(Math.min(64, frame.height) - 0.5)
-  const angle = (straighten * Math.PI) / 180
+  const back = wayBackOf(edit, size)
   for (const cornerX of [crop.left, crop.left + crop.width]) {
     for (const cornerY of [crop.top, crop.top + crop.height]) {
-      const [x, y] = [(cornerX - 0.5) * frame.width, (cornerY - 0.5) * frame.height]
-      const across = Math.abs(x * Math.cos(angle) + y * Math.sin(angle)) / frame.width
-      const down = Math.abs(y * Math.cos(angle) - x * Math.sin(angle)) / frame.height
-      expect(Math.max(across, down)).toBeLessThanOrEqual(0.5 + 1e-6)
+      const { x, y } = pointOf(back, { x: cornerX * frame.width, y: cornerY * frame.height })
+      expect(Math.max(Math.abs(x / size.width - 0.5), Math.abs(y / size.height - 0.5))).toBeLessThanOrEqual(0.5 + 1e-6)
     }
   }
 }
 
 describe('the picture the editor shows', () => {
-  it.each(cases.map((entry, index) => ({ ...entry, index })))('is the one the server draws, case $index', (entry) => {
-    const { edit, result, points } = entry
-    const size = { width: entry.width, height: entry.height }
-    const cut = pixelsOf(edit.crop, turnedSize(size, edit.quarterTurns))
-    expect({ width: cut.width, height: cut.height }).toEqual(result)
+  it.each([...cases, ...tilted.pictures].map((entry, index) => ({ ...entry, index })))(
+    'is the one the server draws, case $index',
+    (entry) => {
+      const { edit, result, points } = entry
+      const size = { width: entry.width, height: entry.height }
+      const cut = pixelsOf(edit.crop, turnedSize(size, edit.quarterTurns))
+      expect({ width: cut.width, height: cut.height }).toEqual(result)
 
-    const [a, b, c, d, e, f] = photoMatrix(edit, size)
-    const inside = (value: number, side: number) => Math.min(Math.max(value, 0.5), side - 0.5)
-    for (const { pixel, shows } of points) {
-      const [x, y] = [cut.left + (pixel[0] ?? 0) + 0.5 - e, cut.top + (pixel[1] ?? 0) + 0.5 - f]
-      const determinant = a * d - b * c
-      expect(inside((x * d - y * c) / determinant, size.width)).toBeCloseTo(shows[0] ?? NaN, 2)
-      expect(inside((y * a - x * b) / determinant, size.height)).toBeCloseTo(shows[1] ?? NaN, 2)
-    }
-  })
+      const back = wayBackOf(edit, size)
+      const inside = (value: number, side: number) => Math.min(Math.max(value, 0.5), side - 0.5)
+      for (const { pixel, shows } of points) {
+        const spot = { x: cut.left + (pixel[0] ?? 0) + 0.5, y: cut.top + (pixel[1] ?? 0) + 0.5 }
+        const { x, y } = pointOf(back, spot)
+        expect(inside(x, size.width)).toBeCloseTo(shows[0] ?? NaN, 2)
+        expect(inside(y, size.height)).toBeCloseTo(shows[1] ?? NaN, 2)
+        const there = pointOf(lyingOf(edit, size), { x, y })
+        expect(there.x).toBeCloseTo(spot.x, 6)
+        expect(there.y).toBeCloseTo(spot.y, 6)
+      }
+    },
+  )
 
   it('is as much larger as the photo is shown', () => {
     const edit = { mirrored: true, quarterTurns: 1, straighten: 4 }
     const [a, b, c, d, x, y] = photoMatrix(edit, LANDSCAPE)
     expect(photoMatrix(edit, LANDSCAPE, 0.1)).toEqual([a, b, c, d, x * 0.1, y * 0.1])
+  })
+})
+
+describe('the CSS transform of a photo', () => {
+  it('is a plain matrix without a perspective, also with an empty one', () => {
+    const edit = { mirrored: true, quarterTurns: 1, straighten: 4 }
+    const plain = `matrix(${photoMatrix(edit, LANDSCAPE, 0.1).join()})`
+    expect(photoTransform(edit, LANDSCAPE, 0.1)).toBe(plain)
+    expect(photoTransform({ ...edit, perspective: { vertical: 0 } }, LANDSCAPE, 0.1)).toBe(plain)
+  })
+
+  it('takes every point of a smaller photo to where a perspective shows it', () => {
+    const edit = { mirrored: true, quarterTurns: 3, straighten: 4, perspective: { vertical: 80, horizontal: -35 } }
+    const numbers = photoTransform(edit, LANDSCAPE, 0.25)
+      .match(/-?[\d.]+(e-?\d+)?/g)
+      ?.slice(1)
+      .map(Number)
+    if (numbers?.length !== 16) throw new Error('no matrix3d')
+    for (const point of [
+      { x: 0, y: 0 },
+      { x: 4000, y: 700 },
+    ]) {
+      const [across, down, , depth] = [0, 1, 2, 3].map(
+        (row) => numbers[row] * point.x * 0.25 + numbers[row + 4] * point.y * 0.25 + numbers[row + 12],
+      )
+      const wanted = pointOf(lyingOf(edit, LANDSCAPE), point)
+      expect(across / depth).toBeCloseTo(wanted.x * 0.25, 6)
+      expect(down / depth).toBeCloseTo(wanted.y * 0.25, 6)
+    }
   })
 })
 
@@ -171,6 +213,178 @@ describe('straightening', () => {
       }
     },
   )
+})
+
+describe('a perspective', () => {
+  const tilt = (draft: Draft, size: Size, vertical: number, horizontal = 0) =>
+    tiltTo(tiltTo(draft, size, 'vertical', vertical), size, 'horizontal', horizontal)
+
+  it('goes by what the photo shows, however it is turned and mirrored', () => {
+    const middle = { x: 1500, y: 2000 }
+    for (const flipped of [false, true]) {
+      for (const quarters of [0, 1, 2, 3]) {
+        let draft = start(LANDSCAPE)
+        for (let quarter = 0; quarter < quarters; quarter += 1) draft = turn(draft, 1)
+        if (flipped) draft = mirror(draft)
+        const frame = turnedSize(LANDSCAPE, draft.quarterTurns)
+        const up = tilt(draft, LANDSCAPE, 50)
+        expect(tiltOf(up)).toEqual({ vertical: 50, horizontal: 0 })
+        const size = ({ x, y }: typeof middle) => enlargement(wayBackOf(up, LANDSCAPE), { x, y })
+        // What takes fewer pixels of the photo shows it larger.
+        expect(size({ x: frame.width / 2, y: 100 })).toBeLessThan(0.9)
+        expect(size({ x: frame.width / 2, y: frame.height - 100 })).toBeGreaterThan(1.1)
+        const right = tiltTo(up, LANDSCAPE, 'horizontal', -20)
+        expect(tiltOf(right)).toEqual({ vertical: 50, horizontal: -20 })
+        expect(tiltOf(turn(right, 1))).toEqual({ vertical: -20, horizontal: -50 })
+        expect(tiltOf(mirror(right))).toEqual({ vertical: 50, horizontal: 20 })
+      }
+    }
+  })
+
+  it('goes in whole numbers, stays in range and is left out at zero', () => {
+    const draft = start(LANDSCAPE)
+    expect(tilt(draft, LANDSCAPE, 12.4, -500).perspective).toEqual({ vertical: 12, horizontal: -100 })
+    expect(settingsOf(tilt(draft, LANDSCAPE, 40), LANDSCAPE).perspective).toEqual({ vertical: 40 })
+    expect(settingsOf(tilt(tilt(draft, LANDSCAPE, 40), LANDSCAPE, 0), LANDSCAPE)).toEqual(UNEDITED)
+  })
+
+  it('stops where a small photo would be cut to less than 64 pixels', () => {
+    const small = { width: 72, height: 72 }
+    const draft = tilt(start(small), small, 100)
+    expect(draft.perspective.vertical).toBeGreaterThan(5)
+    expect(draft.perspective.vertical).toBeLessThan(100)
+    expectValid(settingsOf(draft, small), small)
+  })
+
+  it('leaves the largest crop of the same shape that shows nothing beside the photo', () => {
+    // Found by another program from the model of a camera, and then made a thousandth smaller around its middle.
+    for (const { width, height, edit } of tilted.pictures.slice(0, 3)) {
+      const size = { width: width * 100, height: height * 100 }
+      const { crop } = settingsOf(start(size, { ...edit, crop: UNEDITED.crop }), size)
+      expect(crop.width * 0.999).toBeCloseTo(edit.crop.width, 4)
+      expect(crop.left + crop.width * 0.0005).toBeCloseTo(edit.crop.left, 4)
+      expect(crop.top + crop.height * 0.0005).toBeCloseTo(edit.crop.top, 4)
+    }
+  })
+
+  it.each([LANDSCAPE, PORTRAIT, { width: 23216, height: 2700 }, { width: 301, height: 299 }])(
+    'fits a photo of $width x $height at every tilt and angle, where no larger crop does',
+    (size) => {
+      for (const crop of [UNEDITED.crop, { left: 0.7, top: 0, width: 0.3, height: 0.9 }]) {
+        for (const vertical of [-100, -35, 60, 100]) {
+          for (const horizontal of [-100, 0, 45]) {
+            for (const degrees of [-45, 0, 7]) {
+              const turned = straightenTo(mirror(turn(start(size, { crop }), 1)), size, degrees)
+              const draft = tilt(turned, size, vertical, horizontal)
+              const edit = settingsOf(draft, size)
+              expectValid(edit, size)
+              const frame = turnedSize(size, draft.quarterTurns)
+              const [shape, wanted] = [edit.crop, draft.area].map(({ width, height }) => width / height)
+              expect(shape / wanted).toBeCloseTo(1, 6)
+              const { width, height } = cropOf(draft, size)
+              const isWhole = width / frame.width > draft.area.width - 1e-6
+              const back = wayBackOf(draft, size)
+              const fits = (left: number, top: number) =>
+                [left, left + width * 1.01].every((x) =>
+                  [top, top + height * 1.01].every((y) => {
+                    const spot = pointOf(back, { x, y })
+                    const inFrame = x >= 0 && y >= 0 && x <= frame.width && y <= frame.height
+                    return inFrame && spot.x >= 0 && spot.y >= 0 && spot.x <= size.width && spot.y <= size.height
+                  }),
+                )
+              const places = Array.from({ length: 41 }, (_, index) => index / 40)
+              const larger = places.some((x) =>
+                places.some((y) => fits(x * (frame.width - width), y * (frame.height - height))),
+              )
+              expect(isWhole || !larger).toBe(true)
+            }
+          }
+        }
+      }
+    },
+  )
+
+  it('keeps a crop that still fits where it is, and moves one no further than it has to', () => {
+    const small = { left: 0.4, top: 0.4, width: 0.2, height: 0.2 }
+    expect(settingsOf(tilt(start(LANDSCAPE, { crop: small }), LANDSCAPE, 60, 20), LANDSCAPE).crop).toEqual(small)
+    const corner = { left: 0, top: 0.8, width: 0.2, height: 0.2 }
+    const { crop } = settingsOf(tilt(start(LANDSCAPE, { crop: corner }), LANDSCAPE, 60), LANDSCAPE)
+    expect(crop.width).toBeCloseTo(0.2, 9)
+    expect(crop.left).toBeGreaterThan(0.05)
+    expect(crop.left).toBeLessThan(0.2)
+    expect(crop.top).toBeGreaterThan(0.6)
+  })
+
+  it('moves the crop by little from one step of a slider to the next', () => {
+    for (const crop of [UNEDITED.crop, { left: 0, top: 0.1, width: 0.5, height: 0.9 }]) {
+      let before = cropOf(tilt(start(LANDSCAPE, { crop }), LANDSCAPE, -100, 30), LANDSCAPE)
+      for (let vertical = -99; vertical <= 100; vertical += 1) {
+        const after = cropOf(tilt(start(LANDSCAPE, { crop }), LANDSCAPE, vertical, 30), LANDSCAPE)
+        for (const side of ['left', 'top', 'width', 'height'] as const) {
+          expect(Math.abs(after[side] - before[side])).toBeLessThan(40)
+        }
+        before = after
+      }
+    }
+  })
+
+  it('leaves the crop where it is drawn, which is what is saved and opened again', () => {
+    const draft = straightenTo(tilt(start(LANDSCAPE), LANDSCAPE, 100, -80), LANDSCAPE, 6)
+    for (const [x, y] of [
+      [900, -700],
+      [-5000, 5000],
+      [40, 3000],
+    ] as const) {
+      for (const ratio of ['free', '3:2'] as const) {
+        const from = withRatio(draft, LANDSCAPE, ratio)
+        for (const made of [
+          moved(dragged(from, LANDSCAPE, { x: 1, y: 1 }, -600, -500), LANDSCAPE, x, y),
+          dragged(from, LANDSCAPE, { x: -1, y: 0 }, x, y),
+          dragged(from, LANDSCAPE, { x: 1, y: -1 }, x, y),
+        ]) {
+          const edit = settingsOf(made, LANDSCAPE)
+          expectValid(edit, LANDSCAPE)
+          const again = settingsOf(draftOf(edit, LANDSCAPE), LANDSCAPE)
+          expect(sameEdit(again, edit)).toBe(true)
+          expect(pixelsOf(again.crop, LANDSCAPE)).toEqual(pixelsOf(edit.crop, LANDSCAPE))
+        }
+      }
+    }
+  })
+
+  it('is part of what makes two edits the same, an empty one is none', () => {
+    const edit = { ...UNEDITED, perspective: { vertical: 20 } }
+    expect(sameEdit(edit, UNEDITED)).toBe(false)
+    expect(sameEdit(edit, { ...UNEDITED, perspective: { vertical: 20, horizontal: 0 } })).toBe(true)
+    expect(sameEdit({ ...UNEDITED, perspective: {} }, UNEDITED)).toBe(true)
+  })
+
+  it('says how much larger its largest part shows', () => {
+    const draft = tilt(start(LANDSCAPE), LANDSCAPE, 100)
+    const most = mostEnlarged(draft, LANDSCAPE, cropOf(draft, LANDSCAPE))
+    expect(most).toBeGreaterThan(1.3)
+    expect(most).toBeLessThan(2)
+    expect(mostEnlarged(start(LANDSCAPE), LANDSCAPE, cropOf(start(LANDSCAPE), LANDSCAPE))).toBe(1)
+  })
+})
+
+describe('an edit of a later version', () => {
+  it('is told by a field this one does not know, wherever it is', () => {
+    const known: PhotoEdit = {
+      ...UNEDITED,
+      perspective: { vertical: 5 },
+      adjustments: { exposure: 1, vignette: { amount: 5 }, look: { name: 'golden', strength: 50 } },
+    }
+    expect(isKnown(known)).toBe(true)
+    expect(isKnown(UNEDITED)).toBe(true)
+    const later: object[] = [
+      { ...known, lens: 1 },
+      { ...known, perspective: { vertical: 5, turn: 1 } },
+      { ...known, adjustments: { glow: 5 } },
+      { ...known, adjustments: { vignette: { amount: 5, colour: 1 } } },
+    ]
+    expect(later.map((edit) => isKnown({ ...UNEDITED, ...edit }))).toEqual([false, false, false, false])
+  })
 })
 
 describe('ratios', () => {

@@ -12,6 +12,13 @@ const edits = {
   cropped: { ...UNEDITED, crop: quarter },
   turned: { ...UNEDITED, quarterTurns: 1, crop: quarter },
   mirrored: { ...UNEDITED, mirrored: true, quarterTurns: 3, crop: quarter },
+  tilted: {
+    ...UNEDITED,
+    quarterTurns: 1,
+    straighten: -3,
+    perspective: { vertical: 70, horizontal: -30 },
+    crop: { left: 0.2, top: 0.3, width: 0.5, height: 0.4 },
+  },
   straightened: { ...UNEDITED, straighten: 12.5, crop: { left: 0.3, top: 0.3, width: 0.4, height: 0.4 } },
 }
 
@@ -48,9 +55,10 @@ describe('the view of another picture of a photo', () => {
     const from = placed(edit)
     const view = { scale: 4, x: 0.5, y: 0.4 }
     const there = viewBetween(view, from, original)
-    const pixel = (scale: number, { cut, frame }: typeof from) => (fitted(frame).width * scale) / cut.width
-    expect(pixel(there.scale, original)).toBeCloseTo(pixel(view.scale, from))
     const point = from.cut.toPhoto(view)
+    const pixel = (scale: number, { cut, frame }: typeof from) =>
+      ((fitted(frame).width * scale) / cut.width) * cut.enlargement(point)
+    expect(pixel(there.scale, original)).toBeCloseTo(pixel(view.scale, from))
     expect(there.x * size.width).toBeCloseTo(point.x)
     expect(there.y * size.height).toBeCloseTo(point.y)
     const back = viewBetween(there, original, from)

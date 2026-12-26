@@ -5,7 +5,7 @@ import { Spinner } from '@/components/ui/spinner'
 import { useSize } from '@/hooks/use-size'
 import { uneditedPreviewUrl } from '@/lib/api/endpoints'
 import type { Lut } from '@/lib/color/lut'
-import { cropOf, type Draft, photoMatrix, type Size, turnedSize, UNEDITED } from '@/lib/photo-edit'
+import { cropOf, type Draft, photoTransform, type Size, turnedSize, UNEDITED } from '@/lib/photo-edit'
 
 import { CropFrame } from './crop-frame'
 import { DevelopedPhoto } from './developed-photo'
@@ -59,7 +59,7 @@ export function EditorCanvas({
     size && {
       width: size.width * scale,
       height: size.height * scale,
-      transform: `matrix(${photoMatrix(shown, size, scale).join()})`,
+      transform: photoTransform(shown, size, scale),
     }
   const vignette = lut && !comparing ? draft?.adjustments.vignette : undefined
   const cut = draft && size && cropOf(draft, size)

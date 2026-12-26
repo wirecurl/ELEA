@@ -1,5 +1,15 @@
 import type { Adjustments } from '@/lib/api/schema.gen'
-import { cropOf, type Draft, photoMatrix, type Size } from '@/lib/photo-edit'
+import {
+  cropOf,
+  type Draft,
+  isTilted,
+  mostEnlarged,
+  photoMatrix,
+  type Rect,
+  type Size,
+  wayBackOf,
+} from '@/lib/photo-edit'
+import { affine, enlargement, followedBy } from '@/lib/projection'
 
 import { CLEARED, COARSE, type DetailMap } from './detail'
 import { requestDetailMap } from './detail-maps'
@@ -24,6 +34,7 @@ import {
 } from './local'
 import { drawThrough, type Lut, SHAPER } from './lut'
 import { SRGB_LUMINANCE } from './space'
+import { halvings, warp } from './warp'
 
 /** Draws a photo through the table of its settings into a canvas of its own. */
 export interface Painter {
@@ -303,16 +314,25 @@ export const isBlack = (data: Uint8ClampedArray, most = 0): boolean =>
 
 /** A photo in at most `pixels` pixels. */
 export function shrunk(image: HTMLImageElement | HTMLCanvasElement, pixels: number): HTMLCanvasElement {
-  const { width, height } =
-    image instanceof HTMLImageElement ? { width: image.naturalWidth, height: image.naturalHeight } : image
+  const { width, height } = sizeOf(image)
   return scaled(image, { width, height }, Math.min(1, Math.sqrt(pixels / (width * height))))
 }
 
-function scaled(source: CanvasImageSource, { width, height }: Size, scale: number): HTMLCanvasElement {
+const sizeOf = (image: HTMLImageElement | HTMLCanvasElement): Size =>
+  image instanceof HTMLImageElement
+    ? { width: image.naturalWidth, height: image.naturalHeight }
+    : { width: image.width, height: image.height }
+
+function scaled(
+  source: CanvasImageSource,
+  { width, height }: Size,
+  scale: number,
+  settings: CanvasRenderingContext2DSettings = {},
+): HTMLCanvasElement {
   const canvas = document.createElement('canvas')
   canvas.width = Math.max(1, Math.round(width * scale))
   canvas.height = Math.max(1, Math.round(height * scale))
-  const context = canvas.getContext('2d', { willReadFrequently: true })
+  const context = canvas.getContext('2d', { ...settings, willReadFrequently: true })
   if (context) {
     context.imageSmoothingQuality = 'high'
     context.drawImage(source, 0, 0, canvas.width, canvas.height)
@@ -329,7 +349,7 @@ const pixelsOfCanvas = (canvas: HTMLCanvasElement) =>
 
 /** What the crop of `draft` leaves of the photo in `source`, its longer side `side` pixels long. */
 export function cut(
-  source: CanvasImageSource,
+  source: HTMLImageElement | HTMLCanvasElement,
   draft: Draft,
   size: Size,
   side: number,
@@ -342,11 +362,46 @@ export function cut(
   canvas.height = Math.max(1, Math.round(crop.height * scale))
   const context = canvas.getContext('2d', settings)
   if (!context) return undefined
+  if (isTilted(draft)) {
+    warpCut(source, draft, size, crop, context, settings)
+    return canvas
+  }
   context.imageSmoothingQuality = 'high'
   context.translate(-crop.left * scale, -crop.top * scale)
   context.transform(...photoMatrix(draft, size, scale))
   context.drawImage(source, 0, 0, size.width * scale, size.height * scale)
   return canvas
+}
+
+/** Fills a canvas with what a crop leaves of a photo with a perspective. */
+function warpCut(
+  source: HTMLImageElement | HTMLCanvasElement,
+  draft: Draft,
+  size: Size,
+  crop: Rect,
+  context: CanvasRenderingContext2D,
+  settings: CanvasRenderingContext2DSettings,
+): void {
+  const { width, height } = context.canvas
+  const natural = sizeOf(source)
+  /** From the pixels of the canvas to those of the photo in `across` x `down` pixels. */
+  const backTo = (across: number, down: number) => {
+    const toFrame = affine(crop.width / width, 0, 0, crop.height / height, crop.left, crop.top)
+    const toPixels = affine(across / size.width, 0, 0, down / size.height, 0, 0)
+    return followedBy(followedBy(toFrame, wayBackOf(draft, size)), toPixels)
+  }
+  const back = backTo(natural.width, natural.height)
+  const met = [0, width].flatMap((x) => [0, height].map((y) => enlargement(back, { x, y })))
+  // Shrinking is what the browser does best, so what is left to do is little anywhere.
+  const first = scaled(source, natural, Math.min(1, 1 / Math.min(...met)), settings)
+  const levels = [first]
+  const most = Math.max(...met) * (first.width / natural.width)
+  while (levels.length - 1 < halvings(most)) levels.push(scaled(first, first, 0.5 ** levels.length, settings))
+  const pictures = levels.map(pixelsOfCanvas).filter((picture) => picture !== undefined)
+  if (pictures.length < levels.length) return
+  const target = context.createImageData(width, height)
+  warp(pictures, backTo(first.width, first.height), target)
+  context.putImageData(target, 0, 0)
 }
 
 /** The detail of what photos and previews are drawn from, once it is found. */
@@ -394,7 +449,8 @@ function paintedWhole(
   lut: Lut,
 ): HTMLCanvasElement | undefined {
   const crop = cropOf(draft, size)
-  const wanted = (side * size.width) / Math.max(crop.width, crop.height) / source.width
+  const wanted =
+    ((side * size.width) / Math.max(crop.width, crop.height) / source.width) * mostEnlarged(draft, size, crop)
   const canvas = scaled(source, source, Math.min(1, wanted))
   const picture = pixelsOfCanvas(canvas)
   if (!picture) return undefined

@@ -1,10 +1,12 @@
-import type { Placed, Point } from './picture-cut'
+import type { Placed } from './picture-cut'
+import type { Point } from './projection'
 import { clamp, FIT, fitted, MAX_SCALE, type View } from './zoom'
 
 /**
  * How two pictures of a photo in panes of their own are zoomed together, which may be cut differently. At level 0 each
  * fits its pane whole; from level 1 on, where the one that fits larger is at twice that, both show the same part of
- * the photo at the same size. In between the other catches up.
+ * the photo at the same size, as far as a perspective of one leaves it the same everywhere. In between the other catches
+ * up.
  */
 export interface LinkedView {
   /** Doublings of the picture that fits larger. */
