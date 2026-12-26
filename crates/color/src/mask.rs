@@ -124,34 +124,89 @@ fn faded(off: f64, soft: f64, radius: f64) -> f64 {
     1.0 - smooth((off - 1.0 + width) / width)
 }
 
+/// For so many pairs of a cell and a stretch of a stroke it is not worth dividing a block any further.
+const FEW_PAIRS: usize = 4096;
+
+/// From one point of a stroke to the next.
+#[derive(Clone, Copy)]
+struct Stretch {
+    from: [f64; 2],
+    way: [f64; 2],
+    /// The square of its length.
+    length: f64,
+}
+
+impl Stretch {
+    fn new([ax, ay]: [f64; 2], [bx, by]: [f64; 2]) -> Self {
+        let way = [bx - ax, by - ay];
+        Self { from: [ax, ay], way, length: way[0] * way[0] + way[1] * way[1] }
+    }
+
+    /// The square of how far a place is from it.
+    fn off(&self, [x, y]: [f64; 2]) -> f64 {
+        let (x, y) = (x - self.from[0], y - self.from[1]);
+        let along = x * self.way[0] + y * self.way[1];
+        let part = if self.length > 0.0 { (along / self.length).clamp(0.0, 1.0) } else { 0.0 };
+        let (x, y) = (x - part * self.way[0], y - part * self.way[1]);
+        x * x + y * y
+    }
+}
+
 /// Lays a stroke over what is there. `cell` is the size of a cell.
-fn paint(parts: &mut [f64], (width, height): (usize, usize), cell: [f64; 2], stroke: &BrushStroke) {
-    let BrushStroke { radius, softness, erases, points } = stroke;
-    // Cells whose middle is within the radius of a stretch from one end to the other.
-    let reached = |ends: [f64; 2], cell: f64, cells: usize| {
-        let from = (ends[0].min(ends[1]) - radius) / cell - 0.5;
-        let to = (ends[0].max(ends[1]) + radius) / cell + 0.5;
-        (from.ceil().max(0.0) as usize)..(to.floor().clamp(0.0, cells as f64) as usize)
-    };
-    let mut nearest = vec![f64::INFINITY; parts.len()];
-    let stretches = points.windows(2).map(|pair| [pair[0], pair[1]]).chain(points.first().map(|first| [*first; 2]));
-    for [[ax, ay], [bx, by]] in stretches {
-        let (along_x, along_y) = (bx - ax, by - ay);
-        let length = along_x * along_x + along_y * along_y;
-        for row in reached([ay, by], cell[1], height) {
-            let y = (row as f64 + 0.5) * cell[1] - ay;
-            for column in reached([ax, bx], cell[0], width) {
-                let x = (column as f64 + 0.5) * cell[0] - ax;
-                let part = if length > 0.0 { ((x * along_x + y * along_y) / length).clamp(0.0, 1.0) } else { 0.0 };
-                let (x, y) = (x - part * along_x, y - part * along_y);
-                let near = &mut nearest[row * width + column];
-                *near = near.min(x * x + y * y);
+fn paint(parts: &mut [f64], size: (usize, usize), cell: [f64; 2], stroke: &BrushStroke) {
+    let points = &stroke.points;
+    let first = points.first().map(|first| Stretch::new(*first, *first));
+    let stretches: Vec<_> =
+        first.into_iter().chain(points.windows(2).map(|pair| Stretch::new(pair[0], pair[1]))).collect();
+    Brush { parts, size, cell, stroke }.block([0, 0], SIDE.next_power_of_two(), &stretches);
+}
+
+struct Brush<'a> {
+    parts: &'a mut [f64],
+    size: (usize, usize),
+    cell: [f64; 2],
+    stroke: &'a BrushStroke,
+}
+
+impl Brush<'_> {
+    /// Paints a square of cells. It is divided into ever smaller ones, each of which looks only at the stretches that
+    /// can be the nearest one of any of its cells: all cells looking at all of a long stroke would take seconds.
+    fn block(&mut self, [left, top]: [usize; 2], side: usize, near: &[Stretch]) {
+        let (width, height) = self.size;
+        let (right, bottom) = ((left + side).min(width), (top + side).min(height));
+        if left >= right || top >= bottom {
+            return;
+        }
+        let [across, down] = self.cell;
+        let middle = [(left + right) as f64 / 2.0 * across, (top + bottom) as f64 / 2.0 * down];
+        let reach = ((right - left) as f64 * across).hypot((bottom - top) as f64 * down) / 2.0;
+        let far: Vec<f64> = near.iter().map(|stretch| stretch.off(middle).sqrt()).collect();
+        let least = far.iter().copied().fold(f64::INFINITY, f64::min);
+        let BrushStroke { radius, softness, erases, .. } = *self.stroke;
+        if least > radius + reach {
+            return;
+        }
+        // No cell is further than `reach` from the middle, so what is further there by twice that is so everywhere.
+        let most = least + 2.0 * reach + 1e-9;
+        let kept: Vec<_> = near.iter().zip(far).filter(|(_, far)| *far <= most).map(|(stretch, _)| *stretch).collect();
+        if side > 1 && side * side * kept.len() > FEW_PAIRS {
+            let half = side / 2;
+            for corner in [[left, top], [left + half, top], [left, top + half], [left + half, top + half]] {
+                self.block(corner, half, &kept);
+            }
+            return;
+        }
+        for row in top..bottom {
+            for column in left..right {
+                let place = [(column as f64 + 0.5) * across, (row as f64 + 0.5) * down];
+                let nearest = kept.iter().map(|stretch| stretch.off(place)).fold(f64::INFINITY, f64::min);
+                if nearest < radius * radius {
+                    let brush = faded(nearest.sqrt() / radius, softness, radius);
+                    let part = &mut self.parts[row * width + column];
+                    *part = if erases { *part * (1.0 - brush) } else { *part + brush * (1.0 - *part) };
+                }
             }
         }
-    }
-    for (part, near) in parts.iter_mut().zip(nearest).filter(|(_, near)| *near < radius * radius) {
-        let brush = faded(near.sqrt() / radius, *softness, *radius);
-        *part = if *erases { *part * (1.0 - brush) } else { *part + brush * (1.0 - *part) };
     }
 }
 
@@ -260,5 +315,23 @@ mod tests {
         let layers = MaskLayer::all(&masks, &photo, None, Space::Srgb, 17, (40, 30)).expect("no look");
         assert_eq!(layers.iter().map(|layer| layer.adjustments.exposure).collect::<Vec<_>>(), [1.5]);
         assert_eq!(layers[0].coverage.size(), (40, 30));
+    }
+
+    #[test]
+    fn a_long_stroke_is_as_wide_everywhere_as_its_nearest_stretch_makes_it() {
+        // Back and forth across itself, with stretches of all lengths.
+        let points: Vec<_> =
+            (0..400_u32).map(f64::from).map(|n| [0.5 + 0.4 * (n * 1.7).sin(), 0.4 + 0.3 * n.cos()]).collect();
+        for (radius, softness) in [(0.02, 50.0), (0.25, 100.0)] {
+            let stroke = json!({ "radius": radius, "softness": softness, "points": points });
+            let mask: Mask = serde_json::from_value(json!({ "strokes": [stroke] })).expect("a mask");
+            let coverage = Coverage::new(&mask, (1000, 800));
+            for (index, cell) in coverage.cells().iter().enumerate().step_by(97) {
+                let place = [((index % 1000) as f64 + 0.5) / 1000.0, ((index / 1000) as f64 + 0.5) / 1000.0];
+                let near = points.windows(2).map(|pair| Stretch::new(pair[0], pair[1]).off(place));
+                let part = faded(near.fold(f64::INFINITY, f64::min).sqrt() / radius, softness, radius);
+                assert_near(f64::from(*cell) / 255.0, part);
+            }
+        }
     }
 }

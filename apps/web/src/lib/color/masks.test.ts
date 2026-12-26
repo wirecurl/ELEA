@@ -155,6 +155,27 @@ describe('the coverage of a mask', () => {
     expect(at({ strokes: [stroke(false)], inverted: true }, [1000, 800], [0.4, 0.3])).toBeCloseTo(0, 1)
   })
 
+  it('is as wide along a long stroke as its nearest stretch makes it', () => {
+    const photo = { width: 500, height: 400 }
+    // Back and forth across itself, with stretches of all lengths.
+    const points = Array.from({ length: 200 }, (_, n) => [0.5 + 0.4 * Math.sin(n * 1.7), 0.4 + 0.3 * Math.cos(n)])
+    for (const radius of [0.02, 0.25]) {
+      const cells = cellsOfMask({ strokes: [{ radius, softness: 100, points }] }, photo)
+      for (let cell = 0; cell < cells.length; cell += 97) {
+        const [x, y] = [((cell % 500) + 0.5) / 500, (Math.floor(cell / 500) + 0.5) / 500]
+        const ways = points.slice(1).map(([toX, toY], index) => {
+          const [fromX, fromY] = points[index]
+          const [wayX, wayY] = [toX - fromX, toY - fromY]
+          const along = ((x - fromX) * wayX + (y - fromY) * wayY) / (wayX * wayX + wayY * wayY)
+          const part = Math.min(Math.max(along, 0), 1)
+          return Math.hypot(x - fromX - part * wayX, y - fromY - part * wayY)
+        })
+        const off = Math.min(1, Math.min(...ways) / radius)
+        expect(Math.abs(cells[cell] - 255 * (1 - off * off * (3 - 2 * off)))).toBeLessThanOrEqual(1)
+      }
+    }
+  })
+
   it('is kept four to a plane', () => {
     const size = { width: 3, height: 1 }
     const { planes } = coverageOf(

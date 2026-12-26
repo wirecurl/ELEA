@@ -2,20 +2,22 @@ import { type CSSProperties, useEffect, useMemo, useRef, useState } from 'react'
 
 import type { Mask } from '@/lib/api/schema.gen'
 import { areaOf } from '@/lib/color/area'
-import { coverageSize } from '@/lib/color/coverage'
+import { cellsOfMask, coverageSize } from '@/lib/color/coverage'
 import { findMap, mapsOf, pictureIn } from '@/lib/color/painter'
 
 /** Where a mask is on the photo in `image`, in the place `style` gives the photo. */
 export function MaskArea({ image, mask, style }: { image: HTMLImageElement; mask: Mask; style: CSSProperties }) {
   const canvas = useRef<HTMLCanvasElement>(null)
-  const { brightness: range } = mask
+  const { gradient, circle, strokes, inverted, brightness: range } = mask
+  const size = useMemo(() => ({ width: image.naturalWidth, height: image.naturalHeight }), [image])
+  // Many strokes take a while, which the range must not wait for.
+  const cells = useMemo(
+    () => cellsOfMask({ gradient, circle, strokes, inverted }, size),
+    [gradient, circle, strokes, inverted, size],
+  )
   const narrows = range !== undefined
   const [map, setMap] = useState(mapsOf(image).brightness)
-  const picture = useMemo(
-    () =>
-      narrows ? pictureIn(image, coverageSize({ width: image.naturalWidth, height: image.naturalHeight })) : undefined,
-    [image, narrows],
-  )
+  const picture = useMemo(() => (narrows ? pictureIn(image, coverageSize(size)) : undefined), [image, narrows, size])
 
   useEffect(() => {
     if (!narrows) return
@@ -30,14 +32,14 @@ export function MaskArea({ image, mask, style }: { image: HTMLImageElement; mask
     const context = canvas.current?.getContext('2d')
     const narrowed = range && map && picture && { range, map, picture }
     if (!canvas.current || !context || (range && !narrowed)) return
-    const area = areaOf(mask, { width: image.naturalWidth, height: image.naturalHeight }, narrowed)
+    const area = areaOf(cells, coverageSize(size), narrowed)
     canvas.current.width = area.width
     canvas.current.height = area.height
     context.putImageData(area, 0, 0)
     context.globalCompositeOperation = 'source-in'
     context.fillStyle = getComputedStyle(canvas.current).color
     context.fillRect(0, 0, area.width, area.height)
-  }, [image, mask, range, map, picture])
+  }, [cells, size, range, map, picture])
 
   return (
     <canvas

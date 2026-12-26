@@ -88,37 +88,88 @@ function faded(soft: number, radius: number) {
   return (off: number) => 1 - smooth((off - 1 + width) / width)
 }
 
-/** Lays a stroke over what is there. */
+/** For so many pairs of a cell and a stretch of a stroke it is not worth dividing a block any further. */
+const FEW_PAIRS = 4096
+
+/** The numbers of a stretch from one point of a stroke to the next: where it begins, its way and the square of its length. */
+const STRETCH = 5
+
+/** The square of how far a place is from the stretch whose numbers begin at `at`. */
+function offStretch(stretches: Float64Array, at: number, x: number, y: number): number {
+  const right = x - stretches[at]
+  const below = y - stretches[at + 1]
+  const wayX = stretches[at + 2]
+  const wayY = stretches[at + 3]
+  const length = stretches[at + 4]
+  const part = length > 0 ? Math.min(Math.max((right * wayX + below * wayY) / length, 0), 1) : 0
+  const offX = right - part * wayX
+  const offY = below - part * wayY
+  return offX * offX + offY * offY
+}
+
+function stretchesOf(points: BrushStroke['points']): Float64Array {
+  const stretches = new Float64Array(STRETCH * points.length)
+  for (const [index, [x, y]] of points.entries()) {
+    // The first one is the first point alone.
+    const [fromX, fromY] = points[Math.max(index - 1, 0)]
+    const [wayX, wayY] = [x - fromX, y - fromY]
+    stretches.set([fromX, fromY, wayX, wayY, wayX * wayX + wayY * wayY], STRETCH * index)
+  }
+  return stretches
+}
+
+/**
+ * Lays a stroke over what is there. It goes by ever smaller blocks of cells, each of which looks only at the stretches
+ * that can be the nearest one of any of its cells: all cells looking at all of a long stroke would take seconds.
+ */
 function paint(parts: Float32Array, { width, height, across, down }: Grid, stroke: BrushStroke): void {
   const { radius, softness, erases = false, points } = stroke
-  /** The cells whose middle is within the radius of a stretch from one end to the other. */
-  const reached = (from: number, to: number, cell: number, cells: number) =>
-    [
-      Math.max(Math.ceil((Math.min(from, to) - radius) / cell - 0.5), 0),
-      Math.min(Math.floor((Math.max(from, to) + radius) / cell + 0.5), cells),
-    ] as const
-  const nearest = new Float32Array(parts.length).fill(Infinity)
-  for (const [index, [toX, toY]] of points.entries()) {
-    const [fromX, fromY] = points[Math.max(index - 1, 0)]
-    const [wayX, wayY] = [toX - fromX, toY - fromY]
-    const length = wayX * wayX + wayY * wayY
-    const [left, right] = reached(fromX, toX, across, width)
-    const [top, bottom] = reached(fromY, toY, down, height)
+  const stretches = stretchesOf(points)
+  const brush = faded(softness, radius)
+
+  const block = (left: number, top: number, side: number, near: Int32Array) => {
+    const right = Math.min(left + side, width)
+    const bottom = Math.min(top + side, height)
+    if (left >= right || top >= bottom) return
+    const middleX = ((left + right) / 2) * across
+    const middleY = ((top + bottom) / 2) * down
+    const reach = Math.hypot((right - left) * across, (bottom - top) * down) / 2
+    const far = new Float64Array(near.length)
+    let least = Infinity
+    for (let index = 0; index < near.length; index += 1) {
+      far[index] = Math.sqrt(offStretch(stretches, near[index], middleX, middleY))
+      least = Math.min(least, far[index])
+    }
+    if (least > radius + reach) return
+    // No cell is further than `reach` from the middle, so what is further there by twice that is so everywhere.
+    const kept = near.filter((_, index) => far[index] <= least + 2 * reach + 1e-9)
+    if (side > 1 && side * side * kept.length > FEW_PAIRS) {
+      const half = side / 2
+      block(left, top, half, kept)
+      block(left + half, top, half, kept)
+      block(left, top + half, half, kept)
+      block(left + half, top + half, half, kept)
+      return
+    }
     for (let row = top; row < bottom; row += 1) {
-      const y = (row + 0.5) * down - fromY
+      const y = (row + 0.5) * down
       for (let column = left; column < right; column += 1) {
-        const x = (column + 0.5) * across - fromX
-        const part = length > 0 ? Math.min(Math.max((x * wayX + y * wayY) / length, 0), 1) : 0
-        const [offX, offY] = [x - part * wayX, y - part * wayY]
+        const x = (column + 0.5) * across
+        let nearest = Infinity
+        for (let index = 0; index < kept.length; index += 1) {
+          nearest = Math.min(nearest, offStretch(stretches, kept[index], x, y))
+        }
+        if (nearest >= radius * radius) continue
         const cell = row * width + column
-        nearest[cell] = Math.min(nearest[cell], offX * offX + offY * offY)
+        const more = brush(Math.sqrt(nearest) / radius)
+        parts[cell] = erases ? parts[cell] * (1 - more) : parts[cell] + more * (1 - parts[cell])
       }
     }
   }
-  const brush = faded(softness, radius)
-  for (let cell = 0; cell < parts.length; cell += 1) {
-    if (nearest[cell] >= radius * radius) continue
-    const more = brush(Math.sqrt(nearest[cell]) / radius)
-    parts[cell] = erases ? parts[cell] * (1 - more) : parts[cell] + more * (1 - parts[cell])
-  }
+  block(
+    0,
+    0,
+    MASK_SIDE,
+    Int32Array.from(points, (_, index) => STRETCH * index),
+  )
 }
