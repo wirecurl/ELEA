@@ -190,8 +190,8 @@ kind are in one place. It would rather miss a photo than put one where it does n
   never follows a code.
 - **Who sees it:** members of the library. Links, shared albums and guests are told neither what a photo was recognised
   as nor what its codes say, but as pixels they are in the photo.
-- **The web app** has all of it. The Android and desktop apps do not offer these collections yet; a smart album that
-  names one says there that the app cannot read this criterion.
+- **The web and Android apps** have all of it, see [Collections on Android](#collections-on-android). The desktop app does
+  not offer these collections yet; a smart album that names one says there that the app cannot read this criterion.
 
 ### Photos of guests
 
@@ -442,7 +442,8 @@ Clients keep a full local store and read only from it; the server is the source 
 - **What photos show** is part of `traits` too. A server that recognises it answers `GET /api/collections/progress`, one
   without it 404. A photo recognised or corrected changes like any other, so the sync brings it. `setContent` corrects,
   and `GET /api/assets/{id}/codes` tells the QR codes of a photo with the trait `qrCode`. An app never opens what a code
-  says by itself.
+  says by itself. What counts as the address of a page, its host and hidden characters are told by `crates/code-text` for
+  the apps and by the web app itself, both tested against the same `cases.json`.
 - A server-sent event stream (`GET /api/events`) sends the highest sequence number at which something the user sees
   changed, on connecting and whenever it moves; clients then pull. That includes invitations into the shared library, to
   the invitee and the members, suggested duplicates, to those who see them, shared albums, to their owner and members,
@@ -1052,7 +1053,8 @@ of the system copies, shares or selects all. A tap opens a link or, with somethi
 finger does moves the photo as before. A screen reader gets one node for each row. The app asks for the text once a
 photo was looked at for a moment and keeps it in memory while the viewer is open, so offline, on an older server and
 with the recognition off there is no button and nothing is said. In the results of a search the row stands at the foot
-of the tile, and what is around the words found makes room for them.
+of the tile, and what is around the words found makes room for them. The same button frames the QR codes of a photo. A
+tap on one shows what it says, and "Open page" there hands the address to the app the phone opens links with.
 
 So does the desktop app. The button is among those of the viewer, W does the same, and next to it "Copy all text" shows
 while the text does. With the mouse it is as in any text: a drag selects from letter to letter, a double click the word,
@@ -1127,6 +1129,9 @@ store, so they are there offline, and an edit that still waits counts as one.
   collections, and the app asks again after each sync.
 - **Files only on the phone** belong to none until they are backed up, as they have no place or people either.
 - **What was added or edited last** goes by that time, and its months say so.
+- **What photos show** the app knows from the sync, so these collections are there and counted offline, too. "Not a
+  receipt" and "Recognised as…" wait for the server like other corrections, and each can be undone. How far recognising
+  is only the server knows: the page asks while it is open. Without an answer it says of none of them that it is empty.
 
 ### Corrections on Android
 
@@ -1918,6 +1923,9 @@ Choices made when building stage 1, with the reason for each.
   reading the timeline costs no more than without corrections. The undo of a change the server took keeps the value
   from before until the server has answered, unless the asset was corrected again. The offset of a photo is chosen
   among those in use, named by their zones at that time of the year.
+- **Android contents:** what a photo shows is part of the same bits, with those of the server beside them and the queued
+  corrections folded over. The update that brought them begins a sync from the start, whatever the server is: only it
+  knows which photos were looked at before.
 - **Android frames of faces:** the place shown is written into the face, with the server's beside it, as with corrections.
   A place counts only as long as the photo is turned and cropped as it was then, whatever becomes of its light: after
   that the queued frame is no longer laid over it, and the server refuses it. The tags are laid out in the layout phase
