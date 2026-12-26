@@ -3566,6 +3566,10 @@
         <translation>Das Foto sieht inzwischen anders aus. Versuche es auf dem neuen Bild noch einmal.</translation>
     </message>
     <message>
+        <source>The photo was changed elsewhere in the meantime, so your edit was not saved.</source>
+        <translation>Das Foto wurde inzwischen anderswo geändert, deshalb wurde deine Bearbeitung nicht übernommen.</translation>
+    </message>
+    <message>
         <source>There is a face at this place already.</source>
         <translation>An dieser Stelle ist schon ein Gesicht.</translation>
     </message>

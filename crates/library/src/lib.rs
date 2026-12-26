@@ -1386,7 +1386,7 @@ async fn send_next(inner: &Arc<Inner>, sending: &mut Sending) -> Next {
         (Some(Ok(false)), Err(error)) => {
             sending.leaving.clear();
             inner.events.send(Event::Changed);
-            inner.events.send(Event::ChangeFailed(error.kind(), error.to_string()));
+            inner.events.send(Event::ChangeFailed(change.failure(error), error.to_string()));
         }
     }
     sending.failures = 0;

@@ -370,6 +370,38 @@ private slots:
         QTRY_VERIFY(shows(u"3 item(s) removed from the album."_s) && shows(u"Undo"_s));
     }
 
+    void saysThatAnEditWasNotTakenUntilSomebodyIsThere()
+    {
+        const QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        PhotoLibrary library(directory.filePath(u"data"_s), directory.filePath(u"cache"_s));
+        PhotoLibrary::setInstance(&library);
+        QQmlEngine engine;
+        QQuickWindow window;
+        QQmlComponent component(&engine);
+        component.setData("import Elea\nShell { width: 1200; height: 800 }", {});
+        const std::unique_ptr<QQuickItem> shell(qobject_cast<QQuickItem *>(component.create()));
+        QVERIFY2(shell, qPrintable(component.errorString()));
+        shell->setParentItem(window.contentItem());
+        const auto *message = shell->findChild<QQuickItem *>(u"message"_s);
+        QVERIFY(message && !window.isActive());
+
+        emit library.changeFailed(PhotoLibrary::Problem::EditOutdated, u"409"_s);
+        QVERIFY(message->property("waiting").toBool() && message->property("shown").toBool());
+        QCOMPARE(message->property("text").toString(),
+                 u"The photo was changed elsewhere in the meantime, so your edit was not saved."_s);
+        QCOMPARE(message->property("details").toString(), QString());
+        window.show();
+        window.requestActivate();
+        QVERIFY(QTest::qWaitForWindowActive(&window));
+        QTRY_VERIFY(!message->property("waiting").toBool());
+        QVERIFY(message->property("shown").toBool());
+        // The next one is told at once.
+        emit library.changeFailed(PhotoLibrary::Problem::NotAPhoto, {});
+        QVERIFY(!message->property("waiting").toBool());
+        QVERIFY(message->property("text").toString().startsWith(u"The change was not saved. "_s));
+    }
+
     void lightAndColourAreForThePhotosAmongWhatIsPicked()
     {
         const QTemporaryDir directory;

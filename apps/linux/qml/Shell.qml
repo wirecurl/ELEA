@@ -360,13 +360,16 @@ FocusScope {
         property string details
         property string action
         property var act: null
-        readonly property bool shown: messageTimer.running
+        // Until somebody is at the window.
+        property bool waiting: false
+        readonly property bool shown: messageTimer.running || message.waiting
 
         function show(text: string, details: string, action = "", act = null, duration = 8000) {
             message.text = text
             message.details = details
             message.action = action
             message.act = act
+            message.waiting = false
             messageTimer.interval = duration
             messageTimer.restart()
         }
@@ -386,7 +389,15 @@ FocusScope {
             messageTimer.restart()
         }
 
+        Window.onActiveChanged: {
+            if (!Window.active || !message.waiting)
+                return
+            message.waiting = false
+            messageTimer.restart()
+        }
+
         function takeAction() {
+            message.waiting = false
             messageTimer.stop()
             act()
         }
@@ -469,7 +480,11 @@ FocusScope {
                 message.show(qsTr("You won’t be told when %1 stops backing up.").arg(name), "")
             }
             function onChangeFailed(problem, details) {
-                message.fail(qsTr("The change was not saved."), problem, details)
+                if (problem === Library.Problem.EditOutdated)
+                    message.show(Library.describe(problem), "")
+                else
+                    message.fail(qsTr("The change was not saved."), problem, details)
+                message.waiting = !root.Window.active
             }
             function onPhotosLeftOut(count) {
                 message.add(qsTr("%Ln item(s) stayed as they were: gone, in the trash or not ready on the server yet.", "", count))

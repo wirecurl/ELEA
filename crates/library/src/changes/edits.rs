@@ -142,6 +142,8 @@ mod tests {
     use elea_protocol::{EDITING, Perspective, PhotoEditChange};
 
     use super::*;
+    use crate::changes::Change;
+    use crate::{Error, ErrorKind};
 
     fn read(change: &EditChange) -> PhotoEditChange {
         let Some(Request::Edit(sent)) = change.request(Uuid::now_v7(), EDITING) else { panic!("an edit as JSON") };
@@ -209,6 +211,14 @@ mod tests {
             json!({ "request": { "edit": "edit", "steps": [{ "edit": null, "preset": null }] }, "photos": [photo] });
         let change = read(&serde_json::from_value(queued).expect("what it queued"));
         assert_eq!((change.edit.perspective, change.steps[0].edit.perspective), (None, None), "the server decides");
+    }
+
+    #[test]
+    fn an_edit_of_a_photo_changed_elsewhere_is_told_as_one() {
+        let edit = Change::Edit(EditChange { request: saved(vec![]), photos: vec![] });
+        assert_eq!(edit.failure(&Error::PictureChanged), ErrorKind::EditOutdated);
+        assert_eq!(edit.failure(&Error::NotAPhoto), ErrorKind::NotAPhoto);
+        assert_eq!(Change::Trash { ids: vec![] }.failure(&Error::PictureChanged), ErrorKind::PictureChanged);
     }
 
     #[test]

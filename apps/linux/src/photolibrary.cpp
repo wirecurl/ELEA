@@ -178,6 +178,8 @@ PhotoLibrary::Problem toProblem(elea::bridge::ErrorKind kind)
         return PhotoLibrary::Problem::UndoGone;
     case ErrorKind::PictureChanged:
         return PhotoLibrary::Problem::PictureChanged;
+    case ErrorKind::EditOutdated:
+        return PhotoLibrary::Problem::EditOutdated;
     case ErrorKind::PlaceTaken:
         return PhotoLibrary::Problem::PlaceTaken;
     case ErrorKind::TooManyFaces:
@@ -1261,6 +1263,8 @@ QString PhotoLibrary::describe(Problem problem)
         return tr("This can no longer be undone.");
     case Problem::PictureChanged:
         return tr("The photo looks different by now. Try again on the new picture.");
+    case Problem::EditOutdated:
+        return tr("The photo was changed elsewhere in the meantime, so your edit was not saved.");
     case Problem::PlaceTaken:
         return tr("There is a face at this place already.");
     case Problem::TooManyFaces:

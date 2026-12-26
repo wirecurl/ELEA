@@ -142,6 +142,8 @@ public:
         AnotherLibrary,
         UndoGone,
         PictureChanged,
+        // The photo was edited elsewhere meanwhile.
+        EditOutdated,
         PlaceTaken,
         TooManyFaces,
         FaceNotDrawn,

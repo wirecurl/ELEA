@@ -12,7 +12,7 @@ use rusqlite::{CachedStatement, OptionalExtension, ToSql, Transaction, params};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use crate::error::Error;
+use crate::error::{Error, ErrorKind};
 use crate::store::{Collection, NOT_SYNCED};
 
 mod edits;
@@ -372,6 +372,14 @@ impl Change {
         let mut change = self.clone();
         let (named, left) = change.leave_out(gone)?;
         (0 < left && left < named).then_some(change)
+    }
+
+    /// Why the server did not take the change.
+    pub fn failure(&self, error: &Error) -> ErrorKind {
+        match (self, error.kind()) {
+            (Self::Edit(_), ErrorKind::PictureChanged) => ErrorKind::EditOutdated,
+            (_, kind) => kind,
+        }
     }
 
     /// Whether `gone` names all the assets of a change that would go to the others without them.

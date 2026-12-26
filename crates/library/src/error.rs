@@ -123,6 +123,8 @@ pub enum ErrorKind {
     FacesGone,
     /// The photo was turned or cropped since the frame of a face was put on it.
     PictureChanged,
+    /// The photo was edited elsewhere meanwhile, so the edit made here was not taken.
+    EditOutdated,
     /// The photo has a face where another was put, as when two members mark the same one.
     PlaceTaken,
     /// Users drew as many frames in the photo as it takes.
