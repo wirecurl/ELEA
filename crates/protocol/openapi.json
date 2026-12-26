@@ -17832,6 +17832,63 @@
         },
         "additionalProperties": false
       },
+      "BrightnessRange": {
+        "type": "object",
+        "description": "Leaves a mask only where the photo is this bright, as its file has it, whatever the edit does to its light.\n\nBrightness is the root of light: 0 for black, 100 for white and about 46 for middle grey. What is brighter or darker\nfades within 20. It is not that of each pixel but of the brightest thing right around it, so that thin twigs are\npart of the sky behind them; the crate `elea-color` defines it.",
+        "required": [
+          "low",
+          "high"
+        ],
+        "properties": {
+          "high": {
+            "type": "number",
+            "format": "double",
+            "description": "At 100 nothing is too bright."
+          },
+          "low": {
+            "type": "number",
+            "format": "double",
+            "description": "0 to 100, and not above `high`. At 0 nothing is too dark."
+          }
+        }
+      },
+      "BrushStroke": {
+        "type": "object",
+        "description": "A line drawn with a round brush. A stroke that crosses itself is no stronger there.",
+        "required": [
+          "radius",
+          "softness",
+          "points"
+        ],
+        "properties": {
+          "erases": {
+            "type": "boolean",
+            "description": "Whether it takes away from the mask."
+          },
+          "points": {
+            "type": "array",
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "number",
+                "format": "double"
+              }
+            },
+            "description": "At least one.",
+            "minItems": 1
+          },
+          "radius": {
+            "type": "number",
+            "format": "double",
+            "description": "0.002 to 0.25."
+          },
+          "softness": {
+            "type": "number",
+            "format": "double",
+            "description": "On how much of the way from its edge to its middle it fades, 0 to 100 percent."
+          }
+        }
+      },
       "Camera": {
         "type": "object",
         "description": "The camera an asset was taken with, as its metadata names it.",
@@ -22545,6 +22602,171 @@
           "dark"
         ]
       },
+      "Mask": {
+        "type": "object",
+        "description": "A part of a photo that gets light and colour beside those of the whole photo.\n\nIt lies in the photo as its file is displayed, before the perspective, turn and crop of the edit, so it stays on\nwhat it was made for. All lengths are parts of the longer side of that picture, and points are `[x, y]` from its\nupper left corner, `x` to the right and `y` down. They may lie outside.\n\nHow much of the mask a place has, from 0 to 1, is worked out in this order:\n\n1. The gradient or the circle, else 0.\n2. Each stroke in turn: with `p` what the brush gives, `c + p (1 - c)` where it adds and `c (1 - p)` where it erases.\n3. `1 - c` if the mask is inverted.\n4. Times what the brightness range leaves of it.\n\nWhat a mask does to a pixel is defined in the crate `elea-color`.",
+        "properties": {
+          "adjustments": {
+            "$ref": "#/components/schemas/MaskAdjustments",
+            "default": {}
+          },
+          "brightness": {
+            "$ref": "#/components/schemas/BrightnessRange",
+            "default": null
+          },
+          "circle": {
+            "$ref": "#/components/schemas/MaskCircle",
+            "default": null
+          },
+          "gradient": {
+            "$ref": "#/components/schemas/MaskGradient",
+            "description": "No mask has both a gradient and a circle, and one that has neither has strokes.",
+            "default": null
+          },
+          "inverted": {
+            "type": "boolean",
+            "default": false
+          },
+          "strokes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BrushStroke"
+            },
+            "description": "At most 100, and at most 3000 points in all strokes of a photo.",
+            "default": [],
+            "maxItems": 100
+          }
+        }
+      },
+      "MaskAdjustments": {
+        "type": "object",
+        "description": "What a mask adds to the light and colour of the photo. Neither gets past the end of a slider together. Everything is\nneutral at 0 and left out then, and all amounts go from -100 to 100 unless they say otherwise.",
+        "properties": {
+          "blacks": {
+            "type": "number",
+            "format": "double",
+            "default": 0.0
+          },
+          "clarity": {
+            "type": "number",
+            "format": "double",
+            "default": 0.0
+          },
+          "contrast": {
+            "type": "number",
+            "format": "double",
+            "default": 0.0
+          },
+          "dehaze": {
+            "type": "number",
+            "format": "double",
+            "default": 0.0
+          },
+          "exposure": {
+            "type": "number",
+            "format": "double",
+            "description": "In stops, -5 to 5.",
+            "default": 0.0
+          },
+          "highlights": {
+            "type": "number",
+            "format": "double",
+            "default": 0.0
+          },
+          "saturation": {
+            "type": "number",
+            "format": "double",
+            "default": 0.0
+          },
+          "shadows": {
+            "type": "number",
+            "format": "double",
+            "default": 0.0
+          },
+          "temperature": {
+            "type": "number",
+            "format": "double",
+            "default": 0.0
+          },
+          "texture": {
+            "type": "number",
+            "format": "double",
+            "default": 0.0
+          },
+          "tint": {
+            "type": "number",
+            "format": "double",
+            "default": 0.0
+          },
+          "whites": {
+            "type": "number",
+            "format": "double",
+            "default": 0.0
+          }
+        }
+      },
+      "MaskCircle": {
+        "type": "object",
+        "description": "An ellipse.",
+        "required": [
+          "centre",
+          "radii",
+          "feather"
+        ],
+        "properties": {
+          "angle": {
+            "type": "number",
+            "format": "double",
+            "description": "How far it is turned clockwise, -180 to 180 degrees."
+          },
+          "centre": {
+            "type": "array",
+            "items": {
+              "type": "number",
+              "format": "double"
+            }
+          },
+          "feather": {
+            "type": "number",
+            "format": "double",
+            "description": "On how much of the way from its edge to its centre it fades, 0 to 100 percent."
+          },
+          "radii": {
+            "type": "array",
+            "items": {
+              "type": "number",
+              "format": "double"
+            },
+            "description": "Half its width and half its height before it is turned, 0.005 to 2."
+          }
+        }
+      },
+      "MaskGradient": {
+        "type": "object",
+        "description": "Whole up to a line and fading to nothing at another one, both at right angles to the way between two points: with `t`\nhow far along that way a place is, `1 - t² (3 - 2t)`.",
+        "required": [
+          "from",
+          "to"
+        ],
+        "properties": {
+          "from": {
+            "type": "array",
+            "items": {
+              "type": "number",
+              "format": "double"
+            },
+            "description": "Up to here it is whole."
+          },
+          "to": {
+            "type": "array",
+            "items": {
+              "type": "number",
+              "format": "double"
+            },
+            "description": "From here on there is nothing of it. At least 0.001 away from the other."
+          }
+        }
+      },
       "Me": {
         "type": "object",
         "description": "The signed-in user.",
@@ -23923,7 +24145,7 @@
       },
       "PhotoEdit": {
         "type": "object",
-        "description": "How a photo is shown instead of the file it is made from. The file never changes.\n\nThe picture starts as the file is displayed: after its EXIF orientation, `W` x `H` pixels. These steps follow, in\nthis order:\n\n1. `perspective` shows it as if the camera had not been tilted.\n2. `mirrored` flips it left to right.\n3. `quarterTurns` turns it clockwise by that many quarters. It is now `w` x `h` pixels: `H` x `W` after an odd\n   number of quarters, `W` x `H` otherwise.\n4. `straighten` turns it clockwise by that many degrees around its centre, inside a frame that stays `w` x `h`: with\n   `t` the angle, the point `(x, y)` of the result shows the point `(w/2 + X cos t + Y sin t, h/2 - X sin t + Y cos t)`\n   of the picture before, where `X = x - w/2`, `Y = y - h/2`, `x` goes right and `y` down.\n5. `crop` cuts out a part, in fractions of `w` and `h`.\n\nThe result is `max(1, round(crop.width w))` x `max(1, round(crop.height h))` pixels and starts at the pixel\n`round(crop.left w)`, `round(crop.top h)`, moved left or up as far as it would end outside the frame; halves round\nup. Without `perspective` and `straighten` the pixels are copied as they are. With them, each is sampled at its centre\nwith a bicubic filter, which covers more of the photo where that gets smaller, and where rounding reaches over the\nedge of the photo, its outermost pixels are repeated.\n\n`adjustments` then change each pixel on its own, as the crate `elea-color` defines.\n\n`edit-cases.json` beside this crate's manifest holds edits with what single pixels of them show, to test a client's\ndrawing against, and `perspective-cases.json` those with a perspective.\n\nLater versions add further settings. A client that finds one it does not know cannot draw the photo itself and\nshows the server's rendering.",
+        "description": "How a photo is shown instead of the file it is made from. The file never changes.\n\nThe picture starts as the file is displayed: after its EXIF orientation, `W` x `H` pixels. These steps follow, in\nthis order:\n\n1. `perspective` shows it as if the camera had not been tilted.\n2. `mirrored` flips it left to right.\n3. `quarterTurns` turns it clockwise by that many quarters. It is now `w` x `h` pixels: `H` x `W` after an odd\n   number of quarters, `W` x `H` otherwise.\n4. `straighten` turns it clockwise by that many degrees around its centre, inside a frame that stays `w` x `h`: with\n   `t` the angle, the point `(x, y)` of the result shows the point `(w/2 + X cos t + Y sin t, h/2 - X sin t + Y cos t)`\n   of the picture before, where `X = x - w/2`, `Y = y - h/2`, `x` goes right and `y` down.\n5. `crop` cuts out a part, in fractions of `w` and `h`.\n\nThe result is `max(1, round(crop.width w))` x `max(1, round(crop.height h))` pixels and starts at the pixel\n`round(crop.left w)`, `round(crop.top h)`, moved left or up as far as it would end outside the frame; halves round\nup. Without `perspective` and `straighten` the pixels are copied as they are. With them, each is sampled at its centre\nwith a bicubic filter, which covers more of the photo where that gets smaller, and where rounding reaches over the\nedge of the photo, its outermost pixels are repeated.\n\n`adjustments` and those of the `masks` change light and colour, as the crate `elea-color` defines: a vignette and\ngrain on the result, everything else as if it came before the first step.\n\n`edit-cases.json` beside this crate's manifest holds edits with what single pixels of them show, to test a client's\ndrawing against, and `perspective-cases.json` those with a perspective.\n\nLater versions add further settings. A client that finds one it does not know cannot draw the photo itself and\nshows the server's rendering.",
         "required": [
           "mirrored",
           "quarterTurns",
@@ -23938,6 +24160,14 @@
           "crop": {
             "$ref": "#/components/schemas/CropArea",
             "description": "Lies within the photo as turned and straightened, corners included, and keeps at least 64 pixels per side."
+          },
+          "masks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Mask"
+            },
+            "description": "Parts of the photo with further light and colour, at most eight, whose order does not matter. As with the\nperspective, a request that leaves them out for a photo that has some is refused, and one that takes them away has\nan empty list.",
+            "maxItems": 8
           },
           "mirrored": {
             "type": "boolean"

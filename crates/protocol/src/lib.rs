@@ -13,6 +13,7 @@ use uuid::Uuid;
 
 mod adjustments;
 mod edit;
+mod masks;
 mod perspective;
 mod presets;
 
@@ -23,6 +24,10 @@ pub use adjustments::{
 pub use edit::{
     AssetEdit, CropArea, EditAction, EditAuthor, EditHistory, EditHistoryEntry, EditRendering, EditState, EditStep,
     EditStyle, MAX_STRAIGHTEN, MIN_CROP, PhotoEdit, PixelArea,
+};
+pub use masks::{
+    BRUSH_RADII, BrightnessRange, BrushStroke, CIRCLE_RADII, MAX_MASKS, MAX_STROKE_POINTS, MAX_STROKES, MIN_GRADIENT,
+    Mask, MaskAdjustments, MaskCircle, MaskGradient,
 };
 pub use perspective::{MAX_TILT, Perspective, Projection};
 pub use presets::{

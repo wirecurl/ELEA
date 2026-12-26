@@ -3417,6 +3417,42 @@ export interface components {
              */
             withoutMissing?: boolean;
         };
+        /**
+         * @description Leaves a mask only where the photo is this bright, as its file has it, whatever the edit does to its light.
+         *
+         *     Brightness is the root of light: 0 for black, 100 for white and about 46 for middle grey. What is brighter or darker
+         *     fades within 20. It is not that of each pixel but of the brightest thing right around it, so that thin twigs are
+         *     part of the sky behind them; the crate `elea-color` defines it.
+         */
+        BrightnessRange: {
+            /**
+             * Format: double
+             * @description At 100 nothing is too bright.
+             */
+            high: number;
+            /**
+             * Format: double
+             * @description 0 to 100, and not above `high`. At 0 nothing is too dark.
+             */
+            low: number;
+        };
+        /** @description A line drawn with a round brush. A stroke that crosses itself is no stronger there. */
+        BrushStroke: {
+            /** @description Whether it takes away from the mask. */
+            erases?: boolean;
+            /** @description At least one. */
+            points: number[][];
+            /**
+             * Format: double
+             * @description 0.002 to 0.25.
+             */
+            radius: number;
+            /**
+             * Format: double
+             * @description On how much of the way from its edge to its middle it fades, 0 to 100 percent.
+             */
+            softness: number;
+        };
         /** @description The camera an asset was taken with, as its metadata names it. */
         Camera: {
             lens?: string | null;
@@ -5087,6 +5123,135 @@ export interface components {
          * @enum {string}
          */
         MapTheme: "light" | "dark";
+        /**
+         * @description A part of a photo that gets light and colour beside those of the whole photo.
+         *
+         *     It lies in the photo as its file is displayed, before the perspective, turn and crop of the edit, so it stays on
+         *     what it was made for. All lengths are parts of the longer side of that picture, and points are `[x, y]` from its
+         *     upper left corner, `x` to the right and `y` down. They may lie outside.
+         *
+         *     How much of the mask a place has, from 0 to 1, is worked out in this order:
+         *
+         *     1. The gradient or the circle, else 0.
+         *     2. Each stroke in turn: with `p` what the brush gives, `c + p (1 - c)` where it adds and `c (1 - p)` where it erases.
+         *     3. `1 - c` if the mask is inverted.
+         *     4. Times what the brightness range leaves of it.
+         *
+         *     What a mask does to a pixel is defined in the crate `elea-color`.
+         */
+        Mask: {
+            /** @default {} */
+            adjustments?: components["schemas"]["MaskAdjustments"];
+            /** @default null */
+            brightness?: components["schemas"]["BrightnessRange"];
+            /** @default null */
+            circle?: components["schemas"]["MaskCircle"];
+            /**
+             * @description No mask has both a gradient and a circle, and one that has neither has strokes.
+             * @default null
+             */
+            gradient?: components["schemas"]["MaskGradient"];
+            /** @default false */
+            inverted?: boolean;
+            /**
+             * @description At most 100, and at most 3000 points in all strokes of a photo.
+             * @default []
+             */
+            strokes?: components["schemas"]["BrushStroke"][];
+        };
+        /**
+         * @description What a mask adds to the light and colour of the photo. Neither gets past the end of a slider together. Everything is
+         *     neutral at 0 and left out then, and all amounts go from -100 to 100 unless they say otherwise.
+         */
+        MaskAdjustments: {
+            /**
+             * Format: double
+             * @default 0
+             */
+            blacks?: number;
+            /**
+             * Format: double
+             * @default 0
+             */
+            clarity?: number;
+            /**
+             * Format: double
+             * @default 0
+             */
+            contrast?: number;
+            /**
+             * Format: double
+             * @default 0
+             */
+            dehaze?: number;
+            /**
+             * Format: double
+             * @description In stops, -5 to 5.
+             * @default 0
+             */
+            exposure?: number;
+            /**
+             * Format: double
+             * @default 0
+             */
+            highlights?: number;
+            /**
+             * Format: double
+             * @default 0
+             */
+            saturation?: number;
+            /**
+             * Format: double
+             * @default 0
+             */
+            shadows?: number;
+            /**
+             * Format: double
+             * @default 0
+             */
+            temperature?: number;
+            /**
+             * Format: double
+             * @default 0
+             */
+            texture?: number;
+            /**
+             * Format: double
+             * @default 0
+             */
+            tint?: number;
+            /**
+             * Format: double
+             * @default 0
+             */
+            whites?: number;
+        };
+        /** @description An ellipse. */
+        MaskCircle: {
+            /**
+             * Format: double
+             * @description How far it is turned clockwise, -180 to 180 degrees.
+             */
+            angle?: number;
+            centre: number[];
+            /**
+             * Format: double
+             * @description On how much of the way from its edge to its centre it fades, 0 to 100 percent.
+             */
+            feather: number;
+            /** @description Half its width and half its height before it is turned, 0.005 to 2. */
+            radii: number[];
+        };
+        /**
+         * @description Whole up to a line and fading to nothing at another one, both at right angles to the way between two points: with `t`
+         *     how far along that way a place is, `1 - t² (3 - 2t)`.
+         */
+        MaskGradient: {
+            /** @description Up to here it is whole. */
+            from: number[];
+            /** @description From here on there is nothing of it. At least 0.001 away from the other. */
+            to: number[];
+        };
         /** @description The signed-in user. */
         Me: {
             /** Format: uuid */
@@ -5625,7 +5790,8 @@ export interface components {
          *     with a bicubic filter, which covers more of the photo where that gets smaller, and where rounding reaches over the
          *     edge of the photo, its outermost pixels are repeated.
          *
-         *     `adjustments` then change each pixel on its own, as the crate `elea-color` defines.
+         *     `adjustments` and those of the `masks` change light and colour, as the crate `elea-color` defines: a vignette and
+         *     grain on the result, everything else as if it came before the first step.
          *
          *     `edit-cases.json` beside this crate's manifest holds edits with what single pixels of them show, to test a client's
          *     drawing against, and `perspective-cases.json` those with a perspective.
@@ -5638,6 +5804,12 @@ export interface components {
             adjustments?: components["schemas"]["Adjustments"];
             /** @description Lies within the photo as turned and straightened, corners included, and keeps at least 64 pixels per side. */
             crop: components["schemas"]["CropArea"];
+            /**
+             * @description Parts of the photo with further light and colour, at most eight, whose order does not matter. As with the
+             *     perspective, a request that leaves them out for a photo that has some is refused, and one that takes them away has
+             *     an empty list.
+             */
+            masks?: components["schemas"]["Mask"][];
             mirrored: boolean;
             /**
              * @description Left out when there is none. A request that leaves it out for a photo that has one is refused, as it comes from
@@ -6846,6 +7018,8 @@ export type Backup = components['schemas']['Backup'];
 export type BackupReport = components['schemas']['BackupReport'];
 export type BackupReported = components['schemas']['BackupReported'];
 export type BackupRestoreRequest = components['schemas']['BackupRestoreRequest'];
+export type BrightnessRange = components['schemas']['BrightnessRange'];
+export type BrushStroke = components['schemas']['BrushStroke'];
 export type Camera = components['schemas']['Camera'];
 export type CameraSummary = components['schemas']['CameraSummary'];
 export type CaptionChange = components['schemas']['CaptionChange'];
@@ -6981,6 +7155,10 @@ export type LocationCorrection = components['schemas']['LocationCorrection'];
 export type Look = components['schemas']['Look'];
 export type MapLanguage = components['schemas']['MapLanguage'];
 export type MapTheme = components['schemas']['MapTheme'];
+export type Mask = components['schemas']['Mask'];
+export type MaskAdjustments = components['schemas']['MaskAdjustments'];
+export type MaskCircle = components['schemas']['MaskCircle'];
+export type MaskGradient = components['schemas']['MaskGradient'];
 export type Me = components['schemas']['Me'];
 export type Memory = components['schemas']['Memory'];
 export type MemoryAssets = components['schemas']['MemoryAssets'];

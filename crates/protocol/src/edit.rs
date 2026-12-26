@@ -6,6 +6,7 @@ use utoipa::ToSchema;
 use uuid::Uuid;
 
 use crate::adjustments::{Adjustments, Look, strict};
+use crate::masks::{self, Mask};
 use crate::perspective::{self, Perspective, Projection};
 
 /// The furthest a photo is straightened either way, in degrees.
@@ -36,7 +37,8 @@ const TOLERANCE: f64 = 0.002;
 /// with a bicubic filter, which covers more of the photo where that gets smaller, and where rounding reaches over the
 /// edge of the photo, its outermost pixels are repeated.
 ///
-/// `adjustments` then change each pixel on its own, as the crate `elea-color` defines.
+/// `adjustments` and those of the `masks` change light and colour, as the crate `elea-color` defines: a vignette and
+/// grain on the result, everything else as if it came before the first step.
 ///
 /// `edit-cases.json` beside this crate's manifest holds edits with what single pixels of them show, to test a client's
 /// drawing against, and `perspective-cases.json` those with a perspective.
@@ -63,6 +65,12 @@ pub struct PhotoEdit {
     #[serde(default, skip_serializing_if = "Adjustments::is_neutral")]
     #[schema(required = false)]
     pub adjustments: Adjustments,
+    /// Parts of the photo with further light and colour, at most eight, whose order does not matter. As with the
+    /// perspective, a request that leaves them out for a photo that has some is refused, and one that takes them away has
+    /// an empty list.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false, max_items = 8)]
+    pub masks: Option<Vec<Mask>>,
 }
 
 /// A part of a picture in fractions of its width and height, 0 to 1.
@@ -294,6 +302,8 @@ pub(crate) struct StrictEdit {
     perspective: Option<Perspective>,
     #[serde(default, skip_serializing_if = "Adjustments::is_neutral", deserialize_with = "strict::adjustments")]
     adjustments: Adjustments,
+    #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "masks::strict")]
+    masks: Option<Vec<Mask>>,
 }
 
 /// Steps that refuse fields they do not know, too.
@@ -382,7 +392,14 @@ impl PhotoEdit {
             crop: CropArea::WHOLE,
             perspective: None,
             adjustments: Adjustments::default(),
+            masks: None,
         }
+    }
+
+    /// The masks, none of them when there are none.
+    #[must_use]
+    pub fn masks(&self) -> &[Mask] {
+        self.masks.as_deref().unwrap_or_default()
     }
 
     /// Whether both turn and crop alike, whatever they do to light and colour.
@@ -398,10 +415,10 @@ impl PhotoEdit {
         self.perspective.filter(|perspective| !perspective.is_neutral())
     }
 
-    /// The edit as it is kept: a perspective that changes nothing is none.
+    /// The edit as it is kept: a perspective that changes nothing and an empty list of masks are none.
     #[must_use]
     pub fn tidied(self) -> Self {
-        Self { perspective: self.tilt(), ..self }
+        Self { perspective: self.tilt(), masks: self.masks.filter(|masks| !masks.is_empty()), ..self }
     }
 
     /// Whether the numbers are in their ranges and the crop fits a photo of `width` x `height` pixels as displayed.
@@ -411,6 +428,7 @@ impl PhotoEdit {
         let within = |start: f64, length: f64| start >= 0.0 && length > 0.0 && start + length <= 1.0 + f64::EPSILON;
         // Comparisons with NaN are false, so none gets past these.
         if !self.adjustments.is_valid()
+            || !masks::are_valid(self.masks())
             || !self.perspective.is_none_or(Perspective::is_valid)
             || self.quarter_turns > 3
             || !(-MAX_STRAIGHTEN..=MAX_STRAIGHTEN).contains(&self.straighten)
@@ -998,6 +1016,26 @@ mod tests {
         let empty = PhotoEdit { perspective: Some(tilted(0.0, 0.0)), ..PhotoEdit::none() };
         assert!(empty.has_geometry_of(&PhotoEdit::none()) && empty.tilt().is_none());
         assert!(!PhotoEdit { perspective: Some(tilted(1.0, 0.0)), ..PhotoEdit::none() }.has_geometry_of(&empty));
+    }
+
+    #[test]
+    fn masks_are_told_apart_from_no_word_of_them_until_they_are_kept() {
+        let mut empty = serde_json::to_value(PhotoEdit::none()).expect("JSON");
+        assert_eq!(empty.get("masks"), None);
+        empty["masks"] = json!([]);
+        let edit = StrictEdit::deserialize(empty.clone()).expect("known fields only");
+        assert_eq!((edit.masks(), edit.masks.is_some()), ([].as_slice(), true));
+        assert_eq!(serde_json::to_value(&edit).expect("JSON"), empty);
+        assert_eq!(edit.tidied(), PhotoEdit::none());
+
+        let mut masked = empty;
+        masked["masks"] = json!([{ "circle": { "centre": [0.5, 0.5], "radii": [0.1, 0.1], "feather": 20.0 } }]);
+        let edit = StrictEdit::deserialize(masked.clone()).expect("known fields only");
+        assert!(edit.is_valid(4000, 3000) && edit.has_geometry_of(&PhotoEdit::none()));
+        assert_eq!(serde_json::to_value(edit.clone().tidied()).expect("JSON"), masked);
+        assert_eq!(edit.clone().turned_by(1).masks, edit.masks, "they lie in the file");
+        let beyond = PhotoEdit { masks: Some(vec![Mask::default()]), ..edit };
+        assert!(!beyond.is_valid(4000, 3000));
     }
 
     #[test]
