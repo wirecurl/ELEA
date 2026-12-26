@@ -81,6 +81,7 @@ internal fun ColumnScope.CriteriaFields(
     val places by remember(library) { library.places(Scope.ALL) }.collectAsStateWithLifecycle(emptyList())
     val hasShared by library.hasSharedLibrary.collectAsStateWithLifecycle(false)
     val knowsCollections by library.knowsCollections.collectAsStateWithLifecycle(false)
+    val recognises by library.recognises.collectAsStateWithLifecycle(false)
     val everyone = people?.all.orEmpty()
 
     Rows {
@@ -135,7 +136,7 @@ internal fun ColumnScope.CriteriaFields(
     }
     Rows {
         if (knowsCollections || rule.collection != null || Criterion.COLLECTION in unreadable) {
-            CollectionRow(unreadable, rule.collection) { model.rule = rule.copy(collection = it) }
+            CollectionRow(unreadable, rule.collection, recognises) { model.rule = rule.copy(collection = it) }
         }
         CamerasRow(unreadable, names, rule.cameras, labels) { model.rule = rule.copy(cameras = it) }
         ChoicesRow(
@@ -450,6 +451,7 @@ private fun PlacesRow(
 private fun CollectionRow(
     unreadable: Set<Criterion>,
     chosen: PhotoCollection?,
+    recognises: Boolean,
     onChoose: (PhotoCollection?) -> Unit,
 ) {
     val title = stringResource(R.string.collection)
@@ -463,7 +465,7 @@ private fun CollectionRow(
         focus.clearFocus()
         choosing = true
     }
-    if (choosing) CollectionSheet(chosen, onChoose, onDismiss = { choosing = false })
+    if (choosing) CollectionSheet(recognises, chosen, onChoose, onDismiss = { choosing = false })
 }
 
 @Composable

@@ -36,13 +36,26 @@
     { "name": "edited long ago", "taken": "2024-03-30", "file": 28, "edited": { "anna": -2592001 } },
     { "name": "edited", "taken": "2024-03-29", "file": 29, "edited": { "anna": -200000 } },
     { "name": "edited by ben", "taken": "2024-03-28", "file": 30, "library": "shared", "edited": { "ben": -100000 } },
-    { "name": "edited by both", "taken": "2024-03-27", "file": 31, "library": "shared", "by": "ben", "edited": { "anna": -150000, "ben": -50000 } }
+    { "name": "edited by both", "taken": "2024-03-27", "file": 31, "library": "shared", "by": "ben", "edited": { "anna": -150000, "ben": -50000 } },
+
+    { "name": "document", "taken": "2024-02-29", "file": 32, "traits": ["document"] },
+    { "name": "receipt", "taken": "2024-02-28", "file": 33, "traits": ["receipt"] },
+    { "name": "both of them", "taken": "2024-02-27", "file": 34, "traits": ["document", "receipt"] },
+    { "name": "archived receipt", "taken": "2024-02-26", "file": 35, "traits": ["receipt"], "archived": true },
+    { "name": "trashed document", "taken": "2024-02-26", "file": 36, "traits": ["document"], "trashed": true },
+    { "name": "ticket of ben", "taken": "2024-02-25", "file": 37, "library": "shared", "by": "ben", "traits": ["handwriting", "qrCode"] },
+    { "name": "drawing", "taken": "2024-02-24", "file": 38, "traits": ["illustration"] },
+    { "name": "key without a code", "taken": "2024-02-23", "file": 39, "stack": "coded in part" },
+    { "name": "code beside it", "taken": "2024-02-22", "file": 40, "stack": "coded in part", "traits": ["qrCode"] },
+    { "name": "own letter", "taken": "2024-02-21", "file": 41, "traits": ["document"] },
+    { "name": "letter of ben", "taken": "2024-02-21", "file": 41, "library": "shared", "by": "ben", "traits": ["handwriting"] }
   ],
   "stacks": [
     { "name": "burst", "kind": "burst", "key": "key of a burst" },
     { "name": "bracket", "kind": "bracket", "key": "key of a bracket" },
     { "name": "in part", "kind": "bracket", "key": "archived key" },
-    { "name": "added in part", "kind": "bracket", "key": "key from before" }
+    { "name": "added in part", "kind": "bracket", "key": "key from before" },
+    { "name": "coded in part", "kind": "bracket", "key": "key without a code" }
   ],
   "shown": [
     { "scope": "all", "collection": "recentlyAdded", "assets": ["added last", "added to it", "just in time"] },
@@ -55,6 +68,11 @@
     { "scope": "all", "collection": "bursts", "assets": ["key of a burst"] },
     { "scope": "all", "collection": "screenshots", "assets": ["last of one moment", "first of one moment"] },
     { "scope": "all", "collection": "raw", "assets": ["raw", "key of a bracket"] },
+    { "scope": "all", "collection": "documents", "assets": ["document", "both of them", "own letter"] },
+    { "scope": "all", "collection": "receipts", "assets": ["receipt", "both of them"] },
+    { "scope": "all", "collection": "handwriting", "assets": ["ticket of ben", "letter of ben"] },
+    { "scope": "all", "collection": "illustrations", "assets": ["drawing"] },
+    { "scope": "all", "collection": "qrCodes", "assets": ["ticket of ben", "code beside it"] },
     { "scope": "personal", "collection": "recentlyAdded", "assets": ["added last", "added to it", "just in time"] },
     { "scope": "personal", "collection": "recentlyEdited", "assets": ["edited"] },
     { "scope": "personal", "collection": "takenByMe", "assets": ["photo", "video", "key of a burst", "own copy"] },
@@ -65,6 +83,11 @@
     { "scope": "personal", "collection": "bursts", "assets": ["key of a burst"] },
     { "scope": "personal", "collection": "screenshots", "assets": ["last of one moment", "first of one moment"] },
     { "scope": "personal", "collection": "raw", "assets": ["raw", "key of a bracket"] },
+    { "scope": "personal", "collection": "documents", "assets": ["document", "both of them", "own letter"] },
+    { "scope": "personal", "collection": "receipts", "assets": ["receipt", "both of them"] },
+    { "scope": "personal", "collection": "handwriting", "assets": [] },
+    { "scope": "personal", "collection": "illustrations", "assets": ["drawing"] },
+    { "scope": "personal", "collection": "qrCodes", "assets": ["code beside it"] },
     { "scope": "shared", "collection": "recentlyAdded", "assets": [] },
     { "scope": "shared", "collection": "recentlyEdited", "assets": ["edited by both"] },
     { "scope": "shared", "collection": "takenByMe", "assets": ["given"] },
@@ -74,6 +97,11 @@
     { "scope": "shared", "collection": "panoramas", "assets": [] },
     { "scope": "shared", "collection": "bursts", "assets": [] },
     { "scope": "shared", "collection": "screenshots", "assets": [] },
-    { "scope": "shared", "collection": "raw", "assets": [] }
+    { "scope": "shared", "collection": "raw", "assets": [] },
+    { "scope": "shared", "collection": "documents", "assets": [] },
+    { "scope": "shared", "collection": "receipts", "assets": [] },
+    { "scope": "shared", "collection": "handwriting", "assets": ["ticket of ben", "letter of ben"] },
+    { "scope": "shared", "collection": "illustrations", "assets": [] },
+    { "scope": "shared", "collection": "qrCodes", "assets": ["ticket of ben"] }
   ]
 }

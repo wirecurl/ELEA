@@ -111,6 +111,11 @@ public data class Asset(
     val lacksLight: Boolean = false,
     /** The file an edit is about, and what is [shown] without one. */
     val file: Resource = shown,
+    /**
+     * What it was recognised to show, or somebody said it does; null for a video, and from a server that does not
+     * recognise anything.
+     */
+    val contents: Set<PhotoContent>? = null,
 ) {
     /** Whether it can show either: the server shows a RAW only if it could read it, which it tells by its type. */
     public val isRawPair: Boolean
@@ -257,7 +262,8 @@ internal fun readAsset(
             """
             SELECT is_video, taken_at, offset_seconds, capture_source, width, height, $CAPTION, city, region,
                 country_code, l.kind = 'shared', l.name, u.name, ${Field.DISPLAY.shown}, primary_resource_id,
-                contributor_id IS ($OWNER), assets.id, e.rendering_id, e.geometry_id, place_id
+                contributor_id IS ($OWNER), assets.id, e.rendering_id, e.geometry_id, place_id, traits,
+                (SELECT tells_contents FROM sync_state)
             FROM assets LEFT JOIN libraries l ON l.id = library_id LEFT JOIN users u ON u.id = contributor_id
                 LEFT JOIN edits e ON e.asset_id = assets.id $WITH_CAPTION
             WHERE key = ?
@@ -303,6 +309,8 @@ internal fun readAsset(
                 isRedrawn = redrawn != null,
                 lacksLight = redrawn?.isOfFile == true && redrawn.light == null && edit?.isAdjusted == true,
                 file = shownOf(files, isVideo, showsRaw, row.getText(14)) ?: return@query null,
+                contents =
+                    row.intOrNull(20)?.takeIf { !isVideo && row.getLong(21) == 1L }?.let(::contentsOf),
             )
         }.firstOrNull()
 }

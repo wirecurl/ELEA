@@ -68,6 +68,9 @@ internal enum class Field(
     /** Whether the command still holds whose id is the change's name. */
     PEOPLE_UNDO("people_undo"),
 
+    /** Whether photos show the [PhotoContent] whose key is the change's name. */
+    CONTENT("content"),
+
     /** One capture time for all, a shift of each, or another offset from UTC. */
     CAPTURE_TIME("capture_time"),
     CAPTURE_SHIFT("capture_shift"),
@@ -105,11 +108,17 @@ internal enum class Field(
     val isOfEdits: Boolean get() = this in setOf(PHOTO_EDIT, PHOTO_TURN, PHOTO_RESET, PHOTO_STYLE, PHOTO_UNDO)
 }
 
-/** What the last queued change of a [field] sets for the asset of the table `assets`; null without one. */
-private fun queued(field: String) =
-    """
+/**
+ * What the last queued change of a [field] sets for the asset of the table `assets`; null without one. Those of a field
+ * that is about several things have the [name] of the one.
+ */
+internal fun queued(
+    field: String,
+    name: String? = null,
+) = """
     (SELECT c.value FROM change_assets a JOIN changes c ON c.id = a.change_id
-     WHERE a.asset_id = assets.id AND c.field = '$field' ORDER BY c.id DESC LIMIT 1)
+     WHERE a.asset_id = assets.id AND c.field = '$field' ${name?.let { "AND c.name = '$it'" }.orEmpty()}
+     ORDER BY c.id DESC LIMIT 1)
     """
 
 /** What a user does to assets: [field] of each becomes [value]. */
@@ -253,7 +262,20 @@ internal class QueuedChange(
             if (field == Field.FAVOURITE || field == Field.ARCHIVED) put(field.text, value)
             if (field == Field.DISPLAY) put("display", if (value) "raw" else "processed")
             album?.let { put("albumId", it) }
-            if (field == Field.CAPTION) put("caption", name) else name?.let { put("name", it) }
+            when (field) {
+                Field.CAPTION -> {
+                    put("caption", name)
+                }
+
+                Field.CONTENT -> {
+                    put("content", name)
+                    put("belongs", value)
+                }
+
+                else -> {
+                    name?.let { put("name", it) }
+                }
+            }
             if (field.takesOne) {
                 // Without one it is about no asset, as an album whose cover the server picks.
                 assetIds.singleOrNull()?.let { put("assetId", it) }
@@ -275,6 +297,7 @@ internal class QueuedChange(
                 Field.DISPLAY -> "setDisplay"
                 Field.STACK_KEY -> "setStackKey"
                 Field.CAPTION -> "setCaption"
+                Field.CONTENT -> "setContent"
                 else -> error("not a command about assets or albums")
             }
 }
@@ -452,6 +475,21 @@ internal class Changes(
         keys: LongArray,
         now: Long = System.currentTimeMillis(),
     ): CorrectionUndo? = database.write { enqueue(it, correction, keys, now) }
+
+    /** Shows that the photos with these [keys] do not show [content] and queues it, see [elea.store.deny]. */
+    fun deny(
+        content: PhotoContent,
+        keys: LongArray,
+    ): ContentUndo? = database.write { deny(it, content, keys) }
+
+    /** Shows what the photo with this [key] shows and queues it, see [elea.store.recognise]. */
+    fun recognise(
+        key: Long,
+        shows: Set<PhotoContent>,
+    ): ContentUndo? = database.write { recognise(it, key, shows) }
+
+    /** Takes back what was said of what photos show. */
+    fun enqueue(undo: ContentUndo): Boolean = database.write { undo(it, undo) }
 
     /** Takes corrections back. */
     fun enqueue(undo: CorrectionUndo) = database.write { undo(it, undo) }
@@ -835,7 +873,8 @@ internal class Overlay(
                 , library_id = coalesce(
                     (SELECT id FROM libraries
                      WHERE kind = CASE ${queued(Field.SHARED.text)} WHEN 1 THEN 'shared' WHEN 0 THEN 'personal' END),
-                    server_library_id)
+                    server_library_id),
+                    traits = $SHOWN_TRAITS
                 WHERE id = ?
                 """,
         )

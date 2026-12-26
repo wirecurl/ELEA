@@ -182,7 +182,7 @@ class AlbumCriteriaTest {
 
     @Test
     fun `a collection it does not know stays as it is`() {
-        val told = rule("""{"version":2,"collection":"documents"}""")
+        val told = rule("""{"version":2,"collection":"pets"}""")
         val criteria = AlbumCriteria.of(told)
         assertEquals(setOf(Criterion.COLLECTION), criteria.unreadable)
         assertTrue(criteria.isSet)

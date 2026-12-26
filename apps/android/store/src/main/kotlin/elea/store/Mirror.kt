@@ -65,6 +65,9 @@ internal class Mirror(
             page.tombstones.filterNot { it.kind == "asset" && it.id in arrived }.forEach { bury(connection, it) }
             Rows(connection, generation).use { it.put(page) }
             connection.run("UPDATE sync_state SET cursor = ?, trash_days = ?", page.cursor, page.trashDays)
+            if (page.assets.any { it.traits.document != null }) {
+                connection.execSQL("UPDATE sync_state SET tells_contents = 1")
+            }
             val removed = !page.hasMore && finish(connection)
             if (removed || page.tombstones.isNotEmpty()) findAssets(connection)
             val settled = if (page.hasMore) emptyList() else forgetSent(connection, sync)
@@ -182,6 +185,11 @@ private fun traitsOf(asset: SyncPage.Asset): Int? {
         Trait.SELFIE to asset.traits.selfie,
         Trait.PANORAMA to asset.traits.panorama,
         Trait.SCREENSHOT to asset.traits.screenshot,
+        Trait.DOCUMENT to (asset.traits.document == true),
+        Trait.RECEIPT to asset.traits.receipt,
+        Trait.HANDWRITING to asset.traits.handwriting,
+        Trait.ILLUSTRATION to asset.traits.illustration,
+        Trait.QR_CODE to asset.traits.qrCode,
     ).sumOf { (bit, has) -> if (has) bit else 0 }
 }
 
@@ -196,7 +204,7 @@ private class Rows(
             INSERT INTO assets (key, id, library_id, contributor_id, is_video, taken_at, offset_seconds, capture_source,
                 created_at, width, height, duration_ms, caption, display, thumbhash, stack_id, primary_resource_id,
                 place_id, city, region, country_code, latitude, longitude, server_library_id, server_favourite,
-                server_archived, server_trashed, trashed_at, trashed_by, live, raw, traits, generation)
+                server_archived, server_trashed, trashed_at, trashed_by, live, raw, server_traits, generation)
             VALUES (?1, ?2, ?3, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?3, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT (id) DO UPDATE SET library_id = excluded.library_id, contributor_id = excluded.contributor_id,
                 is_video = excluded.is_video, taken_at = excluded.taken_at, offset_seconds = excluded.offset_seconds,
@@ -210,7 +218,7 @@ private class Rows(
                 server_favourite = excluded.server_favourite, server_archived = excluded.server_archived,
                 server_trashed = excluded.server_trashed, trashed_at = excluded.trashed_at,
                 trashed_by = excluded.trashed_by, live = excluded.live, raw = excluded.raw,
-                traits = excluded.traits, generation = excluded.generation
+                server_traits = excluded.server_traits, generation = excluded.generation
             RETURNING key
             """,
         )

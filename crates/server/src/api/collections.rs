@@ -413,7 +413,7 @@ mod tests {
             )
             .await;
             for kind in &asset.traits {
-                is(&app, id, kind).await;
+                is(&app, id, if kind == "qrCode" { "qr_code" } else { kind }).await;
             }
             if !asset.edited.is_empty() {
                 set(&app, "INSERT INTO edits (asset_id, settings, state) VALUES (?1, '{}', 'pending')", id).await;

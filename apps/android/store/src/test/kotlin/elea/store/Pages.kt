@@ -72,6 +72,7 @@ internal fun asset(
     takenByContributor: Boolean? = true,
     traits: Set<String> = emptySet(),
     ownEditAt: String? = null,
+    tellsContents: Boolean = true,
 ) = """
     {"id":"${id(number)}","libraryId":"$library","contributorId":"$contributor","kind":"$kind","cameraPhoto":true,
      "favourite":$favourite,"archived":$archived,"display":"$display","primaryResourceId":"${id(number + 0x1000)}",
@@ -87,10 +88,16 @@ internal fun asset(
 }},
      ${takenByContributor?.let { told ->
     """"takenByContributor":$told,"ownEditAt":${quoted(ownEditAt)},"traits":{"selfie":${"selfie" in traits},
-        "panorama":${"panorama" in traits},"screenshot":${"screenshot" in traits}},"""
+        "panorama":${"panorama" in traits},"screenshot":${"screenshot" in traits}${contents(traits).takeIf {
+        tellsContents
+    }.orEmpty()}},"""
 }.orEmpty()}
      "resources":$resources,"edit":$edit}
     """
+
+private fun contents(traits: Set<String>) =
+    listOf("document", "receipt", "handwriting", "illustration", "qrCode")
+        .joinToString("") { ""","$it":${it in traits}""" }
 
 /** The edit of a photo, which shows the picture numbered [rendering], cut as [geometry], or, without one, its file. */
 internal fun edit(

@@ -55,7 +55,36 @@ public enum class PhotoCollection(
     RAW("raw") {
         override fun shown(alias: String) = "$alias.raw = 1"
     },
+    DOCUMENTS("documents") {
+        override val content get() = PhotoContent.DOCUMENT
+
+        override fun shown(alias: String) = has(alias, Trait.DOCUMENT)
+    },
+    RECEIPTS("receipts") {
+        override val content get() = PhotoContent.RECEIPT
+
+        override fun shown(alias: String) = has(alias, Trait.RECEIPT)
+    },
+    HANDWRITING("handwriting") {
+        override val content get() = PhotoContent.HANDWRITING
+
+        override fun shown(alias: String) = has(alias, Trait.HANDWRITING)
+    },
+    ILLUSTRATIONS("illustrations") {
+        override val content get() = PhotoContent.ILLUSTRATION
+
+        override fun shown(alias: String) = has(alias, Trait.ILLUSTRATION)
+    },
+    QR_CODES("qrCodes") {
+        override fun shown(alias: String) = has(alias, Trait.QR_CODE)
+    },
     ;
+
+    /** What its photos show, where a user can say that one does not; null for any other. */
+    public open val content: PhotoContent? get() = null
+
+    /** Whether the server finds what belongs here by looking at the photos, of which it may not have seen all. */
+    public val isRecognised: Boolean get() = content != null || this == QR_CODES
 
     public open val placedBy: PlacedBy get() = PlacedBy.TAKEN
 
@@ -73,6 +102,11 @@ internal object Trait {
     const val SELFIE = 2
     const val PANORAMA = 4
     const val SCREENSHOT = 8
+    const val DOCUMENT = 16
+    const val RECEIPT = 32
+    const val HANDWRITING = 64
+    const val ILLUSTRATION = 128
+    const val QR_CODE = 256
 }
 
 private fun has(

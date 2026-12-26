@@ -96,10 +96,10 @@ class LibraryCollectionsTest {
     private val before = (1..3).map { asset(it, takenByContributor = null) }
     private val after = (1..3).map { asset(it, traits = if (it == 2) setOf("selfie") else emptySet()) }
 
-    /** Leaves the store as the app from before collections did, with three photos and perhaps a change that [waits]. */
+    /** Leaves a store that a server from before collections filled, with three photos and perhaps a change that [waits]. */
     private fun leaveAsBefore(waits: Boolean = false) {
         val directory = folder.root.resolve("libraries/$ME").apply { mkdirs() }
-        Database(directory.resolve("library.sqlite"), MIGRATIONS.take(19)).use { old ->
+        Database(directory.resolve("library.sqlite")).use { old ->
             old.write { store ->
                 store.run("INSERT INTO libraries (id, kind, generation) VALUES (?, 'personal', 0)", PERSONAL)
                 store.run("INSERT INTO library_members VALUES (?, 0, ?)", PERSONAL, ME)
@@ -295,5 +295,21 @@ class LibraryCollectionsTest {
                     .all
                     ?.size,
             )
+        }
+
+    @Test
+    fun `what a user says of a photo reaches the server, and is known to be possible`() =
+        test { library ->
+            assertEquals(false, library.recognises.first())
+            sync = { answer(page(listOf(asset(1, traits = setOf("receipt"))), listOf(library()))) }
+            library.refresh()
+            assertEquals(true, library.recognises.first())
+            val key = library.timeline(TimelineView.LIBRARY).first().key(0)
+            val undo = checkNotNull(library.deny(PhotoContent.RECEIPT, longArrayOf(key)))
+            assertEquals(1, library.status.value.waiting)
+            assertEquals(emptySet<PhotoContent>(), library.asset(key).first()?.contents)
+            assertTrue(library.undo(undo))
+            assertEquals(setOf(PhotoContent.RECEIPT), library.asset(key).first()?.contents)
+            assertNull("changes nothing", library.recognise(key, setOf(PhotoContent.RECEIPT)))
         }
 }

@@ -22,6 +22,11 @@ internal val PhotoCollection.label: Int
             PhotoCollection.BURSTS -> R.string.collection_bursts
             PhotoCollection.SCREENSHOTS -> R.string.collection_screenshots
             PhotoCollection.RAW -> R.string.collection_raw
+            PhotoCollection.DOCUMENTS -> R.string.collection_documents
+            PhotoCollection.RECEIPTS -> R.string.collection_receipts
+            PhotoCollection.HANDWRITING -> R.string.collection_handwriting
+            PhotoCollection.ILLUSTRATIONS -> R.string.collection_illustrations
+            PhotoCollection.QR_CODES -> R.string.collection_qr_codes
         }
 
 /** What the page of the collections lists together, in this order. */
@@ -29,6 +34,9 @@ internal enum class CollectionGroup(
     @StringRes val label: Int,
 ) {
     FOR_YOU(R.string.collections_for_you),
+
+    /** What the server finds by looking at the photos. */
+    CONTENT(R.string.collections_content),
     MEDIA_TYPES(R.string.collections_media_types),
 }
 
@@ -40,6 +48,13 @@ internal val PhotoCollection.group: CollectionGroup
             PhotoCollection.TAKEN_BY_ME,
             -> CollectionGroup.FOR_YOU
 
+            PhotoCollection.DOCUMENTS,
+            PhotoCollection.RECEIPTS,
+            PhotoCollection.HANDWRITING,
+            PhotoCollection.ILLUSTRATIONS,
+            PhotoCollection.QR_CODES,
+            -> CollectionGroup.CONTENT
+
             PhotoCollection.VIDEOS,
             PhotoCollection.LIVE_PHOTOS,
             PhotoCollection.SELFIES,
@@ -50,9 +65,10 @@ internal val PhotoCollection.group: CollectionGroup
             -> CollectionGroup.MEDIA_TYPES
         }
 
-/** Asks for a collection, or for none. */
+/** Asks for a collection, or for none. Those that a server has to recognise are there if it [recognises] any. */
 @Composable
 internal fun CollectionSheet(
+    recognises: Boolean,
     current: PhotoCollection?,
     onChoose: (PhotoCollection?) -> Unit,
     onDismiss: () -> Unit,
@@ -60,7 +76,10 @@ internal fun CollectionSheet(
     stringResource(R.string.collection),
     field = null,
     empty = null,
-    PhotoCollection.entries.map { Choice(it, stringResource(it.label)) },
+    PhotoCollection.entries
+        .filter {
+            recognises || !it.isRecognised || it == current
+        }.map { Choice(it, stringResource(it.label)) },
     current,
     none = stringResource(R.string.collection_any),
     onChoose,

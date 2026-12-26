@@ -191,6 +191,13 @@ public class Library private constructor(
             .distinctUntilChanged()
             .flowOn(Dispatchers.IO)
 
+    /** Whether the server recognises what photos show, as far as it has told. */
+    public val recognises: Flow<Boolean> =
+        revision
+            .map { database.look(::tellsContents) }
+            .distinctUntilChanged()
+            .flowOn(Dispatchers.IO)
+
     /** The memories of [day] in what the library shows of [scope], the latest year first, and again when they changed. */
     public fun memories(
         day: LocalDate,
@@ -908,6 +915,34 @@ public class Library private constructor(
             changes.enqueue(undo)
             true
         }
+
+    /**
+     * Says of the photos with these [keys] that they do not show [content], as [change] changes assets. Those that do not
+     * already are left out. Says what takes it back; null when it changed nothing, or was not possible, about which
+     * [refused] tells.
+     */
+    public suspend fun deny(
+        content: PhotoContent,
+        keys: LongArray,
+    ): ContentUndo? = said { changes.deny(content, keys) }
+
+    /** Says that the photo with this [key] [shows] just these, as [deny] does. */
+    public suspend fun recognise(
+        key: Long,
+        shows: Set<PhotoContent>,
+    ): ContentUndo? = said { changes.recognise(key, shows) }
+
+    private suspend fun said(say: () -> ContentUndo?): ContentUndo? {
+        var undo: ContentUndo? = null
+        enqueue {
+            undo = say()
+            undo != null
+        }
+        return undo
+    }
+
+    /** Takes back what was said of what photos show, as far as it is so still, also after the server took it. */
+    public suspend fun undo(undo: ContentUndo): Boolean = enqueue { changes.enqueue(undo) }
 
     /**
      * Goes back to what the files of the assets with these [keys] say about when they were taken. Only the server knows

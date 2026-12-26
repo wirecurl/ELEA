@@ -107,6 +107,12 @@ internal class SyncPage(
         val selfie: Boolean = false,
         val panorama: Boolean = false,
         val screenshot: Boolean = false,
+        /** Null from a server that does not recognise what photos show, which knows nothing of the rest either. */
+        val document: Boolean? = null,
+        val receipt: Boolean = false,
+        val handwriting: Boolean = false,
+        val illustration: Boolean = false,
+        val qrCode: Boolean = false,
     )
 
     /** An edit and the picture the asset shows of it, or of the one before; null when it shows its file. */

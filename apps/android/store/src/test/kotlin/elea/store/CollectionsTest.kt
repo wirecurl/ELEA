@@ -169,6 +169,7 @@ class CollectionsTest {
     @Test
     fun `the list agrees with the timelines whatever a library holds`() {
         val random = Random(7)
+        val traits = listOf("selfie", "panorama", "screenshot", "document", "receipt", "handwriting", "qrCode")
         repeat(20) {
             val stacks = (0 until 6).map { listOf(PERSONAL, SHARED).random(random) }
             val assets =
@@ -195,7 +196,7 @@ class CollectionsTest {
                             ),
                         edit = edit(state = "pending"),
                         takenByContributor = random.nextBoolean(),
-                        traits = setOf("selfie", "panorama", "screenshot").filterTo(HashSet()) { random.nextBoolean() },
+                        traits = traits.filterTo(HashSet()) { random.nextBoolean() },
                         ownEditAt = "${midnight.minusSeconds(random.nextLong(60) * 86_400)}",
                     )
                 }

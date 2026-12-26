@@ -2,6 +2,7 @@
 <resources>
     <string name="collections">Sammlungen</string>
     <string name="collections_for_you">Für dich</string>
+    <string name="collections_content">Inhalt</string>
     <string name="collections_media_types">Medienarten</string>
     <string name="collections_empty_title">Noch keine Sammlungen</string>
     <string name="collections_empty_text">Fotos und Videos finden sich hier von selbst zusammen: was du zuletzt hinzugefügt oder bearbeitet hast, und nach ihrer Art, etwa Selfies, Panoramen und Bildschirmfotos.</string>
@@ -21,6 +22,11 @@
     <string name="collection_bursts">Serien</string>
     <string name="collection_screenshots">Bildschirmfotos</string>
     <string name="collection_raw">RAW</string>
+    <string name="collection_documents">Dokumente</string>
+    <string name="collection_receipts">Belege</string>
+    <string name="collection_handwriting">Handschrift</string>
+    <string name="collection_illustrations">Illustrationen</string>
+    <string name="collection_qr_codes">QR-Codes</string>
     <string name="collection_empty_title">Hier ist nichts</string>
     <string name="collection_empty_text">Kein Foto oder Video in dieser Mediathek gehört gerade hierher.</string>
 </resources>

@@ -532,7 +532,7 @@ class DatabaseTest {
                     it.execSQL("UPDATE sync_state SET cursor = 'end', complete = 1")
                 }
             }
-            return Database(file).use { Mirror(it).cursor() }
+            return Database(file, MIGRATIONS.take(15)).use { Mirror(it).cursor() }
         }
         assertEquals("end", afterwards(null))
         assertNull("may have a style of strength 0", afterwards(settings(quarterTurns = 1)))
@@ -597,8 +597,8 @@ class DatabaseTest {
                 it.execSQL("UPDATE sync_state SET cursor = 'end', complete = 1")
             }
         }
+        Database(file, MIGRATIONS.take(17)).use { assertEquals("end", Mirror(it).cursor()) }
         Database(file).use { database ->
-            assertEquals("end", Mirror(database).cursor())
             val waiting = checkNotNull(Changes(database).next())
             assertEquals("c1" to null, waiting.commandId to waiting.steps)
             assertEquals(
@@ -623,8 +623,8 @@ class DatabaseTest {
                 it.execSQL("UPDATE sync_state SET cursor = 'end', complete = 1")
             }
         }
+        Database(file, MIGRATIONS.take(18)).use { assertEquals("end", Mirror(it).cursor()) }
         Database(file).use { database ->
-            assertEquals("end", Mirror(database).cursor())
             val changes = Changes(database)
             val laid = Restyled(checkNotNull(database.look { readUnstyled(it, 1) }), lit)
             assertTrue((changes.restyle(listOf(laid), lit) as Restyling.Done).undo != null)
@@ -643,7 +643,7 @@ class DatabaseTest {
         Database(file, MIGRATIONS.take(15)).use { old ->
             old.write { it.execSQL("UPDATE sync_state SET cursor = 'end', complete = 1") }
         }
-        Database(file).use {
+        Database(file, MIGRATIONS.take(16)).use {
             assertEquals("end", Mirror(it).cursor())
             assertEquals("[]", it.look(::readPresets))
         }

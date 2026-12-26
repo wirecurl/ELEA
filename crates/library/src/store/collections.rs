@@ -393,8 +393,9 @@ mod tests {
         });
         home.sync(&json!({ "assets": assets.collect::<Vec<_>>(), "stacks": rows.collect::<Vec<_>>() }));
 
-        assert_eq!(cases.shown.len(), ALL.len() * FILTERS.len());
-        for CaseShown { scope, collection, assets } in &cases.shown {
+        let kept: Vec<_> = cases.shown.iter().filter(|case| collection_with(&case.collection).is_some()).collect();
+        assert_eq!(kept.len(), ALL.len() * FILTERS.len());
+        for CaseShown { scope, collection, assets } in kept {
             let filter = match scope.as_str() {
                 "all" => LibraryFilter::All,
                 "personal" => LibraryFilter::Personal,

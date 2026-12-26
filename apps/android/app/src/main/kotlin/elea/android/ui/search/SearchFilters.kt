@@ -75,6 +75,7 @@ internal fun SearchFilters(
     val people by remember(library, query.scope) { library.people(query.scope) }.collectAsStateWithLifecycle(null)
     val chosen = people?.all.orEmpty().filter { it.person.id in query.subject.people }
     val knowsCollections by library.knowsCollections.collectAsStateWithLifecycle(false)
+    val recognises by library.recognises.collectAsStateWithLifecycle(false)
     val collection = query.subject.collection
     val place = query.subject.place?.let { id -> summaries?.firstOrNull { it.id == id } }
 
@@ -144,6 +145,7 @@ internal fun SearchFilters(
     when (asks) {
         Asks.COLLECTION -> {
             CollectionSheet(
+                recognises,
                 collection,
                 onChoose = { onChange(query.copy(subject = query.subject.copy(collection = it))) },
                 onDismiss = { asks = null },

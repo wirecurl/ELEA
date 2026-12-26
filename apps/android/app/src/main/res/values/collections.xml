@@ -2,6 +2,7 @@
 <resources>
     <string name="collections">Collections</string>
     <string name="collections_for_you">For you</string>
+    <string name="collections_content">Content</string>
     <string name="collections_media_types">Media types</string>
     <string name="collections_empty_title">No collections yet</string>
     <string name="collections_empty_text">Photos and videos gather here by themselves: what you added or edited last, and by kind, such as selfies, panoramas and screenshots.</string>
@@ -21,6 +22,11 @@
     <string name="collection_bursts">Bursts</string>
     <string name="collection_screenshots">Screenshots</string>
     <string name="collection_raw">RAW</string>
+    <string name="collection_documents">Documents</string>
+    <string name="collection_receipts">Receipts</string>
+    <string name="collection_handwriting">Handwriting</string>
+    <string name="collection_illustrations">Illustrations</string>
+    <string name="collection_qr_codes">QR codes</string>
     <string name="collection_empty_title">Nothing here</string>
     <string name="collection_empty_text">No photo or video in this library belongs here now.</string>
 </resources>
