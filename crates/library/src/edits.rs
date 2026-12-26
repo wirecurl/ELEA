@@ -9,6 +9,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use elea_color::{Cube, Lut, Needs, Space};
+use elea_editing::draw::Recipe;
 use elea_editing::{
     CopiedColour, Darkroom, Development, Editor, FittingProblem, Image, Picture, Settings, Stage, Version, bounded,
     draw, versions,
@@ -377,8 +378,9 @@ impl Library {
             return Ok(());
         }
         if let Some(lut) = self.lut(&adjustments, source) {
-            let maps = draw::OwnMaps::of(picture, &adjustments, SPACE);
-            draw::develop(picture, &adjustments, SPACE, &lut, maps.maps());
+            let maps = draw::OwnMaps::of(picture, Needs::of(&adjustments, &[]), SPACE);
+            let recipe = Recipe { adjustments: &adjustments, space: SPACE, lut: &lut, masks: &[], maps: maps.maps() };
+            draw::develop(picture, recipe);
             return Ok(());
         }
         // Without its look it would pass for a picture of the edit.

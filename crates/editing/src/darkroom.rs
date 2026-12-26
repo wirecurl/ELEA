@@ -1,12 +1,12 @@
 //! What an editor shows of a photo while its light and colour change.
 
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
-use elea_color::{DetailMap, LightMap, Lut, Maps, Needs, Space};
-use elea_protocol::{Adjustments, MAX_AMOUNT, PhotoEdit};
+use elea_color::{BrightnessMap, Coverage, DetailMap, LightMap, Lut, Maps, MaskLayer, Needs, Space};
+use elea_protocol::{Adjustments, MAX_AMOUNT, MAX_MASKS, Mask, MaskAdjustments, PhotoEdit};
 use image::imageops;
 
-use crate::draw;
+use crate::draw::{self, Recipe};
 use crate::raster::{Image, SizeMismatch, bounded, raster};
 
 /// Of the pictures the server makes.
@@ -17,6 +17,8 @@ const PLAIN_SIDE: u32 = 1_152;
 const COUNTED: u32 = 20_000;
 /// How many bars a histogram has.
 const BINS: usize = 64;
+/// How many masks it is kept of where they are: those of the photo and as many from before the last changes.
+const COVERAGES: usize = 2 * MAX_MASKS;
 
 /// The picture a photo is edited on, without its edit.
 #[derive(Debug)]
@@ -26,13 +28,18 @@ pub struct Darkroom {
     tiny: OnceLock<Image>,
     map: OnceLock<LightMap>,
     detail: OnceLock<DetailMap>,
+    brightness: OnceLock<BrightnessMap>,
+    /// By their masks, the one asked for last at the end.
+    coverages: Mutex<Vec<(Mask, Arc<Coverage>)>>,
 }
 
-/// Light and colour, ready for any photo to be drawn with.
+/// Light and colour, ready to be drawn with: without masks on any photo, else on the one these are of.
 #[derive(Debug, Clone)]
 pub struct Development {
     adjustments: Adjustments,
     lut: Arc<Lut>,
+    masks: Vec<MaskLayer>,
+    needs: Needs,
     /// Whether the look of the light and colour is in it.
     pub complete: bool,
 }
@@ -40,7 +47,15 @@ pub struct Development {
 impl Darkroom {
     #[must_use]
     pub fn new(picture: Image) -> Self {
-        Self { picture, small: OnceLock::new(), tiny: OnceLock::new(), map: OnceLock::new(), detail: OnceLock::new() }
+        Self {
+            picture,
+            small: OnceLock::new(),
+            tiny: OnceLock::new(),
+            map: OnceLock::new(),
+            detail: OnceLock::new(),
+            brightness: OnceLock::new(),
+            coverages: Mutex::default(),
+        }
     }
 
     #[must_use]
@@ -60,9 +75,34 @@ impl Darkroom {
         self.detail.get_or_init(|| draw::detail_map(&self.picture, SPACE))
     }
 
-    fn maps(&self, adjustments: &Adjustments) -> Maps<'_> {
-        let needs = Needs::of(adjustments, &[]);
-        Maps { light: needs.light.then(|| self.map()), detail: needs.detail.then(|| self.detail()), ..Maps::default() }
+    /// As [`map`](Self::map), for the brightness ranges of its masks.
+    #[must_use]
+    pub fn brightness(&self) -> &BrightnessMap {
+        self.brightness.get_or_init(|| draw::brightness_map(&self.picture, SPACE))
+    }
+
+    /// How much of a mask is where in the photo, without its brightness range.
+    #[must_use]
+    pub fn coverage(&self, mask: &Mask) -> Arc<Coverage> {
+        let place = Mask { brightness: None, adjustments: MaskAdjustments::default(), ..mask.clone() };
+        // Whoever else asks meanwhile most likely wants the same.
+        let mut coverages = self.coverages.lock().unwrap_or_else(PoisonError::into_inner);
+        let known = coverages.iter().position(|(known, _)| *known == place).map(|index| coverages.remove(index).1);
+        let size = (self.picture.width, self.picture.height);
+        let coverage = known.unwrap_or_else(|| Arc::new(Coverage::new(&place, size)));
+        if coverages.len() == COVERAGES {
+            coverages.remove(0);
+        }
+        coverages.push((place, Arc::clone(&coverage)));
+        coverage
+    }
+
+    fn maps(&self, needs: Needs) -> Maps<'_> {
+        Maps {
+            light: needs.light.then(|| self.map()),
+            detail: needs.detail.then(|| self.detail()),
+            brightness: needs.brightness.then(|| self.brightness()),
+        }
     }
 
     /// The photo with light and colour but no vignette and no grain, no larger than is quick without a graphics card.
@@ -110,8 +150,8 @@ impl Darkroom {
 
     /// Gives a copy of the whole photo of any size the light and colour.
     fn developed(&self, mut picture: Image, development: &Development) -> Image {
-        let Development { adjustments, lut, .. } = development;
-        draw::develop(&mut picture, adjustments, SPACE, lut, self.maps(adjustments));
+        let Development { adjustments, lut, masks, needs, .. } = development;
+        draw::develop(&mut picture, Recipe { adjustments, space: SPACE, lut, masks, maps: self.maps(*needs) });
         picture
     }
 
@@ -140,12 +180,32 @@ impl Development {
     /// When there is no table without a look either.
     #[must_use]
     pub fn new(adjustments: &Adjustments, lut: impl Fn(&Adjustments) -> Option<Arc<Lut>>) -> Self {
+        let of = |adjustments: Adjustments, lut, complete| {
+            let needs = Needs::of(&adjustments, &[]);
+            Self { adjustments, lut, masks: Vec::new(), needs, complete }
+        };
         if let Some(lut) = lut(adjustments) {
-            return Self { adjustments: adjustments.clone(), lut, complete: true };
+            return of(adjustments.clone(), lut, true);
         }
         let adjustments = Adjustments { look: None, ..adjustments.clone() };
         let lut = lut(&adjustments).expect("only a look can be missing");
-        Self { adjustments, lut, complete: false }
+        of(adjustments, lut, false)
+    }
+
+    /// With the masks of the photo of `room`. `lut` is the one of [`Self::new`].
+    #[must_use]
+    pub fn masked(self, masks: &[Mask], room: &Darkroom, lut: impl Fn(&Adjustments) -> Option<Arc<Lut>>) -> Self {
+        let mut complete = self.complete;
+        let mut layers = Vec::new();
+        for mask in masks.iter().filter(|mask| !mask.adjustments.is_neutral()) {
+            match lut(&mask.adjustments.on(&self.adjustments)) {
+                Some(lut) => layers.push(MaskLayer::new(mask, &self.adjustments, lut, room.coverage(mask))),
+                // Its look was there a moment ago.
+                None => complete = false,
+            }
+        }
+        let needs = Needs::of(&self.adjustments, masks);
+        Self { masks: layers, needs, complete, ..self }
     }
 
     #[must_use]
@@ -175,7 +235,7 @@ impl Development {
 
 #[cfg(test)]
 mod tests {
-    use elea_protocol::{CropArea, Look, Vignette};
+    use elea_protocol::{BrightnessRange, CropArea, Look, MaskGradient, Vignette};
 
     use super::*;
 
@@ -185,8 +245,21 @@ mod tests {
         Darkroom::new(Image { width, height, pixels: (0..width * height).flat_map(|at| pixel(at % width)).collect() })
     }
 
+    fn table(adjustments: &Adjustments) -> Option<Arc<Lut>> {
+        draw::lut(adjustments, None, SPACE, 33).map(Arc::new)
+    }
+
     fn developed(adjustments: &Adjustments) -> Development {
-        Development::new(adjustments, |adjustments| draw::lut(adjustments, None, SPACE, 33).map(Arc::new))
+        Development::new(adjustments, table)
+    }
+
+    /// The left of a photo, which it makes darker.
+    fn left(to: f64) -> Mask {
+        Mask {
+            gradient: Some(MaskGradient { from: [to - 0.1, 0.0], to: [to, 0.0] }),
+            adjustments: MaskAdjustments { exposure: -2.0, clarity: 20.0, ..MaskAdjustments::default() },
+            ..Mask::default()
+        }
     }
 
     #[test]
@@ -200,8 +273,9 @@ mod tests {
         let small = room.drawn(&development);
         assert_eq!((small.width, small.height), (1152, 19));
         let mut whole = room.picture().clone();
-        let maps = draw::OwnMaps::of(&whole, &even, SPACE);
-        draw::develop(&mut whole, &even, SPACE, development.lut(), maps.maps());
+        let maps = draw::OwnMaps::of(&whole, Needs::of(&even, &[]), SPACE);
+        let recipe = Recipe { adjustments: &even, space: SPACE, lut: development.lut(), masks: &[], maps: maps.maps() };
+        draw::develop(&mut whole, recipe);
         for part in [1, 3, 5, 7] {
             let at = |picture: &Image| {
                 let place = usize::try_from((picture.height / 2 * picture.width + picture.width * part / 8) * 4);
@@ -246,6 +320,61 @@ mod tests {
         let framed = square(Adjustments { vignette, ..Adjustments::default() });
         assert_eq!(framed(100, 100), plain(100, 100));
         assert!([(0, 0), (199, 0), (0, 199), (199, 199)].iter().all(|(x, y)| framed(*x, *y)[0] > 100));
+    }
+
+    #[test]
+    fn a_mask_changes_its_part_of_the_photo_alone() {
+        let room = room(1200, 400);
+        let plain = Adjustments { exposure: 0.5, ..Adjustments::default() };
+        let masked = |mask: &Mask| developed(&plain).masked(std::slice::from_ref(mask), &room, table);
+        let at = |picture: &Image, x: usize| {
+            let row = usize::try_from(picture.width * (picture.height / 2)).expect("a place");
+            picture.pixels.as_chunks::<4>().0[row + x][0]
+        };
+        let (before, after) = (room.drawn(&developed(&plain)), room.drawn(&masked(&left(0.8))));
+        assert!(at(&after, 600) < at(&before, 600) - 40 && at(&after, 1100) == at(&before, 1100));
+        assert_ne!(room.histogram(&masked(&left(0.8))), room.histogram(&developed(&plain)));
+
+        let bright = Mask { brightness: Some(BrightnessRange { low: 60.0, high: 100.0 }), ..left(0.8) };
+        let sky = room.drawn(&masked(&bright));
+        assert_eq!((at(&sky, 700), at(&sky, 100)), (at(&after, 700), at(&before, 100)));
+
+        let none = Mask { adjustments: MaskAdjustments::default(), ..left(0.8) };
+        assert_eq!(room.drawn(&masked(&none)), before);
+    }
+
+    #[test]
+    fn where_a_mask_is_is_worked_out_again_only_when_that_changes() {
+        let room = room(120, 80);
+        let first = room.coverage(&left(0.5));
+        let brightness = Some(BrightnessRange { low: 60.0, high: 100.0 });
+        let changed = Mask { brightness, adjustments: MaskAdjustments::default(), ..left(0.5) };
+        assert!(Arc::ptr_eq(&first, &room.coverage(&changed)));
+        let inverted = room.coverage(&Mask { inverted: true, ..left(0.5) });
+        assert_ne!(first, inverted);
+        // One that is used stays, whatever else is looked at.
+        for step in 0..40 {
+            assert_ne!(room.coverage(&left(0.6 + f64::from(step) / 100.0)), first);
+            assert!(Arc::ptr_eq(&first, &room.coverage(&left(0.5))));
+        }
+        assert_eq!(room.coverages.lock().expect("the masks").len(), COVERAGES);
+        assert!(!Arc::ptr_eq(&inverted, &room.coverage(&Mask { inverted: true, ..left(0.5) })));
+    }
+
+    #[test]
+    fn a_mask_is_drawn_without_the_look_the_photo_cannot_have_either() {
+        let look = Look { name: "Film".to_owned(), lut: Some("0".repeat(64)), strength: 100.0 };
+        let missing = Adjustments { look: Some(look), exposure: 1.0, ..Adjustments::default() };
+        let known = Adjustments { look: None, ..missing.clone() };
+        let room = room(40, 40);
+        let drawn = |adjustments: &Adjustments| {
+            let development = developed(adjustments).masked(&[left(0.5)], &room, table);
+            (room.drawn(&development), development.complete)
+        };
+        assert_eq!((drawn(&missing).0, drawn(&missing).1), (drawn(&known).0, false));
+        assert!(drawn(&known).1);
+        let gone = developed(&known).masked(&[left(0.5)], &room, |_| None);
+        assert!(!gone.complete && room.drawn(&gone) == room.drawn(&developed(&known)));
     }
 
     #[test]

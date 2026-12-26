@@ -3,8 +3,8 @@
 use std::sync::Arc;
 
 use elea_color::{
-    Corners, Cube, DetailMap, DetailSurvey, Develop, GrainPattern, Grains, LightMap, LocalLight, Lut, Maps, Needs,
-    Space, Survey, shared,
+    BrightnessMap, BrightnessSurvey, Corners, Cube, DetailMap, DetailSurvey, Develop, GrainPattern, Grains, LightMap,
+    LocalLight, Lut, Maps, MaskLayer, Needs, Space, Survey, shared,
 };
 use elea_protocol::{Adjustments, PhotoEdit, Projection, Vignette};
 use image::{RgbaImage, imageops, imageops::FilterType};
@@ -21,27 +21,40 @@ const WIDEST: f64 = 4.0;
 /// The most pixels of a row or column that one pixel is made of: twice [`WIDEST`] to either side.
 const TAPS: usize = 17;
 
+/// The light and colour that a picture is given.
+#[derive(Debug, Clone, Copy)]
+pub struct Recipe<'a> {
+    pub adjustments: &'a Adjustments,
+    pub space: Space,
+    /// The table of the adjustments for the space.
+    pub lut: &'a Lut,
+    pub masks: &'a [MaskLayer],
+    /// Of the whole photo. What one is missing for is left out.
+    pub maps: Maps<'a>,
+}
+
 /// The maps of a photo that is drawn once.
 #[derive(Debug)]
 pub struct OwnMaps {
     light: Option<LightMap>,
     detail: Option<DetailMap>,
+    brightness: Option<BrightnessMap>,
 }
 
 impl OwnMaps {
-    /// What `adjustments` need to know of a whole photo.
+    /// What there is to know of a whole photo.
     #[must_use]
-    pub fn of(picture: &Image, adjustments: &Adjustments, space: Space) -> Self {
-        let needs = Needs::of(adjustments, &[]);
+    pub fn of(picture: &Image, needs: Needs, space: Space) -> Self {
         Self {
             light: needs.light.then(|| light_map(picture, space)),
             detail: needs.detail.then(|| detail_map(picture, space)),
+            brightness: needs.brightness.then(|| brightness_map(picture, space)),
         }
     }
 
     #[must_use]
     pub fn maps(&self) -> Maps<'_> {
-        Maps { light: self.light.as_ref(), detail: self.detail.as_ref(), ..Maps::default() }
+        Maps { light: self.light.as_ref(), detail: self.detail.as_ref(), brightness: self.brightness.as_ref() }
     }
 }
 
@@ -106,6 +119,14 @@ pub fn detail_map(picture: &Image, space: Space) -> DetailMap {
     survey.map()
 }
 
+/// How bright a whole photo is around each place, for the brightness ranges of its masks.
+#[must_use]
+pub fn brightness_map(picture: &Image, space: Space) -> BrightnessMap {
+    let mut survey = BrightnessSurvey::new((picture.width, picture.height), space);
+    survey.add_8(&colors(&picture.pixels));
+    survey.map()
+}
+
 /// Adds the next pixels of a photo, RGBA, to what is known of it.
 pub fn survey(survey: &mut Survey, pixels: &[u8]) {
     survey.add_8(&colors(pixels));
@@ -116,11 +137,10 @@ pub fn survey_detail(survey: &mut DetailSurvey, pixels: &[u8]) {
     survey.add_8(&colors(pixels));
 }
 
-/// Changes light and colour, which `lut` is the table of in the same `space`. With `maps` the picture has to show the
-/// whole photo they are of; what one is missing for is left out.
-pub fn develop(picture: &mut Image, adjustments: &Adjustments, space: Space, lut: &Lut, maps: Maps) {
+/// Changes light and colour. With maps or masks the picture has to show the whole photo they are of.
+pub fn develop(picture: &mut Image, recipe: Recipe) {
     let full = (picture.width, picture.height);
-    develop_rows(&mut picture.pixels, 0, full, adjustments, space, lut, maps);
+    develop_rows(&mut picture.pixels, 0, full, recipe);
 }
 
 /// What `edit` shows of a picture of the whole photo in light and colour, in `size` pixels and with what comes last.
@@ -165,17 +185,10 @@ pub fn veil(vignette: &Vignette, size: (u32, u32)) -> Option<Image> {
 }
 
 /// As [`develop`], for some rows of a photo that is `full` pixels across and down, of which `row` is the first.
-pub fn develop_rows(
-    pixels: &mut [u8],
-    row: usize,
-    full: (u32, u32),
-    adjustments: &Adjustments,
-    space: Space,
-    lut: &Lut,
-    maps: Maps,
-) {
-    let has_maps = maps.light.is_some() || maps.detail.is_some();
-    let local = has_maps.then(|| LocalLight::new(adjustments, space, lut, &[], maps, full));
+pub fn develop_rows(pixels: &mut [u8], row: usize, full: (u32, u32), recipe: Recipe) {
+    let Recipe { adjustments, space, lut, masks, maps } = recipe;
+    let is_local = maps.light.is_some() || maps.detail.is_some() || !masks.is_empty();
+    let local = is_local.then(|| LocalLight::new(adjustments, space, lut, masks, maps, full));
     let is_small = pixels.len() < SMALL;
     let draw = |(index, part): (usize, &mut [u8])| {
         let mut colors = colors(part);
@@ -271,7 +284,7 @@ fn bicubic(distance: f64) -> f64 {
 
 #[cfg(test)]
 mod tests {
-    use elea_protocol::{CropArea, Grain};
+    use elea_protocol::{BrightnessRange, CropArea, Grain, Mask, MaskAdjustments, MaskCircle};
     use image::Rgba;
     use serde::Deserialize;
 
@@ -302,6 +315,11 @@ mod tests {
         pixel: [u32; 2],
         /// The point of the file, with the first pixel from 0 to 1.
         shows: [f64; 2],
+    }
+
+    /// Without masks.
+    fn plain<'a>(adjustments: &'a Adjustments, space: Space, lut: &'a Lut, maps: Maps<'a>) -> Recipe<'a> {
+        Recipe { adjustments, space, lut, masks: &[], maps }
     }
 
     /// How many steps of red a column has in a [`chart`], and of green a row.
@@ -385,14 +403,15 @@ mod tests {
         let mut picture = chart(40, 40);
         let before = picture.clone();
         let brighter = Adjustments { exposure: 1.0, ..Adjustments::default() };
-        develop(&mut picture, &brighter, SPACE, &lut(&brighter, None, SPACE, 33).expect("no look"), Maps::default());
+        let table = lut(&brighter, None, SPACE, 33).expect("no look");
+        develop(&mut picture, plain(&brighter, SPACE, &table, Maps::default()));
         assert_eq!((picture.width, picture.height, picture.pixels.len()), (40, 40, before.pixels.len()));
         assert!(picture.pixels[0..4] == [0, 0, 0, 255] && picture.pixels[4 * 20] > before.pixels[4 * 20]);
 
         let mut evened = before.clone();
         let even = Adjustments { even_light: 100.0, ..Adjustments::default() };
-        let maps = OwnMaps::of(&before, &even, SPACE);
-        develop(&mut evened, &even, SPACE, &lut(&even, None, SPACE, 33).expect("no look"), maps.maps());
+        let maps = OwnMaps::of(&before, Needs::of(&even, &[]), SPACE);
+        develop(&mut evened, plain(&even, SPACE, &lut(&even, None, SPACE, 33).expect("no look"), maps.maps()));
         let light = |picture: &Image| picture.pixels.as_chunks::<4>().0[5 * 40 + 5];
         assert!(light(&evened)[0] > light(&before)[0] && light(&evened)[3] == 255);
 
@@ -411,8 +430,8 @@ mod tests {
             let [srgb, p3] = [Space::Srgb, Space::DisplayP3].map(|space| {
                 let mut picture = picture.clone();
                 let lut = lut(&vivid, None, space, 33).expect("no look");
-                let maps = OwnMaps::of(&picture, &vivid, space);
-                develop(&mut picture, &vivid, space, &lut, maps.maps());
+                let maps = OwnMaps::of(&picture, Needs::of(&vivid, &[]), space);
+                develop(&mut picture, plain(&vivid, space, &lut, maps.maps()));
                 picture.pixels
             });
             assert_ne!(srgb[..3], p3[..3]);
@@ -428,28 +447,38 @@ mod tests {
             |at: u32| [at % 251, at / width % 199, at * 7 % 241].map(|channel| u8::try_from(channel).expect("small"));
         let pixels = (0..width * height).flat_map(|at| pixel(at).into_iter().chain([255])).collect();
         let photo = Image { width, height, pixels };
-        let plain = Adjustments { exposure: 0.4, saturation: 30.0, ..Adjustments::default() };
-        for settings in [
-            plain.clone(),
-            Adjustments { even_light: 70.0, ..plain.clone() },
-            Adjustments { texture: 60.0, clarity: -40.0, dehaze: 50.0, ..plain.clone() },
-            Adjustments { even_light: 40.0, clarity: 80.0, ..plain },
+        let simple = Adjustments { exposure: 0.4, saturation: 30.0, ..Adjustments::default() };
+        let circle = MaskCircle { centre: [0.4, 0.3], radii: [0.3, 0.2], angle: 0.0, feather: 60.0 };
+        let mask = Mask {
+            circle: Some(circle),
+            brightness: Some(BrightnessRange { low: 30.0, high: 100.0 }),
+            adjustments: MaskAdjustments { exposure: -1.0, clarity: 40.0, ..MaskAdjustments::default() },
+            ..Mask::default()
+        };
+        for (settings, masks) in [
+            (simple.clone(), vec![]),
+            (Adjustments { even_light: 70.0, ..simple.clone() }, vec![]),
+            (Adjustments { texture: 60.0, clarity: -40.0, dehaze: 50.0, ..simple.clone() }, vec![]),
+            (Adjustments { even_light: 40.0, clarity: 80.0, ..simple.clone() }, vec![]),
+            (simple, vec![mask]),
         ] {
             let lut = lut(&settings, None, SPACE, 17).expect("no look");
-            let own = OwnMaps::of(&photo, &settings, SPACE);
-            let maps = own.maps();
+            let layers = MaskLayer::all(&masks, &settings, None, SPACE, 17, (width, height)).expect("no look");
+            let needs = Needs::of(&settings, &masks);
+            let own = OwnMaps::of(&photo, needs, SPACE);
+            let recipe = Recipe { masks: &layers, ..plain(&settings, SPACE, &lut, own.maps()) };
             let mut whole = photo.clone();
-            develop(&mut whole, &settings, SPACE, &lut, maps);
+            develop(&mut whole, recipe);
             let mut parts = photo.pixels.clone();
             for (index, part) in parts.chunks_mut(400 * 4 * 37).enumerate() {
-                develop_rows(part, index * 37, (width, height), &settings, SPACE, &lut, maps);
+                develop_rows(part, index * 37, (width, height), recipe);
             }
             assert!(whole.pixels == parts, "{settings:?}");
             let mut colors = colors(&photo.pixels);
-            if Needs::of(&settings, &[]).nothing() {
+            if needs.nothing() {
                 lut.apply_8(&mut colors);
             } else {
-                LocalLight::new(&settings, SPACE, &lut, &[], maps, (width, height)).apply_8(&mut colors, 0);
+                LocalLight::new(&settings, SPACE, &lut, &layers, recipe.maps, (width, height)).apply_8(&mut colors, 0);
             }
             let drawn: Vec<u8> = whole.pixels.as_chunks::<4>().0.iter().flat_map(|[r, g, b, _]| [*r, *g, *b]).collect();
             assert!(drawn == colors, "{settings:?}");

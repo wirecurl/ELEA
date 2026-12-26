@@ -16,7 +16,8 @@ use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use elea_color::{
     Corners, Cube, DetailMap, DetailSurvey, GrainPattern, LightMap, Lut, Maps, Needs, Space, Survey, built_in_look_keys,
 };
-use elea_editing::{FittingProblem, draw};
+use elea_editing::FittingProblem;
+use elea_editing::draw::{self, Recipe};
 use elea_protocol::Adjustments;
 use half::f16;
 use jni::Env;
@@ -356,7 +357,8 @@ exported! { "elea.engine.Native"
         let mut bytes = rows.read(env, &pixels)?;
         let development = DEVELOPMENTS.get(development)?;
         let Development { adjustments, space, lut, .. } = &*development;
-        draw::develop_rows(&mut bytes, rows.first, rows.full, adjustments, *space, lut, development.maps()?);
+        let recipe = Recipe { adjustments, space: *space, lut, masks: &[], maps: development.maps()? };
+        draw::develop_rows(&mut bytes, rows.first, rows.full, recipe);
         pixels.set_region(env, 0, bytemuck::cast_slice(&bytes))?;
         Ok(())
     }

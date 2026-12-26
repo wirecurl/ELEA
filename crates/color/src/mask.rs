@@ -32,15 +32,22 @@ pub struct Coverage {
 }
 
 /// A mask of a photo, made ready to be drawn.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct MaskLayer {
     pub(crate) adjustments: Adjustments,
-    pub(crate) lut: Lut,
-    pub(crate) coverage: Coverage,
+    pub(crate) lut: Arc<Lut>,
+    pub(crate) coverage: Arc<Coverage>,
     pub(crate) range: Option<Range>,
 }
 
 impl MaskLayer {
+    /// One of a photo with the light and colour `photo`, of parts that were made before. `lut` is the table of
+    /// [`MaskAdjustments::on`](elea_protocol::MaskAdjustments::on) that, and `coverage` that of the mask.
+    #[must_use]
+    pub fn new(mask: &Mask, photo: &Adjustments, lut: Arc<Lut>, coverage: Arc<Coverage>) -> Self {
+        Self { adjustments: mask.adjustments.on(photo), lut, coverage, range: mask.brightness.map(Range::from) }
+    }
+
     /// Those of `masks` that change something, on a photo of `full` pixels with the light and colour `photo`, their tables
     /// with `steps` samples along each side. `imported` is the table of the look of `photo`.
     pub fn all(
@@ -52,9 +59,8 @@ impl MaskLayer {
         full: (u32, u32),
     ) -> Result<Vec<Self>, UnknownLook> {
         let layer = |mask: &Mask| {
-            let adjustments = mask.adjustments.on(photo);
-            let lut = Lut::new(&Develop::new(&adjustments, imported.cloned())?, space, steps);
-            Ok(Self { adjustments, lut, coverage: Coverage::new(mask, full), range: mask.brightness.map(Range::from) })
+            let lut = Lut::new(&Develop::new(&mask.adjustments.on(photo), imported.cloned())?, space, steps);
+            Ok(Self::new(mask, photo, Arc::new(lut), Arc::new(Coverage::new(mask, full))))
         };
         masks.iter().filter(|mask| !mask.adjustments.is_neutral()).map(layer).collect()
     }
