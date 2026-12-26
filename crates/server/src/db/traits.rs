@@ -42,6 +42,7 @@ pub(super) fn traits(row: &Row<'_>, index: usize) -> rusqlite::Result<AssetTrait
         receipt: has("receipt"),
         handwriting: has("handwriting"),
         illustration: has("illustration"),
+        qr_code: has("qr_code"),
     })
 }
 
@@ -101,7 +102,8 @@ pub(super) fn copy(conn: &Connection, asset: Uuid, copy: Uuid) -> rusqlite::Resu
         "INSERT INTO asset_traits_pending (asset_id) SELECT ?2 FROM asset_traits_pending WHERE asset_id = ?1",
         (&ids.0, &ids.1),
     )?;
-    super::contents::copy(conn, asset, copy)
+    super::contents::copy(conn, asset, copy)?;
+    super::codes::copy(conn, asset, copy)
 }
 
 /// An asset from before traits, with its photos.

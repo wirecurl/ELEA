@@ -16,6 +16,7 @@ const NAMES = {
   receipts: m.collection_receipts,
   handwriting: m.collection_handwriting,
   illustrations: m.collection_illustrations,
+  qrCodes: m.collection_qr_codes,
 } as const satisfies Record<Collection, () => string>
 
 /** Every collection, in the order they are listed in. */
@@ -24,7 +25,7 @@ export const COLLECTIONS = Object.keys(NAMES) as Collection[] // The keys of the
 export const collectionName = (collection: Collection) => NAMES[collection]()
 
 const FOR_YOU: readonly Collection[] = ['recentlyAdded', 'recentlyEdited', 'takenByMe']
-const CONTENT: readonly Collection[] = ['documents', 'receipts', 'handwriting', 'illustrations']
+const CONTENT: readonly Collection[] = ['documents', 'receipts', 'handwriting', 'illustrations', 'qrCodes']
 
 /** The collections that hold something under their headings, without a heading that would have none. */
 export const inGroups = (collections: readonly CollectionSummary[]) =>

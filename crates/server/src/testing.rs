@@ -11,7 +11,7 @@ use axum::Router;
 use axum::body::{Body, Bytes};
 use axum::extract::ConnectInfo;
 use axum::http::{HeaderMap, Method, Request, Response, StatusCode, header, request};
-use elea_media::{Confine, Limits, Media, Tools, Workplaces};
+use elea_media::{Confine, Limits, Media, Share, Tools, Workplaces};
 use elea_protocol::ResourceRole;
 use http_body_util::BodyExt;
 use serde_json::{Value, json};
@@ -23,6 +23,7 @@ use crate::accounts;
 use crate::api::router;
 use crate::auth::SESSION_COOKIE;
 use crate::auth::password;
+use crate::codes::CodeReader;
 use crate::config::Config;
 use crate::derived::Derived;
 use crate::error::Error;
@@ -161,6 +162,21 @@ impl TestApp {
         )
     }
 
+    /// A server without `elea-ml` to read QR codes with.
+    pub fn without_code_reader() -> Self {
+        Self::build(
+            |_| {},
+            &search::TINY,
+            &faces::TINY,
+            &text::TINY,
+            NonZeroUsize::MIN,
+            |state| {
+                let (confine, reachable) = (media().confine().clone(), state.config().derived_dir.clone());
+                state.with_codes(CodeReader::new(reachable.join("no-elea-ml"), confine, reachable))
+            },
+        )
+    }
+
     fn build(
         configure: impl FnOnce(&mut Config),
         model: &'static ModelSet,
@@ -191,12 +207,15 @@ impl TestApp {
         let derived = Derived::open(&config.derived_dir).expect("open the derived files");
         // Tests count what is left of uploads in the directory of the storage.
         let media = media_in(Workplaces { copies: std::env::temp_dir(), drafts: derived.tmp_dir() });
-        let ml = Worker::new(elea_ml(), threads, media.confine().clone(), config.derived_dir.clone());
+        let (confine, reachable) = (media.confine(), &config.derived_dir);
+        let codes = CodeReader::new(elea_ml(), confine.clone(), reachable.clone());
+        let ml = Worker::new(elea_ml(), threads, confine.clone(), reachable.clone(), Share::default());
         let search = Search::new(model, config.models_url.clone(), derived.models_dir(), ml.clone());
         let faces = Faces::new(face_set, config.models_url.clone(), derived.models_dir(), ml.clone());
         let texts = TextReader::new(text_set, config.models_url.clone(), derived.models_dir(), ml);
         let passwords = password::cheap();
-        let state = AppState::new("1.2.3", config, store, storage, derived, media, passwords, search, faces, texts);
+        let state =
+            AppState::new("1.2.3", config, store, storage, derived, media, passwords, search, faces, texts, codes);
         // Whether the tests pass must not depend on how full the disk below them is.
         let state = adjust(state.with_room(|_| Ok(Room { total: VOLUME, free: VOLUME })));
         let router = router(state.clone());
@@ -543,6 +562,8 @@ pub mod fixtures {
     use std::path::{Path, PathBuf};
     use std::process::Command;
 
+    use rxing::Writer;
+
     fn tool<S: AsRef<OsStr>>(program: &str, args: impl IntoIterator<Item = S>) {
         let output = Command::new(program)
             .args(args)
@@ -618,6 +639,23 @@ pub mod fixtures {
                 for (x, y) in (0..24 * 10).map(|index| (index % 24, index / 24)) {
                     picture.put_pixel(left + 16 + 40 * at + x, top + y, image::Rgb(rgb));
                 }
+            }
+        }
+        let path = dir.join(name);
+        picture.save(&path).expect("saved");
+        path
+    }
+
+    /// A white picture of 640 x 480 pixels with a QR code of each of `texts`, 240 pixels wide with its quiet zone, side
+    /// by side from the upper left on.
+    pub fn codes(dir: &Path, name: &str, texts: &[&str]) -> PathBuf {
+        let mut picture = image::RgbImage::from_pixel(640, 480, image::Rgb([255; 3]));
+        for (left, text) in (0..).step_by(320).zip(texts) {
+            let code = rxing::qrcode::QRCodeWriter
+                .encode(text, &rxing::BarcodeFormat::QR_CODE, 240, 240)
+                .expect("a text that fits");
+            for (x, y) in (0..240 * 240).map(|index| (index % 240, index / 240)).filter(|&(x, y)| code.get(x, y)) {
+                picture.put_pixel(left + x, y, image::Rgb([0; 3]));
             }
         }
         let path = dir.join(name);

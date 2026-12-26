@@ -17,6 +17,7 @@ use crate::api::commands::tests::command;
 use crate::api::duplicates::tests::group;
 use crate::api::guest_uploads::tests::picture;
 use crate::api::timeline::tests::stack;
+use crate::codes::READER;
 use crate::imports::tests::{ALL, brought, import, progress, scanned};
 use crate::jobs::search::tests::indexed;
 use crate::jobs::{Job, run_now};
@@ -196,7 +197,13 @@ async fn secret(app: &TestApp, session: &Session, dir: &Path, colour: &str) -> U
         [id.clone()],
     )
     .await;
-    app.sql("INSERT INTO asset_traits (trait, asset_id) VALUES ('receipt', ?1)", [id.clone()]).await;
+    app.sql(
+        "INSERT INTO photo_codes (asset_id, model, codes) \
+         VALUES (?1, ?2, '[{\"text\": \"Secret code\", \"corners\": [[0, 0], [0.1, 0], [0.1, 0.1], [0, 0.1]]}]')",
+        [id.clone(), READER.to_owned()],
+    )
+    .await;
+    app.sql("INSERT INTO asset_traits (trait, asset_id) VALUES ('receipt', ?1), ('qr_code', ?1)", [id.clone()]).await;
     app.sql(
         "INSERT INTO edit_history (asset_id, user_id, created_at, action, name) \
          SELECT id, contributor_id, 0, 'reset', 'Secret look' FROM assets WHERE id = ?1",
@@ -242,6 +249,7 @@ fn route(house: &House, path: &str) -> Route {
         "/api/assets/{id}/resources/{resourceId}/preview" => of_asset(&format!("/resources/{guess}/preview")),
         "/api/assets/{id}/edits" => of_asset("/edits"),
         "/api/assets/{id}/text" => of_asset("/text"),
+        "/api/assets/{id}/codes" => of_asset("/codes"),
         "/api/luts/{sha256}" => {
             Route::ById { real: vec![format!("/api/luts/{LUT}")], guessed: format!("/api/luts/{}", "0".repeat(64)) }
         }
@@ -364,6 +372,7 @@ async fn no_route_beside_the_albums_tells_a_member_of_its_photos() {
         ("/api/timeline?scope=all&month=2001-09".to_owned(), &*inside),
         (format!("/api/assets/{inside}/edits"), "Secret look"),
         (format!("/api/assets/{inside}/text"), "Secret"),
+        (format!("/api/assets/{inside}/codes"), "Secret code"),
         (format!("/api/luts/{LUT}"), "\0"),
         ("/api/cameras?scope=all".to_owned(), "Nikon"),
     ] {

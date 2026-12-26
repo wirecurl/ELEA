@@ -84,7 +84,7 @@ fn placed(lines: &[Line], query: Option<&text::Query>, shown: Option<&Rendering>
     placed
 }
 
-fn point([x, y]: [f64; 2], shown: Option<&Rendering>) -> PhotoPoint {
+pub(super) fn point([x, y]: [f64; 2], shown: Option<&Rendering>) -> PhotoPoint {
     let Some(shown) = shown else { return PhotoPoint { x, y } };
     let spot = CropArea { left: x, top: y, width: 0.0, height: 0.0 };
     let CropArea { left, top, .. } = shown.settings.place_of(spot, shown.source_width, shown.source_height);
@@ -101,7 +101,7 @@ fn middle(corners: &[PhotoPoint; 4], along: f64) -> PhotoPoint {
     }
 }
 
-fn within(point: PhotoPoint) -> bool {
+pub(super) fn within(point: PhotoPoint) -> bool {
     (0.0..=1.0).contains(&point.x) && (0.0..=1.0).contains(&point.y)
 }
 

@@ -1404,6 +1404,8 @@ pub enum Collection {
     Handwriting,
     /// Drawn, painted or made on a computer.
     Illustrations,
+    /// Photos with a QR code that could be read.
+    QrCodes,
 }
 
 /// A collection that holds something.
@@ -2404,6 +2406,33 @@ pub struct AssetTextLine {
     pub goes_on: bool,
 }
 
+/// What a client asks about the QR codes in a photo.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, IntoParams)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[into_params(parameter_in = Query)]
+pub struct AssetCodesQuery {
+    /// Whether to say where the codes are in the untouched photo instead of the edited one.
+    pub original: Option<bool>,
+}
+
+/// The QR codes in a photo. Empty for a photo without one and for one not looked at yet.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct AssetCodes {
+    pub codes: Vec<AssetCode>,
+}
+
+/// A QR code that shows in a photo.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct AssetCode {
+    /// What the code says, unchecked: whoever made it chose it. The server never follows it.
+    pub text: String,
+    /// The four corners of the code, from its upper left one on clockwise.
+    #[schema(min_items = 4, max_items = 4)]
+    pub corners: Vec<PhotoPoint>,
+}
+
 /// A point of a photo in fractions of its width and height as displayed. It may lie a little outside.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
@@ -2618,6 +2647,7 @@ pub struct AssetTraits {
     pub receipt: bool,
     pub handwriting: bool,
     pub illustration: bool,
+    pub qr_code: bool,
 }
 
 /// What the server recognises in a photo by how it looks, and what a member of its library can correct.

@@ -463,6 +463,7 @@ fn execute(
             jobs::enqueue(tx, &Job::FindDuplicates, Priority::Backlog)?;
             jobs::enqueue(tx, &Job::FindFaces, Priority::Backlog)?;
             jobs::enqueue(tx, &Job::ReadTexts, Priority::Backlog)?;
+            jobs::enqueue(tx, &Job::ReadCodes, Priority::Backlog)?;
             return Ok(true);
         }
         Command::DeletePermanently(AssetSelection { asset_ids }) => {

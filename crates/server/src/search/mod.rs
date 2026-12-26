@@ -205,6 +205,8 @@ mod tests {
     use std::path::{Path, PathBuf};
     use std::time::Duration;
 
+    use elea_media::Share;
+
     use super::{Search, TINY};
     use crate::ml::{Failure, Worker};
     use crate::testing::{elea_ml, fixtures, media, test_model};
@@ -220,7 +222,7 @@ mod tests {
             &TINY,
             Some("http://127.0.0.1:9/m/".parse().expect("URL")),
             models,
-            Worker::new(program, NonZeroUsize::MIN, media().confine().clone(), dir.to_owned()),
+            Worker::new(program, NonZeroUsize::MIN, media().confine().clone(), dir.to_owned(), Share::default()),
         );
         search.models().check().expect("check");
         search

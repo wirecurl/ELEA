@@ -1286,6 +1286,7 @@ dependencies = [
  "roxmltree",
  "rusqlite",
  "rustix",
+ "rxing",
  "serde",
  "serde_json",
  "sha2",

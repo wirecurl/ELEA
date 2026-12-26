@@ -13,7 +13,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use elea_media::{Confine, Reach, Share};
-use elea_ml_protocol::{Call, Face, Outcome, PREFIX, Request, Response, TextLine};
+use elea_ml_protocol::{Call, Code, Face, Outcome, PREFIX, Request, Response, TextLine};
 use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::process::ChildStdin;
 use tokio::sync::{Notify, oneshot};
@@ -39,6 +39,7 @@ struct Shared {
     threads: NonZeroUsize,
     confine: Confine,
     derived_dir: PathBuf,
+    share: Share,
     state: Mutex<State>,
 }
 
@@ -90,11 +91,11 @@ impl std::error::Error for Failure {}
 
 impl Worker {
     /// `program` is the `elea-ml` binary; each model it runs uses up to `threads` threads. The models and the photos
-    /// it opens are in `derived_dir`, and it reads nothing else.
+    /// it opens are in `derived_dir`, and it reads nothing else. It takes no more of the machine than `share`.
     #[must_use]
-    pub fn new(program: PathBuf, threads: NonZeroUsize, confine: Confine, derived_dir: PathBuf) -> Self {
+    pub fn new(program: PathBuf, threads: NonZeroUsize, confine: Confine, derived_dir: PathBuf, share: Share) -> Self {
         let state = Mutex::new(State::default());
-        Self { shared: Arc::new(Shared { program, threads, confine, derived_dir, state }) }
+        Self { shared: Arc::new(Shared { program, threads, confine, derived_dir, share, state }) }
     }
 
     /// Why the last process stopped or the last call failed, until a call succeeds.
@@ -124,6 +125,15 @@ impl Worker {
     pub(crate) async fn read_text(&self, call: Call, timeout: Duration) -> Result<Vec<TextLine>, Failure> {
         self.answer(call, timeout, |outcome| match outcome {
             Outcome::Text { lines } => Some(lines),
+            _ => None,
+        })
+        .await
+    }
+
+    /// Runs `call` and returns the QR codes, failing after `timeout`.
+    pub(crate) async fn read_codes(&self, call: Call, timeout: Duration) -> Result<Vec<Code>, Failure> {
+        self.answer(call, timeout, |outcome| match outcome {
+            Outcome::Codes { codes } => Some(codes),
             _ => None,
         })
         .await
@@ -226,7 +236,7 @@ impl Worker {
         let mut child = self
             .shared
             .confine
-            .command(&self.shared.program, Reach { read: &read, work: None }, Share::default())?
+            .command(&self.shared.program, Reach { read: &read, work: None }, self.shared.share)?
             .arg("--threads")
             .arg(self.shared.threads.to_string())
             .env("ORT_DISABLE_TELEMETRY", "1")

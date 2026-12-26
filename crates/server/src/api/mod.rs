@@ -26,6 +26,7 @@ mod albums;
 mod app_sign_in;
 mod assets;
 mod clip;
+mod codes;
 mod collections;
 mod commands;
 mod contribution_rules;
@@ -226,6 +227,7 @@ fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(assets::edits))
         .routes(routes!(fitted::fit))
         .routes(routes!(texts::show))
+        .routes(routes!(codes::show))
         .routes(routes!(assets::original))
         .routes(routes!(assets::resource_preview))
         .routes(routes!(downloads::create))

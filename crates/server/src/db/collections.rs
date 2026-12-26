@@ -22,7 +22,7 @@ const DAY: i64 = 86_400;
 const RECENT: i64 = 30 * DAY;
 
 /// Every collection in the order they are listed.
-const ALL: [Collection; 14] = [
+const ALL: [Collection; 15] = [
     Collection::RecentlyAdded,
     Collection::RecentlyEdited,
     Collection::TakenByMe,
@@ -37,6 +37,7 @@ const ALL: [Collection; 14] = [
     Collection::Receipts,
     Collection::Handwriting,
     Collection::Illustrations,
+    Collection::QrCodes,
 ];
 
 /// A collection as `user` has it.
@@ -91,6 +92,7 @@ impl Members {
             Collection::Receipts => is("receipt"),
             Collection::Handwriting => is("handwriting"),
             Collection::Illustrations => is("illustration"),
+            Collection::QrCodes => is("qr_code"),
         }
     }
 

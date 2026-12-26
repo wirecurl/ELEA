@@ -628,6 +628,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/assets/{id}/codes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["show_asset_codes"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/assets/{id}/edits": {
         parameters: {
             query?: never;
@@ -3132,6 +3148,17 @@ export interface components {
              */
             width?: number | null;
         };
+        /** @description A QR code that shows in a photo. */
+        AssetCode: {
+            /** @description The four corners of the code, from its upper left one on clockwise. */
+            corners: components["schemas"]["PhotoPoint"][];
+            /** @description What the code says, unchecked: whoever made it chose it. The server never follows it. */
+            text: string;
+        };
+        /** @description The QR codes in a photo. Empty for a photo without one and for one not looked at yet. */
+        AssetCodes: {
+            codes: components["schemas"]["AssetCode"][];
+        };
         /**
          * @description Which of its files an asset with a RAW shows.
          * @enum {string}
@@ -3320,6 +3347,8 @@ export interface components {
              */
             panorama?: boolean;
             /** @default false */
+            qrCode?: boolean;
+            /** @default false */
             receipt?: boolean;
             /** @default false */
             screenshot?: boolean;
@@ -3463,7 +3492,7 @@ export interface components {
          *     so many seconds after midnight in UTC, with what each collection shows Anna of them, to test a client's rules against.
          * @enum {string}
          */
-        Collection: "recentlyAdded" | "recentlyEdited" | "takenByMe" | "videos" | "livePhotos" | "selfies" | "panoramas" | "bursts" | "screenshots" | "raw" | "documents" | "receipts" | "handwriting" | "illustrations";
+        Collection: "recentlyAdded" | "recentlyEdited" | "takenByMe" | "videos" | "livePhotos" | "selfies" | "panoramas" | "bursts" | "screenshots" | "raw" | "documents" | "receipts" | "handwriting" | "illustrations" | "qrCodes";
         /** @description A collection that holds something. */
         CollectionSummary: {
             /**
@@ -6720,6 +6749,8 @@ export type AppSignInStart = components['schemas']['AppSignInStart'];
 export type AppSignInStarted = components['schemas']['AppSignInStarted'];
 export type ArchiveChange = components['schemas']['ArchiveChange'];
 export type Asset = components['schemas']['Asset'];
+export type AssetCode = components['schemas']['AssetCode'];
+export type AssetCodes = components['schemas']['AssetCodes'];
 export type AssetDisplay = components['schemas']['AssetDisplay'];
 export type AssetEdit = components['schemas']['AssetEdit'];
 export type AssetFace = components['schemas']['AssetFace'];
@@ -10114,6 +10145,59 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Asset"];
+                };
+            };
+            /** @description `invalid_request` */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `unauthenticated` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `asset_not_found` */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    show_asset_codes: {
+        parameters: {
+            query?: {
+                /** @description Whether to say where the codes are in the untouched photo instead of the edited one. */
+                original?: boolean;
+            };
+            header?: never;
+            path: {
+                /** @description The asset */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The QR codes that show in the photo, for members of its library. Links and shared albums show none */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssetCodes"];
                 };
             };
             /** @description `invalid_request` */

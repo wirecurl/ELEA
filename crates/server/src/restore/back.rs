@@ -307,6 +307,7 @@ pub(super) fn go(
         Job::FindFaces,
         Job::ReadTexts,
         Job::SortContents,
+        Job::ReadCodes,
     ] {
         jobs::enqueue(conn, &job, Priority::Backlog).map_err(internal)?;
     }

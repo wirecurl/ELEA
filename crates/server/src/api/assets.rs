@@ -944,6 +944,7 @@ pub(crate) mod tests {
                     "receipt": false,
                     "handwriting": false,
                     "illustration": false,
+                    "qrCode": false,
                 },
                 "keys": [
                     { "kind": "cloud", "deviceId": null, "key": "cloud-b" },

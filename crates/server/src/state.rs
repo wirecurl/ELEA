@@ -12,6 +12,7 @@ use crate::auth::confirmation::Confirmations;
 use crate::auth::passkey::Passkeys;
 use crate::auth::password::Passwords;
 use crate::auth::throttle::Throttle;
+use crate::codes::CodeReader;
 use crate::config::Config;
 use crate::db;
 use crate::db::album_rules::Counts;
@@ -59,6 +60,7 @@ struct Inner {
     search: Search,
     faces: Faces,
     texts: TextReader,
+    codes: CodeReader,
     passkeys: Passkeys,
     confirmations: Confirmations,
     app_sign_ins: AppSignIns,
@@ -97,6 +99,7 @@ impl AppState {
         search: Search,
         faces: Faces,
         texts: TextReader,
+        codes: CodeReader,
     ) -> Self {
         let secrets = Secrets::new(config.secret_key_file.clone());
         let passkeys = Passkeys::new(config.public_url.as_ref());
@@ -118,6 +121,7 @@ impl AppState {
                 search,
                 faces,
                 texts,
+                codes,
                 passkeys,
                 confirmations: Confirmations::default(),
                 app_sign_ins: AppSignIns::default(),
@@ -237,6 +241,11 @@ impl AppState {
         &self.inner.texts
     }
 
+    /// What reads QR codes.
+    pub(crate) fn codes(&self) -> &CodeReader {
+        &self.inner.codes
+    }
+
     pub(crate) fn passkeys(&self) -> &Passkeys {
         &self.inner.passkeys
     }
@@ -301,6 +310,14 @@ impl AppState {
         let Ok(mut inner) = std::sync::Arc::try_unwrap(self.inner) else { panic!("the state is still shared") };
         inner.strangers_media = media.for_strangers();
         inner.media = media;
+        Self { inner: std::sync::Arc::new(inner) }
+    }
+
+    /// The same state with another reader of QR codes.
+    #[cfg(test)]
+    pub(crate) fn with_codes(self, codes: CodeReader) -> Self {
+        let Ok(mut inner) = std::sync::Arc::try_unwrap(self.inner) else { panic!("the state is still shared") };
+        inner.codes = codes;
         Self { inner: std::sync::Arc::new(inner) }
     }
 

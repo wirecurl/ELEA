@@ -13,7 +13,7 @@ use elea_ml_protocol::Call;
 use serde::{Deserialize, Serialize};
 use url::Url;
 
-use crate::ml::{Failure, ModelFiles, Package, Spec, Worker};
+use crate::ml::{Failure, ModelFiles, Package, Spec, Worker, rounded};
 
 pub use excerpt::excerpt;
 pub use query::Query;
@@ -162,11 +162,6 @@ impl TextReader {
     pub fn fail_for_test(&self, image: &std::path::Path) {
         self.failing.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push(image.to_owned());
     }
-}
-
-/// To four digits, less than a pixel of a preview, which halves what a page of text takes.
-fn rounded(value: f32) -> f64 {
-    (f64::from(value) * 10_000.0).round() / 10_000.0
 }
 
 /// The tiny models of `crates/ml/testdata`: a line is a white bar with a coloured block for each character.

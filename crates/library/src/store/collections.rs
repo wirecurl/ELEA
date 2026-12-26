@@ -80,9 +80,11 @@ pub(super) fn fits(collection: Collection, x: &str, now: i64) -> String {
         Collection::Bursts => format!("{x}.stack_id IN (SELECT id FROM stacks WHERE kind = 'burst')"),
         Collection::Screenshots => has(Trait::SCREENSHOT),
         Collection::Raw => has(Trait::RAW),
-        Collection::Documents | Collection::Receipts | Collection::Handwriting | Collection::Illustrations => {
-            "NULL".to_owned()
-        }
+        Collection::Documents
+        | Collection::Receipts
+        | Collection::Handwriting
+        | Collection::Illustrations
+        | Collection::QrCodes => "NULL".to_owned(),
     }
 }
 

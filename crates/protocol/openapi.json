@@ -4136,6 +4136,85 @@
         ]
       }
     },
+    "/api/assets/{id}/codes": {
+      "get": {
+        "tags": [
+          "assets"
+        ],
+        "operationId": "show_asset_codes",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The asset",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "original",
+            "in": "query",
+            "description": "Whether to say where the codes are in the untouched photo instead of the edited one.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The QR codes that show in the photo, for members of its library. Links and shared albums show none",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AssetCodes"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_request`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`asset_not_found`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "device": []
+          }
+        ]
+      }
+    },
     "/api/assets/{id}/edits": {
       "get": {
         "tags": [
@@ -17031,6 +17110,44 @@
           }
         }
       },
+      "AssetCode": {
+        "type": "object",
+        "description": "A QR code that shows in a photo.",
+        "required": [
+          "text",
+          "corners"
+        ],
+        "properties": {
+          "corners": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PhotoPoint"
+            },
+            "description": "The four corners of the code, from its upper left one on clockwise.",
+            "maxItems": 4,
+            "minItems": 4
+          },
+          "text": {
+            "type": "string",
+            "description": "What the code says, unchecked: whoever made it chose it. The server never follows it."
+          }
+        }
+      },
+      "AssetCodes": {
+        "type": "object",
+        "description": "The QR codes in a photo. Empty for a photo without one and for one not looked at yet.",
+        "required": [
+          "codes"
+        ],
+        "properties": {
+          "codes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AssetCode"
+            }
+          }
+        }
+      },
       "AssetDisplay": {
         "type": "string",
         "description": "Which of its files an asset with a RAW shows.",
@@ -17556,6 +17673,10 @@
             "description": "Put together from several photos, as photo spheres are.",
             "default": false
           },
+          "qrCode": {
+            "type": "boolean",
+            "default": false
+          },
           "receipt": {
             "type": "boolean",
             "default": false
@@ -17878,7 +17999,8 @@
           "documents",
           "receipts",
           "handwriting",
-          "illustrations"
+          "illustrations",
+          "qrCodes"
         ]
       },
       "CollectionSummary": {

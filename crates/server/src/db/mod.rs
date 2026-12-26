@@ -14,6 +14,7 @@ pub mod albums;
 pub mod alerts;
 pub mod assets;
 pub mod blob_checks;
+pub mod codes;
 pub mod collections;
 pub mod commands;
 pub mod contents;
