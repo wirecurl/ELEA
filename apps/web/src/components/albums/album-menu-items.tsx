@@ -1,5 +1,5 @@
 import { Link2Icon, LogOutIcon, MaximizeIcon, PencilIcon, PlayIcon, Trash2Icon, UsersIcon, ZapIcon } from 'lucide-react'
-import type { ComponentType, ReactNode } from 'react'
+import { type ComponentType, Fragment, type ReactNode } from 'react'
 
 import { m } from '@/paraglide/messages'
 
@@ -35,6 +35,15 @@ export function AlbumMenuItems({
           <Separator />
         </>
       )}
+      {actions.pin.map(({ key, label, icon: Icon, run }) => (
+        <Fragment key={key}>
+          <Item onClick={run}>
+            <Icon />
+            {label}
+          </Item>
+          <Separator />
+        </Fragment>
+      ))}
       {actions.owned ? (
         <>
           <Item onClick={actions.rename}>

@@ -166,6 +166,12 @@ a page of their own beside the albums, in three groups.
   server recognises by itself. See [What photos show](#what-photos-show).
 - **What they hold** is what the timeline of the chosen library shows: nothing from the trash or the archive, a stack
   once, a photo in both libraries once. A collection without anything is not listed, nor is a group without any.
+- **Pinned** stands at the top of the page: what somebody put there themselves, in their order. Favourites, the places,
+  a collection, an album, a person and a place can be pinned, from their menu or page. Whoever pins nothing sees no
+  difference, and what is pinned stays where it was as well. Pins are each user's own.
+- **A pin says only what it is of.** Name and picture come from where the user sees that anyway. What they no longer see
+  is not among the pins and is there again once they see it. An album that is deleted takes its pins with it, and a pin
+  goes on with who takes over from a person: after a merge, or as their copy after leaving the shared library.
 - **Search and smart albums** take a collection as a criterion. Taken by me and recently edited are then the owner's,
   also for those an album is shared with.
 

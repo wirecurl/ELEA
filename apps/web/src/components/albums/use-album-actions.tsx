@@ -8,6 +8,7 @@ import { LeaveAlbumDialog } from '@/components/albums/leave-album-dialog'
 import { EditSmartAlbumDialog } from '@/components/albums/smart-album-dialog'
 import { ConfirmDialog } from '@/components/confirm-dialog'
 import { NameDialog } from '@/components/name-dialog'
+import { usePinEntries } from '@/components/pins/use-pin-entries'
 import { useSlideshow } from '@/components/slideshow/use-slideshow'
 import type { Album } from '@/lib/api/schema.gen'
 import { useCommand } from '@/lib/commands/use-command'
@@ -16,14 +17,15 @@ import { m } from '@/paraglide/messages'
 export type AlbumActions = ReturnType<typeof useAlbumActions>
 
 /**
- * Opening an album, a slideshow of it, renaming it, changing what fills it, sharing it with users or by link and deleting it after asking,
- * or leaving one of somebody else, with their dialogs; `dialogs` must stay rendered while they are open. `onGone`
- * follows the album going away.
+ * Opening an album, a slideshow of it, pinning it, renaming it, changing what fills it, sharing it with users or by link
+ * and deleting it after asking, or leaving one of somebody else, with their dialogs; `dialogs` must
+ * stay rendered while they are open. `onGone` follows the album going away.
  */
 export function useAlbumActions(album: Album, onGone?: () => void) {
   const command = useCommand()
   const navigate = useNavigate()
   const slideshow = useSlideshow({ albumId: album.id })
+  const pinEntries = usePinEntries()
   const [renaming, setRenaming] = useState(false)
   const [editing, setEditing] = useState(false)
   const [members, setMembers] = useState(false)
@@ -38,6 +40,7 @@ export function useAlbumActions(album: Album, onGone?: () => void) {
     open: () => void navigate({ to: '/albums/$albumId', params: { albumId: album.id } }),
     /** Missing for an album without photos. */
     showSlides: album.assetCount > 0 ? () => slideshow.start() : undefined,
+    pin: pinEntries({ kind: 'album', albumId: album.id }),
     rename: () => setRenaming(true),
     editCriteria: () => setEditing(true),
     showMembers: () => setMembers(true),

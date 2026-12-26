@@ -1802,6 +1802,24 @@
   "place_empty_title": "Nichts von diesem Ort",
   "place_empty_description": "In dieser Mediathek gibt es keine Fotos oder Videos von hier.",
   "collections_for_you": "Für dich",
+  "collections_pinned": "Angeheftet",
+  "card_actions": "Aktionen für {name}",
+  "pin_add": "An Sammlungen anheften",
+  "pin_remove": "Nicht mehr anheften",
+  "pin_added": "Oben in den Sammlungen angeheftet",
+  "pin_removed": "Nicht mehr angeheftet",
+  "pin_forward": "Nach vorn",
+  "pin_back": "Nach hinten",
+  "pin_places": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "{shown} Ort",
+        "category=*": "{shown} Orte"
+      }
+    }
+  ],
   "collections_media_types": "Medienarten",
   "collections_content": "Inhalt",
   "collections_empty_title": "Noch keine Sammlungen",

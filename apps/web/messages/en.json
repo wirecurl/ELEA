@@ -1793,6 +1793,24 @@
   "place_empty_title": "Nothing from this place",
   "place_empty_description": "There are no photos or videos from here in this library.",
   "collections_for_you": "For you",
+  "collections_pinned": "Pinned",
+  "card_actions": "Actions for {name}",
+  "pin_add": "Pin to collections",
+  "pin_remove": "Unpin",
+  "pin_added": "Pinned to the top of the collections",
+  "pin_removed": "No longer pinned",
+  "pin_forward": "Move forward",
+  "pin_back": "Move back",
+  "pin_places": [
+    {
+      "declarations": ["input count", "input shown", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "{shown} place",
+        "category=*": "{shown} places"
+      }
+    }
+  ],
   "collections_media_types": "Media types",
   "collections_content": "Content",
   "collections_empty_title": "No collections yet",

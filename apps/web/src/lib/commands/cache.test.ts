@@ -1,7 +1,8 @@
 import { QueryClient } from '@tanstack/react-query'
 import { describe, expect, it } from 'vitest'
 
-import type { Asset, TimelineAsset } from '@/lib/api/schema.gen'
+import { pinsQuery } from '@/lib/api/endpoints'
+import type { Asset, Command, Pin, TimelineAsset } from '@/lib/api/schema.gen'
 import { bucket, detail, entry } from '@/test/timeline'
 
 import { applyOptimistic, invalidateAfter } from './cache'
@@ -86,6 +87,31 @@ describe('applyOptimistic', () => {
   })
 })
 
+describe('applyOptimistic to the pins', () => {
+  const album: Pin = { kind: 'album', albumId: 'a' }
+  const raw: Pin = { kind: 'collection', collection: 'raw' }
+
+  it('shows a change at once and takes it back', async () => {
+    const queryClient = new QueryClient()
+    queryClient.setQueryData(pinsQuery.queryKey, [album, raw])
+
+    const rollback = await applyOptimistic(queryClient, { type: 'movePin', pin: raw, before: album })
+    expect(queryClient.getQueryData(pinsQuery.queryKey)).toEqual([raw, album])
+
+    rollback()
+    expect(queryClient.getQueryData(pinsQuery.queryKey)).toEqual([album, raw])
+  })
+
+  it('makes up no list of what is not known yet', async () => {
+    const queryClient = new QueryClient()
+
+    const rollback = await applyOptimistic(queryClient, { type: 'pin', pin: raw })
+    rollback()
+
+    expect(queryClient.getQueryData(pinsQuery.queryKey)).toBeUndefined()
+  })
+})
+
 describe('invalidateAfter', () => {
   const stale = (queryClient: QueryClient, key: unknown[]) => queryClient.getQueryState(key)?.isInvalidated
 
@@ -120,6 +146,20 @@ describe('invalidateAfter', () => {
     await invalidateAfter(queryClient, { type: 'renamePerson', personId: 'p', name: 'Emma' })
 
     expect(stale(queryClient, ['albums'])).toBe(true)
+  })
+
+  it.each<[Command, boolean]>([
+    [{ type: 'unpin', pin: { kind: 'places' } }, true],
+    [{ type: 'deleteAlbum', albumId: 'x' }, true],
+    [{ type: 'mergePeople', personId: 'p', otherIds: ['q'] }, true],
+    [{ type: 'renameAlbum', albumId: 'x', name: 'Summer' }, false],
+  ])('refetches the pins when what they are of may change: %o', async (command, expected) => {
+    const queryClient = seeded()
+    queryClient.setQueryData(pinsQuery.queryKey, [])
+
+    await invalidateAfter(queryClient, command)
+
+    expect(stale(queryClient, ['pins'])).toBe(expected)
   })
 
   it('refetches the duplicates and the trash after a merge', async () => {

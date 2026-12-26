@@ -4,6 +4,7 @@ import { ChevronLeftIcon, MapPinIcon } from 'lucide-react'
 
 import { IconLink } from '@/components/icon-button'
 import { PagePlaceholder } from '@/components/page-placeholder'
+import { PinButton } from '@/components/pins/pin-button'
 import { TimelinePage } from '@/components/timeline/timeline-page'
 import { placesQuery } from '@/lib/api/endpoints'
 import { formatCity, formatCount, formatPlaceArea } from '@/lib/format'
@@ -44,6 +45,7 @@ function PlacePage() {
             </p>
           </div>
         )}
+        {summary && <PinButton pin={{ kind: 'place', placeId: summary.place.id }} />}
       </div>
       {place === undefined ? (
         <PagePlaceholder

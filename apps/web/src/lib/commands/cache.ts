@@ -1,7 +1,8 @@
 import type { QueryClient, QueryFilters, QueryKey } from '@tanstack/react-query'
 
-import type { timelineKey } from '@/lib/api/endpoints'
+import { pinsQuery, type timelineKey } from '@/lib/api/endpoints'
 import type { Asset, Command, TimelineAsset, TimelineView } from '@/lib/api/schema.gen'
+import { isPinCommand, type PinCommand, pinsAfter } from '@/lib/pins'
 
 /** Undoes an optimistic change. */
 export type Rollback = () => void
@@ -47,12 +48,22 @@ type MonthKey = [...ReturnType<typeof timelineKey>, 'month', string, number]
 
 const isMonthKey = (key: QueryKey): key is MonthKey => key[0] === 'timeline' && key[7] === 'month'
 
+async function applyToPins(queryClient: QueryClient, command: PinCommand): Promise<Rollback> {
+  const { queryKey } = pinsQuery
+  await queryClient.cancelQueries({ queryKey })
+  const pins = queryClient.getQueryData(queryKey)
+  if (!pins) return () => undefined
+  queryClient.setQueryData(queryKey, pinsAfter(pins, command))
+  return () => queryClient.setQueryData(queryKey, pins)
+}
+
 /**
- * Shows a favourite or archive change at once, in the timeline views and the assets' details, before the server
- * answers. The outcome of other commands depends on the server, so they wait for it. Queries still loading are
- * cancelled, so an answer from before the change cannot overwrite it.
+ * Shows a favourite or archive change at once, in the timeline views and the assets' details, and one of the pins,
+ * before the server answers. The outcome of other commands depends on the server, so they wait for it. Queries still
+ * loading are cancelled, so an answer from before the change cannot overwrite it.
  */
 export async function applyOptimistic(queryClient: QueryClient, command: Command): Promise<Rollback> {
+  if (isPinCommand(command)) return applyToPins(queryClient, command)
   const change = changeOf(command)
   if (!change) return () => undefined
   await Promise.all([{ queryKey: ['timeline'] }, queriesOf(change.ids)].map((of) => queryClient.cancelQueries(of)))

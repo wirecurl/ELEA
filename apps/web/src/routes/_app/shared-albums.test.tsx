@@ -100,6 +100,7 @@ describe('shared albums', () => {
     expect(screen.queryByRole('button', { name: m.album_share() })).toBeNull()
     await user.click(screen.getByRole('button', { name: m.album_actions() }))
     expect((await screen.findAllByRole('menuitem')).map((entry) => entry.textContent)).toEqual([
+      m.pin_add(),
       m.album_members_show(),
       m.menu_album_leave(),
     ])

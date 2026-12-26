@@ -5,6 +5,7 @@ import { ChevronLeftIcon, GalleryVerticalEndIcon } from 'lucide-react'
 import { useRecognition } from '@/components/collections/use-recognition'
 import { IconLink } from '@/components/icon-button'
 import { PagePlaceholder } from '@/components/page-placeholder'
+import { PinButton } from '@/components/pins/pin-button'
 import { TimelinePage } from '@/components/timeline/timeline-page'
 import { timelineBucketsQuery } from '@/lib/api/endpoints'
 import { collectionName, collectionOf } from '@/lib/collections'
@@ -46,6 +47,7 @@ function CollectionPage() {
             )}
           </div>
         )}
+        {collection && <PinButton pin={{ kind: 'collection', collection }} />}
       </div>
       {note !== undefined && count !== undefined && count > 0 && (
         <p className="text-sm text-muted-foreground">{note}</p>

@@ -473,6 +473,12 @@ export const collectionsQuery = (scope: TimelineScope) =>
     queryFn: ({ signal }) => request('get', '/api/collections', { query: { scope }, signal }),
   })
 
+/** What the user pinned to the top of their collections. */
+export const pinsQuery = queryOptions({
+  queryKey: ['pins'],
+  queryFn: ({ signal }) => request('get', '/api/pins', { signal }),
+})
+
 /** How far recognising what the photos of the collections show is, asked for again while it goes on. */
 export const collectionProgressQuery = (scope: TimelineScope) =>
   queryOptions({

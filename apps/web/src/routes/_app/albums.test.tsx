@@ -120,6 +120,7 @@ describe('albums', () => {
     const all = [
       m.menu_open(),
       m.slideshow(),
+      m.pin_add(),
       m.menu_album_rename(),
       m.menu_album_members(),
       m.menu_album_share(),
@@ -136,7 +137,7 @@ describe('albums', () => {
     await waitFor(() => expect(router.state.location.pathname).toBe(`/albums/${summer.id}`))
     await user.click(await screen.findByRole('button', { name: m.album_actions() }))
     // What the page has buttons for is not repeated.
-    expect(await entries()).toEqual([m.menu_album_rename(), m.menu_album_members(), m.menu_album_delete()])
+    expect(await entries()).toEqual([m.pin_add(), m.menu_album_rename(), m.menu_album_members(), m.menu_album_delete()])
     await closeMenu()
     expect(screen.getByRole('button', { name: m.album_share() })).toBeTruthy()
     await user.click(screen.getByRole('button', { name: m.slideshow() }))

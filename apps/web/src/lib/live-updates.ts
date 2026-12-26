@@ -23,6 +23,7 @@ const LIVE_QUERIES = [
   ['duplicates'],
   ['notices'],
   ['guests'],
+  ['pins'],
 ]
 
 const numberIn = (value: object, key: string): number | undefined => {
@@ -51,10 +52,11 @@ const isOfPerson = ({ queryKey: [area, view, filter, , person] }: { queryKey: Qu
   (typeof person === 'string' ||
     (view === 'search' && typeof filter === 'object' && filter !== null && Reflect.get(filter, 'people') !== undefined))
 
-/** Smart albums change with the people their criteria name. */
+/** Smart albums change with the people their criteria name, and a pin goes on with who takes over from a person. */
 const refetchPeople = (queryClient: QueryClient) =>
   Promise.all([
     queryClient.invalidateQueries({ queryKey: ['people'] }),
+    queryClient.invalidateQueries({ queryKey: ['pins'] }),
     queryClient.invalidateQueries({ queryKey: ['albums'] }),
     queryClient.invalidateQueries({ queryKey: ['assets'] }),
     queryClient.invalidateQueries({ predicate: isOfPerson }),

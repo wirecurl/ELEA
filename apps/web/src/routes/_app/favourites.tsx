@@ -1,5 +1,7 @@
 import { createFileRoute } from '@tanstack/react-router'
 
+import { HeaderActions } from '@/components/header-actions'
+import { PinButton } from '@/components/pins/pin-button'
 import { TimelinePage } from '@/components/timeline/timeline-page'
 import { keepScope } from '@/lib/library-scope'
 import { validatePhotosSearch } from '@/lib/timeline/views'
@@ -14,5 +16,12 @@ export const Route = createFileRoute('/_app/favourites')({
 
 function Favourites() {
   const { scope } = Route.useSearch()
-  return <TimelinePage of={{ view: 'favourites', scope: scope ?? 'all' }} />
+  return (
+    <>
+      <HeaderActions>
+        <PinButton pin={{ kind: 'favourites' }} />
+      </HeaderActions>
+      <TimelinePage of={{ view: 'favourites', scope: scope ?? 'all' }} />
+    </>
+  )
 }

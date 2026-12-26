@@ -1,11 +1,20 @@
 import { cleanup, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import type { Collection, CollectionProgress, CollectionSummary, RecognitionState } from '@/lib/api/schema.gen'
+import type {
+  Collection,
+  CollectionProgress,
+  CollectionSummary,
+  Pin,
+  PersonSummary,
+  PlaceSummary,
+  RecognitionState,
+} from '@/lib/api/schema.gen'
 import { formatMonth } from '@/lib/format'
 import { m } from '@/paraglide/messages'
 import { baseLocale, setLocale } from '@/paraglide/runtime'
-import { json, mockApi } from '@/test/api'
+import { albumOf } from '@/test/albums'
+import { apiError, applied, commandsIn, json, mockApi } from '@/test/api'
 import { chooseLibrary, me, renderApp, shellApi } from '@/test/app'
 import { bucket, detail, entry, personal, shared, withLayoutWidth } from '@/test/timeline'
 
@@ -264,6 +273,186 @@ describe('collections', () => {
 
       expect(await screen.findByText(m.recognition_working({ read: '2', total: '3' }))).toBeTruthy()
       await waitFor(() => expect(tile('a')).toBeTruthy())
+    })
+  })
+
+  describe('pinned things', () => {
+    const videos: Pin = { kind: 'collection', collection: 'videos' }
+    const raw: Pin = { kind: 'collection', collection: 'raw' }
+    const summer: Pin = { kind: 'album', albumId: 'summer' }
+    const mia: Pin = { kind: 'person', personId: 'mia' }
+    const basel: Pin = { kind: 'place', placeId: 7 }
+    const pinned = (pins: Pin[]) => ({ 'GET /api/pins': () => json(200, pins) })
+    const person: PersonSummary = {
+      id: 'mia',
+      libraryId: personal.id,
+      name: 'Mia',
+      hidden: false,
+      coverFaceId: 'face',
+      photoCount: 4,
+    }
+    const place: PlaceSummary = {
+      place: { id: 7, city: 'Basel', region: null, countryCode: 'CH', latitude: 47.5, longitude: 7.5 },
+      assetCount: 5,
+      coverAssetId: 'b',
+    }
+    const lists = {
+      'GET /api/collections?scope=all': () => json(200, [summary('videos', 2), summary('selfies', 1)]),
+      'GET /api/albums': () => json(200, [albumOf({ id: 'summer', name: 'Summer', assetCount: 3, coverAssetId: 'c' })]),
+      'GET /api/people?scope=all': () => json(200, { people: [person], unnamed: 0 }),
+      'GET /api/places?scope=all': () => json(200, [place]),
+      'GET /api/timeline/buckets?scope=all&view=favourites': () =>
+        json(200, [bucket('2024-06', 2), bucket('2024-05', 1)]),
+      'POST /api/commands': applied,
+    }
+    const section = async () => within(await screen.findByRole('region', { name: m.collections_pinned() }))
+    const names = (of: Awaited<ReturnType<typeof section>>) =>
+      of.getAllByRole('link').map((link) => link.getAttribute('href'))
+
+    it('stand at the top in the order of the user, with the names and pictures the lists give them', async () => {
+      collectionsApi({ ...lists, ...pinned([mia, { kind: 'favourites' }, basel, summer, raw, { kind: 'places' }]) })
+      renderApp('/collections')
+
+      const cards = (await section()).getAllByRole('link')
+      const count = (of: number) => m.timeline_count({ count: of, shown: String(of) })
+      expect(cards.map((card) => [card.getAttribute('href'), card.textContent])).toEqual([
+        ['/people/mia', `Mia${m.person_photos({ count: 4, shown: '4' })}`],
+        ['/favourites', `${m.nav_favourites()}${count(3)}`],
+        ['/places/7', `Basel${count(5)}`],
+        ['/albums/summer', `Summer${count(3)}`],
+        ['/collections/raw', `${m.collection_raw()}${count(0)}`],
+        ['/places', `${m.nav_places()}${m.pin_places({ count: 1, shown: '1' })}`],
+      ])
+      expect(cards.map((card) => card.querySelector('img')?.getAttribute('src') ?? null)).toEqual([
+        '/api/faces/face/thumbnail',
+        null,
+        '/api/assets/b/thumbnail',
+        '/api/assets/c/thumbnail',
+        null,
+        null,
+      ])
+      expect(headings()).toEqual([m.collections_pinned(), m.collections_media_types()])
+    })
+
+    it('leave out what the lists do not tell, and the heading with the last of them', async () => {
+      const gone: Pin[] = [
+        { kind: 'album', albumId: 'other' },
+        { kind: 'person', personId: 'other' },
+        { kind: 'place', placeId: 8 },
+      ]
+      collectionsApi({ ...lists, ...pinned([...gone, videos]) })
+      renderApp('/collections')
+      expect(names(await section())).toEqual(['/collections/videos'])
+      cleanup()
+
+      collectionsApi({
+        ...lists,
+        'GET /api/people?scope=all': () => json(200, { people: [{ ...person, hidden: true }], unnamed: 0 }),
+        ...pinned([...gone, mia]),
+      })
+      renderApp('/collections')
+      expect(await screen.findByRole('region', { name: m.collections_media_types() })).toBeTruthy()
+      expect(headings()).toEqual([m.collections_media_types()])
+    })
+
+    it('show even where there is no collection', async () => {
+      collectionsApi({ ...lists, 'GET /api/collections?scope=all': () => json(200, []), ...pinned([summer]) })
+      renderApp('/collections')
+
+      expect(names(await section())).toEqual(['/albums/summer'])
+      expect(screen.getByText(m.collections_empty_title())).toBeTruthy()
+    })
+
+    it('leave the page as it is when they cannot be loaded', async () => {
+      collectionsApi({ ...lists, 'GET /api/pins': () => apiError(400, 'invalid_request') })
+      renderApp('/collections')
+
+      expect(await screen.findByText(m.collection_videos())).toBeTruthy()
+      expect(screen.queryByRole('button', { name: m.card_actions({ name: m.collection_videos() }) })).toBeNull()
+      expect(headings()).toEqual([m.collections_media_types()])
+    })
+
+    it('come and go by the menu of a card, at once', async () => {
+      let pins: Pin[] = []
+      const calls = collectionsApi({ ...lists, 'GET /api/pins': () => json(200, pins) })
+      const { user } = renderApp('/collections')
+      const menu = m.card_actions({ name: m.collection_videos() })
+
+      await user.click(await screen.findByRole('button', { name: menu }))
+      pins = [videos]
+      await user.click(await screen.findByRole('menuitem', { name: m.pin_add() }))
+      expect(names(await section())).toEqual(['/collections/videos'])
+      expect(await screen.findByText(m.pin_added())).toBeTruthy()
+
+      await user.click((await section()).getByRole('button', { name: menu }))
+      pins = []
+      await user.click(await screen.findByRole('menuitem', { name: m.pin_remove() }))
+      await waitFor(() => expect(screen.queryByRole('region', { name: m.collections_pinned() })).toBeNull())
+      expect(commandsIn(calls)).toEqual([
+        { type: 'pin', pin: videos },
+        { type: 'unpin', pin: videos },
+      ])
+    })
+
+    it('say why one more cannot be pinned', async () => {
+      collectionsApi({ ...lists, 'POST /api/commands': () => apiError(409, 'too_many_pins') })
+      const { user } = renderApp('/collections')
+
+      await user.click(await screen.findByRole('button', { name: m.card_actions({ name: m.collection_videos() }) }))
+      await user.click(await screen.findByRole('menuitem', { name: m.pin_add() }))
+
+      expect(await screen.findByText(m.error_too_many_pins())).toBeTruthy()
+      await waitFor(() => expect(headings()).toEqual([m.collections_media_types()]))
+    })
+
+    it('move past those that show, one at a time', async () => {
+      let pins: Pin[] = [videos, { kind: 'album', albumId: 'other' }, summer, basel]
+      const calls = collectionsApi({ ...lists, 'GET /api/pins': () => json(200, pins) })
+      const { user } = renderApp('/collections')
+      const open = async (name: string) => {
+        await user.click((await section()).getByRole('button', { name: m.card_actions({ name }) }))
+        return (await screen.findAllByRole('menuitem')).map((item) => item.textContent)
+      }
+
+      expect(await open('Summer')).toEqual([m.pin_forward(), m.pin_back(), m.pin_remove()])
+      pins = [summer, videos, basel]
+      await user.click(screen.getByRole('menuitem', { name: m.pin_forward() }))
+      await waitFor(async () =>
+        expect(names(await section())).toEqual(['/albums/summer', '/collections/videos', '/places/7']),
+      )
+
+      expect(await open('Summer')).toEqual([m.pin_back(), m.pin_remove()])
+      pins = [videos, summer, basel]
+      await user.click(screen.getByRole('menuitem', { name: m.pin_back() }))
+      await waitFor(async () =>
+        expect(names(await section())).toEqual(['/collections/videos', '/albums/summer', '/places/7']),
+      )
+
+      expect(await open('Summer')).toHaveLength(3)
+      pins = [videos, basel, summer]
+      await user.click(screen.getByRole('menuitem', { name: m.pin_back() }))
+      await waitFor(async () =>
+        expect(names(await section())).toEqual(['/collections/videos', '/places/7', '/albums/summer']),
+      )
+      expect(await open('Summer')).toEqual([m.pin_forward(), m.pin_remove()])
+      expect(commandsIn(calls)).toEqual([
+        { type: 'movePin', pin: summer, before: videos },
+        { type: 'movePin', pin: summer, before: basel },
+        { type: 'movePin', pin: summer },
+      ])
+    })
+
+    it('are pinned from the page of a collection as well', async () => {
+      let pins: Pin[] = []
+      const calls = collectionsApi({ ...lists, 'GET /api/pins': () => json(200, pins) })
+      const { user } = renderApp('/collections/selfies')
+
+      const button = await screen.findByRole('button', { name: m.pin_add() })
+      pins = [{ kind: 'collection', collection: 'selfies' }]
+      await user.click(button)
+
+      expect(await screen.findByRole('button', { name: m.pin_remove() })).toBeTruthy()
+      expect(commandsIn(calls)).toEqual([{ type: 'pin', pin: { kind: 'collection', collection: 'selfies' } }])
     })
   })
 

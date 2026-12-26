@@ -32,6 +32,7 @@ export const shellApi = () => ({
   'GET /api/libraries/shared/invitations': () => json(200, []),
   'GET /api/memories': () => json(200, []),
   'GET /api/presets': () => json(200, []),
+  'GET /api/pins': () => json(200, []),
 })
 
 /** What the server tells of guests while no admin lets them add anything. */

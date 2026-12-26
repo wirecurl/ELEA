@@ -1,6 +1,7 @@
 import { EyeIcon, EyeOffIcon, ImageIcon, MergeIcon, PencilIcon, PlayIcon, UserXIcon } from 'lucide-react'
 import { type ReactNode, useState } from 'react'
 
+import { usePinEntries } from '@/components/pins/use-pin-entries'
 import { useSlideshow } from '@/components/slideshow/use-slideshow'
 import type { PersonSummary } from '@/lib/api/schema.gen'
 import { usePeopleEdit } from '@/lib/commands/use-people-edit'
@@ -20,6 +21,7 @@ export function usePersonActions(
   onMerged?: (into: PersonSummary) => void,
 ): { entries: ActionEntry[]; rename: () => void; dialogs: ReactNode } {
   const edit = usePeopleEdit()
+  const pinEntries = usePinEntries()
   const [dialog, setDialog] = useState<{ open: boolean; kind: 'name' | 'merge' | 'cover' }>({
     open: false,
     kind: 'name',
@@ -44,6 +46,7 @@ export function usePersonActions(
 
   const entries: ActionEntry[] = [
     { key: 'slideshow', label: m.slideshow(), icon: PlayIcon, run: () => slideshow.start() },
+    ...pinEntries({ kind: 'person', personId }),
     {
       key: 'name',
       label: name === null ? m.person_add_name() : m.person_rename(),

@@ -9,6 +9,9 @@ import { IconButton } from '@/components/icon-button'
 import { LibraryFilter } from '@/components/library-filter'
 import { LoadError } from '@/components/load-error'
 import { PagePlaceholder } from '@/components/page-placeholder'
+import { PinButton } from '@/components/pins/pin-button'
+import { usePinEntries } from '@/components/pins/use-pin-entries'
+import { Thumbnail } from '@/components/timeline/thumbnail'
 import { Skeleton } from '@/components/ui/skeleton'
 import { placesQuery } from '@/lib/api/endpoints'
 import type { PlaceSummary } from '@/lib/api/schema.gen'
@@ -43,6 +46,7 @@ function Places() {
   const { lat, lng, zoom } = search
   const navigate = useNavigate()
   const places = useQuery(placesQuery(scope))
+  const pinEntries = usePinEntries()
   const [layout, setLayout] = useState(loadPlacesLayout)
   const located = places.isSuccess && places.data.length > 0
 
@@ -91,12 +95,12 @@ function Places() {
                 <CoverCard
                   key={place.id}
                   link={{ to: '/places/$placeId', params: { placeId: String(place.id) } }}
-                  cover={coverAssetId}
-                  thumbhash={coverThumbhash}
+                  picture={<Thumbnail id={coverAssetId} version={coverThumbhash} lazy />}
                   name={formatCity(place)}
                   detail={[regionOf(place), m.timeline_count({ count: assetCount, shown: formatCount(assetCount) })]
                     .filter(Boolean)
                     .join(' · ')}
+                  groups={[pinEntries({ kind: 'place', placeId: place.id })]}
                 />
               ))}
             </ul>
@@ -123,6 +127,7 @@ function Places() {
     <div className="flex flex-1 flex-col gap-6 pt-1">
       <HeaderActions>
         <LibraryFilter scope={scope} />
+        <PinButton pin={{ kind: 'places' }} />
         {located && (
           <IconButton
             label={layout === 'map' ? m.places_show_grid() : m.places_show_map()}

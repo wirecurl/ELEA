@@ -7,6 +7,9 @@ import { HeaderActions } from '@/components/header-actions'
 import { LibraryFilter } from '@/components/library-filter'
 import { LoadError } from '@/components/load-error'
 import { PagePlaceholder } from '@/components/page-placeholder'
+import { usePinEntries } from '@/components/pins/use-pin-entries'
+import { usePinned } from '@/components/pins/use-pinned'
+import { Thumbnail } from '@/components/timeline/thumbnail'
 import { Skeleton } from '@/components/ui/skeleton'
 import { collectionProgressQuery, collectionsQuery } from '@/lib/api/endpoints'
 import { collectionName, inGroups } from '@/lib/collections'
@@ -27,6 +30,8 @@ function Collections() {
   const scope = Route.useSearch({ select: (search) => search.scope ?? 'all' })
   const collections = useQuery(collectionsQuery(scope))
   const recognition = useQuery(collectionProgressQuery(scope))
+  const pinned = usePinned(scope)
+  const pinEntries = usePinEntries()
   const progress = recognition.data
   const groups = inGroups(collections.data ?? [], {
     unfinished: progress !== undefined && [progress.contents, progress.qrCodes].some(isUnfinished),
@@ -35,7 +40,7 @@ function Collections() {
   let content
   if (collections.isError) {
     content = <LoadError error={collections.error} onRetry={() => void collections.refetch()} />
-  } else if (collections.isPending || (collections.data.length === 0 && recognition.isPending)) {
+  } else if (collections.isPending || pinned.pending || (collections.data.length === 0 && recognition.isPending)) {
     content = (
       <div role="status" aria-label={m.ui_loading()} className={COVER_GRID}>
         {[0, 1, 2, 3].map((index) => (
@@ -70,10 +75,10 @@ function Collections() {
               <CoverCard
                 key={collection}
                 link={{ to: '/collections/$collectionId', params: { collectionId: collection } }}
-                cover={coverAssetId}
-                thumbhash={coverThumbhash}
+                picture={<Thumbnail id={coverAssetId} version={coverThumbhash} lazy />}
                 name={collectionName(collection)}
                 detail={m.timeline_count({ count: assetCount, shown: formatCount(assetCount) })}
+                groups={[pinEntries({ kind: 'collection', collection })]}
               />
             ))}
           </ul>
@@ -87,6 +92,16 @@ function Collections() {
       <HeaderActions>
         <LibraryFilter scope={scope} />
       </HeaderActions>
+      {!pinned.pending && pinned.cards.length > 0 && (
+        <section aria-label={m.collections_pinned()} className="flex flex-col gap-3">
+          <h2 className="text-headline">{m.collections_pinned()}</h2>
+          <ul className={COVER_GRID}>
+            {pinned.cards.map(({ key, ...card }) => (
+              <CoverCard key={key} {...card} />
+            ))}
+          </ul>
+        </section>
+      )}
       {content}
     </div>
   )
