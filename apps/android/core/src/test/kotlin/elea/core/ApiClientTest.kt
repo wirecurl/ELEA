@@ -14,6 +14,9 @@ import mockwebserver3.SocketEffect
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okio.Buffer
+import okio.GzipSink
+import okio.buffer
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -62,6 +65,23 @@ class ApiClientTest {
                 ServerInfo("1.2.0", needsSetup = false, passkeys = true),
                 client().get<ServerInfo>("api/server"),
             )
+        }
+
+    @Test
+    fun `asks for packed answers and reads them`() =
+        runBlocking {
+            val body = Buffer()
+            GzipSink(body).buffer().use { it.writeUtf8("""["Köln","Bonn"]""") }
+            server.enqueue(
+                MockResponse
+                    .Builder()
+                    .addHeader("Content-Encoding", "gzip")
+                    .body(body)
+                    .build(),
+            )
+
+            assertEquals(listOf("Köln", "Bonn"), client().get<List<String>>("api/sync"))
+            assertEquals("gzip", server.takeRequest().headers["Accept-Encoding"])
         }
 
     @Test
