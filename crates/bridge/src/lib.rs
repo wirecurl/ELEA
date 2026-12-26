@@ -3,7 +3,7 @@
 
 use std::path::PathBuf;
 
-use elea_library::{AlbumCriteria, Projection};
+use elea_library::{AlbumCriteria, MAX_TILT, Projection, Tilt};
 
 use criteria::{criteria_are_set, new_criteria};
 use text::{TextSheet, new_text_sheet};
@@ -72,6 +72,7 @@ mod ffi {
         /// What an Elea server draws of an edit: from 1 on texture, clarity, dehazing and the vignette, from
         /// 2 on grain.
         editing: u32,
+        draws_perspective: bool,
         /// The server signed the install out; the library stays until the user signs in again.
         expired: bool,
     }
@@ -583,8 +584,8 @@ mod ffi {
         SixteenToNine,
     }
 
-    /// A number of light and colour. Those of a range and of a tone go with an index: the ranges in the order of their
-    /// hues from red, the tones as dark, middle, light and all.
+    /// A number of an edit, most of them of light and colour. Those of a range and of a tone go with an index: the
+    /// ranges in the order of their hues from red, the tones as dark, middle, light and all.
     enum LightSetting {
         Exposure,
         Contrast,
@@ -617,6 +618,9 @@ mod ffi {
         Blending,
         /// Of the style.
         Strength,
+        /// Of the perspective, as the photo is shown.
+        TiltVertical,
+        TiltHorizontal,
     }
 
     /// Which channels a tone curve bends.
@@ -2958,17 +2962,20 @@ impl Editor {
     }
 
     fn amount(&self, setting: ffi::LightSetting, index: u8) -> f64 {
-        if setting == ffi::LightSetting::Strength {
-            return self.0.strength();
+        match setting {
+            ffi::LightSetting::Strength => self.0.strength(),
+            ffi::LightSetting::TiltVertical => self.0.state().tilt.vertical,
+            ffi::LightSetting::TiltHorizontal => self.0.state().tilt.horizontal,
+            _ => self.0.amount(of_index(setting, index)),
         }
-        self.0.amount(of_index(setting, index))
     }
 
     fn set_amount(&mut self, setting: ffi::LightSetting, index: u8, value: f64) {
-        if setting == ffi::LightSetting::Strength {
-            self.0.set_strength(value);
-        } else {
-            self.0.set_amount(of_index(setting, index), value);
+        match setting {
+            ffi::LightSetting::Strength => self.0.set_strength(value),
+            ffi::LightSetting::TiltVertical => self.0.tilt(Tilt::Vertical, value),
+            ffi::LightSetting::TiltHorizontal => self.0.tilt(Tilt::Horizontal, value),
+            _ => self.0.set_amount(of_index(setting, index), value),
         }
     }
 
@@ -3040,8 +3047,12 @@ impl Grain {
 }
 
 fn limits(setting: ffi::LightSetting) -> ffi::Limits {
-    if setting == ffi::LightSetting::Strength {
-        return ffi::Limits { least: 0.0, greatest: 100.0, neutral: 100.0 };
+    match setting {
+        ffi::LightSetting::Strength => return ffi::Limits { least: 0.0, greatest: 100.0, neutral: 100.0 },
+        ffi::LightSetting::TiltVertical | ffi::LightSetting::TiltHorizontal => {
+            return ffi::Limits { least: -MAX_TILT, greatest: MAX_TILT, neutral: 0.0 };
+        }
+        _ => {}
     }
     let setting = of_index(setting, 0);
     let (least, greatest) = setting.limits();
@@ -3604,6 +3615,7 @@ fn account(account: Option<elea_library::Account>) -> ffi::Account {
     match account {
         Some(account) => ffi::Account {
             signed_in: true,
+            draws_perspective: account.draws_perspective(),
             kind: match account.kind {
                 elea_library::ServerKind::Immich => ffi::ServerKind::Immich,
                 elea_library::ServerKind::Elea => ffi::ServerKind::Elea,
@@ -3629,6 +3641,7 @@ fn account(account: Option<elea_library::Account>) -> ffi::Account {
             picture: String::new(),
             keeps_trash: false,
             editing: 0,
+            draws_perspective: false,
             expired: false,
         },
     }

@@ -4,11 +4,13 @@ import QtQuick.Controls.Basic
 import QtQuick.Layouts
 import Elea
 
-// Turns, mirrors, straightens and cuts a photo to a ratio.
+// Turns, mirrors, straightens, tilts and cuts a photo to a ratio.
 ColumnLayout {
     id: root
 
     required property PhotoEditor editor
+    // Whether the perspective can be changed.
+    required property bool tilting
     readonly property var ratios: [
         { value: PhotoEditor.Ratio.Free, label: qsTr("Free") },
         { value: PhotoEditor.Ratio.Original, label: qsTr("Original") },
@@ -64,10 +66,22 @@ ColumnLayout {
         RowLayout {
             Layout.fillWidth: true
 
-            Heading {
-                Layout.fillWidth: true
-                text: qsTr("Straighten")
+            Heading { text: qsTr("Straighten") }
+            IconButton {
+                id: perspective
+                objectName: "perspective"
+                visible: root.tilting
+                implicitHeight: 32
+                leftPadding: 7
+                rightPadding: 7
+                checkable: true
+                iconName: "rotate-3d"
+                tip: qsTr("Perspective")
+                fill: checked ? Theme.controlPressed : "transparent"
+                Accessible.expandable: true
+                Accessible.expanded: checked
             }
+            Item { Layout.fillWidth: true }
             AmountField {
                 id: degrees
                 objectName: "degrees"
@@ -105,6 +119,20 @@ ColumnLayout {
                     root.editor.settle()
             }
             onPressedChanged: if (!pressed) root.editor.settle()
+        }
+        Repeater {
+            model: [{ value: EditAmount.Setting.TiltVertical, label: qsTr("Vertical") },
+                    { value: EditAmount.Setting.TiltHorizontal, label: qsTr("Horizontal") }]
+
+            AmountSlider {
+                required property var modelData
+                objectName: "amount" + modelData.value
+                Layout.fillWidth: true
+                visible: root.tilting && perspective.checked
+                editor: root.editor
+                setting: modelData.value
+                label: modelData.label
+            }
         }
     }
 

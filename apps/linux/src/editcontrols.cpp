@@ -69,6 +69,10 @@ LightSetting toBridge(EditAmount::Setting setting)
         return LightSetting::Balance;
     case EditAmount::Setting::Strength:
         return LightSetting::Strength;
+    case EditAmount::Setting::TiltVertical:
+        return LightSetting::TiltVertical;
+    case EditAmount::Setting::TiltHorizontal:
+        return LightSetting::TiltHorizontal;
     case EditAmount::Setting::Blending:
         break;
     }

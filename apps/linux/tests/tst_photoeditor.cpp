@@ -850,6 +850,42 @@ private slots:
         QVERIFY(!amount(Setting::VignetteMidpoint)->isVisible());
     }
 
+    void thePerspectiveIsBehindItsIconForAServerThatDrawsIt()
+    {
+        show(photo(3000, 2000));
+        QVERIFY(m_view->setProperty("tilting", false));
+        open(Part::Crop);
+        QVERIFY(!part("perspective")->isVisible());
+        QVERIFY(m_view->setProperty("tilting", true));
+        settleLayout();
+        QVERIFY(part("perspective")->isVisible() && !amount(Setting::TiltVertical)->isVisible());
+        click("perspective");
+        settleLayout();
+        for (const auto &[shown, setting] : {std::pair{Setting::TiltVertical, LightSetting::TiltVertical},
+                                             std::pair{Setting::TiltHorizontal, LightSetting::TiltHorizontal}}) {
+            QVERIFY(amount(shown)->isVisible());
+            find(amount(shown), u"slider"_s)->forceActiveFocus();
+            QTest::keyClick(m_window.get(), Qt::Key_Right, Qt::ShiftModifier);
+            QCOMPARE(value(setting), 10.0);
+        }
+        QVERIFY(editor()->crop().width() < 3000 && editor()->isUnsaved());
+        // As the photo is seen, whichever way it lies.
+        editor()->turn(1);
+        QCOMPARE(value(LightSetting::TiltVertical), 10.0);
+        QCOMPARE(value(LightSetting::TiltHorizontal), -10.0);
+        find(amount(Setting::TiltHorizontal), u"slider"_s)->forceActiveFocus();
+        QTest::keyClick(m_window.get(), Qt::Key_Delete);
+        QCOMPARE(value(LightSetting::TiltHorizontal), 0.0);
+        find(amount(Setting::TiltVertical), u"slider"_s)->forceActiveFocus();
+        QTest::keyClick(m_window.get(), Qt::Key_Delete);
+        QCOMPARE(editor()->crop(), QRectF(0, 0, 2000, 3000));
+
+        // Another server while it is open.
+        QVERIFY(m_view->setProperty("tilting", false));
+        settleLayout();
+        QVERIFY(!part("perspective")->isVisible() && !amount(Setting::TiltVertical)->isVisible());
+    }
+
     void grainIsThereForAServerThatDrawsIt()
     {
         show(photo(3000, 2000));

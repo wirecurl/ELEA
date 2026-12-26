@@ -1,7 +1,9 @@
 use std::fmt;
 
 use elea_editing::Image;
-use elea_protocol::{Collection as PhotoCollection, FacePlace, FoundRow, LinkAccess, PictureSearch, PlaceNames};
+use elea_protocol::{
+    Collection as PhotoCollection, FacePlace, FoundRow, LinkAccess, PERSPECTIVE_SINCE, PictureSearch, PlaceNames,
+};
 use serde::Deserialize;
 use serde::de::value::StrDeserializer;
 
@@ -835,4 +837,12 @@ pub struct Account {
     /// The server signed this install out. The local copy and the queued changes stay until the user signs in
     /// again; nothing is synced meanwhile.
     pub expired: bool,
+}
+
+impl Account {
+    /// Whether the server takes an edit with a perspective and draws it.
+    #[must_use]
+    pub fn draws_perspective(&self) -> bool {
+        self.editing >= PERSPECTIVE_SINCE
+    }
 }

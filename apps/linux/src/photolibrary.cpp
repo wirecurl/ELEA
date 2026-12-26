@@ -522,6 +522,11 @@ bool PhotoLibrary::drawsGrain() const
     return m_account.editing >= 2;
 }
 
+bool PhotoLibrary::drawsPerspective() const
+{
+    return m_account.draws_perspective;
+}
+
 QString PhotoLibrary::avatarColor() const
 {
     return toQString(m_account.avatar_color);

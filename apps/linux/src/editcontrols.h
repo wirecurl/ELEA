@@ -7,7 +7,8 @@
 #include <QPointer>
 #include <QtQml/qqmlregistration.h>
 
-// One number of the light and colour in an editor, for a slider and a field. Before it is given an editor it is neutral.
+// One number of the light and colour or the perspective in an editor, for a slider and a field. Before it is given an
+// editor it is neutral.
 class EditAmount : public QObject
 {
     Q_OBJECT
@@ -54,7 +55,10 @@ public:
         Balance,
         Blending,
         // Of the look or preset.
-        Strength
+        Strength,
+        // Of the perspective, as the photo is shown.
+        TiltVertical,
+        TiltHorizontal
     };
     Q_ENUM(Setting)
 

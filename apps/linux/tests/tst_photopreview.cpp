@@ -145,8 +145,12 @@ private slots:
         QTest::addColumn<int>("quarters");
         QTest::addColumn<bool>("mirrored");
         QTest::addColumn<qreal>("straighten");
-        QTest::newRow("straight") << 0 << false << 0.0;
-        QTest::newRow("turned and mirrored") << 1 << true << 7.5;
+        QTest::addColumn<qreal>("vertical");
+        QTest::addColumn<qreal>("horizontal");
+        QTest::newRow("straight") << 0 << false << 0.0 << 0.0 << 0.0;
+        QTest::newRow("turned and mirrored") << 1 << true << 7.5 << 0.0 << 0.0;
+        QTest::newRow("in perspective") << 0 << false << 0.0 << 80.0 << -45.0;
+        QTest::newRow("all of it") << 3 << true << -4.0 << -60.0 << 70.0;
     }
 
     void aPhotoLiesAsTheEngineLaysIt()
@@ -154,6 +158,8 @@ private slots:
         QFETCH(const int, quarters);
         QFETCH(const bool, mirrored);
         QFETCH(const qreal, straighten);
+        QFETCH(const qreal, vertical);
+        QFETCH(const qreal, horizontal);
         constexpr int side = 200;
         // Even, so the filters make no difference, and another colour everywhere.
         rust::Vec<std::uint8_t> pixels;
@@ -179,6 +185,8 @@ private slots:
             if (mirrored)
                 settings.mirror();
             settings.straighten(straighten);
+            settings.set_amount(LightSetting::TiltVertical, 0, vertical);
+            settings.set_amount(LightSetting::TiltHorizontal, 0, horizontal);
         });
         item->setSize(editor.crop().size());
 

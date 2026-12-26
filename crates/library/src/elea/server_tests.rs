@@ -8,7 +8,8 @@ use std::time::{Duration, Instant, SystemTime};
 
 use elea_protocol::{
     Adjustments, AlbumAssets, AlbumName, AssetSelection, AssetSummary, Collection, Command, CropArea, EditState,
-    EditStyle, LeaveKeep, LibraryKind, PeopleMerge, PhotoEdit, PhotoEditChange, PhotoTurn, StylesToFit, Vignette,
+    EditStyle, LeaveKeep, LibraryKind, PeopleMerge, Perspective, PhotoEdit, PhotoEditChange, PhotoTurn, StylesToFit,
+    Vignette,
 };
 use serde_json::{Value, json};
 use uuid::Uuid;
@@ -25,7 +26,7 @@ use crate::store::{Store, rendition_version};
 use crate::{
     BrowserPages, CityNames, EditStatus, Edited, Error, ErrorKind, Event, FaceChoice, FacePlace, FittingProblem,
     ImageSize, Library, LibraryFilter, Originals, Phrase, Ratio, Scope, ServerKind, Setting, Stage, Styled, Styling,
-    Whose, flags,
+    Tilt, Whose, flags,
 };
 
 pub(super) const DEVICE: &str = "test-host";
@@ -2034,6 +2035,44 @@ fn an_edit_made_offline_shows_as_the_server_draws_it_and_keeps_light_and_colour(
     library.reset_edits(&[key]).expect("reset");
     assert_eq!(originals(&library, key), (false, None));
     assert_eq!(library.image(key, ImageSize::Full).expect("the photo").image, original);
+    sent(&library, &events);
+    assert!(server.asset(&anna, asset).expect("the photo").edit.is_none());
+}
+
+#[test]
+fn a_perspective_made_offline_shows_as_the_server_draws_it() {
+    let mut server = TestServer::start();
+    let anna = server.admin().clone();
+    let asset = server.upload_quarters(&anna);
+    let (library, events, _directory, _secrets) = signed_in(&server, &anna, 1);
+    let key = key_of(&library, &Scope::Library, asset);
+    library.editor(key).expect("the editor");
+    settle(&events);
+    server.stop();
+
+    let mut editor = library.editor(key).expect("offline as well");
+    editor.turn(1);
+    editor.tilt(Tilt::Vertical, 90.0);
+    editor.tilt(Tilt::Horizontal, -40.0);
+    library.save_edit(key, &editor).expect("save");
+    let (here, size) = quarters(&library, key);
+    let map = library.originals(key).expect("the photo").map;
+    server.restart();
+    library.refresh();
+    wait_until(&events, || library.edit_summary(key).expect("edit").status == EditStatus::Ready);
+    let (there, drawn_size) = quarters(&library, key);
+    assert_eq!(size, drawn_size);
+    for (one, other) in here.iter().zip(&there) {
+        assert!(one.iter().zip(other).all(|(one, other)| one.abs_diff(*other) < 8), "{here:?} {there:?}");
+    }
+    // Vertical as it is seen, which is along the photo that was turned.
+    let tilt = Perspective { vertical: 40.0, horizontal: 90.0 };
+    assert_eq!(drawn(&server, &anna, asset).perspective, Some(tilt));
+    assert_eq!(library.originals(key).expect("the photo").map, map);
+    let again = library.editor(key).expect("the editor").state();
+    assert_eq!((again.tilt, again.unsaved), (Perspective { vertical: 90.0, horizontal: -40.0 }, false));
+
+    library.reset_edits(&[key]).expect("reset");
     sent(&library, &events);
     assert!(server.asset(&anna, asset).expect("the photo").edit.is_none());
 }

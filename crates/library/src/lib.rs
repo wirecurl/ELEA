@@ -49,13 +49,13 @@ pub use elea::browser::BrowserPages;
 pub use elea_color::GrainPattern;
 pub use elea_editing::{
     Channel, ColorPart, Darkroom, Development, Editor, EditorState, Finish, Fitting, FittingProblem, Grip, Ground,
-    Image, Offer, Phrase, Preset, Ratio, Rect, Section, Setting, Sitting, Stage, StyleWords, Version, Words,
+    Image, Offer, Phrase, Preset, Ratio, Rect, Section, Setting, Sitting, Stage, StyleWords, Tilt, Version, Words,
     history_of,
 };
 pub use elea_immich::{AssetDetails, Location};
 pub use elea_protocol::{
     Adjustments, AlbumRule, AssetKind, AssetTextLine, AssetTextWord, Collection as PhotoCollection, EditStyle,
-    FacePlace, FoundIn, FoundPart, FoundRow, LinkAccess, PeopleMatch, PhotoPoint, PictureSearch, PlaceNames,
+    FacePlace, FoundIn, FoundPart, FoundRow, LinkAccess, MAX_TILT, PeopleMatch, PhotoPoint, PictureSearch, PlaceNames,
     PresetNote, PresetNoteKind, Projection, RuleCamera, RuleDates, RuleSpan, RuleTime, RuleYear, SpanUnit,
     TimelineScope,
 };

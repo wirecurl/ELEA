@@ -353,9 +353,13 @@ colour, `H` shows the history. The file never changes.
   the picture of the shader with that of the crate.
 - **The vignette** is a layer of its own over the crop, so it follows the frame while that is dragged and is the same
   with and without a graphics card.
-- **An older server** does not draw texture, clarity, dehazing and vignettes and refuses them. The app keeps what the
-  server last said of that, so offline too it hides their part of the editor. A photo that has them already is drawn with
-  them and keeps them.
+- **The perspective** has two sliders behind an icon beside the angle, which act on the photo as it is seen. The graphics
+  card puts the photo in place with the matrix of `crates/protocol`, the one it is turned and mirrored with too; a test
+  compares that with the picture the crate draws. Zoomed in, the original shows the same spot as large as the edit does
+  there.
+- **An older server** does not draw texture, clarity, dehazing, vignettes, grain or a perspective and refuses them. The
+  app keeps what the server last said of that, so offline too it hides them in the editor. A photo that has them already
+  is drawn with them and keeps them.
 - **A refused edit** is told: when the photo was changed elsewhere meanwhile, the app says that the edit was not saved,
   and the message stays until somebody is at the window.
 - **Looks and presets** show as pictures of the very photo, and what is laid on keeps its strength between 0 and 100. The

@@ -236,8 +236,10 @@ mod tests {
         assert!(!file.update_elea(me.clone(), &server), "nothing changed");
         assert!(file.update_elea(Me { name: "Ada L.".to_owned(), ..me.clone() }, &server));
         assert_eq!(file.account().user_name, "Ada L.");
-        server.editing = 1;
-        assert!(file.update_elea(Me { name: "Ada L.".to_owned(), ..me }, &server));
-        assert_eq!(file.account().editing, 1);
+        for (editing, tilts) in [(1, false), (2, false), (3, true), (4, true), (2, false)] {
+            server.editing = editing;
+            assert!(file.update_elea(Me { name: "Ada L.".to_owned(), ..me.clone() }, &server));
+            assert_eq!((file.account().editing, file.account().draws_perspective()), (editing, tilts));
+        }
     }
 }

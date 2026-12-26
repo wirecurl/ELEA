@@ -512,9 +512,9 @@ Their light and colour can be changed by hand, with built-in looks and with pres
   twice that size on both show the same part at the same size, however the edit crops, turns or straightens it. With
   a perspective that holds for the middle of the photo. The edit
   of a phone does not say what it cut away, so there it is the same spot of both.
-- **The desktop app** turns, crops, straightens, mirrors and changes light and colour like the web app, with looks,
-  presets and copies, over a selection and offline too, shows the history and has the same key for the original; see
-  [Editing](desktop.md#editing). Presets are imported and sorted in the web app.
+- **The desktop app** turns, crops, straightens, mirrors, corrects the [perspective](#perspective) and changes light and
+  colour like the web app, with looks, presets and copies, over a selection and offline too, shows the history and has
+  the same key for the original; see [Editing](desktop.md#editing). Presets are imported and sorted in the web app.
 - **The Android app** crops, straightens, turns and mirrors with touch, changes light and colour like the web app and
   lays on looks and presets, over a selection as well, copies and pastes light and colour, all of it offline too, and
   shows the history; see [Editing on Android](#editing-on-android).

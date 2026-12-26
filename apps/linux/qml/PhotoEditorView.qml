@@ -18,6 +18,7 @@ FocusScope {
     // An older server refuses these settings; those a photo has already are kept and drawn.
     property bool detailed: Library.drawsDetail
     property bool grained: Library.drawsGrain
+    property bool tilting: Library.drawsPerspective
     // In the place of the controls.
     property bool historyShown: false
     readonly property bool cropping: root.part === PhotoEditorView.Part.Crop && !root.historyShown
@@ -427,6 +428,7 @@ FocusScope {
                     y: x
                     width: cropPage.availableWidth - 2 * x
                     editor: draft
+                    tilting: root.tilting
                 }
             }
             Page {
