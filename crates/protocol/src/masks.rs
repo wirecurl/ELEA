@@ -16,8 +16,8 @@ pub const MIN_GRADIENT: f64 = 0.001;
 pub const CIRCLE_RADII: [f64; 2] = [0.005, 2.0];
 /// The least and the largest radius of a brush.
 pub const BRUSH_RADII: [f64; 2] = [0.002, 0.25];
-/// How far a point may lie from the upper left corner, either way.
-const REACH: f64 = 3.0;
+/// How far a point of a mask may lie from the upper left corner, either way.
+pub const MASK_REACH: f64 = 3.0;
 
 /// A part of a photo that gets light and colour beside those of the whole photo.
 ///
@@ -154,7 +154,7 @@ fn is_part(value: f64) -> bool {
 }
 
 fn is_place(point: [f64; 2]) -> bool {
-    point.iter().all(|value| (-REACH..=REACH).contains(value))
+    point.iter().all(|value| (-MASK_REACH..=MASK_REACH).contains(value))
 }
 
 fn is_within(value: f64, [least, most]: [f64; 2]) -> bool {
@@ -177,12 +177,13 @@ impl Mask {
             && self.brightness.is_none_or(BrightnessRange::is_valid)
             && self.adjustments.is_valid()
     }
-}
 
-/// Whether these masks may be on a photo.
-pub(crate) fn are_valid(masks: &[Mask]) -> bool {
-    let points: usize = masks.iter().flat_map(|mask| &mask.strokes).map(|stroke| stroke.points.len()).sum();
-    masks.len() <= MAX_MASKS && points <= MAX_STROKE_POINTS && masks.iter().all(Mask::is_valid)
+    /// Whether these may be the masks of a photo.
+    #[must_use]
+    pub fn are_valid(masks: &[Self]) -> bool {
+        let points: usize = masks.iter().flat_map(|mask| &mask.strokes).map(|stroke| stroke.points.len()).sum();
+        masks.len() <= MAX_MASKS && points <= MAX_STROKE_POINTS && masks.iter().all(Self::is_valid)
+    }
 }
 
 impl MaskGradient {
@@ -545,15 +546,15 @@ mod tests {
     #[test]
     fn a_photo_has_a_few_masks_and_their_strokes_some_points_together() {
         let circle = read(&circle()).expect("a mask");
-        assert!(are_valid(&[]) && are_valid(&vec![circle.clone(); MAX_MASKS]));
-        assert!(!are_valid(&vec![circle.clone(); MAX_MASKS + 1]));
-        assert!(!are_valid(&[circle, Mask::default()]));
+        assert!(Mask::are_valid(&[]) && Mask::are_valid(&vec![circle.clone(); MAX_MASKS]));
+        assert!(!Mask::are_valid(&vec![circle.clone(); MAX_MASKS + 1]));
+        assert!(!Mask::are_valid(&[circle, Mask::default()]));
         let painted = |points| {
             let stroke = BrushStroke { radius: 0.1, softness: 0.0, erases: false, points: vec![[0.5, 0.5]; points] };
             Mask { strokes: vec![stroke], ..Mask::default() }
         };
-        assert!(are_valid(&[painted(MAX_STROKE_POINTS - 1), painted(1)]));
-        assert!(!are_valid(&[painted(MAX_STROKE_POINTS - 1), painted(2)]));
+        assert!(Mask::are_valid(&[painted(MAX_STROKE_POINTS - 1), painted(1)]));
+        assert!(!Mask::are_valid(&[painted(MAX_STROKE_POINTS - 1), painted(2)]));
     }
 
     #[test]

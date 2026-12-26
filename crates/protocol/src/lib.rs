@@ -26,8 +26,8 @@ pub use edit::{
     EditStyle, MAX_STRAIGHTEN, MIN_CROP, PhotoEdit, PixelArea,
 };
 pub use masks::{
-    BRUSH_RADII, BrightnessRange, BrushStroke, CIRCLE_RADII, MAX_MASKS, MAX_STROKE_POINTS, MAX_STROKES, MIN_GRADIENT,
-    Mask, MaskAdjustments, MaskCircle, MaskGradient,
+    BRUSH_RADII, BrightnessRange, BrushStroke, CIRCLE_RADII, MASK_REACH, MAX_MASKS, MAX_STROKE_POINTS, MAX_STROKES,
+    MIN_GRADIENT, Mask, MaskAdjustments, MaskCircle, MaskGradient,
 };
 pub use perspective::{MAX_TILT, Perspective, Projection};
 pub use presets::{

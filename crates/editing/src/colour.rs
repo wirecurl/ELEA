@@ -97,6 +97,13 @@ impl Setting {
         }
     }
 
+    /// The value closest to this one that it can have, as fine as any control shows it; neutral for no number.
+    pub(crate) fn within_limits(self, value: f64) -> f64 {
+        let (low, high) = self.limits();
+        // Without the sign a zero may have.
+        if value.is_nan() { self.neutral() } else { (value.clamp(low, high) * 100.0).round() / 100.0 + 0.0 }
+    }
+
     /// The value that changes nothing.
     #[must_use]
     pub fn neutral(self) -> f64 {
@@ -363,13 +370,9 @@ impl Colour {
 
     #[must_use]
     pub fn with_amount(self, setting: Setting, value: f64) -> Self {
-        let (low, high) = setting.limits();
-        // As fine as any control shows it.
-        let value = if value.is_nan() { setting.neutral() } else { (value.clamp(low, high) * 100.0).round() / 100.0 };
         self.change(|adjustments| {
             if let Some(place) = setting.place(adjustments) {
-                // Without the sign a zero may have.
-                *place = value + 0.0;
+                *place = setting.within_limits(value);
             }
         })
     }

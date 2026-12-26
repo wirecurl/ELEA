@@ -8,9 +8,11 @@ pub mod draw;
 mod editor;
 mod history;
 mod looks;
+pub mod masks;
 mod picture;
 mod raster;
 mod settings;
+pub mod stroke;
 
 pub use colour::{Channel, ColorPart, Colour, Section, Setting};
 pub use darkroom::{Darkroom, Development};

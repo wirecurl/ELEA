@@ -428,7 +428,7 @@ impl PhotoEdit {
         let within = |start: f64, length: f64| start >= 0.0 && length > 0.0 && start + length <= 1.0 + f64::EPSILON;
         // Comparisons with NaN are false, so none gets past these.
         if !self.adjustments.is_valid()
-            || !masks::are_valid(self.masks())
+            || !Mask::are_valid(self.masks())
             || !self.perspective.is_none_or(Perspective::is_valid)
             || self.quarter_turns > 3
             || !(-MAX_STRAIGHTEN..=MAX_STRAIGHTEN).contains(&self.straighten)
