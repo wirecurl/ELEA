@@ -95,16 +95,17 @@ import elea.media.mediaChanges
 import elea.store.Library
 import elea.store.TimelineView
 import elea.store.networks
-import kotlinx.coroutines.channels.ReceiveChannel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 
-/** Shows the library, and in it the [openings], to who is signed in and the sign-in to everyone else. */
+/** Shows the library, and in it the [opening] asked for, to who is signed in and the sign-in to everyone else. */
 @Composable
 fun AppRoot(
     app: EleaApp,
-    openings: ReceiveChannel<Opening>,
+    opening: MutableStateFlow<Opening?>,
 ) {
     val session by app.session.state.collectAsStateWithLifecycle()
     GlassGround {
@@ -131,7 +132,7 @@ fun AppRoot(
 
                     is SessionState.Expired -> SignInFlow(app, state)
 
-                    is SessionState.SignedIn -> WithLibrary(app, state) { SignedInApp(app, state, it, openings) }
+                    is SessionState.SignedIn -> WithLibrary(app, state) { SignedInApp(app, state, it, opening) }
                 }
             }
         }
@@ -174,7 +175,7 @@ private fun SignedInApp(
     app: EleaApp,
     account: SessionState.SignedIn,
     library: Library,
-    openings: ReceiveChannel<Opening>,
+    opening: MutableStateFlow<Opening?>,
 ) {
     val controller = rememberNavController()
     val nav = remember(controller) { Nav(controller) }
@@ -214,18 +215,19 @@ private fun SignedInApp(
     // Read here and not in the effect, which would not run again for it.
     val scope = shown.scope
     SideEffect { photos.scope = scope }
-    LaunchedEffect(nav, photos, openings) {
+    LaunchedEffect(nav, photos, opening) {
         // There is nothing to open a page above before the first one is there.
         controller.currentBackStackEntryFlow.first()
-        for (opening in openings) {
-            when (opening) {
+        opening.filterNotNull().collect {
+            opening.value = null
+            when (it) {
                 is Opening.Memory -> {
-                    nav.openMemory(opening.route)
+                    nav.openMemory(it.route)
                 }
 
                 is Opening.Photo -> {
                     nav.openPhotos()
-                    photos.asked = opening.key
+                    photos.asked = it.key
                 }
             }
         }

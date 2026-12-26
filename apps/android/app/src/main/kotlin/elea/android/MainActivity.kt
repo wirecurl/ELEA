@@ -12,7 +12,7 @@ import elea.android.ui.MemoryRoute
 import elea.android.ui.components.releaseOrientation
 import elea.android.ui.theme.AppTheme
 import elea.store.Scope
-import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.time.format.DateTimeParseException
@@ -29,7 +29,8 @@ sealed interface Opening {
 }
 
 class MainActivity : ComponentActivity() {
-    private val openings = Channel<Opening>(Channel.CONFLATED)
+    /** What was asked for last, until it is opened: the user may first have to sign in or to unlock the app. */
+    private val opening = MutableStateFlow<Opening?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
@@ -37,10 +38,15 @@ class MainActivity : ComponentActivity() {
         // The system keeps what a process asked for that is gone, and who still wants it asks again.
         if (lastNonConfigurationInstance == null) releaseOrientation()
         val app = application as EleaApp
-        setContent { AppTheme(app.appearance) { AppRoot(app, openings) } }
+        setContent { AppTheme(app.appearance) { AppRoot(app, opening) } }
         // Coming back out of the recent apps brings the old intent once more.
         val isBack = intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0
-        if (savedInstanceState == null && !isBack) open(intent)
+        if (savedInstanceState?.getBoolean(WAITS) ?: !isBack) open(intent)
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putBoolean(WAITS, opening.value != null)
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -49,7 +55,8 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun open(intent: Intent) {
-        intent.opening()?.let { openings.trySend(it) }
+        opening.value = intent.opening() ?: return
+        setIntent(intent)
     }
 
     override fun onStart() {
@@ -62,6 +69,7 @@ class MainActivity : ComponentActivity() {
     }
 
     companion object {
+        private const val WAITS = "waits"
         private const val DAY = "elea.android.DAY"
         private const val YEAR = "elea.android.YEAR"
         private const val PHOTO = "elea.android.PHOTO"
