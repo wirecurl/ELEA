@@ -507,6 +507,11 @@ bool PhotoLibrary::drawsDetail() const
     return m_account.editing >= 1;
 }
 
+bool PhotoLibrary::drawsGrain() const
+{
+    return m_account.editing >= 2;
+}
+
 QString PhotoLibrary::avatarColor() const
 {
     return toQString(m_account.avatar_color);

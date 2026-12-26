@@ -1480,6 +1480,22 @@
         <source>Shape of the vignette</source>
         <translation>Form der Vignette</translation>
     </message>
+    <message>
+        <source>Grain</source>
+        <translation>Körnung</translation>
+    </message>
+    <message>
+        <source>Size and roughness of the grain</source>
+        <translation>Größe und Rauheit der Körnung</translation>
+    </message>
+    <message>
+        <source>Size</source>
+        <translation>Größe</translation>
+    </message>
+    <message>
+        <source>Roughness</source>
+        <translation>Rauheit</translation>
+    </message>
 </context>
 <context>
     <name>EditBadge</name>

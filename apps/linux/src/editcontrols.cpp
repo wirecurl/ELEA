@@ -47,6 +47,12 @@ LightSetting toBridge(EditAmount::Setting setting)
         return LightSetting::VignetteFeather;
     case EditAmount::Setting::VignetteRoundness:
         return LightSetting::VignetteRoundness;
+    case EditAmount::Setting::Grain:
+        return LightSetting::Grain;
+    case EditAmount::Setting::GrainSize:
+        return LightSetting::GrainSize;
+    case EditAmount::Setting::GrainRoughness:
+        return LightSetting::GrainRoughness;
     case EditAmount::Setting::RangeHue:
         return LightSetting::RangeHue;
     case EditAmount::Setting::RangeSaturation:

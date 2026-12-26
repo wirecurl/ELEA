@@ -833,6 +833,34 @@ private slots:
         QVERIFY(!amount(Setting::VignetteMidpoint)->isVisible());
     }
 
+    void grainIsThereForAServerThatDrawsIt()
+    {
+        show(photo(3000, 2000));
+        QVERIFY(m_view->setProperty("detailed", true));
+        QVERIFY(m_view->setProperty("grained", false));
+        editor()->change([](elea::bridge::Editor &settings) { settings.set_amount(LightSetting::Grain, 0, 30); });
+        open(Part::Detail);
+        QVERIFY(amount(Setting::Vignette)->isVisible() && !amount(Setting::Grain)->isVisible());
+        QCOMPARE(value(LightSetting::Grain), 30.0);
+
+        QVERIFY(m_view->setProperty("grained", true));
+        settleLayout();
+        QVERIFY(amount(Setting::Grain)->isVisible() && !amount(Setting::GrainSize)->isVisible());
+        click("grainShape");
+        settleLayout();
+        QVERIFY(!amount(Setting::VignetteMidpoint)->isVisible());
+        for (const auto &[shown, setting] : {std::pair{Setting::Grain, LightSetting::Grain},
+                                             std::pair{Setting::GrainSize, LightSetting::GrainSize},
+                                             std::pair{Setting::GrainRoughness, LightSetting::GrainRoughness}}) {
+            const double before = value(setting);
+            find(amount(shown), u"slider"_s)->forceActiveFocus();
+            QTest::keyClick(m_window.get(), Qt::Key_Left);
+            QCOMPARE(value(setting), before - 1);
+        }
+        editor()->change([](elea::bridge::Editor &settings) { settings.set_amount(LightSetting::Grain, 0, 0); });
+        QVERIFY(!amount(Setting::GrainSize)->isEnabled() && !amount(Setting::GrainRoughness)->isEnabled());
+    }
+
     void grainLiesOverThePhotoButNotWhileItIsCropped()
     {
         show(photo(300, 200));

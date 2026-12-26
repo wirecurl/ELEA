@@ -17,6 +17,7 @@ FocusScope {
     property alias part: tabs.currentIndex
     // An older server refuses these settings; those a photo has already are kept and drawn.
     property bool detailed: Library.drawsDetail
+    property bool grained: Library.drawsGrain
     // In the place of the controls.
     property bool historyShown: false
     readonly property bool cropping: root.part === PhotoEditorView.Part.Crop && !root.historyShown
@@ -473,6 +474,7 @@ FocusScope {
                     y: x
                     width: detailPage.availableWidth - 2 * x
                     editor: draft
+                    grained: root.grained
                 }
             }
         }

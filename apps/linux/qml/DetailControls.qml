@@ -3,24 +3,76 @@ import QtQuick
 import QtQuick.Layouts
 import Elea
 
-// The detail of a photo and its vignette.
+// The detail of a photo, its vignette and its grain.
 ColumnLayout {
     id: root
 
     required property PhotoEditor editor
+    // Whether grain can be changed.
+    required property bool grained
     readonly property var settings: [
         { value: EditAmount.Setting.Texture, label: qsTr("Texture") },
         { value: EditAmount.Setting.Clarity, label: qsTr("Clarity") },
         { value: EditAmount.Setting.Dehaze, label: qsTr("Dehaze") }
     ]
-    readonly property var shape: [
-        { value: EditAmount.Setting.VignetteMidpoint, label: qsTr("Midpoint") },
-        { value: EditAmount.Setting.VignetteFeather, label: qsTr("Feather") },
-        { value: EditAmount.Setting.VignetteRoundness, label: qsTr("Roundness") }
-    ]
 
     spacing: 6
     onVisibleChanged: if (visible) root.editor.expectDetail()
+
+    // A setting whose shape is behind an icon.
+    component Shaped: ColumnLayout {
+        id: shaped
+
+        required property int setting
+        required property string label
+        required property string buttonName
+        required property string tip
+        required property var shape
+
+        Layout.fillWidth: true
+        spacing: root.spacing
+
+        AmountSlider {
+            objectName: "amount" + setting
+            Layout.fillWidth: true
+            editor: root.editor
+            setting: shaped.setting
+            label: shaped.label
+            beside: IconButton {
+                id: shapeButton
+                objectName: shaped.buttonName
+                implicitHeight: 32
+                leftPadding: 7
+                rightPadding: 7
+                checkable: true
+                iconName: "sliders"
+                tip: shaped.tip
+                fill: checked ? Theme.controlPressed : "transparent"
+                Accessible.expandable: true
+                Accessible.expanded: checked
+            }
+        }
+        EditAmount {
+            id: strength
+            editor: root.editor
+            setting: shaped.setting
+        }
+        Repeater {
+            model: shaped.shape
+
+            AmountSlider {
+                required property var modelData
+                objectName: "amount" + modelData.value
+                Layout.fillWidth: true
+                visible: shapeButton.checked
+                // At 0 there is no shape to see.
+                enabled: strength.value !== 0
+                editor: root.editor
+                setting: modelData.value
+                label: modelData.label
+            }
+        }
+    }
 
     Repeater {
         model: root.settings
@@ -34,44 +86,26 @@ ColumnLayout {
             label: modelData.label
         }
     }
-    AmountSlider {
-        objectName: "amount" + setting
-        Layout.fillWidth: true
-        editor: root.editor
+    Shaped {
         setting: EditAmount.Setting.Vignette
         label: qsTr("Vignette")
-        beside: IconButton {
-            id: shapeButton
-            objectName: "vignetteShape"
-            implicitHeight: 32
-            leftPadding: 7
-            rightPadding: 7
-            checkable: true
-            iconName: "sliders"
-            tip: qsTr("Shape of the vignette")
-            fill: checked ? Theme.controlPressed : "transparent"
-            Accessible.expandable: true
-            Accessible.expanded: checked
-        }
+        buttonName: "vignetteShape"
+        tip: qsTr("Shape of the vignette")
+        shape: [
+            { value: EditAmount.Setting.VignetteMidpoint, label: qsTr("Midpoint") },
+            { value: EditAmount.Setting.VignetteFeather, label: qsTr("Feather") },
+            { value: EditAmount.Setting.VignetteRoundness, label: qsTr("Roundness") }
+        ]
     }
-    EditAmount {
-        id: vignette
-        editor: root.editor
-        setting: EditAmount.Setting.Vignette
-    }
-    Repeater {
-        model: root.shape
-
-        AmountSlider {
-            required property var modelData
-            objectName: "amount" + modelData.value
-            Layout.fillWidth: true
-            visible: shapeButton.checked
-            // Without a vignette there is no shape to see.
-            enabled: vignette.value !== 0
-            editor: root.editor
-            setting: modelData.value
-            label: modelData.label
-        }
+    Shaped {
+        visible: root.grained
+        setting: EditAmount.Setting.Grain
+        label: qsTr("Grain")
+        buttonName: "grainShape"
+        tip: qsTr("Size and roughness of the grain")
+        shape: [
+            { value: EditAmount.Setting.GrainSize, label: qsTr("Size") },
+            { value: EditAmount.Setting.GrainRoughness, label: qsTr("Roughness") }
+        ]
     }
 }
