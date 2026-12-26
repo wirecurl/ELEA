@@ -1,3 +1,4 @@
+pragma ComponentBehavior: Bound
 import QtQuick
 import Elea
 
@@ -16,6 +17,18 @@ Item {
     readonly property bool ready: picture.ready
 
     clip: !root.whole
+    layer.enabled: grain.shading
+    // One pixel for each of the screen, also where the photo ends within one.
+    layer.sourceRect: grain.grid
+    layer.textureSize: grain.pixels
+    layer.samplerName: "picture"
+    layer.effect: ShaderEffect {
+        property var pattern: grain
+        property size covered: grain.covered
+        property size size: Qt.size(grain.pixels.width, grain.pixels.height)
+        property real amount: grain.amount
+        fragmentShader: "qrc:/shaders/grain.frag.qsb"
+    }
 
     Item {
         x: root.whole ? (parent.width - width) / 2 : -root.editor.crop.x * root.scaling
@@ -58,5 +71,13 @@ Item {
             visible: picture.visible
             editor: root.editor
         }
+    }
+    GrainLayer {
+        id: grain
+        objectName: "grain"
+        anchors.fill: parent
+        // It goes by the crop, which changes meanwhile.
+        visible: picture.visible && !root.whole
+        editor: root.editor
     }
 }

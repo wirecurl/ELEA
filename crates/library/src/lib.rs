@@ -46,9 +46,11 @@ pub use account::SystemSecrets;
 pub use criteria::{AlbumCriteria, CriteriaPreview, Criterion, RuleChoices, rule_dates, rule_days};
 pub use edits::{EditStatus, EditSummary, Edited, Originals, Stylable, Styled, Styling};
 pub use elea::browser::BrowserPages;
+pub use elea_color::GrainPattern;
 pub use elea_editing::{
-    Channel, ColorPart, Darkroom, Development, Editor, EditorState, Fitting, FittingProblem, Grip, Ground, Image,
-    Offer, Phrase, Preset, Ratio, Rect, Section, Setting, Sitting, Stage, StyleWords, Version, Words, history_of,
+    Channel, ColorPart, Darkroom, Development, Editor, EditorState, Finish, Fitting, FittingProblem, Grip, Ground,
+    Image, Offer, Phrase, Preset, Ratio, Rect, Section, Setting, Sitting, Stage, StyleWords, Version, Words,
+    history_of,
 };
 pub use elea_immich::{AssetDetails, Location};
 pub use elea_protocol::{

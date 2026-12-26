@@ -829,7 +829,8 @@ pub struct Account {
     pub picture: Option<String>,
     /// Whether trashed assets can be restored. Without a trash the server deletes them for good.
     pub keeps_trash: bool,
-    /// What an Elea server draws of an edit: from 1 on texture, clarity, dehazing and the vignette.
+    /// What an Elea server draws of an edit: from 1 on texture, clarity, dehazing and the vignette, from 2 on
+    /// grain.
     pub editing: u32,
     /// The server signed this install out. The local copy and the queued changes stay until the user signs in
     /// again; nothing is synced meanwhile.

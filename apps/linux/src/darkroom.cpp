@@ -93,7 +93,7 @@ void Darkroom::close()
 
 void Darkroom::setLight(rust::Box<elea::bridge::Light> light)
 {
-    if (!m_room || light->is_same(**m_light))
+    if (!m_room || light->develops_as(**m_light))
         return;
     m_light = std::make_shared<const rust::Box<elea::bridge::Light>>(std::move(light));
     m_stale = true;

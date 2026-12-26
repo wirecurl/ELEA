@@ -60,6 +60,7 @@ qt_add_qml_module(eleaui
         src/exporter.cpp src/exporter.h
         src/faceframes.cpp src/faceframes.h
         src/foundnotes.cpp src/foundnotes.h
+        src/grainlayer.cpp src/grainlayer.h
         src/household.cpp src/household.h
         src/imageprovider.cpp src/imageprovider.h
         src/lookrun.cpp src/lookrun.h
@@ -239,7 +240,7 @@ qt_add_qml_module(eleaui
 )
 qt_add_shaders(eleaui "shaders"
     PREFIX "/"
-    FILES shaders/frost.frag shaders/ambient.frag shaders/rounded.frag shaders/veil.frag
+    FILES shaders/frost.frag shaders/ambient.frag shaders/rounded.frag shaders/veil.frag shaders/grain.frag
 )
 # These look numbers up in tables, which older dialects cannot. They belong to a material of the scene graph.
 qt_add_shaders(eleaui "tables"

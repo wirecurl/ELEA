@@ -2,6 +2,7 @@
 
 use std::time::{Duration, Instant};
 
+use elea_color::GrainPattern;
 use elea_protocol::{Adjustments, CurvePoint, EditStyle, MAX_AMOUNT, PhotoEdit};
 use serde::{Deserialize, Serialize};
 
@@ -11,7 +12,7 @@ use crate::draft::{Draft, Grip, Ratio, Rect, Size};
 use crate::draw;
 use crate::history::{Stage, Words, words_of};
 use crate::looks::Ground;
-use crate::raster::Image;
+use crate::raster::{Image, SizeMismatch};
 use crate::settings::is_same;
 
 /// Pauses this short between two changes of the same thing, as with an arrow key, do not make two steps.
@@ -120,6 +121,23 @@ pub struct EditorState {
     pub unsaved: bool,
     pub can_undo: bool,
     pub can_redo: bool,
+}
+
+/// What an edit leaves of a photo, its vignette and its grain at a moment.
+#[derive(Debug, Clone)]
+pub struct Finish(PhotoEdit);
+
+impl Finish {
+    /// The pattern of the grain over a picture of this size, for any strength; `None` without grain. Takes a while.
+    #[must_use]
+    pub fn grain(&self, size: (u32, u32)) -> Option<GrainPattern> {
+        GrainPattern::new(&self.0.adjustments.grain, size)
+    }
+
+    /// What is seen of a `picture` of the whole photo in light and colour, in `size` pixels, which `grain` was found for.
+    pub fn draw(&self, picture: Image, size: (u32, u32), grain: Option<&GrainPattern>) -> Result<Image, SizeMismatch> {
+        draw::shown(picture, &self.0, size, grain)
+    }
 }
 
 impl Editor {
@@ -232,6 +250,12 @@ impl Editor {
     #[must_use]
     pub fn veil(&self, size: (u32, u32)) -> Option<Image> {
         draw::veil(&self.adjustments().vignette, size)
+    }
+
+    /// What comes last as it is now, to be drawn elsewhere.
+    #[must_use]
+    pub fn finish(&self) -> Finish {
+        Finish(PhotoEdit { adjustments: self.adjustments().clone(), ..self.draft().edit(self.size) })
     }
 
     /// Sets a number of light and colour, or as far towards it as its slider goes.

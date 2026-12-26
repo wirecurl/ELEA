@@ -3,11 +3,11 @@
 use std::sync::Arc;
 
 use elea_color::{
-    Corners, Cube, DetailMap, DetailSurvey, Develop, Grains, LightMap, LocalLight, Lut, Maps, Needs, Space, Survey,
-    shared,
+    Corners, Cube, DetailMap, DetailSurvey, Develop, GrainPattern, Grains, LightMap, LocalLight, Lut, Maps, Needs,
+    Space, Survey, shared,
 };
 use elea_protocol::{Adjustments, PhotoEdit, Vignette};
-use image::{Rgba, RgbaImage, imageops};
+use image::{Rgba, RgbaImage, imageops, imageops::FilterType};
 
 use crate::raster::{Image, SizeMismatch, raster};
 
@@ -109,6 +109,23 @@ pub fn survey_detail(survey: &mut DetailSurvey, pixels: &[u8]) {
 pub fn develop(picture: &mut Image, adjustments: &Adjustments, space: Space, lut: &Lut, maps: Maps) {
     let full = (picture.width, picture.height);
     develop_rows(&mut picture.pixels, 0, full, adjustments, space, lut, maps);
+}
+
+/// What `edit` shows of a picture of the whole photo in light and colour, in `size` pixels and with what comes last.
+/// `grain` is that of the edit in this size.
+pub fn shown(
+    picture: Image,
+    edit: &PhotoEdit,
+    size: (u32, u32),
+    grain: Option<&GrainPattern>,
+) -> Result<Image, SizeMismatch> {
+    let part = raster(cropped(picture, edit)?)?;
+    let mut shown = Image::from(imageops::resize(&part, size.0, size.1, FilterType::Triangle));
+    vignette(&mut shown, &edit.adjustments.vignette);
+    if let Some(grain) = grain {
+        grain.apply_8(edit.adjustments.grain.amount, &mut shown.pixels, 4, 0);
+    }
+    Ok(shown)
 }
 
 /// Draws what comes last in a photo that is cropped already: its vignette, and grain over that.
@@ -399,5 +416,26 @@ mod tests {
         let mut plain = grey.clone();
         finish(&mut plain, &Adjustments { grain: Grain { size: 90.0, ..Grain::default() }, ..Adjustments::default() });
         assert_eq!(plain, grey);
+    }
+
+    #[test]
+    fn what_a_screen_shows_is_as_large_as_asked() {
+        let photo = chart(60, 40);
+        let grain = Grain { amount: 60.0, ..Grain::default() };
+        let vignette = Vignette { amount: 50.0, ..Vignette::default() };
+        let crop = CropArea { left: 0.5, top: 0.0, width: 0.5, height: 1.0 };
+        let adjustments = Adjustments { vignette, grain, ..Adjustments::default() };
+        let edit = PhotoEdit { mirrored: true, crop, adjustments, ..PhotoEdit::none() };
+        let pattern = GrainPattern::new(&grain, (30, 40)).expect("an amount");
+        let mut whole = cropped(photo.clone(), &edit).expect("a picture");
+        finish(&mut whole, &edit.adjustments);
+        let same = shown(photo.clone(), &edit, (30, 40), Some(&pattern)).expect("a picture");
+        // The pattern is rounded.
+        assert!(same.pixels.iter().zip(&whole.pixels).all(|(one, other)| one.abs_diff(*other) <= 1));
+
+        let small = shown(photo.clone(), &edit, (15, 20), None).expect("a picture");
+        assert_eq!((small.width, small.height, small.pixels.len()), (15, 20, 15 * 20 * 4));
+        let broken = Image { width: 61, ..photo };
+        assert!(shown(broken, &edit, (15, 20), None).is_err());
     }
 }

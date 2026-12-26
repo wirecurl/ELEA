@@ -1,8 +1,11 @@
+#include "grainlayer.h"
 #include "photopreview.h"
 
 #include <QOffscreenSurface>
 #include <QOpenGLContext>
 #include <QOpenGLFramebufferObject>
+#include <QQmlComponent>
+#include <QQmlEngine>
 #include <QQuickGraphicsDevice>
 #include <QQuickRenderControl>
 #include <QQuickRenderTarget>
@@ -10,9 +13,12 @@
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QTest>
+#include <QtQml/QQmlExtensionPlugin>
 
 #include <algorithm>
 #include <memory>
+
+Q_IMPORT_QML_PLUGIN(EleaPlugin)
 
 using namespace Qt::StringLiterals;
 using elea::bridge::LightSetting;
@@ -138,6 +144,78 @@ private slots:
         compare(rendered(), expected.flipped(Qt::Horizontal));
     }
 
+    void theGraphicsCardLaysTheGrainOfTheEngine()
+    {
+        PhotoEditor editor;
+        QQmlEngine qml;
+        QQmlComponent component(&qml, "Elea", "EditedPhoto");
+        const std::unique_ptr<QQuickItem> item(qobject_cast<QQuickItem *>(component.createWithInitialProperties(
+            {{u"editor"_s, QVariant::fromValue(&editor)}, {u"scaling"_s, 1.0}})));
+        QVERIFY2(item, qPrintable(component.errorString()));
+        item->setSize(QSizeF(kWidth, kHeight));
+        item->setParentItem(m_window->contentItem());
+        const auto *layer = item->findChild<GrainLayer *>(u"grain"_s);
+        QVERIFY(layer);
+        editor.setProperty("library", QVariant::fromValue(m_library.get()));
+        editor.setResult({elea::bridge::ErrorKind::None, {}, elea::bridge::new_editor(kWidth, kHeight), room()});
+        QTRY_VERIFY(item->property("ready").toBool());
+        QVERIFY(!layer->isShading());
+        const auto drawn = [&](const QImage &photo) {
+            const auto finish = editor.settings().finish();
+            const auto grain = finish->grain(kWidth, kHeight);
+            return toQImage(finish->draw({photo.constBits(), size_t(photo.sizeInBytes())}, kWidth, kHeight, *grain));
+        };
+        const QImage plain = editor.darkroom()->photo()->photo;
+
+        editor.change([](elea::bridge::Editor &settings) { settings.set_amount(LightSetting::Grain, 0, 100); });
+        QTRY_VERIFY(layer->isShading());
+        const QImage strong = drawn(plain);
+        QVERIFY(strong != plain);
+        compare(rendered(), strong);
+
+        // Only the strength is another one.
+        editor.change([](elea::bridge::Editor &settings) { settings.set_amount(LightSetting::Grain, 0, 35); });
+        compare(rendered(), drawn(plain));
+
+        QVERIFY(item->setProperty("whole", true));
+        QVERIFY(!layer->isShading());
+        compare(rendered(), plain);
+        QVERIFY(item->setProperty("whole", false));
+        QVERIFY(layer->isShading());
+        editor.change([](elea::bridge::Editor &settings) { settings.set_amount(LightSetting::GrainSize, 0, 90); });
+        QTRY_VERIFY(rendered() != strong && matches(rendered(), drawn(plain)));
+    }
+
+    void aPhotoThatEndsWithinAPixelHasAllOfTheGrain()
+    {
+        // As wide as in a window, where the photo rarely ends with a pixel.
+        constexpr QSizeF size(299.6, 187.3);
+        constexpr QSize whole(300, 187);
+        PhotoEditor editor;
+        QQmlEngine qml;
+        QQmlComponent component(&qml, "Elea", "EditedPhoto");
+        const std::unique_ptr<QQuickItem> item(qobject_cast<QQuickItem *>(component.createWithInitialProperties(
+            {{u"editor"_s, QVariant::fromValue(&editor)}, {u"scaling"_s, size.width() / kWidth}})));
+        QVERIFY2(item, qPrintable(component.errorString()));
+        item->setSize(size);
+        item->setParentItem(m_window->contentItem());
+        editor.setProperty("library", QVariant::fromValue(m_library.get()));
+        editor.setResult({elea::bridge::ErrorKind::None, {}, elea::bridge::new_editor(kWidth, kHeight), room()});
+        QTRY_VERIFY(item->property("ready").toBool());
+        // Without what lies on the edge.
+        const QRect inside(0, 0, whole.width() - 1, whole.height() - 1);
+        const QImage plain = rendered().copy(QRect(QPoint(), whole));
+
+        editor.change([](elea::bridge::Editor &settings) { settings.set_amount(LightSetting::Grain, 0, 100); });
+        QTRY_VERIFY(item->findChild<GrainLayer *>(u"grain"_s)->isShading());
+        const auto finish = editor.settings().finish();
+        const auto grain = finish->grain(quint32(whole.width()), quint32(whole.height()));
+        const QImage expected =
+            toQImage(finish->draw({plain.constBits(), size_t(plain.sizeInBytes())}, quint32(whole.width()),
+                                  quint32(whole.height()), *grain));
+        compare(rendered().copy(inside), expected.copy(inside));
+    }
+
     void changesAreCoarseUntilTheyRest()
     {
         rust::Box<elea::bridge::Editor> settings = elea::bridge::new_editor(kWidth, kHeight);
@@ -209,9 +287,21 @@ private:
         return m_target->toImage().convertToFormat(QImage::Format_RGBX8888);
     }
 
+    static bool matches(const QImage &actual, const QImage &expected)
+    {
+        return apart(actual, expected) <= 1;
+    }
+
     static void compare(const QImage &actual, const QImage &expected)
     {
         QCOMPARE(actual.size(), expected.size());
+        // They round halves differently.
+        const int most = apart(actual, expected);
+        QVERIFY2(most <= 1, qPrintable(u"%1 steps apart"_s.arg(most)));
+    }
+
+    static int apart(const QImage &actual, const QImage &expected)
+    {
         int most = 0;
         for (int y = 0; y < actual.height(); ++y) {
             const uchar *one = actual.constScanLine(y);
@@ -219,8 +309,7 @@ private:
             for (int x = 0; x < actual.width() * 4; ++x)
                 most = std::max(most, qAbs(one[x] - other[x]));
         }
-        // They round halves differently.
-        QVERIFY2(most <= 1, qPrintable(u"%1 steps apart"_s.arg(most)));
+        return most;
     }
 
     QTemporaryDir m_directory;

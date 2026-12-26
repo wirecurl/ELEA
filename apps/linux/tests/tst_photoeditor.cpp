@@ -833,6 +833,49 @@ private slots:
         QVERIFY(!amount(Setting::VignetteMidpoint)->isVisible());
     }
 
+    void grainLiesOverThePhotoButNotWhileItIsCropped()
+    {
+        show(photo(300, 200));
+        open(Part::Light);
+        // The brightest less the darkest of a square in the middle.
+        const auto spread = [this] {
+            const QImage image = m_window->grabWindow();
+            const QPoint middle = middleOf(part("picture"));
+            int least = 255;
+            int most = 0;
+            for (int y = -20; y < 20; ++y) {
+                for (int x = -20; x < 20; ++x) {
+                    const int grey = qGray(image.pixel(middle + QPoint(x, y)));
+                    least = std::min(least, grey);
+                    most = std::max(most, grey);
+                }
+            }
+            return most - least;
+        };
+        QTRY_VERIFY(qAbs(qGray(m_window->grabWindow().pixel(middleOf(part("picture")))) - 128) <= 1);
+        QCOMPARE(spread(), 0);
+        const auto set = [this](double grain) {
+            editor()->change([grain](elea::bridge::Editor &settings) { settings.set_amount(LightSetting::Grain, 0, grain); });
+        };
+        set(100);
+        QTRY_VERIFY(spread() > 40);
+        const int strong = spread();
+        set(30);
+        QTRY_VERIFY(spread() < strong / 2);
+        QVERIFY(spread() > 5);
+
+        open(Part::Crop);
+        QCOMPARE(spread(), 0);
+        open(Part::Light);
+        QTRY_VERIFY(spread() > 5);
+        QTest::keyClick(m_window.get(), Qt::Key_O);
+        QTRY_COMPARE(spread(), 0);
+        QTest::keyClick(m_window.get(), Qt::Key_O);
+        QTRY_VERIFY(spread() > 5);
+        set(0);
+        QTRY_COMPARE(spread(), 0);
+    }
+
     void theVignetteLiesOverTheCrop()
     {
         show(photo(300, 200));

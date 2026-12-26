@@ -69,7 +69,8 @@ mod ffi {
         picture: String,
         /// Without a trash the server deletes trashed assets for good.
         keeps_trash: bool,
-        /// What an Elea server draws of an edit: from 1 on texture, clarity, dehazing and the vignette.
+        /// What an Elea server draws of an edit: from 1 on texture, clarity, dehazing and the vignette, from
+        /// 2 on grain.
         editing: u32,
         /// The server signed the install out; the library stays until the user signs in again.
         expired: bool,
@@ -1355,6 +1356,10 @@ mod ffi {
         type Editor;
         /// The light and colour an editor has at a moment.
         type Light;
+        /// What an editor leaves of a photo at a moment, with the vignette and the grain over it.
+        type Finish;
+        /// The pattern of grain for one size of a picture, in any strength.
+        type Grain;
         /// The picture a photo is edited on, without its edit.
         type Darkroom;
         /// Light and colour, ready for any photo to be drawn with.
@@ -1544,7 +1549,17 @@ mod ffi {
         /// The vignette to lay over what the crop leaves, in this size: RGBA with the alpha in the colour, without any
         /// pixels when there is none.
         fn veil(self: &Editor, width: u32, height: u32) -> Image;
-        fn is_same(self: &Light, other: &Light) -> bool;
+        fn finish(self: &Editor) -> Box<Finish>;
+        /// For a picture of this size, which takes a while.
+        fn grain(self: &Finish, width: u32, height: u32) -> Box<Grain>;
+        /// The strongest grain for `grain.frag`, RGBA: how far it moves a pixel in 256th parts of a step of 255 above
+        /// 32768, in red the high byte of that and in green the low one. Empty without grain.
+        fn texels(self: &Grain) -> &[u8];
+        /// All that is seen of a photo, as large as `grain` was found for. `pixels` are RGBA and show the whole photo in
+        /// light and colour.
+        fn draw(self: &Finish, pixels: &[u8], width: u32, height: u32, grain: &Grain) -> Image;
+        /// Whether a photo is developed the same with either: grain is laid over it later.
+        fn develops_as(self: &Light, other: &Light) -> bool;
         /// Whether it changes nothing.
         fn is_neutral(self: &Light) -> bool;
         /// Coarsely unless `fine`, which takes several times as long. Blocks on the network for an imported look.
@@ -1793,6 +1808,11 @@ pub struct Library(elea_library::Library);
 pub struct Editor(elea_library::Editor);
 
 pub struct Light(elea_library::Adjustments);
+pub struct Finish(elea_library::Finish);
+pub struct Grain {
+    pattern: Option<elea_library::GrainPattern>,
+    size: (u32, u32),
+}
 
 pub struct Darkroom(elea_library::Darkroom);
 
@@ -2985,8 +3005,30 @@ impl Editor {
         Box::new(Light(self.0.adjustments().clone()))
     }
 
+    fn finish(&self) -> Box<Finish> {
+        Box::new(Finish(self.0.finish()))
+    }
+
     fn is_worth_saving(&self) -> bool {
         self.0.is_worth_saving()
+    }
+}
+
+impl Finish {
+    fn grain(&self, width: u32, height: u32) -> Box<Grain> {
+        let size = (width, height);
+        Box::new(Grain { pattern: self.0.grain(size), size })
+    }
+
+    fn draw(&self, pixels: &[u8], width: u32, height: u32, grain: &Grain) -> ffi::Image {
+        let picture = elea_library::Image { width, height, pixels: pixels.to_vec() };
+        self.0.draw(picture, grain.size, grain.pattern.as_ref()).map_or_else(|_| empty_image(), image)
+    }
+}
+
+impl Grain {
+    fn texels(&self) -> &[u8] {
+        self.pattern.as_ref().map_or(&[], elea_library::GrainPattern::texels)
     }
 }
 
@@ -3357,8 +3399,8 @@ impl Light {
         self.0.is_neutral()
     }
 
-    fn is_same(&self, other: &Self) -> bool {
-        self.0 == other.0
+    fn develops_as(&self, other: &Self) -> bool {
+        self.0 == elea_library::Adjustments { grain: self.0.grain, ..other.0.clone() }
     }
 }
 
