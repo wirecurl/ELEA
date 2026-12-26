@@ -934,7 +934,8 @@ private slots:
             return most - least;
         };
         QTRY_VERIFY(qAbs(qGray(m_window->grabWindow().pixel(middleOf(part("picture")))) - 128) <= 1);
-        QCOMPARE(spread(), 0);
+        // The sign that it loads fades out over it.
+        QTRY_COMPARE(spread(), 0);
         const auto set = [this](double grain) {
             editor()->change([grain](elea::bridge::Editor &settings) { settings.set_amount(LightSetting::Grain, 0, grain); });
         };
