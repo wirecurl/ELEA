@@ -114,7 +114,9 @@ describe('what an edit changed', () => {
     expect(words(UNEDITED, settingsOf(withRatio(tilted, SIZE, 'square'), SIZE))).toBe(
       'Straightened by 2.5°, Cropped to 1:1',
     )
-    expect(words({ ...edit, adjustments: { tint: 1 } }, adjusted({ tint: 1 }))).toBe(
+    expect(words({ ...edit, adjustments: { tint: 1 } }, adjusted({ tint: 1 }))).toBe('No longer straightened')
+    const cropped = { ...edit, crop: { left: 0.4, top: 0.4, width: 0.2, height: 0.2 } }
+    expect(words({ ...cropped, adjustments: { tint: 1 } }, adjusted({ tint: 1 }))).toBe(
       'No longer straightened, Crop removed',
     )
   })

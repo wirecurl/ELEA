@@ -11,6 +11,7 @@ import {
   mirror,
   pixelsOf,
   sameEdit,
+  sameShape,
   sameState,
   settingsOf,
   type Size,
@@ -53,6 +54,8 @@ function geometryWords(before: PhotoEdit, after: PhotoEdit, size: Size): string[
   const words: string[] = []
   // A crop goes along with the photo when it is turned or mirrored, which is no change of its own.
   let lying: Draft = draftOf({ ...before, adjustments: undefined }, size)
+  const uncropped = { ...lying, area: UNEDITED.crop }
+  if (sameShape(settingsOf(uncropped, size), before)) lying = uncropped
   if (before.mirrored !== after.mirrored) {
     lying = mirror(lying)
     words.push(m.history_mirrored())
@@ -84,7 +87,7 @@ function geometryWords(before: PhotoEdit, after: PhotoEdit, size: Size): string[
     )
     lying = { ...lying, perspective: after.perspective ?? {} }
   }
-  // Straightening and a perspective narrow the crop by themselves, and going back widens it.
+  // Straightening and a perspective narrow a crop by themselves, and going back does not widen one made by hand.
   const alone = settingsOf(lying, size)
   if (!sameEdit(alone, { ...after, adjustments: undefined })) {
     const ratio = ratioOf(after, size)
