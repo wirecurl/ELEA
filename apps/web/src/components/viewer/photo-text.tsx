@@ -14,7 +14,8 @@ import {
   useRef,
 } from 'react'
 
-import type { AssetTextLine } from '@/lib/api/schema.gen'
+import type { AssetCode, AssetTextLine } from '@/lib/api/schema.gen'
+import { addressIn } from '@/lib/code-text'
 import { LAYOUT_WIDTH, type PlacedLine, type PlacedWord, placeAt, placeLines } from '@/lib/photo-text'
 import { MEASURED_AT, textAdvances, textWidth } from '@/lib/text-width'
 import { m } from '@/paraglide/messages'
@@ -31,15 +32,19 @@ const stop = (event: SyntheticEvent) => event.stopPropagation()
 
 /**
  * The text of a photo at its place on it: to select and to copy, with its links to open, or while not `readable` only
- * marks on the words that were searched for. It is laid out once and moves with the photo as one.
+ * marks on the words that were searched for. Its QR codes are there to choose. It is laid out once and moves with the photo as one.
  */
 export function PhotoText({
   lines,
+  codes,
+  onCode,
   shown,
   readable,
   layer,
 }: {
   lines: readonly AssetTextLine[]
+  codes: readonly AssetCode[]
+  onCode: (code: AssetCode) => void
   shown: ShownPhoto
   readable: boolean
   /** Where the words are in the page, for a selection of them all. */
@@ -49,6 +54,14 @@ export function PhotoText({
   // Zooming reckons the proportions anew each time, the last digits apart.
   const aspect = Math.round((photo.width / photo.height) * 1e4) / 1e4
   const placed = useMemo(() => placeLines(lines, aspect), [lines, aspect])
+  // A code lies in the photo as a line does, only without words.
+  const placedCodes = useMemo(
+    () =>
+      codes.flatMap((code) =>
+        placeLines([{ corners: code.corners, words: [], goesOn: false }], aspect).map((place) => ({ code, place })),
+      ),
+    [codes, aspect],
+  )
   const scale = photo.width / LAYOUT_WIDTH
   const style: CSSProperties & Record<'--pixel', string> = {
     width: LAYOUT_WIDTH,
@@ -65,7 +78,13 @@ export function PhotoText({
       style={style}
     >
       {readable ? (
-        <Readable lines={placed} height={LAYOUT_WIDTH / aspect} layer={layer} />
+        <>
+          <Veil lines={[...placed, ...placedCodes.map(({ place }) => place)]} height={LAYOUT_WIDTH / aspect} />
+          <Readable lines={placed} layer={layer} />
+          {placedCodes.map(({ code, place }, index) => (
+            <CodeButton key={index} code={code} place={place} onClick={() => onCode(code)} />
+          ))}
+        </>
       ) : (
         <div aria-hidden>
           {placed.map((line, index) => (
@@ -87,42 +106,57 @@ const flat = ({ width, height, matrix }: PlacedLine): CSSProperties => ({
 
 const Readable = memo(function Readable({
   lines,
-  height,
   layer,
 }: {
   lines: readonly PlacedLine[]
-  height: number
   layer: RefObject<HTMLDivElement | null>
 }) {
   const selecting = useSelecting(lines, layer)
+  if (lines.length === 0) return null
   return (
-    <>
-      <Veil lines={lines} height={height} />
-      <div
-        role="group"
-        aria-label={m.viewer_text()}
-        className="[-webkit-touch-callout:default]"
-        // The words are the browser's to select and to act on; the photo around them is the viewer's.
-        onContextMenu={stop}
-        onTouchStart={stop}
-        onDoubleClick={stop}
-        onPointerDown={selecting.onPointerDown}
-        onMouseDown={selecting.onMouseDown}
-        onClickCapture={selecting.onClickCapture}
-        onCopy={(event: ClipboardEvent) => {
-          const text = layer.current && copiedText(layer.current, lines)
-          if (!text) return
-          event.preventDefault()
-          event.clipboardData.setData('text/plain', text)
-        }}
-      >
-        {lines.map((line, index) => (
-          <Line key={index} line={line} index={index} />
-        ))}
-      </div>
-    </>
+    <div
+      role="group"
+      aria-label={m.viewer_text()}
+      className="[-webkit-touch-callout:default]"
+      // The words are the browser's to select and to act on; the photo around them is the viewer's.
+      onContextMenu={stop}
+      onTouchStart={stop}
+      onDoubleClick={stop}
+      onPointerDown={selecting.onPointerDown}
+      onMouseDown={selecting.onMouseDown}
+      onClickCapture={selecting.onClickCapture}
+      onCopy={(event: ClipboardEvent) => {
+        const text = layer.current && copiedText(layer.current, lines)
+        if (!text) return
+        event.preventDefault()
+        event.clipboardData.setData('text/plain', text)
+      }}
+    >
+      {lines.map((line, index) => (
+        <Line key={index} line={line} index={index} />
+      ))}
+    </div>
   )
 })
+
+/** The most letters of a code that are read out. */
+const SPOKEN = 80
+
+/** A QR code in the photo, which tells what it says. */
+function CodeButton({ code, place, onClick }: { code: AssetCode; place: PlacedLine; onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      data-photo-code
+      data-viewer-control
+      aria-label={m.viewer_code_of({ text: addressIn(code.text)?.host ?? code.text.slice(0, SPOKEN) })}
+      className="pointer-events-auto absolute top-0 left-0 origin-top-left cursor-pointer rounded-[calc(var(--pixel)*6)] shadow-[0_0_0_calc(var(--pixel)*3)_var(--color-primary)] outline-none hover:bg-primary/20 focus-visible:shadow-[0_0_0_calc(var(--pixel)*4)_var(--color-ring)]"
+      style={flat(place)}
+      onDoubleClick={stop}
+      onClick={onClick}
+    />
+  )
+}
 
 /** Dims the photo around the lines, which shows where there is text. */
 function Veil({ lines, height }: { lines: readonly PlacedLine[]; height: number }) {

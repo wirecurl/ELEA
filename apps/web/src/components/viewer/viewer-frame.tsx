@@ -292,6 +292,7 @@ export function ViewerFrame({
               onClick={() => setInfoOpen((open) => !open)}
             />
             {dialogs}
+            {text.dialog}
             {slideshow.dialog}
             {asset.data && (
               <SideBySide

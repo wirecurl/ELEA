@@ -544,6 +544,14 @@ export const assetTextQuery = (id: string, of: { find?: string; original: boolea
       }),
   })
 
+/** The QR codes in a photo; where they are depends on `original` and `picture` as with its text. */
+export const assetCodesQuery = (id: string, of: { original: boolean; picture?: string }) =>
+  queryOptions({
+    queryKey: ['assets', id, 'codes', of],
+    queryFn: ({ signal }) =>
+      request('get', '/api/assets/{id}/codes', { params: { id }, query: { original: of.original }, signal }),
+  })
+
 const assetPath = (id: string) => `/api/assets/${encodeURIComponent(id)}`
 
 /**
