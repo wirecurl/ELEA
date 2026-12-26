@@ -993,7 +993,8 @@ mod tests {
         queue(&app, derive(Uuid::now_v7()), 0).await;
         let (stop, task) = start(&app, 1, |_, _| async { Err(super::Postponed.into()) });
 
-        until(&app, "SELECT count(*) FROM jobs WHERE state = 'queued' AND attempts = 0 AND run_after > 0").await;
+        until(&app, "SELECT count(*) FROM jobs WHERE state = 'queued' AND attempts = 0 AND run_after > updated_at")
+            .await;
         stop.send(()).expect("stop");
         task.await.expect("runner");
 
@@ -1108,9 +1109,9 @@ mod tests {
             .expect("queued");
         app.state().jobs_queued();
 
-        let at_once = until_quiet(&mut started).await;
+        let at_once = next_starts(&mut started, usize::from(place_for_edit)).await;
         release.add_permits(ended);
-        let next = until_quiet(&mut started).await;
+        let next = next_starts(&mut started, 1).await;
         release.add_permits(5);
         stop.send(()).expect("stop");
         task.await.expect("runner");
@@ -1174,24 +1175,32 @@ mod tests {
             }
         });
 
-        assert_eq!(until_quiet(&mut started).await, ["derive", TRANSCODE, "derive"], "only one that nobody waits for");
+        assert_eq!(
+            next_starts(&mut started, 3).await,
+            ["derive", TRANSCODE, "derive"],
+            "only one that nobody waits for"
+        );
         app.store().write(move |tx| enqueue(tx, &transcode(), Priority::Upload)).await.expect("queued");
         app.state().jobs_queued();
-        assert_eq!(until_quiet(&mut started).await, [TRANSCODE], "beside the other");
+        assert_eq!(next_starts(&mut started, 1).await, [TRANSCODE], "beside the other");
         release.add_permits(2);
-        assert_eq!(until_quiet(&mut started).await, [TRANSCODE], "the one from before comes last");
+        assert_eq!(next_starts(&mut started, 1).await, [TRANSCODE], "the one from before comes last");
 
         release.add_permits(1);
         stop.send(()).expect("stop");
         task.await.expect("runner");
     }
 
-    async fn until_quiet(started: &mut mpsc::UnboundedReceiver<&'static str>) -> Vec<&'static str> {
+    /// The kinds of the next `count` jobs that start, however long they take, and of any that wrongly start with them.
+    async fn next_starts(started: &mut mpsc::UnboundedReceiver<&'static str>, count: usize) -> Vec<&'static str> {
         let mut kinds = Vec::new();
-        while let Ok(Some(kind)) = tokio::time::timeout(Duration::from_millis(200), started.recv()).await {
-            kinds.push(kind);
+        loop {
+            let patience = Duration::from_millis(if kinds.len() < count { 30_000 } else { 200 });
+            match tokio::time::timeout(patience, started.recv()).await {
+                Ok(Some(kind)) => kinds.push(kind),
+                _ => return kinds,
+            }
         }
-        kinds
     }
 
     #[tokio::test]
