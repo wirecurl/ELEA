@@ -466,8 +466,8 @@ Clients keep a full local store and read only from it; the server is the source 
 
 ## Editing
 
-Photos can be turned by quarters, mirrored, straightened and cropped, freely or to a ratio. Their light and colour can
-be changed by hand, with built-in looks and with presets, those of Lightroom included.
+Photos can be turned by quarters, mirrored, straightened, freed of leaning lines and cropped, freely or to a ratio.
+Their light and colour can be changed by hand, with built-in looks and with presets, those of Lightroom included.
 
 - **An edit is settings** kept with the asset, never a changed or an additional original, and mirrored like its other
   fields. `PhotoEdit` in `crates/protocol` defines what the numbers mean, down to the rounding, and `edit-cases.json`
@@ -494,6 +494,7 @@ be changed by hand, with built-in looks and with presets, those of Lightroom inc
   holds the edited picture as `NAME-edited.jpg`. An export holds the original and the edited picture, with the settings
   and the history in the sidecar and the tables of imported looks. Snapshots hold all of it, and a restored server
   draws the pictures again. The Immich import takes originals only.
+- **An edit of a later version** the web app does not take for one of its own: it asks to load the page again.
 - **The web app** edits from the viewer and the context menu (E), in the parts Crop, Looks, Light, Colour and Detail,
   and turns a selection without the editor (R and Shift+R). Over a selection it also lays a look or preset, and the
   light and colour copied from one photo (C and V). It draws the edit itself while it is made; the server's picture is
@@ -508,7 +509,8 @@ be changed by hand, with built-in looks and with presets, those of Lightroom inc
   key.
 - **Side by side:** Shift+O or the menu shows the original beside the edited photo on the whole screen, or above it
   where that shows both larger, as on a phone. They are zoomed and panned together: first each shows whole, and from
-  twice that size on both show the same part at the same size, however the edit crops, turns or straightens it. The edit
+  twice that size on both show the same part at the same size, however the edit crops, turns or straightens it. With
+  a perspective that holds for the middle of the photo. The edit
   of a phone does not say what it cut away, so there it is the same spot of both.
 - **The desktop app** turns, crops, straightens, mirrors and changes light and colour like the web app, with looks,
   presets and copies, over a selection and offline too, shows the history and has the same key for the original; see
@@ -516,6 +518,26 @@ be changed by hand, with built-in looks and with presets, those of Lightroom inc
 - **The Android app** crops, straightens, turns and mirrors with touch, changes light and colour like the web app and
   lays on looks and presets, over a selection as well, copies and pastes light and colour, all of it offline too, and
   shows the history; see [Editing on Android](#editing-on-android).
+
+### Perspective
+
+- **Two numbers** from -100 to 100, vertical and horizontal, show a photo as if the camera had not been tilted, 100 for
+  30 degrees. So the lines of a building stand upright that was taken from below. The files of many photos do not say
+  how wide their lens was, so every photo counts as taken with about 26 mm, the main camera of a phone: leaning lines
+  get straight with any lens, only the proportions of a building are a little off for others.
+- It comes first of all, in the photo as its file is displayed, before it is mirrored, turned, straightened and cropped.
+  The sliders act on the photo as it is seen, whichever way it is turned. `perspective-cases.json` holds examples.
+- **The crop** never shows anything beside the photo. It is as large as it can be in its shape, and grows back when the
+  perspective goes.
+- **The server draws it itself,** as its picture library has nothing for this that is sharp and needs little memory: in
+  tiles, from the photo the confined process has decoded, each pixel with a filter that covers more of the photo where
+  that gets smaller. Colour profile and bit depth stay. Photos without a perspective go the way they always went.
+- **Faces and words** move along: the middle of a frame goes where the photo shows it, and its sides grow as the photo
+  does there. The frame of a large face at the edge of a strong perspective fits less closely.
+- **An app that does not know it** cannot take it away by accident: the server refuses an edit that does not mention the
+  perspective a photo has, and the app says that the photo looks different by now. Setting everything back is no
+  accident and works from every app.
+- Finding the leaning lines by itself may come later.
 
 ### Light and colour
 
