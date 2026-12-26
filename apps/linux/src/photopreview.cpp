@@ -24,6 +24,16 @@ enum Picture { Photo, Table, LightMap, Areas, Fine, PictureCount };
 constexpr int kMatrixSize = 64;
 constexpr int kUniformSize = 112;
 
+const QImage &nothing()
+{
+    static const QImage pixel = [] {
+        QImage image(1, 1, QImage::Format_RGBA8888_Premultiplied);
+        image.fill(Qt::transparent);
+        return image;
+    }();
+    return pixel;
+}
+
 class DevelopMaterial final : public QSGMaterial
 {
 public:
@@ -155,10 +165,10 @@ private:
             if (!m_shown || !material->textures[Photo] || m_shown->photo.constBits() != photo.photo.constBits())
                 bring(Photo, photo.photo);
             bring(Table, photo.table);
-            // Every binding needs a texture, also one that is not looked at.
-            bring(LightMap, photo.lightMap.isNull() ? photo.table : photo.lightMap);
-            bring(Areas, photo.areas.isNull() ? photo.table : photo.areas);
-            bring(Fine, photo.fine.isNull() ? photo.table : photo.fine);
+            // Every binding needs a texture, also one that is not looked at: always the same, which is brought once.
+            bring(LightMap, photo.lightMap.isNull() ? nothing() : photo.lightMap);
+            bring(Areas, photo.areas.isNull() ? nothing() : photo.areas);
+            bring(Fine, photo.fine.isNull() ? nothing() : photo.fine);
             material->tableSize = float(photo.tableSize);
             material->evenLight = photo.evenLight;
             material->detail = photo.detail;
