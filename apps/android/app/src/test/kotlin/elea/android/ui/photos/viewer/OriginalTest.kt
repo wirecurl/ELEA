@@ -2,6 +2,7 @@ package elea.android.ui.photos.viewer
 
 import androidx.compose.ui.geometry.Offset
 import elea.core.Area
+import elea.core.Perspective
 import elea.core.PhotoEdit
 import elea.core.PhotoSize
 import org.junit.Assert.assertEquals
@@ -54,6 +55,26 @@ class OriginalTest {
             assertEquals("$edit", 0f, (middle - Offset(500f, 1000f)).getDistance(), 1f)
             val pixel = edited.place(zoom).width / (edit.crop.width.toFloat() * size.width)
             assertEquals("$edit", pixel, edited.copy(aspect = original.aspect).place(taken).width / size.width, 0.01f)
+        }
+    }
+
+    @Test
+    fun `in perspective the middle of the screen stays and is as large there`() {
+        val crop = Area(0.2, 0.2, 0.6, 0.6)
+        for (edit in listOf(PhotoEdit(crop = crop), PhotoEdit(quarterTurns = 2, mirrored = true, crop = crop))) {
+            val tilted = edit.copy(perspective = Perspective(60.0, -40.0))
+            val (original, edited) = framed(tilted)
+            val zoom = Zoom(5f, 0.3f, 0.7f)
+            val taken = original.zoomFrom(edited, zoom)
+            assertNear(zoom, original.zoomTo(edited, taken))
+
+            // A small square around the middle covers as much of the screen in both.
+            val side = 0.001
+            val spot = tilted.partAt(Area(zoom.x.toDouble(), zoom.y.toDouble(), 0.0, 0.0), size)
+            val small = Area(spot.left - side / 2, spot.top - side / 2, side, side)
+            val shown = tilted.placeOf(small, size).run { width * height } * edited.place(zoom).run { width * height }
+            val before = side * side * edited.copy(aspect = original.aspect).place(taken).run { width * height }
+            assertEquals("$tilted", 1.0, shown / before, 0.1)
         }
     }
 

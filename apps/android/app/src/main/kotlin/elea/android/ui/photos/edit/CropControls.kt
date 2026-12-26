@@ -2,6 +2,7 @@ package elea.android.ui.photos.edit
 
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -28,15 +29,25 @@ import androidx.compose.ui.unit.dp
 import elea.android.R
 import elea.android.ui.components.EleaIcon
 import elea.android.ui.components.IconAction
+import elea.android.ui.components.IconSwitch
 import elea.android.ui.photos.Labels
 import elea.core.CropRatio
+import elea.core.MAX_TILT
+import elea.core.Tilt
 import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 
-/** Straightens, turns and crops the photo of [state]. */
+/** From which level of [elea.store.ServerEditing] on a server draws a perspective. */
+internal const val PERSPECTIVE_SINCE = 3
+
+/** Straightens, turns and crops the photo of [state], and [tilts] it on servers that draw that. */
 @Composable
 internal fun CropControls(
     state: EditorState,
     labels: Labels,
+    tilts: Boolean,
+    showsTilts: Boolean,
+    onShowTilts: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
@@ -49,7 +60,17 @@ internal fun CropControls(
                 state.draft.straighten
             },
             onEnd = state::end,
-        )
+        ) {
+            if (tilts) {
+                val name = stringResource(R.string.edit_perspective)
+                IconSwitch(R.drawable.lucide_rotate_3d, name, showsTilts, onChange = onShowTilts)
+            }
+        }
+        AnimatedVisibility(tilts && showsTilts) {
+            Column(Modifier.padding(horizontal = 24.dp)) {
+                Tilt.entries.forEach { TiltSlider(state, it, labels) }
+            }
+        }
         Ratios(state)
         FlowRow(
             Modifier.padding(horizontal = 12.dp),
@@ -62,6 +83,27 @@ internal fun CropControls(
         }
     }
 }
+
+/** Tilts the photo as it is seen, however it is turned. */
+@Composable
+private fun TiltSlider(
+    state: EditorState,
+    way: Tilt,
+    labels: Labels,
+) {
+    val value = state.draft.tilt[way]
+    AmountSlider(
+        state,
+        stringResource(way.label),
+        Amount(value, labels.signed(value.roundToInt()), -MAX_TILT..MAX_TILT, step = 1.0),
+        change = { state.now.copy(draft = state.draft.tiltedTo(way, it)) },
+        isInLine = fitsInLine(),
+    )
+}
+
+internal val Tilt.label: Int
+    @StringRes
+    get() = if (this == Tilt.VERTICAL) R.string.edit_perspective_vertical else R.string.edit_perspective_horizontal
 
 @Composable
 private fun Turns(state: EditorState) {

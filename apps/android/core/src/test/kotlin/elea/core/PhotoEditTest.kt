@@ -34,8 +34,28 @@ class PhotoEditTest {
         val shows: List<Double>,
     )
 
+    @Serializable
+    private class Tilted(
+        val pictures: List<Case>,
+        val frames: List<Frame>,
+    )
+
+    /** Where a part of a photo is in the picture. */
+    @Serializable
+    private class Frame(
+        val width: Int,
+        val height: Int,
+        val edit: PhotoEdit,
+        val part: Area,
+        val place: Area,
+    )
+
+    private val tilted =
+        Json.decodeFromString<Tilted>(File("../../../crates/protocol/perspective-cases.json").readText())
+
     private val cases =
-        Json.decodeFromString<List<Case>>(File("../../../crates/protocol/edit-cases.json").readText())
+        Json.decodeFromString<List<Case>>(File("../../../crates/protocol/edit-cases.json").readText()) +
+            tilted.pictures
 
     private val landscape = PhotoSize(4000, 3000)
 
@@ -49,11 +69,12 @@ class PhotoEditTest {
     private fun assertNear(
         expected: Area,
         actual: Area,
+        distance: Double = 1e-9,
     ) {
-        assertEquals(expected.left, actual.left, 1e-9)
-        assertEquals(expected.top, actual.top, 1e-9)
-        assertEquals(expected.width, actual.width, 1e-9)
-        assertEquals(expected.height, actual.height, 1e-9)
+        assertEquals(expected.left, actual.left, distance)
+        assertEquals(expected.top, actual.top, distance)
+        assertEquals(expected.width, actual.width, distance)
+        assertEquals(expected.height, actual.height, distance)
     }
 
     @Test
@@ -67,20 +88,42 @@ class PhotoEditTest {
     @Test
     fun `each pixel shows the point the server draws there`() {
         for (case in cases) {
-            val (a, b, c, d) = case.edit.matrix(case.size)
-            val (x, y) = case.edit.matrix(case.size).drop(4)
             val crop = case.edit.cropOf(case.size.turned(case.edit.quarterTurns))
             for (point in case.points) {
-                val across = crop.left + point.pixel[0] + 0.5 - x
-                val down = crop.top + point.pixel[1] + 0.5 - y
-                val scale = a * d - b * c
+                val (x, y) = crop.left + point.pixel[0] + 0.5 to crop.top + point.pixel[1] + 0.5
+                val (p, q) = case.edit.source(case.size).point(x, y)
                 // Beyond the edge its outermost pixels are repeated.
-                val p = ((across * d - down * c) / scale).coerceIn(0.5, case.width - 0.5)
-                val q = ((down * a - across * b) / scale).coerceIn(0.5, case.height - 0.5)
-                assertEquals("${case.edit}", point.shows[0], p, 0.01)
-                assertEquals("${case.edit}", point.shows[1], q, 0.01)
+                assertEquals("${case.edit}", point.shows[0], p.coerceIn(0.5, case.width - 0.5), 0.01)
+                assertEquals("${case.edit}", point.shows[1], q.coerceIn(0.5, case.height - 0.5), 0.01)
+                val (backX, backY) = case.edit.projection(case.size).point(p, q)
+                assertEquals("${case.edit}", x, backX, 1e-6)
+                assertEquals("${case.edit}", y, backY, 1e-6)
             }
         }
+    }
+
+    @Test
+    fun `what is framed goes along with a perspective`() {
+        assertTrue(tilted.frames.isNotEmpty())
+        for (case in tilted.frames) {
+            val size = PhotoSize(case.width, case.height)
+            val place = case.edit.placeOf(case.part, size)
+            assertNear(case.place, place, 1e-5)
+            assertNear(case.part, case.edit.partAt(place, size))
+        }
+    }
+
+    @Test
+    fun `a perspective is part of the picture and of what is valid`() {
+        val whole = PhotoEdit(perspective = Perspective(vertical = 40.0))
+        assertFalse("it moved the corners away", whole.isValid(landscape))
+        val cut = whole.copy(crop = Area(0.05, 0.0, 0.9, 0.9))
+        assertTrue(cut.isValid(landscape))
+        assertFalse(cut.copy(perspective = Perspective(vertical = 101.0)).isValid(landscape))
+        assertFalse(cut.copy(perspective = Perspective(horizontal = Double.NaN)).isValid(landscape))
+        assertFalse(cut.isLike(cut.copy(perspective = Perspective())))
+        assertTrue(cut.mostEnlarged(landscape) > 1.15)
+        assertEquals(1.0, PhotoEdit(straighten = 5.0).mostEnlarged(landscape), 0.0)
     }
 
     @Test
@@ -140,7 +183,8 @@ class PhotoEditTest {
         for (mirrored in listOf(false, true)) {
             for (quarters in 0..3) {
                 val first = PhotoEdit(mirrored, quarters)
-                for (edit in listOf(PhotoEdit(false, 1, 4.0, part), PhotoEdit(true, 2, -7.0, part))) {
+                val leaning = PhotoEdit(true, 3, 2.0, part, Perspective(60.0, -25.0))
+                for (edit in listOf(PhotoEdit(false, 1, 4.0, part), PhotoEdit(true, 2, -7.0, part), leaning)) {
                     val rest = checkNotNull(edit.after(first))
                     val shown = first.placeOf(part, landscape)
                     assertNear(edit.placeOf(part, landscape), rest.placeOf(shown, first.sizeOf(landscape)))

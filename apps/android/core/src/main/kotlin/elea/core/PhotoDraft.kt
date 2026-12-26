@@ -42,7 +42,7 @@ public data class CropBox(
 }
 
 /** Far below a pixel: a crop lying on an edge may still slide along it. */
-private const val HAIR = 1e-6
+internal const val HAIR = 1e-6
 
 private const val STEPS_PER_DEGREE = 10
 
@@ -55,9 +55,11 @@ public data class PhotoDraft(
     val mirrored: Boolean = false,
     val quarterTurns: Int = 0,
     val straighten: Double = 0.0,
+    /** In the photo as its file is, before it is mirrored and turned. */
+    val perspective: Perspective = Perspective(),
     /**
-     * The crop as last drawn by hand. The ratio and the angle only narrow it down for as long as they are chosen, so
-     * trying them out loses nothing.
+     * The crop as last drawn by hand. The ratio, the angle and the perspective only narrow it down for as long as they
+     * are chosen, so trying them out loses nothing.
      */
     val area: Area = Area.WHOLE,
     val ratio: CropRatio = CropRatio.FREE,
@@ -81,7 +83,16 @@ public data class PhotoDraft(
         fit(aspect?.let { reshape(drawn, it) } ?: drawn)
     }
 
-    public val edit: PhotoEdit get() = PhotoEdit(mirrored, quarterTurns, straighten, partOf(crop))
+    public val edit: PhotoEdit get() = lying.copy(crop = partOf(crop))
+
+    /** How the photo lies in the [frame], uncropped. */
+    private val lying get() = PhotoEdit(mirrored, quarterTurns, straighten, perspective = perspective)
+
+    /** The perspective as the mirrored and turned photo has it. */
+    public val tilt: Perspective get() = perspective.asSeen(mirrored, quarterTurns)
+
+    /** What the crop has to stay within while there is a perspective. */
+    private val edges: List<Edge>? by lazy { if (perspective.isNeutral) null else edgesOf(lying, size) }
 
     /** Whether the photo is large enough: a small one straightened far, or cut to 16:9, is not. */
     private val isPossible: Boolean get() = missing(crop).all { it <= HAIR }
@@ -114,6 +125,15 @@ public data class PhotoDraft(
             .map { copy(straighten = it / STEPS_PER_DEGREE.toDouble()) }
             .first { it.straighten == 0.0 || it.isPossible }
     }
+
+    /** Tilts what is shown one way by [amount], in whole numbers, or as far towards it as the photo is large enough for. */
+    public fun tiltedTo(
+        way: Tilt,
+        amount: Double,
+    ): PhotoDraft =
+        generateSequence(amount.coerceIn(-MAX_TILT, MAX_TILT).roundToInt()) { it - it.sign }
+            .map { copy(perspective = tilt.with(way, it.toDouble()).ofFile(mirrored, quarterTurns)) }
+            .first { it.tilt[way] == 0.0 || it.isPossible }
 
     /** Keeps the crop to [ratio] from now on, across or upright as it is; null when the photo is too small for it. */
     public fun with(ratio: CropRatio): PhotoDraft? {
@@ -221,10 +241,11 @@ public data class PhotoDraft(
     }
 
     /**
-     * How far a crop reaches over each of its limits: the frame, and the edges of the photo turned inside it. All of
-     * them are linear in the crop's sides, which [advance] relies on.
+     * How far a crop reaches over each of its limits: the frame, and the edges of the photo as it lies inside it. All
+     * of them are linear in the crop's sides, which [advance] relies on.
      */
     private fun excess(box: CropBox): List<Double> {
+        edges?.let { edges -> return edges.map { it.excess(box) } }
         val over =
             mutableListOf(
                 -box.left,
@@ -249,8 +270,9 @@ public data class PhotoDraft(
 
     private fun missing(box: CropBox) = listOf(smallest(frame.width) - box.width, smallest(frame.height) - box.height)
 
-    /** The crop inside the straightened photo: as large as fits, and as close to where it was as it then can be. */
+    /** The crop inside the photo as it lies: as large as fits, and as close to where it was as it then can be. */
     private fun fit(box: CropBox): CropBox {
+        edges?.let { return fitWithin(box, it) }
         val (middleX, middleY) = frame.width / 2.0 to frame.height / 2.0
         val largest =
             advance(around(middleX, middleY, 0.0, 0.0), around(middleX, middleY, box.width, box.height), ::excess)
@@ -283,6 +305,7 @@ public data class PhotoDraft(
                 edit.mirrored,
                 edit.quarterTurns,
                 edit.straighten,
+                edit.perspective,
                 edit.crop,
                 upright = drawn.height > drawn.width,
             )
@@ -295,7 +318,7 @@ private fun smallest(side: Int) = min(MIN_CROP, side.toDouble())
 private fun Area.within(frame: PhotoSize) =
     CropBox(left * frame.width, top * frame.height, width * frame.width, height * frame.height)
 
-private fun around(
+internal fun around(
     x: Double,
     y: Double,
     width: Double,

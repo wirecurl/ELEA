@@ -132,7 +132,7 @@ internal class Drawing(
 ) {
     /** What it can be drawn from for a [rendition], the best first: a small picture has too little left once it is cut. */
     fun sourcesFor(rendition: Rendition): List<Rendition> {
-        val isWhole = redrawn.edit.straighten == 0.0 && redrawn.edit.crop == Area.WHOLE
+        val isWhole = redrawn.edit.run { straighten == 0.0 && crop == Area.WHOLE && perspective.isNeutral }
         return if (rendition == Rendition.THUMBNAIL && isWhole) {
             listOf(Rendition.THUMBNAIL, Rendition.PREVIEW)
         } else {

@@ -10,11 +10,13 @@ import android.graphics.Paint
 import android.graphics.Shader
 import android.util.Size
 import androidx.core.graphics.createBitmap
+import androidx.core.graphics.withTranslation
 import elea.android.ui.photos.PhoneImages
 import elea.android.ui.photos.decoding
 import elea.android.ui.photos.unlessUnreadable
 import elea.core.PhotoEdit
 import elea.core.PhotoSize
+import elea.core.Projection
 import elea.engine.Colour
 import elea.engine.Development
 import elea.engine.LookTable
@@ -83,8 +85,9 @@ internal class BitmapPainter(
         isLit: Boolean,
     ): Bitmap =
         ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
-            val picture = edit.sizeOf(PhotoSize(info.size.width, info.size.height))
-            val sample = max(picture.width, picture.height) / side
+            val size = PhotoSize(info.size.width, info.size.height)
+            val picture = edit.sizeOf(size)
+            val sample = (max(picture.width, picture.height) / (side * edit.mostEnlarged(size))).toInt()
             decoder.setTargetSampleSize(max(sample, sampleWithin(PIXELS, info.size)))
             if (isLit) {
                 decoder.setTargetColorSpace(info.colorSpace.toDraw())
@@ -129,7 +132,7 @@ internal class BitmapPainter(
         val (width, height) = listOf(crop.width, crop.height).map { max((it * scale).roundToInt(), 1) }
         val space = photo.colorSpace ?: SRGB
         val picture = createBitmap(width, height, hasAlpha = false, colorSpace = space)
-        val matrix = edit.matrix(size).toMatrix()
+        val matrix = edit.projection(size).toMatrix()
         matrix.postTranslate(-crop.left.toFloat(), -crop.top.toFloat())
         matrix.postScale(width / crop.width.toFloat(), height / crop.height.toFloat())
         // Repeats the outermost pixels where rounding reaches over the edge, as the server does.
@@ -137,8 +140,26 @@ internal class BitmapPainter(
         shader.setLocalMatrix(matrix)
         val paint = Paint(Paint.FILTER_BITMAP_FLAG)
         paint.shader = shader
-        Canvas(picture).drawPaint(paint)
+        if (edit.perspective.isNeutral) Canvas(picture).drawPaint(paint) else picture.drawFine(paint)
         return picture
+    }
+
+    /** Fills this with [paint], four points for a pixel: a perspective leaves out rows and columns where it shrinks. */
+    private fun Bitmap.drawFine(paint: Paint) {
+        val strip = createBitmap(2 * width, 2 * min(STRIP, height), hasAlpha = false, colorSpace = colorSpace ?: SRGB)
+        val (fine, canvas) = Canvas(strip) to Canvas(this)
+        val filter = Paint(Paint.FILTER_BITMAP_FLAG)
+        for (first in 0 until height step STRIP) {
+            fine.withTranslation(y = -2f * first) {
+                scale(2f, 2f)
+                drawPaint(paint)
+            }
+            canvas.withTranslation(y = first.toFloat()) {
+                scale(0.5f, 0.5f)
+                drawBitmap(strip, 0f, 0f, filter)
+            }
+        }
+        strip.recycle()
     }
 }
 
@@ -148,9 +169,4 @@ private fun sampleWithin(
     size: Size,
 ): Int = ceil(sqrt(size.width.toDouble() * size.height / pixels)).toInt()
 
-/** The matrix that [PhotoEdit.matrix] describes. */
-internal fun DoubleArray.toMatrix(): Matrix {
-    val (a, b, c, d) = map(Double::toFloat)
-    val (x, y) = drop(4).map(Double::toFloat)
-    return Matrix().apply { setValues(floatArrayOf(a, c, x, b, d, y, 0f, 0f, 1f)) }
-}
+internal fun Projection.toMatrix(): Matrix = Matrix().apply { setValues(numbers.map(Double::toFloat).toFloatArray()) }

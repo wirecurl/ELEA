@@ -19,6 +19,8 @@
     <string name="history_mirrored">Gespiegelt</string>
     <string name="history_straightened">Um %1$s ausgerichtet</string>
     <string name="history_straightened_not">Nicht mehr ausgerichtet</string>
+    <string name="history_perspective">Perspektive: %1$s</string>
+    <string name="history_perspective_not">Perspektive entfernt</string>
     <string name="history_cropped">Zugeschnitten</string>
     <string name="history_cropped_to">Auf %1$s zugeschnitten</string>
     <string name="history_cropped_not">Zuschnitt entfernt</string>

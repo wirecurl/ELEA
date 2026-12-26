@@ -374,7 +374,7 @@ private fun Strength(
         state,
         stringResource(R.string.look_strength),
         Amount(strength, labels.number(strength.roundToInt()), 0.0..100.0, step = 1.0, neutral = 100.0),
-        change = state.colour::withStrength,
+        change = { state.now.copy(colour = state.colour.withStrength(it)) },
         Modifier.padding(horizontal = 24.dp),
         isInLine,
         enabled = style?.isMixable == true,

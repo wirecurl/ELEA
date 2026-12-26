@@ -3,6 +3,7 @@ package elea.store
 import elea.core.ApiClient
 import elea.core.ApiException
 import elea.core.Area
+import elea.core.Perspective
 import elea.core.PhotoEdit
 import elea.core.PhotoSize
 import kotlinx.coroutines.flow.first
@@ -248,6 +249,21 @@ class PhotoTextTest {
         )
         val untouched = lines.shownIn(PhotoEdit.NONE, Landscape)
         assertEquals(lines.map { it.words to it.goesOn }, untouched.map { it.words to it.goesOn })
+    }
+
+    @Test
+    fun `in perspective the words of a line stay on what they say`() {
+        val edit = PhotoEdit(perspective = Perspective(horizontal = 80.0))
+        val line = line("a b c d", left = 0.4, top = 0.4)
+        val shown = listOf(line).shownIn(edit, Landscape).single()
+        for ((word, was) in shown.words.zip(line.words)) {
+            val at = edit.placeOf(Area(0.4 + 0.4 * was.start, 0.45, 0.0, 0.0), Landscape)
+            val (start, end, below, first) = shown.corners
+            val left = (start.x + first.x) / 2
+            assertEquals(word.text, at.left, left + ((end.x + below.x) / 2 - left) * word.start, 0.002)
+        }
+        val widths = shown.words.map { it.end - it.start }
+        assertTrue("what is nearer takes more: $widths", widths.zipWithNext().all { (left, right) -> left > right })
     }
 
     private val codes =

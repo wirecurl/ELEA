@@ -18,6 +18,7 @@ import elea.core.Area
 import elea.core.CropBox
 import elea.core.CropGrip
 import elea.core.CropRatio
+import elea.core.Perspective
 import elea.core.PhotoDraft
 import elea.core.PhotoSize
 import elea.engine.Colour
@@ -78,7 +79,10 @@ internal class EditorState(
 
     /** What a gesture shows until it ends and is a step. */
     private var live: Step? by mutableStateOf(null)
-    private val now: Step get() = live ?: trail.shown
+    val now: Step get() = live ?: trail.shown
+
+    /** Whether something is being dragged. */
+    val isMoving: Boolean get() = live != null
     val draft: PhotoDraft get() = now.draft
     val colour: Colour get() = now.colour
     val canUndo: Boolean get() = trail.canUndo
@@ -120,12 +124,12 @@ internal class EditorState(
         live = now
     }
 
-    fun show(draft: PhotoDraft) {
-        live = now.copy(draft = draft)
-    }
+    fun show(draft: PhotoDraft) = show(now.copy(draft = draft))
 
-    fun show(colour: Colour) {
-        live = now.copy(colour = colour)
+    fun show(colour: Colour) = show(now.copy(colour = colour))
+
+    fun show(step: Step) {
+        live = step
     }
 
     fun end() {
@@ -201,7 +205,7 @@ internal class EditorState(
 
     companion object {
         /** Numbers of a draft in [Saver]. */
-        private const val NUMBERS = 11
+        private const val NUMBERS = 13
 
         val Saver: Saver<EditorState, Any> =
             listSaver(
@@ -235,7 +239,8 @@ internal class EditorState(
 
         private fun PhotoDraft.numbers(): List<Double> =
             listOf(size.width, size.height, if (mirrored) 1 else 0, quarterTurns, ratio.ordinal, if (upright) 1 else 0)
-                .map(Int::toDouble) + listOf(straighten, area.left, area.top, area.width, area.height)
+                .map(Int::toDouble) + listOf(straighten, perspective.vertical, perspective.horizontal) +
+                listOf(area.left, area.top, area.width, area.height)
 
         private fun draftOf(numbers: List<Double>): PhotoDraft {
             val (width, height, mirrored, quarterTurns, ratio) = numbers.map(Double::toInt)
@@ -244,7 +249,8 @@ internal class EditorState(
                 mirrored == 1,
                 quarterTurns,
                 straighten = numbers[6],
-                Area(numbers[7], numbers[8], numbers[9], numbers[10]),
+                Perspective(numbers[7], numbers[8]),
+                Area(numbers[9], numbers[10], numbers[11], numbers[12]),
                 CropRatio.entries[ratio],
                 upright = numbers[5] == 1.0,
             )

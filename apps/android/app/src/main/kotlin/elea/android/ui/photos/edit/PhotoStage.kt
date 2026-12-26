@@ -85,7 +85,7 @@ private fun DrawScope.drawPhoto(
 ) {
     val matrix = Matrix()
     matrix.setScale(draft.size.width / photo.width.toFloat(), draft.size.height / photo.height.toFloat())
-    matrix.postConcat(edit.matrix(draft.size).toMatrix())
+    matrix.postConcat(edit.projection(draft.size).toMatrix())
     matrix.postScale(placement.scale, placement.scale)
     matrix.postTranslate(placement.origin.x, placement.origin.y)
     val middle = placement.rectOf(draft.crop).center

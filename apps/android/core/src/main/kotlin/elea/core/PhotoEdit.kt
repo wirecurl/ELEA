@@ -43,8 +43,9 @@ public data class PixelArea(
 
 /**
  * How a photo is shown instead of its file, which never changes. What the numbers mean is defined in the protocol crate
- * (`edit.rs`), so that the server draws the same picture: the photo is mirrored left to right, turned clockwise by
- * [quarterTurns], straightened clockwise by so many degrees inside a frame that keeps its size, and cut to [crop].
+ * (`edit.rs`), so that the server draws the same picture: the photo is shown in [perspective], mirrored left to right,
+ * turned clockwise by [quarterTurns], straightened clockwise by so many degrees inside a frame that keeps its size, and
+ * cut to [crop].
  */
 @Serializable
 public data class PhotoEdit(
@@ -54,19 +55,22 @@ public data class PhotoEdit(
     val straighten: Double = 0.0,
     /** In parts of the photo as it is turned. */
     val crop: Area = Area.WHOLE,
+    val perspective: Perspective = Perspective(),
 ) {
     /** Whether the numbers are in their ranges and the crop fits a photo of this [size] as displayed. */
     public fun isValid(size: PhotoSize): Boolean {
         // Comparisons with NaN are false, so none gets past these.
         if (quarterTurns !in 0..3 || !(straighten >= -MAX_STRAIGHTEN && straighten <= MAX_STRAIGHTEN)) return false
+        if (!perspective.isValid) return false
         if (!isWithin(crop.left, crop.width) || !isWithin(crop.top, crop.height)) return false
         val turned = size.turned(quarterTurns)
         if (!isLarge(crop.width, turned.width) || !isLarge(crop.height, turned.height)) return false
         val inside = -TOLERANCE..1 + TOLERANCE
+        val source = source(size)
         return listOf(crop.left, crop.left + crop.width).all { x ->
             listOf(crop.top, crop.top + crop.height).all { y ->
-                val (sourceX, sourceY) = straightenedFrom(x * turned.width, y * turned.height, turned)
-                sourceX / turned.width in inside && sourceY / turned.height in inside
+                val (sourceX, sourceY) = source.point(x * turned.width, y * turned.height)
+                sourceX / size.width in inside && sourceY / size.height in inside
             }
         }
     }
@@ -101,7 +105,11 @@ public data class PhotoEdit(
         if (!other.isLike(PhotoEdit(other.mirrored, other.quarterTurns))) return null
         // Mirroring turns a turn around.
         val turns = if (isFlipped) quarterTurns + other.quarterTurns else quarterTurns - other.quarterTurns
-        return copy(mirrored = isFlipped, quarterTurns = turns.mod(4))
+        return copy(
+            mirrored = isFlipped,
+            quarterTurns = turns.mod(4),
+            perspective = perspective.asSeen(other.mirrored, other.quarterTurns),
+        )
     }
 
     /** Whether both draw the same picture. */
@@ -109,20 +117,23 @@ public data class PhotoEdit(
         mirrored == other.mirrored &&
             quarterTurns == other.quarterTurns &&
             abs(straighten - other.straighten) < NEAR &&
+            abs(perspective.vertical - other.perspective.vertical) < NEAR &&
+            abs(perspective.horizontal - other.perspective.horizontal) < NEAR &&
             abs(crop.left - other.crop.left) < NEAR &&
             abs(crop.top - other.crop.top) < NEAR &&
             abs(crop.width - other.crop.width) < NEAR &&
             abs(crop.height - other.crop.height) < NEAR
 
     /**
-     * Where the part [area] of a photo of this [size] is in the edited one, in parts of it. A part that was straightened
-     * keeps its size and stays upright. It may lie outside, partly or whole.
+     * Where the part [area] of a photo of this [size] is in the edited one, in parts of it. Its centre is where the photo
+     * shows that. A part that was straightened keeps its size and stays upright, and a perspective changes its sides as
+     * it does the photo around its centre. It may lie outside, partly or whole.
      */
     public fun placeOf(
         area: Area,
         size: PhotoSize,
     ): Area {
-        var (left, top, width, height) = area
+        var (left, top, width, height) = tilted(area, size)
         if (mirrored) left = 1 - left - width
         repeat(quarterTurns) {
             val right = 1 - top - height
@@ -168,22 +179,83 @@ public data class PhotoEdit(
             height = side
         }
         if (mirrored) left = 1 - left - width
-        return Area(left, top, width, height)
+        return tiltedBack(Area(left, top, width, height), size)
     }
 
-    /**
-     * How a photo of this [size] lies in the frame its crop is measured in, as an affine matrix `a, b, c, d, x, y` that
-     * takes a point of the photo `p, q` to `a p + c q + x, b p + d q + y`, all in pixels.
-     */
-    public fun matrix(size: PhotoSize): DoubleArray {
+    /** A part of a photo of this [size] once the perspective moved it. */
+    private fun tilted(
+        area: Area,
+        size: PhotoSize,
+    ): Area {
+        if (perspective.isNeutral) return area
+        val (x, y) = (area.left + area.width / 2) * size.width to (area.top + area.height / 2) * size.height
+        val there = perspective.projection(size)
+        val (across, down) = there.growth(x, y)
+        val (movedX, movedY) = there.point(x, y)
+        return area.around(movedX / size.width, movedY / size.height, across, down)
+    }
+
+    /** The way back from [tilted]. */
+    private fun tiltedBack(
+        area: Area,
+        size: PhotoSize,
+    ): Area {
+        if (perspective.isNeutral) return area
+        val (x, y) = (area.left + area.width / 2) * size.width to (area.top + area.height / 2) * size.height
+        val (beforeX, beforeY) = perspective.wayBack(size).point(x, y)
+        val (across, down) = perspective.projection(size).growth(beforeX, beforeY)
+        return area.around(beforeX / size.width, beforeY / size.height, 1 / across, 1 / down)
+    }
+
+    /** From the pixels of a photo of this [size] to those of the frame its crop is measured in. */
+    public fun projection(size: PhotoSize): Projection {
         val (sin, cos) = turn(straighten + 90 * quarterTurns)
         val flip = if (mirrored) -1 else 1
         val turned = size.turned(quarterTurns)
-        val (a, b) = cos * flip to sin * flip
-        val (c, d) = -sin to cos
-        val x = (turned.width - a * size.width - c * size.height) / 2
-        val y = (turned.height - b * size.width - d * size.height) / 2
-        return doubleArrayOf(a, b, c, d, x, y)
+        val flat =
+            Projection
+                .shift(-size.width / 2.0, -size.height / 2.0)
+                .then(Projection.affine(doubleArrayOf(cos * flip, -sin, 0.0), doubleArrayOf(sin * flip, cos, 0.0)))
+                .then(Projection.shift(turned.width / 2.0, turned.height / 2.0))
+        return if (perspective.isNeutral) flat else perspective.projection(size).then(flat)
+    }
+
+    /** The way back from [projection]: what each point of the frame shows. */
+    public fun source(size: PhotoSize): Projection {
+        val (sin, cos) = turn(straighten + 90 * quarterTurns)
+        val flip = if (mirrored) -1 else 1
+        val turned = size.turned(quarterTurns)
+        val flat =
+            Projection
+                .shift(-turned.width / 2.0, -turned.height / 2.0)
+                .then(Projection.affine(doubleArrayOf(cos * flip, sin * flip, 0.0), doubleArrayOf(-sin, cos, 0.0)))
+                .then(Projection.shift(size.width / 2.0, size.height / 2.0))
+        return if (perspective.isNeutral) flat else flat.then(perspective.wayBack(size))
+    }
+
+    /** How much larger than in a photo of this [size] the middle of a part [area] of it shows, once in perspective. */
+    public fun enlargementAt(
+        area: Area,
+        size: PhotoSize,
+    ): Double {
+        if (perspective.isNeutral) return 1.0
+        val (x, y) = area.left + area.width / 2 to area.top + area.height / 2
+        return perspective.projection(size).enlargement(x * size.width, y * size.height)
+    }
+
+    /**
+     * How much larger than in a photo of this [size] the part shows that the perspective enlarges the most of what is
+     * left of it.
+     */
+    public fun mostEnlarged(size: PhotoSize): Double {
+        if (perspective.isNeutral) return 1.0
+        val source = source(size)
+        val turned = size.turned(quarterTurns)
+        return listOf(crop.left, crop.left + crop.width).maxOf { x ->
+            listOf(crop.top, crop.top + crop.height).maxOf { y ->
+                1 / source.enlargement(x * turned.width, y * turned.height)
+            }
+        }
     }
 
     /** The point of the turned picture that the point [x], [y] shows once it is straightened. */
@@ -202,6 +274,14 @@ public data class PhotoEdit(
         public val NONE: PhotoEdit = PhotoEdit()
     }
 }
+
+/** This part with its middle at [x], [y] and its sides so much longer. */
+private fun Area.around(
+    x: Double,
+    y: Double,
+    across: Double,
+    down: Double,
+) = Area(x - width * across / 2, y - height * down / 2, width * across, height * down)
 
 /** The sine and cosine of so many [degrees]. */
 internal fun turn(degrees: Double): Pair<Double, Double> = (degrees * PI / 180).let { sin(it) to cos(it) }

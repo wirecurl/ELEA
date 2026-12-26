@@ -175,8 +175,16 @@ internal class Labels(
         value: Double,
     ): String {
         val number = (if (setting.step < 1) hundredths else numbers).format(value)
-        return if (setting.range.start < 0 && value > 0) "${signs.plusSignString}$number" else number
+        return if (setting.range.start < 0) signed(value, number) else number
     }
+
+    /** A number that can be below 0, with its sign. */
+    fun signed(value: Int): String = signed(value.toDouble(), number(value))
+
+    private fun signed(
+        value: Double,
+        number: String,
+    ) = if (value > 0) "${signs.plusSignString}$number" else number
 
     fun month(month: YearMonth): String = months.format(month)
 

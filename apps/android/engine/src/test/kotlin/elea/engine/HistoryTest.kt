@@ -70,6 +70,25 @@ class HistoryTest {
     }
 
     @Test
+    fun `a perspective is told as the photo is seen, and stays with the state it belongs to`() {
+        val middle = """{"left":0.3,"top":0.3,"width":0.4,"height":0.4}"""
+
+        fun tilted(perspective: String) =
+            """{"mirrored":false,"quarterTurns":1,"straighten":0.0,"crop":$middle,"perspective":$perspective}"""
+        val steps = listOf(tilted("{}"), tilted("""{"vertical":40.0}"""), tilted("{}"))
+        assertEquals(
+            listOf(listOf(Phrase.InPerspective(vertical = 0.0, horizontal = -40.0)), listOf(Phrase.PerspectiveNot)),
+            phrases(*steps.map(::stage).toTypedArray()).drop(1),
+        )
+        history(entry(1, "edited", steps[1].dropLast(1) + ""","adjustments":{}}""")).use {
+            val stage = it.stage(0)
+            assertTrue(stage.isKnown)
+            assertTrue(stage.isSame(stage(steps[1])))
+            assertTrue(stage.geometry, """"perspective":{"vertical":40.0}""" in stage.geometry)
+        }
+    }
+
+    @Test
     fun `a crop is named by its ratio as the photo is displayed`() {
         val whole = stage(geometry(mirrored = true))
         val square = stage(geometry(mirrored = true, crop = """{"left":0.0,"top":0.0,"width":0.75,"height":1.0}"""))

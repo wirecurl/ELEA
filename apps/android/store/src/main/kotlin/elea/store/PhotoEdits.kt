@@ -167,13 +167,15 @@ internal class EditSettings private constructor(
     private val json: JsonObject,
     val edit: PhotoEdit,
 ) {
+    /** What this app does not know: beside the settings, and in those that are made of several numbers. */
     private val others =
-        json - KNOWN - COLOUR to json[CROP]?.let { (it as? JsonObject)?.minus(OF_CROP) }.orEmpty()
+        mapOf("" to json - KNOWN - COLOUR) +
+            PARTS.mapValues { (name, known) -> (json[name] as? JsonObject)?.minus(known).orEmpty() }
 
     /** Light and colour, as they came. */
     private val adjustments = json[ADJUSTMENTS]?.takeUnless { it == JsonObject(emptyMap()) }
 
-    val isKnown: Boolean get() = others.first.isEmpty() && others.second.isEmpty()
+    val isKnown: Boolean get() = others.values.all { it.isEmpty() }
 
     val isAdjusted: Boolean get() = adjustments != null
 
@@ -193,11 +195,17 @@ internal class EditSettings private constructor(
     /** Whether the photo shows as its file is, with nothing left of a style either. */
     val isNone: Boolean get() = of(PhotoEdit.NONE).let { turnsFrom(it) == 0 && hasLightOf(it) }
 
-    /** The same with another [edit], the light and colour it has, and what this app does not know. */
+    /**
+     * The same with another [edit], the light and colour it has, and what this app does not know. It says so when there
+     * is no perspective: the server refuses an edit without a word of the one a photo has, as an older app lost it.
+     */
     fun with(edit: PhotoEdit): EditSettings {
         val known = format.encodeToJsonElement(edit).jsonObject
-        val crop = JsonObject(others.second + known.getValue(CROP).jsonObject)
-        return EditSettings(JsonObject(json - KNOWN + known + (CROP to crop)), edit)
+        val tilt = known.getValue(PERSPECTIVE).jsonObject.filterValues { it != JsonPrimitive(0.0) }
+        val parts =
+            mapOf(CROP to known.getValue(CROP).jsonObject, PERSPECTIVE to tilt)
+                .mapValues { (name, numbers) -> JsonObject(others.getValue(name) + numbers) }
+        return EditSettings(JsonObject(json - KNOWN + known + parts), edit)
     }
 
     /** The same with this [colour] in place of its own. */
@@ -219,13 +227,18 @@ internal class EditSettings private constructor(
 
     companion object {
         private const val CROP = "crop"
+        private const val PERSPECTIVE = "perspective"
         private const val ADJUSTMENTS = "adjustments"
         private const val STYLE = "style"
         private val COLOUR = setOf(ADJUSTMENTS, STYLE)
         private const val LOOK = "look"
         private const val LUT = "lut"
-        private val KNOWN = setOf("mirrored", "quarterTurns", "straighten", CROP)
-        private val OF_CROP = setOf("left", "top", "width", "height")
+        private val KNOWN = setOf("mirrored", "quarterTurns", "straighten", CROP, PERSPECTIVE)
+        private val PARTS =
+            mapOf(
+                CROP to setOf("left", "top", "width", "height"),
+                PERSPECTIVE to setOf("vertical", "horizontal"),
+            )
         private val format =
             Json {
                 ignoreUnknownKeys = true

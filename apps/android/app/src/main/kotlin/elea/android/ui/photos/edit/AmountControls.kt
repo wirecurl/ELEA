@@ -64,7 +64,6 @@ import elea.android.ui.components.IconSwitch
 import elea.android.ui.photos.Labels
 import elea.android.ui.theme.EleaTheme
 import elea.engine.Adjustable
-import elea.engine.Colour
 import elea.engine.ColourPart
 import elea.engine.RangePart
 import elea.engine.Section
@@ -230,7 +229,7 @@ internal fun Amount(
         state,
         stringResource(setting.label),
         Amount(value, labels.amount(setting, value), setting.range, setting.step, setting.neutral, setting.mark),
-        change = { state.colour.with(setting, it) },
+        change = { state.now.copy(colour = state.colour.with(setting, it)) },
         modifier,
         isInLine,
         enabled,
@@ -276,8 +275,8 @@ private class Finger {
 
 /**
  * The [name] of an [amount] and its value, which is a button that sets it back, over its slider or with that [isInLine].
- * Two taps on the slider set it back too. [change] is what light and colour are with another one, and the colours of the
- * [track] show what the places on it stand for. What belongs to it stands [beside] the name.
+ * Two taps on the slider set it back too. [change] is what the edit is with another one, and the colours of the [track]
+ * show what the places on it stand for. What belongs to it stands [beside] the name.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -285,7 +284,7 @@ internal fun AmountSlider(
     state: EditorState,
     name: String,
     amount: Amount,
-    change: (Double) -> Colour,
+    change: (Double) -> Step,
     modifier: Modifier = Modifier,
     isInLine: Boolean = false,
     enabled: Boolean = true,
@@ -388,7 +387,7 @@ private fun Modifier.touched(
             if (up == null) {
                 awaitLift {}
                 // The slider tells the end of what it did, and only of that.
-                if (state.colour == before.shown.colour) finger.lift()
+                if (state.now == before.shown) finger.lift()
                 return@awaitEachGesture
             }
             val reach = viewConfiguration.touchSlop
@@ -399,10 +398,10 @@ private fun Modifier.touched(
                 } ?: return@awaitEachGesture
             second.consume()
             awaitLift { it.consume() }
-            val shown = state.colour
+            val shown = state.now
             state.takeBack(before)
             act()
-            if (state.colour != shown) haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
+            if (state.now != shown) haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
         }
     }
 }

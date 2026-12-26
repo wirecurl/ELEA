@@ -10,6 +10,7 @@ import elea.core.CropRatio
 import elea.core.PhotoDraft
 import elea.core.PhotoEdit
 import elea.core.PhotoSize
+import elea.core.Tilt
 import elea.engine.Colour
 import elea.engine.Section
 import elea.engine.Setting
@@ -124,7 +125,9 @@ class EditorStateTest {
             listOf(
                 PhotoDraft(PhotoSize(4000, 3000), area = Area(0.1, 0.2, 0.3, 0.4)),
                 PhotoDraft(PhotoSize(4000, 3000), mirrored = true, straighten = -7.5, ratio = CropRatio.THREE_TO_TWO),
-                PhotoDraft(PhotoSize(4000, 3000), quarterTurns = 3, ratio = CropRatio.SQUARE, upright = true),
+                PhotoDraft(PhotoSize(4000, 3000), quarterTurns = 3, ratio = CropRatio.SQUARE, upright = true)
+                    .tiltedTo(Tilt.VERTICAL, 30.0)
+                    .tiltedTo(Tilt.HORIZONTAL, -7.0),
             )
         drafts.forEach(state::change)
         state.change(brighter)

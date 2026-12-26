@@ -102,6 +102,18 @@ public sealed interface Phrase {
     @SerialName("straightenedNot")
     public data object StraightenedNot : Phrase
 
+    /** The perspective it has now, as the photo is seen. */
+    @Serializable
+    @SerialName("perspective")
+    public data class InPerspective(
+        val vertical: Double,
+        val horizontal: Double,
+    ) : Phrase
+
+    @Serializable
+    @SerialName("perspectiveNot")
+    public data object PerspectiveNot : Phrase
+
     @Serializable
     @SerialName("cropped")
     public data object Cropped : Phrase

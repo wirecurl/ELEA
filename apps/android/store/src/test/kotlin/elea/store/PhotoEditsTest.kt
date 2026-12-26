@@ -1,6 +1,7 @@
 package elea.store
 
 import elea.core.Area
+import elea.core.Perspective
 import elea.core.PhotoEdit
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonArray
@@ -32,6 +33,14 @@ class PhotoEditsTest {
 
     private val half = PhotoEdit(crop = Area(0.0, 0.0, 0.5, 1.0))
     private val halfSettings = settings(crop = """{"left":0.0,"top":0.0,"width":0.5,"height":1.0}""")
+
+    /** What the app sends says that there is no perspective. */
+    private fun sentSettings(
+        crop: String = """{"left":0.0,"top":0.0,"width":1.0,"height":1.0}""",
+        more: String = "",
+    ) = settings(crop = crop, more = ""","perspective":{}$more""")
+
+    private val sentHalf = sentSettings(crop = """{"left":0.0,"top":0.0,"width":0.5,"height":1.0}""")
     private val light = ""","adjustments":{"exposure":0.5,"sparkle":{"amount":3}}"""
     private val imported = ""","adjustments":{"look":{"name":"Fjord","lut":"${"ab".repeat(32)}","strength":50.0}}"""
     private val unknown = settings(crop = """{"left":0.0,"top":0.0,"width":0.5,"height":1.0}""", more = ""","glow":2""")
@@ -120,7 +129,7 @@ class PhotoEditsTest {
         assertEquals(200 to 300, sizeOf(1))
         assertNotEquals("its pictures are others", before, versionOf(1))
         assertFalse("its motion would show what was cut away", isLive(1))
-        assertEquals("""{"type":"setPhotoEdit","assetId":"${id(1)}","edit":$halfSettings}""", command())
+        assertEquals("""{"type":"setPhotoEdit","assetId":"${id(1)}","edit":$sentHalf}""", command())
 
         val drawnHere = versionOf(1)
         sent()
@@ -237,7 +246,7 @@ class PhotoEditsTest {
         val undo = checkNotNull(changes.enqueue(set(half), keys(1)))
         assertEquals(200 to 300, sizeOf(1))
         assertEquals(half to true, asset(1).edit?.let { it.settings to it.isAdjusted })
-        val cropped = settings(crop = """{"left":0.0,"top":0.0,"width":0.5,"height":1.0}""", more = light)
+        val cropped = sentSettings(crop = """{"left":0.0,"top":0.0,"width":0.5,"height":1.0}""", more = light)
         assertEquals(
             json("""{"type":"setPhotoEdit","assetId":"${id(1)}","edit":$cropped}"""),
             json(command()),
@@ -262,7 +271,7 @@ class PhotoEditsTest {
         assertTrue(before.edit?.isKnown == true)
         assertNull("it shows already", changes.enqueue(set(PhotoEdit(quarterTurns = 1)), keys(1)))
         val undo = checkNotNull(changes.enqueue(set(half), keys(1)))
-        val cropped = settings(crop = """{"left":0.0,"top":0.0,"width":0.5,"height":1.0}""", more = light)
+        val cropped = sentSettings(crop = """{"left":0.0,"top":0.0,"width":0.5,"height":1.0}""", more = light)
         assertEquals(
             json("""{"type":"setPhotoEdit","assetId":"${id(1)}","edit":$cropped,"style":$style}"""),
             json(command()),
@@ -278,7 +287,7 @@ class PhotoEditsTest {
         val undo = checkNotNull(changes.enqueue(EditChange.Set(PhotoEdit.NONE, colour), keys(1)))
         assertEquals(colour to true, asset(1).edit?.let { it.colour to it.isAdjusted })
         assertEquals(Triple(PhotoEdit.NONE, true, """{"contrast":10.0}"""), redrawn(1))
-        val sent = settings(more = ""","adjustments":{"contrast":10.0}""")
+        val sent = sentSettings(more = ""","adjustments":{"contrast":10.0}""")
         assertEquals(
             json("""{"type":"setPhotoEdit","assetId":"${id(1)}","edit":$sent,"style":$style}"""),
             json(command()),
@@ -492,7 +501,7 @@ class PhotoEditsTest {
         val rounded = """{"edit":${settings(crop = crop)},"name":"Warm"}"""
         changes.enqueue(set(half).copy(steps = "[$turned,$rounded]"), keys(1))
         val steps = checkNotNull(stepsOf(command()))
-        assertEquals(listOf(turned, """{"edit":$halfSettings,"name":"Warm"}"""), steps)
+        assertEquals(listOf(turned, """{"edit":$sentHalf,"name":"Warm"}"""), steps)
         sent()
 
         changes.enqueue(set(half, 2), keys(2))
@@ -505,7 +514,7 @@ class PhotoEditsTest {
         val none = """{"edit":${settings()},"style":null,"name":null}"""
         changes.enqueue(EditChange.Set(PhotoEdit.NONE, PLAIN, "[$none]"), keys(1))
         assertNull(asset(1).edit)
-        val file = """"edit":${settings()}"""
+        val file = """"edit":${sentSettings()}"""
         assertEquals("""{"type":"setPhotoEdit","assetId":"${id(1)}",$file,"steps":[{$file,"name":null}]}""", command())
     }
 
@@ -522,6 +531,51 @@ class PhotoEditsTest {
         assertEquals("invalid_request", changes.refused(again, "invalid_request")?.code)
         assertNull(asset(1).edit)
         assertEquals(0L, leftovers())
+    }
+
+    @Test
+    fun `an edit of a photo that was changed elsewhere is given up as one, with its steps`() {
+        changes.enqueue(set(half).copy(steps = """[{"edit":${settings()}},{"edit":${settings()}}]"""), keys(1))
+        assertEquals(RefusedChange("picture_changed", isEdit = true), changes.refused(next(), "picture_changed"))
+        assertNull(asset(1).edit)
+        assertEquals(0L, leftovers())
+    }
+
+    /** Settings with this [perspective], in the JSON of the server. */
+    private fun tilted(
+        perspective: String,
+        quarterTurns: Int = 0,
+    ) = settings(quarterTurns, more = ""","perspective":$perspective""")
+
+    private fun sync(
+        number: Int,
+        settings: String,
+    ) = sync(page(assets = listOf(photo(number, edit = edit("pending", settings = settings)))))
+
+    @Test
+    fun `a perspective is an edit, which is sent whole and also when it is none any more`() {
+        sync(1, tilted("""{"vertical":30.0}"""))
+        assertEquals(
+            PhotoEdit(perspective = Perspective(30.0)) to true,
+            asset(1).edit?.let { it.settings to it.isKnown },
+        )
+        changes.enqueue(set(PhotoEdit(perspective = Perspective(horizontal = -12.0))), keys(1))
+        val across = tilted("""{"horizontal":-12.0}""")
+        assertEquals(json("""{"type":"setPhotoEdit","assetId":"${id(1)}","edit":$across}"""), json(command()))
+        sent()
+        changes.enqueue(set(PhotoEdit(quarterTurns = 1)), keys(1))
+        val none = tilted("{}", quarterTurns = 1)
+        assertEquals(json("""{"type":"setPhotoEdit","assetId":"${id(1)}","edit":$none}"""), json(command()))
+    }
+
+    @Test
+    fun `what a later app made of a perspective is not known here, and stays`() {
+        sync(1, tilted("""{"vertical":30.0,"roll":4}"""))
+        val refusal = assertThrows(Impossible::class.java) { changes.enqueue(set(half), keys(1)) }
+        assertEquals("unknown_edit", refusal.code)
+        changes.enqueue(EditChange.Turn(1), keys(1))
+        val turned = PhotoEdit(quarterTurns = 1, perspective = Perspective(30.0))
+        assertEquals(turned to false, asset(1).edit?.let { it.settings to it.isKnown })
     }
 
     /** A look as it was chosen on another photo. */
@@ -803,14 +857,6 @@ class PhotoEditsTest {
         sync(page(tombstones = listOf(gone("asset", id(1)))))
         sent()
         sync(page())
-        assertEquals(0L, leftovers())
-    }
-
-    @Test
-    fun `an edit of a photo that was changed elsewhere is given up as one, with its steps`() {
-        changes.enqueue(set(half).copy(steps = """[{"edit":${settings()}},{"edit":${settings()}}]"""), keys(1))
-        assertEquals(RefusedChange("picture_changed", isEdit = true), changes.refused(next(), "picture_changed"))
-        assertNull(asset(1).edit)
         assertEquals(0L, leftovers())
     }
 

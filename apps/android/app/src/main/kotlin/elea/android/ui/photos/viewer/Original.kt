@@ -22,7 +22,8 @@ internal data class Original(
         val frame = edited.copy(aspect = aspect)
         if (zoom.isFit || frame.fitted.isEmpty()) return Zoom()
         val spot = edit.partAt(Area(zoom.x.toDouble(), zoom.y.toDouble(), 0.0, 0.0), size)
-        val scale = zoom.scale * edited.fitted.width / editedWidth * size.width / frame.fitted.width
+        val larger = edit.enlargementAt(spot, size)
+        val scale = zoom.scale * larger * edited.fitted.width / editedWidth * size.width / frame.fitted.width
         return frame.clamp(Zoom(scale.toFloat(), spot.left.toFloat(), spot.top.toFloat()))
     }
 
@@ -33,8 +34,10 @@ internal data class Original(
     ): Zoom {
         val frame = edited.copy(aspect = aspect)
         if (zoom.isFit || edited.fitted.isEmpty()) return Zoom()
-        val spot = edit.placeOf(Area(zoom.x.toDouble(), zoom.y.toDouble(), 0.0, 0.0), size)
-        val scale = zoom.scale * frame.fitted.width / size.width * editedWidth / edited.fitted.width
+        val place = Area(zoom.x.toDouble(), zoom.y.toDouble(), 0.0, 0.0)
+        val spot = edit.placeOf(place, size)
+        val larger = edit.enlargementAt(place, size)
+        val scale = zoom.scale / larger * frame.fitted.width / size.width * editedWidth / edited.fitted.width
         return edited.clamp(Zoom(scale.toFloat(), spot.left.toFloat(), spot.top.toFloat()))
     }
 

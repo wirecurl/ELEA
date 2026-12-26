@@ -14,11 +14,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.systemGestureExclusion
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
@@ -81,7 +78,6 @@ internal fun CropStage(
 ) {
     val scope = rememberCoroutineScope()
     val haptics = LocalHapticFeedback.current
-    var touched by remember { mutableStateOf(false) }
     val margin = with(LocalDensity.current) { Margin.toPx() }
     val vignette = remember { VignetteLayer() }
     Box(
@@ -91,7 +87,7 @@ internal fun CropStage(
                 state.room = Rect(Offset.Zero, Size(it.width.toFloat(), it.height.toFloat())).deflate(margin)
             }.systemGestureExclusion()
             .pointerInput(state) {
-                detectCropping(state, scope, onTouch = { touched = it }) {
+                detectCropping(state, scope) {
                     haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
                 }
             },
@@ -107,7 +103,7 @@ internal fun CropStage(
                 }
             }
         }
-        Overlay(state, touched)
+        Overlay(state)
         SIDES.forEach { (grip, label) -> SideForReaders(state, grip, label, labels) }
     }
 }
@@ -120,21 +116,18 @@ private val SIDES =
         CropGrip(0, 1) to R.string.edit_side_bottom,
     )
 
-/** Dims what the crop leaves out, less so while it is [touched], and draws its handles. */
+/** Dims what the crop leaves out, less so while the photo is turned, tilted or cropped, and draws its handles. */
 @Composable
-private fun Overlay(
-    state: EditorState,
-    touched: Boolean,
-) {
+private fun Overlay(state: EditorState) {
     val scrim = MaterialTheme.colorScheme.background
     val colours = EleaTheme.colors
     Canvas(Modifier.fillMaxSize()) {
         if (state.compares || state.room.isEmpty) return@Canvas
         val crop = state.placement.rectOf(state.draft.crop)
         clipRect(crop.left, crop.top, crop.right, crop.bottom, ClipOp.Difference) {
-            drawRect(scrim, alpha = if (touched) 0.6f else 0.85f)
+            drawRect(scrim, alpha = if (state.isMoving) 0.6f else 0.85f)
         }
-        if (touched) drawThirds(crop, colours.mark, colours.markEdge)
+        if (state.isMoving) drawThirds(crop, colours.mark, colours.markEdge)
         drawHandles(crop, colours.mark, colours.markEdge)
     }
 }
@@ -183,7 +176,6 @@ private fun DrawScope.drawHandles(
 private suspend fun PointerInputScope.detectCropping(
     state: EditorState,
     scope: CoroutineScope,
-    onTouch: (Boolean) -> Unit,
     onRatio: () -> Unit,
 ) = awaitEachGesture {
     val down = awaitFirstDown()
@@ -193,7 +185,6 @@ private suspend fun PointerInputScope.detectCropping(
     var moves = false
     var pinches = false
     state.begin()
-    onTouch(true)
     try {
         do {
             val event = awaitPointerEvent()
@@ -227,7 +218,6 @@ private suspend fun PointerInputScope.detectCropping(
         } while (event.changes.any { it.pressed })
     } finally {
         state.end()
-        onTouch(false)
         if (grip != null) scope.launch { state.settle() }
     }
 }

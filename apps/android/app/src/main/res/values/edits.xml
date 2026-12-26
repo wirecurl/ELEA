@@ -13,6 +13,9 @@
     <string name="edit_straighten">Straighten</string>
     <string name="edit_level">Back to 0°</string>
     <string name="edit_degrees">%1$s°</string>
+    <string name="edit_perspective">Perspective</string>
+    <string name="edit_perspective_vertical">Vertical</string>
+    <string name="edit_perspective_horizontal">Horizontal</string>
     <string name="edit_ratio">Ratio</string>
     <string name="edit_ratio_free">Free</string>
     <string name="edit_ratio_original">Original</string>

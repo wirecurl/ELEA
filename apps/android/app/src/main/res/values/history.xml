@@ -18,6 +18,8 @@
     <string name="history_mirrored">Mirrored</string>
     <string name="history_straightened">Straightened by %1$s</string>
     <string name="history_straightened_not">No longer straightened</string>
+    <string name="history_perspective">Perspective: %1$s</string>
+    <string name="history_perspective_not">Perspective removed</string>
     <string name="history_cropped">Cropped</string>
     <string name="history_cropped_to">Cropped to %1$s</string>
     <string name="history_cropped_not">Crop removed</string>

@@ -1,10 +1,16 @@
 package elea.core
 
+import elea.core.CropRatio.ORIGINAL
+import elea.core.CropRatio.SIXTEEN_TO_NINE
+import elea.core.CropRatio.SQUARE
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.File
 
 class PhotoDraftTest {
     private val landscape = PhotoSize(4000, 3000)
@@ -44,13 +50,11 @@ class PhotoDraftTest {
         assertTrue(flipped.mirrored)
         assertEquals(3, flipped.quarterTurns)
         assertEquals(-3.0, flipped.straighten, 0.0)
-        val (a, b, c, d) = turned.edit.matrix(landscape)
-        val (x, y) = turned.edit.matrix(landscape).drop(4)
-        val (a2, b2, c2, d2) = flipped.edit.matrix(landscape)
-        val (x2, y2) = flipped.edit.matrix(landscape).drop(4)
-        for ((p, q) in listOf(0 to 0, 700 to 1900)) {
-            assertEquals(turned.frame.width - (a * p + c * q + x), a2 * p + c2 * q + x2, 1e-6)
-            assertEquals(b * p + d * q + y, b2 * p + d2 * q + y2, 1e-6)
+        for ((p, q) in listOf(0.0 to 0.0, 700.0 to 1900.0)) {
+            val (x, y) = turned.edit.projection(landscape).point(p, q)
+            val (flippedX, flippedY) = flipped.edit.projection(landscape).point(p, q)
+            assertEquals(turned.frame.width - x, flippedX, 1e-6)
+            assertEquals(y, flippedY, 1e-6)
         }
         assertEquals(turned, flipped.flipped())
     }
@@ -59,6 +63,96 @@ class PhotoDraftTest {
     fun `four turns and two flips show the photo as it is`() {
         val round = (1..4).fold(PhotoDraft(landscape)) { draft, _ -> draft.turned(1) }
         assertEquals(PhotoEdit.NONE, round.flipped().flipped().edit)
+    }
+
+    /** What a draft is after some steps, as another program found it from the model of a camera. */
+    @Serializable
+    private class Case(
+        val width: Int,
+        val height: Int,
+        val edit: PhotoEdit,
+        val steps: List<TakenStep>,
+        val result: PhotoEdit,
+    )
+
+    @Serializable
+    private class Cases(
+        val drafts: List<Case>,
+    )
+
+    @Serializable
+    private class Drag(
+        val grip: List<Int>,
+        val by: List<Double>,
+    )
+
+    /** One of them. */
+    @Serializable
+    private class TakenStep(
+        val vertical: Double? = null,
+        val horizontal: Double? = null,
+        val straighten: Double? = null,
+        val turn: Int? = null,
+        val mirror: Boolean? = null,
+        val ratio: String? = null,
+        val drag: Drag? = null,
+    )
+
+    private fun PhotoDraft.after(step: TakenStep): PhotoDraft {
+        step.vertical?.let { return tiltedTo(Tilt.VERTICAL, it) }
+        step.horizontal?.let { return tiltedTo(Tilt.HORIZONTAL, it) }
+        step.straighten?.let { return straightenedTo(it) }
+        step.turn?.let { return turned(it) }
+        step.mirror?.let { return flipped() }
+        step.ratio?.let { name ->
+            val ratio = mapOf("original" to ORIGINAL, "square" to SQUARE, "16:9" to SIXTEEN_TO_NINE).getValue(name)
+            return checkNotNull(with(ratio))
+        }
+        val (grip, by) = checkNotNull(step.drag).let { it.grip to it.by }
+        return if (grip == listOf(0, 0)) moved(by[0], by[1]) else dragged(CropGrip(grip[0], grip[1]), by[0], by[1])
+    }
+
+    @Test
+    fun `a photo in perspective is cut as the shared cases say`() {
+        val cases = Json.decodeFromString<Cases>(File("../../../crates/protocol/crop-cases.json").readText()).drafts
+        assertTrue(cases.isNotEmpty())
+        for (case in cases) {
+            val start = PhotoDraft.of(case.edit, PhotoSize(case.width, case.height))
+            val draft = case.steps.fold(start) { draft, step -> draft.after(step) }
+            assertValid(draft)
+            assertTrue("${case.edit}: ${draft.edit} is not ${case.result}", draft.edit.isLike(case.result))
+        }
+    }
+
+    @Test
+    fun `a tilt goes by what the photo shows`() {
+        for (draft in (0..3).map { PhotoDraft(landscape).turned(it) }.flatMap { listOf(it, it.flipped()) }) {
+            val tilted = draft.tiltedTo(Tilt.VERTICAL, 50.4).tiltedTo(Tilt.HORIZONTAL, -20.0)
+            assertEquals(Perspective(50.0, -20.0), tilted.tilt)
+            assertEquals(Perspective(-20.0, -50.0), tilted.turned(1).tilt)
+            assertEquals(Perspective(50.0, 20.0), tilted.flipped().tilt)
+            val (middle, height) = draft.frame.width / 2.0 to draft.frame.height.toDouble()
+            val source = tilted.edit.source(landscape)
+            assertTrue("it leans back: larger above", source.enlargement(middle, 100.0) < 0.95)
+            assertTrue(source.enlargement(middle, height - 100) > 1.05)
+            assertEquals(draft.edit, tilted.tiltedTo(Tilt.VERTICAL, 0.0).tiltedTo(Tilt.HORIZONTAL, 0.0).edit)
+        }
+        assertEquals(100.0, PhotoDraft(landscape).tiltedTo(Tilt.HORIZONTAL, 500.0).tilt.horizontal, 0.0)
+    }
+
+    @Test
+    fun `a photo in perspective is zoomed as far as there is something of it`() {
+        val tilted = PhotoDraft(landscape).tiltedTo(Tilt.VERTICAL, 60.0)
+        val near = tilted.zoomed(3.0, 500.0, 400.0)
+        assertValid(near)
+        assertEquals(tilted.crop.width / 3, near.crop.width, 1e-6)
+        assertEquals(
+            tilted.edit.crop.width,
+            near
+                .zoomed(0.1, 500.0, 400.0)
+                .edit.crop.width,
+            1e-6,
+        )
     }
 
     @Test

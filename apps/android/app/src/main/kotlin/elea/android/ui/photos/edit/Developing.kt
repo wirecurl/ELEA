@@ -19,7 +19,7 @@ import java.nio.ByteBuffer
 import kotlin.math.min
 
 /** Rows drawn at a time. All pixels of a photo as an array would take much of the little memory an app gets for those. */
-private const val STRIP = 256
+internal const val STRIP = 256
 
 internal val SRGB: ColorSpace = ColorSpace.get(ColorSpace.Named.SRGB)
 private val DISPLAY_P3 = ColorSpace.get(ColorSpace.Named.DISPLAY_P3)

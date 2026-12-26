@@ -83,9 +83,15 @@ internal fun List<TextLine>.shownIn(
     // Whether a line before in the same row still shows.
     var rowShows = false
     return mapNotNull { line ->
-        val corners =
-            line.corners.map { it.shownIn(edit, size) }
-        val words = if (corners.size == 4) line.words.filter { isWithin(middleOf(corners, it)) } else emptyList()
+        if (line.corners.size != 4) {
+            rowShows = false
+            return@mapNotNull null
+        }
+        val corners = line.corners.map { it.shownIn(edit, size) }
+        val words =
+            line.words
+                .map { if (edit.perspective.isNeutral) it else it.shownIn(edit, size, line.corners, corners) }
+                .filter { isWithin(spotAt(corners, (it.start + it.end) / 2)) }
         rowShows = rowShows && line.goesOn
         if (words.isEmpty()) return@mapNotNull null
         TextLine(corners, words, goesOn = rowShows).also { rowShows = true }
@@ -108,13 +114,32 @@ private fun Spot.shownIn(
 
 private val List<Spot>.middle: Spot get() = Spot(sumOf { it.x } / size, sumOf { it.y } / size)
 
-/** The middle of a [word] of the line between these [corners]. */
-private fun middleOf(
+/** A word of the line [from] which an [edit] in perspective takes to [to], where what is nearer takes more of it. */
+private fun TextWord.shownIn(
+    edit: PhotoEdit,
+    size: PhotoSize,
+    from: List<Spot>,
+    to: List<Spot>,
+): TextWord {
+    val picture = edit.sizeOf(size)
+
+    fun along(at: Double): Double {
+        val (first, last, spot) = listOf(spotAt(to, 0.0), spotAt(to, 1.0), spotAt(from, at).shownIn(edit, size))
+        val (across, down) = (last.x - first.x) * picture.width to (last.y - first.y) * picture.height
+        val length = across * across + down * down
+        if (length == 0.0) return at
+        val part = across * (spot.x - first.x) * picture.width + down * (spot.y - first.y) * picture.height
+        return (part / length).coerceIn(0.0, 1.0)
+    }
+    return copy(start = along(start), end = along(end))
+}
+
+/** The point on the middle of the line between these [corners] that is so far [along] it. */
+private fun spotAt(
     corners: List<Spot>,
-    word: TextWord,
+    along: Double,
 ): Spot {
     val (start, end, belowEnd, belowStart) = corners
-    val along = (word.start + word.end) / 2
 
     fun between(axis: (Spot) -> Double): Double {
         val from = (axis(start) + axis(belowStart)) / 2

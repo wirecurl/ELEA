@@ -5,9 +5,13 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.awaitHorizontalTouchSlopOrCancellation
 import androidx.compose.foundation.gestures.horizontalDrag
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -41,7 +45,10 @@ private const val LEVEL = 0.4
 
 private const val MOST = MAX_STRAIGHTEN.toFloat()
 
-/** A ruler of degrees that is drawn past its middle, with a tick for each and a stronger one where it is level. */
+/**
+ * A ruler of degrees that is drawn past its middle, with a tick for each and a stronger one where it is level. [beside]
+ * stands next to its number.
+ */
 @Composable
 internal fun Ruler(
     degrees: Double,
@@ -50,6 +57,7 @@ internal fun Ruler(
     onChange: (Double) -> Double,
     onEnd: () -> Unit,
     modifier: Modifier = Modifier,
+    beside: @Composable () -> Unit = {},
 ) {
     val label = stringResource(R.string.edit_straighten)
     val level = stringResource(R.string.edit_level)
@@ -61,16 +69,20 @@ internal fun Ruler(
     val lines = MaterialTheme.colorScheme.onSurfaceVariant
     val pointer = MaterialTheme.colorScheme.primary
     Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
-        TextButton(
-            {
-                onBegin()
-                onChange(0.0)
-                onEnd()
-            },
-            Modifier.semantics { contentDescription = level },
-            enabled = degrees != 0.0,
-        ) {
-            Text(text, style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Spacer(Modifier.weight(1f))
+            TextButton(
+                {
+                    onBegin()
+                    onChange(0.0)
+                    onEnd()
+                },
+                Modifier.widthIn(min = 72.dp).semantics { contentDescription = level },
+                enabled = degrees != 0.0,
+            ) {
+                Text(text, style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"))
+            }
+            Box(Modifier.weight(1f)) { beside() }
         }
         Canvas(
             Modifier

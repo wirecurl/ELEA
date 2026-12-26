@@ -152,6 +152,7 @@ internal fun PhotoEditor(
                 Editor(
                     EditorTab.entries.filter { editing >= it.since },
                     detailOn(editing),
+                    editing >= PERSPECTIVE_SINCE,
                     state,
                     darkroom,
                     looks,
@@ -305,6 +306,7 @@ private enum class EditorTab(
 private fun Editor(
     tabs: List<EditorTab>,
     detail: List<Setting>,
+    tilts: Boolean,
     state: EditorState,
     darkroom: Darkroom,
     looks: Looks,
@@ -326,6 +328,7 @@ private fun Editor(
     val leave = { if (state.isChanged) asks = true else onClose() }
     // What asks first does not go along with the finger.
     FollowBack({ if (!state.isChanged) onBack(it) }) { if (!isSaving) leave() }
+    var showsTilts by rememberSaveable { mutableStateOf(false) }
     var showsHistory by rememberSaveable { mutableStateOf(false) }
     val closeHistory = { showsHistory = false }
     BackHandler(showsHistory, closeHistory)
@@ -355,7 +358,7 @@ private fun Editor(
                             val room = Modifier.verticalScroll(rememberScrollState()).padding(vertical = 8.dp)
                             when (tab) {
                                 EditorTab.CROP -> {
-                                    CropControls(state, labels, room)
+                                    CropControls(state, labels, tilts, showsTilts, { showsTilts = it }, room)
                                 }
 
                                 EditorTab.LOOKS -> {
@@ -414,7 +417,7 @@ private fun Editor(
                     val whole = most.padding(vertical = 8.dp)
                     when (tab) {
                         EditorTab.CROP -> {
-                            CropControls(state, labels, room)
+                            CropControls(state, labels, tilts, showsTilts, { showsTilts = it }, room)
                         }
 
                         EditorTab.LOOKS -> {

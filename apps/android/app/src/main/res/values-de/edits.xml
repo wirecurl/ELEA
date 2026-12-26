@@ -13,6 +13,9 @@
     <string name="edit_straighten">Ausrichten</string>
     <string name="edit_level">Zurück auf 0°</string>
     <string name="edit_degrees">%1$s°</string>
+    <string name="edit_perspective">Perspektive</string>
+    <string name="edit_perspective_vertical">Vertikal</string>
+    <string name="edit_perspective_horizontal">Horizontal</string>
     <string name="edit_ratio">Seitenverhältnis</string>
     <string name="edit_ratio_free">Frei</string>
     <string name="edit_ratio_original">Original</string>

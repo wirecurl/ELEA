@@ -3,6 +3,7 @@ package elea.android.ui.photos.edit
 import android.content.res.Resources
 import elea.android.R
 import elea.android.ui.photos.Labels
+import elea.core.Tilt
 import elea.engine.Phrase
 import elea.engine.StyleWords
 import elea.engine.Words
@@ -33,6 +34,8 @@ private fun Phrase.told(
         Phrase.Turned -> resources.getString(R.string.history_turned)
         is Phrase.Straightened -> straightened(degrees, resources, labels)
         Phrase.StraightenedNot -> resources.getString(R.string.history_straightened_not)
+        is Phrase.InPerspective -> inPerspective(this, resources, labels)
+        Phrase.PerspectiveNot -> resources.getString(R.string.history_perspective_not)
         Phrase.Cropped -> resources.getString(R.string.history_cropped)
         is Phrase.CroppedTo -> resources.getString(R.string.history_cropped_to, "$width:$height")
         Phrase.CroppedNot -> resources.getString(R.string.history_cropped_not)
@@ -60,6 +63,15 @@ private fun straightened(
     R.string.history_straightened,
     resources.getString(R.string.edit_degrees, labels.degrees(degrees)),
 )
+
+private fun inPerspective(
+    now: Phrase.InPerspective,
+    resources: Resources,
+    labels: Labels,
+) = listOf(Tilt.VERTICAL to now.vertical, Tilt.HORIZONTAL to now.horizontal)
+    .filter { (_, value) -> value != 0.0 }
+    .joinToString(" / ") { (way, value) -> "${resources.getString(way.label)} ${labels.signed(value.roundToInt())}" }
+    .let { resources.getString(R.string.history_perspective, it) }
 
 private fun StyleWords.told(
     resources: Resources,
