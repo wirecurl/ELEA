@@ -86,6 +86,30 @@ pub(super) fn signed_in(
     (library, events, directory, secrets)
 }
 
+/// Looks again whenever a file went away before it was read, as `account.tmp` does when the first sync saves what the
+/// server can do: the sync goes on meanwhile, and what was missed is there under another name.
+fn assert_no_file_holds(directory: &std::path::Path, secret: &str) {
+    let mut missed = true;
+    while missed {
+        missed = false;
+        for entry in walk(directory) {
+            let bytes = match std::fs::read(&entry) {
+                Ok(bytes) => bytes,
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                    missed = true;
+                    continue;
+                }
+                Err(error) => panic!("{} cannot be read: {error}", entry.display()),
+            };
+            assert!(
+                !bytes.windows(secret.len()).any(|window| window == secret.as_bytes()),
+                "{} holds the token",
+                entry.display()
+            );
+        }
+    }
+}
+
 #[test]
 fn signs_in_with_a_device_token_and_signs_out_by_revoking_it() {
     let server = TestServer::start();
@@ -105,15 +129,9 @@ fn signs_in_with_a_device_token_and_signs_out_by_revoking_it() {
     assert!(!account.expired);
     assert_eq!(server.devices(&anna), vec![DEVICE.to_owned()]);
     let token = secrets.0.lock().expect("lock").values().next().cloned().expect("the token in the secrets");
-    for entry in walk(directory.path()) {
-        let bytes = std::fs::read(&entry).expect("read");
-        assert!(
-            !bytes.windows(token.len()).any(|window| window == token.as_bytes()),
-            "{} holds the token",
-            entry.display()
-        );
-    }
+    assert_no_file_holds(directory.path(), &token);
     wait_until(&events, || shown(&library, &Scope::Library) == set(&[asset]));
+    assert_no_file_holds(directory.path(), &token);
 
     library.sign_out().expect("sign out");
     assert!(library.account().is_none());
