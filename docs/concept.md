@@ -528,7 +528,8 @@ Their light and colour can be changed by hand, with built-in looks and with pres
 - It comes first of all, in the photo as its file is displayed, before it is mirrored, turned, straightened and cropped.
   The sliders act on the photo as it is seen, whichever way it is turned. `perspective-cases.json` holds examples.
 - **The crop** never shows anything beside the photo. It is as large as it can be in its shape, and grows back when the
-  perspective goes.
+  perspective goes. Each client fits it itself while a finger moves; `crop-cases.json` holds examples all of them are
+  tested against, so the same sliders give the same crop everywhere.
 - **The server draws it itself,** as its picture library has nothing for this that is sharp and needs little memory: in
   tiles, from the photo the confined process has decoded, each pixel with a filter that covers more of the photo where
   that gets smaller. Colour profile and bit depth stay. Photos without a perspective go the way they always went.
@@ -536,7 +537,7 @@ Their light and colour can be changed by hand, with built-in looks and with pres
   does there. The frame of a large face at the edge of a strong perspective fits less closely.
 - **An app that does not know it** cannot take it away by accident: the server refuses an edit that does not mention the
   perspective a photo has, and the app says that the photo looks different by now. Setting everything back is no
-  accident and works from every app.
+  accident and works from every app. One that knows it always mentions it, as an empty one where there is none.
 - Finding the leaning lines by itself may come later.
 
 ### Light and colour
@@ -1177,20 +1178,24 @@ are shown before saving, and the message after it offers the undo.
 
 A photo opens in the editor from the viewer; a selection is turned and gets a look from its menu. The crop stays in
 the middle while one finger moves the photo below it and two enlarge it, its sides and corners are dragged, and a
-ruler straightens. Under a finger the ruler and the sliders tick at even marks, and stronger where they change nothing
-and at their ends. So does a free crop that meets one of the usual ratios, and a point of a curve that is set, removed
-or stopped. A screen reader finds each side of the crop as a slider and moves the crop with actions. A floating bar
-leads to crop, looks, light and colour. Light and colour have a slider for each setting: one at a time below the
-photo, which is what one looks at, and all of them beside it on a phone held sideways. Two taps on a slider or one on
-its number set it back. Held, the photo shows without light and colour. The tone curve, the colour ranges and the
-grading come after the sliders. A finger drags a point of the curve or, where nothing has to scroll, the curve itself;
-a tap sets a point and a second one takes it away.
+ruler straightens. An icon beside the angle opens the two sliders of the [perspective](#perspective), if the server is
+new enough to draw one. While the crop, the ruler or one of these sliders moves, a grid lies over the photo. Under a
+finger the ruler and the sliders tick at even marks, and stronger where they change nothing and at their ends. So does
+a free crop that meets one of the usual ratios, and a point of a curve that is set, removed or stopped. A screen
+reader finds each side of the crop as a slider and moves the crop with actions. A floating bar leads to crop, looks,
+light and colour. Light and colour have a slider for each setting: one at a time below the photo, which is what one
+looks at, and all of them beside it on a phone held sideways. Two taps on a slider or one on its number set it back.
+Held, the photo shows without light and colour. The tone curve, the colour ranges and the grading come after the
+sliders. A finger drags a point of the curve or, where nothing has to scroll, the curve itself; a tap sets a point and
+a second one takes it away.
 
 - **Offline:** edits, turns and the way back to the original wait for the server like other changes, and so do their
   undos. The phone draws the picture itself meanwhile, by the same numbers as the server: from the server's picture
   turned if that is all there is to it, else from the photo without its edit, which it takes from its cache, its own
   file or the server. The grid, the viewer and the faces follow at once. The server's own picture takes its place.
   What was loaded of a photo before its edit stays in use, so another look can be fitted to it without a network.
+- **An edit the server refuses** as the photo was changed elsewhere meanwhile is not lost in silence: the app says so,
+  at its next start if nobody was looking.
 - **What the phone drew is a preview.** Sharing such a photo waits for the server, whose file would still show what the
   edit takes away, and so do adding and moving frames of faces.
 - **Light and colour** set elsewhere stay when a photo is turned, cropped or straightened here, down to settings the app
