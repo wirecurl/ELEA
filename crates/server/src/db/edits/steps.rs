@@ -1,5 +1,6 @@
 //! The states a photo went through in the editor, as they are kept with a saved edit: each as a JSON merge patch
-//! (RFC 7386) of the one before, as a slider changes one number among many.
+//! (RFC 7386) of the one before, as a slider changes one number among many. Of a list of objects, as masks and their
+//! strokes are, such a patch is an object with those by their index; one that is null ends the list.
 
 use elea_protocol::{EditStep, EditStyle, PhotoEdit};
 use serde::{Deserialize, Serialize};
@@ -71,7 +72,15 @@ pub fn thin(steps: &mut Vec<EditStep>) {
 
 /// The merge patch that makes `after` of `before`. No setting is ever null.
 fn difference(before: &Value, after: &Value) -> Value {
-    let (Value::Object(before), Value::Object(after)) = (before, after) else { return after.clone() };
+    let (before, after) = match (before, after) {
+        (Value::Object(before), Value::Object(after)) => (before, after),
+        (Value::Array(before), Value::Array(after))
+            if !before.is_empty() && before.iter().chain(after).all(Value::is_object) =>
+        {
+            return Value::Object(changed_items(before, after));
+        }
+        _ => return after.clone(),
+    };
     let mut patch = Map::new();
     for (key, value) in after {
         match before.get(key) {
@@ -90,10 +99,46 @@ fn difference(before: &Value, after: &Value) -> Value {
     Value::Object(patch)
 }
 
+fn changed_items(before: &[Value], after: &[Value]) -> Map<String, Value> {
+    let mut patch = Map::new();
+    for (index, item) in after.iter().enumerate() {
+        match before.get(index) {
+            Some(old) if old == item => {}
+            Some(old) => {
+                patch.insert(index.to_string(), difference(old, item));
+            }
+            None => {
+                patch.insert(index.to_string(), item.clone());
+            }
+        }
+    }
+    if after.len() < before.len() {
+        patch.insert(after.len().to_string(), Value::Null);
+    }
+    patch
+}
+
+fn patched_items(mut items: Vec<Value>, patch: Map<String, Value>) -> Vec<Value> {
+    let mut patch: Vec<_> =
+        patch.into_iter().filter_map(|(index, item)| Some((index.parse::<usize>().ok()?, item))).collect();
+    patch.sort_unstable_by_key(|(index, _)| *index);
+    for (index, item) in patch {
+        if item.is_null() {
+            items.truncate(index);
+        } else if let Some(old) = items.get_mut(index) {
+            *old = patched(old.take(), item);
+        } else {
+            items.push(item);
+        }
+    }
+    items
+}
+
 fn patched(target: Value, patch: Value) -> Value {
     let Value::Object(patch) = patch else { return patch };
     let mut target = match target {
         Value::Object(target) => target,
+        Value::Array(items) => return Value::Array(patched_items(items, patch)),
         _ => Map::new(),
     };
     for (key, value) in patch {
@@ -180,6 +225,50 @@ mod tests {
         assert_eq!(stored[6], json!({"edit": {"quarterTurns": 0}}));
         assert_eq!(unpack("[]").expect("none"), []);
         assert!(unpack("[{\"edit\": {}}]").is_err());
+    }
+
+    fn masked(masks: Value) -> EditStep {
+        let masks = serde_json::from_value(masks).expect("masks");
+        EditStep { edit: PhotoEdit { masks: Some(masks), ..PhotoEdit::none() }, style: None, name: None }
+    }
+
+    #[test]
+    fn masks_and_strokes_are_kept_by_their_places() {
+        let shape = |exposure: f64| json!({"gradient": {"from": [0.0, 0.5], "to": [0.0, 1.0]}, "adjustments": {"exposure": exposure}});
+        let stroke = |x: f64| json!({"radius": 0.1, "softness": 50.0, "points": [[x, 0.2], [x, 0.4]]});
+        let painted = |strokes: Vec<Value>| json!({"strokes": strokes, "adjustments": {"tint": 5.0}});
+        let steps = vec![
+            step(json!({}), None),
+            masked(json!([shape(1.0)])),
+            masked(json!([shape(1.5)])),
+            masked(json!([shape(1.5), painted(vec![stroke(0.1)])])),
+            masked(json!([shape(1.5), painted(vec![stroke(0.1), stroke(0.2)])])),
+            masked(json!([shape(1.5), painted(vec![stroke(0.1), stroke(0.2), stroke(0.3)])])),
+            masked(json!([shape(1.5), painted(vec![stroke(0.1)])])),
+            masked(json!([painted(vec![stroke(0.1)])])),
+            masked(json!([painted(vec![stroke(0.1)]), shape(2.0), shape(3.0), shape(4.0)])),
+            masked(json!([shape(2.0)])),
+            step(json!({}), None),
+        ];
+
+        let packed = pack(&steps).expect("packed");
+
+        assert_eq!(unpack(&packed).expect("unpacked"), steps);
+        let stored: Value = serde_json::from_str(&packed).expect("JSON");
+        assert_eq!(stored[2], json!({"edit": {"masks": {"0": {"adjustments": {"exposure": 1.5}}}}}));
+        assert_eq!(stored[4], json!({"edit": {"masks": {"1": {"strokes": {"1": stroke(0.2)}}}}}));
+        assert_eq!(stored[6], json!({"edit": {"masks": {"1": {"strokes": {"1": null}}}}}));
+        assert_eq!(stored[10], json!({"edit": {"masks": null}}));
+    }
+
+    #[test]
+    fn lists_that_were_kept_whole_are_still_read() {
+        let mut first = serde_json::to_value(PhotoEdit::none()).expect("JSON");
+        first["adjustments"] = json!({"curves": {"master": [{"x": 0, "y": 1}, {"x": 9, "y": 255}]}});
+        let curve = json!([{"x": 0, "y": 5}, {"x": 20, "y": 30}, {"x": 255, "y": 255}]);
+        let packed = json!([{"edit": first}, {"edit": {"adjustments": {"curves": {"master": curve}}}}]).to_string();
+        let steps = unpack(&packed).expect("unpacked");
+        assert_eq!(steps[1], step(json!({"curves": {"master": curve}}), None));
     }
 
     #[test]
