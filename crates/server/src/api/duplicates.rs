@@ -75,6 +75,7 @@ pub(crate) mod tests {
     use crate::api::libraries::tests::leave;
     use crate::api::people::tests::photos;
     use crate::api::{asset, command, move_to, shared_with};
+    use crate::jobs::contents::tests::{sorted, traits_of};
     use crate::jobs::faces::tests::recognised;
     use crate::testing::{Session, TestApp, request};
 
@@ -564,6 +565,27 @@ pub(crate) mod tests {
         assert_eq!(shown(&app, &anna, small).await["trashedAt"], json!(null));
         assert_eq!(shown(&app, &anna, best).await["caption"], "Lake", "what the kept asset took over stays");
         assert!(in_album(&app, trip, small).await);
+    }
+
+    #[tokio::test]
+    async fn a_merge_keeps_what_users_said_the_photos_show() {
+        let app = TestApp::new();
+        app.install_models();
+        let anna = app.sign_up("anna", false).await;
+        let dir = tempfile::tempdir().expect("directory");
+        let (copy, kept) = (sorted(&app, &anna, dir.path(), "red").await, sorted(&app, &anna, dir.path(), "red").await);
+        for (asset, content, belongs) in
+            [(copy, "document", false), (copy, "handwriting", true), (copy, "receipt", true), (kept, "receipt", false)]
+        {
+            let said = json!({ "type": "setContent", "assetIds": [asset], "content": content, "belongs": belongs });
+            assert_eq!(command(&app, &anna, &said).await.status, StatusCode::OK);
+        }
+        file(&app, kept, 2_000_000, "image/heic", (4032, 3024)).await;
+        let id = group(&app, "similar", &[copy, kept]).await;
+
+        assert_eq!(merge(&app, &anna, json!({ "groupId": id, "assetIds": [copy, kept] })).await.0, StatusCode::OK);
+
+        assert_eq!(traits_of(&app, kept).await, "handwriting", "what was said about itself counts first");
     }
 
     #[tokio::test]

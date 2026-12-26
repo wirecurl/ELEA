@@ -16,6 +16,8 @@ use uuid::Uuid;
 use super::{Input, beside, go};
 use crate::api::{command, command_with, first, move_to, photos, shared_with, shown};
 use crate::db;
+use crate::jobs::codes::tests::{poster, read_codes};
+use crate::jobs::contents::tests::{sorted, traits_of};
 use crate::jobs::faces::tests::recognised;
 use crate::jobs::search::tests::indexed;
 use crate::jobs::texts::tests::{page, recognised as read, words_of};
@@ -225,6 +227,43 @@ async fn photos_are_in_the_collections_they_were_in() {
     assert_eq!(screenshots.map(|one| &one["assetCount"]), Some(&json!(3)), "{collections}");
     let pending = "SELECT count(*) FROM asset_traits_pending";
     assert_eq!(app.query_i64(pending, []).await, 1, "looked at again, as the snapshot had not");
+}
+
+#[tokio::test]
+async fn what_photos_show_is_as_it_was_said_then() {
+    let app = TestApp::new();
+    app.install_models();
+    let anna = app.sign_up("anna", true).await;
+    let dir = tempfile::tempdir().expect("directory");
+    let say = async |asset: Uuid, content: &str, belongs: bool| {
+        let said = json!({ "type": "setContent", "assetIds": [asset], "content": content, "belongs": belongs });
+        run(&app, &anna, said).await;
+    };
+    let gone = sorted(&app, &anna, dir.path(), "red").await;
+    let (kept, unsorted) = (sorted(&app, &anna, dir.path(), "red").await, sorted(&app, &anna, dir.path(), "red").await);
+    let code = poster(&app, &anna, dir.path(), &["https://example.org"]).await;
+    say(kept, "receipt", true).await;
+    app.sql("DELETE FROM photo_contents WHERE asset_id = ?1", [unsorted.to_string()]).await;
+    app.sql("DELETE FROM asset_traits WHERE asset_id = ?1", [unsorted.to_string()]).await;
+    let before = snapshot(&app).await;
+    run(&app, &anna, json!({ "type": "trash", "assetIds": [gone] })).await;
+    run(&app, &anna, json!({ "type": "deletePermanently", "assetIds": [gone] })).await;
+    say(kept, "receipt", false).await;
+    say(kept, "illustration", true).await;
+    say(unsorted, "handwriting", true).await;
+    read_codes(&app).await;
+    let since = sorted(&app, &anna, dir.path(), "yellow").await;
+    say(since, "receipt", true).await;
+
+    go_back(&app, &anna, &before).await;
+
+    let mut shown = Vec::new();
+    for asset in [gone, kept, unsorted, code, since] {
+        shown.push(traits_of(&app, asset).await);
+    }
+    assert_eq!(shown, ["document", "receipt", "document", "qr_code", "receipt"], "what was found since stands");
+    let queued = "SELECT count(*) FROM jobs WHERE kind IN ('sort_contents', 'read_codes')";
+    assert_eq!(app.query_i64(queued, []).await, 2);
 }
 
 #[tokio::test]

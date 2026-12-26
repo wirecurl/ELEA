@@ -3016,6 +3016,8 @@ pub enum Command {
     SetCaption(CaptionChange),
     /// Which file of a RAW pair the assets show.
     SetDisplay(DisplayChange),
+    /// Say what photos show or do not, for every member of their library. The server never changes that.
+    SetContent(ContentChange),
     /// Move assets to the trash of their library, for everyone who sees them. Any member of the shared library may
     /// trash its assets; the contributor sees who did. Assets in the trash already stay as they are.
     Trash(AssetSelection),
@@ -3264,6 +3266,15 @@ pub struct FavouriteChange {
 pub struct ArchiveChange {
     pub asset_ids: Vec<Uuid>,
     pub archived: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ContentChange {
+    pub asset_ids: Vec<Uuid>,
+    pub content: PhotoContent,
+    /// Whether the photos show it.
+    pub belongs: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]

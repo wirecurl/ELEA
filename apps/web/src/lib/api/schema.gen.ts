@@ -3563,6 +3563,9 @@ export interface components {
         }) | (components["schemas"]["DisplayChange"] & {
             /** @enum {string} */
             type: "setDisplay";
+        }) | (components["schemas"]["ContentChange"] & {
+            /** @enum {string} */
+            type: "setContent";
         }) | (components["schemas"]["AssetSelection"] & {
             /** @enum {string} */
             type: "trash";
@@ -3697,6 +3700,12 @@ export interface components {
             appliedAt: string;
             /** Format: uuid */
             id: string;
+        };
+        ContentChange: {
+            assetIds: string[];
+            /** @description Whether the photos show it. */
+            belongs: boolean;
+            content: components["schemas"]["PhotoContent"];
         };
         /** @description New assets that match a rule go into the shared library while the user is a member. */
         ContributionRule: {
@@ -5543,6 +5552,11 @@ export interface components {
             photoCount: number;
         };
         /**
+         * @description What the server recognises in a photo by how it looks, and what a member of its library can correct.
+         * @enum {string}
+         */
+        PhotoContent: "document" | "receipt" | "handwriting" | "illustration";
+        /**
          * @description How a photo is shown instead of the file it is made from. The file never changes.
          *
          *     The picture starts as the file is displayed: after its EXIF orientation, `W` x `H` pixels. These steps follow, in
@@ -6786,6 +6800,7 @@ export type ColorRanges = components['schemas']['ColorRanges'];
 export type Command = components['schemas']['Command'];
 export type CommandRequest = components['schemas']['CommandRequest'];
 export type CommandResult = components['schemas']['CommandResult'];
+export type ContentChange = components['schemas']['ContentChange'];
 export type ContributionRule = components['schemas']['ContributionRule'];
 export type ContributionRules = components['schemas']['ContributionRules'];
 export type Coordinates = components['schemas']['Coordinates'];
@@ -6962,6 +6977,7 @@ export type PersonHiding = components['schemas']['PersonHiding'];
 export type PersonName = components['schemas']['PersonName'];
 export type PersonPhotos = components['schemas']['PersonPhotos'];
 export type PersonSummary = components['schemas']['PersonSummary'];
+export type PhotoContent = components['schemas']['PhotoContent'];
 export type PhotoEdit = components['schemas']['PhotoEdit'];
 export type PhotoEditChange = components['schemas']['PhotoEditChange'];
 export type PhotoEditUndo = components['schemas']['PhotoEditUndo'];
@@ -11481,7 +11497,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description `command_conflict`: another command has this id. `asset_trashed` lists in `assetIds` the assets in the trash, `asset_not_trashed` those not in it, `no_raw` those without a RAW to show, `no_capture_time` those without a capture time to change, `not_a_photo` the videos an edit or a face to add names, `photos_not_ready` the photos without a thumbnail to fit a style to, `photos_changed` one that was edited while a style was fitted, send that again; `album_exists` when an album has the id; `smart_album` when assets are added to or taken out of an album that fills itself and `not_a_smart_album` when criteria are for one that does not, `criteria_gone` when criteria name something that is gone, `future_photos_not_accepted` when others see the album and `acceptsFuturePhotos` is not set, `album_not_shareable` when they do and the criteria leave something out; `duplicates_changed` when the group shows other assets than the merge names, `caption_conflict` or `capture_conflict` when captions or capture times differ and the merge picks none; `asset_not_stacked` when the asset is in no stack; `another_library` when faces and people are of different libraries, `person_exists` when a person has or had the id; `face_exists` when a face has or had the id, `place_taken` when the photo has another face at the place, `too_many_faces` when users drew 100 in the photo already, `face_not_drawn` when the frame to move is not one a user drew, and `picture_changed` when the photo shows another picture than the place of a face is in. Nothing changed */
+            /** @description `command_conflict`: another command has this id. `asset_trashed` lists in `assetIds` the assets in the trash, `asset_not_trashed` those not in it, `no_raw` those without a RAW to show, `no_capture_time` those without a capture time to change, `not_a_photo` the videos an edit, what a photo shows or a face to add names, `photos_not_ready` the photos without a thumbnail to fit a style to, `photos_changed` one that was edited while a style was fitted, send that again; `album_exists` when an album has the id; `smart_album` when assets are added to or taken out of an album that fills itself and `not_a_smart_album` when criteria are for one that does not, `criteria_gone` when criteria name something that is gone, `future_photos_not_accepted` when others see the album and `acceptsFuturePhotos` is not set, `album_not_shareable` when they do and the criteria leave something out; `duplicates_changed` when the group shows other assets than the merge names, `caption_conflict` or `capture_conflict` when captions or capture times differ and the merge picks none; `asset_not_stacked` when the asset is in no stack; `another_library` when faces and people are of different libraries, `person_exists` when a person has or had the id; `face_exists` when a face has or had the id, `place_taken` when the photo has another face at the place, `too_many_faces` when users drew 100 in the photo already, `face_not_drawn` when the frame to move is not one a user drew, and `picture_changed` when the photo shows another picture than the place of a face is in. Nothing changed */
             409: {
                 headers: {
                     [name: string]: unknown;

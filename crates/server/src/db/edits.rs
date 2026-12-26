@@ -317,7 +317,7 @@ pub fn check_photos(conn: &Connection, assets: &[Uuid]) -> Result<(), Error> {
     Err(Error::Assets {
         status: StatusCode::CONFLICT,
         code: "not_a_photo",
-        message: "only photos can be edited",
+        message: "some assets are videos",
         asset_ids: others,
     })
 }

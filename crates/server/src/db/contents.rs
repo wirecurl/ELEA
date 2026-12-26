@@ -74,6 +74,18 @@ pub fn record(conn: &Connection, rule: &str, sorted: &[Sorted]) -> rusqlite::Res
     settle(conn, &recorded)
 }
 
+/// Notes that the photos show `content` or do not, whatever a rule says.
+pub fn choose(conn: &Connection, assets: &[Uuid], content: PhotoContent, belongs: bool) -> rusqlite::Result<()> {
+    for asset in assets {
+        conn.execute(
+            "INSERT INTO content_choices (asset_id, content, belongs) VALUES (?1, ?2, ?3) \
+             ON CONFLICT (asset_id, content) DO UPDATE SET belongs = excluded.belongs",
+            (asset.to_string(), name(content), belongs),
+        )?;
+    }
+    settle(conn, assets)
+}
+
 /// What decides about an asset.
 struct Known {
     asset: Uuid,

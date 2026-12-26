@@ -57,7 +57,8 @@ pub(crate) mod tests {
     use crate::db::contents::{self, Sorted};
     use crate::error::Error;
     use crate::jobs::search::tests::{derived, indexed};
-    use crate::testing::{Session, TestApp};
+    use crate::jobs::{Derive, Job, run_now};
+    use crate::testing::{Session, TestApp, fixtures};
 
     /// What an asset is and shows, in alphabetical order.
     pub(crate) async fn traits_of(app: &TestApp, asset: Uuid) -> String {
@@ -184,6 +185,43 @@ pub(crate) mod tests {
     }
 
     #[tokio::test]
+    async fn another_rule_looks_again_and_what_somebody_chose_stands_above_it() {
+        let app = TestApp::new();
+        app.install_models();
+        let anna = app.sign_up("anna", false).await;
+        let dir = tempfile::tempdir().expect("directory");
+        let (corrected, added, wrong) = (
+            sorted(&app, &anna, dir.path(), "red").await,
+            sorted(&app, &anna, dir.path(), "yellow").await,
+            sorted(&app, &anna, dir.path(), "yellow").await,
+        );
+        app.store()
+            .write(move |tx| {
+                contents::choose(tx, &[corrected], PhotoContent::Document, false)?;
+                contents::choose(tx, &[added], PhotoContent::Receipt, true)?;
+                // As an older rule found.
+                let illustration = BTreeSet::from([PhotoContent::Illustration]);
+                let seq =
+                    tx.query_row("SELECT seq FROM embeddings WHERE asset_id = ?1", [wrong.to_string()], |row| {
+                        row.get(0)
+                    })?;
+                Ok::<_, Error>(contents::record(tx, "older", &[Sorted { asset: wrong, seq, contents: illustration }])?)
+            })
+            .await
+            .expect("said");
+        assert_eq!(traits_of(&app, wrong).await, "illustration");
+        app.sql("UPDATE photo_contents SET model = 'older'", []).await;
+
+        sort(app.state()).await.expect("sorted again");
+
+        assert_eq!(looked_at(&app).await, 3);
+        assert_eq!(
+            [traits_of(&app, corrected).await, traits_of(&app, added).await, traits_of(&app, wrong).await],
+            ["", "receipt", ""]
+        );
+    }
+
+    #[tokio::test]
     async fn what_was_found_in_a_picture_shown_no_more_is_not_stored() {
         let app = TestApp::new();
         app.install_models();
@@ -203,6 +241,73 @@ pub(crate) mod tests {
             .expect("left out");
 
         assert_eq!((looked_at(&app).await, traits_of(&app, asset).await), (0, String::new()));
+    }
+
+    #[tokio::test]
+    async fn a_photo_rendered_again_keeps_what_was_found_until_it_shows_another_picture() {
+        let app = TestApp::new();
+        app.install_models();
+        let anna = app.sign_up("anna", false).await;
+        let dir = tempfile::tempdir().expect("directory");
+        let asset = sorted(&app, &anna, dir.path(), "red").await;
+        app.store()
+            .write(move |tx| Ok::<_, Error>(contents::choose(tx, &[asset], PhotoContent::Handwriting, true)?))
+            .await
+            .expect("chosen");
+
+        run_now(app.state(), Job::Derive(Derive { asset })).await.expect("rendered again");
+        assert_eq!((traits_of(&app, asset).await, looked_at(&app).await), ("document handwriting".into(), 0));
+
+        app.sql("UPDATE assets SET phash = phash + 1", []).await;
+        let before = seq(&app, asset).await;
+        run_now(app.state(), Job::Derive(Derive { asset })).await.expect("rendered from another file");
+        assert_eq!(traits_of(&app, asset).await, "handwriting", "what somebody said stays");
+        assert!(seq(&app, asset).await > before);
+        run_now(app.state(), Job::Embed).await.expect("embedded");
+        sort(app.state()).await.expect("sorted");
+        assert_eq!(traits_of(&app, asset).await, "document handwriting");
+    }
+
+    #[tokio::test]
+    async fn receipts_and_screenshots_are_no_documents_unless_somebody_says_so() {
+        let app = TestApp::new();
+        app.install_models();
+        let anna = app.sign_up("anna", false).await;
+        let dir = tempfile::tempdir().expect("directory");
+        let receipt = indexed(&app, &anna, dir.path(), "yellow").await;
+        let both = BTreeSet::from([PhotoContent::Document, PhotoContent::Receipt]);
+        app.store()
+            .write(move |tx| {
+                let seq = tx.query_row("SELECT seq FROM embeddings", [], |row| row.get(0))?;
+                Ok::<_, Error>(contents::record(tx, "tiny-v1/1", &[Sorted { asset: receipt, seq, contents: both }])?)
+            })
+            .await
+            .expect("recorded");
+        assert_eq!(traits_of(&app, receipt).await, "receipt");
+        let choose = |asset: Uuid, content: PhotoContent, belongs: bool| {
+            app.store().write(move |tx| Ok::<_, Error>(contents::choose(tx, &[asset], content, belongs)?))
+        };
+        choose(receipt, PhotoContent::Receipt, false).await.expect("chosen");
+        assert_eq!(traits_of(&app, receipt).await, "document", "found as well, and no receipt any more");
+        choose(receipt, PhotoContent::Receipt, true).await.expect("chosen");
+        choose(receipt, PhotoContent::Document, true).await.expect("chosen");
+        assert_eq!(traits_of(&app, receipt).await, "document receipt");
+
+        let file = fixtures::colour(dir.path(), "screenshot.jpg", "red");
+        fixtures::tag(&file, &["-UserComment=Screenshot"]);
+        let screenshot = app.upload(&anna, "photo", &file).await;
+        run_now(app.state(), Job::Derive(Derive { asset: screenshot })).await.expect("derived");
+        run_now(app.state(), Job::Embed).await.expect("embedded");
+        sort(app.state()).await.expect("sorted");
+        assert_eq!(traits_of(&app, screenshot).await, "screenshot");
+
+        // One from before traits, which is only told to be a screenshot later.
+        app.sql("DELETE FROM asset_traits WHERE asset_id = ?1", [screenshot.to_string()]).await;
+        app.store().write(move |tx| Ok::<_, Error>(contents::settle(tx, &[screenshot])?)).await.expect("settled");
+        assert_eq!(traits_of(&app, screenshot).await, "document");
+        app.sql("INSERT INTO asset_traits_pending (asset_id) VALUES (?1)", [screenshot.to_string()]).await;
+        run_now(app.state(), Job::FindTraits).await.expect("looked at");
+        assert_eq!(traits_of(&app, screenshot).await, "screenshot");
     }
 
     #[tokio::test]

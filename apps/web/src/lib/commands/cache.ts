@@ -116,6 +116,8 @@ function affected(command: Command): QueryKey[] {
         ['notices'],
         ...command.assetIds.map((id) => ['assets', id]),
       ]
+    case 'setContent':
+      return [['timeline'], ['albums'], ...command.assetIds.map((id) => ['assets', id])]
     case 'setCaptureTime':
     case 'shiftCaptureTime':
     case 'setCaptureOffset':

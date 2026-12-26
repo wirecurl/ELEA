@@ -5830,7 +5830,7 @@
             }
           },
           "409": {
-            "description": "`command_conflict`: another command has this id. `asset_trashed` lists in `assetIds` the assets in the trash, `asset_not_trashed` those not in it, `no_raw` those without a RAW to show, `no_capture_time` those without a capture time to change, `not_a_photo` the videos an edit or a face to add names, `photos_not_ready` the photos without a thumbnail to fit a style to, `photos_changed` one that was edited while a style was fitted, send that again; `album_exists` when an album has the id; `smart_album` when assets are added to or taken out of an album that fills itself and `not_a_smart_album` when criteria are for one that does not, `criteria_gone` when criteria name something that is gone, `future_photos_not_accepted` when others see the album and `acceptsFuturePhotos` is not set, `album_not_shareable` when they do and the criteria leave something out; `duplicates_changed` when the group shows other assets than the merge names, `caption_conflict` or `capture_conflict` when captions or capture times differ and the merge picks none; `asset_not_stacked` when the asset is in no stack; `another_library` when faces and people are of different libraries, `person_exists` when a person has or had the id; `face_exists` when a face has or had the id, `place_taken` when the photo has another face at the place, `too_many_faces` when users drew 100 in the photo already, `face_not_drawn` when the frame to move is not one a user drew, and `picture_changed` when the photo shows another picture than the place of a face is in. Nothing changed",
+            "description": "`command_conflict`: another command has this id. `asset_trashed` lists in `assetIds` the assets in the trash, `asset_not_trashed` those not in it, `no_raw` those without a RAW to show, `no_capture_time` those without a capture time to change, `not_a_photo` the videos an edit, what a photo shows or a face to add names, `photos_not_ready` the photos without a thumbnail to fit a style to, `photos_changed` one that was edited while a style was fitted, send that again; `album_exists` when an album has the id; `smart_album` when assets are added to or taken out of an album that fills itself and `not_a_smart_album` when criteria are for one that does not, `criteria_gone` when criteria name something that is gone, `future_photos_not_accepted` when others see the album and `acceptsFuturePhotos` is not set, `album_not_shareable` when they do and the criteria leave something out; `duplicates_changed` when the group shows other assets than the merge names, `caption_conflict` or `capture_conflict` when captions or capture times differ and the merge picks none; `asset_not_stacked` when the asset is in no stack; `another_library` when faces and people are of different libraries, `person_exists` when a person has or had the id; `face_exists` when a face has or had the id, `place_taken` when the photo has another face at the place, `too_many_faces` when users drew 100 in the photo already, `face_not_drawn` when the frame to move is not one a user drew, and `picture_changed` when the photo shows another picture than the place of a face is in. Nothing changed",
             "content": {
               "application/json": {
                 "schema": {
@@ -18189,6 +18189,29 @@
           {
             "allOf": [
               {
+                "$ref": "#/components/schemas/ContentChange",
+                "description": "Say what photos show or do not, for every member of their library. The server never changes that."
+              },
+              {
+                "type": "object",
+                "required": [
+                  "type"
+                ],
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "enum": [
+                      "setContent"
+                    ]
+                  }
+                }
+              }
+            ],
+            "description": "Say what photos show or do not, for every member of their library. The server never changes that."
+          },
+          {
+            "allOf": [
+              {
                 "$ref": "#/components/schemas/AssetSelection",
                 "description": "Move assets to the trash of their library, for everyone who sees them. Any member of the shared library may\ntrash its assets; the contributor sees who did. Assets in the trash already stay as they are."
               },
@@ -19119,6 +19142,31 @@
             "format": "uuid"
           }
         }
+      },
+      "ContentChange": {
+        "type": "object",
+        "required": [
+          "assetIds",
+          "content",
+          "belongs"
+        ],
+        "properties": {
+          "assetIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "belongs": {
+            "type": "boolean",
+            "description": "Whether the photos show it."
+          },
+          "content": {
+            "$ref": "#/components/schemas/PhotoContent"
+          }
+        },
+        "additionalProperties": false
       },
       "ContributionRule": {
         "type": "object",
@@ -23769,6 +23817,16 @@
             "minimum": 0
           }
         }
+      },
+      "PhotoContent": {
+        "type": "string",
+        "description": "What the server recognises in a photo by how it looks, and what a member of its library can correct.",
+        "enum": [
+          "document",
+          "receipt",
+          "handwriting",
+          "illustration"
+        ]
       },
       "PhotoEdit": {
         "type": "object",

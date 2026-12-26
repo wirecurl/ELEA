@@ -490,6 +490,7 @@ fn about(house: &House, kind: &str, asset: Uuid, person: Uuid, others: (Uuid, Uu
     let mut command = match kind {
         "setFavourite" => json!({ "assetIds": [asset], "favourite": false }),
         "setArchived" => json!({ "assetIds": [asset], "archived": true }),
+        "setContent" => json!({ "assetIds": [asset], "content": "receipt", "belongs": false }),
         "setCaption" => json!({ "assetId": asset, "caption": "Mine" }),
         "setDisplay" => json!({ "assetIds": [asset], "display": "raw" }),
         "trash" | "restore" | "deletePermanently" | "resetCaptureTime" | "removeLocation" | "resetLocation"
