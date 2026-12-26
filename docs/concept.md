@@ -1229,10 +1229,32 @@ a free crop that meets one of the usual ratios, and a point of a curve that is s
 reader finds each side of the crop as a slider and moves the crop with actions. A floating bar leads to crop, looks,
 light and colour. Light and colour have a slider for each setting: one at a time below the photo, which is what one
 looks at, and all of them beside it on a phone held sideways. Two taps on a slider or one on its number set it back.
-Held, the photo shows without light and colour. The tone curve, the colour ranges and the grading come after the
-sliders. A finger drags a point of the curve or, where nothing has to scroll, the curve itself; a tap sets a point and
-a second one takes it away.
+The tone curve, the colour ranges and the grading come after the sliders. A finger drags a point of the curve or, where
+nothing has to scroll, the curve itself; a tap sets a point and a second one takes it away.
 
+- **The photo is a slider:** one finger that goes sideways over it changes the chosen setting, or the strength of a
+  look, from the value it has. The width of the photo leads from one end to the other. Further than 48 dp up or down
+  from where it began the finger changes it in finer steps, half as much at 112 dp and an eighth at the least. One
+  swipe is one step of the history. A finger that lies still for 250 ms has the photo show without light and colour; one
+  that moves 2 dp meanwhile does not lie still, so the photo does not flash as a swipe begins. The curve, the colour
+  ranges and the grading have no single setting that is chosen, so a swipe does nothing there. A swipe from the edge of
+  the screen is Android's. The sliders stay, for screen readers and for whoever likes them better.
+- **Two fingers move and zoom the photo**, one never does, in every part but the crop, which has gestures of its own. A
+  second finger within 300 ms takes back what the first one changed, without a step of the history and without a tick.
+  Two taps show a pixel of the photo as one of the screen, and two more all of it.
+- **Full screen** leaves nothing on the photo and hides the bars of the system. A photo that is wider than high turns
+  the phone's screen, also where that is locked, with the parts at the left and a list of settings with their values
+  at the right; the photo gets the full height. An upright one keeps one row of controls below it. Everything of the
+  editor is there: the curve, looks, the crop and the history take a wider column, to which the photo glides. While a
+  finger swipes, all but the photo, the name, the value and a scale fades. The same icon, the back gesture or turning
+  the phone back leads out. The orientation is given back on each of these ways, and at the next start if Android ended
+  the app meanwhile. A line says once that the photo can be swiped, until somebody has.
+- **Enlarged, the photo is sharp:** the editor works on the preview with 2048 pixels, about 11 MB. Once the screen would
+  show more, the part in sight and half as much again around it is read from the file on the phone or the server's
+  original, in no more pixels than the screen needs and at most 32 MB or a 256th of the phone's memory. Tables and maps
+  for light, clarity and texture stay those of the preview, so nothing but the sharpness changes. The part goes when all
+  of the photo has shown for ten seconds, or when Android wants the memory. Before Android 13, and for files Android
+  reads only as a whole, it is all of the photo within the same limit. RAW files stay at their preview.
 - **Offline:** edits, turns and the way back to the original wait for the server like other changes, and so do their
   undos. The phone draws the picture itself meanwhile, by the same numbers as the server: from the server's picture
   turned if that is all there is to it, else from the photo without its edit, which it takes from its cache, its own
