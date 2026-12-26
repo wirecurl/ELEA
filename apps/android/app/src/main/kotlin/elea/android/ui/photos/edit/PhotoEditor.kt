@@ -8,6 +8,7 @@ import androidx.activity.compose.PredictiveBackHandler
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -28,6 +29,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -60,6 +62,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalContext
@@ -372,21 +375,43 @@ private fun Editor(
     val leave = { if (state.isChanged) asks = true else onClose() }
     // What asks first does not go along with the finger.
     FollowBack({ if (!state.isChanged) onBack(it) }) { if (!isSaving) leave() }
+    var isFull by rememberSaveable { mutableStateOf(false) }
+    BackHandler(isFull) { isFull = false }
     var showsHistory by rememberSaveable { mutableStateOf(false) }
     val closeHistory = { showsHistory = false }
     BackHandler(showsHistory, closeHistory)
     val isCrop = tab == EditorTab.CROP && !showsHistory
+    if (isFull) FullScreen(state, isCrop, onLeave = { isFull = false })
     val messages = remember { SnackbarHostState() }
     PresetsSaved(desk.presets, messages)
     var chosen by rememberSaveable { mutableStateOf(emptyMap<EditorTab, Enum<*>>()) }
     val offered = desk.offered(tab, chosen[tab])
     val dial = if (showsHistory) null else dialOn(tab, offered, state, desk.labels)
+    var turns by remember { mutableStateOf(false) }
+    // What the finger looks at is the photo.
+    val controls = Modifier.fading(turns && isFull)
+    val hint = rememberSwipeHint()
+    var begun by remember { mutableStateOf(state.trail) }
+    val onTurn = { isTurning: Boolean ->
+        turns = isTurning
+        if (isTurning) {
+            begun = state.trail
+        } else if (state.trail != begun) {
+            hint.follow()
+        }
+    }
     val bar: @Composable () -> Unit = {
-        Bar(state, isCrop, canSave, isSaving, { showsHistory = true }, leave, onSave)
+        Bar(state, isCrop, canSave, isSaving, isFull, { isFull = it }, { showsHistory = true }, leave, onSave)
         if (darkroom.isLacking) LackingNote()
     }
     val stage: @Composable (Modifier) -> Unit = { modifier ->
-        Stage(isCrop, desk, zoom, dial, messages, modifier)
+        Box(modifier) {
+            Stage(isCrop, desk, zoom, dial, onTurn, messages)
+            if (isFull) {
+                TurnSign(dial, turns)
+                HintSign(isShown = hint.isNew && dial != null && !turns)
+            }
+        }
     }
     val choose = { control: Enum<*> -> chosen = chosen + (tab to control) }
     val tools: @Composable (ToolSpace, Modifier) -> Unit = { space, modifier ->
@@ -400,11 +425,28 @@ private fun Editor(
         val (width, height) = maxWidth to maxHeight
         if (height < Tall || width > height * 1.2f) {
             Row {
+                if (isFull) Rail(desk.tabs, tab, { opened = it }, controls.align(Alignment.CenterVertically))
                 stage(Modifier.weight(1f).fillMaxHeight())
-                Column(Modifier.width(SidePanel.coerceAtMost(width / 2)).fillMaxHeight()) {
+                val isWide = showsHistory || offered?.chosen !is Setting
+                val side =
+                    if (isFull) {
+                        sideOf(state, isWide, width, height, LocalDensity.current.fontScale)
+                    } else {
+                        SidePanel.coerceAtMost(width / 2)
+                    }
+                val room by animateDpAsState(side, Motion.control(), label = "side")
+                // The photo glides to its new size, and the controls are laid out for theirs but once.
+                val whole = Modifier.wrapContentWidth(Alignment.Start, unbounded = true).width(side)
+                Column(
+                    controls
+                        .width(room)
+                        .fillMaxHeight()
+                        .clipToBounds()
+                        .then(whole),
+                ) {
                     bar()
-                    tools(ToolSpace.BESIDE, Modifier.weight(1f))
-                    if (!showsHistory) {
+                    tools(if (isFull) ToolSpace.NARROW else ToolSpace.BESIDE, Modifier.weight(1f))
+                    if (!showsHistory && !isFull) {
                         val space = PaddingValues(start = 12.dp, end = 12.dp, bottom = 4.dp)
                         Tabs(desk.tabs, tab, { opened = it }, space, Modifier.align(Alignment.CenterHorizontally))
                     }
@@ -412,12 +454,12 @@ private fun Editor(
             }
         } else {
             Column {
-                bar()
+                Column(controls) { bar() }
                 stage(Modifier.weight(1f).fillMaxWidth())
-                Column(Modifier.animateContentSize(Motion.control())) {
+                Column(controls.animateContentSize(Motion.control())) {
                     // Large text must leave some of the photo.
                     val room = if (showsHistory) Modifier.height(height / 2) else Modifier.heightIn(max = height / 2)
-                    tools(ToolSpace.BELOW, room)
+                    tools(if (isFull) ToolSpace.LOW else ToolSpace.BELOW, room)
                     if (!showsHistory) {
                         val space = PaddingValues(12.dp, 4.dp, 12.dp, 12.dp)
                         Tabs(desk.tabs, tab, { opened = it }, space, Modifier.align(Alignment.CenterHorizontally))
@@ -467,7 +509,13 @@ private enum class ToolSpace {
     /** Below the photo. */
     BELOW,
 
+    /** Below it with as little height as possible. */
+    LOW,
+
     BESIDE,
+
+    /** Beside it with as little width as possible. */
+    NARROW,
 }
 
 /** The controls of a [tab]. */
@@ -482,16 +530,18 @@ private fun Tools(
     modifier: Modifier,
 ) {
     val (state, labels) = desk.state to desk.labels
-    val isBeside = space == ToolSpace.BESIDE
+    val isBeside = space == ToolSpace.BESIDE || space == ToolSpace.NARROW
     var showsTilts by rememberSaveable { mutableStateOf(false) }
     BoxWithConstraints(modifier, if (isBeside) Alignment.Center else Alignment.TopStart) {
-        val low = Modifier.padding(vertical = 8.dp)
+        val low = Modifier.padding(vertical = if (space == ToolSpace.LOW) 0.dp else 8.dp)
         val room = Modifier.verticalScroll(rememberScrollState()).then(low)
         when {
             offered != null -> {
                 when (space) {
-                    ToolSpace.BELOW -> ChosenAmount(state, offered, onChoose, labels, low)
+                    ToolSpace.BELOW -> ChosenAmount(state, offered, onChoose, labels, isInLine = false, low)
+                    ToolSpace.LOW -> ChosenAmount(state, offered, onChoose, labels, isInLine = fitsInLine(), low)
                     ToolSpace.BESIDE -> Amounts(state, offered, onChoose, labels, room)
+                    ToolSpace.NARROW -> AmountList(state, offered, onChoose, labels, Modifier.fillMaxSize())
                 }
             }
 
@@ -504,7 +554,7 @@ private fun Tools(
                     scope.launch { messages.showSnackbar(resources.getString(text)) }
                     Unit
                 }
-                val isHigh = isBeside && maxHeight >= HighPanel
+                val isHigh = space == ToolSpace.BESIDE && maxHeight >= HighPanel
                 val place =
                     when {
                         isHigh -> LookSpace.BESIDE_HIGH
@@ -528,9 +578,9 @@ private fun Stage(
     desk: Desk,
     zoom: StageZoom,
     dial: Dial?,
+    onTurn: (Boolean) -> Unit,
     messages: SnackbarHostState,
-    modifier: Modifier,
-) = Box(modifier) {
+) = Box(Modifier.fillMaxSize()) {
     val whole = Modifier.fillMaxSize()
     val grain = rememberGrain(desk.state, desk.darkroom, zoom, isCropping = isCrop)
     val cropped by animateFloatAsState(if (isCrop) 1f else 0f, Motion.control(), label = "crop")
@@ -543,7 +593,7 @@ private fun Stage(
     if (isCrop) {
         CropStage(desk.state, desk.darkroom, zoom, desk.labels, whole)
     } else {
-        PhotoStage(desk.state, desk.darkroom, grain, zoom, dial, whole)
+        PhotoStage(desk.state, desk.darkroom, grain, zoom, dial, whole, onTurn)
     }
     SnackbarHost(messages, Modifier.align(Alignment.BottomCenter))
 }
@@ -586,6 +636,8 @@ private fun Bar(
     isCrop: Boolean,
     canSave: Boolean,
     isSaving: Boolean,
+    isFull: Boolean,
+    onFull: (Boolean) -> Unit,
     onHistory: () -> Unit,
     onLeave: () -> Unit,
     onSave: () -> Unit,
@@ -602,7 +654,15 @@ private fun Bar(
                 enabled = state.canRedo,
                 onClick = state::redo,
             )
-            CompareButton(state, isCrop)
+            // The controls beside the photo have no room for another one, and holding the photo does the same.
+            if (!isFull) CompareButton(state, isCrop)
+            val (icon, name) =
+                if (isFull) {
+                    R.drawable.lucide_minimize to R.string.edit_full_leave
+                } else {
+                    R.drawable.lucide_maximize to R.string.edit_full
+                }
+            IconAction(icon, stringResource(name)) { onFull(!isFull) }
             MoreMenu(state, onHistory)
         }
         // With less at the sides than usual, all of it has room in one line on a narrow phone, in German too.

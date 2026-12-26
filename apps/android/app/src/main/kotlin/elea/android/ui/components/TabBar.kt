@@ -7,10 +7,13 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
@@ -145,17 +148,7 @@ private fun RowScope.Tab(
     onClick: () -> Unit,
     modifier: Modifier,
 ) {
-    val colors = MaterialTheme.colorScheme
-    val ground by animateColorAsState(
-        if (shown) colors.onSurface else colors.onSurface.copy(alpha = 0f),
-        Motion.control(),
-        label = "ground",
-    )
-    val content by animateColorAsState(
-        if (shown) colors.surface else colors.onSurfaceVariant,
-        Motion.control(),
-        label = "content",
-    )
+    val (ground, content) = colorsOfTab(shown)
     Row(
         // On a narrow screen the name gives way, not a tab, which is called by it all the same.
         (if (shown) Modifier.weight(1f, fill = false) else Modifier)
@@ -174,6 +167,51 @@ private fun RowScope.Tab(
             EleaIcon(tab.icon, null, tint = content)
         }
         if (shown) Name(tab.label, content)
+    }
+}
+
+/** The ground of a tab and what is on it. */
+@Composable
+private fun colorsOfTab(shown: Boolean): Pair<Color, Color> {
+    val colors = MaterialTheme.colorScheme
+    val ground by animateColorAsState(
+        if (shown) colors.onSurface else colors.onSurface.copy(alpha = 0f),
+        Motion.control(),
+        label = "ground",
+    )
+    val content by animateColorAsState(
+        if (shown) colors.surface else colors.onSurfaceVariant,
+        Motion.control(),
+        label = "content",
+    )
+    return ground to content
+}
+
+/** The tabs of a [TabBar] below each other where there is little width: a finger that holds one is shown its name. */
+@Composable
+internal fun TabRail(
+    tabs: List<TabItem>,
+    selected: Int,
+    onSelect: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+) = Column(
+    modifier.floatingGlass().padding(4.dp).selectableGroup(),
+    Arrangement.spacedBy(2.dp),
+) {
+    tabs.forEachIndexed { index, tab ->
+        val isSelected = index == selected
+        val (ground, content) = colorsOfTab(isSelected)
+        Named(tab.label) {
+            Box(
+                Modifier
+                    .size(48.dp)
+                    .clip(CircleShape)
+                    .background(ground)
+                    .selectable(isSelected, role = Role.Tab, onClick = { onSelect(index) })
+                    .semantics { contentDescription = tab.label },
+                Alignment.Center,
+            ) { EleaIcon(tab.icon, null, tint = content) }
+        }
     }
 }
 

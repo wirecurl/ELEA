@@ -49,6 +49,7 @@ internal class DialStroke(
     private val dial: Dial,
     private val width: Float,
     private val density: Float,
+    private val onTurn: (Boolean) -> Unit,
     private val onTick: (HapticFeedbackType) -> Unit,
 ) : Stroke {
     private val before = state.trail
@@ -64,6 +65,7 @@ internal class DialStroke(
         from = at
         last = at.x
         state.begin()
+        onTurn(true)
     }
 
     override fun move(
@@ -81,7 +83,13 @@ internal class DialStroke(
         state.show(dial.change(next))
     }
 
-    override fun end() = state.end()
+    override fun end() {
+        state.end()
+        onTurn(false)
+    }
 
-    override fun cancel() = state.takeBack(before)
+    override fun cancel() {
+        state.takeBack(before)
+        onTurn(false)
+    }
 }

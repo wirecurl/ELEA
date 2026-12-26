@@ -4,6 +4,7 @@ import androidx.compose.runtime.BroadcastFrameClock
 import androidx.compose.runtime.saveable.SaverScope
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.unit.dp
 import elea.core.CropGrip
 import elea.core.PhotoDraft
 import elea.core.PhotoSize
@@ -111,5 +112,17 @@ class StageZoomTest {
         assertEquals(400 to 300, state.grainShape(isCropping = false, zoom)?.run { width to height })
         state.stage = Rect(0f, 0f, 1600f, 1200f)
         assertEquals("no more than 8 million pixels", 2, times())
+    }
+
+    @Test
+    fun `the controls get what the photo leaves in full height`() {
+        assertEquals(915.dp - 64.dp - 536.dp, sideOf(state, isWide = false, 915.dp, 402.dp))
+        state.change(state.draft.dragged(CropGrip(0, 1), 0.0, -1500.0))
+        assertEquals("but enough for their names", 192.dp, sideOf(state, isWide = false, 915.dp, 402.dp))
+        state.change(state.draft.dragged(CropGrip(1, 0), -3500.0, 0.0))
+        assertEquals("and no more than half", 457.5.dp, sideOf(state, isWide = false, 915.dp, 402.dp))
+        assertEquals("whatever the crop leaves", 264.dp, sideOf(state, isWide = true, 915.dp, 402.dp))
+        val large = sideOf(state, isWide = true, 915.dp, 402.dp, fontScale = 2f)
+        assertEquals("large text needs more", 264 * 1.4f, large.value, 0.01f)
     }
 }

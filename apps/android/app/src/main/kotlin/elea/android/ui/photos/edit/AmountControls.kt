@@ -122,22 +122,26 @@ internal class Offered(
     val chosen: Enum<*> = chosen?.takeIf { it in settings || it in sections } ?: settings.first()
 }
 
-/** One slider for the setting that is chosen below it, or the controls of the section. */
+/**
+ * One slider for the setting that is chosen below it, or the controls of the section. It [is in line][isInLine] with its
+ * name where the photo gets the room.
+ */
 @Composable
 internal fun ChosenAmount(
     state: EditorState,
     offered: Offered,
     onChoose: (Enum<*>) -> Unit,
     labels: Labels,
+    isInLine: Boolean,
     modifier: Modifier = Modifier,
 ) {
     val (settings, sections, chosen) = Triple(offered.settings, offered.sections, offered.chosen)
-    Column(modifier, Arrangement.spacedBy(8.dp)) {
+    Column(modifier, Arrangement.spacedBy(if (isInLine) 0.dp else 8.dp)) {
         // What is chosen among stays in sight, however large the text makes the controls.
         Box(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
             when (chosen) {
                 is Section -> SectionControls(state, chosen, labels, scrolls = false)
-                is Setting -> Amounts(state, chosen, labels, Modifier.padding(horizontal = 24.dp))
+                is Setting -> Amounts(state, chosen, labels, Modifier.padding(horizontal = 24.dp), isInLine)
             }
         }
         Row(

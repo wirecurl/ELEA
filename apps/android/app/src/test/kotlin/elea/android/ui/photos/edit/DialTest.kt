@@ -11,13 +11,14 @@ import org.junit.Test
 
 class DialTest {
     private val state = EditorState(Step(PhotoDraft(PhotoSize(4000, 3000))))
+    private val turns = mutableListOf<Boolean>()
     private val ticks = mutableListOf<HapticFeedbackType>()
 
     /** From one end to the other by 200 pixels. */
     private fun stroke(setting: Setting = Setting.CONTRAST): DialStroke {
         val amount = Amount(state.colour[setting], "", setting.range, setting.step, setting.neutral)
         val dial = Dial("", amount) { state.now.copy(colour = state.colour.with(setting, it)) }
-        return DialStroke(state, dial, width = 200f, density = 1f, ticks::add)
+        return DialStroke(state, dial, width = 200f, density = 1f, turns::add, ticks::add)
     }
 
     private val contrast get() = state.colour[Setting.CONTRAST]
@@ -29,7 +30,9 @@ class DialTest {
         assertEquals("not where the finger is counts, but how far it goes", 0.0, contrast, 0.0)
         (1..30).forEach { stroke.move(Offset(50f + it, 100f), isSure = true) }
         assertEquals(30.0, contrast, 0.0)
+        assertEquals(listOf(true), turns)
         stroke.end()
+        assertEquals(listOf(true, false), turns)
         assertEquals(2, state.trail.steps.size)
         state.undo()
         assertEquals(0.0, contrast, 0.0)
@@ -93,5 +96,6 @@ class DialTest {
         assertEquals(before, state.trail)
         assertEquals(emptyList<HapticFeedbackType>(), ticks)
         assertFalse(state.isMoving)
+        assertEquals(listOf(true, false), turns)
     }
 }

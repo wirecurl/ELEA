@@ -43,7 +43,7 @@ private val LongestWay = 640.dp
 
 /**
  * What the edit leaves of the photo in the [darkroom], enlarged by two fingers as [zoom] says. A finger that lies still
- * has it show without the light and colour of the edit, and one that moves turns the [dial].
+ * has it show without the light and colour of the edit, and one that moves turns the [dial]; [onTurn] tells of that.
  */
 @Composable
 internal fun PhotoStage(
@@ -53,12 +53,14 @@ internal fun PhotoStage(
     zoom: StageZoom,
     dial: Dial?,
     modifier: Modifier = Modifier,
+    onTurn: (Boolean) -> Unit = {},
 ) {
     val vignette = remember { VignetteLayer() }
     val haptics = LocalHapticFeedback.current
     val edges = rememberEdges()
     val scope = rememberCoroutineScope()
     val now by rememberUpdatedState(dial)
+    val turn by rememberUpdatedState(onTurn)
     Canvas(
         modifier
             .clipToBounds()
@@ -74,7 +76,7 @@ internal fun PhotoStage(
                             if (at in edges) return null
                             val way = size.width.toFloat().coerceIn(ShortestWay.toPx(), LongestWay.toPx())
                             val tick = haptics::performHapticFeedback
-                            return now?.let { DialStroke(state, it, way, density, tick) }
+                            return now?.let { DialStroke(state, it, way, density, turn, tick) }
                         }
 
                         override fun hold(isHeld: Boolean) {

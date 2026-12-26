@@ -9,6 +9,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.lifecycle.lifecycleScope
 import elea.android.ui.AppRoot
 import elea.android.ui.MemoryRoute
+import elea.android.ui.components.releaseOrientation
 import elea.android.ui.theme.AppTheme
 import elea.store.Scope
 import kotlinx.coroutines.channels.Channel
@@ -33,6 +34,8 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
+        // The system keeps what a process asked for that is gone, and who still wants it asks again.
+        if (lastNonConfigurationInstance == null) releaseOrientation()
         val app = application as EleaApp
         setContent { AppTheme(app.appearance) { AppRoot(app, openings) } }
         // Coming back out of the recent apps brings the old intent once more.

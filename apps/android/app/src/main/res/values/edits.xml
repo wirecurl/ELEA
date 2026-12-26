@@ -11,6 +11,10 @@
     <string name="edit_shows_plain">Shows it without light and colour</string>
     <string name="edit_photo">Photo</string>
     <string name="edit_compare_switch">Compare</string>
+    <string name="edit_full">Full screen</string>
+    <string name="edit_full_leave">Leave full screen</string>
+    <string name="edit_swipe_hint">Swipe on the photo to change the value</string>
+    <string name="edit_list_back">Back to the list</string>
     <string name="edit_mirror">Mirror</string>
     <string name="edit_straighten">Straighten</string>
     <string name="edit_level">Back to 0°</string>
