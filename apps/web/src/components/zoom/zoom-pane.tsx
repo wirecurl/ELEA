@@ -24,7 +24,7 @@ import {
 import { thumbhashUrl } from '@/lib/thumbhash'
 import { m } from '@/paraglide/messages'
 
-type Load = 'idle' | 'loading' | 'loaded' | 'failed'
+import { type Load, Resolution } from './resolution'
 
 /** What a pane shows of a photo. */
 export interface PanePicture {
@@ -221,25 +221,5 @@ export function ZoomPane({
       )}
       <Resolution state={detailed ? (picture.full ? full : 'unsupported') : full === 'loaded' ? 'loaded' : 'idle'} />
     </div>
-  )
-}
-
-/** Says whether the pane shows all pixels of the photo, while it loads, or why it stays with the preview. */
-function Resolution({ state }: { state: Load | 'unsupported' }) {
-  if (state === 'idle') return null
-  const text = {
-    loading: m.zoom_full_loading(),
-    loaded: m.zoom_full_shown(),
-    failed: m.zoom_full_failed(),
-    unsupported: m.zoom_full_unsupported(),
-  }[state]
-  return (
-    <p
-      role="status"
-      className="pointer-events-none absolute bottom-2 left-2 flex items-center gap-1.5 rounded-full bg-scrim px-2.5 py-1 text-xs text-scrim-foreground backdrop-blur-sm"
-    >
-      {state === 'loading' && <Spinner aria-hidden className="size-3" />}
-      {text}
-    </p>
   )
 }

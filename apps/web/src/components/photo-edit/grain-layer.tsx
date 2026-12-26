@@ -1,64 +1,86 @@
 import { useEffect, useRef } from 'react'
 
 import type { PhotoEdit } from '@/lib/api/schema.gen'
+import type { Sight } from '@/lib/close-up'
 import { finish } from '@/lib/color/finish'
-import { cut } from '@/lib/color/painter'
-import { cropOf, type Draft, sameShape, settingsOf, type Size } from '@/lib/photo-edit'
+import { cutOut, type Piece } from '@/lib/color/painter'
+import { cropOf, type Draft, type Rect, sameShape, settingsOf, type Size } from '@/lib/photo-edit'
 
 import { useGrain } from './use-grain'
 
 /** The longer side of a preview from the server, which this is to look like. */
 const MOST_PIXELS = 2048
 
-/** A photo with its light and colour, as a new object each time it is drawn. */
-export interface Developed {
-  canvas: HTMLCanvasElement
-}
-
-/** What a crop left of a photo. With a perspective that takes longer than anything else here. */
+/** What was cut out of a photo. With a perspective that takes longer than anything else here. */
 interface Part {
-  photo: Developed
+  photo: Piece
   edit: PhotoEdit
-  side: number
+  rect: Rect
   canvas: HTMLCanvasElement | undefined
 }
 
+const sameRect = (a: Rect, b: Rect) =>
+  a.left === b.left && a.top === b.top && a.width === b.width && a.height === b.height
+
 /**
- * What the crop leaves of a photo with its vignette and grain, `shown` pixels of the page long at its longer side. How
- * far grain moves a pixel depends on what is there, so it cannot lie over the photo on its own.
+ * A sight of what the crop leaves of a photo with its vignette and grain, over all of what the crop leaves. How far grain
+ * moves a pixel depends on what is there, so it cannot lie over the photo on its own.
  */
 export function GrainLayer({
   photo,
   draft,
   size,
-  shown,
+  sight,
 }: {
-  photo: Developed
+  /** With its light and colour, a new object each time it is drawn. */
+  photo: Piece
   draft: Draft
   size: Size
-  shown: number
+  sight: Sight
 }) {
   const canvas = useRef<HTMLCanvasElement>(null)
   const last = useRef<Part>(undefined)
   const crop = cropOf(draft, size)
-  const side = Math.min(MOST_PIXELS, Math.max(1, Math.round(shown * window.devicePixelRatio)))
-  const [width, height] = [crop.width, crop.height].map((length) =>
-    Math.max(1, Math.round((length * side) / Math.max(crop.width, crop.height))),
-  )
-  const found = useGrain({ ...draft.adjustments.grain, width, height })
-  // For a picture of another shape there is none for a moment.
-  const moves = found?.shape.width === width && found.shape.height === height ? found.moves : undefined
+  const long = Math.max(sight.rect.width, sight.rect.height)
+  const side = Math.min(MOST_PIXELS, Math.max(1, Math.round(long * sight.scale)))
+  const scale = side / long
+  const pixels = (length: number) => Math.max(1, Math.round(length * scale))
+  const [width, height] = [pixels(sight.rect.width), pixels(sight.rect.height)]
+  const left = Math.round((sight.rect.left - crop.left) * scale)
+  const top = Math.round((sight.rect.top - crop.top) * scale)
+  const [across, down] = [pixels(crop.width), pixels(crop.height)]
+  const { size: grain, roughness } = draft.adjustments.grain ?? {}
+  const moves = useGrain({
+    size: grain,
+    roughness,
+    width,
+    height,
+    whole: { left, top, width: across, height: down },
+  })
   useEffect(() => {
     const edit = settingsOf(draft, size)
-    if (last.current?.photo !== photo || last.current.side !== side || !sameShape(last.current.edit, edit)) {
-      last.current = { photo, edit, side, canvas: cut(photo.canvas, draft, size, side) }
+    const isSame = last.current !== undefined && sameShape(last.current.edit, edit)
+    // Until the grain of another part or size is found the last picture stays, stretched to where it belongs.
+    if (!canvas.current || (!moves && isSame)) return
+    const { left: x, top: y } = cropOf(draft, size)
+    const rect = { left: x + left / scale, top: y + top / scale, width: width / scale, height: height / scale }
+    if (!isSame || last.current?.photo !== photo || !sameRect(last.current.rect, rect)) {
+      last.current = { photo, edit, rect, canvas: cutOut(photo, draft, size, rect, Math.max(width, height)) }
     }
     const picture = last.current.canvas?.getContext('2d')?.getImageData(0, 0, width, height)
-    if (!picture || !canvas.current) return
-    finish(picture, moves ? draft.adjustments : { vignette: draft.adjustments.vignette }, moves)
+    if (!picture) return
+    const { vignette } = draft.adjustments
+    finish(picture, moves ? draft.adjustments : { vignette }, moves, { left, top, width: across, height: down })
     canvas.current.width = width
     canvas.current.height = height
     canvas.current.getContext('2d')?.putImageData(picture, 0, 0)
-  }, [photo, draft, size, side, width, height, moves])
-  return <canvas ref={canvas} aria-hidden className="pointer-events-none absolute inset-0 size-full" />
+    const percent = (part: number) => `${100 * part}%`
+    Object.assign(canvas.current.style, {
+      left: percent(left / across),
+      top: percent(top / down),
+      width: percent(width / across),
+      height: percent(height / down),
+    })
+  }, [photo, draft, size, scale, left, top, width, height, across, down, moves])
+  return <canvas ref={canvas} aria-hidden className="pointer-events-none absolute" />
 }

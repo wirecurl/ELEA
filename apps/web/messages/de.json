@@ -2344,6 +2344,7 @@
   "edit_texture": "Struktur",
   "edit_clarity": "Klarheit",
   "edit_dehaze": "Dunst entfernen",
+  "edit_zoom_mouse": "Mit der Maus: mit Strg scrollen zum Zoomen, scrollen zum Verschieben eines vergrößerten Fotos, Doppelklick für echte Pixel und zurück, mit gedrückter Leertaste ziehen zum Verschieben, egal was unter dem Zeiger liegt.",
   "edit_masks": "Masken",
   "edit_masks_empty": "Noch keine Masken",
   "edit_masks_about": "Eine Maske ändert Licht und Farbe nur in einem Teil des Fotos. Füge mit dem Plus eine hinzu.",

@@ -8,8 +8,10 @@ import {
   clamp,
   fitsStacked,
   fitted,
+  glide,
   needsOriginal,
   pan,
+  pinched,
   placement,
   previewWidth,
   toggleAt,
@@ -131,6 +133,10 @@ describe('a double click or tap', () => {
     expect(placed.top + (300 / 600) * placed.height).toBeCloseTo(300)
   })
 
+  it('goes as far in as asked', () => {
+    expect(toggleAt(FIT, pane, { x: 400, y: 300 }, 7).scale).toBe(7)
+  })
+
   it('stays within the edges at a corner', () => {
     const view = toggleAt(FIT, pane, { x: 0, y: 0 })
     expect(placement(view, pane)).toMatchObject({ left: 0, top: 0 })
@@ -159,5 +165,41 @@ describe('the move of a fitted photo to a view', () => {
   it('moves to the spot of the photo the view centres', () => {
     const moved = zoomTransform({ scale: 2, x: 0.25, y: 0.5 }, wide)
     expect(moved.x).toBeCloseTo(0)
+  })
+})
+
+describe('two fingers', () => {
+  it('enlarge the photo between them and take it along', () => {
+    const view = pinched(FIT, pane, { x: 400, y: 300 }, 2, { x: 40, y: -30 })
+    expect(view.scale).toBe(2)
+    expect(placement(view, pane)).toMatchObject({ left: -360, top: -330 })
+  })
+})
+
+describe('the way from one view to another', () => {
+  const close = { scale: 4, x: 0.2, y: 0.7 }
+
+  it('begins and ends there', () => {
+    for (const [part, end] of [
+      [0, FIT],
+      [1, close],
+    ] as const) {
+      const view = glide(FIT, close, pane, part)
+      expect(view.scale).toBeCloseTo(end.scale)
+      expect(view.x).toBeCloseTo(end.x)
+      expect(view.y).toBeCloseTo(end.y)
+    }
+  })
+
+  it('moves the edges evenly', () => {
+    const [from, to] = [placement(FIT, pane), placement(close, pane)]
+    const half = placement(glide(FIT, close, pane, 0.5), pane)
+    expect(half.left).toBeCloseTo((from.left + to.left) / 2)
+    expect(half.top).toBeCloseTo((from.top + to.top) / 2)
+    expect(half.width).toBeCloseTo((from.width + to.width) / 2)
+  })
+
+  it('is over at once in a pane without room', () => {
+    expect(glide(FIT, close, { width: 0, height: 0, aspect: 1 }, 0.5)).toEqual(close)
   })
 })

@@ -93,9 +93,31 @@ export function zoomOfKey(key: string): ((view: View, frame: Frame) => View) | u
   return key === '0' ? () => FIT : undefined
 }
 
-/** A double click or tap at `point`: in to {@link CLOSE_UP} there, or back out to fitting when zoomed in already. */
-export const toggleAt = (view: View, frame: Frame, point: { x: number; y: number }) =>
-  view.scale > 1 ? FIT : zoomAt(view, frame, CLOSE_UP / view.scale, point)
+/** A double click or tap at `point`: in to `scale` there, or back out to fitting when zoomed in already. */
+export const toggleAt = (view: View, frame: Frame, point: { x: number; y: number }, scale = CLOSE_UP) =>
+  view.scale > 1 ? FIT : zoomAt(view, frame, scale / view.scale, point)
+
+/** Two fingers around `middle` that went on by `x` and `y` and are `factor` times as far apart. */
+export const pinched = (
+  view: View,
+  frame: Frame,
+  middle: { x: number; y: number },
+  factor: number,
+  { x, y }: { x: number; y: number },
+) => pan(zoomAt(view, frame, factor, middle), frame, x, y)
+
+/** On the way from one view to another, 0 to 1 of it: the edges of the photo go there evenly. */
+export function glide(from: View, to: View, frame: Frame, part: number): View {
+  const [start, end] = [placement(from, frame), placement(to, frame)]
+  const mix = (a: number, b: number) => a + (b - a) * part
+  const [width, height] = [mix(start.width, end.width), mix(start.height, end.height)]
+  if (width === 0 || height === 0) return to
+  return {
+    scale: mix(from.scale, to.scale),
+    x: (frame.width / 2 - mix(start.left, end.left)) / width,
+    y: (frame.height / 2 - mix(start.top, end.top)) / height,
+  }
+}
 
 /**
  * How a photo laid out to fit the pane moves to show `view`: by `x`, `y` and then `scale`, from its top left

@@ -1,18 +1,34 @@
 import { cn } from 'cn'
-import { useRef, useState } from 'react'
+import {
+  type FocusEvent,
+  type KeyboardEvent,
+  type ReactNode,
+  type Ref,
+  useImperativeHandle,
+  useRef,
+  useState,
+} from 'react'
 
 import { Spinner } from '@/components/ui/spinner'
+import { Resolution } from '@/components/zoom/resolution'
+import { ZoomControls } from '@/components/zoom/zoom-controls'
 import { useSize } from '@/hooks/use-size'
 import { uneditedPreviewUrl } from '@/lib/api/endpoints'
 import type { Mask } from '@/lib/api/schema.gen'
+import { type Sight, sightOf } from '@/lib/close-up'
 import type { Lut } from '@/lib/color/lut'
+import type { Piece } from '@/lib/color/painter'
 import { cropOf, type Draft, photoTransform, type Size, turnedSize, UNEDITED } from '@/lib/photo-edit'
+import { actualScale, type Frame, placement } from '@/lib/zoom'
 
+import { CloseUpLayer } from './close-up-layer'
 import { CropFrame } from './crop-frame'
 import { DevelopedPhoto } from './developed-photo'
-import { type Developed, GrainLayer } from './grain-layer'
+import { GrainLayer } from './grain-layer'
 import { MaskArea } from './mask-area'
 import { MaskFrame } from './mask-frame'
+import { useCloseUp } from './use-close-up'
+import { useStageZoom } from './use-stage-zoom'
 import { VignetteLayer } from './vignette-layer'
 
 /** Around the photo while it is cropped, so the handles at its edges can be taken. */
@@ -26,12 +42,22 @@ export interface MaskOnPhoto {
   onMoving: (moving: boolean) => void
 }
 
+/** Keys for the photo from anywhere in the editor. They say whether they took one. */
+export interface CanvasKeys {
+  onKey: (event: KeyboardEvent) => boolean
+  /** Before the element that has the focus. */
+  onHoldKey: (event: KeyboardEvent) => boolean
+  onFocus: (event: FocusEvent) => void
+}
+
 /**
  * The photo as the draft has it: while `cropping` all of it, with the crop to draw over it, otherwise what the crop
- * leaves. Comparing shows the file then, or the same part of it without its light and colour.
+ * leaves, which can be enlarged. Comparing shows the file then, or the same part of it without its light and colour.
  */
 export function EditorCanvas({
+  ref,
   assetId,
+  file,
   draft,
   size,
   cropping,
@@ -39,12 +65,16 @@ export function EditorCanvas({
   image,
   lut,
   mask,
+  caption,
   onLoad,
   onError,
   onChange,
   onSettle,
 }: {
+  ref: Ref<CanvasKeys>
   assetId: string
+  /** The photo at its full size, when the browser decodes it. */
+  file: string | undefined
   draft: Draft | undefined
   size: Size | undefined
   cropping: boolean
@@ -54,6 +84,8 @@ export function EditorCanvas({
   lut: Lut | undefined
   /** The mask whose shape can be moved. */
   mask: MaskOnPhoto | undefined
+  /** Below the photo. */
+  caption: ReactNode
   onLoad: (image: HTMLImageElement) => void
   onError: () => void
   onChange: (draft: Draft) => void
@@ -65,9 +97,19 @@ export function EditorCanvas({
   const frame = shown && size && turnedSize(size, shown.quarterTurns)
   const view = draft && size && !cropping ? cropOf(draft, size) : frame && { left: 0, top: 0, ...frame }
   const margin = cropping ? MARGIN : NARROW_MARGIN
-  const scale = view
-    ? Math.max(0, Math.min((box.width - 2 * margin) / view.width, (box.height - 2 * margin) / view.height))
-    : 0
+  const room: Frame | undefined = view && {
+    width: Math.max(0, box.width - 2 * margin),
+    height: Math.max(0, box.height - 2 * margin),
+    aspect: view.width / view.height,
+  }
+  const actual = room && view ? actualScale(room, view.width, window.devicePixelRatio) : 1
+  const zoom = useStageZoom(pane, cropping ? undefined : room, margin, actual)
+  useImperativeHandle(ref, () => ({ onKey: zoom.onKey, onHoldKey: zoom.onHoldKey, onFocus: zoom.onFocus }))
+  const shows = room && placement(zoom.view, room)
+  const scale = shows && view ? shows.width / view.width : 0
+  // On whole pixels of the screen, or the photo would lose its sharpness where each of its pixels is one of them.
+  const whole = (length: number) => Math.round(length * window.devicePixelRatio) / window.devicePixelRatio
+  const corner = shows && { left: whole(margin + shows.left), top: whole(margin + shows.top) }
   const place = shown &&
     size && {
       width: size.width * scale,
@@ -78,82 +120,121 @@ export function EditorCanvas({
   const cut = draft && size && cropOf(draft, size)
   // It belongs to what the crop leaves, so there is none while that changes.
   const hasGrain = lut !== undefined && !comparing && !cropping && Boolean(draft?.adjustments.grain?.amount)
-  const [developed, setDeveloped] = useState<Developed>()
+  const [developed, setDeveloped] = useState<Piece>()
+  const [closer, setCloser] = useState<Piece>()
+  const enlarged = room && view && !cropping && zoom.view.scale > 1 && scale > 0
+  const seen = enlarged ? sightOf(zoom.view, room, view, scale * window.devicePixelRatio) : undefined
+  const closeUp = useCloseUp(
+    file,
+    seen,
+    view,
+    draft,
+    size,
+    image && { width: image.naturalWidth, height: image.naturalHeight },
+  )
+  const { piece } = closeUp
+  // At rest all of it shows; the size it has on the way to a close-up does not matter.
+  const sight: Sight | undefined =
+    closeUp.sight ?? (view && { rect: view, scale: (scale / zoom.view.scale) * window.devicePixelRatio })
   return (
-    <div ref={pane} className="relative min-h-0 flex-1 overflow-hidden bg-viewer select-none">
+    <>
       <div
-        className={cn('absolute top-1/2 left-1/2 -translate-1/2', !cropping && 'overflow-hidden')}
-        style={view && { width: view.width * scale, height: view.height * scale }}
+        ref={pane}
+        {...zoom.stage}
+        className={cn('relative min-h-0 flex-1 overflow-hidden bg-viewer select-none', !cropping && 'touch-none')}
       >
-        <div className="absolute" style={view && { left: -view.left * scale, top: -view.top * scale }}>
-          <img
-            src={uneditedPreviewUrl(assetId)}
-            alt=""
-            draggable={false}
-            onLoad={({ currentTarget }) => onLoad(currentTarget)}
-            onError={onError}
-            className={cn('absolute top-0 left-0 max-w-none origin-top-left', !frame && 'invisible')}
-            style={place}
-          />
-          {image && place && (lut || !cropping) && (
-            <DevelopedPhoto
-              image={image}
-              lut={lut}
-              shown={lut !== undefined && !comparing}
+        <div
+          className={cn('absolute', !cropping && 'overflow-hidden')}
+          style={view && { ...corner, width: view.width * scale, height: view.height * scale }}
+        >
+          <div className="absolute" style={view && { left: -view.left * scale, top: -view.top * scale }}>
+            <img
+              src={uneditedPreviewUrl(assetId)}
+              alt=""
+              draggable={false}
+              onLoad={({ currentTarget }) => onLoad(currentTarget)}
+              onError={onError}
+              className={cn('absolute top-0 left-0 max-w-none origin-top-left', !frame && 'invisible')}
               style={place}
-              onDrawn={hasGrain ? setDeveloped : undefined}
             />
+            {image && place && (lut || !cropping) && (
+              <DevelopedPhoto
+                image={image}
+                lut={lut}
+                shown={lut !== undefined && !comparing}
+                style={place}
+                onDrawn={hasGrain ? setDeveloped : undefined}
+              />
+            )}
+            {image && place && piece && (
+              <CloseUpLayer
+                image={image}
+                piece={piece}
+                lut={lut}
+                plain={lut === undefined || comparing}
+                style={place}
+                onDrawn={hasGrain ? setCloser : undefined}
+              />
+            )}
+            {image && vignette?.amount && cut && (
+              <VignetteLayer
+                vignette={vignette}
+                ratio={cut.width / cut.height}
+                // A pixel wider all around: put on whole pixels, it would leave a bright line at an edge.
+                style={{
+                  left: cut.left * scale - 1,
+                  top: cut.top * scale - 1,
+                  width: cut.width * scale + 2,
+                  height: cut.height * scale + 2,
+                }}
+              />
+            )}
+          </div>
+          {hasGrain && developed && draft && size && sight && scale > 0 && (
+            <GrainLayer photo={(piece && closer) ?? developed} draft={draft} size={size} sight={sight} />
           )}
-          {image && vignette?.amount && cut && (
-            <VignetteLayer
-              vignette={vignette}
-              ratio={cut.width / cut.height}
-              // A pixel wider all around: put on whole pixels, it would leave a bright line at an edge.
-              style={{
-                left: cut.left * scale - 1,
-                top: cut.top * scale - 1,
-                width: cut.width * scale + 2,
-                height: cut.height * scale + 2,
-              }}
-            />
+          {image && place && view && mask?.showsArea && !comparing && (
+            <div className="absolute" style={{ left: -view.left * scale, top: -view.top * scale }}>
+              <MaskArea image={image} mask={mask.mask} style={place} />
+            </div>
+          )}
+          {cropping && draft && size && scale > 0 && !comparing && (
+            <CropFrame draft={draft} size={size} scale={scale} onChange={onChange} onSettle={onSettle} />
           )}
         </div>
-        {hasGrain && developed && draft && size && view && scale > 0 && (
-          <GrainLayer photo={developed} draft={draft} size={size} shown={Math.max(view.width, view.height) * scale} />
-        )}
-        {image && place && view && mask?.showsArea && !comparing && (
-          <div className="absolute" style={{ left: -view.left * scale, top: -view.top * scale }}>
-            <MaskArea image={image} mask={mask.mask} style={place} />
+        {/* Its handles may lie beyond what the crop leaves. */}
+        {mask && draft && size && view && corner && scale > 0 && !comparing && (
+          <div
+            className="absolute"
+            style={{ left: corner.left - view.left * scale, top: corner.top - view.top * scale }}
+          >
+            <MaskFrame
+              mask={mask.mask}
+              draft={draft}
+              size={size}
+              scale={scale}
+              onChange={mask.onChange}
+              onMoving={mask.onMoving}
+              onSettle={onSettle}
+            />
           </div>
         )}
-        {cropping && draft && size && scale > 0 && !comparing && (
-          <CropFrame draft={draft} size={size} scale={scale} onChange={onChange} onSettle={onSettle} />
+        {!frame && (
+          <div className="absolute inset-0 flex items-center justify-center">
+            <Spinner className="size-6 text-muted-foreground" />
+          </div>
+        )}
+        {zoom.holds && <div className="absolute inset-0 cursor-grab active:cursor-grabbing" />}
+        {closeUp.state !== 'loaded' && <Resolution state={closeUp.state} />}
+      </div>
+      <div className="grid shrink-0 grid-cols-[1fr_auto_1fr] items-center sm:min-h-10">
+        <div className="col-start-2">{caption}</div>
+        {room && !cropping && (
+          <div className="flex justify-end pr-2">
+            <ZoomControls scale={zoom.view.scale} actual={actual} onZoom={zoom.by} onReset={zoom.reset} />
+          </div>
         )}
       </div>
-      {/* Its handles may lie beyond what the crop leaves. */}
-      {mask && draft && size && view && scale > 0 && !comparing && (
-        <div
-          className="absolute top-1/2 left-1/2"
-          style={{
-            translate: `${(-view.width / 2 - view.left) * scale}px ${(-view.height / 2 - view.top) * scale}px`,
-          }}
-        >
-          <MaskFrame
-            mask={mask.mask}
-            draft={draft}
-            size={size}
-            scale={scale}
-            onChange={mask.onChange}
-            onMoving={mask.onMoving}
-            onSettle={onSettle}
-          />
-        </div>
-      )}
-      {!frame && (
-        <div className="absolute inset-0 flex items-center justify-center">
-          <Spinner className="size-6 text-muted-foreground" />
-        </div>
-      )}
-    </div>
+    </>
   )
 }

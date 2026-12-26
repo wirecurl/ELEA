@@ -27,6 +27,11 @@ const TURN_STEP = 1
 const LONG_TURN_STEP = 15
 const CORNERS = 72
 
+/** How far a finger goes, in pixels of the screen, before it moves something: a second one may be on its way. */
+const SLOP = 6
+/** A second finger this soon after the first landed with it, in milliseconds. */
+const TOGETHER_MS = 300
+
 /** What can be taken hold of: where it is in the frame, and what the mask becomes when it is somewhere else. */
 interface Grip {
   point: Point
@@ -87,7 +92,9 @@ export function MaskFrame({
   /** Follows the last change of a drag, and every other change. */
   onSettle: () => void
 }) {
-  const drag = useRef<{ pointer: number; x: number; y: number; grip: Grip }>(undefined)
+  const drag = useRef<{ pointer: number; x: number; y: number; grip: Grip; mask: Mask; since: number; waits: boolean }>(
+    undefined,
+  )
   const drawing = useRef<SVGSVGElement>(null)
   const clip = useId()
   const crop = cropOf(draft, size)
@@ -129,16 +136,26 @@ export function MaskFrame({
       }
       const grip = typeof taken === 'function' ? taken(down) : taken
       const [x, y] = [grip.point.x - event.clientX / scale, grip.point.y - event.clientY / scale]
-      drag.current = { pointer: event.pointerId, x, y, grip }
+      const waits = event.pointerType === 'touch'
+      drag.current = { pointer: event.pointerId, x, y, grip, mask, since: event.timeStamp, waits }
       onMoving(true)
     },
     onPointerMove: (event: PointerEvent) => {
       const start = drag.current
       if (start?.pointer !== event.pointerId) return
       const point = { x: start.x + event.clientX / scale, y: start.y + event.clientY / scale }
+      const way = Math.hypot(point.x - start.grip.point.x, point.y - start.grip.point.y)
+      if (start.waits && way * scale < SLOP) return
+      start.waits = false
       onChange(start.grip.change(map.toPhoto(point)))
     },
-    onLostPointerCapture: () => {
+    onPointerUp: () => {
+      drag.current = undefined
+    },
+    onLostPointerCapture: (event: PointerEvent) => {
+      const start = drag.current
+      // It was not let go but taken away, by a second finger that zooms.
+      if (start && !start.waits && event.timeStamp - start.since < TOGETHER_MS) onChange(start.mask)
       drag.current = undefined
       onMoving(false)
       onSettle()

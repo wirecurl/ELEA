@@ -71,6 +71,9 @@ export function zoomOriginal(asset: Asset): FullSize | undefined {
   return fullSize(asset, shownResource(asset), asset.width, asset.height)
 }
 
+/** The same of the file an edit made here starts from. */
+export const uneditedFile = (asset: Asset): string | undefined => fullSize(asset, shownResource(asset))?.url
+
 const byArrival = (a: AssetResource, b: AssetResource) => (a.id < b.id ? -1 : 1)
 
 /** The photo as it was taken, when the asset shows what a phone or another program made of it since. */

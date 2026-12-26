@@ -9,7 +9,7 @@ import {
   useState,
 } from 'react'
 
-import { FIT, type Frame, pan, toggleAt, type View, zoomAt, zoomOfKey } from '@/lib/zoom'
+import { FIT, type Frame, pan, pinched, toggleAt, type View, zoomAt, zoomOfKey } from '@/lib/zoom'
 
 interface Zoom {
   assetId: string
@@ -144,12 +144,10 @@ export function useZoom(
         if (before > 0)
           change(
             (current, frame) =>
-              pan(
-                zoomAt(current, frame, after / before, middle),
-                frame,
-                (point.x - previous.x) / 2,
-                (point.y - previous.y) / 2,
-              ),
+              pinched(current, frame, middle, after / before, {
+                x: (point.x - previous.x) / 2,
+                y: (point.y - previous.y) / 2,
+              }),
             false,
           )
       } else if (view.scale > 1 && !drawsOn) {

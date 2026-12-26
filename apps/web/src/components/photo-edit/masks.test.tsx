@@ -187,6 +187,7 @@ describe('masks in the editor', () => {
     fireEvent.pointerMove(end, { pointerId: 2, clientX: 0, clientY: 0 })
     fireEvent.pointerMove(end, { pointerId: 1, clientX: 400 + 0.1 * scale, clientY: 300 })
     fireEvent.pointerMove(end, { pointerId: 1, clientX: 400 + 0.1 * scale, clientY: 300 + 0.1 * scale })
+    fireEvent.pointerUp(end, { pointerId: 1 })
     fireEvent.lostPointerCapture(end, { pointerId: 1 })
     expect(canvases()).toBe(0)
 

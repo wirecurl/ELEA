@@ -1,30 +1,31 @@
 import { useEffect, useRef, useState } from 'react'
 
 import { type GrainShape, requestGrain } from '@/lib/color/grains'
-import { type Values, wholeOf } from '@/lib/color/grid'
+import type { Values } from '@/lib/color/grid'
 
-export interface FoundGrain {
-  shape: GrainShape
-  moves: Values
-}
+/** What the pixels of a grain are, which another size or roughness leaves as they are. */
+const placeOf = ({ width, height, whole }: GrainShape) =>
+  [width, height, whole.left, whole.top, whole.width, whole.height].join()
 
-/** The grain of a shape that changes while the user looks on. Until it is found the last one stays. */
-export function useGrain({ size, roughness, width, height }: Omit<GrainShape, 'whole'>): FoundGrain | undefined {
-  const [found, setFound] = useState<FoundGrain>()
-  const wanted = useRef<GrainShape>(undefined)
+/** The grain of a shape that changes while the user looks on. Until it is found, the last one of the same pixels stays. */
+export function useGrain(shape: GrainShape): Values | undefined {
+  const [found, setFound] = useState<{ place: string; moves: Values }>()
+  const wanted = useRef<string>(undefined)
   const busy = useRef(false)
+  const key = JSON.stringify(shape)
 
   useEffect(() => {
-    wanted.current = { size, roughness, width, height, whole: wholeOf({ width, height }) }
+    wanted.current = key
     /** Shapes that came while one was looked for are skipped but for the last one. */
     const follow = async () => {
       if (busy.current) return
       busy.current = true
-      let shape: GrainShape | undefined
-      while (wanted.current !== undefined && wanted.current !== shape) {
-        shape = wanted.current
-        const moves = await requestGrain(shape)
-        if (wanted.current !== undefined) setFound({ shape, moves })
+      let last: string | undefined
+      while (wanted.current !== undefined && wanted.current !== last) {
+        last = wanted.current
+        const next: GrainShape = JSON.parse(last)
+        const moves = await requestGrain(next)
+        if (wanted.current !== undefined) setFound({ place: placeOf(next), moves })
       }
       busy.current = false
     }
@@ -32,7 +33,7 @@ export function useGrain({ size, roughness, width, height }: Omit<GrainShape, 'w
     return () => {
       wanted.current = undefined
     }
-  }, [size, roughness, width, height])
+  }, [key])
 
-  return found
+  return found?.place === placeOf(shape) ? found.moves : undefined
 }

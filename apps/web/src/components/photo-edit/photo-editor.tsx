@@ -14,7 +14,7 @@ import {
   Undo2Icon,
   XIcon,
 } from 'lucide-react'
-import { type KeyboardEvent, type RefObject, useMemo, useRef, useState } from 'react'
+import { type KeyboardEvent, type RefObject, type SyntheticEvent, useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
 
 import { ActionAlert } from '@/components/action-alert'
@@ -32,7 +32,7 @@ import { Spinner } from '@/components/ui/spinner'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { PictureNote } from '@/components/viewer/picture-note'
-import { shownResource } from '@/components/viewer/resource'
+import { shownResource, uneditedFile } from '@/components/viewer/resource'
 import { useMediaQuery } from '@/hooks/use-media-query'
 import { assetQuery } from '@/lib/api/endpoints'
 import type { Adjustments, EditStyle, Mask } from '@/lib/api/schema.gen'
@@ -76,7 +76,7 @@ import { ColourControls } from './colour-controls'
 import { CropControls } from './crop-controls'
 import { DetailControls } from './detail-controls'
 import { EditHistory } from './edit-history'
-import { EditorCanvas } from './editor-canvas'
+import { type CanvasKeys, EditorCanvas } from './editor-canvas'
 import { EDITOR_KEYS, editorShortcuts } from './editor-shortcuts'
 import { Histogram } from './histogram'
 import { LightControls } from './light-controls'
@@ -179,6 +179,7 @@ function Editor({
   ref: RefObject<HTMLDivElement | null>
 }) {
   const asset = useQuery(assetQuery(assetId))
+  const canvas = useRef<CanvasKeys>(null)
   const [preview, setPreview] = useState<Preview | 'failed'>()
   const [session, setSession] = useState<Session>()
   const [part, setPart] = useState<Part>('crop')
@@ -276,11 +277,18 @@ function Editor({
     const { steps, ...state } = saved(now, size)
     if (same || (await edits.set(assetId, state, steps))) onSaved()
   }
+  /** Not from a dialog over the editor. */
+  const isOwn = ({ target, currentTarget }: SyntheticEvent<HTMLElement>) =>
+    target instanceof Node && currentTarget.contains(target)
+  const onKeyDownCapture = (event: KeyboardEvent<HTMLElement>) => {
+    if (!isOwn(event) || !canvas.current?.onHoldKey(event)) return
+    event.preventDefault()
+    event.stopPropagation()
+  }
   const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
-    // From a dialog over the editor.
-    if (!(event.target instanceof Node && event.currentTarget.contains(event.target))) return
+    if (!isOwn(event)) return
     if (event.target instanceof HTMLInputElement && event.target.type !== 'range') return
-    if (event.defaultPrevented || peek.onKey(event)) return
+    if (event.defaultPrevented || peek.onKey(event) || canvas.current?.onKey(event)) return
     if (isShortcut(event, EDITOR_KEYS.undo)) undo()
     else if (isShortcut(event, EDITOR_KEYS.redo)) redo()
     else if (isShortcut(event, ASSET_KEYS.copyColour) && !isForText(event)) copy()
@@ -316,7 +324,14 @@ function Editor({
   )
 
   return (
-    <div ref={ref} tabIndex={-1} className="flex min-h-0 flex-1 flex-col outline-none" onKeyDown={onKeyDown}>
+    <div
+      ref={ref}
+      tabIndex={-1}
+      className="flex min-h-0 flex-1 flex-col outline-none"
+      onFocus={(event) => canvas.current?.onFocus(event)}
+      onKeyDownCapture={onKeyDownCapture}
+      onKeyDown={onKeyDown}
+    >
       <header className="flex shrink-0 flex-wrap items-center gap-0.5 border-b px-2 max-[16rem]:gap-0 max-[16rem]:px-1 py-2 pt-[max(--spacing(2),env(safe-area-inset-top))] sm:gap-2 sm:px-3">
         <IconButton size="icon-lg" label={m.ui_cancel()} onClick={onCancel}>
           <XIcon />
@@ -367,7 +382,12 @@ function Editor({
             ],
           ]}
         />
-        <ShortcutsDialog open={helpOpen} onOpenChange={setHelpOpen} sections={[editorShortcuts()]} />
+        <ShortcutsDialog
+          open={helpOpen}
+          onOpenChange={setHelpOpen}
+          sections={[editorShortcuts()]}
+          note={m.edit_zoom_mouse()}
+        />
         <Button className="ml-auto max-[16rem]:px-2" onClick={() => void save()} disabled={!settings || edits.pending}>
           {edits.pending && <Spinner data-icon="inline-start" />}
           {m.ui_save()}
@@ -411,8 +431,15 @@ function Editor({
             </SheetContent>
           </Sheet>
           <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
+            <div className="pointer-events-none absolute inset-x-0 top-3 z-10 flex justify-center px-3">
+              <PictureNote>
+                {comparing && (part === 'crop' ? m.viewer_original() : m.edit_without_colour())}
+              </PictureNote>
+            </div>
             <EditorCanvas
+              ref={canvas}
               assetId={assetId}
+              file={asset.data && uneditedFile(asset.data)}
               draft={draft}
               size={size}
               cropping={part === 'crop'}
@@ -430,6 +457,13 @@ function Editor({
                     }
                   : undefined
               }
+              caption={
+                <p role="status" className="min-h-5 text-center text-xs text-muted-foreground tabular-nums">
+                  {lut === 'failed'
+                    ? m.edit_look_missing()
+                    : cut && m.info_pixels({ width: cut.width, height: cut.height })}
+                </p>
+              }
               onLoad={(loaded) =>
                 setPreview({ width: loaded.naturalWidth, height: loaded.naturalHeight, image: loaded })
               }
@@ -437,16 +471,6 @@ function Editor({
               onChange={(next) => change(() => next, 'crop')}
               onSettle={settle}
             />
-            <div className="pointer-events-none absolute inset-x-0 top-3 flex justify-center px-3">
-              <PictureNote>
-                {comparing && (part === 'crop' ? m.viewer_original() : m.edit_without_colour())}
-              </PictureNote>
-            </div>
-            <p role="status" className="min-h-5 shrink-0 text-center text-xs text-muted-foreground tabular-nums">
-              {lut === 'failed'
-                ? m.edit_look_missing()
-                : cut && m.info_pixels({ width: cut.width, height: cut.height })}
-            </p>
           </div>
           <Tabs
             value={part}

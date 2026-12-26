@@ -1,31 +1,34 @@
 import { cn } from 'cn'
-import { type CSSProperties, useEffect, useRef, useState } from 'react'
+import { type CSSProperties, useLayoutEffect, useRef, useState } from 'react'
 
 import type { Lut } from '@/lib/color/lut'
-import { type Painter, painterFor } from '@/lib/color/painter'
+import { WHOLE } from '@/lib/photo-edit'
+import { type Painter, painterFor, type Piece } from '@/lib/color/painter'
 
-import type { Developed } from './grain-layer'
-
-/** The photo in `image` with its light and colour, in the place `style` gives it. */
+/** The photo in `image`, or a `piece` of it, with its light and colour, in the place `style` gives that. */
 export function DevelopedPhoto({
   image,
+  piece,
   lut,
   shown,
   style,
   onDrawn,
 }: {
   image: HTMLImageElement
+  piece?: Piece
   lut: Lut | undefined
   shown: boolean
   style: CSSProperties
-  onDrawn?: ((photo: Developed) => void) | undefined
+  /** Gets what was drawn, each time as a new object. */
+  onDrawn?: ((drawn: Piece) => void) | undefined
 }) {
   const host = useRef<HTMLDivElement>(null)
   const painter = useRef<Painter>(undefined)
   // The graphics card may fail at any time; then it goes on without.
   const [soft, setSoft] = useState(false)
 
-  useEffect(() => {
+  // Before the next frame, as the place of a piece changes with it.
+  useLayoutEffect(() => {
     const made = painterFor(image, soft)
     if (!made || !host.current) return
     const { canvas } = made
@@ -39,11 +42,17 @@ export function DevelopedPhoto({
     }
   }, [image, soft])
 
-  useEffect(() => {
+  useLayoutEffect(() => {
+    if (piece) painter.current?.take(piece)
+  }, [image, soft, piece])
+
+  useLayoutEffect(() => {
     if (!lut || !painter.current) return
-    if (painter.current.draw(lut)) onDrawn?.({ canvas: painter.current.canvas })
-    else setSoft(true)
-  }, [lut, image, soft, onDrawn])
+    // Only drawing tells that the card failed.
+    // oxlint-disable-next-line react/set-state-in-effect
+    if (!painter.current.draw(lut)) setSoft(true)
+    else onDrawn?.({ picture: painter.current.canvas, area: piece?.area ?? WHOLE })
+  }, [lut, image, soft, piece, onDrawn])
 
   return (
     <div

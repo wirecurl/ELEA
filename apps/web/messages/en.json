@@ -2335,6 +2335,7 @@
   "edit_texture": "Texture",
   "edit_clarity": "Clarity",
   "edit_dehaze": "Dehaze",
+  "edit_zoom_mouse": "With the mouse: hold Ctrl and scroll to zoom, scroll to move an enlarged photo, double-click for actual pixels and back, hold the space bar and drag to move it whatever is under the pointer.",
   "edit_masks": "Masks",
   "edit_masks_empty": "No masks yet",
   "edit_masks_about": "A mask changes light and colour in one part of the photo only. Add one with the plus.",

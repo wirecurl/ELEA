@@ -28,6 +28,7 @@ export const editorShortcuts = (): ShortcutSection => ({
     { keys: [EDITOR_KEYS.undo], label: m.edit_undo() },
     { keys: [EDITOR_KEYS.redo], label: m.edit_redo() },
     { keys: [EDITOR_KEYS.history], label: m.history_title() },
+    { keys: ['+', '-', '0'], label: m.zoom_keys() },
     { keys: [HELP_KEY], label: m.shortcuts_title() },
     { keys: ['Escape'], label: m.ui_cancel() },
   ],

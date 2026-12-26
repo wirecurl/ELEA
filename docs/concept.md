@@ -504,6 +504,11 @@ Their light and colour can be changed by hand, with built-in looks and with pres
   the reference. What it has drawn goes on showing after saving, in the viewer and on the tiles, until the server's
   picture has loaded. The same holds for turning, for the way back to the original and for undo; over a selection it
   draws the tiles on screen.
+- **A closer look in the web editor** is there in every part but the crop: Ctrl and the wheel or two fingers zoom at the
+  pointer, a double click goes to where each pixel of the photo is one of the screen, and back. The wheel, a drag beside
+  the tools and any drag while the space bar is held move the photo. Beyond the size of the preview the editor reads the
+  visible part of the file itself. That part is developed like the photo: maps, masks, vignette and grain go by its place
+  in the whole.
 - **The original is a key away:** O, or the badge of an edited photo, switches the viewer to the original and back, and
   shows it for as long as it is held, at the same spot as large as before. The editor has the same key. The original is
   the untouched photo where one arrived with an edit of a phone, otherwise the file the photo shows without the edit
