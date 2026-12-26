@@ -12,11 +12,12 @@ concurrency:
 permissions:
   contents: read
 
+# Ubuntu 26.04 comes with vips 8.18.0, which fails to save some pictures as JPEG.
 # RUNS_ON names the runners of our own. Pull requests from forks bring code of strangers, which never goes there.
 jobs:
   check:
     name: Lint, types, tests, translations, build
-    runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || vars.RUNS_ON || 'ubuntu-latest' }}
+    runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-24.04' || vars.RUNS_ON || 'ubuntu-24.04' }}
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v5
@@ -44,7 +45,7 @@ jobs:
 
   image:
     name: Docker image (${{ matrix.arch }})
-    runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || vars.RUNS_ON || 'ubuntu-latest' }}
+    runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-24.04' || vars.RUNS_ON || 'ubuntu-24.04' }}
     timeout-minutes: 60
     strategy:
       fail-fast: false
