@@ -2890,6 +2890,42 @@ fn an_edit_that_cannot_be_drawn_offline_leaves_the_picture_of_before() {
     assert!(matches!(library.kept_image(second, ImageSize::Regular), Err(Error::NotKept)));
 }
 
+/// Which this app cannot draw.
+#[test]
+fn a_photo_with_masks_is_never_shown_as_if_it_had_none() {
+    let mut server = TestServer::start();
+    let anna = server.admin().clone();
+    let asset = server.upload_quarters(&anna);
+    let (library, events, _directory, _secrets) = signed_in(&server, &anna, 1);
+    let key = key_of(&library, &Scope::Library, asset);
+    wait_until(&events, || library.version(key).expect("version") != rendition_version(None));
+    for size in [ImageSize::Regular, ImageSize::Full] {
+        library.image(key, size).expect("the photo without them");
+    }
+    // So small that the picture hardly changes.
+    let mask = serde_json::json!({
+        "circle": { "centre": [0.5, 0.5], "radii": [0.01, 0.01], "feather": 0 }, "adjustments": { "exposure": 0.5 }
+    });
+    let masks = Some(vec![serde_json::from_value(mask).expect("a mask")]);
+    let edit = PhotoEdit { masks, ..PhotoEdit::none() };
+    let change = PhotoEditChange { asset_id: asset, edit, style: None, steps: Vec::new() };
+    assert_eq!(server.command(&anna, Command::SetPhotoEdit(Box::new(change))), 200);
+    drawn(&server, &anna, asset);
+    wait_until(&events, || library.edit_summary(key).expect("edit").status == EditStatus::Ready);
+    settle(&events);
+    server.stop();
+
+    for size in [ImageSize::Regular, ImageSize::Full] {
+        assert_eq!(library.image(key, size).expect_err("it takes the server").kind(), ErrorKind::Offline);
+        assert!(matches!(library.kept_image(key, size), Err(Error::NotKept)), "the one without them stays away");
+    }
+    assert!(library.placeholder(key).expect("a blur").is_some());
+    library.turn(&[key], 1).expect("turn");
+    let summary = library.edit_summary(key).expect("edit");
+    assert_eq!((summary.status, summary.later), (EditStatus::Pending, true));
+    assert!(matches!(library.kept_image(key, ImageSize::Full), Err(Error::NotKept)));
+}
+
 #[test]
 fn a_look_without_its_table_does_not_pass_for_drawn() {
     let mut server = TestServer::start();
