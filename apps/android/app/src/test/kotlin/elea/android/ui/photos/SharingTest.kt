@@ -9,6 +9,7 @@ import elea.store.PhoneFile
 import elea.store.Resource
 import elea.store.SavedFile
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.job
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.yield
@@ -62,7 +63,10 @@ class SharingTest {
 
     private fun test(block: suspend (Sharing) -> Unit) =
         runBlocking {
-            withTimeout(10.seconds) { block(Sharing(this@runBlocking, originals, folder.root)) }
+            val sharing = Sharing(this, originals, folder.root)
+            // The cleanup it starts with, which would otherwise run into what the test puts into the folder.
+            coroutineContext.job.children.forEach { it.join() }
+            withTimeout(10.seconds) { block(sharing) }
         }
 
     private suspend inline fun <reified T : Sharing.State> Sharing.reach(): T {
