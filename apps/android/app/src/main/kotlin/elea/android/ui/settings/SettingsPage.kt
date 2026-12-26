@@ -44,6 +44,7 @@ import elea.android.ui.components.Initials
 import elea.android.ui.components.Page
 import elea.android.ui.components.RowGroup
 import elea.android.ui.components.pageScroll
+import elea.android.ui.lock.LockRows
 import elea.android.ui.memories.ReminderRows
 import elea.android.ui.photos.PhonePhotosRow
 import elea.android.ui.problemText
@@ -86,6 +87,7 @@ fun SettingsPage(
                 }
             }
             item { ReminderRows(app.reminders) }
+            item { LockRows(app.lock) }
             item {
                 RowGroup(label = stringResource(R.string.this_device)) {
                     GroupRow(

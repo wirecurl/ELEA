@@ -10,6 +10,8 @@
     <!-- Tells of the day's memories if the person wants that, also after the phone was off. -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- Has Android ask for the finger if the person locks the app. -->
+    <uses-permission android:name="android.permission.USE_BIOMETRIC" />
 
     <!-- No backup by the system: it would copy the sign-in of this device to another one. -->
     <application
@@ -50,6 +52,10 @@
                 <data android:mimeType="video/*" />
             </intent-filter>
         </activity>
+        <activity
+            android:name=".lock.AskActivity"
+            android:exported="false"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
         <activity
             android:name=".session.ReturnActivity"
             android:excludeFromRecents="true"

@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="lock">App lock</string>
+    <string name="lock_title">%1$s is locked</string>
+    <string name="lock_open">Unlock</string>
+    <string name="lock_ask_open">Unlock %1$s</string>
+    <string name="lock_ask_on">Turn on the lock for %1$s</string>
+    <string name="lock_ask_off">Turn off the lock for %1$s</string>
+    <string name="lock_loose_title">The app lock doesn’t hold</string>
+    <string name="lock_loose_text">This phone no longer has a screen lock. Once you set one up, the app lock holds again.</string>
+    <string name="lock_loose_open">Open %1$s</string>
+    <string name="lock_set_up">Set up a screen lock</string>
+    <string name="lock_switch">Lock the app</string>
+    <string name="lock_switch_summary">Opens only with your fingerprint, your face or the phone’s screen lock</string>
+    <string name="lock_needs_screen_lock">The phone needs a screen lock for this. Set one up in Android’s settings.</string>
+    <string name="lock_delay">Lock after you leave the app</string>
+    <string name="lock_at_once">At once</string>
+    <plurals name="lock_after_minutes">
+        <item quantity="one">After %1$d minute</item>
+        <item quantity="other">After %1$d minutes</item>
+    </plurals>
+    <string name="lock_note">Notifications show no photos while this is on. Widgets still do.</string>
+    <string name="lock_note_screenshots">Notifications show no photos while this is on, and screenshots of the app don’t work. Widgets still show photos.</string>
+</resources>

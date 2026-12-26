@@ -54,6 +54,7 @@ import elea.android.ui.components.Readable
 import elea.android.ui.components.RowGroup
 import elea.android.ui.components.announced
 import elea.android.ui.components.pageScroll
+import elea.android.ui.lock.Locked
 import elea.android.ui.photos.Labels
 import elea.android.ui.photos.rememberLabels
 import elea.backup.Backup
@@ -88,7 +89,9 @@ internal fun ReceiveRoot(
                     WithLibrary(app, state) { library ->
                         val receiving =
                             viewModel(key = library.userId) { Receiving(handed.files, intakeOf(app.backup, library)) }
-                        ReceivePage(receiving, app.backup, library, handed.fromMediaStore, onClose)
+                        Locked(app.lock) {
+                            ReceivePage(receiving, app.backup, library, handed.fromMediaStore, onClose)
+                        }
                     }
                 }
             }

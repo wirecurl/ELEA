@@ -16,8 +16,10 @@ import elea.store.Memory
 import elea.store.Scope
 import java.time.LocalDate
 
+/** What the notification tells is kept to itself while the app [is locked][isLocked] by its user. */
 internal class MemoryNotification(
     private val app: EleaApp,
+    private val isLocked: () -> Boolean,
 ) : MemoryNotice {
     private val manager = app.getSystemService(NotificationManager::class.java)
 
@@ -27,7 +29,8 @@ internal class MemoryNotification(
     ) {
         val library = app.library() ?: return
         val memory = memories.first()
-        val picture = memory.cover.firstOrNull()?.let { pictureOf(app, library, it.key, PICTURE_PIXELS) }
+        val cover = if (isLocked()) null else memory.cover.firstOrNull()
+        val picture = cover?.let { pictureOf(app, library, it.key, PICTURE_PIXELS) }
         // They may have signed out meanwhile.
         if (app.libraries.current.value !== library) return
         val name = app.getString(R.string.memories)
@@ -45,30 +48,31 @@ internal class MemoryNotification(
         others: Int,
         picture: Bitmap?,
     ): Notification {
+        val open = MainActivity.opening(app, Opening.Memory(MemoryRoute(day.toString(), memory.year, Scope.ALL.key)))
+        val flags = PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        val builder = if (isLocked()) reticent() else telling(day, memory, others, picture)
+        return builder
+            .setContentIntent(PendingIntent.getActivity(app, 0, open, flags))
+            .setAutoCancel(true)
+            .build()
+    }
+
+    private fun telling(
+        day: LocalDate,
+        memory: Memory,
+        others: Int,
+        picture: Bitmap?,
+    ): Notification.Builder {
         val labels = Labels(app, app.resources)
         val text =
             "${labels.days(memory.firstDay, memory.lastDay)} · ${labels.count(R.plurals.timeline_count, memory.count)}"
-        val open = MainActivity.opening(app, Opening.Memory(MemoryRoute(day.toString(), memory.year, Scope.ALL.key)))
         val builder =
             builder()
                 .setContentTitle(labels.yearsAgo(day.year - memory.year))
                 .setContentText(text)
-                .setContentIntent(
-                    PendingIntent.getActivity(
-                        app,
-                        0,
-                        open,
-                        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
-                    ),
-                ).setAutoCancel(true)
                 // On a locked screen the user decides in the system's settings which of the two shows.
                 .setVisibility(Notification.VISIBILITY_PRIVATE)
-                .setPublicVersion(
-                    builder()
-                        .setContentTitle(app.getString(R.string.memories))
-                        .setContentText(app.getString(R.string.memory_notification_public))
-                        .build(),
-                )
+                .setPublicVersion(reticent().build())
         if (others > 0) builder.setSubText(labels.count(R.plurals.memory_notification_more, others))
         if (picture != null) {
             builder
@@ -81,8 +85,14 @@ internal class MemoryNotification(
                         .setSummaryText(text),
                 )
         }
-        return builder.build()
+        return builder
     }
+
+    /** Says that there are memories and nothing of them. */
+    private fun reticent() =
+        builder()
+            .setContentTitle(app.getString(R.string.memories))
+            .setContentText(app.getString(R.string.memory_notification_public))
 
     private fun builder() =
         Notification

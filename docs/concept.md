@@ -997,6 +997,32 @@ the personal or the shared library and, if they like, to which albums, also a ne
 - **Places:** Android leaves the position out of photos of its media store unless the app may read it. The page says so
   and asks for that access. What other apps strip themselves is gone.
 
+### App lock on Android
+
+Whoever wants to can lock the Android app, in its settings. It then opens with a fingerprint or a face, as the phone
+offers it, or with the phone's screen lock. It is off at first and belongs to the phone, not to the account.
+
+It is a lock against somebody who holds the unlocked phone, **not encryption**: the photos on the phone lie where they
+lay before, in the store of the app and in the phone's own gallery, and whoever knows the PIN of the phone opens the
+app too.
+
+- **When it locks:** at every start, also after Android ended the app, and once the app was away for a minute, or as
+  chosen at once, for 5 or for 15 minutes. A minute is enough to share a photo or to copy a code, and too short for a
+  phone left on a table. Away means that no page of the app is on the screen. Turning the phone, a permission, the share
+  sheet or Android's question before deleting are not; another app is, and so is the browser while signing in. The time
+  is that since the phone started, which nobody can set.
+- **While it is locked** the pages are not there at all, rather than covered: nothing is behind the question, for
+  TalkBack or in the overview of recent apps. What was asked for meanwhile, a memory or a photo of the widget or what
+  another app shares, opens afterwards, and an edit goes on where it was. Backup, sync and waiting changes go on.
+- **Turning it on and off** needs the finger as well. Signing in opens the app, since it shows who somebody is.
+- **Without a screen lock** on the phone it cannot be turned on. When the screen lock is taken away later, which needs
+  its PIN, the app says that its lock no longer holds and opens with a button: nobody loses their photos by it, and
+  nothing looks locked that is not. With a new screen lock it holds again.
+- **Outside the app:** the notification of memories shows no photo, year or number while the lock is on. The widget goes
+  on showing photos, since somebody put it there on purpose; the settings say so.
+- **Before Android 13** an app can only keep its picture out of the overview by forbidding screenshots, so there are
+  none of the app while the lock is on. Later versions tell the two apart.
+
 ### Menus and shortcuts of the web app
 
 - **One definition** says what can be done with photos, in which order and with which key. The menu of a tile, that of
@@ -2063,6 +2089,12 @@ Choices made when building stage 1, with the reason for each.
   above them and asks for a sync. The pages go by offset, so each begins with the last result of the one before: when
   another stands there, the library changed meanwhile and the app asks again from the start. The last 20 texts are
   kept in the store and go with it.
+- **Android lock:** the question is Android's own `BiometricPrompt`, which our oldest version has, with the screen lock
+  as the other way in; `androidx.biometric` would add a fragment for versions we do not support. On Android 10 that
+  question reports a cancellation as soon as the user goes on to the PIN and nothing afterwards, so there the app asks
+  with Android's older page for the screen lock, which takes the finger as well. It lies over the app, so leaving for up
+  to five seconds while a question is up is not being away, nor is a turn of the screen. The pages leave the composition while it is locked and keep their state the
+  way they do when the phone turns.
 - **Android notification of memories:** off until the user turns it on. The phone finds the memories of the day in its
   store at the chosen time and asks nobody but, for five seconds, its own server for changes and the picture. It is an
   inexact alarm, which needs no permission, works in Doze and comes within the hour. The day counts as told before

@@ -66,6 +66,7 @@ import elea.android.ui.household.SharedLibraryPage
 import elea.android.ui.household.rememberReceived
 import elea.android.ui.household.rememberUnseen
 import elea.android.ui.library.LibraryPage
+import elea.android.ui.lock.Locked
 import elea.android.ui.people.LocalFaces
 import elea.android.ui.people.LocalOpenPerson
 import elea.android.ui.people.PeoplePage
@@ -243,80 +244,86 @@ private fun SignedInApp(
     // The bar floats over the pages and takes no room from them, so nothing moves when it comes or goes.
     var barHeight by remember { mutableStateOf(0.dp) }
     val density = LocalDensity.current
-    Box(Modifier.fillMaxSize()) {
-        CompositionLocalProvider(
-            LocalTabBarHeight provides barHeight,
-            LocalBackup provides app.backup,
-            LocalFaces provides faces,
-            LocalOpenPerson provides nav::openPerson,
-            LocalReminders provides app.reminders,
-        ) {
-            PageHost(controller, PhotosRoute, Tab.entries.map { it.route::class }) {
-                composable<PhotosRoute> { PhotosTab(photos, shown, nav, onCover = { covered = it }) }
-                composable<AlbumsRoute> { AlbumsPage(albums, nav) }
-                composable<AlbumRoute> { AlbumPage(albums, it.toRoute<AlbumRoute>().id, nav) }
-                composable<AlbumMembersRoute> { AlbumMembersPage(albums, it.toRoute<AlbumMembersRoute>().album, nav) }
-                composable<AlbumLinksRoute> { AlbumLinksPage(albums, it.toRoute<AlbumLinksRoute>().album, nav) }
-                composable<NewAlbumLinkRoute> {
-                    NewAlbumLinkPage(albums, it.toRoute<NewAlbumLinkRoute>().album, nav)
+    Locked(app.lock) {
+        Box(Modifier.fillMaxSize()) {
+            CompositionLocalProvider(
+                LocalTabBarHeight provides barHeight,
+                LocalBackup provides app.backup,
+                LocalFaces provides faces,
+                LocalOpenPerson provides nav::openPerson,
+                LocalReminders provides app.reminders,
+            ) {
+                PageHost(controller, PhotosRoute, Tab.entries.map { it.route::class }) {
+                    composable<PhotosRoute> { PhotosTab(photos, shown, nav, onCover = { covered = it }) }
+                    composable<AlbumsRoute> { AlbumsPage(albums, nav) }
+                    composable<AlbumRoute> { AlbumPage(albums, it.toRoute<AlbumRoute>().id, nav) }
+                    composable<AlbumMembersRoute> {
+                        AlbumMembersPage(albums, it.toRoute<AlbumMembersRoute>().album, nav)
+                    }
+                    composable<AlbumLinksRoute> { AlbumLinksPage(albums, it.toRoute<AlbumLinksRoute>().album, nav) }
+                    composable<NewAlbumLinkRoute> {
+                        NewAlbumLinkPage(albums, it.toRoute<NewAlbumLinkRoute>().album, nav)
+                    }
+                    composable<EditAlbumLinkRoute> {
+                        val route = it.toRoute<EditAlbumLinkRoute>()
+                        EditAlbumLinkPage(albums, route.album, route.link, nav)
+                    }
+                    composable<NewSmartAlbumRoute> { NewSmartAlbumPage(albums, nav) }
+                    composable<SearchAsAlbumRoute> { NewSmartAlbumPage(albums, nav, search.query) }
+                    composable<CriteriaRoute> { CriteriaPage(albums, it.toRoute<CriteriaRoute>().album, nav) }
+                    composable<SearchRoute> { SearchTab(search, nav, onCover = { covered = it }) }
+                    composable<LibraryRoute> { LibraryPage(library, account, nav) }
+                    composable<FavouritesRoute> {
+                        CollectionPage(library, TimelineView.FAVOURITES, stringResource(R.string.favourites), nav::back)
+                    }
+                    composable<ArchiveRoute> {
+                        CollectionPage(library, TimelineView.ARCHIVE, stringResource(R.string.archive), nav::back)
+                    }
+                    composable<TrashRoute> {
+                        CollectionPage(library, TimelineView.TRASH, stringResource(R.string.trash), nav::back)
+                    }
+                    composable<PlacesRoute> { PlacesPage(library, shown, nav) }
+                    composable<PlaceRoute> { PlacePage(library, shown, it.toRoute<PlaceRoute>(), nav::back) }
+                    composable<CollectionsRoute> { CollectionsPage(library, shown, nav) }
+                    composable<CollectionRoute> {
+                        PhotoCollectionPage(library, shown, it.toRoute<CollectionRoute>(), nav::back)
+                    }
+                    composable<PeopleRoute> { PeoplePage(library, shown, nav) }
+                    composable<PersonRoute> { PersonPage(library, it.toRoute<PersonRoute>().id, nav::back) }
+                    composable<PeopleReviewRoute> { ReviewPage(library, shown, nav) }
+                    composable<MemoryRoute> { MemoryPage(library, it.toRoute<MemoryRoute>(), nav::back) }
+                    composable<SharedLibraryRoute> { SharedLibraryPage(library, nav) }
+                    composable<ContributionRulesRoute> { ContributionRulesPage(library, nav) }
+                    composable<NoticesRoute> { NoticesPage(library, nav) }
+                    composable<NoticeTrashRoute> {
+                        NoticeTrashPage(library, it.toRoute<NoticeTrashRoute>().notice, nav)
+                    }
+                    composable<GuestsRoute> { GuestsPage(guests, library, nav::back) }
+                    composable<SettingsRoute> { SettingsPage(app, account, nav) }
+                    composable<BackupRoute> { BackupPage(app.backup, library, account, nav) }
+                    composable<BackupSetupRoute> { BackupSetup(app.backup, nav) }
+                    composable<BackupFoldersRoute> { BackupFoldersPage(app.backup, nav) }
+                    composable<BackupFailedRoute> { BackupFailedPage(app.backup, nav) }
+                    if (canFreeSpace) composable<FreeSpaceRoute> { FreeSpacePage(library, nav) }
+                    composable<LicencesRoute> { LicencesPage(nav) }
+                    composable<LicenceRoute> { LicencePage(it.toRoute<LicenceRoute>().licence, nav) }
                 }
-                composable<EditAlbumLinkRoute> {
-                    val route = it.toRoute<EditAlbumLinkRoute>()
-                    EditAlbumLinkPage(albums, route.album, route.link, nav)
-                }
-                composable<NewSmartAlbumRoute> { NewSmartAlbumPage(albums, nav) }
-                composable<SearchAsAlbumRoute> { NewSmartAlbumPage(albums, nav, search.query) }
-                composable<CriteriaRoute> { CriteriaPage(albums, it.toRoute<CriteriaRoute>().album, nav) }
-                composable<SearchRoute> { SearchTab(search, nav, onCover = { covered = it }) }
-                composable<LibraryRoute> { LibraryPage(library, account, nav) }
-                composable<FavouritesRoute> {
-                    CollectionPage(library, TimelineView.FAVOURITES, stringResource(R.string.favourites), nav::back)
-                }
-                composable<ArchiveRoute> {
-                    CollectionPage(library, TimelineView.ARCHIVE, stringResource(R.string.archive), nav::back)
-                }
-                composable<TrashRoute> {
-                    CollectionPage(library, TimelineView.TRASH, stringResource(R.string.trash), nav::back)
-                }
-                composable<PlacesRoute> { PlacesPage(library, shown, nav) }
-                composable<PlaceRoute> { PlacePage(library, shown, it.toRoute<PlaceRoute>(), nav::back) }
-                composable<CollectionsRoute> { CollectionsPage(library, shown, nav) }
-                composable<CollectionRoute> {
-                    PhotoCollectionPage(library, shown, it.toRoute<CollectionRoute>(), nav::back)
-                }
-                composable<PeopleRoute> { PeoplePage(library, shown, nav) }
-                composable<PersonRoute> { PersonPage(library, it.toRoute<PersonRoute>().id, nav::back) }
-                composable<PeopleReviewRoute> { ReviewPage(library, shown, nav) }
-                composable<MemoryRoute> { MemoryPage(library, it.toRoute<MemoryRoute>(), nav::back) }
-                composable<SharedLibraryRoute> { SharedLibraryPage(library, nav) }
-                composable<ContributionRulesRoute> { ContributionRulesPage(library, nav) }
-                composable<NoticesRoute> { NoticesPage(library, nav) }
-                composable<NoticeTrashRoute> { NoticeTrashPage(library, it.toRoute<NoticeTrashRoute>().notice, nav) }
-                composable<GuestsRoute> { GuestsPage(guests, library, nav::back) }
-                composable<SettingsRoute> { SettingsPage(app, account, nav) }
-                composable<BackupRoute> { BackupPage(app.backup, library, account, nav) }
-                composable<BackupSetupRoute> { BackupSetup(app.backup, nav) }
-                composable<BackupFoldersRoute> { BackupFoldersPage(app.backup, nav) }
-                composable<BackupFailedRoute> { BackupFailedPage(app.backup, nav) }
-                if (canFreeSpace) composable<FreeSpaceRoute> { FreeSpacePage(library, nav) }
-                composable<LicencesRoute> { LicencesPage(nav) }
-                composable<LicenceRoute> { LicencePage(it.toRoute<LicenceRoute>().licence, nav) }
             }
+            FloatingTabBar(
+                Tab.entries.map {
+                    TabItem(
+                        stringResource(it.label),
+                        it.icon,
+                        news = if (it == Tab.Library) invitations.size + unseen else 0,
+                    )
+                },
+                selected = current?.ordinal?.takeUnless { covered },
+                onSelect = { nav.tab(Tab.entries[it].route, isOpen = it == current?.ordinal) },
+                Modifier
+                    .align(Alignment.BottomCenter)
+                    .onSizeChanged { if (it.height > 0) barHeight = with(density) { it.height.toDp() } },
+            )
         }
-        FloatingTabBar(
-            Tab.entries.map {
-                TabItem(
-                    stringResource(it.label),
-                    it.icon,
-                    news = if (it == Tab.Library) invitations.size + unseen else 0,
-                )
-            },
-            selected = current?.ordinal?.takeUnless { covered },
-            onSelect = { nav.tab(Tab.entries[it].route, isOpen = it == current?.ordinal) },
-            Modifier
-                .align(Alignment.BottomCenter)
-                .onSizeChanged { if (it.height > 0) barHeight = with(density) { it.height.toDp() } },
-        )
     }
 }
 

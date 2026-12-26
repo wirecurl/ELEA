@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="lock">App-Sperre</string>
+    <string name="lock_title">%1$s ist gesperrt</string>
+    <string name="lock_open">Entsperren</string>
+    <string name="lock_ask_open">%1$s entsperren</string>
+    <string name="lock_ask_on">Sperre für %1$s einschalten</string>
+    <string name="lock_ask_off">Sperre für %1$s ausschalten</string>
+    <string name="lock_loose_title">Die App-Sperre hält nicht</string>
+    <string name="lock_loose_text">Das Telefon hat keine Bildschirmsperre mehr. Sobald du wieder eine einrichtest, hält auch die App-Sperre.</string>
+    <string name="lock_loose_open">%1$s öffnen</string>
+    <string name="lock_set_up">Bildschirmsperre einrichten</string>
+    <string name="lock_switch">App sperren</string>
+    <string name="lock_switch_summary">Öffnet nur mit Fingerabdruck, Gesicht oder der Bildschirmsperre des Telefons</string>
+    <string name="lock_needs_screen_lock">Dafür braucht das Telefon eine Bildschirmsperre. Richte sie in den Einstellungen von Android ein.</string>
+    <string name="lock_delay">Sperren, nachdem du die App verlässt</string>
+    <string name="lock_at_once">Sofort</string>
+    <plurals name="lock_after_minutes">
+        <item quantity="one">Nach %1$d Minute</item>
+        <item quantity="other">Nach %1$d Minuten</item>
+    </plurals>
+    <string name="lock_note">Solange die Sperre an ist, zeigen Benachrichtigungen keine Fotos. Widgets zeigen sie weiterhin.</string>
+    <string name="lock_note_screenshots">Solange die Sperre an ist, zeigen Benachrichtigungen keine Fotos, und Bildschirmfotos der App gehen nicht. Widgets zeigen Fotos weiterhin.</string>
+</resources>

@@ -1,6 +1,11 @@
 package elea.android
 
 import android.app.Application
+import android.os.SystemClock
+import elea.android.lock.AndroidLock
+import elea.android.lock.AppLock
+import elea.android.lock.LockPreferences
+import elea.android.lock.LockedPages
 import elea.android.memories.MemoryNotification
 import elea.android.memories.MemoryReceiver
 import elea.android.memories.ReminderPreferences
@@ -26,8 +31,11 @@ import elea.store.Scope
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.Dispatcher
@@ -35,6 +43,7 @@ import okhttp3.HttpUrl
 import okhttp3.OkHttpClient
 import java.time.Duration
 import java.time.LocalDate
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 
 /** Holds what there is one of in the app. */
@@ -54,14 +63,21 @@ class EleaApp :
     private val sessionFiles by lazy { SessionFiles(noBackupFilesDir.resolve("session"), KeystoreBox("session")) }
 
     val appearance by lazy { Appearance(this) }
+    internal val lock: AppLock by lazy {
+        AppLock(LockPreferences(this), AndroidLock(this) { pages.top }, scope) {
+            SystemClock.elapsedRealtime().milliseconds
+        }
+    }
+    private val pages by lazy { LockedPages(lock) }
     val libraries by lazy { Libraries(noBackupFilesDir, cacheDir, BitmapPainter(this)) }
     val session by lazy { Session(http, sessionFiles, scope) }
     override val backup by lazy { Backup.create(this, session.state) }
+    private val memoryNotice by lazy { MemoryNotification(this) { lock.choice.value.isOn } }
     internal val reminders by lazy {
         Reminders(
             ReminderPreferences(this),
             alarm = { MemoryReceiver.setAlarm(this, it) },
-            MemoryNotification(this),
+            memoryNotice,
             ::memories,
         )
     }
@@ -75,6 +91,17 @@ class EleaApp :
 
     override fun onCreate() {
         super.onCreate()
+        registerActivityLifecycleCallbacks(pages)
+        scope.launch { pages.follow() }
+        scope.launch { lock.follow(session.state) }
+        scope.launch {
+            // One from before it was turned on shows a photo.
+            lock.choice
+                .map { it.isOn }
+                .distinctUntilChanged()
+                .drop(1)
+                .collect { if (it) memoryNotice.withdraw() }
+        }
         scope.launch {
             session.restore()
             browserSignIn.resume()
