@@ -283,6 +283,19 @@ app tells them from its own store, so they are there offline, and an edit that s
   Months are those in UTC, as on the server and in the other apps. The viewer still tells when a photo was taken.
 - **Search** lists collections by name beside people and places, and stays within one chosen behind the icon in its field.
 - **A smart album** can take one as a criterion. Its rule then has version 2, and version 1 again without.
+- **What photos show** (see [Concept](concept.md#what-photos-show)) is part of the same bits, with those of the server
+  beside them and the queued corrections folded over. The update that brought them fetches the library once more from any
+  server, since only the server knows what it looked at before. The group and everything else about it is there once a
+  server tells it, or with the first photo that shows something.
+- **Correcting** is for photos the user may change, waits in the queue and can be undone for as long as the message
+  shows. "Not a receipt" stands in the bar for picked photos within such a collection and in the menu of a photo there,
+  "Recognised as…" in the menu of one photo and in the info panel. Taking back says the opposite only of what is still
+  as it was said, so what somebody else chose since stays.
+- **How far recognising is** only the server knows: the page and an open collection ask while they are looked at, again
+  every half minute until all is done. Without an answer an empty collection says that nothing was found so far.
+- **QR codes** stand out on the photo together with its text, on the same button and W. A click on one shows all it
+  says, with the host set off, and "Open page" there hands exactly the address shown to the browser. The key Return does
+  not open it before it was moved to that button. An address Qt would write as another one is shown as text.
 
 ## People
 

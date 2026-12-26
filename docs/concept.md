@@ -190,8 +190,8 @@ kind are in one place. It would rather miss a photo than put one where it does n
   never follows a code.
 - **Who sees it:** members of the library. Links, shared albums and guests are told neither what a photo was recognised
   as nor what its codes say, but as pixels they are in the photo.
-- **The web and Android apps** have all of it, see [Collections on Android](#collections-on-android). The desktop app does
-  not offer these collections yet; a smart album that names one says there that the app cannot read this criterion.
+- **The apps** have all of it, see [Collections on Android](#collections-on-android) and [on the
+  desktop](desktop.md#collections).
 
 ### Photos of guests
 
@@ -1083,7 +1083,8 @@ tap on one shows what it says, and "Open page" there hands the address to the ap
 So does the desktop app. The button is among those of the viewer, W does the same, and next to it "Copy all text" shows
 while the text does. With the mouse it is as in any text: a drag selects from letter to letter, a double click the word,
 a triple click the row, and Shift extends the selection; Ctrl+A and Ctrl+C are for the text while it shows, and Esc ends
-a selection before it closes the viewer. A click opens a link, and a right click has what else can be done with it.
+a selection before it closes the viewer. A click opens a link, and a right click has what else can be done with it. The
+button also frames the QR codes of a photo, and a click on one shows what it says.
 Beside the letters the photo moves and zooms as before. What the desktop draws itself, an edit still on its way to the
 server or the original, has its text where it belongs. In the results of a search the row stands at the foot of tiles
 wide enough for a word.
