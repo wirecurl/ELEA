@@ -410,6 +410,9 @@ Clients keep a full local store and read only from it; the server is the source 
   removes what the client holds in that library, an asset tombstone the asset's album entries.
   Tombstones are kept for 90 days; a cursor that needs pruned ones, or is ahead of the server, gets
   `410 resync_required` and the client syncs from the start.
+- The server packs a page with gzip for a client that asks for it, which makes it a seventh of the size: 50,000 photos
+  are 10 MB instead of 70. A page holds no tokens or other secrets that its size could give away beside what somebody
+  else wrote (BREACH).
 - A server may be newer than its clients: they skip fields and kinds of tombstones they do not know.
 - Changes from clients are **commands** (`POST /api/commands`) under a client-generated UUIDv7: favourite, archive,
   caption, which file of a RAW pair to show, the key photo of a stack, trash, restore, delete for good, correct, reset

@@ -1,5 +1,7 @@
 use axum::extract::State;
 use elea_protocol::{ErrorBody, SyncPage, SyncQuery};
+use tower_http::compression::CompressionLayer;
+use tower_http::compression::predicate::SizeAbove;
 
 use crate::auth::Auth;
 use crate::db;
@@ -10,6 +12,14 @@ use crate::state::AppState;
 
 const DEFAULT_LIMIT: u16 = 500;
 const MAX_LIMIT: u16 = 1000;
+/// What fits into a packet or two arrives no sooner packed.
+const LEAST_PACKED: u64 = 2048;
+
+/// Packs the pages for clients that ask for it. A page holds no secrets such as tokens, whose size beside what other
+/// members wrote would give them away (BREACH).
+pub(super) fn packed() -> CompressionLayer<SizeAbove> {
+    CompressionLayer::new().compress_when(SizeAbove::new(LEAST_PACKED))
+}
 
 #[utoipa::path(
     get,
@@ -49,8 +59,10 @@ pub(super) async fn page(
 #[cfg(test)]
 mod tests {
     use std::collections::{BTreeMap, BTreeSet};
+    use std::io::Read;
 
     use axum::http::{Method, StatusCode};
+    use flate2::read::GzDecoder;
     use serde_json::{Value, json};
     use uuid::Uuid;
 
@@ -67,6 +79,42 @@ mod tests {
 
     async fn get(app: &TestApp, session: &Session, query: &str) -> TestResponse {
         app.send(request(Method::GET, &format!("/api/sync{query}")).session(session).empty()).await
+    }
+
+    #[tokio::test]
+    async fn packs_a_page_for_who_asks_and_not_a_small_one() {
+        let app = TestApp::new();
+        let anna = app.sign_up("anna", false).await;
+        let sync = async |uri: &str, accepted: Option<&str>| {
+            let request = request(Method::GET, uri).session(&anna);
+            let request =
+                if let Some(accepted) = accepted { request.header("accept-encoding", accepted) } else { request };
+            app.send(request.empty()).await
+        };
+        let small = sync("/api/sync", Some("gzip")).await;
+        assert_eq!((small.status, small.headers.get("content-encoding")), (StatusCode::OK, None));
+        for _ in 0..8 {
+            asset(&app, &anna).await;
+        }
+
+        let plain = sync("/api/sync", None).await;
+        for accepted in ["gzip", "gzip, deflate, br, zstd", "br;q=1.0, gzip;q=0.5"] {
+            let packed = sync("/api/sync", Some(accepted)).await;
+            assert_eq!(packed.headers["content-encoding"], "gzip", "{accepted}");
+            assert_eq!(packed.headers["vary"], "accept-encoding");
+            assert!(packed.body.len() < plain.body.len() / 2);
+            let mut json = Vec::new();
+            GzDecoder::new(&packed.body[..]).read_to_end(&mut json).expect("gzip");
+            assert_eq!(json, plain.body);
+        }
+        for accepted in ["identity", "gzip;q=0", "br"] {
+            let answer = sync("/api/sync", Some(accepted)).await;
+            assert_eq!(answer.headers.get("content-encoding"), None, "{accepted}");
+            assert_eq!(answer.headers["vary"], "accept-encoding");
+            assert_eq!(answer.body, plain.body);
+        }
+        let refused = sync("/api/sync?limit=0", Some("gzip")).await;
+        assert_eq!((refused.status, refused.error()), (StatusCode::BAD_REQUEST, "invalid_request".to_owned()));
     }
 
     async fn run(app: &TestApp, session: &Session, body: &Value) {

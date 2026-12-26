@@ -81,7 +81,7 @@ thumbhash = "0.1"
 tiny-skia = { version = "0.12", default-features = false, features = ["simd", "std"] }
 tokio = { version = "1.55", features = ["rt-multi-thread", "macros", "net", "signal"] }
 tower = { version = "0.5", features = ["util"] }
-tower-http = { version = "0.7", features = ["fs", "set-header"] }
+tower-http = { version = "0.7", features = ["compression-gzip", "fs", "set-header"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", default-features = false, features = ["ansi", "env-filter", "fmt"] }
 time = { version = "0.3", features = ["serde-human-readable", "serde-well-known"] }

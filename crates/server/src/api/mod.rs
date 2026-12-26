@@ -261,7 +261,7 @@ fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(duplicates::list))
         .routes(routes!(duplicates::dismiss))
         .merge(albums::routes())
-        .routes(routes!(sync::page))
+        .routes(routes!(sync::page).layer(sync::packed()))
         .routes(routes!(events::stream))
         .merge(presets::routes())
         .merge(public::routes())
