@@ -1122,6 +1122,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "elea-code-text"
+version = "0.1.0"
+dependencies = [
+ "icu_properties",
+ "serde",
+ "serde_json",
+ "url",
+]
+
+[[package]]
 name = "elea-color"
 version = "0.1.0"
 dependencies = [

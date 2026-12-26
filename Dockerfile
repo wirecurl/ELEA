@@ -8,6 +8,7 @@ COPY apps/web/package.json apps/web/pnpm-lock.yaml apps/web/.pnpmfile.cjs ./
 RUN --mount=type=cache,id=elea-pnpm,target=/pnpm-store,sharing=locked \
     pnpm install --frozen-lockfile --store-dir /pnpm-store
 # The API document, the looks and the examples its tests share with the server are beside it, as in the repository.
+COPY crates/code-text/*.json /crates/code-text/
 COPY crates/protocol/*.json /crates/protocol/
 COPY crates/color/*.json /crates/color/
 COPY apps/web/ ./

@@ -3,6 +3,7 @@ resolver = "3"
 members = [
   "crates/android",
   "crates/bridge",
+  "crates/code-text",
   "crates/color",
   "crates/editing",
   "crates/immich",
@@ -30,6 +31,7 @@ chacha20poly1305 = { version = "0.11", default-features = false, features = ["al
 crc32fast = "1.5"
 cxx = "1.0"
 cxx-build = "1.0"
+elea-code-text = { path = "crates/code-text" }
 elea-color = { path = "crates/color" }
 elea-editing = { path = "crates/editing" }
 elea-immich = { path = "crates/immich" }
@@ -50,6 +52,7 @@ http-range-header = "0.4"
 hyper = { version = "1.9", features = ["http1", "server"] }
 hyper-util = { version = "0.1", features = ["tokio"] }
 icu_normalizer = { version = "2.4", default-features = false, features = ["compiled_data"] }
+icu_properties = { version = "2.4", default-features = false, features = ["compiled_data"] }
 image = { version = "0.25", default-features = false }
 ipnet = "2.12"
 jiff = "1.1"
