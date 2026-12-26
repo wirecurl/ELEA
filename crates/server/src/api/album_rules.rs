@@ -171,4 +171,4 @@ pub(super) async fn cameras(
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

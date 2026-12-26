@@ -204,7 +204,7 @@ pub fn criteria(conn: &Connection, owner: Uuid, mut rule: AlbumRule) -> rusqlite
 }
 
 /// Who `person` is now, whom `owner` sees: the person, or who took over from them.
-fn successor(conn: &Connection, owner: Uuid, person: Uuid) -> rusqlite::Result<Option<Uuid>> {
+pub(super) fn successor(conn: &Connection, owner: Uuid, person: Uuid) -> rusqlite::Result<Option<Uuid>> {
     conn.query_row(
         "WITH RECURSIVE led (id) AS (SELECT ?1 UNION \
            SELECT s.successor_id FROM person_successors s JOIN led ON s.person_id = led.id) \

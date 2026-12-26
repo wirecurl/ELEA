@@ -760,6 +760,32 @@ async fn masks_are_as_they_were() {
 }
 
 #[tokio::test]
+async fn pins_are_those_of_the_snapshot_and_lead_to_the_albums_it_brings_back() {
+    let app = TestApp::new();
+    let anna = app.sign_up("anna", true).await;
+    let ben = app.sign_up("ben", false).await;
+    let album = |id: Uuid| json!({ "kind": "album", "albumId": id });
+    let create = |id: Uuid, name: &str| json!({ "type": "createAlbum", "albumId": id, "name": name });
+    let pin = |pin: &Value| json!({ "type": "pin", "pin": pin });
+    let pins =
+        async |session: &Session| app.send(request(Method::GET, "/api/pins").session(session).empty()).await.json();
+    let (kept, newer, favourites) = (Uuid::now_v7(), Uuid::now_v7(), json!({ "kind": "favourites" }));
+    run(&app, &anna, create(kept, "Kept")).await;
+    run(&app, &anna, pin(&album(kept))).await;
+    run(&app, &anna, pin(&favourites)).await;
+    let before = snapshot(&app).await;
+    run(&app, &anna, json!({ "type": "deleteAlbum", "albumId": kept })).await;
+    run(&app, &anna, create(newer, "Newer")).await;
+    run(&app, &anna, pin(&album(newer))).await;
+    run(&app, &ben, pin(&favourites)).await;
+    assert_eq!(pins(&anna).await, json!([favourites, album(newer)]));
+
+    go_back(&app, &anna, &before).await;
+
+    assert_eq!((pins(&anna).await, pins(&ben).await), (json!([album(kept), favourites]), json!([])));
+}
+
+#[tokio::test]
 async fn an_album_link_does_not_show_again_what_was_cut_off_since() {
     let app = TestApp::new();
     let anna = app.sign_up("anna", true).await;
@@ -1524,6 +1550,7 @@ async fn every_table_is_decided_about() {
         "photo_codes",
         "photo_contents",
         "photo_texts",
+        "pins",
         "presets",
         "replaced_corrections",
         "resources",

@@ -140,15 +140,19 @@ function affected(command: Command): QueryKey[] {
     case 'setAlbumRule':
     case 'renameAlbum':
     case 'setAlbumCover':
-    case 'deleteAlbum':
     case 'addToAlbum':
     case 'removeFromAlbum':
     case 'undoAlbumChange':
       return [['albums']]
+    case 'deleteAlbum':
+      return [['albums'], ['pins']]
+    case 'pin':
+    case 'unpin':
+    case 'movePin':
+      return [['pins']]
     case 'renamePerson':
     case 'setPersonHidden':
     case 'setPersonCover':
-    case 'mergePeople':
     case 'createPerson':
     case 'assignFaces':
     case 'rejectFaces':
@@ -156,8 +160,10 @@ function affected(command: Command): QueryKey[] {
     case 'addFace':
     case 'moveFace':
     case 'dismissFace':
-    case 'undoPeopleEdit':
       return [['people'], ['timeline'], ['assets'], ['albums']]
+    case 'mergePeople':
+    case 'undoPeopleEdit':
+      return [['people'], ['timeline'], ['assets'], ['albums'], ['pins']]
   }
 }
 

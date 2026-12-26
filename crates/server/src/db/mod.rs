@@ -44,6 +44,7 @@ pub mod notices;
 pub mod oidc;
 pub mod passkeys;
 pub mod people;
+pub mod pins;
 pub mod places;
 pub mod presets;
 pub mod reading;

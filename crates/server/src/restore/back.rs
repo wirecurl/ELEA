@@ -1,10 +1,10 @@
 //! Going back to a snapshot: the library takes the state it had then, in one transaction on the running database.
 //!
 //! The snapshot decides about the library: which assets there are and in which library, their captions, favourites,
-//! corrections, edits with their history, presets, stacks, albums and people, the shared library with its members, and the trash. The present decides
-//! about everything that lets somebody in or belongs to the running server: accounts, passwords, sessions, devices,
-//! invitations, sign-in providers, settings, import sources, imports, uploads in progress, what guests sent and nobody
-//! decided about, and jobs. So going back never lets anybody in who was locked out since.
+//! corrections, edits with their history, presets, stacks, albums, people and pins, the shared library with its members,
+//! and the trash. The present decides about everything that lets somebody in or belongs to the running server: accounts,
+//! passwords, sessions, devices, invitations, sign-in providers, settings, import sources, imports, uploads in progress,
+//! what guests sent and nobody decided about, and jobs. So going back never lets anybody in who was locked out since.
 //!
 //! An album is as its owner had it then, but the present decides whom it is shared with and what these members added:
 //! nobody gets back into an album, and no member's photo that they or somebody else took out. Sharing with a member ends
@@ -270,6 +270,7 @@ pub(super) fn go(
     albums(conn)?;
     imports(conn)?;
     people(conn)?;
+    copy(conn, "pins", "1")?;
     said_about_photos(conn)?;
     sent_again(conn, now)?;
     let mut bursts = bursts(conn)?;
@@ -413,6 +414,7 @@ fn forget_replaced(conn: &Connection) -> rusqlite::Result<()> {
          DELETE FROM main.people_edit_rejections; DELETE FROM main.people_edit_apart; DELETE FROM main.people_edits; \
          DELETE FROM main.replaced_corrections; DELETE FROM main.replaced_album_entries; \
          DELETE FROM main.edit_history WHERE asset_id NOT IN (SELECT id FROM back_since); DELETE FROM main.presets; \
+         DELETE FROM main.pins; \
          UPDATE main.assets SET stack_id = NULL WHERE stack_id IS NOT NULL; DELETE FROM main.stacks;",
     )
 }

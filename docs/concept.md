@@ -442,6 +442,10 @@ Clients keep a full local store and read only from it; the server is the source 
   what changed since, so it syncs anew before it shows collections. A server that answers `GET /api/collections` with
   404 does not tell them. `collection-cases.json` in `crates/protocol` holds examples of what belongs to each, which the
   server and every client that tells collections itself are tested against.
+- **Pins** are not synced: `GET /api/pins` tells them in their order, and a change moves the highest sequence number of
+  the user, so an app asks again after each sync. A server without it answers 404. An app leaves out a kind it does not
+  know. The commands are `pin`, `unpin` and `movePin`, each for one pin, so changes made offline on two devices both
+  count. To move or take away what is gone, or put something before it, is no error.
 - **What photos show** is part of `traits` too. A server that recognises it answers `GET /api/collections/progress`, one
   without it 404. A photo recognised or corrected changes like any other, so the sync brings it. `setContent` corrects,
   and `GET /api/assets/{id}/codes` tells the QR codes of a photo with the trait `qrCode`. An app never opens what a code

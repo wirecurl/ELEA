@@ -138,6 +138,7 @@ pub fn leave(conn: &Connection, library: Uuid, user: Uuid, keep: LeaveKeep, now:
     let people = super::people::copy_into(conn, &pairs, personal, now)?;
     super::texts::copy(conn, &pairs)?;
     super::album_rules::follow_people(conn, user, &people)?;
+    super::pins::follow_people(conn, user, &people)?;
     conn.execute(
         &format!(
             "DELETE FROM asset_keys WHERE asset_id IN (SELECT id FROM assets WHERE library_id = ?1) AND {}",

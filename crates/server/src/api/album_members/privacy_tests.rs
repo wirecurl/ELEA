@@ -296,6 +296,7 @@ fn route(house: &House, path: &str) -> Route {
         | "/api/me"
         | "/api/me/deleted-files"
         | "/api/me/notices"
+        | "/api/pins"
         | "/api/presets"
         | "/api/sync"
         | "/api/trash" => lists(&[path]),
@@ -517,14 +518,15 @@ fn about(house: &House, kind: &str, asset: Uuid, person: Uuid, others: (Uuid, Uu
         "adjustPhotos" => json!({ "assetIds": [asset], "adjustments": { "temperature": 20.0 }, "strength": 100.0,
             "mode": "replace" }),
         "turnPhotos" => json!({ "assetIds": [asset], "quarterTurns": 1 }),
+        "pin" => json!({ "pin": { "kind": "person", "personId": person } }),
         "createSmartAlbum" => json!({ "albumId": Uuid::now_v7(), "name": "Mine",
             "rule": { "version": 1, "scope": "all", "people": [person] } }),
         // Adding what Ben only sees through the album would pass it on.
         "addToAlbum" => json!({ "albumId": house.album, "assetIds": [asset] }),
         "setAlbumCover" => json!({ "albumId": house.album, "assetId": asset }),
-        // These name the user's own albums or commands; the album's rules are tested on their own.
+        // These name the user's own albums, commands or pins; the album's rules are tested on their own.
         "createAlbum" | "renameAlbum" | "deleteAlbum" | "removeFromAlbum" | "setAlbumRule" | "undoAlbumChange"
-        | "undoPeopleEdit" | "undoCorrection" | "undoPhotoEdit" => return None,
+        | "undoPeopleEdit" | "undoCorrection" | "undoPhotoEdit" | "unpin" | "movePin" => return None,
         _ => panic!("decide what the command {kind} is to a member of a shared album"),
     };
     command["type"] = json!(kind);

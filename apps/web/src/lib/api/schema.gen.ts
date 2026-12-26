@@ -2116,6 +2116,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/pins": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["list_pins"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/places": {
         parameters: {
             query?: never;
@@ -3741,6 +3757,15 @@ export interface components {
         }) | (components["schemas"]["PhotoEditUndo"] & {
             /** @enum {string} */
             type: "undoPhotoEdit";
+        }) | (components["schemas"]["PinSelection"] & {
+            /** @enum {string} */
+            type: "pin";
+        }) | (components["schemas"]["PinSelection"] & {
+            /** @enum {string} */
+            type: "unpin";
+        }) | (components["schemas"]["PinMove"] & {
+            /** @enum {string} */
+            type: "movePin";
         });
         /**
          * @description A change a client asks for, under an id the client made (a UUIDv7) so that a retry is safe. Sent again with the
@@ -5880,6 +5905,43 @@ export interface components {
          * @enum {string}
          */
         PictureSearch: "searched" | "disabled" | "notReady" | "unavailable";
+        /** @description What a user can pin to the top of their collections. */
+        Pin: {
+            /** @enum {string} */
+            kind: "favourites";
+        } | {
+            /** @enum {string} */
+            kind: "places";
+        } | {
+            collection: components["schemas"]["Collection"];
+            /** @enum {string} */
+            kind: "collection";
+        } | {
+            /** Format: uuid */
+            albumId: string;
+            /** @enum {string} */
+            kind: "album";
+        } | {
+            /** @enum {string} */
+            kind: "person";
+            /** Format: uuid */
+            personId: string;
+        } | {
+            /** @enum {string} */
+            kind: "place";
+            /**
+             * Format: int32
+             * @description The GeoNames id.
+             */
+            placeId: number;
+        };
+        PinMove: {
+            before?: components["schemas"]["Pin"] | null;
+            pin: components["schemas"]["Pin"];
+        };
+        PinSelection: {
+            pin: components["schemas"]["Pin"];
+        };
         /** @description The populated place nearest to where an asset was taken, as the server's offline extract of GeoNames names it. */
         Place: {
             /** @description The city, town or village. */
@@ -7228,6 +7290,9 @@ export type PhotoPoint = components['schemas']['PhotoPoint'];
 export type PhotoTurn = components['schemas']['PhotoTurn'];
 export type PhotosAdjustment = components['schemas']['PhotosAdjustment'];
 export type PictureSearch = components['schemas']['PictureSearch'];
+export type Pin = components['schemas']['Pin'];
+export type PinMove = components['schemas']['PinMove'];
+export type PinSelection = components['schemas']['PinSelection'];
 export type Place = components['schemas']['Place'];
 export type PlaceNames = components['schemas']['PlaceNames'];
 export type PlaceSummary = components['schemas']['PlaceSummary'];
@@ -11773,7 +11838,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description `assets_not_found` lists in `assetIds` the assets the user does not see; `album_not_found` when the album is neither the user's nor shared with them; `album_change_not_found` when the user made no such change to an album or it can no longer be undone; `duplicate_group_not_found` when the group is not open or not shown to the user; `person_not_found`, `faces_not_found`, `user_not_found` when criteria name an unknown user, and `face_not_found` when the cover is not a face of the person; `edit_not_found` when there is nothing of the user's to undo; `correction_not_found` when the user made no such correction or it can no longer be undone, and `photo_edit_not_found` likewise. Nothing changed */
+            /** @description `assets_not_found` lists in `assetIds` the assets the user does not see; `album_not_found` when the album is neither the user's nor shared with them; `album_change_not_found` when the user made no such change to an album or it can no longer be undone; `duplicate_group_not_found` when the group is not open or not shown to the user; `person_not_found`, `faces_not_found`, `user_not_found` when criteria name an unknown user, and `face_not_found` when the cover is not a face of the person; `edit_not_found` when there is nothing of the user's to undo; `correction_not_found` when the user made no such correction or it can no longer be undone, and `photo_edit_not_found` likewise; `place_not_found` when the user sees no photo from the place to pin. Nothing changed */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -11782,7 +11847,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description `command_conflict`: another command has this id. `asset_trashed` lists in `assetIds` the assets in the trash, `asset_not_trashed` those not in it, `no_raw` those without a RAW to show, `no_capture_time` those without a capture time to change, `not_a_photo` the videos an edit, what a photo shows or a face to add names, `photos_not_ready` the photos without a thumbnail to fit a style to, `photos_changed` one that was edited while a style was fitted, send that again; `album_exists` when an album has the id; `smart_album` when assets are added to or taken out of an album that fills itself and `not_a_smart_album` when criteria are for one that does not, `criteria_gone` when criteria name something that is gone, `future_photos_not_accepted` when others see the album and `acceptsFuturePhotos` is not set, `album_not_shareable` when they do and the criteria leave something out; `duplicates_changed` when the group shows other assets than the merge names, `caption_conflict` or `capture_conflict` when captions or capture times differ and the merge picks none; `asset_not_stacked` when the asset is in no stack; `another_library` when faces and people are of different libraries, `person_exists` when a person has or had the id; `face_exists` when a face has or had the id, `place_taken` when the photo has another face at the place, `too_many_faces` when users drew 100 in the photo already, `face_not_drawn` when the frame to move is not one a user drew, and `picture_changed` when the photo shows another picture than the place of a face is in, or has a perspective that an edit does not mention. Nothing changed */
+            /** @description `command_conflict`: another command has this id. `asset_trashed` lists in `assetIds` the assets in the trash, `asset_not_trashed` those not in it, `no_raw` those without a RAW to show, `no_capture_time` those without a capture time to change, `not_a_photo` the videos an edit, what a photo shows or a face to add names, `photos_not_ready` the photos without a thumbnail to fit a style to, `photos_changed` one that was edited while a style was fitted, send that again; `album_exists` when an album has the id; `smart_album` when assets are added to or taken out of an album that fills itself and `not_a_smart_album` when criteria are for one that does not, `criteria_gone` when criteria name something that is gone, `future_photos_not_accepted` when others see the album and `acceptsFuturePhotos` is not set, `album_not_shareable` when they do and the criteria leave something out; `duplicates_changed` when the group shows other assets than the merge names, `caption_conflict` or `capture_conflict` when captions or capture times differ and the merge picks none; `asset_not_stacked` when the asset is in no stack; `another_library` when faces and people are of different libraries, `person_exists` when a person has or had the id; `face_exists` when a face has or had the id, `place_taken` when the photo has another face at the place, `too_many_faces` when users drew 100 in the photo already, `face_not_drawn` when the frame to move is not one a user drew, and `picture_changed` when the photo shows another picture than the place of a face is in, or has a perspective that an edit does not mention; `too_many_pins` when the user pinned 100 already. Nothing changed */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -16469,6 +16534,35 @@ export interface operations {
             };
             /** @description `person_not_found` */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    list_pins: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description What the user pinned to the top of their collections, in their order. What they no longer see is left out and comes back with it. The commands `pin`, `unpin` and `movePin` change it */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Pin"][];
+                };
+            };
+            /** @description `unauthenticated` */
+            401: {
                 headers: {
                     [name: string]: unknown;
                 };

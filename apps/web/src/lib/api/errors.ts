@@ -171,6 +171,8 @@ const messages = new Map<string, () => string>([
   ['licence_not_accepted', m.error_licence_not_accepted],
   ['faces_disabled', m.error_faces_disabled],
   ['person_not_found', m.error_person_not_found],
+  ['place_not_found', m.error_place_not_found],
+  ['too_many_pins', m.error_too_many_pins],
   ['faces_not_found', m.error_faces_not_found],
   ['face_not_found', m.error_face_not_found],
   ['edit_not_found', m.error_edit_not_found],

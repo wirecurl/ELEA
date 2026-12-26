@@ -74,6 +74,7 @@ pub fn delete(conn: &Connection, album: Uuid, now: i64) -> rusqlite::Result<()> 
     let smart = super::album_rules::rule(conn, album)?.is_some();
     conn.execute("DELETE FROM album_assets WHERE album_id = ?1", [album.to_string()])?;
     conn.execute("UPDATE immich_albums SET album_id = NULL WHERE album_id = ?1", [album.to_string()])?;
+    super::pins::forget_album(conn, album)?;
     conn.execute("DELETE FROM albums WHERE id = ?1", [album.to_string()])?;
     if smart {
         return Ok(());

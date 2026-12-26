@@ -1434,6 +1434,32 @@ pub struct CollectionSummary {
     pub cover_thumbhash: Option<String>,
 }
 
+/// What a user can pin to the top of their collections.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, ToSchema)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum Pin {
+    Favourites,
+    /// The page of all places, on the map or in a list.
+    Places,
+    #[serde(rename_all = "camelCase")]
+    Collection {
+        collection: Collection,
+    },
+    #[serde(rename_all = "camelCase")]
+    Album {
+        album_id: Uuid,
+    },
+    #[serde(rename_all = "camelCase")]
+    Person {
+        person_id: Uuid,
+    },
+    #[serde(rename_all = "camelCase")]
+    Place {
+        /// The GeoNames id.
+        place_id: u32,
+    },
+}
+
 /// An asset with its files.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
@@ -3162,6 +3188,12 @@ pub enum Command {
     /// Undo one of the user's edits of photos. A photo edited again since keeps the later edit; undoing that one then
     /// leads back to before both. Photos the user no longer sees are left out, those in the trash are not.
     UndoPhotoEdit(PhotoEditUndo),
+    /// Pin something to the end of what the user has at the top of their collections. What is pinned stays where it is.
+    Pin(PinSelection),
+    /// Take a pin away, if it is still there.
+    Unpin(PinSelection),
+    /// Move a pin among the others. One that was taken away in the meantime stays away.
+    MovePin(PinMove),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
@@ -3482,6 +3514,21 @@ pub struct FittedStyles {
 pub struct PhotoEditUndo {
     /// The command that edited them.
     pub command_id: Uuid,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PinSelection {
+    pub pin: Pin,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PinMove {
+    pub pin: Pin,
+    /// The pin it comes right before; left out for the end, where it also goes when that one is gone.
+    #[serde(default)]
+    pub before: Option<Pin>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]

@@ -65,7 +65,7 @@ async fn hand_out(app: &TestApp, owner: &Session, album: Uuid, user: &Session) {
 }
 
 /// A person called `name` whom each of `assets`, all of one library, shows.
-async fn person(app: &TestApp, name: Option<&'static str>, assets: &[Uuid]) -> Uuid {
+pub(crate) async fn person(app: &TestApp, name: Option<&'static str>, assets: &[Uuid]) -> Uuid {
     let person = Uuid::now_v7();
     app.sql(
         "INSERT INTO people (id, library_id, name, created_at, seq) SELECT ?1, library_id, ?2, 0, 1 FROM assets WHERE id = ?3",

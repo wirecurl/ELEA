@@ -1624,6 +1624,8 @@
   "error_person_exists": "This person exists already.",
   "error_invalid_face_place": "The frame has to lie within the photo and must not be smaller than a face can be.",
   "error_face_exists": "This face exists already.",
+  "error_place_not_found": "There is no photo from this place any more.",
+  "error_too_many_pins": "You have pinned 100 things already. Unpin some first.",
   "error_place_taken": "There is a face at this place already.",
   "error_too_many_faces": "This photo has 100 frames already.",
   "error_face_not_drawn": "Only frames somebody drew can be moved.",

@@ -51,6 +51,7 @@ mod notices;
 mod oidc;
 mod passkeys;
 mod people;
+mod pins;
 mod places;
 mod presets;
 mod public;
@@ -244,6 +245,7 @@ fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(memories::assets))
         .routes(routes!(collections::list))
         .routes(routes!(collections::progress))
+        .routes(routes!(pins::list))
         .routes(routes!(places::list))
         .routes(routes!(places::search))
         .merge(people::routes())

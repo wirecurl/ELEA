@@ -1,0 +1,2 @@
+ALTER TABLE users DROP COLUMN pins_seq;
+DROP TABLE pins;
