@@ -7,7 +7,7 @@ use crate::changes::{Faces, PeopleChange};
 use crate::model::{
     AlikePeople, FaceChoice, LibraryFilter, PeopleStatus, PeopleSuggestions, PersonSummary, SuggestedFaces, Whose,
 };
-use crate::{Error, Library, MAX_COMMAND_ASSETS, Result, lock};
+use crate::{Error, Library, MAX_COMMAND_ASSETS, Result};
 
 /// Hands a decision back to [`Library::undo_people_edit`]. To be kept as it is; empty when there is nothing to undo.
 pub type PeopleUndo = String;
@@ -144,12 +144,8 @@ impl Library {
         Ok(PeopleSuggestions { faces: faces.collect(), alike: alike.collect() })
     }
 
-    fn shown_libraries(&self) -> TimelineScope {
-        match *lock(&self.inner.filter) {
-            LibraryFilter::All => TimelineScope::All,
-            LibraryFilter::Personal => TimelineScope::Personal,
-            LibraryFilter::Shared => TimelineScope::Shared,
-        }
+    pub(crate) fn shown_libraries(&self) -> TimelineScope {
+        self.library_filter().into()
     }
 
     fn chosen(&self, faces: &FaceChoice) -> Result<Faces> {

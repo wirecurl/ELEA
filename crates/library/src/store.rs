@@ -20,6 +20,7 @@ use crate::model::{
 mod albums;
 mod captures;
 mod collections;
+mod contents;
 mod edits;
 mod entries;
 mod memories;
@@ -27,7 +28,7 @@ mod mirror;
 mod people;
 mod stacks;
 
-pub(crate) use collections::is_kept;
+pub(crate) use contents::{Said, show_content};
 pub use edits::{EditStatus, EditSummary};
 pub(crate) use edits::{MadeEdit, PhotoSource, show_edit};
 pub(crate) use entries::{Kept, NOT_SYNCED, SeenAsset};
@@ -490,6 +491,19 @@ const MIGRATIONS: &[&str] = &[
         SELECT json_group_array(json_set(p.value, '$.own_edit_at', unixepoch())) FROM json_each(change, '$.photos') p)))
     WHERE change ->> '$.kind' = 'edit' AND change ->> '$.request.edit' != 'undo';
 ",
+    r"
+    -- What the server said, of which users correct what photos show.
+    ALTER TABLE assets ADD COLUMN server_traits INTEGER;
+    UPDATE assets SET server_traits = traits;
+    -- Whether the server has ever told what a photo shows, and whether everything it has is here, which it is not either
+    -- while all of it comes anew.
+    ALTER TABLE sync_state ADD COLUMN tells_contents INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE sync_state ADD COLUMN is_complete INTEGER NOT NULL DEFAULT 0;
+
+    -- The sync left that out until now, so the next one brings everything again.
+    DELETE FROM resync_seen;
+    UPDATE sync_state SET cursor = NULL, resyncing = 1 WHERE cursor IS NOT NULL;
+",
 ];
 
 /// The key of the first asset of an empty store, which [`Store::clear`] moves on; null for any other, which gets the
@@ -905,7 +919,9 @@ impl Store {
              DELETE FROM members; DELETE FROM faces; DELETE FROM dismissed_faces; DELETE FROM people;
              DELETE FROM albums; DELETE FROM album_orders; DELETE FROM online_albums; DELETE FROM assets;
              DELETE FROM presets; DELETE FROM resources; DELETE FROM stacks; DELETE FROM libraries; DELETE FROM users;
-             DELETE FROM resync_seen; UPDATE sync_state SET cursor = NULL, resyncing = 0, tells_collections = NULL;",
+             DELETE FROM resync_seen;
+             UPDATE sync_state SET cursor = NULL, resyncing = 0, tells_collections = NULL, tells_contents = 0,
+                is_complete = 0;",
         )?;
         Ok(())
     }
@@ -1252,7 +1268,7 @@ fn show_as_on_the_server(transaction: &Transaction<'_>, condition: &str, paramet
     transaction.execute(
         &format!(
             "UPDATE assets SET is_favorite = server_is_favorite, visibility = server_visibility,
-                is_trashed = server_is_trashed, library_id = server_library_id
+                is_trashed = server_is_trashed, library_id = server_library_id, traits = server_traits
              WHERE id IN (
                 SELECT i.value FROM (SELECT change FROM changes WHERE {condition}) c, json_each(c.change, '$.ids') i)"
         ),
@@ -1478,12 +1494,13 @@ mod tests {
 
     use elea_editing::Settings;
     use elea_immich::{AssetKind, MemoryKind};
-    use elea_protocol::Collection as PhotoCollection;
+    use elea_protocol::{Collection as PhotoCollection, PhotoContent};
     use jiff::Timestamp;
     use serde_json::json;
 
     use super::*;
     use crate::changes::{Change, EditRequest};
+    use crate::elea::sync::SyncedPage;
     use crate::store::mirror::SyncState;
 
     fn asset(id: &str, taken: &str) -> TimelineAsset {
@@ -1915,7 +1932,7 @@ mod tests {
 
     #[test]
     fn syncs_from_the_start_again_after_learning_more_of_the_assets() {
-        for version in [5_u8, 8, 9, 10, 11, 12, 13, 14, 15, 16] {
+        for version in [5_u8, 8, 9, 10, 11, 12, 13, 14, 15, 16, 21] {
             let directory = tempfile::tempdir().expect("temp dir");
             let path = directory.path().join("library.sqlite3");
             {
@@ -1979,9 +1996,81 @@ mod tests {
             undo.photos.iter().all(|photo| photo.own_edit_at.is_none()),
             "nobody knows from when what it brings back is"
         );
-        drop(connection);
-        let state = SyncState { cursor: Some("42".to_owned()), resyncing: false };
-        assert_eq!(store.sync_state().expect("state"), state, "until the server is known to tell more");
+    }
+
+    /// A store at version 21, whose assets are told but for what they show, with a change that waits for the server.
+    #[test]
+    fn learns_what_photos_show_and_keeps_the_queue_of_the_store_before() {
+        let directory = tempfile::tempdir().expect("temp dir");
+        let path = directory.path().join("library.sqlite3");
+        let id = "0197a3a0-0000-7000-8000-00000000000a";
+        {
+            let connection = Connection::open(&path).expect("open");
+            for migration in &MIGRATIONS[..21] {
+                connection.execute_batch(migration).expect("earlier version");
+            }
+            connection.pragma_update(None, "user_version", 21).expect("version");
+            connection
+                .execute_batch(&format!(
+                    r#"
+                    INSERT INTO libraries (id, kind, name) VALUES ('p', 'personal', NULL);
+                    INSERT INTO assets (id, owner_id, taken_at, utc_offset, uploaded_at, ratio, color, is_video,
+                        is_favorite, visibility, is_trashed, library_id, server_library_id, traits)
+                    VALUES ('{id}', 'me', 1, 0, 0, 1, 0, 0, 1, 'timeline', 0, 'p', 'p', 2),
+                        ('other', 'me', 2, 0, 0, 1, 0, 0, 0, 'timeline', 0, 'p', 'p', 0);
+                    INSERT INTO changes (change, undo, command_id) VALUES
+                        ('{{"kind":"favorite","ids":["{id}"],"favorite":true}}', '{{"removed":[]}}',
+                            '0197a3a0-0000-7000-8000-000000000001'),
+                        ('{{"kind":"delete","ids":["gone"]}}', '{{"removed":[{{"key":9,"id":"gone","owner_id":"me",
+                            "taken_at":3,"utc_offset":0,"uploaded_at":0,"ratio":1.0,"thumbhash":null,"color":0,
+                            "is_video":false,"duration_ms":null,"is_favorite":false,"visibility":"timeline",
+                            "is_trashed":false,"live_video_id":null,"city":null,"country":null,"latitude":null,
+                            "longitude":null,"library_id":"p","server_library_id":"p","traits":2}}]}}', NULL);
+                    UPDATE sync_state SET cursor = '42', resyncing = 0, tells_collections = 1;
+                    "#
+                ))
+                .expect("data");
+        }
+        let store = Store::open(&path).expect("migrate");
+        let selfies = Scope::Collection(PhotoCollection::Selfies);
+        assert_eq!(ids(&store, &selfies), [id], "nothing goes until it is read again");
+        assert_eq!(ids(&store, &Scope::Favorites), [id]);
+        assert_eq!(store.sync_state().expect("state"), SyncState { cursor: None, resyncing: true });
+        let collections = store.collections(LibraryFilter::All, 0).expect("collections");
+        assert_eq!((collections.is_told, collections.is_complete), (Some(true), false));
+        let key = store.keys_of(&[id.to_owned()]).expect("keys")[0];
+        assert_eq!(store.contents(key).expect("contents"), None);
+
+        // The server that is asked for everything again tells it by now.
+        let library = "0197a3a0-0000-7000-8000-00000000000b";
+        let page = json!({
+            "users": [], "stacks": [], "albums": [], "albumAssets": [], "tombstones": [], "cursor": "43",
+            "hasMore": false, "trashDays": 30,
+            "libraries": [{ "id": library, "kind": "personal", "name": null, "members": [] }],
+            "assets": [{
+                "id": id, "libraryId": library, "contributorId": library, "kind": "image", "capture": null,
+                "place": null, "width": 4, "height": 3, "durationMs": null, "livePhoto": false, "cameraPhoto": true,
+                "favourite": false, "archived": false, "caption": null, "trashedAt": null, "trashedBy": null,
+                "display": "processed", "primaryResourceId": id, "stackId": null, "thumbhash": null,
+                "createdAt": "2026-12-20T10:00:00Z", "resources": [], "takenByContributor": true,
+                "traits": { "selfie": true, "document": false, "receipt": true, "qrCode": true },
+            }],
+        });
+        let page = SyncedPage::read(page.to_string().as_bytes()).expect("a page");
+        store.apply_page(&page, store.begin_refresh()).expect("apply");
+        assert_eq!(store.contents(key).expect("contents"), Some(vec![PhotoContent::Receipt]));
+        assert_eq!(ids(&store, &Scope::Collection(PhotoCollection::QrCodes)), [id]);
+        assert_eq!(ids(&store, &Scope::Library), [id], "the other one is gone on the server");
+        assert!(store.collections(LibraryFilter::All, 0).expect("collections").is_complete);
+
+        assert_eq!(ids(&store, &Scope::Favorites), [id], "the change still waits on top");
+        let (favourite, change) = store.next_change().expect("next").expect("queued");
+        assert_eq!(change, Change::Favorite { ids: vec![id.to_owned()], favorite: true });
+        let command = store.command_id(favourite).expect("command").to_string();
+        assert_eq!(command, "0197a3a0-0000-7000-8000-000000000001", "under the id the server may know it by");
+        store.reject(favourite).expect("reject");
+        assert_eq!(ids(&store, &Scope::Favorites), Vec::<String>::new());
+        assert_eq!(store.pending_changes().expect("pending"), 1);
     }
 
     #[test]

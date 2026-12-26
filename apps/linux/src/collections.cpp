@@ -28,6 +28,11 @@ constexpr std::array kCollections{
     Collection{"bursts"_L1, QT_TRANSLATE_NOOP("Collections", "Bursts"), false},
     Collection{"screenshots"_L1, QT_TRANSLATE_NOOP("Collections", "Screenshots"), false},
     Collection{"raw"_L1, QT_TRANSLATE_NOOP("Collections", "RAW"), false},
+    Collection{"documents"_L1, QT_TRANSLATE_NOOP("Collections", "Documents"), false},
+    Collection{"receipts"_L1, QT_TRANSLATE_NOOP("Collections", "Receipts"), false},
+    Collection{"handwriting"_L1, QT_TRANSLATE_NOOP("Collections", "Handwriting"), false},
+    Collection{"illustrations"_L1, QT_TRANSLATE_NOOP("Collections", "Illustrations"), false},
+    Collection{"qrCodes"_L1, QT_TRANSLATE_NOOP("Collections", "QR codes"), false},
 };
 
 QString nameOf(const Collection &collection)

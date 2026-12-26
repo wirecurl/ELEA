@@ -261,7 +261,7 @@ mod tests {
         let criteria = AlbumCriteria::try_from(&told).expect("criteria");
         assert_eq!((criteria.rule.version, criteria.is_set()), (1, false));
 
-        told.collection = "documents".to_owned();
+        told.collection = "pets".to_owned();
         assert!(AlbumCriteria::try_from(&told).is_err());
     }
 }

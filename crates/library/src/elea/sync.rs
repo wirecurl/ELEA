@@ -22,6 +22,8 @@ pub(crate) struct SyncedPage {
     pub edits: HashMap<Uuid, Settings>,
     /// The assets of which a server from before collections does not say what they are besides their kind.
     pub untold: HashSet<Uuid>,
+    /// Whether the server says of some asset what it shows.
+    pub tells_contents: bool,
 }
 
 impl SyncedPage {
@@ -36,6 +38,12 @@ impl SyncedPage {
             id: Uuid,
             edit: Option<Edit>,
             taken_by_contributor: Option<bool>,
+            #[serde(default)]
+            traits: Traits,
+        }
+        #[derive(Default, Deserialize)]
+        struct Traits {
+            document: Option<bool>,
         }
         #[derive(Deserialize)]
         struct Edit {
@@ -45,12 +53,13 @@ impl SyncedPage {
         let page: Page = serde_json::from_slice(json)?;
         let untold = page.assets.iter().filter(|asset| asset.taken_by_contributor.is_none()).map(|asset| asset.id);
         let untold = untold.collect();
+        let tells_contents = page.assets.iter().any(|asset| asset.traits.document.is_some());
         let edit = |Asset { id, edit, .. }: Asset| {
             let Edit { settings, style } = edit?;
             Some((id, Settings::with_style(settings, style)?))
         };
         let edits = page.assets.into_iter().filter_map(edit).collect();
-        Ok(Self { rows: serde_json::from_slice(json)?, edits, untold })
+        Ok(Self { rows: serde_json::from_slice(json)?, edits, untold, tells_contents })
     }
 }
 

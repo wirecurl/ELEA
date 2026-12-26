@@ -70,7 +70,7 @@ impl Store {
         let mut connection = lock(&self.writer);
         let transaction = connection.transaction()?;
         transaction.execute("DELETE FROM resync_seen", [])?;
-        transaction.execute("UPDATE sync_state SET cursor = NULL, resyncing = 1", [])?;
+        transaction.execute("UPDATE sync_state SET cursor = NULL, resyncing = 1, is_complete = 0", [])?;
         transaction.commit()?;
         Ok(())
     }
@@ -78,7 +78,8 @@ impl Store {
     /// Applies one page: its tombstones, then its rows, then its cursor, with the queued changes on top again. After
     /// the last page, changes sent before the refresh of `epoch` began are dropped, and a resync removes what the
     /// pages did not bring.
-    pub fn apply_page(&self, SyncedPage { rows: page, edits, untold }: &SyncedPage, epoch: i64) -> Result<()> {
+    pub fn apply_page(&self, synced: &SyncedPage, epoch: i64) -> Result<()> {
+        let SyncedPage { rows: page, edits, untold, tells_contents } = synced;
         let mut connection = lock(&self.writer);
         let transaction = connection.transaction()?;
         let resyncing: bool = transaction.query_row("SELECT resyncing FROM sync_state", [], |row| row.get(0))?;
@@ -153,7 +154,10 @@ impl Store {
             put_face(&transaction, face)?;
             seen(Kind::Face, &face.id.to_string())?;
         }
-        transaction.execute("UPDATE sync_state SET cursor = ?1", [&page.cursor])?;
+        transaction.execute(
+            "UPDATE sync_state SET cursor = ?1, tells_contents = tells_contents OR ?2, is_complete = is_complete OR ?3",
+            params![page.cursor, tells_contents, !page.has_more],
+        )?;
         if !page.has_more {
             if resyncing {
                 remove_unseen(&transaction)?;
@@ -398,11 +402,11 @@ fn put_asset(
                 primary_resource_id, city, country_code, latitude, longitude, server_library_id, is_dated, taken_nanos,
                 server_is_favorite, server_visibility, server_is_trashed, geometry_id, server_ratio, edit, server_edit,
                 drawn_edit, rendering_id, edit_state, file_width, file_height, file_thumbhash, made, file_id,
-                untouched_id, untouched_type, region, city_de, region_de, traits, own_edit_at, server_own_edit_at,
-                key)
+                untouched_id, untouched_type, region, city_de, region_de, traits, server_traits, own_edit_at,
+                server_own_edit_at, key)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21,
                 ?15, ?22, ?23, ?11, ?12, ?13, ?24, ?25, ?26, ?26, ?27, ?28, ?29, ?30, ?31, ?32, ?33,
-                ?34, ?35, ?36, ?37, ?38, ?39, ?40, ?41, ?41,
+                ?34, ?35, ?36, ?37, ?38, ?39, ?40, ?40, ?41, ?41,
                 IFNULL((SELECT key FROM departed WHERE id = ?1 AND key NOT IN (SELECT key FROM assets)), {FIRST_KEY}))
              ON CONFLICT (id) DO UPDATE SET owner_id = excluded.owner_id, taken_at = excluded.taken_at,
                 utc_offset = excluded.utc_offset, uploaded_at = excluded.uploaded_at, ratio = excluded.ratio,
@@ -423,7 +427,7 @@ fn put_asset(
                 file_thumbhash = excluded.file_thumbhash, made = excluded.made,
                 file_id = excluded.file_id, untouched_id = excluded.untouched_id, untouched_type = excluded.untouched_type,
                 region = excluded.region, city_de = excluded.city_de, region_de = excluded.region_de,
-                traits = excluded.traits, own_edit_at = excluded.own_edit_at,
+                traits = excluded.traits, server_traits = excluded.server_traits, own_edit_at = excluded.own_edit_at,
                 server_own_edit_at = excluded.server_own_edit_at",
         ))?
         .execute(params![

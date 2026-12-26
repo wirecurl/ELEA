@@ -13,7 +13,6 @@ use uuid::Uuid;
 
 use crate::backend::elea_id;
 use crate::model::{Person, PersonSummary, RulePlace};
-use crate::store::is_kept;
 use crate::{Error, Library, LibraryFilter, Result};
 
 const VERSION: &str = "version";
@@ -205,7 +204,7 @@ fn written(rule: &AlbumRule) -> Map<String, Value> {
 fn reads(key: &str, value: &Value) -> bool {
     let mut rule = written(&unset());
     rule.insert(key.to_owned(), value.clone());
-    serde_json::from_value::<AlbumRule>(Value::Object(rule)).is_ok_and(|rule| rule.collection.is_none_or(is_kept))
+    serde_json::from_value::<AlbumRule>(Value::Object(rule)).is_ok()
 }
 
 /// Whether the value of a criterion is another than one that is not set has.

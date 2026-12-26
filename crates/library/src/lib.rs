@@ -8,6 +8,7 @@ mod account;
 mod albums;
 mod backend;
 mod changes;
+mod contents;
 mod corrections;
 mod criteria;
 mod edits;
@@ -43,6 +44,7 @@ use uuid::Uuid;
 pub use account::Secrets;
 #[cfg(target_os = "linux")]
 pub use account::SystemSecrets;
+pub use contents::Recognised;
 pub use criteria::{AlbumCriteria, CriteriaPreview, Criterion, RuleChoices, rule_dates, rule_days};
 pub use edits::{EditStatus, EditSummary, Edited, Originals, Stylable, Styled, Styling};
 pub use elea::browser::BrowserPages;
@@ -54,10 +56,10 @@ pub use elea_editing::{
 };
 pub use elea_immich::{AssetDetails, Location};
 pub use elea_protocol::{
-    Adjustments, AlbumRule, AssetKind, AssetTextLine, AssetTextWord, Collection as PhotoCollection, EditStyle,
-    FacePlace, FoundIn, FoundPart, FoundRow, LinkAccess, MAX_TILT, PeopleMatch, PhotoPoint, PictureSearch, PlaceNames,
-    PresetNote, PresetNoteKind, Projection, RuleCamera, RuleDates, RuleSpan, RuleTime, RuleYear, SpanUnit,
-    TimelineScope,
+    Adjustments, AlbumRule, AssetKind, AssetTextLine, AssetTextWord, Collection as PhotoCollection, CollectionProgress,
+    EditStyle, FacePlace, FoundIn, FoundPart, FoundRow, LinkAccess, MAX_TILT, PeopleMatch, PhotoContent, PhotoPoint,
+    PictureSearch, PlaceNames, PresetNote, PresetNoteKind, Projection, ReadSoFar, Recognition, RecognitionState,
+    RuleCamera, RuleDates, RuleSpan, RuleTime, RuleYear, SpanUnit, TimelineScope,
 };
 pub use error::{Error, ErrorKind, Result};
 pub use model::{

@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 use std::collections::hash_map::Entry;
 
-use elea_protocol::{AssetSummary, Collection, ResourceRole};
+use elea_protocol::{AssetSummary, Collection, PhotoContent, ResourceRole};
 use rusqlite::Connection;
 
 use super::stacks::{Group, NEXT_COLUMN, Rank, Standing};
@@ -12,7 +12,7 @@ use crate::error::Result;
 use crate::model::{CollectionSummary, Collections, LibraryFilter};
 
 /// All of them, in the order they are listed.
-const ALL: [Collection; 10] = [
+const ALL: [Collection; 15] = [
     Collection::RecentlyAdded,
     Collection::RecentlyEdited,
     Collection::TakenByMe,
@@ -23,15 +23,15 @@ const ALL: [Collection; 10] = [
     Collection::Bursts,
     Collection::Screenshots,
     Collection::Raw,
+    Collection::Documents,
+    Collection::Receipts,
+    Collection::Handwriting,
+    Collection::Illustrations,
+    Collection::QrCodes,
 ];
 
-/// Whether the store knows what belongs to the collection. It does not keep what the server recognises in photos.
-pub(crate) fn is_kept(collection: Collection) -> bool {
-    ALL.contains(&collection)
-}
-
 /// What an asset is besides its kind, as bits of `traits` in the store.
-pub(super) struct Trait;
+pub(crate) struct Trait;
 
 impl Trait {
     /// Its contributor took it with a camera.
@@ -41,8 +41,23 @@ impl Trait {
     const SCREENSHOT: u32 = 1 << 3;
     /// It has a camera RAW file.
     const RAW: u32 = 1 << 4;
+    const DOCUMENT: u32 = 1 << 5;
+    const RECEIPT: u32 = 1 << 6;
+    const HANDWRITING: u32 = 1 << 7;
+    const ILLUSTRATION: u32 = 1 << 8;
+    /// It shows a QR code.
+    pub const QR_CODE: u32 = 1 << 9;
 
-    pub fn of(asset: &AssetSummary) -> u32 {
+    pub const fn of_content(content: PhotoContent) -> u32 {
+        match content {
+            PhotoContent::Document => Self::DOCUMENT,
+            PhotoContent::Receipt => Self::RECEIPT,
+            PhotoContent::Handwriting => Self::HANDWRITING,
+            PhotoContent::Illustration => Self::ILLUSTRATION,
+        }
+    }
+
+    pub(super) fn of(asset: &AssetSummary) -> u32 {
         let has_raw = asset
             .resources
             .iter()
@@ -53,6 +68,11 @@ impl Trait {
             (Self::PANORAMA, asset.traits.panorama),
             (Self::SCREENSHOT, asset.traits.screenshot),
             (Self::RAW, has_raw),
+            (Self::DOCUMENT, asset.traits.document),
+            (Self::RECEIPT, asset.traits.receipt),
+            (Self::HANDWRITING, asset.traits.handwriting),
+            (Self::ILLUSTRATION, asset.traits.illustration),
+            (Self::QR_CODE, asset.traits.qr_code),
         ]
         .into_iter()
         .fold(0, |bits, (bit, is_set)| if is_set { bits | bit } else { bits })
@@ -80,11 +100,11 @@ pub(super) fn fits(collection: Collection, x: &str, now: i64) -> String {
         Collection::Bursts => format!("{x}.stack_id IN (SELECT id FROM stacks WHERE kind = 'burst')"),
         Collection::Screenshots => has(Trait::SCREENSHOT),
         Collection::Raw => has(Trait::RAW),
-        Collection::Documents
-        | Collection::Receipts
-        | Collection::Handwriting
-        | Collection::Illustrations
-        | Collection::QrCodes => "NULL".to_owned(),
+        Collection::Documents => has(Trait::DOCUMENT),
+        Collection::Receipts => has(Trait::RECEIPT),
+        Collection::Handwriting => has(Trait::HANDWRITING),
+        Collection::Illustrations => has(Trait::ILLUSTRATION),
+        Collection::QrCodes => has(Trait::QR_CODE),
     }
 }
 
@@ -136,12 +156,11 @@ impl Store {
     pub fn collections(&self, filter: LibraryFilter, now: i64) -> Result<Collections> {
         let mut connection = lock(&self.slow_reader);
         let transaction = connection.transaction()?;
-        let (is_untold, is_told) =
-            transaction.query_row(&format!("SELECT {UNTOLD}, tells_collections FROM sync_state"), [], |row| {
-                Ok((row.get(0)?, row.get(1)?))
-            })?;
+        let sql = format!("SELECT {UNTOLD}, tells_collections, tells_contents, is_complete FROM sync_state");
+        let (is_untold, is_told, tells_contents, is_complete) =
+            transaction.query_row(&sql, [], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)))?;
         let all = if is_untold { None } else { Some(gather(&transaction, filter, now)?) };
-        Ok(Collections { all, is_told })
+        Ok(Collections { all, is_told, tells_contents, is_complete })
     }
 
     /// Whether there are assets a resync would tell more of, if the server does, and none is under way.
@@ -257,7 +276,7 @@ mod tests {
 
     impl Household {
         /// As [`Household::asset`], from a server that knows collections, with other fields.
-        fn told(&self, id: Uuid, shared: bool, fields: Value) -> Value {
+        pub fn told(&self, id: Uuid, shared: bool, fields: Value) -> Value {
             let mut asset = self.asset(id, shared, self.anna);
             asset["takenByContributor"] = json!(false);
             let Value::Object(fields) = fields else { panic!("fields") };
@@ -268,23 +287,23 @@ mod tests {
         }
 
         /// Syncs such an asset and returns its key.
-        fn tell(&self, fields: Value) -> i64 {
+        pub fn tell(&self, fields: Value) -> i64 {
             let id = Uuid::now_v7();
             self.sync(&json!({ "assets": [self.told(id, false, fields)] }));
             self.key(id)
         }
 
-        fn keys_in(&self, collection: Collection, filter: LibraryFilter) -> Vec<i64> {
+        pub fn keys_in(&self, collection: Collection, filter: LibraryFilter) -> Vec<i64> {
             let rows = self.store.timeline(&Scope::Collection(collection), filter, NOW).expect("timeline");
             rows.iter().map(|row| row.key).collect()
         }
 
-        fn in_all(&self, collection: Collection) -> Vec<i64> {
+        pub fn in_all(&self, collection: Collection) -> Vec<i64> {
             self.keys_in(collection, LibraryFilter::All)
         }
 
         /// The list says of every collection what its timeline shows, and leaves out the empty ones.
-        fn assert_agrees(&self) {
+        pub fn assert_agrees(&self) {
             for filter in FILTERS {
                 let expected = ALL.into_iter().filter_map(|collection| {
                     let keys = self.keys_in(collection, filter);
@@ -367,6 +386,8 @@ mod tests {
                     "takenByContributor": asset.taken_by_contributor,
                     "traits": {
                         "selfie": has("selfie"), "panorama": has("panorama"), "screenshot": has("screenshot"),
+                        "document": has("document"), "receipt": has("receipt"), "handwriting": has("handwriting"),
+                        "illustration": has("illustration"), "qrCode": has("qrCode"),
                     },
                     "livePhoto": has("live"),
                     "archived": asset.archived,
@@ -393,9 +414,8 @@ mod tests {
         });
         home.sync(&json!({ "assets": assets.collect::<Vec<_>>(), "stacks": rows.collect::<Vec<_>>() }));
 
-        let kept: Vec<_> = cases.shown.iter().filter(|case| collection_with(&case.collection).is_some()).collect();
-        assert_eq!(kept.len(), ALL.len() * FILTERS.len());
-        for CaseShown { scope, collection, assets } in kept {
+        assert_eq!(cases.shown.len(), ALL.len() * FILTERS.len());
+        for CaseShown { scope, collection, assets } in &cases.shown {
             let filter = match scope.as_str() {
                 "all" => LibraryFilter::All,
                 "personal" => LibraryFilter::Personal,
@@ -454,6 +474,8 @@ mod tests {
                         "takenByContributor": dice.one_in(2),
                         "traits": {
                             "selfie": dice.one_in(2), "panorama": dice.one_in(2), "screenshot": dice.one_in(2),
+                            "document": dice.one_in(3), "receipt": dice.one_in(3), "handwriting": dice.one_in(3),
+                            "illustration": dice.one_in(3), "qrCode": dice.one_in(3),
                         },
                         "livePhoto": dice.one_in(2),
                         "archived": dice.one_in(8),
@@ -481,7 +503,7 @@ mod tests {
     #[test]
     fn an_empty_library_has_no_collections() {
         let home = Household::new();
-        let none = Collections { all: Some(Vec::new()), is_told: None };
+        let none = Collections { all: Some(Vec::new()), is_told: None, tells_contents: false, is_complete: true };
         assert_eq!(home.store.collections(LibraryFilter::All, NOW).expect("collections"), none);
         assert!(!home.store.lacks_traits().expect("traits"), "so there is nothing to ask the server");
     }
@@ -628,21 +650,25 @@ mod tests {
         home.tell(json!({ "traits": { "selfie": true } }));
         let (id, _) = home.add(false, home.anna);
         let list = || home.store.collections(LibraryFilter::All, NOW).expect("collections");
-        assert_eq!(list(), Collections { all: None, is_told: None });
+        assert_eq!(list(), Collections { all: None, is_told: None, tells_contents: false, is_complete: true });
         assert!(home.store.lacks_traits().expect("traits"));
         home.store.set_tells_collections(false).expect("note");
-        assert_eq!(list(), Collections { all: None, is_told: Some(false) });
+        assert_eq!(list(), Collections { all: None, is_told: Some(false), tells_contents: false, is_complete: true });
 
         home.store.set_tells_collections(true).expect("note");
         home.store.begin_resync().expect("resync");
         assert!(!home.store.lacks_traits().expect("traits"), "one is under way");
-        assert_eq!(list().all, None);
+        assert_eq!(list(), Collections { all: None, is_told: Some(true), tells_contents: false, is_complete: false });
         home.sync(&json!({ "assets": [home.told(id, false, json!({}))] }));
         assert_eq!(list().is_told, Some(true));
         home.assert_agrees();
 
         home.store.clear().expect("clear");
-        assert_eq!(list(), Collections { all: Some(Vec::new()), is_told: None }, "another server may be next");
+        assert_eq!(
+            list(),
+            Collections { all: Some(Vec::new()), is_told: None, tells_contents: false, is_complete: false },
+            "another server may be next"
+        );
     }
 
     #[test]
@@ -652,6 +678,5 @@ mod tests {
         }
         assert_eq!(collection_key(Collection::LivePhotos), "livePhotos");
         assert_eq!((collection_with("pets"), collection_with("")), (None, None));
-        assert_eq!(collection_with("documents"), None, "the store does not keep what a photo shows");
     }
 }

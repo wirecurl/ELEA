@@ -6,11 +6,11 @@ use std::time::Duration;
 use elea_protocol::{
     Album, AlbumItemPage, AlbumLink, AlbumLinkCreate, AlbumLinkCreated, AlbumMemberUpdate, AlbumOrder, AlbumSharing,
     AlbumSharingUpdate, AppSignInStart, AppSignInStarted, Asset, AssetMove, AssetText, CameraSummary, Collection,
-    CommandResult, ContributionRule, ContributionRules, DeviceCodeExchange, DeviceCreate, DeviceCreated,
-    DevicePlatform, DeviceUse, ErrorBody, LeaveKeep, Library, LibraryMember, Me, NoticePage, NoticeSettings,
-    NoticesSeen, PeopleList, PeopleSuggestions, Place, PlaceSummary, PresetCreate, SearchQuery, SearchResults,
-    ServerInfo, SharedLibraryInvitation, SharedLibraryInvitationCreate, SharedLibraryLeave, SharedLibraryName,
-    TimelineScope,
+    CollectionProgress, CommandResult, ContributionRule, ContributionRules, DeviceCodeExchange, DeviceCreate,
+    DeviceCreated, DevicePlatform, DeviceUse, ErrorBody, LeaveKeep, Library, LibraryMember, Me, NoticePage,
+    NoticeSettings, NoticesSeen, PeopleList, PeopleSuggestions, Place, PlaceSummary, PresetCreate, SearchQuery,
+    SearchResults, ServerInfo, SharedLibraryInvitation, SharedLibraryInvitationCreate, SharedLibraryLeave,
+    SharedLibraryName, TimelineScope,
 };
 use reqwest::header::{AUTHORIZATION, CONTENT_TYPE, IF_MATCH, RANGE};
 use reqwest::{Method, RequestBuilder, Response, StatusCode, Url, redirect};
@@ -28,6 +28,8 @@ mod album_tests;
 pub(crate) mod browser;
 #[cfg(test)]
 mod collection_tests;
+#[cfg(test)]
+mod content_tests;
 pub(crate) mod events;
 pub(crate) mod notices;
 #[cfg(test)]
@@ -374,12 +376,15 @@ impl Client {
 
     /// Whether the server knows collections, and with them tells of each asset what it is besides its kind.
     pub async fn tells_collections(&self) -> Result<bool> {
-        match self.send(self.request(Method::GET, "collections").query(&[("scope", TimelineScope::All)])).await {
-            // Not what a network says that wants a sign-in first.
-            Ok(answer) => json::<Vec<IgnoredAny>>(answer).await.map(|_| true),
-            Err(Error::Api { status: 404, .. }) => Ok(false),
-            Err(error) => Err(error),
-        }
+        let request = self.request(Method::GET, "collections").query(&[("scope", TimelineScope::All)]);
+        // Read, as a network that wants a sign-in first says something, too.
+        Ok(json_unless_missing::<Vec<IgnoredAny>>(self.send(request).await).await?.is_some())
+    }
+
+    /// How far the server is with recognising what the photos in `scope` show; none from one that does not.
+    pub async fn collection_progress(&self, scope: TimelineScope) -> Result<Option<CollectionProgress>> {
+        let request = self.request(Method::GET, "collections/progress").query(&[("scope", scope)]);
+        json_unless_missing(self.send(request).await).await
     }
 
     /// The people of the libraries in `scope`, and whether the server looks for more.
@@ -660,6 +665,15 @@ async fn first_answer<T: DeserializeOwned>(response: Response) -> Result<T> {
         }
         _ => error,
     })
+}
+
+/// What an older server does not know is none.
+async fn json_unless_missing<T: DeserializeOwned>(answer: Result<Response>) -> Result<Option<T>> {
+    match answer {
+        Ok(response) => json(response).await.map(Some),
+        Err(Error::Api { status: 404, .. }) => Ok(None),
+        Err(error) => Err(error),
+    }
 }
 
 async fn json<T: DeserializeOwned>(response: Response) -> Result<T> {

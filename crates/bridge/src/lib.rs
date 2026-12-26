@@ -2060,7 +2060,7 @@ impl Library {
     }
 
     fn collections(&self) -> elea_library::Result<ffi::Collections> {
-        let elea_library::Collections { all, is_told } = self.0.collections()?;
+        let elea_library::Collections { all, is_told, .. } = self.0.collections()?;
         let state = match (&all, is_told) {
             (Some(_), _) => ffi::CollectionsState::Known,
             (None, Some(false)) => ffi::CollectionsState::Untold,

@@ -196,11 +196,18 @@ fn an_update_reads_everything_once_more_goes_on_where_it_broke_off_and_then_neve
     home.says(&[(Some("end"), home.page(&[], "end", false)), (None, home.page(&after[..1], "1", true))]);
     assert_eq!(refresh(&library, &events), Some(ErrorKind::Offline));
     assert_nothing_lost(&library);
-    assert_eq!(collections(&library), Collections { all: None, is_told: Some(true) });
+    assert_eq!(
+        collections(&library),
+        Collections { all: None, is_told: Some(true), tells_contents: false, is_complete: false }
+    );
     drop(library);
 
     let (library, events) = home.open();
-    assert_eq!(collections(&library), Collections { all: None, is_told: Some(true) }, "after a restart");
+    assert_eq!(
+        collections(&library),
+        Collections { all: None, is_told: Some(true), tells_contents: false, is_complete: false },
+        "after a restart"
+    );
     let (rest, nothing) = (home.page(&after[1..], "2", false), home.page(&[], "2", false));
     home.says(&[(Some("1"), rest), (Some("2"), nothing)]);
     for _ in 0..3 {
@@ -219,7 +226,10 @@ fn a_server_without_collections_is_not_read_again_until_it_knows_them() {
     for _ in 0..2 {
         assert_eq!(refresh(&library, &events), None);
     }
-    assert_eq!(collections(&library), Collections { all: None, is_told: Some(false) });
+    assert_eq!(
+        collections(&library),
+        Collections { all: None, is_told: Some(false), tells_contents: false, is_complete: true }
+    );
     assert_eq!((home.sync.asked(), home.collections.asked().len()), (at(&["end", "end"]), 2));
 
     // Brought up to date, it says nothing new of photos on its own.
@@ -251,7 +261,10 @@ fn an_answer_that_says_nothing_leaves_the_question_open_and_the_sync_is_no_failu
     for answer in [refusal(429, "too_many_requests"), sign_in] {
         home.collections.say(move |_| answer.clone());
         assert_eq!(refresh(&library, &events), None);
-        assert_eq!(collections(&library), Collections { all: None, is_told: None });
+        assert_eq!(
+            collections(&library),
+            Collections { all: None, is_told: None, tells_contents: false, is_complete: true }
+        );
     }
     assert_eq!(home.sync.asked(), at(&["start", "end", "end"]));
 }
@@ -264,7 +277,10 @@ fn a_library_that_is_empty_or_told_from_the_start_is_not_asked_about() {
     let (library, events) = home.open();
     library.sign_in_elea(&home.server.uri(), "anna", PASSWORD, DEVICE).expect("sign in");
     assert_eq!(ended(&events), None);
-    assert_eq!(collections(&library), Collections { all: Some(Vec::new()), is_told: None });
+    assert_eq!(
+        collections(&library),
+        Collections { all: Some(Vec::new()), is_told: None, tells_contents: false, is_complete: true }
+    );
     let page = home.page(&home.after(), "end", false);
     home.sync.say(move |_| page.clone());
     assert_eq!(refresh(&library, &events), None);

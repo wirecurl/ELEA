@@ -5,7 +5,7 @@ use elea_editing::Settings;
 use elea_immich::{AssetChanges, Client, Visibility};
 use elea_protocol::{
     AlbumAssets, AlbumChangeUndo, AlbumCover, AlbumName, AlbumSelection, ArchiveChange, AssetMove, AssetSelection,
-    CaptionChange, Command, CommandRequest, FavouriteChange, LibraryKind, StackKeyChange,
+    CaptionChange, Command, CommandRequest, ContentChange, FavouriteChange, LibraryKind, PhotoContent, StackKeyChange,
 };
 use rusqlite::types::{Assign, FromSql, FromSqlError, FromSqlResult, ValueRef};
 use rusqlite::{CachedStatement, OptionalExtension, ToSql, Transaction, params};
@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::error::{Error, ErrorKind};
-use crate::store::{Collection, NOT_SYNCED};
+use crate::store::{Collection, NOT_SYNCED, show_content};
 
 mod edits;
 mod frames;
@@ -85,6 +85,12 @@ pub(crate) enum Change {
     /// Shows the stack of the asset as the asset, for everyone who sees the library.
     KeyPhoto {
         id: String,
+    },
+    /// Says that photos show something, or that they do not.
+    Content {
+        ids: Vec<String>,
+        content: PhotoContent,
+        belongs: bool,
     },
     People(PeopleChange),
     Edit(EditChange),
@@ -170,7 +176,7 @@ impl Undo {
              VALUES ((SELECT ?1 WHERE NOT EXISTS (SELECT 1 FROM assets WHERE key = ?1)), ?2, ?3, ?4, ?5, ?6, ?7, ?8,
                 ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28,
                 ?29, ?30, ?31, ?32, ?33, ?34, ?35, ?36, ?37, ?38, ?39, ?40, ?41, ?42, ?43, ?44, ?45, ?46,
-                ?47, ?48)"
+                ?47, ?48, ?49)"
         ))?;
         for row in &self.removed {
             insert.execute(params![
@@ -223,6 +229,8 @@ impl Undo {
                 row.traits,
                 row.own_edit_at,
                 row.server_own_edit_at,
+                // Queued before anybody could correct them.
+                row.server_traits.or(row.traits),
             ])?;
         }
         Ok(())
@@ -315,6 +323,8 @@ struct StoredAsset {
     own_edit_at: Option<i64>,
     #[serde(default)]
     server_own_edit_at: Option<i64>,
+    #[serde(default)]
+    server_traits: Option<u32>,
 }
 
 fn dated() -> bool {
@@ -326,7 +336,7 @@ const ASSET_COLUMNS: &str = "key, id, owner_id, taken_at, utc_offset, uploaded_a
     stack_id, primary_resource_id, server_library_id, is_dated, taken_nanos, server_is_favorite, server_visibility,
     server_is_trashed, geometry_id, server_ratio, edit, server_edit, drawn_edit, rendering_id, edit_state, file_width,
     file_height, file_thumbhash, made, file_id, untouched_id, untouched_type, region, city_de, region_de,
-    traits, own_edit_at, server_own_edit_at";
+    traits, own_edit_at, server_own_edit_at, server_traits";
 
 impl Change {
     /// Whether the change names no asset, so there is nothing to do.
@@ -339,7 +349,8 @@ impl Change {
             | Self::Delete { ids }
             | Self::AddToAlbum { ids, .. }
             | Self::RemoveFromAlbum { ids, .. }
-            | Self::Move { ids, .. } => ids.is_empty(),
+            | Self::Move { ids, .. }
+            | Self::Content { ids, .. } => ids.is_empty(),
             Self::CreateAlbum { .. }
             | Self::RenameAlbum { .. }
             | Self::DeleteAlbum { .. }
@@ -399,7 +410,8 @@ impl Change {
             | Self::Delete { ids }
             | Self::AddToAlbum { ids, .. }
             | Self::RemoveFromAlbum { ids, .. }
-            | Self::Move { ids, .. } => {
+            | Self::Move { ids, .. }
+            | Self::Content { ids, .. } => {
                 let named = ids.len();
                 ids.retain(|id| is_left(id));
                 Some((named, ids.len()))
@@ -445,6 +457,7 @@ impl Change {
                 parts(ids, &|ids| Self::RemoveFromAlbum { album: album.clone(), ids })
             }
             Self::Move { ids, shared } => parts(ids, &|ids| Self::Move { ids, shared }),
+            Self::Content { ids, content, belongs } => parts(ids, &|ids| Self::Content { ids, content, belongs }),
             Self::People(change) => change.split(most).into_iter().map(Self::People).collect(),
             single @ (Self::CreateAlbum { .. }
             | Self::RenameAlbum { .. }
@@ -506,6 +519,9 @@ impl Change {
                 return Some(Request::Move(AssetMove { asset_ids: assets(ids)?, target }));
             }
             Self::KeyPhoto { id } => Command::SetStackKey(StackKeyChange { asset_id: Uuid::parse_str(id).ok()? }),
+            Self::Content { ids, content, belongs } => {
+                Command::SetContent(ContentChange { asset_ids: assets(ids)?, content: *content, belongs: *belongs })
+            }
             Self::People(change) => change.command()?,
             Self::Edit(change) => return change.request(id, editing),
         };
@@ -535,7 +551,8 @@ impl Change {
                 let changes = AssetChanges { description: Some(description.clone()), ..AssetChanges::default() };
                 client.update_assets(std::slice::from_ref(id), &changes).await
             }
-            // Immich has one library per user, and neither its stacks nor its faces are synced. Nor are its edits.
+            // Immich has one library per user, and neither its stacks nor its faces are synced. Nor are its edits, and
+            // it does not tell what a photo shows.
             Self::CreateAlbum { .. }
             | Self::RenameAlbum { .. }
             | Self::DeleteAlbum { .. }
@@ -543,6 +560,7 @@ impl Change {
             | Self::AlbumCover { .. }
             | Self::Move { .. }
             | Self::KeyPhoto { .. }
+            | Self::Content { .. }
             | Self::People(_)
             | Self::Edit(_) => return Err(Error::Unsupported),
         };
@@ -637,6 +655,7 @@ impl Change {
                     WHERE id = (SELECT stack_id FROM assets WHERE id = ?1) AND key_asset_id != ?1";
                 transaction.prepare_cached(sql)?.execute([id])?;
             }
+            Self::Content { ids, content, belongs } => show_content(transaction, ids, *content, *belongs)?,
             Self::People(change) => change.apply(transaction)?,
             Self::Edit(change) => change.apply(transaction)?,
         }
@@ -760,6 +779,7 @@ fn read_asset(row: &rusqlite::Row<'_>) -> rusqlite::Result<StoredAsset> {
         traits: row.get(45)?,
         own_edit_at: row.get(46)?,
         server_own_edit_at: row.get(47)?,
+        server_traits: row.get(48)?,
     })
 }
 

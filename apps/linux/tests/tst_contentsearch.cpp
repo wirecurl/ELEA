@@ -128,7 +128,7 @@ private slots:
         search.setQuery(query);
         QCOMPARE(search.text(), u"beach"_s);
         QCOMPARE(search.within(), u"Selfies"_s);
-        QCOMPARE(ContentSearch::id(u"beach"_s, u"documents"_s), u"beach"_s);
+        QCOMPARE(ContentSearch::id(u"beach"_s, u"pets"_s), u"beach"_s);
     }
 
     void asksInTheLanguageOfTheInterface()

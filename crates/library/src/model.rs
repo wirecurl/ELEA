@@ -3,12 +3,12 @@ use std::fmt;
 use elea_editing::Image;
 use elea_protocol::{
     Collection as PhotoCollection, FacePlace, FoundRow, LinkAccess, PERSPECTIVE_SINCE, PictureSearch, PlaceNames,
+    TimelineScope,
 };
 use serde::Deserialize;
 use serde::de::value::StrDeserializer;
 
 use crate::error::ErrorKind;
-use crate::store::is_kept;
 
 /// One asset as the timeline needs it, small enough to hold the whole library in memory.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -92,8 +92,7 @@ pub fn collection_key(collection: PhotoCollection) -> String {
 /// The collection with a [`collection_key`]; `None` for one this version does not know.
 #[must_use]
 pub fn collection_with(key: &str) -> Option<PhotoCollection> {
-    let collection = PhotoCollection::deserialize(StrDeserializer::<serde::de::value::Error>::new(key)).ok()?;
-    is_kept(collection).then_some(collection)
+    PhotoCollection::deserialize(StrDeserializer::<serde::de::value::Error>::new(key)).ok()
 }
 
 /// What photos are searched for.
@@ -140,6 +139,16 @@ pub enum LibraryFilter {
 const COPIES: &str = "JOIN resources r ON r.sha256 = p.sha256
     JOIN assets s ON s.id = r.asset_id
     JOIN libraries l ON l.id = s.library_id AND l.kind = 'shared'";
+
+impl From<LibraryFilter> for TimelineScope {
+    fn from(filter: LibraryFilter) -> Self {
+        match filter {
+            LibraryFilter::All => Self::All,
+            LibraryFilter::Personal => Self::Personal,
+            LibraryFilter::Shared => Self::Shared,
+        }
+    }
+}
 
 impl LibraryFilter {
     /// The SQL condition on asset `a`, without regard to copies.
@@ -365,6 +374,10 @@ pub struct Collections {
     pub all: Option<Vec<CollectionSummary>>,
     /// Whether the server can say where photos belong; `None` as long as there was no need to ask it.
     pub is_told: Option<bool>,
+    /// Whether the server recognises what photos show, as far as it has told.
+    pub tells_contents: bool,
+    /// Whether everything the server has is here, which it is not either while all of it comes anew.
+    pub is_complete: bool,
 }
 
 /// A collection that holds something.
