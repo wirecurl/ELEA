@@ -5574,6 +5574,32 @@ export interface components {
             photoCount: number;
         };
         /**
+         * @description By how much a photo is shown as if the camera had not been tilted, which straightens lines that lean.
+         *
+         *     100 stands for 30 degrees. With `R` half the diagonal of the photo as displayed, `X` and `Y` counted from its centre
+         *     in halves of the diagonal, `X` to the right and `Y` down, `h` and `v` a hundredth of `horizontal` and `vertical`
+         *     times `tan 30°`, `s = sqrt(1 + h² + v²)` and `d = h X + v Y`, the point `(X, Y)` of the photo goes to
+         *
+         *     `((X + h d / (1 + s)) / (1 + d / 1.2), (Y + v d / (1 + s)) / (1 + d / 1.2))`.
+         *
+         *     That is the picture of a camera turned back, for a lens of about 26 mm: the centre stays where it is, and buildings
+         *     keep their proportions.
+         */
+        Perspective: {
+            /**
+             * Format: double
+             * @description Above 0 the right part gets smaller and the left one larger. -100 to 100.
+             * @default 0
+             */
+            horizontal?: number;
+            /**
+             * Format: double
+             * @description Above 0 the lower part gets smaller and the upper one larger: for a camera that looked up. -100 to 100.
+             * @default 0
+             */
+            vertical?: number;
+        };
+        /**
          * @description What the server recognises in a photo by how it looks, and what a member of its library can correct.
          * @enum {string}
          */
@@ -5584,23 +5610,25 @@ export interface components {
          *     The picture starts as the file is displayed: after its EXIF orientation, `W` x `H` pixels. These steps follow, in
          *     this order:
          *
-         *     1. `mirrored` flips it left to right.
-         *     2. `quarterTurns` turns it clockwise by that many quarters. It is now `w` x `h` pixels: `H` x `W` after an odd
+         *     1. `perspective` shows it as if the camera had not been tilted.
+         *     2. `mirrored` flips it left to right.
+         *     3. `quarterTurns` turns it clockwise by that many quarters. It is now `w` x `h` pixels: `H` x `W` after an odd
          *        number of quarters, `W` x `H` otherwise.
-         *     3. `straighten` turns it clockwise by that many degrees around its centre, inside a frame that stays `w` x `h`: with
+         *     4. `straighten` turns it clockwise by that many degrees around its centre, inside a frame that stays `w` x `h`: with
          *        `t` the angle, the point `(x, y)` of the result shows the point `(w/2 + X cos t + Y sin t, h/2 - X sin t + Y cos t)`
          *        of the picture before, where `X = x - w/2`, `Y = y - h/2`, `x` goes right and `y` down.
-         *     4. `crop` cuts out a part, in fractions of `w` and `h`.
+         *     5. `crop` cuts out a part, in fractions of `w` and `h`.
          *
          *     The result is `max(1, round(crop.width w))` x `max(1, round(crop.height h))` pixels and starts at the pixel
          *     `round(crop.left w)`, `round(crop.top h)`, moved left or up as far as it would end outside the frame; halves round
-         *     up. Without `straighten` the pixels are copied as they are. With it, each is sampled at its centre with a bicubic
-         *     filter, and where rounding reaches over the edge of the photo, its outermost pixels are repeated.
+         *     up. Without `perspective` and `straighten` the pixels are copied as they are. With them, each is sampled at its centre
+         *     with a bicubic filter, which covers more of the photo where that gets smaller, and where rounding reaches over the
+         *     edge of the photo, its outermost pixels are repeated.
          *
          *     `adjustments` then change each pixel on its own, as the crate `elea-color` defines.
          *
          *     `edit-cases.json` beside this crate's manifest holds edits with what single pixels of them show, to test a client's
-         *     drawing against.
+         *     drawing against, and `perspective-cases.json` those with a perspective.
          *
          *     Later versions add further settings. A client that finds one it does not know cannot draw the photo itself and
          *     shows the server's rendering.
@@ -5611,6 +5639,11 @@ export interface components {
             /** @description Lies within the photo as turned and straightened, corners included, and keeps at least 64 pixels per side. */
             crop: components["schemas"]["CropArea"];
             mirrored: boolean;
+            /**
+             * @description Left out when there is none. A request that leaves it out for a photo that has one is refused, as it comes from
+             *     a client that does not know of it: one that takes it away says so with an empty one.
+             */
+            perspective?: components["schemas"]["Perspective"];
             /**
              * Format: int32
              * @description 0 to 3, clockwise.
@@ -7008,6 +7041,7 @@ export type PersonHiding = components['schemas']['PersonHiding'];
 export type PersonName = components['schemas']['PersonName'];
 export type PersonPhotos = components['schemas']['PersonPhotos'];
 export type PersonSummary = components['schemas']['PersonSummary'];
+export type Perspective = components['schemas']['Perspective'];
 export type PhotoContent = components['schemas']['PhotoContent'];
 export type PhotoEdit = components['schemas']['PhotoEdit'];
 export type PhotoEditChange = components['schemas']['PhotoEditChange'];

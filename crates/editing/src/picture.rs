@@ -156,14 +156,14 @@ mod tests {
         // Turned once, the file is 300 wide and 400 high, and the crop takes 150 by 240 pixels of it.
         assert!((made.ratio(4.0 / 3.0) - 150.0 / 240.0).abs() < 1e-9);
         assert_eq!(Edits { file: None, ..made.clone() }.picture(), Picture::Drawn, "nothing says how large it is");
-        let later = Edits { shown: Some(settings(&json!({ "perspective": 3 }))), ..none.clone() };
+        let later = Edits { shown: Some(settings(&json!({ "lens": 3 }))), ..none.clone() };
         assert_eq!((later.picture(), later.ratio(1.5)), (Picture::Drawn, 1.5));
         assert_eq!(Edits { drawn: Some(edit.clone()), ..made }.picture(), Picture::Drawn);
     }
 
     #[test]
     fn a_turn_needs_only_the_picture_of_the_server() {
-        for drawn in [None, Some(settings(&json!({}))), Some(settings(&json!({ "perspective": 3 })))] {
+        for drawn in [None, Some(settings(&json!({}))), Some(settings(&json!({ "lens": 3 })))] {
             let turned = |quarters| {
                 let shown = Settings::turned_by(drawn.as_ref(), quarters);
                 Edits { shown, drawn: drawn.clone(), file: None }
@@ -197,7 +197,7 @@ mod tests {
         assert_eq!(ready.of_file(), Some(Picture::Made(edit)));
         assert_eq!(Edits::default().of_file(), Some(Picture::File));
         assert_eq!(Edits { file: None, ..ready.clone() }.of_file(), None);
-        let later = Some(settings(&json!({ "perspective": 3 })));
+        let later = Some(settings(&json!({ "lens": 3 })));
         assert_eq!(Edits { shown: later, ..ready }.of_file(), None);
     }
 
@@ -230,7 +230,7 @@ mod tests {
         near(&cropped, [(0.5, 0.25), (0.25, 0.25), (0.5, 0.75)]);
         near(&Edits { shown: None, drawn: edit, file: Some((400, 300)) }, whole);
         // What only a later version can draw shows as the server drew it last.
-        let later = Some(settings(&json!({ "perspective": 3 })));
+        let later = Some(settings(&json!({ "lens": 3 })));
         near(&Edits { shown: later, drawn: None, file: Some((400, 300)) }, whole);
         let straightened = PhotoEdit { straighten: 45.0, ..crop(0.5, 0.5, 0.25, 0.25) };
         let square = Edits { shown: Settings::with_geometry(None, &straightened), drawn: None, file: Some((8, 8)) };

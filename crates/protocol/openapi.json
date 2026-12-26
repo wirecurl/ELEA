@@ -23893,6 +23893,24 @@
           }
         }
       },
+      "Perspective": {
+        "type": "object",
+        "description": "By how much a photo is shown as if the camera had not been tilted, which straightens lines that lean.\n\n100 stands for 30 degrees. With `R` half the diagonal of the photo as displayed, `X` and `Y` counted from its centre\nin halves of the diagonal, `X` to the right and `Y` down, `h` and `v` a hundredth of `horizontal` and `vertical`\ntimes `tan 30°`, `s = sqrt(1 + h² + v²)` and `d = h X + v Y`, the point `(X, Y)` of the photo goes to\n\n`((X + h d / (1 + s)) / (1 + d / 1.2), (Y + v d / (1 + s)) / (1 + d / 1.2))`.\n\nThat is the picture of a camera turned back, for a lens of about 26 mm: the centre stays where it is, and buildings\nkeep their proportions.",
+        "properties": {
+          "horizontal": {
+            "type": "number",
+            "format": "double",
+            "description": "Above 0 the right part gets smaller and the left one larger. -100 to 100.",
+            "default": 0.0
+          },
+          "vertical": {
+            "type": "number",
+            "format": "double",
+            "description": "Above 0 the lower part gets smaller and the upper one larger: for a camera that looked up. -100 to 100.",
+            "default": 0.0
+          }
+        }
+      },
       "PhotoContent": {
         "type": "string",
         "description": "What the server recognises in a photo by how it looks, and what a member of its library can correct.",
@@ -23905,7 +23923,7 @@
       },
       "PhotoEdit": {
         "type": "object",
-        "description": "How a photo is shown instead of the file it is made from. The file never changes.\n\nThe picture starts as the file is displayed: after its EXIF orientation, `W` x `H` pixels. These steps follow, in\nthis order:\n\n1. `mirrored` flips it left to right.\n2. `quarterTurns` turns it clockwise by that many quarters. It is now `w` x `h` pixels: `H` x `W` after an odd\n   number of quarters, `W` x `H` otherwise.\n3. `straighten` turns it clockwise by that many degrees around its centre, inside a frame that stays `w` x `h`: with\n   `t` the angle, the point `(x, y)` of the result shows the point `(w/2 + X cos t + Y sin t, h/2 - X sin t + Y cos t)`\n   of the picture before, where `X = x - w/2`, `Y = y - h/2`, `x` goes right and `y` down.\n4. `crop` cuts out a part, in fractions of `w` and `h`.\n\nThe result is `max(1, round(crop.width w))` x `max(1, round(crop.height h))` pixels and starts at the pixel\n`round(crop.left w)`, `round(crop.top h)`, moved left or up as far as it would end outside the frame; halves round\nup. Without `straighten` the pixels are copied as they are. With it, each is sampled at its centre with a bicubic\nfilter, and where rounding reaches over the edge of the photo, its outermost pixels are repeated.\n\n`adjustments` then change each pixel on its own, as the crate `elea-color` defines.\n\n`edit-cases.json` beside this crate's manifest holds edits with what single pixels of them show, to test a client's\ndrawing against.\n\nLater versions add further settings. A client that finds one it does not know cannot draw the photo itself and\nshows the server's rendering.",
+        "description": "How a photo is shown instead of the file it is made from. The file never changes.\n\nThe picture starts as the file is displayed: after its EXIF orientation, `W` x `H` pixels. These steps follow, in\nthis order:\n\n1. `perspective` shows it as if the camera had not been tilted.\n2. `mirrored` flips it left to right.\n3. `quarterTurns` turns it clockwise by that many quarters. It is now `w` x `h` pixels: `H` x `W` after an odd\n   number of quarters, `W` x `H` otherwise.\n4. `straighten` turns it clockwise by that many degrees around its centre, inside a frame that stays `w` x `h`: with\n   `t` the angle, the point `(x, y)` of the result shows the point `(w/2 + X cos t + Y sin t, h/2 - X sin t + Y cos t)`\n   of the picture before, where `X = x - w/2`, `Y = y - h/2`, `x` goes right and `y` down.\n5. `crop` cuts out a part, in fractions of `w` and `h`.\n\nThe result is `max(1, round(crop.width w))` x `max(1, round(crop.height h))` pixels and starts at the pixel\n`round(crop.left w)`, `round(crop.top h)`, moved left or up as far as it would end outside the frame; halves round\nup. Without `perspective` and `straighten` the pixels are copied as they are. With them, each is sampled at its centre\nwith a bicubic filter, which covers more of the photo where that gets smaller, and where rounding reaches over the\nedge of the photo, its outermost pixels are repeated.\n\n`adjustments` then change each pixel on its own, as the crate `elea-color` defines.\n\n`edit-cases.json` beside this crate's manifest holds edits with what single pixels of them show, to test a client's\ndrawing against, and `perspective-cases.json` those with a perspective.\n\nLater versions add further settings. A client that finds one it does not know cannot draw the photo itself and\nshows the server's rendering.",
         "required": [
           "mirrored",
           "quarterTurns",
@@ -23923,6 +23941,10 @@
           },
           "mirrored": {
             "type": "boolean"
+          },
+          "perspective": {
+            "$ref": "#/components/schemas/Perspective",
+            "description": "Left out when there is none. A request that leaves it out for a photo that has one is refused, as it comes from\na client that does not know of it: one that takes it away says so with an empty one."
           },
           "quarterTurns": {
             "type": "integer",

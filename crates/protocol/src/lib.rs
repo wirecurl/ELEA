@@ -13,6 +13,7 @@ use uuid::Uuid;
 
 mod adjustments;
 mod edit;
+mod perspective;
 mod presets;
 
 pub use adjustments::{
@@ -23,6 +24,7 @@ pub use edit::{
     AssetEdit, CropArea, EditAction, EditAuthor, EditHistory, EditHistoryEntry, EditRendering, EditState, EditStep,
     EditStyle, MAX_STRAIGHTEN, MIN_CROP, PhotoEdit, PixelArea,
 };
+pub use perspective::{Perspective, Projection};
 pub use presets::{
     Preset, PresetCreate, PresetFailure, PresetFailureReason, PresetImport, PresetMove, PresetNote, PresetNoteKind,
     PresetRename, PresetSelection,

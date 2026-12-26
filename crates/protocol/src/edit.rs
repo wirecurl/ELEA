@@ -6,6 +6,7 @@ use utoipa::ToSchema;
 use uuid::Uuid;
 
 use crate::adjustments::{Adjustments, Look, strict};
+use crate::perspective::{self, Perspective, Projection};
 
 /// The furthest a photo is straightened either way, in degrees.
 pub const MAX_STRAIGHTEN: f64 = 45.0;
@@ -20,23 +21,25 @@ const TOLERANCE: f64 = 0.002;
 /// The picture starts as the file is displayed: after its EXIF orientation, `W` x `H` pixels. These steps follow, in
 /// this order:
 ///
-/// 1. `mirrored` flips it left to right.
-/// 2. `quarterTurns` turns it clockwise by that many quarters. It is now `w` x `h` pixels: `H` x `W` after an odd
+/// 1. `perspective` shows it as if the camera had not been tilted.
+/// 2. `mirrored` flips it left to right.
+/// 3. `quarterTurns` turns it clockwise by that many quarters. It is now `w` x `h` pixels: `H` x `W` after an odd
 ///    number of quarters, `W` x `H` otherwise.
-/// 3. `straighten` turns it clockwise by that many degrees around its centre, inside a frame that stays `w` x `h`: with
+/// 4. `straighten` turns it clockwise by that many degrees around its centre, inside a frame that stays `w` x `h`: with
 ///    `t` the angle, the point `(x, y)` of the result shows the point `(w/2 + X cos t + Y sin t, h/2 - X sin t + Y cos t)`
 ///    of the picture before, where `X = x - w/2`, `Y = y - h/2`, `x` goes right and `y` down.
-/// 4. `crop` cuts out a part, in fractions of `w` and `h`.
+/// 5. `crop` cuts out a part, in fractions of `w` and `h`.
 ///
 /// The result is `max(1, round(crop.width w))` x `max(1, round(crop.height h))` pixels and starts at the pixel
 /// `round(crop.left w)`, `round(crop.top h)`, moved left or up as far as it would end outside the frame; halves round
-/// up. Without `straighten` the pixels are copied as they are. With it, each is sampled at its centre with a bicubic
-/// filter, and where rounding reaches over the edge of the photo, its outermost pixels are repeated.
+/// up. Without `perspective` and `straighten` the pixels are copied as they are. With them, each is sampled at its centre
+/// with a bicubic filter, which covers more of the photo where that gets smaller, and where rounding reaches over the
+/// edge of the photo, its outermost pixels are repeated.
 ///
 /// `adjustments` then change each pixel on its own, as the crate `elea-color` defines.
 ///
 /// `edit-cases.json` beside this crate's manifest holds edits with what single pixels of them show, to test a client's
-/// drawing against.
+/// drawing against, and `perspective-cases.json` those with a perspective.
 ///
 /// Later versions add further settings. A client that finds one it does not know cannot draw the photo itself and
 /// shows the server's rendering.
@@ -51,6 +54,11 @@ pub struct PhotoEdit {
     pub straighten: f64,
     /// Lies within the photo as turned and straightened, corners included, and keeps at least 64 pixels per side.
     pub crop: CropArea,
+    /// Left out when there is none. A request that leaves it out for a photo that has one is refused, as it comes from
+    /// a client that does not know of it: one that takes it away says so with an empty one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
+    pub perspective: Option<Perspective>,
     /// Light and colour, left out when they are as in the file.
     #[serde(default, skip_serializing_if = "Adjustments::is_neutral")]
     #[schema(required = false)]
@@ -282,6 +290,8 @@ pub(crate) struct StrictEdit {
     straighten: f64,
     #[serde(with = "StrictCrop")]
     crop: CropArea,
+    #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "perspective::strict")]
+    perspective: Option<Perspective>,
     #[serde(default, skip_serializing_if = "Adjustments::is_neutral", deserialize_with = "strict::adjustments")]
     adjustments: Adjustments,
 }
@@ -370,6 +380,7 @@ impl PhotoEdit {
             quarter_turns: 0,
             straighten: 0.0,
             crop: CropArea::WHOLE,
+            perspective: None,
             adjustments: Adjustments::default(),
         }
     }
@@ -377,8 +388,20 @@ impl PhotoEdit {
     /// Whether both turn and crop alike, whatever they do to light and colour.
     #[must_use]
     pub fn has_geometry_of(&self, other: &Self) -> bool {
-        (self.mirrored, self.quarter_turns, self.straighten, self.crop)
-            == (other.mirrored, other.quarter_turns, other.straighten, other.crop)
+        (self.mirrored, self.quarter_turns, self.straighten, self.crop, self.tilt())
+            == (other.mirrored, other.quarter_turns, other.straighten, other.crop, other.tilt())
+    }
+
+    /// The perspective if it changes anything.
+    #[must_use]
+    pub fn tilt(&self) -> Option<Perspective> {
+        self.perspective.filter(|perspective| !perspective.is_neutral())
+    }
+
+    /// The edit as it is kept: a perspective that changes nothing is none.
+    #[must_use]
+    pub fn tidied(self) -> Self {
+        Self { perspective: self.tilt(), ..self }
     }
 
     /// Whether the numbers are in their ranges and the crop fits a photo of `width` x `height` pixels as displayed.
@@ -388,6 +411,7 @@ impl PhotoEdit {
         let within = |start: f64, length: f64| start >= 0.0 && length > 0.0 && start + length <= 1.0 + f64::EPSILON;
         // Comparisons with NaN are false, so none gets past these.
         if !self.adjustments.is_valid()
+            || !self.perspective.is_none_or(Perspective::is_valid)
             || self.quarter_turns > 3
             || !(-MAX_STRAIGHTEN..=MAX_STRAIGHTEN).contains(&self.straighten)
             || !within(left, crop_width)
@@ -401,11 +425,13 @@ impl PhotoEdit {
         let corners =
             [(left, top), (left + crop_width, top), (left, top + crop_height), (left + crop_width, top + crop_height)];
         let inside = |fraction: f64| (-TOLERANCE..=1.0 + TOLERANCE).contains(&fraction);
+        let (width, height) = (f64::from(width), f64::from(height));
+        let source = self.source(width, height);
         large(crop_width, turned_width)
             && large(crop_height, turned_height)
             && corners.iter().all(|(x, y)| {
-                let (x, y) = self.source_of(x * turned_width, y * turned_height, (turned_width, turned_height));
-                inside(x / turned_width) && inside(y / turned_height)
+                let (x, y) = source.point(x * turned_width, y * turned_height);
+                inside(x / width) && inside(y / height)
             })
     }
 
@@ -434,10 +460,12 @@ impl PhotoEdit {
         self
     }
 
-    /// Where the part `area` of a photo of `width` x `height` pixels is in the edited one, in fractions of it. A part
-    /// that was straightened keeps its size and stays upright. It may lie outside, partly or whole.
+    /// Where the part `area` of a photo of `width` x `height` pixels is in the edited one, in fractions of it. Its centre
+    /// is where the photo shows that. A part that was straightened keeps its size and stays upright, and a perspective
+    /// changes its sides as it does the photo around its centre. It may lie outside, partly or whole.
     #[must_use]
     pub fn place_of(&self, area: CropArea, width: u32, height: u32) -> CropArea {
+        let area = self.tilted(area, width, height, Way::There);
         let CropArea { mut left, mut top, width: mut area_width, height: mut area_height } = area;
         if self.mirrored {
             left = 1.0 - left - area_width;
@@ -480,7 +508,77 @@ impl PhotoEdit {
         if self.mirrored {
             left = 1.0 - left - part_width;
         }
-        CropArea { left, top, width: part_width, height: part_height }
+        self.tilted(CropArea { left, top, width: part_width, height: part_height }, width, height, Way::Back)
+    }
+
+    /// A part of a photo of `width` x `height` pixels once the perspective moved it, or before that.
+    fn tilted(&self, area: CropArea, width: u32, height: u32, way: Way) -> CropArea {
+        let Some(tilt) = self.tilt() else { return area };
+        let (width, height) = (f64::from(width.max(1)), f64::from(height.max(1)));
+        let (x, y) = ((area.left + area.width / 2.0) * width, (area.top + area.height / 2.0) * height);
+        let there = tilt.projection(width, height);
+        let grown = |(x, y)| {
+            let [[across, _], [_, down]] = there.slopes(x, y);
+            (across, down)
+        };
+        let ((x, y), across, down) = match way {
+            Way::There => {
+                let (across, down) = grown((x, y));
+                (there.point(x, y), across, down)
+            }
+            Way::Back => {
+                let before = tilt.way_back(width, height).point(x, y);
+                let (across, down) = grown(before);
+                (before, across.recip(), down.recip())
+            }
+        };
+        let (part_width, part_height) = (area.width * across, area.height * down);
+        CropArea {
+            left: x / width - part_width / 2.0,
+            top: y / height - part_height / 2.0,
+            width: part_width,
+            height: part_height,
+        }
+    }
+
+    /// The part of a photo of `width` x `height` pixels that the edited one shows, or with a perspective or once it is
+    /// straightened the upright one around that.
+    #[must_use]
+    pub fn seen(&self, width: u32, height: u32) -> CropArea {
+        if self.tilt().is_none() {
+            return self.part_at(CropArea::WHOLE, width, height);
+        }
+        let (turned_width, turned_height) = self.turned(width, height);
+        let (width, height) = (f64::from(width.max(1)), f64::from(height.max(1)));
+        let source = self.source(width, height);
+        let CropArea { left, top, width: crop_width, height: crop_height } = self.crop;
+        let corners = [(0.0, 0.0), (1.0, 0.0), (0.0, 1.0), (1.0, 1.0)].map(|(across, down)| {
+            let (x, y) = (left + across * crop_width, top + down * crop_height);
+            let (x, y) = source.point(x * f64::from(turned_width), y * f64::from(turned_height));
+            (x / width, y / height)
+        });
+        let least = |side: fn(&(f64, f64)) -> f64| corners.iter().map(side).fold(1.0, f64::min).max(0.0);
+        let most = |side: fn(&(f64, f64)) -> f64| corners.iter().map(side).fold(0.0, f64::max).min(1.0);
+        let (left, top) = (least(|corner| corner.0), least(|corner| corner.1));
+        CropArea { left, top, width: most(|corner| corner.0) - left, height: most(|corner| corner.1) - top }
+    }
+
+    /// From the frame that the crop is cut out of to the photo of `width` x `height` pixels as displayed: what each
+    /// point shows.
+    #[must_use]
+    pub fn source(&self, width: f64, height: f64) -> Projection {
+        let (turned_width, turned_height) = if self.quarter_turns % 2 == 1 { (height, width) } else { (width, height) };
+        let (sin, cos) = self.straighten.to_radians().sin_cos();
+        let mut source = Projection::shift(-turned_width / 2.0, -turned_height / 2.0)
+            .then(&Projection::affine([cos, sin, 0.0], [-sin, cos, 0.0]));
+        for _ in 0..self.quarter_turns % 4 {
+            source = source.then(&Projection::affine([0.0, 1.0, 0.0], [-1.0, 0.0, 0.0]));
+        }
+        if self.mirrored {
+            source = source.then(&Projection::affine([-1.0, 0.0, 0.0], [0.0, 1.0, 0.0]));
+        }
+        source = source.then(&Projection::shift(width / 2.0, height / 2.0));
+        self.tilt().map_or(source, |tilt| source.then(&tilt.way_back(width, height)))
     }
 
     /// The point of the turned picture of `width` x `height` pixels that the point `x`, `y` shows once it is
@@ -491,6 +589,12 @@ impl PhotoEdit {
         let (x, y) = (x - width / 2.0, y - height / 2.0);
         (width / 2.0 + x * cos + y * sin, height / 2.0 - x * sin + y * cos)
     }
+}
+
+#[derive(Debug, Clone, Copy)]
+enum Way {
+    There,
+    Back,
 }
 
 /// The first pixel and the number of pixels that a part of a side of `side` pixels takes.
@@ -719,17 +823,159 @@ mod tests {
                     (-3.0, CropArea { left: 0.1, top: 0.1, width: 0.8, height: 0.8 }),
                     (45.0, CropArea { left: 0.4, top: 0.4, width: 0.2, height: 0.1 }),
                 ] {
-                    let edit = PhotoEdit { mirrored, quarter_turns, straighten, crop, ..PhotoEdit::none() };
-                    for part in parts {
-                        for (width, height) in [(400, 300), (300, 400), (4000, 500)] {
-                            let place = edit.place_of(part, width, height);
-                            assert_near(edit.part_at(place, width, height), part);
-                            assert_near(edit.place_of(edit.part_at(part, width, height), width, height), part);
+                    for perspective in [None, Some(tilted(40.0, 0.0)), Some(tilted(-100.0, 70.0))] {
+                        let edit =
+                            PhotoEdit { mirrored, quarter_turns, straighten, crop, perspective, ..PhotoEdit::none() };
+                        for part in parts {
+                            for (width, height) in [(400, 300), (300, 400), (4000, 500)] {
+                                let place = edit.place_of(part, width, height);
+                                assert_near(edit.part_at(place, width, height), part);
+                                assert_near(edit.place_of(edit.part_at(part, width, height), width, height), part);
+                            }
                         }
                     }
                 }
             }
         }
+    }
+
+    fn tilted(vertical: f64, horizontal: f64) -> Perspective {
+        Perspective { vertical, horizontal }
+    }
+
+    #[derive(Debug, Deserialize)]
+    struct Cases {
+        pictures: Vec<PictureCase>,
+        frames: Vec<FrameCase>,
+    }
+
+    #[derive(Debug, Deserialize)]
+    struct PictureCase {
+        width: u32,
+        height: u32,
+        edit: PhotoEdit,
+        points: Vec<PointCase>,
+    }
+
+    #[derive(Debug, Deserialize)]
+    struct PointCase {
+        pixel: (u32, u32),
+        shows: (f64, f64),
+    }
+
+    #[derive(Debug, Deserialize)]
+    struct FrameCase {
+        width: u32,
+        height: u32,
+        edit: PhotoEdit,
+        part: CropArea,
+        place: CropArea,
+    }
+
+    fn perspective_cases() -> Cases {
+        serde_json::from_str(include_str!("../perspective-cases.json")).expect("the cases are readable")
+    }
+
+    #[test]
+    fn a_perspective_shows_what_a_turned_camera_would() {
+        for case in perspective_cases().pictures {
+            let PictureCase { width, height, edit, points } = &case;
+            // Of a photo this small a crop has to keep more.
+            assert!(edit.is_valid(20 * width, 20 * height), "{case:?}");
+            let (turned_width, turned_height) = edit.turned(*width, *height);
+            let crop = edit.crop_of(turned_width, turned_height);
+            let (width, height) = (f64::from(*width), f64::from(*height));
+            for PointCase { pixel, shows } in points {
+                let (x, y) = (f64::from(crop.left + pixel.0) + 0.5, f64::from(crop.top + pixel.1) + 0.5);
+                let (x, y) = edit.source(width, height).point(x, y);
+                let (x, y) = (x.clamp(0.5, width - 0.5), y.clamp(0.5, height - 0.5));
+                assert!((x - shows.0).abs() < 1e-3 && (y - shows.1).abs() < 1e-3, "{x}, {y}: {pixel:?} of {case:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_perspective_takes_along_what_is_framed() {
+        for case in perspective_cases().frames {
+            let placed = case.edit.place_of(case.part, case.width, case.height);
+            let sides = |area: CropArea| [area.left, area.top, area.width, area.height];
+            let near = sides(placed).iter().zip(sides(case.place)).all(|(a, b)| (a - b).abs() < 2e-6);
+            assert!(near, "{placed:?} is not that of {case:?}");
+        }
+    }
+
+    #[test]
+    fn a_crop_stays_clear_of_what_a_perspective_moved_away() {
+        let edit = |perspective, crop: PhotoEdit| PhotoEdit { perspective, ..crop };
+        for (vertical, horizontal) in [(3.0, 0.0), (-3.0, 0.0), (0.0, 3.0), (0.0, -3.0), (100.0, 100.0)] {
+            assert!(!edit(Some(tilted(vertical, horizontal)), PhotoEdit::none()).is_valid(4000, 3000));
+        }
+        assert!(edit(Some(tilted(0.0, 0.0)), PhotoEdit::none()).is_valid(4000, 3000));
+        // The upper half grew over the sides, the lower one shrank away from them.
+        let steep = Some(tilted(80.0, 0.0));
+        assert!(edit(steep, cropped(0.0, 0.0, 1.0, 0.5)).is_valid(4000, 3000));
+        assert!(!edit(steep, cropped(0.0, 0.5, 1.0, 0.5)).is_valid(4000, 3000));
+        for number in [100.1, -100.1, f64::NAN, f64::INFINITY] {
+            let middle = cropped(0.4, 0.4, 0.2, 0.2);
+            assert!(!edit(Some(tilted(number, 0.0)), middle.clone()).is_valid(4000, 3000), "{number}");
+            assert!(!edit(Some(tilted(0.0, number)), middle).is_valid(4000, 3000), "{number}");
+        }
+    }
+
+    #[test]
+    fn a_photo_with_a_perspective_is_turned_without_knowing_of_it() {
+        let edit = PhotoEdit {
+            mirrored: true,
+            straighten: 4.0,
+            perspective: Some(tilted(60.0, -20.0)),
+            ..cropped(0.2, 0.3, 0.4, 0.5)
+        };
+        let part = CropArea { left: 0.4, top: 0.5, width: 0.1, height: 0.2 };
+        let CropArea { left, top, width, height } = edit.place_of(part, 400, 300);
+        let turned = edit.turned_by(1);
+        assert_eq!(turned.perspective, Some(tilted(60.0, -20.0)));
+        let expected = CropArea { left: 1.0 - top - height, top: left, width: height, height: width };
+        assert_near(turned.place_of(part, 400, 300), expected);
+    }
+
+    #[test]
+    fn what_a_photo_shows_with_a_perspective_is_within_the_photo_and_holds_all_corners() {
+        let straight = PhotoEdit { straighten: 2.0, ..cropped(0.1, 0.1, 0.8, 0.8) };
+        assert_eq!(straight.seen(400, 300), straight.part_at(CropArea::WHOLE, 400, 300));
+        let edit = PhotoEdit { perspective: Some(tilted(50.0, 0.0)), ..cropped(0.1, 0.0, 0.8, 0.8) };
+        let seen = edit.seen(400, 300);
+        let corner = edit.source(400.0, 300.0).point(40.0, 240.0);
+        assert!((seen.left - corner.0 / 400.0).abs() < 1e-9 && seen.left > 0.0, "{seen:?} {corner:?}");
+        assert!((seen.top + seen.height - corner.1 / 300.0).abs() < 1e-9, "{seen:?} {corner:?}");
+        let over = PhotoEdit { crop: CropArea::WHOLE, ..edit }.seen(400, 300);
+        assert_near(over, CropArea { left: 0.0, top: over.top, width: 1.0, height: 1.0 - over.top });
+    }
+
+    #[test]
+    fn a_perspective_is_left_out_unless_there_is_one() {
+        let whole = json!({ "left": 0.0, "top": 0.0, "width": 1.0, "height": 1.0 });
+        let plain = json!({ "mirrored": false, "quarterTurns": 0, "straighten": 0.0, "crop": whole });
+        assert_eq!(serde_json::to_value(PhotoEdit::none()).expect("JSON"), plain);
+        let with = |perspective: serde_json::Value| {
+            let mut edit = plain.clone();
+            edit["perspective"] = perspective;
+            edit
+        };
+        for (perspective, written) in [
+            (Some(tilted(12.5, 0.0)), json!({ "vertical": 12.5 })),
+            (Some(tilted(0.0, -3.0)), json!({ "horizontal": -3.0 })),
+            (Some(tilted(0.0, 0.0)), json!({})),
+        ] {
+            let edit = PhotoEdit { perspective, ..PhotoEdit::none() };
+            assert_eq!(serde_json::to_value(&edit).expect("JSON"), with(written.clone()));
+            assert_eq!(StrictEdit::deserialize(with(written)).expect("known fields only"), edit);
+        }
+        let later = with(json!({ "vertical": 1.0, "aspect": 5 }));
+        assert!(serde_json::from_value::<PhotoEdit>(later.clone()).is_ok());
+        assert!(StrictEdit::deserialize(later).is_err());
+        let empty = PhotoEdit { perspective: Some(tilted(0.0, 0.0)), ..PhotoEdit::none() };
+        assert!(empty.has_geometry_of(&PhotoEdit::none()) && empty.tilt().is_none());
+        assert!(!PhotoEdit { perspective: Some(tilted(1.0, 0.0)), ..PhotoEdit::none() }.has_geometry_of(&empty));
     }
 
     #[test]

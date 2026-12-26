@@ -672,7 +672,7 @@ mod tests {
         album.sync("ready", &settings(), Some((Uuid::now_v7(), 200, 300)));
         assert_eq!(stylable(), Stylable { photos: vec![album.key], videos: 1, later: 0, others: 1 });
         let mut later = settings();
-        later["perspective"] = json!(3);
+        later["lens"] = json!(3);
         album.sync("ready", &later, Some((Uuid::now_v7(), 200, 300)));
         assert_eq!(stylable(), Stylable { photos: vec![], videos: 1, later: 1, others: 1 });
     }

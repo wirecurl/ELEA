@@ -180,7 +180,7 @@ pub(crate) mod tests {
         light["adjustments"] = json!({ "contrast": 5.0 });
         assert!(Settings::of(light).is_some());
         let mut later = plain;
-        later["perspective"] = json!(3);
+        later["lens"] = json!(3);
         assert!(Settings::of(later).is_some());
         assert_eq!(Settings::of(json!("ready")), None);
         assert_eq!(Settings::of(json!({ "quarterTurns": 1 })), None);
@@ -188,7 +188,7 @@ pub(crate) mod tests {
 
     #[test]
     fn turning_and_cropping_keep_what_a_later_version_wrote_to_the_last_digit() {
-        let before = settings(&json!({ "perspective": 3 }));
+        let before = settings(&json!({ "lens": 3 }));
         let text = serde_json::to_string(&before).expect("json");
         let read: Settings = serde_json::from_str(&text).expect("settings");
         assert_eq!(serde_json::to_string(&read).expect("json"), text);
@@ -197,7 +197,7 @@ pub(crate) mod tests {
         for after in [Settings::turned_by(Some(&read), 1), Settings::with_geometry(Some(&read), &cropped)] {
             let after = after.expect("an edit");
             assert_eq!(after.0["adjustments"], before.0["adjustments"]);
-            assert_eq!(after.0["perspective"], json!(3));
+            assert_eq!(after.0["lens"], json!(3));
             assert_ne!(after, before);
         }
         assert_eq!(read.adjustments().exposure, 0.300_000_000_000_000_04);
@@ -240,7 +240,10 @@ pub(crate) mod tests {
     #[test]
     fn only_what_changes_more_than_light_and_colour_is_of_a_later_version() {
         assert!(!settings(&json!({})).is_of_a_later_version());
-        assert!(settings(&json!({ "perspective": 3 })).is_of_a_later_version());
+        assert!(settings(&json!({ "lens": 3 })).is_of_a_later_version());
+        let tilted = settings(&json!({ "perspective": { "vertical": 40.0 } }));
+        assert!(tilted.is_of_a_later_version(), "nothing here draws one yet");
+        assert_eq!(Settings::to_send(Some(&tilted)).0["perspective"], json!({ "vertical": 40.0 }));
         let bent = json!({ "crop": { "left": 0.1, "top": 0.2, "width": 0.5, "height": 0.6, "angle": 1 } });
         assert!(settings(&bent).is_of_a_later_version());
     }

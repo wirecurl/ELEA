@@ -693,7 +693,7 @@ mod tests {
         assert!(!editor.is_worth_saving());
         assert_eq!(editor.result(Some(&before)).0, Some(before.clone()));
         editor.turn(1);
-        let elsewhere = settings(&json!({ "adjustments": { "tint": 5.0, "haze": 1 }, "perspective": 3 }));
+        let elsewhere = settings(&json!({ "adjustments": { "tint": 5.0, "haze": 1 }, "lens": 3 }));
         let (edit, steps) = editor.result(Some(&elsewhere));
         let colour = |edit: Option<&Settings>| edit.map(Settings::colour);
         assert_eq!(

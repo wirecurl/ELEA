@@ -587,7 +587,7 @@ mod tests {
     #[test]
     fn what_only_a_later_version_knows_is_told_and_nobody_goes_back_to_it() {
         let mut leaning = sent(&json!({}));
-        leaning["perspective"] = json!(3);
+        leaning["lens"] = json!(3);
         let mut hazy = sent(&json!({ "haze": 5 }));
         hazy["quarterTurns"] = json!(1);
         let entry = |edit: &Value| json!({ "id": 1, "action": "magic", "createdAt": "soon", "edit": edit });
