@@ -604,4 +604,7 @@ internal object Native {
         side: Int,
         table: Long,
     ): ByteArray
+
+    @JvmStatic
+    external fun codeText(code: String): String
 }

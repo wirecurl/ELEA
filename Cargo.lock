@@ -1102,6 +1102,7 @@ name = "elea-android"
 version = "0.1.0"
 dependencies = [
  "bytemuck",
+ "elea-code-text",
  "elea-color",
  "elea-editing",
  "elea-protocol",

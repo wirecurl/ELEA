@@ -12,6 +12,7 @@ crate-type = ["cdylib"]
 
 [dependencies]
 bytemuck.workspace = true
+elea-code-text.workspace = true
 elea-color.workspace = true
 elea-editing.workspace = true
 elea-protocol.workspace = true

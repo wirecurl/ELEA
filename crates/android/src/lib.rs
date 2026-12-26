@@ -3,6 +3,7 @@
 //!
 //! Pixels are RGBA with 8 bits each and come as some rows of a photo, for an app gets little memory for arrays.
 
+mod codes;
 mod colour;
 mod export;
 mod held;
