@@ -218,6 +218,16 @@ internal fun Statement(
     scroll: ScrollState,
     contentPadding: PaddingValues,
     action: @Composable () -> Unit = {},
+) = Statement(icon, title, stringResource(text), scroll, contentPadding, action)
+
+@Composable
+internal fun Statement(
+    @DrawableRes icon: Int?,
+    @StringRes title: Int,
+    text: String,
+    scroll: ScrollState,
+    contentPadding: PaddingValues,
+    action: @Composable () -> Unit = {},
 ) {
     Column(
         // Scrolls so that large text fits, and so that it can be pulled to refresh.
@@ -241,7 +251,7 @@ internal fun Statement(
             style = MaterialTheme.typography.titleLarge,
         )
         Text(
-            stringResource(text),
+            text,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,
             style = MaterialTheme.typography.bodyLarge,

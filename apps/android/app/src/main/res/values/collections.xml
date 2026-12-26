@@ -29,4 +29,12 @@
     <string name="collection_qr_codes">QR codes</string>
     <string name="collection_empty_title">Nothing here</string>
     <string name="collection_empty_text">No photo or video in this library belongs here now.</string>
+    <string name="collection_unfinished_title">Nothing found so far</string>
+    <string name="recognition_off">Smart search is off, so nothing new is recognised here. What was found stays.</string>
+    <string name="recognition_model_missing">The server does not have the model for this yet. It goes on once it is there.</string>
+    <string name="recognition_unavailable">The server cannot recognise anything at the moment.</string>
+    <string name="recognition_working">%1$s of %2$s photos looked at so far.</string>
+    <string name="recognition_unknown">How many photos were looked at could not be loaded.</string>
+    <string name="recognition_of_contents">Documents, receipts, handwriting and illustrations: %1$s</string>
+    <string name="recognition_of_codes">QR codes: %1$s</string>
 </resources>

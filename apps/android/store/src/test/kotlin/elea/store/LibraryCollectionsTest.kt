@@ -1,6 +1,7 @@
 package elea.store
 
 import elea.core.ApiClient
+import elea.core.ApiException
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -13,6 +14,7 @@ import okhttp3.OkHttpClient
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -42,6 +44,9 @@ class LibraryCollectionsTest {
     private var collections: () -> MockResponse = { answer("[]") }
 
     @Volatile
+    private var progress: () -> MockResponse = { refusal(404, "not_found") }
+
+    @Volatile
     private var commands: () -> MockResponse = { refusal(503, "unavailable") }
 
     @Before
@@ -59,6 +64,11 @@ class LibraryCollectionsTest {
                         "/api/collections" -> {
                             probes += request.url.query.orEmpty()
                             collections()
+                        }
+
+                        "/api/collections/progress" -> {
+                            probes += "progress of " + request.url.queryParameter("scope")
+                            progress()
                         }
 
                         "/api/commands" -> {
@@ -295,6 +305,30 @@ class LibraryCollectionsTest {
                     .all
                     ?.size,
             )
+        }
+
+    @Test
+    fun `the server says how far recognising photos is, unless it does not do that`() =
+        test { library ->
+            assertNull(library.recognition(Scope.ALL))
+            progress = {
+                answer(
+                    """
+                    {"contents":{"state":"off","photos":{"read":2,"total":5}},
+                     "qrCodes":{"state":"complete","photos":{"read":5,"total":5}},"later":1}
+                    """,
+                )
+            }
+            val recognition = checkNotNull(library.recognition(Scope.SHARED))
+            val contents = Looked(RecognitionState.OFF, Looked.Photos(2, 5))
+            assertEquals(contents, recognition.of(PhotoCollection.RECEIPTS))
+            assertTrue(contents.isUnfinished)
+            assertEquals(false, recognition.of(PhotoCollection.QR_CODES)?.isUnfinished)
+            assertNull("goes by the files", recognition.of(PhotoCollection.SCREENSHOTS))
+            assertEquals(listOf("progress of all", "progress of shared"), probes)
+
+            progress = { refusal(500, "internal") }
+            assertThrows(ApiException.Refused::class.java) { runBlocking { library.recognition(Scope.ALL) } }
         }
 
     @Test

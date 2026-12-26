@@ -6,6 +6,7 @@ import androidx.compose.ui.res.stringResource
 import elea.android.R
 import elea.android.ui.components.Choice
 import elea.android.ui.components.ChoiceSheet
+import elea.store.CollectionSummary
 import elea.store.PhotoCollection
 
 @get:StringRes
@@ -64,6 +65,15 @@ internal val PhotoCollection.group: CollectionGroup
             PhotoCollection.RAW,
             -> CollectionGroup.MEDIA_TYPES
         }
+
+/** The collections with their groups, which are left out when empty; not so that of the contents while it [mayGrow]. */
+internal fun inGroups(
+    collections: List<CollectionSummary>,
+    mayGrow: Boolean,
+): List<Pair<CollectionGroup, List<CollectionSummary>>> =
+    CollectionGroup.entries
+        .map { group -> group to collections.filter { it.collection.group == group } }
+        .filter { (group, its) -> its.isNotEmpty() || (mayGrow && group == CollectionGroup.CONTENT) }
 
 /** Asks for a collection, or for none. Those that a server has to recognise are there if it [recognises] any. */
 @Composable

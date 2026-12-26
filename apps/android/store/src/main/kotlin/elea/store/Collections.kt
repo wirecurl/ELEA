@@ -161,15 +161,18 @@ private const val KNOWS_ALL = "NOT EXISTS (SELECT 1 FROM assets WHERE traits IS 
 internal fun knowsCollections(connection: SQLiteConnection): Boolean =
     connection.query("SELECT $KNOWS_ALL") { it.getLong(0) }.single() == 1L
 
+/** Whether everything the server has is here, which it is not either while all of it arrives anew. */
+internal fun hasEverything(connection: SQLiteConnection): Boolean =
+    connection.query("SELECT complete AND NOT resyncing FROM sync_state") { it.getLong(0) }.single() == 1L
+
 internal fun readCollections(
     connection: SQLiteConnection,
     scope: Scope,
 ): Collections {
     val all = if (knowsCollections(connection)) Gathering(connection, scope).read() else null
-    return connection
-        .query("SELECT complete AND NOT resyncing, tells_collections FROM sync_state") {
-            Collections(all, complete = it.getLong(0) == 1L, isTold = it.longOrNull(1)?.let { told -> told == 1L })
-        }.single()
+    val isTold =
+        connection.query("SELECT tells_collections FROM sync_state") { it.longOrNull(0)?.let { told -> told == 1L } }
+    return Collections(all, hasEverything(connection), isTold.single())
 }
 
 /** The first asset of a collection, in the order of its timeline. */

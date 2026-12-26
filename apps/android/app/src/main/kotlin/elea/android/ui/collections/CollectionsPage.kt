@@ -5,6 +5,7 @@ import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
@@ -87,6 +88,7 @@ internal fun CollectionsPage(
     val scope = libraries.scope
     val collections by remember(library, scope) { library.collections(scope) }.collectAsStateWithLifecycle(null)
     val status by library.status.collectAsStateWithLifecycle()
+    val progress = rememberProgress(library, scope, online = status.problem == null)
     val covers = rememberCovers(library)
     val messages = remember { SnackbarHostState() }
     val grid = rememberLazyGridState()
@@ -97,7 +99,8 @@ internal fun CollectionsPage(
 
     val read = collections
     val shown = read?.all
-    val isEmpty = read != null && shown.isNullOrEmpty()
+    val groups = shown?.let { inGroups(it, mayGrow = progress is Progress.Told && progress.isUnfinished) }
+    val isEmpty = read != null && groups.isNullOrEmpty()
     Page(
         stringResource(R.string.collections),
         remember(isEmpty) { if (isEmpty) PageScroll { empty.value } else grid.pageScroll() },
@@ -125,7 +128,7 @@ internal fun CollectionsPage(
                         GettingThere(empty, covered)
                     }
 
-                    shown.isNullOrEmpty() -> {
+                    groups.isNullOrEmpty() -> {
                         val complete = shown != null && read.complete
                         Empty(NoneYet, status.copy(complete = complete), empty, covered) {
                             work.launch { library.refresh() }
@@ -133,7 +136,9 @@ internal fun CollectionsPage(
                     }
 
                     else -> {
-                        CollectionGrid(shown, covers, grid, labels, covered) { nav.open(CollectionRoute(it.key)) }
+                        CollectionGrid(groups, progress.notes(labels), covers, grid, labels, covered) {
+                            nav.open(CollectionRoute(it.key))
+                        }
                     }
                 }
             }
@@ -153,17 +158,19 @@ private fun GettingThere(
     contentPadding: PaddingValues,
 ) = Statement(null, R.string.collections_loading_title, R.string.collections_loading_text, scroll, contentPadding)
 
+/** The collections in their [groups], with [notes] on how far that of the contents is. */
 @Composable
 private fun CollectionGrid(
-    shown: List<CollectionSummary>,
+    groups: List<Pair<CollectionGroup, List<CollectionSummary>>>,
+    notes: List<String>,
     covers: ImageLoader<Bitmap>,
     grid: LazyGridState,
     labels: Labels,
     contentPadding: PaddingValues,
     onOpen: (PhotoCollection) -> Unit,
 ) {
-    LaunchedEffect(covers, grid, shown) {
-        val byCollection = shown.associate { it.collection to it.cover }
+    LaunchedEffect(covers, grid, groups) {
+        val byCollection = groups.flatMap { it.second }.associate { it.collection to it.cover }
         snapshotFlow {
             val tiles = grid.layoutInfo.visibleItemsInfo.filter { it.key in byCollection }
             tiles.map { it.key } to tiles.minOfOrNull { it.size.width }
@@ -187,13 +194,16 @@ private fun CollectionGrid(
         verticalArrangement = Arrangement.spacedBy(20.dp),
         horizontalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        for ((group, collections) in shown.groupBy { it.collection.group }.toSortedMap()) {
+        for ((group, collections) in groups) {
             item(group, { GridItemSpan(maxLineSpan) }) {
-                Text(
-                    stringResource(group.label),
-                    Modifier.padding(start = 4.dp, top = 8.dp, end = 4.dp).semantics { heading() },
-                    style = MaterialTheme.typography.titleLarge,
-                )
+                Column(Modifier.padding(start = 4.dp, top = 8.dp, end = 4.dp), Arrangement.spacedBy(4.dp)) {
+                    Text(
+                        stringResource(group.label),
+                        Modifier.semantics { heading() },
+                        style = MaterialTheme.typography.titleLarge,
+                    )
+                    if (group == CollectionGroup.CONTENT) notes.forEach { AboutCollections(it) }
+                }
             }
             items(collections, key = { it.collection }) { (collection, count, cover) ->
                 CoverTile(
@@ -206,6 +216,10 @@ private fun CollectionGrid(
         }
     }
 }
+
+@Composable
+private fun AboutCollections(text: String) =
+    Text(text, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
 
 /** The photos and videos of one collection. */
 @Composable
@@ -221,6 +235,11 @@ internal fun PhotoCollectionPage(
     val state = rememberPhotosState()
     val labels = rememberLabels()
     val isKnown by library.knowsCollections.collectAsStateWithLifecycle(null)
+    val hasEverything by library.hasEverything.collectAsStateWithLifecycle(null)
+    val status by library.status.collectAsStateWithLifecycle()
+    val progress =
+        rememberProgress(library, libraries.scope, online = status.problem == null, isWanted = collection.isRecognised)
+    val note = progress.noteOf(collection, labels)
     val count = photos.timeline?.size
     val instead: (@Composable (PaddingValues) -> Unit)? =
         when {
@@ -229,15 +248,7 @@ internal fun PhotoCollectionPage(
             }
 
             count == 0 -> {
-                { covered ->
-                    Statement(
-                        NoneYet.icon,
-                        R.string.collection_empty_title,
-                        R.string.collection_empty_text,
-                        state.empty,
-                        covered,
-                    )
-                }
+                { covered -> InsteadOfPhotos(blankOf(collection, hasEverything, progress), note, state.empty, covered) }
             }
 
             else -> {
@@ -252,16 +263,48 @@ internal fun PhotoCollectionPage(
         actions = { LeftOutFilter(libraries) },
         header = {
             if (count != null && instead == null) {
-                Text(
-                    labels.count(R.plurals.timeline_count, count),
+                Column(
                     Modifier
                         .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
                         .padding(start = 20.dp, end = 20.dp, bottom = 12.dp),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    style = MaterialTheme.typography.bodyMedium,
-                )
+                    Arrangement.spacedBy(4.dp),
+                ) {
+                    AboutCollections(labels.count(R.plurals.timeline_count, count))
+                    note?.let { AboutCollections(it) }
+                }
             }
         },
         instead = instead,
     )
+}
+
+/** Says why there are no photos; the [note] tells how many were looked at, and without one the phone is offline. */
+@Composable
+private fun InsteadOfPhotos(
+    blank: Blank,
+    note: String?,
+    scroll: ScrollState,
+    contentPadding: PaddingValues,
+) = when (blank) {
+    Blank.FETCHING -> {
+        GettingThere(scroll, contentPadding)
+    }
+
+    Blank.ASKING -> {
+        if (isLate(true)) Box(Modifier.fillMaxSize(), Alignment.Center) { CircularProgressIndicator() } else Unit
+    }
+
+    Blank.SO_FAR -> {
+        Statement(
+            NoneYet.icon,
+            R.string.collection_unfinished_title,
+            note ?: stringResource(R.string.sync_offline_text),
+            scroll,
+            contentPadding,
+        )
+    }
+
+    Blank.EMPTY -> {
+        Statement(NoneYet.icon, R.string.collection_empty_title, R.string.collection_empty_text, scroll, contentPadding)
+    }
 }

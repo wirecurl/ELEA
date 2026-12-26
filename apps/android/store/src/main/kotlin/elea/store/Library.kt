@@ -198,6 +198,20 @@ public class Library private constructor(
             .distinctUntilChanged()
             .flowOn(Dispatchers.IO)
 
+    /** Whether everything the server has is here, which it is not either while all of it arrives anew. */
+    public val hasEverything: Flow<Boolean> =
+        revision
+            .map { database.look(::hasEverything) }
+            .distinctUntilChanged()
+            .flowOn(Dispatchers.IO)
+
+    /**
+     * Asks the server how far it is with recognising what the photos of [scope] show; null from one that does not. Fails
+     * with an [ApiException] when it cannot be asked.
+     */
+    public suspend fun recognition(scope: Scope): Recognition? =
+        unlessMissing { api.get<Recognition>("api/collections/progress", mapOf("scope" to scope.key)) }
+
     /** The memories of [day] in what the library shows of [scope], the latest year first, and again when they changed. */
     public fun memories(
         day: LocalDate,

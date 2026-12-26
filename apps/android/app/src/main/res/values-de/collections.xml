@@ -29,4 +29,12 @@
     <string name="collection_qr_codes">QR-Codes</string>
     <string name="collection_empty_title">Hier ist nichts</string>
     <string name="collection_empty_text">Kein Foto oder Video in dieser Mediathek gehört gerade hierher.</string>
+    <string name="collection_unfinished_title">Bisher nichts gefunden</string>
+    <string name="recognition_off">Die intelligente Suche ist aus, deshalb wird hier nichts Neues erkannt. Was gefunden ist, bleibt.</string>
+    <string name="recognition_model_missing">Dem Server fehlt noch das Modell dafür. Sobald es da ist, geht es weiter.</string>
+    <string name="recognition_unavailable">Der Server kann gerade nichts erkennen.</string>
+    <string name="recognition_working">Bisher %1$s von %2$s Fotos angesehen.</string>
+    <string name="recognition_unknown">Wie viele Fotos angesehen sind, ließ sich nicht laden.</string>
+    <string name="recognition_of_contents">Dokumente, Belege, Handschrift und Illustrationen: %1$s</string>
+    <string name="recognition_of_codes">QR-Codes: %1$s</string>
 </resources>
