@@ -1,7 +1,16 @@
-import type { Adjustments, AssetResource, CropArea, EditStyle, Perspective, PhotoEdit } from '@/lib/api/schema.gen'
+import type {
+  Adjustments,
+  AssetResource,
+  CropArea,
+  EditStyle,
+  Mask,
+  Perspective,
+  PhotoEdit,
+} from '@/lib/api/schema.gen'
 
 import { isAdjustments, isNeutral, sameAdjustments, tidy } from './adjustments'
 import { sameStyle, tidyStyle } from './edit-style'
+import { activeMasks, areMasks, sameMasks, tidyMask } from './masks'
 import { affine, enlargement, pointOf, type Point, type Projection, projectionOf, followedBy } from './projection'
 
 /*
@@ -55,6 +64,7 @@ export interface Draft {
   adjustments: Adjustments
   /** The style that is in them. */
   style?: EditStyle
+  masks: readonly Mask[]
 }
 
 /** How a photo is shown, and the style that is in it. */
@@ -290,6 +300,7 @@ export const settingsOf = (draft: Draft, size: Size): PhotoEdit => ({
   crop: toFractions(cropOf(draft, size), turnedSize(size, draft.quarterTurns)),
   ...(isTilted(draft) && { perspective: tidyTilt(draft.perspective) }),
   ...(!isNeutral(draft.adjustments) && { adjustments: tidy(draft.adjustments) }),
+  ...(draft.masks.length > 0 && { masks: draft.masks.map(tidyMask) }),
 })
 
 export const stateOf = (draft: Draft, size: Size): EditState => ({ edit: settingsOf(draft, size), style: draft.style })
@@ -306,6 +317,7 @@ export function draftOf(edit: PhotoEdit, size: Size, style?: EditStyle | null): 
     upright: height > width,
     adjustments: edit.adjustments ?? {},
     style: style ? tidyStyle(style) : undefined,
+    masks: edit.masks ?? [],
   }
 }
 
@@ -330,7 +342,11 @@ export function sameShape(a: PhotoEdit, b: PhotoEdit): boolean {
 }
 
 export const sameEdit = (a: PhotoEdit, b: PhotoEdit): boolean =>
-  sameShape(a, b) && sameAdjustments(a.adjustments, b.adjustments)
+  sameShape(a, b) && sameAdjustments(a.adjustments, b.adjustments) && sameMasks(a.masks, b.masks)
+
+/** Whether an edit leaves light and colour as they are. */
+export const isPlain = ({ adjustments, masks }: Pick<PhotoEdit, 'adjustments' | 'masks'>): boolean =>
+  isNeutral(adjustments) && activeMasks(masks).length === 0
 
 /** Whether two states are the same. A style that leaves the photo as its file is none. */
 export const sameState = (a: EditState, b: EditState): boolean =>
@@ -556,10 +572,11 @@ const EDIT_FIELDS = new Set(['mirrored', 'quarterTurns', 'straighten', 'crop'])
 const TILT_FIELDS = new Set(['vertical', 'horizontal'])
 
 /** Whether this version knows everything an edit holds. One that it does not know it cannot draw, and would lose. */
-export const isKnown = ({ perspective = {}, adjustments = {}, ...edit }: PhotoEdit): boolean =>
+export const isKnown = ({ perspective = {}, adjustments = {}, masks = [], ...edit }: PhotoEdit): boolean =>
   Object.keys(edit).every((field) => EDIT_FIELDS.has(field)) &&
   Object.keys(perspective).every((field) => TILT_FIELDS.has(field)) &&
-  isAdjustments(adjustments)
+  isAdjustments(adjustments) &&
+  areMasks(masks)
 
 /** How much two ratios may differ by rounding a preview to whole pixels. */
 const SAME_RATIO = 0.01

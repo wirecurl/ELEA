@@ -12,6 +12,7 @@ import {
   draftOf,
   type Grip,
   isKnown,
+  isPlain,
   lyingOf,
   mirror,
   mostEnlarged,
@@ -423,6 +424,7 @@ describe('an edit of a later version', () => {
       ...UNEDITED,
       perspective: { vertical: 5 },
       adjustments: { exposure: 1, vignette: { amount: 5 }, look: { name: 'golden', strength: 50 } },
+      masks: [{ gradient: { from: [0, 0], to: [0, 1] } }],
     }
     expect(isKnown(known)).toBe(true)
     expect(isKnown(UNEDITED)).toBe(true)
@@ -431,8 +433,9 @@ describe('an edit of a later version', () => {
       { ...known, perspective: { vertical: 5, turn: 1 } },
       { ...known, adjustments: { glow: 5 } },
       { ...known, adjustments: { vignette: { amount: 5, colour: 1 } } },
+      { ...known, masks: [{ subject: {} }] },
     ]
-    expect(later.map((edit) => isKnown({ ...UNEDITED, ...edit }))).toEqual([false, false, false, false])
+    expect(later.map((edit) => isKnown({ ...UNEDITED, ...edit }))).toEqual([false, false, false, false, false])
   })
 })
 
@@ -585,5 +588,28 @@ describe('light and colour', () => {
     const neutral = settingsOf(start(LANDSCAPE, { adjustments: { contrast: 0 } }), LANDSCAPE)
     expect('adjustments' in neutral).toBe(false)
     expect(sameEdit(neutral, UNEDITED)).toBe(true)
+  })
+})
+
+describe('masks', () => {
+  const masks = [{ gradient: { from: [0.1, 0.2], to: [0.1, 0.6] }, adjustments: { exposure: 1 } }]
+
+  it('stay where they are in the photo when it is turned, straightened and cropped', () => {
+    const draft = straightenTo(mirror(turn(start(LANDSCAPE, { masks }), 1)), PORTRAIT, 3)
+    expect(settingsOf(moved(draft, LANDSCAPE, 5, 5), LANDSCAPE).masks).toEqual(masks)
+  })
+
+  it('are part of what makes two edits the same, and left out when there are none', () => {
+    const edit = { ...UNEDITED, masks }
+    expect([sameEdit(edit, UNEDITED), sameEdit(edit, { ...edit })]).toEqual([false, true])
+    const none = settingsOf(start(LANDSCAPE, { masks: [] }), LANDSCAPE)
+    expect('masks' in none).toBe(false)
+    expect(sameEdit(none, UNEDITED)).toBe(true)
+  })
+
+  it('change light and colour as soon as one has an amount', () => {
+    expect(isPlain({ masks })).toBe(false)
+    expect(isPlain({ masks: [{ gradient: masks[0].gradient }] })).toBe(true)
+    expect(isPlain({ adjustments: { exposure: 1 } })).toBe(false)
   })
 })

@@ -1,0 +1,184 @@
+import { describe, expect, it } from 'vitest'
+
+import type { Mask } from '@/lib/api/schema.gen'
+import { apart, colorAt, lutOf, pictureOf } from '@/test/scene'
+
+import { masks as cases, scene } from '../../../../../crates/color/mask-cases.json'
+import { brightnessMap, leaves } from './brightness'
+import { cellsOfMask, coverageOf, coverageSize } from './coverage'
+import { drawPicture, needsBrightness, needsDetail } from './local'
+
+describe('masks', () => {
+  const photo = pictureOf(scene)
+  const brightness = brightnessMap(photo)
+
+  it.each(cases)('draw $adjustments with $masks like the server', ({ adjustments, masks, pixels }) => {
+    const drawn = { ...photo, data: photo.data.slice() }
+    drawPicture(lutOf(adjustments, masks, photo), drawn, { brightness })
+    for (const [place, expected] of pixels) {
+      const color = colorAt(drawn, place)
+      expect(apart(color, expected), `${place.join()} is ${color.join()}`).toBeLessThanOrEqual(2)
+    }
+    expect(drawn.data[3]).toBe(255)
+  })
+
+  const all: Mask['gradient'] = { from: [2.5, 0], to: [2.9, 0] }
+
+  it('over all of a photo do what its own settings do', () => {
+    const [own, masked] = [pictureOf(scene), pictureOf(scene)]
+    const settings = { exposure: -1, saturation: 30, clarity: 40, dehaze: 20 }
+    drawPicture(lutOf(settings), own)
+    drawPicture(lutOf({}, [{ gradient: all, adjustments: settings }], masked), masked)
+    const off = own.data.reduce((most, value, index) => Math.max(most, Math.abs(value - masked.data[index])), 0)
+    expect(off).toBeLessThanOrEqual(1)
+  })
+
+  it('look the same in a smaller copy, by the map of the photo', () => {
+    const large = pictureOf(scene, 2)
+    const small = pictureOf(scene)
+    const masks: Mask[] = [
+      {
+        gradient: { from: [0.4, 0.05], to: [0.45, 0.4] },
+        brightness: { low: 60, high: 100 },
+        adjustments: { exposure: -2 },
+      },
+    ]
+    const map = brightnessMap(large)
+    const lut = lutOf({}, masks, large)
+    drawPicture(lut, large, { brightness: map })
+    drawPicture(lut, small, { brightness: map })
+    for (const [[column, row]] of cases[3].pixels) {
+      const inside = colorAt(large, [2 * column, 2 * row])
+      expect(apart(colorAt(small, [column, row]), inside), `${column},${row}`).toBeLessThanOrEqual(6)
+    }
+  })
+
+  it('may be eight, and the order of them does not matter', () => {
+    const masks = Array.from({ length: 8 }, (_, index): Mask => {
+      const x = 0.06 + index * 0.12
+      return {
+        circle: { centre: [x, 0.05], radii: [0.09, 0.09], feather: 80 },
+        adjustments: { exposure: (index - 3.5) / 3 },
+      }
+    })
+    const [plain, ...drawn] = [[], masks, masks.toReversed()].map((ordered) => {
+      const picture = pictureOf(scene)
+      drawPicture(lutOf({ contrast: 10 }, ordered, picture), picture)
+      return picture
+    })
+    const middles = masks.map((_, index) => [Math.round(1200 * (0.06 + index * 0.12)), 63])
+    const changes = middles.map((place) => {
+      const [before, after] = [plain, drawn[0]].map((picture) =>
+        colorAt(picture, place).reduce((sum, value) => sum + value, 0),
+      )
+      return Math.sign(after - before)
+    })
+    expect(changes).toEqual([-1, -1, -1, -1, 1, 1, 1, 1])
+    for (const place of middles)
+      expect(apart(colorAt(drawn[0], place), colorAt(drawn[1], place))).toBeLessThanOrEqual(1)
+  })
+
+  it('that change nothing are not drawn', () => {
+    const lut = lutOf({ exposure: 1 }, [{ gradient: all }, { gradient: all, adjustments: { exposure: 0 } }], photo)
+    expect(lut).not.toHaveProperty('masks')
+    expect(lut.local).toBeUndefined()
+  })
+
+  it('ask only for the maps they need', () => {
+    const needs = (mask: Mask) => {
+      const lut = lutOf({}, [{ gradient: all, ...mask }], photo)
+      return [needsDetail(lut), needsBrightness(lut)]
+    }
+    expect(needs({ adjustments: { exposure: 1 } })).toEqual([false, false])
+    expect(needs({ adjustments: { exposure: 1, clarity: -5 } })).toEqual([true, false])
+    expect(needs({ adjustments: { exposure: 1 }, brightness: { low: 0, high: 50 } })).toEqual([false, true])
+  })
+
+  it('can be drawn on pictures of any shape', () => {
+    for (const [width, height] of [
+      [1, 1],
+      [1, 300],
+      [700, 1],
+      [2300, 3],
+    ]) {
+      const data = Uint8ClampedArray.from({ length: 4 * width * height }, (_, index) => (index * 31) % 256)
+      const picture = { data, width, height }
+      expect(brightnessMap(picture).cells.every(Number.isFinite)).toBe(true)
+      const mask: Mask = { gradient: all, brightness: { low: 20, high: 80 }, adjustments: { exposure: 1 } }
+      drawPicture(lutOf({}, [mask], picture), picture)
+    }
+  })
+})
+
+describe('the coverage of a mask', () => {
+  /** What a mask has at a place, 0 to 1, on a photo of these pixels. */
+  function at(mask: Mask, [width, height]: number[], [x, y]: number[]): number {
+    const cells = cellsOfMask(mask, { width, height })
+    const size = coverageSize({ width, height })
+    const long = Math.max(width, height)
+    const cell = (place: number, side: number, count: number) =>
+      Math.min(Math.floor(((place * long) / side) * count), count - 1)
+    return cells[cell(y, height, size.height) * size.width + cell(x, width, size.width)] / 255
+  }
+
+  it('is measured in the longer side, whatever the shape of the photo', () => {
+    const round: Mask = { circle: { centre: [0.1, 0.08], radii: [0.12, 0.12], feather: 100 } }
+    for (const size of [
+      [4000, 3000],
+      [3000, 4000],
+      [500, 500],
+      [6000, 1000],
+    ]) {
+      for (const place of [
+        [0.16, 0.08],
+        [0.04, 0.08],
+        [0.1, 0.02],
+        [0.1, 0.14],
+      ])
+        expect(at(round, size, place)).toBeCloseTo(0.5, 1)
+    }
+  })
+
+  it('grows and shrinks with strokes in turn, and is inverted last', () => {
+    const line = [
+      [0.2, 0.3],
+      [0.6, 0.3],
+    ]
+    const stroke = (erases: boolean, points = line) => ({ radius: 0.1, softness: 100, erases, points })
+    const painted = (...strokes: ReturnType<typeof stroke>[]) => at({ strokes }, [1000, 800], [0.4, 0.35])
+    expect(painted(stroke(false))).toBeCloseTo(0.5, 1)
+    expect(painted(stroke(false, [...line, line[0]]))).toBeCloseTo(0.5, 1)
+    expect(painted(stroke(false), stroke(false))).toBeCloseTo(0.75, 1)
+    expect(painted(stroke(false), stroke(true))).toBeCloseTo(0.25, 1)
+    expect(painted(stroke(true), stroke(false))).toBeCloseTo(0.5, 1)
+    expect(at({ strokes: [stroke(false, [[0.4, 0.4]])] }, [1000, 800], [0.45, 0.4])).toBeCloseTo(0.5, 1)
+    expect(at({ strokes: [stroke(false)], inverted: true }, [1000, 800], [0.4, 0.3])).toBeCloseTo(0, 1)
+  })
+
+  it('is kept four to a plane', () => {
+    const size = { width: 3, height: 1 }
+    const { planes } = coverageOf(
+      [1, 2, 3, 4, 5].map((value) => new Uint8Array(3).fill(value)),
+      size,
+    )
+    expect(planes.map((plane) => [...plane.slice(4, 8)])).toEqual([
+      [1, 2, 3, 4],
+      [5, 0, 0, 0],
+    ])
+  })
+})
+
+describe('a brightness range', () => {
+  it('is whole within its ends and fades beyond them', () => {
+    for (const brightness of [-0.1, 0, 0.3, 1, 1.2]) expect(leaves({ low: 0, high: 100 }, brightness)).toBe(1)
+    for (const [brightness, left] of [
+      [0, 0],
+      [0.4, 0.5],
+      [0.5, 1],
+      [0.7, 1],
+      [0.8, 0.5],
+      [0.9, 0],
+    ])
+      expect(leaves({ low: 50, high: 70 }, brightness)).toBeCloseTo(left)
+  })
+})

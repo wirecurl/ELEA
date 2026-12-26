@@ -2,6 +2,8 @@ import type { Adjustments, ColorRange, CurvePoint, EditStyle, Grain, Look, Tone,
 import { DEFAULT_BLENDING, RANGES, type RangeName, TONES, type ToneName } from '@/lib/color/color'
 import { CURVE_END } from '@/lib/color/curve'
 
+import { all, between, type Check, fields, text } from './checks'
+
 /*
  * Light and colour settings as they are stored: what is neutral is left out. What the numbers mean is defined in the
  * protocol crate (`adjustments.rs`).
@@ -37,12 +39,12 @@ export const STRAIGHT: readonly CurvePoint[] = [
 const isStraight = (points: readonly CurvePoint[]) => points.length === 2 && points.every(({ x, y }) => x === y)
 
 /** An object without its fields that are missing, or nothing when none is left. */
-function withoutGaps<T extends object>(fields: T): T | undefined {
+export function withoutGaps<T extends object>(fields: T): T | undefined {
   const entries = Object.entries(fields).filter(([, value]) => value !== undefined)
   return entries.length > 0 ? (Object.fromEntries(entries) as T) : undefined
 }
 
-const orNothing = (value: number | undefined, neutral = 0) => (value === neutral ? undefined : value)
+export const orNothing = (value: number | undefined, neutral = 0) => (value === neutral ? undefined : value)
 
 const tidyRange = ({ hue, saturation, luminance }: ColorRange) =>
   withoutGaps({ hue: orNothing(hue), saturation: orNothing(saturation), luminance: orNothing(luminance) })
@@ -229,27 +231,6 @@ export function withChanges(settings: Adjustments, earlier: Adjustments, later: 
     look: pick(settings.look, before.look, after.look),
   })
 }
-
-type Check = (value: unknown) => boolean
-
-const between =
-  (least: number, most: number): Check =>
-  (value) =>
-    typeof value === 'number' && value >= least && value <= most
-
-const text: Check = (value) => typeof value === 'string'
-
-/** An object with none but these fields, each of them as it has to be or, unless it is needed, missing. */
-const fields =
-  (checks: Readonly<Record<string, Check>>, needed: readonly string[] = []): Check =>
-  (value) =>
-    typeof value === 'object' &&
-    value !== null &&
-    !Array.isArray(value) &&
-    needed.every((name) => Object.hasOwn(value, name)) &&
-    Object.entries(value).every(([name, field]) => Object.hasOwn(checks, name) && checks[name](field))
-
-const all = (names: readonly string[], check: Check) => Object.fromEntries(names.map((name) => [name, check]))
 
 const amount = between(-MAX_AMOUNT, MAX_AMOUNT)
 const onCurve = between(0, CURVE_END)

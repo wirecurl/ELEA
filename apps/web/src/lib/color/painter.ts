@@ -1,4 +1,6 @@
+import { MAX_EXPOSURE } from '@/lib/adjustments'
 import type { Adjustments } from '@/lib/api/schema.gen'
+import { MAX_MASKS } from '@/lib/masks'
 import {
   cropOf,
   type Draft,
@@ -11,8 +13,9 @@ import {
 } from '@/lib/photo-edit'
 import { affine, enlargement, followedBy } from '@/lib/projection'
 
-import { CLEARED, COARSE, type DetailMap } from './detail'
-import { requestDetailMap } from './detail-maps'
+import { RANGE_FADE } from './brightness'
+import { PER_PLANE } from './coverage'
+import { CLEARED, COARSE } from './detail'
 import { DEEP, FADE, HIGH, HOLD, LIFT, lightMap, type LightMap, RELIEF } from './even'
 import { finish } from './finish'
 import { BLACK, MIDDLE } from './grid'
@@ -24,6 +27,7 @@ import {
   EDGE,
   HAZED,
   type Maps,
+  needsBrightness,
   needsDetail,
   needsLight,
   REPAID,
@@ -32,7 +36,8 @@ import {
   TEXTURE,
   TINTED,
 } from './local'
-import { drawThrough, type Lut, SHAPER } from './lut'
+import { type Amounts, type Lut, type MaskLayers, SHAPER } from './lut'
+import { type MapKind, type PhotoMaps, requestMap } from './photo-maps'
 import { SRGB_LUMINANCE } from './space'
 import { halvings, warp } from './warp'
 
@@ -40,8 +45,8 @@ import { halvings, warp } from './warp'
 export interface Painter {
   canvas: HTMLCanvasElement
   /**
-   * Everything but a vignette and grain. What needs {@link findDetail} is drawn once that was there before. `false`
-   * when the graphics card failed; then only a painter without it will do.
+   * Everything but a vignette and grain. What needs {@link findMaps} is drawn once that was there before. `false` when
+   * the graphics card failed; then only a painter without it will do.
    */
   draw: (lut: Lut) => boolean
   dispose: () => void
@@ -71,27 +76,37 @@ precision highp float;
 precision highp int;
 precision highp sampler2D;
 precision highp sampler3D;
+precision highp sampler2DArray;
 uniform sampler2D photo;
+// A row for the table of the photo and one for that of each mask.
 uniform sampler2D shaper;
 uniform sampler3D table;
 uniform sampler2D map;
 uniform sampler2D areas;
 uniform sampler2D fine;
-// How far light is evened out, and the exposure.
-uniform vec2 even;
-// Texture, clarity and dehazing.
-uniform vec3 detail;
+// How far light is evened out.
+uniform float even;
+// Texture, clarity, dehazing and exposure.
+uniform vec4 amounts;
 // The light in the haze, and how many stops the photo gets darker without it.
 uniform vec4 haze;
+uniform int masks;
+// The tables of the masks, two side by side.
+uniform sampler3D maskTables;
+uniform sampler2DArray coverage;
+uniform sampler2D brightness;
+// The ends of their brightness ranges, and what they add to the amounts.
+uniform vec2 ranges[${MAX_MASKS}];
+uniform vec4 added[${MAX_MASKS}];
 out vec4 result;
 
 const vec3 LUMINANCE = vec3(${SRGB_LUMINANCE.join()});
 
-float shape(float channel) {
+float shape(float channel, int row) {
   float place = channel * ${SHAPER}.0;
   int index = min(int(place), ${SHAPER - 1});
-  float low = texelFetch(shaper, ivec2(index, 0), 0).r;
-  float high = texelFetch(shaper, ivec2(index + 1, 0), 0).r;
+  float low = texelFetch(shaper, ivec2(index, row), 0).r;
+  float high = texelFetch(shaper, ivec2(index + 1, row), 0).r;
   return mix(low, high, place - float(index));
 }
 
@@ -103,15 +118,30 @@ vec3 encode(vec3 light) {
   return mix(1.055 * pow(light, vec3(1.0 / 2.4)) - 0.055, light * 12.92, lessThanEqual(light, vec3(0.0031308)));
 }
 
-vec4 cellAt(sampler2D map, ivec2 at) {
-  ivec2 cells = textureSize(map, 0);
+// The cells a pixel lies between, and how far it is towards the second ones.
+vec2 between(ivec2 at, ivec2 cells, out ivec2 first, out ivec2 second) {
   vec2 place = (vec2(at) + 0.5) / vec2(textureSize(photo, 0)) * vec2(cells) - 0.5;
   place = clamp(place, vec2(0), vec2(cells - 1));
-  ivec2 first = ivec2(place);
-  ivec2 second = min(first + 1, cells - 1);
-  vec2 part = place - vec2(first);
+  first = ivec2(place);
+  second = min(first + 1, cells - 1);
+  return place - vec2(first);
+}
+
+vec4 cellAt(sampler2D map, ivec2 at) {
+  ivec2 first, second;
+  vec2 part = between(at, textureSize(map, 0), first, second);
   vec4 above = mix(texelFetch(map, first, 0), texelFetch(map, ivec2(second.x, first.y), 0), part.x);
   vec4 below = mix(texelFetch(map, ivec2(first.x, second.y), 0), texelFetch(map, second, 0), part.x);
+  return mix(above, below, part.y);
+}
+
+vec4 coveredAt(int plane, ivec2 at) {
+  ivec2 first, second;
+  vec2 part = between(at, textureSize(coverage, 0).xy, first, second);
+  vec4 above = mix(texelFetch(coverage, ivec3(first, plane), 0),
+    texelFetch(coverage, ivec3(second.x, first.y, plane), 0), part.x);
+  vec4 below = mix(texelFetch(coverage, ivec3(first.x, second.y, plane), 0),
+    texelFetch(coverage, ivec3(second, plane), 0), part.x);
   return mix(above, below, part.y);
 }
 
@@ -123,7 +153,7 @@ vec4 clear(vec4 light, vec4 air, float more) {
 }
 
 // Takes haze out of the light or puts it in, and tells how many stops more it gets by its detail.
-float detailed(inout vec3 light, float own, ivec2 at) {
+float detailed(inout vec3 light, float own, vec3 detail, ivec2 at) {
   vec4 cell = cellAt(areas, at);
   vec2 close = cellAt(fine, at).rg * 255.0;
   float area = cell.x * own + cell.y;
@@ -146,35 +176,29 @@ float detailed(inout vec3 light, float own, ivec2 at) {
     + float(${REPAID}) * haze.a * max(detail.z, 0.0);
 }
 
-float evened(float own, ivec2 at) {
+float evened(float own, float exposure, ivec2 at) {
   vec4 cell = cellAt(map, at);
   float area = cell.x * own + cell.y;
-  float seen = area + even.y;
+  float seen = area + exposure;
   float lift = float(${LIFT}) * smoothstep(0.0, float(${DEEP}), -seen)
     * (1.0 - smoothstep(float(${DEEP}), float(${DEEP + FADE}), -seen));
   float shown = (lift + float(${RELIEF}) * clamp(own - area, -1.5, 1.5)) * (1.0 - cell.z);
-  return even.x * (shown - float(${HOLD}) * smoothstep(0.0, float(${HIGH}), seen));
+  return even * (shown - float(${HOLD}) * smoothstep(0.0, float(${HIGH}), seen));
 }
 
-vec3 local(vec3 color, ivec2 at) {
-  vec3 light = decode(color);
-  float own = log2(dot(light, LUMINANCE) + float(${BLACK})) - float(${MIDDLE});
-  float more = 0.0;
-  if (detail != vec3(0)) more += detailed(light, own, at);
-  if (even.x > 0.0) more += evened(own, at);
+// The colour of light that gets more stops, in a photo with this exposure.
+vec3 lit(vec3 light, float more, float exposure) {
   float gain = exp2(more);
-  float most = min(max(light.r, max(light.g, light.b)) * exp2(even.y), 1.0);
+  float most = min(max(light.r, max(light.g, light.b)) * exp2(exposure), 1.0);
   return encode(min(light * gain / (1.0 + most * (gain - 1.0)), 1.0));
 }
 
-void main() {
-  ivec2 at = ivec2(int(gl_FragCoord.x), textureSize(photo, 0).y - 1 - int(gl_FragCoord.y));
-  vec3 pixel = texelFetch(photo, at, 0).rgb;
-  if (even.x > 0.0 || detail != vec3(0)) pixel = local(pixel, at);
-  int size = textureSize(table, 0).x;
-  vec3 place = vec3(shape(pixel.r), shape(pixel.g), shape(pixel.b)) * float(size - 1);
+// What a table of so many steps makes of a color, which starts at a place in the texture.
+vec3 through(sampler3D table, int size, ivec3 origin, int row, vec3 color) {
+  vec3 place = vec3(shape(color.r, row), shape(color.g, row), shape(color.b, row)) * float(size - 1);
   ivec3 start = min(ivec3(place), ivec3(size - 2));
   vec3 p = place - vec3(start);
+  start += origin;
   ivec3 one, two;
   vec3 parts;
   if (p.r >= p.g) {
@@ -184,10 +208,49 @@ void main() {
   } else if (p.r >= p.b) { one = ivec3(0, 1, 0); two = ivec3(1, 1, 0); parts = p.grb; }
   else if (p.g >= p.b) { one = ivec3(0, 1, 0); two = ivec3(0, 1, 1); parts = p.gbr; }
   else { one = ivec3(0, 0, 1); two = ivec3(0, 1, 1); parts = p.bgr; }
-  vec3 color = texelFetch(table, start, 0).rgb * (1.0 - parts.x)
+  return texelFetch(table, start, 0).rgb * (1.0 - parts.x)
     + texelFetch(table, start + one, 0).rgb * (parts.x - parts.y)
     + texelFetch(table, start + two, 0).rgb * (parts.y - parts.z)
     + texelFetch(table, start + 1, 0).rgb * parts.z;
+}
+
+void main() {
+  ivec2 at = ivec2(int(gl_FragCoord.x), textureSize(photo, 0).y - 1 - int(gl_FragCoord.y));
+  vec3 pixel = texelFetch(photo, at, 0).rgb;
+  vec3 light = decode(pixel);
+  float luminance = dot(light, LUMINANCE);
+  vec4 here = amounts;
+  float parts[${MAX_MASKS}];
+  if (masks > 0) {
+    vec2 cell = cellAt(brightness, at).xy;
+    float bright = clamp(cell.x * sqrt(luminance) + cell.y, 0.0, 1.0);
+    vec4 plane;
+    for (int index = 0; index < masks; index++) {
+      if (index % ${PER_PLANE} == 0) plane = coveredAt(index / ${PER_PLANE}, at);
+      vec2 ends = ranges[index];
+      parts[index] = plane[index % ${PER_PLANE}]
+        * smoothstep(0.0, 1.0, 1.0 + (bright - ends.x) / float(${RANGE_FADE}))
+        * (1.0 - smoothstep(0.0, 1.0, (bright - ends.y) / float(${RANGE_FADE})));
+      here += parts[index] * added[index];
+    }
+    here = clamp(here, vec4(-1, -1, -1, -${MAX_EXPOSURE}), vec4(1, 1, 1, ${MAX_EXPOSURE}));
+  }
+  float more = 0.0;
+  bool changes = even > 0.0 || here.xyz != vec3(0);
+  if (changes) {
+    float own = log2(luminance + float(${BLACK})) - float(${MIDDLE});
+    if (here.xyz != vec3(0)) more += detailed(light, own, here.xyz, at);
+    if (even > 0.0) more += evened(own, here.w, at);
+  }
+  vec3 whole = through(table, textureSize(table, 0).x, ivec3(0), 0, changes ? lit(light, more, amounts.w) : pixel);
+  vec3 color = whole;
+  int size = textureSize(maskTables, 0).x / 2;
+  for (int index = 0; index < masks; index++) {
+    if (parts[index] == 0.0) continue;
+    vec3 given = changes ? lit(light, more, amounts.w + added[index].w) : pixel;
+    ivec3 origin = ivec3(index % 2, 0, index / 2) * size;
+    color += parts[index] * (through(maskTables, size, origin, index + 1, given) - whole);
+  }
   result = vec4(color, 1.0);
 }`
 
@@ -232,6 +295,9 @@ function hardPainter(image: HTMLImageElement): Painter | undefined {
     [3, 'map', gl.TEXTURE_2D],
     [4, 'areas', gl.TEXTURE_2D],
     [5, 'fine', gl.TEXTURE_2D],
+    [6, 'maskTables', gl.TEXTURE_3D],
+    [7, 'coverage', gl.TEXTURE_2D_ARRAY],
+    [8, 'brightness', gl.TEXTURE_2D],
   ] as const) {
     gl.uniform1i(gl.getUniformLocation(program, name), unit)
     gl.activeTexture(gl.TEXTURE0 + unit)
@@ -243,9 +309,14 @@ function hardPainter(image: HTMLImageElement): Painter | undefined {
   }
   gl.activeTexture(gl.TEXTURE0)
   gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, image)
-  const [evenPlace, detailPlace, hazePlace] = ['even', 'detail', 'haze'].map((name) =>
-    gl.getUniformLocation(program, name),
-  )
+  const [evenPlace, amountsPlace, hazePlace, masksPlace, rangesPlace, addedPlace] = [
+    'even',
+    'amounts',
+    'haze',
+    'masks',
+    'ranges',
+    'added',
+  ].map((name) => gl.getUniformLocation(program, name))
   let hasLight = false
   const bringLight = () => {
     const picture = smallPicture(image, Infinity)
@@ -257,7 +328,7 @@ function hardPainter(image: HTMLImageElement): Painter | undefined {
   }
   let hasDetail = false
   const bringDetail = () => {
-    const map = detailMaps.get(image)
+    const map = mapsOf(image).detail
     if (!map) return
     const { width: across, height: down, cells } = map.fine
     gl.activeTexture(gl.TEXTURE4)
@@ -270,35 +341,72 @@ function hardPainter(image: HTMLImageElement): Painter | undefined {
     gl.uniform4f(hazePlace, ...map.air, map.lost)
     hasDetail = true
   }
+  let hasBrightness = false
+  const bringBrightness = () => {
+    const map = mapsOf(image).brightness
+    if (!map) return
+    gl.activeTexture(gl.TEXTURE8)
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RG32F, map.width, map.height, 0, gl.RG, gl.FLOAT, map.cells)
+    hasBrightness = true
+  }
+  const bringMasks = ({ layers, coverage: { width: across, height: down, planes } }: MaskLayers) => {
+    const { size } = layers[0].table
+    gl.activeTexture(gl.TEXTURE6)
+    // Not all of them in a row: some cards have no more than 256 steps along a side.
+    gl.texImage3D(gl.TEXTURE_3D, 0, gl.RGB32F, 2 * size, size, (size * MAX_MASKS) / 2, 0, gl.RGB, gl.FLOAT, null)
+    for (const [index, { table }] of layers.entries()) {
+      const [left, front] = [size * (index % 2), size * Math.floor(index / 2)]
+      gl.texSubImage3D(gl.TEXTURE_3D, 0, left, 0, front, size, size, size, gl.RGB, gl.FLOAT, table.values)
+    }
+    gl.activeTexture(gl.TEXTURE7)
+    const array = gl.TEXTURE_2D_ARRAY
+    gl.texImage3D(array, 0, gl.RGBA8, across, down, planes.length, 0, gl.RGBA, gl.UNSIGNED_BYTE, null)
+    for (const [index, cells] of planes.entries()) {
+      gl.texSubImage3D(array, 0, 0, 0, index, across, down, 1, gl.RGBA, gl.UNSIGNED_BYTE, cells)
+    }
+    const ends = layers.flatMap(({ range }) => {
+      if (!range) return [0, 1]
+      return hasBrightness ? [range.low / 100, range.high / 100] : NOWHERE
+    })
+    gl.uniform2fv(rangesPlace, ends)
+    gl.uniform4fv(
+      addedPlace,
+      layers.flatMap(({ more }) => vectorOf(more, hasDetail)),
+    )
+  }
   let probe: ImageData | undefined
   /** Whether the card left nothing but black of a photo that is none, as a failing one does without an error. */
   const failed = (lut: Lut) => {
     probe ??= smallPicture(image, PROBE_PIXELS)
     const drawn = pixelsOfCanvas(shrunk(canvas, PROBE_PIXELS))
     if (!probe || !drawn || !isBlack(drawn.data)) return false
-    const wanted = new Uint8ClampedArray(probe.data)
-    drawThrough(lut, wanted)
-    return !isBlack(wanted, NEARLY_BLACK)
+    const { width: across, height: down } = probe
+    const wanted = { data: new Uint8ClampedArray(probe.data), width: across, height: down }
+    drawPicture(lut, wanted)
+    return !isBlack(wanted.data, NEARLY_BLACK)
   }
   let checked: string | undefined
   return {
     canvas,
     draw: (lut) => {
-      const { local, size, shaper, values } = lut
+      const { local, masks, size, shaper, values } = lut
       if (needsLight(lut) && !hasLight) bringLight()
       if (needsDetail(lut) && !hasDetail) bringDetail()
-      gl.uniform2f(evenPlace, hasLight && local ? local.even : 0, local?.exposure ?? 0)
-      if (hasDetail && local) gl.uniform3f(detailPlace, local.texture, local.clarity, local.dehaze)
-      else gl.uniform3f(detailPlace, 0, 0, 0)
+      if (needsBrightness(lut) && !hasBrightness) bringBrightness()
+      gl.uniform1f(evenPlace, hasLight && local ? local.even : 0)
+      gl.uniform4fv(amountsPlace, local ? vectorOf(local, hasDetail) : [0, 0, 0, 0])
+      if (masks) bringMasks(masks)
+      gl.uniform1i(masksPlace, masks?.layers.length ?? 0)
+      const shapers = [shaper, ...(masks?.layers ?? []).map(({ table }) => table.shaper)]
       gl.activeTexture(gl.TEXTURE1)
-      gl.texImage2D(gl.TEXTURE_2D, 0, gl.R32F, shaper.length, 1, 0, gl.RED, gl.FLOAT, shaper)
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.R32F, shaper.length, shapers.length, 0, gl.RED, gl.FLOAT, joined(shapers))
       gl.activeTexture(gl.TEXTURE2)
       gl.texImage3D(gl.TEXTURE_3D, 0, gl.RGB32F, size, size, size, 0, gl.RGB, gl.FLOAT, values)
       gl.drawArrays(gl.TRIANGLES, 0, 3)
       context.drawImage(card, 0, 0)
       if (gl.isContextLost()) return false
       // Reading takes time, so it is only done when something other than the values has changed.
-      const kind = [size, hasLight, hasDetail].join()
+      const kind = [size, hasLight, hasDetail, masks !== undefined].join()
       if (kind !== checked && failed(lut)) return false
       checked = kind
       return true
@@ -308,37 +416,69 @@ function hardPainter(image: HTMLImageElement): Painter | undefined {
   }
 }
 
+/** The ends of a brightness range that leaves nothing of a mask. */
+const NOWHERE = [2, 2]
+
+/** The amounts as the shader takes them, those that need the detail of the photo only once that is there. */
+const vectorOf = ({ texture, clarity, dehaze, exposure }: Amounts, hasDetail: boolean): number[] =>
+  hasDetail ? [texture, clarity, dehaze, exposure] : [0, 0, 0, exposure]
+
+function joined(rows: readonly Float32Array[]): Float32Array<ArrayBuffer> {
+  const all = new Float32Array(rows.reduce((length, row) => length + row.length, 0))
+  let start = 0
+  for (const row of rows) {
+    all.set(row, start)
+    start += row.length
+  }
+  return all
+}
+
 /** Whether no channel of the pixels is above `most`. */
 export const isBlack = (data: Uint8ClampedArray, most = 0): boolean =>
   data.every((value, index) => index % 4 === 3 || value <= most)
 
 /** A photo in at most `pixels` pixels. */
-export function shrunk(image: HTMLImageElement | HTMLCanvasElement, pixels: number): HTMLCanvasElement {
+export function shrunk(image: Source, pixels: number): HTMLCanvasElement {
   const { width, height } = sizeOf(image)
   return scaled(image, { width, height }, Math.min(1, Math.sqrt(pixels / (width * height))))
 }
 
-const sizeOf = (image: HTMLImageElement | HTMLCanvasElement): Size =>
+const sizeOf = (image: Source): Size =>
   image instanceof HTMLImageElement
     ? { width: image.naturalWidth, height: image.naturalHeight }
     : { width: image.width, height: image.height }
 
-function scaled(
+const scaled = (
   source: CanvasImageSource,
   { width, height }: Size,
   scale: number,
+  settings?: CanvasRenderingContext2DSettings,
+): HTMLCanvasElement =>
+  drawnIn(
+    source,
+    { width: Math.max(1, Math.round(width * scale)), height: Math.max(1, Math.round(height * scale)) },
+    settings,
+  )
+
+function drawnIn(
+  source: CanvasImageSource,
+  { width, height }: Size,
   settings: CanvasRenderingContext2DSettings = {},
 ): HTMLCanvasElement {
   const canvas = document.createElement('canvas')
-  canvas.width = Math.max(1, Math.round(width * scale))
-  canvas.height = Math.max(1, Math.round(height * scale))
+  canvas.width = width
+  canvas.height = height
   const context = canvas.getContext('2d', { ...settings, willReadFrequently: true })
   if (context) {
     context.imageSmoothingQuality = 'high'
-    context.drawImage(source, 0, 0, canvas.width, canvas.height)
+    context.drawImage(source, 0, 0, width, height)
   }
   return canvas
 }
+
+/** A photo in just so many pixels. */
+export const pictureIn = (image: HTMLImageElement, size: Size): ImageData | undefined =>
+  pixelsOfCanvas(drawnIn(image, size))
 
 /** The same as pixels, to work on without the graphics card. */
 export const smallPicture = (image: HTMLImageElement, pixels: number): ImageData | undefined =>
@@ -349,7 +489,7 @@ const pixelsOfCanvas = (canvas: HTMLCanvasElement) =>
 
 /** What the crop of `draft` leaves of the photo in `source`, its longer side `side` pixels long. */
 export function cut(
-  source: HTMLImageElement | HTMLCanvasElement,
+  source: Source,
   draft: Draft,
   size: Size,
   side: number,
@@ -375,7 +515,7 @@ export function cut(
 
 /** Fills a canvas with what a crop leaves of a photo with a perspective. */
 function warpCut(
-  source: HTMLImageElement | HTMLCanvasElement,
+  source: Source,
   draft: Draft,
   size: Size,
   crop: Rect,
@@ -404,21 +544,37 @@ function warpCut(
   context.putImageData(target, 0, 0)
 }
 
-/** The detail of what photos and previews are drawn from, once it is found. */
-const detailMaps = new WeakMap<HTMLImageElement | HTMLCanvasElement, DetailMap>()
-const requested = new WeakMap<HTMLImageElement | HTMLCanvasElement, Promise<void>>()
+type Source = HTMLImageElement | HTMLCanvasElement
 
-/** Finds the detail in a picture, which a painter of it and {@link paintCut} need for some tables. */
-export function findDetail(source: HTMLImageElement | HTMLCanvasElement): Promise<void> {
-  const known = requested.get(source)
+/** The maps of what photos and previews are drawn from, once they are found. */
+const photoMaps = new WeakMap<Source, Partial<PhotoMaps>>()
+const requested = new WeakMap<Source, Map<MapKind, Promise<void>>>()
+
+/** Finds a map of a picture, which a painter of it and {@link paintCut} need for some tables. */
+export function findMap(source: Source, kind: MapKind): Promise<void> {
+  const requests = requested.get(source) ?? new Map<MapKind, Promise<void>>()
+  requested.set(source, requests)
+  const known = requests.get(kind)
   if (known) return known
   const find = async () => {
     const picture = source instanceof HTMLImageElement ? smallPicture(source, Infinity) : pixelsOfCanvas(source)
-    if (picture) detailMaps.set(source, await requestDetailMap(picture))
+    const maps = picture && (await requestMap(kind, picture))
+    if (maps) photoMaps.set(source, { ...mapsOf(source), ...maps })
   }
   const request = find()
-  requested.set(source, request)
+  requests.set(kind, request)
   return request
+}
+
+/** What was found of a picture so far. */
+export const mapsOf = (source: Source): Partial<PhotoMaps> => photoMaps.get(source) ?? {}
+
+/** Finds the maps that a table needs. */
+export async function findMaps(source: Source, lut: Lut): Promise<void> {
+  await Promise.all([
+    needsDetail(lut) && findMap(source, 'detail'),
+    needsBrightness(lut) && findMap(source, 'brightness'),
+  ])
 }
 
 /** The light of what previews are drawn from, each for many of them. */
@@ -454,7 +610,7 @@ function paintedWhole(
   const canvas = scaled(source, source, Math.min(1, wanted))
   const picture = pixelsOfCanvas(canvas)
   if (!picture) return undefined
-  paint(canvas, picture, lut, { light: needsLight(lut) ? lightOf(source) : undefined, detail: detailMaps.get(source) })
+  paint(canvas, picture, lut, { light: needsLight(lut) ? lightOf(source) : undefined, ...mapsOf(source) })
   return canvas
 }
 
@@ -481,7 +637,7 @@ function softPainter(image: HTMLImageElement): Painter | undefined {
   let light: LightMap | undefined
   const draw = (lut: Lut) => {
     if (needsLight(lut)) light ??= lightMap(picture)
-    paint(canvas, picture, lut, { light, detail: detailMaps.get(image) })
+    paint(canvas, picture, lut, { light, ...mapsOf(image) })
     return true
   }
   return { canvas, draw, dispose: () => {} }

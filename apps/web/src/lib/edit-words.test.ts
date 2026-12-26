@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 
-import type { EditHistoryEntry, EditStyle, PhotoEdit } from '@/lib/api/schema.gen'
+import type { EditHistoryEntry, EditStyle, Mask, PhotoEdit } from '@/lib/api/schema.gen'
 import { overwriteGetLocale } from '@/paraglide/runtime'
 
 import { resultOf, withOwnChange } from './edit-style'
@@ -130,6 +130,29 @@ describe('what an edit changed', () => {
   it('names the preset instead of its settings, but not instead of the crop', () => {
     const edit = settingsOf({ ...withRatio(START, SIZE, 'square'), adjustments: { exposure: 1, tint: 4 } }, SIZE)
     expect(words(UNEDITED, edit, 'Portrait')).toBe('Preset “Portrait”, Cropped to 1:1')
+  })
+
+  it('names masks by their kind and number, and what changed about one', () => {
+    const [line, round]: Mask[] = [
+      { gradient: { from: [0, 0], to: [0, 1] } },
+      { circle: { centre: [0.5, 0.5], radii: [0.1, 0.1], feather: 50 } },
+    ]
+    const masked = (...masks: Mask[]): PhotoEdit => ({ ...UNEDITED, masks })
+    expect(words(UNEDITED, masked(line))).toBe('Gradient 1 added')
+    expect(words(masked(line, round), masked(line, round, line))).toBe('Gradient 2 added')
+    expect(words(masked(line, round, line), masked(round, line))).toBe('Gradient 1 removed')
+    expect(words(masked(line, round), masked(line))).toBe('Circle 1 removed')
+    const strong = { ...round, adjustments: { exposure: 1, clarity: -20 } }
+    expect(words(masked(line, round), masked(line, strong))).toBe('Circle 1: Exposure +1, Circle 1: Clarity -20')
+    expect(words(masked(strong), masked({ ...strong, adjustments: { exposure: 1 } }))).toBe('Circle 1: Clarity 0')
+    expect(words(masked(line), masked({ ...line, inverted: true }))).toBe('Gradient 1 changed')
+    // Going back to the photo as it was is said as such.
+    expect(words(masked(line), UNEDITED)).toBe('Reset')
+    overwriteGetLocale(() => 'de')
+    expect(words(UNEDITED, masked(line))).toBe('Linearer Verlauf 1 hinzugefügt')
+    expect(words(UNEDITED, masked({ strokes: [{ radius: 0.1, softness: 0, points: [[0, 0]] }] }))).toBe(
+      'Pinsel 1 hinzugefügt',
+    )
   })
 
   it('has words for everything set back, and for nothing', () => {

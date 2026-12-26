@@ -112,7 +112,7 @@ describe('the history of a photo', () => {
     await waitFor(() => expect(commandsIn(calls)).toHaveLength(1))
     const [command] = commandsIn(calls)
     if (command?.type !== 'setPhotoEdit') throw new Error('not an edit')
-    expect(command.edit).toEqual({ ...contrast(20), perspective: {} })
+    expect(command.edit).toEqual({ ...contrast(20), perspective: {}, masks: [] })
     expect(command.steps?.map(({ edit }) => edit)).toEqual([
       contrast(20),
       { ...contrast(20), quarterTurns: 1 },

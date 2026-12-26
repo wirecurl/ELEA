@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 
+import type { BrightnessRange } from '@/lib/api/schema.gen'
+
 import { type Lut, SHAPER } from './lut'
 import { painterFor } from './painter'
 
@@ -108,5 +110,27 @@ test('without the graphics card it draws the same', () => {
   card = 0
   const painter = painterFor(image(), true)
   expect(painter?.draw(plain(3))).toBe(true)
+  expect(painter && greys.get(painter.canvas)).toBe(150)
+})
+
+/** A photo without changes, half of which goes over to white all over. */
+function masked(range?: BrightnessRange): Lut {
+  const none = { texture: 0, clarity: 0, dehaze: 0 }
+  const table = plain(3)
+  const white = { ...table, values: table.values.map(() => 1) }
+  const layer = { table: white, exposure: 0, more: { ...none, exposure: 0 }, range }
+  const coverage = { width: 1, height: 1, planes: [Uint8Array.of(128, 0, 0, 0)] }
+  return { ...table, local: { ...none, exposure: 0, even: 0 }, masks: { layers: [layer], coverage } }
+}
+
+test('masks are drawn without the graphics card, too', () => {
+  const painter = painterFor(image(), true)
+  painter?.draw(masked())
+  expect(painter && greys.get(painter.canvas)).toBe(203)
+})
+
+test('a mask leaves out what its brightness range does', () => {
+  const painter = painterFor(image(), true)
+  painter?.draw(masked({ low: 90, high: 100 }))
   expect(painter && greys.get(painter.canvas)).toBe(150)
 })

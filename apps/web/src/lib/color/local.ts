@@ -1,14 +1,17 @@
+import { MAX_EXPOSURE } from '@/lib/adjustments'
 import type { Adjustments } from '@/lib/api/schema.gen'
 
+import { type BrightnessMap, brightnessMap, leaves } from './brightness'
+import { PER_PLANE } from './coverage'
 import { CLEARED, COARSE, type DetailMap, detailMap, fitting } from './detail'
 import { change, type LightMap, lightMap } from './even'
 import { between, type Cells, LEVELS, lightAt, mixRow, type Pixels, stops } from './grid'
-import { drawThrough, type Local, type Lut, put, shape } from './lut'
+import { type Amounts, drawThrough, type Local, type Lut, type MaskLayers, put, shape, type Table } from './lut'
 import { dot, encode, SRGB_LUMINANCE } from './space'
 
 /*
- * What a pixel becomes by what is around it, all of it before the table. Why and how is told in the crate `elea-color`
- * (`local.rs`), which this follows.
+ * What a pixel becomes by where it is: what is around it counts before the table, and masks have tables of their own
+ * beside it. Why and how is told in the crate `elea-color` (`local.rs`), which this follows.
  */
 
 /** Steps of the table over the root of light. */
@@ -25,21 +28,41 @@ export const TINTED = 0.6
 export const REPAID = 0.6
 export const HAZED = 0.3
 
+/** What the settings change by what is around a pixel. */
+export const amountsOf = ({
+  evenLight = 0,
+  texture = 0,
+  clarity = 0,
+  dehaze = 0,
+  exposure = 0,
+}: Adjustments): Local => ({
+  even: evenLight / 100,
+  texture: texture / 100,
+  clarity: clarity / 100,
+  dehaze: dehaze / 100,
+  exposure,
+})
+
+const hasDetail = ({ texture, clarity, dehaze }: Amounts) => texture !== 0 || clarity !== 0 || dehaze !== 0
+
 /** What a table needs beside it for these settings. */
 export function localOf(settings: Adjustments): Local | undefined {
-  const { evenLight = 0, texture = 0, clarity = 0, dehaze = 0, exposure = 0 } = settings
-  if ([evenLight, texture, clarity, dehaze].every((amount) => amount === 0)) return undefined
-  return { even: evenLight / 100, texture: texture / 100, clarity: clarity / 100, dehaze: dehaze / 100, exposure }
+  const amounts = amountsOf(settings)
+  return amounts.even !== 0 || hasDetail(amounts) ? amounts : undefined
 }
 
 export const needsLight = ({ local }: Lut): boolean => local !== undefined && local.even > 0
 
-export const needsDetail = ({ local }: Lut): boolean =>
-  local !== undefined && [local.texture, local.clarity, local.dehaze].some((amount) => amount !== 0)
+export const needsDetail = ({ local, masks }: Lut): boolean =>
+  (local !== undefined && hasDetail(local)) || (masks?.layers.some(({ more }) => hasDetail(more)) ?? false)
+
+export const needsBrightness = ({ masks }: Lut): boolean =>
+  masks?.layers.some(({ range }) => range !== undefined) ?? false
 
 export interface Maps {
   light?: LightMap
   detail?: DetailMap
+  brightness?: BrightnessMap
 }
 
 /** Reads a map pixel by pixel, row by row, mixing the cells a pixel lies between. */
@@ -62,15 +85,15 @@ function reader(cells: ArrayLike<number>, size: Cells, channels: number, { width
 }
 
 /** Changes `light` by what is around the pixel, whose own light is `own` stops, and tells how many more it gets. */
-type Step = (light: Float64Array, own: number) => number
+type Step = (light: Float64Array, own: number, amounts: Amounts) => number
 interface Layer {
   row: (row: number) => void
   step: (column: number) => Step
 }
 
-function evenly({ even, exposure }: Local, map: LightMap, size: Cells): Layer {
+function evenly({ even }: Local, map: LightMap, size: Cells): Layer {
   const cell = reader(map.cells, map, 3, size)
-  const step: Step = (_, own) => {
+  const step: Step = (_, own, { exposure }) => {
     const area = cell.at(0) * own + cell.at(1)
     return even * change(area + exposure, own - area, 1 - cell.at(2))
   }
@@ -83,26 +106,24 @@ function evenly({ even, exposure }: Local, map: LightMap, size: Cells): Layer {
   }
 }
 
-function detailed({ texture, clarity, dehaze }: Local, map: DetailMap, size: Cells): Layer {
+function detailed(map: DetailMap, size: Cells): Layer {
   const small = fitting(map.fine, size)
   const cell = reader(map.cells, map, 4, size)
   const fine = reader(small.cells, small, 2, size)
   const { air, lost } = map
   const whole = dot(SRGB_LUMINANCE, air)
-  const coarse = texture * (texture > 0 ? TEXTURE : SMOOTHED) * COARSE
-  const repaid = REPAID * lost * Math.max(dehaze, 0)
   /** A channel without so much `more` haze than light. What is as bright as the haze itself stays as it is. */
   const clear = (channel: number, haze: number, more: number) => {
     const below = Math.max(haze - channel, 0)
     const veil = (more * below * below) / (below + EDGE * haze)
     return channel - (veil * channel) / Math.sqrt(Math.sqrt(channel ** 4 + (veil / DENSE) ** 4 + 1e-12))
   }
-  const step: Step = (light, own) => {
+  const step: Step = (light, own, { texture, clarity, dehaze }) => {
     const area = cell.at(0) * own + cell.at(1)
     const off = own - area
     const skin = SPARED * (fine.at(1) / 255)
     const stronger = (clarity * CLARITY * off) / Math.sqrt(1 + (off / CLEAR) ** 2)
-    const finer = coarse * ((fine.at(0) - 128) / 127)
+    const finer = texture * (texture > 0 ? TEXTURE : SMOOTHED) * COARSE * ((fine.at(0) - 128) / 127)
     if (dehaze > 0) {
       const part = CLEARED * dehaze * Math.min(Math.max(cell.at(2) * area + cell.at(3), 0), 1)
       const more = part / (1 - part)
@@ -115,6 +136,7 @@ function detailed({ texture, clarity, dehaze }: Local, map: DetailMap, size: Cel
     } else if (dehaze < 0) {
       for (let index = 0; index < 3; index += 1) light[index] += (air[index] - light[index]) * HAZED * -dehaze
     }
+    const repaid = REPAID * lost * Math.max(dehaze, 0)
     return stronger * (clarity > 0 ? 1 - skin : 1) + finer * (texture > 0 ? 1 - skin : 1) + repaid
   }
   return {
@@ -126,6 +148,87 @@ function detailed({ texture, clarity, dehaze }: Local, map: DetailMap, size: Cel
       cell.column(column)
       fine.column(column)
       return step
+    },
+  }
+}
+
+/** Leads from light to the places in a table, once it is brighter by a factor. */
+function placer(table: Table, exposure: number) {
+  const last = table.size - 1
+  // One more than there are roots, to mix the last one with.
+  const places = Float32Array.from(
+    { length: ROOTS + 2 },
+    (_, root) => shape(table, encode(Math.min(root / ROOTS, 1) ** 2)) * last,
+  )
+  const placeOf = (light: number) => {
+    const root = Math.sqrt(Math.min(light, 1)) * ROOTS
+    const low = Math.floor(root)
+    return places[low] + (places[low + 1] - places[low]) * (root - low)
+  }
+  const brighter = 2 ** exposure
+  return (into: Uint8ClampedArray | Float64Array, index: number, light: Float64Array, gain: number) => {
+    // White stays white, whatever the gain.
+    const most = Math.min(Math.max(light[0], light[1], light[2]) * brighter, 1)
+    const factor = gain / (1 + most * (gain - 1))
+    put(table, into, index, placeOf(light[0] * factor), placeOf(light[1] * factor), placeOf(light[2] * factor))
+  }
+}
+
+/** Tells how much of each mask is at a pixel, and what they make of it. */
+function masked({ layers, coverage }: MaskLayers, photo: Local, map: BrightnessMap | undefined, size: Cells) {
+  const planes = coverage.planes.map((cells) => reader(cells, coverage, PER_PLANE, size))
+  const bright = map && reader(map.cells, map, 2, size)
+  const puts = layers.map(({ table, exposure }) => placer(table, exposure))
+  const parts = new Float64Array(layers.length)
+  const amounts: Amounts = { ...photo }
+  const color = new Float64Array(3)
+  let covers = false
+  const within = (amount: number, most: number) => Math.min(Math.max(amount, -most), most)
+  return {
+    row: (row: number) => {
+      for (const plane of planes) plane.row(row)
+      bright?.row(row)
+    },
+    /** The amounts of a pixel whose light is `luminance`. */
+    amountsAt: (column: number, luminance: number): Amounts => {
+      for (const plane of planes) plane.column(column)
+      bright?.column(column)
+      covers = false
+      for (const [index, { range }] of layers.entries()) {
+        let part = planes[Math.floor(index / PER_PLANE)].at(index % PER_PLANE) / 255
+        if (range && bright && part > 0) part *= leaves(range, bright.at(0) * Math.sqrt(luminance) + bright.at(1))
+        parts[index] = part
+        covers ||= part > 0
+      }
+      if (!covers) return photo
+      amounts.texture = photo.texture
+      amounts.clarity = photo.clarity
+      amounts.dehaze = photo.dehaze
+      amounts.exposure = photo.exposure
+      for (const [index, { more }] of layers.entries()) {
+        amounts.texture += parts[index] * more.texture
+        amounts.clarity += parts[index] * more.clarity
+        amounts.dehaze += parts[index] * more.dehaze
+        amounts.exposure += parts[index] * more.exposure
+      }
+      // Two masks may lead beyond the ends together.
+      amounts.texture = within(amounts.texture, 1)
+      amounts.clarity = within(amounts.clarity, 1)
+      amounts.dehaze = within(amounts.dehaze, 1)
+      amounts.exposure = within(amounts.exposure, MAX_EXPOSURE)
+      return amounts
+    },
+    /** Moves `result`, which the table of the photo made of the pixel, towards what those of the masks do. */
+    mix: (result: Float64Array, light: Float64Array, gain: number) => {
+      if (!covers) return
+      const [red, green, blue] = result
+      for (const [index, part] of parts.entries()) {
+        if (part === 0) continue
+        puts[index](color, 0, light, gain)
+        result[0] += part * (color[0] - red)
+        result[1] += part * (color[1] - green)
+        result[2] += part * (color[2] - blue)
+      }
     },
   }
 }
@@ -142,37 +245,35 @@ export function drawPicture(lut: Lut, picture: Pixels, maps: Maps = {}): void {
     return
   }
   const layers = [
-    ...(needsDetail(lut) ? [detailed(local, maps.detail ?? detailMap(picture), picture)] : []),
+    ...(needsDetail(lut) ? [detailed(maps.detail ?? detailMap(picture), picture)] : []),
     ...(needsLight(lut) ? [evenly(local, maps.light ?? lightMap(picture), picture)] : []),
   ]
-  const last = lut.size - 1
-  // One more than there are roots, to mix the last one with.
-  const places = Float32Array.from(
-    { length: ROOTS + 2 },
-    (_, root) => shape(lut, encode(Math.min(root / ROOTS, 1) ** 2)) * last,
-  )
-  const placeOf = (light: number) => {
-    const root = Math.sqrt(Math.min(light, 1)) * ROOTS
-    const low = Math.floor(root)
-    return places[low] + (places[low + 1] - places[low]) * (root - low)
-  }
-  const brighter = 2 ** local.exposure
+  const brightness = needsBrightness(lut) ? (maps.brightness ?? brightnessMap(picture)) : undefined
+  const masks = lut.masks && masked(lut.masks, local, brightness, picture)
+  const place = placer(lut, local.exposure)
   const light = new Float64Array(3)
+  const result = new Float64Array(3)
   let index = 0
   for (let row = 0; row < height; row += 1) {
     for (const layer of layers) layer.row(row)
+    masks?.row(row)
     for (let column = 0; column < width; column += 1) {
-      const own = stops(lightAt(data, index))
+      const luminance = lightAt(data, index)
+      const own = stops(luminance)
       light[0] = LEVELS[data[index]]
       light[1] = LEVELS[data[index + 1]]
       light[2] = LEVELS[data[index + 2]]
+      const amounts = masks?.amountsAt(column, luminance) ?? local
       let more = 0
-      for (const layer of layers) more += layer.step(column)(light, own)
+      for (const layer of layers) more += layer.step(column)(light, own, amounts)
       const gain = 2 ** more
-      // White stays white, whatever the gain.
-      const most = Math.min(Math.max(light[0], light[1], light[2]) * brighter, 1)
-      const factor = gain / (1 + most * (gain - 1))
-      put(lut, data, index, placeOf(light[0] * factor), placeOf(light[1] * factor), placeOf(light[2] * factor))
+      if (masks) {
+        place(result, 0, light, gain)
+        masks.mix(result, light, gain)
+        data[index] = result[0]
+        data[index + 1] = result[1]
+        data[index + 2] = result[2]
+      } else place(data, index, light, gain)
       index += 4
     }
   }

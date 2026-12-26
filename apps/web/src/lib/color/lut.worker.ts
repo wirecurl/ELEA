@@ -1,30 +1,29 @@
 import { type Cube, readCube } from './cube'
-import { develop } from './develop'
-import { localOf } from './local'
-import { sample } from './lut'
 import type { LutAnswer, LutRequest } from './luts'
+import { tableMaker } from './tables'
 
-const tables = new Map<string, Promise<Cube | undefined>>()
+const imported = new Map<string, Promise<Cube | undefined>>()
 
 /** The table of an imported look, kept once it was loaded. */
-function tableOf(hash: string): Promise<Cube | undefined> {
-  const known = tables.get(hash)
+function importedLook(hash: string): Promise<Cube | undefined> {
+  const known = imported.get(hash)
   if (known) return known
   const loaded = fetch(`/api/luts/${encodeURIComponent(hash)}`)
     .then(async (response) => (response.ok ? readCube(await response.arrayBuffer()) : undefined))
     .catch(() => undefined)
     .then((cube) => {
-      if (!cube) tables.delete(hash)
+      if (!cube) imported.delete(hash)
       return cube
     })
-  tables.set(hash, loaded)
+  imported.set(hash, loaded)
   return loaded
 }
 
-addEventListener('message', async ({ data: { id, adjustments, size } }: MessageEvent<LutRequest>) => {
-  const hash = adjustments.look?.lut
-  const pixel = develop(adjustments, hash === undefined ? undefined : await tableOf(hash))
-  const lut = pixel && { ...sample(pixel, size), local: localOf(adjustments) }
+const make = tableMaker()
+
+addEventListener('message', async ({ data: { id, colours, size, photo } }: MessageEvent<LutRequest>) => {
+  const hash = colours.adjustments?.look?.lut
+  const lut = make(colours, size, photo, hash === undefined ? undefined : await importedLook(hash))
   const answer: LutAnswer = { id, lut }
-  postMessage(answer, { transfer: lut ? [lut.shaper.buffer, lut.values.buffer] : [] })
+  postMessage(answer)
 })

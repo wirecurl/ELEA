@@ -1,13 +1,11 @@
 import { shownResource } from '@/components/viewer/resource'
-import { isNeutral } from '@/lib/adjustments'
 import { uneditedPreviewUrl, uneditedThumbnailUrl } from '@/lib/api/endpoints'
 import type { Adjustments, Asset, PhotoEdit } from '@/lib/api/schema.gen'
 import { finish } from '@/lib/color/finish'
 import { type Lut, LUT_SIZE, SMALL_LUT_SIZE } from '@/lib/color/lut'
 import { requestLut } from '@/lib/color/luts'
-import { needsDetail } from '@/lib/color/local'
-import { cut, findDetail, painterFor } from '@/lib/color/painter'
-import { draftOf, isKnown, photoSize, pixelsOf, turnedSize } from '@/lib/photo-edit'
+import { cut, findMaps, painterFor } from '@/lib/color/painter'
+import { draftOf, isKnown, isPlain, photoSize, pixelsOf, turnedSize } from '@/lib/photo-edit'
 
 /** The quality of the pictures the browser keeps; they are looked at for seconds. */
 const QUALITY = 0.92
@@ -47,17 +45,19 @@ export async function drawEdit(asset: Asset, edit: PhotoEdit, small: boolean): P
   const image = new Image()
   image.src = small ? uneditedThumbnailUrl(asset.id) : uneditedPreviewUrl(asset.id)
   const { adjustments = {} } = edit
-  const plain = isNeutral(adjustments)
-  const [lut, loaded] = await Promise.all([
-    plain ? undefined : requestLut(adjustments, small ? SMALL_LUT_SIZE : LUT_SIZE, small ? 'previews' : 'rest'),
-    image.decode().then(
-      () => true,
-      () => false,
-    ),
-  ])
-  if (!loaded || (!plain && !lut)) return undefined
-  if (lut && needsDetail(lut)) await findDetail(image)
-  const size = photoSize(shownResource(asset), { width: image.naturalWidth, height: image.naturalHeight })
+  const loaded = await image.decode().then(
+    () => true,
+    () => false,
+  )
+  if (!loaded) return undefined
+  const natural = { width: image.naturalWidth, height: image.naturalHeight }
+  const plain = isPlain(edit)
+  const lut = plain
+    ? undefined
+    : await requestLut(edit, small ? SMALL_LUT_SIZE : LUT_SIZE, natural, small ? 'previews' : 'rest')
+  if (!plain && !lut) return undefined
+  if (lut) await findMaps(image, lut)
+  const size = photoSize(shownResource(asset), natural)
   const crop = pixelsOf(edit.crop, turnedSize(size, edit.quarterTurns))
   const source = lut && developed(image, lut)
   if (lut && !source) return undefined

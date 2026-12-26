@@ -1,8 +1,7 @@
-import type { Adjustments } from '@/lib/api/schema.gen'
-import { develop } from '@/lib/color/develop'
-import type { Pixels } from '@/lib/color/grid'
-import { localOf } from '@/lib/color/local'
-import { type Lut, sample } from '@/lib/color/lut'
+import type { Adjustments, Mask } from '@/lib/api/schema.gen'
+import type { Cells, Pixels } from '@/lib/color/grid'
+import { type Lut, LUT_SIZE } from '@/lib/color/lut'
+import { tableMaker } from '@/lib/color/tables'
 
 /** A picture made of fields in two colours by turns, as the shared cases of `elea-color` describe it. */
 export interface Scene {
@@ -36,8 +35,9 @@ export const colorAt = ({ data, width }: Pixels, [column, row]: number[]): numbe
 /** The largest difference between two colours, 0 to 255. */
 export const apart = (a: number[], b: number[]) => Math.max(...a.map((channel, index) => Math.abs(channel - b[index])))
 
-export function lutOf(adjustments: Adjustments, size = 65): Lut {
-  const pixel = develop(adjustments)
-  if (!pixel) throw new Error('there is no look')
-  return { ...sample(pixel, size), local: localOf(adjustments) }
+/** The table of light and colour, and what the masks need for a photo of the size of `photo`. */
+export function lutOf(adjustments: Adjustments, masks: Mask[] = [], photo: Cells = { width: 1, height: 1 }): Lut {
+  const lut = tableMaker()({ adjustments, masks }, LUT_SIZE, photo)
+  if (!lut) throw new Error('there is no look')
+  return lut
 }

@@ -33,10 +33,9 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { PictureNote } from '@/components/viewer/picture-note'
 import { shownResource } from '@/components/viewer/resource'
 import { useMediaQuery } from '@/hooks/use-media-query'
-import { isNeutral } from '@/lib/adjustments'
 import { assetQuery } from '@/lib/api/endpoints'
 import type { Adjustments, EditStyle } from '@/lib/api/schema.gen'
-import { findDetail, smallPicture } from '@/lib/color/painter'
+import { findMap, smallPicture } from '@/lib/color/painter'
 import { useCopiedColour } from '@/lib/copied-colour'
 import { ownOf, resultOf, withOwnChange } from '@/lib/edit-style'
 import {
@@ -57,6 +56,7 @@ import {
   draftOf,
   type EditState,
   isKnown,
+  isPlain,
   mirror,
   photoSize,
   pixelsOf,
@@ -196,8 +196,9 @@ function Editor({
   const settings = draft && size && settingsOf(draft, size)
   const cut = settings && size && pixelsOf(settings.crop, turnedSize(size, settings.quarterTurns))
   const adjustments = settings?.adjustments ?? NEUTRAL
+  const colours = { adjustments, masks: settings?.masks }
   const image = ready?.preview.image
-  const lut = useLut(adjustments, image)
+  const lut = useLut(colours, image)
   const picture = useMemo(() => image && smallPicture(image, COUNTED_PIXELS), [image])
   const source = usePreviewSource(image, size)
   const disabled = !draft
@@ -397,7 +398,7 @@ function Editor({
               comparing={comparing}
               image={image}
               // The browser scales the bare photo with other edges, which must not show as a look fades to nothing.
-              lut={lut === 'failed' || (isNeutral(adjustments) && !draft?.style) ? undefined : lut}
+              lut={lut === 'failed' || (isPlain(colours) && !draft?.style) ? undefined : lut}
               onLoad={(loaded) =>
                 setPreview({ width: loaded.naturalWidth, height: loaded.naturalHeight, image: loaded })
               }
@@ -421,7 +422,7 @@ function Editor({
             onValueChange={(next) => {
               setPart(PARTS.find(({ value }) => value === next)?.value ?? 'crop')
               // It takes a moment, which the first slider would have to wait for.
-              if (next === 'detail' && image) void findDetail(image)
+              if (next === 'detail' && image) void findMap(image, 'detail')
             }}
             className="min-h-0 shrink-0 gap-0 border-t max-lg:max-h-[50svh] lg:w-88 lg:border-t-0 lg:border-l"
           >

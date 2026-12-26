@@ -21,6 +21,8 @@ import {
   UNEDITED,
 } from './photo-edit'
 import { formatDateTime } from './format'
+import { maskName } from './mask-names'
+import { MASK_AMOUNTS, sameMasks } from './masks'
 import { styleName } from './presets'
 import { AMOUNT_NAMES } from './setting-names'
 
@@ -53,7 +55,7 @@ const isWhole = ({ crop }: PhotoEdit) => sameEdit({ ...UNEDITED, crop }, UNEDITE
 function geometryWords(before: PhotoEdit, after: PhotoEdit, size: Size): string[] {
   const words: string[] = []
   // A crop goes along with the photo when it is turned or mirrored, which is no change of its own.
-  let lying: Draft = draftOf({ ...before, adjustments: undefined }, size)
+  let lying: Draft = draftOf(before, size)
   const uncropped = { ...lying, area: UNEDITED.crop }
   if (sameShape(settingsOf(uncropped, size), before)) lying = uncropped
   if (before.mirrored !== after.mirrored) {
@@ -88,8 +90,7 @@ function geometryWords(before: PhotoEdit, after: PhotoEdit, size: Size): string[
     lying = { ...lying, perspective: after.perspective ?? {} }
   }
   // Straightening and a perspective narrow a crop by themselves, and going back does not widen one made by hand.
-  const alone = settingsOf(lying, size)
-  if (!sameEdit(alone, { ...after, adjustments: undefined })) {
+  if (!sameShape(settingsOf(lying, size), after)) {
     const ratio = ratioOf(after, size)
     if (isWhole(after)) words.push(m.history_cropped_not())
     else words.push(ratio === undefined ? m.history_cropped() : m.history_cropped_to({ ratio }))
@@ -134,6 +135,35 @@ function colourWords(before: EditState, after: EditState): string[] {
   ]
 }
 
+/** What changed about the masks of a photo. */
+function maskWords(before: PhotoEdit, after: PhotoEdit): string[] {
+  const [old, next] = [before.masks ?? [], after.masks ?? []]
+  if (next.length > old.length) {
+    return next.slice(old.length).map((_, index) => m.history_mask_added({ name: maskName(next, old.length + index) }))
+  }
+  if (next.length < old.length) {
+    let kept = 0
+    const removed = old.flatMap((mask, index) => {
+      if (kept === next.length || !sameMasks([mask], [next[kept]])) return [maskName(old, index)]
+      kept += 1
+      return []
+    })
+    return removed.slice(0, old.length - next.length).map((name) => m.history_mask_removed({ name }))
+  }
+  return next.flatMap((mask, index) => {
+    const was = old[index]
+    if (sameMasks([mask], [was])) return []
+    const name = maskName(next, index)
+    const changed = MASK_AMOUNTS.filter(
+      (amount) => (mask.adjustments?.[amount] ?? 0) !== (was.adjustments?.[amount] ?? 0),
+    )
+    if (changed.length === 0) return [m.history_mask_changed({ name })]
+    return changed.map((amount) =>
+      m.history_mask_amount({ name, amount: AMOUNT_NAMES[amount](), value: signed(mask.adjustments?.[amount] ?? 0) }),
+    )
+  })
+}
+
 /** Two phrases say what it was about; more would only be long. */
 const PHRASES = 2
 
@@ -175,7 +205,12 @@ export function changeWords(
   if (sameEdit(after.edit, UNEDITED) && !sameEdit(before.edit, UNEDITED)) return m.history_reset()
   const geometry = geometryWords(before.edit, after.edit, size)
   if (typeof name === 'string' && !after.style) return joined([m.history_preset({ name }), ...geometry])
-  const phrases = [...newStyleWords(before, after), ...geometry, ...colourWords(before, after)]
+  const phrases = [
+    ...newStyleWords(before, after),
+    ...geometry,
+    ...colourWords(before, after),
+    ...maskWords(before.edit, after.edit),
+  ]
   const back = phrases.length > 1 ? earlier.findLast((version) => sameState(version, after)) : undefined
   return back ? m.history_back({ date: formatDateTime(back.createdAt) }) : joined(phrases)
 }

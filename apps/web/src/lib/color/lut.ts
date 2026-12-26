@@ -1,3 +1,6 @@
+import type { BrightnessRange } from '@/lib/api/schema.gen'
+
+import type { Coverage } from './coverage'
 import type { Develop } from './develop'
 
 /** The steps the table's sides are measured in. */
@@ -8,24 +11,26 @@ export const LUT_SIZE = 65
 export const FAST_LUT_SIZE = 33
 export const SMALL_LUT_SIZE = 17
 
-/** What changes a pixel by what is around it: amounts as parts of 1, in a photo brightened by `exposure` stops. */
-export interface Local {
-  even: number
+/** Amounts that count before the table, as parts of 1, and the exposure in stops. */
+export interface Amounts {
   texture: number
   clarity: number
   dehaze: number
   exposure: number
 }
 
+/** What changes a pixel by what is around it. */
+export interface Local extends Amounts {
+  even: number
+}
+
 /**
- * What the settings make of the encoded colours of sRGB, sampled in a cube.
+ * What settings make of the encoded colours of sRGB, sampled in a cube.
  *
  * Its steps are not equal: along each side they lie closer where the settings change grey the most. The shaper leads from
  * a channel to its place along a side.
  */
-export interface Lut {
-  /** Set when the settings also change what depends on the place, which comes before the table. */
-  local?: Local
+export interface Table {
   size: number
   /** `SHAPER + 1` places, 0 to 1. */
   shaper: Float32Array<ArrayBuffer>
@@ -33,7 +38,31 @@ export interface Lut {
   values: Float32Array<ArrayBuffer>
 }
 
-export function sample(develop: Develop, size: number): Lut {
+/** A mask as it is drawn: the photo moves towards what its table makes of it by as much of the mask as is there. */
+export interface MaskLayer {
+  /** Made with the settings of the photo and its own together, and with their exposure. */
+  table: Table
+  exposure: number
+  /** What it adds to the amounts of the photo. */
+  more: Amounts
+  range?: BrightnessRange
+}
+
+export interface MaskLayers {
+  /** Their tables are all of one size. */
+  layers: MaskLayer[]
+  coverage: Coverage
+}
+
+/** The table of a photo, and what else its settings need. */
+export interface Lut extends Table {
+  /** Set when the settings also change what depends on the place, which comes before the table. */
+  local?: Local
+  /** Set along with `local` when the photo has masks that change something. */
+  masks?: MaskLayers
+}
+
+export function sample(develop: Develop, size: number): Table {
   const shaper = shaperOf(develop)
   const steps = Array.from({ length: size }, (_, step) => channelAt(shaper, step / (size - 1)))
   const values = new Float32Array(3 * size ** 3)
@@ -76,24 +105,24 @@ function channelAt(shaper: readonly number[], place: number): number {
 }
 
 /** Where a channel, 0 to 1, lies along a side, 0 to 1. */
-export function shape({ shaper }: Lut, channel: number): number {
+export function shape({ shaper }: Table, channel: number): number {
   const place = Math.min(Math.max(channel, 0), 1) * SHAPER
   const index = Math.min(Math.floor(place), SHAPER - 1)
   return shaper[index] + (shaper[index + 1] - shaper[index]) * (place - index)
 }
 
 /** Changes pixels of 8 bits per channel, red, green, blue and alpha in turn, as the server does. */
-export function drawThrough(lut: Lut, pixels: Uint8ClampedArray): void {
+export function drawThrough(lut: Table, pixels: Uint8ClampedArray): void {
   const places = Float32Array.from({ length: 256 }, (_, level) => shape(lut, level / 255) * (lut.size - 1))
   for (let index = 0; index < pixels.length; index += 4) {
     put(lut, pixels, index, places[pixels[index]], places[pixels[index + 1]], places[pixels[index + 2]])
   }
 }
 
-/** Looks up the colour between the steps `r`, `g` and `b` of the table for the pixel that starts at `index`. */
+/** Looks up the colour between the steps `r`, `g` and `b` of the table, 0 to 255, for the pixel that starts at `index`. */
 export function put(
-  { size, values }: Lut,
-  pixels: Uint8ClampedArray,
+  { size, values }: Table,
+  pixels: Uint8ClampedArray | Float64Array,
   index: number,
   r: number,
   g: number,

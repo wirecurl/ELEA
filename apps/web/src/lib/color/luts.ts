@@ -1,11 +1,13 @@
-import type { Adjustments } from '@/lib/api/schema.gen'
-
+import type { Cells } from './grid'
 import type { Lut } from './lut'
+import type { Colours } from './tables'
 
 export interface LutRequest {
   id: number
-  adjustments: Adjustments
+  colours: Colours
   size: number
+  /** What the photo is drawn from, which tells how finely its masks are drawn. */
+  photo: Cells
 }
 
 export interface LutAnswer {
@@ -35,10 +37,18 @@ function workerOf(lane: Lane): Worker {
   return worker
 }
 
-/** The table of settings; `undefined` when their look is unknown here or its table cannot be loaded. */
-export function requestLut(adjustments: Adjustments, size: number, lane: Lane): Promise<Lut | undefined> {
+/**
+ * The table of light and colour of a photo in `photo` pixels; `undefined` when their look is unknown here or its table
+ * cannot be loaded.
+ */
+export function requestLut(colours: Colours, size: number, photo: Cells, lane: Lane): Promise<Lut | undefined> {
   const id = nextId++
-  const request: LutRequest = { id, adjustments, size }
+  const request: LutRequest = {
+    id,
+    colours: { adjustments: colours.adjustments, masks: colours.masks },
+    size,
+    photo: { width: photo.width, height: photo.height },
+  }
   return new Promise((resolve) => {
     waiting.set(id, resolve)
     workerOf(lane).postMessage(request)

@@ -60,8 +60,7 @@ describe('texture, clarity and dehazing', () => {
   })
 
   it('ask only for what they need', () => {
-    const needs = (settings: Parameters<typeof lutOf>[0]) =>
-      [needsLight, needsDetail].map((is) => is(lutOf(settings, 2)))
+    const needs = (settings: Parameters<typeof lutOf>[0]) => [needsLight, needsDetail].map((is) => is(lutOf(settings)))
     expect(needs({ exposure: 2, vignette: { amount: -20 } })).toEqual([false, false])
     expect(needs({ evenLight: 5 })).toEqual([true, false])
     expect(needs({ dehaze: -5 })).toEqual([false, true])
