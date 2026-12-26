@@ -188,9 +188,9 @@ public class Development private constructor(
         public fun knows(adjustments: String): Boolean = Native.knows(adjustments)
 
         /**
-         * What [adjustments], in the JSON of the server, do to a photo in this [space], but for a [Vignette], [Grain] and what
-         * a map is missing for. Null with a look or a form of them the app does not know, and without the [table] their
-         * look needs. Takes a while.
+         * What [adjustments], in the JSON of the server, do to a photo in this [space], but for a [Vignette], [Grain]
+         * and what a map is missing for. Null with a look or a form of them the app does not know, and without the
+         * [table] their look needs. Takes a while.
          */
         public fun of(
             adjustments: String,

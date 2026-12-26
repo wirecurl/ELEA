@@ -190,8 +190,8 @@ private class LibraryCorrections(
 }
 
 /**
- * What a page corrects about when and where photos were taken and what they show, and the question it asks before that. It outlasts a
- * rotation. Going back to what the files say takes the server; the question stays open until it answers.
+ * What a page corrects about when and where photos were taken and what they show, and the question it asks before that.
+ * It outlasts a rotation. Going back to what the files say takes the server; the question stays open until it answers.
  */
 @Stable
 internal class CorrectionEdits(
