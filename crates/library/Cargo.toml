@@ -16,6 +16,7 @@ elea-immich.workspace = true
 elea-protocol.workspace = true
 # The text in photos: what a link is depends on what stands around it, which plain regular expressions cannot see.
 fancy-regex.workspace = true
+flate2.workspace = true
 getrandom.workspace = true
 hyper.workspace = true
 hyper-util.workspace = true

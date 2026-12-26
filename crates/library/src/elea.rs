@@ -1,6 +1,7 @@
 //! The client of an Elea server. An install signs in once, with a password or through the browser, and then sends its
 //! own device token with every request.
 
+use std::io::Read;
 use std::time::Duration;
 
 use elea_protocol::{
@@ -12,7 +13,8 @@ use elea_protocol::{
     SearchQuery, SearchResults, ServerInfo, SharedLibraryInvitation, SharedLibraryInvitationCreate, SharedLibraryLeave,
     SharedLibraryName, TimelineScope,
 };
-use reqwest::header::{AUTHORIZATION, CONTENT_TYPE, IF_MATCH, RANGE};
+use flate2::read::GzDecoder;
+use reqwest::header::{ACCEPT_ENCODING, AUTHORIZATION, CONTENT_ENCODING, CONTENT_TYPE, IF_MATCH, RANGE};
 use reqwest::{Method, RequestBuilder, Response, StatusCode, Url, redirect};
 use serde::de::{DeserializeOwned, IgnoredAny};
 use serde::{Deserialize, Serialize};
@@ -256,9 +258,17 @@ impl Client {
         if let Some(after) = after {
             query.push(("after", after.to_owned()));
         }
-        let response = self.send(self.request(Method::GET, "sync").query(&query)).await?;
+        // Not the `gzip` of reqwest, a feature that would have every client of the workspace unpack what it fetches.
+        let request = self.request(Method::GET, "sync").query(&query).header(ACCEPT_ENCODING, "gzip");
+        let response = self.send(request).await?;
+        let is_packed = response.headers().get(CONTENT_ENCODING).is_some_and(|encoding| encoding == "gzip");
         let bytes = response.bytes().await.map_err(Error::Network)?;
-        SyncedPage::read(&bytes).map_err(|error| Error::Malformed(error.to_string()))
+        let page = if is_packed {
+            unpacked(&bytes).and_then(|json| Ok(SyncedPage::read(&json)?))
+        } else {
+            SyncedPage::read(&bytes).map_err(Into::into)
+        };
+        page.map_err(|error| Error::Malformed(error.to_string()))
     }
 
     /// The stream of change events; see [`events`].
@@ -687,6 +697,12 @@ async fn json_unless_missing<T: DeserializeOwned>(answer: Result<Response>) -> R
     }
 }
 
+fn unpacked(bytes: &[u8]) -> std::io::Result<Vec<u8>> {
+    let mut unpacked = Vec::new();
+    GzDecoder::new(bytes).read_to_end(&mut unpacked)?;
+    Ok(unpacked)
+}
+
 async fn json<T: DeserializeOwned>(response: Response) -> Result<T> {
     let path = response.url().path().to_owned();
     let bytes = response.bytes().await.map_err(Error::Network)?;
@@ -747,6 +763,37 @@ mod tests {
             let browser = Client::start_app_sign_in(&base, &start).await.expect_err("no sign-in");
             assert_eq!(crate::Error::from(password).kind(), kind);
             assert_eq!(crate::Error::from(browser).kind(), kind);
+        }
+    }
+
+    #[tokio::test]
+    async fn reads_a_page_of_the_sync_packed_or_not() {
+        use std::io::Write;
+        use wiremock::{Mock, MockServer, ResponseTemplate, matchers::header};
+        let page = serde_json::json!({
+            "users": [], "libraries": [], "stacks": [], "assets": [], "albums": [], "albumAssets": [], "people": [],
+            "faces": [], "tombstones": [], "cursor": "after this", "hasMore": false, "trashDays": 30,
+        })
+        .to_string();
+        let mut encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+        encoder.write_all(page.as_bytes()).expect("packed");
+        let packed = encoder.finish().expect("packed");
+        let gzip =
+            |body: &[u8]| ResponseTemplate::new(200).insert_header("content-encoding", "gzip").set_body_bytes(body);
+        for (answer, is_read) in [
+            (gzip(&packed), true),
+            (ResponseTemplate::new(200).set_body_string(page.clone()), true),
+            (gzip(&packed[..packed.len() / 2]), false),
+            (gzip(page.as_bytes()), false),
+        ] {
+            let server = MockServer::start().await;
+            Mock::given(header("accept-encoding", "gzip")).respond_with(answer).expect(1).mount(&server).await;
+            let base = elea_immich::parse_server_address(&server.uri()).expect("address");
+            let synced = Client::new(base, "secret").expect("client").sync(None, 500).await;
+            match synced {
+                Ok(page) => assert!(is_read && page.rows.cursor == "after this"),
+                Err(error) => assert!(!is_read && matches!(error, Error::Malformed(_)), "{error}"),
+            }
         }
     }
 
