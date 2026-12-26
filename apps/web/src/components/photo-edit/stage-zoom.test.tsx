@@ -205,7 +205,8 @@ describe('an enlarged photo in the editor', () => {
     expect(decoded.url).toBe('')
     zoomIn(editor)
     await waitFor(() => expect(states()).toContain(m.zoom_full_loading()))
-    expect(decoded.url).toContain('/api/assets/a/resources/a-r/original')
+    // Asked for in an effect, a moment after the page says so.
+    await waitFor(() => expect(decoded.url).toContain('/api/assets/a/resources/a-r/original'))
     vi.spyOn(HTMLImageElement.prototype, 'naturalWidth', 'get').mockReturnValue(0)
     act(() => decoded.fail())
     await waitFor(() => expect(states()).toContain(m.zoom_full_failed()))
