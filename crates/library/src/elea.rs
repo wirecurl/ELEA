@@ -5,11 +5,11 @@ use std::time::Duration;
 
 use elea_protocol::{
     Album, AlbumItemPage, AlbumLink, AlbumLinkCreate, AlbumLinkCreated, AlbumMemberUpdate, AlbumOrder, AlbumSharing,
-    AlbumSharingUpdate, AppSignInStart, AppSignInStarted, Asset, AssetMove, AssetText, CameraSummary, Collection,
-    CollectionProgress, CommandResult, ContributionRule, ContributionRules, DeviceCodeExchange, DeviceCreate,
-    DeviceCreated, DevicePlatform, DeviceUse, ErrorBody, LeaveKeep, Library, LibraryMember, Me, NoticePage,
-    NoticeSettings, NoticesSeen, PeopleList, PeopleSuggestions, Place, PlaceSummary, PresetCreate, SearchQuery,
-    SearchResults, ServerInfo, SharedLibraryInvitation, SharedLibraryInvitationCreate, SharedLibraryLeave,
+    AlbumSharingUpdate, AppSignInStart, AppSignInStarted, Asset, AssetCodes, AssetMove, AssetText, CameraSummary,
+    Collection, CollectionProgress, CommandResult, ContributionRule, ContributionRules, DeviceCodeExchange,
+    DeviceCreate, DeviceCreated, DevicePlatform, DeviceUse, ErrorBody, LeaveKeep, Library, LibraryMember, Me,
+    NoticePage, NoticeSettings, NoticesSeen, PeopleList, PeopleSuggestions, Place, PlaceSummary, PresetCreate,
+    SearchQuery, SearchResults, ServerInfo, SharedLibraryInvitation, SharedLibraryInvitationCreate, SharedLibraryLeave,
     SharedLibraryName, TimelineScope,
 };
 use reqwest::header::{AUTHORIZATION, CONTENT_TYPE, IF_MATCH, RANGE};
@@ -417,6 +417,17 @@ impl Client {
             request = request.query(&[("original", true)]);
         }
         json(self.send(request).await?).await
+    }
+
+    /// The QR codes in a photo, where they lie in the server's picture or in the file. Empty from a server that reads
+    /// none.
+    pub async fn codes(&self, id: Uuid, of_file: bool) -> Result<AssetCodes> {
+        let mut request = self.request(Method::GET, &format!("assets/{id}/codes"));
+        if of_file {
+            request = request.query(&[("original", true)]);
+        }
+        let codes = json_unless_missing(self.send(request).await).await?;
+        Ok(codes.unwrap_or(AssetCodes { codes: Vec::new() }))
     }
 
     /// The thumbnail (512 pixels) or the preview (2048 pixels) of an asset, as JPEG; with `unedited` as its file is.

@@ -1175,6 +1175,7 @@ name = "elea-library"
 version = "0.1.0"
 dependencies = [
  "base64ct",
+ "elea-code-text",
  "elea-color",
  "elea-editing",
  "elea-immich",

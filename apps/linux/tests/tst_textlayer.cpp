@@ -5,6 +5,7 @@
 #include <QClipboard>
 #include <QDesktopServices>
 #include <QGuiApplication>
+#include <QLocale>
 #include <QQmlComponent>
 #include <QQmlEngine>
 #include <QQuickImageProvider>
@@ -17,8 +18,10 @@
 #include <QUrl>
 #include <QtQml/QQmlExtensionPlugin>
 
+#include <algorithm>
 #include <functional>
 #include <memory>
+#include <optional>
 
 Q_IMPORT_QML_PLUGIN(EleaPlugin)
 
@@ -101,6 +104,14 @@ elea::bridge::TextLine line(const QRectF &place, const QStringList &words, const
     return line;
 }
 
+elea::bridge::PhotoCode codeAt(const QRectF &place, const QString &text)
+{
+    elea::bridge::PhotoCode code{{}, rust::String(text.toStdString())};
+    for (const QPointF &corner : {place.topLeft(), place.topRight(), place.bottomRight(), place.bottomLeft()})
+        code.corners.push_back({corner.x(), corner.y()});
+    return code;
+}
+
 } // namespace
 
 // The photos are twice as wide as high and fill the width of the window: 1000 by 500, 100 below its top.
@@ -111,6 +122,7 @@ class TestTextLayer : public QObject
 private slots:
     void init()
     {
+        QLocale::setDefault(QLocale(QLocale::English, QLocale::UnitedKingdom));
         QVERIFY(m_directory.isValid());
         m_library = std::make_unique<PhotoLibrary>(m_directory.filePath(u"data"_s), m_directory.filePath(u"cache"_s));
         PhotoLibrary::setInstance(m_library.get());
@@ -475,7 +487,152 @@ private slots:
         QVERIFY(rect.height() > rect.width() * 3);
     }
 
+    void lightsTheCodesOnceAskedFor()
+    {
+        readCode(u"https://example.org/menu"_s);
+        QVERIFY(offered());
+        QVERIFY(items(u"photoCode"_s).isEmpty());
+        toggle();
+        QTRY_COMPARE(items(u"veil"_s).size(), 1);
+        QCOMPARE(items(u"photoCode"_s).size(), 1);
+        const QRectF frame = sceneRect(items(u"photoCode"_s).constFirst());
+        QVERIFY(frame.contains(QRectF(601, 201, 198, 198)));
+        QVERIFY(frame.width() < 240);
+        QVERIFY2(!m_layer->property("selectable").toBool(), "there is no text, so its keys are the page's");
+        toggle();
+        QTRY_VERIFY(items(u"photoCode"_s).isEmpty());
+    }
+
+    void aCodeSaysWhereItLeadsBeforeItOpensAnything()
+    {
+        const Opener opener;
+        const QString address = u"https://user@login.example.org:8443/menu?table=7#top"_s;
+        readCode(address);
+        toggle();
+        click({700, 300});
+        QTRY_COMPARE(said(), address);
+        QTRY_VERIFY(dialog()->property("opened").toBool());
+        QVERIFY(texts().contains(u"Leads to login.example.org:8443"_s));
+        QCOMPARE(opener.opened, QStringList());
+        QVERIFY2(m_window->activeFocusItem()->objectName() == u"copyCode"_s, "Return opens nothing unread");
+        QTest::keyClick(m_window.get(), Qt::Key_Return);
+        QTest::keyClick(m_window.get(), Qt::Key_Space);
+        QCOMPARE(QGuiApplication::clipboard()->text(), address);
+        QCOMPARE(opener.opened, QStringList());
+
+        press(u"Close"_s);
+        QTRY_VERIFY(!dialog()->property("visible").toBool());
+        QCOMPARE(opener.opened, QStringList());
+        click({700, 300});
+        QTRY_VERIFY(dialog()->property("opened").toBool());
+        press(u"Open page"_s);
+        QCOMPARE(opener.opened, QStringList{address});
+        QTRY_VERIFY(!dialog()->property("visible").toBool());
+    }
+
+    void whatIsNoPageIsOnlyShown()
+    {
+        const Opener opener;
+        const QString network = u"WIFI:T:WPA;S:Guests;P:secret;;"_s;
+        readCode(network);
+        toggle();
+        items(u"photoCode"_s).constFirst()->forceActiveFocus(Qt::TabFocusReason);
+        QTest::keyClick(m_window.get(), Qt::Key_Return);
+        QTRY_VERIFY(dialog() && dialog()->property("opened").toBool());
+        QCOMPARE(said(), network);
+        QVERIFY(texts().contains(u"It holds this text:"_s));
+        QVERIFY(!texts().contains(u"Open page"_s));
+        press(u"Done"_s);
+        QTRY_VERIFY(!dialog()->property("visible").toBool());
+        QCOMPARE(opener.opened, QStringList());
+    }
+
+    void warnsOfLettersThatLookLikeOthers()
+    {
+        const auto warns = [this] {
+            const QStringList all = texts();
+            return std::ranges::any_of(all, [](const QString &text) { return text.contains(u"other alphabets"_s); });
+        };
+        // The first letter is a Cyrillic one.
+        readCode(u"https://\u0430pple.example/"_s);
+        toggle();
+        click({700, 300});
+        QTRY_VERIFY(dialog() && dialog()->property("opened").toBool());
+        QVERIFY(warns());
+        press(u"Close"_s);
+        QTRY_VERIFY(!dialog()->property("visible").toBool());
+        readCode(u"https://apple.example/"_s);
+        click({700, 300});
+        QTRY_VERIFY(dialog()->property("opened").toBool());
+        QVERIFY(!warns());
+    }
+
+    void keepsTheCodesWhenOnlyTheTextIsRead()
+    {
+        readCode(u"hello"_s);
+        toggle();
+        PhotoText::Lines lines;
+        lines.push_back(line({0.1, 0.2, 0.4, 0.1}, {u"Open"_s}));
+        m_text->setLines(lines, std::nullopt);
+        QVERIFY(m_text->hasCodes() && m_text->there());
+        QCOMPARE(items(u"photoCode"_s).size(), 1);
+        QVERIFY(m_layer->property("selectable").toBool());
+        read({});
+        QVERIFY(!offered());
+        QVERIFY(items(u"photoCode"_s).isEmpty());
+    }
+
+    void thePageSeesThePointerMoveOverACode()
+    {
+        readCode(u"hello"_s);
+        toggle();
+        for (const QPoint &position : {QPoint(650, 250), QPoint(700, 300)}) {
+            const int before = m_root->property("moves").toInt();
+            QTest::mouseMove(m_window.get(), position);
+            QTRY_VERIFY(m_root->property("moves").toInt() > before);
+        }
+    }
+
 private:
+    // A code from 600 to 800 across and from 200 to 400 down.
+    void readCode(const QString &text) const
+    {
+        PhotoText::Codes codes;
+        codes.push_back(codeAt({0.6, 0.2, 0.2, 0.4}, text));
+        m_text->setLines({}, codes);
+    }
+
+    QObject *dialog() const
+    {
+        return m_layer->findChild<QObject *>(u"codeDialog"_s);
+    }
+
+    // What the open dialog shows of the code.
+    QString said() const
+    {
+        const QList<QQuickItem *> shown = items(u"codeText"_s);
+        return shown.isEmpty() ? QString() : shown.constFirst()->property("text").toString();
+    }
+
+    QStringList texts() const
+    {
+        QStringList texts;
+        for (const QQuickItem *item : visibleItems([](const QQuickItem *) { return true; })) {
+            if (const QString text = item->property("text").toString(); !text.isEmpty())
+                texts.append(text);
+        }
+        return texts;
+    }
+
+    void press(const QString &name) const
+    {
+        for (const QQuickItem *item : visibleItems([](const QQuickItem *) { return true; })) {
+            if (item->property("down").isValid() && item->property("text").toString() == name)
+                return click(sceneRect(item).center().toPoint());
+        }
+        QFAIL(qPrintable(u"No button %1"_s.arg(name)));
+    }
+
     void read(std::initializer_list<elea::bridge::TextLine> lines) const
     {
         PhotoText::Lines all;

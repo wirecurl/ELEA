@@ -1,9 +1,11 @@
 pragma ComponentBehavior: Bound
 import QtQuick
+import QtQuick.Controls.Basic
 import Elea
 
 // The text in the photo of the viewer: bright on it once asked for, until the viewer closes, to select, copy and open
-// its links. After a search the words found are marked until the text is put away.
+// its links, and with it the QR codes, to see what they say. After a search the words found are marked until the text
+// is put away.
 Item {
     id: root
 
@@ -17,13 +19,17 @@ Item {
     property bool reducedMotion: Application.styleHints.accessibility.motionPreference === Qt.ReducedMotion
 
     readonly property bool offered: root.onElea && root.photoViewer.active && !root.photoViewer.video
-                                    && !root.photoViewer.albumOnly && letters.there
+                                    && !root.photoViewer.albumOnly && (letters.there || letters.hasCodes)
+    readonly property bool offersText: root.offered && letters.there
+    readonly property bool offersCodes: root.offered && letters.hasCodes
     property bool asked: false
     property bool putAway: false
     readonly property bool shown: root.asked && root.offered
     // Not on the way into the viewer or out of it, nor over the motion of a Live Photo.
     readonly property bool still: root.photoViewer.settled || root.photoViewer.originalShown
     readonly property bool legible: root.shown && root.still && letters.lines.length > 0
+    // Whether the keys that select and copy are for the text.
+    readonly property bool selectable: root.shown && letters.there
     readonly property alias hasSelection: letters.hasSelection
 
     signal told(string text)
@@ -53,6 +59,14 @@ Item {
     function copyAll() {
         letters.copyAll()
         root.told(qsTr("Text copied"))
+    }
+
+    // Tells what a QR code says.
+    function read(text: string) {
+        codeDialog.active = true
+        const dialog = codeDialog.item as CodeDialog
+        dialog.code = text
+        dialog.open()
     }
 
     Connections {
@@ -107,6 +121,13 @@ Item {
                     radius: pad
                 }
             }
+            Repeater {
+                model: letters.codes
+                Strip {
+                    pad: modelData.height * scaling * 0.04
+                    radius: 6
+                }
+            }
         }
 
         ShaderEffect {
@@ -120,7 +141,7 @@ Item {
             property real darkness: 0.7
             fragmentShader: "qrc:/shaders/veil.frag.qsb"
             opacity: root.shown ? 1 : 0
-            visible: opacity > 0 && letters.lines.length > 0
+            visible: opacity > 0 && (letters.lines.length > 0 || letters.codes.length > 0)
             Behavior on opacity {
                 enabled: !root.reducedMotion
                 NumberAnimation { duration: Theme.fast }
@@ -202,12 +223,60 @@ Item {
         }
 
         Repeater {
+            model: root.shown && root.still ? letters.codes : []
+            Strip {
+                id: frame
+                // The most letters that are read out.
+                readonly property int spoken: 80
+                pad: modelData.height * scaling * 0.04
+                color: "transparent"
+
+                AbstractButton {
+                    id: codeButton
+                    objectName: "photoCode"
+                    anchors.fill: parent
+                    text: frame.modelData.text
+                    focusPolicy: Qt.TabFocus
+                    Accessible.name: qsTr("QR code: %1").arg(reading.leads ? reading.host : reading.shown.slice(0, frame.spoken))
+                    onClicked: root.read(frame.modelData.text)
+                    // Return tells what it says instead of what the page has on the key.
+                    Keys.onShortcutOverride: event => {
+                        event.accepted = [Qt.Key_Return, Qt.Key_Enter, Qt.Key_Space].includes(event.key)
+                    }
+                    Keys.onReturnPressed: root.read(frame.modelData.text)
+                    Keys.onEnterPressed: root.read(frame.modelData.text)
+
+                    CodeText {
+                        id: reading
+                        code: frame.modelData.text
+                    }
+                    HoverHandler { cursorShape: Qt.PointingHandCursor }
+
+                    background: Rectangle {
+                        radius: 6
+                        antialiasing: true
+                        color: codeButton.hovered ? Qt.alpha(Theme.accent, 0.2) : "transparent"
+                        border.width: codeButton.visualFocus ? 5 : 3
+                        border.color: codeButton.visualFocus ? Theme.text : Theme.accent
+                    }
+                }
+            }
+        }
+
+        Repeater {
             model: letters.selected
             Strip {
                 objectName: "selectedText"
                 color: Qt.alpha(Theme.accent, 0.45)
             }
         }
+    }
+
+    // Made when first asked for, as every timeline has it.
+    Loader {
+        id: codeDialog
+        active: false
+        sourceComponent: CodeDialog { objectName: "codeDialog" }
     }
 
     AppMenu {

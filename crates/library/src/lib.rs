@@ -48,6 +48,7 @@ pub use contents::Recognised;
 pub use criteria::{AlbumCriteria, CriteriaPreview, Criterion, RuleChoices, rule_dates, rule_days};
 pub use edits::{EditStatus, EditSummary, Edited, Originals, Stylable, Styled, Styling};
 pub use elea::browser::BrowserPages;
+pub use elea_code_text::{Address, Piece, address_in, visible_pieces};
 pub use elea_color::GrainPattern;
 pub use elea_editing::{
     Channel, ColorPart, Darkroom, Development, Editor, EditorState, Finish, Fitting, FittingProblem, Grip, Ground,
@@ -56,10 +57,10 @@ pub use elea_editing::{
 };
 pub use elea_immich::{AssetDetails, Location};
 pub use elea_protocol::{
-    Adjustments, AlbumRule, AssetKind, AssetTextLine, AssetTextWord, Collection as PhotoCollection, CollectionProgress,
-    EditStyle, FacePlace, FoundIn, FoundPart, FoundRow, LinkAccess, MAX_TILT, PeopleMatch, PhotoContent, PhotoPoint,
-    PictureSearch, PlaceNames, PresetNote, PresetNoteKind, Projection, ReadSoFar, Recognition, RecognitionState,
-    RuleCamera, RuleDates, RuleSpan, RuleTime, RuleYear, SpanUnit, TimelineScope,
+    Adjustments, AlbumRule, AssetCode, AssetKind, AssetTextLine, AssetTextWord, Collection as PhotoCollection,
+    CollectionProgress, EditStyle, FacePlace, FoundIn, FoundPart, FoundRow, LinkAccess, MAX_TILT, PeopleMatch,
+    PhotoContent, PhotoPoint, PictureSearch, PlaceNames, PresetNote, PresetNoteKind, Projection, ReadSoFar,
+    Recognition, RecognitionState, RuleCamera, RuleDates, RuleSpan, RuleTime, RuleYear, SpanUnit, TimelineScope,
 };
 pub use error::{Error, ErrorKind, Result};
 pub use model::{

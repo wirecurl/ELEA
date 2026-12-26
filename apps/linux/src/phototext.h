@@ -10,10 +10,11 @@
 
 #include <deque>
 #include <memory>
+#include <optional>
 
-// The text in a photo, to be selected and copied like any other, with its links to open. It takes the pointer only
-// where there are letters, so the photo around them moves and zooms as ever. What is where is up to the library;
-// whoever shows it draws it.
+// The text in a photo, to be selected and copied like any other, with its links to open, and where its QR codes are.
+// It takes the pointer only where there are letters, so the photo around them moves and zooms as ever. What is where is
+// up to the library; whoever shows it draws it.
 class PhotoText : public QQuickItem
 {
     Q_OBJECT
@@ -32,6 +33,8 @@ class PhotoText : public QQuickItem
     // Whether the photo has any text, be it only without its edit or with it.
     Q_PROPERTY(bool there READ there NOTIFY textChanged)
     Q_PROPERTY(QString text READ text NOTIFY textChanged)
+    // The same for QR codes.
+    Q_PROPERTY(bool hasCodes READ hasCodes NOTIFY textChanged)
     // Each is {x, y, width, height, turn}: a rectangle before it is turned around its middle by so many degrees, in
     // parts of the width of the photo.
     Q_PROPERTY(QVariantList lines READ lines NOTIFY placed)
@@ -39,11 +42,14 @@ class PhotoText : public QQuickItem
     Q_PROPERTY(QVariantList found READ found NOTIFY placed)
     // With `text` and `address` as well.
     Q_PROPERTY(QVariantList links READ links NOTIFY placed)
+    // With `text` as well, all of it.
+    Q_PROPERTY(QVariantList codes READ codes NOTIFY placed)
     Q_PROPERTY(QVariantList selected READ selected NOTIFY selectedChanged)
     Q_PROPERTY(bool hasSelection READ hasSelection NOTIFY selectedChanged)
 
 public:
     using Lines = rust::Vec<elea::bridge::TextLine>;
+    using Codes = rust::Vec<elea::bridge::PhotoCode>;
 
     explicit PhotoText(QQuickItem *parent = nullptr);
     ~PhotoText() override;
@@ -62,14 +68,17 @@ public:
     void setReadable(bool readable);
     bool there() const;
     QString text() const;
+    bool hasCodes() const;
     QVariantList lines() const;
     QVariantList found() const;
     QVariantList links() const;
+    QVariantList codes() const;
     QVariantList selected() const;
     bool hasSelection() const;
 
-    // Takes this as the text of what is shown now instead of asking for it.
-    void setLines(const Lines &lines);
+    // Takes this as what is written in what is shown now instead of asking for it; without the codes they are as
+    // before.
+    void setLines(const Lines &lines, const std::optional<Codes> &codes = Codes());
 
     Q_INVOKABLE void selectAll();
     Q_INVOKABLE void clearSelection();
@@ -113,11 +122,17 @@ private:
         bool original = false;
         bool operator==(const Reading &) const = default;
     };
+    // What there is of either; null where it could not be had.
+    struct Written
+    {
+        std::shared_ptr<Sheet> sheet;
+        std::shared_ptr<const Codes> codes;
+    };
     struct Entry
     {
         Reading reading;
-        std::shared_ptr<Sheet> sheet;
-        // The library changed since, so it is asked for again.
+        Written written;
+        // The library changed since, or a part could not be had, so it is asked for again.
         bool stale;
     };
 
@@ -125,7 +140,7 @@ private:
     void read(const Reading &reading);
     void look();
     void fetch();
-    void take(const std::shared_ptr<Sheet> &sheet);
+    void take(const Written &written);
     void forget();
     void lay();
     void updateSelected();
@@ -138,11 +153,13 @@ private:
     bool m_readable = false;
     // Of the photos looked at last, for the way back to them.
     std::deque<Entry> m_shelf;
-    // The one that shows; null until the text is there.
+    // What shows; null until it is there.
     std::shared_ptr<Sheet> m_sheet;
+    std::shared_ptr<const Codes> m_codesRead;
     QVariantList m_lines;
     QVariantList m_found;
     QVariantList m_links;
+    QVariantList m_codes;
     QVariantList m_selected;
     QTimer m_delay;
     // Answers to what was asked before are dropped.

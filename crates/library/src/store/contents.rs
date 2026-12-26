@@ -36,6 +36,12 @@ impl Store {
         Ok(traits.map(contents_of))
     }
 
+    /// Whether the server found a QR code in a photo.
+    pub fn shows_code(&self, key: i64) -> Result<bool> {
+        let sql = "SELECT EXISTS (SELECT 1 FROM assets WHERE key = ?1 AND traits & ?2 != 0)";
+        Ok(lock(&self.reader).prepare_cached(sql)?.query_row(params![key, Trait::QR_CODE], |row| row.get(0))?)
+    }
+
     /// Says of those of the photos with `keys` that show `content` that they do not, and queues that in parts of at
     /// most `most`.
     pub fn deny_content(&self, keys: &[i64], content: PhotoContent, most: usize) -> Result<Vec<Said>> {
@@ -373,5 +379,13 @@ mod tests {
         home.store.clear().expect("clear");
         let key = home.tell(json!({ "traits": { "selfie": true } }));
         assert_eq!(home.store.contents(key).expect("contents"), None, "another server may be next");
+    }
+
+    #[test]
+    fn knows_which_photo_has_a_code_to_ask_for() {
+        let home = Household::new();
+        let codes = [true, false].map(|has| home.tell(json!({ "traits": { "qrCode": has } })));
+        assert_eq!(codes.map(|key| home.store.shows_code(key).expect("code")), [true, false]);
+        assert!(!home.store.shows_code(4711).expect("code"));
     }
 }

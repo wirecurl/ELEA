@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use elea_library::{AlbumCriteria, MAX_TILT, Projection, Tilt};
 
 use criteria::{criteria_are_set, new_criteria};
-use text::{TextSheet, new_text_sheet};
+use text::{TextSheet, new_text_sheet, place_codes, read_code};
 
 mod contents;
 mod criteria;
@@ -1341,6 +1341,38 @@ mod ffi {
         address: String,
     }
 
+    /// A QR code in a photo.
+    #[derive(PartialEq)]
+    struct PhotoCode {
+        /// As a `TextLine` has them.
+        corners: Vec<Spot>,
+        text: String,
+    }
+
+    struct PlacedCode {
+        strip: Strip,
+        text: String,
+    }
+
+    /// A part of a text, or the number of a character that would not show, such as `U+202E`.
+    struct CodePiece {
+        text: String,
+        hidden: bool,
+    }
+
+    /// What the text of a QR code says and where it leads, as `elea_code_text` has it.
+    struct CodeReading {
+        /// Whether it leads to a page, whose address is the next three one after the other. Nothing else is to be
+        /// opened.
+        is_address: bool,
+        before: String,
+        host: String,
+        after: String,
+        /// Whether the host has letters of other alphabets.
+        foreign: bool,
+        pieces: Vec<CodePiece>,
+    }
+
     /// `path` is where the file went; meaningful only when `error` is `None`.
     struct ExportResult {
         error: ErrorKind,
@@ -1434,6 +1466,9 @@ mod ffi {
         type TextSheet;
 
         fn new_text_sheet(lines: Vec<TextLine>) -> Box<TextSheet>;
+        /// Where codes lie on a photo that is `aspect` times as wide as it is high, in parts of its width both ways.
+        fn place_codes(codes: &Vec<PhotoCode>, aspect: f64) -> Vec<PlacedCode>;
+        fn read_code(text: &str) -> CodeReading;
         fn is_empty(self: &TextSheet) -> bool;
         /// Every word, to be measured.
         fn words(self: &TextSheet) -> Vec<String>;
@@ -1747,6 +1782,8 @@ mod ffi {
         fn search(self: &Library, id: &str, language: &str) -> SearchResult;
         /// Blocks on the network. As `elea_library::Library::text`; what cannot be had now is an error.
         fn text(self: &Library, key: i64, find: &str, original: bool) -> Result<Vec<TextLine>>;
+        /// The same for its QR codes.
+        fn codes(self: &Library, key: i64, original: bool) -> Result<Vec<PhotoCode>>;
         /// A local address a media player can stream the video from, as `elea_library::Library::video_url`.
         fn video_url(self: &Library, key: i64, original: bool) -> Result<String>;
         /// Whether a player got the light version of an original it decodes as well from this address. Blocks on the
@@ -2551,6 +2588,10 @@ impl Library {
 
     fn text(&self, key: i64, find: &str, original: bool) -> elea_library::Result<Vec<ffi::TextLine>> {
         Ok(self.0.text(key, find, original)?.into_iter().map(text::line).collect())
+    }
+
+    fn codes(&self, key: i64, original: bool) -> elea_library::Result<Vec<ffi::PhotoCode>> {
+        Ok(self.0.codes(key, original)?.into_iter().map(text::code).collect())
     }
 
     fn queue(&self) -> elea_library::Result<ffi::Queue> {

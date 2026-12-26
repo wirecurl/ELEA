@@ -752,6 +752,45 @@
     </message>
 </context>
 <context>
+    <name>CodeDialog</name>
+    <message>
+        <source>QR code</source>
+        <translation>QR-Code</translation>
+    </message>
+    <message>
+        <source>Open page</source>
+        <translation>Seite öffnen</translation>
+    </message>
+    <message>
+        <source>Done</source>
+        <translation>Fertig</translation>
+    </message>
+    <message>
+        <source>Close</source>
+        <translation>Schließen</translation>
+    </message>
+    <message>
+        <source>Leads to %1</source>
+        <translation>Führt zu %1</translation>
+    </message>
+    <message>
+        <source>It holds this text:</source>
+        <translation>Darin steht dieser Text:</translation>
+    </message>
+    <message>
+        <source>Copied</source>
+        <translation>Kopiert</translation>
+    </message>
+    <message>
+        <source>Copy</source>
+        <translation>Kopieren</translation>
+    </message>
+    <message>
+        <source>This address has letters of other alphabets, which can look like familiar ones.</source>
+        <translation>Diese Adresse enthält Buchstaben anderer Alphabete. Sie können vertrauten zum Verwechseln ähnlich sehen.</translation>
+    </message>
+</context>
+<context>
     <name>Collections</name>
     <message>
         <source>Recently added</source>
@@ -4612,6 +4651,10 @@
         <translation>Text im Foto</translation>
     </message>
     <message>
+        <source>QR code: %1</source>
+        <translation>QR-Code: %1</translation>
+    </message>
+    <message>
         <source>Open link</source>
         <translation>Link öffnen</translation>
     </message>
@@ -4935,6 +4978,14 @@
     <message>
         <source>Text in the photo (%1)</source>
         <translation>Text im Foto (%1)</translation>
+    </message>
+    <message>
+        <source>Text and QR code in the photo (%1)</source>
+        <translation>Text und QR-Code im Foto (%1)</translation>
+    </message>
+    <message>
+        <source>QR code in the photo (%1)</source>
+        <translation>QR-Code im Foto (%1)</translation>
     </message>
     <message>
         <source>Add person (%1)</source>

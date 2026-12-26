@@ -48,6 +48,7 @@ qt_add_qml_module(eleaui
         src/assetinfo.cpp src/assetinfo.h
         src/assets.cpp src/assets.h
         src/capturetimes.cpp src/capturetimes.h
+        src/codetext.cpp src/codetext.h
         src/collections.cpp src/collections.h
         src/contentsearch.cpp src/contentsearch.h
         src/corrections.cpp src/corrections.h
@@ -122,6 +123,7 @@ qt_add_qml_module(eleaui
         qml/FaceMenu.qml
         qml/FaceTags.qml
         qml/TextLayer.qml
+        qml/CodeDialog.qml
         qml/ContentActions.qml
         qml/ContentsDialog.qml
         qml/CorrectionActions.qml
@@ -237,7 +239,7 @@ qt_add_qml_module(eleaui
         icons/reset.svg icons/rotate-3d.svg icons/select.svg icons/sort.svg icons/zap.svg icons/copy.svg icons/paste.svg icons/eye.svg icons/pencil.svg
         icons/bookmark-plus.svg icons/crop.svg icons/sliders.svg icons/sparkles.svg icons/sun.svg icons/swatches.svg icons/wand.svg
         icons/turn-left.svg icons/turn-right.svg icons/undo.svg icons/upright.svg icons/warning.svg
-        icons/eye-off.svg icons/leave.svg icons/merge.svg icons/open.svg icons/person.svg icons/text.svg icons/recognise.svg
+        icons/eye-off.svg icons/leave.svg icons/merge.svg icons/open.svg icons/person.svg icons/text.svg icons/qr-code.svg icons/recognise.svg
         fonts/FiraSans-Regular.ttf fonts/FiraSans-Italic.ttf fonts/FiraSans-Medium.ttf fonts/FiraSans-SemiBold.ttf
         fonts/FiraSans-Bold.ttf fonts/FiraSans-ExtraBold.ttf fonts/OFL.txt
 )

@@ -1,4 +1,4 @@
-//! The text in photos and what a search tells of it, against a server that answers as it is told.
+//! The text and the QR codes in photos and what a search tells of them, against a server that answers as it is told.
 
 use serde_json::{Value, json};
 use wiremock::matchers::{path, query_param, query_param_is_missing};
@@ -7,8 +7,8 @@ use wiremock::{Mock, MockServer, ResponseTemplate};
 use super::server_tests::{ASSET, DEVICE, one_user};
 use super::testing::{MemorySecrets, PASSWORD, open, paths, wait_for};
 use crate::{
-    Error, Event, FoundIn, FoundPart, FoundRow, ImageSize, Library, PictureSearch, Ratio, Scope, Setting, Strip,
-    TextSheet,
+    Error, Event, FoundIn, FoundPart, FoundRow, ImageSize, Library, PhotoPoint, PictureSearch, Ratio, Scope, Setting,
+    Strip, TextSheet,
 };
 
 /// A library signed in at a server of one photo of 400 by 300 pixels, and the key of that.
@@ -17,6 +17,7 @@ struct Home {
     server: MockServer,
     runtime: tokio::runtime::Runtime,
     key: i64,
+    events: std::sync::mpsc::Receiver<Event>,
     _directory: tempfile::TempDir,
 }
 
@@ -44,7 +45,28 @@ impl Home {
         library.sign_in_elea(&server.uri(), "anna", PASSWORD, DEVICE).expect("sign in");
         wait_for(&events, |event| *event == Event::RefreshFinished);
         let key = library.timeline(&Scope::Library).expect("timeline")[0].key;
-        Self { library, server, runtime, key, _directory: directory }
+        Self { library, server, runtime, key, events, _directory: directory }
+    }
+
+    /// The server found a QR code in the photo.
+    fn find_code(&self) {
+        self.runtime.block_on(async {
+            let sync = reqwest::get(format!("{}/api/sync", self.server.uri())).await.expect("an answer");
+            let mut page: Value = sync.json().await.expect("a page");
+            page["assets"][0]["takenByContributor"] = json!(false);
+            page["assets"][0]["traits"] = json!({ "document": false, "qrCode": true });
+            let answer = ResponseTemplate::new(200).set_body_json(page);
+            Mock::given(path("/api/sync")).respond_with(answer).with_priority(1).mount(&self.server).await;
+        });
+        self.library.refresh();
+        wait_for(&self.events, |event| *event == Event::RefreshFinished);
+    }
+
+    /// The codes shown and where their middle is, or those of the original.
+    fn codes(&self, original: bool, aspect: f64) -> Vec<(String, Strip)> {
+        let codes = self.library.codes(self.key, original).expect("the codes");
+        let place = |corners: &[PhotoPoint]| Strip::between(corners, aspect).expect("a place");
+        codes.into_iter().map(|code| (code.text, place(&code.corners))).collect()
     }
 
     /// Answers with one line in the server's picture and another in the file.
@@ -119,6 +141,51 @@ fn text_is_where_the_picture_shown_has_it() {
     assert_eq!(text, "left right price\nnext", "the first of a row is cut away, the rest begins one");
     assert_eq!(lines.len(), 3);
     assert_middle(&lines[1], (0.85, (0.7 - 0.125) / 0.75), 90.0);
+}
+
+fn code(text: &str, [left, top, right, bottom]: [f64; 4]) -> Value {
+    let corners = [(left, top), (right, top), (right, bottom), (left, bottom)].map(|(x, y)| json!({ "x": x, "y": y }));
+    json!({ "text": text, "corners": corners })
+}
+
+#[test]
+fn codes_are_where_the_picture_shown_has_them() {
+    let home = Home::new();
+    let address = format!("/api/assets/{ASSET}/codes");
+    let answer = |codes: Value| ResponseTemplate::new(200).set_body_json(json!({ "codes": codes }));
+    home.runtime.block_on(async {
+        let shown = answer(json!([code("shown", [0.1, 0.1, 0.4, 0.5])]));
+        let shown = Mock::given(path(address.clone())).and(query_param_is_missing("original")).respond_with(shown);
+        shown.expect(1).mount(&home.server).await;
+        let in_file = answer(json!([code("middle", [0.4, 0.4, 0.55, 0.6]), code("away", [0.0, 0.0, 0.2, 0.2])]));
+        Mock::given(path(address)).and(query_param("original", "true")).respond_with(in_file).mount(&home.server).await;
+    });
+    assert_eq!(home.library.codes(home.key, false).expect("none"), [], "nobody found any, so nobody is asked");
+    home.find_code();
+    let shown = home.codes(false, 4.0 / 3.0);
+    assert_eq!((shown.len(), shown[0].0.as_str()), (1, "shown"));
+    assert_middle(&shown[0].1, (0.25, 0.3 * 0.75), 0.0);
+
+    // As a square, which the server has to draw yet.
+    let mut editor = home.library.editor(home.key).expect("the editor");
+    editor.set_ratio(Ratio::Square);
+    home.library.save_edit(home.key, &editor).expect("save");
+    let left = home.codes(false, 1.0);
+    assert_eq!((left.len(), left[0].0.as_str()), (1, "middle"), "the other is cut away");
+    assert_middle(&left[0].1, ((0.475 - 0.125) / 0.75, 0.5), 0.0);
+    assert_eq!(home.codes(true, 4.0 / 3.0).len(), 2, "the original has both");
+}
+
+#[test]
+fn a_server_that_reads_no_codes_has_none_and_a_failure_is_an_error() {
+    let home = Home::new();
+    home.find_code();
+    assert_eq!(home.library.codes(home.key, false).expect("an older server"), []);
+    home.runtime.block_on(async {
+        let answer = ResponseTemplate::new(503);
+        Mock::given(path(format!("/api/assets/{ASSET}/codes"))).respond_with(answer).mount(&home.server).await;
+    });
+    home.library.codes(home.key, false).expect_err("it cannot say now");
 }
 
 #[test]

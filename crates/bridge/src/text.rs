@@ -1,4 +1,4 @@
-use elea_library::{AssetTextLine, AssetTextWord, FoundIn, FoundRow, PhotoPoint, PictureSearch, Strip};
+use elea_library::{AssetCode, AssetTextLine, AssetTextWord, FoundIn, FoundRow, PhotoPoint, PictureSearch, Strip};
 
 use crate::ffi;
 
@@ -10,7 +10,7 @@ pub fn new_text_sheet(lines: Vec<ffi::TextLine>) -> Box<TextSheet> {
         AssetTextWord { text, start, end, found }
     };
     let lines = lines.into_iter().map(|line| AssetTextLine {
-        corners: line.corners.into_iter().map(|ffi::Spot { x, y }| PhotoPoint { x, y }).collect(),
+        corners: line.corners.iter().map(point).collect(),
         words: line.words.into_iter().map(word).collect(),
         goes_on: line.goes_on,
     });
@@ -23,10 +23,42 @@ pub fn line(line: AssetTextLine) -> ffi::TextLine {
         ffi::TextWord { text, start, end, found }
     };
     ffi::TextLine {
-        corners: line.corners.into_iter().map(|PhotoPoint { x, y }| ffi::Spot { x, y }).collect(),
+        corners: line.corners.into_iter().map(spot).collect(),
         words: line.words.into_iter().map(word).collect(),
         goes_on: line.goes_on,
     }
+}
+
+pub fn code(code: AssetCode) -> ffi::PhotoCode {
+    ffi::PhotoCode { corners: code.corners.into_iter().map(spot).collect(), text: code.text }
+}
+
+// By `&Vec`, as C++ keeps them in one.
+#[expect(clippy::ptr_arg, reason = "cxx has no slices of structs that own something")]
+pub fn place_codes(codes: &Vec<ffi::PhotoCode>, aspect: f64) -> Vec<ffi::PlacedCode> {
+    let place = |code: &ffi::PhotoCode| {
+        let corners: Vec<_> = code.corners.iter().map(point).collect();
+        Some(ffi::PlacedCode { strip: strip(Strip::between(&corners, aspect)?), text: code.text.clone() })
+    };
+    codes.iter().filter_map(place).collect()
+}
+
+pub fn read_code(text: &str) -> ffi::CodeReading {
+    let address = elea_library::address_in(text);
+    let is_address = address.is_some();
+    let (before, host, after, foreign) = address
+        .map_or_else(Default::default, |address| (address.before, address.host, address.after, address.is_foreign));
+    let piece = |piece: elea_library::Piece| ffi::CodePiece { text: piece.text, hidden: piece.is_hidden };
+    let pieces = elea_library::visible_pieces(text).into_iter().map(piece).collect();
+    ffi::CodeReading { is_address, before, host, after, foreign, pieces }
+}
+
+fn spot(PhotoPoint { x, y }: PhotoPoint) -> ffi::Spot {
+    ffi::Spot { x, y }
+}
+
+fn point(&ffi::Spot { x, y }: &ffi::Spot) -> PhotoPoint {
+    PhotoPoint { x, y }
 }
 
 impl TextSheet {

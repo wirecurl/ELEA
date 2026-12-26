@@ -18,6 +18,16 @@ pub struct Strip {
     pub turn: f64,
 }
 
+impl Strip {
+    /// The one with these four corners, from its upper left one on clockwise, in parts of the width and the height of a
+    /// photo that is `aspect` times as wide as it is high; `None` without an area.
+    #[must_use]
+    pub fn between(corners: &[PhotoPoint], aspect: f64) -> Option<Self> {
+        let lie = Lie::of(corners.try_into().ok()?, aspect)?;
+        Some(lie.strip(0.0, lie.width))
+    }
+}
+
 /// A link in the text of a photo.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SheetLink {

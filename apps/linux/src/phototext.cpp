@@ -179,7 +179,14 @@ void PhotoText::setReadable(bool readable)
 bool PhotoText::there() const
 {
     return std::ranges::any_of(m_shelf, [this](const Entry &entry) {
-        return entry.reading.key == m_reading.key && !entry.sheet->text->is_empty();
+        return entry.reading.key == m_reading.key && entry.written.sheet && !entry.written.sheet->text->is_empty();
+    });
+}
+
+bool PhotoText::hasCodes() const
+{
+    return std::ranges::any_of(m_shelf, [this](const Entry &entry) {
+        return entry.reading.key == m_reading.key && entry.written.codes && !entry.written.codes->empty();
     });
 }
 
@@ -201,6 +208,11 @@ QVariantList PhotoText::found() const
 QVariantList PhotoText::links() const
 {
     return m_links;
+}
+
+QVariantList PhotoText::codes() const
+{
+    return m_codes;
 }
 
 QVariantList PhotoText::selected() const
@@ -241,9 +253,10 @@ void PhotoText::look()
 {
     const auto entry = std::ranges::find(m_shelf, m_reading, &Entry::reading);
     const bool known = entry != m_shelf.end();
-    const std::shared_ptr<Sheet> sheet = known ? entry->sheet : nullptr;
-    if (m_sheet != sheet) {
-        m_sheet = sheet;
+    const Written written = known ? entry->written : Written();
+    if (m_sheet != written.sheet || m_codesRead != written.codes) {
+        m_sheet = written.sheet;
+        m_codesRead = written.codes;
         lay();
     }
     emit textChanged();
@@ -259,41 +272,54 @@ void PhotoText::fetch()
     if (!m_library)
         return;
     const auto ask = [reading = m_reading, find = m_reading.find.toUtf8(),
-                      font = QGuiApplication::font()](const elea::bridge::Library &bridge) -> std::shared_ptr<Sheet> {
+                      font = QGuiApplication::font()](const elea::bridge::Library &bridge) {
+        Written written;
+        // What cannot be had now, as offline or from a server that reads no text, is left out.
         try {
-            return sheetOf(bridge.text(reading.key, toRust(find), reading.original), font);
+            written.sheet = sheetOf(bridge.text(reading.key, toRust(find), reading.original), font);
         } catch (const rust::Error &) {
-            // Offline, or a server that reads no text: then there is none.
-            return nullptr;
         }
+        try {
+            written.codes = std::make_shared<const Codes>(bridge.codes(reading.key, reading.original));
+        } catch (const rust::Error &) {
+        }
+        return written;
     };
-    askLibrary(m_library, this, ask, [generation = m_generation](PhotoText *self, const std::shared_ptr<Sheet> &sheet) {
-        if (self->m_generation == generation && sheet)
-            self->take(sheet);
+    askLibrary(m_library, this, ask, [generation = m_generation](PhotoText *self, const Written &written) {
+        if (self->m_generation == generation)
+            self->take(written);
     });
 }
 
-void PhotoText::setLines(const Lines &lines)
+void PhotoText::setLines(const Lines &lines, const std::optional<Codes> &codes)
 {
     m_delay.stop();
     ++m_generation;
-    take(sheetOf(lines, QGuiApplication::font()));
+    take({sheetOf(lines, QGuiApplication::font()), codes ? std::make_shared<const Codes>(*codes) : nullptr});
 }
 
-void PhotoText::take(const std::shared_ptr<Sheet> &sheet)
+void PhotoText::take(const Written &written)
 {
+    if (!written.sheet && !written.codes)
+        return;
+    Written now = written;
     const auto entry = std::ranges::find(m_shelf, m_reading, &Entry::reading);
     if (entry != m_shelf.end()) {
-        entry->stale = false;
-        // What is selected of it stays.
-        if (std::ranges::equal(entry->sheet->lines, sheet->lines))
-            return;
+        const Written &before = entry->written;
+        // What is the same stays, and with it what is selected of the text.
+        if (!now.sheet || (before.sheet && std::ranges::equal(before.sheet->lines, now.sheet->lines)))
+            now.sheet = before.sheet;
+        if (!now.codes || (before.codes && std::ranges::equal(*before.codes, *now.codes)))
+            now.codes = before.codes;
         m_shelf.erase(entry);
     }
-    m_shelf.push_back({m_reading, sheet, false});
+    m_shelf.push_back({m_reading, now, !written.sheet || !written.codes});
     if (m_shelf.size() > kKept)
         m_shelf.pop_front();
-    m_sheet = sheet;
+    if (m_sheet == now.sheet && m_codesRead == now.codes)
+        return;
+    m_sheet = now.sheet;
+    m_codesRead = now.codes;
     lay();
     emit textChanged();
 }
@@ -310,7 +336,16 @@ void PhotoText::lay()
     m_lines.clear();
     m_found.clear();
     m_links.clear();
-    if (m_sheet && m_photo.width() > 0 && m_photo.height() > 0) {
+    m_codes.clear();
+    const bool hasPlace = m_photo.width() > 0 && m_photo.height() > 0;
+    if (m_codesRead && hasPlace) {
+        for (const elea::bridge::PlacedCode &code : elea::bridge::place_codes(*m_codesRead, m_photo.width() / m_photo.height())) {
+            QVariantMap entry = toMap(code.strip);
+            entry.insert(u"text"_s, toQString(code.text));
+            m_codes.append(entry);
+        }
+    }
+    if (m_sheet && hasPlace) {
         m_sheet->text->lay_on(m_photo.width() / m_photo.height());
         m_lines = toList(m_sheet->text->lines());
         m_found = toList(m_sheet->text->found());
