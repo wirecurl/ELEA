@@ -69,6 +69,9 @@ pub struct ServerInfo {
 /// What this version has for [`ServerInfo::editing`].
 pub const EDITING: u32 = 3;
 
+/// From which [`ServerInfo::editing`] on a server knows the perspective. Before, it refuses an edit that mentions one.
+pub const PERSPECTIVE_SINCE: u32 = 3;
+
 /// The signed-in user.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]

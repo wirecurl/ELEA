@@ -3,6 +3,7 @@ package elea.store
 import androidx.sqlite.execSQL
 import elea.core.ApiClient
 import elea.core.ApiException
+import elea.core.Area
 import elea.core.PhotoEdit
 import elea.media.CAMERA_FOLDER
 import elea.media.Clock
@@ -20,6 +21,10 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
 import mockwebserver3.Dispatcher
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
@@ -665,6 +670,45 @@ class LibraryTest {
                     ?.edit
                     ?.colour,
             )
+        }
+
+    @Test
+    fun `an edit says that there is no perspective only to a server that knows one`() =
+        test { library ->
+            val keys = longArrayOf(library.with(asset(1)))
+            val crop = PhotoEdit(crop = Area(0.0, 0.0, 0.5, 1.0))
+            val editing = ArrayDeque(listOf(null, 2, 3))
+            val infos = CopyOnWriteArrayList<String>()
+            media = { path ->
+                if (path == "/api/server") {
+                    infos += path
+                    editing.removeFirst()?.let {
+                        answer("""{"version":"1","needsSetup":false,"passkeys":true,"editing":$it}""")
+                    } ?: refusal(404, "not_found")
+                } else {
+                    answer("{}")
+                }
+            }
+
+            suspend fun sent(turns: Int): JsonObject {
+                val edit = crop.copy(quarterTurns = turns)
+                val steps = """[{"edit":{"perspective":{}},"name":null},{"edit":{"perspective":{}},"name":null}]"""
+                library.edit(EditChange.Set(edit, """{"adjustments":{}}""", steps), keys)
+                library.status.first { it.waiting == 0 }
+                val command = generateSequence { server.takeRequest() }.first { it.url.encodedPath == "/api/commands" }
+                val request = Json.parseToJsonElement(checkNotNull(command.body).utf8()).jsonObject
+                return request.getValue("command").jsonObject
+            }
+
+            fun said(command: JsonObject) =
+                (listOf(command) + command.getValue("steps").jsonArray.map { it.jsonObject })
+                    .map { it.getValue("edit").jsonObject["perspective"]?.toString() }
+
+            assertEquals("it would refuse the edit", List(3) { null }, said(sent(1)))
+            assertEquals("asked again when it did not say", 2, infos.size)
+            assertEquals("it was updated", List(3) { "{}" }, said(sent(2)))
+            assertEquals(List(3) { "{}" }, said(sent(3)))
+            assertEquals("known by now", 3, infos.size)
         }
 
     @Test

@@ -450,8 +450,10 @@ impl Change {
     }
 
     /// What to send an Elea server for the change, a command under the given id; `None` when it names something that is
-    /// no Elea id, which no Elea server can know.
-    pub fn request(&self, id: Uuid) -> Option<Request> {
+    /// no Elea id, which no Elea server can know. `editing` is what this one said last of [`ServerInfo::editing`].
+    ///
+    /// [`ServerInfo::editing`]: elea_protocol::ServerInfo::editing
+    pub fn request(&self, id: Uuid, editing: u32) -> Option<Request> {
         let assets = |ids: &[String]| ids.iter().map(|id| Uuid::parse_str(id).ok()).collect::<Option<Vec<_>>>();
         let command = match self {
             Self::Favorite { ids, favorite } => {
@@ -497,7 +499,7 @@ impl Change {
             }
             Self::KeyPhoto { id } => Command::SetStackKey(StackKeyChange { asset_id: Uuid::parse_str(id).ok()? }),
             Self::People(change) => change.command()?,
-            Self::Edit(change) => return change.request(id),
+            Self::Edit(change) => return change.request(id, editing),
         };
         Some(Request::Command(CommandRequest { id, command }))
     }

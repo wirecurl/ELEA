@@ -3,8 +3,8 @@
 
 use elea_editing::{EditorStep, Settings};
 use elea_protocol::{
-    AdjustmentMode, Adjustments, AssetSelection, Command, CommandRequest, MAX_AMOUNT, PhotoEdit, PhotoEditUndo,
-    PhotoTurn, PhotosAdjustment,
+    AdjustmentMode, Adjustments, AssetSelection, Command, CommandRequest, MAX_AMOUNT, PERSPECTIVE_SINCE, PhotoEdit,
+    PhotoEditUndo, PhotoTurn, PhotosAdjustment,
 };
 use rusqlite::Transaction;
 use serde::{Deserialize, Serialize};
@@ -72,8 +72,8 @@ pub(crate) struct EditUndo {
 }
 
 impl EditChange {
-    /// `None` when it names something that is no Elea id.
-    pub(super) fn request(&self, id: Uuid) -> Option<Request> {
+    /// As [`super::Change::request`].
+    pub(super) fn request(&self, id: Uuid, editing: u32) -> Option<Request> {
         let ids = || self.photos.iter().map(|photo| Uuid::parse_str(&photo.id).ok()).collect::<Option<Vec<_>>>();
         let command = match &self.request {
             EditRequest::Turn { quarters } => {
@@ -94,7 +94,8 @@ impl EditChange {
             EditRequest::Reset => Command::ResetPhotoEdit(AssetSelection { asset_ids: ids()? }),
             EditRequest::Undo { command } => Command::UndoPhotoEdit(PhotoEditUndo { command_id: *command }),
             EditRequest::Edit { steps, knows_perspective } => {
-                let told = if *knows_perspective { Settings::with_perspective } else { |edit| edit };
+                let says = *knows_perspective && editing >= PERSPECTIVE_SINCE;
+                let told = if says { Settings::with_perspective } else { |edit| edit };
                 return self.saving(id, steps, told);
             }
             EditRequest::Save { steps } => {
@@ -138,12 +139,12 @@ impl EditChange {
 
 #[cfg(test)]
 mod tests {
-    use elea_protocol::{Perspective, PhotoEditChange};
+    use elea_protocol::{EDITING, Perspective, PhotoEditChange};
 
     use super::*;
 
     fn read(change: &EditChange) -> PhotoEditChange {
-        let Some(Request::Edit(sent)) = change.request(Uuid::now_v7()) else { panic!("an edit as JSON") };
+        let Some(Request::Edit(sent)) = change.request(Uuid::now_v7(), EDITING) else { panic!("an edit as JSON") };
         let command = serde_json::from_value::<CommandRequest>(sent).expect("the server takes it").command;
         let Command::SetPhotoEdit(read) = command else { panic!("an edit") };
         *read
@@ -224,7 +225,7 @@ mod tests {
         let change = EditChange { request, photos: edited.to_vec() };
         let kept: EditChange = serde_json::from_str(&json!(change).to_string()).expect("as the store keeps it");
         let Some(Request::Command(CommandRequest { command: Command::AdjustPhotos(sent), .. })) =
-            kept.request(Uuid::now_v7())
+            kept.request(Uuid::now_v7(), EDITING)
         else {
             panic!("a style")
         };
@@ -242,7 +243,7 @@ mod tests {
             photos.map(|id| edited(id, Settings::made(None, &PhotoEdit::none().turned_by(1), copied.clone())));
         let change = EditChange { request: EditRequest::Paste, photos: edited.to_vec() };
         let kept: EditChange = serde_json::from_str(&json!(change).to_string()).expect("as the store keeps it");
-        let Some(Request::Edit(sent)) = kept.request(Uuid::now_v7()) else { panic!("an edit as JSON") };
+        let Some(Request::Edit(sent)) = kept.request(Uuid::now_v7(), EDITING) else { panic!("an edit as JSON") };
         assert_eq!((&sent["command"]["assetIds"], &sent["command"]["style"]), (&json!(photos), &style));
         assert_eq!(sent["command"]["adjustments"], copied[0], "also what this version does not know");
 
@@ -250,7 +251,7 @@ mod tests {
             photo.edit = edit(json!({ "tint": 4.0 }), json!(null));
         }
         let change = EditChange { request: EditRequest::Paste, photos: edited.to_vec() };
-        let Some(Request::Edit(sent)) = change.request(Uuid::now_v7()) else { panic!("an edit as JSON") };
+        let Some(Request::Edit(sent)) = change.request(Uuid::now_v7(), EDITING) else { panic!("an edit as JSON") };
         let command = serde_json::from_value::<CommandRequest>(sent).expect("the server takes it").command;
         let Command::AdjustPhotos(sent) = command else { panic!("light and colour") };
         assert_eq!((sent.asset_ids, sent.adjustments.tint, sent.style), (photos.to_vec(), 4.0, None));

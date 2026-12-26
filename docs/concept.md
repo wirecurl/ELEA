@@ -537,7 +537,8 @@ Their light and colour can be changed by hand, with built-in looks and with pres
   does there. The frame of a large face at the edge of a strong perspective fits less closely.
 - **An app that does not know it** cannot take it away by accident: the server refuses an edit that does not mention the
   perspective a photo has, and the app says that the photo looks different by now. Setting everything back is no
-  accident and works from every app. One that knows it always mentions it, as an empty one where there is none.
+  accident and works from every app. One that knows it always mentions it, as an empty one where there is none, but
+  not to a server too old to know it, which would refuse the edit.
 - Finding the leaning lines by itself may come later.
 
 ### Light and colour

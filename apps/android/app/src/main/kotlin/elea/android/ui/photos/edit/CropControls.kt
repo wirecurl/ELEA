@@ -37,9 +37,6 @@ import elea.core.Tilt
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
-/** From which level of [elea.store.ServerEditing] on a server draws a perspective. */
-internal const val PERSPECTIVE_SINCE = 3
-
 /** Straightens, turns and crops the photo of [state], and [tilts] it on servers that draw that. */
 @Composable
 internal fun CropControls(

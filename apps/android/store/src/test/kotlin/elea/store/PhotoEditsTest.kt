@@ -569,6 +569,12 @@ class PhotoEditsTest {
     }
 
     @Test
+    fun `a perspective is told to every server, as one that knows none has to refuse the edit`() {
+        val command = json("""{"type":"setPhotoEdit","edit":${tilted("""{"vertical":30.0}""")},"steps":[]}""")
+        assertEquals(command, command.jsonObject.withoutEmptyPerspective())
+    }
+
+    @Test
     fun `what a later app made of a perspective is not known here, and stays`() {
         sync(1, tilted("""{"vertical":30.0,"roll":4}"""))
         val refusal = assertThrows(Impossible::class.java) { changes.enqueue(set(half), keys(1)) }

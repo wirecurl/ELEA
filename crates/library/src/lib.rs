@@ -1335,7 +1335,7 @@ async fn send_next(inner: &Arc<Inner>, sending: &mut Sending) -> Next {
         Backend::Immich(client) => change.send(client).await,
         Backend::Elea(client) => match session.stay.keep(|| inner.store.command_id(id)) {
             None => return Next::Now,
-            Some(Ok(command_id)) => match change.request(command_id) {
+            Some(Ok(command_id)) => match change.request(command_id, session.file.editing) {
                 Some(Request::Command(command)) => inner.noting(client, client.command(&command).await.map(drop)),
                 Some(Request::Edit(command)) => inner.noting(client, client.command(&command).await.map(drop)),
                 Some(Request::Move(assets)) => inner.noting(client, client.move_assets(&assets).await),

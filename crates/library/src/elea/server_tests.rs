@@ -10,7 +10,7 @@ use elea_protocol::{
     Adjustments, AlbumAssets, AlbumName, AssetSelection, AssetSummary, Collection, Command, CropArea, EditState,
     EditStyle, LeaveKeep, LibraryKind, PeopleMerge, PhotoEdit, PhotoEditChange, PhotoTurn, StylesToFit, Vignette,
 };
-use serde_json::json;
+use serde_json::{Value, json};
 use uuid::Uuid;
 use wiremock::matchers::{path, path_regex};
 use wiremock::{Mock, MockServer, ResponseTemplate};
@@ -811,6 +811,49 @@ fn what_the_server_draws_of_an_edit_is_known_without_it_too() {
     *answer.lock().expect("lock") = info(serde_json::Map::new());
     library.refresh();
     wait_until(&events, || editing(&library) == 0);
+}
+
+#[test]
+fn an_edit_says_that_there_is_no_perspective_only_where_the_server_knows_one() {
+    let runtime = tokio::runtime::Runtime::new().expect("runtime");
+    let mut photo = Vec::new();
+    let image = image::RgbImage::from_pixel(400, 300, image::Rgb([80, 90, 100]));
+    image.write_to(&mut std::io::Cursor::new(&mut photo), image::ImageFormat::Jpeg).expect("a picture");
+    let server = runtime.block_on(async {
+        let server = one_user().await;
+        let picture = ResponseTemplate::new(200).set_body_raw(photo, "image/jpeg");
+        let pictures = path_regex(format!("^/api/assets/{ASSET}/(preview|thumbnail)$"));
+        Mock::given(pictures).respond_with(picture).mount(&server).await;
+        let taken = ResponseTemplate::new(200).set_body_json(json!({}));
+        Mock::given(path("/api/commands")).respond_with(taken).mount(&server).await;
+        server
+    });
+    let (directory, secrets) = (tempfile::tempdir().expect("temp dir"), MemorySecrets::default());
+    let (library, events) = open(&paths(&directory), &secrets);
+    library.sign_in_elea(&server.uri(), "anna", PASSWORD, DEVICE).expect("sign in");
+    wait_for(&events, |event| *event == Event::RefreshFinished);
+    let save = || {
+        let key = library.timeline(&Scope::Library).expect("the timeline")[0].key;
+        let mut editor = library.editor(key).expect("the editor");
+        editor.turn(1);
+        library.save_edit(key, &editor).expect("save");
+        sent(&library, &events);
+        let asked = runtime.block_on(server.received_requests()).expect("recorded");
+        let command = asked.iter().rfind(|request| request.url.path() == "/api/commands").expect("a command");
+        let command = command.body_json::<Value>().expect("JSON")["command"].take();
+        let steps = command["steps"].as_array().expect("steps").clone();
+        steps.iter().chain([&command]).map(|step| step["edit"].get("perspective").cloned()).collect::<Vec<_>>()
+    };
+    let said = save();
+    assert!(said.len() > 1 && said.iter().all(Option::is_none), "it would refuse the edit: {said:?}");
+
+    let updated = json!({ "version": "0.2.0", "needsSetup": false, "passkeys": true, "editing": 3 });
+    let updated = ResponseTemplate::new(200).set_body_json(updated);
+    runtime.block_on(Mock::given(path("/api/server")).respond_with(updated).with_priority(1).mount(&server));
+    library.refresh();
+    wait_until(&events, || library.account().expect("an account").editing == 3);
+    let said = save();
+    assert!(said.iter().all(|said| *said == Some(json!({}))), "{said:?}");
 }
 
 #[test]

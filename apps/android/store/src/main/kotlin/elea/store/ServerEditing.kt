@@ -11,6 +11,9 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.IOException
 
+/** From which [ServerEditing.level] on a server draws a perspective. */
+public const val PERSPECTIVE_SINCE: Int = 3
+
 /** What the server draws of an edit. What it last said is kept in a [file], and so there without it, too. */
 public class ServerEditing internal constructor(
     private val api: ApiClient,

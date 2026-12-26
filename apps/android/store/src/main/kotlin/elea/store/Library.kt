@@ -154,6 +154,9 @@ public class Library private constructor(
     public val space: Space =
         Space(database, revision, scope, directory.resolve("space.json")) { hashes -> answered { api.kept(hashes) } }
 
+    /** What the server draws of an edit. */
+    public val serverEditing: ServerEditing = ServerEditing(api, directory.resolve("editing"))
+
     init {
         scope.launch { send() }
         scope.launch {
@@ -720,9 +723,6 @@ public class Library private constructor(
     /** What can be laid on the light and colour of photos. */
     public val presets: Presets = Presets(api, requests, database, revision) { revision.update { it + 1 } }
 
-    /** What the server draws of an edit. */
-    public val serverEditing: ServerEditing = ServerEditing(api, directory.resolve("editing"))
-
     /** What the user's smart albums show. */
     public val albumRules: AlbumRules = AlbumRules(api, requests, database) { command(it) }
 
@@ -1226,13 +1226,24 @@ public class Library private constructor(
         put("command", command)
     }
 
+    /** The change as a command this server reads: one that knows no perspective refuses an edit that mentions one. */
+    private suspend fun commandOf(next: QueuedChange): JsonObject {
+        val command = next.command()
+        if (next.field != Field.PHOTO_EDIT) return command
+        // Asked again as long as it knew none, since it may have been updated.
+        if (serverEditing.level.value < PERSPECTIVE_SINCE) serverEditing.refresh()
+        return if (serverEditing.level.value < PERSPECTIVE_SINCE) command.withoutEmptyPerspective() else command
+    }
+
     /** Sends a change; throws when it cannot get through now. */
     private suspend fun send(next: QueuedChange) {
+        // Before the change itself goes out: when the server does not say what it knows, that is no word on the change.
+        val command = if (next.field == Field.SHARED) null else commandOf(next)
         try {
-            if (next.field == Field.SHARED) {
+            if (command == null) {
                 api.tell("POST", "api/assets/move", next.move())
             } else {
-                api.send<JsonObject, JsonObject>("POST", "api/commands", requestOf(next.commandId, next.command()))
+                api.send<JsonObject, JsonObject>("POST", "api/commands", requestOf(next.commandId, command))
             }
             changes.sent(next.id)
             mutableStatus.update { it.copy(waiting = changes.waiting()) }

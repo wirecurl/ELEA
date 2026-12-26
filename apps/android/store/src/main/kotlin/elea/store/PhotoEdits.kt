@@ -227,7 +227,7 @@ internal class EditSettings private constructor(
 
     companion object {
         private const val CROP = "crop"
-        private const val PERSPECTIVE = "perspective"
+        const val PERSPECTIVE = "perspective"
         private const val ADJUSTMENTS = "adjustments"
         private const val STYLE = "style"
         private val COLOUR = setOf(ADJUSTMENTS, STYLE)
@@ -793,3 +793,14 @@ internal fun QueuedChange.editCommand(): JsonObject =
             }
         }
     }
+
+/** This command without the word that there is no perspective, in the edit and in each of its steps. */
+internal fun JsonObject.withoutEmptyPerspective(): JsonObject {
+    fun plain(holder: JsonObject): JsonObject {
+        val edit = holder.getValue("edit").jsonObject
+        val isEmpty = (edit[EditSettings.PERSPECTIVE] as? JsonObject)?.isEmpty() == true
+        return if (isEmpty) JsonObject(holder + ("edit" to JsonObject(edit - EditSettings.PERSPECTIVE))) else holder
+    }
+    val steps = this["steps"]?.jsonArray?.map { plain(it.jsonObject) } ?: return plain(this)
+    return JsonObject(plain(this) + ("steps" to JsonArray(steps)))
+}
