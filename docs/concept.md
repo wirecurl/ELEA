@@ -555,9 +555,12 @@ be changed by hand, with built-in looks and with presets, those of Lightroom inc
   middle tones and gone in black and white. Roughness mixes in clumps 2.6 times as large. `grain-cases.json` holds
   examples. With much of it a JPEG takes up to three times the space.
 - **A server says** in `GET /api/server` which settings it draws (`editing`), for the apps, which may be newer
-  than it. They hide what it does not draw, but keep it in a photo that has it. The apps do not draw grain yet and show
-  it in the server's picture only. Until that is there they draw the four before it themselves, a bright vignette over
-  colours beyond sRGB a little differently: they only have the preview.
+  than it. They hide what it does not draw, but keep it in a photo that has it. Until the server's picture is there they
+  draw all of it themselves, a bright vignette over colours beyond sRGB a little differently: they only have the
+  preview.
+- **Dragging stays smooth**, as the pattern of the grain is found once for a size and a roughness, in the background,
+  and only its strength changes with the slider. No editor shows grain while cropping: it lies on the crop, which
+  changes meanwhile.
 - **How exact the table is:** 99 % of all colours are less than 0.2 hundredths of the Oklab scale from the function
   itself. Only strong brightening of dark photos reaches 1.1, up to one of 255 steps in greys. Gradients as in skies
   show no steps that the photo does not have.
