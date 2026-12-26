@@ -154,7 +154,7 @@ does not decide. An album is smart from the start or never.
 ### Collections
 
 Collections need no criteria from anybody: photos and videos that belong together by what is known about them. They have
-a page of their own beside the albums, in two groups.
+a page of their own beside the albums, in three groups.
 
 - **For you:** recently added, recently edited and taken by me. "Recently" is the last 30 days, and the photos go by
   when they arrived or were edited. Recently edited are the photos with an edit the user made themselves; going back
@@ -162,10 +162,36 @@ a page of their own beside the albums, in two groups.
   over when leaving the shared library.
 - **Media types:** videos, Live Photos, selfies, panoramas, bursts, screenshots and RAW. They go by what the files say.
   A photo sphere is a panorama, a stitched picture that says nothing of it is not.
+- **Content:** documents, receipts, handwriting, illustrations and QR codes. They go by what a photo shows, which the
+  server recognises by itself. See [What photos show](#what-photos-show).
 - **What they hold** is what the timeline of the chosen library shows: nothing from the trash or the archive, a stack
   once, a photo in both libraries once. A collection without anything is not listed, nor is a group without any.
 - **Search and smart albums** take a collection as a criterion. Taken by me and recently edited are then the owner's,
   also for those an album is shared with.
+
+### What photos show
+
+The server tells documents, receipts, handwriting and illustrations by how a photo looks and reads QR codes, so all of a
+kind are in one place. It would rather miss a photo than put one where it does not belong.
+
+- **Documents** are written pages and forms: letters, invoices, contracts, certificates. A receipt is found among the
+  receipts and a screenshot among the screenshots, not here as well. **Handwriting** is a page or a board somebody wrote
+  on, not a form with a few words filled in. **Illustrations** are drawn, painted or made on a computer. Identity cards
+  are no kind of their own.
+- **Correcting:** "Not a receipt" takes photos out of the collection they show in, and "Recognised as…" says for one
+  photo what it is. Whoever may change the photo can do both, for everyone who sees its library. What somebody chose
+  stands above what the server finds, today and with any later rule. QR codes are read, not judged, so there is nothing
+  to correct.
+- **How far it is:** a collection says while photos are still to be looked at, and never that it is empty before that.
+  When smart search is off or its model missing, or `elea-ml` cannot run, the page says so. What was found stays.
+- **A QR code** is marked on the photo when asked for, with the text in it. A click shows what the code says. An address
+  of a page is shown with its host set off, and only a second click opens it. Letters of other alphabets in the host are
+  pointed out, and characters that hide or turn others are spelled out. Anything else can only be copied. The server
+  never follows a code.
+- **Who sees it:** members of the library. Links, shared albums and guests are told neither what a photo was recognised
+  as nor what its codes say, but as pixels they are in the photo.
+- **The web app** has all of it. The Android and desktop apps do not offer these collections yet; a smart album that
+  names one says there that the app cannot read this criterion.
 
 ### Photos of guests
 
@@ -413,6 +439,10 @@ Clients keep a full local store and read only from it; the server is the source 
   what changed since, so it syncs anew before it shows collections. A server that answers `GET /api/collections` with
   404 does not tell them. `collection-cases.json` in `crates/protocol` holds examples of what belongs to each, which the
   server and every client that tells collections itself are tested against.
+- **What photos show** is part of `traits` too. A server that recognises it answers `GET /api/collections/progress`, one
+  without it 404. A photo recognised or corrected changes like any other, so the sync brings it. `setContent` corrects,
+  and `GET /api/assets/{id}/codes` tells the QR codes of a photo with the trait `qrCode`. An app never opens what a code
+  says by itself.
 - A server-sent event stream (`GET /api/events`) sends the highest sequence number at which something the user sees
   changed, on connecting and whenever it moves; clients then pull. That includes invitations into the shared library, to
   the invitee and the members, suggested duplicates, to those who see them, shared albums, to their owner and members,
@@ -1546,6 +1576,26 @@ Choices made when building stage 1, with the reason for each.
   - **Screenshots:** Apple's comment says so. Elsewhere it is the name a system gives them, unless a camera is named.
   - **Photos from before** wait in `asset_traits_pending`. A job looks at 200 at a time, the newest first, goes on after
     a restart and lets other jobs go first. It reads the metadata stored with them and opens only files of Samsung.
+- **What photos show:** a linear rule for each kind on the embedding that smart search has of a photo anyway, so no photo
+  is looked at again and nothing more is downloaded. `scripts/contents/train.py` learns the rules from 11,725 photos
+  that are free to use; its lists say where each is from and what it shows, and hold no photo. A threshold is as low as
+  99 % precision on photos not taught with and a single mistake among everyday photos allow.
+  - **Measured** on photos held out until the end: 211 of 235 documents are found, 50 of 50 receipts, 19 of 35 pages of
+    handwriting and 77 of 89 illustrations, with three mistakes in about 3,000 photos, two of them receipts that count as
+    receipts, and none in 2,000 everyday ones. The numbers for documents flatter: 199 of the 235 are from two sets of
+    much alike papers taken with phones, and of the other 36 photos 18 are found. Missed are pages of magazines and books,
+    certificates with pictures and papers seen from the side, and of handwriting cards, whiteboards and sheet music.
+  - **Storage:** `photo_contents` holds what a rule found, `content_choices` what somebody said, and `asset_traits` what
+    follows from both. A new rule or a new search model has a new name, so every photo is sorted again.
+  - **The job** sorts 500 embeddings a run, after everything else. In a generated library of 200,000 photos it takes 24 s
+    on a desktop processor for all of them, 0.14 s at most for one run. Meanwhile the timeline opens as fast as before, in
+    0.18 s, and marking a favourite takes 6 ms at most.
+- **QR codes** are read by `rxing` (Apache-2.0) in an `elea-ml` of its own, confined like the other and with less memory:
+  it is code that works on what strangers put into a picture, and one that crashes it or keeps it busy interrupts no
+  search. It gets previews of the server, refuses pictures above the size `elea-ml` takes, and has 30 s for one. A photo
+  at which it fails twice while it can read another is left out. It needs no model and goes on without smart search. The
+  reader looks at the full size and at half of it, 12 ms a photo on a desktop processor, and read 104 of 178 photos of QR
+  codes from Wikimedia Commons. Bar codes are left out.
 - **Smart search model:** SigLIP 2 ViT-B/16 at 224 px (Apache-2.0), whose text tower reads German as well as
   English, so a query needs no translation. `scripts/siglip2-model.py` exports both towers from pinned weights to
   ONNX and quantises them to int8, except the MLP output projections, which int8 breaks (cosine 0.85 against f32);
