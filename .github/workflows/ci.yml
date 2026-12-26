@@ -16,32 +16,41 @@ permissions:
 # RUNS_ON names the runners of our own. Pull requests from forks bring code of strangers, which never goes there.
 jobs:
   check:
-    name: Lint, types, tests, translations, build
+    name: Check (${{ matrix.part }})
     runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-24.04' || vars.RUNS_ON || 'ubuntu-24.04' }}
     timeout-minutes: 60
+    # Together these are `mise run check`, which takes a runner of GitHub about an hour.
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [rust, web, desktop, android]
     steps:
       - uses: actions/checkout@v5
       - uses: jdx/mise-action@v3
       - name: Install media and build tools
+        if: matrix.part == 'rust' || matrix.part == 'desktop'
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends cmake dbus-daemon ffmpeg libvips-tools \
             libheif-plugin-aomdec libheif-plugin-aomenc libheif-plugin-libde265 libheif-plugin-x265 \
             ninja-build libegl-mesa0 libgl1-mesa-dev libgl1-mesa-dri libxkbcommon-dev libicu-dev
       - name: Install the Android NDK
+        if: matrix.part == 'android'
         run: |
           version=$(sed -n 's/^ndk = "\(.*\)"$/\1/p' apps/android/gradle/libs.versions.toml)
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;$version"
       - uses: jurplel/install-qt-action@v4
+        if: matrix.part == 'desktop'
         with:
           # The online repository has no Qt Location for 6.12.1.
           version: '6.12.0'
           modules: qtmultimedia qtshadertools qtlocation qtpositioning
           cache: true
       - name: Install web dependencies
+        if: matrix.part == 'web'
         working-directory: apps/web
         run: pnpm install --frozen-lockfile
-      - run: mise run check
+      - run: mise run ${{ matrix.part }}:check
 
   image:
     name: Docker image (${{ matrix.arch }})

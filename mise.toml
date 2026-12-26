@@ -44,6 +44,29 @@ run = [
   "ctest --test-dir build --output-on-failure",
 ]
 
+[tasks."rust:check"]
+description = "Format check, lint and tests of the Rust workspace"
+depends = ["ml:runtime"]
+run = [
+  "cargo fmt --all --check",
+  "cargo clippy --workspace --all-targets --locked -- -D warnings",
+  "cargo test --workspace --locked",
+]
+
+[tasks."web:check"]
+description = "Format check, lint, types, tests and build of the web app"
+dir = "apps/web"
+run = "pnpm lint && pnpm test && pnpm build"
+
+[tasks."desktop:check"]
+description = "Build, lint, tests and translations of the desktop app"
+depends = ["desktop:build"]
+run = [
+  "cmake --build build --target lint-qml",
+  "ctest --test-dir build --output-on-failure",
+  "scripts/check-translations.sh",
+]
+
 [tasks."android:check"]
 description = "Format check, lint, tests and build of the Android app (needs the Android SDK in ANDROID_HOME)"
 dir = "apps/android"
@@ -105,15 +128,9 @@ env = { ELEA_UPDATE_OPENAPI = "1" }
 
 [tasks.check]
 description = "Format check, lint, types, tests, translations and build of everything"
-depends = ["desktop:configure", "ml:runtime"]
 run = [
-  "cargo fmt --all --check",
-  "cargo clippy --workspace --all-targets --locked -- -D warnings",
-  "cargo test --workspace --locked",
-  "cd apps/web && pnpm lint && pnpm test && pnpm build",
-  "cmake --build build",
-  "cmake --build build --target lint-qml",
-  "ctest --test-dir build --output-on-failure",
-  "scripts/check-translations.sh",
+  "mise run rust:check",
+  "mise run web:check",
+  "mise run desktop:check",
   "mise run android:check",
 ]
