@@ -286,6 +286,7 @@ fn route(house: &House, path: &str) -> Route {
         "/api/people/suggestions" => lists(&["/api/people/suggestions?scope=all"]),
         "/api/places" => lists(&["/api/places?scope=all"]),
         "/api/collections" => lists(&["/api/collections?scope=all"]),
+        "/api/collections/progress" => lists(&["/api/collections/progress?scope=all"]),
         "/api/cameras" => lists(&["/api/cameras?scope=all"]),
         "/api/duplicates"
         | "/api/exports"

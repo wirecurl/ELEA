@@ -980,6 +980,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/collections/progress": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["show_collection_progress"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/commands": {
         parameters: {
             query?: never;
@@ -3493,6 +3509,12 @@ export interface components {
          * @enum {string}
          */
         Collection: "recentlyAdded" | "recentlyEdited" | "takenByMe" | "videos" | "livePhotos" | "selfies" | "panoramas" | "bursts" | "screenshots" | "raw" | "documents" | "receipts" | "handwriting" | "illustrations" | "qrCodes";
+        /** @description How far the server is with recognising what the collections of a scope hold. */
+        CollectionProgress: {
+            /** @description Documents, receipts, handwriting and illustrations. */
+            contents: components["schemas"]["Recognition"];
+            qrCodes: components["schemas"]["Recognition"];
+        };
         /** @description A collection that holds something. */
         CollectionSummary: {
             /**
@@ -5817,6 +5839,14 @@ export interface components {
              */
             total: number;
         };
+        /** @description How far recognising something in the photos of a scope is. */
+        Recognition: {
+            /** @description How many photos were looked at. Until that is all of them, there may be more than is shown. */
+            photos: components["schemas"]["ReadSoFar"];
+            state: components["schemas"]["RecognitionState"];
+        };
+        /** @enum {string} */
+        RecognitionState: "off" | "modelMissing" | "unavailable" | "working" | "complete";
         /**
          * @description What a file is to its asset. The values follow `PHAssetResourceType` on iOS; files from cameras, the desktop and
          *     Immich are `photo` or `video`, the Live Photo video of an Immich asset `pairedVideo`, metadata files `sidecar`.
@@ -6794,6 +6824,7 @@ export type CaptureTimeChange = components['schemas']['CaptureTimeChange'];
 export type CaptureTimeShift = components['schemas']['CaptureTimeShift'];
 export type ChangeEvent = components['schemas']['ChangeEvent'];
 export type Collection = components['schemas']['Collection'];
+export type CollectionProgress = components['schemas']['CollectionProgress'];
 export type CollectionSummary = components['schemas']['CollectionSummary'];
 export type ColorRange = components['schemas']['ColorRange'];
 export type ColorRanges = components['schemas']['ColorRanges'];
@@ -7002,6 +7033,8 @@ export type PublicAlbum = components['schemas']['PublicAlbum'];
 export type PublicAsset = components['schemas']['PublicAsset'];
 export type PublicAssetPage = components['schemas']['PublicAssetPage'];
 export type ReadSoFar = components['schemas']['ReadSoFar'];
+export type Recognition = components['schemas']['Recognition'];
+export type RecognitionState = components['schemas']['RecognitionState'];
 export type ResourceRole = components['schemas']['ResourceRole'];
 export type Restore = components['schemas']['Restore'];
 export type RestoreRequest = components['schemas']['RestoreRequest'];
@@ -11417,6 +11450,46 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CollectionSummary"][];
+                };
+            };
+            /** @description `invalid_request` */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `unauthenticated` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    show_collection_progress: {
+        parameters: {
+            query: {
+                scope: components["schemas"]["TimelineScope"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description How far recognising what the photos of the scope show is */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CollectionProgress"];
                 };
             };
             /** @description `invalid_request` */

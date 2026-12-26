@@ -16,6 +16,16 @@ pub fn texts(conn: &Connection, libraries: Libraries, model: &str) -> rusqlite::
     so_far(conn, libraries, "photo_texts", model, "a.kind = 'image'")
 }
 
+/// The photos `rule` has sorted by what they show, and those it can.
+pub fn contents(conn: &Connection, libraries: Libraries, rule: &str) -> rusqlite::Result<ReadSoFar> {
+    so_far(conn, libraries, "photo_contents", rule, "a.kind = 'image'")
+}
+
+/// The photos `reader` has looked for QR codes in, and those it can.
+pub fn codes(conn: &Connection, libraries: Libraries, reader: &str) -> rusqlite::Result<ReadSoFar> {
+    so_far(conn, libraries, "photo_codes", reader, "a.kind = 'image'")
+}
+
 /// What has no thumbnail and gets none any more is never read, so it does not count.
 fn so_far(
     conn: &Connection,

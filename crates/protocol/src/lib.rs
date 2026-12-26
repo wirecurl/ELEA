@@ -2337,6 +2337,38 @@ pub struct ReadSoFar {
     pub total: u64,
 }
 
+/// How far the server is with recognising what the collections of a scope hold.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct CollectionProgress {
+    /// Documents, receipts, handwriting and illustrations.
+    pub contents: Recognition,
+    pub qr_codes: Recognition,
+}
+
+/// How far recognising something in the photos of a scope is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct Recognition {
+    pub state: RecognitionState,
+    /// How many photos were looked at. Until that is all of them, there may be more than is shown.
+    pub photos: ReadSoFar,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub enum RecognitionState {
+    /// What it goes by is turned off, so nothing new is recognised. What was found stays.
+    Off,
+    /// Its model is not in place yet.
+    ModelMissing,
+    /// The server cannot run what recognises it now, and tries again.
+    Unavailable,
+    Working,
+    /// Every photo was looked at.
+    Complete,
+}
+
 /// The rows of text of an asset that hold what was looked for.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]

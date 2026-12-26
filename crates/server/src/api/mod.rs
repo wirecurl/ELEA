@@ -243,6 +243,7 @@ fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(memories::list))
         .routes(routes!(memories::assets))
         .routes(routes!(collections::list))
+        .routes(routes!(collections::progress))
         .routes(routes!(places::list))
         .routes(routes!(places::search))
         .merge(people::routes())

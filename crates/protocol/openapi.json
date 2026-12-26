@@ -5762,6 +5762,64 @@
         ]
       }
     },
+    "/api/collections/progress": {
+      "get": {
+        "tags": [
+          "collections"
+        ],
+        "operationId": "show_collection_progress",
+        "parameters": [
+          {
+            "name": "scope",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/TimelineScope"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "How far recognising what the photos of the scope show is",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CollectionProgress"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_request`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "device": []
+          }
+        ]
+      }
+    },
     "/api/commands": {
       "post": {
         "tags": [
@@ -18003,6 +18061,23 @@
           "qrCodes"
         ]
       },
+      "CollectionProgress": {
+        "type": "object",
+        "description": "How far the server is with recognising what the collections of a scope hold.",
+        "required": [
+          "contents",
+          "qrCodes"
+        ],
+        "properties": {
+          "contents": {
+            "$ref": "#/components/schemas/Recognition",
+            "description": "Documents, receipts, handwriting and illustrations."
+          },
+          "qrCodes": {
+            "$ref": "#/components/schemas/Recognition"
+          }
+        }
+      },
       "CollectionSummary": {
         "type": "object",
         "description": "A collection that holds something.",
@@ -24506,6 +24581,33 @@
             "minimum": 0
           }
         }
+      },
+      "Recognition": {
+        "type": "object",
+        "description": "How far recognising something in the photos of a scope is.",
+        "required": [
+          "state",
+          "photos"
+        ],
+        "properties": {
+          "photos": {
+            "$ref": "#/components/schemas/ReadSoFar",
+            "description": "How many photos were looked at. Until that is all of them, there may be more than is shown."
+          },
+          "state": {
+            "$ref": "#/components/schemas/RecognitionState"
+          }
+        }
+      },
+      "RecognitionState": {
+        "type": "string",
+        "enum": [
+          "off",
+          "modelMissing",
+          "unavailable",
+          "working",
+          "complete"
+        ]
       },
       "ResourceRole": {
         "type": "string",

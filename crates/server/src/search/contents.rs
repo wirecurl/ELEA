@@ -1,6 +1,8 @@
 //! What a photo shows, told from its embedding: a linear rule for each kind, which `scripts/contents/train.py` learns.
 //! It works on the embeddings that are there, so no photo is looked at again for it.
 
+#[cfg(test)]
+mod real;
 mod siglip2;
 
 use std::collections::BTreeSet;

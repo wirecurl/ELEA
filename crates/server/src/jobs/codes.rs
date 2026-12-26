@@ -175,6 +175,7 @@ pub(crate) mod tests {
         assert!(failed.to_string().contains("cannot start"), "{failed}");
         assert_eq!(app.query_i64("SELECT count(*) FROM photo_codes", []).await, 0, "looked at once it runs");
         assert_eq!(app.query_i64("SELECT count(*) FROM jobs", []).await, 0, "the hourly maintenance tries again");
+        assert!(app.state().codes().runtime_error().is_some());
     }
 
     #[tokio::test]

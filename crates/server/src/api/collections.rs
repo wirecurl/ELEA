@@ -1,11 +1,15 @@
 use axum::extract::State;
-use elea_protocol::{CollectionSummary, ErrorBody, TimelineScope};
+use elea_protocol::{
+    CollectionProgress, CollectionSummary, ErrorBody, ReadSoFar, Recognition, RecognitionState, TimelineScope,
+};
 use rusqlite::Connection;
 use serde::Deserialize;
 use utoipa::IntoParams;
 
 use crate::auth::Auth;
+use crate::codes::READER;
 use crate::db;
+use crate::db::timeline::Libraries;
 use crate::error::Error;
 use crate::extract::Query;
 use crate::state::AppState;
@@ -43,6 +47,59 @@ pub(super) async fn list(
     Ok(axum::Json(collections))
 }
 
+#[utoipa::path(
+    get,
+    operation_id = "show_collection_progress",
+    path = "/api/collections/progress",
+    tag = "collections",
+    security(("session" = []), ("device" = [])),
+    params(CollectionsQuery),
+    responses(
+        (status = OK, description = "How far recognising what the photos of the scope show is", body = CollectionProgress),
+        (status = BAD_REQUEST, description = "`invalid_request`", body = ErrorBody),
+        (status = UNAUTHORIZED, description = "`unauthenticated`", body = ErrorBody),
+    )
+)]
+pub(super) async fn progress(
+    State(state): State<AppState>,
+    auth: Auth,
+    Query(query): Query<CollectionsQuery>,
+) -> Result<axum::Json<CollectionProgress>, Error> {
+    let rule = state.search().set().contents.id;
+    let (searches, contents, qr_codes) = state
+        .store()
+        .read(move |conn| {
+            let libraries = Libraries::of(conn, auth.user, query.scope)?;
+            Ok::<_, Error>((
+                db::settings::smart_search_enabled(conn)?,
+                db::reading::contents(conn, libraries, rule)?,
+                db::reading::codes(conn, libraries, READER)?,
+            ))
+        })
+        .await?;
+    let contents = if searches {
+        let ready = state.search().models().ready();
+        recognition(contents, ready, state.search().runtime_error().is_some())
+    } else {
+        Recognition { state: RecognitionState::Off, photos: contents }
+    };
+    let qr_codes = recognition(qr_codes, true, state.codes().runtime_error().is_some());
+    Ok(axum::Json(CollectionProgress { contents, qr_codes }))
+}
+
+fn recognition(photos: ReadSoFar, ready: bool, failing: bool) -> Recognition {
+    let state = if photos.read >= photos.total {
+        RecognitionState::Complete
+    } else if !ready {
+        RecognitionState::ModelMissing
+    } else if failing {
+        RecognitionState::Unavailable
+    } else {
+        RecognitionState::Working
+    };
+    Recognition { state, photos }
+}
+
 #[cfg(test)]
 mod tests {
     use std::collections::HashMap;
@@ -59,9 +116,11 @@ mod tests {
     use crate::api::libraries::tests::{leave, shared_with};
     use crate::api::timeline::tests::{DAY, MAY, add, add_resource, get, ids_in, set, stack};
     use crate::db;
+    use crate::jobs::search::tests::derived;
+    use crate::jobs::{Job, run_now};
     use crate::testing::{Session, TestApp, request};
 
-    const COLLECTIONS: [&str; 10] = [
+    const COLLECTIONS: [&str; 15] = [
         "recentlyAdded",
         "recentlyEdited",
         "takenByMe",
@@ -72,6 +131,11 @@ mod tests {
         "bursts",
         "screenshots",
         "raw",
+        "documents",
+        "receipts",
+        "handwriting",
+        "illustrations",
+        "qrCodes",
     ];
 
     async fn is(app: &TestApp, asset: Uuid, kind: &str) {
@@ -139,10 +203,14 @@ mod tests {
         let anna = app.sign_up("anna", false).await;
         let ben = app.sign_up("ben", false).await;
         let mut photos = Vec::new();
-        for number in 0..9 {
+        for number in 0..14 {
             photos.push(add(&app, &anna, "personal", number, Some(MAY - i64::from(number) * DAY)).await);
         }
-        let [plain, video, live, selfie, panorama, screenshot, raw, burst, other] = photos[..] else { unreachable!() };
+        let [plain, video, live, selfie, panorama, screenshot, raw, burst, other, shows @ ..] = &photos[..] else {
+            unreachable!()
+        };
+        let [plain, video, live, selfie, panorama, screenshot, raw, burst, other] =
+            [plain, video, live, selfie, panorama, screenshot, raw, burst, other].map(|asset| *asset);
         app.sql("UPDATE assets SET camera_photo = 0 WHERE id <> ?1", [plain.to_string()]).await;
         set(&app, "UPDATE assets SET kind = 'video' WHERE id = ?1", video).await;
         is(&app, live, "live").await;
@@ -152,11 +220,15 @@ mod tests {
         is(&app, selfie, "selfie").await;
         is(&app, screenshot, "screenshot").await;
         is(&app, raw, "raw").await;
+        for (asset, kind) in shows.iter().zip(["document", "receipt", "handwriting", "illustration", "qr_code"]) {
+            is(&app, *asset, kind).await;
+        }
+        is(&app, shows[1], "handwriting").await;
         stack(&app, &[burst, other], burst).await;
         let bens = add(&app, &ben, "personal", 20, Some(MAY)).await;
         is(&app, bens, "selfie").await;
 
-        let expected: [(&str, &[Uuid]); 10] = [
+        let expected: [(&str, &[Uuid]); 15] = [
             ("recentlyAdded", &[]),
             ("recentlyEdited", &[]),
             ("takenByMe", &[plain]),
@@ -167,6 +239,11 @@ mod tests {
             ("bursts", &[burst]),
             ("screenshots", &[screenshot]),
             ("raw", &[raw]),
+            ("documents", &shows[..1]),
+            ("receipts", &shows[1..2]),
+            ("handwriting", &shows[1..3]),
+            ("illustrations", &shows[3..4]),
+            ("qrCodes", &shows[4..]),
         ];
         for (collection, assets) in expected {
             assert_eq!(holds(&app, &anna, "all", collection).await, assets, "{collection}");
@@ -178,6 +255,68 @@ mod tests {
         agrees(&app, &anna, "all").await;
         assert_eq!(holds(&app, &ben, "all", "selfies").await, [bens]);
         assert_eq!(listed(&app, &anna, "shared").await, [], "she has no shared library");
+    }
+
+    async fn progress(app: &TestApp, session: &Session, scope: &str) -> Value {
+        get(app, session, &format!("/api/collections/progress?scope={scope}")).await
+    }
+
+    fn recognition(state: &str, read: u64, total: u64) -> Value {
+        json!({ "state": state, "photos": { "read": read, "total": total } })
+    }
+
+    #[tokio::test]
+    async fn how_far_recognising_is_counts_only_what_one_sees() {
+        let app = TestApp::new();
+        let anna = app.sign_up("anna", false).await;
+        let ben = app.sign_up("ben", false).await;
+        shared_with(&app, &anna, &[&ben]).await;
+        let dir = tempfile::tempdir().expect("directory");
+        assert_eq!(progress(&app, &anna, "all").await["contents"], recognition("complete", 0, 0));
+        let own = derived(&app, &anna, dir.path(), "red").await;
+        let shared = derived(&app, &anna, dir.path(), "blue").await;
+        move_to(&app, &anna, &[shared], "shared").await;
+        assert_eq!(progress(&app, &anna, "all").await["contents"], recognition("modelMissing", 0, 2));
+
+        app.install_models();
+        run_now(app.state(), Job::Embed).await.expect("embedded");
+        assert_eq!(progress(&app, &anna, "all").await["contents"], recognition("working", 0, 2));
+        run_now(app.state(), Job::SortContents).await.expect("sorted");
+        app.sql("DELETE FROM photo_contents WHERE asset_id = ?1", [own.to_string()]).await;
+        assert_eq!(progress(&app, &anna, "all").await["contents"], recognition("working", 1, 2));
+        assert_eq!(progress(&app, &ben, "all").await["contents"], recognition("complete", 1, 1), "hers is none of his");
+        assert_eq!(progress(&app, &anna, "shared").await["contents"], recognition("complete", 1, 1));
+
+        app.sql("UPDATE settings SET smart_search_enabled = 0", []).await;
+        assert_eq!(progress(&app, &ben, "all").await["contents"], recognition("off", 1, 1));
+        assert_eq!(progress(&app, &ben, "all").await["qrCodes"], recognition("working", 0, 1), "goes on without it");
+        run_now(app.state(), Job::ReadCodes).await.expect("read");
+        assert_eq!(progress(&app, &ben, "all").await["qrCodes"], recognition("complete", 1, 1));
+        app.sql("UPDATE assets SET trashed_at = 1, trashed_by = contributor_id", []).await;
+        assert_eq!(progress(&app, &ben, "all").await["qrCodes"], recognition("complete", 0, 0));
+    }
+
+    #[tokio::test]
+    async fn what_cannot_run_is_said() {
+        let app = TestApp::new();
+        app.install_models();
+        let anna = app.sign_up("anna", false).await;
+        let dir = tempfile::tempdir().expect("directory");
+        derived(&app, &anna, dir.path(), "red").await;
+        app.state().search().embed_text("red").await.expect("a running process");
+        app.state().codes().read(dir.path().join("elsewhere.jpg")).await.expect_err("out of its reach");
+        assert_eq!(progress(&app, &anna, "all").await["qrCodes"], recognition("working", 0, 1));
+
+        app.state().search().crash_for_test();
+        app.state().codes().crash_for_test();
+        app.state().search().embed_text("blue").await.expect_err("it was killed");
+        app.state().codes().read(dir.path().join("elsewhere.jpg")).await.expect_err("it was killed");
+
+        let both = progress(&app, &anna, "all").await;
+        assert_eq!(both["contents"], recognition("unavailable", 0, 1));
+        assert_eq!(both["qrCodes"], recognition("unavailable", 0, 1));
+        let anonymous = app.send(request(Method::GET, "/api/collections/progress?scope=all").empty()).await;
+        assert_eq!(anonymous.status, StatusCode::UNAUTHORIZED);
     }
 
     #[tokio::test]

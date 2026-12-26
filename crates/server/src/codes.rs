@@ -41,6 +41,11 @@ impl CodeReader {
         Self { worker: Worker::new(program, NonZeroUsize::MIN, confine, derived_dir, SHARE) }
     }
 
+    /// Why `elea-ml` last failed, until it works again.
+    pub(crate) fn runtime_error(&self) -> Option<String> {
+        self.worker.last_error()
+    }
+
     /// The codes in the upright JPEG at `image`.
     pub(crate) async fn read(&self, image: PathBuf) -> Result<Vec<Code>, Failure> {
         let codes = self.worker.read_codes(Call::ReadCodes { image }, TIMEOUT).await?;
@@ -51,5 +56,11 @@ impl CodeReader {
             .into_iter()
             .map(|code| Code { text: code.text, corners: code.corners.map(|corner| corner.map(crate::ml::rounded)) })
             .collect())
+    }
+
+    /// Kills `elea-ml` as a crash would.
+    #[cfg(test)]
+    pub fn crash_for_test(&self) {
+        self.worker.crash_for_test();
     }
 }
