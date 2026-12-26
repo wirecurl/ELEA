@@ -103,8 +103,11 @@ async fn space_runs_short(state: &AppState) {
 mod tests {
     use std::sync::Arc;
     use std::sync::atomic::{AtomicU64, Ordering};
+    use std::thread;
+    use std::time::{Duration, Instant};
 
     use axum::http::{HeaderValue, Method, StatusCode, header};
+    use tokio::sync::oneshot;
     use uuid::Uuid;
 
     use super::{Postponed, find, run};
@@ -357,20 +360,32 @@ mod tests {
         let anna = app.sign_up("anna", false).await;
         let asset = video_asset(&app, &anna).await;
 
-        let making = tokio::spawn({
-            let state = app.state().clone();
-            async move { run(&state, asset).await.map_err(|error| error.to_string()) }
+        let dir = app.state().derived().asset_dir(asset);
+        // The job has to write at its end, so it cannot end before the asset is gone.
+        let (holding, holds) = oneshot::channel();
+        let deleting = thread::spawn({
+            let (store, dir) = (app.store().clone(), dir.clone());
+            move || {
+                store.exclusively(|conn| {
+                    holding.send(()).expect("the test waits");
+                    let start = Instant::now();
+                    while !dir.exists() && start.elapsed() < Duration::from_secs(60) {
+                        thread::sleep(Duration::from_millis(1));
+                    }
+                    conn.execute_batch(
+                        "UPDATE assets SET primary_resource_id = NULL; DELETE FROM resources; DELETE FROM assets;",
+                    )
+                    .expect("deleted");
+                });
+            }
         });
-        while !app.state().derived().asset_dir(asset).exists() {
-            tokio::time::sleep(std::time::Duration::from_millis(1)).await;
-        }
-        app.sql("UPDATE assets SET primary_resource_id = NULL", []).await;
-        app.sql("DELETE FROM resources", []).await;
-        app.sql("DELETE FROM assets", []).await;
-        making.await.expect("joined").expect("made in vain");
+        holds.await.expect("held");
+        run(app.state(), asset).await.expect("made in vain");
+        deleting.join().expect("deleted");
+        assert!(dir.exists());
         remove_files(app.state()).await.expect("remove");
 
-        assert!(!app.state().derived().asset_dir(asset).exists());
+        assert!(!dir.exists());
     }
 
     #[tokio::test]
