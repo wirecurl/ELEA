@@ -1823,6 +1823,27 @@
   "recognition_unknown": "How many photos were looked at could not be loaded.",
   "recognition_of_contents": "Documents, receipts, handwriting and illustrations: {note}",
   "recognition_of_codes": "QR codes: {note}",
+  "content_document": "Document",
+  "content_receipt": "Receipt",
+  "content_handwriting": "Handwriting",
+  "content_illustration": "Illustration",
+  "content_not_document": "Not a document",
+  "content_not_receipt": "Not a receipt",
+  "content_not_handwriting": "No handwriting",
+  "content_not_illustration": "Not an illustration",
+  "content_removed": [
+    {
+      "declarations": ["input count", "input shown", "input collection", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "{shown} photo taken out of “{collection}”",
+        "category=*": "{shown} photos taken out of “{collection}”"
+      }
+    }
+  ],
+  "content_title": "What this photo is recognised as",
+  "content_description": "What you choose counts for everyone who sees this library, and the server leaves it as it is.",
+  "content_changed": "Changed.",
   "collection_not_found_title": "Collection not found",
   "collection_not_found_description": "This address does not lead to a collection.",
   "place_not_found_title": "Place not found",
@@ -2161,6 +2182,7 @@
   "menu_correct": "Correct",
   "menu_correct_time": "Date and time…",
   "menu_correct_location": "Location…",
+  "menu_correct_content": "Recognised as…",
   "menu_view": "View",
   "menu_album_other": "Other album…",
   "menu_album_new": "New album…",

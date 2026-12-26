@@ -18,6 +18,7 @@ import {
   PlusIcon,
   RotateCcwSquareIcon,
   RotateCwSquareIcon,
+  ScanSearchIcon,
   SlidersHorizontalIcon,
   SquareLibraryIcon,
   SquarePlusIcon,
@@ -196,6 +197,9 @@ export function useAssetEntries({
           shortcut: ASSET_KEYS.location,
           run: actions.askLocation,
         },
+        ...(actions.askContent
+          ? [{ key: 'content', label: m.menu_correct_content(), icon: ScanSearchIcon, run: actions.askContent }]
+          : []),
         ...people,
       ],
     ],

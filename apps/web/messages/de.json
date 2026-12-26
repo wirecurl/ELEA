@@ -1832,6 +1832,27 @@
   "recognition_unknown": "Wie viele Fotos angesehen sind, ließ sich nicht laden.",
   "recognition_of_contents": "Dokumente, Belege, Handschrift und Illustrationen: {note}",
   "recognition_of_codes": "QR-Codes: {note}",
+  "content_document": "Dokument",
+  "content_receipt": "Beleg",
+  "content_handwriting": "Handschrift",
+  "content_illustration": "Illustration",
+  "content_not_document": "Kein Dokument",
+  "content_not_receipt": "Kein Beleg",
+  "content_not_handwriting": "Keine Handschrift",
+  "content_not_illustration": "Keine Illustration",
+  "content_removed": [
+    {
+      "declarations": ["input count", "input shown", "input collection", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "{shown} Foto aus „{collection}“ genommen",
+        "category=*": "{shown} Fotos aus „{collection}“ genommen"
+      }
+    }
+  ],
+  "content_title": "Als was dieses Foto erkannt ist",
+  "content_description": "Was du auswählst, gilt für alle, die diese Mediathek sehen, und der Server ändert es nicht mehr.",
+  "content_changed": "Geändert.",
   "collection_not_found_title": "Sammlung nicht gefunden",
   "collection_not_found_description": "Diese Adresse führt zu keiner Sammlung.",
   "place_not_found_title": "Ort nicht gefunden",
@@ -2170,6 +2191,7 @@
   "menu_correct": "Korrigieren",
   "menu_correct_time": "Datum und Uhrzeit …",
   "menu_correct_location": "Ort …",
+  "menu_correct_content": "Erkannt als …",
   "menu_view": "Ansicht",
   "menu_album_other": "Anderes Album …",
   "menu_album_new": "Neues Album …",

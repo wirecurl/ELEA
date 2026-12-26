@@ -6,6 +6,7 @@ import { AddToAlbumDialog } from '@/components/albums/add-to-album-dialog'
 import { useAddToAlbum } from '@/components/albums/use-add-to-album'
 import { ConfirmDialog } from '@/components/confirm-dialog'
 import { CaptureTimeDialog } from '@/components/corrections/capture-time-dialog'
+import { ContentDialog } from '@/components/corrections/content-dialog'
 import { LocationDialog } from '@/components/corrections/location-dialog'
 import { PhotoEditor } from '@/components/photo-edit/photo-editor'
 import { StyleDialog } from '@/components/photo-edit/style-dialog'
@@ -69,6 +70,7 @@ export function useAssetActions({
     assets: [],
   })
   const [location, setLocation] = useState<{ open: boolean; ids: readonly string[] }>({ open: false, ids: [] })
+  const [recognised, setRecognised] = useState<{ open: boolean; id?: string }>({ open: false })
   const edits = usePhotoEdits()
   const [editing, setEditing] = useState<{ open: boolean; history: boolean; id?: string }>({
     open: false,
@@ -173,6 +175,8 @@ export function useAssetActions({
     askLocation: () => {
       if (count > 0) forStacks(assets, (list) => setLocation({ open: true, ids: idsOf(list) }))
     },
+    /** Corrects what a single photo was recognised as. */
+    askContent: photo && (() => setRecognised({ open: true, id: photo.id })),
     /** Opens the editor, with `history` that of the photo in it, when it is a single photo. */
     edit: photo && ((history = false) => setEditing({ open: true, history, id: photo.id })),
     /** Takes the edit off, when it is a single photo with one. */
@@ -240,6 +244,14 @@ export function useAssetActions({
           onOpenChange={(open) => setLocation((current) => ({ ...current, open }))}
           ids={location.ids}
         />
+        {recognised.id !== undefined && (
+          <ContentDialog
+            assetId={recognised.id}
+            open={recognised.open}
+            onOpenChange={(open) => setRecognised((current) => ({ ...current, open }))}
+            onRemoved={(content) => onDone(`no-${content}`)}
+          />
+        )}
         {editing.id !== undefined && (
           <PhotoEditor
             assetId={editing.id}

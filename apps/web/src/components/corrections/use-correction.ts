@@ -27,7 +27,7 @@ export type Correct = (
 ) => Promise<boolean>
 
 /** Long enough to look at the result before taking it back. */
-const UNDO_MS = 12_000
+export const UNDO_MS = 12_000
 
 /**
  * Changes assets and offers to undo it with the command `undoing` makes; what fails shows as a toast. `follow` is what

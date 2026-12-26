@@ -1,4 +1,4 @@
-import type { AssetEdit, AssetKind, TimelineStack } from '@/lib/api/schema.gen'
+import type { AssetEdit, AssetKind, PhotoContent, TimelineStack } from '@/lib/api/schema.gen'
 import type { Dated } from '@/lib/capture-time'
 import type { Placed } from '@/lib/permissions'
 
@@ -14,4 +14,4 @@ export interface ActionAsset extends Placed, Dated {
 }
 
 /** A change after which the assets may no longer belong where they are shown. */
-export type AssetChange = 'archived' | 'moved' | 'trashed' | 'added' | 'redated'
+export type AssetChange = 'archived' | 'moved' | 'trashed' | 'added' | 'redated' | `no-${PhotoContent}`

@@ -11,6 +11,7 @@ import {
   timelinePositionQuery,
 } from '@/lib/api/endpoints'
 import type { StackAssets, TimelineAsset } from '@/lib/api/schema.gen'
+import { contentOf } from '@/lib/collections'
 import { monthOf, neighbours } from '@/lib/timeline/neighbours'
 import { type MonthPart, PART_SIZE, partsOf } from '@/lib/timeline/parts'
 import { placedBy, type TimelineOf } from '@/lib/timeline/views'
@@ -29,6 +30,7 @@ export function Viewer({ of, assetId }: { of: TimelineOf; assetId: string }) {
   const navigate = useNavigate()
   const router = useRouter()
   const queryClient = useQueryClient()
+  const content = contentOf(of.collection)
   const fromTimeline = useLocation({ select: (location) => location.state.fromTimeline === true })
 
   const asset = useQuery(assetQuery(assetId))
@@ -85,7 +87,12 @@ export function Viewer({ of, assetId }: { of: TimelineOf; assetId: string }) {
       stack={stackId === undefined ? undefined : { timeline: of, id: stackId }}
       previous={around.previous}
       next={around.next}
-      leaveAfter={of.scope === 'all' ? ['trashed', 'archived'] : ['trashed', 'archived', 'moved']}
+      leaveAfter={[
+        'trashed',
+        'archived',
+        ...(of.scope === 'all' ? [] : (['moved'] as const)),
+        ...(content ? ([`no-${content}`] as const) : []),
+      ]}
       onShow={(id) => {
         void navigate({
           ...timelineAssetLink(of, id),

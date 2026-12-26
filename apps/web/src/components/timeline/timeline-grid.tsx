@@ -24,7 +24,9 @@ import { timelineShortcuts } from '@/components/grid/grid-shortcuts'
 import { TileContextMenu } from '@/components/grid/tile-context-menu'
 import { useTileDrag } from '@/components/grid/use-tile-drag'
 import { IconButton } from '@/components/icon-button'
+import { useContentPhotos } from '@/components/corrections/use-content-photos'
 import { usePersonPhotos } from '@/components/people/use-person-photos'
+import type { ActionAsset } from '@/components/selection/action-asset'
 import { AssetMenu } from '@/components/selection/asset-menu'
 import { GridSelectionBar } from '@/components/selection/grid-selection-bar'
 import { WaitingBar } from '@/components/selection/select-all'
@@ -469,7 +471,12 @@ export function TimelineGrid({
   }, [router, view, scope, atPlace, person, collection])
   const place = { timeline: of }
   const open = (id: string) => void navigate(tileLink(place, id))
-  const corrections = usePersonPhotos(of)
+  const persons = usePersonPhotos(of)
+  const contents = useContentPhotos(of)
+  const corrections = (assets: readonly ActionAsset[], onDone: () => void) => [
+    ...persons.entries(assets, onDone),
+    ...contents.entries(assets, onDone),
+  ]
   useShortcutsOf(timelineShortcuts)
 
   // The keyboard: one tile is reached with Tab, the arrow keys move between tiles and scroll them into view.
@@ -773,7 +780,7 @@ export function TimelineGrid({
           place={place}
           onOpen={() => open(target.id)}
           onClear={clearSelection}
-          here={corrections.entries(actionAssets(target.ids), () => {
+          here={corrections(actionAssets(target.ids), () => {
             if (target.selection) clearSelection()
           })}
         />
@@ -819,7 +826,7 @@ export function TimelineGrid({
                 stacks={of}
                 place={place}
                 onClear={clearSelection}
-                here={corrections.entries(selected, clearSelection)}
+                here={corrections(selected, clearSelection)}
               />
             )}
           </SelectAllContext>
@@ -860,7 +867,7 @@ export function TimelineGrid({
           {showsEverything(of) && <TimelineOrderMenu />}
         </HeaderActions>
       </div>
-      {corrections.dialogs}
+      {persons.dialogs}
       <GridSlideshow of={place} grid={containerRef} enabled={selection.ids.size === 0} />
     </TileContextMenu>
   )
