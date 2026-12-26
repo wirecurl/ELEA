@@ -28,7 +28,8 @@ export function usePhotoEdits() {
     set: (assetId: string, { edit, style }: EditState, steps: EditStep[]) =>
       correct(
         [assetId],
-        () => ({ type: 'setPhotoEdit', assetId, edit, style, steps }),
+        // Without a word about the perspective the server takes it for the edit of an app that knows of none.
+        () => ({ type: 'setPhotoEdit', assetId, edit: { perspective: {}, ...edit }, style, steps }),
         sameEdit(edit, UNEDITED) ? m.edit_reset_done() : m.edit_saved(),
       ),
     /** Turns photos clockwise by quarters. */

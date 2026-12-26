@@ -5,7 +5,17 @@ import { overwriteGetLocale } from '@/paraglide/runtime'
 
 import { resultOf, withOwnChange } from './edit-style'
 import { changeWords, versionsOf } from './edit-words'
-import { draftOf, type EditState, mirror, settingsOf, straightenTo, turn, UNEDITED, withRatio } from './photo-edit'
+import {
+  draftOf,
+  type EditState,
+  mirror,
+  settingsOf,
+  straightenTo,
+  tiltTo,
+  turn,
+  UNEDITED,
+  withRatio,
+} from './photo-edit'
 
 const SIZE = { width: 3000, height: 2000 }
 const START = draftOf(UNEDITED, SIZE)
@@ -67,6 +77,24 @@ describe('what an edit changed', () => {
   it('counts what it does not name', () => {
     const many = adjusted({ exposure: 1, contrast: 5, tint: 5, grading: { balance: 5 }, ranges: { red: { hue: 5 } } })
     expect(words(UNEDITED, many)).toBe('Exposure +1, Contrast +5 and 3 more')
+  })
+
+  it('names a perspective as the photo shows it, without the crop it narrows', () => {
+    const tilted = tiltTo(START, SIZE, 'vertical', 40)
+    const both = tiltTo(tilted, SIZE, 'horizontal', -10)
+    const saved = settingsOf(both, SIZE)
+    expect(words(UNEDITED, settingsOf(tilted, SIZE))).toBe('Perspective: Vertical +40')
+    expect(words(UNEDITED, saved)).toBe('Perspective: Vertical +40 / Horizontal -10')
+    expect(words(saved, settingsOf(turn(both, 1), SIZE))).toBe('Turned')
+    expect(words(saved, settingsOf(mirror(both), SIZE))).toBe('Mirrored')
+    const turned = settingsOf(tiltTo(turn(START, 1), SIZE, 'vertical', 40), SIZE)
+    expect(words(UNEDITED, turned)).toBe('Turned, Perspective: Vertical +40')
+    const cropped = { left: 0.4, top: 0.4, width: 0.2, height: 0.2 }
+    expect(words({ ...saved, crop: cropped }, { ...UNEDITED, crop: cropped, straighten: 1 })).toBe(
+      'Straightened by 1°, Perspective removed',
+    )
+    overwriteGetLocale(() => 'de')
+    expect(words(UNEDITED, settingsOf(tilted, SIZE))).toBe('Perspektive: Vertikal +40')
   })
 
   it('tells turning and mirroring from the crop that goes along', () => {

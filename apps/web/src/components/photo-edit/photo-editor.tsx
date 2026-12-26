@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query'
 import {
   CropIcon,
   HistoryIcon,
+  InfoIcon,
   PaletteIcon,
   Redo2Icon,
   SquareSplitHorizontalIcon,
@@ -15,12 +16,14 @@ import {
 import { type KeyboardEvent, type RefObject, useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
 
+import { ActionAlert } from '@/components/action-alert'
 import { ConfirmDialog } from '@/components/confirm-dialog'
 import { EntryMenu } from '@/components/entry-menus'
 import { IconButton } from '@/components/icon-button'
 import { LoadError } from '@/components/load-error'
 import { ActionButton } from '@/components/selection/action-button'
 import { ASSET_KEYS } from '@/components/selection/asset-keys'
+import { AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { ShortcutsDialog } from '@/components/shortcuts'
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet'
@@ -53,6 +56,7 @@ import {
   type Draft,
   draftOf,
   type EditState,
+  isKnown,
   mirror,
   photoSize,
   pixelsOf,
@@ -183,7 +187,8 @@ function Editor({
   const copied = useCopiedColour()
   const copyColour = useCopyColour()
 
-  const ready = asset.data && preview && preview !== 'failed' ? { asset: asset.data, preview } : undefined
+  const known = isKnown(asset.data?.edit?.settings ?? UNEDITED)
+  const ready = known && asset.data && preview && preview !== 'failed' ? { asset: asset.data, preview } : undefined
   const size = ready && photoSize(shownResource(ready.asset), ready.preview)
   const before: EditState = { edit: asset.data?.edit?.settings ?? UNEDITED, style: asset.data?.edit?.style }
   const now = session ?? (size && begin(draftOf(before.edit, size, before.style)))
@@ -346,10 +351,21 @@ function Editor({
           {m.ui_save()}
         </Button>
       </header>
-      {asset.isError || preview === 'failed' ? (
+      {asset.isError || !known || preview === 'failed' ? (
         <div className="flex flex-1 items-center justify-center p-4">
           {asset.isError ? (
             <LoadError error={asset.error} onRetry={() => void asset.refetch()} />
+          ) : !known ? (
+            <ActionAlert
+              action={
+                <Button variant="outline" size="sm" onClick={() => window.location.reload()}>
+                  {m.edit_unknown_reload()}
+                </Button>
+              }
+            >
+              <InfoIcon />
+              <AlertDescription>{m.edit_unknown()}</AlertDescription>
+            </ActionAlert>
           ) : (
             <p className="max-w-md text-center text-muted-foreground">{m.viewer_preview_unavailable()}</p>
           )}

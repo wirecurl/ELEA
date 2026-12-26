@@ -14,6 +14,7 @@ import {
   sameState,
   settingsOf,
   type Size,
+  tiltOf,
   turn,
   turnedSize,
   UNEDITED,
@@ -68,7 +69,22 @@ function geometryWords(before: PhotoEdit, after: PhotoEdit, size: Size): string[
     )
     lying = { ...lying, straighten: after.straighten }
   }
-  // Straightening narrows the crop by itself, and going back widens it.
+  const [tilted, wanted] = [tiltOf(lying), tiltOf(after)]
+  if (tilted.vertical !== wanted.vertical || tilted.horizontal !== wanted.horizontal) {
+    const ways = [
+      { name: m.edit_perspective_vertical(), value: wanted.vertical },
+      { name: m.edit_perspective_horizontal(), value: wanted.horizontal },
+    ].filter(({ value }) => value !== 0)
+    words.push(
+      ways.length === 0
+        ? m.history_perspective_not()
+        : m.history_perspective({
+            ways: ways.map(({ name, value }) => m.history_amount({ name, value: signed(value) })).join(' / '),
+          }),
+    )
+    lying = { ...lying, perspective: after.perspective ?? {} }
+  }
+  // Straightening and a perspective narrow the crop by themselves, and going back widens it.
   const alone = settingsOf(lying, size)
   if (!sameEdit(alone, { ...after, adjustments: undefined })) {
     const ratio = ratioOf(after, size)

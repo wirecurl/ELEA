@@ -3,13 +3,16 @@ import {
   CaretsToAxisDashedVerticalIcon,
   RectangleHorizontalIcon,
   RectangleVerticalIcon,
+  Rotate3dIcon,
   RotateCcwSquareIcon,
   RotateCwSquareIcon,
 } from 'lucide-react'
 import { useId } from 'react'
 
+import { IconButton } from '@/components/icon-button'
 import { ActionButton } from '@/components/selection/action-button'
 import { NumberInput } from '@/components/number-input'
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
 import { Input } from '@/components/ui/input'
 import { Slider } from '@/components/ui/slider'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
@@ -17,17 +20,22 @@ import {
   type Draft,
   hasOrientation,
   MAX_STRAIGHTEN,
+  MAX_TILT,
   mirror,
   type Ratio,
   type Size,
   STRAIGHTEN_STEP,
   straightenTo,
+  tiltOf,
+  tiltTo,
   turn,
   withRatio,
   withUpright,
 } from '@/lib/photo-edit'
 import { m } from '@/paraglide/messages'
 import { getLocale } from '@/paraglide/runtime'
+
+import { AmountSlider } from './amount-slider'
 
 const RATIOS: { value: Ratio; label: () => string }[] = [
   { value: 'free', label: m.edit_ratio_free },
@@ -38,7 +46,12 @@ const RATIOS: { value: Ratio; label: () => string }[] = [
   { value: '16:9', label: () => '16:9' },
 ]
 
-/** Turns, mirrors, straightens and cuts the photo to a ratio. */
+const TILTS = [
+  { way: 'vertical', label: m.edit_perspective_vertical },
+  { way: 'horizontal', label: m.edit_perspective_horizontal },
+] as const
+
+/** Turns, mirrors, straightens and tilts the photo and cuts it to a ratio. */
 export function CropControls({
   draft,
   size,
@@ -53,6 +66,7 @@ export function CropControls({
   const straighten = useId()
   const degrees = draft?.straighten ?? 0
   const setDegrees = (value: number) => onChange((current, whole) => straightenTo(current, whole, value), 'straighten')
+  const tilt = draft && tiltOf(draft)
   const ratios = RATIOS.map(({ value, label }) => ({
     value,
     label: label(),
@@ -83,44 +97,77 @@ export function CropControls({
           onClick={() => onChange(mirror)}
         />
       </div>
-      <div className="flex max-w-md min-w-72 flex-1 items-center gap-3 lg:min-w-0">
-        <span id={straighten} className="text-sm">
-          {m.edit_straighten()}
-        </span>
-        <Slider
-          aria-labelledby={straighten}
-          value={[degrees]}
-          min={-MAX_STRAIGHTEN}
-          max={MAX_STRAIGHTEN}
-          step={STRAIGHTEN_STEP}
-          largeStep={1}
-          disabled={!draft}
-          onValueChange={(value) => setDegrees([value].flat()[0] ?? 0)}
-          onValueCommitted={onSettle}
-          // Filled from its left end, zero would look like half of something.
-          className="flex-1 **:data-[slot=slider-range]:bg-transparent"
-        />
-        <NumberFieldPrimitive.Root
-          value={degrees}
-          min={-MAX_STRAIGHTEN}
-          max={MAX_STRAIGHTEN}
-          step={STRAIGHTEN_STEP}
-          largeStep={1}
-          locale={getLocale()}
-          format={{
-            style: 'unit',
-            unit: 'degree',
-            unitDisplay: 'narrow',
-            maximumFractionDigits: 1,
-            useGrouping: false,
-          }}
-          disabled={!draft}
-          onValueChange={(value) => value !== null && setDegrees(value)}
-          onValueCommitted={onSettle}
-        >
-          <NumberInput render={<Input className="w-19 text-right tabular-nums" />} aria-labelledby={straighten} />
-        </NumberFieldPrimitive.Root>
-      </div>
+      <Collapsible className="flex max-w-md min-w-72 flex-1 flex-col lg:min-w-0">
+        <div className="flex items-center gap-3">
+          <span className="flex w-26 items-center gap-1">
+            <span id={straighten} className="text-sm">
+              {m.edit_straighten()}
+            </span>
+            <CollapsibleTrigger
+              render={
+                <IconButton
+                  size="icon-sm"
+                  label={m.edit_perspective()}
+                  className="text-muted-foreground aria-expanded:bg-muted"
+                />
+              }
+            >
+              <Rotate3dIcon />
+            </CollapsibleTrigger>
+          </span>
+          <Slider
+            aria-labelledby={straighten}
+            value={[degrees]}
+            min={-MAX_STRAIGHTEN}
+            max={MAX_STRAIGHTEN}
+            step={STRAIGHTEN_STEP}
+            largeStep={1}
+            disabled={!draft}
+            onValueChange={(value) => setDegrees([value].flat()[0] ?? 0)}
+            onValueCommitted={onSettle}
+            // Filled from its left end, zero would look like half of something.
+            className="flex-1 **:data-[slot=slider-range]:bg-transparent"
+          />
+          <NumberFieldPrimitive.Root
+            value={degrees}
+            min={-MAX_STRAIGHTEN}
+            max={MAX_STRAIGHTEN}
+            step={STRAIGHTEN_STEP}
+            largeStep={1}
+            locale={getLocale()}
+            format={{
+              style: 'unit',
+              unit: 'degree',
+              unitDisplay: 'narrow',
+              maximumFractionDigits: 1,
+              useGrouping: false,
+            }}
+            disabled={!draft}
+            onValueChange={(value) => value !== null && setDegrees(value)}
+            onValueCommitted={onSettle}
+          >
+            <NumberInput render={<Input className="w-19 text-right tabular-nums" />} aria-labelledby={straighten} />
+          </NumberFieldPrimitive.Root>
+        </div>
+        <CollapsibleContent role="group" aria-label={m.edit_perspective()} className="flex flex-col gap-2 pt-2">
+          {TILTS.map(({ way, label }) => (
+            <AmountSlider
+              key={way}
+              label={label()}
+              value={tilt?.[way] ?? 0}
+              min={-MAX_TILT}
+              max={MAX_TILT}
+              disabled={!draft}
+              onChange={(value) =>
+                onChange((current, whole) => tiltTo(current, whole, way, value), `perspective.${way}`)
+              }
+              onSettle={onSettle}
+              // In line with the row above.
+              className="grid-cols-[6.5rem_minmax(0,1fr)_4.75rem] gap-3"
+            />
+          ))}
+        </CollapsibleContent>
+      </Collapsible>
       <div className="flex max-w-full flex-wrap items-center justify-center gap-2">
         <ToggleGroup
           aria-label={m.edit_ratio()}

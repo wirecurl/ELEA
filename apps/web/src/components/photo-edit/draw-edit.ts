@@ -7,7 +7,7 @@ import { type Lut, LUT_SIZE, SMALL_LUT_SIZE } from '@/lib/color/lut'
 import { requestLut } from '@/lib/color/luts'
 import { needsDetail } from '@/lib/color/local'
 import { cut, findDetail, painterFor } from '@/lib/color/painter'
-import { draftOf, photoSize, pixelsOf, turnedSize } from '@/lib/photo-edit'
+import { draftOf, isKnown, photoSize, pixelsOf, turnedSize } from '@/lib/photo-edit'
 
 /** The quality of the pictures the browser keeps; they are looked at for seconds. */
 const QUALITY = 0.92
@@ -40,9 +40,10 @@ function lay(adjustments: Adjustments, canvas: HTMLCanvasElement): void {
 
 /**
  * Draws a photo with an edit from the preview of its file, or from the thumbnail when it is only to be shown as `small`
- * as that; `undefined` when its picture or its look is not to be had.
+ * as that; `undefined` when its picture or its look is not to be had, or this version does not know what the edit does.
  */
 export async function drawEdit(asset: Asset, edit: PhotoEdit, small: boolean): Promise<Drawing | undefined> {
+  if (!isKnown(edit)) return undefined
   const image = new Image()
   image.src = small ? uneditedThumbnailUrl(asset.id) : uneditedPreviewUrl(asset.id)
   const { adjustments = {} } = edit

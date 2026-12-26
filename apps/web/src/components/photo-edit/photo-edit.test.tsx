@@ -91,6 +91,72 @@ describe('the photo editor', () => {
     expect(commandsIn(calls)[0]).toMatchObject({ edit: { mirrored: false, quarterTurns: 0, straighten: -7.5 } })
   })
 
+  it('tilts the photo as it is seen with sliders behind a button, and narrows the crop to what it leaves', async () => {
+    const calls = api()
+    const { user } = renderApp('/photos/a')
+    const editor = await openEditor(user)
+    const { findByRole, getByRole, queryByRole } = within(editor)
+    await user.keyboard('r')
+    expect(queryByRole('slider', { name: m.edit_perspective_vertical() })).toBeNull()
+    await user.click(getByRole('button', { name: m.edit_perspective() }))
+    const vertical = await findByRole('textbox', { name: m.edit_perspective_vertical() })
+    await user.clear(vertical)
+    await user.type(vertical, '40{Enter}')
+    getByRole('slider', { name: m.edit_perspective_horizontal() }).focus()
+    await user.keyboard('{ArrowLeft}{ArrowLeft}')
+    const narrowed = pixels(editor)
+    expect(narrowed).not.toBe(m.info_pixels({ width: 2000, height: 3000 }))
+    // Turned further, the photo shows them the other way round.
+    await user.keyboard('r')
+    expect(vertical).toHaveProperty('value', '-2')
+    await user.click(getByRole('button', { name: m.edit_undo() }))
+    expect(pixels(editor)).toBe(narrowed)
+    await save(user, editor)
+
+    await waitFor(() => expect(commandsIn(calls)).toHaveLength(1))
+    const [command] = commandsIn(calls)
+    if (command?.type !== 'setPhotoEdit') throw new Error('not an edit')
+    expect(command.edit).toMatchObject({ quarterTurns: 1, perspective: { vertical: 2, horizontal: 40 } })
+    expect(command.edit.crop.width).toBeLessThan(0.95)
+    expect(command.steps?.map(({ edit }) => edit.perspective)).toEqual([
+      undefined,
+      { horizontal: 40 },
+      { vertical: 2, horizontal: 40 },
+      { vertical: 2, horizontal: 40 },
+      { vertical: 2, horizontal: 40 },
+    ])
+  })
+
+  it('takes a perspective away with zero, and says so to the server', async () => {
+    const perspective = { vertical: 30 }
+    const calls = api(
+      edited({ settings: { ...turned, crop: { left: 0.2, top: 0.2, width: 0.5, height: 0.5 }, perspective } }),
+    )
+    const { user } = renderApp('/photos/a')
+    const editor = await openEditor(user)
+    await user.click(within(editor).getByRole('button', { name: m.edit_perspective() }))
+    ;(await within(editor).findByRole('slider', { name: m.edit_perspective_horizontal() })).focus()
+    await user.keyboard('{Delete}')
+    await save(user, editor)
+    await waitFor(() => expect(commandsIn(calls)).toHaveLength(1))
+    expect(commandsIn(calls)[0]).toMatchObject({ edit: { quarterTurns: 1, perspective: {} } })
+    const [command] = commandsIn(calls)
+    expect(command?.type === 'setPhotoEdit' && command.edit.perspective).toEqual({})
+  })
+
+  it('asks to load the page again for an edit with something it does not know', async () => {
+    const reload = vi.spyOn(window.location, 'reload').mockImplementation(() => {})
+    api(edited({ settings: Object.assign({ lens: 3 }, turned) }))
+    const { user } = renderApp('/photos/a')
+    await viewer()
+    await user.keyboard('e')
+    const editor = await findEditor()
+    expect(await within(editor).findByText(m.edit_unknown())).toBeTruthy()
+    expect(within(editor).getByRole('button', { name: m.ui_save() }).hasAttribute('disabled')).toBe(true)
+    await user.click(within(editor).getByRole('button', { name: m.edit_unknown_reload() }))
+    expect(reload).toHaveBeenCalledOnce()
+  })
+
   it('crops to a ratio, upright or across', async () => {
     api()
     const { user } = renderApp('/photos/a')
@@ -171,7 +237,7 @@ describe('the photo editor', () => {
 
     await waitFor(() =>
       expect(commandsIn(calls)).toEqual([
-        { type: 'setPhotoEdit', assetId: 'a', edit: turned, steps: [{ edit: turned }] },
+        { type: 'setPhotoEdit', assetId: 'a', edit: { ...turned, perspective: {} }, steps: [{ edit: turned }] },
       ]),
     )
   })
@@ -204,7 +270,7 @@ describe('the photo editor', () => {
     await save(user, again)
     await waitFor(() =>
       expect(commandsIn(calls)).toEqual([
-        { type: 'setPhotoEdit', assetId: 'a', edit: UNEDITED, steps: [{ edit: UNEDITED }] },
+        { type: 'setPhotoEdit', assetId: 'a', edit: { ...UNEDITED, perspective: {} }, steps: [{ edit: UNEDITED }] },
       ]),
     )
     expect(await screen.findByText(m.edit_reset_done())).toBeTruthy()
@@ -245,7 +311,7 @@ describe('the photo editor', () => {
       { contrast: 12, exposure: 0.35, ...blue },
       { exposure: 0.35, ...blue },
     ])
-    expect(command.edit).toEqual({ ...UNEDITED, adjustments: { exposure: 0.35, ...blue } })
+    expect(command.edit).toEqual({ ...UNEDITED, perspective: {}, adjustments: { exposure: 0.35, ...blue } })
   })
 
   it('changes detail and the vignette, whose shape waits for it behind a button', async () => {
