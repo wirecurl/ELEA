@@ -77,7 +77,8 @@ struct Pixels {
 impl Pixels {
     fn read(picture: &Path) -> Self {
         let ppm = picture.with_extension("ppm");
-        tool("vips", [OsStr::new("copy"), picture.as_os_str(), ppm.as_os_str()]);
+        // Saved as it is, a picture in CMYK would have 16 bits a channel with vips 8.15.
+        tool("vips", [OsStr::new("colourspace"), picture.as_os_str(), ppm.as_os_str(), "srgb".as_ref()]);
         let bytes = std::fs::read(&ppm).expect("readable");
         // The pixels are what is left after the header, whose size is the third line that is no comment.
         let mut fields = Vec::new();
