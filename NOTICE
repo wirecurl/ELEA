@@ -15,6 +15,14 @@ Apache License 2.0 (https://www.apache.org/licenses/LICENSE-2.0), and are distri
 Changed by scripts/siglip2-model.py: the image and text towers were exported to ONNX, and their weights quantised to
 int8 except for the output projections of the MLP blocks. The tokenizer is unchanged.
 
+Rules for what photos show
+--------------------------
+crates/server/src/search/contents holds numbers learned by scripts/contents/train.py from photos that are not part of this
+repository: photos of Open Images V7 (CC BY 2.0, labels by Google LLC under CC BY 4.0) and of Wikimedia Commons (public
+domain, CC0, CC BY and CC BY-SA, as the page of each says), SmartDoc 2015, SmartDoc-QA, GNHK, CORD v2 and Wild-OMR (each
+CC BY 4.0) and DocLayNet v1.2 (CDLA-Permissive-1.0). scripts/contents/sources.tsv says where each is from, and
+scripts/contents/photos.tsv names every photo by its id.
+
 Text models
 -----------
 The models PP-OCRv6_tiny_det and PP-OCRv6_small_rec of PaddleOCR by PaddlePaddle, with the list of characters, are not

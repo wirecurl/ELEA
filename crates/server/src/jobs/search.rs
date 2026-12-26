@@ -84,12 +84,13 @@ pub(super) async fn embed(state: &AppState) -> Result<(), JobError> {
             if more {
                 super::enqueue(tx, &Job::Embed, Priority::Backlog)?;
             }
+            if !embedded.is_empty() {
+                super::enqueue(tx, &Job::SortContents, Priority::Backlog)?;
+            }
             Ok::<_, Error>(())
         })
         .await?;
-    if more {
-        state.jobs_queued();
-    }
+    state.jobs_queued();
     refresh(state).await?;
     match failure {
         None => Ok(()),
@@ -140,7 +141,9 @@ pub(crate) mod tests {
 
     /// A photo of one colour that `session` uploaded, with its thumbnail rendered but not yet embedded.
     pub(crate) async fn derived(app: &TestApp, session: &Session, dir: &Path, colour: &str) -> Uuid {
-        let photo = fixtures::colour(dir, &format!("{colour}-{}.jpg", Uuid::now_v7()), colour);
+        let id = Uuid::now_v7();
+        let photo = fixtures::colour(dir, &format!("{colour}-{id}.jpg"), colour);
+        fixtures::tag(&photo, &[&format!("-ImageUniqueID={}", id.simple())]);
         let asset = app.upload(session, "photo", &photo).await;
         run_now(app.state(), Job::Derive(Derive { asset })).await.expect("derived");
         asset

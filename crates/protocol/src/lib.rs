@@ -1398,6 +1398,12 @@ pub enum Collection {
     Screenshots,
     /// Photos with a camera RAW file.
     Raw,
+    /// Photos of written pages and forms, invoices among them, but neither receipts nor screenshots.
+    Documents,
+    Receipts,
+    Handwriting,
+    /// Drawn, painted or made on a computer.
+    Illustrations,
 }
 
 /// A collection that holds something.
@@ -1470,6 +1476,10 @@ pub struct Asset {
     pub keys: Vec<AssetKey>,
     /// The faces in it, found by the server or drawn by users, from left to right.
     pub faces: Vec<AssetFace>,
+    // An older server sends none.
+    #[serde(default)]
+    #[schema(required)]
+    pub traits: AssetTraits,
 }
 
 /// A face in a photo. The box is in fractions of the photo's width and height as displayed. In an edited photo it is
@@ -2593,15 +2603,35 @@ pub struct AssetSummary {
     pub resources: Vec<AssetResource>,
 }
 
-/// What kind of photo it is, as far as its files say so. One can be several.
+/// What kind of photo it is, as far as its files say so, and what it shows, as far as the server recognised it or a member
+/// of its library said so. One can be several.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase", default)]
+#[expect(clippy::struct_excessive_bools, reason = "independent facts of the asset")]
 pub struct AssetTraits {
     /// Taken with the front camera of a phone.
     pub selfie: bool,
     /// Put together from several photos, as photo spheres are.
     pub panorama: bool,
     pub screenshot: bool,
+    pub document: bool,
+    pub receipt: bool,
+    pub handwriting: bool,
+    pub illustration: bool,
+}
+
+/// What the server recognises in a photo by how it looks, and what a member of its library can correct.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub enum PhotoContent {
+    Document,
+    Receipt,
+    Handwriting,
+    Illustration,
+}
+
+impl PhotoContent {
+    pub const ALL: [Self; 4] = [Self::Document, Self::Receipt, Self::Handwriting, Self::Illustration];
 }
 
 /// Which part of a list to return.

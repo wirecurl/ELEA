@@ -70,6 +70,7 @@ export function detail(timeline: TimelineAsset, extra: Partial<Asset> = {}): Ass
     display: 'processed',
     primaryResourceId: `${timeline.id}-r`,
     guestName: null,
+    traits: {},
     stackId: null,
     createdAt: '2026-01-01T00:00:00Z',
     resources: [

@@ -22,19 +22,27 @@ macro_rules! taken_by_contributor {
 }
 pub(super) use taken_by_contributor;
 
-/// The columns of asset `a` that [`traits`] reads.
-macro_rules! trait_columns {
+/// The column of asset `a` that [`traits`] reads.
+macro_rules! trait_column {
     () => {
-        "EXISTS (SELECT 1 FROM asset_traits WHERE trait = 'selfie' AND asset_id = a.id), \
-         EXISTS (SELECT 1 FROM asset_traits WHERE trait = 'panorama' AND asset_id = a.id), \
-         EXISTS (SELECT 1 FROM asset_traits WHERE trait = 'screenshot' AND asset_id = a.id)"
+        "(SELECT group_concat(trait, ' ') FROM asset_traits WHERE asset_id = a.id)"
     };
 }
-pub(super) use trait_columns;
+pub(super) use trait_column;
 
-/// The traits from the columns of `trait_columns!` starting at `index`.
+/// The traits from the column `trait_column!`.
 pub(super) fn traits(row: &Row<'_>, index: usize) -> rusqlite::Result<AssetTraits> {
-    Ok(AssetTraits { selfie: row.get(index)?, panorama: row.get(index + 1)?, screenshot: row.get(index + 2)? })
+    let names: Option<String> = row.get(index)?;
+    let has = |name: &str| names.as_deref().is_some_and(|names| names.split(' ').any(|other| other == name));
+    Ok(AssetTraits {
+        selfie: has("selfie"),
+        panorama: has("panorama"),
+        screenshot: has("screenshot"),
+        document: has("document"),
+        receipt: has("receipt"),
+        handwriting: has("handwriting"),
+        illustration: has("illustration"),
+    })
 }
 
 fn name(kind: Trait) -> &'static str {
@@ -53,6 +61,9 @@ pub(super) fn add(conn: &Connection, asset: Uuid, traits: &[Trait]) -> rusqlite:
             "INSERT INTO asset_traits (trait, asset_id) SELECT ?1, id FROM assets WHERE id = ?2 ON CONFLICT DO NOTHING",
             (name(*kind), asset.to_string()),
         )?;
+    }
+    if added > 0 {
+        super::contents::settle(conn, &[asset])?;
     }
     Ok(added > 0)
 }
@@ -90,7 +101,7 @@ pub(super) fn copy(conn: &Connection, asset: Uuid, copy: Uuid) -> rusqlite::Resu
         "INSERT INTO asset_traits_pending (asset_id) SELECT ?2 FROM asset_traits_pending WHERE asset_id = ?1",
         (&ids.0, &ids.1),
     )?;
-    Ok(())
+    super::contents::copy(conn, asset, copy)
 }
 
 /// An asset from before traits, with its photos.

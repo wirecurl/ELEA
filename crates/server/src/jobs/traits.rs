@@ -154,8 +154,11 @@ mod tests {
         }
         let synced = app.send(request(Method::GET, "/api/sync").session(&anna).empty()).await.json();
         let synced = synced["assets"].as_array().expect("assets").iter().find(|asset| asset["id"] == json!(assets[0]));
-        let expected = json!({ "selfie": true, "panorama": false, "screenshot": false });
-        assert_eq!(synced.map(|asset| &asset["traits"]), Some(&expected));
+        let traits = synced.expect("the selfie")["traits"].as_object().expect("traits").iter();
+        assert_eq!(
+            traits.filter(|(_, is)| **is == json!(true)).map(|(name, _)| &**name).collect::<Vec<_>>(),
+            ["selfie"]
+        );
         assert!(*app.state().changes().borrow() >= app.latest(&anna).await, "event streams wake");
         assert_eq!((pending(&app).await, queued(&app).await), (0, 0));
         run(app.state()).await.expect("nothing left to do");

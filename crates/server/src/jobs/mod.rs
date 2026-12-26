@@ -22,6 +22,7 @@ use crate::state::AppState;
 use crate::{scrub, snapshots};
 
 mod clips;
+pub mod contents;
 mod derive;
 mod duplicates;
 mod edit;
@@ -131,6 +132,8 @@ pub enum Job {
     DownloadModels,
     /// Embed the thumbnails of the assets that have no embedding of the search model.
     Embed,
+    /// Find out what the photos show whose embedding the current rule has not looked at.
+    SortContents,
     /// Download the files of the face models that are missing or damaged.
     DownloadFaceModels,
     /// Look for faces in the photos the face models have not looked at.
@@ -185,6 +188,9 @@ pub struct Import {
 #[serde(deny_unknown_fields)]
 struct Empty {}
 
+/// Work through what is there already, which gives way to everything else. Queued like [`MAINTENANCE`].
+const CATCHING_UP: [Job; 1] = [Job::SortContents];
+
 /// Maintenance that runs regularly, at backlog priority.
 const MAINTENANCE: [Job; 12] = [
     Job::Prune,
@@ -236,6 +242,7 @@ impl Job {
             Self::FindTraits => "find_traits",
             Self::DownloadModels => "download_models",
             Self::Embed => "embed",
+            Self::SortContents => "sort_contents",
             Self::DownloadFaceModels => "download_face_models",
             Self::FindFaces => "find_faces",
             Self::GroupFaces => "group_faces",
@@ -269,6 +276,7 @@ impl Job {
             | Self::FindTraits
             | Self::DownloadModels
             | Self::Embed
+            | Self::SortContents
             | Self::DownloadFaceModels
             | Self::FindFaces
             | Self::GroupFaces
@@ -303,6 +311,7 @@ impl Job {
             "find_traits" => unit(Self::FindTraits),
             "download_models" => unit(Self::DownloadModels),
             "embed" => unit(Self::Embed),
+            "sort_contents" => unit(Self::SortContents),
             "download_face_models" => unit(Self::DownloadFaceModels),
             "find_faces" => unit(Self::FindFaces),
             "group_faces" => unit(Self::GroupFaces),
@@ -444,6 +453,7 @@ async fn handle(state: AppState, job: Job) -> Result<(), JobError> {
         Job::FindTraits => traits::run(&state).await,
         Job::DownloadModels => search::download(&state).await,
         Job::Embed => search::embed(&state).await,
+        Job::SortContents => contents::sort(&state).await,
         Job::DownloadFaceModels => faces::download(&state).await,
         Job::FindFaces => faces::find(&state).await,
         Job::GroupFaces => faces::group(&state).await,
@@ -459,8 +469,13 @@ async fn schedule_maintenance(state: AppState) {
     let mut interval = tokio::time::interval(MAINTENANCE_INTERVAL);
     loop {
         interval.tick().await;
-        let queued =
-            state.store().write(|tx| MAINTENANCE.iter().try_for_each(|job| enqueue(tx, job, Priority::Backlog))).await;
+        let queued = state
+            .store()
+            .write(|tx| {
+                MAINTENANCE.iter().try_for_each(|job| enqueue(tx, job, Priority::Backlog))?;
+                CATCHING_UP.iter().try_for_each(|job| enqueue(tx, job, Priority::Idle))
+            })
+            .await;
         match queued {
             Ok(()) => state.jobs_queued(),
             Err(error) => tracing::error!(%error, "cannot queue the maintenance jobs"),
@@ -768,6 +783,7 @@ mod tests {
             | Job::FindTraits
             | Job::DownloadModels
             | Job::Embed
+            | Job::SortContents
             | Job::DownloadFaceModels
             | Job::FindFaces
             | Job::GroupFaces
@@ -797,6 +813,7 @@ mod tests {
             Job::FindTraits,
             Job::DownloadModels,
             Job::Embed,
+            Job::SortContents,
             Job::DownloadFaceModels,
             Job::FindFaces,
             Job::GroupFaces,

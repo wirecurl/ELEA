@@ -3123,6 +3123,7 @@ export interface components {
             stackId?: string | null;
             /** @description That of the thumbnail in base64, once it is made: another one with every picture the asset shows. */
             thumbhash?: string | null;
+            traits: components["schemas"]["AssetTraits"];
             /** Format: date-time */
             trashedAt?: string | null;
             /**
@@ -3302,13 +3303,24 @@ export interface components {
             start: number;
             text: string;
         };
-        /** @description What kind of photo it is, as far as its files say so. One can be several. */
+        /**
+         * @description What kind of photo it is, as far as its files say so, and what it shows, as far as the server recognised it or a member
+         *     of its library said so. One can be several.
+         */
         AssetTraits: {
+            /** @default false */
+            document?: boolean;
+            /** @default false */
+            handwriting?: boolean;
+            /** @default false */
+            illustration?: boolean;
             /**
              * @description Put together from several photos, as photo spheres are.
              * @default false
              */
             panorama?: boolean;
+            /** @default false */
+            receipt?: boolean;
             /** @default false */
             screenshot?: boolean;
             /**
@@ -3451,7 +3463,7 @@ export interface components {
          *     so many seconds after midnight in UTC, with what each collection shows Anna of them, to test a client's rules against.
          * @enum {string}
          */
-        Collection: "recentlyAdded" | "recentlyEdited" | "takenByMe" | "videos" | "livePhotos" | "selfies" | "panoramas" | "bursts" | "screenshots" | "raw";
+        Collection: "recentlyAdded" | "recentlyEdited" | "takenByMe" | "videos" | "livePhotos" | "selfies" | "panoramas" | "bursts" | "screenshots" | "raw" | "documents" | "receipts" | "handwriting" | "illustrations";
         /** @description A collection that holds something. */
         CollectionSummary: {
             /**

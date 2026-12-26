@@ -12,6 +12,10 @@ const NAMES = {
   bursts: m.collection_bursts,
   screenshots: m.collection_screenshots,
   raw: m.collection_raw,
+  documents: m.collection_documents,
+  receipts: m.collection_receipts,
+  handwriting: m.collection_handwriting,
+  illustrations: m.collection_illustrations,
 } as const satisfies Record<Collection, () => string>
 
 /** Every collection, in the order they are listed in. */
@@ -20,6 +24,7 @@ export const COLLECTIONS = Object.keys(NAMES) as Collection[] // The keys of the
 export const collectionName = (collection: Collection) => NAMES[collection]()
 
 const FOR_YOU: readonly Collection[] = ['recentlyAdded', 'recentlyEdited', 'takenByMe']
+const CONTENT: readonly Collection[] = ['documents', 'receipts', 'handwriting', 'illustrations']
 
 /** The collections that hold something under their headings, without a heading that would have none. */
 export const inGroups = (collections: readonly CollectionSummary[]) =>
@@ -32,7 +37,12 @@ export const inGroups = (collections: readonly CollectionSummary[]) =>
     {
       key: 'mediaTypes',
       name: m.collections_media_types(),
-      collections: collections.filter(({ collection }) => !FOR_YOU.includes(collection)),
+      collections: collections.filter(({ collection }) => ![...FOR_YOU, ...CONTENT].includes(collection)),
+    },
+    {
+      key: 'content',
+      name: m.collections_content(),
+      collections: collections.filter(({ collection }) => CONTENT.includes(collection)),
     },
   ].filter((group) => group.collections.length > 0)
 

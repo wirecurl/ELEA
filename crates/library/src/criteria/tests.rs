@@ -116,6 +116,8 @@ fn a_rule_is_in_the_later_form_only_with_a_collection() {
 fn a_collection_this_version_does_not_know_stays_until_another_takes_its_place() {
     let criteria = told(json!({ "version": 2, "scope": "all", "collection": "pets" }), nothing());
     assert_eq!((criteria.unreadable(), criteria.rule.collection), (vec![Criterion::Collection], None));
+    let receipts = told(json!({ "version": 2, "scope": "all", "collection": "receipts" }), nothing());
+    assert_eq!((receipts.unreadable(), receipts.rule.collection), (vec![Criterion::Collection], None));
     assert!(criteria.is_set() && !criteria.is_newer() && !criteria.has_unknown());
     let favourites = criteria.clone().with(AlbumRule { favourites: true, ..criteria.rule.clone() });
     let left = json_of(&favourites);

@@ -16825,7 +16825,8 @@
           "createdAt",
           "resources",
           "keys",
-          "faces"
+          "faces",
+          "traits"
         ],
         "properties": {
           "archived": {
@@ -17008,6 +17009,9 @@
               "null"
             ],
             "description": "That of the thumbnail in base64, once it is made: another one with every picture the asset shows."
+          },
+          "traits": {
+            "$ref": "#/components/schemas/AssetTraits"
           },
           "trashedAt": {
             "type": [
@@ -17533,11 +17537,27 @@
       },
       "AssetTraits": {
         "type": "object",
-        "description": "What kind of photo it is, as far as its files say so. One can be several.",
+        "description": "What kind of photo it is, as far as its files say so, and what it shows, as far as the server recognised it or a member\nof its library said so. One can be several.",
         "properties": {
+          "document": {
+            "type": "boolean",
+            "default": false
+          },
+          "handwriting": {
+            "type": "boolean",
+            "default": false
+          },
+          "illustration": {
+            "type": "boolean",
+            "default": false
+          },
           "panorama": {
             "type": "boolean",
             "description": "Put together from several photos, as photo spheres are.",
+            "default": false
+          },
+          "receipt": {
+            "type": "boolean",
             "default": false
           },
           "screenshot": {
@@ -17854,7 +17874,11 @@
           "panoramas",
           "bursts",
           "screenshots",
-          "raw"
+          "raw",
+          "documents",
+          "receipts",
+          "handwriting",
+          "illustrations"
         ]
       },
       "CollectionSummary": {

@@ -66,6 +66,7 @@ pub(super) const MIGRATIONS: &[Migration] = &[
     migration!("0040_added_order"),
     migration!("0041_navigation"),
     migration!("0042_collections"),
+    migration!("0043_contents"),
 ];
 
 /// Brings the schema to `target` (at most `migrations.len()`), up or down one migration at a time.
@@ -197,6 +198,44 @@ mod tests {
 
         migrate_to(&mut conn, MIGRATIONS, 41).expect("down");
         assert_eq!(rows(&conn, 41), before, "a server from before does not know the entry");
+    }
+
+    #[test]
+    fn what_photos_are_survives_a_server_that_recognises_what_they_show_and_back() {
+        let mut conn = database_at(42);
+        conn.execute_batch(
+            "INSERT INTO users (id, username, name, password_hash, is_admin, created_at, seq) \
+               VALUES ('u', 'anna', 'Anna', 'x', 1, 0, 1); \
+             INSERT INTO libraries (id, kind, owner_id, created_at, seq) VALUES ('l', 'personal', 'u', 0, 1); \
+             INSERT INTO assets (id, library_id, contributor_id, kind, camera_photo, created_at, seq) \
+               VALUES ('a', 'l', 'u', 'image', 1, 0, 2), ('b', 'l', 'u', 'image', 1, 0, 3); \
+             INSERT INTO asset_traits (trait, asset_id) VALUES ('selfie', 'a'), ('raw', 'a'), ('screenshot', 'b');",
+        )
+        .expect("a library");
+        let before = rows(&conn, 42);
+
+        migrate_to(&mut conn, MIGRATIONS, 43).expect("up");
+        let traits = "SELECT group_concat(trait || ' ' || asset_id, ', ' ORDER BY trait) FROM asset_traits";
+        let kept: String = conn.query_row(traits, [], |row| row.get(0)).expect("traits");
+        assert_eq!(kept, "raw a, screenshot b, selfie a");
+        conn.execute_batch(
+            "INSERT INTO asset_traits (trait, asset_id) \
+               VALUES ('receipt', 'a'), ('document', 'b'), ('handwriting', 'b'), ('illustration', 'b'), ('qr_code', 'b'); \
+             INSERT INTO photo_contents (asset_id, model, document, receipt, handwriting, illustration) \
+               VALUES ('a', 'm', 0, 1, 0, 0); \
+             INSERT INTO content_choices (asset_id, content, belongs) VALUES ('b', 'document', 1); \
+             INSERT INTO photo_codes (asset_id, model, codes) VALUES ('b', 'm', '[]');",
+        )
+        .expect("what they show");
+
+        migrate_to(&mut conn, MIGRATIONS, 42).expect("down");
+        assert_eq!(rows(&conn, 42), before);
+        migrate_to(&mut conn, MIGRATIONS, 43).expect("up again");
+        let kept: String = conn.query_row(traits, [], |row| row.get(0)).expect("traits");
+        assert_eq!(kept, "raw a, screenshot b, selfie a");
+        conn.execute("DELETE FROM assets WHERE id = 'a'", []).expect("deleted with its traits");
+        let kept: String = conn.query_row(traits, [], |row| row.get(0)).expect("traits");
+        assert_eq!(kept, "screenshot b");
     }
 
     #[test]

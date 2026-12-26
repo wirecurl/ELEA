@@ -14,7 +14,7 @@ use uuid::Uuid;
 use time::{OffsetDateTime, PrimitiveDateTime};
 
 use super::edits::{shown, shows_edit};
-use super::traits::{taken_by_contributor, trait_columns};
+use super::traits::{taken_by_contributor, trait_column};
 use super::{next_seq, time, unsigned, uuid};
 use crate::error::Error;
 use crate::storage::Sha256;
@@ -637,7 +637,9 @@ pub fn detail(conn: &Connection, user: Uuid, asset: Uuid) -> rusqlite::Result<Op
                 shown_live_photo!(),
                 ", ",
                 shown!("thumbhash"),
-                ", a.guest_name FROM assets a JOIN users u ON u.id = a.contributor_id \
+                ", a.guest_name, ",
+                trait_column!(),
+                " FROM assets a JOIN users u ON u.id = a.contributor_id \
                  JOIN resources p ON p.id = a.primary_resource_id \
                  JOIN library_members m ON m.library_id = a.library_id AND m.user_id = ?2 \
                  WHERE a.id = ?1 AND a.primary_resource_id IS NOT NULL",
@@ -681,6 +683,7 @@ pub fn detail(conn: &Connection, user: Uuid, asset: Uuid) -> rusqlite::Result<Op
                     resources: Vec::new(),
                     keys: Vec::new(),
                     faces: Vec::new(),
+                    traits: super::traits::traits(row, 41)?,
                 })
             },
         )
@@ -712,10 +715,10 @@ pub const SUMMARY: &str = concat!(
     ", ",
     taken_by_contributor!(),
     ", ",
-    trait_columns!(),
+    trait_column!(),
 );
 /// How many columns [`SUMMARY`] names; a query's further columns follow them.
-pub const SUMMARY_COLUMNS: usize = 35;
+pub const SUMMARY_COLUMNS: usize = 33;
 
 fn thumbhash(row: &Row<'_>, index: usize) -> rusqlite::Result<Option<String>> {
     Ok(row.get::<_, Option<Vec<u8>>>(index)?.map(|bytes| Base64::encode_string(&bytes)))
@@ -896,12 +899,21 @@ pub(super) fn capture(row: &Row<'_>, index: usize) -> rusqlite::Result<Option<Ca
     }))
 }
 
-pub fn set_hashes(conn: &Connection, asset: Uuid, thumbhash: &[u8], phash: u64) -> rusqlite::Result<()> {
+/// Returns whether the asset showed another picture before.
+pub fn set_hashes(conn: &Connection, asset: Uuid, thumbhash: &[u8], phash: u64) -> rusqlite::Result<bool> {
+    let (id, phash) = (asset.to_string(), i64::from_be_bytes(phash.to_be_bytes()));
+    let another = conn
+        .query_row(
+            "SELECT thumbhash IS NOT ?1 OR phash IS NOT ?2 FROM assets WHERE id = ?3 AND thumbhash IS NOT NULL",
+            (thumbhash, phash, &id),
+            |row| row.get(0),
+        )
+        .optional()?;
     conn.execute(
         "UPDATE assets SET thumbhash = ?1, phash = ?2, seq = ?3 WHERE id = ?4",
-        (thumbhash, i64::from_be_bytes(phash.to_be_bytes()), next_seq(conn)?, asset.to_string()),
+        (thumbhash, phash, next_seq(conn)?, &id),
     )?;
-    Ok(())
+    Ok(another.unwrap_or(false))
 }
 
 pub(crate) fn sha256(row: &Row<'_>, index: usize) -> rusqlite::Result<Sha256> {

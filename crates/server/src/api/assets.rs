@@ -936,6 +936,15 @@ pub(crate) mod tests {
                     "createdAt": "1970-01-01T00:00:00Z",
                 }],
                 "faces": [],
+                "traits": {
+                    "selfie": false,
+                    "panorama": false,
+                    "screenshot": false,
+                    "document": false,
+                    "receipt": false,
+                    "handwriting": false,
+                    "illustration": false,
+                },
                 "keys": [
                     { "kind": "cloud", "deviceId": null, "key": "cloud-b" },
                     { "kind": "deviceLocal", "deviceId": bens_device, "key": "local-b" },

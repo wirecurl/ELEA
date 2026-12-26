@@ -83,6 +83,11 @@ fn change(row: &Row<'_>) -> rusqlite::Result<Change> {
     Ok(Change::Embedded { asset, facets, vector: decode(8, &bytes)? })
 }
 
+/// The embedding in a column, `None` for one the model could not make.
+pub(super) fn vector(row: &Row<'_>, index: usize) -> rusqlite::Result<Option<Vec<f32>>> {
+    row.get::<_, Option<Vec<u8>>>(index)?.map(|bytes| decode(index, &bytes)).transpose()
+}
+
 /// Up to `limit` assets with a thumbnail and no embedding of `model`, the newest first.
 pub fn unembedded(conn: &Connection, model: &str, limit: u32) -> rusqlite::Result<Vec<Uuid>> {
     let mut statement = conn.prepare(

@@ -25,6 +25,11 @@ const ALL: [Collection; 10] = [
     Collection::Raw,
 ];
 
+/// Whether the store knows what belongs to the collection. It does not keep what the server recognises in photos.
+pub(crate) fn is_kept(collection: Collection) -> bool {
+    ALL.contains(&collection)
+}
+
 /// What an asset is besides its kind, as bits of `traits` in the store.
 pub(super) struct Trait;
 
@@ -75,6 +80,9 @@ pub(super) fn fits(collection: Collection, x: &str, now: i64) -> String {
         Collection::Bursts => format!("{x}.stack_id IN (SELECT id FROM stacks WHERE kind = 'burst')"),
         Collection::Screenshots => has(Trait::SCREENSHOT),
         Collection::Raw => has(Trait::RAW),
+        Collection::Documents | Collection::Receipts | Collection::Handwriting | Collection::Illustrations => {
+            "NULL".to_owned()
+        }
     }
 }
 
@@ -641,5 +649,6 @@ mod tests {
         }
         assert_eq!(collection_key(Collection::LivePhotos), "livePhotos");
         assert_eq!((collection_with("pets"), collection_with("")), (None, None));
+        assert_eq!(collection_with("documents"), None, "the store does not keep what a photo shows");
     }
 }

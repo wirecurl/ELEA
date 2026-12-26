@@ -27,6 +27,7 @@ mod mirror;
 mod people;
 mod stacks;
 
+pub(crate) use collections::is_kept;
 pub use edits::{EditStatus, EditSummary};
 pub(crate) use edits::{MadeEdit, PhotoSource, show_edit};
 pub(crate) use entries::{Kept, NOT_SYNCED, SeenAsset};

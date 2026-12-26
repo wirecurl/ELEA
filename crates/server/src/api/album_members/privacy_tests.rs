@@ -135,7 +135,7 @@ impl House {
                  || (SELECT group_concat(status, '|') FROM duplicate_groups) \
                  || (SELECT group_concat(key_asset_id, '|') FROM stacks) \
                  || (SELECT group_concat(album_id || asset_id || added_by, '|') FROM album_assets) \
-                 || (SELECT count(*) FROM edits) || (SELECT count(*) FROM edit_history) || (SELECT count(*) FROM jobs)",
+                 || (SELECT count(*) FROM content_choices) || (SELECT count(*) FROM edits) || (SELECT count(*) FROM edit_history) || (SELECT count(*) FROM jobs)",
             )
             .await
     }
@@ -196,6 +196,7 @@ async fn secret(app: &TestApp, session: &Session, dir: &Path, colour: &str) -> U
         [id.clone()],
     )
     .await;
+    app.sql("INSERT INTO asset_traits (trait, asset_id) VALUES ('receipt', ?1)", [id.clone()]).await;
     app.sql(
         "INSERT INTO edit_history (asset_id, user_id, created_at, action, name) \
          SELECT id, contributor_id, 0, 'reset', 'Secret look' FROM assets WHERE id = ?1",
@@ -219,6 +220,7 @@ enum Route {
     Elsewhere,
 }
 
+#[expect(clippy::too_many_lines, reason = "one arm for each route")]
 fn route(house: &House, path: &str) -> Route {
     let guess = Uuid::now_v7();
     let of_either = |uri: &dyn Fn(Uuid) -> String| Route::ById {
@@ -264,6 +266,7 @@ fn route(house: &House, path: &str) -> Route {
             "/api/timeline?scope=all&month=2001-09&view=favourites",
             "/api/timeline?scope=all&month=2001-09&place=1",
             "/api/timeline?scope=all&month=2001-09&collection=takenByMe",
+            "/api/timeline?scope=all&month=2001-09&collection=receipts",
         ]),
         "/api/timeline/buckets" => {
             lists(&["/api/timeline/buckets?scope=all", "/api/timeline/buckets?scope=all&view=favourites"])
@@ -402,6 +405,7 @@ async fn no_request_beside_the_albums_reaches_its_photos() {
         json!({ "cameras": [{ "model": "Nikon" }] }),
         json!({ "contributors": [house.anna.id] }),
         json!({ "version": 2, "collection": "bursts" }),
+        json!({ "version": 2, "collection": "receipts" }),
     ] {
         let mut rule = json!({ "version": 1, "scope": "all" });
         rule.as_object_mut().expect("an object").extend(criterion.as_object().expect("an object").clone());

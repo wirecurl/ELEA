@@ -306,6 +306,7 @@ pub(super) fn go(
         Job::Embed,
         Job::FindFaces,
         Job::ReadTexts,
+        Job::SortContents,
     ] {
         jobs::enqueue(conn, &job, Priority::Backlog).map_err(internal)?;
     }
@@ -490,7 +491,6 @@ fn assets(conn: &Connection, now: i64) -> rusqlite::Result<()> {
         ),
         [],
     )?;
-    copy(conn, "asset_traits", "s.asset_id IN (SELECT id FROM main.assets)")?;
     copy(conn, "asset_traits_pending", "s.asset_id IN (SELECT id FROM main.assets)")?;
     copy(conn, "embeddings", "s.asset_id IN (SELECT id FROM main.assets)")?;
     // Under ids of their own, as those of the snapshot may belong to other photos by now.
@@ -501,7 +501,29 @@ fn assets(conn: &Connection, now: i64) -> rusqlite::Result<()> {
            AND asset_id NOT IN (SELECT asset_id FROM main.photo_texts)",
         [],
     )?;
-    Ok(())
+    traits(conn)
+}
+
+/// What the files of photos say they are, what members say they show, and what was found in them. What the present found
+/// looking at a photo stands, as that takes long.
+fn traits(conn: &Connection) -> rusqlite::Result<()> {
+    conn.execute_batch(
+        "DELETE FROM main.content_choices WHERE asset_id NOT IN (SELECT id FROM back_since); \
+         DELETE FROM main.asset_traits WHERE asset_id NOT IN (SELECT id FROM back_since) \
+           AND trait IN ('document', 'receipt', 'handwriting', 'illustration');",
+    )?;
+    let asset = "s.asset_id IN (SELECT id FROM main.assets)";
+    for table in ["asset_traits", "content_choices", "photo_contents", "photo_codes"] {
+        copy(conn, table, asset)?;
+    }
+    conn.execute_batch(
+        "DELETE FROM main.asset_traits WHERE trait = 'qr_code' \
+           AND asset_id IN (SELECT asset_id FROM main.photo_codes WHERE codes IS NULL OR codes = '[]'); \
+         INSERT INTO main.asset_traits (trait, asset_id) \
+           SELECT 'qr_code', asset_id FROM main.photo_codes WHERE codes <> '[]' ON CONFLICT DO NOTHING;",
+    )?;
+    let known = "SELECT asset_id FROM main.photo_contents UNION SELECT asset_id FROM main.content_choices";
+    db::contents::settle(conn, &ids(conn, known)?)
 }
 
 /// The edits of photos the snapshot has, and those of which there is something to draw or to remove. A photo shows what

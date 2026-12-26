@@ -1,6 +1,7 @@
 //! Smart search: finding photos by what they show, through SigLIP 2 embeddings of their thumbnails and of the search
 //! text, which `elea-ml` computes.
 
+mod contents;
 mod index;
 #[cfg(test)]
 mod real;
@@ -15,6 +16,7 @@ use url::Url;
 
 use crate::ml::{Failure, ModelFiles, Package, Spec, Worker};
 
+pub use contents::ContentRule;
 pub use index::{Index, Scope};
 
 /// SigLIP 2 ViT-B/16 at 224 pixels, quantised to int8 by `scripts/siglip2-model.py`.
@@ -47,6 +49,7 @@ pub const SIGLIP2: ModelSet = ModelSet {
     dimensions: 768,
     // On 80 test photos the subject scored 0.07 to 0.15 and unrelated photos up to 0.06 (`mise run test:ml`).
     threshold: 0.05,
+    contents: &contents::SIGLIP2,
 };
 
 /// How long embedding a photo may take, loading the image tower included.
@@ -66,6 +69,8 @@ pub struct ModelSet {
     pub dimensions: usize,
     /// Matches below this cosine similarity are left out.
     pub threshold: f32,
+    /// Tells from an embedding what the photo shows.
+    pub contents: &'static ContentRule,
 }
 
 /// The model, the process that runs it, and the index of the embeddings it made.
@@ -190,6 +195,7 @@ pub const TINY: ModelSet = ModelSet {
     },
     dimensions: 8,
     threshold: 0.5,
+    contents: &contents::TINY,
 };
 
 #[cfg(test)]

@@ -44,7 +44,7 @@ async fn record(state: &AppState, asset: Uuid, rendered: Rendered) -> Result<(),
     state
         .change(move |tx| {
             if !trash::remove_derived_if_gone(tx, asset)? {
-                db::assets::set_hashes(tx, asset, &rendered.thumbhash, phash)?;
+                let another = db::assets::set_hashes(tx, asset, &rendered.thumbhash, phash)?;
                 db::embeddings::forget(tx, asset)?;
                 super::enqueue(tx, &Job::FindDuplicates, Priority::Backlog)?;
                 super::enqueue(tx, &Job::Embed, Priority::Upload)?;
@@ -52,6 +52,7 @@ async fn record(state: &AppState, asset: Uuid, rendered: Rendered) -> Result<(),
                 super::enqueue(tx, &Job::FindFaces, Priority::Backlog)?;
                 db::texts::forget(tx, asset)?;
                 super::enqueue(tx, &Job::ReadTexts, Priority::Backlog)?;
+                db::contents::rescan(tx, asset, another)?;
                 if db::edits::settings(tx, asset)?.is_some() {
                     super::enqueue(tx, &Job::DrawEdit(DrawEdit { asset }), Priority::Upload)?;
                 }

@@ -6,6 +6,7 @@ use serde::Deserialize;
 use serde::de::value::StrDeserializer;
 
 use crate::error::ErrorKind;
+use crate::store::is_kept;
 
 /// One asset as the timeline needs it, small enough to hold the whole library in memory.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -89,7 +90,8 @@ pub fn collection_key(collection: PhotoCollection) -> String {
 /// The collection with a [`collection_key`]; `None` for one this version does not know.
 #[must_use]
 pub fn collection_with(key: &str) -> Option<PhotoCollection> {
-    PhotoCollection::deserialize(StrDeserializer::<serde::de::value::Error>::new(key)).ok()
+    let collection = PhotoCollection::deserialize(StrDeserializer::<serde::de::value::Error>::new(key)).ok()?;
+    is_kept(collection).then_some(collection)
 }
 
 /// What photos are searched for.

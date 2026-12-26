@@ -22,7 +22,7 @@ const DAY: i64 = 86_400;
 const RECENT: i64 = 30 * DAY;
 
 /// Every collection in the order they are listed.
-const ALL: [Collection; 10] = [
+const ALL: [Collection; 14] = [
     Collection::RecentlyAdded,
     Collection::RecentlyEdited,
     Collection::TakenByMe,
@@ -33,6 +33,10 @@ const ALL: [Collection; 10] = [
     Collection::Bursts,
     Collection::Screenshots,
     Collection::Raw,
+    Collection::Documents,
+    Collection::Receipts,
+    Collection::Handwriting,
+    Collection::Illustrations,
 ];
 
 /// A collection as `user` has it.
@@ -83,6 +87,10 @@ impl Members {
             Collection::Bursts => format!("{x}.stack_id IN (SELECT id FROM stacks WHERE kind = 'burst')"),
             Collection::Screenshots => is("screenshot"),
             Collection::Raw => is("raw"),
+            Collection::Documents => is("document"),
+            Collection::Receipts => is("receipt"),
+            Collection::Handwriting => is("handwriting"),
+            Collection::Illustrations => is("illustration"),
         }
     }
 

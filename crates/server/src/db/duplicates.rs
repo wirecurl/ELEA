@@ -729,6 +729,7 @@ pub fn merge(conn: &Connection, by: &Author, merge: &DuplicateMerge) -> Result<O
     super::albums::follow(conn, kept, &others)?;
     let edited = super::edits::take_over(conn, by, kept, &others)?;
     super::faces::take_over(conn, kept, &others, now)?;
+    super::contents::take_over(conn, kept, &others)?;
     super::trash::trash(conn, user, &others, now)?;
     resolve(conn, user, merge.group_id, "merged", now)?;
     Ok(edited.then_some(kept))
