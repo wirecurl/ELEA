@@ -4,9 +4,13 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 
 class ColourTest {
     private val ranges = ColourRange.entries.flatMap { of -> ColourPart.entries.map { RangePart(of, it) } }
@@ -133,5 +137,33 @@ class ColourTest {
         }
         assertEquals(ranged, whole.without(Section.GRADING))
         assertFalse(Colour.PLAIN.with(Setting.TINT, 1.0).has(Section.RANGES))
+    }
+
+    @Test
+    fun `is read by the controls and by what draws it at the same time`() {
+        val threads = Executors.newFixedThreadPool(2)
+        try {
+            val style = """{"name": "Film", "strength": 50.0, "adjustments": {"contrast": 2.0}}"""
+            val colours = List(2000) { Colour.of("""{"adjustments": {"exposure": 1.0}, "style": $style}""") }
+            val arrived = AtomicInteger()
+            val readers =
+                List(2) {
+                    threads.submit<List<Pair<DoubleArray, Style?>>> {
+                        colours.mapIndexed { index, colour ->
+                            arrived.incrementAndGet()
+                            while (arrived.get() < 2 * (index + 1)) Thread.onSpinWait()
+                            colour.amounts to colour.style
+                        }
+                    }
+                }
+            val (one, other) = readers.map { it.get(1, TimeUnit.MINUTES) }
+            one.zip(other) { (amounts, found), (otherAmounts, otherFound) ->
+                // Where each thread works out its own, one of them may also find it half done and crash.
+                assertSame(amounts, otherAmounts)
+                assertSame(checkNotNull(found), otherFound)
+            }
+        } finally {
+            threads.shutdownNow()
+        }
     }
 }

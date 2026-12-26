@@ -139,13 +139,13 @@ public enum class Section {
 
 /**
  * Light and colour of a photo and the style in them, with all that a later version wrote among them. Two are equal when
- * they are saved as the same.
+ * they are saved as the same. Several threads read one at the same time: the controls, and what draws the photo.
  */
 public class Colour private constructor(
     /** JSON with `adjustments` and `style` as the server has them, either left out when there is none. */
     public val text: String,
 ) {
-    private val amounts by lazy(LazyThreadSafetyMode.NONE) { Native.amounts(text) }
+    internal val amounts: DoubleArray by lazy { Native.amounts(text) }
 
     /** The part of it that is drawn. */
     public val adjustments: String by lazy { Native.adjustments(text) }
@@ -192,7 +192,7 @@ public class Colour private constructor(
     public fun without(section: Section): Colour = Colour(Native.without(text, section.ordinal))
 
     /** The look, preset or correction in it; null without one. */
-    public val style: Style? by lazy(LazyThreadSafetyMode.NONE) {
+    public val style: Style? by lazy {
         Native.style(text)?.let { FORMAT.decodeFromString<Style>(it) }
     }
 
