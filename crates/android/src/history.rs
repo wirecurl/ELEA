@@ -2,7 +2,7 @@
 
 use elea_editing::masks::{MaskKind, MaskName};
 use elea_editing::{EditorStep, Phrase, Settings, Stage, StyleWords, Version, Words, steps_of, words_of};
-use elea_protocol::{CropArea, Mask, Perspective, PhotoEdit};
+use elea_protocol::{CropArea, Mask, Perspective, PhotoEdit, RetouchSpot};
 use jni::Env;
 use jni::objects::{JByteArray, JString};
 use jni::sys::{jboolean, jint, jlong};
@@ -26,6 +26,8 @@ struct Sent {
     colour: String,
     #[serde(default)]
     masks: Vec<Mask>,
+    #[serde(default)]
+    spots: Vec<RetouchSpot>,
     is_known: bool,
 }
 
@@ -45,13 +47,15 @@ impl Sent {
             geometry: geometry.to_string(),
             colour: written(stage.colour()),
             masks: stage.masks().to_vec(),
+            spots: stage.spots().to_vec(),
             is_known: stage.is_known,
         }
     }
 
     fn stage(&self) -> Result<Stage, Error> {
         let geometry = serde_json::from_str(&self.geometry).map_err(|_| Error::Edit)?;
-        let mut stage = Stage::new(geometry, read(&self.colour)).with_masks(self.masks.clone());
+        let stage = Stage::new(geometry, read(&self.colour));
+        let mut stage = stage.with_masks(self.masks.clone()).with_spots(self.spots.clone());
         stage.is_known = self.is_known;
         Ok(stage)
     }
@@ -136,7 +140,8 @@ fn told(Words { phrases, more }: &Words) -> Value {
 /// As the server takes it.
 fn step(EditorStep { edit, preset }: &EditorStep) -> Value {
     let (edit, style) = Settings::to_send(edit.as_ref());
-    json!({ "edit": Settings::telling_masks(Settings::with_perspective(edit)), "style": style, "name": preset })
+    let edit = Settings::telling_spots(Settings::telling_masks(Settings::with_perspective(edit)));
+    json!({ "edit": edit, "style": style, "name": preset })
 }
 
 exported! { "elea.engine.Native"

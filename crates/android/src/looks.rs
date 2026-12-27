@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use elea_color::{Lut, Space};
 use elea_editing::{Darkroom, Development, Ground, Image, Offer, Presets, Sitting, draw};
-use elea_protocol::{Adjustments, EditStyle, PhotoEdit};
+use elea_protocol::{Adjustments, EditStyle, PhotoEdit, RetouchSpot};
 use jni::Env;
 use jni::objects::{JByteArray, JString};
 use jni::sys::{jdouble, jint, jlong};
@@ -27,7 +27,15 @@ pub(crate) struct Subject {
 
 struct Seated {
     subject: Arc<Subject>,
+    /// That of the photo with its spots; none when it has none.
+    retouched: Option<Darkroom>,
     sitting: Sitting,
+}
+
+impl Seated {
+    fn room(&self) -> &Darkroom {
+        self.retouched.as_ref().unwrap_or(&self.subject.room)
+    }
 }
 
 static PRESETS: Held<Presets> = Held::new();
@@ -223,13 +231,14 @@ exported! { "elea.engine.Native"
         Ok(())
     }
 
-    /// The photo with light and colour of its own, turned and cropped as `geometry` says, for tiles of `side` pixels.
-    /// `width` and `height` are those of its file.
+    /// The photo with light and colour of its own and with `spots`, turned and cropped as `geometry` says, for tiles of
+    /// `side` pixels. `width` and `height` are those of its file.
     fn sitting<'local>(
         env,
         subject: jlong,
         own: JString<'local>,
         geometry: JString<'local>,
+        spots: JString<'local>,
         width: jint,
         height: jint,
         side: jint,
@@ -237,11 +246,14 @@ exported! { "elea.engine.Native"
         let subject = SUBJECTS.get(subject)?;
         let own = serde_json::from_str(&text(env, &own)?).map_err(|_| Error::Edit)?;
         let geometry: PhotoEdit = serde_json::from_str(&text(env, &geometry)?).map_err(|_| Error::Edit)?;
+        let spots: Vec<RetouchSpot> = serde_json::from_str(&text(env, &spots)?).map_err(|_| Error::Edit)?;
         let full = Rows::new(0..height, width, height)?.full;
         let side = u32::try_from(side).map_err(|_| Error::Rows)?;
         let ground = Ground::new(own, geometry, full);
-        let sitting = Sitting::new(&ground, Ok(&subject.thumbnail), &subject.room, side);
-        Ok(SITTINGS.keep(Seated { subject, sitting }))
+        let retouched = if spots.is_empty() { None } else { Some(subject.room.retouched(&spots)) };
+        let room = retouched.as_ref().unwrap_or(&subject.room);
+        let sitting = Sitting::new(&ground, Ok(&subject.thumbnail), room, side);
+        Ok(SITTINGS.keep(Seated { subject, retouched, sitting }))
     }
 
     fn close_sitting<'local>(_env, sitting: jlong) -> () {
@@ -265,11 +277,11 @@ exported! { "elea.engine.Native"
     fn tile<'local>(env, sitting: jlong, style: JString<'local>, table: jlong) -> JByteArray<'local> {
         let style: Option<EditStyle> =
             if style.is_null() { None } else { serde_json::from_str(&text(env, &style)?).ok() };
-        let Seated { subject, sitting } = &*SITTINGS.get(sitting)?;
+        let seated = SITTINGS.get(sitting)?;
         let development = |adjustments: &Adjustments| {
             Development::new(adjustments, |adjustments| tile_lut(adjustments, table))
         };
-        let tile = sitting.tile(&subject.room, style.as_ref(), development).map_err(|_| Error::Rows)?;
+        let tile = seated.sitting.tile(seated.room(), style.as_ref(), development).map_err(|_| Error::Rows)?;
         Ok(env.byte_array_from_slice(&tile.pixels)?)
     }
 }

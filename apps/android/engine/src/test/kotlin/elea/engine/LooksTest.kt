@@ -1,5 +1,8 @@
 package elea.engine
 
+import elea.core.Place
+import elea.core.RetouchPiece
+import elea.core.RetouchSpot
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -206,6 +209,30 @@ class LooksTest {
         val warm = sitting().use { it.tile(checkNotNull(it.fitting(offers, "1", null)), null) }
         val (red, _, blue) = warm.bytes.take(3).map { it.toInt() and 0xff }
         assertTrue("$red, $blue", red > blue)
+    }
+
+    @Test
+    fun `a tile has the spots of the photo`() {
+        val dust =
+            ByteArray(400 * 300 * 4) {
+                val (x, y) = it / 4 % 400 to it / 4 / 400
+                if (it % 4 == 3) {
+                    -1
+                } else if (x in 190..209 && y in 140..159) {
+                    10
+                } else {
+                    100
+                }
+            }
+        val spot = RetouchSpot(0.05, pieces = listOf(RetouchPiece(listOf(Place(0.5, 0.375)), Place(0.2, 0.0))))
+        Subject(Pixels(400, 300, dust), grey(16, 12, 40)).use { photo ->
+            fun middle(spots: List<RetouchSpot>): Int {
+                val tile = Sitting(photo, "{}", edit(), 4000, 3000, side = 30, spots).use { it.tile(null, null) }
+                return tile.bytes[(15 * 30 + 15) * 4].toInt()
+            }
+            assertTrue(middle(emptyList()) < 50)
+            assertEquals(100, middle(listOf(spot)))
+        }
     }
 
     @Test

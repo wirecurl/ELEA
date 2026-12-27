@@ -11,6 +11,7 @@ mod history;
 mod level;
 mod looks;
 mod masks;
+mod retouch;
 
 use std::iter;
 use std::ops::Range;

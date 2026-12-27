@@ -546,6 +546,7 @@ internal object Native {
         subject: Long,
         own: String,
         geometry: String,
+        spots: String,
         width: Int,
         height: Int,
         side: Int,
@@ -738,4 +739,40 @@ internal object Native {
         mirrored: Boolean,
         quarterTurns: Int,
     ): DoubleArray
+
+    @JvmStatic
+    external fun retouching(
+        spots: String,
+        width: Int,
+        height: Int,
+        left: Int,
+        top: Int,
+        right: Int,
+        bottom: Int,
+    ): Long
+
+    @JvmStatic
+    external fun retouchingNeeds(retouching: Long): IntArray
+
+    @JvmStatic
+    external fun tellRetouching(
+        retouching: Long,
+        pixels: ByteArray,
+        left: Int,
+        top: Int,
+        right: Int,
+        bottom: Int,
+    )
+
+    @JvmStatic
+    external fun retouch(retouching: Long): IntArray
+
+    @JvmStatic
+    external fun retouched(
+        retouching: Long,
+        index: Int,
+    ): ByteArray
+
+    @JvmStatic
+    external fun closeRetouching(retouching: Long)
 }

@@ -1,6 +1,7 @@
 package elea.engine
 
 import elea.core.Mask
+import elea.core.RetouchSpot
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
@@ -12,6 +13,7 @@ public data class Stage(
     /** As [Colour.text]. */
     val colour: String,
     val masks: List<Mask> = emptyList(),
+    val spots: List<RetouchSpot> = emptyList(),
     /** Whether this app knows all that shows. Otherwise nobody can go back to it here. */
     val isKnown: Boolean,
 ) {

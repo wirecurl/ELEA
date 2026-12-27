@@ -1,5 +1,8 @@
 package elea.engine
 
+import elea.core.Place
+import elea.core.RetouchPiece
+import elea.core.RetouchSpot
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -220,6 +223,43 @@ class HistoryTest {
             assertEquals(listOf(0, 0, 90, 90), corners(stage(geometry(turns = 1))))
             val bright = corners(stage(colour = Colour.PLAIN.with(Setting.EXPOSURE, 1.0)))
             assertTrue("$bright", bright[1] > 100)
+        }
+    }
+
+    private val spot = RetouchSpot(0.05, pieces = listOf(RetouchPiece(listOf(Place(0.5, 0.375)), Place(0.2, 0.0))))
+    private val spotText = """{"pieces":[{"from":[0.2,0.0],"points":[[0.5,0.375]]}],"radius":0.05}"""
+
+    @Test
+    fun `spots stay with the state they belong to, and are sent with it`() {
+        history(entry(1, "edited", edit(more = ""","retouch":[$spotText]"""))).use {
+            val stage = it.stage(0)
+            assertEquals(true to listOf(spot), stage.isKnown to stage.spots)
+            assertFalse(stage.isSame(stage()))
+            assertTrue(stage.isSame(stage().copy(spots = listOf(spot))))
+        }
+        val steps = Stage.steps(listOf(stage(), stage().copy(spots = listOf(spot)), stage()), at = 2)
+        assertTrue(steps, """"retouch":[$spotText]""" in steps)
+        assertTrue("that there are none is said, too: $steps", """"retouch":[]""" in steps)
+    }
+
+    @Test
+    fun `a tile has the spots of its state`() {
+        val dust =
+            ByteArray(400 * 300 * 4) {
+                val (x, y) = it / 4 % 400 to it / 4 / 400
+                if (it % 4 == 3) {
+                    -1
+                } else if (x in 190..209 && y in 140..159) {
+                    10
+                } else {
+                    100
+                }
+            }
+        val photo = Pixels(400, 300, dust)
+        Subject(photo, photo).use { subject ->
+            fun middle(stage: Stage) = subject.tile(stage, 30, null).bytes[(15 * 30 + 15) * 4].toInt()
+            assertTrue(middle(stage()) < 50)
+            assertEquals(100, middle(stage().copy(spots = listOf(spot))))
         }
     }
 }
