@@ -366,7 +366,7 @@ pub(super) async fn start_confirmation(
     request_body = PasskeyConfirmation,
     responses(
         (status = NO_CONTENT, description = "Confirmed; for five minutes this session or device may add a passkey, link \
-          an identity or set a first password"),
+          an identity or set a first password, or with the purpose `hidden` it is in the area of what the user hides"),
         (status = BAD_REQUEST, description = "`invalid_request`", body = ErrorBody),
         (status = UNAUTHORIZED, description = "`unauthenticated`", body = ErrorBody),
         (status = FORBIDDEN, description = "`passkey_rejected`: not one of the user's passkeys, or its answer does not \
@@ -414,7 +414,7 @@ pub(super) async fn confirm(
         .write(move |tx| Ok::<_, Error>(db::passkeys::record_use(tx, found.id, changed.as_deref(), now)?))
         .await?;
     state.throttle().succeeded(&keys);
-    state.confirmations().confirm(auth.credential_id(), Instant::now());
+    state.confirmations().confirm(auth.credential_id(), body.purpose, Instant::now());
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -424,6 +424,7 @@ mod tests {
 
     use axum::http::{Method, StatusCode};
     use base64ct::{Base64UrlUnpadded, Encoding};
+    use elea_protocol::ConfirmationPurpose;
     use p256::ecdsa::signature::Signer;
     use p256::ecdsa::{Signature, SigningKey};
     use serde_json::{Value, json};
@@ -699,7 +700,7 @@ mod tests {
 
         let session = app.query_text("SELECT id FROM sessions ORDER BY id LIMIT 1").await;
         let long_ago = Instant::now().checked_sub(confirmation::LIFETIME).expect("an earlier instant");
-        app.state().confirmations().confirm(session.parse().expect("an id"), long_ago);
+        app.state().confirmations().confirm(session.parse().expect("an id"), ConfirmationPurpose::Account, long_ago);
         assert_error(&start_registration(&app, &anna).await, StatusCode::FORBIDDEN, "confirmation_required");
     }
 
@@ -1110,6 +1111,26 @@ mod tests {
         assert_eq!(created.status, StatusCode::CREATED, "{:?}", created.body);
         assert_eq!(app.query_i64("SELECT count(*) FROM passkeys WHERE credential LIKE '%\"counter\":2%'", []).await, 1);
         assert_eq!(sign_in(&app, &mut first).await.status, StatusCode::NO_CONTENT, "the counter moved on");
+    }
+
+    #[tokio::test]
+    async fn a_passkey_opens_the_hidden_area_and_not_the_account_when_that_is_asked() {
+        let app = app();
+        let anna = app.sign_up("anna", false).await;
+        let mut authenticator = Authenticator::new();
+        register(&app, &anna, &mut authenticator).await;
+        let session = passkey_session(&app, &anna, &mut authenticator).await;
+        let started = start_confirmation(&app, &session).await.json();
+        let credential = authenticator.get(&started["options"]);
+        let body = json!({ "challengeId": started["challengeId"], "credential": credential, "purpose": "hidden" });
+
+        let confirmed =
+            app.send(request(Method::POST, "/api/me/confirmation/passkey").session(&session).json(&body)).await;
+
+        assert_eq!(confirmed.status, StatusCode::NO_CONTENT, "{:?}", confirmed.body);
+        let area = app.send(request(Method::GET, "/api/hidden/assets").session(&session).empty()).await;
+        assert_eq!(area.status, StatusCode::OK);
+        assert_unconfirmed(&start_registration(&app, &session).await);
     }
 
     #[tokio::test]

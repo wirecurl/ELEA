@@ -7,13 +7,17 @@
 
 use std::collections::BTreeSet;
 
-use rusqlite::Connection;
+use axum::http::StatusCode;
+use elea_protocol::{HiddenAsset, InTrash, LibraryMember, TimelineScope};
+use rusqlite::{Connection, named_params};
 use uuid::Uuid;
 
-use super::sight::{hidden_by, in_library_of};
-use super::{next_seq, uuid};
+use super::sight::{Libraries, hidden_by, in_library_of};
+use super::timeline::{MONTH_ORDER, UNSTACKED, timeline_asset};
+use super::{next_seq, time, uuid};
 use crate::error::Error;
 
+const DAY: i64 = 24 * 60 * 60;
 /// How long a command that hid something can be undone without proving who one is, in seconds: as long as whoever hid
 /// it is likely still there.
 const UNDOABLE: i64 = 5 * 60;
@@ -46,6 +50,13 @@ pub fn undo(conn: &Connection, user: Uuid, command: Uuid, now: i64) -> Result<()
     Ok(unmark(conn, user, &assets, now)?)
 }
 
+/// `user` hides the assets no more, nor what goes with them.
+pub fn unhide(conn: &Connection, user: Uuid, assets: &[Uuid], now: i64) -> Result<(), Error> {
+    check(conn, user, assets)?;
+    let assets: Vec<Uuid> = together(conn, user, assets)?.into_iter().collect();
+    Ok(unmark(conn, user, &assets, now)?)
+}
+
 /// Whether `user` hides the asset, which is in a library of theirs.
 pub fn is_hidden(conn: &Connection, user: Uuid, asset: Uuid) -> rusqlite::Result<bool> {
     conn.query_row(
@@ -59,6 +70,25 @@ pub fn is_hidden(conn: &Connection, user: Uuid, asset: Uuid) -> rusqlite::Result
         (asset.to_string(), user.to_string()),
         |row| row.get(0),
     )
+}
+
+/// Refuses with `assets_not_found` unless `user` hides every asset.
+pub fn check(conn: &Connection, user: Uuid, assets: &[Uuid]) -> Result<(), Error> {
+    let mut missing = Vec::new();
+    for &asset in assets {
+        if !is_hidden(conn, user, asset)? {
+            missing.push(asset);
+        }
+    }
+    if missing.is_empty() {
+        return Ok(());
+    }
+    Err(Error::Assets {
+        status: StatusCode::NOT_FOUND,
+        code: "assets_not_found",
+        message: "some assets are not among the hidden ones",
+        asset_ids: missing,
+    })
 }
 
 /// The assets beside `?1` that show the same: those of its stack and those with its file, in whatever library. The file
@@ -176,4 +206,55 @@ pub fn settle_user(conn: &Connection, user: Uuid) -> rusqlite::Result<()> {
         }
     }
     Ok(())
+}
+
+/// Up to `limit` of what `user` hid after skipping `offset`, the newest photos first, and whether more follow. Of a
+/// photo that is in the shared library too, the personal copy is left out, as in the timeline.
+pub fn list(
+    conn: &Connection,
+    user: Uuid,
+    offset: u32,
+    limit: u16,
+    now: i64,
+) -> rusqlite::Result<(Vec<HiddenAsset>, bool)> {
+    const REST: usize = super::timeline::COLUMNS;
+    let libraries = Libraries::of(conn, user, TimelineScope::All)?;
+    let mut statement = conn.prepare(&format!(
+        "SELECT {columns}, u.id, u.name, a.trashed_at + :kept FROM hidden_assets i JOIN assets a ON a.id = i.asset_id \
+           LEFT JOIN users u ON u.id = a.trashed_by \
+         WHERE i.user_id = :viewer AND a.library_id IN (:personal, :shared) AND a.primary_resource_id IS NOT NULL \
+           AND NOT (a.library_id = :personal AND EXISTS ( \
+             SELECT 1 FROM resources p CROSS JOIN resources r ON r.blob_sha256 = p.blob_sha256 \
+             CROSS JOIN assets s ON s.id = r.asset_id \
+             WHERE p.id = a.primary_resource_id AND s.library_id = :shared AND s.primary_resource_id IS NOT NULL \
+               AND (s.trashed_at IS NULL) = (a.trashed_at IS NULL))) \
+         ORDER BY {MONTH_ORDER} LIMIT :limit OFFSET :offset",
+        columns = super::timeline::columns_of(UNSTACKED),
+    ))?;
+    let mut hidden = statement
+        .query_map(
+            named_params! {
+                ":viewer": libraries.viewer(),
+                ":personal": libraries.personal(),
+                ":shared": libraries.shared(),
+                ":kept": super::trash::trash_days(conn)? * DAY,
+                ":limit": i64::from(limit) + 1,
+                ":offset": offset,
+            },
+            |row| {
+                let trash = match row.get::<_, Option<i64>>(REST + 2)? {
+                    Some(expires_at) => Some(InTrash {
+                        trashed_by: LibraryMember { id: uuid(row, REST)?, name: row.get(REST + 1)? },
+                        expires_at: time(row, REST + 2)?,
+                        days_left: super::trash::days_left(expires_at, now),
+                    }),
+                    None => None,
+                };
+                Ok(HiddenAsset { asset: timeline_asset(row)?, trash })
+            },
+        )?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    let has_more = hidden.len() > usize::from(limit);
+    hidden.truncate(usize::from(limit));
+    Ok((hidden, has_more))
 }

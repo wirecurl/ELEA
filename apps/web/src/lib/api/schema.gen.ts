@@ -1364,6 +1364,166 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/hidden/assets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["list_hidden"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/hidden/assets/delete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["delete_hidden"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/hidden/assets/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["restore_hidden"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/hidden/assets/trash": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["trash_hidden"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/hidden/assets/unhide": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["unhide"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/hidden/assets/{id}/original": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["hidden_original"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/hidden/assets/{id}/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["hidden_preview"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/hidden/assets/{id}/thumbnail": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["hidden_thumbnail"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/hidden/assets/{id}/video": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["hidden_video"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/hidden/open": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete: operations["close_hidden"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/imports": {
         parameters: {
             query?: never;
@@ -3854,6 +4014,11 @@ export interface components {
             /** Format: uuid */
             id: string;
         };
+        /**
+         * @description What the user confirms who they are for. A confirmation for one does not stand in for the other.
+         * @enum {string}
+         */
+        ConfirmationPurpose: "account" | "hidden";
         ContentChange: {
             assetIds: string[];
             /** @description Whether the photos show it. */
@@ -4723,6 +4888,18 @@ export interface components {
             status: string;
             version: string;
         };
+        /** @description An asset the user hides from themselves. The routes below `/api/hidden` alone know it for them. */
+        HiddenAsset: {
+            /** @description Every asset of a stack stands for itself here. */
+            asset: components["schemas"]["TimelineAsset"];
+            trash?: components["schemas"]["InTrash"] | null;
+        };
+        /** @description What the user hides, the newest photos first. */
+        HiddenPage: {
+            assets: components["schemas"]["HiddenAsset"][];
+            /** @description More follow after this page. */
+            hasMore: boolean;
+        };
         HidingUndo: {
             /**
              * Format: uuid
@@ -5081,6 +5258,20 @@ export interface components {
             folderAvailable: boolean;
             /** @description Newest first. */
             imports: components["schemas"]["Import"][];
+        };
+        /** @description A hidden asset of the user's that is in the trash, where nobody else is told that the user hid it. */
+        InTrash: {
+            /**
+             * Format: int32
+             * @description Whole days until then, rounded up; 0 when it is due.
+             */
+            daysLeft: number;
+            /**
+             * Format: date-time
+             * @description When it is deleted for good, by the server's current trash setting.
+             */
+            expiresAt: string;
+            trashedBy: components["schemas"]["LibraryMember"];
         };
         /** @description How the stored originals stand, as the scrub last read them. */
         Integrity: {
@@ -5513,6 +5704,7 @@ export interface components {
         };
         /** @description Starting to confirm the session at a provider the account is linked to. */
         OidcConfirmationStart: {
+            purpose?: components["schemas"]["ConfirmationPurpose"];
             /** @description The path of the web app to go back to, such as `/app-sign-in?request=…`; the account page when left out. */
             redirect?: string | null;
         };
@@ -5644,6 +5836,7 @@ export interface components {
             /** Format: uuid */
             challengeId: string;
             credential: components["schemas"]["PasskeyAssertion"];
+            purpose?: components["schemas"]["ConfirmationPurpose"];
         };
         /**
          * @description A started passkey confirmation: the options for `navigator.credentials.get()`, which allow only the user's own
@@ -5777,6 +5970,7 @@ export interface components {
         /** @description The current password, confirmed before registering a passkey. The confirmation holds for a few minutes. */
         PasswordConfirmation: {
             password: string;
+            purpose?: components["schemas"]["ConfirmationPurpose"];
         };
         PeopleEdit: {
             /**
@@ -7315,6 +7509,7 @@ export type ColorRanges = components['schemas']['ColorRanges'];
 export type Command = components['schemas']['Command'];
 export type CommandRequest = components['schemas']['CommandRequest'];
 export type CommandResult = components['schemas']['CommandResult'];
+export type ConfirmationPurpose = components['schemas']['ConfirmationPurpose'];
 export type ContentChange = components['schemas']['ContentChange'];
 export type ContributionRule = components['schemas']['ContributionRule'];
 export type ContributionRules = components['schemas']['ContributionRules'];
@@ -7391,6 +7586,8 @@ export type GuestFileState = components['schemas']['GuestFileState'];
 export type GuestFilesTaken = components['schemas']['GuestFilesTaken'];
 export type GuestNotice = components['schemas']['GuestNotice'];
 export type Health = components['schemas']['Health'];
+export type HiddenAsset = components['schemas']['HiddenAsset'];
+export type HiddenPage = components['schemas']['HiddenPage'];
 export type HidingUndo = components['schemas']['HidingUndo'];
 export type ImmichImport = components['schemas']['ImmichImport'];
 export type ImmichImportState = components['schemas']['ImmichImportState'];
@@ -7415,6 +7612,7 @@ export type ImportReport = components['schemas']['ImportReport'];
 export type ImportSharedAlbum = components['schemas']['ImportSharedAlbum'];
 export type ImportState = components['schemas']['ImportState'];
 export type Imports = components['schemas']['Imports'];
+export type InTrash = components['schemas']['InTrash'];
 export type Integrity = components['schemas']['Integrity'];
 export type IntegrityProblem = components['schemas']['IntegrityProblem'];
 export type Invitation = components['schemas']['Invitation'];
@@ -13282,6 +13480,620 @@ export interface operations {
             };
         };
     };
+    list_hidden: {
+        parameters: {
+            query?: {
+                /** @description How many items to skip; none when left out. */
+                offset?: number;
+                /** @description 1 to 500; 100 when left out. */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description What the user hides, also what is in the trash, the newest photos first. Of a photo in both libraries only the shared one is listed */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HiddenPage"];
+                };
+            };
+            /** @description `invalid_request` */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `unauthenticated` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `confirmation_required`: the area is closed. It opens with a confirmation of that purpose and stays open until five minutes after the last request */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    delete_hidden: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AssetSelection"];
+            };
+        };
+        responses: {
+            /** @description The assets are deleted for good, with their files unless another asset shares them */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description `invalid_request` */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `unauthenticated` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `confirmation_required` or `origin_not_allowed`. Nothing changed with `delete_forbidden`, which lists in `assetIds` the assets of the shared library somebody else contributed */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Nothing changed. `assets_not_found` lists in `assetIds` the assets the user does not hide */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Nothing changed. `asset_not_trashed` lists in `assetIds` the assets that are not in the trash */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    restore_hidden: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AssetSelection"];
+            };
+        };
+        responses: {
+            /** @description The assets are out of the trash and stay hidden */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description `invalid_request` */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `unauthenticated` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `confirmation_required` or `origin_not_allowed` */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Nothing changed. `assets_not_found` lists in `assetIds` the assets the user does not hide */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    trash_hidden: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AssetSelection"];
+            };
+        };
+        responses: {
+            /** @description The assets are in the trash, in the shared library for everybody, and stay hidden */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description `invalid_request` */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `unauthenticated` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `confirmation_required` or `origin_not_allowed` */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Nothing changed. `assets_not_found` lists in `assetIds` the assets the user does not hide */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    unhide: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AssetSelection"];
+            };
+        };
+        responses: {
+            /** @description The assets are where they were before, with the rest of their stacks and what has the same file */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description `invalid_request` */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `unauthenticated` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `confirmation_required` or `origin_not_allowed` */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Nothing changed. `assets_not_found` lists in `assetIds` the assets the user does not hide */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    hidden_original: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The hidden asset */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The file the asset shows as a download, of an edited photo the edited picture in full size as a JPEG */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/octet-stream": unknown;
+                };
+            };
+            /** @description The requested range */
+            206: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description `invalid_request` */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `unauthenticated` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `confirmation_required` */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `asset_not_found`, `not_ready` or `rendition_unavailable` */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The range lies outside the file */
+            416: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    hidden_preview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The hidden asset */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description As `/api/assets/{id}/preview` */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/jpeg": unknown;
+                };
+            };
+            /** @description `invalid_request` */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `unauthenticated` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `confirmation_required` */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `asset_not_found`, `not_ready` or `rendition_unavailable` */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    hidden_thumbnail: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The hidden asset */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description As `/api/assets/{id}/thumbnail` */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/jpeg": unknown;
+                };
+            };
+            /** @description `invalid_request` */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `unauthenticated` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `confirmation_required` */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `asset_not_found`, `not_ready` or `rendition_unavailable` */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    hidden_video: {
+        parameters: {
+            query: {
+                /** @description As for `/api/assets/{id}/video` */
+                codecs: string;
+                /** @description As for `/api/assets/{id}/video` */
+                quality?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The hidden asset */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description As `/api/assets/{id}/video` */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "video/mp4": unknown;
+                };
+            };
+            /** @description The light version is being made; ask again after `Retry-After` seconds */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The requested range */
+            206: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description `invalid_request` */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `unauthenticated` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `confirmation_required` */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `asset_not_found`, `video_not_found` or `rendition_unavailable` */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The range lies outside the file */
+            416: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description `insufficient_storage` */
+            507: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    close_hidden: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The area is closed for this session or device */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description `unauthenticated` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `origin_not_allowed` */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     list_imports: {
         parameters: {
             query?: never;
@@ -15356,7 +16168,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Confirmed; for five minutes this session or device may add a passkey, link an identity or set a first password */
+            /** @description Confirmed; for five minutes this session or device may add a passkey, link an identity or set a first password, or with the purpose `hidden` it is in the area of what the user hides */
             204: {
                 headers: {
                     [name: string]: unknown;
@@ -15414,7 +16226,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Confirmed; for five minutes this session or device may add a passkey, link an identity or set a first password */
+            /** @description Confirmed; for five minutes this session or device may add a passkey, link an identity or set a first password, or with the purpose `hidden` it is in the area of what the user hides */
             204: {
                 headers: {
                     [name: string]: unknown;
@@ -16098,7 +16910,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Open the URL to sign in again at the provider; when it sends the browser back with the identity linked to the account, this session may add a passkey, link an identity, set a first password or approve an app's sign-in for five minutes */
+            /** @description Open the URL to sign in again at the provider; when it sends the browser back with the identity linked to the account, this session may add a passkey, link an identity, set a first password or approve an app's sign-in for five minutes, or with the purpose `hidden` is in the area of what the user hides */
             200: {
                 headers: {
                     [name: string]: unknown;

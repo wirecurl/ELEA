@@ -578,12 +578,24 @@ fn narrowed(
 
 /// The columns [`timeline_asset`] reads, for asset `a` in `view`.
 pub(super) fn columns(view: &impl View) -> String {
+    columns_of(&format!(
+        "a.stack_id, CASE WHEN a.stack_id IS NOT NULL THEN \
+           (SELECT count(*) FROM assets o WHERE o.stack_id = a.stack_id AND {o}) END",
+        o = eligible("+o", view),
+    ))
+}
+
+/// How many columns [`columns_of`] names; a query's further columns follow them.
+pub(super) const COLUMNS: usize = 17;
+/// The `stack` of [`columns_of`] where every asset stands for itself.
+pub(super) const UNSTACKED: &str = "NULL, NULL";
+
+/// The columns [`timeline_asset`] reads for asset `a`, with the id and the size of the stack it stands for.
+pub(super) fn columns_of(stack: &str) -> String {
     format!(
         "a.id, a.library_id, a.contributor_id, a.kind, {width}, {height}, {thumbhash}, a.captured_local, \
          a.captured_nanos, a.captured_offset, a.capture_source, a.duration_ms, a.favourite, \
-         {raw}, a.stack_id, CASE WHEN a.stack_id IS NOT NULL THEN \
-           (SELECT count(*) FROM assets o WHERE o.stack_id = a.stack_id AND {o}) END, {live_photo}",
-        o = eligible("+o", view),
+         {raw}, {stack}, {live_photo}",
         width = edits::shown!("width"),
         height = edits::shown!("height"),
         thumbhash = edits::shown!("thumbhash"),

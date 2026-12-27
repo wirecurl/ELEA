@@ -138,7 +138,7 @@ pub(super) async fn start_link(
     responses(
         (status = OK, description = "Open the URL to sign in again at the provider; when it sends the browser back with \
           the identity linked to the account, this session may add a passkey, link an identity, set a first password \
-          or approve an app's sign-in for five minutes",
+          or approve an app's sign-in for five minutes, or with the purpose `hidden` is in the area of what the user hides",
           body = OidcAuthorization),
         (status = BAD_REQUEST, description = "`invalid_request`, `oidc_issuer_blocked`, `oidc_issuer_mismatch` or \
           `oidc_unsupported`", body = ErrorBody),
@@ -163,7 +163,7 @@ pub(super) async fn start_confirmation(
     if !state.store().read(move |conn| Ok::<_, Error>(db::oidc::is_linked(conn, user, id)?)).await? {
         return Err(identity_not_found());
     }
-    start(&state, id, Purpose::Confirm { user, session, redirect }).await
+    start(&state, id, Purpose::Confirm { user, session, purpose: body.purpose, redirect }).await
 }
 
 /// The web session of the request: flows at a provider run in a browser.
@@ -507,7 +507,7 @@ async fn complete(state: &AppState, headers: &HeaderMap, answer: Answer, flow: &
                 .await?;
             Ok(Landing::SignedIn { redirect: None, session })
         }
-        Purpose::Confirm { user, session, redirect } => {
+        Purpose::Confirm { user, session, purpose, redirect } => {
             let (user, session) = (*user, *session);
             let current = auth::session_cookie(headers).map(|token| token.hash());
             state
@@ -524,7 +524,7 @@ async fn complete(state: &AppState, headers: &HeaderMap, answer: Answer, flow: &
                     }
                 })
                 .await?;
-            state.confirmations().confirm(session, Instant::now());
+            state.confirmations().confirm(session, *purpose, Instant::now());
             Ok(Landing::Confirmed { redirect: redirect.clone() })
         }
     }

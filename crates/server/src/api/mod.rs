@@ -39,6 +39,7 @@ mod exports;
 mod fitted;
 mod guest_files;
 mod guest_uploads;
+mod hidden;
 mod imports;
 mod invitations;
 mod libraries;
@@ -236,6 +237,7 @@ fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(downloads::fetch))
         .merge(exports::routes())
         .merge(guest_files::routes())
+        .merge(hidden::routes())
         .routes(routes!(assets::thumbnail))
         .routes(routes!(assets::preview))
         .routes(routes!(timeline::buckets))

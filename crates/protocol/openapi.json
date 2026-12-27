@@ -7468,6 +7468,770 @@
         }
       }
     },
+    "/api/hidden/assets": {
+      "get": {
+        "tags": [
+          "hidden"
+        ],
+        "operationId": "list_hidden",
+        "parameters": [
+          {
+            "name": "offset",
+            "in": "query",
+            "description": "How many items to skip; none when left out.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "1 to 500; 100 when left out.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "What the user hides, also what is in the trash, the newest photos first. Of a photo in both libraries only the shared one is listed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HiddenPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_request`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`confirmation_required`: the area is closed. It opens with a confirmation of that purpose and stays open until five minutes after the last request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "device": []
+          }
+        ]
+      }
+    },
+    "/api/hidden/assets/delete": {
+      "post": {
+        "tags": [
+          "hidden"
+        ],
+        "operationId": "delete_hidden",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AssetSelection"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "The assets are deleted for good, with their files unless another asset shares them"
+          },
+          "400": {
+            "description": "`invalid_request`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`confirmation_required` or `origin_not_allowed`. Nothing changed with `delete_forbidden`, which lists in `assetIds` the assets of the shared library somebody else contributed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Nothing changed. `assets_not_found` lists in `assetIds` the assets the user does not hide",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Nothing changed. `asset_not_trashed` lists in `assetIds` the assets that are not in the trash",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "device": []
+          }
+        ]
+      }
+    },
+    "/api/hidden/assets/restore": {
+      "post": {
+        "tags": [
+          "hidden"
+        ],
+        "operationId": "restore_hidden",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AssetSelection"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "The assets are out of the trash and stay hidden"
+          },
+          "400": {
+            "description": "`invalid_request`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`confirmation_required` or `origin_not_allowed`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Nothing changed. `assets_not_found` lists in `assetIds` the assets the user does not hide",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "device": []
+          }
+        ]
+      }
+    },
+    "/api/hidden/assets/trash": {
+      "post": {
+        "tags": [
+          "hidden"
+        ],
+        "operationId": "trash_hidden",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AssetSelection"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "The assets are in the trash, in the shared library for everybody, and stay hidden"
+          },
+          "400": {
+            "description": "`invalid_request`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`confirmation_required` or `origin_not_allowed`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Nothing changed. `assets_not_found` lists in `assetIds` the assets the user does not hide",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "device": []
+          }
+        ]
+      }
+    },
+    "/api/hidden/assets/unhide": {
+      "post": {
+        "tags": [
+          "hidden"
+        ],
+        "operationId": "unhide",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AssetSelection"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "The assets are where they were before, with the rest of their stacks and what has the same file"
+          },
+          "400": {
+            "description": "`invalid_request`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`confirmation_required` or `origin_not_allowed`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Nothing changed. `assets_not_found` lists in `assetIds` the assets the user does not hide",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "device": []
+          }
+        ]
+      }
+    },
+    "/api/hidden/assets/{id}/original": {
+      "get": {
+        "tags": [
+          "hidden"
+        ],
+        "operationId": "hidden_original",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The hidden asset",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The file the asset shows as a download, of an edited photo the edited picture in full size as a JPEG",
+            "content": {
+              "application/octet-stream": {}
+            }
+          },
+          "206": {
+            "description": "The requested range"
+          },
+          "400": {
+            "description": "`invalid_request`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`confirmation_required`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`asset_not_found`, `not_ready` or `rendition_unavailable`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "416": {
+            "description": "The range lies outside the file"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "device": []
+          }
+        ]
+      }
+    },
+    "/api/hidden/assets/{id}/preview": {
+      "get": {
+        "tags": [
+          "hidden"
+        ],
+        "operationId": "hidden_preview",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The hidden asset",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "As `/api/assets/{id}/preview`",
+            "content": {
+              "image/jpeg": {}
+            }
+          },
+          "400": {
+            "description": "`invalid_request`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`confirmation_required`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`asset_not_found`, `not_ready` or `rendition_unavailable`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "device": []
+          }
+        ]
+      }
+    },
+    "/api/hidden/assets/{id}/thumbnail": {
+      "get": {
+        "tags": [
+          "hidden"
+        ],
+        "operationId": "hidden_thumbnail",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The hidden asset",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "As `/api/assets/{id}/thumbnail`",
+            "content": {
+              "image/jpeg": {}
+            }
+          },
+          "400": {
+            "description": "`invalid_request`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`confirmation_required`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`asset_not_found`, `not_ready` or `rendition_unavailable`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "device": []
+          }
+        ]
+      }
+    },
+    "/api/hidden/assets/{id}/video": {
+      "get": {
+        "tags": [
+          "hidden"
+        ],
+        "operationId": "hidden_video",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The hidden asset",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "codecs",
+            "in": "query",
+            "description": "As for `/api/assets/{id}/video`",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "quality",
+            "in": "query",
+            "description": "As for `/api/assets/{id}/video`",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "As `/api/assets/{id}/video`",
+            "content": {
+              "video/mp4": {}
+            }
+          },
+          "202": {
+            "description": "The light version is being made; ask again after `Retry-After` seconds"
+          },
+          "206": {
+            "description": "The requested range"
+          },
+          "400": {
+            "description": "`invalid_request`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`confirmation_required`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`asset_not_found`, `video_not_found` or `rendition_unavailable`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "416": {
+            "description": "The range lies outside the file"
+          },
+          "507": {
+            "description": "`insufficient_storage`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "device": []
+          }
+        ]
+      }
+    },
+    "/api/hidden/open": {
+      "delete": {
+        "tags": [
+          "hidden"
+        ],
+        "operationId": "close_hidden",
+        "responses": {
+          "204": {
+            "description": "The area is closed for this session or device"
+          },
+          "401": {
+            "description": "`unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`origin_not_allowed`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "device": []
+          }
+        ]
+      }
+    },
     "/api/imports": {
       "get": {
         "tags": [
@@ -10328,7 +11092,7 @@
         },
         "responses": {
           "204": {
-            "description": "Confirmed; for five minutes this session or device may add a passkey, link an identity or set a first password"
+            "description": "Confirmed; for five minutes this session or device may add a passkey, link an identity or set a first password, or with the purpose `hidden` it is in the area of what the user hides"
           },
           "400": {
             "description": "`invalid_request`",
@@ -10399,7 +11163,7 @@
         },
         "responses": {
           "204": {
-            "description": "Confirmed; for five minutes this session or device may add a passkey, link an identity or set a first password"
+            "description": "Confirmed; for five minutes this session or device may add a passkey, link an identity or set a first password, or with the purpose `hidden` it is in the area of what the user hides"
           },
           "400": {
             "description": "`invalid_request`",
@@ -11280,7 +12044,7 @@
         },
         "responses": {
           "200": {
-            "description": "Open the URL to sign in again at the provider; when it sends the browser back with the identity linked to the account, this session may add a passkey, link an identity, set a first password or approve an app's sign-in for five minutes",
+            "description": "Open the URL to sign in again at the provider; when it sends the browser back with the identity linked to the account, this session may add a passkey, link an identity, set a first password or approve an app's sign-in for five minutes, or with the purpose `hidden` is in the area of what the user hides",
             "content": {
               "application/json": {
                 "schema": {
@@ -19734,6 +20498,14 @@
           }
         }
       },
+      "ConfirmationPurpose": {
+        "type": "string",
+        "description": "What the user confirms who they are for. A confirmation for one does not stand in for the other.",
+        "enum": [
+          "account",
+          "hidden"
+        ]
+      },
       "ContentChange": {
         "type": "object",
         "required": [
@@ -21968,6 +22740,50 @@
           }
         }
       },
+      "HiddenAsset": {
+        "type": "object",
+        "description": "An asset the user hides from themselves. The routes below `/api/hidden` alone know it for them.",
+        "required": [
+          "asset"
+        ],
+        "properties": {
+          "asset": {
+            "$ref": "#/components/schemas/TimelineAsset",
+            "description": "Every asset of a stack stands for itself here."
+          },
+          "trash": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/InTrash",
+                "description": "Set while it is in the trash."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "HiddenPage": {
+        "type": "object",
+        "description": "What the user hides, the newest photos first.",
+        "required": [
+          "assets",
+          "hasMore"
+        ],
+        "properties": {
+          "assets": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/HiddenAsset"
+            }
+          },
+          "hasMore": {
+            "type": "boolean",
+            "description": "More follow after this page."
+          }
+        }
+      },
       "HidingUndo": {
         "type": "object",
         "required": [
@@ -22776,6 +23592,31 @@
               "$ref": "#/components/schemas/Import"
             },
             "description": "Newest first."
+          }
+        }
+      },
+      "InTrash": {
+        "type": "object",
+        "description": "A hidden asset of the user's that is in the trash, where nobody else is told that the user hid it.",
+        "required": [
+          "trashedBy",
+          "expiresAt",
+          "daysLeft"
+        ],
+        "properties": {
+          "daysLeft": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Whole days until then, rounded up; 0 when it is due.",
+            "minimum": 0
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When it is deleted for good, by the server's current trash setting."
+          },
+          "trashedBy": {
+            "$ref": "#/components/schemas/LibraryMember"
           }
         }
       },
@@ -23724,6 +24565,9 @@
         "type": "object",
         "description": "Starting to confirm the session at a provider the account is linked to.",
         "properties": {
+          "purpose": {
+            "$ref": "#/components/schemas/ConfirmationPurpose"
+          },
           "redirect": {
             "type": [
               "string",
@@ -24075,6 +24919,9 @@
           },
           "credential": {
             "$ref": "#/components/schemas/PasskeyAssertion"
+          },
+          "purpose": {
+            "$ref": "#/components/schemas/ConfirmationPurpose"
           }
         },
         "additionalProperties": false
@@ -24432,6 +25279,9 @@
         "properties": {
           "password": {
             "type": "string"
+          },
+          "purpose": {
+            "$ref": "#/components/schemas/ConfirmationPurpose"
           }
         },
         "additionalProperties": false

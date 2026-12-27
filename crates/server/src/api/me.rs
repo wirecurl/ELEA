@@ -39,7 +39,7 @@ pub(super) async fn show(State(state): State<AppState>, auth: Auth) -> Result<Js
     request_body = PasswordConfirmation,
     responses(
         (status = NO_CONTENT, description = "Confirmed; for five minutes this session or device may add a passkey, link \
-          an identity or set a first password"),
+          an identity or set a first password, or with the purpose `hidden` it is in the area of what the user hides"),
         (status = BAD_REQUEST, description = "`invalid_request`", body = ErrorBody),
         (status = UNAUTHORIZED, description = "`unauthenticated`", body = ErrorBody),
         (status = FORBIDDEN, description = "`wrong_password`, also for an account without one; or \
@@ -54,7 +54,7 @@ pub(super) async fn confirm(
     extract::Json(body): extract::Json<PasswordConfirmation>,
 ) -> Result<StatusCode, Error> {
     check_current_password(&state, auth.user, body.password, client).await?;
-    state.confirmations().confirm(auth.credential_id(), Instant::now());
+    state.confirmations().confirm(auth.credential_id(), body.purpose, Instant::now());
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -143,6 +143,7 @@ mod tests {
     use std::time::Instant;
 
     use axum::http::{Method, StatusCode};
+    use elea_protocol::ConfirmationPurpose;
     use serde_json::json;
 
     use crate::auth::token::Token;
@@ -277,7 +278,7 @@ mod tests {
     /// Confirms the session `sql` selects at `when`, as the password or a provider would.
     async fn confirm_at(app: &TestApp, sql: &'static str, when: Instant) {
         let session = app.query_text(sql).await;
-        app.state().confirmations().confirm(session.parse().expect("an id"), when);
+        app.state().confirmations().confirm(session.parse().expect("an id"), ConfirmationPurpose::Account, when);
     }
 
     const FIRST_SESSION: &str = "SELECT id FROM sessions ORDER BY id LIMIT 1";

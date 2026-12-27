@@ -353,16 +353,29 @@ impl fmt::Debug for PasswordChange {
     }
 }
 
+/// What the user confirms who they are for. A confirmation for one does not stand in for the other.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub enum ConfirmationPurpose {
+    /// Adding a lasting way to sign in and what else needs a fresh confirmation, for five minutes.
+    #[default]
+    Account,
+    /// Opening the area of what the user hides, until five minutes after the last request to it.
+    Hidden,
+}
+
 /// The current password, confirmed before registering a passkey. The confirmation holds for a few minutes.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct PasswordConfirmation {
     pub password: String,
+    #[serde(default)]
+    pub purpose: ConfirmationPurpose,
 }
 
 impl fmt::Debug for PasswordConfirmation {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("PasswordConfirmation").finish_non_exhaustive()
+        f.debug_struct("PasswordConfirmation").field("purpose", &self.purpose).finish_non_exhaustive()
     }
 }
 
@@ -571,6 +584,8 @@ pub struct PasskeyConfirmationStart {
 pub struct PasskeyConfirmation {
     pub challenge_id: Uuid,
     pub credential: PasskeyAssertion,
+    #[serde(default)]
+    pub purpose: ConfirmationPurpose,
 }
 
 /// The parts of WebAuthn's `AuthenticationResponseJSON` the server checks, binary fields in base64url.
@@ -2145,6 +2160,8 @@ pub struct OidcConfirmationStart {
     /// The path of the web app to go back to, such as `/app-sign-in?request=…`; the account page when left out.
     #[serde(default)]
     pub redirect: Option<String>,
+    #[serde(default)]
+    pub purpose: ConfirmationPurpose,
 }
 
 /// Starting to accept an invitation with a provider: the new account's username and display name.
@@ -2853,6 +2870,37 @@ pub struct TrashedAsset {
 #[serde(rename_all = "camelCase")]
 pub struct TrashPage {
     pub assets: Vec<TrashedAsset>,
+    /// More follow after this page.
+    pub has_more: bool,
+}
+
+/// A hidden asset of the user's that is in the trash, where nobody else is told that the user hid it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct InTrash {
+    pub trashed_by: LibraryMember,
+    /// When it is deleted for good, by the server's current trash setting.
+    #[serde(with = "time::serde::rfc3339")]
+    pub expires_at: OffsetDateTime,
+    /// Whole days until then, rounded up; 0 when it is due.
+    pub days_left: u16,
+}
+
+/// An asset the user hides from themselves. The routes below `/api/hidden` alone know it for them.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct HiddenAsset {
+    /// Every asset of a stack stands for itself here.
+    pub asset: TimelineAsset,
+    /// Set while it is in the trash.
+    pub trash: Option<InTrash>,
+}
+
+/// What the user hides, the newest photos first.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct HiddenPage {
+    pub assets: Vec<HiddenAsset>,
     /// More follow after this page.
     pub has_more: bool,
 }

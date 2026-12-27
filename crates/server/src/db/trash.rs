@@ -38,6 +38,16 @@ fn check_visible(conn: &Connection, user: Uuid, assets: &[Uuid]) -> Result<(), E
 /// the shared library's assets among them are told.
 pub fn trash(conn: &Connection, user: Uuid, assets: &[Uuid], now: i64) -> Result<(), Error> {
     check_visible(conn, user, assets)?;
+    put_in(conn, user, assets, now)
+}
+
+/// Like [`trash`] for what `user` hides from themselves, which stays hidden.
+pub fn trash_hidden(conn: &Connection, user: Uuid, assets: &[Uuid], now: i64) -> Result<(), Error> {
+    super::hidden::check(conn, user, assets)?;
+    put_in(conn, user, assets, now)
+}
+
+fn put_in(conn: &Connection, user: Uuid, assets: &[Uuid], now: i64) -> Result<(), Error> {
     let seq = next_seq(conn)?;
     let mut statement = conn
         .prepare("UPDATE assets SET trashed_at = ?1, trashed_by = ?2, seq = ?3 WHERE id = ?4 AND trashed_at IS NULL")?;
@@ -55,6 +65,16 @@ pub fn trash(conn: &Connection, user: Uuid, assets: &[Uuid], now: i64) -> Result
 /// `user` takes the assets they see out of the trash; the duplicate finder looks at them again.
 pub fn restore(conn: &Connection, user: Uuid, assets: &[Uuid], now: i64) -> Result<(), Error> {
     check_visible(conn, user, assets)?;
+    take_out(conn, assets, now)
+}
+
+/// Like [`restore`] for what `user` hides from themselves, which stays hidden.
+pub fn restore_hidden(conn: &Connection, user: Uuid, assets: &[Uuid], now: i64) -> Result<(), Error> {
+    super::hidden::check(conn, user, assets)?;
+    take_out(conn, assets, now)
+}
+
+fn take_out(conn: &Connection, assets: &[Uuid], now: i64) -> Result<(), Error> {
     let seq = next_seq(conn)?;
     let mut statement = conn.prepare(
         "UPDATE assets SET trashed_at = NULL, trashed_by = NULL, seq = ?1 WHERE id = ?2 AND trashed_at IS NOT NULL",
@@ -75,15 +95,26 @@ pub fn restore(conn: &Connection, user: Uuid, assets: &[Uuid], now: i64) -> Resu
 /// contributor may.
 pub fn delete_permanently(conn: &Connection, user: Uuid, assets: &[Uuid], now: i64) -> Result<(), Error> {
     check_visible(conn, user, assets)?;
+    delete(conn, user, assets, now)
+}
+
+/// Like [`delete_permanently`] for what `user` hides from themselves.
+pub fn delete_hidden(conn: &Connection, user: Uuid, assets: &[Uuid], now: i64) -> Result<(), Error> {
+    super::hidden::check(conn, user, assets)?;
+    delete(conn, user, assets, now)
+}
+
+fn delete(conn: &Connection, user: Uuid, assets: &[Uuid], now: i64) -> Result<(), Error> {
     let shared = super::libraries::shared(conn)?;
+    let mut statement =
+        conn.prepare("SELECT library_id, contributor_id, trashed_at IS NOT NULL FROM assets WHERE id = ?1")?;
     let (mut not_trashed, mut forbidden) = (Vec::new(), Vec::new());
     for &asset in assets {
-        let Some(location) = super::assets::location(conn, user, asset)? else {
-            return Err(Error::internal("an asset vanished in the transaction"));
-        };
-        if !location.trashed {
+        let (library, contributor, trashed) = statement
+            .query_row([asset.to_string()], |row| Ok((uuid(row, 0)?, uuid(row, 1)?, row.get::<_, bool>(2)?)))?;
+        if !trashed {
             not_trashed.push(asset);
-        } else if Some(location.library) == shared && location.contributor != user {
+        } else if Some(library) == shared && contributor != user {
             forbidden.push(asset);
         }
     }
@@ -137,7 +168,7 @@ pub fn list(
                 asset: super::assets::summary(row)?,
                 trashed_by: LibraryMember { id: uuid(row, SUMMARY_COLUMNS)?, name: row.get(SUMMARY_COLUMNS + 1)? },
                 expires_at: time(row, SUMMARY_COLUMNS + 2)?,
-                days_left: u16::try_from(((expires_at - now).max(0) + DAY - 1) / DAY).unwrap_or(u16::MAX),
+                days_left: days_left(expires_at, now),
             })
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
@@ -149,7 +180,12 @@ pub fn list(
     Ok((trashed, has_more))
 }
 
-fn trash_days(conn: &Connection) -> rusqlite::Result<i64> {
+/// Whole days until `expires_at`, rounded up; 0 when it is due.
+pub(super) fn days_left(expires_at: i64, now: i64) -> u16 {
+    u16::try_from(((expires_at - now).max(0) + DAY - 1) / DAY).unwrap_or(u16::MAX)
+}
+
+pub(super) fn trash_days(conn: &Connection) -> rusqlite::Result<i64> {
     conn.query_row("SELECT trash_days FROM settings WHERE id = 1", [], |row| row.get(0))
 }
 

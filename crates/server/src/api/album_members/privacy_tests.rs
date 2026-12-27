@@ -24,7 +24,7 @@ use crate::codes::READER;
 use crate::imports::tests::{ALL, brought, import, progress, scanned};
 use crate::jobs::search::tests::indexed;
 use crate::jobs::{Job, run_now};
-use crate::testing::{Session, TestApp, TestResponse, request};
+use crate::testing::{PASSWORD, Session, TestApp, TestResponse, request};
 
 const PERSON: &str = "5ec2e700-0000-7000-8000-000000000001";
 /// The table of a look both photos had once.
@@ -89,7 +89,8 @@ impl House {
         house
     }
 
-    /// Before Anna has anything: Ben has a photo, and what the ids name does not exist yet.
+    /// Before Anna has anything: Ben has a photo, and what the ids name does not exist yet. The hidden area of both is
+    /// open, or its routes would tell nobody anything.
     async fn empty() -> Self {
         let app = TestApp::new();
         app.install_models();
@@ -103,6 +104,11 @@ impl House {
         )
         .await;
         app.sql("UPDATE settings SET guests_may_add = 1", []).await;
+        for session in [&anna, &ben] {
+            let body = json!({ "password": PASSWORD, "purpose": "hidden" });
+            let opened = app.send(request(Method::POST, "/api/me/confirmation").session(session).json(&body)).await;
+            assert_eq!(opened.status, StatusCode::NO_CONTENT);
+        }
         indexed(&app, &ben, dir.path(), "green").await;
         // As found while each saw what the other took.
         for session in [&anna, &ben] {
@@ -149,7 +155,7 @@ impl House {
     }
 
     /// Gives Anna what is left for every list to have something of hers: a photo in a shared library without Ben, others
-    /// in the trash and deleted, a face that may be somebody, a pin, a preset and an export.
+    /// in the trash, deleted and hidden, a face that may be somebody, a pin, a preset and an export.
     async fn fill_the_rest(&self) {
         let Self { app, anna, .. } = self;
         let dir = tempfile::tempdir().expect("temporary directory");
@@ -158,6 +164,7 @@ impl House {
         assert_eq!(move_to(app, anna, &[shared], "shared").await.status, StatusCode::NO_CONTENT);
         let trashed = secret(app, anna, dir.path(), "yellow").await;
         let deleted = secret(app, anna, dir.path(), "purple").await;
+        let hidden = secret(app, anna, dir.path(), "cyan").await;
         app.sql(
             "UPDATE faces SET person_id = NULL, suggested_person_id = ?1 WHERE asset_id = ?2",
             [PERSON.to_owned(), self.outside.to_string()],
@@ -167,6 +174,7 @@ impl House {
         for change in [
             json!({ "type": "trash", "assetIds": [trashed, deleted] }),
             json!({ "type": "deletePermanently", "assetIds": [deleted] }),
+            json!({ "type": "hide", "assetIds": [hidden] }),
             json!({ "type": "pin", "pin": { "kind": "person", "personId": PERSON } }),
         ] {
             assert_eq!(command(app, anna, &change).await.status, StatusCode::OK, "{change}");
@@ -372,6 +380,10 @@ fn route(house: &House, path: &str) -> Route {
         "/api/assets/{id}/edits" => of_asset("/edits"),
         "/api/assets/{id}/text" => of_asset("/text"),
         "/api/assets/{id}/codes" => of_asset("/codes"),
+        "/api/hidden/assets/{id}/original" => of_either(&|id| format!("/api/hidden/assets/{id}/original")),
+        "/api/hidden/assets/{id}/preview" => of_either(&|id| format!("/api/hidden/assets/{id}/preview")),
+        "/api/hidden/assets/{id}/thumbnail" => of_either(&|id| format!("/api/hidden/assets/{id}/thumbnail")),
+        "/api/hidden/assets/{id}/video" => of_either(&|id| format!("/api/hidden/assets/{id}/video?codecs=h264")),
         "/api/luts/{sha256}" => {
             Route::ById { real: vec![format!("/api/luts/{LUT}")], guessed: format!("/api/luts/{}", "0".repeat(64)) }
         }
@@ -415,6 +427,7 @@ fn route(house: &House, path: &str) -> Route {
         "/api/duplicates"
         | "/api/exports"
         | "/api/guest-files"
+        | "/api/hidden/assets"
         | "/api/imports"
         | "/api/libraries"
         | "/api/me"
@@ -571,6 +584,10 @@ fn written(house: &House, named: &Named, method: &str, path: &str) -> Written {
         "/api/assets/move" => {
             about(&[house.inside, house.outside], |id| json!({ "assetIds": [id], "target": "personal" }))
         }
+        "/api/hidden/assets/delete"
+        | "/api/hidden/assets/restore"
+        | "/api/hidden/assets/trash"
+        | "/api/hidden/assets/unhide" => about(&[house.inside, house.outside], |id| json!({ "assetIds": [id] })),
         "/api/downloads" => about(&[house.inside, house.outside], |id| json!({ "assetIds": [id] })),
         "/api/assets/{id}/fitted" => about(&[house.inside, house.outside], |_| {
             json!({ "edit": { "mirrored": true, "quarterTurns": 0, "straighten": 0.0,
@@ -608,6 +625,7 @@ fn written(house: &House, named: &Named, method: &str, path: &str) -> Written {
         "/api/devices/current/backup"
         | "/api/devices/{id}"
         | "/api/devices/{id}/use"
+        | "/api/hidden/open"
         | "/api/imports"
         | "/api/libraries/shared"
         | "/api/libraries/shared/invitations"

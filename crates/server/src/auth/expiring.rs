@@ -37,6 +37,20 @@ impl<K: Copy + Eq + Hash, V> Expiring<K, V> {
         entries.insert(key, (now, value));
     }
 
+    /// Has an entry that has not expired count from `now`, and returns whether there is one.
+    pub(crate) fn renew(&self, key: K, now: Instant) -> bool {
+        let mut entries = self.entries.lock().unwrap_or_else(PoisonError::into_inner);
+        let Some((added, _)) = entries.get_mut(&key).filter(|(added, _)| self.live(*added, now)) else {
+            return false;
+        };
+        *added = now;
+        true
+    }
+
+    pub(crate) fn remove(&self, key: K) {
+        self.entries.lock().unwrap_or_else(PoisonError::into_inner).remove(&key);
+    }
+
     /// Removes an entry and returns it unless it expired.
     pub(crate) fn take(&self, key: K, now: Instant) -> Option<V> {
         let (added, value) = self.entries.lock().unwrap_or_else(PoisonError::into_inner).remove(&key)?;
@@ -103,6 +117,22 @@ mod tests {
 
         assert!(expiring.contains(key, now + Duration::from_secs(100)));
         assert!(!expiring.contains(key, now + Duration::from_secs(110)));
+    }
+
+    #[test]
+    fn only_an_entry_that_has_not_expired_is_renewed() {
+        let expiring = Expiring::new(10, Duration::from_secs(60));
+        let now = Instant::now();
+        let key = Uuid::now_v7();
+        assert!(!expiring.renew(key, now), "there is none");
+        expiring.insert(key, (), now);
+
+        assert!(expiring.renew(key, now + Duration::from_secs(59)));
+        assert!(expiring.renew(key, now + Duration::from_secs(118)));
+        assert!(!expiring.renew(key, now + Duration::from_secs(178)), "expired");
+        expiring.insert(key, (), now);
+        expiring.remove(key);
+        assert!(!expiring.contains(key, now));
     }
 
     #[test]

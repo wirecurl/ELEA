@@ -30,6 +30,8 @@ use crate::state::AppState;
 use crate::storage::Sha256;
 use crate::{db, fitting, validate};
 
+/// What looks again at photos that are out of the trash.
+pub(super) const AFTER_RESTORING: [Job; 4] = [Job::FindDuplicates, Job::FindFaces, Job::ReadTexts, Job::ReadCodes];
 /// The most assets one command names, and the most faces.
 const MAX_ASSETS: usize = 1000;
 /// The most people one command merges into another.
@@ -425,7 +427,7 @@ fn each_once(mut ids: Vec<Uuid>) -> Vec<Uuid> {
 }
 
 /// 1 to [`MAX_ASSETS`] ids, each once, in the order first given.
-fn asset_ids_of(ids: Vec<Uuid>) -> Result<Vec<Uuid>, Error> {
+pub(super) fn asset_ids_of(ids: Vec<Uuid>) -> Result<Vec<Uuid>, Error> {
     let ids = each_once(ids);
     if ids.is_empty() || ids.len() > MAX_ASSETS {
         return Err(Error::invalid_request("assetIds holds 1 to 1000 assets"));
@@ -528,10 +530,9 @@ fn execute(
         Command::Trash(AssetSelection { asset_ids }) => db::trash::trash(tx, user, asset_ids, now)?,
         Command::Restore(AssetSelection { asset_ids }) => {
             db::trash::restore(tx, user, asset_ids, now)?;
-            jobs::enqueue(tx, &Job::FindDuplicates, Priority::Backlog)?;
-            jobs::enqueue(tx, &Job::FindFaces, Priority::Backlog)?;
-            jobs::enqueue(tx, &Job::ReadTexts, Priority::Backlog)?;
-            jobs::enqueue(tx, &Job::ReadCodes, Priority::Backlog)?;
+            for job in &AFTER_RESTORING {
+                jobs::enqueue(tx, job, Priority::Backlog)?;
+            }
             return Ok(true);
         }
         Command::DeletePermanently(AssetSelection { asset_ids }) => {

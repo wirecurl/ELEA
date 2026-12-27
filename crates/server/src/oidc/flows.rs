@@ -7,6 +7,7 @@ use std::collections::HashMap;
 use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
+use elea_protocol::ConfirmationPurpose;
 use uuid::Uuid;
 
 use crate::auth::token::Token;
@@ -25,9 +26,9 @@ pub enum Purpose {
     Link { user: Uuid, session: Uuid },
     /// Accept the invitation with `token` as a new account with the identity and no password.
     Invitation { token: Token, username: String, name: String },
-    /// Confirm the web session of `user` that started the flow: the person signed in again with the identity linked
-    /// to the account. Then open `redirect`, a path of the web app, or the account page.
-    Confirm { user: Uuid, session: Uuid, redirect: Option<String> },
+    /// Confirm the web session of `user` that started the flow, for `purpose`: the person signed in again with the
+    /// identity linked to the account. Then open `redirect`, a path of the web app, or the account page.
+    Confirm { user: Uuid, session: Uuid, purpose: ConfirmationPurpose, redirect: Option<String> },
 }
 
 impl Purpose {

@@ -2,6 +2,7 @@ use std::time::Instant;
 
 use axum::http::{Method, StatusCode, header};
 use base64ct::{Base64, Base64UrlUnpadded, Encoding};
+use elea_protocol::ConfirmationPurpose;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use wiremock::ResponseTemplate;
@@ -653,7 +654,7 @@ async fn linking_needs_a_fresh_confirmation_of_this_session() {
     assert_error(&start_link_unconfirmed(&setup, &setup.anna).await, StatusCode::FORBIDDEN, "confirmation_required");
     let session = setup.app.query_text(ANNAS_SESSION).await.parse().expect("an id");
     let expired = Instant::now().checked_sub(confirmation::LIFETIME).expect("an earlier instant");
-    setup.app.state().confirmations().confirm(session, expired);
+    setup.app.state().confirmations().confirm(session, ConfirmationPurpose::Account, expired);
     assert_error(&start_link_unconfirmed(&setup, &setup.anna).await, StatusCode::FORBIDDEN, "confirmation_required");
     assert_eq!(confirm_password(&setup.app, &other).await.status, StatusCode::NO_CONTENT);
     assert_error(&start_link_unconfirmed(&setup, &setup.anna).await, StatusCode::FORBIDDEN, "confirmation_required");
@@ -747,6 +748,26 @@ async fn a_confirmation_goes_back_to_the_page_it_came_from() {
         let response = start_confirmation_back_to(&setup.app, &setup.id, &anna, &json!({ "redirect": redirect })).await;
         assert_error(&response, StatusCode::BAD_REQUEST, "invalid_request");
     }
+}
+
+#[tokio::test]
+async fn a_provider_opens_the_hidden_area_and_not_the_account_when_that_is_asked() {
+    let setup = setup().await;
+    link(&setup, &setup.anna, "anna-at-provider").await;
+    let anna = unconfirmed_session(&setup).await;
+    let body = json!({ "redirect": "/hidden", "purpose": "hidden" });
+
+    let flow = started(&start_confirmation_back_to(&setup.app, &setup.id, &anna, &body).await);
+    let mut claims = setup.provider.claims("anna-at-provider", &flow.nonce());
+    claims["auth_time"] = json!(now());
+    setup.provider.issue(&setup.provider.key.sign(&claims));
+    let cookies = format!("{}; {}", flow.cookie, anna.cookie);
+    let response = callback(&setup.app, &format!("state={}&code=c", flow.state()), &cookies).await;
+
+    assert_eq!(location(&response), "/hidden?oidc=confirmed");
+    let area = setup.app.send(request(Method::GET, "/api/hidden/assets").session(&anna).empty()).await;
+    assert_eq!(area.status, StatusCode::OK);
+    assert_error(&start_link_unconfirmed(&setup, &anna).await, StatusCode::FORBIDDEN, "confirmation_required");
 }
 
 #[tokio::test]
