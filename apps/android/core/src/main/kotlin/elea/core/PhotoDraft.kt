@@ -135,6 +135,13 @@ public data class PhotoDraft(
             .map { copy(perspective = tilt.with(way, it.toDouble()).ofFile(mirrored, quarterTurns)) }
             .first { it.tilt[way] == 0.0 || it.isPossible }
 
+    /** Straightens by [degrees] and tilts what is shown as [tilt] has it; null when the photo is too small for both. */
+    public fun levelled(
+        degrees: Double,
+        tilt: Perspective,
+    ): PhotoDraft? =
+        copy(straighten = degrees, perspective = tilt.ofFile(mirrored, quarterTurns)).takeIf { it.isPossible }
+
     /** Keeps the crop to [ratio] from now on, across or upright as it is; null when the photo is too small for it. */
     public fun with(ratio: CropRatio): PhotoDraft? {
         val shape = (if (ratio == CropRatio.ORIGINAL) Area.WHOLE else area).within(frame)

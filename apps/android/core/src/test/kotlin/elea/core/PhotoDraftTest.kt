@@ -60,6 +60,17 @@ class PhotoDraftTest {
     }
 
     @Test
+    fun `levelling is what each of its numbers does by hand, unless the photo is too small for it`() {
+        val turned = PhotoDraft(landscape, area = middle).turned(1).flipped()
+        val by = Perspective(vertical = 30.0, horizontal = -6.0)
+        val levelled = turned.levelled(-2.5, by)
+        val byHand = turned.tiltedTo(Tilt.VERTICAL, 30.0).tiltedTo(Tilt.HORIZONTAL, -6.0).straightenedTo(-2.5)
+        assertEquals(byHand, levelled)
+        assertEquals(by, levelled?.tilt)
+        assertNull(PhotoDraft(PhotoSize(80, 65)).levelled(-2.5, by))
+    }
+
+    @Test
     fun `four turns and two flips show the photo as it is`() {
         val round = (1..4).fold(PhotoDraft(landscape)) { draft, _ -> draft.turned(1) }
         assertEquals(PhotoEdit.NONE, round.flipped().flipped().edit)

@@ -37,7 +37,10 @@ import elea.core.Tilt
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
-/** Straightens, turns and crops the photo of [state], and [tilts] it on servers that draw that. */
+/**
+ * Straightens, turns and crops the photo of [state], and [tilts] it on servers that draw that. [onLevel] does the first
+ * and the last by the lines in the photo.
+ */
 @Composable
 internal fun CropControls(
     state: EditorState,
@@ -45,6 +48,7 @@ internal fun CropControls(
     tilts: Boolean,
     showsTilts: Boolean,
     onShowTilts: (Boolean) -> Unit,
+    onLevel: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
@@ -75,7 +79,7 @@ internal fun CropControls(
             Arrangement.spacedBy(4.dp),
             Alignment.CenterVertically,
         ) {
-            Turns(state)
+            Turns(state, onLevel)
             if (state.draft.ratio.hasOrientation) Orientations(state)
         }
     }
@@ -104,7 +108,10 @@ internal val Tilt.label: Int
     get() = if (this == Tilt.VERTICAL) R.string.edit_perspective_vertical else R.string.edit_perspective_horizontal
 
 @Composable
-private fun Turns(state: EditorState) {
+private fun Turns(
+    state: EditorState,
+    onLevel: () -> Unit,
+) {
     val scope = rememberCoroutineScope()
     Row {
         IconAction(R.drawable.lucide_rotate_ccw_square, stringResource(R.string.action_turn_left)) {
@@ -116,6 +123,7 @@ private fun Turns(state: EditorState) {
         IconAction(R.drawable.lucide_carets_to_axis_dashed_vertical, stringResource(R.string.edit_mirror)) {
             scope.launch { state.mirror() }
         }
+        IconAction(R.drawable.lucide_wand_sparkles, stringResource(R.string.edit_automatic), onClick = onLevel)
     }
 }
 

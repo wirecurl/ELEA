@@ -729,4 +729,13 @@ internal object Native {
 
     @JvmStatic
     external fun codeText(code: String): String
+
+    @JvmStatic
+    external fun level(
+        pixels: ByteArray,
+        width: Int,
+        height: Int,
+        mirrored: Boolean,
+        quarterTurns: Int,
+    ): DoubleArray
 }

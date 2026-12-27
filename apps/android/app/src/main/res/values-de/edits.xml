@@ -16,6 +16,9 @@
     <string name="edit_swipe_hint">Auf dem Foto wischen ändert den Wert</string>
     <string name="edit_list_back">Zurück zur Liste</string>
     <string name="edit_mirror">Spiegeln</string>
+    <string name="edit_automatic">Automatisch ausrichten</string>
+    <string name="edit_automatic_level">Schon gerade</string>
+    <string name="edit_automatic_unclear">Nichts zum Ausrichten gefunden</string>
     <string name="edit_straighten">Ausrichten</string>
     <string name="edit_level">Zurück auf 0°</string>
     <string name="edit_degrees">%1$s°</string>

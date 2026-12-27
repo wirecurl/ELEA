@@ -16,6 +16,9 @@
     <string name="edit_swipe_hint">Swipe on the photo to change the value</string>
     <string name="edit_list_back">Back to the list</string>
     <string name="edit_mirror">Mirror</string>
+    <string name="edit_automatic">Straighten automatically</string>
+    <string name="edit_automatic_level">Already straight</string>
+    <string name="edit_automatic_unclear">Found nothing to straighten</string>
     <string name="edit_straighten">Straighten</string>
     <string name="edit_level">Back to 0°</string>
     <string name="edit_degrees">%1$s°</string>

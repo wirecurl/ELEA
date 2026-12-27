@@ -8,6 +8,7 @@ mod colour;
 mod export;
 mod held;
 mod history;
+mod level;
 mod looks;
 mod masks;
 

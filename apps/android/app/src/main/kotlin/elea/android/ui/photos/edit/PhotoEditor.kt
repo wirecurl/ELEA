@@ -168,6 +168,7 @@ internal fun PhotoEditor(
                         EditorTab.entries.filter { editing >= it.since },
                         detailOn(editing),
                         editing >= PERSPECTIVE_SINCE,
+                        photo,
                         state,
                         masks,
                         darkroom,
@@ -341,6 +342,7 @@ internal class Desk(
     val tabs: List<EditorTab>,
     val detail: List<Setting>,
     val tilts: Boolean,
+    val photo: Source.Ready,
     val state: EditorState,
     val masks: MaskTool,
     val darkroom: Darkroom,
@@ -542,6 +544,14 @@ private fun Tools(
     val (state, labels) = desk.state to desk.labels
     val isBeside = space == ToolSpace.BESIDE || space == ToolSpace.NARROW
     var showsTilts by rememberSaveable { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    val resources = LocalResources.current
+    // What was done to the photo is worth a word, but none that waits for the one before.
+    val onTell = { text: Int ->
+        messages.currentSnackbarData?.dismiss()
+        scope.launch { messages.showSnackbar(resources.getString(text)) }
+        Unit
+    }
     BoxWithConstraints(modifier, if (isBeside) Alignment.Center else Alignment.TopStart) {
         val low = Modifier.padding(vertical = if (space == ToolSpace.LOW) 0.dp else 8.dp)
         val room = Modifier.verticalScroll(rememberScrollState()).then(low)
@@ -556,14 +566,6 @@ private fun Tools(
             }
 
             tab == EditorTab.LOOKS -> {
-                val (looks, scope, resources) =
-                    Triple(desk.looks, rememberCoroutineScope(), LocalResources.current)
-                // What a switch did to the photo is worth a word, but none that waits for the one before.
-                val onTell = { text: Int ->
-                    messages.currentSnackbarData?.dismiss()
-                    scope.launch { messages.showSnackbar(resources.getString(text)) }
-                    Unit
-                }
                 val isHigh = space == ToolSpace.BESIDE && maxHeight >= HighPanel
                 val place =
                     when {
@@ -572,7 +574,7 @@ private fun Tools(
                         else -> LookSpace.BELOW
                     }
                 val whole = if (isHigh) Modifier.fillMaxSize().then(low) else room
-                LookControls(state, looks, labels, desk.presets::open, onTell, place, whole)
+                LookControls(state, desk.looks, labels, desk.presets::open, onTell, place, whole)
             }
 
             tab == EditorTab.MASKS -> {
@@ -580,7 +582,11 @@ private fun Tools(
             }
 
             else -> {
-                CropControls(state, labels, desk.tilts, showsTilts, { showsTilts = it }, room)
+                val onLevel = {
+                    scope.launch { state.level(desk.tilts, desk.photo.image::levelOf).text?.let(onTell) }
+                    Unit
+                }
+                CropControls(state, labels, desk.tilts, showsTilts, { showsTilts = it }, onLevel, room)
             }
         }
     }
