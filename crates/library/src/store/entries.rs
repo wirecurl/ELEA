@@ -93,8 +93,15 @@ impl Store {
             [json_list(&ids)],
         )? > 0;
         let mut changed = removed;
+        let epoch = self.epoch.load(Ordering::SeqCst);
         for album in told {
-            changed |= put_album(&transaction, album, user)?;
+            if put_album(&transaction, album, user)? {
+                changed = true;
+                transaction.execute(
+                    "INSERT OR REPLACE INTO told_albums (album_id, epoch) VALUES (?1, ?2)",
+                    params![album.id.to_string(), epoch],
+                )?;
+            }
         }
         // Nobody is left in the album who could have added something.
         removed |= transaction.execute(
@@ -176,8 +183,13 @@ impl Store {
         let was_read: bool =
             transaction
                 .query_row("SELECT read_at IS NOT NULL FROM online_albums WHERE id = ?1", [album], |row| row.get(0))?;
-        transaction
-            .execute("UPDATE online_albums SET read_at = ?2, is_stale = 0 WHERE id = ?1", params![album, now])?;
+        // What the list told since the reading began may not be in what it brought.
+        transaction.execute(
+            "UPDATE online_albums SET read_at = ?2,
+                is_stale = EXISTS (SELECT 1 FROM told_albums WHERE album_id = ?1 AND epoch > ?3)
+             WHERE id = ?1",
+            params![album, now, reading.epoch],
+        )?;
         if removed {
             // It may still be the cover of the album.
             keep_covers(&transaction)?;
@@ -1035,6 +1047,23 @@ mod tests {
                 assert!(keeps(&album, &album.begin(), &[]), "{name}: one that begins later counts");
             }
         }
+    }
+
+    #[test]
+    fn an_album_that_changed_while_it_was_read_is_read_again() {
+        let mut album = Shared::new();
+        let items = [album.seen(Uuid::now_v7(), Some(1))];
+        album.list(&json!({ "assetCount": 1 }));
+        album.read(&items);
+        let outdated = |album: &Shared| album.home.store.outdated_albums(1).expect("outdated");
+
+        let reading = album.begin();
+        album.list(&json!({ "assetCount": 2 }));
+        assert!(keeps(&album, &reading, &items), "what it brought is newer than what was there");
+        assert_eq!(outdated(&album), [album.id.to_string()]);
+
+        album.read(&items);
+        assert_eq!(outdated(&album), [""; 0]);
     }
 
     #[test]

@@ -602,7 +602,9 @@ impl Store {
             "CREATE TEMP TABLE first_key AS SELECT 1 AS key;
              -- The epoch in which the server got the last change to an album. The queue forgets that with the next refresh,
              -- which may end before a reading of the album does that began earlier.
-             CREATE TEMP TABLE sent_to_albums (album_id TEXT PRIMARY KEY, epoch INTEGER NOT NULL)",
+             CREATE TEMP TABLE sent_to_albums (album_id TEXT PRIMARY KEY, epoch INTEGER NOT NULL);
+             -- The epoch in which the list last told something new of an album.
+             CREATE TEMP TABLE told_albums (album_id TEXT PRIMARY KEY, epoch INTEGER NOT NULL)",
         )?;
         let reader = || {
             let reader = Connection::open(path)?;
