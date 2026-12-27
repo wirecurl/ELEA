@@ -33,6 +33,7 @@ struct Remote {
     favourite: bool,
     visibility: &'static str,
     description: Option<&'static str>,
+    rating: Option<i8>,
     live: Option<String>,
     /// The status the original is served with.
     status: u16,
@@ -51,6 +52,7 @@ fn remote(n: u8, file: &Path) -> Remote {
         favourite: false,
         visibility: "timeline",
         description: None,
+        rating: None,
         live: None,
         status: 200,
     }
@@ -62,7 +64,8 @@ impl Remote {
             "id": self.id, "ownerId": self.owner, "type": self.kind, "checksum": self.checksum,
             "originalFileName": self.name, "originalMimeType": null, "fileCreatedAt": "2024-06-10T08:15:30.000Z",
             "isFavorite": self.favourite, "visibility": self.visibility, "livePhotoVideoId": self.live,
-            "width": null, "height": null, "exifInfo": { "description": self.description.unwrap_or_default() },
+            "width": null, "height": null,
+            "exifInfo": { "description": self.description.unwrap_or_default(), "rating": self.rating },
         })
     }
 }
@@ -418,6 +421,47 @@ async fn fields_follow_immich_until_they_are_changed_in_elea() {
 }
 
 #[tokio::test]
+async fn stars_follow_immich_as_other_fields_do_and_come_before_those_of_the_file() {
+    let setup = setup().await;
+    let starred = |n: u8, name: &str, of_file: &str, rating: Option<i8>| {
+        let file = fixtures::picture(setup.dir.path(), name, u32::from(n) * 40);
+        fixtures::tag(&file, &[of_file]);
+        Remote { rating, ..remote(n, &file) }
+    };
+    let mut remotes = [
+        starred(1, "a.jpg", "-XMP:Rating=2", Some(4)),
+        starred(2, "b.jpg", "-XMP:Rating=2", None),
+        starred(3, "c.jpg", "-XMP:Rating=2", Some(-1)),
+        starred(4, "d.jpg", "-Artist=x", Some(3)),
+        starred(5, "e.jpg", "-Artist=x", Some(0)),
+    ];
+    serve(&setup.immich, OWNER, &remotes, 1000).await;
+    setup.run().await;
+    let mut assets = Vec::new();
+    for remote in &remotes {
+        assets.push(setup.asset(&remote.id).await);
+    }
+    let stars = async || {
+        let sql = "SELECT coalesce((SELECT rating FROM asset_ratings WHERE asset_id = ?1), 0) || ''";
+        let mut all = String::new();
+        for asset in &assets {
+            all += &setup.text(sql, asset).await;
+        }
+        all
+    };
+    assert_eq!(stars().await, "42230");
+
+    setup.app.sql("UPDATE asset_ratings SET rating = 1, chosen = 1 WHERE asset_id = ?1", [assets[3].clone()]).await;
+    remotes[0].rating = None;
+    remotes[1].rating = Some(5);
+    remotes[3].rating = Some(4);
+    serve(&setup.immich, OWNER, &remotes, 1000).await;
+    setup.run().await;
+
+    assert_eq!(stars().await, "05210", "taken away in Immich, given there, and changed in Elea");
+}
+
+#[tokio::test]
 async fn an_elea_value_that_agrees_with_immich_is_the_imports_again() {
     let setup = setup().await;
     let mut photo = remote(1, &fixtures::picture(setup.dir.path(), "a.jpg", 0));
@@ -571,8 +615,11 @@ async fn a_deleted_source_ends_its_run_quietly() {
 
 #[test]
 fn a_field_is_the_imports_while_it_has_the_value_last_set_or_immichs() {
-    let fields =
-        |favourite, caption: Option<&str>| Fields { favourite, archived: false, caption: caption.map(str::to_owned) };
+    let fields = |favourite, caption: Option<&str>| Fields {
+        favourite,
+        caption: caption.map(str::to_owned),
+        ..Fields::default()
+    };
     let (current, applied, wanted) =
         (fields(true, Some("Mine")), fields(false, Some("Mine")), fields(false, Some("New")));
 

@@ -191,6 +191,7 @@ impl Run<'_> {
             favourite: asset.is_favorite,
             archived: asset.visibility == Visibility::Archive,
             caption: asset.description.clone(),
+            rating: asset.rating,
         };
         let (counts, last_error) = (self.counts, self.last_error.clone());
         let recorded = self
@@ -326,7 +327,7 @@ fn apply(conn: &Connection, source: Uuid, user: Uuid, immich_id: &str) -> Result
     let current = db::immich::fields(conn, asset)?;
     let (next, owned) = merge(&current, &applied.clone().unwrap_or_default(), &wanted);
     if next != current {
-        db::immich::set_fields(conn, asset, &next)?;
+        db::immich::set_fields(conn, asset, &current, &next)?;
     }
     if applied.as_ref() != Some(&owned) {
         db::immich::set_applied(conn, source, asset, &owned)?;
@@ -395,15 +396,16 @@ fn copy_album(
 }
 
 /// The fields of one Elea asset that stands for several Immich assets: a favourite if any is, archived if all are,
-/// the first caption.
+/// the first caption, the most stars.
 fn combine(fields: Vec<Fields>) -> Option<Fields> {
     if fields.is_empty() {
         return None;
     }
     let archived = fields.iter().all(|fields| fields.archived);
     let favourite = fields.iter().any(|fields| fields.favourite);
+    let rating = fields.iter().filter_map(|fields| fields.rating).max();
     let caption = fields.into_iter().find_map(|fields| fields.caption);
-    Some(Fields { favourite, archived, caption })
+    Some(Fields { favourite, archived, caption, rating })
 }
 
 /// The asset's fields after the import, and what the import then owns. A field takes Immich's value while it is
@@ -413,9 +415,10 @@ fn merge(current: &Fields, applied: &Fields, wanted: &Fields) -> (Fields, Fields
     let (favourite, owned_favourite) = take(&current.favourite, &applied.favourite, &wanted.favourite);
     let (archived, owned_archived) = take(&current.archived, &applied.archived, &wanted.archived);
     let (caption, owned_caption) = take(&current.caption, &applied.caption, &wanted.caption);
+    let (rating, owned_rating) = take(&current.rating, &applied.rating, &wanted.rating);
     (
-        Fields { favourite, archived, caption },
-        Fields { favourite: owned_favourite, archived: owned_archived, caption: owned_caption },
+        Fields { favourite, archived, caption, rating },
+        Fields { favourite: owned_favourite, archived: owned_archived, caption: owned_caption, rating: owned_rating },
     )
 }
 

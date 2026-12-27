@@ -250,6 +250,8 @@ pub struct Fields {
     pub favourite: bool,
     pub archived: bool,
     pub caption: Option<String>,
+    /// 1 to 5 stars.
+    pub rating: Option<u8>,
 }
 
 /// Records what the import took from an Immich asset, what Immich has for its fields, and why the last attempt
@@ -263,10 +265,12 @@ pub fn record_asset(
     error: Option<&str>,
 ) -> rusqlite::Result<bool> {
     let added = conn.execute(
-        "INSERT INTO immich_assets (source_id, immich_id, checksum, live_video_id, favourite, archived, caption, error) \
-         SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8 WHERE EXISTS (SELECT 1 FROM immich_sources WHERE id = ?1) \
+        "INSERT INTO immich_assets (source_id, immich_id, checksum, live_video_id, favourite, archived, caption, \
+           rating, error) \
+         SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9 WHERE EXISTS (SELECT 1 FROM immich_sources WHERE id = ?1) \
          ON CONFLICT DO UPDATE SET checksum = excluded.checksum, live_video_id = excluded.live_video_id, \
-         favourite = excluded.favourite, archived = excluded.archived, caption = excluded.caption, error = excluded.error",
+         favourite = excluded.favourite, archived = excluded.archived, caption = excluded.caption, \
+         rating = excluded.rating, error = excluded.error",
         (
             source.to_string(),
             immich_id,
@@ -275,6 +279,7 @@ pub fn record_asset(
             fields.favourite,
             fields.archived,
             &fields.caption,
+            fields.rating,
             error,
         ),
     )?;
@@ -285,46 +290,53 @@ pub fn record_asset(
 /// can stand for several, such as the RAW and the JPEG of a pair.
 pub fn wanted(conn: &Connection, source: Uuid, asset: Uuid) -> rusqlite::Result<Vec<Fields>> {
     let mut statement = conn.prepare(
-        "SELECT i.favourite, i.archived, i.caption FROM immich_assets i \
+        "SELECT i.favourite, i.archived, i.caption, i.rating FROM immich_assets i \
          JOIN asset_keys k ON k.kind = 'immich' AND k.scope = i.source_id AND k.key = i.immich_id \
          WHERE i.source_id = ?1 AND k.asset_id = ?2 ORDER BY i.immich_id",
     )?;
-    statement
-        .query_map((source.to_string(), asset.to_string()), |row| {
-            Ok(Fields { favourite: row.get(0)?, archived: row.get(1)?, caption: row.get(2)? })
-        })?
-        .collect()
+    statement.query_map((source.to_string(), asset.to_string()), read_fields)?.collect()
 }
 
 /// The fields as the source's import last set them on `asset`.
 pub fn applied(conn: &Connection, source: Uuid, asset: Uuid) -> rusqlite::Result<Option<Fields>> {
     conn.query_row(
-        "SELECT favourite, archived, caption FROM immich_applied WHERE source_id = ?1 AND asset_id = ?2",
+        "SELECT favourite, archived, caption, rating FROM immich_applied WHERE source_id = ?1 AND asset_id = ?2",
         (source.to_string(), asset.to_string()),
-        |row| Ok(Fields { favourite: row.get(0)?, archived: row.get(1)?, caption: row.get(2)? }),
+        read_fields,
     )
     .optional()
 }
 
 pub fn set_applied(conn: &Connection, source: Uuid, asset: Uuid, fields: &Fields) -> rusqlite::Result<()> {
     conn.execute(
-        "INSERT INTO immich_applied (source_id, asset_id, favourite, archived, caption) VALUES (?1, ?2, ?3, ?4, ?5) \
+        "INSERT INTO immich_applied (source_id, asset_id, favourite, archived, caption, rating) \
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6) \
          ON CONFLICT DO UPDATE SET favourite = excluded.favourite, archived = excluded.archived, \
-         caption = excluded.caption",
-        (source.to_string(), asset.to_string(), fields.favourite, fields.archived, &fields.caption),
+         caption = excluded.caption, rating = excluded.rating",
+        (source.to_string(), asset.to_string(), fields.favourite, fields.archived, &fields.caption, fields.rating),
     )?;
     Ok(())
 }
 
-/// The asset's fields as they are in Elea.
+/// The asset's fields as they are in Elea. Stars that only its file gives it count as none, as nobody set them.
 pub fn fields(conn: &Connection, asset: Uuid) -> rusqlite::Result<Fields> {
-    conn.query_row("SELECT favourite, archived, caption FROM assets WHERE id = ?1", [asset.to_string()], |row| {
-        Ok(Fields { favourite: row.get(0)?, archived: row.get(1)?, caption: row.get(2)? })
-    })
+    conn.query_row(
+        "SELECT favourite, archived, caption, \
+           (SELECT nullif(rating, 0) FROM asset_ratings WHERE asset_id = id AND chosen = 1) FROM assets WHERE id = ?1",
+        [asset.to_string()],
+        read_fields,
+    )
 }
 
-/// Changes the asset's fields, as a change clients mirror.
-pub fn set_fields(conn: &Connection, asset: Uuid, fields: &Fields) -> rusqlite::Result<()> {
+fn read_fields(row: &Row<'_>) -> rusqlite::Result<Fields> {
+    Ok(Fields { favourite: row.get(0)?, archived: row.get(1)?, caption: row.get(2)?, rating: row.get(3)? })
+}
+
+/// Changes the asset's `current` fields, as a change clients mirror.
+pub fn set_fields(conn: &Connection, asset: Uuid, current: &Fields, fields: &Fields) -> rusqlite::Result<()> {
+    if fields.rating != current.rating {
+        super::labels::rate(conn, &[asset], fields.rating)?;
+    }
     conn.execute(
         "UPDATE assets SET favourite = ?2, archived = ?3, caption = ?4, seq = ?5 WHERE id = ?1",
         (asset.to_string(), fields.favourite, fields.archived, &fields.caption, next_seq(conn)?),

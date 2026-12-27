@@ -353,6 +353,8 @@ pub struct OwnedAsset {
     pub is_favorite: bool,
     pub visibility: Visibility,
     pub description: Option<String>,
+    /// 1 to 5 stars.
+    pub rating: Option<u8>,
     /// The hidden video of a Live Photo.
     pub live_video_id: Option<String>,
 }
@@ -421,6 +423,7 @@ impl TryFrom<OwnedAssetDto> for OwnedAsset {
             "VIDEO" => Some(AssetKind::Video),
             _ => None,
         };
+        let exif = dto.exif_info.unwrap_or_default();
         Ok(Self {
             id: dto.id,
             owner_id: dto.owner_id,
@@ -430,7 +433,9 @@ impl TryFrom<OwnedAssetDto> for OwnedAsset {
             file_created_at: parse_utc(&dto.file_created_at)?,
             is_favorite: dto.is_favorite,
             visibility: dto.visibility,
-            description: dto.exif_info.and_then(|exif| exif.description).filter(|text| !text.trim().is_empty()),
+            description: exif.description.filter(|text| !text.trim().is_empty()),
+            // Older servers have -1 for photos that were sorted out and 0 for those without stars.
+            rating: exif.rating.and_then(|stars| u8::try_from(stars).ok()).filter(|stars| (1..=5).contains(stars)),
             live_video_id: dto.live_photo_video_id,
         })
     }

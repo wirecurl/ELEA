@@ -772,10 +772,11 @@ lights or colour skin. So a style, which is either of them, is fitted to each ph
   locked assets and those of partners stay out, Live Photo videos come with their photo. It fetches
   an original only when its checksum differs from the last run's, so an asset deleted in Elea is not
   imported again while its file stays the same.
-- Favourite, archive and description follow Immich only while the Elea asset still has the value
-  the import last set, or already has Immich's; a change made in Elea is never overwritten. For a
-  RAW and a JPEG that became one asset, it is a favourite if either is, archived if both are, and
-  takes the first description.
+- Favourite, archive, description and stars follow Immich only while the Elea asset still has the value
+  the import last set, or already has Immich's; a change made in Elea is never overwritten. Stars from
+  the file give way to Immich's. For a RAW and a JPEG that became one asset, it is a favourite if either
+  is, archived if both are, and takes the first description and the most stars. Tags stay out: Immich
+  tells them only one photo at a time, and those from the files are read anyway.
 - The albums the account owns become albums of the user; albums others share with it stay out.
   The import only adds to an album, each asset once, so one the user took out stays out. Its name
   follows Immich by the same rule as the fields, and an album the user deleted is not made again.
