@@ -143,7 +143,8 @@ internal fun TripPage(
     val photos = rememberPhotos(library, TimelineView.LIBRARY, libraries.scope, Subject(trip = route.id))
     val state = rememberPhotosState()
     val labels = rememberLabels()
-    val edits = rememberTripEdits(library, listOfNotNull(trip))
+    val messages = remember { SnackbarHostState() }
+    val edits = rememberTripEdits(library, listOfNotNull(trip), messages)
     val nothing: (@Composable (PaddingValues) -> Unit)? =
         if (trips != null && photos.timeline?.size == 0) {
             { covered ->
@@ -188,6 +189,7 @@ internal fun TripPage(
             }
         },
         instead = nothing,
+        messages = messages,
     )
 }
 

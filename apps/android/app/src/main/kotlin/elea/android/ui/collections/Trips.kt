@@ -33,13 +33,13 @@ import elea.store.TripChange
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
-/** Changes trips, says so in [messages] unless the page shows it, and takes it back if the user wants that. */
+/** Changes trips, says so in [messages], and takes it back if the user wants that. */
 @Stable
 internal class TripEdits(
     private val library: Library,
     private val resources: Resources,
     private val work: CoroutineScope,
-    private val messages: SnackbarHostState?,
+    private val messages: SnackbarHostState,
     val ask: (Trip) -> Unit,
 ) {
     fun rename(
@@ -66,8 +66,7 @@ internal class TripEdits(
     ) {
         work.launch {
             if (!library.change(change)) return@launch
-            val takesBack = messages?.offer(resources.getString(done), resources.getString(R.string.undo))
-            if (takesBack == true) library.change(back)
+            if (messages.offer(resources.getString(done), resources.getString(R.string.undo))) library.change(back)
         }
     }
 }
@@ -77,7 +76,7 @@ internal class TripEdits(
 internal fun rememberTripEdits(
     library: Library,
     trips: List<Trip>,
-    messages: SnackbarHostState? = null,
+    messages: SnackbarHostState,
 ): TripEdits {
     val work = rememberCoroutineScope()
     val resources = LocalResources.current

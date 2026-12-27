@@ -469,7 +469,8 @@ fun CollectionPage(
 /**
  * Photos and videos from edge to edge, and the one that is open above everything. The page's [header] scrolls away with
  * its title, and the [lead] with the photos it stands above. What stands [instead] of the photos scrolls with
- * [PhotosState.empty], and the [notice] floats over them. What is said about the people in them goes to [edits].
+ * [PhotosState.empty], and the [notice] floats over them. What is said about the people in them goes to [edits], and what
+ * the page tells of to [messages].
  */
 @Composable
 internal fun PhotosPage(
@@ -484,13 +485,13 @@ internal fun PhotosPage(
     notice: Notice? = null,
     onRefresh: suspend () -> Unit = photos.library::refresh,
     edits: PeopleEdits = rememberPeopleEdits(photos.library),
+    messages: SnackbarHostState = remember { SnackbarHostState() },
 ) {
     val (library, view) = photos.library to photos.view
     val grid = state.grid
     val status by library.status.collectAsStateWithLifecycle()
     val labels = rememberLabels()
     val scope = rememberCoroutineScope()
-    val messages = remember { SnackbarHostState() }
     val resources = LocalResources.current
     val isMember by library.hasSharedLibrary.collectAsStateWithLifecycle(false)
     var adds by rememberSaveable { mutableStateOf(false) }
