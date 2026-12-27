@@ -92,5 +92,8 @@ fn trips_follow_the_server_and_stay_without_an_answer() {
     );
     library.hide_trip("no id", true).expect_err("no Elea id");
 
-    assert_eq!(refresh(refusal(404, "not_found")), [], "as after going back to an older server");
+    // As after going back to an older server. Each refusal set off a refresh as well, which may end only now.
+    *answer.lock().expect("lock") = refusal(404, "not_found");
+    library.refresh();
+    wait_until(&events, || names(&library).is_empty());
 }
