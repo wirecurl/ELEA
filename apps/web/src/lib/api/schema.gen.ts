@@ -4928,6 +4928,11 @@ export interface components {
         HiddenAsset: {
             /** @description Every asset of a stack stands for itself here. */
             asset: components["schemas"]["TimelineAsset"];
+            /**
+             * Format: date-time
+             * @description When the asset arrived, by which it is placed without a capture time.
+             */
+            createdAt: string;
             trash?: components["schemas"]["InTrash"] | null;
         };
         /**

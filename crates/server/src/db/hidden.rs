@@ -269,7 +269,7 @@ pub fn list(
     const REST: usize = super::timeline::COLUMNS;
     let libraries = Libraries::of(conn, user, TimelineScope::All)?;
     let mut statement = conn.prepare(&format!(
-        "SELECT {columns}, u.id, u.name, a.trashed_at + :kept FROM hidden_assets i JOIN assets a ON a.id = i.asset_id \
+        "SELECT {columns}, u.id, u.name, a.trashed_at + :kept, a.created_at FROM hidden_assets i JOIN assets a ON a.id = i.asset_id \
            LEFT JOIN users u ON u.id = a.trashed_by \
          WHERE i.user_id = :viewer AND a.library_id IN (:personal, :shared) AND a.primary_resource_id IS NOT NULL \
            AND NOT (a.library_id = :personal AND EXISTS ( \
@@ -299,7 +299,7 @@ pub fn list(
                     }),
                     None => None,
                 };
-                Ok(HiddenAsset { asset: timeline_asset(row)?, trash })
+                Ok(HiddenAsset { asset: timeline_asset(row)?, created_at: time(row, REST + 3)?, trash })
             },
         )?
         .collect::<rusqlite::Result<Vec<_>>>()?;

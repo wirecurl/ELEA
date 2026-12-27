@@ -2899,6 +2899,9 @@ pub struct InTrash {
 pub struct HiddenAsset {
     /// Every asset of a stack stands for itself here.
     pub asset: TimelineAsset,
+    /// When the asset arrived, by which it is placed without a capture time.
+    #[serde(with = "time::serde::rfc3339")]
+    pub created_at: OffsetDateTime,
     /// Set while it is in the trash.
     pub trash: Option<InTrash>,
 }

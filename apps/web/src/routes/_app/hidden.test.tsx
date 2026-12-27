@@ -23,12 +23,12 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
+const TRASHED = { daysLeft: 30, expiresAt: '2026-12-31T00:00:00Z', trashedBy: { id: me.id, name: me.name } }
+
 const hidden = (id: string, extra: Parameters<typeof entry>[3] = {}, daysLeft?: number): HiddenAsset => ({
   asset: entry(id, '2024-05', 1, extra),
-  trash:
-    daysLeft === undefined
-      ? null
-      : { daysLeft, expiresAt: '2026-12-31T00:00:00Z', trashedBy: { id: me.id, name: me.name } },
+  createdAt: '2024-06-01T00:00:00Z',
+  trash: daysLeft === undefined ? null : { ...TRASHED, daysLeft },
 })
 
 const named = (body: unknown) => (body as { assetIds: string[] }).assetIds
@@ -64,10 +64,8 @@ function areaApi(assets: HiddenAsset[], { open = false }: { open?: boolean } = {
     },
     'POST /api/hidden/assets/unhide': change(() => []),
     'POST /api/hidden/assets/delete': change(() => []),
-    'POST /api/hidden/assets/trash': change(({ asset }) => [
-      { asset, trash: { daysLeft: 30, expiresAt: '2026-12-31T00:00:00Z', trashedBy: { id: me.id, name: me.name } } },
-    ]),
-    'POST /api/hidden/assets/restore': change(({ asset }) => [{ asset, trash: null }]),
+    'POST /api/hidden/assets/trash': change(({ asset, createdAt }) => [{ asset, createdAt, trash: TRASHED }]),
+    'POST /api/hidden/assets/restore': change(({ asset, createdAt }) => [{ asset, createdAt, trash: null }]),
   })
   return { calls, area }
 }

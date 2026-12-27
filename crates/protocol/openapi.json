@@ -23002,12 +23002,18 @@
         "type": "object",
         "description": "An asset the user hides from themselves. The routes below `/api/hidden` alone know it for them.",
         "required": [
-          "asset"
+          "asset",
+          "createdAt"
         ],
         "properties": {
           "asset": {
             "$ref": "#/components/schemas/TimelineAsset",
             "description": "Every asset of a stack stands for itself here."
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When the asset arrived, by which it is placed without a capture time."
           },
           "trash": {
             "oneOf": [

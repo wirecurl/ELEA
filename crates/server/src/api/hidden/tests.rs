@@ -169,6 +169,9 @@ async fn lists_all_the_user_hides_the_newest_first() {
     let trash = &page["assets"][0]["trash"];
     assert_eq!((&trash["trashedBy"]["name"], &trash["daysLeft"]), (&json!("ben"), &json!(30)));
     assert_eq!((&page["assets"][1]["trash"], &page["assets"][1]["asset"]["stack"]), (&Value::Null, &Value::Null));
+    let seen_by_anna = get(&app, &anna, &format!("/api/assets/{}", burst[1])).await.json();
+    assert!(seen_by_anna["createdAt"].is_string());
+    assert_eq!(page["assets"][1]["createdAt"], seen_by_anna["createdAt"]);
     assert_eq!(get(&app, &ben, &format!("{AREA}?limit=0")).await.status, StatusCode::BAD_REQUEST);
 }
 
