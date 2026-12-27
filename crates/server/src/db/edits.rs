@@ -69,8 +69,9 @@ impl Shown {
 }
 
 /// Sets the edit of a photo, which went through `steps`, and returns whether that changed it. Refuses with
-/// `picture_changed` to take away a perspective or masks that the edit does not mention: it comes from an app from before
-/// there were any, or one that made it before it heard of these. Taking away the whole edit is no accident.
+/// `picture_changed` to take away a perspective, masks or spots that the edit does not mention: it comes from an app
+/// from before there were any, or one that made it before it heard of these. Taking away the whole edit is no
+/// accident.
 pub fn set(conn: &Connection, by: &Author, asset: Uuid, edit: Shown, steps: &[EditStep]) -> Result<bool, Error> {
     check_photos(conn, &[asset])?;
     check_edits(conn, by.user, asset, steps.iter().map(|step| &step.edit).chain([&edit.settings]))?;
@@ -95,6 +96,10 @@ pub fn set(conn: &Connection, by: &Author, asset: Uuid, edit: Shown, steps: &[Ed
             (
                 before.masks.is_some() && edit.settings.masks.is_none(),
                 "the photo has masks, which the edit does not mention",
+            ),
+            (
+                before.retouch.is_some() && edit.settings.retouch.is_none(),
+                "the photo is retouched, which the edit does not mention",
             ),
         ] {
             if is_lost {

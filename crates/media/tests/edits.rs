@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use elea_color::{Cube, Develop, Grains, Space};
 use elea_media::{Confine, EditedFiles, EditedPicture, Error, Limits, Media, Renditions, Tool, Tools, Workplaces};
-use elea_protocol::{Adjustments, CropArea, Grain, Mask, Perspective, PhotoEdit};
+use elea_protocol::{Adjustments, CropArea, Grain, Mask, Perspective, PhotoEdit, RetouchPiece, RetouchSpot};
 use serde::Deserialize;
 use tempfile::TempDir;
 use tokio::task::JoinSet;
@@ -713,4 +713,123 @@ async fn a_mask_is_drawn_with_the_imported_look_of_its_photo() {
     }
     assert!(drawn[0][0] > drawn[0][2] + 10, "red and blue changed places: {drawn:?}");
     assert!(drawn[0].iter().zip(drawn[1]).all(|(a, b)| a.abs_diff(b) <= 2), "{drawn:?}");
+}
+
+/// One that shows its patch as it is.
+fn copied(at: [f64; 2], radius: f64, from: [f64; 2]) -> RetouchSpot {
+    RetouchSpot { radius, copies: true, pieces: vec![RetouchPiece { points: vec![at], from }] }
+}
+
+#[tokio::test]
+async fn spots_lie_in_the_photo_as_it_is_displayed_and_go_with_it() {
+    let (media, out) = (media(), Out::new());
+    let (width, height) = (120, 80);
+    // The pixel at 60, 36 shows the one at 90, 48.
+    let edit = PhotoEdit { retouch: Some(vec![copied([0.504, 0.304], 0.05, [0.25, 0.1])]), ..PhotoEdit::none() };
+    let expected = [90 * 2, 48 * 3];
+    let near = |[red, green, _]: [u8; 3]| red.abs_diff(expected[0]) <= 4 && green.abs_diff(expected[1]) <= 4;
+    for orientation in 1..=8 {
+        let dir = tempfile::tempdir().expect("a temporary directory");
+        let source = photo(dir.path(), width, height, orientation);
+        out.draw(&media, &source, &edit).await.expect("drawn");
+        let drawn = Pixels::read(&out.full);
+        assert!(near(drawn.at((60, 36))), "orientation {orientation}: {:?}", drawn.at((60, 36)));
+        let [red, green, _] = drawn.at((60, 50));
+        assert!(red.abs_diff(120) <= 4 && green.abs_diff(150) <= 4, "what is beside it stays: {red}, {green}");
+    }
+    let dir = tempfile::tempdir().expect("a temporary directory");
+    let source = photo(dir.path(), width, height, 1);
+    let crop = CropArea { left: 0.25, top: 0.25, width: 0.5, height: 0.5 };
+    let tilted = Some(Perspective { vertical: 0.01, horizontal: 0.0 });
+    for (geometry, place) in [
+        (PhotoEdit { mirrored: true, ..edit.clone() }, (59, 36)),
+        (PhotoEdit { quarter_turns: 1, ..edit.clone() }, (43, 60)),
+        (PhotoEdit { crop, ..edit.clone() }, (30, 16)),
+        (PhotoEdit { perspective: tilted, ..edit.clone() }, (60, 36)),
+    ] {
+        out.draw(&media, &source, &geometry).await.expect("drawn");
+        let drawn = Pixels::read(&out.full).at(place);
+        assert!(near(drawn), "{drawn:?}: {geometry:?}");
+    }
+}
+
+#[tokio::test]
+async fn spots_are_drawn_into_every_kind_of_file_and_leave_the_rest() {
+    let dir = tempfile::tempdir().expect("a temporary directory");
+    let (png, _) = fields(dir.path());
+    let vips = |operation: &str, input: &Path, output: &str, rest: &[&str]| {
+        let output = dir.path().join(output);
+        let files = [OsStr::new(operation), input.as_os_str(), output.as_os_str()];
+        tool("vips", files.into_iter().chain(rest.iter().map(OsStr::new)));
+        output
+    };
+    let wide = vips("icc_transform", &png, "wide.png", &["p3", "--input-profile=srgb"]);
+    let grey = vips("colourspace", &png, "grey.png", &["b-w"]);
+    let print = vips("icc_transform", &png, "print.tif", &["cmyk", "--input-profile=srgb"]);
+    let deep = vips("cast", &vips("linear", &png, "deep.v", &["257", "0"]), "deep.tif", &["ushort"]);
+    let half_clear = vips("bandjoin_const", &png, "half-clear.png", &["128"]);
+    let (media, out) = (media(), Out::new());
+    // The middle of the third field shows that of the eleventh.
+    let edit =
+        PhotoEdit { retouch: Some(vec![copied([80.0 / 512.0, 16.0 / 512.0], 0.029, [0.5, 0.0])]), ..PhotoEdit::none() };
+    for photo in [&png, &wide, &grey, &print, &deep, &half_clear] {
+        out.draw(&media, photo, &PhotoEdit::none()).await.expect("drawn");
+        let plain = Pixels::read(&out.full);
+        out.draw(&media, photo, &edit).await.expect("drawn");
+        let drawn = Pixels::read(&out.full);
+        for field in 0..16 {
+            let shown = plain.at((32 * if field == 2 { 10 } else { field } + 16, 16));
+            let is = drawn.at((32 * field + 16, 16));
+            let near = is.iter().zip(shown).all(|(a, b)| a.abs_diff(b) <= 4);
+            assert!(near, "{is:?} instead of {shown:?} in field {field} of {}", photo.display());
+        }
+    }
+}
+
+#[tokio::test]
+async fn light_and_masks_are_laid_on_what_spots_leave() {
+    let dir = tempfile::tempdir().expect("a temporary directory");
+    let photo = room(dir.path());
+    let (window, room) = ((980, 180), (300, 180));
+    let long = 1200.0;
+    let at = [f64::from(room.0) / long, f64::from(room.1) / long];
+    let from = [f64::from(window.0 - room.0) / long, 0.0];
+    let darker = serde_json::json!([{
+        "circle": { "centre": at, "radii": [0.05, 0.05], "feather": 0 }, "adjustments": { "exposure": -1 },
+    }]);
+    let plain = PhotoEdit { retouch: Some(vec![copied(at, 0.02, from)]), ..PhotoEdit::none() };
+    let bright = PhotoEdit { adjustments: Adjustments { exposure: -0.5, ..Adjustments::default() }, ..plain.clone() };
+    let masked = PhotoEdit { masks: Some(serde_json::from_value(darker).expect("masks")), ..plain.clone() };
+    let local = serde_json::json!({ "clarity": 40, "evenLight": 30 });
+    let local = PhotoEdit { adjustments: serde_json::from_value(local).expect("adjustments"), ..plain.clone() };
+    let (media, out) = (media(), Out::new());
+    let mut green = Vec::new();
+    for edit in [&plain, &bright, &masked, &local] {
+        out.draw(&media, &photo, edit).await.expect("drawn");
+        let drawn = Pixels::read(&out.full);
+        green.push((drawn.at(room)[1], drawn.at(window)[1]));
+    }
+    let [plain, bright, masked, local] = green[..] else { unreachable!("four edits") };
+    assert!(plain.0.abs_diff(plain.1) <= 3 && bright.0.abs_diff(bright.1) <= 3, "{plain:?} {bright:?}");
+    assert!(bright.0 < plain.0 - 10 && masked.0 < plain.0 - 20 && masked.1 == plain.1, "{bright:?} {masked:?}");
+    assert!(local.0 > 100, "it is as bright as the window: {local:?}");
+}
+
+#[tokio::test]
+async fn narrow_and_tiny_photos_have_room_for_spots() {
+    let dir = tempfile::tempdir().expect("a temporary directory");
+    let (media, out) = (media(), Out::new());
+    for (width, height, at, from) in [
+        ("3000", "2", [0.5, 0.0], [0.2, 0.0]),
+        ("2", "3000", [0.0, 0.5], [0.0, -0.2]),
+        ("2", "1", [0.0, 0.0], [0.5, 0.0]),
+    ] {
+        let path = dir.path().join("photo.png");
+        tool("vips", ["black", &path.display().to_string(), width, height, "--bands", "3"]);
+        let spot = RetouchSpot { copies: false, ..copied(at, 0.05, from) };
+        let edit = PhotoEdit { retouch: Some(vec![spot]), ..PhotoEdit::none() };
+        assert!(edit.is_valid(width.parse().expect("a number"), height.parse().expect("a number")));
+        out.draw(&media, &path, &edit).await.expect("drawn");
+        assert_eq!(Pixels::read(&out.full).at((0, 0)), [0; 3]);
+    }
 }

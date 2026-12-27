@@ -1254,6 +1254,7 @@ dependencies = [
  "base64ct",
  "elea-color",
  "elea-protocol",
+ "elea-retouch",
  "jiff 1.1.1",
  "landlock",
  "libc",
@@ -1293,6 +1294,7 @@ dependencies = [
 name = "elea-protocol"
 version = "0.1.0"
 dependencies = [
+ "elea-retouch",
  "icu_normalizer",
  "serde",
  "serde_json",
@@ -1304,6 +1306,11 @@ dependencies = [
 [[package]]
 name = "elea-retouch"
 version = "0.1.0"
+dependencies = [
+ "elea-protocol",
+ "serde",
+ "serde_json",
+]
 
 [[package]]
 name = "elea-server"

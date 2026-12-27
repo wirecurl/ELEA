@@ -8,6 +8,7 @@ rust-version.workspace = true
 publish.workspace = true
 
 [dependencies]
+elea-retouch.workspace = true
 icu_normalizer.workspace = true
 serde.workspace = true
 time.workspace = true

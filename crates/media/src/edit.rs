@@ -6,7 +6,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use elea_color::{Corners, Cube, Develop, Grains, LocalLight, Lut, MaskLayer, Needs, Space};
-use elea_protocol::{PhotoEdit, PixelArea, Projection};
+use elea_protocol::{PhotoEdit, PixelArea, Projection, RetouchSpot};
+use elea_retouch::Spot;
 
 use crate::Media;
 use crate::confine::Reach;
@@ -64,6 +65,10 @@ impl Media {
         let mut steps = Steps { media: self, dir: work.path(), picture: input, count: 0 };
         steps.run("autorot", &[]).await?;
         let Raster { width: source_width, height: source_height, .. } = raster_of(&steps.picture).await?;
+        if !edit.retouch().is_empty() {
+            steps.bring_into_known_space().await?;
+            steps.heal(edit.retouch()).await?;
+        }
         let mut develop = match develop {
             Some(develop) => Some((develop, steps.bring_into_known_space().await?)),
             None => None,
@@ -251,6 +256,14 @@ impl Steps<'_> {
                 Ok(space)
             }
         }
+    }
+
+    /// Draws spots into the picture, which is a file of the steps' own and has three channels.
+    async fn heal(&self, spots: &[RetouchSpot]) -> Result<(), Error> {
+        let (picture, dir) = (self.picture.clone(), self.dir.to_owned());
+        let spots: Vec<_> = spots.iter().map(Spot::from).collect();
+        let threads = self.media.limits.threads_awaited.get();
+        blocking(move || Raster::read(&picture)?.heal(&picture, &spots, &dir, threads)).await
     }
 
     /// Changes light and colour of the picture, which is a file of the steps' own, as `edit` says. `develop` was

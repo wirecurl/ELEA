@@ -24,6 +24,8 @@
 //!    its fine detail is divided by the root of the sum of `w²`.
 //!
 //! The way to the patch is rounded to whole pixels, which keeps its grain and sharpness.
+//!
+//! `cases.json` beside this crate's manifest holds what spots make of a made picture, for whoever draws them otherwise.
 
 #![expect(
     clippy::cast_possible_truncation,

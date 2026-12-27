@@ -5902,8 +5902,8 @@ export interface components {
         /**
          * @description How a photo is shown instead of the file it is made from. The file never changes.
          *
-         *     The picture starts as the file is displayed: after its EXIF orientation, `W` x `H` pixels. These steps follow, in
-         *     this order:
+         *     The picture starts as the file is displayed: after its EXIF orientation, `W` x `H` pixels, with the spots of `retouch`
+         *     in place of what they cover. These steps follow, in this order:
          *
          *     1. `perspective` shows it as if the camera had not been tilted.
          *     2. `mirrored` flips it left to right.
@@ -5921,7 +5921,7 @@ export interface components {
          *     edge of the photo, its outermost pixels are repeated.
          *
          *     `adjustments` and those of the `masks` change light and colour, as the crate `elea-color` defines: a vignette and
-         *     grain on the result, everything else as if it came before the first step.
+         *     grain on the result, everything else as if it came before the first step, on what the spots left.
          *
          *     `edit-cases.json` beside this crate's manifest holds edits with what single pixels of them show, to test a client's
          *     drawing against, and `perspective-cases.json` those with a perspective.
@@ -5951,6 +5951,11 @@ export interface components {
              * @description 0 to 3, clockwise.
              */
             quarterTurns: number;
+            /**
+             * @description Spots that show another part of the photo, at most a hundred, the later ones over the earlier. Leaving them out and
+             *     taking them away differ as they do for masks.
+             */
+            retouch?: components["schemas"]["RetouchSpot"][];
             /**
              * Format: double
              * @description -45 to 45 degrees, clockwise.
@@ -6275,6 +6280,41 @@ export interface components {
          * @enum {string}
          */
         RestoreState: "idle" | "reading" | "checking" | "saving" | "switching" | "done" | "failed";
+        /** @description A part of the stroke of a spot. */
+        RetouchPiece: {
+            /**
+             * @description The way from here to its patch, at least two radii. All that the piece covers of the photo, as a rectangle, lies
+             *     within the photo there, too.
+             */
+            from: number[];
+            /** @description Within the photo, and at most 3000 in all spots of it. */
+            points: number[][];
+        };
+        /**
+         * @description A stroke over something that is to go, which shows other parts of the photo instead: dust, a pimple, a cable.
+         *
+         *     It lies in the photo as its file is displayed, before everything else the edit does, so it stays on what it was made
+         *     for. All lengths are parts of the longer side of that picture, and points are `[x, y]` from its upper left corner,
+         *     `x` to the right and `y` down.
+         *
+         *     Its patches are fitted to what is around it and show the file, never what another spot made of it; the crate
+         *     `elea-retouch` defines that and `cases.json` beside its manifest holds examples. Of two spots on the same place the
+         *     later one shows. All strokes of a photo together are at most 20 longer sides long.
+         */
+        RetouchSpot: {
+            /** @description Whether it shows its patches as they are, not fitted to what is around it. */
+            copies?: boolean;
+            /**
+             * @description The parts of the stroke from its start to its end, of which each has a patch of its own and begins at exactly
+             *     the point where the one before ends. At most 200 in all spots of a photo.
+             */
+            pieces: components["schemas"]["RetouchPiece"][];
+            /**
+             * Format: double
+             * @description 0.002 to 0.05.
+             */
+            radius: number;
+        };
         /** @description A camera as its files name it. */
         RuleCamera: {
             make?: string | null;
@@ -6397,7 +6437,8 @@ export interface components {
             /**
              * Format: int32
              * @description Which settings of an edit the server knows beside those that every server does, which 0 stands for: from 1 on
-             *     texture, clarity, dehazing and the vignette, from 2 on grain, from 3 on the perspective, from 4 on masks.
+             *     texture, clarity, dehazing and the vignette, from 2 on grain, from 3 on the perspective, from 4 on masks,
+             *     from 5 on spots of retouching.
              */
             editing?: number;
             /** @description No account exists yet, so the first admin still has to be invited (`elea-server invite-admin`). */
@@ -7481,6 +7522,8 @@ export type ResourceRole = components['schemas']['ResourceRole'];
 export type Restore = components['schemas']['Restore'];
 export type RestoreRequest = components['schemas']['RestoreRequest'];
 export type RestoreState = components['schemas']['RestoreState'];
+export type RetouchPiece = components['schemas']['RetouchPiece'];
+export type RetouchSpot = components['schemas']['RetouchSpot'];
 export type RuleCamera = components['schemas']['RuleCamera'];
 export type RuleDates = components['schemas']['RuleDates'];
 export type RuleGone = components['schemas']['RuleGone'];

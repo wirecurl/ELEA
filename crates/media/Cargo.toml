@@ -11,6 +11,7 @@ publish.workspace = true
 base64ct.workspace = true
 elea-color.workspace = true
 elea-protocol.workspace = true
+elea-retouch.workspace = true
 jiff.workspace = true
 landlock.workspace = true
 libc.workspace = true

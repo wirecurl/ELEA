@@ -793,7 +793,7 @@ async fn an_edited_photo_goes_out_as_its_original_with_the_edited_picture_beside
 }
 
 #[tokio::test]
-async fn masks_go_out_with_the_other_settings() {
+async fn masks_and_spots_go_out_with_the_other_settings() {
     let house = household().await;
     let asset = house.photo(&house.anna, 1, "IMG_0001.JPG", None).await;
     let edit = json!({
@@ -803,6 +803,7 @@ async fn masks_go_out_with_the_other_settings() {
             "circle": { "centre": [0.5, 0.4], "radii": [0.2, 0.1], "feather": 50.0 }, "inverted": true,
             "adjustments": { "saturation": -40.0 },
         }],
+        "retouch": [{ "radius": 0.01, "pieces": [{ "points": [[0.5, 0.4]], "from": [0.1, 0.05] }] }],
     });
     let change = json!({ "type": "setPhotoEdit", "assetId": asset, "edit": edit });
     assert_eq!(command(&house.app, &house.anna, &change).await.status, StatusCode::OK);

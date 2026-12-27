@@ -756,6 +756,9 @@ mod label_tests;
 mod mask_tests;
 
 #[cfg(test)]
+mod retouch_tests;
+
+#[cfg(test)]
 mod style_tests;
 
 #[cfg(test)]

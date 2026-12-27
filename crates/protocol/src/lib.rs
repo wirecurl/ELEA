@@ -17,6 +17,7 @@ mod keyword;
 mod masks;
 mod perspective;
 mod presets;
+mod retouch;
 
 pub use adjustments::{
     Adjustments, CURVE_END, ColorRange, ColorRanges, CurvePoint, Curves, Grading, Grain, Look, MAX_AMOUNT,
@@ -36,6 +37,7 @@ pub use presets::{
     Preset, PresetCreate, PresetFailure, PresetFailureReason, PresetImport, PresetMove, PresetNote, PresetNoteKind,
     PresetRename, PresetSelection,
 };
+pub use retouch::{RetouchPiece, RetouchSpot};
 
 /// The body of every error response. Clients map `error` to translated text; `message` is for logs.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
@@ -68,13 +70,14 @@ pub struct ServerInfo {
     /// Users can sign in with passkeys: `ELEA_PUBLIC_URL` names an HTTPS or localhost address.
     pub passkeys: bool,
     /// Which settings of an edit the server knows beside those that every server does, which 0 stands for: from 1 on
-    /// texture, clarity, dehazing and the vignette, from 2 on grain, from 3 on the perspective, from 4 on masks.
+    /// texture, clarity, dehazing and the vignette, from 2 on grain, from 3 on the perspective, from 4 on masks,
+    /// from 5 on spots of retouching.
     #[serde(default)]
     pub editing: u32,
 }
 
 /// What this version has for [`ServerInfo::editing`].
-pub const EDITING: u32 = 4;
+pub const EDITING: u32 = 5;
 
 /// From which [`ServerInfo::editing`] on a server knows the perspective. Before, it refuses an edit that mentions one.
 pub const PERSPECTIVE_SINCE: u32 = 3;

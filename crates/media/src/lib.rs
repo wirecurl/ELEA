@@ -22,6 +22,7 @@ mod phash;
 mod process;
 mod raster;
 mod render;
+mod retouch;
 mod traits;
 mod video;
 mod warp;

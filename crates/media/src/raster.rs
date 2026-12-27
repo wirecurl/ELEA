@@ -120,7 +120,7 @@ impl Raster {
     }
 
     /// How the pixels are stored of a picture that has red, green and blue and nothing else.
-    fn colored(self) -> Result<Depth, Error> {
+    pub fn colored(self) -> Result<Depth, Error> {
         self.depth.filter(|_| self.channels == 3).ok_or_else(|| unexpected("not a picture in colour"))
     }
 

@@ -705,6 +705,30 @@ Their light and colour can be changed by hand, with built-in looks and with pres
   enough to draw them.
 - **The desktop app** has them as a part of its [editor](desktop.md#editing) too, and draws photos with masks offline.
 
+### Retouching
+
+- **A spot shows another part of the photo** in place of a pimple, a piece of dust or a cable. It is a stroke of one to
+  twelve pieces, each with the way to a patch of its own, as what lies behind a long cable changes. For a person it is
+  one thing: chosen, moved and removed as a whole.
+- **The patch is fitted** to what is around the spot, by the difference in colour along a line around both. Something
+  else that begins there, an eye or the edge of a roof, hardly counts, and what another spot covers not at all. The grain
+  stays as strong as beside it. A spot can also copy its patch as it is.
+- **One definition:** `crates/retouch` draws, looks for patches and says what is to be drawn again after a change;
+  `cases.json` in it holds examples. It is meant for every app, as WebAssembly in the web app. It has no dependencies.
+  Which places count never depends on how many pixels there are, so a preview shows what the photo gets.
+- **All spots show the file,** never what another spot made of it. So there are no chains, any part of a photo is drawn
+  alone and all of them at the same time. After a change only the spot itself and those right beside it are drawn again.
+- **First of all:** spots come before light and colour, masks, turn and crop, and lie in the photo as its file is
+  displayed.
+- **Where the patch comes from is kept** in the edit. Apps may find different ones, and a better search changes no photo
+  that is already retouched. The search also says how badly a patch fits, so that an app can warn of a spoilt eye.
+- **Limits,** which the server checks: 100 spots, 200 pieces and 3000 points in a photo, a radius of up to a twentieth
+  of the longer side, and strokes of at most 20 longer sides together, which bounds how long drawing takes.
+- **Copying light and colour**, a look, a correction and a preset leave the spots of a photo alone, as they do its masks,
+  and the server refuses an edit that does not mention them.
+- **The server** draws them in files as it does everything else, up to 200 megapixels with little memory. No app can make
+  spots yet; they show the server's picture of a photo that has some.
+
 ### Styles fitted to the photo
 
 A look or preset is made for a well exposed photo of usual colours. On any other it would drown shadows, blow out

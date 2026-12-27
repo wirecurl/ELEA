@@ -7,6 +7,10 @@
     reason = "places in small pictures, and colours"
 )]
 
+#[path = "../../../color/tests/scene/mod.rs"]
+mod scene;
+
+mod cases;
 mod find;
 mod heal;
 mod limits;

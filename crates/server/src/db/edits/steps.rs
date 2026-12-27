@@ -262,6 +262,40 @@ mod tests {
     }
 
     #[test]
+    fn of_a_spot_only_the_piece_is_kept_that_changed() {
+        let piece = |from: f64, to: f64, down: f64| json!({"points": [[from, 0.2], [to, 0.2]], "from": [0.0, down]});
+        let dust = json!({"radius": 0.01, "pieces": [{"points": [[0.5, 0.5]], "from": [0.1, 0.0]}]});
+        let cable = |second: f64| json!({"radius": 0.01, "pieces": [piece(0.1, 0.4, 0.1), piece(0.4, 0.9, second)]});
+        let copied = |mut spot: Value| {
+            spot["copies"] = json!(true);
+            spot
+        };
+        let retouched = |spots: Value| {
+            let retouch = serde_json::from_value(spots).expect("spots");
+            EditStep { edit: PhotoEdit { retouch: Some(retouch), ..PhotoEdit::none() }, style: None, name: None }
+        };
+        let steps = vec![
+            step(json!({}), None),
+            retouched(json!([dust])),
+            retouched(json!([dust, cable(0.1)])),
+            retouched(json!([dust, cable(0.2)])),
+            retouched(json!([dust, copied(cable(0.2))])),
+            retouched(json!([cable(0.2)])),
+            retouched(json!([dust, dust, dust])),
+            step(json!({}), None),
+        ];
+
+        let packed = pack(&steps).expect("packed");
+
+        assert_eq!(unpack(&packed).expect("unpacked"), steps);
+        let stored: Value = serde_json::from_str(&packed).expect("JSON");
+        assert_eq!(stored[2], json!({"edit": {"retouch": {"1": cable(0.1)}}}));
+        assert_eq!(stored[3], json!({"edit": {"retouch": {"1": {"pieces": {"1": {"from": [0.0, 0.2]}}}}}}));
+        assert_eq!(stored[4], json!({"edit": {"retouch": {"1": {"copies": true}}}}));
+        assert_eq!(stored[7], json!({"edit": {"retouch": null}}));
+    }
+
+    #[test]
     fn lists_that_were_kept_whole_are_still_read() {
         let mut first = serde_json::to_value(PhotoEdit::none()).expect("JSON");
         first["adjustments"] = json!({"curves": {"master": [{"x": 0, "y": 1}, {"x": 9, "y": 255}]}});

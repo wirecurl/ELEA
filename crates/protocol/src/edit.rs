@@ -8,6 +8,7 @@ use uuid::Uuid;
 use crate::adjustments::{Adjustments, Look, strict};
 use crate::masks::{self, Mask};
 use crate::perspective::{self, Perspective, Projection};
+use crate::retouch::{self, RetouchSpot};
 
 /// The furthest a photo is straightened either way, in degrees.
 pub const MAX_STRAIGHTEN: f64 = 45.0;
@@ -19,8 +20,8 @@ const TOLERANCE: f64 = 0.002;
 
 /// How a photo is shown instead of the file it is made from. The file never changes.
 ///
-/// The picture starts as the file is displayed: after its EXIF orientation, `W` x `H` pixels. These steps follow, in
-/// this order:
+/// The picture starts as the file is displayed: after its EXIF orientation, `W` x `H` pixels, with the spots of `retouch`
+/// in place of what they cover. These steps follow, in this order:
 ///
 /// 1. `perspective` shows it as if the camera had not been tilted.
 /// 2. `mirrored` flips it left to right.
@@ -38,7 +39,7 @@ const TOLERANCE: f64 = 0.002;
 /// edge of the photo, its outermost pixels are repeated.
 ///
 /// `adjustments` and those of the `masks` change light and colour, as the crate `elea-color` defines: a vignette and
-/// grain on the result, everything else as if it came before the first step.
+/// grain on the result, everything else as if it came before the first step, on what the spots left.
 ///
 /// `edit-cases.json` beside this crate's manifest holds edits with what single pixels of them show, to test a client's
 /// drawing against, and `perspective-cases.json` those with a perspective.
@@ -71,6 +72,11 @@ pub struct PhotoEdit {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schema(nullable = false, max_items = 8)]
     pub masks: Option<Vec<Mask>>,
+    /// Spots that show another part of the photo, at most a hundred, the later ones over the earlier. Leaving them out and
+    /// taking them away differ as they do for masks.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false, max_items = 100)]
+    pub retouch: Option<Vec<RetouchSpot>>,
 }
 
 /// A part of a picture in fractions of its width and height, 0 to 1.
@@ -304,6 +310,8 @@ pub(crate) struct StrictEdit {
     adjustments: Adjustments,
     #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "masks::strict")]
     masks: Option<Vec<Mask>>,
+    #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "retouch::strict")]
+    retouch: Option<Vec<RetouchSpot>>,
 }
 
 /// Steps that refuse fields they do not know, too.
@@ -393,6 +401,7 @@ impl PhotoEdit {
             perspective: None,
             adjustments: Adjustments::default(),
             masks: None,
+            retouch: None,
         }
     }
 
@@ -400,6 +409,12 @@ impl PhotoEdit {
     #[must_use]
     pub fn masks(&self) -> &[Mask] {
         self.masks.as_deref().unwrap_or_default()
+    }
+
+    /// The spots, none of them when there are none.
+    #[must_use]
+    pub fn retouch(&self) -> &[RetouchSpot] {
+        self.retouch.as_deref().unwrap_or_default()
     }
 
     /// Whether both turn and crop alike, whatever they do to light and colour.
@@ -415,10 +430,15 @@ impl PhotoEdit {
         self.perspective.filter(|perspective| !perspective.is_neutral())
     }
 
-    /// The edit as it is kept: a perspective that changes nothing and an empty list of masks are none.
+    /// The edit as it is kept: a perspective that changes nothing and empty lists of masks and spots are none.
     #[must_use]
     pub fn tidied(self) -> Self {
-        Self { perspective: self.tilt(), masks: self.masks.filter(|masks| !masks.is_empty()), ..self }
+        Self {
+            perspective: self.tilt(),
+            masks: self.masks.filter(|masks| !masks.is_empty()),
+            retouch: self.retouch.filter(|spots| !spots.is_empty()),
+            ..self
+        }
     }
 
     /// Whether the numbers are in their ranges and the crop fits a photo of `width` x `height` pixels as displayed.
@@ -429,6 +449,7 @@ impl PhotoEdit {
         // Comparisons with NaN are false, so none gets past these.
         if !self.adjustments.is_valid()
             || !Mask::are_valid(self.masks())
+            || !RetouchSpot::are_valid(self.retouch(), width, height)
             || !self.perspective.is_none_or(Perspective::is_valid)
             || self.quarter_turns > 3
             || !(-MAX_STRAIGHTEN..=MAX_STRAIGHTEN).contains(&self.straighten)
@@ -1036,6 +1057,26 @@ mod tests {
         assert_eq!(edit.clone().turned_by(1).masks, edit.masks, "they lie in the file");
         let beyond = PhotoEdit { masks: Some(vec![Mask::default()]), ..edit };
         assert!(!beyond.is_valid(4000, 3000));
+    }
+
+    #[test]
+    fn spots_are_told_apart_from_no_word_of_them_until_they_are_kept() {
+        let mut empty = serde_json::to_value(PhotoEdit::none()).expect("JSON");
+        assert_eq!(empty.get("retouch"), None);
+        empty["retouch"] = json!([]);
+        let edit = StrictEdit::deserialize(empty.clone()).expect("known fields only");
+        assert_eq!((edit.retouch(), edit.retouch.is_some()), ([].as_slice(), true));
+        assert_eq!(serde_json::to_value(&edit).expect("JSON"), empty);
+        assert_eq!(edit.tidied(), PhotoEdit::none());
+
+        let mut healed = empty;
+        healed["retouch"] = json!([{ "radius": 0.01, "pieces": [{ "points": [[0.5, 0.7]], "from": [0.1, 0.0] }] }]);
+        let edit = StrictEdit::deserialize(healed.clone()).expect("known fields only");
+        assert!(edit.is_valid(4000, 3000) && edit.has_geometry_of(&PhotoEdit::none()));
+        assert!(!edit.is_valid(3000, 1500), "the spot is outside of this photo");
+        assert_eq!(serde_json::to_value(edit.clone().tidied()).expect("JSON"), healed);
+        assert_eq!(edit.clone().turned_by(1).retouch, edit.retouch, "they lie in the file");
+        assert!(edit.turned_by(1).is_valid(4000, 3000), "whatever way it is turned");
     }
 
     #[test]
