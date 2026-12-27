@@ -77,6 +77,8 @@ from it.
 - **Shared albums:** the owner shares an album with single users of the server, each to look at it or to add to it as
   well, changes that and ends it; a member leaves whenever they like. A notice tells them of it. See
   [Shared albums](#shared-albums).
+- **Hidden photos** are out of a user's own sight, everywhere but in an area that asks who they are. See
+  [Hidden photos](#hidden-photos).
 - **Smart albums** fill themselves by criteria, for example a person and a year. See [Smart albums](#smart-albums).
 - **Album links** show an album to people without an account. Only the album's owner makes them,
   as many as they like, each with a label only the owner sees, an expiry unless turned off (30 days are
@@ -92,6 +94,39 @@ from it.
 
 These rules follow Apple's Shared Library where its behaviour is documented. Where it is not, the
 choice above is ours.
+
+### Hidden photos
+
+A user hides photos and videos from themselves, so that somebody who holds their open phone or sits at their open
+browser does not come across them. It protects against that and nothing else: the files are not encrypted, and whoever
+runs the server can read them, which the app says.
+
+- **Everybody hides for themselves.** Photos of the shared library can be hidden too. The other members go on seeing
+  them and are not told, and the dialog says so. Whoever brought such a photo in can move it to their personal library
+  and hide it there instead, where the others lose it as with any move.
+- **Hidden is gone:** from the timeline, search, places, people, memories, trips, collections, duplicates, notices,
+  albums, pins and every count, and from the user's other devices. Outside the area a hidden photo answers like one that
+  does not exist, so nobody can ask whether there is one. The archive, in contrast, only tidies the timeline.
+- **What shows the same goes along:** all of a stack, the RAW and the video of a photo, and every copy of its file in the
+  user's libraries. So does what joins them later: another shot of the burst, or the same file from somebody else.
+- **Albums** keep the entry, and it shows again when the photo does. From the user's shared albums and links it
+  disappears for the others too, and so does what the user added to the albums of others. The dialog says how many
+  photos that is. Somebody who has the photo in a library of their own sees it in the album still.
+- **People** stay as they are and keep what they are called; a hidden photo neither counts for them nor is their cover.
+- **The area** is in the library and always there, without a number and also when it is empty, so it gives nothing away.
+  It opens with the password, a passkey or a linked provider, on Android with the fingerprint too, never with the PIN
+  of the phone, which those who may borrow it often know. It closes five minutes after its last use, when the user locks
+  it or leaves its page, and when the server restarts. The web app closes it in every tab of the browser at once.
+  Hiding a photo needs no confirmation, and it can be undone for five minutes; after that only the area shows it again.
+- **It needs the server.** Pictures of hidden photos are not kept on a device. Hiding works offline and is made up for.
+- **The trash:** what is put there from the area stays in the area and is marked, and its days run as ever. In the
+  shared library it is in the trash for everybody, and its contributor is told as of any other.
+- **Moving and leaving:** the mark stays when a photo changes libraries, and on the copy a leaver keeps.
+- **Uploads and imports** take a hidden file for one that is there. It is not stored again and stays hidden. A photo in
+  the locked folder of another service stays out of an import, as before.
+- **Exports** go without hidden photos and say so, unless the user asks for them, which needs the area open. The export
+  on the command line and the backups hold everything. Going back to a snapshot keeps hidden what was hidden then or is
+  now.
 
 ### Shared albums
 
@@ -457,6 +492,9 @@ Clients keep a full local store and read only from it; the server is the source 
   removes what the client holds in that library, an asset tombstone the asset's album entries.
   Tombstones are kept for 90 days; a cursor that needs pruned ones, or is ahead of the server, gets
   `410 resync_required` and the client syncs from the start.
+- A photo the user hides is gone the same way, for them alone: a tombstone of the asset, and of its stack when it was
+  the key photo. When it is hidden no more, its rows come again with that change. A client needs to know nothing of
+  hiding for that; only one that shows files of the phone has to ask whether the server has them.
 - The server packs a page with gzip for a client that asks for it, which makes it a seventh of the size: 50,000 photos
   are 10 MB instead of 70. A page holds no tokens or other secrets that its size could give away beside what somebody
   else wrote (BREACH).
@@ -464,10 +502,10 @@ Clients keep a full local store and read only from it; the server is the source 
 - Changes from clients are **commands** (`POST /api/commands`) under a client-generated UUIDv7: favourite, archive,
   caption, stars, keywords, which file of a RAW pair to show, the key photo of a stack, trash, restore, delete for good,
   correct, reset and undo a correction of capture times and locations, set, turn, adjust, reset and undo the edit of
-  photos, create, rename, delete, fill and empty an album, and undo filling and emptying it. A command over several
-  assets applies to all or none. Applied commands are kept for 30 days: the same id with the same content answers with
-  the first result, with other content `409 command_conflict`. A refused command changed nothing and may be sent again.
-  This fits the persistent change queue the desktop client already has.
+  photos, create, rename, delete, fill and empty an album, undo filling and emptying it, and hide photos and undo that.
+  A command over several assets applies to all or none. Applied commands are kept for 30 days: the same id with the same
+  content answers with the first result, with other content `409 command_conflict`. A refused command changed nothing
+  and may be sent again. This fits the persistent change queue the desktop client already has.
 - **Conflicts:** fields are last-writer-wins in the order commands arrive. A delete wins over an
   edit: an asset in the trash refuses edits with `409 asset_trashed` until it is restored, while
   taking it out of an album, restoring and deleting it for good still work.
@@ -889,6 +927,8 @@ lights or colour skin. So a style, which is either of them, is fitted to each ph
   created on first sign-in and nothing is matched by email. Disconnecting a provider, deleting a
   passkey or deleting a provider is refused when an account would be left with no password, passkey
   or identity at an enabled provider.
+- **Hidden photos** need a confirmation too, for that purpose alone: it does not let anybody add a way to sign in, nor
+  does the other open the area.
 - **Adding a way to sign in** (a passkey, a first password, a connected provider) needs the session
   to be confirmed within the last five minutes: with the password, one of the account's passkeys, or
   by signing in again at a provider the account is connected to. A stolen session alone cannot add one.
@@ -1448,6 +1488,17 @@ Choices made when building stage 1, with the reason for each.
   takes the condition from there, and a test fails when another names the memberships itself. Outside of it are what
   works for the server and not for a user (backup, command line, background jobs, the numbers for admins) and whether
   the server holds a file already, which goes by the library alone.
+- **Hidden photos:** `hidden_assets` holds a mark for each user and asset, and the condition of `db/sight.rs` leaves the
+  marked out, so it needs the user and no statement can forget them. `db/hidden.rs` alone sets marks, with those of all
+  that shows the same, and looks again whenever an asset arrives, moves or joins a stack. A mark moves the sequence
+  number, so whatever is counted once and kept is counted anew. The routes below `/api/hidden` are the only ones that
+  tell of marked assets. They answer `403 confirmation_required` while the area is closed, whatever there is, and always
+  `no-store`; all others answer 404 as for an unknown id, open area or not. A test walks all routes and commands of the
+  OpenAPI document with a hidden photo and with none and compares the answers; it fails for a route nobody decided
+  about. That an area is open is kept in memory, by session or device.
+- **The key of a device** (`/api/hidden/key`) opens the area in place of the password. A device gets it inside the open
+  area, once for each request and only for itself, and the server keeps a hash. The device keeps it where only the
+  user's fingerprint gets at it.
 - **Media tools as subprocesses:** `vips` for images, `ffmpeg` and `ffprobe` for video, `exiftool`
   (kept running with `-stay_open`) for metadata. A crashing decoder cannot take the server down, its
   memory is returned when it exits, and no C library is linked into the server. `exiftool` is the
@@ -1617,15 +1668,16 @@ Choices made when building stage 1, with the reason for each.
   writes down below `exports/` in the derived directory which files and sidecars each part holds; the parts are never
   stored, as that would take the space of the library a second time. Each is a stored ZIP put together from the
   originals while it is downloaded, always the same bytes, with a known length, a strong `ETag` and ranges, so a
-  download that broke off goes on. An asset is never split, one larger than a part has its own, and each part lists
-  the SHA-256 of its files below `checksums/`. The table of an imported look is in the first part with a photo that
-  uses it; it is written down when preparing. The parts are the library at the moment of preparing: what arrives
-  later is not in them, moves change nothing, and what the user no longer sees or the disk no longer has is left out,
-  which changes the `ETag`. The pictures of edits stay too: an export has copies of them for as long as it is kept,
-  with time, position and camera in them as above, so later edits change nothing. Their size counts when the free
-  space is checked before preparing. One export per user and library is kept, for 30 days, and one prepared at a
-  time. Only its user fetches it (`404` for others), at most 4 parts at a time, and a download ends when the session
-  or device is signed out.
+  download that broke off goes on. An asset is never split, one larger than a part has its own, and each part lists the
+  SHA-256 of its files below `checksums/`. The table of an imported look is in the first part with a photo that uses it;
+  it is written down when preparing. The parts are the library at the moment of preparing: what arrives later is not in
+  them, moves change nothing, and what the user no longer sees or the disk no longer has is left out, which changes the
+  `ETag`. The pictures of edits stay too: an export has copies of them for as long as it is kept, with time, position
+  and camera in them as above, so later edits change nothing. Their size counts when the free space is checked before
+  preparing. One with hidden photos is `locked` in the list while their area is closed, without a number or a size,
+  and its parts are refused; a download that runs already goes on to its end. One export per user and library is kept,
+  for 30 days, and one prepared at a time. Only its user fetches it (`404` for others), at most 4 parts at a time, and
+  a download ends when the session or device is signed out.
 - **Download:** `POST /api/downloads` checks that the user sees every asset and keeps the list for 10 minutes under
   an id, at most 16 per user; `GET /api/downloads/{id}` streams a stored ZIP (ZIP64 where needed, CRC in data
   descriptors) with a known length, no copy on disk, at most 4 at a time per user. Each file is the original of the
