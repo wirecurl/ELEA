@@ -67,7 +67,7 @@ mod tests {
     use uuid::Uuid;
 
     use crate::api::assets::tests::{asset, move_to};
-    use crate::api::commands::tests::command;
+    use crate::api::commands::tests::{command, command_with};
     use crate::api::libraries::tests::{answer, create_shared, invite, leave, shared_with};
     use crate::api::people::tests::{first, photos};
     use crate::db;
@@ -374,6 +374,94 @@ mod tests {
         }
         assert!(anna_mirror.faces.values().all(|face| face["personId"].is_string()), "only what users said is left");
         assert_eq!(ben_mirror.faces.len(), 0);
+    }
+
+    #[tokio::test]
+    async fn what_a_user_hides_is_gone_from_their_devices_alone_and_comes_back_whole() {
+        let app = TestApp::new();
+        app.turn_faces_on().await;
+        let (anna, ben) = (app.sign_up("anna", true).await, app.sign_up("ben", false).await);
+        shared_with(&app, &anna, &[&ben]).await;
+        let dir = tempfile::tempdir().expect("directory");
+        let red = photos(&app, &anna, dir.path(), &["red"], 4).await;
+        assert_eq!(move_to(&app, &anna, &red, "shared").await.status, StatusCode::NO_CONTENT);
+        recognised(&app).await;
+        let person = first(&app, red[0]).await.expect("a person");
+        run(&app, &anna, &json!({ "type": "renamePerson", "personId": person, "name": "Eva" })).await;
+        let covering = "SELECT f.asset_id FROM people p JOIN faces f ON f.id = p.cover_face_id";
+        let cover: Uuid = app.query_text(covering).await.parse().expect("an id");
+        crate::api::timeline::tests::stack(&app, &red[2..], red[3]).await;
+        app.sql("UPDATE stacks SET seq = (SELECT value FROM sequence)", []).await;
+        album(&app, &ben, "Garden", &red).await;
+        let (mut anna_mirror, mut ben_mirror) = (Mirror::default(), Mirror::default());
+        let (anna_cursor, _) = sync(&app, &anna, &mut anna_mirror, None, 2).await;
+        let (mut ben_cursor, _) = sync(&app, &ben, &mut ben_mirror, None, 2).await;
+        let whole = everything(&app, &ben).await;
+        assert_eq!((whole.assets.len(), whole.stacks.len(), whole.faces.len()), (4, 1, 4));
+        let annas = app.latest(&anna).await;
+
+        let mut hidings = Vec::new();
+        for (asset, left) in [(red[2], 2), (red[0], 1), (red[1], 0)] {
+            let (before, hiding) = (app.latest(&ben).await, Uuid::now_v7());
+            let hide = json!({ "type": "hide", "assetIds": [asset] });
+            assert_eq!(command_with(&app, &ben, hiding, &hide).await.status, StatusCode::OK);
+            hidings.push(hiding);
+            assert!(app.latest(&ben).await > before, "Ben's devices hear of it");
+            ben_cursor = sync(&app, &ben, &mut ben_mirror, Some(ben_cursor), 2).await.0;
+            assert_eq!(ben_mirror, everything(&app, &ben).await);
+            let held = (ben_mirror.assets.len(), ben_mirror.faces.len(), ben_mirror.album_assets.len());
+            assert_eq!((held, ben_mirror.stacks.len()), ((left, left, left), 0));
+            let covered = !ben_mirror.people[&person.to_string()]["coverFaceId"].is_null();
+            assert_eq!(covered, ben_mirror.assets.contains_key(&cover.to_string()));
+        }
+        assert_eq!(app.latest(&anna).await, annas, "Anna's devices do not");
+        let before = app.latest(&ben).await;
+        run(&app, &anna, &json!({ "type": "setCaption", "assetId": red[0], "caption": "Beach" })).await;
+        assert_eq!(app.latest(&ben).await, before, "what he hides does not change for him");
+        assert_eq!(rows_of(&get(&app, &ben, &format!("?after={ben_cursor}")).await.json()), Vec::<String>::new());
+
+        for hiding in hidings {
+            let before = app.latest(&ben).await;
+            run(&app, &ben, &json!({ "type": "undoHide", "commandId": hiding })).await;
+            assert!(app.latest(&ben).await > before);
+            ben_cursor = sync(&app, &ben, &mut ben_mirror, Some(ben_cursor), 1).await.0;
+            assert_eq!(ben_mirror, everything(&app, &ben).await);
+        }
+        assert_eq!(ben_mirror.assets[&red[0].to_string()]["caption"], "Beach", "as it is by now");
+        assert_eq!((&ben_mirror.stacks, &ben_mirror.faces), (&whole.stacks, &whole.faces));
+        assert_eq!((&ben_mirror.album_assets, &ben_mirror.people), (&whole.album_assets, &whole.people));
+
+        run(&app, &anna, &json!({ "type": "setCaption", "assetId": red[0], "caption": null })).await;
+        sync(&app, &anna, &mut anna_mirror, Some(anna_cursor), 2).await;
+        assert_eq!(anna_mirror, everything(&app, &anna).await);
+        assert!(app.latest(&anna).await > annas);
+    }
+
+    /// The kinds of rows a page holds.
+    fn rows_of(page: &Value) -> Vec<String> {
+        let page = page.as_object().expect("a page");
+        page.iter()
+            .filter(|(_, rows)| rows.as_array().is_some_and(|rows| !rows.is_empty()))
+            .map(|(kind, _)| kind.clone())
+            .collect()
+    }
+
+    #[tokio::test]
+    async fn a_client_that_missed_photos_being_hidden_no_more_syncs_from_the_start() {
+        let app = TestApp::new();
+        let anna = app.sign_up("anna", false).await;
+        let photo = fresh(&app, &anna).await;
+        let hiding = Uuid::now_v7();
+        command_with(&app, &anna, hiding, &json!({ "type": "hide", "assetIds": [photo] })).await;
+        let old = cursor(&app, &anna).await;
+        run(&app, &anna, &json!({ "type": "undoHide", "commandId": hiding })).await;
+        app.sql("UPDATE unhidden_assets SET created_at = 0", []).await;
+        app.store().write(move |tx| Ok::<_, Error>(db::sync::prune(tx, 1)?)).await.expect("pruned");
+
+        let response = get(&app, &anna, &format!("?after={old}")).await;
+
+        assert_eq!((response.status, response.error()), (StatusCode::GONE, "resync_required".to_owned()));
+        assert!(everything(&app, &anna).await.assets.contains_key(&photo.to_string()));
     }
 
     #[tokio::test]
