@@ -1176,6 +1176,7 @@ name = "elea-editing"
 version = "0.1.0"
 dependencies = [
  "elea-color",
+ "elea-level",
  "elea-protocol",
  "image",
  "serde",

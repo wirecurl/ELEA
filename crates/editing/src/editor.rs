@@ -3,6 +3,7 @@
 use std::time::{Duration, Instant};
 
 use elea_color::GrainPattern;
+use elea_level::Level;
 use elea_protocol::{
     Adjustments, BrushStroke, CurvePoint, EditStyle, MAX_AMOUNT, Mask, Perspective, PhotoEdit, Projection,
 };
@@ -10,6 +11,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::Settings;
 use crate::colour::{Channel, Colour, Section, Setting};
+use crate::darkroom::Darkroom;
 use crate::draft::{Draft, Grip, Ratio, Rect, Size, Tilt};
 use crate::draw;
 use crate::history::{Stage, Words, words_of};
@@ -158,6 +160,16 @@ impl Finish {
     }
 }
 
+/// What came of levelling a photo by its lines.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Levelling {
+    Changed,
+    /// It was so already.
+    Level,
+    /// Nothing in it tells.
+    Unclear,
+}
+
 impl Editor {
     /// An editor of a photo of `size` pixels as displayed that nobody edited yet.
     #[must_use]
@@ -221,6 +233,26 @@ impl Editor {
     /// Tilts the photo one way, as it is shown, by -100 to 100, or as far towards it as it is large enough for.
     pub fn tilt(&mut self, way: Tilt, amount: f64) {
         self.change(self.draft().tilted(self.size, way, amount), Some(Subject::Tilt(way)));
+    }
+
+    /// Straightens and tilts the photo in one step, as its lines tell in this `room`; `tilts` when its perspective can
+    /// change, too.
+    pub fn level(&mut self, room: &Darkroom, tilts: bool) -> Levelling {
+        let draft = self.draft();
+        let Image { width, height, pixels } = room.picture();
+        let found = elea_level::level(pixels, (*width, *height), draft.mirrored, draft.quarter_turns);
+        let wanted = found.map(|found| {
+            let Perspective { vertical, horizontal } = draft.tilt();
+            if tilts { found } else { Level { vertical, horizontal, ..found } }
+        });
+        match wanted.and_then(|wanted| draft.levelled(self.size, wanted)) {
+            None => Levelling::Unclear,
+            Some(next) if is_same(&next.edit(self.size), &draft.edit(self.size)) => Levelling::Level,
+            Some(next) => {
+                self.change(next, None);
+                Levelling::Changed
+            }
+        }
     }
 
     /// Whether the photo is large enough to be cut to a ratio.
@@ -792,6 +824,57 @@ mod tests {
         assert_eq!(editor.state().tilt, Perspective { vertical: 45.0, horizontal: 0.0 });
         editor.reset();
         assert!(editor.state().plain && editor.state().tilt.is_neutral());
+    }
+
+    /// Upright bars as a camera sees them that looks up and is turned a little.
+    fn bars((width, height): (u32, u32)) -> Darkroom {
+        let half = f64::from(width).hypot(f64::from(height)) / 2.0;
+        let pixels = (0..height).flat_map(|y| {
+            (0..width).flat_map(move |x| {
+                let across = (f64::from(x) - f64::from(width) / 2.0) / half;
+                let down = (f64::from(y) - f64::from(height) / 2.0) / half;
+                let foot = (across + 0.03 * down) / (1.0 + 0.15 * down);
+                let bright = if (foot * 8.0).rem_euclid(1.0) < 0.5 { 200 } else { 60 };
+                [bright, bright, bright, 255]
+            })
+        });
+        Darkroom::new(Image { width, height, pixels: pixels.collect() })
+    }
+
+    #[test]
+    fn levelling_a_photo_is_one_step_that_can_be_taken_further_by_hand() {
+        let room = bars((800, 600));
+        let mut editor = Editor::new(SIZE, None, false);
+        editor.set_ratio(Ratio::Square);
+        assert_eq!(editor.level(&room, true), Levelling::Changed);
+        let found = editor.state();
+        assert!(found.straighten.abs() > 0.5 && found.tilt.vertical.abs() > 5.0, "{found:?}");
+        assert_eq!((found.ratio, editor.result(None).1.len()), (Ratio::Square, 2));
+        assert_eq!((editor.level(&room, true), editor.result(None).1.len()), (Levelling::Level, 2));
+        editor.straighten(found.straighten + 1.0);
+        editor.undo();
+        assert_eq!(editor.state().straighten.to_bits(), found.straighten.to_bits());
+        editor.undo();
+        assert!(editor.state().tilt.is_neutral() && editor.state().straighten == 0.0);
+    }
+
+    #[test]
+    fn levelling_leaves_the_perspective_where_the_server_draws_none() {
+        let mut editor = Editor::new(SIZE, None, false);
+        assert_eq!(editor.level(&bars((800, 600)), false), Levelling::Changed);
+        assert!(editor.state().tilt.is_neutral() && editor.state().straighten != 0.0);
+    }
+
+    #[test]
+    fn a_photo_that_tells_nothing_or_is_too_small_is_not_levelled() {
+        let grey = Darkroom::new(Image { width: 400, height: 300, pixels: [128, 128, 128, 255].repeat(120_000) });
+        let mut editor = Editor::new(SIZE, None, false);
+        editor.straighten(5.0);
+        assert_eq!((editor.level(&grey, true), editor.result(None).1.len()), (Levelling::Unclear, 1));
+        assert!(editor.state().straighten > 4.9);
+        let mut tiny = Editor::new((80, 65), None, false);
+        assert_eq!(tiny.level(&bars((800, 600)), true), Levelling::Unclear);
+        assert!(tiny.state().plain);
     }
 
     #[test]

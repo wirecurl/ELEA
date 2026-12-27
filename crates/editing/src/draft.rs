@@ -1,5 +1,6 @@
 //! The turn and crop of a photo while they are made, in pixels of the photo as displayed.
 
+use elea_level::Level;
 use elea_protocol::{CropArea, MAX_STRAIGHTEN, MAX_TILT, MIN_CROP, Perspective, PhotoEdit};
 
 /// Steps of the angle per degree.
@@ -159,20 +160,30 @@ impl Draft {
     pub fn tilted(self, size: Size, way: Tilt, amount: f64) -> Self {
         let wanted = if amount.is_nan() { 0.0 } else { amount.clamp(-MAX_TILT, MAX_TILT) };
         let mut value = wanted.round();
+        let tilt = self.tilt();
         let at = |value: f64| {
-            let tilt = self.tilt();
-            let tilt = match way {
+            self.with_tilt(match way {
                 Tilt::Vertical => Perspective { vertical: value, ..tilt },
                 Tilt::Horizontal => Perspective { horizontal: value, ..tilt },
-            };
-            let Perspective { vertical, horizontal } = as_seen(tilt, false, (4 - self.quarter_turns) % 4);
-            let horizontal = if self.mirrored { 0.0 - horizontal } else { horizontal };
-            Self { perspective: Perspective { vertical, horizontal }, ..self }
+            })
         };
         while value != 0.0 && !at(value).is_possible(size) {
             value -= value.signum();
         }
         at(value + 0.0)
+    }
+
+    /// The other way round of [`Self::tilt`].
+    fn with_tilt(self, tilt: Perspective) -> Self {
+        let Perspective { vertical, horizontal } = as_seen(tilt, false, (4 - self.quarter_turns) % 4);
+        let horizontal = if self.mirrored { 0.0 - horizontal } else { horizontal };
+        Self { perspective: Perspective { vertical, horizontal }, ..self }
+    }
+
+    /// Straightens and tilts the draft as its lines tell; `None` when the photo is too small for all of it.
+    pub fn levelled(self, size: Size, Level { straighten, vertical, horizontal }: Level) -> Option<Self> {
+        let tilted = self.with_tilt(Perspective { vertical, horizontal });
+        Some(Self { straighten, ..tilted }).filter(|next| next.is_possible(size))
     }
 
     /// Keeps the crop to a ratio from now on, across or upright as it is; `None` when the photo is too small for it.
