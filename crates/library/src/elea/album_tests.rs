@@ -246,7 +246,7 @@ fn an_album_that_is_gone_refuses_what_is_added() {
 
 #[test]
 fn the_owner_chooses_the_cover_or_leaves_it_to_the_server() {
-    let server = TestServer::start();
+    let mut server = TestServer::start();
     let (anna, ben) = (server.admin().clone(), server.add_user("ben"));
     let own = server.upload_taken(&anna, 1, "2024:05:01 12:00:00");
     let theirs = server.upload_taken(&ben, 2, "2024:05:02 12:00:00");
@@ -274,10 +274,14 @@ fn the_owner_chooses_the_cover_or_leaves_it_to_the_server() {
     library.refresh();
     wait_until(&events, || cover(&library) == Some((Some(second.key), false)));
 
-    // Taken out elsewhere in the meantime.
+    // Taken out elsewhere before the choice gets there.
+    server.stop();
+    library.set_album_cover(&id, Some(second.key)).expect("queued");
+    quit(library, &events);
+    server.restart();
     let entries = AlbumAssets { album_id: album, asset_ids: vec![theirs] };
     assert_eq!(server.command(&ben, Command::RemoveFromAlbum(entries)), 200);
-    library.set_album_cover(&id, Some(second.key)).expect("queued");
+    let (_library, events) = open(&paths(&directory), &secrets);
     let failed = wait_for(&events, |event| matches!(event, Event::ChangeFailed(..)));
     assert!(matches!(failed, Event::ChangeFailed(ErrorKind::NotInAlbum, _)), "{failed:?}");
 }
