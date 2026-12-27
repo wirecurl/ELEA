@@ -7,6 +7,8 @@ import elea.core.PhotoDraft
 import elea.core.PhotoEdit
 import elea.core.PhotoSize
 import elea.core.Place
+import elea.core.RetouchPiece
+import elea.core.RetouchSpot
 import elea.engine.Colour
 import elea.engine.Setting
 import kotlinx.serialization.json.Json
@@ -102,13 +104,16 @@ class TrailTest {
     @Test
     fun `a step is told to the server and read back as it was`() {
         val size = PhotoSize(4000, 3000)
-        val step = Step(start.turned(1).straightenedTo(-2.5), Colour.PLAIN.with(Setting.TINT, 7.0), listOf(sky))
+        val spot = RetouchSpot(0.01, copies = true, listOf(RetouchPiece(listOf(Place(0.5, 0.4)), Place(0.05, 0.0))))
+        val tint = Colour.PLAIN.with(Setting.TINT, 7.0)
+        val step = Step(start.turned(1).straightenedTo(-2.5), tint, listOf(sky), listOf(spot))
         assertTrue(Step.of(step.stage, size).isLike(step))
         val sent = Json.parseToJsonElement(Trail(Step(start)).with(at(1)).with(step).toSend()).jsonArray
         assertEquals(2, sent.size)
         val edit = checkNotNull(sent.last().jsonObject["edit"]).toString()
         assertEquals(step.draft.edit, lenient.decodeFromString<PhotoEdit>(edit))
         assertTrue(edit, "\"tint\":7.0" in edit && "\"to\":[0.5,0.4]" in edit)
+        assertTrue(edit, "\"retouch\":[{\"copies\":true,\"pieces\":[{\"from\":[0.05,0.0]" in edit)
     }
 
     @Test

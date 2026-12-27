@@ -12,9 +12,11 @@ import elea.core.Place
 import elea.engine.Colour
 import elea.engine.LookTable
 import elea.engine.Setting
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -112,11 +114,12 @@ class DarkroomTest {
 
     private fun TestScope.darkroom(): Darkroom {
         val room =
-            Darkroom(plain, ::find, StandardTestDispatcher(testScheduler)) {
-                opened += 1
-                developer
-            }
-        backgroundScope.launch(frames) { room.develop(colours.map(::Recipe)) }
+            Darkroom(::find, StandardTestDispatcher(testScheduler))
+        val open = {
+            opened += 1
+            developer
+        }
+        backgroundScope.launch(frames) { room.develop(plain, open, colours.map(::Recipe)) }
         runCurrent()
         return room
     }
@@ -180,8 +183,8 @@ class DarkroomTest {
         runTest {
             val pixels = MutableStateFlow(0)
             colours.value = exposure(1.0)
-            val room = Darkroom(plain, ::find, StandardTestDispatcher(testScheduler)) { developer }
-            backgroundScope.launch(frames) { room.develop(colours.map(::Recipe), pixels) }
+            val room = Darkroom(::find, StandardTestDispatcher(testScheduler))
+            backgroundScope.launch(frames) { room.develop(plain, { developer }, colours.map(::Recipe), pixels) }
             advanceTimeBy(200)
             assertEquals(1, developer.made.count { it.isExact })
             pixels.value = 1
@@ -209,8 +212,8 @@ class DarkroomTest {
                         return developer.develop(recipe, table, isExact)
                     }
                 }
-            val room = Darkroom(plain, ::find, StandardTestDispatcher(testScheduler)) { slow }
-            backgroundScope.launch(frames) { room.develop(colours.map(::Recipe)) }
+            val room = Darkroom(::find, StandardTestDispatcher(testScheduler))
+            backgroundScope.launch(frames) { room.develop(plain, { slow }, colours.map(::Recipe)) }
             runCurrent()
             frame()
             advanceTimeBy(160)
@@ -268,20 +271,61 @@ class DarkroomTest {
             val mask = Mask(Gradient(Place(0.5, 0.1), Place(0.5, 0.4)), adjustments = mapOf("exposure" to 1.0))
             val still = Step(PhotoDraft(PhotoSize(400, 300)), masks = listOf(mask.copy(adjustments = emptyMap())))
             assertTrue("one that changes nothing yet is not worth it", still.recipe.isPlain)
-            val room = Darkroom(plain, ::find, StandardTestDispatcher(testScheduler)) { developer }
+            val room = Darkroom(::find, StandardTestDispatcher(testScheduler))
             val step = still.copy(masks = still.masks + mask)
-            backgroundScope.launch(frames) { room.develop(flowOf(step.recipe)) }
+            backgroundScope.launch(frames) { room.develop(plain, { developer }, flowOf(step.recipe)) }
             runCurrent()
             assertEquals(Masked(listOf(mask)), room.shown)
         }
 
     @Test
+    fun `another photo is shown as soon as it is developed, and until then the one before`() =
+        runTest {
+            val other = Drawn(-1.0)
+            val developed = CompletableDeferred<Unit>()
+            val later = Fake()
+            val photos = MutableStateFlow(plain)
+            colours.value = exposure(1.0)
+            val room =
+                Darkroom(
+                    { _, _ ->
+                        developed.await()
+                        null
+                    },
+                    StandardTestDispatcher(testScheduler),
+                )
+            backgroundScope.launch(frames) {
+                photos.collectLatest { photo ->
+                    room.develop(photo, { if (photo == plain) developer else later }, colours.map(::Recipe))
+                }
+            }
+            runCurrent()
+            val before = room.shown
+            assertEquals(Drawn(1.0), before)
+
+            // Its look has yet to be found.
+            colours.value =
+                Colour.of(
+                    """{"adjustments":{"look":{"name":"Swap","lut":"${"ab".repeat(32)}","strength":100.0},"exposure":2.0}}""",
+                )
+            photos.value = other
+            runCurrent()
+            assertTrue(developer.isClosed)
+            assertSame(other, room.plain)
+            assertSame(before, room.shown)
+            developed.complete(Unit)
+            runCurrent()
+            assertEquals(Drawn(2.0), room.shown)
+            assertFalse(later.isClosed)
+        }
+
+    @Test
     fun `nothing is left open`() =
         runTest {
-            val room = Darkroom(plain, ::find, StandardTestDispatcher(testScheduler)) { developer }
+            val room = Darkroom(::find, StandardTestDispatcher(testScheduler))
             assertNull(room.shown)
             colours.value = exposure(1.0)
-            val work = backgroundScope.launch(frames) { room.develop(colours.map(::Recipe)) }
+            val work = backgroundScope.launch(frames) { room.develop(plain, { developer }, colours.map(::Recipe)) }
             runCurrent()
             assertFalse(developer.isClosed)
             work.cancel()

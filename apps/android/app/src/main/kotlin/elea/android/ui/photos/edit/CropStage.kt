@@ -68,13 +68,14 @@ private const val MOVE = 0.1
 private const val GROWTH = 1.15
 
 /**
- * The whole photo of the [darkroom], turned as [state] says, with the crop over it for fingers to change. It comes from
- * where [zoom] had it.
+ * The whole photo of the [darkroom], turned as [state] says, with the crop over it for fingers to change, or the photo as
+ * its [file] is while that is compared. It comes from where [zoom] had it.
  */
 @Composable
 internal fun CropStage(
     state: EditorState,
     darkroom: Darkroom,
+    file: Shown,
     zoom: StageZoom,
     labels: Labels,
     modifier: Modifier = Modifier,
@@ -97,7 +98,7 @@ internal fun CropStage(
         Canvas(Modifier.fillMaxSize().describedCrop(state, labels)) {
             if (state.room.isEmpty) return@Canvas
             if (state.compares) {
-                drawOriginal(state, darkroom.plain)
+                drawOriginal(state, file)
             } else {
                 // Without grain, which goes by what the crop leaves in the end.
                 darkroom.shown?.let {

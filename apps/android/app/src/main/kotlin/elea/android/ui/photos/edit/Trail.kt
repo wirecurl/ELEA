@@ -4,6 +4,7 @@ import elea.core.Mask
 import elea.core.PhotoDraft
 import elea.core.PhotoEdit
 import elea.core.PhotoSize
+import elea.core.RetouchSpot
 import elea.engine.Colour
 import elea.engine.Stage
 import kotlinx.serialization.json.Json
@@ -18,30 +19,31 @@ internal val EDITS =
         ignoreUnknownKeys = true
     }
 
-/** An edit on its way: how the photo is turned and cropped, its light and colour, and those that parts of it have. */
+/** An edit on its way: how the photo is turned and cropped, its light and colour, those that parts of it have, and its spots. */
 internal data class Step(
     val draft: PhotoDraft,
     val colour: Colour = Colour.PLAIN,
     val masks: List<Mask> = emptyList(),
+    val spots: List<RetouchSpot> = emptyList(),
 ) {
     val isOriginal: Boolean
-        get() = draft.edit.isLike(PhotoEdit.NONE) && colour == Colour.PLAIN && masks.isEmpty()
+        get() = draft.edit.isLike(PhotoEdit.NONE) && colour == Colour.PLAIN && masks.isEmpty() && spots.isEmpty()
 
-    val stage: Stage get() = Stage(EDITS.encodeToString(draft.edit), colour.text, masks, isKnown = true)
+    val stage: Stage get() = Stage(EDITS.encodeToString(draft.edit), colour.text, masks, spots, isKnown = true)
 
     /** What its light and colour are drawn by, without what comes last. */
     val recipe: Recipe get() = Recipe(colour.withoutFinish(), masks.filterNot { it.isNeutral })
 
     /** Whether the photo shows the same in both. The ratio and the like are no part of it yet. */
     fun isLike(other: Step): Boolean =
-        draft.edit.isLike(other.draft.edit) && colour == other.colour && masks == other.masks
+        draft.edit.isLike(other.draft.edit) && colour == other.colour && masks == other.masks && spots == other.spots
 
     companion object {
         /** That has a photo of [size] show as at that [stage]. */
         fun of(
             stage: Stage,
             size: PhotoSize,
-        ) = Step(PhotoDraft.of(EDITS.decodeFromString(stage.geometry), size), Colour.of(stage.colour), stage.masks)
+        ) = stage.run { Step(PhotoDraft.of(EDITS.decodeFromString(geometry), size), Colour.of(colour), masks, spots) }
     }
 }
 

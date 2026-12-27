@@ -16,6 +16,7 @@ import androidx.core.graphics.createBitmap
 import androidx.core.graphics.scale
 import elea.core.Mask
 import elea.core.PhotoSize
+import elea.core.RetouchSpot
 import elea.engine.Colour
 import elea.engine.Development
 import elea.engine.Fineness
@@ -84,13 +85,18 @@ internal class Piece(
     val lie: Lie,
 )
 
-/** The photo as its file is: a [preview] of it and, once that is enlarged, a [closeUp] of what the screen shows. */
+/**
+ * The photo as its file is but for the [spots] that are drawn on it: a [preview] of it and, once that is enlarged, a
+ * [closeUp] of what the screen shows.
+ */
 @Stable
 internal class Negative(
     val preview: Bitmap,
+    val spots: List<RetouchSpot> = emptyList(),
+    own: Bitmap? = null,
 ) : Shown {
     /** The preview in the memory of the app, where a canvas there needs it. */
-    val own: Bitmap by lazy { preview.drawable() }
+    val own: Bitmap by lazy { own ?: preview.drawable() }
     private val whole = Lie.whole(preview.width, preview.height)
 
     /** Null while the preview is enough, and until it is read. */
@@ -190,14 +196,16 @@ private class LastTable(
     }
 }
 
-/** Shows a photo in other light and colour while they are changed; [plain] is the photo as its file is. */
+/** Shows a photo in other light and colour while they are changed. */
 @Stable
 internal class Darkroom(
-    val plain: Shown,
     private val find: FindTable,
     private val work: CoroutineContext = Dispatchers.Default,
-    private val open: () -> Developer,
 ) {
+    /** The photo in its own; null before the first. */
+    var plain: Shown? by mutableStateOf(null)
+        private set
+
     /** The photo in the light and colour it was last given; null before the first. */
     var shown: Shown? by mutableStateOf(null)
         private set
@@ -222,15 +230,18 @@ internal class Darkroom(
 
     /**
      * Follows [recipes], which are [without what comes last][Step.recipe], until it is cancelled: roughly at once, and
-     * exactly once they stay. It does the latter again whenever there are other [pixels] of the photo. Of
-     * the [areas] it draws the last one.
+     * exactly once they stay. It does the latter again whenever there are other [pixels] of the [photo]. Of
+     * the [areas] it draws the last one. What it has [shown] of another photo stays until it has something of this one.
      */
     suspend fun develop(
+        photo: Shown,
+        open: () -> Developer,
         recipes: Flow<Recipe>,
         pixels: Flow<Any?> = flowOf(null),
         areas: Flow<MaskArea?> = flowOf(null),
     ) = withContext(work) {
         val developer = lazy(open)
+        plain = photo
         try {
             coroutineScope {
                 launch {
@@ -241,7 +252,7 @@ internal class Darkroom(
                     LastTable(find).use { table ->
                         recipes.conflate().collect {
                             await(it)
-                            show(it, developer, table, isExact = false)
+                            show(it, photo, developer, table, isExact = false)
                             // More than the screen shows would only make the phone warm.
                             withFrameNanos {}
                         }
@@ -258,7 +269,7 @@ internal class Darkroom(
                     LastTable(find).use { table ->
                         combine(recipes, pixels) { recipe, _ -> recipe }.collectLatest {
                             delay(SETTLED)
-                            show(it, developer, table, isExact = true)
+                            show(it, photo, developer, table, isExact = true)
                         }
                     }
                 }
@@ -277,6 +288,7 @@ internal class Darkroom(
 
     private suspend fun show(
         recipe: Recipe,
+        plain: Shown,
         developer: Lazy<Developer>,
         table: LastTable,
         isExact: Boolean,
@@ -297,17 +309,14 @@ internal class Darkroom(
     }
 }
 
-internal fun darkroomOf(
+internal fun developerOf(
     photo: Negative,
     resources: Resources,
-    find: FindTable,
-): Darkroom =
-    Darkroom(photo, find) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            ShaderDeveloper(photo, resources)
-        } else {
-            PixelDeveloper(photo)
-        }
+): Developer =
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        ShaderDeveloper(photo, resources)
+    } else {
+        PixelDeveloper(photo)
     }
 
 /** This photo in the memory of the app and in a space that light and colour are drawn in. */

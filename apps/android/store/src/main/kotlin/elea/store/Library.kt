@@ -523,9 +523,11 @@ public class Library private constructor(
         val table = redrawn.table?.let { sha256 -> database.look { readTable(it, sha256) } }
         val light = redrawn.light?.let { EditLight(it, table, redrawn.masks) }
         val picture =
-            sources.firstNotNullOfOrNull(::kept)?.let { painter.draw(it, redrawn.edit, light, side) }
-                ?: own?.let { painter.draw(it, redrawn.edit, light, side) }
-                ?: obtain(sources.firstOrNull(), fetch)?.let { painter.draw(it, redrawn.edit, light, side) }
+            sources.firstNotNullOfOrNull(::kept)?.let { painter.draw(it, redrawn.spots, redrawn.edit, light, side) }
+                ?: own?.let { painter.draw(it, redrawn.spots, redrawn.edit, light, side) }
+                ?: obtain(sources.firstOrNull(), fetch)?.let {
+                    painter.draw(it, redrawn.spots, redrawn.edit, light, side)
+                }
                 ?: return null
         return try {
             val file = media.write(rendition, drawing.id, drawing.version, Buffer().write(picture))
@@ -1335,12 +1337,12 @@ public class Library private constructor(
         put("command", command)
     }
 
-    /** The change as a command this server reads: one that knows no perspective or masks refuses an edit that mentions any. */
+    /** The change as a command this server reads: one that knows no perspective, masks or spots refuses an edit that mentions any. */
     private suspend fun commandOf(next: QueuedChange): JsonObject {
         val command = next.command()
         if (next.field != Field.PHOTO_EDIT) return command
-        // Asked again as long as it knew none, since it may have been updated.
-        if (serverEditing.level.value < MASKS_SINCE) serverEditing.refresh()
+        // Asked again as long as it did not know all, since it may have been updated.
+        if (serverEditing.level.value < RETOUCH_SINCE) serverEditing.refresh()
         return command.knownTo(serverEditing.level.value)
     }
 

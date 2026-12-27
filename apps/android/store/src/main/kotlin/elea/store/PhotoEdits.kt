@@ -6,6 +6,7 @@ import elea.core.Area
 import elea.core.Mask
 import elea.core.PhotoEdit
 import elea.core.PhotoSize
+import elea.core.RetouchSpot
 import elea.core.photoSizeOf
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
@@ -28,11 +29,12 @@ import kotlin.math.roundToInt
 
 /** What a user does to how photos are shown. Their files stay as they are. */
 public sealed class EditChange {
-    /** Shows a photo as [edit] says and in this [colour], which is as [AssetEdit.colour], with these [masks]. */
+    /** Shows a photo as [edit] says and in this [colour], which is as [AssetEdit.colour], with [masks] and [spots]. */
     public data class Set(
         val edit: PhotoEdit,
         val colour: String,
         val masks: List<Mask> = emptyList(),
+        val spots: List<RetouchSpot> = emptyList(),
         /** What led there since the edit the photo had, as the server takes it, for its history; null for nothing to tell. */
         val steps: String? = null,
     ) : EditChange()
@@ -109,6 +111,7 @@ public data class AssetEdit(
     /** Light and colour: JSON with `adjustments` and `style` as the server has them, either left out when there is none. */
     val colour: String,
     val masks: List<Mask>,
+    val spots: List<RetouchSpot>,
     val state: EditState,
 )
 
@@ -146,9 +149,10 @@ public interface EditPainter {
     /** Whether it knows the look in this [AssetEdit.colour]. Otherwise it draws photos without any of their light. */
     public fun knows(colour: String): Boolean
 
-    /** The photo in [file] after [edit], as a JPEG that fits [side] pixels; null when that cannot be drawn. */
+    /** The photo in [file] with [spots] after [edit], as a JPEG that fits [side] pixels; null when that cannot be drawn. */
     public suspend fun draw(
         file: File,
+        spots: List<RetouchSpot>,
         edit: PhotoEdit,
         light: EditLight?,
         side: Int,
@@ -157,6 +161,7 @@ public interface EditPainter {
     /** The same of a file of the phone. */
     public suspend fun draw(
         file: PhoneFile,
+        spots: List<RetouchSpot>,
         edit: PhotoEdit,
         light: EditLight?,
         side: Int,
@@ -174,10 +179,18 @@ internal class EditSettings private constructor(
     /** None also when a later app made some, which are then among what this one does not know. */
     val masks: List<Mask> = json[MASKS]?.let(Mask::allKnown).orEmpty()
 
+    /** The same goes for them. */
+    val spots: List<RetouchSpot> = json[RETOUCH]?.let(RetouchSpot::allKnown).orEmpty()
+
     /** What this app does not know: beside the settings, and in those that are made of several numbers. */
     private val others =
-        mapOf("" to json - KNOWN - COLOUR - setOfNotNull(MASKS.takeIf { masks.isNotEmpty() || json[it].isEmpty })) +
+        mapOf("" to json - KNOWN - COLOUR - knownLists()) +
             PARTS.mapValues { (name, known) -> (json[name] as? JsonObject)?.minus(known).orEmpty() }
+
+    private fun knownLists() =
+        mapOf(MASKS to masks, RETOUCH to spots)
+            .filter { (name, known) -> known.isNotEmpty() || json[name].isEmpty }
+            .keys
 
     /** Light and colour, as they came. */
     private val adjustments = json[ADJUSTMENTS]?.takeUnless { it == JsonObject(emptyMap()) }
@@ -226,13 +239,21 @@ internal class EditSettings private constructor(
     fun with(masks: List<Mask>): EditSettings =
         EditSettings(JsonObject(json + (MASKS to Json.encodeToJsonElement(masks))), edit)
 
+    /** The same with these [spots], and as with masks. */
+    fun retouched(spots: List<RetouchSpot>): EditSettings =
+        EditSettings(JsonObject(json + (RETOUCH to Json.encodeToJsonElement(spots))), edit)
+
     /**
      * By how many quarters the picture of [other] is turned clockwise to be the one of this, whatever their light and
      * colour; null if that is not all.
      */
-    fun turnsFrom(other: EditSettings): Int? = if (others == other.others) edit.turnsFrom(other.edit) else null
+    fun turnsFrom(other: EditSettings): Int? =
+        if (others == other.others && spots == other.spots) edit.turnsFrom(other.edit) else null
 
     fun hasLightOf(other: EditSettings): Boolean = adjustments == other.adjustments && masks == other.masks
+
+    /** Whether all but how they are turned and cropped is the same in both. */
+    fun hasPixelsOf(other: EditSettings): Boolean = hasLightOf(other) && spots == other.spots
 
     fun isLike(other: EditSettings): Boolean =
         turnsFrom(other) == 0 && hasLightOf(other) && json[STYLE] == other.json[STYLE]
@@ -241,6 +262,7 @@ internal class EditSettings private constructor(
         private const val CROP = "crop"
         const val PERSPECTIVE = "perspective"
         const val MASKS = "masks"
+        const val RETOUCH = "retouch"
         private const val ADJUSTMENTS = "adjustments"
         private const val STYLE = "style"
         private val COLOUR = setOf(ADJUSTMENTS, STYLE)
@@ -267,10 +289,12 @@ internal class EditSettings private constructor(
             edit: PhotoEdit,
             light: String? = null,
             masks: List<Mask> = emptyList(),
+            spots: List<RetouchSpot> = emptyList(),
         ): EditSettings {
             val adjustments = light?.let { mapOf(ADJUSTMENTS to Json.parseToJsonElement(it)) }.orEmpty()
-            val settings = EditSettings(JsonObject(adjustments), edit).with(edit)
-            return if (masks.isEmpty()) settings else settings.with(masks)
+            val plain = EditSettings(JsonObject(adjustments), edit).with(edit)
+            val masked = if (masks.isEmpty()) plain else plain.with(masks)
+            return if (spots.isEmpty()) masked else masked.retouched(spots)
         }
 
         /** The [settings] and the [style] of the server as [of] takes them. */
@@ -296,6 +320,9 @@ private fun EditSettings?.orNone() = this ?: EditSettings.of(PhotoEdit.NONE)
 
 private fun EditSettings.orNull() = takeUnless { it.isNone }
 
+/** No settings, and the word for each list that it is empty. */
+private fun nothing() = EditSettings.of(PhotoEdit.NONE).with(emptyList<Mask>()).retouched(emptyList())
+
 /** What the phone draws of a photo itself while the server shows another picture than its edit asks for. */
 internal class Redrawn(
     val edit: PhotoEdit,
@@ -304,6 +331,8 @@ internal class Redrawn(
     /** The light and colour to give the file with its [masks]; null for none or what the phone cannot draw. */
     val light: String? = null,
     val masks: List<Mask> = emptyList(),
+    /** Those to draw on the file before anything else. */
+    val spots: List<RetouchSpot> = emptyList(),
     /** The table that needs, by its SHA-256; null when it needs none. */
     val table: String? = null,
 )
@@ -333,20 +362,23 @@ private class Editing(
             turns != null -> Redrawn(PhotoEdit(quarterTurns = turns), isOfFile = !isRendered)
             !wanted.isKnown -> null
             lacksLight && shown == null -> null
-            else -> litFrom(shown, wanted) ?: Redrawn(wanted.edit, isOfFile = true, light, wanted.masks)
+            else -> litFrom(shown, wanted) ?: Redrawn(wanted.edit, isOfFile = true, light, wanted.masks, wanted.spots)
         }
     }
 
-    /** Has the light and colour of the picture the server shows, where that has them and all of the photo. */
+    /** Has the light, colour and spots of the picture the server shows, where that has them and all of the photo. */
     private fun litFrom(
         shown: EditSettings?,
         wanted: EditSettings,
     ): Redrawn? =
-        if (isRendered && shown != null && wanted.light != null && wanted.hasLightOf(shown)) {
+        if (isRendered && shown != null && drawsMore(wanted) && wanted.hasPixelsOf(shown)) {
             wanted.edit.after(shown.edit)?.let { Redrawn(it, isOfFile = false) }
         } else {
             null
         }
+
+    /** Whether drawing it takes more than turning and cropping the file. */
+    private fun drawsMore(wanted: EditSettings) = wanted.light != null || wanted.spots.isNotEmpty()
 }
 
 private const val EDITING =
@@ -395,7 +427,7 @@ internal fun readEdit(
     val editing = readEditing(connection, id) ?: return null
     val wanted = editing.wanted ?: return null
     val state = if (editing.isQueued) EditState.PENDING else editing.state ?: EditState.PENDING
-    return AssetEdit(wanted.edit, wanted.isKnown, wanted.isAdjusted, wanted.colour, wanted.masks, state)
+    return AssetEdit(wanted.edit, wanted.isKnown, wanted.isAdjusted, wanted.colour, wanted.masks, wanted.spots, state)
 }
 
 /** What the phone draws of the asset with this [id]; null when it shows what the server has. */
@@ -406,7 +438,7 @@ internal fun readRedrawn(
     connection
         .query("SELECT settings, of_file FROM redrawn WHERE asset_id = ?", id) {
             val settings = EditSettings.of(it.getText(0))
-            Redrawn(settings.edit, isOfFile = it.getLong(1) == 1L, settings.light, settings.masks, settings.table)
+            settings.run { Redrawn(edit, isOfFile = it.getLong(1) == 1L, light, masks, spots, table) }
         }.firstOrNull()
 
 /** The size the server gives the picture of an asset. */
@@ -527,7 +559,7 @@ internal class EditOverlay(
                 .rows(::editingOf)
                 .firstOrNull()
                 ?.redrawn() ?: return
-        val settings = EditSettings.of(redrawn.edit, redrawn.light, redrawn.masks).text
+        val settings = redrawn.run { EditSettings.of(edit, light, masks, spots) }.text
         val size = (if (redrawn.isOfFile) readFileSize(connection, assetId) else readShownSize(connection, assetId))
         val shown = size?.let(redrawn.edit::sizeOf)
         putAside.again(assetId, settings, redrawn.isOfFile)
@@ -560,8 +592,8 @@ internal fun enqueue(
         }
     return queue(connection, replaced, MAX_COMMAND_ASSETS) { photos ->
         val field = change.field(photos)
-        // An edit that ends at the file says of what there is none. One of an earlier app did not say it of masks.
-        val none = if (field == Field.PHOTO_EDIT) EditSettings.of(PhotoEdit.NONE).with(emptyList<Mask>()) else null
+        // An edit that ends at the file says of what there is none. One of an earlier app did not say it of all.
+        val none = if (field == Field.PHOTO_EDIT) nothing() else null
         insert(
             connection,
             field,
@@ -634,8 +666,17 @@ internal fun restyle(
         }
     val overtaken =
         there.filterNot { (_, now, photo) ->
-            // Its masks stay whatever its style is.
-            now.orNone().isLike(photo.before.run { EditSettings.of(edit).with(colour).with(now.orNone().masks) })
+            // Its masks and spots stay whatever its style is.
+            val (masks, spots) = now.orNone().run { masks to spots }
+            now.orNone().isLike(
+                photo.before.run {
+                    EditSettings
+                        .of(edit)
+                        .with(colour)
+                        .with(masks)
+                        .retouched(spots)
+                },
+            )
         }
     if (overtaken.isNotEmpty()) return Restyling.Overtaken(overtaken.map { (_, _, photo) -> photo.before.key })
     val replaced =
@@ -705,6 +746,7 @@ private fun EditChange.of(before: EditSettings?): EditSettings? =
                 .with(edit)
                 .with(colour)
                 .with(masks)
+                .retouched(spots)
         }
 
         is EditChange.Turn -> {
@@ -830,8 +872,11 @@ internal fun QueuedChange.editCommand(): JsonObject =
 /** This command for a server of this [level], without the word that there is none of what it does not know. */
 internal fun JsonObject.knownTo(level: Int): JsonObject {
     val unknown =
-        mapOf(EditSettings.PERSPECTIVE to PERSPECTIVE_SINCE, EditSettings.MASKS to MASKS_SINCE)
-            .filterValues { it > level }
+        mapOf(
+            EditSettings.PERSPECTIVE to PERSPECTIVE_SINCE,
+            EditSettings.MASKS to MASKS_SINCE,
+            EditSettings.RETOUCH to RETOUCH_SINCE,
+        ).filterValues { it > level }
             .keys
 
     fun plain(holder: JsonObject): JsonObject {

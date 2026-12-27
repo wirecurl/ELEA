@@ -20,6 +20,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
 import androidx.exifinterface.media.ExifInterface
@@ -32,15 +33,24 @@ import elea.android.ui.photos.decoding
 import elea.android.ui.photos.unlessUnreadable
 import elea.core.ApiException
 import elea.core.PhotoSize
+import elea.core.Place
+import elea.core.RetouchPiece
+import elea.core.RetouchSpot
+import elea.engine.Part
+import elea.engine.Retouching
 import elea.store.Asset
 import elea.store.Library
 import elea.store.Rendition
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.floor
+import kotlin.math.max
+import kotlin.math.min
 import kotlin.math.sqrt
 import android.graphics.Rect as AndroidRect
 
@@ -52,7 +62,7 @@ private const val AROUND = 2.25f
 
 /**
  * What part of the memory of a phone a close-up may take, and the most pixels of one: 32 MB, for a moment three times
- * that, as it is read into the memory of the app and the one before it still shows.
+ * that, as it is read into the memory of the app and the one before it still shows, and twice as much with spots.
  */
 private const val SHARE = 256
 private const val MOST_PIXELS = 8_000_000L
@@ -190,6 +200,23 @@ internal data class Posture(
         )
     }
 
+    /** Where the [spot] of a photo that shows [wide] and [high] in parts of its longer side is in its file. */
+    fun inFile(
+        spot: RetouchSpot,
+        wide: Double,
+        high: Double,
+    ): RetouchSpot {
+        fun turned(
+            x: Double,
+            y: Double,
+        ) = if (swaps) Place(y, x) else Place(x, y)
+
+        fun place(at: Place) = turned(if (across) wide - at.x else at.x, if (down) high - at.y else at.y)
+
+        fun way(to: Place) = turned(if (across) -to.x else to.x, if (down) -to.y else to.y)
+        return spot.copy(pieces = spot.pieces.map { RetouchPiece(it.points.map(::place), way(it.from)) })
+    }
+
     companion object {
         /** By the number of the Exif tag for it. */
         fun of(orientation: Int): Posture =
@@ -234,18 +261,23 @@ internal class CloseUp(
     val cut: Cut,
     val bitmap: Bitmap,
     val lie: Lie,
+    /** Where it begins in the file, in its own pixels of [every] so many; null for a whole photo that stands upright. */
+    val start: IntOffset? = null,
+    val every: Int = 1,
 )
 
-/** Reads what the stage shows of the [photo] in more pixels than its preview has, and lets go of it afterwards. */
+/**
+ * Draws the spots of the edit on the [photo], and reads what the stage shows of it in more pixels than its preview has,
+ * which it lets go of afterwards.
+ */
 @Composable
-internal fun CloseUps(
+internal fun FollowPhoto(
     asset: Asset,
     library: Library,
     photo: Source.Ready,
     state: EditorState,
     zoom: StageZoom,
 ) {
-    if (asset.file.isRaw) return
     val context = LocalContext.current.applicationContext
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val negative = photo.negative
@@ -254,22 +286,30 @@ internal fun CloseUps(
         context.registerComponentCallbacks(callbacks)
         onDispose { context.unregisterComponentCallbacks(callbacks) }
     }
-    LaunchedEffect(asset.key, negative, state, zoom, lifecycle) {
+    LaunchedEffect(asset.key, photo, state, zoom, lifecycle) {
         // Back from other apps, it is read again if the system wanted the memory meanwhile.
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             CloseUpFile(context, library, asset, negative.preview).use { file ->
-                val cuts = snapshotFlow { cutOf(state, zoom, negative.preview.width)?.within(file.most, photo.size) }
-                cuts.collectLatest { cut ->
-                    if (cut == null) {
-                        delay(KEPT)
-                        negative.closeUp = null
-                    } else if (negative.closeUp?.cut?.serves(cut) != true) {
-                        delay(RESTED)
-                        file.read(cut, photo.size) { negative.closeUp = it }
-                    }
+                coroutineScope {
+                    launch { photo.retouch(snapshotFlow { state.now.spots }, file::retouched) }
+                    if (!asset.file.isRaw) photo.enlarge(state, zoom, file)
                 }
             }
         }
+    }
+}
+
+private suspend fun Source.Ready.enlarge(
+    state: EditorState,
+    zoom: StageZoom,
+    file: CloseUpFile,
+) = snapshotFlow { cutOf(state, zoom, negative.preview.width)?.within(file.most, size) }.collectLatest { cut ->
+    if (cut == null) {
+        delay(KEPT)
+        negative.closeUp = null
+    } else if (negative.closeUp?.cut?.serves(cut) != true) {
+        delay(RESTED)
+        file.read(cut, size) { negative.closeUp = it }
     }
 }
 
@@ -316,6 +356,17 @@ private class CloseUpFile(
             if (read != null) return
         }
         whole()?.let { onRead(CloseUp(Cut(Whole, every = 1), it, Lie.whole(it.width, it.height))) }
+    }
+
+    /** What this has read with [spots] on it; null when it cannot be read what they show. */
+    suspend fun retouched(
+        closeUp: CloseUp,
+        spots: List<RetouchSpot>,
+    ): CloseUp? {
+        if (closeUp.start == null) return withContext(decoding) { closeUp.retouched(spots) }
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return null
+        val parts = parts ?: open().also { parts = it }
+        return withContext(decoding) { parts?.retouched(closeUp, closeUp.start, spots, space) }
     }
 
     @RequiresApi(Build.VERSION_CODES.TIRAMISU)
@@ -375,7 +426,45 @@ private class Parts(
             } catch (_: OutOfMemoryError) {
                 return if (every < COARSEST) read(cut, space, every * 2) else null
             } ?: return null
-        return CloseUp(cut, bitmap, posture.lie(pixels, file, IntSize(bitmap.width, bitmap.height)))
+        val lie = posture.lie(pixels, file, IntSize(bitmap.width, bitmap.height))
+        return CloseUp(cut, bitmap, lie, IntOffset(pixels.left / every, pixels.top / every), every)
+    }
+
+    /** A [closeUp] that begins at [start] of this file with [spots] on it, which lie on the photo as it shows. */
+    fun retouched(
+        closeUp: CloseUp,
+        start: IntOffset,
+        spots: List<RetouchSpot>,
+        space: ColorSpace,
+    ): CloseUp? {
+        val every = closeUp.every
+        // As if all of the file had been read by every so many pixels.
+        val (width, height) = max(decoder.width / every, 1) to max(decoder.height / every, 1)
+        val right = min(start.x + closeUp.bitmap.width, width)
+        val bottom = min(start.y + closeUp.bitmap.height, height)
+        val long = max(decoder.width, decoder.height).toDouble()
+        val sides = Place(decoder.width / long, decoder.height / long)
+        val (wide, high) = if (posture.swaps) Place(sides.y, sides.x) else sides
+        val own = spots.map { posture.inFile(it, wide, high) }
+        val at = Part(start.x, start.y, right, bottom)
+        return Retouching.of(own, width, height, at)?.use { retouching ->
+            closeUp.retouched(retouching, at) { read(it, every, space) }
+        }
+    }
+
+    private fun read(
+        part: Part,
+        every: Int,
+        space: ColorSpace,
+    ): Bitmap? {
+        val options =
+            BitmapFactory.Options().apply {
+                inSampleSize = every
+                inPreferredColorSpace = space
+            }
+        val area = part.run { AndroidRect(left * every, top * every, right * every, bottom * every) }
+        val bitmap = decoder.decodeRegion(area, options)
+        return bitmap?.takeIf { it.width >= part.width && it.height >= part.height }
     }
 
     override fun close() = decoder.recycle()

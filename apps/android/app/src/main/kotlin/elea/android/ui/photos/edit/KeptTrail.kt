@@ -7,6 +7,7 @@ import elea.core.Mask
 import elea.core.Perspective
 import elea.core.PhotoDraft
 import elea.core.PhotoSize
+import elea.core.RetouchSpot
 import elea.engine.Colour
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -18,19 +19,22 @@ import java.util.zip.InflaterInputStream
 private const val NUMBERS = 13
 
 /**
- * The most bytes of light, colour and masks to give Android with everything else it is asked to keep: it ends an app
+ * The most bytes of light, colour, masks and spots to give Android with everything else it is asked to keep: it ends an app
  * that wants a megabyte of it.
  */
 private const val MOST_BYTES = 300_000
 
 /** The steps of an editor in what Android keeps while the app is gone. */
 internal object KeptTrail {
-    /** What the steps are drawn by, each stroke once, as most of them have those of the one before. */
+    /** What the steps are drawn by, each stroke and spot once, as most of them have those of the one before. */
     @Serializable
     private class Drawn(
         val colours: List<String>,
         val strokes: List<BrushStroke>,
         val masks: List<List<Painted>>,
+        val spots: List<RetouchSpot>,
+        /** Which of the spots each step has. */
+        val retouched: List<List<Int>>,
     )
 
     /** A mask and which of the strokes are its own. */
@@ -66,18 +70,21 @@ internal object KeptTrail {
         val steps =
             drafts.mapIndexed { step, draft ->
                 val masks = drawn.masks[step].map { it.shape.copy(strokes = it.strokes.map(drawn.strokes::get)) }
-                Step(draft, Colour.of(drawn.colours[step]), masks)
+                Step(draft, Colour.of(drawn.colours[step]), masks, drawn.retouched[step].map(drawn.spots::get))
             }
         return Trail(steps, (before as IntArray).toList(), at as Int, (ahead as IntArray).toList())
     }
 
     private fun packed(steps: List<Step>): ByteArray {
         val strokes = LinkedHashMap<BrushStroke, Int>()
+        val spots = LinkedHashMap<RetouchSpot, Int>()
 
         fun of(mask: Mask) =
             Painted(mask.copy(strokes = emptyList()), mask.strokes.map { strokes.getOrPut(it) { strokes.size } })
         val masks = steps.map { it.masks.map(::of) }
-        val drawn = Drawn(steps.map { it.colour.text }, strokes.keys.toList(), masks)
+        val retouched = steps.map { step -> step.spots.map { spots.getOrPut(it) { spots.size } } }
+        val colours = steps.map { it.colour.text }
+        val drawn = Drawn(colours, strokes.keys.toList(), masks, spots.keys.toList(), retouched)
         return ByteArrayOutputStream()
             .also { bytes ->
                 DeflaterOutputStream(bytes).bufferedWriter().use { it.write(Json.encodeToString(drawn)) }

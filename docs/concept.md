@@ -772,7 +772,9 @@ Their light and colour can be changed by hand, with built-in looks and with pres
   loaded only for a photo that has spots. It is told which parts of the photo it needs and gets just those.
 - **The desktop app** has them drawn when its editor opens, and draws them itself in what it shows of an edit that the
   server has yet to draw. Its editor looks at a preview, so nothing is drawn anew close up.
-- **No app can make spots yet,** and the Android app shows the server's picture of a photo that has some.
+- **The Android app** shows the photo at once as well and draws the spots on its preview and on what it reads of the file
+  close up. What they show of the rest of the file is read for them in few pieces, as each takes reading all above it.
+- **No app can make spots yet.**
 
 ### Styles fitted to the photo
 

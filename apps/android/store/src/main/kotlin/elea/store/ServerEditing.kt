@@ -17,6 +17,9 @@ public const val PERSPECTIVE_SINCE: Int = 3
 /** From which on it draws masks. */
 public const val MASKS_SINCE: Int = 4
 
+/** From which on it draws spots. */
+public const val RETOUCH_SINCE: Int = 5
+
 /** What the server draws of an edit. What it last said is kept in a [file], and so there without it, too. */
 public class ServerEditing internal constructor(
     private val api: ApiClient,

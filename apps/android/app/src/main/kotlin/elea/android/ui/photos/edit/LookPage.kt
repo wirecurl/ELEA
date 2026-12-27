@@ -207,7 +207,7 @@ private fun Stage(
     modifier: Modifier,
 ) = Box(modifier) {
     val zoom = rememberSaveable(saver = StageZoom.Saver) { StageZoom() }
-    CloseUps(example.asset, library, example.photo, state, zoom)
+    FollowPhoto(example.asset, library, example.photo, state, zoom)
     val strength = strengthOf(state, labels).takeIf { state.colour.style?.isMixable == true }
     PhotoStage(state, darkroom, rememberGrain(state, darkroom, zoom), zoom, strength, Modifier.fillMaxSize())
     SnackbarHost(messages, Modifier.align(Alignment.BottomCenter))

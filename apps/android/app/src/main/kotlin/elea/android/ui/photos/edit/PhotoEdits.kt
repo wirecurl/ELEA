@@ -155,10 +155,10 @@ internal class PhotoEdits(
         isSaving = true
         work.launch {
             try {
-                val (draft, colour, masks) = trail.shown
+                val (draft, colour, masks, spots) = trail.shown
                 val steps = withContext(desk) { trail.toSend() }
                 val what = if (trail.shown.isOriginal) Edited.RESET else Edited.SAVED
-                val made = change(what, EditChange.Set(draft.edit, colour.text, masks, steps), longArrayOf(key))
+                val made = change(what, EditChange.Set(draft.edit, colour.text, masks, spots, steps), longArrayOf(key))
                 store.draw(key)
                 made?.let(told::trySend)
             } finally {

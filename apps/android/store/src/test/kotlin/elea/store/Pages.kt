@@ -1,6 +1,7 @@
 package elea.store
 
 import elea.core.PhotoEdit
+import elea.core.RetouchSpot
 import kotlinx.serialization.json.Json
 import mockwebserver3.MockWebServer
 import java.io.File
@@ -143,17 +144,23 @@ internal object WritingPainter : EditPainter {
 
     override suspend fun draw(
         file: File,
+        spots: List<RetouchSpot>,
         edit: PhotoEdit,
         light: EditLight?,
         side: Int,
-    ) = "${file.readText()} by ${edit.quarterTurns} within ${edit.crop.width} at $side${lit(light)}".encodeToByteArray()
+    ) = "${file.readText()} by ${edit.quarterTurns} within ${edit.crop.width} at $side${lit(light)}${healed(spots)}"
+        .encodeToByteArray()
 
     override suspend fun draw(
         file: PhoneFile,
+        spots: List<RetouchSpot>,
         edit: PhotoEdit,
         light: EditLight?,
         side: Int,
-    ) = "${file.media} by ${edit.quarterTurns} within ${edit.crop.width} at $side${lit(light)}".encodeToByteArray()
+    ) = "${file.media} by ${edit.quarterTurns} within ${edit.crop.width} at $side${lit(light)}${healed(spots)}"
+        .encodeToByteArray()
+
+    private fun healed(spots: List<RetouchSpot>) = if (spots.isEmpty()) "" else " without ${spots.size} spots"
 
     private fun lit(light: EditLight?) =
         light

@@ -102,6 +102,7 @@ import elea.store.Library
 import elea.store.MASKS_SINCE
 import elea.store.PERSPECTIVE_SINCE
 import elea.store.Resource
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlin.coroutines.cancellation.CancellationException
@@ -178,7 +179,7 @@ internal fun PhotoEditor(
                         labels,
                     )
                 val zoom = rememberSaveable(asset.key, saver = StageZoom.Saver) { StageZoom() }
-                CloseUps(asset, library, photo, state, zoom)
+                FollowPhoto(asset, library, photo, state, zoom)
                 Editor(
                     desk,
                     zoom,
@@ -213,15 +214,16 @@ internal fun rememberDarkroom(
     val resources = LocalContext.current.applicationContext.resources
     val darkroom =
         retain(photo) {
-            darkroomOf(photo.negative, resources) { sha256, fetch ->
-                unlessRefused { library.presets.table(sha256, fetch) }
-            }
+            Darkroom({ sha256, fetch -> unlessRefused { library.presets.table(sha256, fetch) } })
         }
     LaunchedEffect(darkroom, state) {
         // The graphics chip takes the pixels of the photo anew with each frame.
         val isLive = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
-        val pixels = if (isLive) flowOf(null) else snapshotFlow { photo.negative.closeUp }
-        darkroom.develop(snapshotFlow { state.now.recipe }, pixels, snapshotFlow(area))
+        snapshotFlow { photo.retouched }.collectLatest { negative ->
+            val pixels = if (isLive) flowOf(null) else snapshotFlow { negative.closeUp }
+            val recipes = snapshotFlow { state.now.recipe }
+            darkroom.develop(negative, { developerOf(negative, resources) }, recipes, pixels, snapshotFlow(area))
+        }
     }
     return darkroom
 }
@@ -252,7 +254,11 @@ internal sealed interface Source {
         val image: Bitmap,
         val size: PhotoSize,
     ) : Source {
+        /** As its file is. */
         val negative = Negative(image)
+
+        /** With the spots of the edit, as soon as they are drawn. */
+        var retouched: Negative by mutableStateOf(negative)
     }
 }
 
@@ -303,7 +309,7 @@ internal fun rememberEditorState(
     rememberSaveable(asset.key, saver = EditorState.Saver) {
         val draft = PhotoDraft.of(asset.edit?.settings ?: PhotoEdit.NONE, photo.size)
         val colour = asset.edit?.colour?.let(Colour::of) ?: Colour.PLAIN
-        EditorState(Step(draft, colour, asset.edit?.masks.orEmpty()))
+        EditorState(Step(draft, colour, asset.edit?.masks.orEmpty(), asset.edit?.spots.orEmpty()))
     }
 
 /** Follows the finger on its way back with [onMove], from 0 to 1, and ends with [onBack] unless that is called off. */
@@ -612,7 +618,7 @@ private fun Stage(
         zoom.share = share
     }
     if (isCrop) {
-        CropStage(desk.state, desk.darkroom, zoom, desk.labels, whole)
+        CropStage(desk.state, desk.darkroom, desk.photo.negative, zoom, desk.labels, whole)
     } else {
         PhotoStage(desk.state, desk.darkroom, grain, zoom, dial, whole, desk.masks.takeIf { isMasks }, onTurn)
         if (isMasks) MaskStage(desk.state, desk.masks, desk.darkroom, zoom, desk.labels, whole)

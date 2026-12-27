@@ -17,6 +17,7 @@ import elea.android.ui.photos.unlessUnreadable
 import elea.core.PhotoEdit
 import elea.core.PhotoSize
 import elea.core.Projection
+import elea.core.RetouchSpot
 import elea.engine.Colour
 import elea.engine.Development
 import elea.engine.LookTable
@@ -49,26 +50,31 @@ internal class BitmapPainter(
 
     override suspend fun draw(
         file: File,
+        spots: List<RetouchSpot>,
         edit: PhotoEdit,
         light: EditLight?,
         side: Int,
-    ) = draw(ImageDecoder.createSource(file), edit, light, side)
+    ) = draw(ImageDecoder.createSource(file), spots, edit, light, side)
 
     override suspend fun draw(
         file: PhoneFile,
+        spots: List<RetouchSpot>,
         edit: PhotoEdit,
         light: EditLight?,
         side: Int,
-    ) = draw(PhoneImages.sourceOf(resolver, file), edit, light, side)
+    ) = draw(PhoneImages.sourceOf(resolver, file), spots, edit, light, side)
 
     private suspend fun draw(
         source: ImageDecoder.Source,
+        spots: List<RetouchSpot>,
         edit: PhotoEdit,
         light: EditLight?,
         side: Int,
     ): ByteArray? =
         withContext(decoding) {
-            unlessUnreadable { decode(source, edit, side, isLit = light != null) }?.let { decoded ->
+            val isChanged = light != null || spots.isNotEmpty()
+            unlessUnreadable { decode(source, edit, side, isChanged) }?.let { decoded ->
+                if (spots.isNotEmpty()) decoded.retouch(spots)
                 (if (light == null) decoded else lit(decoded, light))?.let { photo ->
                     val jpeg = ByteArrayOutputStream()
                     val picture = paint(photo, edit, side)
@@ -79,36 +85,38 @@ internal class BitmapPainter(
             }
         }
 
-    /** The whole photo, as small as leaves the picture its [side]. */
+    /** The whole photo, as small as leaves the picture its [side], and so that it can be changed if it is to be. */
     private fun decode(
         source: ImageDecoder.Source,
         edit: PhotoEdit,
         side: Int,
-        isLit: Boolean,
-    ): Bitmap =
-        ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
-            val size = PhotoSize(info.size.width, info.size.height)
-            val picture = edit.sizeOf(size)
-            val sample = (max(picture.width, picture.height) / (side * edit.mostEnlarged(size))).toInt()
-            decoder.setTargetSampleSize(max(sample, sampleWithin(PIXELS, info.size)))
-            if (isLit) {
-                decoder.setTargetColorSpace(info.colorSpace.toDraw())
-                decoder.isMutableRequired = true
+        isChanged: Boolean,
+    ): Bitmap {
+        val decoded =
+            ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
+                val size = PhotoSize(info.size.width, info.size.height)
+                val picture = edit.sizeOf(size)
+                val sample = (max(picture.width, picture.height) / (side * edit.mostEnlarged(size))).toInt()
+                decoder.setTargetSampleSize(max(sample, sampleWithin(PIXELS, info.size)))
+                if (isChanged) {
+                    decoder.setTargetColorSpace(info.colorSpace.toDraw())
+                    decoder.isMutableRequired = true
+                }
+                // A canvas of the phone's memory cannot draw what lies in that of the graphics chip.
+                decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
             }
-            // A canvas of the phone's memory cannot draw what lies in that of the graphics chip.
-            decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
-        }
+        val isPlain = !isChanged || decoded.config == Bitmap.Config.ARGB_8888
+        return if (isPlain) decoded else decoded.copy(Bitmap.Config.ARGB_8888, true)
+    }
 
     /**
      * The whole photo, which what depends on a place goes by, in the light and colour of an edit; null when they cannot
      * be drawn. A vignette and grain come later.
      */
     private fun lit(
-        decoded: Bitmap,
+        photo: Bitmap,
         light: EditLight,
     ): Bitmap? {
-        val isPlain = decoded.config == Bitmap.Config.ARGB_8888
-        val photo = if (isPlain) decoded else decoded.copy(Bitmap.Config.ARGB_8888, true)
         val adjustments = light.adjustments
         val recipe = Recipe(masks = light.masks.filterNot { it.isNeutral })
         val open = ArrayList<AutoCloseable>()

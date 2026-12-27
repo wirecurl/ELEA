@@ -187,6 +187,18 @@ class PicturesTest {
     }
 
     @Test
+    fun `spots are drawn on the untouched photo`() {
+        val spot = """{"radius":0.01,"pieces":[{"points":[[0.4,0.3]],"from":[0.05,0.0]}]}"""
+        assets = listOf(photo(edit("pending", settings = settings(more = ""","retouch":[$spot]"""))))
+        test { library, key ->
+            assertEquals(
+                "preview?unedited=true by 0 within 1.0 at 2048 without 1 spots",
+                library.image(key, Rendition.PREVIEW).text(),
+            )
+        }
+    }
+
+    @Test
     fun `without its photo an edit cannot be drawn until the server is back`() =
         test { library, key ->
             online = false

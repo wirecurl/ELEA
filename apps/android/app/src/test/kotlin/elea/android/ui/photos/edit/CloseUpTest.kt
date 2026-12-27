@@ -7,11 +7,16 @@ import androidx.compose.ui.unit.IntSize
 import elea.core.CropGrip
 import elea.core.PhotoDraft
 import elea.core.PhotoSize
+import elea.core.Place
+import elea.core.RetouchPiece
+import elea.core.RetouchSpot
+import elea.engine.Part
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import kotlin.math.roundToInt
 
 private const val PREVIEW = 2048
 
@@ -148,5 +153,55 @@ class CloseUpTest {
         val file = IntSize(1001, 999)
         assertEquals(IntRect(0, 0, 1001, 999), pixelsOf(Rect(0f, 0f, 1f, 1f), file, every = 8))
         assertEquals(IntRect(96, 96, 208, 200), pixelsOf(Rect(0.1f, 0.1f, 0.2f, 0.2f), file, every = 8))
+    }
+
+    @Test
+    fun `whichever way the camera was held, a spot stays on what it was made for`() {
+        val spot =
+            RetouchSpot(
+                0.01,
+                pieces = listOf(RetouchPiece(listOf(Place(0.2, 0.1), Place(0.3, 0.6)), Place(0.1, -0.05))),
+            )
+        for (orientation in 1..8) {
+            val posture = Posture.of(orientation)
+            val (wide, high) = if (posture.swaps) 0.75 to 1.0 else 1.0 to 0.75
+            val piece = posture.inFile(spot, wide, high).pieces.single()
+
+            fun placeOf(
+                at: Place,
+                more: Place = Place(0.0, 0.0),
+            ) = Offset(((at.x + more.x) / wide).toFloat(), ((at.y + more.y) / high).toFloat())
+            val (inWide, inHigh) = if (posture.swaps) high to wide else wide to high
+
+            fun shown(
+                at: Place,
+                more: Place = Place(0.0, 0.0),
+            ): Offset {
+                val pixels = IntSize((inWide * 400).roundToInt(), (inHigh * 400).roundToInt())
+                val lie = posture.lie(IntRect(0, 0, pixels.width, pixels.height), pixels, pixels)
+                return lie.corner + lie.across * ((at.x + more.x) * 400).toFloat() +
+                    lie.down * ((at.y + more.y) * 400).toFloat()
+            }
+            val made = spot.pieces.single()
+            made.points.zip(piece.points).forEach { (shows, own) -> assertNear(placeOf(shows), shown(own)) }
+            assertNear(placeOf(made.points[0], made.from), shown(piece.points[0], piece.from))
+        }
+    }
+
+    @Test
+    fun `what is missing for spots is read in few parts that are not too large`() {
+        fun square(
+            column: Int,
+            row: Int,
+        ) = Part(column * 64, row * 64, column * 64 + 64, row * 64 + 64)
+        val near = listOf(square(3, 1), square(1, 2), square(2, 2))
+        val far = listOf(square(0, 90), square(80, 90))
+        assertEquals(
+            listOf(Part(64, 64, 256, 192) to near, far[0] to far.take(1), far[1] to far.drop(1)),
+            (near + far).together(100_000),
+        )
+        assertEquals("all at once", 1, (near + far).together(40_000_000).size)
+        assertEquals("each by itself", (near + far).map { it to listOf(it) }, (near + far).together(1))
+        assertEquals(emptyList<Part>(), emptyList<Part>().together(100).map { it.first })
     }
 }
