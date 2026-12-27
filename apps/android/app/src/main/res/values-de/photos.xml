@@ -244,4 +244,28 @@
         <item quantity="other">Noch %1$s Tage</item>
     </plurals>
     <string name="memory_select">Alle auswählen</string>
+    <string name="action_labels">Sterne und Schlagwörter …</string>
+    <string name="labels_not_backed_up">Nur was gesichert ist, bekommt Sterne und Schlagwörter.</string>
+    <plurals name="labels_text">
+        <item quantity="one">Was du nicht änderst, bleibt, wie es ist.</item>
+        <item quantity="other">Gilt für %1$s Objekte. Was du nicht änderst, bleibt bei jedem, wie es ist.</item>
+    </plurals>
+    <string name="labels_some">bei %1$s von %2$s</string>
+    <string name="labels_every">bei allen %1$s</string>
+    <string name="labels_added">bekommen alle %1$s</string>
+    <string name="labels_removed">wird überall entfernt</string>
+    <string name="labels_unrated">keine Sterne</string>
+    <string name="labels_rated">Gilt dann für alle %1$s.</string>
+    <plurals name="labels_done">
+        <item quantity="one">Sterne und Schlagwörter von %1$s Objekt geändert.</item>
+        <item quantity="other">Sterne und Schlagwörter von %1$s Objekten geändert.</item>
+    </plurals>
+    <plurals name="labels_undone">
+        <item quantity="one">%1$s Objekt ist wieder wie vorher.</item>
+        <item quantity="other">%1$s Objekte sind wieder wie vorher.</item>
+    </plurals>
+    <plurals name="labels_kept">
+        <item quantity="one">%1$s Objekt ließ sich nicht zurücksetzen: Es wurde seither geändert oder ist nicht mehr da.</item>
+        <item quantity="other">%1$s Objekte ließen sich nicht zurücksetzen: Sie wurden seither geändert oder sind nicht mehr da.</item>
+    </plurals>
 </resources>

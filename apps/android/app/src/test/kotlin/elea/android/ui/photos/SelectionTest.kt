@@ -514,6 +514,23 @@ class SelectionTest {
     }
 
     @Test
+    fun `stars and keywords of picked photos are changed once they are backed up, on a server that has them`() {
+        fun offered(
+            picked: Picked = picked(3),
+            alone: Boolean = false,
+            hasLabels: Boolean = true,
+        ) = actionsFor(TimelineView.LIBRARY, picked, isMember = false, alone = alone, hasLabels = hasLabels)
+            .filter { it.action == Action.LABELS }
+        assertEquals(listOf(Offer(Action.LABELS)), offered())
+        assertEquals(
+            listOf(Offer(Action.LABELS, R.string.labels_not_backed_up)),
+            offered(picked(3, onlyOnPhone = 1)),
+        )
+        assertEquals("the viewer has them in its information", emptyList<Offer>(), offered(alone = true))
+        assertEquals(emptyList<Offer>(), offered(hasLabels = false))
+    }
+
+    @Test
     fun `when and where photos were taken is corrected in every view but the trash, once they are backed up`() {
         val corrections = setOf(Action.CORRECT_TIME, Action.CORRECT_LOCATION)
 

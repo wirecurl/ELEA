@@ -500,6 +500,7 @@ internal fun PhotosPage(
     val photoEdits = rememberPhotoEdits(library)
     val lookRun = rememberLookRun(library, photoEdits)
     val hidings = rememberHidings(library)
+    val labellings = rememberLabellings(library)
 
     // The timeline that outlasted a rotation is there in the first frame.
     if (grid.timeline == null) photos.timeline?.let { grid.place(it) }
@@ -638,6 +639,10 @@ internal fun PhotosPage(
                     hidings.ask(keys)
                 }
 
+                action == Action.LABELS -> {
+                    labellings.ask(keys)
+                }
+
                 view is TimelineView.Album && (action == Action.USE_AS_COVER || action == Action.RESET_COVER) -> {
                     val chooses = action == Action.USE_AS_COVER
                     val done = if (chooses) R.string.album_cover_chosen else R.string.album_cover_reset
@@ -693,6 +698,7 @@ internal fun PhotosPage(
         ShareDialog(sharing, labels, onShared = state.selection::clear)
         PhoneDeletionDialog(deletion, labels)
         HideDialogs(hidings, labels)
+        LabelsDialog(labellings, library, labels)
         if (adds) {
             AddToAlbum(
                 library,
@@ -713,6 +719,7 @@ internal fun PhotosPage(
         CorrectionQuestions(library, corrections, labels)
         EditOutcomes(photoEdits, messages, labels, onStyled = state.selection::clear)
         HideOutcomes(hidings, messages, labels)
+        LabelOutcomes(labellings, messages, labels, onDone = state.selection::clear)
         CorrectionOutcomes(corrections, messages, labels, onDone = state.selection::clear)
         val bars = with(LocalDensity.current) { if (state.views) state.viewer.barsHeight.toDp() else 0.dp }
         Messages(
@@ -887,6 +894,7 @@ private val KeepsPicked =
         Action.SLIDESHOW,
         Action.DELETE_FROM_PHONE,
         Action.HIDE,
+        Action.LABELS,
         Action.SOMEBODY_ELSE,
         Action.CORRECT_TIME,
         Action.CORRECT_LOCATION,
@@ -915,6 +923,7 @@ private fun BoxScope.Selected(
     val picked = remember(timeline, keys) { timeline?.let { all -> pickedOf(all) { all.key(it) in keys } } }
     val colour by photos.library.copiedColour.collectAsStateWithLifecycle()
     val recognises by photos.library.recognises.collectAsStateWithLifecycle(false)
+    val hasLabels by photos.library.tellsLabels.collectAsStateWithLifecycle(false)
     var trashing by remember { mutableStateOf(false) }
     val act = { action: Action ->
         timeline?.let { onAction(action, keys.toLongArray(), it) }
@@ -932,6 +941,7 @@ private fun BoxScope.Selected(
             cover = keys.singleOrNull()?.let(photos::ofCover),
             hasColour = colour != null,
             recognises = recognises,
+            hasLabels = hasLabels,
         )
     }
     val ask = { action: Action -> if (action == Action.TRASH) trashing = true else act(action) }

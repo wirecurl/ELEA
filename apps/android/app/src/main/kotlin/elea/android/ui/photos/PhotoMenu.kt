@@ -35,6 +35,7 @@ private val Groups =
             Action.FAVOURITE,
             Action.UNFAVOURITE,
             Action.ADD_TO_ALBUM,
+            Action.LABELS,
             Action.USE_AS_COVER,
             Action.RESET_COVER,
             Action.REMOVE_FROM_ALBUM,

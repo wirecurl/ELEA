@@ -999,6 +999,30 @@ public class Library private constructor(
         belongs: Boolean,
     ): Boolean = enqueue { changes.label(key, keyword, belongs) }
 
+    /** What the assets with these [keys] have for stars and keywords. */
+    public suspend fun labels(keys: LongArray): LabelShares =
+        withContext(Dispatchers.IO) { database.look { readLabelShares(it, keys) } }
+
+    /** Changes the stars and keywords of the assets with these [keys], as [change] does; null when nothing changed. */
+    public suspend fun relabel(
+        change: LabelChange,
+        keys: LongArray,
+    ): LabelUndo? {
+        var undo: LabelUndo? = null
+        enqueue {
+            undo = changes.relabel(change, keys)
+            undo != null
+        }
+        return undo
+    }
+
+    /** Takes such a change back, also after the server took it; null when that failed, of which [refused] tells. */
+    public suspend fun undo(undo: LabelUndo): LabelsRestored? {
+        var restored: LabelsRestored? = null
+        enqueue { changes.enqueue(undo).also { restored = it }.back > 0 }
+        return restored
+    }
+
     /** Has this phone show the [album] in another [order], which is no change to the album. */
     public suspend fun setOrder(
         album: String,

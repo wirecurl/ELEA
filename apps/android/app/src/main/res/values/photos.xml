@@ -244,4 +244,28 @@
         <item quantity="other">%1$s days left</item>
     </plurals>
     <string name="memory_select">Select all</string>
+    <string name="action_labels">Stars and keywords…</string>
+    <string name="labels_not_backed_up">Only what is backed up gets stars and keywords.</string>
+    <plurals name="labels_text">
+        <item quantity="one">What you do not change stays as it is.</item>
+        <item quantity="other">For %1$s items. What you do not change stays as it is on each.</item>
+    </plurals>
+    <string name="labels_some">on %1$s of %2$s</string>
+    <string name="labels_every">on all %1$s</string>
+    <string name="labels_added">all %1$s get it</string>
+    <string name="labels_removed">taken off everywhere</string>
+    <string name="labels_unrated">no stars</string>
+    <string name="labels_rated">Then holds for all %1$s.</string>
+    <plurals name="labels_done">
+        <item quantity="one">Changed the stars and keywords of %1$s item.</item>
+        <item quantity="other">Changed the stars and keywords of %1$s items.</item>
+    </plurals>
+    <plurals name="labels_undone">
+        <item quantity="one">%1$s item is as it was before.</item>
+        <item quantity="other">%1$s items are as they were before.</item>
+    </plurals>
+    <plurals name="labels_kept">
+        <item quantity="one">%1$s item could not be put back: It was changed since or is no longer there.</item>
+        <item quantity="other">%1$s items could not be put back: They were changed since or are no longer there.</item>
+    </plurals>
 </resources>

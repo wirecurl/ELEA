@@ -138,6 +138,7 @@ internal enum class Action(
     SEND(R.drawable.lucide_share_2, R.string.action_send),
     EDIT(R.drawable.lucide_sliders_horizontal, R.string.action_edit),
     ADD_TO_ALBUM(R.drawable.lucide_square_plus, R.string.album_add_title),
+    LABELS(R.drawable.lucide_tags, R.string.action_labels, onlyInMenu = true),
     USE_AS_COVER(R.drawable.lucide_image, R.string.album_cover_choose, onlyInMenu = true),
     RESET_COVER(R.drawable.lucide_images, R.string.album_cover_automatic, onlyInMenu = true),
     REMOVE_FROM_ALBUM(R.drawable.lucide_image_minus, R.string.album_remove),
@@ -203,7 +204,7 @@ internal data class Offer(
  * information has what corrects it, and one that [isEdited] can go back to its original. Of an album photos can be
  * [takenOut] unless it fills itself, and [cover] is what a single one can do for its cover. Light and colour can be
  * pasted once they were copied, which [hasColour] tells, and what a photo was recognised as can be corrected where the
- * server [recognises] anything.
+ * server [recognises] anything. Stars and keywords are for a server that [hasLabels].
  */
 internal fun actionsFor(
     view: TimelineView,
@@ -218,6 +219,7 @@ internal fun actionsFor(
     cover: Action? = null,
     hasColour: Boolean = false,
     recognises: Boolean = false,
+    hasLabels: Boolean = false,
 ): List<Offer> {
     if (view == TimelineView.TRASH) return listOf(Offer(Action.RESTORE))
     val removal =
@@ -245,6 +247,7 @@ internal fun actionsFor(
             Offer(Action.LOOK, R.string.edit_not_backed_up).takeIf { !alone },
             Offer(Action.COPY_COLOUR, R.string.edit_not_backed_up).takeIf { !alone },
             Offer(Action.PASTE_COLOUR, R.string.edit_not_backed_up).takeIf { !alone },
+            Offer(Action.LABELS, R.string.labels_not_backed_up).takeIf { hasLabels && !alone },
             Offer(Action.CORRECT_TIME, R.string.correct_not_backed_up).takeIf { !alone },
             Offer(Action.CORRECT_LOCATION, R.string.correct_not_backed_up).takeIf { !alone },
             Offer(Action.HIDE, R.string.hide_not_backed_up),
@@ -264,6 +267,7 @@ internal fun actionsFor(
         Offer(if (picked.allArchived) Action.UNARCHIVE else Action.ARCHIVE),
         Offer(Action.TRASH),
         Offer(Action.SOMEBODY_ELSE).takeIf { ofPerson },
+        Offer(Action.LABELS).takeIf { hasLabels && !alone },
         Offer(Action.SLIDESHOW),
         Offer(Action.TURN_LEFT, R.string.edit_only_photos.takeIf { onlyVideos }).takeIf { !onlyVideos || !alone },
         Offer(Action.TURN_RIGHT, R.string.edit_only_photos.takeIf { onlyVideos }).takeIf { !onlyVideos || !alone },

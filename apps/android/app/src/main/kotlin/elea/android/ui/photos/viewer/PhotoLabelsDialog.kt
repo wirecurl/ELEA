@@ -2,6 +2,7 @@ package elea.android.ui.photos.viewer
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.rememberScrollState
@@ -50,14 +51,6 @@ internal fun PhotoLabelsDialog(
     onDismiss: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
-    val used by remember(library) { library.keywords }.collectAsStateWithLifecycle(emptyList())
-    val typed = rememberTextFieldState()
-    val offer = offered(typed.text, used, current.keywords)
-    val add = { keyword: String ->
-        typed.clearText()
-        scope.launch { library.label(key, keyword, belongs = true) }
-        Unit
-    }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.info_labels)) },
@@ -69,30 +62,45 @@ internal fun PhotoLabelsDialog(
                         KeywordChip(it) { scope.launch { library.label(key, it, belongs = false) } }
                     }
                 }
-                OutlinedTextField(
-                    typed,
-                    Modifier.fillMaxWidth(),
-                    label = { Text(stringResource(R.string.keyword_add)) },
-                    keyboardOptions = KeyboardOptions(KeyboardCapitalization.Sentences, imeAction = ImeAction.Done),
-                    onKeyboardAction = { close -> (offer.new ?: offer.same)?.let(add) ?: close() },
-                    lineLimits = TextFieldLineLimits.SingleLine,
-                )
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    offer.known.forEach { SuggestionChip({ add(it) }, { KeywordText(it) }) }
-                    offer.new?.let {
-                        SuggestionChip(
-                            { add(it) },
-                            { KeywordText(stringResource(R.string.keyword_create, it)) },
-                            icon = {
-                                EleaIcon(R.drawable.lucide_plus, null, size = SuggestionChipDefaults.IconSize)
-                            },
-                        )
-                    }
-                }
+                KeywordField(library, current.keywords) { scope.launch { library.label(key, it, belongs = true) } }
             }
         },
         confirmButton = { TextButton(onDismiss) { Text(stringResource(R.string.done)) } },
     )
+}
+
+/** Asks for a keyword beside those the photo [has], one that others have or a new one. */
+@Composable
+internal fun ColumnScope.KeywordField(
+    library: Library,
+    has: List<String>,
+    onAdd: (String) -> Unit,
+) {
+    val used by remember(library) { library.keywords }.collectAsStateWithLifecycle(emptyList())
+    val typed = rememberTextFieldState()
+    val offer = offered(typed.text, used, has)
+    val add = { keyword: String ->
+        typed.clearText()
+        onAdd(keyword)
+    }
+    OutlinedTextField(
+        typed,
+        Modifier.fillMaxWidth(),
+        label = { Text(stringResource(R.string.keyword_add)) },
+        keyboardOptions = KeyboardOptions(KeyboardCapitalization.Sentences, imeAction = ImeAction.Done),
+        onKeyboardAction = { close -> (offer.new ?: offer.same)?.let(add) ?: close() },
+        lineLimits = TextFieldLineLimits.SingleLine,
+    )
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        offer.known.forEach { SuggestionChip({ add(it) }, { KeywordText(it) }) }
+        offer.new?.let {
+            SuggestionChip(
+                { add(it) },
+                { KeywordText(stringResource(R.string.keyword_create, it)) },
+                icon = { EleaIcon(R.drawable.lucide_plus, null, size = SuggestionChipDefaults.IconSize) },
+            )
+        }
+    }
 }
 
 /** What can be added after what is typed. */

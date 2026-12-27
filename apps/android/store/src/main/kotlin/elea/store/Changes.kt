@@ -423,6 +423,15 @@ internal class Changes(
         belongs: Boolean,
     ): Boolean = database.write { label(it, key, keyword, belongs) }
 
+    /** Makes a [change] of stars and keywords to the assets with these [keys] and queues it, see [elea.store.relabel]. */
+    fun relabel(
+        change: LabelChange,
+        keys: LongArray,
+    ): LabelUndo? = database.write { relabel(it, change, keys) }
+
+    /** Takes such a change back. */
+    fun enqueue(undo: LabelUndo): LabelsRestored = database.write { undo(it, undo) }
+
     /** As the server will: only with a shared library, not from the trash, and back only by who added them. */
     private fun checkMovable(
         connection: SQLiteConnection,
