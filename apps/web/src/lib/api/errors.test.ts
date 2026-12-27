@@ -6,8 +6,8 @@ import { m } from '@/paraglide/messages'
 import { ApiError, NETWORK_ERROR } from './client'
 import { errorMessage } from './errors'
 
-/** Operations the web app never calls; apps sign in their installs there. */
-const NOT_CALLED = new Set(['/api/auth/device', '/api/auth/device/code', '/api/auth/app-sign-ins'])
+/** Operations the web app never calls: apps sign in their installs there and open the hidden photos with a key. */
+const NOT_CALLED = new Set(['/api/auth/device', '/api/auth/device/code', '/api/auth/app-sign-ins', '/api/hidden/key'])
 
 /** The error codes the document names for each failure answer, such as "`invalid_request` or `forbidden`". */
 function documentedCodes(): Set<string> {

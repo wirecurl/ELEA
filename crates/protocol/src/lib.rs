@@ -2905,6 +2905,45 @@ pub struct HiddenPage {
     pub has_more: bool,
 }
 
+/// What hiding assets comes to, with the rest of their stacks and what has the same file, which are hidden with them.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct HidingPreview {
+    /// The photos and videos of which there is something to say, and all that were not asked about but go along. Each
+    /// is told alike by every preview of a part of its stack, so the previews of a large selection can be laid
+    /// together.
+    pub photos: Vec<PhotoToHide>,
+}
+
+/// What hiding a photo or video comes to.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct PhotoToHide {
+    /// Its asset and those with the same file, by their ids in ascending order.
+    pub asset_ids: Vec<Uuid>,
+    /// It is in the shared library, where the other members go on seeing it.
+    pub in_shared_library: bool,
+    /// Those of its assets there that the user contributed, which they may move to their personal library first.
+    pub contributed: Vec<Uuid>,
+    /// It disappears for others too, who see it in an album of the user's, through a link to one, or because the user
+    /// added it to an album.
+    pub leaves_albums: bool,
+}
+
+/// The key with which a device opens the area of what its user hides, instead of asking for the password. The server
+/// keeps a hash of it, the device keeps it where only the user's fingerprint gets at it.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct HiddenKey {
+    pub key: String,
+}
+
+impl fmt::Debug for HiddenKey {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("HiddenKey(..)")
+    }
+}
+
 /// Which part of the trash to return.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, IntoParams)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]

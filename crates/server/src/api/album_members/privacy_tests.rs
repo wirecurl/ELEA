@@ -584,7 +584,8 @@ fn written(house: &House, named: &Named, method: &str, path: &str) -> Written {
         "/api/assets/move" => {
             about(&[house.inside, house.outside], |id| json!({ "assetIds": [id], "target": "personal" }))
         }
-        "/api/hidden/assets/delete"
+        "/api/hidden/preview"
+        | "/api/hidden/assets/delete"
         | "/api/hidden/assets/restore"
         | "/api/hidden/assets/trash"
         | "/api/hidden/assets/unhide" => about(&[house.inside, house.outside], |id| json!({ "assetIds": [id] })),
@@ -625,6 +626,7 @@ fn written(house: &House, named: &Named, method: &str, path: &str) -> Written {
         "/api/devices/current/backup"
         | "/api/devices/{id}"
         | "/api/devices/{id}/use"
+        | "/api/hidden/key"
         | "/api/hidden/open"
         | "/api/imports"
         | "/api/libraries/shared"

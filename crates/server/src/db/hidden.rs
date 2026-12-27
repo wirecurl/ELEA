@@ -5,16 +5,17 @@
 //! is hidden together: the assets of a stack, and those with the same file, such as a personal copy of a shared photo.
 //! What joins them later, as another shot of a burst or the same file from somebody else, follows by itself.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use axum::http::StatusCode;
-use elea_protocol::{HiddenAsset, InTrash, LibraryMember, TimelineScope};
+use elea_protocol::{HiddenAsset, HidingPreview, InTrash, LibraryMember, PhotoToHide, TimelineScope};
 use rusqlite::{Connection, named_params};
 use uuid::Uuid;
 
-use super::sight::{Libraries, hidden_by, in_library_of};
+use super::sight::{Libraries, hidden_by, in_library_of, seen_by};
 use super::timeline::{MONTH_ORDER, UNSTACKED, timeline_asset};
 use super::{next_seq, time, uuid};
+use crate::auth::token::TokenHash;
 use crate::error::Error;
 
 const DAY: i64 = 24 * 60 * 60;
@@ -208,6 +209,54 @@ pub fn settle_user(conn: &Connection, user: Uuid) -> rusqlite::Result<()> {
     Ok(())
 }
 
+/// What hiding the assets, which `user` sees, comes to.
+pub fn preview(conn: &Connection, user: Uuid, assets: &[Uuid], now: i64) -> Result<HidingPreview, Error> {
+    super::assets::check_editable(conn, user, assets)?;
+    let shared = super::libraries::shared(conn)?;
+    let mut photos: BTreeMap<String, PhotoToHide> = BTreeMap::new();
+    let handed_out = super::album_rules::handed_out(conn, user, now)?;
+    let mut statement = conn.prepare(&format!(
+        "SELECT a.contributor_id, a.library_id, a.trashed_at IS NULL AND EXISTS (SELECT 1 FROM album_assets e \
+           JOIN albums s ON s.id = e.album_id WHERE e.asset_id = a.id AND e.added_by = ?2 AND ( \
+             EXISTS (SELECT 1 FROM (SELECT p.user_id AS id FROM album_members p WHERE p.album_id = s.id \
+                 UNION ALL SELECT s.user_id) p JOIN users u ON u.id = p.id \
+               WHERE p.id <> ?2 AND u.disabled_at IS NULL AND NOT {seen}) \
+             OR s.user_id = ?2 AND {linked})), \
+           (SELECT hex(p.blob_sha256) FROM resources p WHERE p.id = a.primary_resource_id) \
+         FROM assets a WHERE a.id = ?1",
+        seen = seen_by!("a", "p.id"),
+        linked = super::album_links::linked("s.id", "?3"),
+    ))?;
+    for asset in together(conn, user, assets)? {
+        let (contributor, library, mut leaves, file) = statement
+            .query_row((asset.to_string(), user.to_string(), now), |row| {
+                Ok((uuid(row, 0)?, uuid(row, 1)?, row.get::<_, bool>(2)?, row.get::<_, Option<String>>(3)?))
+            })?;
+        for selection in &handed_out {
+            leaves = leaves || selection.shows(conn, asset)?;
+        }
+        let photo = photos.entry(file.unwrap_or_else(|| asset.to_string())).or_insert_with(|| PhotoToHide {
+            asset_ids: Vec::new(),
+            in_shared_library: false,
+            contributed: Vec::new(),
+            leaves_albums: false,
+        });
+        photo.asset_ids.push(asset);
+        photo.leaves_albums |= leaves;
+        if Some(library) == shared {
+            photo.in_shared_library = true;
+            if contributor == user {
+                photo.contributed.push(asset);
+            }
+        }
+    }
+    let asked: BTreeSet<&Uuid> = assets.iter().collect();
+    let is_worth_telling = |photo: &PhotoToHide| {
+        photo.in_shared_library || photo.leaves_albums || photo.asset_ids.iter().all(|asset| !asked.contains(asset))
+    };
+    Ok(HidingPreview { photos: photos.into_values().filter(is_worth_telling).collect() })
+}
+
 /// Up to `limit` of what `user` hid after skipping `offset`, the newest photos first, and whether more follow. Of a
 /// photo that is in the shared library too, the personal copy is left out, as in the timeline.
 pub fn list(
@@ -257,4 +306,29 @@ pub fn list(
     let has_more = hidden.len() > usize::from(limit);
     hidden.truncate(usize::from(limit));
     Ok((hidden, has_more))
+}
+
+/// Gives `device` the key with this hash, in place of the one it has.
+pub fn set_key(conn: &Connection, device: Uuid, key: TokenHash, now: i64) -> rusqlite::Result<()> {
+    conn.execute(
+        "INSERT INTO hidden_keys (device_id, key_hash, created_at) VALUES (?1, ?2, ?3) \
+         ON CONFLICT DO UPDATE SET key_hash = excluded.key_hash, created_at = excluded.created_at",
+        (device.to_string(), key, now),
+    )?;
+    Ok(())
+}
+
+/// Whether `device` has the key with this hash.
+pub fn has_key(conn: &Connection, device: Uuid, key: TokenHash) -> rusqlite::Result<bool> {
+    conn.query_row(
+        "SELECT EXISTS (SELECT 1 FROM hidden_keys WHERE device_id = ?1 AND key_hash = ?2)",
+        (device.to_string(), key),
+        |row| row.get(0),
+    )
+}
+
+/// Leaves `device` without a key.
+pub fn forget_key(conn: &Connection, device: Uuid) -> rusqlite::Result<()> {
+    conn.execute("DELETE FROM hidden_keys WHERE device_id = ?1", [device.to_string()])?;
+    Ok(())
 }

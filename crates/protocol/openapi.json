@@ -8191,6 +8191,156 @@
         ]
       }
     },
+    "/api/hidden/key": {
+      "put": {
+        "tags": [
+          "hidden"
+        ],
+        "operationId": "set_hidden_key",
+        "responses": {
+          "200": {
+            "description": "A new key that opens the area for this device alone, in place of the one it had. It is told only here",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HiddenKey"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`confirmation_required`: the area is closed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`not_a_device`: a browser cannot keep a key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "device": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "hidden"
+        ],
+        "operationId": "open_hidden",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HiddenKey"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "The area is open for this device"
+          },
+          "400": {
+            "description": "`invalid_request`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`wrong_key`: not the last key this device got, or a web session asked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "device": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "hidden"
+        ],
+        "operationId": "forget_hidden_key",
+        "responses": {
+          "204": {
+            "description": "No key opens the area for this device"
+          },
+          "401": {
+            "description": "`unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`origin_not_allowed`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "device": []
+          }
+        ]
+      }
+    },
     "/api/hidden/open": {
       "delete": {
         "tags": [
@@ -8213,6 +8363,94 @@
           },
           "403": {
             "description": "`origin_not_allowed`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "device": []
+          }
+        ]
+      }
+    },
+    "/api/hidden/preview": {
+      "post": {
+        "tags": [
+          "hidden"
+        ],
+        "operationId": "preview_hiding",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AssetSelection"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "What hiding the assets comes to. The area may be closed: the user sees them still",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HidingPreview"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_request`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`origin_not_allowed`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`assets_not_found` lists in `assetIds` the assets the user does not see",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`asset_trashed` lists in `assetIds` the assets in the trash",
             "content": {
               "application/json": {
                 "schema": {
@@ -22764,6 +23002,19 @@
           }
         }
       },
+      "HiddenKey": {
+        "type": "object",
+        "description": "The key with which a device opens the area of what its user hides, instead of asking for the password. The server\nkeeps a hash of it, the device keeps it where only the user's fingerprint gets at it.",
+        "required": [
+          "key"
+        ],
+        "properties": {
+          "key": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
       "HiddenPage": {
         "type": "object",
         "description": "What the user hides, the newest photos first.",
@@ -22781,6 +23032,22 @@
           "hasMore": {
             "type": "boolean",
             "description": "More follow after this page."
+          }
+        }
+      },
+      "HidingPreview": {
+        "type": "object",
+        "description": "What hiding assets comes to, with the rest of their stacks and what has the same file, which are hidden with them.",
+        "required": [
+          "photos"
+        ],
+        "properties": {
+          "photos": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PhotoToHide"
+            },
+            "description": "The photos and videos of which there is something to say, and all that were not asked about but go along. Each\nis told alike by every preview of a part of its stack, so the previews of a large selection can be laid\ntogether."
           }
         }
       },
@@ -25720,6 +25987,42 @@
           "y": {
             "type": "number",
             "format": "double"
+          }
+        }
+      },
+      "PhotoToHide": {
+        "type": "object",
+        "description": "What hiding a photo or video comes to.",
+        "required": [
+          "assetIds",
+          "inSharedLibrary",
+          "contributed",
+          "leavesAlbums"
+        ],
+        "properties": {
+          "assetIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Its asset and those with the same file, by their ids in ascending order."
+          },
+          "contributed": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Those of its assets there that the user contributed, which they may move to their personal library first."
+          },
+          "inSharedLibrary": {
+            "type": "boolean",
+            "description": "It is in the shared library, where the other members go on seeing it."
+          },
+          "leavesAlbums": {
+            "type": "boolean",
+            "description": "It disappears for others too, who see it in an album of the user's, through a link to one, or because the user\nadded it to an album."
           }
         }
       },

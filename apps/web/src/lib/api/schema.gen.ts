@@ -1508,6 +1508,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/hidden/key": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["set_hidden_key"];
+        post: operations["open_hidden"];
+        delete: operations["forget_hidden_key"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/hidden/open": {
         parameters: {
             query?: never;
@@ -1519,6 +1535,22 @@ export interface paths {
         put?: never;
         post?: never;
         delete: operations["close_hidden"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/hidden/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["preview_hiding"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -4894,11 +4926,27 @@ export interface components {
             asset: components["schemas"]["TimelineAsset"];
             trash?: components["schemas"]["InTrash"] | null;
         };
+        /**
+         * @description The key with which a device opens the area of what its user hides, instead of asking for the password. The server
+         *     keeps a hash of it, the device keeps it where only the user's fingerprint gets at it.
+         */
+        HiddenKey: {
+            key: string;
+        };
         /** @description What the user hides, the newest photos first. */
         HiddenPage: {
             assets: components["schemas"]["HiddenAsset"][];
             /** @description More follow after this page. */
             hasMore: boolean;
+        };
+        /** @description What hiding assets comes to, with the rest of their stacks and what has the same file, which are hidden with them. */
+        HidingPreview: {
+            /**
+             * @description The photos and videos of which there is something to say, and all that were not asked about but go along. Each
+             *     is told alike by every preview of a part of its stack, so the previews of a large selection can be laid
+             *     together.
+             */
+            photos: components["schemas"]["PhotoToHide"][];
         };
         HidingUndo: {
             /**
@@ -6190,6 +6238,20 @@ export interface components {
             x: number;
             /** Format: double */
             y: number;
+        };
+        /** @description What hiding a photo or video comes to. */
+        PhotoToHide: {
+            /** @description Its asset and those with the same file, by their ids in ascending order. */
+            assetIds: string[];
+            /** @description Those of its assets there that the user contributed, which they may move to their personal library first. */
+            contributed: string[];
+            /** @description It is in the shared library, where the other members go on seeing it. */
+            inSharedLibrary: boolean;
+            /**
+             * @description It disappears for others too, who see it in an album of the user's, through a link to one, or because the user
+             *     added it to an album.
+             */
+            leavesAlbums: boolean;
         };
         PhotoTurn: {
             assetIds: string[];
@@ -7587,7 +7649,9 @@ export type GuestFilesTaken = components['schemas']['GuestFilesTaken'];
 export type GuestNotice = components['schemas']['GuestNotice'];
 export type Health = components['schemas']['Health'];
 export type HiddenAsset = components['schemas']['HiddenAsset'];
+export type HiddenKey = components['schemas']['HiddenKey'];
 export type HiddenPage = components['schemas']['HiddenPage'];
+export type HidingPreview = components['schemas']['HidingPreview'];
 export type HidingUndo = components['schemas']['HidingUndo'];
 export type ImmichImport = components['schemas']['ImmichImport'];
 export type ImmichImportState = components['schemas']['ImmichImportState'];
@@ -7704,6 +7768,7 @@ export type PhotoEdit = components['schemas']['PhotoEdit'];
 export type PhotoEditChange = components['schemas']['PhotoEditChange'];
 export type PhotoEditUndo = components['schemas']['PhotoEditUndo'];
 export type PhotoPoint = components['schemas']['PhotoPoint'];
+export type PhotoToHide = components['schemas']['PhotoToHide'];
 export type PhotoTurn = components['schemas']['PhotoTurn'];
 export type PhotosAdjustment = components['schemas']['PhotosAdjustment'];
 export type PictureSearch = components['schemas']['PictureSearch'];
@@ -14058,6 +14123,138 @@ export interface operations {
             };
         };
     };
+    set_hidden_key: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A new key that opens the area for this device alone, in place of the one it had. It is told only here */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HiddenKey"];
+                };
+            };
+            /** @description `unauthenticated` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `confirmation_required`: the area is closed */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `not_a_device`: a browser cannot keep a key */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    open_hidden: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HiddenKey"];
+            };
+        };
+        responses: {
+            /** @description The area is open for this device */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description `invalid_request` */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `unauthenticated` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `wrong_key`: not the last key this device got, or a web session asked */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    forget_hidden_key: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No key opens the area for this device */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description `unauthenticated` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `origin_not_allowed` */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     close_hidden: {
         parameters: {
             query?: never;
@@ -14085,6 +14282,75 @@ export interface operations {
             };
             /** @description `origin_not_allowed` */
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    preview_hiding: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AssetSelection"];
+            };
+        };
+        responses: {
+            /** @description What hiding the assets comes to. The area may be closed: the user sees them still */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HidingPreview"];
+                };
+            };
+            /** @description `invalid_request` */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `unauthenticated` */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `origin_not_allowed` */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `assets_not_found` lists in `assetIds` the assets the user does not see */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `asset_trashed` lists in `assetIds` the assets in the trash */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

@@ -8,9 +8,11 @@ use elea_protocol::ConfirmationPurpose;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
+use crate::api::album_links::tests::{album, link};
+use crate::api::album_members::tests::share;
 use crate::api::notices::tests::notices;
 use crate::api::timeline::tests::{DAY, MAY, add, ids_in, stack};
-use crate::api::{command, shared_with};
+use crate::api::{album_assets, command, ids, shared_with};
 use crate::auth::confirmation;
 use crate::jobs::{Derive, Job, run_now};
 use crate::testing::{PASSWORD, Session, TestApp, TestResponse, fixtures, request};
@@ -270,4 +272,189 @@ async fn what_is_hidden_stays_so_in_the_trash_until_it_is_deleted_for_good() {
     done(&app, &ben, "delete", &[own]).await;
     assert_eq!(listed(&app, &ben, "").await, [json!(annas)]);
     assert_eq!(app.query_i64("SELECT count(*) FROM assets", []).await, 1);
+}
+
+async fn preview(app: &TestApp, session: &Session, assets: &[Uuid]) -> TestResponse {
+    let body = json!({ "assetIds": assets });
+    app.send(request(Method::POST, "/api/hidden/preview").session(session).json(&body)).await
+}
+
+/// What hiding the assets comes to, photo by photo.
+async fn weighed(app: &TestApp, session: &Session, assets: &[Uuid]) -> Vec<Value> {
+    let weighed = preview(app, session, assets).await;
+    assert_eq!(weighed.status, StatusCode::OK, "without opening the area");
+    weighed.json()["photos"].as_array().cloned().expect("photos")
+}
+
+/// How many photos hiding the assets takes from others.
+async fn leaving(app: &TestApp, session: &Session, assets: &[Uuid]) -> usize {
+    weighed(app, session, assets).await.iter().filter(|photo| photo["leavesAlbums"] == true).count()
+}
+
+/// How the preview tells of a photo.
+fn told(assets: &[Uuid], in_shared_library: bool, contributed: &[Uuid]) -> Value {
+    json!({
+        "assetIds": assets,
+        "inSharedLibrary": in_shared_library,
+        "contributed": contributed,
+        "leavesAlbums": false
+    })
+}
+
+#[tokio::test]
+async fn tells_before_hiding_what_goes_on_being_seen_and_what_does_not() {
+    let app = TestApp::new();
+    let anna = app.sign_up("anna", false).await;
+    let ben = app.sign_up("ben", false).await;
+    let cleo = app.sign_up("cleo", false).await;
+    shared_with(&app, &anna, &[&ben]).await;
+    let annas = add(&app, &anna, "shared", 1, Some(MAY)).await;
+    let own = add(&app, &ben, "shared", 2, Some(MAY)).await;
+    let mut personal = Vec::new();
+    for number in 3..8 {
+        personal.push(add(&app, &ben, "personal", number, Some(MAY)).await);
+    }
+    stack(&app, &personal[..2], personal[0]).await;
+
+    let (of_anna, of_ben) = (told(&[annas], true, &[]), told(&[own], true, &[own]));
+    let found = weighed(&app, &ben, &[annas, own, personal[0], personal[2]]).await;
+    assert_eq!(found.len(), 3, "nothing is to be said of a photo of one's own: {found:?}");
+    for photo in [&of_anna, &of_ben, &told(&[personal[1]], false, &[])] {
+        assert!(found.contains(photo), "{photo} is not in {found:?}");
+    }
+
+    let all: Vec<Uuid> = [&[annas, own], &personal[..]].concat();
+    assert_eq!(weighed(&app, &ben, &all).await.len(), 2, "both of the stack are among them");
+    let copy = add(&app, &ben, "personal", 1, Some(MAY)).await;
+    assert_ne!(copy, annas);
+    let mut both = [annas, copy];
+    both.sort();
+    for asked in [annas, copy] {
+        let found = weighed(&app, &ben, &[asked]).await;
+        assert_eq!(found, [told(&both, true, &[])], "a copy of the same file is no other photo");
+    }
+    let handed_out = album(&app, &ben, &[annas, personal[0], personal[1]]).await;
+    assert_eq!(leaving(&app, &ben, &all).await, 0, "nobody else sees the album");
+    share(&app, &ben, handed_out, &anna, "viewer").await;
+    assert_eq!(leaving(&app, &ben, &all).await, 2, "Anna goes on seeing her own photo in the shared library");
+    assert_eq!(leaving(&app, &ben, &[personal[0]]).await, 2, "the rest of the stack goes too");
+    share(&app, &ben, handed_out, &cleo, "viewer").await;
+    assert_eq!(leaving(&app, &ben, &all).await, 3, "Cleo sees nothing of the shared library but by the album");
+    app.sql("UPDATE users SET disabled_at = 1 WHERE name = 'cleo'", []).await;
+    assert_eq!(leaving(&app, &ben, &all).await, 2, "a disabled user sees nothing");
+
+    let linked = album(&app, &ben, &[personal[2]]).await;
+    let receiving = album(&app, &ben, &[personal[3]]).await;
+    link(&app, &ben, receiving, &json!({})).await;
+    app.sql("UPDATE album_links SET access = 'add'", []).await;
+    assert_eq!(leaving(&app, &ben, &all).await, 2, "a link that shows nothing");
+    link(&app, &ben, linked, &json!({})).await;
+    assert_eq!(leaving(&app, &ben, &all).await, 3);
+    app.sql("UPDATE album_links SET expires_at = 1", []).await;
+    assert_eq!(leaving(&app, &ben, &all).await, 2, "an expired link");
+
+    let annas_album = album(&app, &anna, &[annas]).await;
+    share(&app, &anna, annas_album, &ben, "contributor").await;
+    let added = json!({ "type": "addToAlbum", "albumId": annas_album, "assetIds": [personal[4]] });
+    assert_eq!(command(&app, &ben, &added).await.status, StatusCode::OK);
+    assert_eq!(leaving(&app, &ben, &all).await, 3, "what Ben put into Anna's album");
+    hide(&app, &ben, &all).await;
+    assert_eq!(ids(&album_assets(&app, &anna, annas_album, "").await.json()), [json!(annas)]);
+}
+
+#[tokio::test]
+async fn what_a_shared_smart_album_shows_leaves_it_too() {
+    let app = TestApp::new();
+    let ben = app.sign_up("ben", false).await;
+    let photos = [add(&app, &ben, "personal", 1, Some(MAY)).await, add(&app, &ben, "personal", 2, Some(MAY)).await];
+    command(&app, &ben, &json!({ "type": "setFavourite", "assetIds": [photos[0]], "favourite": true })).await;
+    let smart = Uuid::now_v7();
+    let rule = json!({ "version": 1, "scope": "all", "favourites": true });
+    let created = json!({ "type": "createSmartAlbum", "albumId": smart, "name": "Best", "rule": rule });
+    assert_eq!(command(&app, &ben, &created).await.status, StatusCode::OK);
+    assert_eq!(leaving(&app, &ben, &photos).await, 0);
+
+    link(&app, &ben, smart, &json!({ "acceptsFuturePhotos": true })).await;
+
+    assert_eq!(leaving(&app, &ben, &photos).await, 1);
+}
+
+#[tokio::test]
+async fn weighs_only_what_the_user_sees() {
+    let app = TestApp::new();
+    let anna = app.sign_up("anna", false).await;
+    let ben = app.sign_up("ben", false).await;
+    let hidden = add(&app, &anna, "personal", 1, Some(MAY)).await;
+    let bens = add(&app, &ben, "personal", 2, Some(MAY)).await;
+    hide(&app, &anna, &[hidden]).await;
+    confirm(&app, &anna, "hidden").await;
+
+    for asset in [hidden, bens, UNKNOWN] {
+        let refused = preview(&app, &anna, &[asset]).await;
+        assert_eq!(outcome(&refused), (StatusCode::NOT_FOUND, "assets_not_found".to_owned()));
+        assert_eq!(refused.json()["assetIds"], json!([asset]));
+    }
+    assert_eq!(preview(&app, &anna, &[]).await.status, StatusCode::BAD_REQUEST);
+}
+
+/// What the app with this token is answered.
+async fn from_app(app: &TestApp, token: &str, method: Method, uri: &str, body: &Value) -> TestResponse {
+    let asked = request(method, uri).bearer(token);
+    app.send(if body.is_null() { asked.empty() } else { asked.json(body) }).await
+}
+
+#[tokio::test]
+async fn a_device_opens_the_area_with_a_key_it_got_inside() {
+    const KEY: &str = "/api/hidden/key";
+    const OPEN: &str = "/api/hidden/open";
+    let app = TestApp::new();
+    app.sign_up("anna", false).await;
+    let ((_, phone), (_, tablet)) = (app.device("anna").await, app.device("anna").await);
+    let ask = async |token: &str, method, uri, body: Value| from_app(&app, token, method, uri, &body).await;
+    let new_key = async || {
+        let password = json!({ "password": PASSWORD, "purpose": "hidden" });
+        ask(&phone, Method::POST, "/api/me/confirmation", password).await;
+        let given = ask(&phone, Method::PUT, KEY, Value::Null).await;
+        assert_eq!(
+            (given.status, &given.headers[header::CACHE_CONTROL]),
+            (StatusCode::OK, &"no-store".parse().expect("value"))
+        );
+        ask(&phone, Method::DELETE, OPEN, Value::Null).await;
+        given.json()
+    };
+    let wrong = (StatusCode::FORBIDDEN, "wrong_key".to_owned());
+
+    assert_eq!(outcome(&ask(&phone, Method::PUT, KEY, Value::Null).await), closed(), "only from inside");
+    let first = new_key().await;
+    assert_eq!(outcome(&ask(&phone, Method::GET, AREA, Value::Null).await), closed());
+    assert_eq!(outcome(&ask(&tablet, Method::POST, KEY, first.clone()).await), wrong, "another device");
+    for other in ["", "key", &"A".repeat(43)] {
+        assert_eq!(outcome(&ask(&phone, Method::POST, KEY, json!({ "key": other })).await), wrong);
+    }
+    assert_eq!(outcome(&ask(&phone, Method::GET, AREA, Value::Null).await), closed());
+
+    assert_eq!(ask(&phone, Method::POST, KEY, first.clone()).await.status, StatusCode::NO_CONTENT);
+    assert_eq!(ask(&phone, Method::GET, AREA, Value::Null).await.status, StatusCode::OK);
+    assert_eq!(outcome(&ask(&tablet, Method::GET, AREA, Value::Null).await), closed());
+    assert_eq!(app.query_i64("SELECT length(key_hash) FROM hidden_keys", []).await, 32, "a hash alone is kept");
+
+    let second = new_key().await;
+    assert_eq!(outcome(&ask(&phone, Method::POST, KEY, first).await), wrong, "it has a new one");
+    assert_eq!(ask(&phone, Method::POST, KEY, second.clone()).await.status, StatusCode::NO_CONTENT);
+    ask(&phone, Method::DELETE, OPEN, Value::Null).await;
+    assert_eq!(ask(&phone, Method::DELETE, KEY, Value::Null).await.status, StatusCode::NO_CONTENT);
+    assert_eq!(outcome(&ask(&phone, Method::POST, KEY, second).await), wrong);
+}
+
+#[tokio::test]
+async fn a_browser_gets_no_key() {
+    let app = TestApp::new();
+    let anna = app.sign_up("anna", false).await;
+    confirm(&app, &anna, "hidden").await;
+
+    let refused = app.send(request(Method::PUT, "/api/hidden/key").session(&anna).empty()).await;
+    assert_eq!(outcome(&refused), (StatusCode::CONFLICT, "not_a_device".to_owned()));
+    let key = json!({ "key": "A".repeat(43) });
+    let refused = app.send(request(Method::POST, "/api/hidden/key").session(&anna).json(&key)).await;
+    assert_eq!(outcome(&refused), (StatusCode::FORBIDDEN, "wrong_key".to_owned()));
 }

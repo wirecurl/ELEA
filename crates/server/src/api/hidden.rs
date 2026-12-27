@@ -8,7 +8,7 @@ use axum::extract::{FromRequestParts, Request, State};
 use axum::http::request::Parts;
 use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::Response;
-use elea_protocol::{AssetSelection, ErrorBody, HiddenPage, Paging};
+use elea_protocol::{AssetSelection, ConfirmationPurpose, ErrorBody, HiddenKey, HiddenPage, HidingPreview, Paging};
 use rusqlite::{Connection, Transaction};
 use tower_http::set_header::SetResponseHeaderLayer;
 use utoipa_axum::router::OpenApiRouter;
@@ -20,6 +20,7 @@ use super::assets::{Picture, rendition};
 use super::commands::asset_ids_of;
 use super::{shown, video};
 use crate::auth::Auth;
+use crate::auth::token::Token;
 use crate::db;
 use crate::derived::Rendition;
 use crate::error::Error;
@@ -39,6 +40,8 @@ pub(super) fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(restore))
         .routes(routes!(delete))
         .routes(routes!(close))
+        .routes(routes!(set_key, open, forget_key))
+        .routes(routes!(weigh))
         .layer(SetResponseHeaderLayer::overriding(header::CACHE_CONTROL, HeaderValue::from_static("no-store")))
 }
 
@@ -307,6 +310,100 @@ async fn change(
         .await?;
     state.jobs_queued();
     Ok(StatusCode::NO_CONTENT)
+}
+
+#[utoipa::path(
+    post,
+    operation_id = "open_hidden",
+    path = "/api/hidden/key",
+    tag = "hidden",
+    security(("device" = [])),
+    request_body = HiddenKey,
+    responses(
+        (status = NO_CONTENT, description = "The area is open for this device"),
+        (status = BAD_REQUEST, description = "`invalid_request`", body = ErrorBody),
+        (status = UNAUTHORIZED, description = "`unauthenticated`", body = ErrorBody),
+        (status = FORBIDDEN, description = "`wrong_key`: not the last key this device got, or a web session asked", body = ErrorBody),
+    )
+)]
+async fn open(
+    State(state): State<AppState>,
+    auth: Auth,
+    Json(HiddenKey { key }): Json<HiddenKey>,
+) -> Result<StatusCode, Error> {
+    let refused = || Error::client(StatusCode::FORBIDDEN, "wrong_key", "confirm with the password instead");
+    let (Some(device), Some(key)) = (auth.device(), Token::parse(&key)) else { return Err(refused()) };
+    if !state.store().read(move |conn| Ok::<_, Error>(db::hidden::has_key(conn, device, key.hash())?)).await? {
+        return Err(refused());
+    }
+    state.confirmations().confirm(device, ConfirmationPurpose::Hidden, Instant::now());
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[utoipa::path(
+    put,
+    operation_id = "set_hidden_key",
+    path = "/api/hidden/key",
+    tag = "hidden",
+    security(("device" = [])),
+    responses(
+        (status = OK, description = "A new key that opens the area for this device alone, in place of the one it had. It is told only here", body = HiddenKey),
+        (status = UNAUTHORIZED, description = "`unauthenticated`", body = ErrorBody),
+        (status = FORBIDDEN, description = "`confirmation_required`: the area is closed", body = ErrorBody),
+        (status = CONFLICT, description = "`not_a_device`: a browser cannot keep a key", body = ErrorBody),
+    )
+)]
+async fn set_key(State(state): State<AppState>, _: Inside, auth: Auth) -> Result<axum::Json<HiddenKey>, Error> {
+    let device = auth.device().ok_or_else(|| Error::conflict("not_a_device", "a browser cannot keep a key"))?;
+    let key = Token::generate().map_err(Error::internal)?;
+    let (hash, now) = (key.hash(), db::now());
+    state.store().write(move |tx| Ok::<_, Error>(db::hidden::set_key(tx, device, hash, now)?)).await?;
+    Ok(axum::Json(HiddenKey { key: key.as_str().to_owned() }))
+}
+
+#[utoipa::path(
+    delete,
+    operation_id = "forget_hidden_key",
+    path = "/api/hidden/key",
+    tag = "hidden",
+    security(("session" = []), ("device" = [])),
+    responses(
+        (status = NO_CONTENT, description = "No key opens the area for this device"),
+        (status = UNAUTHORIZED, description = "`unauthenticated`", body = ErrorBody),
+        (status = FORBIDDEN, description = "`origin_not_allowed`", body = ErrorBody),
+    )
+)]
+async fn forget_key(State(state): State<AppState>, auth: Auth) -> Result<StatusCode, Error> {
+    if let Some(device) = auth.device() {
+        state.store().write(move |tx| Ok::<_, Error>(db::hidden::forget_key(tx, device)?)).await?;
+    }
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[utoipa::path(
+    post,
+    operation_id = "preview_hiding",
+    path = "/api/hidden/preview",
+    tag = "hidden",
+    security(("session" = []), ("device" = [])),
+    request_body = AssetSelection,
+    responses(
+        (status = OK, description = "What hiding the assets comes to. The area may be closed: the user sees them still", body = HidingPreview),
+        (status = BAD_REQUEST, description = "`invalid_request`", body = ErrorBody),
+        (status = UNAUTHORIZED, description = "`unauthenticated`", body = ErrorBody),
+        (status = FORBIDDEN, description = "`origin_not_allowed`", body = ErrorBody),
+        (status = NOT_FOUND, description = "`assets_not_found` lists in `assetIds` the assets the user does not see", body = ErrorBody),
+        (status = CONFLICT, description = "`asset_trashed` lists in `assetIds` the assets in the trash", body = ErrorBody),
+    )
+)]
+async fn weigh(
+    State(state): State<AppState>,
+    auth: Auth,
+    Json(AssetSelection { asset_ids }): Json<AssetSelection>,
+) -> Result<axum::Json<HidingPreview>, Error> {
+    let assets = asset_ids_of(asset_ids)?;
+    let now = db::now();
+    state.store().read(move |conn| db::hidden::preview(conn, auth.user, &assets, now)).await.map(axum::Json)
 }
 
 #[utoipa::path(

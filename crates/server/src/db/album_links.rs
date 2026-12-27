@@ -208,6 +208,14 @@ pub struct Live {
     pub adds: bool,
 }
 
+/// Whether album `album` is shown by a link at the time `now`.
+pub(super) fn linked(album: &str, now: &str) -> String {
+    format!(
+        "EXISTS (SELECT 1 FROM album_links l WHERE l.album_id = {album} AND l.access <> 'add' \
+           AND (l.expires_at IS NULL OR l.expires_at > {now}))"
+    )
+}
+
 /// The link a token opens, unless it expired or its owner is disabled.
 pub fn find_live(conn: &Connection, token: TokenHash, now: i64) -> rusqlite::Result<Option<Live>> {
     conn.query_row(

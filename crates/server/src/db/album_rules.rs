@@ -70,6 +70,25 @@ pub(super) fn shared_with(conn: &Connection, user: Uuid) -> rusqlite::Result<Vec
     Ok(rules)
 }
 
+/// What the smart albums of `user` match that others see at the time `now`, as members or by a link.
+pub(super) fn handed_out(conn: &Connection, user: Uuid, now: i64) -> rusqlite::Result<Vec<Selection>> {
+    let mut statement = conn.prepare(&format!(
+        "SELECT s.id FROM albums s WHERE s.user_id = ?1 AND s.rule IS NOT NULL AND ({} OR EXISTS ( \
+           SELECT 1 FROM album_members p JOIN users u ON u.id = p.user_id \
+           WHERE p.album_id = s.id AND u.disabled_at IS NULL))",
+        super::album_links::linked("s.id", "?2"),
+    ))?;
+    let albums =
+        statement.query_map((user.to_string(), now), |row| uuid(row, 0))?.collect::<rusqlite::Result<Vec<Uuid>>>()?;
+    let mut selections = Vec::with_capacity(albums.len());
+    for album in albums {
+        if let Some(rule) = rule(conn, album)? {
+            selections.push(Selection::of(conn, user, rule)?);
+        }
+    }
+    Ok(selections)
+}
+
 /// When something was last put into or taken out of the albums the rule names, or one of them was deleted.
 pub(super) fn latest_entry(conn: &Connection, rule: &AlbumRule) -> rusqlite::Result<i64> {
     if rule.albums.is_empty() {
@@ -406,6 +425,17 @@ impl Selection {
         params.push((":shared", library(self.libraries.shared())));
         params.push((":viewer", Value::Text(self.libraries.viewer())));
         params
+    }
+
+    /// Whether it shows the asset.
+    pub fn shows(&self, conn: &Connection, asset: Uuid) -> rusqlite::Result<bool> {
+        let mut params = self.params();
+        params.push((":asset", Value::Text(asset.to_string())));
+        conn.query_row(
+            &format!("SELECT EXISTS (SELECT 1 FROM assets a WHERE a.id = :asset AND {})", self.shown()),
+            &*params,
+            |row| row.get(0),
+        )
     }
 
     /// What it shows `user` in short, as the album `album`.
