@@ -3,7 +3,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use crate::photo::{Area, Cutout, Photo, Rgb, disc};
+use crate::photo::{Area, Cutout, Photo, Rgb, disc, disc_area};
 use crate::stroke::{Outlined, Stretch, outlined};
 use crate::usual::Usual;
 use crate::{Place, Spot, sides};
@@ -46,17 +46,63 @@ pub fn heal<P: Photo>(
     if within.is_empty() || spots.is_empty() {
         return Ok(());
     }
+    let outlined = outlined_in(spots, size, within);
+    let healed = measured(photo, healed(&outlined, spots, size), within, threads)?;
+    shared(&tiles(&healed, within), threads, |(tile, spots)| draw(photo, spots, *tile, &lay))?;
+    Ok(())
+}
+
+/// Tells what [`heal`] reads of a photo of `size` pixels, some of it more than once.
+pub fn tell_read(spots: &[Spot], size: (u32, u32), within: Area, mut tell: impl FnMut(Area)) {
+    let within = within.within(Area::whole(size));
+    if within.is_empty() {
+        return;
+    }
+    let outlined = outlined_in(spots, size, within);
+    let healed = healed(&outlined, spots, size);
+    for piece in healed.iter().flatten().filter(|piece| !piece.piece.outline.is_empty()) {
+        for place in &piece.piece.outline {
+            piece.discs(*place).into_iter().for_each(|place| tell(disc_area(size, place, piece.radius * DISC)));
+        }
+        for block in piece.blocks(within) {
+            let (start, length) = piece.patch(block);
+            tell(Cutout::area(size, start, [length; 2]));
+        }
+    }
+    let grain = grain_of(size);
+    let mut tell_layer = |area: Area, arrow: [i64; 2]| {
+        let (start, sides) = around(area, arrow, grain);
+        tell(Cutout::area(size, start, sides));
+    };
+    for (tile, spots) in tiles(&healed, within) {
+        let drawn = || spots.iter().filter_map(|pieces| Some((pieces, area_in(pieces, tile)?)));
+        let Some(area) = drawn().map(|(_, area)| area).reduce(Area::with) else { continue };
+        tell_layer(area, [0, 0]);
+        for (pieces, area) in drawn() {
+            for piece in pieces {
+                tell_layer(area, piece.arrow);
+            }
+        }
+    }
+}
+
+fn outlined_in(spots: &[Spot], size: (u32, u32), within: Area) -> Vec<Vec<Outlined>> {
     let long = f64::from(size.0.max(size.1));
-    let outlined =
-        outlined(spots, sides(size), |stroke, spot| !area_of(stroke.bounds(spot.radius), long, within).is_empty());
-    let healed: Vec<Vec<Healed<'_>>> = outlined
-        .iter()
-        .zip(spots)
-        .map(|(pieces, spot)| pieces.iter().map(|piece| Healed::new(piece, spot.copies, long)).collect())
-        .collect();
-    let healed = measured(photo, healed, within, threads)?;
+    outlined(spots, sides(size), |stroke, spot| !area_of(stroke.bounds(spot.radius), long, within).is_empty())
+}
+
+fn healed<'a>(outlined: &'a [Vec<Outlined>], spots: &[Spot], size: (u32, u32)) -> Vec<Vec<Healed<'a>>> {
+    let long = f64::from(size.0.max(size.1));
+    let of_spot = |(pieces, spot): (&'a Vec<Outlined>, &Spot)| {
+        pieces.iter().map(|piece| Healed::new(piece, spot.copies, long)).collect()
+    };
+    outlined.iter().zip(spots).map(of_spot).collect()
+}
+
+/// What is drawn at once, with the pieces of each spot that are in it or right beside.
+fn tiles<'a, 'b>(healed: &'a [Vec<Healed<'b>>], within: Area) -> Vec<(Area, Vec<Vec<&'a Healed<'b>>>)> {
     let mut tiles = BTreeMap::<[u32; 2], Vec<Vec<&Healed<'_>>>>::new();
-    for pieces in &healed {
+    for pieces in healed {
         let mut of_spot = BTreeMap::<[u32; 2], Vec<&Healed<'_>>>::new();
         for piece in pieces {
             for [column, row] in piece.squares(f64::from(TILE), within) {
@@ -67,13 +113,21 @@ pub fn heal<P: Photo>(
             tiles.entry(tile).or_default().push(pieces);
         }
     }
-    let tiles: Vec<_> = tiles.into_iter().collect();
-    shared(&tiles, threads, |([row, column], spots)| {
+    let area = |[row, column]: [u32; 2]| {
         let (left, top) = (column * TILE, row * TILE);
-        let tile = Area { left, top, right: left + TILE, bottom: top + TILE }.within(within);
-        draw(photo, spots, tile, &lay)
-    })?;
-    Ok(())
+        Area { left, top, right: left + TILE, bottom: top + TILE }.within(within)
+    };
+    tiles.into_iter().map(|(tile, spots)| (area(tile), spots)).collect()
+}
+
+/// What of a tile the pieces of a spot are in.
+fn area_in(pieces: &[&Healed<'_>], tile: Area) -> Option<Area> {
+    pieces.iter().map(|piece| piece.area(tile)).filter(|area| !area.is_empty()).reduce(Area::with)
+}
+
+/// How far apart the pixels of a photo are that tell its grain.
+fn grain_of((width, height): (u32, u32)) -> i64 {
+    (f64::from(width.max(height)) * GRAIN).round().max(1.0) as i64
 }
 
 /// Works out by how much each piece changes its patch.
@@ -95,7 +149,7 @@ fn measured<'a, P: Photo>(
     }
     let squares = |piece: &Healed<'a>| match piece.rims.all.as_slice() {
         [] => BTreeSet::new(),
-        _ => piece.squares(CELLS as f64 * piece.gap, within),
+        _ => piece.blocks(within),
     };
     let squares: Vec<_> = healed.iter().flatten().map(squares).collect();
     let blocks: Vec<_> = healed
@@ -229,20 +283,45 @@ impl<'a> Healed<'a> {
         squares
     }
 
+    /// The blocks of cells that it needs to be drawn within an area.
+    fn blocks(&self, within: Area) -> BTreeSet<[i64; 2]> {
+        self.squares(CELLS as f64 * self.gap, within)
+    }
+
+    /// The middles of the discs that are compared for a place of the outline: here and at the patch.
+    fn discs(&self, place: Place) -> [Place; 2] {
+        let here = place.map(|at| at * self.long);
+        [here, std::array::from_fn(|axis| here[axis] + self.arrow[axis] as f64)]
+    }
+
     fn rim<P: Photo>(&self, photo: &P, place: Place) -> Result<Rim, P::Error> {
-        let place = place.map(|at| at * self.long);
-        let there = std::array::from_fn(|axis| place[axis] + self.arrow[axis] as f64);
         let radius = self.radius * DISC;
+        let [place, there] = self.discs(place);
         let (here, there) = (disc(photo, place, radius)?, disc(photo, there, radius)?);
         Ok(Rim { place, difference: std::array::from_fn(|channel| here[channel] - there[channel]), here, trust: 1.0 })
     }
 
-    fn field<P: Photo>(&self, photo: &P, block: [i64; 2]) -> Result<Field, P::Error> {
-        let corner = block.map(|at| (at * CELLS as i64) as f64 * self.gap);
-        let side = CELLS as f64 * self.gap;
-        let half = (self.radius * DISC).max(1.0).round() as i64;
+    /// Half the side of the squares whose means are the tones of the patch.
+    fn half(&self) -> i64 {
+        (self.radius * DISC).max(1.0).round() as i64
+    }
+
+    fn corner(&self, block: [i64; 2]) -> Place {
+        block.map(|at| (at * CELLS as i64) as f64 * self.gap)
+    }
+
+    /// Where what a block of cells needs of the patch begins, and how long and high that is.
+    fn patch(&self, block: [i64; 2]) -> ([i64; 2], usize) {
+        let (corner, half) = (self.corner(block), self.half());
         let start = [0, 1].map(|axis| corner[axis].floor() as i64 + self.arrow[axis] - half);
-        let patch = Cutout::inside(photo, start, [side.ceil() as usize + 2 + 2 * half as usize; 2])?;
+        (start, (CELLS as f64 * self.gap).ceil() as usize + 2 + 2 * half as usize)
+    }
+
+    fn field<P: Photo>(&self, photo: &P, block: [i64; 2]) -> Result<Field, P::Error> {
+        let (corner, half) = (self.corner(block), self.half());
+        let side = CELLS as f64 * self.gap;
+        let (start, length) = self.patch(block);
+        let patch = Cutout::inside(photo, start, [length; 2])?;
 
         let reach = self.radius * REACH;
         let near = self.rims.near(corner.map(|at| at + side / 2.0), reach + side * std::f64::consts::FRAC_1_SQRT_2);
@@ -419,7 +498,7 @@ struct Drawn<'a> {
 
 impl<'a> Drawn<'a> {
     fn new(pieces: &[&'a Healed<'a>], tile: Area) -> Option<Self> {
-        let area = pieces.iter().map(|piece| piece.area(tile)).filter(|area| !area.is_empty()).reduce(Area::with)?;
+        let area = area_in(pieces, tile)?;
         let pieces: Vec<_> = pieces.iter().map(|piece| (*piece, piece.far(area))).collect();
         let mut nearest = vec![1.0; area.pixels()];
         for (_, far) in &pieces {
@@ -443,8 +522,7 @@ fn draw<P: Photo>(
 ) -> Result<(), P::Error> {
     let spots: Vec<_> = spots.iter().filter_map(|pieces| Drawn::new(pieces, tile)).collect();
     let Some(area) = spots.iter().map(|spot| spot.area).reduce(Area::with) else { return Ok(()) };
-    let long = photo.size().0.max(photo.size().1);
-    let grain = (f64::from(long) * GRAIN).round().max(1.0) as i64;
+    let grain = grain_of(photo.size());
     // Only what has several things in it needs its grain.
     let mut is_mixed = vec![false; area.pixels()];
     for spot in &spots {
@@ -493,9 +571,9 @@ fn layer<P: Photo>(
     wanted: impl Fn(usize) -> Option<bool>,
     mut each: impl FnMut(usize, Place, Mixed),
 ) -> Result<(), P::Error> {
-    let start = [i64::from(area.left) + arrow[0], i64::from(area.top) + arrow[1]];
-    let size = [area.width(), area.height()].map(|side| side as usize + 2 * grain as usize);
-    let pixels = Cutout::read(photo, start.map(|at| at - grain), size)?;
+    let (from, size) = around(area, arrow, grain);
+    let pixels = Cutout::read(photo, from, size)?;
+    let start = from.map(|at| at + grain);
     let width = area.width() as usize;
     for index in 0..area.pixels() {
         let Some(with_grain) = wanted(index) else { continue };
@@ -507,6 +585,12 @@ fn layer<P: Photo>(
         each(index, place, Mixed { color, grain, squares: 1.0, covered: 1.0 });
     }
     Ok(())
+}
+
+/// Where an area begins that is moved by `arrow` and has the pixels around it that tell the grain, and its sides.
+fn around(area: Area, arrow: [i64; 2], grain: i64) -> ([i64; 2], [usize; 2]) {
+    let start = [i64::from(area.left) + arrow[0] - grain, i64::from(area.top) + arrow[1] - grain];
+    (start, [area.width(), area.height()].map(|side| side as usize + 2 * grain as usize))
 }
 
 fn smooth(part: f32) -> f32 {

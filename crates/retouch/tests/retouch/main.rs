@@ -15,4 +15,5 @@ mod find;
 mod heal;
 mod limits;
 mod made;
+mod parts;
 mod redraw;

@@ -37,6 +37,7 @@
 
 mod find;
 mod heal;
+mod parts;
 mod photo;
 mod redraw;
 mod stroke;
@@ -44,7 +45,8 @@ mod usual;
 
 pub use find::{Finder, Found, POOR};
 pub use heal::heal;
-pub use photo::{Area, Photo, Picture, Rgb};
+pub use parts::{Missing, Parts, needed};
+pub use photo::{Area, Photo, Picture, Rgb, colors, rgba};
 pub use redraw::to_redraw;
 
 /// The most spots of a photo.

@@ -94,8 +94,7 @@ impl Picture {
     /// The same of bytes, `channels` of them a pixel, which begin with red, green and blue.
     #[must_use]
     pub fn of_bytes(size: (u32, u32), channels: usize, bytes: &[u8]) -> Option<Self> {
-        let pixels = bytes.chunks_exact(channels.max(3)).map(|pixel| [pixel[0], pixel[1], pixel[2]].map(wide));
-        Self::new(size, pixels.collect())
+        Self::new(size, colors(bytes, channels))
     }
 
     /// A smaller one with a longer side of `long` pixels, or the same if it has no more.
@@ -143,9 +142,18 @@ impl Photo for Picture {
     }
 }
 
-/// A number of 8 bits as one of 16.
-fn wide(value: u8) -> u16 {
-    u16::from(value) * 257
+/// The colours of pixels of 8 bits, `channels` of them each, which begin with red, green and blue.
+#[must_use]
+pub fn colors(bytes: &[u8], channels: usize) -> Vec<Rgb> {
+    let wide = |value: u8| u16::from(value) * 257;
+    bytes.chunks_exact(channels.max(3)).map(|pixel| [pixel[0], pixel[1], pixel[2]].map(wide)).collect()
+}
+
+/// Colours as pixels of 8 bits without anything transparent: red, green, blue and alpha.
+#[must_use]
+pub fn rgba(colors: &[Rgb]) -> Vec<u8> {
+    let narrow = |value: u16| ((u32::from(value) + 128) / 257) as u8;
+    colors.iter().flat_map(|color| [narrow(color[0]), narrow(color[1]), narrow(color[2]), u8::MAX]).collect()
 }
 
 fn add(sum: &mut [u64; 3], pixel: Rgb) {
@@ -176,17 +184,21 @@ impl Cutout {
     }
 
     /// Only what of it is in the photo, at least the pixels that are nearest to it.
-    pub fn inside<P: Photo>(photo: &P, [left, top]: [i64; 2], [width, height]: [usize; 2]) -> Result<Self, P::Error> {
-        let (photo_width, photo_height) = photo.size();
+    pub fn inside<P: Photo>(photo: &P, start: [i64; 2], size: [usize; 2]) -> Result<Self, P::Error> {
+        let area = Self::area(photo.size(), start, size);
+        let pixels = photo.read(area)?;
+        Ok(Self { left: i64::from(area.left), top: i64::from(area.top), width: area.width() as usize, pixels })
+    }
+
+    /// What is read for it of a photo.
+    pub fn area((photo_width, photo_height): (u32, u32), [left, top]: [i64; 2], [width, height]: [usize; 2]) -> Area {
         let inside = |at: i64, side: u32| at.clamp(0, i64::from(side) - 1) as u32;
-        let area = Area {
+        Area {
             left: inside(left, photo_width),
             top: inside(top, photo_height),
             right: inside(left + width as i64 - 1, photo_width) + 1,
             bottom: inside(top + height as i64 - 1, photo_height) + 1,
-        };
-        let pixels = photo.read(area)?;
-        Ok(Self { left: i64::from(area.left), top: i64::from(area.top), width: area.width() as usize, pixels })
+        }
     }
 
     fn index(&self, [column, row]: [i64; 2]) -> usize {
@@ -279,18 +291,29 @@ impl Corners {
     }
 }
 
-/// The mean colour of a disc around a place in pixels, of what of it is in the photo.
-pub fn disc<P: Photo>(photo: &P, [x, y]: [f64; 2], radius: f64) -> Result<[f32; 3], P::Error> {
-    let (width, height) = photo.size();
-    let (x, y, reach) = (x - 0.5, y - 0.5, (radius + 0.5).max(1.0));
+/// How far the pixels go that a disc has some of.
+fn disc_reach(radius: f64) -> f64 {
+    (radius + 0.5).max(1.0)
+}
+
+/// What is read of a photo for the [`disc`] around a place.
+pub fn disc_area((width, height): (u32, u32), [x, y]: [f64; 2], radius: f64) -> Area {
+    let (x, y, reach) = (x - 0.5, y - 0.5, disc_reach(radius));
     let along = |at: f64, side: u32| {
         let last = f64::from(side - 1);
         ((at - reach).ceil().clamp(0.0, last) as u32, (at + reach).floor().clamp(0.0, last) as u32 + 1)
     };
     let ((left, right), (top, bottom)) = (along(x, width), along(y, height));
-    let area = Area { left, top, right, bottom };
+    Area { left, top, right, bottom }
+}
+
+/// The mean colour of a disc around a place in pixels, of what of it is in the photo.
+pub fn disc<P: Photo>(photo: &P, place: [f64; 2], radius: f64) -> Result<[f32; 3], P::Error> {
+    let area = disc_area(photo.size(), place, radius);
+    let Area { left, top, right, bottom } = area;
     let pixels = photo.read(area)?;
-    let (x, y, reach) = (x as f32, y as f32, reach as f32);
+    let [x, y] = place.map(|at| (at - 0.5) as f32);
+    let reach = disc_reach(radius) as f32;
     let (mut sum, mut all) = ([0.0; 3], 0.0);
     for (row, pixels) in (top..bottom).zip(pixels.chunks_exact(area.width() as usize)) {
         let down = row as f32 - y;
