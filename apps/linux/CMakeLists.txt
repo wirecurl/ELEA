@@ -66,7 +66,10 @@ qt_add_qml_module(eleaui
         src/foreigntext.cpp src/foreigntext.h
         src/foundnotes.cpp src/foundnotes.h
         src/grainlayer.cpp src/grainlayer.h
+        src/hiddenarea.cpp src/hiddenarea.h
+        src/hidingfacts.cpp src/hidingfacts.h
         src/household.cpp src/household.h
+        src/idlewatch.cpp src/idlewatch.h
         src/imageprovider.cpp src/imageprovider.h
         src/keywordoffer.cpp src/keywordoffer.h
         src/lookrun.cpp src/lookrun.h
@@ -247,11 +250,13 @@ qt_add_qml_module(eleaui
         qml/SegmentedControl.qml
         qml/SignOutDialog.qml
         qml/TrashDialog.qml
+        qml/HiddenPane.qml
+        qml/HideDialog.qml
         qml/LibraryFilterButton.qml
         qml/NoteCard.qml
         qml/NoticesButton.qml
     RESOURCES
-        icons/album.svg icons/archive.svg icons/back.svg icons/clock.svg icons/heart.svg icons/info.svg icons/link.svg icons/map.svg
+        icons/album.svg icons/archive.svg icons/back.svg icons/clock.svg icons/heart.svg icons/info.svg icons/link.svg icons/lock.svg icons/map.svg
         icons/minus.svg icons/next.svg icons/pause.svg icons/people.svg icons/photos.svg icons/pin.svg icons/pin-off.svg icons/play.svg icons/plus.svg icons/previous.svg
         icons/slideshow.svg icons/sound.svg icons/sparkle.svg icons/stack.svg icons/trash.svg icons/video.svg
         icons/muted.svg icons/search.svg icons/export.svg icons/live.svg icons/bell.svg icons/collections.svg

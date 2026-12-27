@@ -34,7 +34,9 @@ class Assets : public QObject
 
 public:
     // Notice: what one of the user's notices names that is still in the trash.
-    enum class Scope { Library, Favorites, Collection, Archive, Trash, Album, Person, Place, Trip, Memory, Search, Notice };
+    enum class Scope {
+        Library, Favorites, Collection, Archive, Trash, Album, Person, Place, Trip, Memory, Search, Notice, Hidden
+    };
     Q_ENUM(Scope)
 
     // Granularity of dates and sections.
@@ -86,6 +88,8 @@ public:
     Q_INVOKABLE bool isRemovable(int index) const;
     // Whether its original may be saved: an album may keep what others added from being downloaded.
     Q_INVOKABLE bool isSavable(int index) const;
+    // Whether it is in the trash, which the area of hidden photos shows among the others.
+    Q_INVOKABLE bool isTrashed(int index) const;
     // Whether it is in the shared library of an Elea account.
     Q_INVOKABLE bool isShared(int index) const;
     // Photos in the stack the asset stands for; 0 when it stands for itself.

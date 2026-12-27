@@ -21,6 +21,7 @@ namespace {
 constexpr quint32 kFavorite = 1;
 constexpr quint32 kVideo = 1 << 1;
 constexpr quint32 kLivePhoto = 1 << 2;
+constexpr quint32 kTrashed = 1 << 4;
 constexpr quint32 kShared = 1 << 5;
 constexpr quint32 kEdited = 1 << 6;
 constexpr quint32 kAlbumOnly = 1 << 7;
@@ -100,6 +101,10 @@ void Assets::setLibrary(PhotoLibrary *library)
         connect(m_library, &PhotoLibrary::changed, this, &Assets::reload);
         connect(m_library, &PhotoLibrary::noticesChanged, this, [this] {
             if (m_scope == Scope::Notice)
+                reload();
+        });
+        connect(m_library, &PhotoLibrary::hiddenChanged, this, [this] {
+            if (m_scope == Scope::Hidden)
                 reload();
         });
         connect(m_library, &PhotoLibrary::albumRead, this, [this](const QString &id, PhotoLibrary::Problem problem) {
@@ -391,6 +396,11 @@ bool Assets::isShared(int index) const
     return valid(index) && (m_assets[size_t(index)].flags & kShared);
 }
 
+bool Assets::isTrashed(int index) const
+{
+    return valid(index) && (m_assets[size_t(index)].flags & kTrashed);
+}
+
 int Assets::stackSize(int index) const
 {
     return valid(index) ? m_assets[size_t(index)].stack : 0;
@@ -597,6 +607,6 @@ elea::bridge::Scope Assets::bridgeScope() const
     static constexpr std::array kKinds{ScopeKind::Library, ScopeKind::Favorites, ScopeKind::Collection,
                                        ScopeKind::Archive, ScopeKind::Trash, ScopeKind::Album, ScopeKind::Person,
                                        ScopeKind::Place, ScopeKind::Trip, ScopeKind::Memory, ScopeKind::Search,
-                                       ScopeKind::Notice};
+                                       ScopeKind::Notice, ScopeKind::Hidden};
     return {kKinds[size_t(m_scope)], rust::String(m_scopeId.toStdString())};
 }

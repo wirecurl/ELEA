@@ -195,6 +195,68 @@
     </message>
 </context>
 <context>
+    <name>HiddenPane</name>
+    <message numerus="yes">
+        <source>%Ln item(s) shown again.</source>
+        <translation>
+            <numerusform>%Ln item shown again.</numerusform>
+            <numerusform>%Ln items shown again.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%Ln item(s) are in the trash and stay hidden.</source>
+        <translation>
+            <numerusform>%Ln item is in the trash and stays hidden.</numerusform>
+            <numerusform>%Ln items are in the trash and stay hidden.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%Ln item(s) restored. They stay hidden.</source>
+        <translation>
+            <numerusform>%Ln item restored. It stays hidden.</numerusform>
+            <numerusform>%Ln items restored. They stay hidden.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%Ln item(s) deleted permanently.</source>
+        <translation>
+            <numerusform>%Ln item deleted permanently.</numerusform>
+            <numerusform>%Ln items deleted permanently.</numerusform>
+        </translation>
+    </message>
+</context>
+<context>
+    <name>HideDialog</name>
+    <message numerus="yes">
+        <source>Hide %Ln item(s)?</source>
+        <translation>
+            <numerusform>Hide %Ln item?</numerusform>
+            <numerusform>Hide %Ln items?</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%Ln more item(s) come along with the rest of the stacks.</source>
+        <translation>
+            <numerusform>%Ln more item comes along with the rest of its stack.</numerusform>
+            <numerusform>%Ln more items come along with the rest of the stacks.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%Ln item(s) are in the shared library. The others go on seeing them.</source>
+        <translation>
+            <numerusform>%Ln item is in the shared library. The others go on seeing it.</numerusform>
+            <numerusform>%Ln items are in the shared library. The others go on seeing them.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%Ln item(s) also disappear for others who see them through you in an album or by a link.</source>
+        <translation>
+            <numerusform>%Ln item also disappears for others who see it through you in an album or by a link.</numerusform>
+            <numerusform>%Ln items also disappear for others who see them through you in an album or by a link.</numerusform>
+        </translation>
+    </message>
+</context>
+<context>
     <name>HistoryPanel</name>
     <message numerus="yes">
         <source>%Ln step(s)</source>

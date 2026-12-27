@@ -150,6 +150,8 @@ public:
         ReadOnly,
         Keyring,
         InvalidCredentials,
+        WrongPassword,
+        HiddenClosed,
         TooManyAttempts,
         Tls,
         AnotherServer,
@@ -361,6 +363,9 @@ public:
     Q_INVOKABLE void removeFromAlbum(const QString &albumId, const QList<qint64> &keys);
     // Takes back what filed() told about.
     Q_INVOKABLE void undoInAlbum(const QString &undo);
+    // From the user alone, with the rest of their stacks.
+    Q_INVOKABLE void hide(const QList<qint64> &keys);
+    Q_INVOKABLE void undoHiding(const QString &undo);
     // Has an album of the user's shown by the asset, or by the one the server picks when the key is negative. Whether
     // that could be queued; when not, changeFailed() says why. Elea only.
     Q_INVOKABLE bool setAlbumCover(const QString &albumId, qint64 key);
@@ -453,6 +458,10 @@ signals:
     // So many photos were added to the album of this name, or taken out of it; none when all were as wanted already.
     // undo is what undoInAlbum() takes.
     void filed(const QString &album, bool added, int count, const QString &undo);
+    // undo is what undoHiding() takes.
+    void hidden(const QString &undo);
+    // The area of what the user hides was opened, closed or read again.
+    void hiddenChanged();
     void noticesChanged();
     void deviceRetired(const QString &name);
     void savingNoticesChanged();

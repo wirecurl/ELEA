@@ -451,6 +451,24 @@ attention (the alerts in [Implementation](concept.md#implementation)); Immich ha
 - **Setting.** The account menu turns trash notices off and on (`PUT /api/me/notice-settings`) for every client of
   the user.
 
+## Hidden photos
+
+On an Elea account the user can hide photos from their own sight (see [Concept](concept.md#hidden-photos)).
+
+- **Hiding** is in the menus of a photo and of what is picked. The question says what the server knows of it: what goes
+  along with the stacks, what the others go on seeing in the shared library and what disappears for others from albums
+  and links. Without the server it says that this is not known. The change waits in the queue like others, and the
+  message takes it back.
+- **Off this computer.** The sync names a hidden photo as gone, and its pictures leave the disk cache with it. So do those
+  of a deleted one.
+- **The area** stands among the albums, for everybody and without a number. It opens with the password of the account;
+  who has none is led to the web app.
+- **In memory alone.** The library asks the server for what is in the area once it is open and gives it keys of its own,
+  from 3 · 2^51 on and none of them twice, so no picture is taken for that of another photo. Neither the list nor a
+  picture is written to the disk. What is saved from there is a file the user asked for.
+- **It closes** when the user locks it, leaves the page, signs out or does nothing for five minutes; a video that plays
+  keeps it open. The time of day counts, so it is closed after the computer has slept.
+
 ## Design
 
 Direction "Canvas", structured the way Apple Photos structures a library, without copying its look.

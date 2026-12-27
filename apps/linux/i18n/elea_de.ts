@@ -420,6 +420,10 @@
         <translation>Papierkorb</translation>
     </message>
     <message>
+        <source>Hidden</source>
+        <translation>Ausgeblendet</translation>
+    </message>
+    <message>
         <source>Albums</source>
         <translation>Alben</translation>
     </message>
@@ -2304,6 +2308,112 @@
     </message>
 </context>
 <context>
+    <name>HiddenPane</name>
+    <message numerus="yes">
+        <source>%Ln item(s) shown again.</source>
+        <translation>
+            <numerusform>%Ln Objekt wieder eingeblendet.</numerusform>
+            <numerusform>%Ln Objekte wieder eingeblendet.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%Ln item(s) are in the trash and stay hidden.</source>
+        <translation>
+            <numerusform>%Ln Objekt liegt im Papierkorb und bleibt ausgeblendet.</numerusform>
+            <numerusform>%Ln Objekte liegen im Papierkorb und bleiben ausgeblendet.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%Ln item(s) restored. They stay hidden.</source>
+        <translation>
+            <numerusform>%Ln Objekt wiederhergestellt. Es bleibt ausgeblendet.</numerusform>
+            <numerusform>%Ln Objekte wiederhergestellt. Sie bleiben ausgeblendet.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%Ln item(s) deleted permanently.</source>
+        <translation>
+            <numerusform>%Ln Objekt endgültig gelöscht.</numerusform>
+            <numerusform>%Ln Objekte endgültig gelöscht.</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Locked</source>
+        <translation>Gesperrt</translation>
+    </message>
+    <message>
+        <source>What you hide is only here. Unlock the page to see it. This protects you from people who use your open computer; the files are not encrypted.</source>
+        <translation>Was du ausblendest, liegt nur hier. Entsperre die Seite, um es zu sehen. Das schützt dich vor Leuten, die an deinem offenen Computer sitzen; verschlüsselt sind die Dateien nicht.</translation>
+    </message>
+    <message>
+        <source>Password of your %1 account</source>
+        <translation>Passwort deines %1-Kontos</translation>
+    </message>
+    <message>
+        <source>What you hide is only on your server, which can’t be reached right now.</source>
+        <translation>Ausgeblendetes liegt nur auf deinem Server, und der ist gerade nicht erreichbar.</translation>
+    </message>
+    <message>
+        <source>Unlock</source>
+        <translation>Entsperren</translation>
+    </message>
+    <message>
+        <source>Open in the browser</source>
+        <translation>Im Browser öffnen</translation>
+    </message>
+    <message>
+        <source>If you sign in with a passkey or through a provider, you have no password to enter here.</source>
+        <translation>Wenn du dich mit einem Passkey oder über einen Anbieter anmeldest, hast du kein Passwort, das du hier eingeben könntest.</translation>
+    </message>
+</context>
+<context>
+    <name>HideDialog</name>
+    <message numerus="yes">
+        <source>Hide %Ln item(s)?</source>
+        <translation>
+            <numerusform>%Ln Objekt ausblenden?</numerusform>
+            <numerusform>%Ln Objekte ausblenden?</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>You then see this only under “Hidden”, once you confirm it’s you. It protects you from people who use your open computer; nothing is encrypted.</source>
+        <translation>Das siehst du dann nur noch unter „Ausgeblendet“, wenn du bestätigst, dass du es bist. Es schützt dich vor Leuten, die an deinem offenen Computer sitzen; verschlüsselt wird nichts.</translation>
+    </message>
+    <message>
+        <source>Checking who else sees this…</source>
+        <translation>Es wird geprüft, wer das noch sieht …</translation>
+    </message>
+    <message numerus="yes">
+        <source>%Ln more item(s) come along with the rest of the stacks.</source>
+        <translation>
+            <numerusform>Mit dem Rest des Stapels kommt %Ln weiteres Objekt mit.</numerusform>
+            <numerusform>Mit dem Rest der Stapel kommen %Ln weitere Objekte mit.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%Ln item(s) are in the shared library. The others go on seeing them.</source>
+        <translation>
+            <numerusform>%Ln Objekt liegt in der geteilten Mediathek. Die anderen sehen es weiterhin.</numerusform>
+            <numerusform>%Ln Objekte liegen in der geteilten Mediathek. Die anderen sehen sie weiterhin.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%Ln item(s) also disappear for others who see them through you in an album or by a link.</source>
+        <translation>
+            <numerusform>%Ln Objekt verschwindet auch für andere, die es durch dich in einem Album oder über einen Link sehen.</numerusform>
+            <numerusform>%Ln Objekte verschwinden auch für andere, die sie durch dich in einem Album oder über einen Link sehen.</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Your server doesn’t answer right now. What others see through you in an album or by a link disappears for them too; how much that is can’t be told.</source>
+        <translation>Dein Server antwortet gerade nicht. Was andere durch dich in einem Album oder über einen Link sehen, verschwindet auch für sie; wie viel das ist, lässt sich nicht sagen.</translation>
+    </message>
+    <message>
+        <source>Hide</source>
+        <translation>Ausblenden</translation>
+    </message>
+</context>
+<context>
     <name>Histogram</name>
     <message>
         <source>Histogram</source>
@@ -3968,6 +4078,14 @@
         <translation>Der Schlüsselbund des Systems ist gesperrt oder nicht verfügbar, deshalb kann die Anmeldung nicht gespeichert werden.</translation>
     </message>
     <message>
+        <source>The password is wrong.</source>
+        <translation>Das Passwort ist falsch.</translation>
+    </message>
+    <message>
+        <source>What you hide was locked again. Unlock it with your password.</source>
+        <translation>„Ausgeblendet“ ist wieder gesperrt. Entsperre es mit deinem Passwort.</translation>
+    </message>
+    <message>
         <source>The username or the password is wrong.</source>
         <translation>Benutzername oder Passwort ist falsch.</translation>
     </message>
@@ -4643,6 +4761,10 @@
             <numerusform>%Ln Objekte in deine persönliche Mediathek verschoben.</numerusform>
         </translation>
     </message>
+    <message>
+        <source>Hidden from you. You find it under “Hidden” in the albums.</source>
+        <translation>Ausgeblendet. Du findest es bei den Alben unter „Ausgeblendet“.</translation>
+    </message>
     <message numerus="yes">
         <source>%Ln item(s) stayed as they were: gone, in the trash or not ready on the server yet.</source>
         <translation>
@@ -5182,6 +5304,10 @@
         <source>Only texts, file names and cameras were searched. Smart search is still being set up.</source>
         <translation>Nur Texte, Dateinamen und Kameras wurden durchsucht. Die intelligente Suche wird noch eingerichtet.</translation>
     </message>
+    <message>
+        <source>This is missing for you everywhere else: in the library, in albums and in search. The page locks when you leave it or do nothing for five minutes.</source>
+        <translation>Das hier fehlt dir überall sonst: in der Mediathek, in Alben und in der Suche. Die Seite sperrt sich, wenn du sie verlässt oder fünf Minuten lang nichts tust.</translation>
+    </message>
     <message numerus="yes">
         <source>%Ln photo(s)</source>
         <translation>
@@ -5219,6 +5345,10 @@
     <message>
         <source>This album is empty</source>
         <translation>Dieses Album ist leer</translation>
+    </message>
+    <message>
+        <source>Nothing hidden</source>
+        <translation>Nichts ausgeblendet</translation>
     </message>
     <message>
         <source>Loading your library…</source>
@@ -5275,6 +5405,10 @@
     <message>
         <source>Select photos in the library and add them to this album.</source>
         <translation>Wähle Fotos in der Mediathek aus und füge sie diesem Album hinzu.</translation>
+    </message>
+    <message>
+        <source>To hide photos and videos, select them and choose “Hide” in the menu.</source>
+        <translation>Um Fotos und Videos auszublenden, wähle sie aus und nimm im Menü „Ausblenden“.</translation>
     </message>
     <message>
         <source>What belongs here comes from your server.</source>
@@ -5520,8 +5654,20 @@
         <translation>Nur Texte, Dateinamen und Kameras wurden durchsucht. Die intelligente Suche kann gerade nicht laufen.</translation>
     </message>
     <message>
+        <source>Show again</source>
+        <translation>Wieder einblenden</translation>
+    </message>
+    <message>
         <source>Recognised as…</source>
         <translation>Erkannt als …</translation>
+    </message>
+    <message>
+        <source>Hide…</source>
+        <translation>Ausblenden …</translation>
+    </message>
+    <message>
+        <source>Lock</source>
+        <translation>Sperren</translation>
     </message>
     <message>
         <source>Not this person</source>
@@ -5642,6 +5788,10 @@
     <message>
         <source>Stacks go to the trash with all their photos.</source>
         <translation>Stapel kommen mit allen ihren Fotos in den Papierkorb.</translation>
+    </message>
+    <message>
+        <source>You go on seeing them here until then.</source>
+        <translation>Hier siehst du sie bis dahin weiterhin.</translation>
     </message>
     <message>
         <source>Move to Trash</source>

@@ -8,6 +8,7 @@ namespace {
 
 constexpr qint64 kStart = 1'797'681'600;
 constexpr quint32 kFavorite = 1;
+constexpr quint32 kTrashed = 1 << 4;
 constexpr quint32 kAlbumOnly = 1 << 7;
 constexpr quint32 kRemovable = 1 << 8;
 
@@ -191,6 +192,18 @@ private slots:
         QVERIFY(m_selection->allAlbumOnly());
         m_selection->clear();
         QVERIFY(!m_selection->allAlbumOnly());
+    }
+
+    void tellsWhetherAllThatIsPickedIsInTheTrash()
+    {
+        QVERIFY(!m_selection->allTrashed());
+        auto shown = rows({10, 11});
+        shown[0].flags = kTrashed;
+        m_assets->setRows(shown);
+        m_selection->toggle(0);
+        QVERIFY(m_selection->allTrashed());
+        m_selection->toggle(1);
+        QVERIFY(!m_selection->allTrashed());
     }
 
     void assetsThatLeaveDropOut()

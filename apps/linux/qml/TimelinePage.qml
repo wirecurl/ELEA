@@ -70,20 +70,35 @@ LibraryPage {
     // The trip of the page, as in Library.trips; null once it is gone, and on other pages.
     readonly property var trip: root.scope === Assets.Trip ? Library.trips.find(trip => trip.id === root.scopeId) ?? null : null
 
-    readonly property bool canChange: !Library.readOnly
+    readonly property bool canChange: !Library.readOnly && root.hiddenPane?.busy !== true
     property bool keepsTrash: Library.keepsTrash
     readonly property bool inTrash: root.scope === Assets.Trash || root.inNotice
     // The trash, narrowed to what one notice names.
     readonly property bool inNotice: root.scope === Assets.Notice
-    // From the trash nothing moves.
-    readonly property bool canMove: Library.hasSharedLibrary && root.canChange && !root.inTrash
-    readonly property bool canCorrect: correctionActions.offered && !root.inTrash
-    readonly property bool canRecognise: contentActions.offered && !root.inTrash
-    readonly property bool canLabel: root.canChange && !root.inTrash
+    // What the user hides, which only shows while its area is open.
+    readonly property bool inHidden: root.scope === Assets.Hidden
+    readonly property HiddenPane hiddenPane: hiddenLoader.item as HiddenPane
+    readonly property bool hiddenOpen: root.hiddenPane?.open === true
+    onHiddenOpenChanged: {
+        if (root.inHidden && !root.hiddenOpen) {
+            viewer.close()
+            picked.active = false
+        }
+    }
+    // Photos here are only looked at, taken back out or deleted.
+    readonly property bool setApart: root.inTrash || root.inHidden
+    // Whether what an action applies to is in the trash.
+    readonly property bool targetTrashed: root.inTrash || (root.inHidden && (viewer.active ? libraryAssets.isTrashed(viewer.index)
+                                                                                         : picked.allTrashed))
+    readonly property bool canMove: Library.hasSharedLibrary && root.canChange && !root.setApart
+    readonly property bool canCorrect: correctionActions.offered && !root.setApart
+    readonly property bool canRecognise: contentActions.offered && !root.setApart
+    readonly property bool canLabel: root.canChange && !root.setApart
+    readonly property bool canHide: root.canChange && !root.setApart && Library.backend === Library.Backend.Elea
     // What the photos of the page were recognised as, of Library.Content; undefined where that is nothing to correct.
     readonly property var content: root.canRecognise && root.scope === Assets.Collection ? Library.contentOf(root.scopeId) : undefined
     readonly property bool ofContent: root.content !== undefined
-    readonly property bool canEdit: root.canChange && !root.inTrash && Library.backend === Library.Backend.Elea
+    readonly property bool canEdit: root.canChange && !root.setApart && Library.backend === Library.Backend.Elea
     readonly property bool canEditViewed: root.canEdit && viewer.active && !viewer.video && !viewer.albumOnly
     // Whether all an action applies to is in a library of the user: what is not, others show through an album, and it
     // can only be looked at.
@@ -167,21 +182,43 @@ LibraryPage {
     function remove(target = root.target()) {
         if (target.keys.length === 0)
             return
-        if (root.inTrash || !root.keepsTrash) {
+        const left = root.inHidden ? root.untrashed(target.keys) : target.keys
+        if (root.inTrash || !root.keepsTrash || left.length === 0) {
             deleteDialog.target = target
             deleteDialog.open()
             return
         }
-        const keys = root.whole(target).keys
+        const keys = root.inHidden ? left : root.whole(target).keys
         trashDialog.target = target
         trashDialog.keys = keys
         trashDialog.stacks = keys.length > target.keys.length
-        trashDialog.shared = Library.whereabouts(keys).shared
+        trashDialog.shared = root.inHidden ? keys.some(key => libraryAssets.isShared(libraryAssets.indexOfKey(key)))
+                                           : Library.whereabouts(keys).shared
         trashDialog.open()
     }
 
     function restore(target = root.target()) {
-        Library.restore(target.keys)
+        if (root.inHidden)
+            root.hiddenPane.restore(target.keys)
+        else
+            Library.restore(target.keys)
+        root.finish(target)
+    }
+
+    // The hidden ones of these photos that are not in the trash.
+    function untrashed(keys) {
+        return keys.filter(key => !libraryAssets.isTrashed(libraryAssets.indexOfKey(key)))
+    }
+
+    // From the user alone; asks first.
+    function hide(target = root.target()) {
+        hideDialog.target = target
+        hideDialog.keys = root.whole(target).keys
+        hideDialog.open()
+    }
+
+    function unhide(target = root.target()) {
+        root.hiddenPane.unhide(target.keys)
         root.finish(target)
     }
 
@@ -454,7 +491,7 @@ LibraryPage {
     AssetInfo {
         id: viewedInfo
         library: Library
-        key: (viewer.active || infoPanel.visible) && viewer.key !== "" ? Number(viewer.key) : -1
+        key: (viewer.active || infoPanel.visible) && viewer.key !== "" && !root.inHidden ? Number(viewer.key) : -1
         album: root.ofAlbum ? root.scopeId : ""
         detailed: infoPanel.visible
     }
@@ -466,16 +503,20 @@ LibraryPage {
 
     ConfirmDialog {
         id: deleteDialog
+        objectName: "deleteDialog"
         // Untyped for the same reason as target().
         property var target: ({ keys: [], picked: false })
         title: qsTr("Delete %Ln item(s) permanently?", "", target.keys.length)
-        text: root.inTrash
+        text: root.setApart
               ? qsTr("The item(s) will be removed from the server and from every album. This can’t be undone.", "", target.keys.length)
               : qsTr("This server keeps no trash, so the item(s) will be removed from the server and from every album for good. This can’t be undone.", "", target.keys.length)
         acceptText: qsTr("Delete")
         destructive: true
         onAccepted: {
-            Library.deletePermanently(target.keys)
+            if (root.inHidden)
+                root.hiddenPane.deletePermanently(target.keys)
+            else
+                Library.deletePermanently(target.keys)
             root.finish(target)
         }
     }
@@ -485,10 +526,22 @@ LibraryPage {
         objectName: "trashDialog"
         // Untyped for the same reason as target().
         property var target: ({ keys: [], picked: false })
+        concealed: root.inHidden
         onAccepted: {
-            Library.trash(keys)
+            if (root.inHidden)
+                root.hiddenPane.trash(keys)
+            else
+                Library.trash(keys)
             root.finish(target)
         }
+    }
+
+    HideDialog {
+        id: hideDialog
+        objectName: "hideDialog"
+        // Untyped for the same reason as target().
+        property var target: ({ keys: [], picked: false })
+        onAccepted: root.finish(target)
     }
 
     ConfirmDialog {
@@ -577,8 +630,8 @@ LibraryPage {
             selectionColor: Theme.text
             selection: picked
             checkColor: Theme.accent
-            // Takes the keys back from the years and months when they close.
-            focus: root.period === TimelinePage.AllPhotos
+            // Takes the keys back from the years and months when they close, and from the password when the area opens.
+            focus: root.period === TimelinePage.AllPhotos && (!root.inHidden || root.hiddenOpen)
             activeFocusOnTab: true
             enabled: !viewer.active && !root.editing && !root.showingSlides
             // Rendered once into a texture that both the screen and the frosted panels reuse.
@@ -646,7 +699,7 @@ LibraryPage {
         blurSource: root.blurSource
         backdrop: root.backdrop
         tint: root.frostTint
-        canChange: !root.inTrash
+        canChange: !root.setApart
         controlsVisible: root.chromeVisible
         topInset: Theme.headerHeight
         // Clear of the photos of a stack.
@@ -664,7 +717,7 @@ LibraryPage {
         id: faceMenu
         objectName: "faceMenu"
         actions: personActions
-        canChange: !root.inTrash
+        canChange: !root.setApart
         shared: visible && Library.whereabouts([viewedInfo.key]).shared
         onPersonRequested: (id, name) => root.opened(Assets.Person, id, name)
         onMoveRequested: face => faceLayer.draw(face)
@@ -692,7 +745,9 @@ LibraryPage {
         width: parent.width - 2 * Theme.margin
         visible: text !== "" && libraryAssets.count > 0 && !viewer.active
         wrapMode: Text.Wrap
-        text: root.scope === Assets.Collection ? recognition.notes.join(" ") : root.onlyTextsNote
+        text: root.scope === Assets.Collection ? recognition.notes.join(" ")
+              : root.inHidden ? qsTr("This is missing for you everywhere else: in the library, in albums and in search. The page locks when you leave it or do nothing for five minutes.")
+              : root.onlyTextsNote
         color: Theme.secondaryText
         font.pixelSize: 14
     }
@@ -753,7 +808,7 @@ LibraryPage {
     Column {
         anchors.centerIn: parent
         spacing: 10
-        visible: libraryAssets.count === 0 && !viewer.active && root.scope !== Assets.Search
+        visible: libraryAssets.count === 0 && !viewer.active && root.scope !== Assets.Search && (!root.inHidden || root.hiddenOpen)
         width: Math.min(420, parent.width - 2 * Theme.margin)
         // Nothing is said to be empty that may not be.
         readonly property int emptiness: recognition.emptiness
@@ -761,7 +816,7 @@ LibraryPage {
         AppBusyIndicator {
             anchors.horizontalCenter: parent.horizontalCenter
             running: root.ofAlbum ? root.albumUnread && !root.albumFailed
-                                  : Library.refreshing || parent.emptiness === Recognition.Asking
+                                  : root.inHidden ? false : Library.refreshing || parent.emptiness === Recognition.Asking
             visible: running
         }
         AppLabel {
@@ -772,6 +827,7 @@ LibraryPage {
                                  : root.albumFailed ? qsTr("Not loaded yet")
                                  : root.albumUnread ? qsTr("Loading the album")
                                  : root.album.smart ? qsTr("Nothing matches yet") : qsTr("This album is empty")
+                  : root.inHidden ? qsTr("Nothing hidden")
                   : Library.refreshing ? qsTr("Loading your library…")
                   : root.scope === Assets.Library ? qsTr("No photos yet")
                   : root.inNotice ? qsTr("None of these are in the trash any more")
@@ -789,7 +845,7 @@ LibraryPage {
             width: parent.width
             horizontalAlignment: Text.AlignHCenter
             wrapMode: Text.Wrap
-            visible: (root.ofAlbum || !Library.refreshing) && text !== ""
+            visible: (root.ofAlbum || root.inHidden || !Library.refreshing) && text !== ""
             text: root.ofAlbum ? root.album === null ? qsTr("It may have been deleted, or is no longer shared with you.")
                                  : root.albumFailed ? qsTr("What is in this album comes from your server, which can’t be reached right now.")
                                  : root.albumUnread ? qsTr("What is in it comes from your server.")
@@ -797,6 +853,7 @@ LibraryPage {
                                                                         : qsTr("Photos and videos that meet the criteria appear here by themselves.")
                                  : root.album.viewer ? qsTr("Photos and videos appear here once somebody adds them.")
                                                      : qsTr("Select photos in the library and add them to this album.")
+                  : root.inHidden ? qsTr("To hide photos and videos, select them and choose “Hide” in the menu.")
                   : Library.problem !== Library.Problem.None
                   ? Library.describe(Library.problem)
                   : parent.emptiness === Recognition.Fetching ? qsTr("What belongs here comes from your server.")
@@ -827,6 +884,19 @@ LibraryPage {
             text: qsTr("Try Again")
             fill: Theme.control
             onClicked: Library.refresh()
+        }
+    }
+
+    Loader {
+        id: hiddenLoader
+        objectName: "hiddenLoader"
+        anchors.fill: parent
+        active: root.inHidden
+        focus: active && !root.hiddenOpen
+        sourceComponent: HiddenPane {
+            current: root.current
+            playing: viewer.active && viewer.video && viewer.player.playbackState === MediaPlayer.PlayingState
+            onTold: text => root.told(text, "")
         }
     }
 
@@ -1082,8 +1152,8 @@ LibraryPage {
         Row {
             id: viewerTools
             objectName: "viewerTools"
-            anchors.right: infoButton.left
-            anchors.rightMargin: 4
+            anchors.right: infoButton.visible ? infoButton.left : parent.right
+            anchors.rightMargin: infoButton.visible ? 4 : 16
             anchors.verticalCenter: parent.verticalCenter
             spacing: 4
             opacity: viewer.active ? 1 : 0
@@ -1132,7 +1202,7 @@ LibraryPage {
             IconButton {
                 objectName: "favoriteButton"
                 height: 44
-                visible: !root.inTrash && !viewer.albumOnly
+                visible: !root.setApart && !viewer.albumOnly
                 enabled: root.canChange
                 iconName: "heart"
                 color: root.viewedFavorite ? Theme.favorite : Theme.text
@@ -1163,7 +1233,7 @@ LibraryPage {
                 id: viewerAlbumButton
                 objectName: "albumButton"
                 height: 44
-                visible: !faceLayer.offered && !root.inTrash && !viewer.albumOnly
+                visible: !faceLayer.offered && !root.setApart && !viewer.albumOnly
                 enabled: root.canChange
                 iconName: "album"
                 tip: qsTr("Add to Album")
@@ -1180,10 +1250,19 @@ LibraryPage {
             }
             IconButton {
                 height: 44
-                visible: root.inTrash
+                visible: root.targetTrashed
                 enabled: root.canChange
                 text: qsTr("Restore")
                 onClicked: root.restore()
+            }
+            IconButton {
+                objectName: "unhideButton"
+                height: 44
+                visible: root.inHidden
+                enabled: root.canChange
+                iconName: "eye"
+                tip: qsTr("Show again")
+                onClicked: root.unhide()
             }
             IconButton {
                 objectName: "trashButton"
@@ -1191,7 +1270,7 @@ LibraryPage {
                 visible: !viewer.albumOnly
                 enabled: root.canChange
                 iconName: "trash"
-                tip: root.inTrash ? qsTr("Delete Permanently…") : qsTr("Delete…")
+                tip: root.targetTrashed ? qsTr("Delete Permanently…") : qsTr("Delete…")
                 onClicked: root.remove()
             }
             IconButton {
@@ -1213,13 +1292,14 @@ LibraryPage {
 
                     AppMenuItem {
                         objectName: "viewerSlideshowItem"
+                        visible: !root.inHidden
                         iconName: "slideshow"
                         text: qsTr("Slideshow")
                         hint: slideshowKey.nativeText
                         onTriggered: root.showSlides()
                     }
                     AlbumMenu {
-                        offered: faceLayer.offered && !root.inTrash && !viewer.albumOnly
+                        offered: faceLayer.offered && !root.setApart && !viewer.albumOnly
                         enabled: root.canChange
                         excluded: root.inAlbum ? root.scopeId : ""
                         onChosen: id => root.addToAlbum(id)
@@ -1256,6 +1336,13 @@ LibraryPage {
                         key: moveKey.nativeText
                         keys: () => root.whole(root.target()).keys
                         onChosen: shared => root.move(shared)
+                    }
+                    AppMenuItem {
+                        objectName: "viewerHideItem"
+                        visible: root.canHide && !viewer.albumOnly
+                        iconName: "eye-off"
+                        text: qsTr("Hide…")
+                        onTriggered: root.hide()
                     }
                     AppMenuItem {
                         objectName: "exportItem"
@@ -1305,7 +1392,8 @@ LibraryPage {
             spacing: 4
             opacity: viewer.active ? 0 : 1
             visible: opacity > 0 && root.period === TimelinePage.AllPhotos && (libraryAssets.count > 0 || root.person !== null
-                                                                                         || (root.ofAlbum && root.album !== null))
+                                                                                         || (root.ofAlbum && root.album !== null)
+                                                                                         || root.hiddenOpen)
             Behavior on opacity { NumberAnimation { duration: Theme.fast } }
 
             AppLabel {
@@ -1341,7 +1429,7 @@ LibraryPage {
             IconButton {
                 objectName: "pageSlideshowButton"
                 height: 36
-                visible: libraryAssets.count > 0 && !picked.active
+                visible: libraryAssets.count > 0 && !picked.active && !root.inHidden
                 iconName: "slideshow"
                 tip: qsTr("Slideshow (%1)").arg(slideshowKey.nativeText)
                 onClicked: root.showSlides()
@@ -1444,6 +1532,14 @@ LibraryPage {
                     onPickRequested: picked.active = true
                 }
             }
+            IconButton {
+                objectName: "lockButton"
+                height: 36
+                visible: root.hiddenOpen && !picked.active
+                iconName: "lock"
+                tip: qsTr("Lock")
+                onClicked: root.hiddenPane.lock()
+            }
             MainButton {
                 objectName: "doneButton"
                 height: 36
@@ -1460,7 +1556,8 @@ LibraryPage {
             anchors.verticalCenter: parent.verticalCenter
             height: 44
             opacity: viewer.active ? 1 : 0
-            visible: opacity > 0
+            // Nothing more is known here of what is hidden.
+            visible: opacity > 0 && !root.inHidden
             Behavior on opacity { NumberAnimation { duration: Theme.fast } }
             iconName: "info"
             tip: root.infoShown ? qsTr("Hide Info") : qsTr("Show Info")
@@ -1646,7 +1743,7 @@ LibraryPage {
             }
             Action {
                 objectName: "favoriteAction"
-                visible: !root.inTrash && !root.takesOut && root.person === null && !root.ofContent
+                visible: !root.setApart && !root.takesOut && root.person === null && !root.ofContent
                 iconName: "heart"
                 color: picked.allFavorite ? Theme.favorite : Theme.text
                 tip: picked.allFavorite ? qsTr("Unfavorite") : qsTr("Favorite")
@@ -1675,7 +1772,7 @@ LibraryPage {
                 onClicked: root.denyContent()
             }
             Action {
-                visible: !root.inTrash
+                visible: !root.setApart
                 iconName: "album"
                 tip: qsTr("Add to Album")
                 ToolTip.visible: hovered && !albumMenu.visible
@@ -1690,13 +1787,20 @@ LibraryPage {
                 }
             }
             Action {
-                visible: root.inTrash
+                visible: root.targetTrashed
                 text: qsTr("Restore")
                 onClicked: root.restore()
             }
             Action {
+                objectName: "unhideAction"
+                visible: root.inHidden
+                iconName: "eye"
+                tip: qsTr("Show again")
+                onClicked: root.unhide()
+            }
+            Action {
                 iconName: "trash"
-                tip: root.inTrash ? qsTr("Delete Permanently…") : qsTr("Delete…")
+                tip: root.targetTrashed ? qsTr("Delete Permanently…") : qsTr("Delete…")
                 onClicked: root.remove()
             }
             Action {
@@ -1735,6 +1839,7 @@ LibraryPage {
         readonly property bool video: libraryAssets.isVideo(index)
         readonly property bool edited: libraryAssets.isEdited(index)
         readonly property bool favorite: root.allFavorite(target.keys)
+        readonly property bool trashed: root.inTrash || (root.inHidden && root.untrashed(target.keys).length === 0)
         // As TimelinePage.ownsTarget.
         readonly property bool owned: !root.inAlbum || !(single ? libraryAssets.isAlbumOnly(index) : picked.anyAlbumOnly)
         // Edits of several photos leave out what is not the user's.
@@ -1784,17 +1889,18 @@ LibraryPage {
         }
         AppMenuItem {
             objectName: "slideshowItem"
+            visible: !root.inHidden
             iconName: "slideshow"
             text: qsTr("Slideshow")
             hint: slideshowKey.nativeText
             onTriggered: root.showSlides(photoMenu.target)
         }
         AppMenuSeparator {
-            visible: !(photoMenu.rest && (root.inTrash || !photoMenu.partlyOwned))
+            visible: !(photoMenu.rest && (root.setApart || !photoMenu.partlyOwned))
         }
         AppMenuItem {
             // Where something else takes its place in the bar, it is part of the rest.
-            visible: !root.inTrash && photoMenu.owned && (!photoMenu.rest || root.takesOut || root.person !== null || root.ofContent)
+            visible: !root.setApart && photoMenu.owned && (!photoMenu.rest || root.takesOut || root.person !== null || root.ofContent)
             enabled: root.canChange
             iconName: "heart"
             text: photoMenu.favorite ? qsTr("Unfavorite") : qsTr("Favorite")
@@ -1804,7 +1910,7 @@ LibraryPage {
         AlbumMenu {
             id: photoAlbumMenu
             offered: photoMenu.owned && !photoMenu.rest
-            enabled: root.canChange && !root.inTrash
+            enabled: root.canChange && !root.setApart
             excluded: root.inAlbum ? root.scopeId : ""
             onChosen: id => root.addToAlbum(id, photoMenu.target)
         }
@@ -1843,7 +1949,7 @@ LibraryPage {
             onTriggered: root.denyContent(photoMenu.target)
         }
         AppMenuItem {
-            visible: !root.inTrash && photoMenu.owned
+            visible: !root.setApart && photoMenu.owned
             enabled: root.canChange
             iconName: "archive"
             text: root.inArchive ? qsTr("Unarchive") : qsTr("Archive")
@@ -1912,6 +2018,21 @@ LibraryPage {
             onChosen: shared => root.move(shared, photoMenu.target)
         }
         AppMenuItem {
+            objectName: "hideItem"
+            visible: root.canHide && photoMenu.owned
+            iconName: "eye-off"
+            text: qsTr("Hide…")
+            onTriggered: root.hide(photoMenu.target)
+        }
+        AppMenuItem {
+            objectName: "unhideItem"
+            visible: root.inHidden && !photoMenu.rest
+            enabled: root.canChange
+            iconName: "eye"
+            text: qsTr("Show again")
+            onTriggered: root.unhide(photoMenu.target)
+        }
+        AppMenuItem {
             visible: photoMenu.single && libraryAssets.isSavable(photoMenu.index)
             enabled: exporter.status !== Exporter.Status.Exporting
             iconName: "export"
@@ -1922,7 +2043,7 @@ LibraryPage {
             visible: !photoMenu.rest
         }
         AppMenuItem {
-            visible: root.inTrash && !photoMenu.rest
+            visible: photoMenu.trashed && !photoMenu.rest
             enabled: root.canChange
             iconName: "undo"
             text: qsTr("Restore")
@@ -1932,7 +2053,7 @@ LibraryPage {
             visible: photoMenu.owned && !photoMenu.rest
             enabled: root.canChange
             iconName: "trash"
-            text: root.inTrash ? qsTr("Delete Permanently…") : qsTr("Delete…")
+            text: photoMenu.trashed ? qsTr("Delete Permanently…") : qsTr("Delete…")
             hint: deleteKey.nativeText
             onTriggered: root.remove(photoMenu.target)
         }
@@ -1976,7 +2097,7 @@ LibraryPage {
         canCorrect: root.canCorrect && !viewer.albumOnly
         canRecognise: root.canRecognise
         canLabel: root.canLabel
-        canChange: !root.inTrash
+        canChange: !root.setApart
         faceMenuShown: faceMenu.visible
         opacity: root.infoShown && viewer.active ? 1 : 0
         visible: opacity > 0
@@ -2097,18 +2218,18 @@ LibraryPage {
     Shortcut { id: selectAllKey; sequences: [StandardKey.SelectAll]; enabled: root.takesKeys && !viewer.active && root.period === TimelinePage.AllPhotos && libraryAssets.count > 0; onActivated: picked.selectAll() }
     Shortcut { id: deleteKey; sequences: [StandardKey.Delete, "Backspace"]; enabled: root.takesKeys && root.canChange && root.ownsTarget && (viewer.active || picked.count > 0); onActivated: root.remove() }
     // As in Apple Photos.
-    Shortcut { id: favoriteKey; sequence: "."; enabled: root.takesKeys && root.canChange && root.ownsTarget && !root.inTrash && (viewer.active || picked.count > 0); onActivated: root.toggleFavorite() }
+    Shortcut { id: favoriteKey; sequence: "."; enabled: root.takesKeys && root.canChange && root.ownsTarget && !root.setApart && (viewer.active || picked.count > 0); onActivated: root.toggleFavorite() }
     Shortcut { id: moveKey; sequence: "M"; enabled: root.takesKeys && root.canMove && root.ownsTarget && (viewer.active || picked.count > 0); onActivated: viewer.active ? viewerMoveMenu.open() : pickedMoveMenu.open() }
     Shortcut { id: timeKey; sequence: "T"; enabled: root.takesKeys && root.canCorrect && root.ownsTarget && (viewer.active || picked.count > 0); onActivated: root.correctTime() }
     Shortcut { id: locationKey; sequence: "L"; enabled: root.takesKeys && root.canCorrect && root.ownsTarget && (viewer.active || picked.count > 0); onActivated: root.correctLocation() }
     Shortcut { id: editKey; sequence: "E"; enabled: root.takesKeys && (root.canEditViewed || (root.canEdit && root.ownsTarget && !viewer.active && picked.count === 1)); onActivated: root.edit() }
-    Shortcut { id: slideshowKey; sequence: "S"; enabled: root.takesKeys && libraryAssets.count > 0 && (viewer.active || root.period === TimelinePage.AllPhotos); onActivated: root.showSlides() }
+    Shortcut { id: slideshowKey; sequence: "S"; enabled: root.takesKeys && !root.inHidden && libraryAssets.count > 0 && (viewer.active || root.period === TimelinePage.AllPhotos); onActivated: root.showSlides() }
     Shortcut { id: turnRightKey; sequence: "R"; enabled: root.takesKeys && (root.canEditViewed || (root.canEdit && !viewer.active && picked.count > 0 && !picked.allAlbumOnly)); onActivated: root.turn(1) }
     Shortcut { id: turnLeftKey; sequence: "Shift+R"; enabled: turnRightKey.enabled; onActivated: root.turn(3) }
     // The first of their sequences is what the menus show. Text fields keep those with Ctrl for themselves.
     Shortcut { id: copyColourKey; sequences: textLayer.selectable ? ["C"] : ["C", StandardKey.Copy]; enabled: root.takesKeys && root.canEdit && (viewer.active ? !viewer.albumOnly : picked.count > 0 && !picked.allAlbumOnly); onActivated: root.copyColour() }
     Shortcut { id: pasteColourKey; sequences: ["V", StandardKey.Paste]; enabled: copyColourKey.enabled; onActivated: root.pasteColour() }
-    Shortcut { id: originalKey; sequence: "O"; autoRepeat: false; enabled: root.takesKeys && viewer.active && viewer.knowsOriginal; onActivated: viewer.original.peek.press() }
+    Shortcut { id: originalKey; sequence: "O"; autoRepeat: false; enabled: root.takesKeys && viewer.active && viewer.knowsOriginal && !root.inHidden; onActivated: viewer.original.peek.press() }
     Shortcut { id: textKey; sequence: "W"; enabled: root.takesKeys && textLayer.offered; onActivated: textLayer.toggle() }
     // While the text shows, these are for it.
     Shortcut { id: copyTextKey; sequences: [StandardKey.Copy]; enabled: root.takesKeys && textLayer.selectable; onActivated: textLayer.copy() }
@@ -2117,7 +2238,7 @@ LibraryPage {
     Shortcut { id: personKey; sequence: "P"; enabled: root.takesKeys && faceLayer.canDraw; onActivated: faceLayer.draw(null) }
     // As in the grid, the space bar opens and closes a photo; a video it plays and pauses.
     Shortcut { sequence: "Space"; enabled: root.takesKeys && viewer.active; onActivated: viewer.video ? viewer.togglePlayback() : viewer.close() }
-    Shortcut { sequences: ["I", "Ctrl+I"]; enabled: root.takesKeys && viewer.active; onActivated: root.infoShown = !root.infoShown }
+    Shortcut { sequences: ["I", "Ctrl+I"]; enabled: root.takesKeys && viewer.active && !root.inHidden; onActivated: root.infoShown = !root.infoShown }
     Shortcut { id: exportKey; sequence: "Ctrl+Shift+E"; enabled: root.takesKeys && viewer.active && exporter.status !== Exporter.Status.Exporting; onActivated: root.exportOriginal() }
     Shortcut { sequence: "Left"; enabled: root.takesKeys && viewer.active; onActivated: viewer.step(-1) }
     Shortcut { sequence: "Right"; enabled: root.takesKeys && viewer.active; onActivated: viewer.step(1) }

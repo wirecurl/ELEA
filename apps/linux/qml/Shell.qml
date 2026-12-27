@@ -484,6 +484,10 @@ FocusScope {
                     : count > 0 ? qsTr("Added to %1.").arg(album) : qsTr("Already in %1.").arg(album)
                 message.show(text, "", undo !== "" ? qsTr("Undo") : "", () => Library.undoInAlbum(undo))
             }
+            function onHidden(undo) {
+                message.show(qsTr("Hidden from you. You find it under “Hidden” in the albums."), "", qsTr("Undo"),
+                             () => Library.undoHiding(undo), 12000)
+            }
             function onDeviceRetired(name) {
                 message.show(qsTr("You won’t be told when %1 stops backing up.").arg(name), "")
             }

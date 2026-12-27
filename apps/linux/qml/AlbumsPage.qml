@@ -21,7 +21,8 @@ CollectionPage {
             { icon: "collections", label: qsTr("Collections"), open: () => root.collectionsRequested() }
         ] : []),
         { icon: "archive", label: qsTr("Archive"), scope: Assets.Archive },
-        { icon: "trash", label: qsTr("Trash"), scope: Assets.Trash }
+        { icon: "trash", label: qsTr("Trash"), scope: Assets.Trash },
+        ...(root.onElea ? [{ icon: "eye-off", label: qsTr("Hidden"), scope: Assets.Hidden }] : [])
     ]
 
     signal collectionsRequested()

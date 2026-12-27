@@ -164,6 +164,10 @@ PhotoLibrary::Problem toProblem(elea::bridge::ErrorKind kind)
         return PhotoLibrary::Problem::ReadOnly;
     case ErrorKind::Keyring:
         return PhotoLibrary::Problem::Keyring;
+    case ErrorKind::WrongPassword:
+        return PhotoLibrary::Problem::WrongPassword;
+    case ErrorKind::HiddenClosed:
+        return PhotoLibrary::Problem::HiddenClosed;
     case ErrorKind::InvalidCredentials:
         return PhotoLibrary::Problem::InvalidCredentials;
     case ErrorKind::TooManyAttempts:
@@ -1036,6 +1040,20 @@ void PhotoLibrary::undoInAlbum(const QString &undo)
     report(m_bridge->undo_in_album(toRust(undo.toUtf8())));
 }
 
+void PhotoLibrary::hide(const QList<qint64> &keys)
+{
+    const elea::bridge::Hiding hiding = m_bridge->hide(toRust(toKeys(keys)));
+    if (hiding.error == elea::bridge::ErrorKind::None)
+        emit hidden(toQString(hiding.undo));
+    else
+        emit changeFailed(toProblem(hiding.error), toQString(hiding.message));
+}
+
+void PhotoLibrary::undoHiding(const QString &undo)
+{
+    report(m_bridge->undo_hiding(toRust(undo.toUtf8())));
+}
+
 bool PhotoLibrary::setAlbumCover(const QString &albumId, qint64 key)
 {
     return report(m_bridge->set_album_cover(toRust(albumId.toUtf8()), key));
@@ -1467,6 +1485,10 @@ QString PhotoLibrary::describe(Problem problem)
         return tr("The account is read-only, so nothing was changed on the server.");
     case Problem::Keyring:
         return tr("The system keyring is locked or unavailable, so the sign-in can’t be stored.");
+    case Problem::WrongPassword:
+        return tr("The password is wrong.");
+    case Problem::HiddenClosed:
+        return tr("What you hide was locked again. Unlock it with your password.");
     case Problem::InvalidCredentials:
         return tr("The username or the password is wrong.");
     case Problem::TooManyAttempts:
@@ -1616,6 +1638,9 @@ void PhotoLibrary::deliver(elea::bridge::EventKind kind, elea::bridge::ErrorKind
         break;
     case EventKind::SharingChanged:
         emit sharingChanged();
+        break;
+    case EventKind::HiddenChanged:
+        emit hiddenChanged();
         break;
     case EventKind::PresetsChanged:
         emit presetsChanged();

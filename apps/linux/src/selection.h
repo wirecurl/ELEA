@@ -26,6 +26,8 @@ class Selection : public QObject
     Q_PROPERTY(bool allAlbumOnly READ allAlbumOnly NOTIFY changed)
     // Whether the user may take all of them out of the album.
     Q_PROPERTY(bool allRemovable READ allRemovable NOTIFY changed)
+    // Whether all of them are in the trash.
+    Q_PROPERTY(bool allTrashed READ allTrashed NOTIFY changed)
 
 public:
     explicit Selection(QObject *parent = nullptr);
@@ -40,6 +42,7 @@ public:
     bool anyAlbumOnly() const;
     bool allAlbumOnly() const;
     bool allRemovable() const;
+    bool allTrashed() const;
     Q_INVOKABLE bool contains(qint64 key) const;
 
     // In display order.

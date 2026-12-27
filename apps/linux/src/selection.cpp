@@ -73,6 +73,11 @@ bool Selection::allRemovable() const
     return all(&Assets::isRemovable);
 }
 
+bool Selection::allTrashed() const
+{
+    return all(&Assets::isTrashed);
+}
+
 bool Selection::contains(qint64 key) const
 {
     return m_keys.contains(key);
