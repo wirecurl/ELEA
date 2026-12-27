@@ -144,7 +144,7 @@ internal fun outdatedAlbums(
     now: Long,
 ): List<String> =
     connection.query(
-        "SELECT l.id FROM online_albums l WHERE read_at IS NOT NULL AND (stale = 1 OR read_at < ?) AND $BEYOND_SYNC",
+        "SELECT l.id FROM online_albums l WHERE read_at IS NOT NULL AND (stale > 0 OR read_at < ?) AND $BEYOND_SYNC",
         now - READ_KEEPS,
     ) { it.getText(0) }
 
@@ -184,7 +184,7 @@ internal fun keepAlbums(
                 role = excluded.role, owner = excluded.owner, members = excluded.members, smart = excluded.smart,
                 criteria_gone = excluded.criteria_gone, count = excluded.count,
                 cover_asset_id = excluded.cover_asset_id, cover_thumbhash = excluded.cover_thumbhash,
-                cover_in_library = excluded.cover_in_library, cover_chosen = excluded.cover_chosen, stale = 1
+                cover_in_library = excluded.cover_in_library, cover_chosen = excluded.cover_chosen, stale = stale + 1
             WHERE (name, created_at, role, owner, members, smart, criteria_gone, count, cover_asset_id,
                 cover_thumbhash, cover_in_library, cover_chosen)
                 IS NOT (excluded.name, excluded.created_at, excluded.role, excluded.owner, excluded.members,
@@ -256,10 +256,28 @@ private fun droppedCovers(connection: SQLiteConnection): Boolean {
 /** Whether the last statement changed any row. */
 private fun changed(connection: SQLiteConnection) = connection.query("SELECT changes()") { it.getLong(0) }.single() > 0
 
-/** Keeps what is in an album as it arrives, page by page. */
+/**
+ * Begins to read what is in the [album], which has to come before the server is asked; null when the sync brings all of
+ * it or the user has no such album.
+ */
+internal fun beginReading(
+    connection: SQLiteConnection,
+    album: String,
+    userId: String,
+): AlbumReading? =
+    connection
+        .query("SELECT l.stale FROM online_albums l WHERE l.id = ? AND $BEYOND_SYNC", album) {
+            AlbumReading(album, userId, it.getLong(0))
+        }.firstOrNull()
+
+/**
+ * Keeps what is in an album as it arrives, page by page. By [stale], how often the list had told of a change, it notices
+ * whether that happens again meanwhile.
+ */
 internal class AlbumReading(
     private val album: String,
     private val userId: String,
+    private val stale: Long,
 ) {
     private val seen = ArrayList<String>()
 
@@ -321,7 +339,7 @@ internal class AlbumReading(
         return Kept(changed, removed = false)
     }
 
-    /** After the last page: what none of them brought is gone. */
+    /** After the last page: what none of them brought is gone. The album stays outdated if it changed meanwhile. */
     fun finish(
         connection: SQLiteConnection,
         now: Long,
@@ -339,7 +357,7 @@ internal class AlbumReading(
             connection
                 .query("SELECT read_at IS NOT NULL FROM online_albums WHERE id = ?", album) { it.getLong(0) == 1L }
                 .firstOrNull() != false
-        connection.run("UPDATE online_albums SET read_at = ?, stale = 0 WHERE id = ?", now, album)
+        connection.run("UPDATE online_albums SET read_at = ?, stale = stale <> ? WHERE id = ?", now, stale, album)
         // It may still be the cover of the album.
         if (removed) keepCovers(connection)
         return Kept(removed || !wasRead, removed)

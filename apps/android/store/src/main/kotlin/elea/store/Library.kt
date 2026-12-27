@@ -1614,8 +1614,7 @@ public class Library private constructor(
     private suspend fun read(album: String) =
         withContext(Dispatchers.IO) {
             readings.computeIfAbsent(album) { Mutex() }.withLock {
-                if (!database.look { isBeyondSync(it, album) }) return@withLock
-                val reading = AlbumReading(album, userId)
+                val reading = database.look { beginReading(it, album, userId) } ?: return@withLock
                 var offset = 0
                 while (true) {
                     val page = entriesOf(album, offset) ?: return@withLock

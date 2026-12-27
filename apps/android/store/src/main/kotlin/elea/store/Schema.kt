@@ -39,7 +39,7 @@ package elea.store
  *
  * `online_albums` is the list of all albums as the server told it last, also those the sync does not bring: smart ones
  * and those of others. `online_entries` has what is in one of these, and in one the user shares, as far as it was read:
- * `read_at` says when all of it was, `stale` that the list has told of changes since. Of an asset in a library of the
+ * `read_at` says when all of it was, `stale` how often the list has told of changes since. Of an asset in a library of the
  * user (`in_library`) an entry says only what the album adds to it. Any other is seen through the album alone, under a
  * key that comes from its `number`, and must not outlive the entry on the phone. One that is not `listed` is there only as
  * the cover of its album. `added_by` is the name of who added it, null for the user. `added_place` says how many came

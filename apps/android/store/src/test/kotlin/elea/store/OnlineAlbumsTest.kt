@@ -10,6 +10,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import mockwebserver3.Dispatcher
 import mockwebserver3.MockResponse
@@ -718,6 +719,31 @@ class OnlineAlbumsTest {
             library.refresh()
             library.timeline(inAlbum).first { it.size == 2 }
             assertTrue("nobody opened the other", asked.none { it.startsWith("GET /api/albums/${id(10)}") })
+        }
+
+    @Test
+    fun `an album that changed while it was read is read again`() =
+        test { library ->
+            albums(told(9, count = 1))
+            entries(seenItem(2))
+            library.refresh()
+            library.open()
+
+            val (isAsked, goesOn) = List(2) { CountDownLatch(1) }
+            answers["GET /api/albums/$album/assets"] = {
+                entries(seenItem(2), seenItem(3), seenItem(4))
+                isAsked.countDown()
+                goesOn.await()
+                answer(200, items(seenItem(2), seenItem(3)))
+            }
+            albums(told(9, count = 2))
+            library.refresh()
+            // The answer on its way knows nothing of the third.
+            withContext(Dispatchers.IO) { isAsked.await() }
+            albums(told(9, count = 3))
+            library.refresh()
+            goesOn.countDown()
+            library.timeline(inAlbum).first { it.size == 3 }
         }
 
     @Test
