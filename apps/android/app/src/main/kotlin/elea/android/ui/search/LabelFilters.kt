@@ -144,11 +144,11 @@ internal fun LabelFilter.keywordsText(labels: Labels): String? =
             null
         }
 
-        match == KeywordsMatch.ALL || keywords.size == 1 -> {
+        match == KeywordsMatch.ALL -> {
             labels.list(keywords)
         }
 
         else -> {
-            stringResource(R.string.keywords_or, keywords.dropLast(1).joinToString(), keywords.last())
+            labels.choice(keywords)
         }
     }

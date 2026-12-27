@@ -58,12 +58,10 @@ import elea.android.ui.photos.viewer.cameraName
 import elea.android.ui.search.KeywordsMatchSection
 import elea.android.ui.search.StarsFilter
 import elea.android.ui.search.canFilterLabels
-import elea.android.ui.search.keywordsText
 import elea.store.AlbumRule
 import elea.store.Criterion
 import elea.store.KeywordsMatch
 import elea.store.Kind
-import elea.store.LabelFilter
 import elea.store.Library
 import elea.store.PeopleMatch
 import elea.store.PersonSummary
@@ -95,7 +93,14 @@ internal fun ColumnScope.CriteriaFields(
     val everyone = people?.all.orEmpty()
 
     Rows {
-        PeopleRow(Criterion.PEOPLE, unreadable, everyone, rule.people, labels) { model.rule = rule.copy(people = it) }
+        PeopleRow(
+            Criterion.PEOPLE,
+            unreadable,
+            everyone,
+            rule.people,
+            labels,
+            anyCounts = rule.peopleMatch == PeopleMatch.ANY,
+        ) { model.rule = rule.copy(people = it) }
         PlacesRow(Criterion.PLACES, unreadable, places, rule.places, labels) {
             model.rule = rule.copy(places = it)
         }
@@ -428,6 +433,7 @@ private fun PeopleRow(
     people: List<PersonSummary>,
     chosen: List<String>,
     labels: Labels,
+    anyCounts: Boolean = false,
     onChoose: (List<String>) -> Unit,
 ) {
     val isWithout = criterion == Criterion.WITHOUT_PEOPLE
@@ -451,6 +457,7 @@ private fun PeopleRow(
         labels,
         about = stringResource(R.string.smart_choose_people_text),
         leading = { id -> FaceImage(people.firstOrNull { it.person.id == id }?.face, Modifier.size(44.dp)) },
+        anyCounts = anyCounts,
         onChoose = onChoose,
     )
 }
@@ -533,7 +540,7 @@ internal fun KeywordsRow(
         labels,
         about = stringResource(R.string.keywords_choose_text),
         most = most,
-        summary = LabelFilter(keywords = chosen, match = match).keywordsText(labels),
+        anyCounts = match == KeywordsMatch.ANY,
         onChoose = onChoose,
     )
 }
@@ -597,7 +604,7 @@ private fun AlbumsRow(
     )
 }
 
-/** Tells what is [chosen] of a criterion, as a [summary] if there is one, or [any], and asks for others on a tap. */
+/** Tells what is [chosen] of a criterion, any one of it if that [anyCounts], or [any], and asks for others on a tap. */
 @Composable
 private fun <T : Any> ChoicesRow(
     criterion: Criterion,
@@ -614,7 +621,7 @@ private fun <T : Any> ChoicesRow(
     most: Int = AlbumRule.MAX_ENTRIES,
     matches: (Choice<T>, String) -> Boolean = Choice<T>::isLabelled,
     leading: (@Composable (T) -> Unit)? = null,
-    summary: String? = null,
+    anyCounts: Boolean = false,
     onChoose: (List<T>) -> Unit,
 ) {
     if (criterion in unreadable) return GroupRow(title, summary = stringResource(R.string.smart_unreadable))
@@ -628,7 +635,8 @@ private fun <T : Any> ChoicesRow(
         }
     val names = chosen.map { value -> all.first { it.value == value }.label }
     val focus = LocalFocusManager.current
-    GroupRow(title, summary = summary ?: if (names.isEmpty()) any else labels.list(names)) {
+    val summary = if (anyCounts) labels.choice(names) else labels.list(names)
+    GroupRow(title, summary = if (names.isEmpty()) any else summary) {
         // Or the keyboard is back once the sheet has gone.
         focus.clearFocus()
         choosing = true

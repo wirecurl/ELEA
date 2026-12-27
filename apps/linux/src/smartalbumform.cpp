@@ -155,7 +155,8 @@ QVariantMap SmartAlbumForm::summaries() const
             const auto choice = std::ranges::find(choices, id, &Choice::id);
             labels.append(choice != choices.end() ? choice->label : tr("Unknown"));
         }
-        const bool anyCounts = list == &AlbumCriteria::keywords && !m_criteria.all_keywords;
+        const bool anyCounts = (list == &AlbumCriteria::people && m_criteria.any_person)
+            || (list == &AlbumCriteria::keywords && !m_criteria.all_keywords);
         summaries.insert(name, anyCounts ? anyOf(labels) : QLocale().createSeparatedList(labels));
     }
     return summaries;

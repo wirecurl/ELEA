@@ -64,5 +64,4 @@
     <string name="keywords_all">Alle davon</string>
     <string name="keywords_any">Mindestens eins</string>
     <string name="keywords_choose_text">Schlagwörter, die auf Fotos in deiner Mediathek stehen.</string>
-    <string name="keywords_or">%1$s oder %2$s</string>
 </resources>

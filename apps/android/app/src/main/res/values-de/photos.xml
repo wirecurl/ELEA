@@ -195,6 +195,7 @@
         <item quantity="one">%1$s Objekt</item>
         <item quantity="other">%1$s Objekte</item>
     </plurals>
+    <string name="names_or">%1$s oder %2$s</string>
     <plurals name="timeline_more_places">
         <item quantity="one">%1$s weiterer Ort</item>
         <item quantity="other">%1$s weitere Orte</item>

@@ -178,6 +178,14 @@ internal class Labels(
     /** All of [names], such as "Anna, Ben and Cleo". */
     fun list(names: List<String>): String = ListFormatter.getInstance(locale).format(names)
 
+    /** The same with an "or", for [names] of which any one will do. */
+    fun choice(names: List<String>): String =
+        if (names.size < 2) {
+            list(names)
+        } else {
+            resources.getString(R.string.names_or, names.dropLast(1).joinToString(), names.last())
+        }
+
     /** Sorts texts as the user's language does, and numbers in them by what they count. */
     fun sorting(): Comparator<Any> =
         Collator.getInstance(locale).also { (it as? RuleBasedCollator)?.numericCollation = true }

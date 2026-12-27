@@ -64,5 +64,4 @@
     <string name="keywords_all">All of them</string>
     <string name="keywords_any">Any of them</string>
     <string name="keywords_choose_text">Keywords of photos in your library.</string>
-    <string name="keywords_or">%1$s or %2$s</string>
 </resources>

@@ -129,6 +129,10 @@ private slots:
         form.choose(u"people"_s, {mia, gone});
         QCOMPARE(form.chosen()[u"people"_s].toStringList(), (QStringList{mia, gone}));
         QCOMPARE(form.summaries()[u"people"_s].toString(), u"Mia and Unknown"_s);
+        form.setAnyPerson(true);
+        QCOMPARE(form.summaries()[u"people"_s].toString(), u"Mia or Unknown"_s);
+        QCOMPARE(form.chosen()[u"people"_s].toStringList(), (QStringList{mia, gone}));
+        form.setAnyPerson(false);
         QCOMPARE(form.summaries()[u"withoutPeople"_s].toString(), QString());
         QCOMPARE(labels(form.offered(u"people"_s, {})), (QStringList{u"Mia"_s, u"Zoé"_s, u"Unknown"_s}));
         QVERIFY(form.complete());
