@@ -18,6 +18,7 @@ Rules for changes: [CONTRIBUTING.md](CONTRIBUTING.md). Goals, design and the pla
 - `crates/editing`: the state of a photo in the editor, its history in words, looks fitted to it, and drawing it
 - `crates/code-text`: what the text of a QR code says and where it leads, for the apps
 - `crates/android`: what the Android app has Rust compute, as methods of its Kotlin classes
+- `crates/level`: how a photo has to be turned and tilted for what is upright in it to stand upright, by its lines
 - `crates/library`: the desktop app's local library: store, sync, media cache, changes and search
 - `crates/bridge`: the C++ bindings of that library for the desktop app
 - `apps/web`: the web app

@@ -1,0 +1,11 @@
+[package]
+name = "elea-level"
+version = "0.1.0"
+description = "How a photo has to be turned and tilted for what is upright in it to stand upright, found by its lines"
+license = "GPL-3.0-only"
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
