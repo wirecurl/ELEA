@@ -7,7 +7,7 @@ import { IconLink } from '@/components/icon-button'
 import { PagePlaceholder } from '@/components/page-placeholder'
 import { TimelinePage } from '@/components/timeline/timeline-page'
 import { useTripActions } from '@/components/trips/use-trip-actions'
-import { tripsQuery } from '@/lib/api/endpoints'
+import { timelineBucketsQuery, tripsQuery } from '@/lib/api/endpoints'
 import type { TimelineScope, Trip } from '@/lib/api/schema.gen'
 import { formatCount } from '@/lib/format'
 import { keepScope } from '@/lib/library-scope'
@@ -55,6 +55,8 @@ function TripPage() {
 
 function TripHeader({ trip, scope }: { trip: Trip; scope: TimelineScope }) {
   const actions = useTripActions(trip, scope)
+  const buckets = useQuery(timelineBucketsQuery({ view: 'library', scope, trip: trip.id }))
+  const count = buckets.data?.reduce((sum, bucket) => sum + bucket.count, 0)
   const name = tripName(trip)
   const groups = [actions.entries]
   return (
@@ -66,7 +68,7 @@ function TripHeader({ trip, scope }: { trip: Trip; scope: TimelineScope }) {
         <p className="truncate text-sm text-muted-foreground">
           {[
             tripDays(trip),
-            m.timeline_count({ count: trip.assetCount, shown: formatCount(trip.assetCount) }),
+            count !== undefined && m.timeline_count({ count, shown: formatCount(count) }),
             trip.hidden && m.trip_is_hidden(),
           ]
             .filter(Boolean)

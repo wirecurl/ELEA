@@ -27584,20 +27584,13 @@
           "id",
           "hidden",
           "parts",
-          "assetCount",
           "coverAssetId"
         ],
         "properties": {
-          "assetCount": {
-            "type": "integer",
-            "format": "int32",
-            "description": "What the scope shows of it. A stack counts once.",
-            "minimum": 0
-          },
           "coverAssetId": {
             "type": "string",
             "format": "uuid",
-            "description": "The newest of them, to show for the trip."
+            "description": "The newest of what the scope shows of it, to show for the trip."
           },
           "coverThumbhash": {
             "type": [

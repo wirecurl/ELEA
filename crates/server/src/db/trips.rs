@@ -5,20 +5,21 @@
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, HashMap, HashSet};
 
+use base64ct::{Base64, Encoding};
 use elea_protocol::{Destination, Place, TimelineScope, TimelineView, Trip, TripPart};
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
 use rusqlite::types::Type;
-use rusqlite::{Connection, Row, ToSql, named_params};
+use rusqlite::{Connection, OptionalExtension, Row, ToSql, named_params};
 use time::{OffsetDateTime, PrimitiveDateTime};
 use uuid::Uuid;
 
 use super::assets::known_place;
-use super::collections::{self, own_photo};
+use super::collections::own_photo;
 use super::counted::Counted;
 use super::sight::{Libraries, join_seen_by, seen_in};
-use super::timeline::{Filter, json};
-use super::{current_seq, next_seq, uuid};
+use super::timeline::{Filter, MONTH_ORDER, PLACED, json, shown};
+use super::{current_seq, edits, next_seq, uuid};
 use crate::error::Error;
 use crate::trips::{Part, Position, Shot};
 
@@ -48,20 +49,20 @@ impl Span {
         else {
             return "0".to_owned();
         };
-        let parts: Vec<String> = self
-            .0
-            .iter()
-            .map(|Part { from, to, person }| {
-                format!("{x}.contributor_id = '{person}' AND {x}.captured_local BETWEEN {from} AND {to}")
-            })
-            .collect();
-        // The first condition is for the index of the timeline.
+        let parts: Vec<String> = self.0.iter().map(|part| taken_in(part, &format!("+{x}"))).collect();
+        // The first condition is for the index of the timeline, the plus keeps SQLite from that of the contributor, with
+        // which it would go through all they ever took.
         format!(
             "coalesce({x}.captured_local, {x}.created_at) BETWEEN {from} AND {to} AND ({}) AND {}",
             parts.join(" OR "),
             own_photo(x),
         )
     }
+}
+
+/// Whether asset `x` was taken in a part of a trip.
+fn taken_in(Part { from, to, person }: &Part, x: &str) -> String {
+    format!("{x}.contributor_id = '{person}' AND {x}.captured_local BETWEEN {from} AND {to}")
 }
 
 struct Stored {
@@ -85,16 +86,21 @@ pub fn list(conn: &Connection, user: Uuid, scope: TimelineScope, lists: &Lists) 
         let mut trips = Vec::new();
         for Stored { id, name, hidden, parts } in stored(conn, user)? {
             let span = Span(parts);
-            let Some(shown) = collections::shown_of(conn, libraries, &filter(&span))? else { continue };
+            let Some(Cover { asset, thumbhash }) = cover(conn, libraries, &span)? else { continue };
+            let (mut seen, mut places) = (Vec::new(), Vec::new());
+            for part in &span.0 {
+                seen.extend(part_seen(conn, all, part, &mut places)?);
+            }
+            seen.sort_unstable();
+            places.sort_by_key(|(count, place)| (Reverse(*count), place.id));
             trips.push(Trip {
                 id,
                 name,
                 hidden,
-                destination: destination(&places(conn, all, &span)?),
-                parts: parts_seen(conn, all, &span)?,
-                asset_count: shown.count,
-                cover_asset_id: shown.cover,
-                cover_thumbhash: shown.thumbhash,
+                destination: destination(&places),
+                parts: seen.iter().map(told).collect::<rusqlite::Result<_>>()?,
+                cover_asset_id: asset,
+                cover_thumbhash: thumbhash,
             });
         }
         trips.sort_by_key(|trip| Reverse((trip.parts.first().map(|part| part.from), trip.id)));
@@ -105,7 +111,7 @@ pub fn list(conn: &Connection, user: Uuid, scope: TimelineScope, lists: &Lists) 
 /// Whether the user has the trip and sees something of it.
 pub(super) fn is_seen(conn: &Connection, user: Uuid, trip: Uuid) -> rusqlite::Result<bool> {
     let span = Span::of(conn, user, trip)?;
-    Ok(collections::shown_of(conn, Libraries::of(conn, user, TimelineScope::All)?, &filter(&span))?.is_some())
+    Ok(cover(conn, Libraries::of(conn, user, TimelineScope::All)?, &span)?.is_some())
 }
 
 pub fn rename(conn: &Connection, user: Uuid, trip: Uuid, name: Option<&str>) -> Result<(), Error> {
@@ -151,7 +157,7 @@ pub fn seen(conn: &Connection, user: Uuid) -> rusqlite::Result<Option<Seen>> {
     }
     let mut people: BTreeMap<Uuid, Vec<Shot>> = BTreeMap::new();
     let mut statement = tx.prepare(&format!(
-        "SELECT a.contributor_id, a.captured_local, a.place_id FROM assets a {} \
+        "SELECT a.contributor_id, a.captured_local, a.place_id FROM assets a INDEXED BY assets_taken {} \
          WHERE a.primary_resource_id IS NOT NULL AND a.trashed_at IS NULL AND a.archived = 0 \
            AND a.captured_local IS NOT NULL AND {} ORDER BY a.captured_local",
         join_seen_by!("a", "?1"),
@@ -227,46 +233,100 @@ fn filter(span: &Span) -> Filter {
     Filter { trip: Some(span.clone()), ..Filter::view(TimelineView::Library, None, None, None) }
 }
 
-/// Whether the user of some [`Libraries`] sees asset `a` and it belongs to a trip. Takes the parameters of [`seen_in`].
-fn seen_on(span: &Span) -> String {
+/// What stands for a trip: the newest of what the libraries show of it.
+struct Cover {
+    asset: Uuid,
+    thumbhash: Option<String>,
+}
+
+/// The cover of a trip, if the libraries show anything of it. Goes back from the end of the trip, as asking of everything
+/// whether it is shown takes long where a copy is in the other library.
+fn cover(conn: &Connection, libraries: Libraries, span: &Span) -> rusqlite::Result<Option<Cover>> {
+    let mut times = conn.prepare(&times_sql(span))?;
+    let mut times = times.query(named_params! { ":personal": libraries.personal(), ":shared": libraries.shared() })?;
+    let mut newest = conn.prepare(&cover_sql(span))?;
+    let mut last = None;
+    while let Some(row) = times.next()? {
+        let time: i64 = row.get(0)?;
+        if last.replace(time) == Some(time) {
+            continue;
+        }
+        let cover = newest
+            .query_row(
+                named_params! {
+                    ":time": time,
+                    ":personal": libraries.personal(),
+                    ":shared": libraries.shared(),
+                    ":place": None::<u32>,
+                    ":people": None::<String>,
+                },
+                |row| {
+                    let thumbhash = row.get::<_, Option<Vec<u8>>>(1)?.map(|bytes| Base64::encode_string(&bytes));
+                    Ok(Cover { asset: uuid(row, 0)?, thumbhash })
+                },
+            )
+            .optional()?;
+        if cover.is_some() {
+            return Ok(cover);
+        }
+    }
+    Ok(None)
+}
+
+/// What the libraries show of a trip as taken at `:time`.
+fn cover_sql(span: &Span) -> String {
     format!(
-        "{} AND a.primary_resource_id IS NOT NULL AND a.trashed_at IS NULL AND a.archived = 0 AND {}",
-        seen_in("a"),
-        span.takes_in("a"),
+        "SELECT a.id, {thumbhash} FROM assets a WHERE {PLACED} = :time AND {shown} ORDER BY {MONTH_ORDER} LIMIT 1",
+        thumbhash = edits::shown!("thumbhash"),
+        shown = shown(&filter(span)),
     )
 }
 
-/// The parts of a trip as far as the user of the libraries sees what was taken in them, in the order of time. What was
-/// found reaches as far as what they saw then.
-fn parts_seen(conn: &Connection, libraries: Libraries, span: &Span) -> rusqlite::Result<Vec<TripPart>> {
-    let mut parts = Vec::new();
-    for part in &span.0 {
-        let sql = format!(
-            "SELECT min(a.captured_local), max(a.captured_local) FROM assets a WHERE {}",
-            seen_on(&Span(vec![*part])),
-        );
-        let ends = named_params! { ":personal": libraries.personal(), ":shared": libraries.shared() };
-        if let (Some(from), Some(to)) = conn.query_row(&sql, ends, |row| Ok((row.get(0)?, row.get(1)?)))? {
-            parts.push(Part { from, to, person: part.person });
-        }
-    }
-    parts.sort_unstable();
-    parts.iter().map(told).collect()
+/// When something of a trip was taken, the latest first. By library, so that SQLite reads both in that order and only as
+/// far as it is asked to.
+fn times_sql(span: &Span) -> String {
+    let of = |library: &str| {
+        format!("SELECT {PLACED} AS time FROM assets a WHERE a.library_id = {library} AND {}", span.takes_in("a"))
+    };
+    format!("{} UNION ALL {} ORDER BY time DESC", of(":personal"), of(":shared"))
 }
 
-/// The places of a trip with how many photos and videos were taken at each.
-fn places(conn: &Connection, libraries: Libraries, span: &Span) -> rusqlite::Result<Vec<(u32, Place)>> {
-    conn.prepare(&format!(
-        "SELECT s.count, p.id, p.city, p.region, p.country, p.latitude, p.longitude, p.city_de, p.region_de FROM ( \
-           SELECT a.place_id AS place, count(*) AS count FROM assets a \
-           WHERE {} AND a.place_id IS NOT NULL GROUP BY a.place_id) s \
-         JOIN places p ON p.id = s.place ORDER BY s.count DESC, p.id",
-        seen_on(span),
-    ))?
-    .query_map(named_params! { ":personal": libraries.personal(), ":shared": libraries.shared() }, |row| {
-        Ok((row.get(0)?, known_place(row, 1)?))
-    })?
-    .collect()
+/// The part of a trip as far as the user of the libraries sees what was taken in it, for what was found reaches as far as
+/// what they saw then. Adds the places with how much was taken at each to `places`.
+fn part_seen(
+    conn: &Connection,
+    libraries: Libraries,
+    part: &Part,
+    places: &mut Vec<(u32, Place)>,
+) -> rusqlite::Result<Option<Part>> {
+    let mut statement = conn.prepare(&part_sql(part))?;
+    let mut rows =
+        statement.query(named_params! { ":personal": libraries.personal(), ":shared": libraries.shared() })?;
+    let mut seen: Option<Part> = None;
+    while let Some(row) = rows.next()? {
+        let (from, to) = (row.get(1)?, row.get(2)?);
+        let so_far = seen.get_or_insert(Part { from, to, person: part.person });
+        (so_far.from, so_far.to) = (so_far.from.min(from), so_far.to.max(to));
+        if row.get::<_, Option<u32>>(3)?.is_some() {
+            places.push((row.get(0)?, known_place(row, 3)?));
+        }
+    }
+    Ok(seen)
+}
+
+/// How much was taken at each place in a part of a trip, and there the first and the last of it.
+fn part_sql(part: &Part) -> String {
+    format!(
+        "SELECT s.count, s.first, s.last, p.id, p.city, p.region, p.country, p.latitude, p.longitude, p.city_de, \
+           p.region_de FROM ( \
+           SELECT a.place_id AS place, count(*) AS count, min(a.captured_local) AS first, max(a.captured_local) AS last \
+           FROM assets a INDEXED BY assets_taken WHERE {} AND a.primary_resource_id IS NOT NULL AND a.trashed_at IS NULL \
+             AND a.archived = 0 AND {} AND {} GROUP BY a.place_id) s \
+         LEFT JOIN places p ON p.id = s.place",
+        seen_in("a"),
+        taken_in(part, "a"),
+        own_photo("a"),
+    )
 }
 
 /// Where a trip went, by its places with what was taken at each: the city or else the region with at least half of that,
@@ -336,7 +396,7 @@ mod tests {
     use elea_protocol::{Destination, Place, PlaceNames, TimelineOrder};
     use uuid::Uuid;
 
-    use super::{Span, destination, filter};
+    use super::{Span, cover_sql, destination, filter, part_sql, times_sql};
     use crate::db::timeline::month_sql;
     use crate::testing::TestApp;
     use crate::trips::Part;
@@ -385,22 +445,34 @@ mod tests {
 
     #[tokio::test]
     async fn looks_through_the_time_of_the_trip_and_not_the_whole_library() {
-        let parts = vec![
-            Part { from: 5, to: 7, person: Uuid::from_u128(1) },
-            Part { from: 6, to: 9, person: Uuid::from_u128(2) },
-        ];
+        let parts =
+            [Part { from: 5, to: 7, person: Uuid::from_u128(1) }, Part { from: 6, to: 9, person: Uuid::from_u128(2) }];
+        for parts in [&parts[..1], &parts] {
+            let span = Span(parts.to_vec());
+            for (sql, by) in [
+                (month_sql("a.id", &filter(&span), TimelineOrder::Captured), "(library_id=? AND <expr>"),
+                (times_sql(&span), "(library_id=? AND <expr>"),
+                (cover_sql(&span), "(library_id=? AND <expr>=?)"),
+            ] {
+                let plan = TestApp::new().query_plan(sql).await;
 
-        for sql in [
-            month_sql("a.id", &filter(&Span(parts.clone())), TimelineOrder::Captured),
-            crate::db::collections::summary_sql(&filter(&Span(parts))),
-        ] {
-            let plan = TestApp::new().query_plan(sql).await;
-
-            let steps: Vec<_> = plan.iter().filter(|step| step.starts_with("SEARCH a ")).collect();
-            assert!(!steps.is_empty(), "{plan:#?}");
-            for step in steps {
-                assert!(step.starts_with("SEARCH a USING INDEX assets_timeline (library_id=? AND <expr>"), "{plan:#?}");
+                let steps: Vec<_> = plan.iter().filter(|step| step.starts_with("SEARCH a ")).collect();
+                assert!(!steps.is_empty(), "{plan:#?}");
+                for step in steps {
+                    assert!(step.starts_with(&format!("SEARCH a USING INDEX assets_timeline {by}")), "{plan:#?}");
+                }
             }
+            let plan = TestApp::new().query_plan(times_sql(&span)).await;
+            assert!(!plan.iter().any(|step| step.contains("TEMP B-TREE")), "sorts it all: {plan:#?}");
         }
+    }
+
+    #[tokio::test]
+    async fn counts_a_part_of_a_trip_by_the_index_alone() {
+        let plan = TestApp::new().query_plan(part_sql(&Part { from: 5, to: 7, person: Uuid::from_u128(1) })).await;
+
+        let of_the_part = "SEARCH a USING COVERING INDEX assets_taken \
+            (library_id=? AND contributor_id=? AND captured_local>? AND captured_local<?)";
+        assert!(plan.iter().any(|step| step == of_the_part), "{plan:#?}");
     }
 }

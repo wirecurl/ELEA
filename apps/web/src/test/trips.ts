@@ -7,7 +7,6 @@ export const tripOf = (trip: Partial<Trip> = {}): Trip => ({
   hidden: false,
   destination: { kind: 'city', name: 'Nice', de: 'Nizza' },
   parts: [{ contributorId: 'me', from: '2024-05-15T12:00:00.000000000', to: '2024-05-17T16:00:00.000000000' }],
-  assetCount: 2,
   coverAssetId: 'a',
   coverThumbhash: null,
   ...trip,

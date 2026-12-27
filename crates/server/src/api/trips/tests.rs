@@ -4,7 +4,7 @@ use uuid::Uuid;
 
 use crate::api::commands::tests::command;
 use crate::api::libraries::tests::{leave, shared_with};
-use crate::api::timeline::tests::{DAY, MAY, add, get, ids_in, set};
+use crate::api::timeline::tests::{DAY, MAY, add, get, ids_in, set, stack};
 use crate::jobs::{Job, run_now};
 use crate::testing::{Session, TestApp, request};
 
@@ -65,8 +65,20 @@ async fn trip(app: &TestApp, session: &Session) -> Value {
     trips[0].clone()
 }
 
-fn count(trips: &[Value]) -> Vec<u64> {
-    trips.iter().map(|trip| trip["assetCount"].as_u64().expect("a count")).collect()
+/// How much the timeline of a trip shows.
+async fn count(app: &TestApp, session: &Session, scope: &str, trip: &Value) -> u64 {
+    let id = trip["id"].as_str().expect("an id");
+    let buckets = get(app, session, &format!("/api/timeline/buckets?scope={scope}&trip={id}")).await;
+    buckets.as_array().expect("a list").iter().map(|month| month["count"].as_u64().expect("a count")).sum()
+}
+
+/// How much the timeline of each trip shows.
+async fn counts(app: &TestApp, session: &Session, scope: &str) -> Vec<u64> {
+    let mut counts = Vec::new();
+    for trip in trips(app, session, scope).await {
+        counts.push(count(app, session, scope, &trip).await);
+    }
+    counts
 }
 
 async fn run(app: &TestApp, session: &Session, body: Value) {
@@ -98,7 +110,6 @@ async fn a_trip_tells_where_and_when_it_was_and_the_timeline_shows_what_was_take
             "hidden": false,
             "destination": { "kind": "city", "name": "Nice", "de": "Nizza" },
             "parts": [{ "contributorId": anna.id, "from": "2024-05-15T12:00:00.000000000", "to": "2024-05-17T16:00:00.000000000" }],
-            "assetCount": 12,
             "coverAssetId": taken[11],
             "coverThumbhash": null,
         })
@@ -139,7 +150,7 @@ async fn only_what_somebody_took_themselves_and_did_not_put_away_belongs_to_a_tr
     find(&app).await;
 
     let trip = trip(&app, &anna).await;
-    assert_eq!((&trip["id"], &trip["assetCount"]), (&id, &json!(16)));
+    assert_eq!((&trip["id"], count(&app, &anna, "all", &trip).await), (&id, 16));
 }
 
 #[tokio::test]
@@ -159,8 +170,8 @@ async fn a_trip_that_grows_stays_the_same_with_its_name_and_out_of_sight() {
     photos(&app, &anna, "personal", OSLO, 21, 5).await;
     find(&app).await;
 
+    assert_eq!(counts(&app, &anna, "all").await, [10, 13], "the latest first");
     let trips = trips(&app, &anna, "all").await;
-    assert_eq!(count(&trips), [10, 13], "the latest first");
     assert_eq!((&trips[1]["id"], &trips[1]["name"], &trips[1]["hidden"]), (id, &json!("By the sea"), &json!(true)));
     assert_eq!((&trips[0]["name"], &trips[0]["hidden"]), (&Value::Null, &json!(false)));
     assert_eq!(trips[0]["destination"], json!({ "kind": "city", "name": "Oslo" }));
@@ -220,7 +231,8 @@ async fn a_trip_that_is_none_any_more_goes_with_its_pin_unless_the_user_named_it
     find(&app).await;
 
     let kept = trip(&app, &anna).await;
-    assert_eq!((&kept["id"], &kept["name"], &kept["assetCount"]), (&found[0]["id"], &json!("Kept"), &json!(9)));
+    assert_eq!((&kept["id"], &kept["name"]), (&found[0]["id"], &json!("Kept")));
+    assert_eq!(count(&app, &anna, "all", &kept).await, 9);
     assert_eq!(pins(&app, &anna).await, json!([{ "kind": "trip", "tripId": found[0]["id"] }]));
     assert_eq!(app.query_i64("SELECT count(*) FROM pins", []).await, 1);
 
@@ -250,12 +262,12 @@ async fn people_who_share_a_library_have_a_trip_of_what_each_of_them_sees() {
     find(&app).await;
 
     let annas = trip(&app, &anna).await;
-    assert_eq!(annas["assetCount"], 26);
+    assert_eq!(count(&app, &anna, "all", &annas).await, 26);
     assert_eq!(annas["destination"]["name"], "Antibes", "nothing of what only he sees");
     let people: Vec<_> = annas["parts"].as_array().expect("parts").iter().map(|part| &part["contributorId"]).collect();
     assert_eq!(people, [&json!(anna.id), &json!(ben.id)]);
-    assert_eq!(count(&trips(&app, &anna, "personal").await), [5]);
-    assert_eq!(count(&trips(&app, &anna, "shared").await), [21]);
+    assert_eq!(counts(&app, &anna, "personal").await, [5]);
+    assert_eq!(counts(&app, &anna, "shared").await, [21]);
     assert_ne!(trip(&app, &ben).await["id"], annas["id"], "his are his own");
     run(&app, &anna, json!({ "type": "renameTrip", "tripId": annas["id"], "name": "Secret" })).await;
     assert_eq!(trip(&app, &ben).await["name"], Value::Null);
@@ -263,7 +275,11 @@ async fn people_who_share_a_library_have_a_trip_of_what_each_of_them_sees() {
     assert_eq!(leave(&app, &anna, "mine").await.status, StatusCode::NO_CONTENT);
 
     let alone = trip(&app, &anna).await;
-    assert_eq!((&alone["assetCount"], &alone["destination"]["name"]), (&json!(10), &json!("Nice")), "at once");
+    assert_eq!(
+        (count(&app, &anna, "all", &alone).await, &alone["destination"]["name"]),
+        (10, &json!("Nice")),
+        "at once"
+    );
     let part = json!({
         "contributorId": anna.id, "from": "2024-05-15T12:00:00.000000000", "to": "2024-05-16T16:00:00.000000000",
     });
@@ -301,6 +317,46 @@ async fn a_trip_does_not_tell_when_what_the_user_no_longer_sees_was_taken() {
 }
 
 #[tokio::test]
+async fn the_newest_of_a_trip_that_the_libraries_show_stands_for_it() {
+    let (app, anna, _) = house().await;
+    shared_with(&app, &anna, &[]).await;
+    at_home(&app, &anna, "personal").await;
+    photos(&app, &anna, "personal", NICE, 0, 5).await;
+    let taken = photos(&app, &anna, "personal", NICE, 1, 6).await;
+    find(&app).await;
+    let cover = async |scope: &str| trips(&app, &anna, scope).await[0]["coverAssetId"].clone();
+    assert_eq!(cover("all").await, json!(taken[5]));
+
+    // The two newest are in the shared library as well, one of them in the trash there.
+    let copies = photos(&app, &anna, "shared", NICE, 1, 2).await;
+    for (copy, original) in copies.iter().zip([taken[4], taken[5]]) {
+        app.sql(
+            "UPDATE assets SET captured_local = (SELECT captured_local FROM assets WHERE id = ?2) WHERE id = ?1",
+            [copy.to_string(), original.to_string()],
+        )
+        .await;
+        app.sql(
+            "UPDATE resources SET blob_sha256 = (SELECT blob_sha256 FROM resources WHERE asset_id = ?2) WHERE asset_id = ?1",
+            [copy.to_string(), original.to_string()],
+        )
+        .await;
+    }
+    set(&app, "UPDATE assets SET trashed_at = 1, trashed_by = contributor_id WHERE id = ?1", copies[1]).await;
+    app.sql("UPDATE sequence SET value = value + 1", []).await;
+    assert_eq!(cover("all").await, json!(taken[5]), "the copy in the trash hides nothing");
+    run(&app, &anna, json!({ "type": "restore", "assetIds": [copies[1]] })).await;
+    assert_eq!(cover("all").await, json!(copies[1]), "as the timeline of both shows the copy");
+    assert_eq!(cover("personal").await, json!(taken[5]));
+
+    run(&app, &anna, json!({ "type": "trash", "assetIds": [copies[0], copies[1], taken[5], taken[4]] })).await;
+    assert_eq!(cover("all").await, json!(taken[3]));
+    assert_eq!(trips(&app, &anna, "shared").await, [Value::Null; 0]);
+    stack(&app, &[taken[1], taken[2], taken[3]], taken[1]).await;
+    app.sql("UPDATE sequence SET value = value + 1", []).await;
+    assert_eq!(cover("all").await, json!(taken[1]), "a stack shows as its key");
+}
+
+#[tokio::test]
 async fn a_trip_named_before_is_the_one_that_goes_on_when_two_become_one() {
     let (app, anna, _) = house().await;
     at_home(&app, &anna, "personal").await;
@@ -310,14 +366,15 @@ async fn a_trip_named_before_is_the_one_that_goes_on_when_two_become_one() {
     photos(&app, &anna, "personal", NICE, 11, 5).await;
     find(&app).await;
     let found = trips(&app, &anna, "all").await;
-    assert_eq!(count(&found), [10, 10]);
+    assert_eq!(counts(&app, &anna, "all").await, [10, 10]);
     run(&app, &anna, json!({ "type": "renameTrip", "tripId": found[1]["id"], "name": "Short" })).await;
 
     photos(&app, &anna, "personal", NICE, 4, 1).await;
     find(&app).await;
 
     let one = trip(&app, &anna).await;
-    assert_eq!((&one["id"], &one["name"], &one["assetCount"]), (&found[1]["id"], &json!("Short"), &json!(21)));
+    assert_eq!((&one["id"], &one["name"]), (&found[1]["id"], &json!("Short")));
+    assert_eq!(count(&app, &anna, "all", &one).await, 21);
 }
 
 #[tokio::test]

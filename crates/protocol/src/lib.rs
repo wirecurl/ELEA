@@ -1480,9 +1480,7 @@ pub struct Trip {
     pub destination: Option<Destination>,
     /// Who was on it when, in the order they set out.
     pub parts: Vec<TripPart>,
-    /// What the scope shows of it. A stack counts once.
-    pub asset_count: u32,
-    /// The newest of them, to show for the trip.
+    /// The newest of what the scope shows of it, to show for the trip.
     pub cover_asset_id: Uuid,
     /// The thumbhash of the cover, which is new whenever its thumbnail is.
     pub cover_thumbhash: Option<String>,

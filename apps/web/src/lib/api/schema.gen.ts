@@ -7018,13 +7018,8 @@ export interface components {
          */
         Trip: {
             /**
-             * Format: int32
-             * @description What the scope shows of it. A stack counts once.
-             */
-            assetCount: number;
-            /**
              * Format: uuid
-             * @description The newest of them, to show for the trip.
+             * @description The newest of what the scope shows of it, to show for the trip.
              */
             coverAssetId: string;
             /** @description The thumbhash of the cover, which is new whenever its thumbnail is. */
