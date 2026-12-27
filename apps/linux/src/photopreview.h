@@ -17,6 +17,8 @@ class PhotoPreview : public QQuickItem
     Q_PROPERTY(bool ready READ isReady NOTIFY developed)
     // Of the picture it is drawn from.
     Q_PROPERTY(QSize pixels READ pixels NOTIFY developed)
+    // Whether it is shown without its light and colour, but with its spots.
+    Q_PROPERTY(bool uncoloured READ isUncoloured WRITE setUncoloured NOTIFY uncolouredChanged)
 
 public:
     explicit PhotoPreview(QQuickItem *parent = nullptr);
@@ -25,10 +27,13 @@ public:
     void setEditor(PhotoEditor *editor);
     bool isReady() const;
     QSize pixels() const;
+    bool isUncoloured() const;
+    void setUncoloured(bool uncoloured);
 
 signals:
     void editorChanged();
     void developed();
+    void uncolouredChanged();
 
 protected:
     QSGNode *updatePaintNode(QSGNode *oldNode, UpdatePaintNodeData *data) override;
@@ -39,4 +44,5 @@ private:
 
     QPointer<PhotoEditor> m_editor;
     QMetaObject::Connection m_started;
+    bool m_uncoloured = false;
 };

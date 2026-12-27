@@ -13,16 +13,20 @@ FocusScope {
     // Around the photo, so the handles at its edges can be taken.
     readonly property real margin: 32
     // What the panel shows, in the order of its tabs.
-    enum Part { Crop, Looks, Light, Colour, Detail, Masks }
+    enum Part { Crop, Looks, Light, Colour, Detail, Masks, Retouch }
     property alias part: tabs.currentIndex
     // An older server refuses these settings; those a photo has already are kept and drawn.
     property bool detailed: Library.drawsDetail
     property bool grained: Library.drawsGrain
     property bool tilting: Library.drawsPerspective
     property bool masking: Library.drawsMasks
+    property bool retouching: Library.drawsSpots
     // In the place of the controls.
     property bool historyShown: false
     readonly property bool cropping: root.part === PhotoEditorView.Part.Crop && !root.historyShown
+    readonly property bool spotting: root.part === PhotoEditorView.Part.Retouch && !root.historyShown
+    // Whether it is to be saved as soon as something was found for what was set last.
+    property bool saving: false
 
     signal closed()
     // Undo is what Library.undoEdits() takes; empty when there is nothing to undo.
@@ -30,7 +34,7 @@ FocusScope {
 
     // Closes unless something would be lost, which is asked about then.
     function leave() {
-        if (draft.unsaved)
+        if (draft.unsaved || spotTool.searching)
             discardDialog.open()
         else
             root.closed()
@@ -39,6 +43,9 @@ FocusScope {
     function save() {
         if (!root.ready)
             return
+        root.saving = spotTool.searching
+        if (root.saving)
+            return
         const done = draft.save()
         // Otherwise the library told what is wrong, and nothing is lost.
         if (done === undefined)
@@ -46,6 +53,12 @@ FocusScope {
         if (done.count > 0)
             root.saved(done.plain ? qsTr("Back to the original.") : qsTr("Edit saved. The original stays as it is."), done.undo)
         root.closed()
+    }
+
+    function undo() {
+        // What is still being looked for is no step yet.
+        if (!spotTool.dropLast())
+            draft.undo()
     }
 
     function copyColour() {
@@ -86,6 +99,39 @@ FocusScope {
         return true
     }
 
+    function removeSpot() {
+        spotTool.remove(false)
+        canvas.forceActiveFocus()
+    }
+
+    // The same for the spots.
+    function takeForSpots(event: var): bool {
+        const plain = !(event.modifiers & ~(Qt.KeypadModifier | Qt.ShiftModifier))
+        const move = (right, down) => spotTool.nudge(right, down, Boolean(event.modifiers & Qt.ShiftModifier))
+        if (!plain)
+            return false
+        if (event.key === Qt.Key_Comma || event.key === Qt.Key_Period) {
+            spotTool.resize(spotTool.size + (event.key === Qt.Key_Comma ? -5 : 5))
+            spotTool.settleSize()
+            return true
+        }
+        if (spotTool.chosen < 0)
+            return false
+        if (event.key === Qt.Key_Delete)
+            root.removeSpot()
+        else if (event.key === Qt.Key_Left)
+            move(-1, 0)
+        else if (event.key === Qt.Key_Right)
+            move(1, 0)
+        else if (event.key === Qt.Key_Up)
+            move(0, -1)
+        else if (event.key === Qt.Key_Down)
+            move(0, 1)
+        else
+            return false
+        return true
+    }
+
     // By a key, which goes on in what it opened.
     function toggleHistory() {
         root.historyShown = !root.historyShown
@@ -106,8 +152,10 @@ FocusScope {
             return false
         else if (root.part === PhotoEditorView.Part.Masks && !root.historyShown && root.takeForMasks(event))
             return true
+        else if (root.spotting && root.takeForSpots(event))
+            return true
         else if (event.matches(StandardKey.Undo))
-            draft.undo()
+            root.undo()
         else if (event.matches(StandardKey.Redo) || (event.modifiers === Qt.ControlModifier && event.key === Qt.Key_Y))
             draft.redo()
         else if (event.matches(StandardKey.Save))
@@ -147,6 +195,7 @@ FocusScope {
         id: draft
         objectName: "editor"
         library: Library
+        spotless: comparing.on && root.spotting
         // What is changed has to be seen.
         onChanged: comparing.end()
     }
@@ -156,6 +205,24 @@ FocusScope {
         objectName: "maskTool"
         editor: draft
         active: root.part === PhotoEditorView.Part.Masks && !root.historyShown && !comparing.on
+    }
+
+    SpotTool {
+        id: spotTool
+        objectName: "spotTool"
+        editor: draft
+        active: root.spotting && !comparing.on
+        scaling: canvas.scaling
+        onSearchingChanged: {
+            if (!root.saving || spotTool.searching)
+                return
+            // Else it would never be read.
+            const nothing = spotTool.notice === SpotTool.Notice.NoPatch || spotTool.notice === SpotTool.Notice.Full
+            root.saving = !nothing
+            // The view goes away by it.
+            if (!nothing)
+                Qt.callLater(root.save)
+        }
     }
 
     Peek { id: comparing }
@@ -184,7 +251,7 @@ FocusScope {
     Shortcut { id: copyKey; enabled: false; sequence: "C" }
     Shortcut { id: pasteKey; enabled: false; sequence: "V" }
     Shortcut { id: paintKey; enabled: false; sequence: "B" }
-    Shortcut { id: removeMaskKey; enabled: false; sequence: "Del" }
+    Shortcut { id: deleteKey; enabled: false; sequence: "Del" }
 
     component Tool: IconButton {
         implicitHeight: 44
@@ -216,10 +283,10 @@ FocusScope {
         }
         Tool {
             objectName: "undo"
-            enabled: root.ready && draft.canUndo
+            enabled: root.ready && (draft.canUndo || spotTool.searching)
             iconName: "undo"
             tip: qsTr("Undo (%1)").arg(undoKey.nativeText)
-            onClicked: draft.undo()
+            onClicked: root.undo()
         }
         Tool {
             objectName: "redo"
@@ -234,7 +301,8 @@ FocusScope {
             enabled: root.ready
             peek: comparing
             key: originalKey.nativeText
-            label: root.cropping ? qsTr("Show the original") : qsTr("Show it without light and colour")
+            label: root.cropping ? qsTr("Show the original")
+                 : root.spotting ? qsTr("Show it without the retouching") : qsTr("Show it without light and colour")
             iconName: "compare"
             fill: comparing.on ? Theme.accent : "transparent"
         }
@@ -274,7 +342,7 @@ FocusScope {
             Layout.leftMargin: 8
             text: qsTr("Save")
             tip: qsTr("Save (%1)").arg(saveKey.nativeText)
-            enabled: root.ready
+            enabled: root.ready && !root.saving
             onClicked: root.save()
         }
     }
@@ -307,8 +375,7 @@ FocusScope {
                 editor: draft
                 scaling: canvas.scaling
                 whole: root.cropping
-                comparable: true
-                uncoloured: comparing.on
+                uncoloured: comparing.on && !root.spotting
                 visible: !(uncoloured && whole)
             }
             Image {
@@ -363,6 +430,15 @@ FocusScope {
             corner: Qt.point(stage.x - draft.crop.x * canvas.scaling, stage.y - draft.crop.y * canvas.scaling)
         }
 
+        SpotLayer {
+            objectName: "spotLayer"
+            anchors.fill: parent
+            visible: root.ready && spotTool.active
+            tool: spotTool
+            corner: Qt.point(stage.x - draft.crop.x * canvas.scaling, stage.y - draft.crop.y * canvas.scaling)
+            onRemovedLast: canvas.forceActiveFocus()
+        }
+
         AppBusyIndicator {
             anchors.centerIn: parent
             running: draft.status === PhotoEditor.Status.Loading
@@ -387,7 +463,8 @@ FocusScope {
             anchors.bottom: parent.bottom
             anchors.bottomMargin: 20
             maximumWidth: canvas.width - 32
-            text: !comparing.on ? note.said : root.cropping ? qsTr("Original") : qsTr("Without light and colour")
+            text: !comparing.on ? note.said : root.cropping ? qsTr("Original")
+                  : root.spotting ? qsTr("Without the retouching") : qsTr("Without light and colour")
         }
     }
 
@@ -445,7 +522,8 @@ FocusScope {
 
                 required property string iconName
 
-                implicitWidth: 52
+                // As many as fit into the panel.
+                implicitWidth: 44
                 implicitHeight: 36
                 hoverEnabled: true
                 Accessible.name: tab.text
@@ -473,7 +551,8 @@ FocusScope {
             Part { iconName: "swatches"; text: qsTr("Looks") }
             Part { iconName: "sun"; text: qsTr("Light") }
             Part { iconName: "palette"; text: qsTr("Colour") }
-            // The last ones, so that all others keep their places without them. No server draws masks but not detail.
+            // The last ones, so that all others keep their places without them. A newer server
+            // draws what an older one does.
             Repeater {
                 model: root.detailed ? 1 : 0
 
@@ -483,6 +562,11 @@ FocusScope {
                 model: root.detailed && root.masking ? 1 : 0
 
                 Part { iconName: "circle-dashed"; text: qsTr("Masks") }
+            }
+            Repeater {
+                model: root.detailed && root.masking && root.retouching ? 1 : 0
+
+                Part { iconName: "bandage"; text: qsTr("Retouch") }
             }
         }
         Histogram {
@@ -577,8 +661,22 @@ FocusScope {
                     editor: draft
                     tool: maskTool
                     brushKey: paintKey.nativeText
-                    removeKey: removeMaskKey.nativeText
+                    removeKey: deleteKey.nativeText
                     onRemoved: root.removeMask()
+                }
+            }
+            Page {
+                id: spotPage
+
+                SpotControls {
+                    objectName: "spotControls"
+                    x: spotPage.slack
+                    y: x
+                    width: spotPage.availableWidth - 2 * x
+                    editor: draft
+                    tool: spotTool
+                    removeKey: deleteKey.nativeText
+                    onRemoved: root.removeSpot()
                 }
             }
         }

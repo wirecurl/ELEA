@@ -130,8 +130,27 @@ void PhotoEditor::setResult(elea::bridge::OpenedEditor opened)
 void PhotoEditor::setState()
 {
     m_state = m_editor->state();
-    m_darkroom.setLight(m_editor->light());
+    develop();
     emit changed();
+}
+
+void PhotoEditor::develop()
+{
+    m_darkroom.setLight(m_spotless ? m_editor->light()->without_spots() : m_editor->light());
+}
+
+bool PhotoEditor::isSpotless() const
+{
+    return m_spotless;
+}
+
+void PhotoEditor::setSpotless(bool spotless)
+{
+    if (m_spotless == spotless)
+        return;
+    m_spotless = spotless;
+    develop();
+    emit spotlessChanged();
 }
 
 PhotoEditor::Status PhotoEditor::status() const

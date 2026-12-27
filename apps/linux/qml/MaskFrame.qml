@@ -1,6 +1,5 @@
 pragma ComponentBehavior: Bound
 import QtQuick
-import QtQuick.Shapes
 import Elea
 
 // The shape of the chosen mask over a photo, whose frame is as large as this. It is dragged by its lines and its handles,
@@ -57,31 +56,6 @@ Item {
         return Qt.point(at.x / root.scaling, at.y / root.scaling)
     }
 
-    // White on dark, which shows on any photo.
-    component Line: Shape {
-        id: shape
-
-        property list<point> points
-        property bool dashed: false
-
-        preferredRendererType: Shape.CurveRenderer
-
-        ShapePath {
-            strokeWidth: 3
-            strokeColor: Theme.lineEdge
-            fillColor: "transparent"
-            PathPolyline { path: shape.points }
-        }
-        ShapePath {
-            strokeWidth: 1.5
-            strokeColor: Theme.text
-            strokeStyle: shape.dashed ? ShapePath.DashLine : ShapePath.SolidLine
-            dashPattern: [4, 3]
-            fillColor: "transparent"
-            PathPolyline { path: shape.points }
-        }
-    }
-
     MouseArea {
         id: body
         objectName: "maskBody"
@@ -130,9 +104,9 @@ Item {
             x: -parent.x
             y: -parent.y
 
-            Line { points: root.line(0, 2) }
-            Line { points: root.line(2, 4); dashed: true }
-            Line { points: root.line(4, 6); dashed: true }
+            MarkLine { lines: [root.line(0, 2)] }
+            MarkLine { lines: [root.line(2, 4)]; dashed: true }
+            MarkLine { lines: [root.line(4, 6)]; dashed: true }
         }
     }
     Item {
@@ -146,14 +120,14 @@ Item {
 
         visible: root.round
 
-        Line { points: circle.closed(root.line(circle.corners, 2 * circle.corners)); dashed: true }
-        Line {
-            points: {
+        MarkLine { lines: [circle.closed(root.line(circle.corners, 2 * circle.corners))]; dashed: true }
+        MarkLine {
+            lines: {
                 const top = root.tool.grips[4]
-                return top === undefined ? [] : [Qt.point(top.x * root.scaling, top.y * root.scaling), root.place(4)]
+                return top === undefined ? [] : [[Qt.point(top.x * root.scaling, top.y * root.scaling), root.place(4)]]
             }
         }
-        Line { points: circle.closed(root.line(0, circle.corners)) }
+        MarkLine { lines: [circle.closed(root.line(0, circle.corners))] }
     }
 
     Repeater {

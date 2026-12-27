@@ -162,10 +162,10 @@ void Darkroom::develop(bool fine)
         const auto &development = *photo->development;
         photo->complete = development->is_complete();
         photo->histogram = areas((*shown)->histogram(*development));
+        photo->photo = picture(shown);
         if (drawing) {
             photo->drawn = toQImage((*shown)->drawn(*development));
         } else {
-            photo->photo = picture(shown);
             photo->tables = toImage(development->tables());
             photo->tableSize = int(development->table_size());
             photo->evenLight = development->even_light();

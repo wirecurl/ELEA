@@ -11,8 +11,7 @@ Item {
     required property real scaling
     // Shows all of the frame around the crop.
     property bool whole: false
-    // Whether it may be shown without its light and colour, and whether it is.
-    property bool comparable: false
+    // Shows it without its light and colour.
     property bool uncoloured: false
     readonly property bool ready: picture.ready
     // From where a point of the whole photo is on the screen to where it shows in the frame.
@@ -52,8 +51,9 @@ Item {
             objectName: "picture"
             width: root.editor.photo.width * root.scaling
             height: root.editor.photo.height * root.scaling
-            visible: ready && !root.uncoloured
+            visible: ready
             editor: root.editor
+            uncoloured: root.uncoloured
             transform: Matrix4x4 { matrix: root.placing }
             antialiasing: true
             // Each pixel is developed once, whatever moves.
@@ -61,23 +61,13 @@ Item {
             layer.textureSize: pixels
             layer.smooth: true
         }
-        Image {
-            objectName: "uncoloured"
-            width: picture.width
-            height: picture.height
-            visible: root.uncoloured
-            source: root.comparable ? root.editor.original : ""
-            transform: Matrix4x4 { matrix: root.placing }
-            asynchronous: true
-            antialiasing: true
-        }
         VignetteLayer {
             objectName: "vignette"
             x: root.editor.crop.x * root.scaling
             y: root.editor.crop.y * root.scaling
             width: root.editor.crop.width * root.scaling
             height: root.editor.crop.height * root.scaling
-            visible: picture.visible
+            visible: picture.visible && !root.uncoloured
             editor: root.editor
         }
     }
@@ -86,7 +76,7 @@ Item {
         objectName: "grain"
         anchors.fill: parent
         // It goes by the crop, which changes meanwhile.
-        visible: picture.visible && !root.whole
+        visible: picture.visible && !root.uncoloured && !root.whole
         editor: root.editor
     }
 }

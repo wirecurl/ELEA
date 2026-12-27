@@ -3950,6 +3950,10 @@
         <translation>Ohne Licht und Farbe zeigen</translation>
     </message>
     <message>
+        <source>Show it without the retouching</source>
+        <translation>Ohne Retusche zeigen</translation>
+    </message>
+    <message>
         <source>More</source>
         <translation>Mehr</translation>
     </message>
@@ -3964,6 +3968,10 @@
     <message>
         <source>Back to the original</source>
         <translation>Zurück zum Original</translation>
+    </message>
+    <message>
+        <source>Without the retouching</source>
+        <translation>Ohne Retusche</translation>
     </message>
     <message>
         <source>The look of this photo cannot be loaded, so it is not shown here.</source>
@@ -4016,6 +4024,10 @@
     <message>
         <source>Masks</source>
         <translation>Masken</translation>
+    </message>
+    <message>
+        <source>Retouch</source>
+        <translation>Retusche</translation>
     </message>
     <message>
         <source>Discard your changes?</source>
@@ -5123,6 +5135,60 @@
     <message>
         <source>Whoever you share it with also sees every photo that matches later, without you looking at it first. That includes what others add to the shared library.</source>
         <translation>Alle, mit denen du es teilst, sehen auch jedes Foto, das später passt, ohne dass du es vorher ansiehst. Das gilt auch für das, was andere zur geteilten Mediathek hinzufügen.</translation>
+    </message>
+</context>
+<context>
+    <name>SpotControls</name>
+    <message>
+        <source>May not quite fit. Drag the source somewhere else.</source>
+        <translation>Passt vielleicht nicht ganz. Zieh die Quelle an eine andere Stelle.</translation>
+    </message>
+    <message>
+        <source>Nothing in the photo fits there.</source>
+        <translation>Dafür findet sich im Foto nichts Passendes.</translation>
+    </message>
+    <message>
+        <source>No further spot fits: a photo has at most 100, and long ones take more room.</source>
+        <translation>Kein weiterer Fleck passt: Ein Foto hat höchstens 100, und lange brauchen mehr Platz.</translation>
+    </message>
+    <message>
+        <source>Click a blemish or draw along a cable.</source>
+        <translation>Klicke auf einen Fleck oder zieh über ein Kabel.</translation>
+    </message>
+    <message>
+        <source>Heal</source>
+        <translation>Heilen</translation>
+    </message>
+    <message>
+        <source>Copy</source>
+        <translation>Kopieren</translation>
+    </message>
+    <message>
+        <source>Show marks</source>
+        <translation>Markierungen zeigen</translation>
+    </message>
+    <message>
+        <source>Delete the spot (%1)</source>
+        <translation>Fleck löschen (%1)</translation>
+    </message>
+    <message>
+        <source>Size</source>
+        <translation>Größe</translation>
+    </message>
+</context>
+<context>
+    <name>SpotLayer</name>
+    <message>
+        <source>Source at %1</source>
+        <translation>Quelle bei %1</translation>
+    </message>
+    <message>
+        <source>%1 % from the left, %2 % from the top</source>
+        <translation>%1 % von links, %2 % von oben</translation>
+    </message>
+    <message>
+        <source>Spot %1</source>
+        <translation>Fleck %1</translation>
     </message>
 </context>
 <context>

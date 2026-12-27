@@ -1,5 +1,6 @@
 #include "grainlayer.h"
 #include "photopreview.h"
+#include "spottool.h"
 
 #include <QOffscreenSurface>
 #include <QOpenGLContext>
@@ -331,6 +332,50 @@ private slots:
             toQImage(finish->draw({plain.constBits(), size_t(plain.sizeInBytes())}, quint32(whole.width()),
                                   quint32(whole.height()), *grain));
         compare(rendered().copy(inside), expected.copy(inside));
+    }
+
+    void spotsStayWithoutLightAndColour()
+    {
+        PhotoEditor editor;
+        QQmlEngine qml;
+        QQmlComponent component(&qml, "Elea", "EditedPhoto");
+        const std::unique_ptr<QQuickItem> item(qobject_cast<QQuickItem *>(component.createWithInitialProperties(
+            {{u"editor"_s, QVariant::fromValue(&editor)}, {u"scaling"_s, 1.0}})));
+        QVERIFY2(item, qPrintable(component.errorString()));
+        item->setSize(QSizeF(kWidth, kHeight));
+        item->setParentItem(m_window->contentItem());
+        editor.setProperty("library", QVariant::fromValue(m_library.get()));
+        editor.setResult({elea::bridge::ErrorKind::None, {}, elea::bridge::new_editor(kWidth, kHeight), room()});
+        QTRY_VERIFY(item->property("ready").toBool());
+        const QImage plain = editor.darkroom()->photo()->photo;
+
+        SpotTool tool;
+        tool.setEditor(&editor);
+        tool.setScaling(1);
+        tool.setActive(true);
+        QVERIFY(tool.press({160, 60}));
+        tool.release(true);
+        QTRY_COMPARE(tool.marks().size(), 1);
+        editor.change([](elea::bridge::Editor &settings) { settings.set_amount(LightSetting::Exposure, 0, 1); });
+        QTRY_COMPARE(editor.darkroom()->photo()->exposure, 1.0f);
+        const QImage retouched = editor.darkroom()->photo()->photo;
+        QVERIFY(retouched != plain);
+        const QImage bright = rendered();
+        QVERIFY(!matches(bright, retouched));
+
+        QVERIFY(item->setProperty("uncoloured", true));
+        compare(rendered(), retouched);
+        QVERIFY(item->setProperty("uncoloured", false));
+        compare(rendered(), bright);
+
+        // The other way round.
+        editor.setSpotless(true);
+        QTRY_COMPARE(editor.darkroom()->photo()->photo, plain);
+        QVERIFY(rendered() != bright);
+        QCOMPARE(tool.marks().size(), 1);
+        editor.setSpotless(false);
+        QTRY_COMPARE(editor.darkroom()->photo()->photo, retouched);
+        compare(rendered(), bright);
     }
 
     void changesAreCoarseUntilTheyRest()

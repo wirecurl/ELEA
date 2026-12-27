@@ -91,6 +91,7 @@ qt_add_qml_module(eleaui
         src/selection.cpp src/selection.h
         src/slideshow.cpp src/slideshow.h
         src/smoothscroll.cpp src/smoothscroll.h
+        src/spottool.cpp src/spottool.h
         src/stackassets.cpp src/stackassets.h
         src/suggestions.cpp src/suggestions.h
         src/thumbnailloader.cpp src/thumbnailloader.h
@@ -158,6 +159,9 @@ qt_add_qml_module(eleaui
         qml/MaskControls.qml
         qml/MaskFrame.qml
         qml/BrushLayer.qml
+        qml/MarkLine.qml
+        qml/SpotControls.qml
+        qml/SpotLayer.qml
         qml/LightControls.qml
         qml/ColourControls.qml
         qml/DetailControls.qml
@@ -265,7 +269,7 @@ qt_add_qml_module(eleaui
         icons/reset.svg icons/rotate-3d.svg icons/select.svg icons/sort.svg icons/zap.svg icons/copy.svg icons/paste.svg icons/eye.svg icons/pencil.svg
         icons/bookmark-plus.svg icons/crop.svg icons/sliders.svg icons/sparkles.svg icons/sun.svg icons/swatches.svg icons/wand.svg
         icons/turn-left.svg icons/turn-right.svg icons/undo.svg icons/upright.svg icons/warning.svg
-        icons/brush.svg icons/circle-dashed.svg icons/contrast.svg icons/eraser.svg icons/square-axis-horizontal.svg
+        icons/bandage.svg icons/brush.svg icons/circle-dashed.svg icons/contrast.svg icons/eraser.svg icons/square-axis-horizontal.svg icons/stamp.svg
         icons/eye-off.svg icons/leave.svg icons/merge.svg icons/open.svg icons/person.svg icons/text.svg icons/qr-code.svg icons/recognise.svg
         icons/star.svg icons/star-filled.svg icons/luggage.svg
         fonts/FiraSans-Regular.ttf fonts/FiraSans-Italic.ttf fonts/FiraSans-Medium.ttf fonts/FiraSans-SemiBold.ttf

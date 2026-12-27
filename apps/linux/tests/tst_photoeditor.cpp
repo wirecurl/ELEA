@@ -1,8 +1,10 @@
 #include "editcontrols.h"
 #include "edithistory.h"
 #include "editlooks.h"
+#include "heldworkers.h"
 #include "masktool.h"
 #include "photoeditor.h"
+#include "spottool.h"
 
 #include <QQmlComponent>
 #include <QQmlEngine>
@@ -31,6 +33,23 @@ elea::bridge::OpenedEditor photo(quint32 width, quint32 height)
     pixels.reserve(size_t(width) * height * 4);
     for (size_t pixel = 0; pixel < size_t(width) * height * 4; ++pixel)
         pixels.push_back(pixel % 4 == 3 ? 255 : 128);
+    return {elea::bridge::ErrorKind::None, {}, elea::bridge::new_editor(width, height),
+            elea::bridge::new_darkroom(width, height, std::move(pixels))};
+}
+
+// One with something new everywhere, so that only the way back to where something was fits.
+elea::bridge::OpenedEditor patterned()
+{
+    constexpr quint32 width = 300;
+    constexpr quint32 height = 200;
+    rust::Vec<std::uint8_t> pixels;
+    pixels.reserve(size_t(width) * height * 4);
+    for (quint32 y = 0; y < height; ++y) {
+        for (quint32 x = 0; x < width; ++x) {
+            for (const quint32 channel : {x * 255 / width, y * 255 / height, 255 - x * 255 / width, quint32(255)})
+                pixels.push_back(std::uint8_t(channel));
+        }
+    }
     return {elea::bridge::ErrorKind::None, {}, elea::bridge::new_editor(width, height),
             elea::bridge::new_darkroom(width, height, std::move(pixels))};
 }
@@ -560,11 +579,12 @@ private slots:
         open(Part::Colour);
         QVERIFY(!part("cropFrame")->isVisible());
         QTest::keyClick(m_window.get(), Qt::Key_O);
-        QVERIFY(part("uncoloured")->isVisible() && !part("original")->isVisible() && !part("picture")->isVisible());
+        QVERIFY(part("picture")->isVisible() && part("picture")->property("uncoloured").toBool());
+        QVERIFY(!part("original")->isVisible());
         QVERIFY(!part("vignette")->isVisible());
         QCOMPARE(part("originalNote")->property("text").toString(), u"Without light and colour"_s);
         open(Part::Crop);
-        QVERIFY(!part("uncoloured")->isVisible() && part("original")->isVisible());
+        QVERIFY(!part("picture")->isVisible() && part("original")->isVisible());
     }
 
     void showsLightAndColourWithoutAGraphicsCard()
@@ -990,6 +1010,219 @@ private slots:
         QCOMPARE(part("parts")->property("count").toInt(), 6);
         QVERIFY(m_view->setProperty("masking", false));
         QCOMPARE(part("parts")->property("count").toInt(), 5);
+    }
+
+    void spotsAreSetChosenAndRemoved()
+    {
+        show(photo(300, 200));
+        openRetouch();
+        QVERIFY(part("spotControls")->isVisible() && !part("showSpots")->isVisible() && !part("removeSpot")->isVisible());
+        setSpot(100, 100);
+        QCOMPARE(spots()->chosen(), 0);
+        QCOMPARE(spots()->notice(), SpotTool::Notice::Nothing);
+        QVERIFY(!spots()->outline().isEmpty() && !spots()->sourceOutline().isEmpty());
+        QVERIFY(part("showSpots")->isVisible() && part("removeSpot")->isVisible());
+        const auto [scaling, from] = std::pair{spots()->scaling(), source(0)};
+        const QRectF around = spots()->outline().first().boundingRect();
+        m_view->setSize({700, 500});
+        QTRY_VERIFY(spots()->scaling() < scaling);
+        settleLayout();
+        QVERIFY(QLineF(source(0), from).length() < 0.01);
+        const qreal width = spots()->outline().first().boundingRect().width();
+        QVERIFY2(qAbs(width / around.width() - spots()->scaling() / scaling) < 0.01, qPrintable(QString::number(width)));
+        setSpot(20, 180);
+        QCOMPARE(spots()->chosen(), 1);
+
+        QTest::mouseClick(m_window.get(), Qt::LeftButton, {}, at(100, 100));
+        QCOMPARE(spots()->chosen(), 0);
+        QCOMPARE(spots()->marks().size(), 2);
+        QVERIFY(!spots()->isSearching());
+        click("removeSpot");
+        QCOMPARE(spots()->marks().size(), 1);
+        QCOMPARE(spots()->chosen(), -1);
+        QTest::keyClick(m_window.get(), Qt::Key_Z, Qt::ControlModifier);
+        QCOMPARE(spots()->marks().size(), 2);
+        // Nothing is chosen that a key could remove.
+        QTest::keyClick(m_window.get(), Qt::Key_Delete);
+        QCOMPARE(spots()->marks().size(), 2);
+        // A click beside the photo sets nothing.
+        QTest::mouseClick(m_window.get(), Qt::LeftButton, {}, at(100, 100) - QPoint(0, int(120 * spots()->scaling())));
+        QVERIFY(!spots()->isSearching());
+        choose("showHistory");
+        QCOMPARE(titles(), (QStringList{u"1 retouched spot(s) removed"_s, u"1 spot(s) retouched"_s, u"1 spot(s) retouched"_s, u"As it was opened"_s}));
+        QVERIFY(!part("spotLayer")->isVisible());
+    }
+
+    void aStrokeIsOneSpotThatIsDraggedAsAWhole()
+    {
+        show(photo(300, 200));
+        openRetouch();
+        drag(at(60, 60), at(220, 70));
+        QCOMPARE(spots()->searched().size(), 1);
+        QTRY_COMPARE(spots()->marks().size(), 1);
+        QVERIFY(spots()->searched().isEmpty());
+        settleLayout();
+
+        const QPointF before = source(0);
+        drag(at(before.x(), before.y()), at(before.x() + 10, before.y() + 5));
+        const QPointF moved = source(0) - before;
+        QVERIFY2(std::hypot(moved.x() - 10, moved.y() - 5) < 1, qPrintable(u"%1, %2"_s.arg(moved.x()).arg(moved.y())));
+        const QPointF place = spots()->marks().first().toMap().value(u"place"_s).toPointF() / spots()->scaling();
+        QTRY_COMPARE(spots()->notice(), SpotTool::Notice::Nothing);
+        settleLayout();
+
+        drag(at(place.x(), place.y()), at(place.x(), place.y() + 60));
+        QVERIFY(spots()->isSearching() && spots()->isChanging());
+        QTRY_VERIFY(!spots()->isSearching());
+        QCOMPARE(spots()->marks().size(), 1);
+        const QPointF there = spots()->marks().first().toMap().value(u"place"_s).toPointF() / spots()->scaling();
+        QVERIFY(qAbs(there.y() - place.y() - 60) < 2);
+        editor()->undo();
+        QVERIFY(source(0) != before);
+        editor()->undo();
+        QCOMPARE(source(0), before);
+        editor()->undo();
+        QVERIFY(spots()->marks().isEmpty() && editor()->isPlain());
+    }
+
+    void spotsAreReachedMovedAndRemovedByKeys()
+    {
+        show(photo(300, 200));
+        openRetouch();
+        setSpot(60, 60);
+        setSpot(150, 60);
+        setSpot(240, 60);
+        part("spotMark0")->forceActiveFocus(Qt::TabFocusReason);
+        QCOMPARE(spots()->chosen(), 0);
+        QTest::keyClick(m_window.get(), Qt::Key_Tab);
+        QVERIFY(part("spotMark1")->hasActiveFocus());
+        QCOMPARE(spots()->chosen(), 1);
+        const QPointF before = source(1);
+        QTest::keyClick(m_window.get(), Qt::Key_Down);
+        QVERIFY(qAbs(source(1).y() - before.y() - 0.6) < 0.01);
+        QTest::keyClick(m_window.get(), Qt::Key_Up, Qt::ShiftModifier);
+        QVERIFY(qAbs(source(1).y() - before.y() + 5.4) < 0.01);
+        QTest::keyClick(m_window.get(), Qt::Key_Delete);
+        QCOMPARE(spots()->marks().size(), 2);
+        QCOMPARE(spots()->chosen(), 1);
+        QVERIFY(part("spotMark1")->hasActiveFocus());
+        QTest::keyClick(m_window.get(), Qt::Key_Delete);
+        QCOMPARE(spots()->chosen(), -1);
+        QVERIFY(part("canvas")->hasActiveFocus());
+
+        // Also without the focus on its mark.
+        QTest::mouseClick(m_window.get(), Qt::LeftButton, {}, at(60, 60));
+        const QPointF first = source(0);
+        QTest::keyClick(m_window.get(), Qt::Key_Right);
+        QVERIFY(source(0).x() > first.x());
+        const qreal size = spots()->size();
+        QTest::keyClick(m_window.get(), Qt::Key_Comma);
+        QTRY_VERIFY(!spots()->isSearching());
+        QVERIFY(qAbs(spots()->size() - (size - 5)) < 0.1);
+    }
+
+    void marksAreOutOfTheWay()
+    {
+        show(photo(300, 200));
+        openRetouch();
+        setSpot(150, 100);
+        const QQuickItem *mark = part("spotMark0");
+        QVERIFY(mark->isVisible() && mark->opacity() == 1 && part("spotOutline")->isVisible());
+        click("showSpots");
+        QCOMPARE(mark->opacity(), 0.0);
+        QVERIFY(!part("spotOutline")->isVisible());
+        click("showSpots");
+        QCOMPARE(mark->opacity(), 1.0);
+
+        // Under the outline of the spot one sees how large it is.
+        spots()->resize(80);
+        QVERIFY(!mark->isVisible() && part("spotOutline")->isVisible() && !part("spotSource")->isVisible());
+        spots()->settleSize();
+        QTRY_VERIFY(!spots()->isSearching());
+        QVERIFY(mark->isVisible());
+        QVERIFY(qAbs(spots()->size() - 80) < 0.1);
+
+        QTest::keyClick(m_window.get(), Qt::Key_O);
+        QVERIFY(!part("spotLayer")->isVisible());
+        QVERIFY(editor()->isSpotless() && !part("picture")->property("uncoloured").toBool());
+        QCOMPARE(part("originalNote")->property("text").toString(), u"Without the retouching"_s);
+        QTest::keyClick(m_window.get(), Qt::Key_O);
+        QVERIFY(part("spotLayer")->isVisible() && !editor()->isSpotless());
+        open(Part::Light);
+        QVERIFY(!part("spotLayer")->isVisible());
+    }
+
+    void whatIsLookedForIsTakenBackAndWaitedFor()
+    {
+        show(photo(300, 200));
+        openRetouch();
+        QSignalSpy closed(m_view, SIGNAL(closed()));
+        QSignalSpy failed(m_library.get(), &PhotoLibrary::changeFailed);
+        {
+            const HeldWorkers held(*m_library);
+            QTest::mouseClick(m_window.get(), Qt::LeftButton, {}, at(60, 60));
+            QTest::mouseClick(m_window.get(), Qt::LeftButton, {}, at(200, 60));
+            QCOMPARE(spots()->searched().size(), 2);
+            QVERIFY(part("undo")->isEnabled() && !editor()->canUndo());
+            click("undo");
+            QCOMPARE(spots()->searched().size(), 1);
+            QTest::keyClick(m_window.get(), Qt::Key_Escape);
+            QCOMPARE(closed.count(), 0);
+            auto *dialog = m_view->findChild<QObject *>(u"discardDialog"_s);
+            QVERIFY(QMetaObject::invokeMethod(dialog, "reject"));
+            QTRY_VERIFY(!dialog->property("visible").toBool());
+
+            click("save");
+            QCOMPARE(failed.count(), 0);
+            QVERIFY(!part("save")->isEnabled());
+        }
+        // No server takes it here.
+        QTRY_COMPARE(failed.count(), 1);
+        QCOMPARE(spots()->marks().size(), 1);
+        QVERIFY(part("save")->isEnabled());
+    }
+
+    void saysWhatDoesNotFit()
+    {
+        show(patterned());
+        openRetouch();
+        QCOMPARE(part("spotAbout")->property("text").toString(), u"Click a blemish or draw along a cable."_s);
+        spots()->setShowsMarks(false);
+        spots()->setCopies(true);
+        spots()->resize(100);
+        spots()->settleSize();
+        setSpot(150, 100);
+        QCOMPARE(spots()->notice(), SpotTool::Notice::Poor);
+        QVERIFY(part("spotAbout")->property("text").toString().startsWith(u"May not quite fit."_s));
+        QVERIFY(spots()->showsMarks());
+
+        // All of the photo: nothing is left to show there.
+        QTest::mousePress(m_window.get(), Qt::LeftButton, {}, at(5, 5));
+        for (int row = 0; row < 8; ++row) {
+            const int y = 5 + row * 27;
+            QTest::mouseMove(m_window.get(), at(row % 2 ? 295 : 5, y));
+            QTest::mouseMove(m_window.get(), at(row % 2 ? 5 : 295, y));
+        }
+        QTest::mouseRelease(m_window.get(), Qt::LeftButton, {}, at(5, 194));
+        click("save");
+        QTRY_COMPARE(spots()->notice(), SpotTool::Notice::NoPatch);
+        QVERIFY(part("spotAbout")->property("text").toString().startsWith(u"Nothing in the photo"_s));
+        QCOMPARE(spots()->marks().size(), 1);
+        // It stays open to say so.
+        QVERIFY(part("save")->isEnabled() && editor()->isUnsaved());
+        spots()->choose(0);
+        QCOMPARE(spots()->notice(), SpotTool::Notice::Nothing);
+    }
+
+    void anOlderServerIsGivenNoSpots()
+    {
+        show(photo(300, 200));
+        openRetouch();
+        QCOMPARE(part("parts")->property("count").toInt(), 7);
+        const auto *tabs = part("parts");
+        QVERIFY(tabs->implicitWidth() <= tabs->parentItem()->width());
+        QVERIFY(m_view->setProperty("retouching", false));
+        QCOMPARE(part("parts")->property("count").toInt(), 6);
     }
 
     void theHistoryGoesToEveryStateThereWas()
@@ -1419,7 +1652,7 @@ private:
     using Setting = EditAmount::Setting;
     using LightSetting = elea::bridge::LightSetting;
     using CurveChannel = elea::bridge::CurveChannel;
-    enum class Part { Crop, Looks, Light, Colour, Detail, Masks };
+    enum class Part { Crop, Looks, Light, Colour, Detail, Masks, Retouch };
 
     void show(elea::bridge::OpenedEditor opened)
     {
@@ -1468,6 +1701,40 @@ private:
     {
         QVERIFY(m_view->setProperty("detailed", true) && m_view->setProperty("masking", true));
         open(Part::Masks);
+    }
+
+    void openRetouch()
+    {
+        QVERIFY(m_view->setProperty("detailed", true) && m_view->setProperty("masking", true));
+        QVERIFY(m_view->setProperty("retouching", true));
+        open(Part::Retouch);
+    }
+
+    SpotTool *spots() const
+    {
+        return m_view->findChild<SpotTool *>(u"spotTool"_s);
+    }
+
+    // On the screen, of a place in the photo.
+    QPoint at(qreal x, qreal y) const
+    {
+        const QQuickItem *layer = part("spotLayer");
+        return layer->mapToScene(layer->property("corner").toPointF() + QPointF(x, y) * spots()->scaling()).toPoint();
+    }
+
+    // Has a spot there and waits for what it shows.
+    void setSpot(qreal x, qreal y)
+    {
+        const qsizetype before = spots()->marks().size();
+        QTest::mouseClick(m_window.get(), Qt::LeftButton, {}, at(x, y));
+        QTRY_COMPARE(spots()->marks().size(), before + 1);
+        settleLayout();
+    }
+
+    // Where in the photo what a spot shows is.
+    QPointF source(int index) const
+    {
+        return spots()->marks().at(index).toMap().value(u"source"_s).toPointF() / spots()->scaling();
     }
 
     MaskTool *tool() const

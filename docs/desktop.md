@@ -388,9 +388,12 @@ changes.
   texture of that of the photo, and where they are is in the channels of another: of a slider only one table is new.
   With masks the tables have 17 steps a side while something moves and 65 at rest. The test that compares the shader
   with the crate has eight masks at once as well.
-- **An older server** does not draw texture, clarity, dehazing, vignettes, grain, a perspective or masks and refuses them.
-  The app keeps what the server last said of that, so offline too it hides them in the editor. A photo that has them
-  already is drawn with them and keeps them.
+- **Retouching** (see [Concept](concept.md#retouching)) is another part. Tab goes through the spots and chooses them, the
+  arrow keys move what the chosen one shows, further with Shift, and `Delete` removes it. `,` and `.` change its size. The
+  search runs in a worker of its own, and while a source is dragged only the areas that change are drawn.
+- **An older server** does not draw texture, clarity, dehazing, vignettes, grain, a perspective, masks or spots and
+  refuses them. The app keeps what the server last said of that, so offline too it hides them in the editor. A photo
+  that has them already is drawn with them and keeps them.
 - **A refused edit** is told: when the photo was changed elsewhere meanwhile, the app says that the edit was not saved,
   and the message stays until somebody is at the window.
 - **Looks and presets** show as pictures of the very photo, and what is laid on keeps its strength between 0 and 100. The

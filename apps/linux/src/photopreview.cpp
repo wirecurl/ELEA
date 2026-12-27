@@ -13,6 +13,7 @@
 #include <algorithm>
 #include <array>
 #include <cstring>
+#include <utility>
 
 using namespace Qt::StringLiterals;
 
@@ -122,38 +123,33 @@ public:
     {
     }
 
-    void show(const std::shared_ptr<const DevelopedPhoto> &photo, const QRectF &rect)
+    void show(const std::shared_ptr<const DevelopedPhoto> &photo, const QRectF &rect, bool uncoloured)
     {
-        const bool changed = photo != m_shown;
-        const bool drawn = !photo->drawn.isNull();
-        if (changed && m_shown && drawn != !m_shown->drawn.isNull())
-            clear();
-        if (drawn)
-            showDrawn(*photo, rect, changed);
-        else
-            develop(*photo, rect, changed);
-        m_shown = photo;
+        const QImage &image = uncoloured ? photo->photo : photo->drawn;
+        if (image.isNull()) {
+            m_image.reset();
+            develop(*photo, rect, photo != m_shown);
+            m_shown = photo;
+            return;
+        }
+        // Kept, so that the photo need not be brought again.
+        if (m_developed && m_developed->parent())
+            removeChildNode(m_developed.get());
+        showImage(image, rect);
     }
 
 private:
-    void clear()
-    {
-        removeAllChildNodes();
-        m_developed.reset();
-        m_image.reset();
-    }
-
-    void showDrawn(const DevelopedPhoto &photo, const QRectF &rect, bool changed)
+    void showImage(const QImage &image, const QRectF &rect)
     {
         if (!m_image) {
             m_image.reset(m_window->createImageNode());
             m_image->setFlag(QSGNode::OwnedByParent, false);
             m_image->setOwnsTexture(true);
             m_image->setFiltering(QSGTexture::Linear);
-            changed = true;
+            m_pixels = nullptr;
         }
-        if (changed)
-            m_image->setTexture(m_window->createTextureFromImage(photo.drawn, QQuickWindow::TextureIsOpaque));
+        if (std::exchange(m_pixels, image.constBits()) != image.constBits())
+            m_image->setTexture(m_window->createTextureFromImage(image, QQuickWindow::TextureIsOpaque));
         m_image->setRect(rect);
         if (!m_image->parent())
             appendChildNode(m_image.get());
@@ -214,6 +210,8 @@ private:
     std::shared_ptr<const DevelopedPhoto> m_shown;
     std::unique_ptr<QSGGeometryNode> m_developed;
     std::unique_ptr<QSGImageNode> m_image;
+    // Of the picture in it.
+    const uchar *m_pixels = nullptr;
     std::array<qint64, PictureCount> m_brought{};
 };
 
@@ -258,8 +256,21 @@ QSize PhotoPreview::pixels() const
 {
     if (!isReady())
         return {};
-    const auto photo = m_editor->darkroom()->photo();
-    return photo->drawn.isNull() ? photo->photo.size() : photo->drawn.size();
+    return m_editor->darkroom()->photo()->photo.size();
+}
+
+bool PhotoPreview::isUncoloured() const
+{
+    return m_uncoloured;
+}
+
+void PhotoPreview::setUncoloured(bool uncoloured)
+{
+    if (m_uncoloured == uncoloured)
+        return;
+    m_uncoloured = uncoloured;
+    update();
+    emit uncolouredChanged();
 }
 
 void PhotoPreview::itemChange(ItemChange change, const ItemChangeData &value)
@@ -302,6 +313,6 @@ QSGNode *PhotoPreview::updatePaintNode(QSGNode *oldNode, UpdatePaintNodeData *)
     }
     if (!node)
         node = new PreviewNode(window());
-    node->show(photo, boundingRect());
+    node->show(photo, boundingRect(), m_uncoloured);
     return node;
 }

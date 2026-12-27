@@ -577,6 +577,11 @@ bool PhotoLibrary::drawsMasks() const
     return m_account.draws_masks;
 }
 
+bool PhotoLibrary::drawsSpots() const
+{
+    return m_account.draws_spots;
+}
+
 QString PhotoLibrary::avatarColor() const
 {
     return toQString(m_account.avatar_color);

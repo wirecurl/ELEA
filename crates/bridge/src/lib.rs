@@ -9,11 +9,13 @@ use elea_library::{AlbumCriteria, Lut, MAX_TILT, Mask, MaskLayer, Projection, Re
 
 use criteria::{criteria_are_set, new_criteria};
 use masks::{MaskArea, Stroke, brush_radius, most_masks, number};
+use spots::{SpotAnswer, SpotSearch, SpotTool, most_spots, new_spot_tool};
 use text::{TextSheet, new_text_sheet, place_codes, read_code};
 
 mod contents;
 mod criteria;
 mod masks;
+mod spots;
 mod text;
 
 #[cxx::bridge(namespace = "elea::bridge")]
@@ -79,6 +81,7 @@ mod ffi {
         editing: u32,
         draws_perspective: bool,
         draws_masks: bool,
+        draws_spots: bool,
         /// The server signed the install out; the library stays until the user signs in again.
         expired: bool,
     }
@@ -816,6 +819,61 @@ mod ffi {
         /// Of a gradient the ends of three lines across it, through each of its grips. Of a circle its edge, and then
         /// the line within which all of it is, in as many points each.
         lines: Vec<Spot>,
+    }
+
+    /// From point to point.
+    struct Line {
+        points: Vec<Spot>,
+    }
+
+    /// What there is to say about what was done to the spots of a photo last: what one shows may not fit, nothing in
+    /// the photo fits, or it takes no more of them.
+    enum SpotNotice {
+        Nothing,
+        Poor,
+        NoPatch,
+        Full,
+    }
+
+    /// What a pointer would take hold of: what the crop leaves out, the photo, the mark of a spot, or the chosen spot
+    /// or what that shows.
+    enum Under {
+        Outside,
+        Photo,
+        Mark,
+        Chosen,
+        Source,
+    }
+
+    /// Where a spot is marked and where the middle of what it shows is, unless the crop leaves it out.
+    struct SpotPlace {
+        is_seen: bool,
+        x: f64,
+        y: f64,
+        source_x: f64,
+        source_y: f64,
+    }
+
+    /// A stroke and what it covers.
+    struct SpotTrail {
+        points: Vec<Spot>,
+        width: f64,
+        outline: Vec<Line>,
+    }
+
+    /// What is to be seen of spots, in pixels of the frame.
+    struct SpotMarks {
+        places: Vec<SpotPlace>,
+        /// Around the chosen spot.
+        outline: Vec<Line>,
+        /// Around what it shows; nothing while that is yet to be found.
+        source: Vec<Line>,
+        /// Whether something for the chosen spot is being looked for or it is being dragged.
+        is_changing: bool,
+        /// The strokes that become spots once something for them is found.
+        searched: Vec<SpotTrail>,
+        /// The one that is being drawn, if any.
+        drawn: Vec<SpotTrail>,
     }
 
     /// How a brush paints. The size is 1 to 100, the softness in percent.
@@ -1629,6 +1687,11 @@ mod ffi {
         type Stroke;
         /// Where a mask is, as it is to be shown.
         type MaskArea;
+        /// Which spot is chosen, what of it is held and how the next one will be.
+        type SpotTool;
+        /// What there is to be found for a spot, which takes too long for the thread of the interface.
+        type SpotSearch;
+        type SpotAnswer;
         /// What styles are laid on: the light and colour of a photo without one, and what is shown of it.
         type Ground;
         /// A photo as styles are fitted to it.
@@ -1884,6 +1947,57 @@ mod ffi {
         /// `color`, whose channels are red, green, blue and the alpha, as opaque as there is of the mask, with the alpha in
         /// the colour. The first call may take a while.
         fn area(self: &Darkroom, area: &MaskArea, color: [u8; 4]) -> Image;
+        fn new_spot_tool() -> Box<SpotTool>;
+        /// How many spots a photo can have.
+        fn most_spots() -> usize;
+        /// For another photo.
+        fn forget(self: &mut SpotTool);
+        /// Whatever was held may be gone.
+        fn let_go(self: &mut SpotTool);
+        /// The place of the chosen spot; -1 without any.
+        fn chosen(self: &SpotTool, editor: &Editor) -> i32;
+        fn notice(self: &SpotTool) -> SpotNotice;
+        /// Whether something is being looked for that is to be part of the edit.
+        fn is_searching(self: &SpotTool) -> bool;
+        /// Whether the size is being changed, under whose outline alone the photo is to be seen.
+        fn is_sizing(self: &SpotTool) -> bool;
+        /// 1 to 100, of the chosen spot or else the next one, as `copies`.
+        fn size(self: &SpotTool, editor: &Editor) -> f64;
+        /// Whether it shows something else as that is, not fitted to what is around the spot.
+        fn copies(self: &SpotTool, editor: &Editor) -> bool;
+        /// Whether spots are marked.
+        fn shows(self: &SpotTool) -> bool;
+        fn set_shows(self: &mut SpotTool, shows: bool);
+        fn choose(self: &mut SpotTool, editor: &Editor, index: u32);
+        /// Of the chosen spot not before `settle_size`.
+        fn resize(self: &mut SpotTool, size: f64);
+        fn settle_size(self: &mut SpotTool, editor: &Editor);
+        fn set_copies(self: &mut SpotTool, editor: &mut Editor, copies: bool);
+        /// Removes the chosen spot; `goes_on` has the one after it chosen.
+        fn remove(self: &mut SpotTool, editor: &mut Editor, goes_on: bool);
+        /// Moves what the chosen spot shows by keys, so many steps in the frame.
+        fn nudge(self: &mut SpotTool, editor: &mut Editor, right: i32, down: i32, is_far: bool);
+        /// Takes back what was set last while something is being looked for it. Whether there was something.
+        fn drop_last(self: &mut SpotTool) -> bool;
+        /// With marks within `near` pixels of the frame.
+        fn under(self: &SpotTool, editor: &Editor, x: f64, y: f64, near: f64) -> Under;
+        /// Takes hold of what is there, or begins a spot. Each pixel of the frame is `scaling` of the screen.
+        fn press(self: &mut SpotTool, editor: &Editor, x: f64, y: f64, near: f64, scaling: f64) -> bool;
+        fn go_to(self: &mut SpotTool, editor: &mut Editor, x: f64, y: f64);
+        fn release(self: &mut SpotTool, editor: &mut Editor);
+        /// The pointer was taken away.
+        fn cancel(self: &mut SpotTool, editor: &mut Editor);
+        fn marks(self: &SpotTool, editor: &Editor) -> SpotMarks;
+        /// Of the chosen or the next spot at a point of the frame, in pixels of that.
+        fn radius_at(self: &SpotTool, editor: &Editor, x: f64, y: f64) -> f64;
+        /// What is next to be found.
+        fn search(self: &SpotTool, editor: &Editor) -> Box<SpotSearch>;
+        /// Goes on with what was found, unless nobody waits for it any more.
+        fn take(self: &mut SpotTool, editor: &mut Editor, answer: &SpotAnswer);
+        /// Whether there is anything.
+        fn is_due(self: &SpotSearch) -> bool;
+        /// Looks for it in the photo of `room`.
+        fn run(self: &SpotSearch, room: &Darkroom) -> Box<SpotAnswer>;
         /// The vignette to lay over what the crop leaves, in this size: RGBA with the alpha in the colour, without any
         /// pixels when there is none.
         fn veil(self: &Editor, width: u32, height: u32) -> Image;
@@ -1896,12 +2010,14 @@ mod ffi {
         /// All that is seen of a photo, as large as `grain` was found for. `pixels` are RGBA and show the whole photo in
         /// light and colour.
         fn draw(self: &Finish, pixels: &[u8], width: u32, height: u32, grain: &Grain) -> Image;
+        /// The same for the photo as it would be without its spots.
+        fn without_spots(self: &Light) -> Box<Light>;
         /// Whether a photo is developed the same with either: grain is laid over it later.
         fn develops_as(self: &Light, other: &Light) -> bool;
         /// Whether it changes nothing, apart from its masks and spots.
         fn is_neutral(self: &Light) -> bool;
-        /// Coarsely unless `fine`, which takes several times as long. `room` is that of the photo. Blocks on the network
-        /// for an imported look.
+        /// Coarsely unless `fine`, which takes several times as long, or known already. `room` is that of the photo.
+        /// Blocks on the network for an imported look.
         fn develop(self: &Library, room: &Darkroom, light: &Light, fine: bool) -> Box<Development>;
         /// Whether the look of the light and colour is in it; otherwise all else is.
         fn is_complete(self: &Development) -> bool;
@@ -3989,6 +4105,11 @@ impl Light {
         self.adjustments.is_neutral()
     }
 
+    fn without_spots(&self) -> Box<Self> {
+        let Self { adjustments, masks, .. } = self;
+        Box::new(Self { adjustments: adjustments.clone(), masks: masks.clone(), spots: Vec::new() })
+    }
+
     fn develops_as(&self, other: &Self) -> bool {
         let grain = self.adjustments.grain;
         self.masks == other.masks
@@ -4238,6 +4359,7 @@ fn account(account: Option<elea_library::Account>) -> ffi::Account {
             signed_in: true,
             draws_perspective: account.draws_perspective(),
             draws_masks: account.draws_masks(),
+            draws_spots: account.draws_spots(),
             kind: match account.kind {
                 elea_library::ServerKind::Immich => ffi::ServerKind::Immich,
                 elea_library::ServerKind::Elea => ffi::ServerKind::Elea,
@@ -4265,6 +4387,7 @@ fn account(account: Option<elea_library::Account>) -> ffi::Account {
             editing: 0,
             draws_perspective: false,
             draws_masks: false,
+            draws_spots: false,
             expired: false,
         },
     }
