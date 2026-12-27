@@ -410,6 +410,66 @@ async fn a_trip_tells_nothing_of_what_the_user_hides() {
     assert_eq!(pins(&app, &anna).await.as_array().map(Vec::len), Some(1));
 }
 
+/// Hides all of a trip that may have a name, by which it outlasts its photos.
+async fn hides_all_of_a_trip(name: Option<&str>) {
+    let (app, anna, _) = house().await;
+    at_home(&app, &anna, "personal").await;
+    let mut taken = photos(&app, &anna, "personal", NICE, 0, 5).await;
+    taken.extend(photos(&app, &anna, "personal", NICE, 1, 5).await);
+    for day in [20, 21] {
+        photos(&app, &anna, "personal", OSLO, day, 5).await;
+    }
+    find(&app).await;
+    let id = trips(&app, &anna, "all").await[1]["id"].as_str().expect("an id").to_owned();
+    if name.is_some() {
+        run(&app, &anna, json!({ "type": "renameTrip", "tripId": id, "name": name })).await;
+    }
+    let before = trips(&app, &anna, "all").await;
+    let [_, nice] = before.as_slice() else { panic!("{before:#?}") };
+    assert_eq!((&nice["name"], count(&app, &anna, "all", nice).await), (&json!(name), 10));
+    let (never, hiding) = (Uuid::now_v7().to_string(), Uuid::now_v7());
+
+    let body = json!({ "type": "hide", "assetIds": taken });
+    assert_eq!(command_with(&app, &anna, hiding, &body).await.status, StatusCode::OK);
+
+    for when in ["at once", "and when looked for again"] {
+        for scope in ["all", "personal"] {
+            assert_eq!(trips(&app, &anna, scope).await, before[..1], "{scope} {when}");
+        }
+        for uri in ["/api/timeline/buckets?scope=all", "/api/timeline?scope=all&month=2024-05"] {
+            let [told, expected] =
+                [&id, &never].map(async |trip| get(&app, &anna, &format!("{uri}&trip={trip}")).await);
+            assert_eq!(told.await, expected.await, "{uri} {when}");
+        }
+        for body in [
+            json!({ "type": "renameTrip", "tripId": id, "name": "Mine" }),
+            json!({ "type": "setTripHidden", "tripId": id, "hidden": true }),
+            json!({ "type": "pin", "pin": { "kind": "trip", "tripId": id } }),
+        ] {
+            assert_eq!(command(&app, &anna, &body).await.status, StatusCode::NOT_FOUND, "{body} {when}");
+        }
+        run_now(app.state(), Job::FindTrips).await.expect("looked");
+    }
+
+    run(&app, &anna, json!({ "type": "undoHide", "commandId": hiding })).await;
+    run_now(app.state(), Job::FindTrips).await.expect("looked");
+    let after = trips(&app, &anna, "all").await;
+    assert_eq!(after.len(), 2);
+    for told in ["name", "hidden", "destination", "parts", "coverAssetId"] {
+        assert_eq!(after[1][told], nice[told], "{told}");
+    }
+}
+
+#[tokio::test]
+async fn a_trip_the_user_hides_all_of_is_as_one_there_never_was() {
+    hides_all_of_a_trip(None).await;
+}
+
+#[tokio::test]
+async fn a_named_trip_the_user_hides_all_of_is_as_one_there_never_was() {
+    hides_all_of_a_trip(Some("By the sea")).await;
+}
+
 #[tokio::test]
 async fn a_trip_named_before_is_the_one_that_goes_on_when_two_become_one() {
     let (app, anna, _) = house().await;

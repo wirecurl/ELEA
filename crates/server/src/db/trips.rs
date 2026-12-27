@@ -123,9 +123,11 @@ pub fn set_hidden(conn: &Connection, user: Uuid, trip: Uuid, hidden: bool) -> Re
 }
 
 fn change(conn: &Connection, user: Uuid, trip: Uuid, sql: &str, value: impl ToSql) -> Result<(), Error> {
-    if conn.execute(sql, (trip.to_string(), user.to_string(), value))? == 0 {
+    // One of which the user hides everything has to answer as if it were none.
+    if !is_seen(conn, user, trip)? {
         return Err(Error::not_found("trip_not_found"));
     }
+    conn.execute(sql, (trip.to_string(), user.to_string(), value))?;
     changed(conn, user)?;
     Ok(())
 }
