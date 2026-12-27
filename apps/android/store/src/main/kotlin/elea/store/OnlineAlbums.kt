@@ -164,6 +164,29 @@ internal data class Kept(
     val removed: Boolean,
 )
 
+/**
+ * Has the count told of an album that was not read follow what [send] does to the entries of the [change], as the list
+ * is from before. Of one that was read it is not shown, and that the next list tells another has it read again.
+ */
+internal fun countingEntries(
+    connection: SQLiteConnection,
+    change: Long,
+    send: () -> Unit,
+) {
+    val sql = "SELECT album_id FROM changes WHERE id = ? AND field = '${Field.ALBUM_ENTRY.text}'"
+    val album = connection.query(sql, change) { it.getText(0) }.firstOrNull() ?: return send()
+
+    fun counted() = connection.query(COUNTED, album) { it.getLong(0) }.single()
+    val before = counted()
+    send()
+    connection.run(
+        "UPDATE online_albums SET count = max(count + ? - ?, 0) WHERE id = ? AND read_at IS NULL",
+        counted(),
+        before,
+        album,
+    )
+}
+
 /** Replaces the list of albums by the one sync number [sync] was [told]. What is in an album that is gone goes with it. */
 internal fun keepAlbums(
     connection: SQLiteConnection,
@@ -176,6 +199,14 @@ internal fun keepAlbums(
     connection.run("DELETE FROM online_albums WHERE id NOT IN (SELECT value FROM json_each(?))", ids)
     val removed = changed(connection)
     var changed = removed
+    // An older list may not know of what [countingEntries] counted.
+    val count =
+        """
+        iif(read_at IS NULL AND EXISTS (
+            SELECT 1 FROM changes c WHERE c.album_id = excluded.id AND c.field = '${Field.ALBUM_ENTRY.text}'
+                AND c.sent_before_sync > ?14
+        ), count, excluded.count)
+        """
     connection
         .prepare(
             """
@@ -184,13 +215,13 @@ internal fun keepAlbums(
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT (id) DO UPDATE SET name = excluded.name, created_at = excluded.created_at,
                 role = excluded.role, owner = excluded.owner, members = excluded.members, smart = excluded.smart,
-                criteria_gone = excluded.criteria_gone, count = excluded.count,
+                criteria_gone = excluded.criteria_gone, count = $count,
                 cover_asset_id = excluded.cover_asset_id, cover_thumbhash = excluded.cover_thumbhash,
                 cover_in_library = excluded.cover_in_library, cover_chosen = excluded.cover_chosen, stale = stale + 1
             WHERE (name, created_at, role, owner, members, smart, criteria_gone, count, cover_asset_id,
                 cover_thumbhash, cover_in_library, cover_chosen)
                 IS NOT (excluded.name, excluded.created_at, excluded.role, excluded.owner, excluded.members,
-                excluded.smart, excluded.criteria_gone, excluded.count, excluded.cover_asset_id,
+                excluded.smart, excluded.criteria_gone, $count, excluded.cover_asset_id,
                 excluded.cover_thumbhash, excluded.cover_in_library, excluded.cover_chosen)
             """,
         ).use { put ->
@@ -209,6 +240,7 @@ internal fun keepAlbums(
                     it.coverThumbhash,
                     it.coverInLibrary,
                     it.coverChosen,
+                    sync,
                 )
                 changed = changed(connection) || changed
             }

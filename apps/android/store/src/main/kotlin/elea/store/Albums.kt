@@ -80,14 +80,32 @@ private const val ALBUMS =
     WHERE al.id NOT IN (SELECT c.album_id FROM changes c WHERE c.field = 'album' AND c.value = 0)
     """
 
-/** Whether the last queued change to the entry of [asset] in [album] puts it there; null without one. */
+/**
+ * Whether the last queued change to the entry of [asset] in [album] puts it there, only of those the server has if it
+ * [isSent]; null without one.
+ */
 internal fun queuedEntry(
     album: String,
     asset: String,
+    isSent: Boolean = false,
 ) = """
     (SELECT last.value FROM change_assets its JOIN changes last ON last.id = its.change_id
      WHERE its.asset_id = $asset AND last.album_id = $album AND last.field = 'album_entry'
+        ${if (isSent) "AND last.sent_before_sync IS NOT NULL" else ""}
      ORDER BY last.id DESC LIMIT 1)
+    """
+
+/** How many of the user's own assets the server counts in the album `?1`, as far as is known here. */
+internal val COUNTED =
+    """
+    SELECT count(*) FROM assets a WHERE a.server_trashed = 0 AND a.id IN (
+        SELECT e.asset_id FROM album_assets e WHERE e.album_id = ?1
+        UNION
+        SELECT o.asset_id FROM online_entries o WHERE ${told("?1")}
+        UNION
+        SELECT q.asset_id FROM changes c JOIN change_assets q ON q.change_id = c.id
+        WHERE c.album_id = ?1 AND c.field = 'album_entry' AND c.sent_before_sync IS NOT NULL
+    ) AND ifnull(${queuedEntry("?1", "a.id", isSent = true)}, 1) = 1
     """
 
 /** The condition for an entry `o` to be in [album], an SQL expression, which the sync does not bring. */
@@ -199,14 +217,7 @@ private class AlbumRows(
     private val shared =
         connection.prepare("SELECT count(*) FROM online_entries o WHERE ${seenThrough("?1")}")
 
-    /** How many of the entries the sync brings the server counts as well. */
-    private val synced =
-        connection.prepare(
-            """
-            SELECT count(*) FROM album_assets e JOIN assets a ON a.id = e.asset_id
-            WHERE e.album_id = ?1 AND a.server_trashed = 0
-            """,
-        )
+    private val counted = connection.prepare(COUNTED)
 
     /** Whether something is on its way into the album, which was then added last. */
     private val adds =
@@ -252,7 +263,7 @@ private class AlbumRows(
                 isRead -> shared.count(id)
 
                 // As many as the server says it has beside those known here.
-                else -> (row.getLong(8).toInt() - synced.count(id)).coerceAtLeast(0)
+                else -> (row.getLong(8).toInt() - counted.count(id)).coerceAtLeast(0)
             }
         val isMirrored = row.getLong(13) == 1L
         val chosen = chosenCover(id)
@@ -294,5 +305,5 @@ private class AlbumRows(
         return Cover(key, if (row.isNull(10)) null else row.getBlob(10))
     }
 
-    override fun close() = listOf(last, shared, synced, adds, chosen).forEach { it.close() }
+    override fun close() = listOf(last, shared, counted, adds, chosen).forEach { it.close() }
 }

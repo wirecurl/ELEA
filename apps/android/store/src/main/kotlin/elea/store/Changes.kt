@@ -629,7 +629,11 @@ internal class Changes(
      */
     @Synchronized
     fun sent(id: Long) =
-        database.write { it.run("UPDATE changes SET sent_before_sync = ? WHERE id = ?", syncs + 1, id) }
+        database.write { connection ->
+            countingEntries(connection, id) {
+                connection.run("UPDATE changes SET sent_before_sync = ? WHERE id = ?", syncs + 1, id)
+            }
+        }
 
     /**
      * Undoes a [change] the server refused with [code], and says what to tell the user, if anything. The changes after

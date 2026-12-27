@@ -467,6 +467,92 @@ class OnlineAlbumsTest {
         }
 
     @Test
+    fun `an album that cannot be read counts what was added once`() =
+        test { library ->
+            sync(assets = listOf(asset(1)))
+            albums(told(9, count = 5, role = "contributor"))
+            answers["GET /api/albums/$album/assets"] = { answer(500, "") }
+            library.refresh()
+            library.change(listOf(AlbumChange.Add(album, longArrayOf(library.key(1)))))
+            library.status.first { it.waiting == 0 }
+            assertEquals("sent, but not told of", 6, library.album()?.count)
+
+            albums(told(9, count = 6, role = "contributor"))
+            repeat(2) {
+                library.refresh()
+                assertEquals("the list knows of it", 6, library.album()?.count)
+            }
+        }
+
+    @Test
+    fun `an older list does not take back the count of what was sent since`() =
+        test { library ->
+            sync(assets = listOf(asset(1)))
+            albums(told(9, count = 5, role = "contributor"))
+            answers["GET /api/albums/$album/assets"] = { answer(500, "") }
+            library.refresh()
+            val (isAsked, goesOn) = List(2) { CountDownLatch(1) }
+            answers["GET /api/albums"] = {
+                isAsked.countDown()
+                goesOn.await()
+                answer(200, listOf(told(9, count = 5, role = "contributor")).toString())
+            }
+            val refresh = async { library.refresh() }
+            withContext(Dispatchers.IO) { isAsked.await() }
+            library.change(listOf(AlbumChange.Add(album, longArrayOf(library.key(1)))))
+            library.status.first { it.waiting == 0 }
+            goesOn.countDown()
+            refresh.await()
+            assertEquals(6, library.album()?.count)
+
+            albums(told(9, count = 9, role = "contributor"))
+            library.refresh()
+            assertEquals("the next one counts", 9, library.album()?.count)
+        }
+
+    @Test
+    fun `what the user adds to a shared album of their own counts before and after the sync brings it`() =
+        test { library ->
+            fun brings(vararg entries: String) =
+                sync(assets = listOf(asset(1), asset(2)), albums = listOf(album(9)), entries = entries.toList())
+
+            suspend fun count() = library.album()?.count
+            brings(entry(9, 1))
+            albums(told(9, count = 3, role = "owner"))
+            answers["GET /api/albums/$album/assets"] = { answer(500, "") }
+            library.refresh()
+            val key = longArrayOf(library.key(2))
+            library.change(listOf(AlbumChange.Add(album, key)))
+            library.status.first { it.waiting == 0 }
+            assertEquals(4, count())
+            albums(told(9, count = 4, role = "owner"))
+            brings(entry(9, 1), entry(9, 2))
+            library.refresh()
+            assertEquals(4, count())
+
+            library.change(listOf(AlbumChange.Remove(album, key)))
+            library.status.first { it.waiting == 0 }
+            assertEquals(3, count())
+            albums(told(9, count = 3, role = "owner"))
+            library.refresh()
+            assertEquals("the sync did not bring that yet", 3, count())
+        }
+
+    @Test
+    fun `an album of which only a part could be read counts each photo once`() =
+        test { library ->
+            sync(assets = listOf(asset(1)))
+            albums(told(9, count = 5, role = "contributor"))
+            answers["GET /api/albums/$album/assets"] = { request ->
+                val isFirst = request.url.queryParameter("offset") == "0"
+                if (isFirst) answer(200, items(ownItem(1), seenItem(2), hasMore = true)) else answer(500, "")
+            }
+            library.refresh()
+            library.open()
+            assertEquals(5 to false, library.album()?.let { it.count to it.isRead })
+        }
+
+    @Test
     fun `the owner takes out what others added`() =
         test { library ->
             sync(assets = listOf(asset(1)), albums = listOf(album(9)), entries = listOf(entry(9, 1)))
