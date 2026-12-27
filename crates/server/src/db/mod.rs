@@ -20,6 +20,7 @@ pub mod commands;
 pub mod contents;
 pub mod corrections;
 mod counted;
+mod counting;
 pub mod deleted_files;
 pub mod device_backups;
 pub mod devices;
