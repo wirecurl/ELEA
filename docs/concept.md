@@ -658,9 +658,9 @@ Their light and colour can be changed by hand, with built-in looks and with pres
 - **How exact the table is:** 99 % of all colours are less than 0.2 hundredths of the Oklab scale from the function
   itself. Only strong brightening of dark photos reaches 1.1, up to one of 255 steps in greys. Gradients as in skies
   show no steps that the photo does not have.
-- **The web app has the function in TypeScript.** The crate as WebAssembly would need another toolchain in development,
-  CI and the image and a download before the first slider moves. What keeps them together is `crates/color/cases.json`:
-  settings and colours with what comes out, which the port is tested against to a millionth.
+- **The web app has the function in TypeScript.** The crate as WebAssembly would be a download before the first slider
+  moves, unlike `crates/web`, which few ask for. What keeps them together is `crates/color/cases.json`: settings and
+  colours with what comes out, which the port is tested against to a millionth.
 - **The desktop and the Android app have the crate itself.** `crates/editing`, on top of it, is all of an editor but its
   controls, the store and the network. The Android app reaches it through `crates/android`, which is built for 64-bit
   processors only, so Android refuses the app on others.

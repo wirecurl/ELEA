@@ -15,6 +15,7 @@ members = [
   "crates/ml-protocol",
   "crates/protocol",
   "crates/server",
+  "crates/web",
 ]
 
 [workspace.package]
@@ -112,6 +113,10 @@ inherits = "release"
 lto = "fat"
 codegen-units = 1
 strip = true
+
+# The module of the web app, which is downloaded.
+[profile.web]
+inherits = "phone"
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

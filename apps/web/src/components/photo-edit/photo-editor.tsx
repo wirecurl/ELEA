@@ -59,6 +59,7 @@ import {
   type EditState,
   isKnown,
   isPlain,
+  levelled,
   mirror,
   photoSize,
   pixelsOf,
@@ -88,6 +89,7 @@ import { useCopyColour } from './use-copy-colour'
 import { PEEK_KEY, usePeek } from './use-peek'
 import { useLut } from './use-lut'
 import { usePhotoEdits } from './use-photo-edits'
+import { useLevel } from './use-level'
 import { usePreviewSource } from './use-preview-source'
 
 /** How many pixels of the photo the histogram counts. */
@@ -253,6 +255,13 @@ function Editor({
       subject,
     )
   const setMasks = (masks: readonly Mask[], subject?: string) => change((held) => ({ ...held, masks }), subject)
+  const level = useLevel(image, draft, (found) => {
+    const next = found && draft && size && levelled(draft, size, found)
+    const tell = (text: string) => toast.info(text, { id: 'level' })
+    if (!next) tell(m.edit_automatic_unclear())
+    else if (sameState(stateOf(next, size), stateOf(draft, size))) tell(m.edit_automatic_level())
+    else change(() => next)
+  })
   const undo = () => now && update(undone(now))
   const redo = () => now && update(redone(now))
 
@@ -341,6 +350,7 @@ function Editor({
     else if (isShortcut(event, EDITOR_KEYS.turnRight)) change((held) => turn(held, 1))
     else if (isShortcut(event, EDITOR_KEYS.turnLeft)) change((held) => turn(held, 3))
     else if (isShortcut(event, EDITOR_KEYS.mirror)) change(mirror)
+    else if (isShortcut(event, EDITOR_KEYS.level)) level()
     else if (isShortcut(event, EDITOR_KEYS.history)) setShowsHistory((shown) => !shown)
     else if (part !== 'masks' || !onMaskKey(event)) return
     event.preventDefault()
@@ -539,7 +549,7 @@ function Editor({
               </TabsList>
             </div>
             <TabsContent value="crop" className={PANEL}>
-              <CropControls draft={draft} size={size} onChange={change} onSettle={settle} />
+              <CropControls draft={draft} size={size} onChange={change} onLevel={level} onSettle={settle} />
             </TabsContent>
             <TabsContent value="light" className={PANEL}>
               {counted}

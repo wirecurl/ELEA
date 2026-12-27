@@ -13,6 +13,7 @@ import {
   type Grip,
   isKnown,
   isPlain,
+  levelled,
   lyingOf,
   mirror,
   mostEnlarged,
@@ -289,6 +290,15 @@ describe('a perspective', () => {
         expect(tiltOf(mirror(right))).toEqual({ vertical: 50, horizontal: 20 })
       }
     }
+  })
+
+  it('is found together with the angle in one go, unless the photo is too small for both', () => {
+    const level = { straighten: -2.5, vertical: 30, horizontal: -6 }
+    const lying = mirror(turn(start(LANDSCAPE), 1))
+    const next = levelled(lying, LANDSCAPE, level)
+    expect(next).toEqual(straightenTo(tilt(lying, LANDSCAPE, 30, -6), LANDSCAPE, -2.5))
+    const small = { width: 80, height: 65 }
+    expect(levelled(start(small), small, level)).toBeUndefined()
   })
 
   it('goes in whole numbers, stays in range and is left out at zero', () => {

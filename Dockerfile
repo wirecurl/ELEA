@@ -1,6 +1,15 @@
 # syntax=docker/dockerfile:1
 # Tool versions follow mise.toml.
 
+FROM --platform=$BUILDPLATFORM rust:1.99.1-slim-trixie AS web-module
+RUN rustup target add wasm32-unknown-unknown
+WORKDIR /src
+COPY Cargo.toml Cargo.lock ./
+COPY crates crates
+RUN --mount=type=cache,id=elea-cargo-registry,target=/usr/local/cargo/registry,sharing=locked \
+    cargo build --locked --package elea-web --profile web --target wasm32-unknown-unknown \
+    && cp target/wasm32-unknown-unknown/web/elea_web.wasm /
+
 FROM --platform=$BUILDPLATFORM node:26-trixie-slim AS web
 WORKDIR /web
 RUN npm install --global --no-fund --no-audit --ignore-scripts pnpm@12
@@ -12,6 +21,7 @@ COPY crates/code-text/*.json /crates/code-text/
 COPY crates/protocol/*.json /crates/protocol/
 COPY crates/color/*.json /crates/color/
 COPY apps/web/ ./
+COPY --from=web-module /elea_web.wasm src/lib/level/
 RUN pnpm build
 
 # Rust cross-compiles on the build platform; emulating the target under QEMU is many times slower.

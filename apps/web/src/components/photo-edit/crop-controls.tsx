@@ -6,6 +6,7 @@ import {
   Rotate3dIcon,
   RotateCcwSquareIcon,
   RotateCwSquareIcon,
+  WandSparklesIcon,
 } from 'lucide-react'
 import { useId } from 'react'
 
@@ -36,6 +37,7 @@ import { m } from '@/paraglide/messages'
 import { getLocale } from '@/paraglide/runtime'
 
 import { AmountSlider } from './amount-slider'
+import { EDITOR_KEYS } from './editor-shortcuts'
 
 const RATIOS: { value: Ratio; label: () => string }[] = [
   { value: 'free', label: m.edit_ratio_free },
@@ -56,11 +58,14 @@ export function CropControls({
   draft,
   size,
   onChange,
+  onLevel,
   onSettle,
 }: {
   draft: Draft | undefined
   size: Size | undefined
   onChange: (make: (draft: Draft, size: Size) => Draft, subject?: string) => void
+  /** Straightens and tilts it by the lines in it. */
+  onLevel: () => void
   onSettle: () => void
 }) {
   const straighten = useId()
@@ -95,6 +100,12 @@ export function CropControls({
           shortcut="M"
           icon={CaretsToAxisDashedVerticalIcon}
           onClick={() => onChange(mirror)}
+        />
+        <ActionButton
+          label={m.edit_automatic()}
+          shortcut={EDITOR_KEYS.level}
+          icon={WandSparklesIcon}
+          onClick={onLevel}
         />
       </div>
       <Collapsible className="flex max-w-md min-w-72 flex-1 flex-col lg:min-w-0">

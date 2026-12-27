@@ -421,6 +421,17 @@ export function tiltTo(draft: Draft, size: Size, way: keyof Perspective, amount:
   return at(value)
 }
 
+/** What straightens and tilts a photo as it is seen. */
+export interface Level extends Required<Perspective> {
+  straighten: number
+}
+
+/** Straightens and tilts what the draft shows; `undefined` when the photo is too small for all of it. */
+export function levelled(draft: Draft, size: Size, { straighten, ...tilt }: Level): Draft | undefined {
+  const next = { ...draft, straighten, perspective: perspectiveOf(tilt, draft) }
+  return isPossible(next, size) ? next : undefined
+}
+
 /** Keeps the crop to `ratio` from now on, across or upright as it is; unchanged when the photo is too small for it. */
 export function withRatio(draft: Draft, size: Size, ratio: Ratio): Draft {
   const { width, height } =
