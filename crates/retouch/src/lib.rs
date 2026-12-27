@@ -33,12 +33,14 @@
     reason = "places in a picture, far below where a number gets inexact, and colours"
 )]
 
+mod find;
 mod heal;
 mod photo;
 mod redraw;
 mod stroke;
 mod usual;
 
+pub use find::{Finder, Found, POOR};
 pub use heal::heal;
 pub use photo::{Area, Photo, Picture, Rgb};
 pub use redraw::to_redraw;

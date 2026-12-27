@@ -1,4 +1,4 @@
-//! What spots may be and what they make of photos.
+//! What spots may be, what they make of photos and where their patches come from.
 
 #![expect(
     clippy::cast_possible_truncation,
@@ -7,6 +7,7 @@
     reason = "places in small pictures, and colours"
 )]
 
+mod find;
 mod heal;
 mod limits;
 mod made;

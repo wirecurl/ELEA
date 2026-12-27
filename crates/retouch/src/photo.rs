@@ -232,6 +232,51 @@ impl Cutout {
         }
         sum.map(|sum| sum / (2 * steps + 1).pow(2) as f32)
     }
+
+    /// Its colours summed up, for means of squares of any size.
+    pub fn sums(&self) -> Corners {
+        let (columns, rows) = (self.width, self.pixels.len() / self.width);
+        let mut sums = vec![[0_u32; 3]; (columns + 1) * (rows + 1)];
+        for (index, pixels) in self.pixels.chunks_exact(columns).enumerate() {
+            let (above, below) = sums[index * (columns + 1)..].split_at_mut(columns + 1);
+            let mut sum = [0_u32; 3];
+            for ((pixel, above), below) in pixels.iter().zip(&above[1..]).zip(&mut below[1..]) {
+                sum = std::array::from_fn(|channel| sum[channel].wrapping_add(u32::from(pixel[channel])));
+                *below = std::array::from_fn(|channel| above[channel].wrapping_add(sum[channel]));
+            }
+        }
+        Corners { left: self.left, top: self.top, columns: columns as i64, rows: rows as i64, sums }
+    }
+}
+
+/// The sum of all pixels above and to the left of each corner. They overflow, but what a square adds may not: it has a
+/// side of at most 256 pixels.
+#[derive(Debug, Clone)]
+pub struct Corners {
+    left: i64,
+    top: i64,
+    columns: i64,
+    rows: i64,
+    sums: Vec<[u32; 3]>,
+}
+
+impl Corners {
+    /// The mean of what is there of the square that reaches `half` pixels from one in each direction.
+    pub fn mean(&self, [column, row]: [i64; 2], half: i64) -> [f32; 3] {
+        let (column, row) = (column - self.left, row - self.top);
+        let (left, right) = ((column - half).clamp(0, self.columns - 1), (column + half + 1).clamp(1, self.columns));
+        let (top, bottom) = ((row - half).clamp(0, self.rows - 1), (row + half + 1).clamp(1, self.rows));
+        let share = (((right - left) * (bottom - top)) as f32).recip();
+        let corner = |column: i64, row: i64| self.sums[(row * (self.columns + 1) + column) as usize];
+        let (above, below) = ([corner(left, top), corner(right, top)], [corner(left, bottom), corner(right, bottom)]);
+        std::array::from_fn(|channel| {
+            let sum = below[1][channel]
+                .wrapping_sub(below[0][channel])
+                .wrapping_sub(above[1][channel])
+                .wrapping_add(above[0][channel]);
+            sum as f32 * share
+        })
+    }
 }
 
 /// The mean colour of a disc around a place in pixels, of what of it is in the photo.
