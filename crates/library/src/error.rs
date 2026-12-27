@@ -389,13 +389,16 @@ mod tests {
                 let _ = std::io::Write::write_all(&mut stream.expect("stream"), b"HTTP/1.1 200 OK\r\n\r\n");
             }
         });
-        let closed = std::net::TcpListener::bind("127.0.0.1:0").expect("listener").local_addr().expect("address");
+        // Bound but not listening: a port let go of may be taken by another test at once.
+        let closed = tokio::net::TcpSocket::new_v4().expect("socket");
+        closed.bind("127.0.0.1:0".parse().expect("address")).expect("port");
+        let closed_port = closed.local_addr().expect("address").port();
         let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().expect("runtime");
         let fail = |url: String| {
             let error = runtime.block_on(reqwest::get(url)).expect_err("a failure");
             Error::Elea(crate::elea::Error::Network(error)).kind()
         };
         assert_eq!(fail(format!("https://127.0.0.1:{port}/")), ErrorKind::Tls);
-        assert_eq!(fail(format!("https://{closed}/")), ErrorKind::Offline);
+        assert_eq!(fail(format!("https://127.0.0.1:{closed_port}/")), ErrorKind::Offline);
     }
 }
