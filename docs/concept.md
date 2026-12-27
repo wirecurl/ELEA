@@ -1052,7 +1052,8 @@ yet", so a photo is there as soon as it is taken, offline too and with the backu
   archive and trash included, is that asset. Every other one is an entry of its own. Only files as long as a resource
   of the server or as another file need to be read for that. One that may be on the server is left out until it has
   been. Copies on the phone are one entry, and so is a photo with its RAW or video of the same name. The photos of a
-  burst are entries of their own until the server has stacked them, since the app does not read burst ids.
+  burst are entries of their own until the server has stacked them, since the app does not read burst ids. A file of a
+  photo the user hides is no entry either, see [Hidden photos on Android](#hidden-photos-on-android).
 - **Nothing moves when it is backed up:** the capture time is read from the file by the rules of the server, and the
   asset takes over the key of the file, so selection, viewer and scroll position stay with the picture. A video with a
   position is placed in the time zone of the phone, since the app has no map of time zones.
@@ -1139,6 +1140,27 @@ app too.
   on showing photos, since somebody put it there on purpose; the settings say so.
 - **Before Android 13** an app can only keep its picture out of the overview by forbidding screenshots, so there are
   none of the app while the lock is on. Later versions tell the two apart.
+
+### Hidden photos on Android
+
+- **Hiding** is in the menus and takes effect at once, offline too: what goes along by the rules of the server and is
+  known to the app goes with it, and the pictures the app keeps of it are deleted. A photo the server does not have yet
+  cannot be hidden.
+- **The gallery of the phone** still shows the file, which the app says. Once the server confirms that it keeps the file,
+  the app offers to delete it there, as when [freeing up space](#freeing-up-space): the file is read again, the server is
+  asked again, and Android asks the user. Android 10 offers no such deletion.
+- **A file that stays on the phone** must not turn up as "only on the phone". When a photo is gone from the library while
+  its file is still there, the app asks the server whether it has the file, and leaves it out if so. It asks about files
+  the server had and those of the backup, never about others: a newly installed app with the backup off shows such a
+  file, as the gallery does. The app says so where it offers to delete the file.
+- **The area** opens with the password of the account. With it the user can have the fingerprint open it from then on:
+  the server makes a key for the device, encrypted with a key of the Android Keystore that only a strong fingerprint or
+  face unlocks, for each use anew and never the PIN. A new finger on the phone voids it, signing out deletes it, and the
+  password remains. It closes when the user leaves the page or the app.
+- **Nothing stays on the phone:** its pictures and videos are in memory alone, and screenshots and the overview of recent
+  apps show nothing of it. Sharing and originals are left to the web app.
+- **The notification of memories** goes when the user hides the photo on it. The widget draws from the store and leaves
+  it out by itself.
 
 ### Menus and shortcuts of the web app
 
