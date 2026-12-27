@@ -36,11 +36,12 @@ impl Library {
 
 impl Inner {
     /// Fetches the trips. As with the albums, they stay as they were without an answer.
-    pub(crate) async fn fetch_trips(&self, client: &elea::Client, session: &Session) -> Result<()> {
+    pub(crate) async fn fetch_trips(&self, client: &elea::Client, session: &Session, epoch: i64) -> Result<()> {
         match client.trips().await {
-            Ok(trips) => {
-                session.stay.keep(|| self.store.keep_trips(&trips.unwrap_or_default())).ok_or(Error::SignedOut)?
-            }
+            Ok(trips) => session
+                .stay
+                .keep(|| self.store.keep_trips(&trips.unwrap_or_default(), epoch))
+                .ok_or(Error::SignedOut)?,
             Err(error @ (elea::Error::Network(_) | elea::Error::SignedOut)) => Err(error.into()),
             Err(_) => Ok(()),
         }

@@ -4,17 +4,18 @@ use elea_protocol::Pin as ServerPin;
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
 use serde_json::Value;
 
-use super::{Store, insert_change, lock};
+use super::{List, Store, insert_change, lock};
 use crate::backend::elea_id;
 use crate::changes::{Change, Json, ListedPin, PinChange};
 use crate::error::{Error, Result};
 use crate::model::Pin;
 
 impl Store {
-    /// Keeps the pins the server told of, `None` when it knows none.
-    pub fn keep_pins(&self, pins: Option<&[Value]>) -> Result<()> {
+    /// Keeps the pins the server told the refresh of `epoch`, `None` when it knows none.
+    pub fn keep_pins(&self, pins: Option<&[Value]>, epoch: i64) -> Result<()> {
         let mut connection = lock(&self.writer);
         let transaction = connection.transaction()?;
+        List::Pins.let_go(&transaction, epoch)?;
         transaction.execute("DELETE FROM pins", [])?;
         if let Some(pins) = pins {
             transaction.execute("INSERT INTO pins (list) VALUES (?1)", [Json(pins)])?;
@@ -143,7 +144,8 @@ mod tests {
     use crate::store::mirror::tests::Household;
 
     fn tell(home: &Household, pins: &Value) {
-        home.store.keep_pins(Some(pins.as_array().expect("a list"))).expect("keep");
+        let epoch = home.store.begin_refresh();
+        home.store.keep_pins(Some(pins.as_array().expect("a list")), epoch).expect("keep");
     }
 
     fn pins(home: &Household) -> Vec<Pin> {
@@ -173,7 +175,7 @@ mod tests {
         assert!(matches!(home.store.enqueue_pin(&Pin::Favorites, true), Err(Error::Unsupported)));
         tell(&home, &json!([]));
         assert_eq!(pins(&home), []);
-        home.store.keep_pins(None).expect("keep");
+        home.store.keep_pins(None, 0).expect("keep");
         assert_eq!(home.store.pins().expect("pins"), None, "as after going back to an older server");
     }
 

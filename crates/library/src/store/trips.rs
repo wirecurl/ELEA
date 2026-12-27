@@ -7,7 +7,7 @@ use serde_json::Value;
 use uuid::Uuid;
 
 use super::collections::Trait;
-use super::{Store, insert_change, lock, stacks, view};
+use super::{List, Store, insert_change, lock, stacks, view};
 use crate::changes::{Change, Json, TripChange};
 use crate::error::Result;
 use crate::model::{LibraryFilter, Scope, Trip};
@@ -41,10 +41,11 @@ impl ToldTrip {
 }
 
 impl Store {
-    /// Keeps the trips the server told of, the latest first.
-    pub fn keep_trips(&self, trips: &[ToldTrip]) -> Result<()> {
+    /// Keeps the trips the server told the refresh of `epoch`, the latest first.
+    pub fn keep_trips(&self, trips: &[ToldTrip], epoch: i64) -> Result<()> {
         let mut connection = lock(&self.writer);
         let transaction = connection.transaction()?;
+        List::Trips.let_go(&transaction, epoch)?;
         transaction.execute("DELETE FROM trips", [])?;
         transaction.execute("DELETE FROM trip_parts", [])?;
         transaction.execute("INSERT INTO trips (list) VALUES (?1)", [Json(trips)])?;
@@ -176,7 +177,8 @@ mod tests {
     }
 
     fn keep(home: &Household, trips: &[Value]) {
-        home.store.keep_trips(&serde_json::from_value::<Vec<ToldTrip>>(json!(trips)).expect("trips")).expect("keep");
+        let trips: Vec<ToldTrip> = serde_json::from_value(json!(trips)).expect("trips");
+        home.store.keep_trips(&trips, home.store.begin_refresh()).expect("keep");
     }
 
     fn trips(home: &Household) -> Vec<Trip> {
@@ -333,13 +335,14 @@ mod tests {
         home.refuse();
         assert_eq!(now(), (None, true));
         home.send();
+        home.sync(&json!({}));
+        assert_eq!(now(), (None, true), "a sync without the trips");
         let mut told = trip(id, &Value::Null, &[part(home.anna, MAY.0, MAY.1)]);
-        told["hidden"] = json!(true);
         told["name"] = json!("Lake");
         tell(&home, &[told]);
-        assert_eq!(now(), (Some("Lake".to_owned()), true));
+        assert_eq!(now(), (Some("Lake".to_owned()), false), "shown again elsewhere since");
         assert!(said(TripChange::Rename { trip: id, name: None }));
-        assert_eq!(now(), (None, true));
+        assert_eq!(now(), (None, false));
 
         tell(&home, &[]);
         assert_eq!(trips(&home), [], "what waits for a trip that is gone names none");
@@ -363,7 +366,7 @@ mod tests {
     fn a_trip_can_be_pinned() {
         let home = Household::new();
         let id = in_may(&home, &Value::Null);
-        home.store.keep_pins(Some(&[])).expect("keep");
+        home.store.keep_pins(Some(&[]), 0).expect("keep");
         let pin = Pin::Trip(id.to_string());
         assert!(home.store.enqueue_pin(&pin, true).expect("pin"));
         assert_eq!(home.store.pins().expect("pins"), Some(vec![pin]));

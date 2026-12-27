@@ -6,7 +6,7 @@ use std::sync::atomic::Ordering;
 use elea_protocol::{Album, AlbumAsset, AlbumItem, AlbumRole, AssetKind};
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
 
-use super::{Store, average_color, json_list, lock, replay};
+use super::{List, Store, average_color, json_list, lock, replay};
 use crate::error::Result;
 use crate::model::{AlbumEntry, flags};
 
@@ -82,24 +82,25 @@ pub(super) fn seen_columns() -> String {
 }
 
 impl Store {
-    /// Replaces the list of albums by the one the server told `user`. What is in an album that is no longer there goes
-    /// with it.
-    pub fn keep_albums(&self, told: &[Album], user: &str) -> Result<Kept> {
+    /// Replaces the list of albums by the one the server told `user` and the refresh of `epoch`. What is in an album that
+    /// is no longer there goes with it.
+    pub fn keep_albums(&self, told: &[Album], user: &str, epoch: i64) -> Result<Kept> {
         let mut connection = lock(&self.writer);
         let transaction = connection.transaction()?;
+        let let_go = List::Albums.let_go(&transaction, epoch)?;
         let ids: Vec<String> = told.iter().map(|album| album.id.to_string()).collect();
         let mut removed = transaction.execute(
             "DELETE FROM online_albums WHERE id NOT IN (SELECT value FROM json_each(?1))",
             [json_list(&ids)],
         )? > 0;
         let mut changed = removed;
-        let epoch = self.epoch.load(Ordering::SeqCst);
+        let now = self.epoch.load(Ordering::SeqCst);
         for album in told {
             if put_album(&transaction, album, user)? {
                 changed = true;
                 transaction.execute(
                     "INSERT OR REPLACE INTO told_albums (album_id, epoch) VALUES (?1, ?2)",
-                    params![album.id.to_string(), epoch],
+                    params![album.id.to_string(), now],
                 )?;
             }
         }
@@ -122,7 +123,7 @@ impl Store {
             )? > 0;
         }
         transaction.commit()?;
-        Ok(Kept { changed: changed || removed, removed })
+        Ok(Kept { changed: changed || removed || let_go, removed })
     }
 
     /// To be called before the server is asked what is in the album. `None` when the sync brings all of it or the user
@@ -576,8 +577,13 @@ mod tests {
     }
 
     fn keep(home: &Household, told: &[&Value]) -> Kept {
+        keep_since(home, home.store.begin_refresh(), told)
+    }
+
+    /// The list comes with the refresh of `epoch`.
+    fn keep_since(home: &Household, epoch: i64, told: &[&Value]) -> Kept {
         let albums: Vec<Album> = serde_json::from_value(json!(told)).expect("albums");
-        home.store.keep_albums(&albums, &home.anna.to_string()).expect("keep")
+        home.store.keep_albums(&albums, &home.anna.to_string(), epoch).expect("keep")
     }
 
     fn read(home: &Household, album: Uuid, items: &[Value]) -> Kept {
@@ -981,16 +987,14 @@ mod tests {
             let refresh = album.home.store.begin_refresh();
             album.home.store.enqueue_cover(&album.id.to_string(), chosen).expect("queued");
             album.home.send();
-            album.list(&old);
+            keep_since(&album.home, refresh, &[&album.told]);
             assert_eq!(cover(&album), shown, "{chosen:?}");
             album.home.sync_since(refresh, &json!({}));
             assert_eq!(cover(&album), shown, "{chosen:?}");
         }
 
         // Another one was chosen elsewhere since.
-        let refresh = album.home.store.begin_refresh();
         album.list(&json!({ "coverAssetId": seen, "coverInLibrary": false }));
-        album.home.sync_since(refresh, &json!({}));
         assert_eq!(cover(&album), (Some(seen_key), true));
     }
 
@@ -1084,6 +1088,58 @@ mod tests {
         album.change(true, &[key]);
         assert!(keeps(&album, &reading, &[]));
         assert_eq!(album.keys(), [key]);
+    }
+
+    #[test]
+    fn what_only_the_list_tells_of_an_album_stays_as_the_user_left_it_until_it_comes() {
+        let mut album = Shared::new();
+        let ((own, own_key), seen) = (album.add(1), Uuid::now_v7());
+        let old = json!({ "role": "owner", "smart": true, "coverAssetId": own, "coverInLibrary": true });
+        album.list(&old);
+        album.read(&[album.own(own), album.seen(seen, Some(2))]);
+        let seen_key = album.keys()[1];
+        let id = album.id.to_string();
+        let shown = |album: &Shared| {
+            let summary = album.summary();
+            (summary.name, summary.cover, summary.is_cover_chosen)
+        };
+
+        album.home.store.enqueue_cover(&id, Some(seen_key)).expect("queued");
+        let rename = Change::RenameAlbum { album: id.clone(), name: "Sea".to_owned() };
+        album.home.store.enqueue(&[rename]).expect("queued");
+        album.home.send();
+        album.home.send();
+        let changed = ("Sea".to_owned(), Some(seen_key), true);
+        assert_eq!(shown(&album), changed);
+        for _ in 0..2 {
+            album.home.sync(&json!({}));
+            assert_eq!(shown(&album), changed, "the server did not tell the list");
+        }
+
+        // From then on it is as the server says, whatever came of the changes there.
+        assert!(album.list(&json!({})).changed);
+        assert_eq!(shown(&album), ("Lake".to_owned(), Some(own_key), false));
+
+        album.home.store.enqueue(&[Change::DeleteAlbum { album: id.clone() }]).expect("queued");
+        album.home.send();
+        album.home.sync(&json!({}));
+        assert_eq!(album.home.store.albums().expect("albums"), []);
+        album.list(&json!({}));
+        assert_eq!(album.summary().name, "Lake");
+    }
+
+    #[test]
+    fn what_the_sync_tells_of_an_album_needs_no_list() {
+        let mut album = Shared::new();
+        album.list(&json!({ "role": "owner" }));
+        let synced =
+            |name: &str| json!({ "albums": [{ "id": album.id, "name": name, "createdAt": "2026-12-01T10:00:00Z" }] });
+        album.home.sync(&synced("Lake"));
+        let rename = Change::RenameAlbum { album: album.id.to_string(), name: "Sea".to_owned() };
+        album.home.store.enqueue(&[rename]).expect("queued");
+        album.home.send();
+        album.home.sync(&synced("Hut"));
+        assert_eq!(album.summary().name, "Hut", "renamed elsewhere since");
     }
 
     #[test]

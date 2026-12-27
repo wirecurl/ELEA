@@ -229,12 +229,12 @@ impl Library {
 }
 
 impl Inner {
-    /// Fetches the list of albums. Without an answer to it, it stays as it was, which is no reason not to go on unless
-    /// there would be none to anything else.
-    pub(crate) async fn fetch_albums(&self, session: &Session) -> Result<()> {
+    /// Fetches the list of albums for the refresh of `epoch`. Without an answer to it, it stays as it was, which is no
+    /// reason not to go on unless there would be none to anything else.
+    pub(crate) async fn fetch_albums(&self, session: &Session, epoch: i64) -> Result<()> {
         let Some(Reader { client, stay, user }) = session.album_reader() else { return Ok(()) };
         match client.albums().await {
-            Ok(albums) => self.settle(stay, || self.store.keep_albums(&albums, user)),
+            Ok(albums) => self.settle(stay, || self.store.keep_albums(&albums, user, epoch)),
             Err(error @ (elea::Error::Network(_) | elea::Error::SignedOut)) => Err(error.into()),
             Err(_) => Ok(()),
         }

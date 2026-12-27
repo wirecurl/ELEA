@@ -1357,6 +1357,38 @@ fn insert_change(transaction: &Transaction<'_>, change: &Change, command: Option
     Ok(())
 }
 
+/// What the server tells in a list of its own beside the sync. A change of the user's to that shows on top until the list
+/// comes, however often a sync ends without it.
+#[derive(Debug, Clone, Copy)]
+enum List {
+    Albums,
+    Pins,
+    Trips,
+}
+
+impl List {
+    /// The condition for a queued change to be about what this list tells.
+    fn condition(self) -> String {
+        let kind = "change ->> '$.kind'";
+        match self {
+            // Of the albums it brings, the sync tells itself what they are called and whether they are there.
+            Self::Albums => format!(
+                "({kind} = 'album_cover' OR {kind} IN ('rename_album', 'delete_album') AND change ->> '$.album' IN (
+                    SELECT l.id FROM online_albums l WHERE {NOT_SYNCED} AND l.id NOT IN (SELECT id FROM albums)))"
+            ),
+            Self::Pins => format!("{kind} = 'pin'"),
+            Self::Trips => format!("{kind} = 'trip'"),
+        }
+    }
+
+    /// Drops the changes about it that were sent before the refresh of `epoch` began, which now brings the list. To be
+    /// called before it is kept. Says whether there were any.
+    fn let_go(self, transaction: &Transaction<'_>, epoch: i64) -> rusqlite::Result<bool> {
+        let sql = format!("DELETE FROM changes WHERE sent_epoch <= ?1 AND {}", self.condition());
+        Ok(transaction.execute(&sql, [epoch])? > 0)
+    }
+}
+
 /// Drops the changes that meet a condition on their row and shows what they changed as the server has it. The changes
 /// that stay must be applied again after it.
 fn drop_changes(transaction: &Transaction<'_>, condition: &str, parameter: i64) -> Result<()> {

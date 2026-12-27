@@ -36,9 +36,9 @@ impl Library {
 
 impl Inner {
     /// Fetches the pins. As with the albums, they stay as they were without an answer.
-    pub(crate) async fn fetch_pins(&self, client: &elea::Client, session: &Session) -> Result<()> {
+    pub(crate) async fn fetch_pins(&self, client: &elea::Client, session: &Session, epoch: i64) -> Result<()> {
         match client.pins().await {
-            Ok(pins) => session.stay.keep(|| self.store.keep_pins(pins.as_deref())).ok_or(Error::SignedOut)?,
+            Ok(pins) => session.stay.keep(|| self.store.keep_pins(pins.as_deref(), epoch)).ok_or(Error::SignedOut)?,
             Err(error @ (elea::Error::Network(_) | elea::Error::SignedOut)) => Err(error.into()),
             Err(_) => Ok(()),
         }

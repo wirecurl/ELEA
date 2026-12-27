@@ -14,7 +14,7 @@ use time::OffsetDateTime;
 use super::collections::Trait;
 use super::edits::{EDIT_COLUMNS, made, read_edits};
 use super::people::{put_face, put_person};
-use super::{FIRST_KEY, Store, average_color, drop_changes, forget_deleted, json_list, lock, people, replay};
+use super::{FIRST_KEY, List, Store, average_color, drop_changes, forget_deleted, json_list, lock, people, replay};
 use crate::changes::Json;
 use crate::elea::sync::SyncedPage;
 use crate::error::Result;
@@ -76,8 +76,8 @@ impl Store {
     }
 
     /// Applies one page: its tombstones, then its rows, then its cursor, with the queued changes on top again. After
-    /// the last page, changes sent before the refresh of `epoch` began are dropped, and a resync removes what the
-    /// pages did not bring.
+    /// the last page, changes sent before the refresh of `epoch` began are dropped, but for those a [`List`] tells of,
+    /// and a resync removes what the pages did not bring.
     pub fn apply_page(&self, synced: &SyncedPage, epoch: i64) -> Result<()> {
         let SyncedPage { rows: page, edits, untold, tells_contents, tells_labels } = synced;
         let mut connection = lock(&self.writer);
@@ -170,7 +170,8 @@ impl Store {
                 [],
             )?;
             transaction.execute("DELETE FROM departed", [])?;
-            drop_changes(&transaction, "sent_epoch <= ?1", epoch)?;
+            let [albums, pins, trips] = [List::Albums, List::Pins, List::Trips].map(List::condition);
+            drop_changes(&transaction, &format!("sent_epoch <= ?1 AND NOT ({albums} OR {pins} OR {trips})"), epoch)?;
         }
         replay(&transaction)?;
         transaction.commit()?;
