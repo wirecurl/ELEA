@@ -350,6 +350,24 @@ describe('collections', () => {
       expect(card.querySelector('svg')).toBeTruthy()
     })
 
+    it('do not wait for what the collections hold', async () => {
+      let answer: (response: Response) => void = () => {}
+      collectionsApi({
+        ...lists,
+        'GET /api/collections?scope=all': () => new Promise<Response>((resolve) => (answer = resolve)),
+        ...pinned([videos, summer]),
+      })
+      renderApp('/collections')
+
+      const texts = async () => (await section()).getAllByRole('link').map((link) => link.textContent)
+      const count = (of: number) => m.timeline_count({ count: of, shown: String(of) })
+      expect(await texts()).toEqual([m.collection_videos() + m.ui_loading(), `Summer${count(3)}`])
+      expect(screen.getByRole('status', { name: m.ui_loading() })).toBeTruthy()
+
+      answer(json(200, [summary('videos', 2)]))
+      await waitFor(async () => expect((await texts())[0]).toBe(m.collection_videos() + count(2)))
+    })
+
     it('leave out what the lists do not tell, and the heading with the last of them', async () => {
       const gone: Pin[] = [
         { kind: 'album', albumId: 'other' },

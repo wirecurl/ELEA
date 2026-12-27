@@ -103,13 +103,15 @@ export function usePinned(scope: TimelineScope): {
         const summary = collections.data?.find(({ collection }) => collection === pin.collection)
         return {
           link: { to: '/collections/$collectionId', params: { collectionId: pin.collection } },
-          picture: summary ? (
+          picture: collections.isLoading ? (
+            <Skeleton className="size-full" />
+          ) : summary ? (
             <Thumbnail id={summary.coverAssetId} version={summary.coverThumbhash} lazy />
           ) : (
             icon(GalleryVerticalEndIcon)
           ),
           name: collectionName(pin.collection),
-          detail: collections.data && items(summary?.assetCount ?? 0),
+          detail: collections.isLoading ? m.ui_loading() : collections.data && items(summary?.assetCount ?? 0),
         }
       }
       case 'album': {
@@ -135,7 +137,6 @@ export function usePinned(scope: TimelineScope): {
       }
       case 'trip': {
         const link = { to: '/collections/trips/$tripId', params: { tripId: pin.tripId } } satisfies LinkProps
-        // The page does not wait for the trips, and their pins hold their place meanwhile.
         if (trips.isLoading) {
           return { link, picture: <Skeleton className="size-full" />, name: m.trip(), detail: m.ui_loading() }
         }
@@ -182,7 +183,8 @@ export function usePinned(scope: TimelineScope): {
     run: () => act(pin, { type: 'movePin', pin, before }),
   })
   return {
-    pending: pins.isPending || [collections, albums, people, places, favourites, newest].some((list) => list.isLoading),
+    // Collections and trips can take a while in a large library; their pins hold their place meanwhile.
+    pending: pins.isPending || [albums, people, places, favourites, newest].some((list) => list.isLoading),
     list,
     cards: seen.map(({ pin, card }, index) => ({
       ...card,
