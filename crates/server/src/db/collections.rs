@@ -14,7 +14,8 @@ use uuid::Uuid;
 use super::assets::optional_time;
 use super::counted::Counted;
 use super::edits;
-use super::timeline::{Filter, Libraries, Placing, placing, shown};
+use super::sight::Libraries;
+use super::timeline::{Filter, Placing, placing, shown};
 use super::uuid;
 
 const DAY: i64 = 86_400;

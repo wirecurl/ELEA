@@ -11,7 +11,7 @@ use super::Window;
 use super::assets::{render, serve_derived};
 use crate::auth::Auth;
 use crate::db;
-use crate::db::timeline::Libraries;
+use crate::db::sight::Libraries;
 use crate::derived::Rendition;
 use crate::error::Error;
 use crate::extract::{Path, Query};

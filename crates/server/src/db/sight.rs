@@ -6,6 +6,12 @@
 //! [`in_library_of!`] is for the rest: what belongs to a library as a person or a tombstone does, and whether the server
 //! holds a file for somebody already.
 
+use elea_protocol::TimelineScope;
+use rusqlite::{Connection, OptionalExtension};
+use uuid::Uuid;
+
+use super::uuid;
+
 /// Joins to a statement's asset `$asset` the membership `m` through which `$user` sees it, and so leaves out what they do
 /// not see.
 macro_rules! join_seen_by {
@@ -52,3 +58,49 @@ macro_rules! in_library_of {
     };
 }
 pub(super) use in_library_of;
+
+/// The libraries of a user in a scope; `None` where the scope leaves one out or the user has none.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Libraries {
+    personal: Option<Uuid>,
+    shared: Option<Uuid>,
+}
+
+impl Libraries {
+    pub fn of(conn: &Connection, user: Uuid, scope: TimelineScope) -> rusqlite::Result<Self> {
+        let personal = super::libraries::personal(conn, user)?;
+        let shared = conn
+            .query_row(
+                concat!("SELECT l.id FROM libraries l ", in_library_of!("l.id", "?1"), " WHERE l.kind = 'shared'"),
+                [user.to_string()],
+                |row| uuid(row, 0),
+            )
+            .optional()?;
+        Ok(match scope {
+            TimelineScope::All => Self { personal: Some(personal), shared },
+            TimelineScope::Personal => Self { personal: Some(personal), shared: None },
+            TimelineScope::Shared => Self { personal: None, shared },
+        })
+    }
+
+    pub fn ids(self) -> Vec<Uuid> {
+        self.personal.into_iter().chain(self.shared).collect()
+    }
+
+    /// `:personal` of [`seen_in`].
+    pub(super) fn personal(self) -> Option<String> {
+        self.personal.map(|id| id.to_string())
+    }
+
+    /// `:shared` of [`seen_in`].
+    pub(super) fn shared(self) -> Option<String> {
+        self.shared.map(|id| id.to_string())
+    }
+}
+
+/// Whether the user of some [`Libraries`] sees asset `x` in them. Takes `:personal` and `:shared`. Give an asset that
+/// is looked up from another row as `+x`: a column behind a plus chooses no index, or SQLite would go through the whole
+/// libraries instead.
+pub(super) fn seen_in(x: &str) -> String {
+    format!("{x}.library_id IN (:personal, :shared)")
+}

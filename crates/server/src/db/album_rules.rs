@@ -15,7 +15,7 @@ use jiff::civil::{Date, Time};
 use jiff::tz::TimeZone;
 use jiff::{Timestamp, ToSpan};
 use rusqlite::types::Value;
-use rusqlite::{Connection, OptionalExtension};
+use rusqlite::{Connection, OptionalExtension, named_params};
 use serde::Serialize;
 use time::PrimitiveDateTime;
 use uuid::Uuid;
@@ -23,8 +23,8 @@ use uuid::Uuid;
 use super::album_access::BELONGS;
 use super::collections::Members;
 use super::counted::Counted;
-use super::sight::{in_library_of, join_seen_by};
-use super::timeline::{self, Libraries, MONTH_ORDER, PLACED, View};
+use super::sight::{Libraries, in_library_of, join_seen_by, seen_in};
+use super::timeline::{self, MONTH_ORDER, PLACED, View};
 use super::{next_seq, uuid};
 use crate::error::Error;
 
@@ -491,14 +491,14 @@ pub fn preview(conn: &Connection, user: Uuid, rule: AlbumRule) -> rusqlite::Resu
 /// The cameras that took the assets the library view shows, the one with the most first.
 pub fn cameras(conn: &Connection, user: Uuid, scope: TimelineScope) -> rusqlite::Result<Vec<CameraSummary>> {
     let libraries = Libraries::of(conn, user, scope)?;
-    let mut statement = conn.prepare(
-        "SELECT r.camera_make, r.camera_model, count(*) FROM json_each(?1) l JOIN assets a ON a.library_id = l.value \
-         JOIN resources r ON r.id = a.primary_resource_id \
-         WHERE a.trashed_at IS NULL AND a.archived = 0 AND r.camera_model IS NOT NULL \
+    let mut statement = conn.prepare(&format!(
+        "SELECT r.camera_make, r.camera_model, count(*) FROM assets a JOIN resources r ON r.id = a.primary_resource_id \
+         WHERE {seen} AND a.trashed_at IS NULL AND a.archived = 0 AND r.camera_model IS NOT NULL \
          GROUP BY r.camera_make, r.camera_model ORDER BY count(*) DESC, r.camera_model, r.camera_make",
-    )?;
+        seen = seen_in("a"),
+    ))?;
     statement
-        .query_map([timeline::json(&libraries.ids())?], |row| {
+        .query_map(named_params! { ":personal": libraries.personal(), ":shared": libraries.shared() }, |row| {
             Ok(CameraSummary { camera: RuleCamera { make: row.get(0)?, model: row.get(1)? }, asset_count: row.get(2)? })
         })?
         .collect()

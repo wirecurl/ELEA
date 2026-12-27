@@ -5,7 +5,7 @@ use utoipa::IntoParams;
 
 use crate::auth::Auth;
 use crate::db;
-use crate::db::timeline::Libraries;
+use crate::db::sight::Libraries;
 use crate::error::Error;
 use crate::extract::Query;
 use crate::geocoding;

@@ -7,7 +7,7 @@ use serde::Serialize;
 use uuid::Uuid;
 
 use super::assets::touch;
-use super::timeline::Libraries;
+use super::sight::Libraries;
 use super::uuid;
 
 /// The columns of asset `a` that [`rating`] and [`keywords`] read.

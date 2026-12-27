@@ -3,7 +3,7 @@
 use elea_protocol::ReadSoFar;
 use rusqlite::{Connection, named_params};
 
-use super::timeline::Libraries;
+use super::sight::{Libraries, seen_in};
 use super::unsigned;
 
 /// The photos and videos `model` has embedded, and those it can.
@@ -34,19 +34,18 @@ fn so_far(
     model: &str,
     condition: &str,
 ) -> rusqlite::Result<ReadSoFar> {
-    let libraries = serde_json::to_string(&libraries.ids())
-        .map_err(|error| rusqlite::Error::ToSqlConversionFailure(error.into()))?;
     conn.query_row(
         &format!(
             "SELECT count(r.asset_id), count(*) FROM assets a \
              LEFT JOIN {table} r ON r.asset_id = a.id AND r.model = :model \
-             WHERE a.library_id IN (SELECT value FROM json_each(:libraries)) AND {condition} \
+             WHERE {seen} AND {condition} \
                AND a.primary_resource_id IS NOT NULL AND a.trashed_at IS NULL \
                AND (r.asset_id IS NOT NULL OR a.thumbhash IS NOT NULL OR EXISTS ( \
                  SELECT 1 FROM jobs j WHERE j.kind = 'derive' AND j.payload = json_object('asset', a.id) \
-                   AND j.state != 'failed'))"
+                   AND j.state != 'failed'))",
+            seen = seen_in("a"),
         ),
-        named_params! { ":model": model, ":libraries": libraries },
+        named_params! { ":model": model, ":personal": libraries.personal(), ":shared": libraries.shared() },
         |row| Ok(ReadSoFar { read: unsigned(0, row.get(0)?)?, total: unsigned(1, row.get(1)?)? }),
     )
 }

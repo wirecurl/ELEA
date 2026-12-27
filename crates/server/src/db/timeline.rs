@@ -13,53 +13,15 @@ use base64ct::{Base64, Encoding};
 use elea_media::MediaKind;
 use elea_protocol::{
     AssetKind, MonthPlaces, PlaceSummary, StackAssets, TimelineAsset, TimelineBucket, TimelineOrder, TimelinePosition,
-    TimelineScope, TimelineStack, TimelineView,
+    TimelineStack, TimelineView,
 };
 use rusqlite::{Connection, OptionalExtension, Row, named_params};
 use time::{Date, Month, OffsetDateTime, PrimitiveDateTime};
 use uuid::Uuid;
 
 use super::collections::{Members, Order};
+use super::sight::{Libraries, seen_in};
 use super::{edits, unsigned, uuid};
-
-/// The libraries a timeline draws from; `None` where the scope leaves one out or the user has none.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Libraries {
-    personal: Option<Uuid>,
-    shared: Option<Uuid>,
-}
-
-impl Libraries {
-    pub fn of(conn: &Connection, user: Uuid, scope: TimelineScope) -> rusqlite::Result<Self> {
-        let personal = super::libraries::personal(conn, user)?;
-        let shared = conn
-            .query_row(
-                "SELECT l.id FROM libraries l JOIN library_members m ON m.library_id = l.id \
-                 WHERE l.kind = 'shared' AND m.user_id = ?1",
-                [user.to_string()],
-                |row| uuid(row, 0),
-            )
-            .optional()?;
-        Ok(match scope {
-            TimelineScope::All => Self { personal: Some(personal), shared },
-            TimelineScope::Personal => Self { personal: Some(personal), shared: None },
-            TimelineScope::Shared => Self { personal: None, shared },
-        })
-    }
-
-    /// The libraries the timeline draws from.
-    pub fn ids(self) -> Vec<Uuid> {
-        self.personal.into_iter().chain(self.shared).collect()
-    }
-
-    pub(super) fn personal(self) -> Option<String> {
-        self.personal.map(|id| id.to_string())
-    }
-
-    pub(super) fn shared(self) -> Option<String> {
-        self.shared.map(|id| id.to_string())
-    }
-}
 
 /// What a timeline shows of the assets in its libraries.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -141,13 +103,14 @@ fn eligible(x: &str, view: &impl View) -> String {
     // CROSS JOIN keeps SQLite to this order: file, its other uses, their assets. Left to choose, it goes through the
     // whole shared library for every personal asset.
     format!(
-        "{x}.library_id IN (:personal, :shared) AND {x}.primary_resource_id IS NOT NULL \
+        "{seen} AND {x}.primary_resource_id IS NOT NULL \
          AND {x}.trashed_at IS NULL AND {x_view} \
          AND NOT (:shared IS NOT NULL AND {x}.library_id IS :personal AND EXISTS (\
            SELECT 1 FROM resources p CROSS JOIN resources r ON r.blob_sha256 = p.blob_sha256 \
            CROSS JOIN assets s ON s.id = r.asset_id \
            WHERE p.id = {x}.primary_resource_id AND s.library_id IS :shared AND s.primary_resource_id IS NOT NULL \
              AND s.trashed_at IS NULL AND {s_view}))",
+        seen = seen_in(x),
         x_view = view.takes_in(x),
         s_view = view.takes_in("+s"),
     )

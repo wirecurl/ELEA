@@ -7,7 +7,7 @@ use rusqlite::{Connection, Row};
 use uuid::Uuid;
 
 use super::super::assets::optional_uuid;
-use super::super::timeline::Libraries;
+use super::super::sight::Libraries;
 use super::super::uuid;
 use super::{LOOKS, PRESENT, library_of};
 use crate::error::Error;

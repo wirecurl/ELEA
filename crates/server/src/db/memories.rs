@@ -7,7 +7,8 @@ use rusqlite::{Connection, Statement, named_params};
 use time::util::is_leap_year;
 use time::{Date, Month, OffsetDateTime};
 
-use super::timeline::{Filter, Libraries, MONTH_ORDER, PLACED, columns, shown, timeline_asset};
+use super::sight::Libraries;
+use super::timeline::{Filter, MONTH_ORDER, PLACED, columns, shown, timeline_asset};
 
 const DAY: i64 = 24 * 60 * 60;
 /// How many assets a memory names for its cover.

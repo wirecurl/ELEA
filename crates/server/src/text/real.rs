@@ -11,7 +11,8 @@ use uuid::Uuid;
 
 use super::{Line, PP_OCR, Query};
 use crate::db;
-use crate::db::timeline::{Bounds, Filter, Libraries};
+use crate::db::sight::Libraries;
+use crate::db::timeline::{Bounds, Filter};
 use crate::error::Error;
 use crate::jobs::{Derive, Job, run_now};
 use crate::testing::{TestApp, measured_dir, peak_memory};
