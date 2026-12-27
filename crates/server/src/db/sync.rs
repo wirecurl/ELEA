@@ -18,6 +18,7 @@ use rusqlite::{Connection, OptionalExtension, Row};
 use uuid::Uuid;
 
 use super::assets::{SUMMARY, SUMMARY_COLUMNS, complete, optional_uuid, summary};
+use super::sight::{in_library_of, join_seen_by, memberships};
 use super::{current_seq, time, uuid};
 use crate::error::Error;
 
@@ -230,13 +231,19 @@ const SOURCES: &[(u8, &str)] = &[
     (kind::LIBRARY_GONE, "SELECT seq AS eseq, library_id AS key, library_id FROM member_departures WHERE user_id = ?1"),
     (
         kind::ASSET_GONE,
-        "SELECT DISTINCT d.seq AS eseq, d.asset_id AS key, d.asset_id FROM asset_departures d \
-         JOIN library_members m ON m.library_id = d.library_id AND m.user_id = ?1 WHERE d.seq > m.seq",
+        concat!(
+            "SELECT DISTINCT d.seq AS eseq, d.asset_id AS key, d.asset_id FROM asset_departures d ",
+            in_library_of!("d.library_id", "?1"),
+            " WHERE d.seq > m.seq",
+        ),
     ),
     (
         kind::STACK_GONE,
-        "SELECT DISTINCT d.seq AS eseq, d.stack_id AS key, d.stack_id FROM stack_deletions d \
-         JOIN library_members m ON m.library_id = d.library_id AND m.user_id = ?1 WHERE d.seq > m.seq",
+        concat!(
+            "SELECT DISTINCT d.seq AS eseq, d.stack_id AS key, d.stack_id FROM stack_deletions d ",
+            in_library_of!("d.library_id", "?1"),
+            " WHERE d.seq > m.seq",
+        ),
     ),
     (
         kind::ALBUM_GONE,
@@ -249,25 +256,32 @@ const SOURCES: &[(u8, &str)] = &[
     ),
     (
         kind::PERSON_GONE,
-        "SELECT DISTINCT d.seq AS eseq, d.person_id AS key, d.person_id FROM person_departures d \
-         JOIN library_members m ON m.library_id = d.library_id AND m.user_id = ?1 WHERE d.seq > m.seq",
+        concat!(
+            "SELECT DISTINCT d.seq AS eseq, d.person_id AS key, d.person_id FROM person_departures d ",
+            in_library_of!("d.library_id", "?1"),
+            " WHERE d.seq > m.seq",
+        ),
     ),
     (
         kind::FACE_GONE,
-        "SELECT DISTINCT d.seq AS eseq, coalesce(d.face_id, d.library_id) AS key, d.face_id, d.library_id \
-         FROM face_departures d \
-         JOIN library_members m ON m.library_id = d.library_id AND m.user_id = ?1 WHERE d.seq > m.seq",
+        concat!(
+            "SELECT DISTINCT d.seq AS eseq, coalesce(d.face_id, d.library_id) AS key, d.face_id, d.library_id \
+         FROM face_departures d ",
+            in_library_of!("d.library_id", "?1"),
+            " WHERE d.seq > m.seq",
+        ),
     ),
     (kind::USER, "SELECT seq AS eseq, id AS key, id, name FROM users"),
     (
         kind::LIBRARY,
-        "SELECT max(l.seq, m.seq) AS eseq, l.id AS key, l.id FROM libraries l \
-         JOIN library_members m ON m.library_id = l.id AND m.user_id = ?1",
+        concat!("SELECT max(l.seq, m.seq) AS eseq, l.id AS key, l.id FROM libraries l ", in_library_of!("l.id", "?1"),),
     ),
     (
         kind::STACK,
-        "SELECT max(s.seq, m.seq) AS eseq, s.id AS key, s.id, s.library_id, s.kind, s.key_asset_id FROM stacks s \
-         JOIN library_members m ON m.library_id = s.library_id AND m.user_id = ?1",
+        concat!(
+            "SELECT max(s.seq, m.seq) AS eseq, s.id AS key, s.id, s.library_id, s.kind, s.key_asset_id FROM stacks s ",
+            in_library_of!("s.library_id", "?1"),
+        ),
     ),
     (
         kind::ALBUM,
@@ -275,15 +289,20 @@ const SOURCES: &[(u8, &str)] = &[
     ),
     (
         kind::ALBUM_ASSET,
-        "SELECT max(e.seq, a.seq, m.seq) AS eseq, e.album_id || e.asset_id AS key, e.album_id, e.asset_id, e.added_at \
-         FROM album_assets e JOIN albums al ON al.id = e.album_id AND al.user_id = ?1 \
-         JOIN assets a ON a.id = e.asset_id AND a.primary_resource_id IS NOT NULL \
-         JOIN library_members m ON m.library_id = a.library_id AND m.user_id = ?1",
+        concat!(
+            "SELECT max(e.seq, a.seq, m.seq) AS eseq, e.album_id || e.asset_id AS key, e.album_id, e.asset_id, \
+           e.added_at FROM album_assets e JOIN albums al ON al.id = e.album_id AND al.user_id = ?1 \
+         JOIN assets a ON a.id = e.asset_id AND a.primary_resource_id IS NOT NULL ",
+            join_seen_by!("a", "?1"),
+        ),
     ),
     (
         kind::PERSON,
-        "SELECT max(p.seq, m.seq) AS eseq, p.id AS key, p.id, p.library_id, p.name, p.hidden, p.cover_face_id \
-         FROM people p JOIN library_members m ON m.library_id = p.library_id AND m.user_id = ?1",
+        concat!(
+            "SELECT max(p.seq, m.seq) AS eseq, p.id AS key, p.id, p.library_id, p.name, p.hidden, p.cover_face_id \
+         FROM people p ",
+            in_library_of!("p.library_id", "?1"),
+        ),
     ),
 ];
 
@@ -385,9 +404,6 @@ fn in_libraries(
     items: &mut Vec<(Key, Item)>,
 ) -> rusqlite::Result<()> {
     let Rows { kind, columns, width, table, shown, read } = *rows;
-    let mut memberships = conn.prepare("SELECT library_id, seq FROM library_members WHERE user_id = ?1")?;
-    let memberships: Vec<(String, i64)> =
-        memberships.query_map([user], |row| Ok((row.get(0)?, row.get(1)?)))?.collect::<Result<_, _>>()?;
     let mut joined = conn.prepare(&format!(
         "SELECT {columns}, a.id, ?2 FROM {table} a WHERE a.library_id = ?1 AND {shown} \
          AND a.seq <= ?2 AND a.id > ?3 ORDER BY a.id LIMIT ?4"
@@ -397,7 +413,7 @@ fn in_libraries(
          AND (a.seq > ?2 OR (a.seq = ?2 AND a.id > ?3)) ORDER BY a.seq, a.id LIMIT ?4"
     ))?;
     let keyed = |row: &Row<'_>| Ok((Key { seq: row.get(width + 1)?, kind, id: row.get(width)? }, read(row)?));
-    for (library, member_since) in memberships {
+    for (library, member_since) in memberships(conn, user)? {
         let after = match member_since.cmp(seq) {
             Ordering::Greater => Some(""),
             Ordering::Equal => Some(id.as_str()),
@@ -435,12 +451,15 @@ pub fn latest(conn: &Connection, user: Uuid) -> rusqlite::Result<Latest> {
     let mut latest = changed(&tx, user, |_| true)?;
     let (unsynced, suggested): (i64, i64) = tx
         .query_row(
-            "SELECT max(u.invitations_seq, u.rules_seq, u.album_links_seq, u.notices_seq, u.guest_files_seq, \
+            concat!(
+                "SELECT max(u.invitations_seq, u.rules_seq, u.album_links_seq, u.notices_seq, u.guest_files_seq, \
                  u.pins_seq, coalesce(l.library, 0)), \
                coalesce(l.people, 0) FROM users u, \
                (SELECT max(max(l.invitations_seq, l.duplicates_seq)) AS library, max(l.people_seq) AS people \
-                FROM libraries l JOIN library_members m ON m.library_id = l.id AND m.user_id = ?1) AS l \
-             WHERE u.id = ?1",
+                FROM libraries l ",
+                in_library_of!("l.id", "?1"),
+                ") AS l WHERE u.id = ?1"
+            ),
             [user.to_string()],
             |row| Ok((row.get(0)?, row.get(1)?)),
         )
@@ -490,13 +509,12 @@ fn changed(tx: &Connection, user: Uuid, kinds: impl Fn(u8) -> bool) -> rusqlite:
         count(*kind, seq);
     }
     // A row older than the membership counts at the membership's number, which its library row covers already.
-    let mut memberships = tx.prepare("SELECT library_id FROM library_members WHERE user_id = ?1")?;
-    let libraries: Vec<String> = memberships.query_map([&user], |row| row.get(0))?.collect::<Result<_, _>>()?;
+    let memberships = memberships(tx, &user)?;
     for Rows { kind, table, shown, .. } in [ASSETS, FACES].iter().filter(|rows| kinds(rows.kind)) {
         let mut newest = tx.prepare(&format!(
             "SELECT a.seq FROM {table} a WHERE a.library_id = ?1 AND {shown} ORDER BY a.seq DESC LIMIT 1"
         ))?;
-        for library in &libraries {
+        for (library, _) in &memberships {
             count(*kind, newest.query_row([library], |row| row.get(0)).optional()?);
         }
     }

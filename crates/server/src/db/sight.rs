@@ -59,6 +59,13 @@ macro_rules! in_library_of {
 }
 pub(super) use in_library_of;
 
+/// The libraries `user` belongs to, and since which change. For statements that go through one library after the other
+/// in the order of an index.
+pub(super) fn memberships(conn: &Connection, user: &str) -> rusqlite::Result<Vec<(String, i64)>> {
+    let mut statement = conn.prepare("SELECT library_id, seq FROM library_members WHERE user_id = ?1")?;
+    statement.query_map([user], |row| Ok((row.get(0)?, row.get(1)?)))?.collect()
+}
+
 /// The libraries of a user in a scope; `None` where the scope leaves one out or the user has none.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Libraries {
