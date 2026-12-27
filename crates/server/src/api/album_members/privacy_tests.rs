@@ -213,7 +213,7 @@ impl House {
                 requests.extend(uris.into_iter().map(|uri| (Method::GET, uri, None)));
             }
         }
-        for text in ["red", "secret letter", "Secret.jpg", "Nikon"] {
+        for text in ["red", "secret letter", "Secret.jpg", "Nikon", "secret keyword"] {
             requests.push((Method::POST, "/api/search".to_owned(), Some(json!({ "text": text, "scope": "all" }))));
         }
         for criterion in [
@@ -223,6 +223,8 @@ impl House {
             json!({ "contributors": [self.anna.id] }),
             json!({ "version": 2, "collection": "bursts" }),
             json!({ "version": 2, "collection": "receipts" }),
+            json!({ "version": 3, "rating": 1 }),
+            json!({ "version": 3, "keywords": ["Secret keyword"] }),
         ] {
             let mut rule = json!({ "version": 1, "scope": "all" });
             rule.as_object_mut().expect("an object").extend(criterion.as_object().expect("an object").clone());

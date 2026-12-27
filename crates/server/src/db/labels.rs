@@ -2,12 +2,12 @@
 
 use elea_media::Labels;
 use elea_protocol::{Keyword, KeywordSummary, TimelineScope};
-use rusqlite::{Connection, Row};
+use rusqlite::{Connection, Row, named_params};
 use serde::Serialize;
 use uuid::Uuid;
 
 use super::assets::touch;
-use super::sight::Libraries;
+use super::sight::{Libraries, seen_in};
 use super::uuid;
 
 /// The columns of asset `a` that [`rating`] and [`keywords`] read.
@@ -107,14 +107,16 @@ pub fn change_keywords(
 pub fn keywords(conn: &Connection, user: Uuid, scope: TimelineScope) -> rusqlite::Result<Vec<KeywordSummary>> {
     let libraries = Libraries::of(conn, user, scope)?;
     // Beside a lone `min`, SQLite takes the other columns from the row that has it.
-    let mut statement = conn.prepare(
+    let mut statement = conn.prepare(&format!(
         "SELECT name, assets FROM (SELECT k.key, k.name, count(*) AS assets, min(k.asset_id) \
-           FROM json_each(?1) l JOIN assets a ON a.library_id = l.value \
-           JOIN asset_keywords k ON k.asset_id = a.id AND k.belongs = 1 \
-           WHERE a.trashed_at IS NULL AND a.archived = 0 GROUP BY k.key) ORDER BY assets DESC, key",
-    )?;
+           FROM assets a JOIN asset_keywords k ON k.asset_id = a.id AND k.belongs = 1 \
+           WHERE {seen} AND a.trashed_at IS NULL AND a.archived = 0 GROUP BY k.key) ORDER BY assets DESC, key",
+        seen = seen_in("a"),
+    ))?;
     statement
-        .query_map([json(&libraries.ids())?], |row| Ok(KeywordSummary { name: row.get(0)?, asset_count: row.get(1)? }))?
+        .query_map(named_params! { ":personal": libraries.personal(), ":shared": libraries.shared() }, |row| {
+            Ok(KeywordSummary { name: row.get(0)?, asset_count: row.get(1)? })
+        })?
         .collect()
 }
 
