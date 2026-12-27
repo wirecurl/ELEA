@@ -54,6 +54,7 @@ pub mod resources;
 pub mod rules;
 pub mod sessions;
 pub mod settings;
+pub mod sight;
 pub mod stacks;
 pub mod sync;
 pub mod texts;

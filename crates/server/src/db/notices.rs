@@ -10,6 +10,7 @@ use rusqlite::{Connection, OptionalExtension, ToSql};
 use uuid::Uuid;
 
 use super::assets::{SUMMARY, complete, optional_time, summary};
+use super::sight::{in_library_of, join_seen_by};
 use super::{next_seq, time, uuid};
 use crate::error::Error;
 
@@ -26,12 +27,12 @@ pub fn record_trashed(conn: &Connection, user: Uuid, assets: &[Uuid], seq: i64, 
         return Ok(());
     };
     let library = library.to_string();
-    let mut contributor = conn.prepare(
-        "SELECT a.contributor_id FROM assets a \
-         JOIN library_members m ON m.library_id = a.library_id AND m.user_id = a.contributor_id \
-         WHERE a.id = ?1 AND a.library_id = ?2 AND a.contributor_id <> ?3 \
+    let mut contributor = conn.prepare(concat!(
+        "SELECT a.contributor_id FROM assets a ",
+        join_seen_by!("a", "a.contributor_id"),
+        " WHERE a.id = ?1 AND a.library_id = ?2 AND a.contributor_id <> ?3 \
            AND NOT EXISTS (SELECT 1 FROM notices_off o WHERE o.user_id = a.contributor_id AND o.kind = ?4)",
-    )?;
+    ))?;
     let mut by_contributor: BTreeMap<Uuid, Vec<Uuid>> = BTreeMap::new();
     for &asset in assets {
         let found = contributor
@@ -132,7 +133,7 @@ fn delete_where(conn: &Connection, condition: &str, params: &[&dyn ToSql]) -> ru
 }
 
 /// Notices whose user is a member of their library.
-const OWN: &str = "trash_notices n JOIN library_members m ON m.library_id = n.library_id AND m.user_id = n.user_id";
+const OWN: &str = concat!("trash_notices n ", in_library_of!("n.library_id", "n.user_id"));
 
 /// Up to `limit` of `user`'s notices after skipping `offset`, the latest first, with how many are not seen.
 pub fn list(conn: &Connection, user: Uuid, offset: u32, limit: u16) -> rusqlite::Result<NoticePage> {
@@ -171,8 +172,11 @@ pub fn list(conn: &Connection, user: Uuid, offset: u32, limit: u16) -> rusqlite:
          GROUP BY u.id ORDER BY max(t.trashed_at) DESC, u.name",
     )?;
     // Assets the user no longer sees stay out, as everywhere.
-    let visible = "trash_notice_assets t JOIN assets a ON a.id = t.asset_id AND a.primary_resource_id IS NOT NULL \
-                   JOIN library_members v ON v.library_id = a.library_id AND v.user_id = ?2 WHERE t.notice_id = ?1";
+    let visible = concat!(
+        "trash_notice_assets t JOIN assets a ON a.id = t.asset_id AND a.primary_resource_id IS NOT NULL ",
+        join_seen_by!("a", "?2"),
+        " WHERE t.notice_id = ?1",
+    );
     let mut ids = tx.prepare(&format!("SELECT a.id FROM {visible} ORDER BY a.id"))?;
     let mut previews =
         tx.prepare(&format!("SELECT {SUMMARY} FROM {visible} ORDER BY t.trashed_at DESC, a.id LIMIT {PREVIEWS}"))?;

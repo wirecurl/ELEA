@@ -15,6 +15,7 @@ use time::{OffsetDateTime, PrimitiveDateTime};
 
 use super::edits::{shown, shows_edit};
 use super::labels::{label_columns, labels};
+use super::sight::{in_library_of, join_seen_by};
 use super::traits::{taken_by_contributor, trait_column};
 use super::{next_seq, time, unsigned, uuid};
 use crate::error::Error;
@@ -196,10 +197,13 @@ pub fn target_library(
 ) -> rusqlite::Result<Uuid> {
     let shared = conn
         .query_row(
-            "SELECT l.id FROM libraries l JOIN library_members m ON m.library_id = l.id AND m.user_id = ?1 \
-             WHERE l.kind = 'shared' AND EXISTS (SELECT 1 FROM contribution_rules r WHERE r.user_id = ?1 \
-               AND (r.start_date IS NULL OR date(?2, 'unixepoch') >= r.start_date) \
-               AND (r.camera_only = 0 OR ?3))",
+            concat!(
+                "SELECT l.id FROM libraries l ",
+                in_library_of!("l.id", "?1"),
+                " WHERE l.kind = 'shared' AND EXISTS (SELECT 1 FROM contribution_rules r WHERE r.user_id = ?1 \
+                   AND (r.start_date IS NULL OR date(?2, 'unixepoch') >= r.start_date) \
+                   AND (r.camera_only = 0 OR ?3))",
+            ),
             (user.to_string(), captured_local, camera_photo),
             |row| uuid(row, 0),
         )
@@ -239,9 +243,11 @@ pub fn moves(conn: &Connection, asset: Uuid) -> rusqlite::Result<bool> {
 /// The location of the asset, when `user` may see it.
 pub fn location(conn: &Connection, user: Uuid, asset: Uuid) -> rusqlite::Result<Option<Location>> {
     conn.query_row(
-        "SELECT a.library_id, a.contributor_id, a.trashed_at IS NOT NULL FROM assets a \
-         JOIN library_members m ON m.library_id = a.library_id \
-         WHERE a.id = ?1 AND m.user_id = ?2 AND a.primary_resource_id IS NOT NULL",
+        concat!(
+            "SELECT a.library_id, a.contributor_id, a.trashed_at IS NOT NULL FROM assets a ",
+            join_seen_by!("a", "?2"),
+            " WHERE a.id = ?1 AND a.primary_resource_id IS NOT NULL",
+        ),
         (asset.to_string(), user.to_string()),
         |row| Ok(Location { library: uuid(row, 0)?, contributor: uuid(row, 1)?, trashed: row.get(2)? }),
     )
@@ -408,8 +414,11 @@ pub fn copy(conn: &Connection, asset: Uuid, library: Uuid, contributor: Uuid, no
 /// Whether `user` may see the asset: it is in one of their libraries and its primary resource has arrived.
 pub fn is_visible(conn: &Connection, user: Uuid, asset: Uuid) -> rusqlite::Result<bool> {
     conn.query_row(
-        "SELECT EXISTS (SELECT 1 FROM assets a JOIN library_members m ON m.library_id = a.library_id \
-         WHERE a.id = ?1 AND m.user_id = ?2 AND a.primary_resource_id IS NOT NULL)",
+        concat!(
+            "SELECT EXISTS (SELECT 1 FROM assets a ",
+            join_seen_by!("a", "?2"),
+            " WHERE a.id = ?1 AND a.primary_resource_id IS NOT NULL)",
+        ),
         (asset.to_string(), user.to_string()),
         |row| row.get(0),
     )
@@ -644,9 +653,9 @@ pub fn detail(conn: &Connection, user: Uuid, asset: Uuid) -> rusqlite::Result<Op
                 ", ",
                 label_columns!(),
                 " FROM assets a JOIN users u ON u.id = a.contributor_id \
-                 JOIN resources p ON p.id = a.primary_resource_id \
-                 JOIN library_members m ON m.library_id = a.library_id AND m.user_id = ?2 \
-                 WHERE a.id = ?1 AND a.primary_resource_id IS NOT NULL",
+                 JOIN resources p ON p.id = a.primary_resource_id ",
+                join_seen_by!("a", "?2"),
+                " WHERE a.id = ?1 AND a.primary_resource_id IS NOT NULL",
             ),
             (asset.to_string(), user.to_string()),
             |row| {

@@ -17,6 +17,7 @@ use serde_json::{Map, Value};
 use uuid::Uuid;
 
 use super::edits::history::Author;
+use super::sight::{in_library_of, join_seen_by};
 use super::uuid;
 use crate::duplicates::{
     Candidate, Moment, Quality, Said, Shot, agreed_caption, agreed_capture, caption_choices, capture_choices, colours,
@@ -240,13 +241,13 @@ fn similar(conn: &Connection, own: &Candidate, library: Uuid, nearby: &[Uuid], n
 /// Suggests removing the personal copies the asset is part of: as a personal asset whose primary file the shared
 /// library holds, or as an asset of the shared library holding the primary file of a member's personal asset.
 fn personal_copies(conn: &Connection, asset: Uuid, now: i64) -> rusqlite::Result<()> {
-    let mut statement = conn.prepare(
+    let mut statement = conn.prepare(concat!(
         "SELECT u.id, u.library_id, s.id FROM assets u \
          JOIN resources p ON p.id = u.primary_resource_id \
          JOIN libraries pl ON pl.id = u.library_id AND pl.kind = 'personal' \
-         JOIN libraries sl ON sl.kind = 'shared' \
-         JOIN library_members m ON m.library_id = sl.id AND m.user_id = pl.owner_id \
-         JOIN resources r ON r.blob_sha256 = p.blob_sha256 \
+         JOIN libraries sl ON sl.kind = 'shared' ",
+        in_library_of!("sl.id", "pl.owner_id"),
+        " JOIN resources r ON r.blob_sha256 = p.blob_sha256 \
          JOIN assets s ON s.id = r.asset_id AND s.library_id = sl.id \
          WHERE u.id = ?1 AND u.trashed_at IS NULL AND s.primary_resource_id IS NOT NULL AND s.trashed_at IS NULL \
          UNION \
@@ -255,11 +256,11 @@ fn personal_copies(conn: &Connection, asset: Uuid, now: i64) -> rusqlite::Result
          JOIN resources r ON r.asset_id = s.id \
          JOIN resources p ON p.blob_sha256 = r.blob_sha256 \
          JOIN assets u ON u.id = p.asset_id AND u.primary_resource_id = p.id \
-         JOIN libraries pl ON pl.id = u.library_id AND pl.kind = 'personal' \
-         JOIN library_members m ON m.library_id = sl.id AND m.user_id = pl.owner_id \
-         WHERE s.id = ?1 AND s.primary_resource_id IS NOT NULL AND s.trashed_at IS NULL AND u.trashed_at IS NULL \
+         JOIN libraries pl ON pl.id = u.library_id AND pl.kind = 'personal' ",
+        in_library_of!("sl.id", "pl.owner_id"),
+        " WHERE s.id = ?1 AND s.primary_resource_id IS NOT NULL AND s.trashed_at IS NULL AND u.trashed_at IS NULL \
          ORDER BY 1, 3",
-    )?;
+    ))?;
     let pairs: Vec<(Uuid, Uuid, Uuid)> = statement
         .query_map([asset.to_string()], |row| Ok((uuid(row, 0)?, uuid(row, 1)?, uuid(row, 2)?)))?
         .collect::<Result<_, _>>()?;
@@ -528,12 +529,12 @@ pub fn members(conn: &Connection, user: Uuid, group: Uuid) -> rusqlite::Result<(
            a.location_fixed, EXISTS (SELECT 1 FROM edits e WHERE e.asset_id = a.id) \
          FROM duplicate_members d JOIN duplicate_groups g ON g.id = d.group_id \
          JOIN assets a ON a.id = d.asset_id JOIN libraries l ON l.id = a.library_id \
-         JOIN library_members m ON m.library_id = a.library_id AND m.user_id = ?1 \
-         JOIN users u ON u.id = a.contributor_id \
+         {seen} JOIN users u ON u.id = a.contributor_id \
          JOIN resources p ON p.id = a.primary_resource_id JOIN blobs b ON b.sha256 = p.blob_sha256 \
          JOIN resources s ON s.id = (SELECT r.id FROM resources r WHERE r.asset_id = a.id \
            ORDER BY r.metadata IS NULL, {shown_first} LIMIT 1) \
-         WHERE d.group_id = ?2 AND {SHOWN}"
+         WHERE d.group_id = ?2 AND {SHOWN}",
+        seen = join_seen_by!("a", "?1"),
     ))?;
     let mut members = statement
         .query_map((user.to_string(), group.to_string()), |row| {
@@ -593,15 +594,15 @@ pub fn list(conn: &Connection, user: Uuid, offset: u32, limit: u16) -> rusqlite:
     let mut statement = conn.prepare(&format!(
         "WITH shown AS (SELECT d.group_id, a.library_id = g.library_id AS own FROM duplicate_members d \
            JOIN duplicate_groups g ON g.id = d.group_id JOIN assets a ON a.id = d.asset_id \
-           JOIN library_members m ON m.library_id = a.library_id AND m.user_id = ?1 \
-           WHERE g.status = 'open' AND {SHOWN}) \
-         SELECT g.id, g.kind FROM duplicate_groups g \
-         JOIN library_members m ON m.library_id = g.library_id AND m.user_id = ?1 \
+           {seen} WHERE g.status = 'open' AND {SHOWN}) \
+         SELECT g.id, g.kind FROM duplicate_groups g {own} \
          WHERE g.status = 'open' AND CASE g.kind \
            WHEN 'similar' THEN (SELECT count(*) FROM shown s WHERE s.group_id = g.id) >= 2 \
            ELSE EXISTS (SELECT 1 FROM shown s WHERE s.group_id = g.id AND s.own) \
              AND EXISTS (SELECT 1 FROM shown s WHERE s.group_id = g.id AND NOT s.own) END \
-         ORDER BY g.created_at DESC, g.id DESC LIMIT ?2 OFFSET ?3"
+         ORDER BY g.created_at DESC, g.id DESC LIMIT ?2 OFFSET ?3",
+        seen = join_seen_by!("a", "?1"),
+        own = in_library_of!("g.library_id", "?1"),
     ))?;
     let mut found = statement
         .query_map((user.to_string(), i64::from(limit) + 1, offset), |row| Ok((uuid(row, 0)?, GroupKind::of(row, 1)?)))?
@@ -631,8 +632,11 @@ pub fn list(conn: &Connection, user: Uuid, offset: u32, limit: u16) -> rusqlite:
 pub fn dismiss(conn: &Connection, user: Uuid, id: Uuid, now: i64) -> Result<(), Error> {
     let found = conn
         .query_row(
-            "SELECT g.status FROM duplicate_groups g \
-             JOIN library_members m ON m.library_id = g.library_id AND m.user_id = ?1 WHERE g.id = ?2",
+            concat!(
+                "SELECT g.status FROM duplicate_groups g ",
+                in_library_of!("g.library_id", "?1"),
+                " WHERE g.id = ?2",
+            ),
             (user.to_string(), id.to_string()),
             |row| row.get::<_, String>(0),
         )
@@ -654,9 +658,11 @@ pub fn merge(conn: &Connection, by: &Author, merge: &DuplicateMerge) -> Result<O
     let not_found = || Error::not_found("duplicate_group_not_found");
     let kind = conn
         .query_row(
-            "SELECT g.kind FROM duplicate_groups g \
-             JOIN library_members m ON m.library_id = g.library_id AND m.user_id = ?1 \
-             WHERE g.id = ?2 AND g.status = 'open'",
+            concat!(
+                "SELECT g.kind FROM duplicate_groups g ",
+                in_library_of!("g.library_id", "?1"),
+                " WHERE g.id = ?2 AND g.status = 'open'",
+            ),
             (user.to_string(), merge.group_id.to_string()),
             |row| GroupKind::of(row, 0),
         )

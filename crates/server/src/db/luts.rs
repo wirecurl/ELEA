@@ -5,6 +5,7 @@ use elea_color::Cube;
 use rusqlite::{Connection, OptionalExtension};
 use uuid::Uuid;
 
+use super::sight::join_seen_by;
 use super::unsigned;
 use crate::storage::Sha256;
 
@@ -32,10 +33,13 @@ pub fn of_asset(conn: &Connection, asset: Uuid) -> rusqlite::Result<Vec<String>>
 /// Whether `user` has a preset with the table or sees a photo that has or had it.
 pub fn is_visible(conn: &Connection, user: Uuid, sha256: &str) -> rusqlite::Result<bool> {
     conn.query_row(
-        "SELECT EXISTS (SELECT 1 FROM presets WHERE lut_sha256 = ?1 AND user_id = ?2) \
-           OR EXISTS (SELECT 1 FROM edit_history_luts l JOIN edit_history h ON h.id = l.entry_id \
-             JOIN assets a ON a.id = h.asset_id JOIN library_members m ON m.library_id = a.library_id \
-             WHERE l.sha256 = ?1 AND m.user_id = ?2)",
+        concat!(
+            "SELECT EXISTS (SELECT 1 FROM presets WHERE lut_sha256 = ?1 AND user_id = ?2) \
+               OR EXISTS (SELECT 1 FROM edit_history_luts l JOIN edit_history h ON h.id = l.entry_id \
+                 JOIN assets a ON a.id = h.asset_id ",
+            join_seen_by!("a", "?2"),
+            " WHERE l.sha256 = ?1)",
+        ),
         (sha256, user.to_string()),
         |row| row.get(0),
     )

@@ -9,6 +9,7 @@ use rusqlite::Connection;
 use uuid::Uuid;
 
 use super::assets::FILE_CAPTURE;
+use super::sight::join_seen_by;
 use super::{next_seq, uuid};
 use crate::error::Error;
 
@@ -124,15 +125,15 @@ pub fn reset_location(conn: &Connection, command: Uuid, assets: &[Uuid]) -> rusq
 /// returns what it had changed. An asset corrected again since keeps that; undoing the later correction then leads back
 /// to before this one.
 pub fn undo(conn: &Connection, user: Uuid, command: Uuid) -> Result<Field, Error> {
-    let mut statement = conn.prepare(
+    let mut statement = conn.prepare(concat!(
         "SELECT r.asset_id, r.field, r.fixed, \
            (SELECT l.command_id FROM replaced_corrections l \
             WHERE l.asset_id = r.asset_id AND l.field = r.field AND l.seq > r.seq ORDER BY l.seq LIMIT 1) \
          FROM replaced_corrections r JOIN commands c ON c.id = r.command_id \
-         JOIN assets a ON a.id = r.asset_id \
-         JOIN library_members m ON m.library_id = a.library_id AND m.user_id = c.user_id \
-         WHERE r.command_id = ?1 AND c.user_id = ?2",
-    )?;
+         JOIN assets a ON a.id = r.asset_id ",
+        join_seen_by!("a", "c.user_id"),
+        " WHERE r.command_id = ?1 AND c.user_id = ?2",
+    ))?;
     let replaced = statement
         .query_map((command.to_string(), user.to_string()), |row| {
             let field: String = row.get(1)?;

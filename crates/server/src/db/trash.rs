@@ -8,6 +8,7 @@ use uuid::Uuid;
 
 use super::assets::{SUMMARY, SUMMARY_COLUMNS};
 use super::removals::{self, Removal};
+use super::sight::join_seen_by;
 use super::{next_seq, time, uuid};
 use crate::error::Error;
 
@@ -120,12 +121,12 @@ pub fn list(
     now: i64,
 ) -> rusqlite::Result<(Vec<TrashedAsset>, bool)> {
     let mut statement = conn.prepare(&format!(
-        "SELECT {SUMMARY}, u.id, u.name, a.trashed_at + ?4 FROM assets a \
-         JOIN library_members m ON m.library_id = a.library_id AND m.user_id = ?1 \
+        "SELECT {SUMMARY}, u.id, u.name, a.trashed_at + ?4 FROM assets a {seen} \
          JOIN users u ON u.id = a.trashed_by \
          WHERE a.trashed_at IS NOT NULL AND a.primary_resource_id IS NOT NULL \
            AND (?5 IS NULL OR a.id IN (SELECT asset_id FROM trash_notice_assets WHERE notice_id = ?5)) \
-         ORDER BY a.trashed_at DESC, a.id DESC LIMIT ?2 OFFSET ?3"
+         ORDER BY a.trashed_at DESC, a.id DESC LIMIT ?2 OFFSET ?3",
+        seen = join_seen_by!("a", "?1"),
     ))?;
     let params =
         (user.to_string(), i64::from(limit) + 1, offset, trash_days(conn)? * DAY, notice.map(|id| id.to_string()));

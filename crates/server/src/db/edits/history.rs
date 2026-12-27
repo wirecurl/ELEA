@@ -7,7 +7,7 @@ use rusqlite::{Connection, OptionalExtension, Row};
 use uuid::Uuid;
 
 use super::{Shown, json, optional, steps};
-use crate::db::{assets::optional_uuid, time, unsigned, uuid};
+use crate::db::{assets::optional_uuid, sight::join_seen_by, time, unsigned, uuid};
 
 /// The most steps kept of a photo. Beyond that earlier edits lose some of theirs, never what was saved.
 const MAX_STEPS: i64 = 1000;
@@ -98,13 +98,13 @@ fn thin(conn: &Connection, asset: Uuid) -> rusqlite::Result<()> {
 /// without it: the last edit that is left, be it from before or since. None when there is nothing left to undo.
 pub(super) fn undo(conn: &Connection, user: Uuid, command: Uuid) -> rusqlite::Result<Vec<(Uuid, Option<Shown>)>> {
     let assets: Vec<Uuid> = conn
-        .prepare(
+        .prepare(concat!(
             "UPDATE edit_history SET undone = 1 \
              WHERE command_id = ?1 AND user_id = ?2 AND NOT undone AND action <> 'undone' \
-               AND EXISTS (SELECT 1 FROM assets a JOIN library_members m ON m.library_id = a.library_id \
-                           WHERE a.id = edit_history.asset_id AND m.user_id = ?2) \
-             RETURNING asset_id",
-        )?
+               AND EXISTS (SELECT 1 FROM assets a ",
+            join_seen_by!("a", "?2"),
+            " WHERE a.id = edit_history.asset_id) RETURNING asset_id",
+        ))?
         .query_map((command.to_string(), user.to_string()), |row| uuid(row, 0))?
         .collect::<rusqlite::Result<_>>()?;
     let mut left = conn.prepare(
@@ -124,10 +124,13 @@ pub(super) fn undo(conn: &Connection, user: Uuid, command: Uuid) -> rusqlite::Re
 /// or are gone. Whether one is deleted or only out of sight is not told.
 pub(super) fn changed_nothing(conn: &Connection, user: Uuid, command: Uuid) -> rusqlite::Result<bool> {
     conn.query_row(
-        "SELECT EXISTS (SELECT 1 FROM commands WHERE id = ?1 AND user_id = ?2 \
-             AND kind IN ('setPhotoEdit', 'adjustPhotos', 'turnPhotos', 'resetPhotoEdit')) \
-           AND NOT EXISTS (SELECT 1 FROM edit_history h JOIN assets a ON a.id = h.asset_id \
-             JOIN library_members m ON m.library_id = a.library_id WHERE h.command_id = ?1 AND m.user_id = ?2)",
+        concat!(
+            "SELECT EXISTS (SELECT 1 FROM commands WHERE id = ?1 AND user_id = ?2 \
+                 AND kind IN ('setPhotoEdit', 'adjustPhotos', 'turnPhotos', 'resetPhotoEdit')) \
+               AND NOT EXISTS (SELECT 1 FROM edit_history h JOIN assets a ON a.id = h.asset_id ",
+            join_seen_by!("a", "?2"),
+            " WHERE h.command_id = ?1)",
+        ),
         (command.to_string(), user.to_string()),
         |row| row.get(0),
     )
