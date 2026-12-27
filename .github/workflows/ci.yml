@@ -39,6 +39,15 @@ jobs:
         run: |
           version=$(sed -n 's/^ndk = "\(.*\)"$/\1/p' apps/android/gradle/libs.versions.toml)
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;$version"
+      # The Maven repositories turn GitHub's runners away now and then.
+      - uses: actions/cache@v6
+        if: matrix.part == 'android' && runner.environment == 'github-hosted'
+        with:
+          path: |
+            ~/.gradle/caches/modules-2
+            ~/.gradle/wrapper/dists
+          key: gradle-${{ hashFiles('apps/android/gradle/libs.versions.toml', 'apps/android/gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: gradle-
       - uses: jurplel/install-qt-action@v4
         if: matrix.part == 'desktop'
         with:
