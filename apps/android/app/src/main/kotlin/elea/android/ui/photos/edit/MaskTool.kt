@@ -21,7 +21,6 @@ import elea.engine.nameOf
 import elea.engine.newMask
 import elea.engine.outline
 import kotlinx.serialization.Serializable
-import kotlinx.serialization.json.Json
 
 /** What there is to a mask that a slider changes: where it is, and then what it adds to a [setting] of the photo. */
 internal enum class MaskPart(
@@ -269,11 +268,7 @@ internal class MaskTool(
     }
 
     companion object {
-        fun saver(state: EditorState): Saver<MaskTool, String> =
-            Saver(
-                save = { Json.encodeToString(it.view) },
-                restore = { MaskTool(state, Json.decodeFromString(it)) },
-            )
+        fun saver(state: EditorState): Saver<MaskTool, String> = viewSaver({ it.view }, { MaskTool(state, it) })
     }
 }
 

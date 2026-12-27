@@ -311,4 +311,9 @@ class MaskToolTest {
         assertEquals(1 to MaskPart.SHADOWS, back.index to back.part)
         assertEquals(tool.brush to true, back.brush to back.paints)
     }
+
+    @Test
+    fun `what another version of the app kept is left`() {
+        assertNull(MaskTool.saver(state).restore("""{"chosen":3}"""))
+    }
 }
