@@ -29,9 +29,10 @@ fn opened(library: &Library, events: &Receiver<Event>, album: Uuid, count: usize
     library.open_album(&album.to_string());
     wait_until(events, || {
         let rows = rows(library, album);
+        // The placeholder first: with it the version of the picture changes, which would be kept in both.
         let is_there = |key| {
-            library.image(key, ImageSize::Regular).is_ok()
-                && library.placeholder(key).is_ok_and(|image| image.is_some())
+            library.placeholder(key).is_ok_and(|image| image.is_some())
+                && library.image(key, ImageSize::Regular).is_ok()
         };
         rows.len() == count && rows.iter().all(|row| is_there(row.key))
     });
