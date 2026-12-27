@@ -427,6 +427,8 @@ async fn no_request_beside_the_albums_reaches_its_photos() {
         json!({ "contributors": [house.anna.id] }),
         json!({ "version": 2, "collection": "bursts" }),
         json!({ "version": 2, "collection": "receipts" }),
+        json!({ "version": 3, "rating": 1 }),
+        json!({ "version": 3, "keywords": ["Secret keyword"] }),
     ] {
         let mut rule = json!({ "version": 1, "scope": "all" });
         rule.as_object_mut().expect("an object").extend(criterion.as_object().expect("an object").clone());
@@ -802,7 +804,8 @@ async fn a_smart_album_gives_what_matches_and_nothing_of_why() {
     let album = Uuid::now_v7();
     // The two photos are a stack, for which the library shows one.
     let create = json!({ "type": "createSmartAlbum", "albumId": album, "name": "Ours", "rule": {
-        "version": 1, "scope": "all", "people": [PERSON], "places": [1], "cameras": [{ "model": "Nikon" }] } });
+        "version": 3, "scope": "all", "people": [PERSON], "places": [1], "cameras": [{ "model": "Nikon" }],
+        "keywords": ["Secret keyword"] } });
     assert_eq!(command(&house.app, &house.anna, &create).await.status, StatusCode::OK);
     let uri = format!("/api/albums/{album}/members/{}", house.ben.id);
     let body = json!({ "role": "viewer", "acceptsFuturePhotos": true });

@@ -8,8 +8,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use axum::http::StatusCode;
 use elea_protocol::{
-    AlbumCriteria, AlbumPreview, AlbumRule, AssetKind, CameraSummary, PeopleMatch, RuleCamera, RuleGone, RuleTime,
-    SpanUnit, TimelineAsset, TimelineScope,
+    AlbumCriteria, AlbumPreview, AlbumRule, AssetKind, CameraSummary, Keyword, PeopleMatch, RuleCamera, RuleGone,
+    RuleTime, SpanUnit, TimelineAsset, TimelineScope,
 };
 use jiff::civil::{Date, Time};
 use jiff::tz::TimeZone;
@@ -314,6 +314,22 @@ impl Selection {
                 "{x}.id IN (SELECT e.asset_id FROM json_each(:rule_albums) j JOIN album_assets e ON e.album_id = j.value)",
                 ":rule_albums",
                 &albums,
+            )?;
+        }
+        if let Some(stars) = rule.rating {
+            selection.push(
+                "{x}.id IN (SELECT asset_id FROM asset_ratings WHERE rating >= :rule_rating)",
+                Some((":rule_rating", Value::Integer(stars.into()))),
+            );
+        }
+        if !rule.keywords.is_empty() {
+            let keys: Vec<String> =
+                rule.keywords.iter().filter_map(|name| Keyword::new(name)).map(|keyword| keyword.key).collect();
+            selection.list(
+                "{x}.id IN (SELECT k.asset_id FROM json_each(:rule_keywords) j \
+                   JOIN asset_keywords k ON k.key = j.value AND k.belongs = 1)",
+                ":rule_keywords",
+                &keys,
             )?;
         }
         if let Some(collection) = rule.collection {

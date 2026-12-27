@@ -5,13 +5,14 @@ use std::hash::Hash;
 
 use axum::extract::State;
 use elea_protocol::{
-    ALBUM_RULE_VERSION, AlbumCriteria, AlbumPreview, AlbumPreviewRequest, AlbumRule, COLLECTION_RULE_VERSION,
-    CameraSummary, ErrorBody, KeywordSummary, RuleDates, RuleSpan, RuleTime, RuleYear, TimelineScope,
+    AlbumCriteria, AlbumPreview, AlbumPreviewRequest, AlbumRule, CameraSummary, ErrorBody, KeywordSummary, RuleDates,
+    RuleSpan, RuleTime, RuleYear, TimelineScope,
 };
 use serde::Deserialize;
 use utoipa::IntoParams;
 use uuid::Uuid;
 
+use super::commands::keyword_of;
 use crate::auth::Auth;
 use crate::db;
 use crate::error::Error;
@@ -29,9 +30,8 @@ fn invalid(message: &'static str) -> Error {
 
 /// Checks a rule and leaves each entry of its lists there once.
 pub(super) fn album_rule(mut rule: AlbumRule) -> Result<AlbumRule, Error> {
-    let version = if rule.collection.is_some() { COLLECTION_RULE_VERSION } else { ALBUM_RULE_VERSION };
-    if rule.version != version {
-        return Err(invalid("the version of a rule is 1, or 2 with a collection"));
+    if rule.version != rule.needed_version() {
+        return Err(invalid("the version of a rule is 1, 2 with a collection, or 3 with a rating or keywords"));
     }
     each_once(&mut rule.people)?;
     each_once(&mut rule.without_people)?;
@@ -44,6 +44,19 @@ pub(super) fn album_rule(mut rule: AlbumRule) -> Result<AlbumRule, Error> {
     if !rule.cameras.iter().all(|camera| named(&camera.model) && camera.make.as_deref().is_none_or(named)) {
         return Err(invalid("the name of a camera is too long"));
     }
+    if rule.rating.is_some_and(|stars| !(1..=5).contains(&stars)) {
+        return Err(invalid("a rating is 1 to 5 stars"));
+    }
+    let mut keys = HashSet::new();
+    let mut keywords = Vec::with_capacity(rule.keywords.len());
+    for name in &rule.keywords {
+        let keyword = keyword_of(name).map_err(|_| invalid("a keyword has 1 to 100 characters in one line"))?;
+        if keys.insert(keyword.key) {
+            keywords.push(keyword.name);
+        }
+    }
+    rule.keywords = keywords;
+    each_once(&mut rule.keywords)?;
     match rule.time {
         Some(RuleTime::Year(RuleYear { year })) if !(1800..=9998).contains(&year) => {
             return Err(invalid("a year is between 1800 and 9998"));
@@ -71,6 +84,8 @@ pub(super) fn album_rule(mut rule: AlbumRule) -> Result<AlbumRule, Error> {
         && rule.contributors.is_empty()
         && rule.albums.is_empty()
         && rule.collection.is_none()
+        && rule.rating.is_none()
+        && rule.keywords.is_empty()
     {
         return Err(invalid("a rule has at least one criterion"));
     }

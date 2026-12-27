@@ -3713,13 +3713,15 @@ pub struct Album {
 pub const ALBUM_RULE_VERSION: u32 = 1;
 /// The version of an [`AlbumRule`] with a collection. Rules that need none of it stay at 1, so every client reads them.
 pub const COLLECTION_RULE_VERSION: u32 = 2;
+/// The version of an [`AlbumRule`] with stars or keywords, whether it has a collection or not.
+pub const LABEL_RULE_VERSION: u32 = 3;
 
 /// The criteria of a smart album, which fills itself. An asset is in it while the owner's library view shows it, so
 /// neither from the archive nor from the trash, and all criteria hold. At least one is set. Lists hold at most 10.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct AlbumRule {
-    /// The version of this format: 1, or 2 with a collection.
+    /// The version of this format: 1, 2 with a collection, or 3 with a rating or keywords.
     pub version: u32,
     /// A criterion as well when it is not `all`.
     pub scope: TimelineScope,
@@ -3759,6 +3761,26 @@ pub struct AlbumRule {
     // Left out where there is none, as clients that know version 1 only refuse what they do not know.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub collection: Option<Collection>,
+    /// The assets have at least so many stars, 1 to 5.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rating: Option<u8>,
+    /// The assets have one of these keywords.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub keywords: Vec<String>,
+}
+
+impl AlbumRule {
+    /// The version a rule with these criteria is in: the first that has them all, so every client that can reads it.
+    #[must_use]
+    pub fn needed_version(&self) -> u32 {
+        if self.rating.is_some() || !self.keywords.is_empty() {
+            LABEL_RULE_VERSION
+        } else if self.collection.is_some() {
+            COLLECTION_RULE_VERSION
+        } else {
+            ALBUM_RULE_VERSION
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, ToSchema)]

@@ -180,6 +180,8 @@ fn unset() -> AlbumRule {
         contributors: Vec::new(),
         albums: Vec::new(),
         collection: None,
+        rating: None,
+        keywords: Vec::new(),
     }
 }
 

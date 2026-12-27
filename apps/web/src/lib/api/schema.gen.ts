@@ -2999,6 +2999,8 @@ export interface components {
             contributors?: string[];
             /** @description Only favourites. */
             favourites?: boolean;
+            /** @description The assets have one of these keywords. */
+            keywords?: string[];
             kind?: components["schemas"]["AssetKind"] | null;
             /** @description People the assets show. Somebody of the same name in the owner's other library is the same person. */
             people?: string[];
@@ -3006,12 +3008,17 @@ export interface components {
             peopleMatch?: components["schemas"]["PeopleMatch"];
             /** @description The assets were taken at one of these places. */
             places?: number[];
+            /**
+             * Format: int32
+             * @description The assets have at least so many stars, 1 to 5.
+             */
+            rating?: number | null;
             /** @description A criterion as well when it is not `all`. */
             scope: components["schemas"]["TimelineScope"];
             time?: components["schemas"]["RuleTime"] | null;
             /**
              * Format: int32
-             * @description The version of this format: 1, or 2 with a collection.
+             * @description The version of this format: 1, 2 with a collection, or 3 with a rating or keywords.
              */
             version: number;
             /** @description People the assets do not show, as far as their faces are known. */

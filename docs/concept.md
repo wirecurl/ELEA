@@ -132,9 +132,9 @@ exports and sync know the libraries alone.
 ### Smart albums
 
 A smart album holds criteria instead of photos and shows what matches all of them now: library, people (all or at least
-one of them), time (a year, dates, the last days or months), places, photos or videos, favourites, a collection,
-cameras, who added it, other albums, and people and places to leave out. Smart search is no criterion, as it ranks and
-does not decide. An album is smart from the start or never.
+one of them), time (a year, dates, the last days or months), places, photos or videos, favourites, a collection, at
+least so many stars, keywords, cameras, who added it, other albums, and people and places to leave out. Smart search is
+no criterion, as it ranks and does not decide. An album is smart from the start or never.
 
 - **What it shows** is what its owner sees in the timeline: nothing from the trash or the archive, a stack once, a photo
   in both libraries once. New photos, corrected times and places and recognised people count at once. The last days
@@ -459,9 +459,9 @@ Clients keep a full local store and read only from it; the server is the source 
 - **Smart albums** are not mirrored either, so an app that does not know them shows none and breaks nothing. To offer
   them, an app reads them online like shared albums; `smart` marks them and `criteriaGone` says that a criterion no
   longer holds. `GET /api/albums/{id}/criteria` answers the owner with the rule as it stands and what in it is gone,
-  `POST /api/albums/preview` with what a rule would show, `GET /api/cameras` with the cameras to choose from; the
-  commands are `createSmartAlbum` and `setAlbumRule`. A rule carries its version, so an app offers to edit only what it
-  knows: 1, or 2 where it names a collection.
+  `POST /api/albums/preview` with what a rule would show, `GET /api/cameras` and `GET /api/keywords` with what there is
+  to choose from; the commands are `createSmartAlbum` and `setAlbumRule`. A rule carries its version, so an app offers
+  to edit only what it knows: 1, 2 where it names a collection, or 3 where it names stars or keywords.
 - **Collections** can be told from the local store: an asset says whether its contributor took it, which kinds of photo
   it is (`traits`) and when the user last edited it. An app that synced before these fields existed has them only for
   what changed since, so it syncs anew before it shows collections. A server that answers `GET /api/collections` with

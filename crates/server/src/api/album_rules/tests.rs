@@ -247,6 +247,58 @@ async fn a_collection_is_that_of_the_owner_and_only_rules_with_one_are_of_a_newe
 }
 
 #[tokio::test]
+async fn stars_are_at_least_so_many_and_keywords_one_of_those_named() {
+    let app = TestApp::new();
+    let anna = app.sign_up("anna", false).await;
+    let mut photos = Vec::new();
+    for number in 0..4 {
+        photos.push(add(&app, &anna, "personal", number, Some(MAY + i64::from(number) * DAY)).await);
+    }
+    let &[three, five, unrated, plain] = photos.as_slice() else { panic!("four photos") };
+    let rate = |asset: Uuid, stars: Option<u8>| json!({ "type": "setRating", "assetIds": [asset], "rating": stars });
+    let say = |asset: Uuid, add: &[&str], remove: &[&str]| json!({ "type": "changeKeywords", "assetIds": [asset], "add": add, "remove": remove });
+    for command in [
+        rate(three, Some(3)),
+        rate(five, Some(5)),
+        rate(unrated, Some(5)),
+        rate(unrated, None),
+        say(three, &["Zoo", "See"], &[]),
+        say(five, &["Käse"], &[]),
+        say(plain, &["Zoo"], &[]),
+        say(plain, &[], &["Zoo"]),
+    ] {
+        run(&app, &anna, &command).await;
+    }
+
+    for (criteria, expected) in [
+        (json!({ "rating": 1 }), vec![three, five]),
+        (json!({ "rating": 4 }), vec![five]),
+        (json!({ "keywords": ["ZOO"] }), vec![three]),
+        (json!({ "keywords": ["see", "KA\u{308}SE"] }), vec![three, five]),
+        (json!({ "keywords": ["Zoo", "Käse"], "rating": 5 }), vec![five]),
+        (json!({ "keywords": ["nowhere"] }), vec![]),
+        (json!({ "rating": 1, "collection": "selfies" }), vec![]),
+    ] {
+        let mut criteria = criteria;
+        criteria["version"] = json!(3);
+        let album = smart(&app, &anna, &criteria).await;
+        let expected: Vec<Value> = expected.into_iter().map(|id| json!(id)).collect();
+        assert_eq!(shown(&app, &anna, album).await, expected, "{criteria}");
+        run(&app, &anna, &json!({ "type": "deleteAlbum", "albumId": album })).await;
+    }
+
+    let album = smart(&app, &anna, &json!({ "version": 3, "keywords": [" Zoo", "zoo", "See"] })).await;
+    let told = criteria(&app, &anna, album).await.json()["rule"].clone();
+    assert_eq!((&told["keywords"], told.get("rating")), (&json!(["Zoo", "See"]), None));
+    assert_eq!(albums(&app, &anna).await[0]["assetCount"], 1);
+    run(&app, &anna, &say(five, &["zoo"], &[])).await;
+    assert_eq!(albums(&app, &anna).await[0]["assetCount"], 2, "it follows the photos");
+    assert_eq!(change(&app, &anna, album, &json!({ "favourites": true }), false).await.status, StatusCode::OK);
+    let told = criteria(&app, &anna, album).await.json()["rule"].clone();
+    assert_eq!((&told["version"], told.get("keywords")), (&json!(1), None), "as clients from before know it");
+}
+
+#[tokio::test]
 async fn people_are_all_or_any_of_those_named_and_not_those_left_out() {
     let app = TestApp::new();
     let (anna, ben) = (app.sign_up("anna", false).await, app.sign_up("ben", false).await);
@@ -408,6 +460,14 @@ async fn criteria_that_make_no_sense_are_refused() {
         (json!({ "version": 2, "favourites": true }), "invalid_album_rule"),
         (json!({ "version": 1, "collection": "selfies" }), "invalid_album_rule"),
         (json!({ "version": 3, "collection": "selfies" }), "invalid_album_rule"),
+        (json!({ "version": 1, "rating": 3 }), "invalid_album_rule"),
+        (json!({ "version": 2, "collection": "selfies", "keywords": ["Zoo"] }), "invalid_album_rule"),
+        (json!({ "version": 3, "rating": 0 }), "invalid_album_rule"),
+        (json!({ "version": 3, "rating": 6 }), "invalid_album_rule"),
+        (json!({ "version": 3, "keywords": [] }), "invalid_album_rule"),
+        (json!({ "version": 3, "keywords": [" "] }), "invalid_album_rule"),
+        (json!({ "version": 3, "keywords": ["x".repeat(101)] }), "invalid_album_rule"),
+        (json!({ "version": 3, "keywords": (0..11).map(|n| n.to_string()).collect::<Vec<_>>() }), "invalid_album_rule"),
         (json!({ "version": 2, "collection": "pets" }), "invalid_request"),
         (json!({ "people": many }), "invalid_album_rule"),
         (json!({ "time": { "type": "dates" } }), "invalid_album_rule"),

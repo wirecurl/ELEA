@@ -111,6 +111,8 @@ impl TryFrom<&ffi::AlbumCriteria> for AlbumCriteria {
                 "" => None,
                 key => Some(collection_with(key).ok_or(Error::Unsupported)?),
             },
+            rating: None,
+            keywords: Vec::new(),
         };
         Ok(criteria.with(rule))
     }
