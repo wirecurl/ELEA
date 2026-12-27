@@ -15,7 +15,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use elea_color::Cube;
-use elea_protocol::{Export, ExportPart, ExportState};
+use elea_protocol::{Export, ExportCreate, ExportPart, ExportState};
 use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
 use uuid::Uuid;
@@ -63,6 +63,7 @@ struct Preparing {
     id: Uuid,
     started_at: OffsetDateTime,
     photos: u64,
+    includes_hidden: bool,
     error: Option<&'static str>,
 }
 
@@ -72,6 +73,9 @@ struct Ready {
     id: Uuid,
     user: Uuid,
     library: Uuid,
+    /// Whether it holds what the user hides too. Earlier versions wrote nothing about it.
+    #[serde(default)]
+    includes_hidden: bool,
     /// The folder every file is in, and how the archives are called.
     name: String,
     created_at: i64,
@@ -147,6 +151,7 @@ impl Ready {
             id: self.id,
             library_id: self.library,
             state: ExportState::Ready,
+            includes_hidden: self.includes_hidden,
             created_at: at(self.created_at)?,
             expires_at: Some(at(self.expires_at())?),
             photos: self.parts.iter().map(|part| part.photos).sum(),
@@ -195,8 +200,26 @@ async fn blocking<T: Send + 'static>(f: impl FnOnce() -> Result<T, Error> + Send
     tokio::task::spawn_blocking(f).await.map_err(Error::internal)?
 }
 
-/// The exports of `user`, the newest first.
-pub async fn list(state: &AppState, user: Uuid) -> Result<Vec<Export>, Error> {
+/// What is told of an export with hidden photos while their area is closed.
+fn locked(export: &Export) -> Export {
+    let Export { id, library_id, includes_hidden, created_at, .. } = *export;
+    Export {
+        id,
+        library_id,
+        state: ExportState::Locked,
+        includes_hidden,
+        created_at,
+        expires_at: None,
+        photos: 0,
+        size: 0,
+        missing: 0,
+        parts: Vec::new(),
+        error: None,
+    }
+}
+
+/// The exports of `user`, the newest first, for whom the hidden area may be open.
+pub async fn list(state: &AppState, user: Uuid, hidden_open: bool) -> Result<Vec<Export>, Error> {
     let dir = state.derived().exports_dir();
     let preparing: Vec<Export> = {
         let preparing = state.exports().preparing.lock().unwrap_or_else(PoisonError::into_inner);
@@ -215,7 +238,8 @@ pub async fn list(state: &AppState, user: Uuid) -> Result<Vec<Export>, Error> {
     .await?;
     let mut exports = [preparing, ready].concat();
     exports.sort_by_key(|export| std::cmp::Reverse(export.created_at));
-    Ok(exports)
+    let told = |export: Export| if export.includes_hidden && !hidden_open { locked(&export) } else { export };
+    Ok(exports.into_iter().map(told).collect())
 }
 
 impl Preparing {
@@ -224,6 +248,7 @@ impl Preparing {
             id: self.id,
             library_id: library,
             state: if self.error.is_some() { ExportState::Failed } else { ExportState::Preparing },
+            includes_hidden: self.includes_hidden,
             created_at: self.started_at,
             expires_at: None,
             photos: self.photos,
@@ -258,9 +283,10 @@ fn stored(root: &Path) -> Result<Vec<(PathBuf, Ready)>, Error> {
     Ok(found)
 }
 
-/// Starts preparing an export of `library` for `user`, who must be a member, in parts of about `part_bytes`. It takes
-/// the place of an earlier one of that library once it is ready.
-pub async fn prepare(state: &AppState, user: Uuid, library: Uuid, part_bytes: u64) -> Result<Export, Error> {
+/// Starts preparing the export `user` orders, who must be a member of the library. It takes the place of an earlier one
+/// of that library once it is ready.
+pub async fn prepare(state: &AppState, user: Uuid, order: ExportCreate) -> Result<Export, Error> {
+    let ExportCreate { library_id: library, include_hidden: includes_hidden, .. } = order;
     let (photos, states, tables, pictures) = state
         .store()
         .read(move |conn| {
@@ -268,7 +294,7 @@ pub async fn prepare(state: &AppState, user: Uuid, library: Uuid, part_bytes: u6
                 return Err(Error::not_found("library_not_found"));
             }
             // A `usize` always fits in a `u64` on the platforms the server builds for.
-            let photos = super::assets(conn, library)?.len() as u64;
+            let photos = super::assets(conn, library, left_out(user, includes_hidden))?.len() as u64;
             let states = db::edits::history::states_in(conn, library)?;
             Ok((photos, states, db::luts::size_in(conn, library)?, picture::total_size(conn, library)?))
         })
@@ -279,7 +305,8 @@ pub async fn prepare(state: &AppState, user: Uuid, library: Uuid, part_bytes: u6
     if !state.space().fits_derived(needed).await {
         return Err(Error::InsufficientStorage);
     }
-    let export = Preparing { id: Uuid::now_v7(), started_at: OffsetDateTime::now_utc(), photos, error: None };
+    let (id, started_at) = (Uuid::now_v7(), OffsetDateTime::now_utc());
+    let export = Preparing { id, started_at, photos, includes_hidden, error: None };
     {
         let mut preparing = state.exports().preparing.lock().unwrap_or_else(PoisonError::into_inner);
         if preparing.iter().any(|((of, _), export)| *of == user && export.error.is_none()) {
@@ -288,11 +315,10 @@ pub async fn prepare(state: &AppState, user: Uuid, library: Uuid, part_bytes: u6
         preparing.insert((user, library), export.clone());
     }
     let running = state.clone();
-    let id = export.id;
     tokio::spawn(async move {
         let written = {
             let _turn = running.exports().turn.lock().await;
-            write(&running, id, user, library, part_bytes).await
+            write(&running, id, user, order).await
         };
         let mut preparing = running.exports().preparing.lock().unwrap_or_else(PoisonError::into_inner);
         match written {
@@ -314,9 +340,20 @@ pub async fn prepare(state: &AppState, user: Uuid, library: Uuid, part_bytes: u6
     Ok(export.describe(library))
 }
 
-async fn write(state: &AppState, id: Uuid, user: Uuid, library: Uuid, part_bytes: u64) -> Result<(), Error> {
-    let (assets, name) =
-        state.store().read(move |conn| Ok::<_, Error>((super::assets(conn, library)?, folder(conn, library)?))).await?;
+/// Whose hidden photos an export of `user` goes without.
+fn left_out(user: Uuid, includes_hidden: bool) -> Option<Uuid> {
+    (!includes_hidden).then_some(user)
+}
+
+async fn write(state: &AppState, id: Uuid, user: Uuid, order: ExportCreate) -> Result<(), Error> {
+    let ExportCreate { library_id: library, part_bytes, include_hidden: includes_hidden } = order;
+    let (assets, name) = state
+        .store()
+        .read(move |conn| {
+            let assets = super::assets(conn, library, left_out(user, includes_hidden))?;
+            Ok::<_, Error>((assets, folder(conn, library)?))
+        })
+        .await?;
     let root = state.derived().exports_dir();
     let mut planner = blocking({
         let (root, state) = (root.clone(), state.clone());
@@ -324,7 +361,8 @@ async fn write(state: &AppState, id: Uuid, user: Uuid, library: Uuid, part_bytes
             fs::create_dir_all(&root).map_err(Error::internal)?;
             let dir = tempfile::Builder::new().prefix(TEMP_PREFIX).tempdir_in(&root).map_err(Error::internal)?;
             fs::create_dir(dir.path().join(PICTURES)).map_err(Error::internal)?;
-            let ready = Ready { id, user, library, name, created_at: db::now(), missing: 0, parts: Vec::new() };
+            let created_at = db::now();
+            let ready = Ready { id, user, library, includes_hidden, name, created_at, missing: 0, parts: Vec::new() };
             Ok(Planner {
                 dir,
                 state,
@@ -586,8 +624,15 @@ pub struct Archive {
     pub etag: String,
 }
 
-/// Part `number` of the export `id` of `user`, without what they no longer see and files that are gone.
-pub async fn part(state: &AppState, user: Uuid, id: Uuid, number: u32) -> Result<Archive, Error> {
+/// Part `number` of the export `id` of `user`, without what they no longer see and files that are gone. One with hidden
+/// photos is refused as `hidden_open` says while their area is closed.
+pub async fn part(
+    state: &AppState,
+    user: Uuid,
+    id: Uuid,
+    number: u32,
+    hidden_open: impl FnOnce() -> Result<(), Error>,
+) -> Result<Archive, Error> {
     let not_found = || Error::not_found("export_not_found");
     let dir = state.derived().exports_dir().join(id.to_string());
     let (dir, ready, plan) = blocking(move || {
@@ -599,17 +644,25 @@ pub async fn part(state: &AppState, user: Uuid, id: Uuid, number: u32) -> Result
         Ok((dir, ready, plan))
     })
     .await?;
+    let with_hidden = ready.includes_hidden;
+    if with_hidden {
+        hidden_open()?;
+    }
     let plan = state
         .store()
         .read(move |conn| {
             let mut visible = Plan::default();
             for asset in plan.assets {
-                if db::assets::is_visible(conn, user, asset.id)? {
+                if db::assets::is_visible(conn, user, asset.id)?
+                    || with_hidden && db::hidden::is_hidden(conn, user, asset.id)?
+                {
                     visible.assets.push(asset);
                 }
             }
             for table in plan.tables {
-                if db::luts::is_visible(conn, user, &table.lut)? {
+                if db::luts::is_visible(conn, user, &table.lut)?
+                    || with_hidden && db::luts::is_hidden(conn, user, &table.lut)?
+                {
                     visible.tables.push(table);
                 }
             }

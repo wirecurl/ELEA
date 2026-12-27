@@ -179,7 +179,7 @@ pub async fn export(
     let (dir, link) = (target.dir.to_owned(), target.link);
     let (storage, derived) = (Storage::at(data_dir), Derived::at(derived_dir));
     let mut writer = blocking(move || Writer::open(&dir, storage, derived, media, library_id, link, space)).await??;
-    let assets = store.read(move |conn| Ok::<_, ExportError>(assets(conn, library_id)?)).await?;
+    let assets = store.read(move |conn| Ok::<_, ExportError>(assets(conn, library_id, None)?)).await?;
     for ids in assets.chunks(PAGE) {
         let ids = ids.to_vec();
         let page = store.read(move |conn| Ok::<_, ExportError>(page(conn, library_id, owner, &ids)?)).await?;
@@ -300,13 +300,15 @@ struct Resource {
     mime_type: Option<String>,
 }
 
-/// The visible assets of the library without those in the trash, in the order they were taken.
-fn assets(conn: &Connection, library: Uuid) -> rusqlite::Result<Vec<Uuid>> {
+/// The complete assets of the library without those in the trash, in the order they were taken, and without what
+/// `hidden_from` hides when that is somebody.
+fn assets(conn: &Connection, library: Uuid, hidden_from: Option<Uuid>) -> rusqlite::Result<Vec<Uuid>> {
     conn.prepare(
         "SELECT id FROM assets WHERE library_id = ?1 AND trashed_at IS NULL AND primary_resource_id IS NOT NULL \
+           AND id NOT IN (SELECT asset_id FROM hidden_assets WHERE user_id = ?2) \
          ORDER BY captured_local IS NULL, captured_local, captured_nanos, id",
     )?
-    .query_map([library.to_string()], |row| db::uuid(row, 0))?
+    .query_map((library.to_string(), hidden_from.map(|user| user.to_string())), |row| db::uuid(row, 0))?
     .collect()
 }
 

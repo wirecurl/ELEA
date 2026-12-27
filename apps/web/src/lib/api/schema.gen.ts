@@ -4463,6 +4463,8 @@ export interface components {
             expiresAt?: string | null;
             /** Format: uuid */
             id: string;
+            /** @description Whether what the user hides was to be taken along. */
+            includesHidden: boolean;
             /** Format: uuid */
             libraryId: string;
             /**
@@ -4485,6 +4487,8 @@ export interface components {
         };
         /** @description Prepares an export of one library. */
         ExportCreate: {
+            /** @description Takes along what the user hides too, which needs the area open. */
+            includeHidden?: boolean;
             /**
              * Format: uuid
              * @description One of the user's libraries.
@@ -4514,7 +4518,7 @@ export interface components {
             to?: string | null;
         };
         /** @enum {string} */
-        ExportState: "preparing" | "ready" | "failed";
+        ExportState: "preparing" | "ready" | "failed" | "locked";
         /** @description How a photo was exposed, as its camera wrote it; settings it did not write are empty. */
         Exposure: {
             /**
@@ -12871,7 +12875,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description `origin_not_allowed` */
+            /** @description `origin_not_allowed`, or `confirmation_required`: hidden photos are to be taken along and their area is closed */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -12998,6 +13002,15 @@ export interface operations {
             };
             /** @description `unauthenticated` */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `confirmation_required`: it holds hidden photos and their area is closed */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };

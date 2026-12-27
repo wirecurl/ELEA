@@ -1162,6 +1162,9 @@ pub struct ExportCreate {
     pub library_id: Uuid,
     /// About how many bytes a part has, 100 MB to 100 GB. A single larger photo or video makes a larger part.
     pub part_bytes: u64,
+    /// Takes along what the user hides too, which needs the area open.
+    #[serde(default)]
+    pub include_hidden: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
@@ -1173,6 +1176,8 @@ pub enum ExportState {
     Ready,
     /// It could not be prepared; `error` says why.
     Failed,
+    /// It holds what the user hides too, whose area is closed: nothing else is told of it until that is open.
+    Locked,
 }
 
 /// Everything of one library as it was when the export was prepared, in ZIP archives the user downloads.
@@ -1182,6 +1187,8 @@ pub struct Export {
     pub id: Uuid,
     pub library_id: Uuid,
     pub state: ExportState,
+    /// Whether what the user hides was to be taken along.
+    pub includes_hidden: bool,
     #[serde(with = "time::serde::rfc3339")]
     pub created_at: OffsetDateTime,
     /// Until when it can be downloaded, once ready.

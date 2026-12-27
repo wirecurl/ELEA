@@ -21,6 +21,7 @@ const preparing: Export = {
   photos: 1500,
   size: 0,
   missing: 0,
+  includesHidden: false,
   parts: [],
   error: null,
 }

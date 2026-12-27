@@ -516,6 +516,18 @@ async fn a_trashed_asset_is_not_exported() {
 }
 
 #[tokio::test]
+async fn an_export_by_the_owner_of_the_server_holds_what_its_users_hide() {
+    let house = household().await;
+    let photo = house.photo(&house.anna, 1, "a.jpg", Some("2024:05:01 10:00:00")).await;
+    let hide = json!({ "type": "hide", "assetIds": [photo] });
+    assert_eq!(command(&house.app, &house.anna, &hide).await.status, StatusCode::OK);
+
+    house.export("personal:anna").await.expect("exported");
+
+    assert_eq!(files(house.target.path()), ["2024/05/a.jpg", "2024/05/a.jpg.json"]);
+}
+
+#[tokio::test]
 async fn links_to_the_originals_and_makes_them_read_only() {
     let house = household().await;
     let asset = house.photo(&house.anna, 1, "IMG_0001.JPG", Some("2024:06:10 08:00:00")).await;

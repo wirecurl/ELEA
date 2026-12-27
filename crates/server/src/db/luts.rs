@@ -5,7 +5,7 @@ use elea_color::Cube;
 use rusqlite::{Connection, OptionalExtension};
 use uuid::Uuid;
 
-use super::sight::join_seen_by;
+use super::sight::{hidden_by, in_library_of, join_seen_by};
 use super::unsigned;
 use crate::storage::Sha256;
 
@@ -39,6 +39,22 @@ pub fn is_visible(conn: &Connection, user: Uuid, sha256: &str) -> rusqlite::Resu
                  JOIN assets a ON a.id = h.asset_id ",
             join_seen_by!("a", "?2"),
             " WHERE l.sha256 = ?1)",
+        ),
+        (sha256, user.to_string()),
+        |row| row.get(0),
+    )
+}
+
+/// Whether a photo that `user` hides has or had the table.
+pub fn is_hidden(conn: &Connection, user: Uuid, sha256: &str) -> rusqlite::Result<bool> {
+    conn.query_row(
+        concat!(
+            "SELECT EXISTS (SELECT 1 FROM edit_history_luts l JOIN edit_history h ON h.id = l.entry_id \
+               JOIN assets a ON a.id = h.asset_id ",
+            in_library_of!("a.library_id", "?2"),
+            " WHERE l.sha256 = ?1 AND ",
+            hidden_by!("a.id", "?2"),
+            ")",
         ),
         (sha256, user.to_string()),
         |row| row.get(0),

@@ -1,5 +1,7 @@
 //! Exports: everything of a library, to take along in ZIP archives.
 
+use std::time::Instant;
+
 use axum::body::Body;
 use axum::extract::State;
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
@@ -33,7 +35,8 @@ pub(super) fn routes() -> OpenApiRouter<AppState> {
     )
 )]
 async fn list(State(state): State<AppState>, auth: Auth) -> Result<axum::Json<Vec<Export>>, Error> {
-    Ok(axum::Json(parts::list(&state, auth.user).await?))
+    let hidden_open = state.confirmations().is_hidden_open(auth.credential_id(), Instant::now());
+    Ok(axum::Json(parts::list(&state, auth.user, hidden_open).await?))
 }
 
 #[utoipa::path(
@@ -47,7 +50,7 @@ async fn list(State(state): State<AppState>, auth: Auth) -> Result<axum::Json<Ve
         (status = ACCEPTED, description = "The export is being prepared. It is kept for 30 days and takes the place of the user's earlier one of that library", body = Export),
         (status = BAD_REQUEST, description = "`invalid_request`, or `invalid_part_size`: 100 MB to 100 GB", body = ErrorBody),
         (status = UNAUTHORIZED, description = "`unauthenticated`", body = ErrorBody),
-        (status = FORBIDDEN, description = "`origin_not_allowed`", body = ErrorBody),
+        (status = FORBIDDEN, description = "`origin_not_allowed`, or `confirmation_required`: hidden photos are to be taken along and their area is closed", body = ErrorBody),
         (status = NOT_FOUND, description = "`library_not_found`: the user is not a member", body = ErrorBody),
         (status = CONFLICT, description = "`export_running`: another export of the user is being prepared", body = ErrorBody),
         (status = INSUFFICIENT_STORAGE, description = "`insufficient_storage`: too little space is left for the server's notes", body = ErrorBody),
@@ -61,7 +64,10 @@ async fn create(
     if !PART_SIZES.contains(&body.part_bytes) {
         return Err(Error::bad_request("invalid_part_size", "a part has 100 MB to 100 GB"));
     }
-    let export = parts::prepare(&state, auth.user, body.library_id, body.part_bytes).await?;
+    if body.include_hidden {
+        state.confirmations().keep_hidden_open(auth.credential_id(), Instant::now())?;
+    }
+    let export = parts::prepare(&state, auth.user, body).await?;
     Ok((StatusCode::ACCEPTED, axum::Json(export)))
 }
 
@@ -99,6 +105,7 @@ async fn delete(State(state): State<AppState>, auth: Auth, Path(id): Path<Uuid>)
         (status = PARTIAL_CONTENT, description = "The range that was asked for", content_type = "application/zip"),
         (status = NOT_MODIFIED, description = "The archive is the one `If-None-Match` names"),
         (status = UNAUTHORIZED, description = "`unauthenticated`", body = ErrorBody),
+        (status = FORBIDDEN, description = "`confirmation_required`: it holds hidden photos and their area is closed", body = ErrorBody),
         (status = NOT_FOUND, description = "`export_not_found`: unknown, of another user, run out, or none of its photos is still visible", body = ErrorBody),
         (status = RANGE_NOT_SATISFIABLE, description = "The range lies outside the archive"),
         (status = TOO_MANY_REQUESTS, description = "`too_many_downloads`: the user is fetching 4 archives already", body = ErrorBody),
@@ -110,7 +117,8 @@ async fn fetch(
     Path((id, number)): Path<(Uuid, u32)>,
     request: HeaderMap,
 ) -> Result<Response, Error> {
-    let archive = parts::part(&state, auth.user, id, number).await?;
+    let hidden_open = || state.confirmations().keep_hidden_open(auth.credential_id(), Instant::now());
+    let archive = parts::part(&state, auth.user, id, number, hidden_open).await?;
     let mut contents = archive.contents;
     let length = contents.length();
     let stream = |contents| downloads::archive(&state, auth.user, auth.credential, contents);

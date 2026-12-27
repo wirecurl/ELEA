@@ -52,6 +52,11 @@ impl Confirmations {
         if self.hidden.renew(credential, now) { Ok(()) } else { Err(required()) }
     }
 
+    /// Whether the hidden area is open for `credential`, which this does not prolong.
+    pub fn is_hidden_open(&self, credential: Uuid, now: Instant) -> bool {
+        self.hidden.contains(credential, now)
+    }
+
     /// Closes the hidden area for `credential`.
     pub fn close_hidden(&self, credential: Uuid) {
         self.hidden.remove(credential);

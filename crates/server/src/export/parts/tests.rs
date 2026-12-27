@@ -9,7 +9,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use axum::http::{Method, StatusCode, header};
-use elea_protocol::{Export, ExportState, ResourceRole};
+use elea_protocol::{Export, ExportCreate, ExportState, ResourceRole};
 use http_body_util::BodyExt;
 use serde_json::{Value, json};
 use tempfile::TempDir;
@@ -22,7 +22,7 @@ use crate::db;
 use crate::error::Error;
 use crate::jobs::{DrawEdit, Job, run_now};
 use crate::storage::Sha256;
-use crate::testing::{Session, TestApp, TestResponse, fixtures, request};
+use crate::testing::{PASSWORD, Session, TestApp, TestResponse, fixtures, request};
 
 type Files = BTreeMap<String, Vec<u8>>;
 
@@ -87,7 +87,8 @@ impl Household {
 
     async fn export_of(&self, user: &Session, library: Uuid, size: u64) -> Export {
         let id = user.id.parse().expect("an id");
-        let started = prepare(self.app.state(), id, library, size).await.expect("started");
+        let order = ExportCreate { library_id: library, part_bytes: size, include_hidden: false };
+        let started = prepare(self.app.state(), id, order).await.expect("started");
         assert_eq!(started.state, ExportState::Preparing);
         let export = self.settled(user, started.id).await;
         assert_eq!((export.state, export.error.as_deref()), (ExportState::Ready, None));
@@ -673,6 +674,84 @@ async fn only_its_user_reaches_an_export() {
     assert_eq!(app.send(delete(anna).empty()).await.status, StatusCode::NO_CONTENT);
     assert_eq!(refusal(&house.fetch(anna, export.id, 1).await), no_export());
     assert_eq!(refusal(&app.send(delete(anna).empty()).await), no_export());
+}
+
+#[tokio::test]
+async fn what_a_user_hides_comes_along_only_when_asked_and_only_while_its_area_is_open() {
+    let house = household().await;
+    let (app, anna) = (&house.app, &house.anna);
+    let mut photos = Vec::new();
+    for seed in 1..=3 {
+        photos.push(house.photo(anna, seed, "IMG.JPG", &format!("2024:01:0{seed} 08:00:00")).await);
+    }
+    let cube = "LUT_1D_SIZE 2\n0.5 0.5 0.5\n0.5 0.5 0.5\n";
+    let import = request(Method::POST, "/api/presets/import").session(anna).header("elea-filename", "Grey.cube");
+    let look = app.send(import.body("application/octet-stream", cube)).await.json()["presets"][0].clone();
+    let change = json!({ "type": "adjustPhotos", "assetIds": [photos[0].0], "adjustments": look["adjustments"],
+                         "strength": 100, "mode": "replace" });
+    assert_eq!(command(app, anna, &change).await.status, StatusCode::OK);
+    let deleted = json!({ "presetIds": [look["id"]] });
+    app.send(request(Method::POST, "/api/presets/delete").session(anna).json(&deleted)).await;
+    let earlier = house.export(anna, 1 << 30).await;
+    // Which of the photos there are, and whether the look of the first.
+    let holds = |files: &Files| {
+        let photos = photos.iter().map(|(_, photo)| files.values().any(|file| file == photo));
+        (photos.collect::<Vec<_>>(), files.keys().any(|name| name.contains("/looks/")))
+    };
+    let held = async |export: &Export| house.unpacked(anna, export).await;
+
+    let hide = json!({ "type": "hide", "assetIds": [photos[0].0, photos[1].0] });
+    assert_eq!(command(app, anna, &hide).await.status, StatusCode::OK);
+
+    let only_the_last = (vec![false, false, true], false);
+    assert_eq!(holds(&held(&earlier).await), only_the_last, "an export from before goes without them");
+    let without = house.export(anna, 1 << 30).await;
+    assert_eq!((without.photos, without.includes_hidden), (1, false));
+    assert_eq!(holds(&held(&without).await), only_the_last);
+
+    let library = house.library(anna).await;
+    let order = json!({ "libraryId": library, "partBytes": 1_000_000_000, "includeHidden": true });
+    let create = async || app.send(request(Method::POST, "/api/exports").session(anna).json(&order)).await;
+    let closed = (StatusCode::FORBIDDEN, "confirmation_required".to_owned());
+    assert_eq!(refusal(&create().await), closed);
+    let open = json!({ "password": PASSWORD, "purpose": "hidden" });
+    let opened = app.send(request(Method::POST, "/api/me/confirmation").session(anna).json(&open)).await;
+    assert_eq!(opened.status, StatusCode::NO_CONTENT);
+    let started = create().await;
+    assert_eq!(started.status, StatusCode::ACCEPTED, "{:?}", started.body);
+    let whole = house.settled(anna, started.json()["id"].as_str().expect("an id").parse().expect("a UUID")).await;
+    assert_eq!((whole.state, whole.photos, whole.includes_hidden), (ExportState::Ready, 3, true));
+    assert_eq!(holds(&held(&whole).await), (vec![true; 3], true));
+
+    app.send(request(Method::DELETE, "/api/hidden/open").session(anna).empty()).await;
+
+    let told = house.exports(anna).await;
+    let locked =
+        Export { state: ExportState::Locked, expires_at: None, photos: 0, size: 0, parts: Vec::new(), ..whole.clone() };
+    assert_eq!(told, [locked]);
+    assert_eq!(refusal(&house.fetch(anna, whole.id, 1).await), closed);
+    let ben = app.sign_up("ben", false).await;
+    assert_eq!(refusal(&house.fetch(&ben, whole.id, 1).await), no_export(), "nobody else learns why");
+    let delete = request(Method::DELETE, &format!("/api/exports/{}", whole.id)).session(anna);
+    assert_eq!(app.send(delete.empty()).await.status, StatusCode::NO_CONTENT, "it can go unseen");
+}
+
+#[tokio::test]
+async fn what_one_member_hides_is_in_the_export_of_another() {
+    let house = household().await;
+    let (app, anna) = (&house.app, &house.anna);
+    let ben = app.sign_up("ben", false).await;
+    shared_with(app, anna, &[&ben]).await;
+    let (asset, bytes) = house.photo(anna, 1, "A.JPG", "2024:01:01 08:00:00").await;
+    move_to(app, anna, &[asset], "shared").await;
+    command(app, &ben, &json!({ "type": "hide", "assetIds": [asset] })).await;
+    let shared = house.shared().await;
+
+    let bens = house.export_of(&ben, shared, 1 << 30).await;
+    let annas = house.export_of(anna, shared, 1 << 30).await;
+
+    assert_eq!((bens.photos, bens.parts.len()), (0, 0));
+    assert_eq!(originals(&house.unpacked(anna, &annas).await), BTreeSet::from([bytes]));
 }
 
 #[tokio::test]

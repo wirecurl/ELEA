@@ -6604,7 +6604,7 @@
             }
           },
           "403": {
-            "description": "`origin_not_allowed`",
+            "description": "`origin_not_allowed`, or `confirmation_required`: hidden photos are to be taken along and their area is closed",
             "content": {
               "application/json": {
                 "schema": {
@@ -6764,6 +6764,16 @@
           },
           "401": {
             "description": "`unauthenticated`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`confirmation_required`: it holds hidden photos and their area is closed",
             "content": {
               "application/json": {
                 "schema": {
@@ -21839,6 +21849,7 @@
           "id",
           "libraryId",
           "state",
+          "includesHidden",
           "createdAt",
           "photos",
           "size",
@@ -21868,6 +21879,10 @@
           "id": {
             "type": "string",
             "format": "uuid"
+          },
+          "includesHidden": {
+            "type": "boolean",
+            "description": "Whether what the user hides was to be taken along."
           },
           "libraryId": {
             "type": "string",
@@ -21910,6 +21925,10 @@
           "partBytes"
         ],
         "properties": {
+          "includeHidden": {
+            "type": "boolean",
+            "description": "Takes along what the user hides too, which needs the area open."
+          },
           "libraryId": {
             "type": "string",
             "format": "uuid",
@@ -21974,7 +21993,8 @@
         "enum": [
           "preparing",
           "ready",
-          "failed"
+          "failed",
+          "locked"
         ]
       },
       "Exposure": {
