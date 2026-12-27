@@ -2,6 +2,7 @@ import type { QueryClient, QueryFilters, QueryKey } from '@tanstack/react-query'
 
 import { pinsQuery, type timelineKey } from '@/lib/api/endpoints'
 import type { Asset, Command, TimelineAsset, TimelineView } from '@/lib/api/schema.gen'
+import { isSameKeyword, sortedKeywords } from '@/lib/keywords'
 import { isPinCommand, type PinCommand, pinsAfter } from '@/lib/pins'
 
 /** Undoes an optimistic change. */
@@ -13,7 +14,7 @@ interface Change {
   /** Whether a view still shows an asset after the change. */
   keeps: (view: TimelineView) => boolean
   timeline: Partial<TimelineAsset>
-  asset: Partial<Asset>
+  asset: (asset: Asset) => Partial<Asset>
 }
 
 function changeOf(command: Command): Change | undefined {
@@ -23,7 +24,7 @@ function changeOf(command: Command): Change | undefined {
       ids: new Set(command.assetIds),
       keeps: (view) => favourite || view !== 'favourites',
       timeline: { favourite },
-      asset: { favourite },
+      asset: () => ({ favourite }),
     }
   }
   if (command.type === 'setArchived') {
@@ -32,7 +33,24 @@ function changeOf(command: Command): Change | undefined {
       ids: new Set(command.assetIds),
       keeps: (view) => (view === 'archive') === archived,
       timeline: {},
-      asset: { archived },
+      asset: () => ({ archived }),
+    }
+  }
+  if (command.type === 'setRating') {
+    const { rating } = command
+    return { ids: new Set(command.assetIds), keeps: () => true, timeline: {}, asset: () => ({ rating }) }
+  }
+  if (command.type === 'changeKeywords') {
+    const { add = [], remove = [] } = command
+    const has = (names: readonly string[], name: string) => names.some((other) => isSameKeyword(other, name))
+    return {
+      ids: new Set(command.assetIds),
+      keeps: () => true,
+      timeline: {},
+      asset: ({ keywords }) => {
+        const left = keywords.filter((name) => !has(remove, name))
+        return { keywords: sortedKeywords([...left, ...add.filter((name) => !has(left, name))]) }
+      },
     }
   }
   return undefined
@@ -58,9 +76,9 @@ async function applyToPins(queryClient: QueryClient, command: PinCommand): Promi
 }
 
 /**
- * Shows a favourite or archive change at once, in the timeline views and the assets' details, and one of the pins,
- * before the server answers. The outcome of other commands depends on the server, so they wait for it. Queries still
- * loading are cancelled, so an answer from before the change cannot overwrite it.
+ * Shows a change of favourites, the archive, stars or keywords at once, in the timeline views and the assets' details,
+ * and one of the pins, before the server answers. The outcome of other commands depends on the server, so they wait for
+ * it. Queries still loading are cancelled, so an answer from before the change cannot overwrite it.
  */
 export async function applyOptimistic(queryClient: QueryClient, command: Command): Promise<Rollback> {
   if (isPinCommand(command)) return applyToPins(queryClient, command)
@@ -83,7 +101,7 @@ export async function applyOptimistic(queryClient: QueryClient, command: Command
     )
   }
   for (const [key, data] of assets) {
-    if (data) queryClient.setQueryData<Asset>(key, { ...data, ...change.asset })
+    if (data) queryClient.setQueryData<Asset>(key, { ...data, ...change.asset(data) })
   }
 
   return () => {

@@ -1,10 +1,11 @@
 import { screen, waitFor, within } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 
-import type { AssetResource } from '@/lib/api/schema.gen'
+import type { Asset, AssetResource } from '@/lib/api/schema.gen'
 import { formatBytes } from '@/lib/format'
 import { m } from '@/paraglide/messages'
 import { renderApp } from '@/test/app'
+import { applied, commandsIn, json } from '@/test/api'
 import { api, edited, editorEnvironment, photo, rendering, viewer } from '@/test/photo-editor'
 import { detail } from '@/test/timeline'
 
@@ -46,10 +47,71 @@ describe('the info', () => {
       m.info_people(),
       m.info_taken(),
       m.info_location(),
+      m.info_labels(),
       m.info_camera(),
       m.info_dimensions(),
       m.info_library(),
       m.info_files(),
+    ])
+  })
+
+  it('says quietly that there are no stars or keywords, else shows them', async () => {
+    const { info } = await openInfo()
+    expect(within(info).getByText(m.labels_none())).toBeTruthy()
+  })
+
+  it('leads from a keyword to the photos that have it', async () => {
+    const { info } = await openInfo(null, {}, { rating: 3, keywords: ['Am See', 'Zoo'] })
+    expect(within(info).getByRole('img', { name: m.rating_stars({ count: 3 }) })).toBeTruthy()
+    expect(within(info).queryByText(m.labels_none())).toBeNull()
+    const link = within(info).getByRole('link', { name: 'Am See' })
+    expect(new URL(link.getAttribute('href') ?? '', location.href).searchParams.get('q')).toBe('Am See')
+  })
+
+  it('changes stars and keywords at once, new ones too, and stays with the photo meanwhile', async () => {
+    let labels: Partial<Asset> = { rating: 3, keywords: ['Zoo'] }
+    const calls = api(null, {
+      'GET /api/assets/a': () => json(200, detail(photo, labels)),
+      'GET /api/keywords?scope=all': () => json(200, [{ name: 'Strand', assetCount: 9 }]),
+      'POST /api/commands': (call) => {
+        const command = commandsIn([call])[0]
+        if (command?.type === 'setRating') labels = { ...labels, rating: command.rating }
+        if (command?.type === 'changeKeywords') {
+          const { add = [], remove = [] } = command
+          labels = {
+            ...labels,
+            keywords: [...(labels.keywords ?? []), ...add].filter((name) => !remove.includes(name)),
+          }
+        }
+        return applied(call)
+      },
+    })
+    const { user } = renderApp('/photos/a')
+    await viewer()
+    await user.keyboard('i')
+    await user.click(await screen.findByRole('button', { name: m.labels_edit() }))
+    const editor = await screen.findByRole('dialog', { name: m.info_labels() })
+    const star = (count: number) => within(editor).getByRole('button', { name: m.rating_stars({ count }) })
+
+    expect(star(3).getAttribute('aria-pressed')).toBe('true')
+    await user.click(star(5))
+    await user.click(star(5))
+    const field = within(editor).getByRole('combobox', { name: m.keywords() })
+    await user.type(field, 'zoo')
+    expect(screen.queryByRole('option', { name: m.chip_create({ name: 'zoo' }) })).toBeNull()
+    await user.clear(field)
+    await user.type(field, 'stra')
+    await user.click(await screen.findByRole('option', { name: 'Strand' }))
+    await user.type(field, 'Ein  Boot ')
+    await user.click(await screen.findByRole('option', { name: m.chip_create({ name: 'Ein Boot' }) }))
+    await user.click(within(editor).getByRole('button', { name: m.keyword_remove({ name: 'Zoo' }) }))
+
+    expect(commandsIn(calls)).toEqual([
+      { type: 'setRating', assetIds: ['a'], rating: 5 },
+      { type: 'setRating', assetIds: ['a'], rating: null },
+      { type: 'changeKeywords', assetIds: ['a'], add: ['Strand'], remove: [] },
+      { type: 'changeKeywords', assetIds: ['a'], add: ['Ein Boot'], remove: [] },
+      { type: 'changeKeywords', assetIds: ['a'], add: [], remove: ['Zoo'] },
     ])
   })
 

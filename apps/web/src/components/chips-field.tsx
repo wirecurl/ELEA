@@ -1,6 +1,7 @@
 import { Combobox as ComboboxPrimitive } from '@base-ui/react'
 import { cn } from 'cn'
-import { UsersIcon, XIcon } from 'lucide-react'
+import { PlusIcon, UsersIcon, XIcon } from 'lucide-react'
+import { useState } from 'react'
 
 import { IconButton } from '@/components/icon-button'
 import { Face } from '@/components/people/face'
@@ -29,7 +30,7 @@ export interface ChipOption<Value extends string | number> {
   shared?: boolean
 }
 
-/** Chooses several of `options`, each shown as a chip that takes it out again. */
+/** Chooses several of `options`, each shown as a chip that takes it out again. Where one can `create`, also others. */
 export function ChipsField<Value extends string | number>({
   id,
   label,
@@ -40,6 +41,8 @@ export function ChipsField<Value extends string | number>({
   placeholder,
   more,
   empty,
+  create,
+  removeLabel = (filter) => m.search_remove_filter({ filter }),
   className,
   inputClassName,
 }: {
@@ -56,18 +59,25 @@ export function ChipsField<Value extends string | number>({
   more: string
   /** What the list says when nothing fits what was typed. */
   empty: string
+  /** What was typed as an option of its own; nothing where there is one already or it cannot be one. */
+  create?: (typed: string) => ChipOption<Value> | undefined
+  /** Names the button that takes one of those chosen out again. */
+  removeLabel?: (label: string) => string
   className?: string
   inputClassName?: string
 }) {
   const anchor = useComboboxAnchor()
   const filter = useOptionFilter()
+  const [typed, setTyped] = useState('')
+  const created = create?.(typed)
   const full = chosen.length >= limit
   return (
     <Combobox
       multiple
       autoHighlight
-      items={options}
-      filter={filter}
+      items={created ? [...options, created] : options}
+      filter={(option: ChipOption<Value>, query) => option.value === created?.value || filter(option, query)}
+      onInputValueChange={setTyped}
       value={[...chosen]}
       isItemEqualToValue={(item: ChipOption<Value>, value: ChipOption<Value>) => item.value === value.value}
       onValueChange={(next: ChipOption<Value>[]) => onChange(next.map((option) => option.value))}
@@ -83,7 +93,7 @@ export function ChipsField<Value extends string | number>({
             {option.faceId !== undefined && <Face id={option.faceId} className="size-4.5" />}
             <span className="max-w-40 truncate">{option.label}</span>
             <ComboboxPrimitive.ChipRemove
-              render={<IconButton size="icon-xs" label={m.search_remove_filter({ filter: option.label })} />}
+              render={<IconButton size="icon-xs" label={removeLabel(option.label)} />}
               className="-ml-1 opacity-50 hover:opacity-100"
             >
               <XIcon />
@@ -107,7 +117,10 @@ export function ChipsField<Value extends string | number>({
               disabled={full && !chosen.some(({ value }) => value === option.value)}
             >
               {option.faceId !== undefined && <Face id={option.faceId} className="size-7" />}
-              <span className="min-w-0 truncate">{option.label}</span>
+              {option.value === created?.value && <PlusIcon aria-hidden className="text-muted-foreground" />}
+              <span className="min-w-0 truncate">
+                {option.value === created?.value ? m.chip_create({ name: option.label }) : option.label}
+              </span>
               {option.shared && (
                 <>
                   <UsersIcon aria-hidden className="text-muted-foreground" />

@@ -54,6 +54,7 @@ function smartApi(handlers: Handlers = {}) {
     'GET /api/people?scope=all': () => json(200, { enabled: true, people: [emma, paul], suggestionCount: 0 }),
     'GET /api/places?scope=all': () => json(200, []),
     'GET /api/cameras?scope=all': () => json(200, [{ camera: { make: 'Apple', model: 'iPhone 15' }, assetCount: 3 }]),
+    'GET /api/keywords?scope=all': () => json(200, [{ name: 'Strand', assetCount: 3 }]),
     'POST /api/albums/preview': () => json(200, matching(12)),
     'GET /api/assets/a': () => json(200, detail(own)),
     [`GET /api/albums/${album.id}/assets`]: () =>
@@ -251,6 +252,30 @@ describe('a smart album', () => {
         acceptsFuturePhotos: false,
         rule: { people: [], favourites: true, cameras: [{ make: 'Apple', model: 'iPhone 15' }] },
       },
+    ])
+  })
+
+  it('looks for stars and keywords, spelled as the criteria have them', async () => {
+    const calls = smartApi({
+      [`GET /api/albums/${album.id}/criteria`]: () =>
+        criteria({ rule: { version: 3, scope: 'all', keywords: ['STRAND', 'Gone'] } }),
+    })
+    const { user } = renderApp(`/albums/${album.id}`)
+    await user.click(await screen.findByRole('button', { name: m.album_actions() }))
+    await user.click(await screen.findByRole('menuitem', { name: m.menu_album_criteria() }))
+    const dialog = await screen.findByRole('dialog')
+
+    for (const name of ['STRAND', 'Gone']) {
+      await within(dialog).findByRole('button', { name: m.search_remove_filter({ filter: name }) })
+    }
+    await user.click(within(dialog).getByRole('button', { name: m.search_remove_filter({ filter: 'Gone' }) }))
+    const stars = within(dialog).getByRole('group', { name: m.smart_rating() })
+    await user.click(within(stars).getByRole('button', { name: m.rating_stars({ count: 4 }) }))
+    await user.click(within(dialog).getByRole('button', { name: m.ui_save() }))
+
+    expect(await screen.findByText(m.smart_saved())).toBeTruthy()
+    expect(commandsIn(calls)).toMatchObject([
+      { type: 'setAlbumRule', rule: { version: 3, rating: 4, keywords: ['STRAND'] } },
     ])
   })
 

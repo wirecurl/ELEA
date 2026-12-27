@@ -10,8 +10,9 @@ import type {
 import type { SearchOf } from '@/lib/search'
 import { m } from '@/paraglide/messages'
 
-/** The version of a rule, which only one with a collection raises: apps from before read the others. */
-const versionOf = (collection: Collection | undefined) => (collection === undefined ? 1 : 2)
+/** The version of a rule, the first that has its criteria: apps from before read those of theirs. */
+const versionOf = ({ collection, rating, keywords = [] }: Pick<AlbumRule, 'collection' | 'rating' | 'keywords'>) =>
+  rating != null || keywords.length > 0 ? 3 : collection != null ? 2 : 1
 const YEARS = { first: 1800, last: 9998 }
 const MAX_COUNT = 1000
 /** The most entries the server takes in a list. */
@@ -45,6 +46,9 @@ export interface RuleDraft {
   contributors: string[]
   albums: string[]
   collection: Collection | undefined
+  /** At least so many stars. */
+  rating: number | undefined
+  keywords: string[]
 }
 
 const timeDraftOf = (time: AlbumRule['time'], today: Date): TimeDraft => {
@@ -86,6 +90,8 @@ export function draftOf(rule: AlbumRule | undefined, gone: RuleGone | undefined,
     contributors: rule?.contributors ?? [],
     albums: left(rule?.albums, gone?.albums),
     collection: rule?.collection ?? undefined,
+    rating: rule?.rating ?? undefined,
+    keywords: rule?.keywords ?? [],
   }
 }
 
@@ -131,6 +137,7 @@ export function ruleOf({ time: entered, ...draft }: RuleDraft): AlbumRule | unde
     draft.cameras,
     draft.contributors,
     draft.albums,
+    draft.keywords,
   ]
   const chosen =
     draft.scope !== 'all' ||
@@ -138,8 +145,9 @@ export function ruleOf({ time: entered, ...draft }: RuleDraft): AlbumRule | unde
     draft.kind !== undefined ||
     draft.favourites ||
     draft.collection !== undefined ||
+    draft.rating !== undefined ||
     lists.some((list) => list.length > 0)
-  return chosen ? { version: versionOf(draft.collection), ...draft, time } : undefined
+  return chosen ? { version: versionOf(draft), ...draft, time } : undefined
 }
 
 /**
@@ -153,7 +161,7 @@ export function ruleOfSearch(search: SearchOf): AlbumRule | undefined {
   const narrowed = [kind, place, collection].some((filter) => filter !== undefined)
   if (!narrowed && !favourites && people.length === 0 && !dated) return undefined
   return {
-    version: versionOf(collection),
+    version: versionOf({ collection }),
     scope: search.scope ?? 'all',
     kind,
     favourites,

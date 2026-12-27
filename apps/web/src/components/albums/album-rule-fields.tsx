@@ -9,6 +9,7 @@ import { IconButton } from '@/components/icon-button'
 import { KindToggle } from '@/components/kind-toggle'
 import { NumberField } from '@/components/number-field'
 import { ScopeSwitch } from '@/components/albums/scope-switch'
+import { StarPicker } from '@/components/star-rating'
 import { Button } from '@/components/ui/button'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
 import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel, FieldTitle } from '@/components/ui/field'
@@ -19,6 +20,7 @@ import { MAX_ENTRIES, type RuleDraft, type TimeDraft, type TimeMode, timeError }
 import {
   albumsQuery,
   camerasQuery,
+  keywordsQuery,
   librariesQuery,
   peopleQuery,
   placesQuery,
@@ -27,6 +29,7 @@ import {
 import type { PeopleMatch, PersonSummary, RuleCamera } from '@/lib/api/schema.gen'
 import { FIRST_YEAR } from '@/lib/capture-time'
 import { cameraName } from '@/lib/duplicates/facts'
+import { keywordOptions } from '@/lib/keywords'
 import { placeOptions } from '@/lib/places'
 import { personName } from '@/lib/people'
 import { m } from '@/paraglide/messages'
@@ -58,12 +61,15 @@ export function AlbumRuleFields({
   const places = useQuery(placesQuery('all')).data ?? []
   const libraries = useQuery(librariesQuery).data ?? []
   const cameras = useQuery(camerasQuery).data ?? []
+  const keywords = useQuery(keywordsQuery).data ?? []
   const users = useQuery(userNamesQuery).data ?? []
   const albums = useQuery(albumsQuery).data ?? []
   const collectionId = useId()
   const [more] = useState(
     () =>
       draft.collection !== undefined ||
+      draft.rating !== undefined ||
+      draft.keywords.length > 0 ||
       draft.cameras.length > 0 ||
       draft.contributors.length > 0 ||
       draft.albums.length > 0 ||
@@ -158,6 +164,18 @@ export function AlbumRuleFields({
                 onChange={(collection) => set({ collection })}
               />
             </Field>
+            <Field>
+              <FieldTitle>{m.smart_rating()}</FieldTitle>
+              <StarPicker label={m.smart_rating()} rating={draft.rating} onChange={(rating) => set({ rating })} />
+            </Field>
+            <Chips
+              label={m.keywords()}
+              placeholder={m.smart_keywords_pick()}
+              empty={m.keywords_empty()}
+              options={keywordOptions(keywords, draft.keywords)}
+              chosen={draft.keywords}
+              onChange={(keywords) => set({ keywords })}
+            />
             <Chips
               label={m.smart_cameras()}
               placeholder={m.smart_cameras_pick()}

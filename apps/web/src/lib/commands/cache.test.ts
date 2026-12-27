@@ -76,6 +76,24 @@ describe('applyOptimistic', () => {
     expect(ids(queryClient.getQueryData(month('archive')))).toEqual([])
   })
 
+  it('shows stars and keywords at once, as the server will answer them', async () => {
+    const queryClient = seeded()
+    const shown = () => queryClient.getQueryData<Asset>(['assets', 'a'])
+    queryClient.setQueryData(['assets', 'a'], detail(entry('a', '2024-06', 3), { rating: 2, keywords: ['See', 'Zoo'] }))
+
+    await applyOptimistic(queryClient, { type: 'setRating', assetIds: ['a'], rating: null })
+    const rollback = await applyOptimistic(queryClient, {
+      type: 'changeKeywords',
+      assetIds: ['a'],
+      add: ['Berg', 'SEE', 'zoo'],
+      remove: ['ZOO'],
+    })
+
+    expect(shown()).toMatchObject({ rating: null, keywords: ['Berg', 'See', 'zoo'] })
+    rollback()
+    expect(shown()?.keywords).toEqual(['See', 'Zoo'])
+  })
+
   it('leaves the cache alone for commands whose outcome only the server knows', async () => {
     const queryClient = seeded()
     const before = queryClient.getQueryData(month('library'))

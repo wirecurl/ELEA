@@ -220,6 +220,7 @@ describe('the albums in the sidebar', () => {
       'GET /api/people?scope=all': () => json(200, { people: [] }),
       'GET /api/places?scope=all': () => json(200, []),
       'GET /api/cameras?scope=all': () => json(200, []),
+      'GET /api/keywords?scope=all': () => json(200, []),
       'GET /api/users': () => json(200, []),
     })
     const { user } = renderApp('/trash')
@@ -236,6 +237,7 @@ describe('the albums in the sidebar', () => {
       'GET /api/people?scope=all': () => json(200, { enabled: true, people: [], suggestionCount: 0 }),
       'GET /api/places?scope=all': () => json(200, []),
       'GET /api/cameras?scope=all': () => json(200, []),
+      'GET /api/keywords?scope=all': () => json(200, []),
       'GET /api/users': () => json(200, []),
       'POST /api/albums/preview': () => json(200, { assetCount: 0, assets: [], gone: nothingGone }),
       [`GET /api/albums/${both.id}/criteria`]: () =>

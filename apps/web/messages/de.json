@@ -3348,5 +3348,26 @@
   "guests_admin_description": "Menschen ohne Konto können über Links zu Alben, die es erlauben, Fotos und Videos schicken. Die Person, der das Album gehört, entscheidet, was hineinkommt.",
   "guests_enabled": "Gäste dürfen über Links Fotos hinzufügen",
   "guests_enabled_description": "Der Server öffnet dann Dateien von Fremden mit seinen Foto- und Videowerkzeugen. Deren Zeit und Speicher sind begrenzt, doch dieses System kann sie nicht vollständig vom Rest des Servers abschotten: Eine Lücke darin könnte ausnutzen, wer einen solchen Link hat.",
-  "guests_enabled_description_confined": "Der Server öffnet dann Dateien von Fremden mit seinen Foto- und Videowerkzeugen. Deren Zeit und Speicher sind begrenzt, und jedes Werkzeug bekommt nur die Datei, an der es arbeitet, und kein Netz. Eine Lücke darin öffnet also nicht den Weg zu euren Fotos."
+  "guests_enabled_description_confined": "Der Server öffnet dann Dateien von Fremden mit seinen Foto- und Videowerkzeugen. Deren Zeit und Speicher sind begrenzt, und jedes Werkzeug bekommt nur die Datei, an der es arbeitet, und kein Netz. Eine Lücke darin öffnet also nicht den Weg zu euren Fotos.",
+  "info_labels": "Sterne und Schlagwörter",
+  "labels_none": "Keine Sterne oder Schlagwörter",
+  "labels_edit": "Sterne und Schlagwörter ändern",
+  "rating": "Sterne",
+  "keywords": "Schlagwörter",
+  "keyword_remove": "„{name}“ entfernen",
+  "keywords_empty": "Kein Schlagwort gefunden.",
+  "chip_create": "„{name}“ hinzufügen",
+  "smart_rating": "Mindestens so viele Sterne",
+  "smart_keywords_pick": "Egal",
+  "search_found_keyword": "Schlagwort: {text}",
+  "rating_stars": [
+    {
+      "declarations": ["input count", "local category = count: plural"],
+      "selectors": ["category"],
+      "match": {
+        "category=one": "{count} Stern",
+        "category=*": "{count} Sterne"
+      }
+    }
+  ]
 }

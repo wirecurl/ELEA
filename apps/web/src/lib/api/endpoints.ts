@@ -692,6 +692,12 @@ export const camerasQuery = queryOptions({
   queryFn: ({ signal }) => request('get', '/api/cameras', { query: { scope: 'all' }, signal }),
 })
 
+/** The keywords of the user's photos, the one with the most first. */
+export const keywordsQuery = queryOptions({
+  queryKey: ['timeline', 'keywords'],
+  queryFn: ({ signal }) => request('get', '/api/keywords', { query: { scope: 'all' }, signal }),
+})
+
 /** What an album holds, in `order`. */
 export const albumItemsQuery = (id: string, order: AlbumOrder) =>
   infiniteQueryOptions({

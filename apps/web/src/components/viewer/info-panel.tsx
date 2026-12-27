@@ -12,6 +12,7 @@ import {
   PencilIcon,
   SlidersHorizontalIcon,
   SquareLibraryIcon,
+  StarIcon,
   Undo2Icon,
   UserPlusIcon,
   UsersIcon,
@@ -43,6 +44,7 @@ import { m } from '@/paraglide/messages'
 
 import { Caption } from './caption'
 import { Faces } from './faces'
+import { Labels, LabelsEditor } from './labels'
 import { resourceName, roleName, shownResource } from './resource'
 import { FACE_KEYS } from './use-face-tools'
 
@@ -230,6 +232,9 @@ function Details({
         </Entry>
       </dl>
       <dl className="flex flex-col gap-3 border-t border-glass-border pt-4">
+        <Entry icon={StarIcon} term={m.info_labels()} action={<LabelsEditor key={asset.id} asset={asset} />}>
+          <Labels asset={asset} />
+        </Entry>
         {(camera || asset.camera?.lens) && (
           <Entry icon={CameraIcon} term={m.info_camera()}>
             {camera && <span>{camera}</span>}

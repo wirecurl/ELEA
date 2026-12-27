@@ -23,6 +23,7 @@ const full: AlbumRule = {
   cameras: [{ make: null, model: 'X100' }],
   contributors: ['dora'],
   albums: ['trip'],
+  keywords: [],
 }
 
 describe('the form of a rule', () => {
@@ -41,6 +42,16 @@ describe('the form of a rule', () => {
     expect(ruleOf(draftOf(rule, undefined, today))).toEqual(rule)
     expect(ruleOf({ ...draftOf(rule, undefined, today), collection: undefined })).toEqual(full)
     expect(ruleOf({ ...empty, collection: 'raw' })).toMatchObject({ version: 2, collection: 'raw' })
+  })
+
+  it('is of the newest version with stars or keywords alone', () => {
+    const rule: AlbumRule = { ...full, version: 3, collection: 'selfies', rating: 4, keywords: ['Zoo'] }
+    expect(ruleOf(draftOf(rule, undefined, today))).toEqual(rule)
+    expect(ruleOf({ ...draftOf(rule, undefined, today), rating: undefined, keywords: [] })).toMatchObject({
+      version: 2,
+    })
+    expect(ruleOf({ ...empty, rating: 1 })).toMatchObject({ version: 3, rating: 1 })
+    expect(ruleOf({ ...empty, keywords: ['Zoo'] })).toMatchObject({ version: 3, keywords: ['Zoo'] })
   })
 
   it('drops what is gone and keeps the rest', () => {

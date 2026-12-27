@@ -16,13 +16,12 @@ const CUT = 'min-w-0 shrink overflow-hidden text-ellipsis whitespace-pre'
  * By which text a photo was found and where that is from, with the words found standing out. On a narrow tile what
  * stands around the first of them makes room for it.
  */
-export function foundNote({ rows }: FoundText): TileNote {
-  const parts = rows.flatMap(({ source, parts: row }, index) => [
+export function foundNote({ rows, keyword = [] }: FoundText): TileNote {
+  const named = rows.map(({ source, parts }) => ({ label: LABELS[source], parts }))
+  const all = keyword.length > 0 ? [...named, { label: m.search_found_keyword, parts: keyword }] : named
+  const parts = all.flatMap(({ label, parts: row }, index) => [
     // The name of a source stands before its first row only.
-    {
-      text: `${index > 0 ? ' · ' : ''}${rows[index - 1]?.source === source ? '' : LABELS[source]({ text: '' })}`,
-      found: false,
-    },
+    { text: `${index > 0 ? ' · ' : ''}${all[index - 1]?.label === label ? '' : label({ text: '' })}`, found: false },
     ...row,
   ])
   const before = parts.findIndex((part) => part.found)
