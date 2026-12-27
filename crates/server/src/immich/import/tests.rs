@@ -459,6 +459,36 @@ async fn stars_follow_immich_as_other_fields_do_and_come_before_those_of_the_fil
     setup.run().await;
 
     assert_eq!(stars().await, "05210", "taken away in Immich, given there, and changed in Elea");
+
+    remotes[0].rating = Some(3);
+    serve(&setup.immich, OWNER, &remotes, 1000).await;
+    setup.run().await;
+
+    assert_eq!(stars().await, "35210", "what the import took away goes on following Immich");
+}
+
+#[tokio::test]
+async fn stars_taken_away_before_the_import_knew_of_any_stay_away() {
+    let setup = setup().await;
+    let file = fixtures::picture(setup.dir.path(), "a.jpg", 0);
+    fixtures::tag(&file, &["-XMP:Rating=4"]);
+    let mut photo = remote(1, &file);
+    serve(&setup.immich, OWNER, std::slice::from_ref(&photo), 1000).await;
+    setup.run().await;
+    let asset = setup.asset(&photo.id).await;
+    let stars = async || {
+        let sql = "SELECT rating || ' ' || chosen || ' ' || coalesce((SELECT rating FROM immich_applied), '-') \
+                   FROM asset_ratings WHERE asset_id = ?1";
+        setup.text(sql, &asset).await
+    };
+    assert_eq!(stars().await, "4 0 -", "imported before ratings were, it has only those of its file");
+
+    setup.app.sql("UPDATE asset_ratings SET rating = 0, chosen = 1 WHERE asset_id = ?1", [asset.clone()]).await;
+    photo.rating = Some(4);
+    serve(&setup.immich, OWNER, std::slice::from_ref(&photo), 1000).await;
+    setup.run().await;
+
+    assert_eq!(stars().await, "0 1 -");
 }
 
 #[tokio::test]
@@ -629,6 +659,23 @@ fn a_field_is_the_imports_while_it_has_the_value_last_set_or_immichs() {
     assert_eq!(owned, fields(false, Some("New")));
     let (next, owned) = merge(&fields(true, None), &fields(false, None), &fields(true, None));
     assert_eq!((next, owned), (fields(true, None), fields(true, None)), "agreeing values belong to the import again");
+}
+
+#[test]
+fn stars_nobody_chose_are_not_stars_taken_away() {
+    let stars = |rating| Fields { rating, ..Fields::default() };
+    let merged = |current, applied, wanted| {
+        let (next, owned) = merge(&stars(current), &stars(applied), &stars(wanted));
+        (next.rating, owned.rating)
+    };
+
+    assert_eq!(merged(None, None, None), (None, None), "those of the file stay");
+    assert_eq!(merged(None, None, Some(4)), (Some(4), Some(4)));
+    assert_eq!(merged(Some(4), Some(4), None), (Some(0), Some(0)), "taken away by the import");
+    assert_eq!(merged(Some(0), Some(0), Some(5)), (Some(5), Some(5)), "and so still the import's");
+    assert_eq!(merged(Some(0), None, Some(4)), (Some(0), None), "taken away in Elea");
+    assert_eq!(merged(Some(0), Some(4), Some(5)), (Some(0), Some(4)));
+    assert_eq!(merged(Some(3), None, None), (Some(3), None), "chosen in Elea");
 }
 
 /// Imports Ben's account that `scripts/test-immich.sh` seeds, with its album, twice.

@@ -250,7 +250,7 @@ pub struct Fields {
     pub favourite: bool,
     pub archived: bool,
     pub caption: Option<String>,
-    /// 1 to 5 stars.
+    /// 1 to 5 stars, or 0 where they were taken away. `None` where nobody ever chose any.
     pub rating: Option<u8>,
 }
 
@@ -318,11 +318,11 @@ pub fn set_applied(conn: &Connection, source: Uuid, asset: Uuid, fields: &Fields
     Ok(())
 }
 
-/// The asset's fields as they are in Elea. Stars that only its file gives it count as none, as nobody set them.
+/// The asset's fields as they are in Elea. Stars that only its file gives it do not count, as nobody chose them.
 pub fn fields(conn: &Connection, asset: Uuid) -> rusqlite::Result<Fields> {
     conn.query_row(
         "SELECT favourite, archived, caption, \
-           (SELECT nullif(rating, 0) FROM asset_ratings WHERE asset_id = id AND chosen = 1) FROM assets WHERE id = ?1",
+           (SELECT rating FROM asset_ratings WHERE asset_id = id AND chosen = 1) FROM assets WHERE id = ?1",
         [asset.to_string()],
         read_fields,
     )

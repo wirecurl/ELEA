@@ -415,7 +415,9 @@ fn merge(current: &Fields, applied: &Fields, wanted: &Fields) -> (Fields, Fields
     let (favourite, owned_favourite) = take(&current.favourite, &applied.favourite, &wanted.favourite);
     let (archived, owned_archived) = take(&current.archived, &applied.archived, &wanted.archived);
     let (caption, owned_caption) = take(&current.caption, &applied.caption, &wanted.caption);
-    let (rating, owned_rating) = take(&current.rating, &applied.rating, &wanted.rating);
+    // Without stars in Immich, those somebody chose go; an asset for which nobody did keeps the ones of its file.
+    let wanted_rating = wanted.rating.or(current.rating.map(|_| 0));
+    let (rating, owned_rating) = take(&current.rating, &applied.rating, &wanted_rating);
     (
         Fields { favourite, archived, caption, rating },
         Fields { favourite: owned_favourite, archived: owned_archived, caption: owned_caption, rating: owned_rating },
