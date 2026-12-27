@@ -57,10 +57,12 @@ const contains = (outer: Rect, inner: Rect) =>
 export const serves = (held: Sight, wanted: Sight): boolean =>
   contains(held.rect, wanted.rect) && wanted.scale <= held.scale * ENLARGED
 
-/** A part of a photo, whose sides go from 0 to 1, and the pixels to read it in. */
+/** A part of a photo that is read in as many pixels as all of it would have in `whole`. */
 export interface Cut {
+  whole: Size
+  pixels: Rect
+  /** The same with the sides of the photo from 0 to 1. */
   area: CropArea
-  pixels: Size
 }
 
 /** What to read of a photo for a sight of it; nothing while its `preview` of so many pixels will do. */
@@ -68,8 +70,9 @@ export function cutFor({ rect, scale }: Sight, draft: Draft, size: Size, preview
   const wanted = scale * mostEnlarged(draft, size, rect)
   if (size.width <= preview.width || wanted * size.width <= preview.width * ENLARGED) return undefined
   const back = wayBackOf(draft, size)
-  const { left, top, width, height } = rect
-  const corners = [left, left + width].flatMap((x) => [top, top + height].map((y) => pointOf(back, { x, y })))
+  const corners = [rect.left, rect.left + rect.width].flatMap((x) =>
+    [rect.top, rect.top + rect.height].map((y) => pointOf(back, { x, y })),
+  )
   /** Whole pixels of the photo. */
   const span = (places: number[], length: number) => {
     const first = Math.min(Math.max(Math.floor(Math.min(...places)), 0), length - 1)
@@ -84,8 +87,21 @@ export function cutFor({ rect, scale }: Sight, draft: Draft, size: Size, preview
     size.height,
   )
   const part = Math.min(1, wanted, Math.sqrt(MOST_PIXELS / (across * down)), MOST_SIDE / Math.max(across, down))
-  return {
-    area: { left: x / size.width, top: y / size.height, width: across / size.width, height: down / size.height },
-    pixels: { width: Math.max(1, Math.round(across * part)), height: Math.max(1, Math.round(down * part)) },
+  const whole = { width: Math.round(size.width * part), height: Math.round(size.height * part) }
+  /** The whole pixels that have those of the photo. */
+  const rescaled = (first: number, length: number, from: number, to: number) => {
+    const start = Math.floor((first * to) / from)
+    return [start, Math.min(Math.ceil(((first + length) * to) / from) - start, MOST_SIDE)]
   }
+  const [left, width] = rescaled(x, across, size.width, whole.width)
+  const [top, height] = rescaled(y, down, size.height, whole.height)
+  const pixels = { left, top, width, height }
+  return { whole, pixels, area: partOf(whole, pixels) }
 }
+
+const partOf = (whole: Size, { left, top, width, height }: Rect): CropArea => ({
+  left: left / whole.width,
+  top: top / whole.height,
+  width: width / whole.width,
+  height: height / whole.height,
+})

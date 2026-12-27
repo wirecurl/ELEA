@@ -2,39 +2,42 @@ import { useEffect, useRef, useState } from 'react'
 
 import { FAST_LUT_SIZE, type Lut, LUT_SIZE } from '@/lib/color/lut'
 import { type Lane, requestLut } from '@/lib/color/luts'
-import { findMaps } from '@/lib/color/painter'
+import { findMaps, sizeOf, type Source } from '@/lib/color/painter'
 import type { Colours } from '@/lib/color/tables'
 
 /** How long nothing may move until the table is made as finely as on the server. */
 const REST_MS = 200
 
-/** What tables are for: light and colour as JSON, and the image that is drawn through them. */
+/** What tables are for: light and colour as JSON, and the picture that is drawn through them. */
 interface Wanted {
   settings: string
-  image: HTMLImageElement
+  picture: Source
 }
 
-const make = ({ settings, image }: Wanted, size: number, lane: Lane) =>
-  requestLut(JSON.parse(settings), size, { width: image.naturalWidth, height: image.naturalHeight }, lane)
+/** A table, and the picture that it can be drawn with. */
+interface Made {
+  lut: Lut | 'failed'
+  picture: Source
+}
+
+const make = ({ settings, picture }: Wanted, size: number, lane: Lane) =>
+  requestLut(JSON.parse(settings), size, sizeOf(picture), lane)
 
 /**
  * The table of settings that change while the user looks on: a coarse one at once, a fine one as soon as they rest.
- * Until there is one for new settings that `image` can be drawn through, the last one stays. `failed` when their look
- * cannot be drawn.
+ * Until there is one for new settings or a new picture that this can be drawn through, the last ones stay. `failed` when
+ * their look cannot be drawn.
  */
-export function useLut(
-  { adjustments, masks }: Colours,
-  image: HTMLImageElement | undefined,
-): Lut | 'failed' | undefined {
+export function useLut({ adjustments, masks }: Colours, picture: Source | undefined): Made | undefined {
   // What comes last is no part of it.
   const settings = JSON.stringify({ adjustments: { ...adjustments, vignette: undefined, grain: undefined }, masks })
-  const [lut, setLut] = useState<Lut | 'failed'>()
+  const [shown, setShown] = useState<Made>()
   const wanted = useRef<Wanted>(undefined)
   const busy = useRef(false)
 
   useEffect(() => {
-    if (!image) return
-    const now: Wanted = { settings, image }
+    if (!picture) return
+    const now: Wanted = { settings, picture }
     wanted.current = now
     /** Settings that came while one table was made are skipped but for the last ones. */
     const follow = async () => {
@@ -44,22 +47,22 @@ export function useLut(
       while (wanted.current !== undefined && wanted.current !== made) {
         made = wanted.current
         const coarse = await make(made, FAST_LUT_SIZE, 'live')
-        if (coarse) await findMaps(made.image, coarse)
-        if (wanted.current !== undefined) setLut(coarse ?? 'failed')
+        if (coarse) await findMaps(made.picture, coarse)
+        if (wanted.current !== undefined) setShown({ lut: coarse ?? 'failed', picture: made.picture })
       }
       busy.current = false
     }
     void follow()
     const rest = setTimeout(async () => {
       const fine = await make(now, LUT_SIZE, 'rest')
-      if (fine) await findMaps(image, fine)
-      if (fine && wanted.current === now) setLut(fine)
+      if (fine) await findMaps(picture, fine)
+      if (fine && wanted.current === now) setShown({ lut: fine, picture })
     }, REST_MS)
     return () => {
       clearTimeout(rest)
       wanted.current = undefined
     }
-  }, [settings, image])
+  }, [settings, picture])
 
-  return lut
+  return shown
 }

@@ -80,7 +80,7 @@ const wholeAround = ({ width, height }: Size, area: CropArea): Whole => {
 }
 
 /** On the graphics card where that works, unless `soft` asks to do without. */
-export const painterFor = (image: HTMLImageElement, soft: boolean): Painter | undefined =>
+export const painterFor = (image: Source, soft: boolean): Painter | undefined =>
   (soft ? undefined : hardPainter(image)) ?? softPainter(image)
 
 const VERTEX = `#version 300 es
@@ -293,7 +293,7 @@ function programOf(gl: WebGL2RenderingContext): WebGLProgram | undefined {
 }
 
 /** On the graphics card; `undefined` where there is no WebGL 2 or the photo is too large for it. */
-function hardPainter(image: HTMLImageElement): Painter | undefined {
+function hardPainter(image: Source): Painter | undefined {
   const card = document.createElement('canvas')
   // Some phones show a canvas of WebGL black that reads right, so what is shown is a copy.
   const canvas = document.createElement('canvas')
@@ -471,7 +471,7 @@ export function shrunk(image: Source, pixels: number): HTMLCanvasElement {
   return scaled(image, { width, height }, Math.min(1, Math.sqrt(pixels / (width * height))))
 }
 
-const sizeOf = (image: Source): Size =>
+export const sizeOf = (image: Source): Size =>
   image instanceof HTMLImageElement
     ? { width: image.naturalWidth, height: image.naturalHeight }
     : { width: image.width, height: image.height }
@@ -488,7 +488,8 @@ const scaled = (
     settings,
   )
 
-function drawnIn(
+/** A copy in just so many pixels, which are to be read. */
+export function drawnIn(
   source: CanvasImageSource,
   { width, height }: Size,
   settings: CanvasRenderingContext2DSettings = {},
@@ -505,18 +506,18 @@ function drawnIn(
 }
 
 /** A photo in just so many pixels. */
-export const pictureIn = (image: HTMLImageElement, size: Size): ImageData | undefined =>
-  pixelsOfCanvas(drawnIn(image, size))
+export const pictureIn = (image: Source, size: Size): ImageData | undefined => pixelsOfCanvas(drawnIn(image, size))
 
 /** The same as pixels, to work on without the graphics card. */
 export const smallPicture = (image: Source, pixels: number): ImageData | undefined =>
   pixelsOfCanvas(shrunk(image, pixels))
 
+/** What the maps are made of, which are of sRGB as the tables are. */
 const allOf = (source: Source) =>
-  source instanceof HTMLImageElement ? smallPicture(source, Infinity) : pixelsOfCanvas(source)
+  source instanceof HTMLImageElement ? smallPicture(source, Infinity) : pixelsOfCanvas(source, { colorSpace: 'srgb' })
 
-const pixelsOfCanvas = (canvas: HTMLCanvasElement) =>
-  canvas.getContext('2d')?.getImageData(0, 0, canvas.width, canvas.height)
+const pixelsOfCanvas = (canvas: HTMLCanvasElement, settings?: ImageDataSettings) =>
+  canvas.getContext('2d')?.getImageData(0, 0, canvas.width, canvas.height, settings)
 
 /** What the crop of `draft` leaves of the photo in `source`, its longer side `side` pixels long. */
 export const cut = (
@@ -580,14 +581,15 @@ function warpCut(
   const levels = [first]
   const most = Math.max(...met) * (first.width / natural.width)
   while (levels.length - 1 < halvings(most)) levels.push(scaled(first, first, 0.5 ** levels.length, settings))
-  const pictures = levels.map(pixelsOfCanvas).filter((picture) => picture !== undefined)
+  const pictures = levels.map((level) => pixelsOfCanvas(level)).filter((picture) => picture !== undefined)
   if (pictures.length < levels.length) return
   const target = context.createImageData(width, height)
   warp(pictures, backTo(first.width, first.height), target)
   context.putImageData(target, 0, 0)
 }
 
-type Source = HTMLImageElement | HTMLCanvasElement
+/** A picture as it was loaded, or one that was made here. */
+export type Source = HTMLImageElement | HTMLCanvasElement
 
 /** The maps of what photos and previews are drawn from, once they are found. */
 const photoMaps = new WeakMap<Source, Partial<PhotoMaps>>()
@@ -681,7 +683,7 @@ function paint(canvas: HTMLCanvasElement, picture: ImageData, change: (drawn: Im
   canvas.getContext('2d')?.putImageData(drawn, 0, 0)
 }
 
-function softPainter(image: HTMLImageElement): Painter | undefined {
+function softPainter(image: Source): Painter | undefined {
   const shrink = ({ picture, area }: Piece) => {
     const small = smallPicture(picture, SOFT_PIXELS)
     return small && { picture: small, whole: wholeAround(small, area) }

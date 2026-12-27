@@ -63,13 +63,20 @@ describe('what is read of the file', () => {
 
   it('has whole pixels of the file, and no more than it has', () => {
     const cut = cutFor({ rect, scale: 3 }, draft, SIZE, PREVIEW)
-    expect(cut?.pixels).toEqual({ width: 1201, height: 800 })
+    expect(cut?.whole).toEqual(SIZE)
+    expect(cut?.pixels).toEqual({ left: 1000, top: 500, width: 1201, height: 800 })
     expect(cut?.area.left).toBeCloseTo(1000 / 6000, 12)
     expect(cut?.area.width).toBeCloseTo(1201 / 6000, 12)
   })
 
   it('has fewer pixels where the screen does', () => {
-    expect(cutFor({ rect: all, scale: 0.5 }, draft, SIZE, PREVIEW)?.pixels).toEqual({ width: 3000, height: 2000 })
+    const half = { width: 3000, height: 2000 }
+    expect(cutFor({ rect: all, scale: 0.5 }, draft, SIZE, PREVIEW)?.pixels).toEqual({ left: 0, top: 0, ...half })
+    // The pixels stay those of a whole photo of that size, wherever the part begins.
+    const { whole, pixels, area } = cutFor({ rect, scale: 0.45 }, draft, SIZE, PREVIEW) ?? {}
+    expect(whole).toEqual({ width: 2700, height: 1800 })
+    expect(pixels).toEqual({ left: 450, top: 225, width: 541, height: 360 })
+    expect(area?.width).toBeCloseTo(541 / 2700, 12)
   })
 
   it('stays within what a graphics card takes', () => {
@@ -86,7 +93,7 @@ describe('what is read of the file', () => {
     // What is at the upper left after a turn to the right was at the lower left.
     expect(cut?.area.left).toBeCloseTo(0)
     expect(cut?.area.top).toBeCloseTo(0.9)
-    expect(cut?.pixels).toEqual({ width: 600, height: 400 })
+    expect(cut?.pixels).toEqual({ left: 0, top: 3600, width: 600, height: 400 })
   })
 
   it('never lies outside of the photo', () => {

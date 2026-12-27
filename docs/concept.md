@@ -754,7 +754,7 @@ Their light and colour can be changed by hand, with built-in looks and with pres
   else that begins there, an eye or the edge of a roof, hardly counts, and what another spot covers not at all. The grain
   stays as strong as beside it. A spot can also copy its patch as it is.
 - **One definition:** `crates/retouch` draws, looks for patches and says what is to be drawn again after a change;
-  `cases.json` in it holds examples. It is meant for every app, as WebAssembly in the web app. It has no dependencies.
+  `cases.json` in it holds examples. It is meant for every app, as WebAssembly in the web app, and has no dependencies.
   Which places count never depends on how many pixels there are, so a preview shows what the photo gets.
 - **All spots show the file,** never what another spot made of it. So there are no chains, any part of a photo is drawn
   alone and all of them at the same time. After a change only the spot itself and those right beside it are drawn again.
@@ -766,8 +766,11 @@ Their light and colour can be changed by hand, with built-in looks and with pres
   of the longer side, and strokes of at most 20 longer sides together, which bounds how long drawing takes.
 - **Copying light and colour**, a look, a correction and a preset leave the spots of a photo alone, as they do its masks,
   and the server refuses an edit that does not mention them.
-- **The server** draws them in files as it does everything else, up to 200 megapixels with little memory. No app can make
-  spots yet; they show the server's picture of a photo that has some.
+- **The server** draws them in files as it does everything else, up to 200 megapixels with little memory.
+- **The web app** draws them in its editor, from the preview or, close up, from the file. The photo shows at once and its
+  spots as soon as they are drawn, a third of a second later for a hundred. A module of its own does that in a worker,
+  loaded only for a photo that has spots. It is told which parts of the photo it needs and gets just those.
+- **No app can make spots yet,** and the desktop and Android app show the server's picture of a photo that has some.
 
 ### Styles fitted to the photo
 

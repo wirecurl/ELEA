@@ -71,6 +71,7 @@ import {
   turnedSize,
   UNEDITED,
 } from '@/lib/photo-edit'
+import { NO_SPOTS } from '@/lib/retouch/spots'
 import { asksForShortcuts, isForText, isShortcut, shortcutLabel } from '@/lib/shortcuts'
 import { BRUSH_SIZES, NEW_BRUSH, roomIn } from '@/lib/stroke'
 import { m } from '@/paraglide/messages'
@@ -91,6 +92,7 @@ import { useLut } from './use-lut'
 import { usePhotoEdits } from './use-photo-edits'
 import { useLevel } from './use-level'
 import { usePreviewSource } from './use-preview-source'
+import { useWithSpots } from './use-with-spots'
 
 /** How many pixels of the photo the histogram counts. */
 const COUNTED_PIXELS = 20_000
@@ -215,8 +217,10 @@ function Editor({
   const adjustments = settings?.adjustments ?? NEUTRAL
   const colours = { adjustments, masks: settings?.masks }
   const image = ready?.preview.image
-  const lut = useLut(colours, image)
-  const picture = useMemo(() => image && smallPicture(image, COUNTED_PIXELS), [image])
+  const made = useLut(colours, useWithSpots(image, draft?.retouch ?? NO_SPOTS))
+  const lut = made?.lut
+  const photo = made?.picture ?? image
+  const picture = useMemo(() => photo && smallPicture(photo, COUNTED_PIXELS), [photo])
   const source = usePreviewSource(image, size)
   const disabled = !draft
   const comparing = compares && ready !== undefined
@@ -497,7 +501,7 @@ function Editor({
               size={size}
               cropping={part === 'crop'}
               comparing={comparing}
-              image={image}
+              photo={photo}
               // The browser scales the bare photo with other edges, which must not show as a look fades to nothing.
               lut={lut === 'failed' || (isPlain(colours) && !draft?.style) ? undefined : lut}
               mask={
@@ -531,7 +535,7 @@ function Editor({
             onValueChange={(next) => {
               setPart(PARTS.find(({ value }) => value === next)?.value ?? 'crop')
               // It takes a moment, which the first slider would have to wait for.
-              if (next === 'detail' && image) void findMap(image, 'detail')
+              if (next === 'detail' && photo) void findMap(photo, 'detail')
             }}
             className="min-h-0 shrink-0 gap-0 border-t max-lg:max-h-[50svh] lg:w-88 lg:border-t-0 lg:border-l"
           >

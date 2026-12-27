@@ -17,12 +17,13 @@ import { uneditedPreviewUrl } from '@/lib/api/endpoints'
 import type { BrushStroke, Mask } from '@/lib/api/schema.gen'
 import { type Sight, sightOf } from '@/lib/close-up'
 import type { Lut } from '@/lib/color/lut'
-import type { Piece } from '@/lib/color/painter'
+import { type Piece, sizeOf, type Source } from '@/lib/color/painter'
 import { cropOf, type Draft, photoTransform, type Size, turnedSize, UNEDITED } from '@/lib/photo-edit'
 import type { Brush } from '@/lib/stroke'
 import { actualScale, type Frame, placement } from '@/lib/zoom'
 
 import { BrushLayer } from './brush-layer'
+import { CanvasHost } from './canvas-host'
 import { CloseUpLayer } from './close-up-layer'
 import { CropFrame } from './crop-frame'
 import { DevelopedPhoto } from './developed-photo'
@@ -66,7 +67,7 @@ export function EditorCanvas({
   size,
   cropping,
   comparing,
-  image,
+  photo,
   lut,
   mask,
   caption,
@@ -83,7 +84,8 @@ export function EditorCanvas({
   size: Size | undefined
   cropping: boolean
   comparing: boolean
-  image: HTMLImageElement | undefined
+  /** Its preview with the spots of the draft, once these are drawn. */
+  photo: Source | undefined
   /** Light and colour, unless they are neutral. */
   lut: Lut | undefined
   /** The mask whose shape can be moved. */
@@ -129,14 +131,7 @@ export function EditorCanvas({
   const [closer, setCloser] = useState<Piece>()
   const enlarged = room && view && !cropping && zoom.view.scale > 1 && scale > 0
   const seen = enlarged ? sightOf(zoom.view, room, view, scale * window.devicePixelRatio) : undefined
-  const closeUp = useCloseUp(
-    file,
-    seen,
-    view,
-    draft,
-    size,
-    image && { width: image.naturalWidth, height: image.naturalHeight },
-  )
+  const closeUp = useCloseUp(file, seen, view, draft, size, photo && sizeOf(photo))
   const { piece } = closeUp
   // At rest all of it shows; the size it has on the way to a close-up does not matter.
   const sight: Sight | undefined =
@@ -162,18 +157,21 @@ export function EditorCanvas({
               className={cn('absolute top-0 left-0 max-w-none origin-top-left', !frame && 'invisible')}
               style={place}
             />
-            {image && place && (lut || !cropping) && (
+            {photo instanceof HTMLCanvasElement && place && (
+              <CanvasHost canvas={photo} hidden={comparing ? cropping : lut !== undefined} style={place} />
+            )}
+            {photo && place && (lut || !cropping) && (
               <DevelopedPhoto
-                image={image}
+                image={photo}
                 lut={lut}
                 shown={lut !== undefined && !comparing}
                 style={place}
                 onDrawn={hasGrain ? setDeveloped : undefined}
               />
             )}
-            {image && place && piece && (
+            {photo && place && piece && (
               <CloseUpLayer
-                image={image}
+                image={photo}
                 piece={piece}
                 lut={lut}
                 plain={lut === undefined || comparing}
@@ -181,7 +179,7 @@ export function EditorCanvas({
                 onDrawn={hasGrain ? setCloser : undefined}
               />
             )}
-            {image && vignette?.amount && cut && (
+            {photo && vignette?.amount && cut && (
               <VignetteLayer
                 vignette={vignette}
                 ratio={cut.width / cut.height}
@@ -198,9 +196,9 @@ export function EditorCanvas({
           {hasGrain && developed && draft && size && sight && scale > 0 && (
             <GrainLayer photo={(piece && closer) ?? developed} draft={draft} size={size} sight={sight} />
           )}
-          {image && place && view && mask && (mask.showsArea || mask.painting) && !comparing && (
+          {photo && place && view && mask && (mask.showsArea || mask.painting) && !comparing && (
             <div className="absolute" style={{ left: -view.left * scale, top: -view.top * scale }}>
-              <MaskArea ref={showCells} image={image} mask={mask.mask} hidden={!mask.showsArea} style={place} />
+              <MaskArea ref={showCells} image={photo} mask={mask.mask} hidden={!mask.showsArea} style={place} />
             </div>
           )}
           {cropping && draft && size && scale > 0 && !comparing && (
@@ -224,10 +222,10 @@ export function EditorCanvas({
             />
           </div>
         )}
-        {mask?.painting && image && draft && size && view && corner && scale > 0 && !comparing && (
+        {mask?.painting && photo && draft && size && view && corner && scale > 0 && !comparing && (
           <BrushLayer
             {...mask.painting}
-            image={image}
+            image={photo}
             mask={mask.mask}
             draft={draft}
             size={size}

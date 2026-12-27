@@ -3,7 +3,7 @@ import { type CSSProperties, useLayoutEffect, useRef, useState } from 'react'
 
 import type { Lut } from '@/lib/color/lut'
 import { WHOLE } from '@/lib/photo-edit'
-import { type Painter, painterFor, type Piece } from '@/lib/color/painter'
+import { type Painter, painterFor, type Piece, type Source } from '@/lib/color/painter'
 
 /** The photo in `image`, or a `piece` of it, with its light and colour, in the place `style` gives that. */
 export function DevelopedPhoto({
@@ -14,7 +14,7 @@ export function DevelopedPhoto({
   style,
   onDrawn,
 }: {
-  image: HTMLImageElement
+  image: Source
   piece?: Piece
   lut: Lut | undefined
   shown: boolean

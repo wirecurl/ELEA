@@ -4,8 +4,9 @@ import type { Adjustments, Asset, PhotoEdit } from '@/lib/api/schema.gen'
 import { finish } from '@/lib/color/finish'
 import { type Lut, LUT_SIZE, SMALL_LUT_SIZE } from '@/lib/color/lut'
 import { requestLut } from '@/lib/color/luts'
-import { cut, findMaps, painterFor } from '@/lib/color/painter'
+import { cut, findMaps, painterFor, type Source } from '@/lib/color/painter'
 import { draftOf, isKnown, isPlain, photoSize, pixelsOf, turnedSize } from '@/lib/photo-edit'
+import { withSpots } from '@/lib/retouch/retouched'
 
 /** The quality of the pictures the browser keeps; they are looked at for seconds. */
 const QUALITY = 0.92
@@ -18,7 +19,7 @@ export interface Drawing {
 }
 
 /** The photo with its light and colour as a source to draw from. */
-function developed(image: HTMLImageElement, lut: Lut): { canvas: HTMLCanvasElement; dispose: () => void } | undefined {
+function developed(image: Source, lut: Lut): { canvas: HTMLCanvasElement; dispose: () => void } | undefined {
   for (const soft of [false, true]) {
     const painter = painterFor(image, soft)
     if (painter?.draw(lut)) return painter
@@ -38,7 +39,8 @@ function lay(adjustments: Adjustments, canvas: HTMLCanvasElement): void {
 
 /**
  * Draws a photo with an edit from the preview of its file, or from the thumbnail when it is only to be shown as `small`
- * as that; `undefined` when its picture or its look is not to be had, or this version does not know what the edit does.
+ * as that; `undefined` when its picture, its look or its spots are not to be had, or this version does not know what the
+ * edit does.
  */
 export async function drawEdit(asset: Asset, edit: PhotoEdit, small: boolean): Promise<Drawing | undefined> {
   if (!isKnown(edit)) return undefined
@@ -50,22 +52,24 @@ export async function drawEdit(asset: Asset, edit: PhotoEdit, small: boolean): P
     () => false,
   )
   if (!loaded) return undefined
+  const photo = await withSpots(image, edit.retouch).catch(() => undefined)
+  if (!photo) return undefined
   const natural = { width: image.naturalWidth, height: image.naturalHeight }
   const plain = isPlain(edit)
   const lut = plain
     ? undefined
     : await requestLut(edit, small ? SMALL_LUT_SIZE : LUT_SIZE, natural, small ? 'previews' : 'rest')
   if (!plain && !lut) return undefined
-  if (lut) await findMaps(image, lut)
+  if (lut) await findMaps(photo, lut)
   const size = photoSize(shownResource(asset), natural)
   const crop = pixelsOf(edit.crop, turnedSize(size, edit.quarterTurns))
-  const source = lut && developed(image, lut)
+  const source = lut && developed(photo, lut)
   if (lut && !source) return undefined
   // No larger than the picture it is drawn from has it.
   const side =
     Math.max(crop.width, crop.height) * Math.min(1, (source?.canvas.width ?? image.naturalWidth) / size.width)
   // Without a table the colours outside sRGB stay as they are.
-  const canvas = cut(source?.canvas ?? image, draftOf(edit, size), size, side, lut ? {} : { colorSpace: 'display-p3' })
+  const canvas = cut(source?.canvas ?? photo, draftOf(edit, size), size, side, lut ? {} : { colorSpace: 'display-p3' })
   source?.dispose()
   if (canvas && (adjustments.vignette?.amount || adjustments.grain?.amount)) lay(adjustments, canvas)
   const picture = await new Promise<Blob | null>((resolve) => {

@@ -1,9 +1,9 @@
-import { cn } from 'cn'
-import { type CSSProperties, useLayoutEffect, useRef } from 'react'
+import type { CSSProperties } from 'react'
 
 import type { Lut } from '@/lib/color/lut'
-import type { Piece } from '@/lib/color/painter'
+import type { Piece, Source } from '@/lib/color/painter'
 
+import { CanvasHost } from './canvas-host'
 import { DevelopedPhoto } from './developed-photo'
 import type { CloseUp } from './use-close-up'
 
@@ -16,7 +16,7 @@ export function CloseUpLayer({
   style,
   onDrawn,
 }: {
-  image: HTMLImageElement
+  image: Source
   piece: NonNullable<CloseUp['piece']>
   lut: Lut | undefined
   /** Whether it shows as it is in the file. */
@@ -24,11 +24,7 @@ export function CloseUpLayer({
   style: CSSProperties
   onDrawn?: ((piece: Piece) => void) | undefined
 }) {
-  const host = useRef<HTMLDivElement>(null)
   const { picture, area } = piece
-  useLayoutEffect(() => {
-    host.current?.replaceChildren(picture)
-  }, [picture])
   const percent = (part: number) => `${100 * part}%`
   const place = {
     left: percent(area.left),
@@ -38,7 +34,7 @@ export function CloseUpLayer({
   }
   return (
     <div aria-hidden className="pointer-events-none absolute top-0 left-0 origin-top-left" style={style}>
-      <div ref={host} className={cn('absolute *:block *:size-full', !plain && 'invisible')} style={place} />
+      <CanvasHost canvas={picture} hidden={!plain} style={place} />
       <DevelopedPhoto image={image} piece={piece} lut={lut} shown={!plain} style={place} onDrawn={onDrawn} />
     </div>
   )

@@ -1,9 +1,12 @@
 import { useEffect, useMemo, useState } from 'react'
 
 import type { Load } from '@/components/zoom/resolution'
+import type { RetouchSpot } from '@/lib/api/schema.gen'
 import { type Cut, cutFor, grown, serves, type Sight } from '@/lib/close-up'
 import type { Piece } from '@/lib/color/painter'
 import type { Draft, Rect, Size } from '@/lib/photo-edit'
+import { drawSpots } from '@/lib/retouch/retouched'
+import { NO_SPOTS } from '@/lib/retouch/spots'
 
 /** How long an enlarged photo has to rest before more of its pixels are read. */
 const REST_MS = 120
@@ -32,11 +35,41 @@ export function useCloseUp(
   const cut = held && draft && size && preview && cutFor(held, draft, size, preview)
   const full = useFullSize(file, cut !== undefined)
   const image = full !== 'failed' && size && full && isAlike(full, size) ? full : undefined
-  const wanted = image && cut && JSON.stringify(cut)
-  const piece = useMemo(() => (image && wanted ? read(image, JSON.parse(wanted)) : undefined), [image, wanted])
+  const wanted = cut && JSON.stringify(cut)
+  const { piece, state } = usePiece(image, wanted, draft?.retouch ?? NO_SPOTS)
   if (!cut) return { sight: held, state: 'idle' }
   if (!file || (full && full !== 'failed' && !image)) return { sight: held, state: 'unsupported' }
-  return { sight: held, piece, state: full === 'failed' ? full : full ? 'loaded' : 'loading' }
+  return { sight: held, piece, state: full === 'failed' ? full : state }
+}
+
+/** What a cut, as JSON, has of a photo with its spots; for as long as these are being drawn, what the last one had. */
+function usePiece(
+  image: HTMLImageElement | undefined,
+  cut: string | undefined,
+  spots: readonly RetouchSpot[],
+): Pick<CloseUp, 'piece'> & { state: Load } {
+  const hasSpots = spots.length > 0
+  const bare = useMemo(
+    () => (image && cut && !hasSpots ? pieceOf(image, JSON.parse(cut)) : undefined),
+    [image, cut, hasSpots],
+  )
+  const [drawn, setDrawn] = useState<{ cut: string; spots: readonly RetouchSpot[]; piece: CloseUp['piece'] }>()
+  const [failed, setFailed] = useState<string>()
+  useEffect(() => {
+    if (!image || !cut || !hasSpots) return
+    let isWanted = true
+    pieceWithSpots(image, JSON.parse(cut), spots).then(
+      (piece) => isWanted && setDrawn({ cut, spots, piece }),
+      () => isWanted && setFailed(cut),
+    )
+    return () => {
+      isWanted = false
+    }
+  }, [image, cut, spots, hasSpots])
+  if (!image) return { state: 'loading' }
+  if (!hasSpots) return { piece: bare, state: 'loaded' }
+  const isDrawn = drawn?.cut === cut && drawn?.spots === spots
+  return { piece: drawn?.piece, state: isDrawn ? 'loaded' : failed === cut ? 'failed' : 'loading' }
 }
 
 const isAlike = (image: HTMLImageElement, size: Size) =>
@@ -84,25 +117,36 @@ function useFullSize(file: string | undefined, needed: boolean): HTMLImageElemen
   return full
 }
 
-function read(image: HTMLImageElement, { area, pixels: { width, height } }: Cut): CloseUp['piece'] {
+/** Some pixels of a photo that would have those of `whole`. */
+function read(image: HTMLImageElement, whole: Size, { left, top, width, height }: Rect, isForReading: boolean) {
   const picture = document.createElement('canvas')
   picture.width = width
   picture.height = height
   // It also shows as it is, with all the colours of the file.
-  const context = picture.getContext('2d', { colorSpace: 'display-p3' })
+  const context = picture.getContext('2d', { colorSpace: 'display-p3', willReadFrequently: isForReading })
   if (!context) return undefined
   context.imageSmoothingQuality = 'high'
-  const { naturalWidth: across, naturalHeight: down } = image
-  context.drawImage(
-    image,
-    area.left * across,
-    area.top * down,
-    area.width * across,
-    area.height * down,
-    0,
-    0,
-    width,
-    height,
-  )
-  return { picture, area }
+  const [across, down] = [image.naturalWidth / whole.width, image.naturalHeight / whole.height]
+  context.drawImage(image, left * across, top * down, width * across, height * down, 0, 0, width, height)
+  return context
+}
+
+function pieceOf(image: HTMLImageElement, { whole, pixels, area }: Cut): CloseUp['piece'] {
+  const context = read(image, whole, pixels, false)
+  return context && { picture: context.canvas, area }
+}
+
+async function pieceWithSpots(
+  image: HTMLImageElement,
+  { whole, pixels, area }: Cut,
+  spots: readonly RetouchSpot[],
+): Promise<CloseUp['piece']> {
+  const context = read(image, whole, pixels, true)
+  if (!context) throw new Error('no canvas for the photo')
+  await drawSpots(context, { spots, size: whole, within: pixels }, (beyond) => {
+    const part = read(image, whole, beyond, true)
+    if (!part) throw new Error('no canvas for the photo')
+    return part.getImageData(0, 0, beyond.width, beyond.height)
+  })
+  return { picture: context.canvas, area }
 }

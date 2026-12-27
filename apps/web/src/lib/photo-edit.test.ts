@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import type { PhotoEdit } from '@/lib/api/schema.gen'
+import type { PhotoEdit, RetouchSpot } from '@/lib/api/schema.gen'
 
 import crops from '../../../../crates/protocol/crop-cases.json'
 import cases from '../../../../crates/protocol/edit-cases.json'
@@ -61,6 +61,8 @@ function expectValid(edit: PhotoEdit, size: Size) {
     }
   }
 }
+
+const SPOT: RetouchSpot = { radius: 0.01, pieces: [{ points: [[0.4, 0.3]], from: [0.1, 0] }] }
 
 describe('the picture the editor shows', () => {
   it.each([...cases, ...tilted.pictures].map((entry, index) => ({ ...entry, index })))(
@@ -435,6 +437,7 @@ describe('an edit of a later version', () => {
       perspective: { vertical: 5 },
       adjustments: { exposure: 1, vignette: { amount: 5 }, look: { name: 'golden', strength: 50 } },
       masks: [{ gradient: { from: [0, 0], to: [0, 1] } }],
+      retouch: [SPOT],
     }
     expect(isKnown(known)).toBe(true)
     expect(isKnown(UNEDITED)).toBe(true)
@@ -444,8 +447,9 @@ describe('an edit of a later version', () => {
       { ...known, adjustments: { glow: 5 } },
       { ...known, adjustments: { vignette: { amount: 5, colour: 1 } } },
       { ...known, masks: [{ subject: {} }] },
+      { ...known, retouch: [{ ...SPOT, softness: 5 }] },
     ]
-    expect(later.map((edit) => isKnown({ ...UNEDITED, ...edit }))).toEqual([false, false, false, false, false])
+    expect(later.filter((edit) => isKnown({ ...UNEDITED, ...edit }))).toEqual([])
   })
 })
 
@@ -598,6 +602,24 @@ describe('light and colour', () => {
     const neutral = settingsOf(start(LANDSCAPE, { adjustments: { contrast: 0 } }), LANDSCAPE)
     expect('adjustments' in neutral).toBe(false)
     expect(sameEdit(neutral, UNEDITED)).toBe(true)
+  })
+})
+
+describe('spots', () => {
+  it('stay where they are in the photo when it is turned, straightened and cropped', () => {
+    const draft = straightenTo(mirror(turn(start(LANDSCAPE, { retouch: [SPOT] }), 1)), PORTRAIT, 3)
+    expect(settingsOf(moved(draft, LANDSCAPE, 5, 5), LANDSCAPE).retouch).toEqual([SPOT])
+  })
+
+  it('are part of what makes two edits the same, but not of their light and colour', () => {
+    const edit = { ...UNEDITED, retouch: [SPOT] }
+    expect([sameEdit(edit, UNEDITED), sameEdit(edit, { ...edit, retouch: [{ ...SPOT, copies: false }] })]).toEqual([
+      false,
+      true,
+    ])
+    expect(isPlain(edit)).toBe(true)
+    const none = settingsOf(start(LANDSCAPE, { retouch: [] }), LANDSCAPE)
+    expect('retouch' in none).toBe(false)
   })
 })
 

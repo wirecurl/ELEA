@@ -4,7 +4,7 @@ import { type CSSProperties, type Ref, useEffect, useImperativeHandle, useMemo, 
 import type { Mask } from '@/lib/api/schema.gen'
 import { areaOf, type Narrowed } from '@/lib/color/area'
 import { cellsOfMask, coverageSize } from '@/lib/color/coverage'
-import { findMap, mapsOf, pictureIn } from '@/lib/color/painter'
+import { findMap, mapsOf, pictureIn, sizeOf, type Source } from '@/lib/color/painter'
 import type { Rect, Size } from '@/lib/photo-edit'
 
 /** Shows other cells than those of the mask, as they are while a stroke is drawn, where they changed. */
@@ -18,7 +18,7 @@ export function MaskArea({
   style,
   ref,
 }: {
-  image: HTMLImageElement
+  image: Source
   mask: Mask
   hidden: boolean
   style: CSSProperties
@@ -26,7 +26,7 @@ export function MaskArea({
 }) {
   const canvas = useRef<HTMLCanvasElement>(null)
   const { gradient, circle, strokes, inverted, brightness: range } = mask
-  const size = useMemo(() => ({ width: image.naturalWidth, height: image.naturalHeight }), [image])
+  const size = useMemo(() => sizeOf(image), [image])
   // Many strokes take a while, which the range must not wait for.
   const cells = useMemo(
     () => cellsOfMask({ gradient, circle, strokes, inverted }, size),

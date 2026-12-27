@@ -139,7 +139,7 @@ describe('the photo editor', () => {
     await user.keyboard('{Delete}')
     await save(user, editor)
     await waitFor(() => expect(commandsIn(calls)).toHaveLength(1))
-    expect(commandsIn(calls)[0]).toMatchObject({ edit: { quarterTurns: 1, perspective: {}, masks: [] } })
+    expect(commandsIn(calls)[0]).toMatchObject({ edit: { quarterTurns: 1, perspective: {}, masks: [], retouch: [] } })
     const [command] = commandsIn(calls)
     expect(command?.type === 'setPhotoEdit' && command.edit.perspective).toEqual({})
   })
@@ -240,7 +240,7 @@ describe('the photo editor', () => {
         {
           type: 'setPhotoEdit',
           assetId: 'a',
-          edit: { ...turned, perspective: {}, masks: [] },
+          edit: { ...turned, perspective: {}, masks: [], retouch: [] },
           steps: [{ edit: turned }],
         },
       ]),
@@ -278,7 +278,7 @@ describe('the photo editor', () => {
         {
           type: 'setPhotoEdit',
           assetId: 'a',
-          edit: { ...UNEDITED, perspective: {}, masks: [] },
+          edit: { ...UNEDITED, perspective: {}, masks: [], retouch: [] },
           steps: [{ edit: UNEDITED }],
         },
       ]),
@@ -321,7 +321,13 @@ describe('the photo editor', () => {
       { contrast: 12, exposure: 0.35, ...blue },
       { exposure: 0.35, ...blue },
     ])
-    expect(command.edit).toEqual({ ...UNEDITED, perspective: {}, masks: [], adjustments: { exposure: 0.35, ...blue } })
+    expect(command.edit).toEqual({
+      ...UNEDITED,
+      perspective: {},
+      masks: [],
+      retouch: [],
+      adjustments: { exposure: 0.35, ...blue },
+    })
   })
 
   it('changes detail and the vignette, whose shape waits for it behind a button', async () => {

@@ -2,6 +2,7 @@ import { type PointerEvent, useRef } from 'react'
 
 import type { BrushStroke, Mask } from '@/lib/api/schema.gen'
 import { cellsOfMask, coverageSize, type OpenStroke, openStroke } from '@/lib/color/coverage'
+import { sizeOf, type Source } from '@/lib/color/painter'
 import { maskMap } from '@/lib/mask-shape'
 import type { Draft, Size } from '@/lib/photo-edit'
 import { type Brush, radiusOn, strokeAlong } from '@/lib/stroke'
@@ -32,7 +33,7 @@ export function BrushLayer({
   onMoving,
   onStroke,
 }: {
-  image: HTMLImageElement
+  image: Source
   mask: Mask
   draft: Draft
   size: Size
@@ -49,7 +50,7 @@ export function BrushLayer({
   const drawing = useRef<Drawing>(undefined)
   const ring = useRef<SVGSVGElement>(null)
   const map = maskMap(draft, size)
-  const photo = { width: image.naturalWidth, height: image.naturalHeight }
+  const photo = sizeOf(image)
 
   const at = ({ clientX, clientY }: { clientX: number; clientY: number }, element: Element) => {
     const { left, top } = element.getBoundingClientRect()
