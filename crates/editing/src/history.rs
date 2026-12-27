@@ -1,6 +1,7 @@
 //! What a photo went through, in words and as states to go back to: every edit that was ever saved, and the steps in the
 //! editor.
 
+use std::cmp::Ordering;
 use std::sync::Arc;
 
 use elea_color::Lut;
@@ -102,6 +103,10 @@ pub enum Phrase {
     MaskAmount(MaskName, Setting, f64),
     /// In where it is.
     MaskChanged(MaskName),
+    /// So many.
+    SpotsAdded(usize),
+    SpotsRemoved(usize),
+    SpotChanged,
 }
 
 /// Which style it is and how strong.
@@ -269,6 +274,7 @@ impl Words {
             .chain(geometry)
             .chain(colour_phrases(&before.colour, &after.colour))
             .chain(mask_phrases(&before.masks, &after.masks))
+            .chain(spot_phrase(&before.spots, &after.spots))
             .collect();
         let back = (phrases.len() > 1).then(|| earlier.iter().rfind(|version| version.stage.is_same(after))).flatten();
         back.map_or_else(|| Self::of(phrases), |version| Self::one(Phrase::Back(version.created_at)))
@@ -410,6 +416,18 @@ fn mask_phrases(before: &[Mask], after: &[Mask]) -> Vec<Phrase> {
             if amounts.is_empty() { vec![Phrase::MaskChanged(name)] } else { amounts }
         })
         .collect()
+}
+
+/// What changed about the spots.
+fn spot_phrase(before: &[RetouchSpot], after: &[RetouchSpot]) -> Option<Phrase> {
+    if before == after {
+        return None;
+    }
+    Some(match after.len().cmp(&before.len()) {
+        Ordering::Greater => Phrase::SpotsAdded(after.len() - before.len()),
+        Ordering::Less => Phrase::SpotsRemoved(before.len() - after.len()),
+        Ordering::Equal => Phrase::SpotChanged,
+    })
 }
 
 /// What each of the `stages` of a photo of `size` pixels as displayed changed in the one before; the first of them

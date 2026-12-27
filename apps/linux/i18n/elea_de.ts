@@ -1954,6 +1954,24 @@
         <translation>%1 geändert</translation>
     </message>
     <message numerus="yes">
+        <source>%Ln spot(s) retouched</source>
+        <translation>
+            <numerusform>Fleck retuschiert</numerusform>
+            <numerusform>%Ln Flecken retuschiert</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%Ln retouched spot(s) removed</source>
+        <translation>
+            <numerusform>Retusche eines Flecks entfernt</numerusform>
+            <numerusform>Retusche von %Ln Flecken entfernt</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Retouched spot changed</source>
+        <translation>Retusche eines Flecks geändert</translation>
+    </message>
+    <message numerus="yes">
         <source>%1 and %n more</source>
         <translation>
             <numerusform>%1 und %n weitere</numerusform>

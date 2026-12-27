@@ -187,6 +187,20 @@
 <context>
     <name>EditHistory</name>
     <message numerus="yes">
+        <source>%Ln spot(s) retouched</source>
+        <translation>
+            <numerusform>Spot retouched</numerusform>
+            <numerusform>%Ln spots retouched</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%Ln retouched spot(s) removed</source>
+        <translation>
+            <numerusform>Retouched spot removed</numerusform>
+            <numerusform>%Ln retouched spots removed</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
         <source>%1 and %n more</source>
         <translation>
             <numerusform>%1 and %n more</numerusform>

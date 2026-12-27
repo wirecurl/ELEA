@@ -1,6 +1,7 @@
 package elea.android.ui.photos.edit
 
 import android.content.res.Resources
+import androidx.annotation.PluralsRes
 import androidx.annotation.StringRes
 import elea.android.R
 import elea.android.ui.photos.Labels
@@ -53,6 +54,9 @@ private fun Phrase.told(
         is Phrase.MaskRemoved -> resources.getString(R.string.history_mask_removed, mask.told(resources, labels))
         is Phrase.MaskChanged -> resources.getString(R.string.history_mask_changed, mask.told(resources, labels))
         is Phrase.MaskAmount -> amountOf(this, resources, labels)
+        is Phrase.SpotsAdded -> counted(R.plurals.history_spots_added, count, resources, labels)
+        is Phrase.SpotsRemoved -> counted(R.plurals.history_spots_removed, count, resources, labels)
+        Phrase.SpotChanged -> resources.getString(R.string.history_spot_changed)
     }
 
 internal val MaskKind.label: Int
@@ -79,6 +83,13 @@ private fun amountOf(
     resources.getString(now.setting.label),
     labels.amount(now.setting, now.value),
 )
+
+private fun counted(
+    @PluralsRes text: Int,
+    count: Int,
+    resources: Resources,
+    labels: Labels,
+) = resources.getQuantityString(text, count, labels.number(count))
 
 private fun copied(
     style: StyleWords?,

@@ -190,6 +190,12 @@ QString toText(const Phrase &phrase)
         return maskOf(phrase) + u": "_s + nameOf(phrase.setting) + u' ' + withSign(phrase.value, 2);
     case PhraseKind::MaskChanged:
         return EditHistory::tr("%1 changed").arg(maskOf(phrase));
+    case PhraseKind::SpotsAdded:
+        return EditHistory::tr("%Ln spot(s) retouched", nullptr, int(phrase.number));
+    case PhraseKind::SpotsRemoved:
+        return EditHistory::tr("%Ln retouched spot(s) removed", nullptr, int(phrase.number));
+    case PhraseKind::SpotChanged:
+        return EditHistory::tr("Retouched spot changed");
     }
     return {};
 }

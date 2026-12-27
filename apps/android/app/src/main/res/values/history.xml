@@ -32,6 +32,15 @@
     <string name="history_mask_removed">%1$s removed</string>
     <string name="history_mask_changed">%1$s changed</string>
     <string name="history_mask_amount">%1$s: %2$s %3$s</string>
+    <plurals name="history_spots_added">
+        <item quantity="one">Spot retouched</item>
+        <item quantity="other">%1$s spots retouched</item>
+    </plurals>
+    <plurals name="history_spots_removed">
+        <item quantity="one">Retouched spot removed</item>
+        <item quantity="other">%1$s retouched spots removed</item>
+    </plurals>
+    <string name="history_spot_changed">Retouched spot changed</string>
     <string name="history_copied">Light and colour of another photo</string>
     <string name="history_copied_style">%1$s, from another photo</string>
     <string name="history_reset">Reset</string>

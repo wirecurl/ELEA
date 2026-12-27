@@ -202,6 +202,22 @@ public sealed interface Phrase {
     public data class MaskChanged(
         val mask: MaskName,
     ) : Phrase
+
+    @Serializable
+    @SerialName("spotsAdded")
+    public data class SpotsAdded(
+        val count: Int,
+    ) : Phrase
+
+    @Serializable
+    @SerialName("spotsRemoved")
+    public data class SpotsRemoved(
+        val count: Int,
+    ) : Phrase
+
+    @Serializable
+    @SerialName("spotChanged")
+    public data object SpotChanged : Phrase
 }
 
 /** Which style it is and how strong. */

@@ -999,6 +999,10 @@ mod ffi {
         MaskAmount,
         /// Its shape, its strokes or its range.
         MaskChanged,
+        /// So many spots as `number` says.
+        SpotsAdded,
+        SpotsRemoved,
+        SpotChanged,
     }
 
     /// Only what its kind names is meaningful.
@@ -3835,6 +3839,7 @@ fn phrase(phrase: &elea_library::Phrase) -> ffi::Phrase {
         number: 0,
     };
     let of_mask = |kind, name: &MaskName| ffi::Phrase { mask: name.kind.into(), number: number(name), ..plain(kind) };
+    let of_spots = |kind, count: usize| ffi::Phrase { number: u32::try_from(count).unwrap_or(u32::MAX), ..plain(kind) };
     match phrase {
         Phrase::Nothing => plain(ffi::PhraseKind::Nothing),
         Phrase::Unknown => plain(ffi::PhraseKind::Unknown),
@@ -3874,6 +3879,9 @@ fn phrase(phrase: &elea_library::Phrase) -> ffi::Phrase {
             ..of_mask(ffi::PhraseKind::MaskAmount, name)
         },
         Phrase::MaskChanged(name) => of_mask(ffi::PhraseKind::MaskChanged, name),
+        Phrase::SpotsAdded(count) => of_spots(ffi::PhraseKind::SpotsAdded, *count),
+        Phrase::SpotsRemoved(count) => of_spots(ffi::PhraseKind::SpotsRemoved, *count),
+        Phrase::SpotChanged => plain(ffi::PhraseKind::SpotChanged),
     }
 }
 

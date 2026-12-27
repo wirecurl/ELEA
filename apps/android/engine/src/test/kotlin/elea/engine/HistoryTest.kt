@@ -243,6 +243,15 @@ class HistoryTest {
     }
 
     @Test
+    fun `each step says what it did to the spots`() {
+        val copied = spot.copy(copies = true)
+        val stages = listOf(emptyList(), listOf(spot), List(3) { spot }, listOf(spot), listOf(copied))
+        val said = phrases(*stages.map { stage().copy(spots = it) }.toTypedArray())
+        val expected = listOf(Phrase.SpotsAdded(1), Phrase.SpotsAdded(2), Phrase.SpotsRemoved(2), Phrase.SpotChanged)
+        assertEquals(expected.map(::listOf), said.drop(1))
+    }
+
+    @Test
     fun `a tile has the spots of its state`() {
         val dust =
             ByteArray(400 * 300 * 4) {

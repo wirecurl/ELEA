@@ -130,6 +130,9 @@ fn phrase(phrase: &Phrase) -> Value {
             json!({ "type": "maskAmount", "mask": named(name), "setting": number, "value": value })
         }
         Phrase::MaskChanged(name) => json!({ "type": "maskChanged", "mask": named(name) }),
+        Phrase::SpotsAdded(count) => json!({ "type": "spotsAdded", "count": count }),
+        Phrase::SpotsRemoved(count) => json!({ "type": "spotsRemoved", "count": count }),
+        Phrase::SpotChanged => plain("spotChanged"),
     }
 }
 
