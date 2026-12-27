@@ -177,6 +177,16 @@
     <string name="caption_edit">Edit caption</string>
     <string name="caption_length">%1$s / %2$s</string>
     <string name="caption_too_long">A caption has at most %1$s characters.</string>
+    <string name="info_labels">Stars and keywords</string>
+    <string name="labels_edit">Change stars and keywords</string>
+    <string name="keywords">Keywords</string>
+    <string name="keyword_add">Add a keyword</string>
+    <string name="keyword_create">Add “%1$s”</string>
+    <string name="keyword_remove">Remove “%1$s”</string>
+    <plurals name="rating_stars">
+        <item quantity="one">%1$s star</item>
+        <item quantity="other">%1$s stars</item>
+    </plurals>
     <plurals name="memory_years_ago">
         <item quantity="one">%1$s year ago</item>
         <item quantity="other">%1$s years ago</item>

@@ -20,7 +20,10 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -32,6 +35,7 @@ import elea.android.R
 import elea.android.ui.backup.LocalBackup
 import elea.android.ui.backup.unsavedText
 import elea.android.ui.components.IconAction
+import elea.android.ui.components.Stars
 import elea.android.ui.corrections.CorrectionEdits
 import elea.android.ui.corrections.CorrectionQuestion
 import elea.android.ui.corrections.formatOffset
@@ -58,6 +62,7 @@ import elea.store.Library
 import elea.store.Metadata
 import elea.store.PhoneFile
 import elea.store.PhotoContent
+import elea.store.PhotoLabels
 import elea.store.Resource
 import elea.store.Role
 import elea.store.SharedPicture
@@ -145,6 +150,7 @@ private fun AssetInfo(
     metadata?.camera?.let { CameraEntry(it) }
     Dimensions(asset.width, asset.height)
     Location(asset, metadata, labels, corrections)
+    asset.labels?.let { PhotoLabelsEntry(asset.key, it, library, labels, canChange = corrections != null) }
     asset.contents?.let { Contents(asset.key, it, labels, corrections) }
     EditEntry(asset, onResetEdit)
     LibraryEntry(asset)
@@ -313,6 +319,24 @@ private fun Location(
     if (corrections != null && correction != null && !isQueued) {
         ResetButton(corrections) { corrections.resetLocation(longArrayOf(asset.key)) }
     }
+}
+
+@Composable
+private fun PhotoLabelsEntry(
+    key: Long,
+    shown: PhotoLabels,
+    library: Library,
+    labels: Labels,
+    canChange: Boolean,
+) {
+    var edits by rememberSaveable(key) { mutableStateOf(false) }
+    Correctable(R.string.labels_edit, { edits = true }.takeIf { canChange }) {
+        Entry(R.string.info_labels) {
+            shown.stars?.let { Stars(it, labels) }
+            if (shown.keywords.isNotEmpty()) Text(shown.keywords.joinToString())
+        }
+    }
+    if (edits) PhotoLabelsDialog(key, shown, library, labels, onDismiss = { edits = false })
 }
 
 @Composable

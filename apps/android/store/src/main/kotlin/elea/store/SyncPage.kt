@@ -99,6 +99,9 @@ internal class SyncPage(
         val traits: Traits = Traits(),
         /** When the user last edited it; null when they did not or it shows no edit. */
         @Serializable(InstantText::class) val ownEditAt: Long? = null,
+        val rating: Int? = null,
+        /** Null from a server that does not know stars either. */
+        val keywords: List<String>? = null,
     )
 
     /** What a photo is besides its kind. */

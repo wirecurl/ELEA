@@ -177,6 +177,16 @@
     <string name="caption_edit">Bildunterschrift bearbeiten</string>
     <string name="caption_length">%1$s / %2$s</string>
     <string name="caption_too_long">Eine Bildunterschrift hat höchstens %1$s Zeichen.</string>
+    <string name="info_labels">Sterne und Schlagwörter</string>
+    <string name="labels_edit">Sterne und Schlagwörter ändern</string>
+    <string name="keywords">Schlagwörter</string>
+    <string name="keyword_add">Schlagwort hinzufügen</string>
+    <string name="keyword_create">„%1$s“ hinzufügen</string>
+    <string name="keyword_remove">„%1$s“ entfernen</string>
+    <plurals name="rating_stars">
+        <item quantity="one">%1$s Stern</item>
+        <item quantity="other">%1$s Sterne</item>
+    </plurals>
     <plurals name="memory_years_ago">
         <item quantity="one">Vor %1$s Jahr</item>
         <item quantity="other">Vor %1$s Jahren</item>

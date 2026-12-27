@@ -118,6 +118,8 @@ public data class Asset(
     val contents: Set<PhotoContent>? = null,
     /** Whether the server found a QR code in it, which it may still have to look for. */
     val hasCode: Boolean = false,
+    /** Null from a server that knows none. */
+    val labels: PhotoLabels? = null,
 ) {
     /** Whether it can show either: the server shows a RAW only if it could read it, which it tells by its type. */
     public val isRawPair: Boolean
@@ -265,7 +267,7 @@ internal fun readAsset(
             SELECT is_video, taken_at, offset_seconds, capture_source, width, height, $CAPTION, city, region,
                 country_code, l.kind = 'shared', l.name, u.name, ${Field.DISPLAY.shown}, primary_resource_id,
                 contributor_id IS ($OWNER), assets.id, e.rendering_id, e.geometry_id, place_id, traits,
-                (SELECT tells_contents FROM sync_state)
+                (SELECT tells_contents FROM sync_state), rating, keywords, (SELECT tells_labels FROM sync_state)
             FROM assets LEFT JOIN libraries l ON l.id = library_id LEFT JOIN users u ON u.id = contributor_id
                 LEFT JOIN edits e ON e.asset_id = assets.id $WITH_CAPTION
             WHERE key = ?
@@ -314,6 +316,8 @@ internal fun readAsset(
                 contents =
                     row.intOrNull(20)?.takeIf { !isVideo && row.getLong(21) == 1L }?.let(::contentsOf),
                 hasCode = row.intOrNull(20)?.let { it and Trait.QR_CODE != 0 } == true,
+                labels =
+                    if (row.getLong(24) == 1L) PhotoLabels(row.intOrNull(22), keywordsOf(row.getText(23))) else null,
             )
         }.firstOrNull()
 }

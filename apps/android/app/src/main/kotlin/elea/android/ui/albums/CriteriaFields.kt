@@ -46,6 +46,7 @@ import elea.android.ui.components.DayDialog
 import elea.android.ui.components.EleaIcon
 import elea.android.ui.components.GroupRow
 import elea.android.ui.components.IconAction
+import elea.android.ui.components.StarPicker
 import elea.android.ui.components.announced
 import elea.android.ui.components.isLabelled
 import elea.android.ui.household.Asked
@@ -58,6 +59,7 @@ import elea.android.ui.photos.viewer.cameraName
 import elea.store.AlbumRule
 import elea.store.Criterion
 import elea.store.Kind
+import elea.store.Library
 import elea.store.PeopleMatch
 import elea.store.PersonSummary
 import elea.store.PhotoCollection
@@ -65,6 +67,7 @@ import elea.store.PlaceSummary
 import elea.store.RuleCamera
 import elea.store.Scope
 import elea.store.SpanUnit
+import elea.store.isSameKeyword
 import java.time.LocalDate
 
 /** The criteria of a smart album, the usual ones first and the rest on demand unless one of them is set. */
@@ -82,6 +85,7 @@ internal fun ColumnScope.CriteriaFields(
     val hasShared by library.hasSharedLibrary.collectAsStateWithLifecycle(false)
     val knowsCollections by library.knowsCollections.collectAsStateWithLifecycle(false)
     val recognises by library.recognises.collectAsStateWithLifecycle(false)
+    val tellsLabels by library.tellsLabels.collectAsStateWithLifecycle(false)
     val everyone = people?.all.orEmpty()
 
     Rows {
@@ -134,9 +138,17 @@ internal fun ColumnScope.CriteriaFields(
         names.load()
         users.load()
     }
+    if (tellsLabels || rule.rating != null || Criterion.RATING in unreadable) {
+        Section(R.string.smart_rating, isReadable = Criterion.RATING !in unreadable) {
+            StarPicker(rule.rating, labels) { model.rule = rule.copy(rating = it) }
+        }
+    }
     Rows {
         if (knowsCollections || rule.collection != null || Criterion.COLLECTION in unreadable) {
             CollectionRow(unreadable, rule.collection, recognises) { model.rule = rule.copy(collection = it) }
+        }
+        if (tellsLabels || rule.keywords.isNotEmpty() || Criterion.KEYWORDS in unreadable) {
+            KeywordsRow(unreadable, library, rule.keywords, labels) { model.rule = rule.copy(keywords = it) }
         }
         CamerasRow(unreadable, names, rule.cameras, labels) { model.rule = rule.copy(cameras = it) }
         ChoicesRow(
@@ -170,6 +182,8 @@ internal fun ColumnScope.CriteriaFields(
 private val MORE =
     listOf(
         Criterion.COLLECTION,
+        Criterion.RATING,
+        Criterion.KEYWORDS,
         Criterion.CAMERAS,
         Criterion.CONTRIBUTORS,
         Criterion.ALBUMS,
@@ -178,10 +192,15 @@ private val MORE =
     )
 
 private fun setsMore(rule: AlbumRule): Boolean =
-    rule.collection != null ||
-        listOf(rule.cameras, rule.contributors, rule.albums, rule.withoutPeople, rule.withoutPlaces).any {
-            it.isNotEmpty()
-        }
+    rule.collection != null || rule.rating != null ||
+        listOf(
+            rule.keywords,
+            rule.cameras,
+            rule.contributors,
+            rule.albums,
+            rule.withoutPeople,
+            rule.withoutPlaces,
+        ).any { it.isNotEmpty() }
 
 @Composable
 private fun Rows(content: @Composable ColumnScope.() -> Unit) =
@@ -466,6 +485,35 @@ private fun CollectionRow(
         choosing = true
     }
     if (choosing) CollectionSheet(recognises, chosen, onChoose, onDismiss = { choosing = false })
+}
+
+@Composable
+private fun KeywordsRow(
+    unreadable: Set<Criterion>,
+    library: Library,
+    chosen: List<String>,
+    labels: Labels,
+    onChoose: (List<String>) -> Unit,
+) {
+    val used by remember(library) { library.keywords }.collectAsStateWithLifecycle(emptyList())
+    ChoicesRow(
+        Criterion.KEYWORDS,
+        unreadable,
+        stringResource(R.string.keywords),
+        any = stringResource(R.string.smart_keywords_any),
+        find = stringResource(R.string.smart_keywords_find),
+        empty = stringResource(R.string.smart_keywords_empty),
+        none = stringResource(R.string.smart_keywords_none),
+        choices =
+            remember(used, chosen) {
+                // Those chosen as they are spelled there, also ones no photo has any more.
+                val others = used.filter { name -> chosen.none { isSameKeyword(it, name) } }
+                (chosen + others).map { Choice(it, it) }
+            },
+        chosen,
+        labels,
+        onChoose = onChoose,
+    )
 }
 
 @Composable

@@ -287,6 +287,20 @@ class SearchTest {
     }
 
     @Test
+    fun `says by which keyword something was found, after the rows of text`() {
+        val parts = """[{"text":"Am ","found":false},{"text":"See","found":true}]"""
+        val row = """{"parts":[{"text":"See","found":true}],"source":"caption"}"""
+        val texts =
+            page(
+                ""","texts":[{"assetId":"a","rows":[],"keyword":$parts},{"assetId":"b","rows":[$row],"keyword":$parts}]""",
+            ).texts
+        val keyword =
+            FoundRow(FoundIn.KEYWORD, listOf(FoundPart("Am ", found = false), FoundPart("See", found = true)))
+        assertEquals(listOf(keyword), texts["a"])
+        assertEquals(listOf(FoundRow(FoundIn.CAPTION, listOf(FoundPart("See", found = true))), keyword), texts["b"])
+    }
+
+    @Test
     fun `an older server says nothing of texts, a newer one perhaps more`() {
         assertEquals(emptyMap<String, List<FoundRow>>(), page("").texts)
         assertEquals(PictureSearch.SEARCHED, page("").pictures)

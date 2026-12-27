@@ -29,6 +29,7 @@
     <string name="search_found_file_name">Datei: %1$s</string>
     <string name="search_found_text">Text: %1$s</string>
     <string name="search_found_camera">Kamera: %1$s</string>
+    <string name="search_found_keyword">Schlagwort: %1$s</string>
     <string name="search_only_text_disabled">Nur Texte, Dateinamen und Kameras wurden durchsucht, da die intelligente Suche ausgeschaltet ist.</string>
     <string name="search_only_text_not_ready">Nur Texte, Dateinamen und Kameras wurden durchsucht. Die intelligente Suche wird noch eingerichtet.</string>
     <string name="search_only_text_unavailable">Nur Texte, Dateinamen und Kameras wurden durchsucht. Die intelligente Suche kann gerade nicht laufen.</string>

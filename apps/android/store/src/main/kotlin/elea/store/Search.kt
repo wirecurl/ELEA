@@ -102,6 +102,7 @@ public enum class FoundIn(
     FILE_NAME("fileName"),
     PHOTO("photo"),
     CAMERA("camera"),
+    KEYWORD("keyword"),
 }
 
 /** A row of text that holds what was looked for; its [parts] one after the other are the row, with its spaces. */
@@ -144,6 +145,7 @@ internal class SearchAnswer(
     class Text(
         val assetId: String,
         val rows: List<Row>,
+        val keyword: List<FoundPart> = emptyList(),
     )
 
     @Serializable
@@ -156,9 +158,13 @@ internal class SearchAnswer(
         SearchPage(
             assets.map { it.id },
             total,
-            texts.associate { it.assetId to it.rows.mapNotNull(::rowOf) }.filterValues { it.isNotEmpty() },
+            texts.associate { it.assetId to rowsOf(it) }.filterValues { it.isNotEmpty() },
             PictureSearch.entries.firstOrNull { it.text == pictures } ?: PictureSearch.SEARCHED,
         )
+
+    private fun rowsOf(text: Text) =
+        text.rows.mapNotNull(::rowOf) +
+            listOfNotNull(text.keyword.takeIf { it.isNotEmpty() }?.let { FoundRow(FoundIn.KEYWORD, it) })
 
     private fun rowOf(row: Row) = FoundIn.entries.firstOrNull { it.text == row.source }?.let { FoundRow(it, row.parts) }
 }

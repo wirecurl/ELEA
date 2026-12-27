@@ -293,6 +293,7 @@ internal class Labels(
                     FoundIn.FILE_NAME -> R.string.search_found_file_name
                     FoundIn.PHOTO -> R.string.search_found_text
                     FoundIn.CAMERA -> R.string.search_found_camera
+                    FoundIn.KEYWORD -> R.string.search_found_keyword
                 }
             resources.getString(label, "")
         }

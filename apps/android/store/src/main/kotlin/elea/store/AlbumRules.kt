@@ -45,6 +45,10 @@ public data class AlbumRule(
     val albums: List<String> = emptyList(),
     /** They are in this collection, as the owner of the album has it. */
     @Serializable(CollectionText::class) val collection: PhotoCollection? = null,
+    /** They have at least so many stars. */
+    val rating: Int? = null,
+    /** They have one of these keywords. */
+    val keywords: List<String> = emptyList(),
 ) {
     public companion object {
         public const val MAX_ENTRIES: Int = 10
@@ -126,10 +130,10 @@ public enum class Criterion(
     CAMERAS("cameras"),
     CONTRIBUTORS("contributors"),
     ALBUMS("albums"),
-    COLLECTION(COLLECTION_KEY),
+    COLLECTION("collection"),
+    RATING("rating"),
+    KEYWORDS("keywords"),
 }
-
-private const val COLLECTION_KEY = "collection"
 
 /** The criteria of a smart album as the server has them, also those this app does not know, which stay as they are. */
 public class AlbumCriteria private constructor(
@@ -148,7 +152,7 @@ public class AlbumCriteria private constructor(
     public val hasUnknown: Boolean = json.any { (key, value) -> key !in KNOWN && key != VERSION && value.saysSomething }
 
     /** Whether they are in a form that came after this app, which must not touch them. */
-    public val isNewer: Boolean = (json[VERSION] as? JsonPrimitive)?.intOrNull !in setOf(FIRST, WITH_COLLECTION)
+    public val isNewer: Boolean = (json[VERSION] as? JsonPrimitive)?.intOrNull !in FIRST..LATEST
 
     /** Whether there is any; an album without one cannot be. */
     public val isSet: Boolean
@@ -159,7 +163,8 @@ public class AlbumCriteria private constructor(
         val before = written(this.rule)
         val changed = written(rule).filter { (key, value) -> value != before[key] }
         val all = json + changed
-        return AlbumCriteria(JsonObject(if (COLLECTION_KEY in changed) versioned(all) else all), rule, lacksSomething)
+        val isVersioned = changed.keys.any(SINCE::containsKey)
+        return AlbumCriteria(JsonObject(if (isVersioned) versioned(all) else all), rule, lacksSomething)
     }
 
     override fun equals(other: Any?): Boolean = other is AlbumCriteria && other.json == json
@@ -169,10 +174,13 @@ public class AlbumCriteria private constructor(
     public companion object {
         private const val VERSION = "version"
 
-        /** The version of the rules without a collection, which stay at it so that every app and server reads them. */
+        /** The version of the rules with nothing that came since, so that every app and server reads them. */
         private const val FIRST = 1
 
-        private const val WITH_COLLECTION = 2
+        /** The versions that the later criteria came with. */
+        private val SINCE = mapOf("collection" to 2, "rating" to 3, "keywords" to 3)
+
+        private val LATEST = SINCE.values.max()
 
         /** Refuses what it does not know, so that nothing is lost unnoticed. */
         private val format = Json { encodeDefaults = true }
@@ -201,13 +209,11 @@ public class AlbumCriteria private constructor(
             return AlbumCriteria(rule, told, lacksSomething = gone != RuleGone()).with(left)
         }
 
-        /** The [criteria] in the version they need, of which the first has never heard of collections. */
-        private fun versioned(criteria: Map<String, JsonElement>): Map<String, JsonElement> =
-            if (criteria[COLLECTION_KEY] == JsonNull) {
-                criteria - COLLECTION_KEY + (VERSION to JsonPrimitive(FIRST))
-            } else {
-                criteria + (VERSION to JsonPrimitive(WITH_COLLECTION))
-            }
+        /** The [criteria] in the version they need, without the later ones that say nothing, which it may not know. */
+        private fun versioned(criteria: Map<String, JsonElement>): Map<String, JsonElement> {
+            val said = criteria.filter { (key, value) -> key !in SINCE || value.saysSomething }
+            return said + (VERSION to JsonPrimitive(said.keys.maxOf { SINCE[it] ?: FIRST }))
+        }
 
         private fun written(rule: AlbumRule) = format.encodeToJsonElement(rule).jsonObject
 

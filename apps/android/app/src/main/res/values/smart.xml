@@ -44,6 +44,11 @@
     <string name="smart_kind">Photos or videos</string>
     <string name="smart_scope">Library</string>
     <string name="smart_more">More criteria</string>
+    <string name="smart_rating">At least so many stars</string>
+    <string name="smart_keywords_any">Any or none</string>
+    <string name="smart_keywords_find">Find a keyword</string>
+    <string name="smart_keywords_empty">No keyword found</string>
+    <string name="smart_keywords_none">No photo in your library has a keyword yet.</string>
     <string name="smart_cameras">Cameras</string>
     <string name="smart_cameras_any">Any camera</string>
     <string name="smart_cameras_find">Find a camera</string>

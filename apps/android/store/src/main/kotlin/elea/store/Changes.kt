@@ -41,6 +41,12 @@ internal enum class Field(
     /** Whether it has a caption, which is the change's name. */
     CAPTION("caption"),
 
+    /** Whether it has stars, whose number is the change's name, which is 0 for none. */
+    RATING("rating"),
+
+    /** Whether a keyword belongs to assets, which is the change's name. */
+    KEYWORD("keyword"),
+
     /** Whether there is an album at all. */
     ALBUM("album"),
     ALBUM_NAME("album_name"),
@@ -284,6 +290,14 @@ internal class QueuedChange(
                     put("belongs", value)
                 }
 
+                Field.RATING -> {
+                    put("rating", if (value) checkNotNull(name).toInt() else null)
+                }
+
+                Field.KEYWORD -> {
+                    putJsonArray(if (value) "add" else "remove") { add(name) }
+                }
+
                 else -> {
                     name?.let { put("name", it) }
                 }
@@ -310,6 +324,8 @@ internal class QueuedChange(
                 Field.STACK_KEY -> "setStackKey"
                 Field.CAPTION -> "setCaption"
                 Field.CONTENT -> "setContent"
+                Field.RATING -> "setRating"
+                Field.KEYWORD -> "changeKeywords"
                 else -> error("not a command about assets or albums")
             }
 }
@@ -375,6 +391,19 @@ internal class Changes(
             if (ids.isNotEmpty()) insert(connection, Field.CAPTION, caption != null, name = caption, assetIds = ids)
             ids.isNotEmpty()
         }
+
+    /** Gives the asset with this [key] so many [stars] and queues that, see [elea.store.rate]. */
+    fun rate(
+        key: Long,
+        stars: Int?,
+    ): Boolean = database.write { rate(it, key, stars) }
+
+    /** Gives the asset with this [key] a [keyword] or takes it away and queues that, see [elea.store.label]. */
+    fun label(
+        key: Long,
+        keyword: String,
+        belongs: Boolean,
+    ): Boolean = database.write { label(it, key, keyword, belongs) }
 
     /** As the server will: only with a shared library, not from the trash, and back only by who added them. */
     private fun checkMovable(
@@ -882,6 +911,7 @@ internal class Overlay(
 ) : AutoCloseable {
     private val corrections = CorrectionOverlay(connection)
     private val edits = EditOverlay(connection)
+    private val keywords = KeywordOverlay(connection)
     private val statement =
         connection.prepare(
             "UPDATE assets SET " +
@@ -893,7 +923,7 @@ internal class Overlay(
                     (SELECT id FROM libraries
                      WHERE kind = CASE ${queued(Field.SHARED.text)} WHEN 1 THEN 'shared' WHEN 0 THEN 'personal' END),
                     server_library_id),
-                    traits = $SHOWN_TRAITS
+                    traits = $SHOWN_TRAITS, rating = $SHOWN_RATING, keywords = server_keywords
                 WHERE id = ?
                 """,
         )
@@ -904,21 +934,26 @@ internal class Overlay(
         isEdited: Boolean,
     ) {
         corrections.arrived(assetId)
-        statement.again(assetId)
-        corrections.apply(assetId)
+        show(assetId)
         edits.arrived(assetId, isEdited)
     }
 
     fun apply(assetId: String) {
-        statement.again(assetId)
-        corrections.apply(assetId)
+        show(assetId)
         edits.apply(assetId)
+    }
+
+    private fun show(assetId: String) {
+        statement.again(assetId)
+        keywords.apply(assetId)
+        corrections.apply(assetId)
     }
 
     override fun close() {
         statement.close()
         corrections.close()
         edits.close()
+        keywords.close()
     }
 }
 

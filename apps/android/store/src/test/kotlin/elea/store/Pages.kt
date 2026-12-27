@@ -73,6 +73,8 @@ internal fun asset(
     traits: Set<String> = emptySet(),
     ownEditAt: String? = null,
     tellsContents: Boolean = true,
+    rating: Int? = null,
+    keywords: List<String>? = emptyList(),
 ) = """
     {"id":"${id(number)}","libraryId":"$library","contributorId":"$contributor","kind":"$kind","cameraPhoto":true,
      "favourite":$favourite,"archived":$archived,"display":"$display","primaryResourceId":"${id(number + 0x1000)}",
@@ -92,6 +94,7 @@ internal fun asset(
         tellsContents
     }.orEmpty()}},"""
 }.orEmpty()}
+     ${keywords?.let { """"rating":$rating,"keywords":${textOf(it)},""" }.orEmpty()}
      "resources":$resources,"edit":$edit}
     """
 

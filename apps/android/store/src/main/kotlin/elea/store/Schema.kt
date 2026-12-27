@@ -471,4 +471,13 @@ internal val MIGRATIONS =
         UPDATE sync_state SET cursor = NULL, resyncing = 1, generation = generation + 1 WHERE cursor IS NOT NULL
         """,
         "CREATE TABLE pins (list TEXT NOT NULL) STRICT",
+        // Stars and keywords were skipped so far, so they come with a resync.
+        """
+        ALTER TABLE assets ADD COLUMN rating INTEGER;
+        ALTER TABLE assets ADD COLUMN server_rating INTEGER;
+        ALTER TABLE assets ADD COLUMN keywords TEXT NOT NULL DEFAULT '[]';
+        ALTER TABLE assets ADD COLUMN server_keywords TEXT NOT NULL DEFAULT '[]';
+        ALTER TABLE sync_state ADD COLUMN tells_labels INTEGER NOT NULL DEFAULT 0;
+        UPDATE sync_state SET cursor = NULL, resyncing = 1, generation = generation + 1 WHERE cursor IS NOT NULL
+        """,
     )

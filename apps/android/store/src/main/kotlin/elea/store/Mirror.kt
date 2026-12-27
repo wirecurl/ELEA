@@ -68,6 +68,9 @@ internal class Mirror(
             if (page.assets.any { it.traits.document != null }) {
                 connection.execSQL("UPDATE sync_state SET tells_contents = 1")
             }
+            if (page.assets.any { it.keywords != null }) {
+                connection.execSQL("UPDATE sync_state SET tells_labels = 1")
+            }
             val removed = !page.hasMore && finish(connection)
             if (removed || page.tombstones.isNotEmpty()) findAssets(connection)
             val settled = if (page.hasMore) emptyList() else forgetSent(connection, sync)
@@ -204,8 +207,10 @@ private class Rows(
             INSERT INTO assets (key, id, library_id, contributor_id, is_video, taken_at, offset_seconds, capture_source,
                 created_at, width, height, duration_ms, caption, display, thumbhash, stack_id, primary_resource_id,
                 place_id, city, region, country_code, latitude, longitude, server_library_id, server_favourite,
-                server_archived, server_trashed, trashed_at, trashed_by, live, raw, server_traits, generation)
-            VALUES (?1, ?2, ?3, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?3, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                server_archived, server_trashed, trashed_at, trashed_by, live, raw, server_traits, server_rating,
+                server_keywords, generation)
+            VALUES (?1, ?2, ?3, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?3, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+                ?, ?)
             ON CONFLICT (id) DO UPDATE SET library_id = excluded.library_id, contributor_id = excluded.contributor_id,
                 is_video = excluded.is_video, taken_at = excluded.taken_at, offset_seconds = excluded.offset_seconds,
                 capture_source = excluded.capture_source, created_at = excluded.created_at, width = excluded.width,
@@ -218,7 +223,8 @@ private class Rows(
                 server_favourite = excluded.server_favourite, server_archived = excluded.server_archived,
                 server_trashed = excluded.server_trashed, trashed_at = excluded.trashed_at,
                 trashed_by = excluded.trashed_by, live = excluded.live, raw = excluded.raw,
-                server_traits = excluded.server_traits, generation = excluded.generation
+                server_traits = excluded.server_traits, server_rating = excluded.server_rating,
+                server_keywords = excluded.server_keywords, generation = excluded.generation
             RETURNING key
             """,
         )
@@ -394,6 +400,8 @@ private class Rows(
             row.livePhoto ?: (row.kind == "image" && row.resources.any { it.role in PAIRED_VIDEOS }),
             row.resources.any { it.cameraRaw && it.role in PHOTOS },
             traitsOf(row),
+            row.rating,
+            textOf(row.keywords.orEmpty()),
             generation,
         )
         val key = asset.getLong(0)

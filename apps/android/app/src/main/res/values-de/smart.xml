@@ -44,6 +44,11 @@
     <string name="smart_kind">Fotos oder Videos</string>
     <string name="smart_scope">Mediathek</string>
     <string name="smart_more">Weitere Kriterien</string>
+    <string name="smart_rating">Mindestens so viele Sterne</string>
+    <string name="smart_keywords_any">Egal</string>
+    <string name="smart_keywords_find">Schlagwort suchen</string>
+    <string name="smart_keywords_empty">Kein Schlagwort gefunden</string>
+    <string name="smart_keywords_none">Bisher hat kein Foto in deiner Mediathek ein Schlagwort.</string>
     <string name="smart_cameras">Kameras</string>
     <string name="smart_cameras_any">Jede Kamera</string>
     <string name="smart_cameras_find">Kamera suchen</string>

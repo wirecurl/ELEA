@@ -203,6 +203,16 @@ public class Library private constructor(
             .distinctUntilChanged()
             .flowOn(Dispatchers.IO)
 
+    /** Whether the server knows stars and keywords, as far as it has told. */
+    public val tellsLabels: Flow<Boolean> =
+        revision
+            .map { database.look(::tellsLabels) }
+            .distinctUntilChanged()
+            .flowOn(Dispatchers.IO)
+
+    /** The keywords of what the library shows, the one with the most photos first, and again whenever they changed. */
+    public val keywords: Flow<List<String>> = following(read = ::readKeywords).distinctUntilChanged()
+
     /** Whether everything the server has is here, which it is not either while all of it arrives anew. */
     public val hasEverything: Flow<Boolean> =
         revision
@@ -901,6 +911,19 @@ public class Library private constructor(
         key: Long,
         caption: String,
     ): Boolean = enqueue { changes.caption(key, captionOf(caption).ifEmpty { null }) }
+
+    /** Gives the asset with this [key] so many [stars] of [PhotoLabels.STARS], or none, as [change] does. */
+    public suspend fun rate(
+        key: Long,
+        stars: Int?,
+    ): Boolean = enqueue { changes.rate(key, stars) }
+
+    /** Gives the asset with this [key] a [keyword], which is one of [keywordOf], or takes it away, as [change] does. */
+    public suspend fun label(
+        key: Long,
+        keyword: String,
+        belongs: Boolean,
+    ): Boolean = enqueue { changes.label(key, keyword, belongs) }
 
     /** Has this phone show the [album] in another [order], which is no change to the album. */
     public suspend fun setOrder(
